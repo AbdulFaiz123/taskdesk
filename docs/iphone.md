@@ -1,0 +1,100 @@
+# The iPhone and iPad app: build it with your own Apple team
+
+The app is not in the App Store. You build it on your Mac with Xcode and your own Apple ID, and pair it with your own
+Taskdesk (on your Mac or on your server). Nothing in it talks to us: it reaches only the Taskdesk you pair it with,
+over Tailscale.
+
+What you get: the task lists, the chat with question and done cards, replies (typed or dictated), new tasks, and the
+approvals (website logins, payments, Mac jobs) with Face ID. With a paid Apple developer team, push notifications too.
+
+## What you need
+
+| | Free Apple ID | Paid Apple developer team (99 USD / year) |
+| --- | --- | --- |
+| The app on your iPhone and iPad | yes, runs 7 days, then build again | yes, a year per build |
+| Push notifications | no: open the app to see what needs you | yes, with an APNs key (below) |
+| Install without the cable later | same Wi-Fi as the Mac | same Wi-Fi, or over the air from your server |
+
+- A Mac with Xcode and its iOS platform: `xcodebuild -downloadPlatform iOS`, and `brew install xcodegen`.
+- Your Apple ID in Xcode › Settings › Accounts (a free one works).
+- On the iPhone: Developer Mode on (Settings › Privacy & Security › Developer Mode; it shows after the first cable
+  connection with Xcode).
+- Tailscale on the iPhone and where Taskdesk runs, in the same tailnet. The app works only over Tailscale; there is no
+  other way in.
+- This repository on the Mac (`~/Source/taskdesk`), with `pnpm install` done.
+
+## Build and install
+
+1. Connect the iPhone by cable and unlock it.
+2. In the repository:
+
+   ```bash
+   TASKDESK_BUNDLE_ID=com.yourname.taskdesk pnpm mobile:install
+   ```
+
+   Pick any bundle id of your own (reverse domain, e.g. `com.yourname.taskdesk`); the default one belongs to another
+   team, so Xcode would refuse it. The script finds your team from the "Apple Development" certificate Xcode made
+   (`TASKDESK_TEAM=<team id>` picks another one), builds, installs on every paired iPhone and iPad it finds, and pairs
+   the app with the Taskdesk on this Mac.
+3. The first start asks for notifications (allow them if your build has push) and to join the local network (allow:
+   that is Tailscale).
+
+Put the settings into `~/.taskdesk/mobile.env` once, so later runs need no variables:
+
+```bash
+TASKDESK_BUNDLE_ID=com.yourname.taskdesk
+TASKDESK_PAIR=skip
+```
+
+To update the app: `git pull`, then `pnpm mobile:install` again. The pairing stays. Without the cable it installs
+when the iPhone is unlocked and on the same Wi-Fi as the Mac.
+
+## Pair it with your Taskdesk
+
+- **Taskdesk on this Mac:** the install pairs it (`TASKDESK_PAIR=local`, the default). Again later: `pnpm mobile:pair`
+  shows a QR code; scan it with the iPhone camera.
+- **Taskdesk on a server:** install with `TASKDESK_PAIR=skip`, then open the web UI, press `⇧I` (or ⌘K → "Pair iPhone
+  app") and scan the QR code with the iPhone camera, or tap "Open in the app" in Safari on the iPhone.
+
+The QR code holds your token: whoever has it controls your Taskdesk. Never share it or put it in a chat.
+
+## Push
+
+Push notifications need two things: a build signed by a **paid** team, and that team's **APNs key** on the Taskdesk
+side. Apple only takes a notification for an app from the key of the team that signed it, so each person or team who
+builds the app uses their own key.
+
+1. Build with your paid team: `pnpm mobile:install` tries a build with push first (`TASKDESK_PUSH=auto`, the
+   default) and says at the end whether push is in it. A free Apple ID cannot sign push; the script then builds
+   without it by itself. `TASKDESK_PUSH=off` skips the try.
+2. At developer.apple.com › Certificates, Identifiers & Profiles › Keys, make a key with "Apple Push Notifications
+   service (APNs)" and download the `.p8` file (you can download it only once). Note its Key ID and your Team ID.
+3. Give it to Taskdesk:
+   - **Server:** `sudo ./scripts/push-key.sh` (asks for the Key ID, the Team ID and the key text, then restarts
+     Taskdesk). Add `TASKDESK_APNS_TOPIC=com.yourname.taskdesk` (your bundle id) to `/etc/taskdesk/env`.
+   - **Mac:** `TASKDESK_APNS_KEY_FILE=/path/to/AuthKey_XXXXXXXXXX.p8`, `TASKDESK_APNS_KEY_ID`, `TASKDESK_APNS_TEAM_ID`
+     and `TASKDESK_APNS_TOPIC` in the service's environment (SETUP.md, "Push notifications").
+4. In the app: Settings › Notifications › Send a test notification.
+
+Without push the app still works fully: Settings › Notifications says why there is none ("Not in this build", or
+"Taskdesk has no Apple push key"), and every question, approval and done card waits in the app until you open it.
+The web UI and the Mac app can notify you too (⌘K → "Notifications in this browser").
+
+## Optional parts
+
+- **Protected connectors** (Settings › Protected: Gmail, Calendar or Microsoft 365 whose sign-in lives only on the
+  iPhone): they need OAuth client ids of your own, made for your bundle id (SETUP.md, "Protected connectors"). Without
+  them the app offers no protected accounts; everything else works.
+- **Website logins from 1Password** with Face ID approvals: docs/logins.md.
+- **SMS codes** an agent may fill: a Shortcuts automation on the iPhone, docs/logins.md "SMS codes".
+
+## When something goes wrong
+
+- **"No Apple Development certificate":** sign in with your Apple ID in Xcode › Settings › Accounts, then run again.
+- **"No paired iPhone or iPad found":** unlock it and connect the cable; the first time, trust the Mac on the iPhone and
+  open Xcode › Window › Devices once.
+- **The app says "Offline":** Tailscale is off on the iPhone or on the Taskdesk machine, or they are in different
+  tailnets.
+- **The app stopped opening after a week:** a free Apple ID signs for 7 days. Run `pnpm mobile:install` again.
+- **Two Taskdesk apps on the iPhone:** you installed under two bundle ids. Keep one `TASKDESK_BUNDLE_ID` and delete
+  the other app.

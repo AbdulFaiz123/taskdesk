@@ -6,7 +6,8 @@ import type http from 'node:http';
 import type { Router } from './router.ts';
 import { DEMO, DEMO_SERVERS, json, readBody, requestHost, route } from './router.ts';
 import type { Ctx } from '../ctx.ts';
-import { finishCallback, gatewayCallback, gatewayRedirect } from '../oauthcallback.ts';
+import { finishCallback, gatewayCallback, gatewayRedirect, takeSignin } from '../oauthcallback.ts';
+import { fromThisMachine } from '../identity.ts';
 import { cleanMcp, getSettings, saveSettings } from '../settings.ts';
 import { forgetPersonServers, personRules, savePersonRules, userServers } from '../mcp.ts';
 import { getPerson, isMultiplayer, type Person } from '../people.ts';
@@ -82,9 +83,12 @@ async function kitRoutes(p: Person, req: http.IncomingMessage, res: http.ServerR
  */
 export async function oauthCallback(ctx: Ctx, req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<boolean> {
   if (!url.pathname.startsWith('/oauth/cb/')) return false;
-  const p = me(ctx);
   const host = requestHost(req).toLowerCase();
-  const cb = p && publicHosts().includes(host) && req.method === 'GET' ? gatewayCallback(host, url.pathname, url.search) : null;
+  const cb = publicHosts().includes(host) && req.method === 'GET' ? gatewayCallback(host, url.pathname, url.search) : null;
+  let p = me(ctx);
+  // Finished in the server browser: the request comes from this machine, and serve names the node's owner, not the
+  // person. It counts for the person only as the answer to a sign-in Taskdesk started for them (takeSignin).
+  if (cb && (!p || cb.person !== p.id) && fromThisMachine(req) && takeSignin(cb.url, cb.person, cb.connector)) p = getPerson(cb.person) ?? null;
   if (!p || !cb || cb.person !== p.id) {
     res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
     res.end('This sign-in is not yours or has expired. Start it again in Taskdesk.');

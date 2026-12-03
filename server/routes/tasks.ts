@@ -6,7 +6,7 @@ import type { Router } from './router.ts';
 import { expandHome, json, jsonGz, readBody, route } from './router.ts';
 import { modelFor } from './accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
-import { askSmall, cancelQueued, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, send, stop, isRunning, summarize } from '../runner.ts';
+import { askSmall, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, send, stop, isRunning, summarize } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { getProvider, runsElsewhere, inferProvider, listProviders, label as modelLabel } from '../providers.ts';
 import { defaultProvider } from '../modelready.ts';
@@ -121,6 +121,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
       return 'reply';
     case 'unschedule':
     case 'resume-job':
+    case 'pause-job':
+    case 'run-job':
     case 'bot': // a Bot's settings: like its schedule
       return 'schedule';
     default:
@@ -760,6 +762,23 @@ export function register(router: Router) {
             if (changed.length) activity(task.id, 'schedule', `Bot changed: ${changed.join(', ')}`, { by: byOf(ctx, task.id) });
           }
           return json(res, 200, { ok: true, bot });
+        }
+        if (action === 'pause-job') {
+          // The person pauses one job by hand (a Bot's routine): it does not run until resumed (resume-job).
+          const jobs = task.workflow?.jobs ?? [];
+          const job = jobs.find((j) => j.id === body.jobId);
+          if (!job) return json(res, 404, { error: 'No such scheduled run.' });
+          if (!job.paused) {
+            updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, paused: Date.now() } : j)) } });
+            activity(task.id, 'schedule', `Paused the job ${job.cron}`, { by: byOf(ctx, task.id) });
+          }
+          return json(res, 200, { ok: true });
+        }
+        if (action === 'run-job') {
+          const err = runJobNow(task.id, String(body.jobId ?? ''));
+          if (err) return json(res, err.startsWith('No such') ? 404 : 409, { error: err });
+          activity(task.id, 'schedule', 'Run started by hand', { by: byOf(ctx, task.id) });
+          return json(res, 200, { ok: true });
         }
         if (action === 'resume-job') {
           // A job Taskdesk paused after failed runs (countFailure in runner.ts) runs again.

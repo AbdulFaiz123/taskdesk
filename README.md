@@ -21,7 +21,7 @@ Coding agents are good at long tasks, but they stop all the time to ask "should 
 - **Local (path A):** macOS only today (Apple silicon or Intel). Node 22.18 or newer, pnpm, Google Chrome; ffmpeg for the UI walkthrough videos.
 - **Claude Code** installed: it runs every provider but Codex. A Claude login is needed only for Claude models; OpenRouter, Ollama, LM Studio and custom endpoints use their own key (or none), and Codex brings its own CLI.
 - **Server (path B):** a Linux server (Ubuntu 24.04) in your [Tailscale](https://tailscale.com) tailnet, used from the web UI, the Mac app and the iPhone app. Agents keep working while your Mac sleeps.
-- **iPhone and iPad app:** not in the App Store yet; build it yourself with Xcode: `TASKDESK_TEAM=<your Apple team id> TASKDESK_BUNDLE_ID=<your bundle id> ./scripts/mobile-install.sh`. Push notifications need your own APNs key (`scripts/push-key.sh`).
+- **iPhone and iPad app:** not in the App Store yet; build it yourself with Xcode and your own Apple ID (a free one works): `TASKDESK_BUNDLE_ID=<your bundle id> pnpm mobile:install`. Push notifications are optional and need a paid Apple team and your own APNs key. Step by step: [docs/iphone.md](docs/iphone.md).
 
 ## Model providers
 

@@ -3,9 +3,11 @@
 import type { Router } from './router.ts';
 import { json, route } from './router.ts';
 import { isAdmin } from '../authz.ts';
-import { getEvents, listTasks } from '../store.ts';
+import { getEvents, getTask, listTasks } from '../store.ts';
+import { readConfig, summary, whatsappAvailable } from '../whatsapp.ts';
+import { readChat } from '../chatlog.ts';
 import { loadRows } from '../usagelog.ts';
-import { botsOn, familyOf, spentOf, statsOf, weekStart } from '../bots.ts';
+import { assistantStats, botsOn, familyOf, spentOf, statsOf, weekStart, type BotStats } from '../bots.ts';
 
 export function register(router: Router) {
   router.add((ctx, req, res, url) => {
@@ -16,9 +18,26 @@ export function register(router: Router) {
     const all = listTasks();
     const mine = all.filter((t) => t.bot && t.status !== 'archived' && (ctx.person === null || t.owner === ctx.person || (isAdmin(ctx) && url.searchParams.get('all') === '1')));
     const now = Date.now();
-    const rows = mine.length ? loadRows(weekStart(now), now) : [];
+    const pa = assistantOf(ctx.person);
+    const rows = mine.length || pa ? loadRows(weekStart(now), now) : [];
     const bots = mine.map((t) => statsOf(t, getEvents(t.id), spentOf(familyOf(t.id, all), rows), now));
     bots.sort((a, b) => Number(b.needsYou) - Number(a.needsYou) || a.bot.name.localeCompare(b.bot.name));
+    // The personal assistant (the WhatsApp chat, hidden in the task lists) comes last, as its own kind of Bot.
+    if (pa) bots.push(pa(spentOf(familyOf(pa.task.id, all), rows), now));
     return json(res, 200, bots);
   });
+}
+
+/** The person's WhatsApp chat task, if they have one: its stats for the Bots views (read only; nothing changes in
+ *  how the chat works). */
+function assistantOf(person: string | null): ((aiCost: number, now: number) => BotStats) & { task: { id: string } } | null {
+  if (!whatsappAvailable()) return null;
+  const cfg = readConfig(person);
+  const t = cfg.taskId ? getTask(cfg.taskId) : undefined;
+  if (!t || t.channel !== 'whatsapp' || t.status === 'archived' || (person !== null && t.owner !== person)) return null;
+  const s = summary(person);
+  const chat = readChat(person, Date.now() - 8 * 86_400_000);
+  const fn = (aiCost: number, now: number) =>
+    assistantStats(t, chat, { linked: s.linked, state: s.state, number: s.number, allowed: s.allowed, guests: Object.keys(cfg.guests ?? {}).length }, aiCost, now);
+  return Object.assign(fn, { task: { id: t.id } });
 }

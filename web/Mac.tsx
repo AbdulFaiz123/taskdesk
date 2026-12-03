@@ -34,6 +34,7 @@ export function useSiteLogins(): [SiteLoginsPage | null, () => void] {
 export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
   const [page] = useSiteLogins();
   const [note, setNote] = useState<{ id: string; ok: boolean; text: string } | null>(null);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
   // In a task's chat (taskId): only that task's approvals, as a card right above the reply box.
   const p = page?.available && taskId ? { ...page, requests: page.requests.filter((r) => r.taskId === taskId), phoneOnly: (page.phoneOnly ?? []).filter((r) => r.taskId === taskId) } : page;
   if (!p?.available || (!p.requests.length && !p.phoneOnly?.length)) return null;
@@ -46,13 +47,28 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
       <I.phone /> Open on iPhone
     </button>
   );
+  const toggle = (id: string) => setOpen((o) => ({ ...o, [id]: !o[id] }));
+  const detail = (id: string, text: string) => (
+    <>
+      <button type="button" className="login-request-toggle" aria-expanded={!!open[id]} onClick={() => toggle(id)}>
+        {open[id] ? "Hide details" : "Show details"}
+      </button>
+      {open[id] && <span className="hint login-request-detail">{text}</span>}
+    </>
+  );
+  const dismissButton = (id: string) => (
+    <button type="button" className="btn sm" data-tip="Remove this request: the agent is told no" onClick={() => run(id, () => api.siteLoginsDeny(id), "Removed.", "Could not remove it.")}>
+      Remove
+    </button>
+  );
   const status = (id: string) => note?.id === id && <div className={note.ok ? "hint" : "field-error"}>{note.text}</div>;
   return (
     <div className={`login-requests${taskId ? " in-chat" : ""}`} aria-label="Approvals">
       {p.requests.map((r) => (
         <div className="login-request" key={r.id}>
           <span className="login-request-main">
-            <b>{r.kind === "change" ? "Change in 1Password?" : r.kind === "card" ? `Pay on ${r.sites.join(", ")}${r.amount ? ` (${r.amount})` : ""}?` : `Login for ${r.sites.join(", ")}?`}</b> <span className="hint">{r.taskTitle} · {r.items.join(", ")} · {r.reason}</span>
+            <b>{r.kind === "change" ? "Change in 1Password?" : r.kind === "card" ? `Pay on ${r.sites.join(", ")}${r.amount ? ` (${r.amount})` : ""}?` : `Login for ${r.sites.join(", ")}?`}</b>
+            {detail(r.id, `${r.taskTitle} · ${r.items.join(", ")} · ${r.reason}`)}
           </span>
           <span className="login-request-actions">
             {r.onMac && (
@@ -62,6 +78,7 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
             )}
             {/* In the Mac app, Touch ID is the way: no iPhone button next to it. */}
             {!(inElectron && r.onMac) && phoneButton(r.id)}
+            {dismissButton(r.id)}
           </span>
           {r.macError ? <div className="field-error">{r.macError}</div> : status(r.id)}
         </div>
@@ -69,10 +86,11 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
       {(p.phoneOnly ?? []).map((r) => (
         <div className="login-request" key={r.id}>
           <span className="login-request-main">
-            <b>{r.kind === "sms" ? "SMS code?" : "Protected account?"}</b> <span className="hint">{r.taskTitle} · {r.what} · {r.reason}</span>
+            <b>{r.kind === "sms" ? "SMS code?" : "Protected account?"}</b>
+            {detail(r.id, `${r.taskTitle} · ${r.what} · ${r.reason}`)}
           </span>
           <span className="hint">Only your iPhone can approve this: {r.kind === "sms" ? "the code arrives there" : "the sign-in lives there"}.</span>
-          <span className="login-request-actions">{phoneButton(r.id)}</span>
+          <span className="login-request-actions">{phoneButton(r.id)}{dismissButton(r.id)}</span>
           {status(r.id)}
         </div>
       ))}

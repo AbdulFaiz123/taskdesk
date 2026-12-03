@@ -5,6 +5,7 @@
     "no-ai-attribution",
     "private-scan",
     "no-docker-desktop",
+    "cua-background",
     "pinned-installs",
     "merge-needs-green",
     "status-reminder",

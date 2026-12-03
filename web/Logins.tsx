@@ -125,8 +125,11 @@ export function Logins({ onClose, notice, onFolders }: { onClose: () => void; no
   const afterAdd = async (e: CatalogEntry, name: string) => {
     const kc = (await api.kitConnectors()).connectors.find((c) => c.name === name);
     setData(await api.logins());
-    if (kc?.waitsFor?.length) return setKeyAsk({ entry: e.id, key: kc.waitsFor[0], name });
+    // A key goes into the hidden field; a missing program (e.g. "uvx (…)") is only named.
+    const key = kc?.waitsFor?.find((w) => /^[A-Z][A-Z0-9_]*$/.test(w));
+    if (key) return setKeyAsk({ entry: e.id, key, name });
     setKeyAsk(null);
+    if (kc?.waitsFor?.length) return setNote({ ok: false, text: `${e.title} waits for: ${kc.waitsFor.join(", ")}.` });
     if (kc?.kind === 'login' && !kc.signedIn) {
       const r = await api.loginAgain(name);
       try {

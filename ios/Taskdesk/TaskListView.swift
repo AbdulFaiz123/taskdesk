@@ -204,7 +204,14 @@ struct TaskListView: View {
                 .environment(\.browserBeside, { url in beside = Beside(url: url, fromTask: true) })
                 .transition(.move(edge: .trailing))
         } else {
-            decorated(List(selection: $selected) { rows })
+            decorated(ScrollViewReader { proxy in
+                List(selection: $selected) { rows }
+                    // Simulator shots: `-demoScrollBots 1` scrolls to the Bots section once it is there.
+                    .onChange(of: store.bots.count) { _, n in
+                        guard n > 0, UserDefaults.standard.bool(forKey: "demoScrollBots") else { return }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { proxy.scrollTo("bots", anchor: .top) }
+                    }
+            })
                 .environment(\.browserBeside, split ? { url in beside = Beside(url: url, fromTask: false) } : nil)
                 .transition(.move(edge: .leading))
         }
@@ -304,6 +311,26 @@ struct TaskListView: View {
             Section { ForEach(working) { t in row(t) } } header: { listHead("Working", working.count) }
         } else if !needs.isEmpty {
             Section { ForEach(needs) { t in row(t) } } header: { listHead("Needs you", needs.count) }
+        }
+        botRows
+    }
+
+    /// Bots (docs/bots.md): below Needs you and Working, each with its face, status line and company spend.
+    /// A Bot that needs the person is also in Needs you, like every task. Tap opens its chat.
+    @ViewBuilder private var botRows: some View {
+        let bots = store.me?.caps?.bots == true ? store.bots : []
+        if !bots.isEmpty {
+            Section {
+                ForEach(bots) { b in
+                    Group {
+                        // The Personal Assistant lives in WhatsApp: its row only shows how it is doing.
+                        if b.isAssistant { BotRow(b: b) } else if split { BotRow(b: b).tag(b.id) } else { NavigationLink(value: b.id) { BotRow(b: b) } }
+                    }
+                    .listRowBackground(rowCard(b.id))
+                    .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 14))
+                }
+            } header: { listHead("Bots", bots.count) }
+            .id("bots")
         }
     }
 
@@ -878,5 +905,26 @@ struct SafariView: UIViewControllerRepresentable {
 struct MinimizeTabBarOnScroll: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26, *) { content.tabBarMinimizeBehavior(.onScrollDown) } else { content }
+    }
+}
+
+/// One Bot in the list: face, name, status line (its metric, else its state), the state dot and the spend.
+struct BotRow: View {
+    let b: BotStats
+    private var dot: Color { b.stuck != nil ? Palette.danger : b.needsYou ? Palette.info : b.working ? Palette.live : Palette.inkFaint }
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text(b.bot.face).font(.title2).frame(width: 30)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Circle().fill(dot).frame(width: 7, height: 7)
+                    Text(b.bot.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                }
+                Text(b.isAssistant && b.stuck != nil ? b.stateText : b.bot.metric?.text ?? b.stateText).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(1)
+                Text(b.isAssistant ? "In WhatsApp" : "\(b.levelText) · \(b.spendText)").font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
     }
 }

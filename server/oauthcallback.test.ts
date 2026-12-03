@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { callbackUrl, finishCallback } from './oauthcallback.ts';
+import { callbackUrl, finishCallback, rememberSignin, takeSignin } from './oauthcallback.ts';
 
 test('only http://localhost callbacks on a free port are opened', () => {
   assert.ok('url' in callbackUrl('http://localhost:54123/callback?code=abc&state=x'));
@@ -65,4 +65,22 @@ test('gateway sign-in: the redirect and the callback address the kit gets', asyn
   assert.equal(gatewayCallback('td.example.com', '/oauth/cb/alice', '?code=abc&state=x'), null);
   assert.equal(gatewayCallback('td.example.com', '/oauth/cb/alice/notion/extra', '?code=abc&state=x'), null);
   assert.equal(gatewayCallback('td.example.com', '/oauth/cb/%E0%A4%A/notion', '?code=abc&state=x'), null);
+});
+
+test('takeSignin: only the answer to a sign-in started for that person and connector, once, within 15 min', () => {
+  const t0 = 1_000_000;
+  rememberSignin('https://provider.example.com/authorize?client_id=x&state=s1', 'alice', 'notion', t0);
+  const cb = 'https://td.example.com/oauth/cb/alice/notion?code=abc&state=s1';
+  assert.equal(takeSignin('https://td.example.com/oauth/cb/bob/notion?code=abc&state=s1', 'bob', 'notion', t0), false);
+  // A wrong guess used up the state: the person starts again.
+  rememberSignin('https://provider.example.com/authorize?state=s2', 'alice', 'notion', t0);
+  assert.equal(takeSignin('https://td.example.com/oauth/cb/alice/linear?code=abc&state=s2', 'alice', 'linear', t0), false);
+  rememberSignin('https://provider.example.com/authorize?state=s3', 'alice', 'notion', t0);
+  assert.equal(takeSignin(cb.replace('s1', 's3'), 'alice', 'notion', t0 + 60_000), true);
+  assert.equal(takeSignin(cb.replace('s1', 's3'), 'alice', 'notion', t0 + 60_000), false);
+  rememberSignin('https://provider.example.com/authorize?state=s4', 'alice', 'notion', t0);
+  assert.equal(takeSignin(cb.replace('s1', 's4'), 'alice', 'notion', t0 + 16 * 60_000), false);
+  assert.equal(takeSignin('https://td.example.com/oauth/cb/alice/notion?code=abc', 'alice', 'notion', t0), false);
+  rememberSignin('https://provider.example.com/authorize', 'alice', 'notion', t0);
+  assert.equal(takeSignin('https://td.example.com/oauth/cb/alice/notion?code=abc&state=', 'alice', 'notion', t0), false);
 });

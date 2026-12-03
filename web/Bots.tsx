@@ -56,21 +56,45 @@ function Mark({ b }: { b: BotStats }) {
 }
 
 /** The sidebar section: "Bots" (opens All Bots), + (Hire), then one compact row per Bot. */
-export function BotsSide({ bots, selected, board, onBoard, onOpen, onHire }: { bots: BotStats[]; selected: string | null; board: boolean; onBoard: () => void; onOpen: (id: string) => void; onHire: () => void }) {
+export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, onAssistant }: { bots: BotStats[]; selected: string | null; board: boolean; onBoard: () => void; onOpen: (id: string) => void; onHire: () => void; onAssistant: () => void }) {
+  // The personal assistant (the WhatsApp chat) has its own row at the end; it lives in WhatsApp, not in a chat here.
+  const bots = all.filter((b) => !b.channel);
+  const pa = all.find((b) => b.channel === "whatsapp");
   const need = bots.filter((b) => b.needsYou || b.stuck).length;
+  // Folded or open like the to-dos, remembered on this device (open at first).
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem("bots:open") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const fold = () => {
+    setOpen(!open);
+    try {
+      localStorage.setItem("bots:open", open ? "0" : "1");
+    } catch {
+      /* private mode: this session only */
+    }
+  };
   return (
-    <div className="bots-side" data-testid="bots-side">
+    <div className={`bots-side${open ? "" : " folded"}`} data-testid="bots-side">
       <div className={`side-item bots-head ${board ? "sel" : ""}`}>
         <button type="button" className="bots-head-btn" onClick={onBoard} data-tip="All Bots · G B">
           <I.orchestrator />
           <span>Bots</span>
           {need > 0 ? <span className="count strong" title="Bots that need you">{need}</span> : bots.length > 0 && <span className="count">{bots.length}</span>}
         </button>
+        <button type="button" className="bots-fold" onClick={fold} aria-expanded={open} aria-label={open ? "Fold Bots" : "Show Bots"} data-tip={open ? "Fold" : "Show"}>
+          <span className={`chev${open ? " down" : ""}`}>
+            <I.chevron />
+          </span>
+        </button>
         <button type="button" className="bots-hire" onClick={onHire} data-tip="Hire a Bot · ⇧N" aria-label="Hire a Bot">
           <I.plus />
         </button>
       </div>
-      {bots.map((b) => (
+      {open && bots.map((b) => (
         <button type="button" key={b.id} className={`bot-row ${b.id === selected && !board ? "sel" : ""}`} onClick={() => onOpen(b.id)}>
           <span className="bot-face">{b.bot.face}</span>
           <span className="bot-row-text">
@@ -83,12 +107,77 @@ export function BotsSide({ bots, selected, board, onBoard, onOpen, onHire }: { b
           </span>
         </button>
       ))}
+      {open && pa && (
+        <button type="button" className="bot-row assistant" onClick={onAssistant} data-tip="Personal Assistant: you talk to it in WhatsApp · ⇧H">
+          <span className="bot-face">{pa.bot.face}</span>
+          <span className="bot-row-text">
+            <span className="bot-row-name">
+              <span>{pa.bot.name}</span>
+              <Mark b={pa} />
+            </span>
+            <span className={`bot-row-line ${pa.stuck ? "bad" : ""}`}>{pa.stuck ? pa.stuck.why : `WhatsApp · ${pa.bot.metric?.text ?? ""}`}</span>
+          </span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** The personal assistant on All Bots: what it did this week and its routines. Read only: it is run from WhatsApp,
+ *  its settings are WhatsApp's (⇧H). */
+function AssistantCard({ b, now, onOpen }: { b: BotStats; now: number; onOpen: () => void }) {
+  const wa = b.wa;
+  return (
+    <div role="button" tabIndex={0} className="bot-card assistant" onClick={onOpen} onKeyDown={(e) => e.key === "Enter" && onOpen()} data-tip="WhatsApp settings · ⇧H">
+      <span className="bot-card-top">
+        <span className="bot-face big">{b.bot.face}</span>
+        <span className="bot-card-title">
+          <b>{b.bot.name}</b>
+          <span className="bot-sub">
+            In WhatsApp{wa?.number ? ` · ${wa.number}` : ""} · {wa?.linked ? (wa.state === "connected" ? "connected" : wa.state) : "not linked"}
+          </span>
+        </span>
+        {b.stuck ? <span className="bot-pill bad">Not linked</span> : b.working ? <span className="bot-pill live">Working</span> : null}
+      </span>
+      <span className="bot-job">{b.bot.job}</span>
+      {wa && (
+        <span className="pa-stats">
+          <span>
+            <small>Messages · this week</small>
+            <b>{wa.fromYou + wa.fromAssistant}</b> <small>{wa.fromYou} from you · {wa.fromAssistant} from it</small>
+          </span>
+          <span>
+            <small>Last message</small>
+            <b>{wa.lastAt ? ago(wa.lastAt, now) : "none yet"}</b>
+          </span>
+          <span>
+            <small>Who can write</small>
+            <b>{wa.allowed}</b> <small>number{wa.allowed === 1 ? "" : "s"}{wa.guests ? ` · ${wa.guests} on your line` : ""}</small>
+          </span>
+          <span>
+            <small>Claude use · this week</small>
+            <b>{money(b.aiCost)}</b>
+          </span>
+        </span>
+      )}
+      {wa && wa.routines.length > 0 && (
+        <span className="pa-routines">
+          {wa.routines.map((r, i) => (
+            <span key={i} className={r.paused ? "paused" : ""}>
+              <span>{r.what || r.cron}</span>
+              <small>{r.paused ? "paused" : r.nextRunAt ? whenText(r.nextRunAt, now) : r.cron}</small>
+            </span>
+          ))}
+        </span>
+      )}
     </div>
   );
 }
 
 /** All Bots: one card per Bot; with none yet, the templates to start from. */
-export function BotsBoard({ bots, now, onOpen, onHire, onSettings }: { bots: BotStats[]; now: number; onOpen: (id: string) => void; onHire: (t?: BotTemplate) => void; onSettings: (id: string) => void }) {
+export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssistant }: { bots: BotStats[]; now: number; onOpen: (id: string) => void; onHire: (t?: BotTemplate) => void; onSettings: (id: string) => void; onAssistant: () => void }) {
+  const bots = all.filter((b) => !b.channel);
+  const pa = all.find((b) => b.channel === "whatsapp");
   const spent = bots.reduce((n, b) => n + b.spent, 0);
   const budget = bots.reduce((n, b) => n + b.budget, 0);
   const shipped = bots.reduce((n, b) => n + b.shipped, 0);
@@ -105,6 +194,11 @@ export function BotsBoard({ bots, now, onOpen, onHire, onSettings }: { bots: Bot
           <I.plus /> Hire a Bot <kbd>⇧N</kbd>
         </button>
       </header>
+      {pa && (
+        <div className="pa-wrap">
+          <AssistantCard b={pa} now={now} onOpen={onAssistant} />
+        </div>
+      )}
       {bots.length === 0 ? (
         <>
           <p className="bots-intro">

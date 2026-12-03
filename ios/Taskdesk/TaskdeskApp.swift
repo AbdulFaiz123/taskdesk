@@ -8,6 +8,7 @@ struct TaskdeskApp: App {
     @State private var offer: Pairing?
 
     init() {
+        KeychainNames.migrate()  // before anything reads a key: older builds named the items differently
         #if DEBUG
         // Simulator walkthroughs: `-demoPair taskdesk://pair?…` pairs without the alert (debug builds only).
         if let s = UserDefaults.standard.string(forKey: "demoPair"), let url = URL(string: s), let p = Pairing.from(url: url) { p.save() }

@@ -39,3 +39,14 @@ test('the phone may set its own Working chip, no other setting', () => {
   assert.equal(ok('POST', '/api/settings'), false);
   assert.equal(ok('POST', '/api/settings/other'), false);
 });
+
+test('the phone reads the Bots list, nothing more of the Bots API', () => {
+  assert.equal(ok('GET', '/api/bots'), true);
+  assert.equal(ok('POST', '/api/bots'), false);
+  assert.equal(ok('GET', '/api/bots/x'), false);
+});
+
+test('the phone manages a Bot: settings, End Bot, rename, its routines', () => {
+  for (const a of ['bot', 'rename', 'pause-job', 'resume-job', 'run-job']) assert.equal(ok('POST', `/api/tasks/t1/${a}`), true, a);
+  for (const a of ['unschedule', 'delete', 'command', 'terminal']) assert.equal(ok('POST', `/api/tasks/t1/${a}`), false, a);
+});

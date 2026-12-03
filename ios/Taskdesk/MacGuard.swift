@@ -7,7 +7,7 @@ import Security
 /// trusts its public key and runs nothing for the Taskdesk server without a grant signed by it. Signing needs Face ID
 /// (or the passcode); the private key never leaves the Secure Enclave.
 enum MacGuardKey {
-    private static let service = "ai.linedesk.taskdesk.macguard"
+    private static let service = KeychainNames.macGuard
     private static let account = "secure-enclave-key"
 
     enum Failure: LocalizedError {
@@ -22,11 +22,7 @@ enum MacGuardKey {
     }
 
     /// The key's blob (only this iPhone's Secure Enclave can use it), from the Keychain.
-    private static func blob() -> Data? {
-        var out: CFTypeRef?
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account, kSecReturnData as String: true]
-        return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
-    }
+    private static func blob() -> Data? { KeychainNames.data(service, account: account) }
 
     /// The public key if there is one already (nil: never made), without making one.
     static func existingPublicKey() -> String? {
@@ -42,7 +38,7 @@ enum MacGuardKey {
         guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .userPresence], &err) else { throw Failure.keychain(-1) }
         let k = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access)
         let add: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account, kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly, kSecValueData as String: k.dataRepresentation]
-        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account] as CFDictionary)
+        KeychainNames.delete(service, account: account)
         let s = SecItemAdd(add as CFDictionary, nil)
         guard s == errSecSuccess else { throw Failure.keychain(s) }
         return k.publicKey.x963Representation.base64EncodedString()

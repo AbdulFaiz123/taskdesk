@@ -508,6 +508,12 @@ describe('service: multiplayer', () => {
     const r = await req({ socketPath: svc.sock }, 'GET', '/oauth/cb/x?code=1', { 'x-forwarded-host': 'localhost', 'Tailscale-User-Login': 'ann@example.com' });
     assert.equal(r.status, 403);
     assert.match(r.body, /not yours or has expired/);
+    // From this machine (the server browser): a sign-in Taskdesk never started stays refused, with or without a login.
+    for (const login of [{}, { 'Tailscale-User-Login': 'ann@example.com' }] as Record<string, string>[]) {
+      const l = await req({ socketPath: svc.sock }, 'GET', '/oauth/cb/bob/notion?code=1&state=never', { 'x-forwarded-host': 'localhost', ...login });
+      assert.equal(l.status, 403);
+      assert.match(l.body, /not yours or has expired/);
+    }
   });
 
   test('/mcp: 127.0.0.1 with the task token only', async () => {

@@ -16,18 +16,23 @@
 #   HTTPS on the tailnet (tailscale serve); TASKDESK_OTA_URL is its address (e.g. https://myserver.<tailnet>.ts.net/ota/alice).
 #   The iPhone needs only Tailscale, not this Mac's Wi-Fi; it must be in the app's provisioning profile (one cable
 #   install registers it). The pairing stays.
+# TASKDESK_PUSH: auto (default) tries a build with push notifications first and builds without when the team cannot
+#   sign them (a free Apple ID); off builds without push at once. Push also needs an APNs key on the Taskdesk side
+#   (scripts/push-key.sh) and TASKDESK_APNS_TOPIC=<your bundle id> there. docs/iphone.md has the whole guide.
 # These can also go into ~/.taskdesk/mobile.env (KEY=value lines), so every run uses them; the environment wins.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CONF="${TASKDESK_DATA:-$HOME/.taskdesk}/mobile.env"
 if [ -r "$CONF" ]; then
   while IFS='=' read -r KEY VALUE; do
-    case "$KEY" in TASKDESK_TEAM|TASKDESK_BUNDLE_ID|TASKDESK_PAIR|TASKDESK_DEVICE|TASKDESK_OTA|TASKDESK_OTA_URL) ;; *) continue ;; esac
+    case "$KEY" in TASKDESK_TEAM|TASKDESK_BUNDLE_ID|TASKDESK_PAIR|TASKDESK_DEVICE|TASKDESK_OTA|TASKDESK_OTA_URL|TASKDESK_PUSH) ;; *) continue ;; esac
     [ -n "${!KEY:-}" ] || export "$KEY=$VALUE"
   done < <(sed -e 's/^[[:space:]]*export[[:space:]]*//' -e 's/^[[:space:]]*//' "$CONF" | grep -E '^[A-Z_]+=' | sed -E "s/=[\"']?([^\"']*)[\"']?[[:space:]]*$/=\1/")
 fi
 export TASKDESK_BUNDLE_ID="${TASKDESK_BUNDLE_ID:-dev.taskdesk.mobile}"
 PAIR="${TASKDESK_PAIR:-local}"
+PUSH="${TASKDESK_PUSH:-auto}"
+case "$PUSH" in auto|off) ;; *) echo "TASKDESK_PUSH must be auto or off." >&2; exit 1 ;; esac
 OTA="${TASKDESK_OTA:-}"
 OTA_URL="${TASKDESK_OTA_URL:-}"; OTA_URL="${OTA_URL%/}"
 if [ -n "$OTA" ]; then
@@ -137,8 +142,14 @@ sign_with_local_profile() {
   DEVICES="$covered"
   [ -n "$DEVICES" ] || { echo "That profile covers none of the paired iPhones and iPads." >&2; return 1; }
 }
-if build Taskdesk/Taskdesk.entitlements; then :
-elif echo "Signing with push notifications failed (a free Apple team cannot use push). Building without notifications…" >&2 && build ""; then :
+WITH_PUSH=0
+if [ "$PUSH" = auto ] && build Taskdesk/Taskdesk.entitlements; then WITH_PUSH=1
+else
+  if [ "$PUSH" = off ]; then echo "Building without push notifications (TASKDESK_PUSH=off)…" >&2
+  else echo "Signing with push notifications failed (a free Apple team cannot use push). Building without notifications…" >&2; fi
+  build "" || true
+fi
+if [ -d "$APP" ]; then :
 elif grep -qE "No Accounts|No profiles for|No signing certificate|requires a provisioning profile|Provisioning profile .* doesn't" "$LOG"; then
   echo "Xcode could not sign the app:" >&2; build_errors >&2
   echo "Trying a provisioning profile that is already on this Mac…" >&2
@@ -146,6 +157,8 @@ elif grep -qE "No Accounts|No profiles for|No signing certificate|requires a pro
 else
   echo "The build failed, nothing was installed:" >&2; build_errors >&2; exit 1
 fi
+if [ "$WITH_PUSH" = 1 ]; then echo "Built with push notifications (the Taskdesk side needs an APNs key: scripts/push-key.sh)."
+else echo "Built without push notifications: the app works, open it to see what needs you (docs/iphone.md, \"Push\")."; fi
 # Over the air: an .ipa of the signed app, a manifest and an install page, copied to the server with scp.
 ota() {
   local plist="$APP/Info.plist" id version build dir="$WORK/ota"

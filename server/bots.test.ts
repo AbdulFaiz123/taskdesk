@@ -11,7 +11,7 @@ fs.mkdirSync(process.env.TASKDESK_DATA, { recursive: true });
 
 const bots = await import('./bots.ts');
 const store = await import('./store.ts');
-const { tick, botSpent } = await import('./runner.ts');
+const { tick, botSpent, runJobNow } = await import('./runner.ts');
 
 test('botFrom: name and job needed for a new Bot; defaults; a change keeps the rest', () => {
   assert.deepEqual(bots.botFrom({ job: 'x' }, null, 'abcdef12'), { error: 'Give the Bot a name.' });
@@ -137,4 +137,45 @@ test('botsOn: off by default, on for everyone, or only the people named', () => 
   assert.equal(bots.botsOn('alice', 'alice, carol'), true);
   assert.equal(bots.botsOn('bob', 'alice,carol'), false);
   assert.equal(bots.botsOn(null, 'alice'), false);
+});
+
+test('assistantStats: the WhatsApp chat as a read-only Bot (messages this week, routines, link state)', () => {
+  const now = new Date(2026, 11, 3, 12).getTime();
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet' });
+  store.updateTask(t.id, { channel: 'whatsapp', workflow: { jobs: [{ id: 'w1', cron: '30 7 * * *', prompt: 'Morning summary\nmore', nextRunAt: now + 3600_000 }, { id: 'w2', cron: '0 9 * * 1', prompt: 'x', nextRunAt: now + 1, paused: now }] } });
+  const chat = [
+    { at: now - 10 * 86_400_000, from: 'person' as const },
+    { at: now - 3600_000, from: 'person' as const },
+    { at: now - 1800_000, from: 'agent' as const },
+    { at: now - 60_000, from: 'agent' as const },
+  ];
+  const s = bots.assistantStats(store.getTask(t.id)!, chat, { linked: true, state: 'connected', number: '+49 ••• 12', allowed: 2, guests: 1 }, 1.5, now);
+  assert.equal(s.channel, 'whatsapp');
+  assert.equal(s.bot.name, 'Personal Assistant');
+  assert.equal(s.wa?.fromYou, 1);
+  assert.equal(s.wa?.fromAssistant, 2);
+  assert.equal(s.wa?.lastAt, now - 60_000);
+  assert.deepEqual(s.wa?.routines.map((r) => [r.what, r.paused]), [['Morning summary', false], ['x', true]]);
+  assert.equal(s.nextWake, now + 3600_000, 'a paused routine does not count');
+  assert.equal(s.needsYou, false, 'its cards are answered in WhatsApp');
+  assert.equal(s.stuck, null);
+  assert.match(s.bot.metric?.text ?? '', /3 messages this week · 2 routines/);
+  const off = bots.assistantStats(store.getTask(t.id)!, [], { linked: false, state: 'off', number: null, allowed: 0, guests: 0 }, 0, now);
+  assert.equal(off.stuck?.why, 'WhatsApp is not linked');
+});
+
+test('runJobNow: Run now wakes a Bot at once, skips the gate, keeps the schedule; refuses a busy one', () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet' });
+  const b = bots.botFrom({ name: 'Now', job: 'j' }, null, t.id);
+  if ('error' in b) throw new Error(b.error);
+  const next = Date.now() + 3_600_000;
+  store.updateTask(t.id, { status: 'input', pending: 'done', bot: b, workflow: { jobs: [{ id: 'r1', cron: '0 9 * * *', prompt: 'x', nextRunAt: next, gate: 'exit 1', fresh: true }] } });
+  assert.equal(runJobNow(t.id, 'nope'), 'No such scheduled run.');
+  assert.equal(runJobNow(t.id, 'r1'), null);
+  const after = store.getTask(t.id)!;
+  assert.ok(after.freshRun, 'it woke up although its gate would skip');
+  assert.match(after.freshRun?.input ?? '', /Run now/);
+  assert.equal(after.workflow?.jobs[0].nextRunAt, next, 'the schedule stays');
+  store.updateTask(t.id, { busy: true });
+  assert.match(runJobNow(t.id, 'r1') ?? '', /busy/);
 });

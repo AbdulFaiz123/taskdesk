@@ -8,6 +8,7 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT=
 # SHOTS_ONLY=remind for only the Remind me shots.
 # SHOTS_ONLY=dark for only the dark mode shots.
 # SHOTS_ONLY=approval for only the approval popup shots.
+# SHOTS_ONLY=bots for the Bots section and a Bot's tiles.
 # SHOTS_ONLY=workingchip for the list with Working as its own chip (the person's setting `workingChip`).
 mkdir -p "$OUT" "$DATA/events"
 [ "${SHOTS_ONLY:-}" = workingchip ] && echo '{"workingChip":true}' > "$DATA/settings.json"
@@ -39,7 +40,15 @@ cat > "$DATA/tasks.json" <<JSON
  {"id":"demo-done","title":"Clean up the demo data","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"done","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 2000)),"queue":[],"lastMode":"wait"},
  {"id":"demo-answered","title":"Release v0.3.2","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"reply","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 9990)),"queue":[],"lastMode":"continue"},
  {"id":"demo-approval","title":"Release Acme API v0.2.7","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"ask","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 200)),"queue":[],"lastMode":"wait"},
- {"id":"demo-reply","title":"Staging certificate","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"reply","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 9995)),"queue":[],"lastMode":"continue"}]
+ {"id":"demo-reply","title":"Staging certificate","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"reply","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 9995)),"queue":[],"lastMode":"continue"},
+ {"id":"demo-bot","title":"📈 Outbound Manager","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":null,"sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 9600)),"queue":[],"lastMode":"continue","workflow":{"jobs":[{"id":"b1","cron":"0 8,13,18 * * 1-5","prompt":"Daily routine.","nextRunAt":$((NOW + 5400000)),"fresh":true}]},"bot":{"name":"Outbound Manager","face":"📈","job":"Run our outbound: find the right customers, keep the sending healthy and book meetings.","budget":150,"level":1,"dir":"/tmp","since":$NOW,"metric":{"text":"warm-up day 9/21 · ICP v2 ready","at":$NOW},"spends":[{"at":$NOW,"usd":36,"what":"3 domains, Example Registrar"}]}},
+ {"id":"demo-bot-ask","title":"🧭 OSS Manager","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"ask","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 300)),"queue":[],"lastMode":"wait","workflow":{"jobs":[{"id":"b2","cron":"0 */4 * * *","prompt":"Watch routine.","nextRunAt":$((NOW + 7200000)),"fresh":true}]},"bot":{"name":"OSS Manager","face":"🧭","job":"Keep the open-source repo healthy: issues, PRs, forks, releases.","budget":0,"level":1,"dir":"/tmp","since":$NOW,"metric":{"text":"3 PRs reviewed · 2 forks welcomed","at":$NOW}}}]
+JSON
+cat > "$DATA/events/demo-bot.jsonl" <<JSON
+{"id":"bt1","at":$((NOW - 60000)),"kind":"assistant","text":"Wake-up done: warm-up day 9 of 21, inbox placement 96 %. ICP v2 is in icp.md."}
+JSON
+cat > "$DATA/events/demo-bot-ask.jsonl" <<JSON
+{"id":"bq1","at":$NOW,"kind":"ask","question":"Add a GOVERNANCE.md to the repo?","context":"Two contributors asked who decides on merges.","options":[{"label":"Yes, draft it"},{"label":"Not now"}],"links":[],"commands":[]}
 JSON
 cat > "$DATA/events/demo-ask.jsonl" <<JSON
 {"id":"e1","at":$((NOW - 60000)),"kind":"user","by":"person","text":"Set up forwarding for the Claude account mails."}
@@ -177,7 +186,7 @@ cat > "$DATA/events/demo-archived-todo.jsonl" <<JSON
 {"id":"a2","at":$((NOW - 100000)),"kind":"done","summary":"Downloaded the invoice.","links":[],"todos":[{"text":"Forward the invoice to accounting","done":false}],"nextSteps":[]}
 JSON
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-TASKDESK_MODE=server TASKDESK_DATA="$DATA" TASKDESK_PORT=5290 TASKDESK_MOBILE_PORT=$PORT TASKDESK_MOBILE_HOST=$IP \
+TASKDESK_MODE=server TASKDESK_BOTS=on TASKDESK_DATA="$DATA" TASKDESK_PORT=5290 TASKDESK_MOBILE_PORT=$PORT TASKDESK_MOBILE_HOST=$IP \
   TASKDESK_ACCOUNT_USAGE=off TASKDESK_BROWSER_BIN="$CHROME" node "$ROOT/server/index.ts" > "$OUT/server.log" 2>&1 &
 for _ in $(seq 1 60); do grep -q "Chrome .* up\|did not start" "$OUT/server.log" 2>/dev/null && break; sleep 1; done
 cat "$OUT/server.log"
@@ -299,6 +308,13 @@ dark_shots() { # the main screens in dark mode (contrast: nothing light on light
   xcrun simctl ui "$DEV" appearance light
 }
 if [ "${SHOTS_ONLY:-}" = dark ]; then dark_shots; kill %1 2>/dev/null || true; exit 0; fi
+# SHOTS_ONLY=bots: the Bots section of the list and a Bot's stat tiles.
+bot_shots() {
+  shot 80-bots-list 10 -demoScrollBots 1
+  shot 81-bot-tiles 10 -demoOpen demo-bot
+  shot 82-bot-sheet 12 -demoOpen demo-bot -demoBotSheet 1
+}
+if [ "${SHOTS_ONLY:-}" = bots ]; then bot_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = workingchip ]; then
   shot 50-chips-needs-you 8
   shot 51-chips-working 8 -demoSection working
@@ -354,6 +370,7 @@ shot 26-side-chat 8 -demoOpen demo-side
 cards_shots
 approval_shots
 dark_shots
+bot_shots
 shot 12-text-ask-sent 12 -demoOpen demo-text -demoDraft "Acme Support" -demoSend 1
 ev demo-text | node -e '
 const ev = JSON.parse(require("fs").readFileSync(0, "utf8"));

@@ -25,6 +25,9 @@ final class Push: NSObject, ObservableObject {
     /// nil until the server answered; false: Taskdesk has no Apple push key (TASKDESK_APNS_*).
     @Published private(set) var serverReady: Bool?
     @Published private(set) var problem: String?
+    /// This build was signed without the push entitlement (a free Apple team, or `TASKDESK_PUSH=off` in
+    /// scripts/mobile-install.sh): no notifications, everything else works. Open the app to see what needs you.
+    @Published private(set) var buildHasNoPush = false
     private var token: String?
     private var sentFor: String?
     /// This iPhone's own switch (Settings › Notifications): off, Taskdesk sends it nothing (server/push.ts `muted`).
@@ -53,7 +56,16 @@ final class Push: NSObject, ObservableObject {
         Task { await send() }
     }
 
-    func didFail(_ error: Error) { problem = error.localizedDescription }
+    func didFail(_ error: Error) {
+        // iOS says so with "no valid 'aps-environment' entitlement" (NSCocoaErrorDomain 3000).
+        let e = error as NSError
+        if (e.domain == NSCocoaErrorDomain && e.code == 3000) || e.localizedDescription.contains("aps-environment") {
+            buildHasNoPush = true
+            problem = nil
+        } else {
+            problem = error.localizedDescription
+        }
+    }
 
     /// Tells the paired Taskdesk this device's token (again after a new pairing).
     func send(force: Bool = false) async {

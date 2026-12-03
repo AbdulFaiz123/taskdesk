@@ -172,9 +172,12 @@ test('watchTabs: a window.open popup in a real Chrome reports its opener', { ski
     assert.ok(popup, JSON.stringify(opened));
     assert.equal(openerTask(popup![0], (x) => (x === popup![0] ? studio : undefined), (x) => (x === studio ? 't1' : undefined)), 't1');
   } finally {
-    const gone = new Promise((res) => proc.once('exit', res));
-    proc.kill('SIGKILL');
-    await gone;
+    // Chrome may have died already (then 'exit' never fires again, and awaiting it left the test pending).
+    if (proc.exitCode === null && proc.signalCode === null) {
+      const gone = new Promise((res) => proc.once('exit', res));
+      proc.kill('SIGKILL');
+      await gone;
+    }
     try {
       fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
     } catch {

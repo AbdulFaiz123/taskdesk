@@ -389,7 +389,16 @@ test('live view: in the phone layout a zoomed-out desktop page gets taps where t
   const { sessionId } = await probe.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: targetInfos.find((x) => x.url === url)!.targetId, flatten: true });
   const ev = async (e: string) => (await probe.cdp.call<{ result: { value: any } }>('Runtime.evaluate', { expression: e, returnByValue: true }, sessionId)).result.value;
   // The phone layout reaches the page a moment after the first frame: wait until it shows zoomed out.
-  assert.ok(await until(async () => (await ev('visualViewport.scale')) < 0.5), `page is zoomed out (${await ev('visualViewport.scale')})`);
+  // It zooms out in steps (a first fit, then the page's full width): wait until the scale holds for a moment.
+  let seen = 1;
+  const settled = async () => {
+    const now = await ev('visualViewport.scale');
+    const same = now < 0.5 && Math.abs(now - seen) < 0.001;
+    seen = now;
+    if (!same) await new Promise((r) => setTimeout(r, 300));
+    return same;
+  };
+  assert.ok(await until(settled), `page is zoomed out (${await ev('visualViewport.scale')})`);
   const scale = await ev('visualViewport.scale');
   const vw = await ev('visualViewport.width');
   const vh = await ev('visualViewport.height');

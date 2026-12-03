@@ -426,7 +426,7 @@ enum VaultKeychain {
         }
     }
 
-    private static let service = "ai.linedesk.taskdesk.vault"
+    private static let service = KeychainNames.vault
     private static func key(_ a: VaultAccount) -> String { "\(a.provider):\(a.email)" }
 
     static func save(_ token: String, for a: VaultAccount) throws {
@@ -449,15 +449,19 @@ enum VaultKeychain {
         ctx.localizedReason = reason
         return try await withCheckedThrowingContinuation { cont in
             DispatchQueue.global(qos: .userInitiated).async {
-                let q: [String: Any] = [
-                    kSecClass as String: kSecClassGenericPassword,
-                    kSecAttrService as String: service,
-                    kSecAttrAccount as String: key(a),
-                    kSecReturnData as String: true,
-                    kSecUseAuthenticationContext as String: ctx,
-                ]
+                // The current name first, then the old one (KeychainNames): one Face ID, the same context for both.
                 var out: CFTypeRef?
-                let s = SecItemCopyMatching(q as CFDictionary, &out)
+                var s = errSecItemNotFound
+                for name in KeychainNames.names(service) where s == errSecItemNotFound {
+                    let q: [String: Any] = [
+                        kSecClass as String: kSecClassGenericPassword,
+                        kSecAttrService as String: name,
+                        kSecAttrAccount as String: key(a),
+                        kSecReturnData as String: true,
+                        kSecUseAuthenticationContext as String: ctx,
+                    ]
+                    s = SecItemCopyMatching(q as CFDictionary, &out)
+                }
                 switch s {
                 case errSecSuccess:
                     if let d = out as? Data, let t = String(data: d, encoding: .utf8) { cont.resume(returning: t) } else { cont.resume(throwing: Failure.missing) }
@@ -473,17 +477,19 @@ enum VaultKeychain {
     static func has(_ a: VaultAccount) -> Bool {
         let ctx = LAContext()
         ctx.interactionNotAllowed = true
-        let q: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: key(a),
-            kSecUseAuthenticationContext as String: ctx,
-        ]
-        let s = SecItemCopyMatching(q as CFDictionary, nil)
-        return s == errSecSuccess || s == errSecInteractionNotAllowed
+        return KeychainNames.names(service).contains { name in
+            let q: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: name,
+                kSecAttrAccount as String: key(a),
+                kSecUseAuthenticationContext as String: ctx,
+            ]
+            let s = SecItemCopyMatching(q as CFDictionary, nil)
+            return s == errSecSuccess || s == errSecInteractionNotAllowed
+        }
     }
 
     static func delete(_ a: VaultAccount) {
-        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: key(a)] as CFDictionary)
+        KeychainNames.delete(service, account: key(a))
     }
 }

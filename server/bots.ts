@@ -146,7 +146,64 @@ export type BotStats = {
   stuck: { why: string; since: number } | null;
   working: boolean;
   status: Task['status'];
+  /** Set on the personal assistant: the WhatsApp chat task (whatsapp.ts), shown like a Bot but run from WhatsApp. */
+  channel?: 'whatsapp';
+  wa?: AssistantInfo;
 };
+
+/** What the Bots views show of the personal assistant (the WhatsApp chat). */
+export type AssistantInfo = {
+  linked: boolean;
+  state: string;
+  /** The linked number, masked. */
+  number: string | null;
+  /** Numbers that may write to it, and other people of the server on the same line. */
+  allowed: number;
+  guests: number;
+  /** Messages this week (from 04:00 on Monday, local time). */
+  fromYou: number;
+  fromAssistant: number;
+  lastAt: number | null;
+  routines: { cron: string; what: string; nextRunAt: number | null; paused: boolean }[];
+};
+
+/** The personal assistant as a row of GET /api/bots: the shape of a Bot (read only), with `channel` and `wa`. Its
+ *  cards are answered in WhatsApp, so it never counts as needing the person here. */
+export function assistantStats(
+  t: Task,
+  chat: { at: number; from: 'person' | 'agent' }[],
+  wa: { linked: boolean; state: string; number: string | null; allowed: number; guests: number },
+  aiCost: number,
+  now = Date.now(),
+): BotStats {
+  const since = weekStart(now);
+  const week = chat.filter((e) => e.at >= since);
+  const jobs = t.workflow?.jobs ?? [];
+  const routines = jobs.map((j) => ({ cron: j.cron, what: (j.prompt.split('\n')[0] ?? '').replace(/\s+/g, ' ').trim().slice(0, 90), nextRunAt: j.paused ? null : (j.nextRunAt ?? null), paused: !!j.paused }));
+  const next = routines.map((r) => r.nextRunAt).filter((n): n is number => !!n);
+  const fromYou = week.filter((e) => e.from === 'person').length;
+  const fromAssistant = week.length - fromYou;
+  const lastAt = chat.length ? Math.max(...chat.map((e) => e.at)) : null;
+  const job = 'Your personal assistant in WhatsApp: travel and bookings, reminders, mails and the daily summary. You talk to it in WhatsApp; it runs there.';
+  return {
+    id: t.id,
+    title: t.title,
+    bot: { name: 'Personal Assistant', face: '💬', job, budget: 0, level: 1, dir: '', since: t.createdAt, metric: { text: `${fromYou + fromAssistant} messages this week · ${routines.length} routine${routines.length === 1 ? '' : 's'}`, at: now } },
+    spent: 0,
+    budget: 0,
+    budgetState: 'ok',
+    aiCost,
+    shipped: 0,
+    lastWake: lastAt,
+    nextWake: next.length ? Math.min(...next) : null,
+    needsYou: false,
+    stuck: wa.linked ? null : { why: 'WhatsApp is not linked', since: t.updatedAt },
+    working: t.status === 'working',
+    status: t.status,
+    channel: 'whatsapp',
+    wa: { ...wa, fromYou, fromAssistant, lastAt, routines },
+  };
+}
 
 export function statsOf(t: Task, events: ChatEvent[], aiCost: number, now = Date.now()): BotStats {
   const bot = t.bot!;

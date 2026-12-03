@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Person } from './people.ts';
 import { runAs, stopRunAs } from './runas.ts';
+import { rememberSignin } from './oauthcallback.ts';
 
 export type KitPerson = Pick<Person, 'id' | 'linuxUser'>;
 
@@ -189,22 +190,38 @@ export async function gatewayStatus(person: KitPerson): Promise<GatewayStatus> {
   };
 }
 
+/** What a connector waits for: the kit's list, plus the keys the gateway names that are not stored (none when the
+ *  stored keys are unknown, or for a protected connector). */
+export function waitsForOf(listed: string[], status: { keys?: string[]; protected?: string } | undefined, have: Set<string> | null): string[] {
+  if (!have || status?.protected) return listed;
+  return [...listed, ...(status?.keys ?? []).filter((k) => !have.has(k) && !listed.includes(k))];
+}
+
 /** The person's connectors with their state, and for login connectors whether the gateway is signed in. */
 export async function listConnectors(person: KitPerson, withStatus = true): Promise<KitConnector[]> {
-  const [list, status] = await Promise.all([kitJson(person, ['list']), withStatus ? gatewayStatus(person).catch(() => null) : null]);
+  const [list, status, stored] = await Promise.all([
+    kitJson(person, ['list']),
+    withStatus ? gatewayStatus(person).catch(() => null) : null,
+    withStatus ? keyNames(person).catch(() => null) : null,
+  ]);
   const logins = new Map((status?.connectors ?? []).map((c) => [c.name, c]));
+  // The kit's own list does not name a key the gateway still needs (it only knows the gateway key there): the
+  // gateway's key names that are not stored yet are what the connector waits for (the Connect button asks for them).
+  const have = stored ? new Set(stored.names) : null;
   return objects(list, 'connectors')
     .filter((c) => typeof c.name === 'string')
     .map((c) => {
       const s = logins.get(c.name as string);
       const kind = c.kind === 'local' || c.kind === 'key' ? c.kind : 'login';
-      const state = c.state === 'registered' || c.state === 'waiting' ? c.state : 'not registered';
+      const listed = Array.isArray(c.waitsFor) ? c.waitsFor.filter((x): x is string => typeof x === 'string') : [];
+      const waitsFor = waitsForOf(listed, s, have);
+      const state = waitsFor.length || c.state === 'waiting' ? 'waiting' : c.state === 'registered' ? 'registered' : 'not registered';
       return {
         name: c.name as string,
         ...(str(c.type) ? { type: str(c.type) } : {}),
         kind,
         state,
-        waitsFor: Array.isArray(c.waitsFor) ? c.waitsFor.filter((x): x is string => typeof x === 'string') : [],
+        waitsFor,
         ...(str(c.describe) ? { describe: str(c.describe) } : {}),
         ...(str(c.email) ? { email: str(c.email) } : {}),
         // A protected connector is never registered in ~/.claude.json (its sign-in lives on the iPhone): not "Not set up".
@@ -296,6 +313,7 @@ export async function loginStart(person: KitPerson, name: string, redirect: stri
   const j = (await kitJson(person, ['gateway', 'login', name, '--start', '--redirect', redirect])) as { url?: unknown; expiresAt?: unknown };
   const url = str(j?.url);
   if (!url || !/^https:\/\//.test(url)) throw new KitError('claude-kit did not return a sign-in address.', null);
+  rememberSignin(url, person.id, name);
   return { url, ...(str(j.expiresAt) ? { expiresAt: str(j.expiresAt) } : {}) };
 }
 

@@ -29,6 +29,12 @@ export const HOOKS = {
     about: 'Colima, not Docker Desktop: blocks open -a Docker, docker desktop start, brew services start colima',
     timeout: 10,
   },
+  'cua-background': {
+    events: [['PreToolUse', 'mcp__cua.*']],
+    script: path.join(KIT, 'hooks', 'cua-background.mjs'),
+    about: 'Cua Driver stays in the background: no foreground delivery, desktop-scoped input, bring_to_front or set_window_frame',
+    timeout: 10,
+  },
   'pinned-installs': {
     events: [['PreToolUse', 'Bash']],
     script: path.join(KIT, 'hooks', 'pinned-installs.mjs'),

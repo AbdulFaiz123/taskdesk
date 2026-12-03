@@ -27,6 +27,8 @@ after(() => clearInterval(keep));
 
 const NUMBER = '4242424242424242';
 const CVC = '737';
+/** The code as a value of its own: random base64 (sealed tokens, signatures) can hold "737" by chance. */
+const hasCvc = (s: string) => /(?<![A-Za-z0-9+/])737(?![A-Za-z0-9+/=])/.test(s);
 const TOKEN = `ops_${'C'.repeat(60)}`;
 const VAULT = 'Server Prod (Freigabe)';
 const SLUG = sl.slugOf(VAULT);
@@ -105,7 +107,7 @@ test('card_fill: always asks, one approval = one fill, then it asks again; never
   assert.equal(g.submit, false);
   // The phone sees the card's title and last 4, never more.
   const view = JSON.stringify(sl.phoneView('alice'));
-  assert.ok(view.includes('Company card •••• 4242') && !view.includes(NUMBER) && !view.includes(CVC));
+  assert.ok(view.includes('Company card •••• 4242') && !view.includes(NUMBER) && !hasCvc(view));
   // The Mac's dialog says what it is.
   const a = sl.macAskOf(g);
   assert.equal(a, null, 'no Mac added: only the iPhone');

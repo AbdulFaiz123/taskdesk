@@ -21,6 +21,17 @@ test('desktop-scoped pointer actions are refused', () => {
   assert.match(realPointerUse('click', { x: 1, y: 2, target: { kind: 'desktop', display_id: 'primary' } })!, /desktop/);
 });
 
+test('bring_to_front, set_window_frame and desktop-scoped keys are refused', () => {
+  assert.match(realPointerUse('bring_to_front', { pid: 1 })!, /bring_to_front/);
+  assert.match(realPointerUse('set_window_frame', { pid: 1, window_id: 2, x: 0, y: 0, width: 1, height: 1 })!, /set_window_frame/);
+  assert.match(realPointerUse('hotkey', { keys: ['cmd', 'v'], scope: 'desktop' })!, /app in front/);
+  assert.match(realPointerUse('type_text', { text: 'x', target: { kind: 'desktop' } })!, /desktop/);
+  assert.equal(realPointerUse('hotkey', { keys: ['cmd', 'c'], pid: 1, window_id: 2 }), null);
+  assert.equal(realPointerUse('launch_app', { bundle_id: 'com.apple.calculator' }), null);
+  assert.match(realPointerUse('run_steps', { steps: [{ tool: 'bring_to_front', args: { pid: 1 } }] })!, /run_steps: bring_to_front/);
+  assert.match(realPointerUse('run_script', { script: 'await call("bring_to_front", {pid})' })!, /bring_to_front/);
+});
+
 test('nested steps and scripts are checked', () => {
   assert.match(realPointerUse('run_steps', { steps: [{ tool: 'get_window_state', args: {} }, { tool: 'browser_click', args: { delivery_mode: 'foreground' } }] })!, /run_steps: browser_click/);
   assert.equal(realPointerUse('run_steps', { steps: [{ tool: 'click', args: { element_token: 's00000001:1' } }] }), null);
@@ -31,5 +42,5 @@ test('nested steps and scripts are checked', () => {
 test('the refusal is a tool error that names the person', () => {
   const r = realPointerRefusal('x', 'Sam');
   assert.equal(r.isError, true);
-  assert.match(r.content[0].text, /Sam's real mouse/);
+  assert.match(r.content[0].text, /^Refused by Taskdesk: x would take Sam's real mouse/);
 });

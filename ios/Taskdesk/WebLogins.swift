@@ -10,14 +10,10 @@ import SwiftUI
 /// them after Face ID and hands them over for that one request: Taskdesk fetches the approved site's login(s) with them
 /// and drops the tokens; only those logins stay in its memory for the approval's time.
 enum LoginsKey {
-    private static let service = "ai.linedesk.taskdesk.logins"
+    private static let service = KeychainNames.webLogins
     private static let account = "secure-enclave-key"
 
-    private static func blob() -> Data? {
-        var out: CFTypeRef?
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account, kSecReturnData as String: true]
-        return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
-    }
+    private static func blob() -> Data? { KeychainNames.data(service, account: account) }
 
     /// The public key (x9.63, base64), or nil before the setup.
     static func existing() -> String? {
@@ -31,7 +27,7 @@ enum LoginsKey {
         var err: Unmanaged<CFError>?
         guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .userPresence], &err) else { throw MacGuardKey.Failure.keychain(-1) }
         let k = try SecureEnclave.P256.KeyAgreement.PrivateKey(accessControl: access)
-        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account] as CFDictionary)
+        KeychainNames.delete(service, account: account)
         let add: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account, kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly, kSecValueData as String: k.dataRepresentation]
         let s = SecItemAdd(add as CFDictionary, nil)
         guard s == errSecSuccess else { throw MacGuardKey.Failure.keychain(s) }

@@ -90,3 +90,7 @@ So a Bot is mostly **a workflow task with a face, a folder, a budget and the rig
 - How does a Bot wait for workers: a wake-up when a worker finishes (event) or the next scheduled wake-up? Proposal: the worker's done card wakes the Bot.
 - Where may workers run: always on this server, or Auto places? Proposal: same rules as tasks.
 - Do Bots replace workflows fully? Proposal: yes in the end; a workflow is a Bot without workers at level 0.
+
+## The Personal Assistant (WhatsApp)
+
+The WhatsApp chat (docs/whatsapp.md) is a Bot too: one that lives in WhatsApp. `GET /api/bots` lists it last with `channel: "whatsapp"` (`assistantStats` in `server/bots.ts`): messages this week, the last message, who can write, its routines and its Claude use. The Bots views show it read only, with its own row and card; a click opens WhatsApp's settings (⇧H). Its chat stays hidden in the task lists, and its cards are answered in WhatsApp, so it never counts as Needs you here.

@@ -237,7 +237,7 @@ export async function addConnector(input, { name: wanted, account, email, noProm
   for (const l of applyPluginServersQuietly()) log(`  ${l}`)
   if (note) log(`  ${note}`)
   if (c.trust === 'community' || c.trust === 'proxy') log(`  Note: published by ${c.registryName?.split('/')[0]}, not by the service itself.`)
-  if (c.login === 'login' || c.login === 'unknown') log(`  Log in once: in Claude Code run /mcp → ${name} → Authenticate. The login stays on this Mac.`)
+  if (c.login === 'login' || c.login === 'unknown') log(`  Log in once: Taskdesk › Connectors → Sign in (or in Claude Code: /mcp → ${name} → Authenticate). The login stays on this machine.`)
   if (c.login === 'own-app') log(`  This service doesn't let apps register themselves, so the login needs an OAuth app of your own. See docs/connectors.md#own-oauth-app, or use a recipe if there is one (claude-kit search ${name}).`)
   return name
 }
@@ -325,6 +325,7 @@ export function refreshFromRecipes() {
     if (srv.type === 'stdio') {
       if (srv.command) c.command = srv.command
       if (srv.args) c.args = [...srv.args]
+      if (srv.launchArgs) c.launchArgs = JSON.parse(JSON.stringify(srv.launchArgs))
       for (const [k, v] of Object.entries(srv.env ?? {})) if (!/\$\{/.test(String(v))) (c.env ??= {})[k] = v
     } else if (srv.url) c.url = srv.url
     if (JSON.stringify(c) !== before) changed.push(name)
@@ -396,6 +397,9 @@ export function runServer(name) {
  * `--grant`). `command …check` exits 0 while the daemon runs; then they are left out. When none runs,
  * the first session (a lock in the cache dir) passes them; sessions that start at the same moment wait
  * up to `waitMs` for that daemon, so they do not pass them too and fail.
+ * `launchArgs.start` (argv): how the first session starts the daemon itself, for flags the MCP command cannot
+ * pass on (cua-driver's `serve --no-overlay`). Once it runs, nothing is added; if it does not come up within
+ * `waitMs`, the args are passed as before and the MCP command starts the daemon.
  */
 export function launchArgs(name, c, env, { lockDir = path.join(CACHE_DIR, `${name}.launch`), waitMs = 15000, staleMs = 30000 } = {}) {
   const l = c.launchArgs
@@ -411,13 +415,23 @@ export function launchArgs(name, c, env, { lockDir = path.join(CACHE_DIR, `${nam
       fs.rmSync(old, { recursive: true, force: true })
     }
     fs.mkdirSync(lockDir)
-    return l.args
-  } catch {}
-  for (const end = Date.now() + waitMs; Date.now() < end; ) {
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250)
-    if (running()) return []
+  } catch {
+    return waitFor(running, waitMs) ? [] : l.args
+  }
+  if (Array.isArray(l.start) && l.start.length) {
+    const r = spawnSync(l.start[0], l.start.slice(1), { env, stdio: 'ignore', timeout: 10000 })
+    if (r.status === 0 && waitFor(running, waitMs)) return []
   }
   return l.args
+}
+
+/** Waits up to `ms` for `ok()`; true once it holds. Blocks: this runs before the server starts. */
+function waitFor(ok, ms) {
+  for (const end = Date.now() + ms; Date.now() < end; ) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250)
+    if (ok()) return true
+  }
+  return false
 }
 
 /**

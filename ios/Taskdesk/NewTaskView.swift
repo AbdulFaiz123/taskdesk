@@ -315,11 +315,15 @@ struct SettingsView: View {
                     if let problem = pushProblem { LabeledContent("Status", value: problem) }
                     if push.permission == .denied {
                         Button("Open iOS Settings") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
-                    } else if push.enabled {
+                    } else if push.enabled && !push.buildHasNoPush {
                         Button("Send a test notification") { Task { testResult = await push.test() } }
                     }
                 } header: { Text("Notifications") } footer: {
-                    Text(testResult ?? (push.enabled ? "A notification each time a task needs you: a question, a done card, an error or a reminder. A tap opens the task." : "Off: Taskdesk sends this \(Device.name) no notifications. Requests for your Mac and protected accounts still wait in the app."))
+                    Text(testResult ?? (push.buildHasNoPush
+                        ? "This build of the app has no push notifications (it was built without a paid Apple developer team). Everything else works: open the app to see what needs you. For push, build it with a paid team and give Taskdesk an Apple push key (docs/iphone.md)."
+                        : push.serverReady == false && push.enabled
+                        ? "Taskdesk has no Apple push key yet, so it cannot send notifications. Its admin adds one with scripts/push-key.sh (docs/iphone.md). Open the app to see what needs you."
+                        : push.enabled ? "A notification each time a task needs you: a question, a done card, an error or a reminder. A tap opens the task." : "Off: Taskdesk sends this \(Device.name) no notifications. Requests for your Mac and protected accounts still wait in the app."))
                 }
                 if let p = store.pairing {
                     Section(Host.isServer ? "Paired server" : "Paired Taskdesk") {
@@ -362,6 +366,7 @@ struct SettingsView: View {
         case .notDetermined: return push.enabled ? "Not asked yet" : nil
         default:
             if !push.enabled { return nil }
+            if push.buildHasNoPush { return "Not in this build" }
             if let p = push.problem { return "No push: \(p)" }
             if push.serverReady == false { return "Taskdesk has no push key" }
             return nil

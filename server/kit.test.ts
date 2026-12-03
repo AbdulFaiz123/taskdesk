@@ -295,3 +295,14 @@ test('folder rules are per person; a session gets its own gateway only under a l
   assert.deepEqual(mcp.allServers('/home/td-alice'), {});
   assert.deepEqual(mcp.userServers(), []);
 });
+
+test('waitsForOf: a key the gateway names but the store lacks is what the connector waits for', async () => {
+  const { waitsForOf } = await import('./kit.ts');
+  const have = new Set(['GITHUB_TOKEN']);
+  assert.deepEqual(waitsForOf([], { keys: ['MONDAY_COM_TOKEN'] }, have), ['MONDAY_COM_TOKEN']);
+  assert.deepEqual(waitsForOf([], { keys: ['GITHUB_TOKEN'] }, have), []);
+  assert.deepEqual(waitsForOf(['MONDAY_COM_TOKEN'], { keys: ['MONDAY_COM_TOKEN'] }, have), ['MONDAY_COM_TOKEN']);
+  assert.deepEqual(waitsForOf([], { keys: ['X_KEY'], protected: 'google' }, have), []);
+  assert.deepEqual(waitsForOf([], { keys: ['X_KEY'] }, null), []);
+  assert.deepEqual(waitsForOf([], undefined, have), []);
+});

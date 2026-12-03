@@ -1128,7 +1128,7 @@ export function App() {
   useEffect(() => {
     if (creating) setBotsBoard(false);
   }, [creating, selected]);
-  const myBots = mp ? bots.filter((b) => isMine(tasks.find((t) => t.id === b.id) ?? ({} as Task))) : bots;
+  const myBots = mp ? bots.filter((b) => b.channel || isMine(tasks.find((t) => t.id === b.id) ?? ({} as Task))) : bots;
   const showBoard = () => {
     (document.activeElement as HTMLElement | null)?.blur?.();
     setCreating(false);
@@ -2907,6 +2907,7 @@ export function App() {
             onBoard={showBoard}
             onOpen={openBot}
             onHire={() => setHire({})}
+            onAssistant={() => setSettings("whatsapp")}
           />
         )}
         <nav className="seg" aria-label="Views">
@@ -3196,7 +3197,7 @@ export function App() {
           />
           </>
         ) : botsBoard && botsShown ? (
-          <BotsBoard bots={myBots} now={now} onOpen={openBot} onHire={(t) => setHire({ start: t })} onSettings={(id) => setBotEdit(id)} />
+          <BotsBoard bots={myBots} now={now} onOpen={openBot} onHire={(t) => setHire({ start: t })} onSettings={(id) => setBotEdit(id)} onAssistant={() => setSettings("whatsapp")} />
         ) : task ? (
           <Chat
             key={task.id}

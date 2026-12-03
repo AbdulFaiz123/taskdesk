@@ -47,6 +47,8 @@ struct TaskDetailView: View {
     @State private var moved = false
     /// The limit row's account switch (pending "limit").
     @State private var showAccounts = false
+    /// A Bot's page (BotSheet.swift): a tap on its stat tiles.
+    @State private var showBot = false
     // Held, not observed: their changes (mic level, finger, live text) must not redraw the chat. The composer row
     // observes them through VoiceObserving, the mic and the recording bar observe the fast parts themselves.
     @State private var dictation = Dictation()
@@ -381,7 +383,7 @@ struct TaskDetailView: View {
         }
         // The task's whole topic under the top bar (the bar itself has no room next to its buttons): one line, a tap
         // shows all of it.
-        .safeAreaInset(edge: .top, spacing: 0) { topicBar }
+        .safeAreaInset(edge: .top, spacing: 0) { VStack(spacing: 0) { topicBar; if store.me?.caps?.bots == true, let b = store.bot(taskId) { botTiles(b) } } }
         // The visible chat: this height less the reply box (the keyboard makes it smaller).
         .onChange(of: geo.size.height, initial: true) { _, h in viewHeight = h }
         }
@@ -411,6 +413,7 @@ struct TaskDetailView: View {
             ToolbarItem(placement: .topBarTrailing) { menu }
         }
         .sheet(isPresented: $showAccounts) { AccountSwitchView(login: task?.limitLogin == true) }
+        .sheet(isPresented: $showBot) { BotSheet(taskId: taskId).environmentObject(store) }
         // "Remind at…": any day and time.
         .sheet(isPresented: $showRemindPicker) {
             RemindPicker { date in setReminder(date.timeIntervalSince1970 * 1000) }
@@ -954,6 +957,20 @@ struct TaskDetailView: View {
     }
 
     /// Archives the task: the chat stays open with Undo and Next (or, with "Open the next task" on, the next task opens).
+    /// The stat tiles; a tap opens the Bot's page (settings and routines). The Personal Assistant runs in WhatsApp:
+    /// its tiles stay read only.
+    @ViewBuilder private func botTiles(_ b: BotStats) -> some View {
+        if b.isAssistant || !own {
+            BotTiles(b: b)
+        } else {
+            Button { showBot = true } label: { BotTiles(b: b, more: true) }.buttonStyle(.plain).accessibilityHint("Opens the Bot's settings and routines")
+                #if DEBUG
+                // Simulator shots: `-demoBotSheet 1` opens the Bot's page once its tiles are there.
+                .task { if UserDefaults.standard.bool(forKey: "demoBotSheet") { try? await Task.sleep(for: .seconds(1)); showBot = true } }
+                #endif
+        }
+    }
+
     private func archive() {
         let id = taskId
         let s = store
@@ -1800,5 +1817,35 @@ struct RemindPicker: View {
                 }
             }
         }
+    }
+}
+
+/// A Bot's stat tiles under the topic (the web's BotTiles): outcome, shipped, company spend, wake-ups.
+struct BotTiles: View {
+    let b: BotStats
+    /// A tap opens the Bot's page: a chevron says so.
+    var more = false
+    var body: some View {
+        HStack(spacing: 8) {
+            tile("Outcome", b.bot.metric?.text ?? b.stateText)
+            tile("Shipped", "\(b.shipped) PR\(b.shipped == 1 ? "" : "s")")
+            tile("Spend", b.budget > 0 ? "\(BotStats.money(b.spent)) / \(BotStats.money(b.budget))" : BotStats.money(b.spent), warn: b.budgetState != "ok" && b.budget > 0)
+            tile("Next", b.working ? "now" : b.nextWake.map(BotStats.when) ?? "none")
+            if more { Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.inkFaint) }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background {
+            Palette.bg.overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 0.5) }
+        }
+    }
+    private func tile(_ head: String, _ value: String, warn: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(head).font(.caption2).foregroundStyle(Palette.inkFaint).lineLimit(1)
+            Text(value).font(.caption.weight(.semibold)).foregroundStyle(warn ? Palette.danger : Palette.ink).lineLimit(2).minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(8)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityElement(children: .combine)
     }
 }

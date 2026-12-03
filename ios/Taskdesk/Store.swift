@@ -28,6 +28,9 @@ final class Store: ObservableObject {
 
     /// Who the phone acts as (from /api/me); nil until known.
     @Published var me: Me?
+    /// The person's Bots with their stats (only while Bots are on for them, `caps.bots`).
+    @Published var bots: [BotStats] = []
+    func bot(_ id: String) -> BotStats? { bots.first { $0.id == id } }
     /// Multiplayer: everyone on the server by id (names and colors for owners and authors).
     @Published var people: [String: PersonItem] = [:]
     /// Multiplayer: the list shows only mine or everyone's tasks. Every app start opens on mine.
@@ -201,6 +204,7 @@ final class Store: ObservableObject {
             withAnimation(.snappy) { fetched = true; publish() }
             ChatCache.prefetch(list, api: api)
             if let page = try? await api.todos(), page.todos != ownTodos || page.groups != todoGroups { ownTodos = page.todos; todoGroups = page.groups }
+            if me?.caps?.bots == true, let b = try? await api.bots(), b != bots { withAnimation(.snappy) { bots = b } }
             error = nil
             if offline { offline = false }
             updating = false

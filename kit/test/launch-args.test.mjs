@@ -56,3 +56,16 @@ test('stale lock from an earlier launch is taken over', () => {
   fs.utimesSync(lock, old, old)
   assert.deepEqual(launchArgs('x', conn(cli(dir)), process.env, { lockDir: lock, waitMs: 5000 }), ['--grant', 'existing-profile'])
 })
+
+test('start: the first session starts the daemon itself and adds nothing', () => {
+  const dir = tmp()
+  const c = { ...conn(cli(dir)), launchArgs: { ...conn('').launchArgs, start: ['/bin/sh', '-c', `touch "${dir}/up"`] } }
+  assert.deepEqual(launchArgs('x', c, process.env, { lockDir: path.join(dir, 'lock'), waitMs: 2000 }), [])
+  assert.ok(fs.existsSync(path.join(dir, 'up')))
+})
+
+test('start fails: the grant is passed as before', () => {
+  const dir = tmp()
+  const c = { ...conn(cli(dir)), launchArgs: { ...conn('').launchArgs, start: ['/bin/sh', '-c', 'exit 1'] } }
+  assert.deepEqual(launchArgs('x', c, process.env, { lockDir: path.join(dir, 'lock'), waitMs: 300 }), ['--grant', 'existing-profile'])
+})

@@ -32,7 +32,7 @@ import { startCleanup } from './cleanup.ts';
 import { isServer } from './mode.ts';
 import { handleLiveView, planBrowsers, startBrowsers, stopBrowsers } from './browser.ts';
 import { LOCAL_CTX, type Ctx } from './ctx.ts';
-import { localRefused, resolveCtx, viaUnixSocket } from './identity.ts';
+import { fromThisMachine, localRefused, resolveCtx, viaUnixSocket } from './identity.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
 import { asPerson } from './settings.ts';
 import { MCP_TOKEN_HEADER, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
@@ -167,6 +167,12 @@ const onRequest: http.RequestListener = (req, res) => {
   if (url.pathname.startsWith('/mcp/')) return handleMcpRequest(req, res, url);
   if (url.pathname.startsWith('/vaultmcp/')) return handleMcpRequest(req, res, url, true);
   const ctx = ctxOf(req, { allowLocal: url.pathname.startsWith('/oauth/cb/') });
+  // A connector sign-in finished in the server browser on a node without an owner (tagged): no login to name, so
+  // only the started sign-in's state can make it a person's (routes/connectors.ts oauthCallback, takeSignin).
+  if (ctx === 'forbidden' && url.pathname.startsWith('/oauth/cb/') && isMultiplayer() && fromThisMachine(req)) {
+    void connectors.oauthCallback(LOCAL_CTX, req, res, url).catch(() => res.headersSent || res.writeHead(500).end());
+    return;
+  }
   if (ctx === 'forbidden') {
     // Server mode: a request through serve that started on this machine (identity.ts localRefused).
     if (localRefused(req) && !viaAdmin(req)) {

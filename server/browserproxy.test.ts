@@ -17,7 +17,10 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'td-browserproxy-test-'));
 const servers: net.Server[] = [];
 after(() => {
   for (const s of servers) s.close();
-  fs.rmSync(TMP, { recursive: true, force: true });
+  // Chrome's helpers can still write into its profile for a moment after the kill: retry, and never fail the file on cleanup.
+  try {
+    fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  } catch {}
 });
 
 const listen = (s: net.Server) =>
@@ -346,7 +349,8 @@ test('Chrome switches a site to another exit without a restart', { skip: BIN ? f
   p.configure(config());
   const dir = fs.mkdtempSync(path.join(TMP, 'chrome-'));
   const env = { TASKDESK_DATA: TMP, TASKDESK_BROWSER_PROXY: SOCKS, TASKDESK_BROWSER_EXITS: `careful=${CAREFUL}` };
-  const chrome = spawn(BIN!, ['--headless=new', '--no-sandbox', `--user-data-dir=${dir}`, '--no-first-run', '--remote-debugging-port=0', ...browserNetworkArgs(env, {}, port), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const chrome = spawn(BIN!, ['--headless=new', '--no-sandbox', `--user-data-dir=${dir}`, '--no-first-run', '--remote-debugging-port=0', ...browserNetworkArgs(env, {}, port), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+  const exited = new Promise((r) => chrome.once('exit', r));
   try {
     let err = '';
     chrome.stderr!.on('data', (d) => (err += d));
@@ -364,7 +368,13 @@ test('Chrome switches a site to another exit without a restart', { skip: BIN ? f
     assert.ok(await waitFor(() => careful.asked.includes('GET http://shop.test/two'), 15_000), 'the next load took the careful exit, same Chrome');
     assert.equal(chrome.exitCode, null, 'Chrome never restarted');
   } finally {
-    chrome.kill('SIGKILL');
+    // The whole process group (its helpers too), then wait for it, so nothing writes into the profile any more.
+    try {
+      process.kill(-chrome.pid!, 'SIGKILL');
+    } catch {
+      chrome.kill('SIGKILL');
+    }
+    await exited;
     p.close();
   }
 });

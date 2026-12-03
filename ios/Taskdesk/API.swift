@@ -59,7 +59,11 @@ struct TaskItem: Codable, Identifiable, Equatable {
     }
 
     struct RemindThen: Codable, Equatable { var reply: String; var askId: String? }
-    struct Workflow: Codable, Equatable { var jobs: [Job]; struct Job: Codable, Equatable { var cron: String } }
+    struct Workflow: Codable, Equatable {
+        var jobs: [Job]
+        /// One scheduled run (a Bot's routine). `paused`: since when (by hand, or after failed runs); nil = it runs.
+        struct Job: Codable, Equatable { var cron: String; var id: String?; var nextRunAt: Double?; var lastRunAt: Double?; var paused: Double?; var prompt: String? }
+    }
 
     /// An incognito task has no folder: the list says so instead.
     var folderName: String { incognito == true ? "Incognito" : (cwd as NSString).lastPathComponent }
@@ -314,6 +318,61 @@ struct Me: Codable, Equatable {
 struct MeCaps: Codable, Equatable {
     var vault: Bool? // protected connectors are configured (TASKDESK_VAULT_*_CLIENT_ID)
     var logins: Bool? // website logins from 1Password are set up for this person
+    var bots: Bool? // Bots are on for this person (TASKDESK_BOTS)
+}
+
+/// One Bot with its stats (`GET /api/bots`, server bots.ts `BotStats`): a task with a job, a level and wake-ups.
+struct BotStats: Codable, Identifiable, Equatable {
+    struct Info: Codable, Equatable {
+        var name: String
+        var face: String
+        var job: String
+        var budget: Double
+        var level: Int
+        var metric: Metric?
+        struct Metric: Codable, Equatable { var text: String; var at: Double }
+    }
+    struct Stuck: Codable, Equatable { var why: String; var since: Double }
+    let id: String
+    var title: String
+    var bot: Info
+    /// Company spend this month (not Claude use) against the monthly budget.
+    var spent: Double
+    var budget: Double
+    var budgetState: String // ok | near | over
+    /// Claude use this week, information only.
+    var aiCost: Double?
+    var shipped: Int
+    var lastWake: Double?
+    var nextWake: Double?
+    var needsYou: Bool
+    var stuck: Stuck?
+    var working: Bool
+    /// "whatsapp": the Personal Assistant, the WhatsApp chat shown like a Bot (read only; it runs in WhatsApp).
+    var channel: String?
+    var isAssistant: Bool { channel == "whatsapp" }
+
+    static let levels = ["Watch and tell", "Propose", "Merge on green", "Deploy"]
+    var levelText: String { BotStats.levels.indices.contains(bot.level) ? BotStats.levels[bot.level] : "" }
+    static func money(_ d: Double) -> String { d >= 100 || d == d.rounded() ? "$\(Int(d.rounded()))" : String(format: "$%.2f", d) }
+    /// "$12 / $150 a month", "$12 this month", "no budget".
+    var spendText: String {
+        budget > 0 ? "\(BotStats.money(spent)) / \(BotStats.money(budget)) a month" : spent > 0 ? "\(BotStats.money(spent)) this month" : "no budget"
+    }
+    /// The state in a few words: what the dot means.
+    var stateText: String {
+        if let s = stuck { return "Stuck: \(s.why)" }
+        if needsYou { return "Needs you" }
+        if working { return "Working" }
+        if let n = nextWake { return "Next wake-up \(BotStats.when(n))" }
+        return "Idle"
+    }
+    static func when(_ ms: Double) -> String {
+        let d = Date(timeIntervalSince1970: ms / 1000)
+        let f = DateFormatter()
+        f.dateFormat = Calendar.current.isDateInToday(d) ? "HH:mm" : "EEE HH:mm"
+        return f.string(from: d)
+    }
 }
 
 /// Someone on a shared server (GET /api/people).
@@ -433,6 +492,11 @@ struct API {
     /// A notification button: it runs straight against the server and fails there when it is down (nothing waits on
     /// the phone), so the app's view-only state does not hold it back.
     var direct = false
+    /// The phone's own decisions and sign-ins (`/api/vault/…`: approvals, denials, pairing): they never wait on the
+    /// phone, they only work against the live server and show its error when it is down. The approval popup opens
+    /// from a push before the app's list has loaded again, while `viewOnly` still holds the state from the background,
+    /// so blocking them here made the first Approve fail with "Offline: view only" and only the second one work.
+    static func decidesHere(_ path: String) -> Bool { path.hasPrefix("/api/vault/") }
 
     private static var session = makeSession()
 
@@ -464,7 +528,7 @@ struct API {
 
     func send(_ path: String, method: String = "GET", body: [String: Any]? = nil, timeout: TimeInterval? = nil) async throws -> Data {
         guard var r = request(path, method: method, body: body) else { throw APIError.notPaired }
-        if method != "GET", API.viewOnly, !direct { throw APIError.viewOnly }
+        if method != "GET", API.viewOnly, !direct, !API.decidesHere(path) { throw APIError.viewOnly }
         if let timeout { r.timeoutInterval = timeout }
         let data: Data, resp: URLResponse
         do {
@@ -495,6 +559,7 @@ struct API {
     func events(_ id: String) async throws -> [ChatEvent] { try JSONDecoder().decode([ChatEvent].self, from: await send("/api/tasks/\(id)/events")) }
     func folders() async throws -> [Folder] { try JSONDecoder().decode([Folder].self, from: await send("/api/folders")) }
     func me() async throws -> Me { try JSONDecoder().decode(Me.self, from: await send("/api/me", timeout: 6)) }
+    func bots() async throws -> [BotStats] { try JSONDecoder().decode([BotStats].self, from: await send("/api/bots", timeout: 6)) }
     func people() async throws -> [PersonItem] { try JSONDecoder().decode([PersonItem].self, from: await send("/api/people", timeout: 6)) }
     /// The Claude accounts and their usage; `refresh` checks every account now (slower).
     func accounts(refresh: Bool = false) async throws -> [AccountUsage] {

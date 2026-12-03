@@ -243,7 +243,7 @@ export async function startLogin(name, { redirect = LOCAL_REDIRECT, f = fetch, n
     const r = await f(m.registration_endpoint, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ client_name: 'claude-kit gateway', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }),
+      body: JSON.stringify({ client_name: 'Taskdesk', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }),
     })
     const j = await r.json().catch(() => ({}))
     if (!r.ok || !j.client_id) throw new Error(`${name}: client registration failed (${r.status})`)

@@ -67,3 +67,34 @@ export function gatewayCallback(host: string, pathname: string, search: string):
   if (!q.get('state') || (!q.get('code') && !q.get('error'))) return null;
   return { person, connector, url: `${base}${search.startsWith('?') ? search : `?${search}`}` };
 }
+
+// Server mode: a sign-in finished in the server browser comes back from this machine itself, and `tailscale serve`
+// names the node's owner as its login (identity.ts fromThisMachine), not the person who signed in. Such a callback
+// counts only for a sign-in Taskdesk started for that person and connector in the last 15 minutes, matched by its
+// state (single use); the person's kit then checks the state and its PKCE verifier again.
+const SIGNIN_MS = 15 * 60_000;
+const startedSignins = new Map<string, { person: string; connector: string; until: number }>();
+
+const stateOf = (url: string): string | null => {
+  try {
+    return new URL(url).searchParams.get('state') || null;
+  } catch {
+    return null;
+  }
+};
+
+/** Remembers a sign-in Taskdesk started (the provider's authorize address with its state). */
+export function rememberSignin(authorizeUrl: string, person: string, connector: string, now = Date.now()): void {
+  for (const [k, v] of startedSignins) if (v.until <= now) startedSignins.delete(k);
+  const state = stateOf(authorizeUrl);
+  if (state) startedSignins.set(state, { person, connector, until: now + SIGNIN_MS });
+}
+
+/** Is this callback address the answer to a sign-in started for that person and connector? Single use. */
+export function takeSignin(callbackUrl: string, person: string, connector: string, now = Date.now()): boolean {
+  const state = stateOf(callbackUrl);
+  const s = state ? startedSignins.get(state) : undefined;
+  if (!state || !s) return false;
+  startedSignins.delete(state);
+  return s.until > now && s.person === person && s.connector === connector;
+}

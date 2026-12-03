@@ -19,12 +19,12 @@ import { json, readBody, route } from './router.ts';
 import type { Ctx } from '../ctx.ts';
 import { isMultiplayer } from '../people.ts';
 import { isServer } from '../mode.ts';
-import { checkFreeToken, getLoginGrant, macAskOf, setIndex, setPhoneToken, loginGrantsOf, onLoginGrantChange, overview, putVault, removeMacKey, removeVault } from '../sitelogins.ts';
+import { checkFreeToken, denyLogin, getLoginGrant, macAskOf, setIndex, setPhoneToken, loginGrantsOf, onLoginGrantChange, overview, putVault, removeMacKey, removeVault } from '../sitelogins.ts';
 import { askOnMac, dismissAllOnMac } from '../loginsonmac.ts';
 import { askItemsOnMac, macCanAnswer, macNoteOf, onMacNote } from '../itemsonmac.ts';
 import { macGuardOf } from '../macchannel.ts';
-import { accountsOf, getGrant as getVaultGrant, grantsOf as vaultGrantsOf, onGrantChange as onVaultGrantChange } from '../vault.ts';
-import { getSms, onSmsChange, smsView } from '../smscode.ts';
+import { accountsOf, deny as denyVault, getGrant as getVaultGrant, grantsOf as vaultGrantsOf, onGrantChange as onVaultGrantChange } from '../vault.ts';
+import { denySms, getSms, onSmsChange, smsView } from '../smscode.ts';
 import { notifyVault } from '../push.ts';
 import { broadcast } from '../store.ts';
 
@@ -116,6 +116,16 @@ export function register(router: Router) {
         if (!g || g.person !== p || g.state !== 'pending') return json(res, 404, { error: 'No such open request.' });
         // A change or an item-vault login: the Mac's own dialog (itemsonmac.ts); an on-request login: loginsonmac.ts.
         return json(res, 200, { ok: askItemsOnMac(g) || askOnMac(g) });
+      }
+      if (what === 'deny') {
+        // Remove an open request from the list: the agent is told no (like Deny on the iPhone).
+        const id = typeof body.id === 'string' ? body.id : '';
+        if (getLoginGrant(id)) denyLogin(p, id, 'mac');
+        else if (getVaultGrant(id)) denyVault(p, id);
+        else if (getSms(id)) denySms(p, id);
+        else return json(res, 404, { error: 'No such open request.' });
+        changed(p);
+        return json(res, 200, { ok: true });
       }
       if (what === 'ask-phone') {
         // The approval on the iPhone again: a push that opens its approval sheet (Face ID there).

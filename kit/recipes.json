@@ -158,6 +158,17 @@
           "args": [
             "--grant",
             "existing-profile"
+          ],
+          "start": [
+            "open",
+            "-g",
+            "-n",
+            "/Applications/CuaDriver.app",
+            "--args",
+            "serve",
+            "--no-overlay",
+            "--grant",
+            "existing-profile"
           ]
         },
         "env": {
@@ -171,7 +182,7 @@
       ],
       "loginText": "local app",
       "thisMachine": true,
-      "note": "Needs CuaDriver.app (cua-driver on the PATH; install from github.com/trycua/cua). All sessions share one daemon: --grant existing-profile is passed only when no daemon runs yet, because cua-driver refuses it against a running one."
+      "note": "Needs CuaDriver.app (cua-driver on the PATH; install from github.com/trycua/cua). All sessions share one daemon: --grant existing-profile is passed only when no daemon runs yet, because cua-driver refuses it against a running one. The first session starts the daemon itself with serve --no-overlay (no agent cursor drawn over the person's screen); if that fails, cua-driver mcp starts it as before."
     },
     "chrome-devtools": {
       "title": "Chrome DevTools",

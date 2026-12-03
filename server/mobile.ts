@@ -217,7 +217,9 @@ function slimEvents(list: ChatEvent[]) {
   return list.filter((e) => !(e as { hidden?: boolean }).hidden).map((e) => (e.kind === 'tool' ? { id: e.id, at: e.at, kind: e.kind, name: e.name, summary: e.summary, isError: e.isError } : e));
 }
 
-const TASK_ACTIONS = new Set(['reply', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'stop', 'resume', 'remind', 'unremind', 'place', 'card-command']);
+const TASK_ACTIONS = new Set(['reply', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'stop', 'resume', 'remind', 'unremind', 'place', 'card-command',
+  // A Bot from the phone (docs/bots.md): its settings and End Bot, a rename, and its routines (pause, resume, run now).
+  'bot', 'rename', 'pause-job', 'resume-job', 'run-job']);
 
 /** Which API calls the phone may make. Everything else (terminals, commands, adding or sharing accounts, providers, settings, place setup) stays Mac-only. */
 export function allowed(method: string, parts: string[]): boolean {
@@ -225,6 +227,8 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'folders' && parts.length === 2) return method === 'GET';
   // Who the phone acts as and the people on a shared server (owners and authors in the list and chat).
   if ((parts[1] === 'me' || parts[1] === 'people') && parts.length === 2) return method === 'GET';
+  // The Bots section and a Bot's stat tiles (hiring stays on the web; a Bot's settings are task actions below).
+  if (parts[1] === 'bots' && parts.length === 2) return method === 'GET';
   // Places: the list (for the new task and a move); adding, removing and the default stay on the Mac.
   if (parts[1] === 'places' && parts.length === 2) return method === 'GET';
   // The Claude accounts and their usage (read only; never a token): the usage overview.

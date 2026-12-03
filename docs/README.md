@@ -24,6 +24,7 @@ Both paths are in [SETUP.md](../SETUP.md) (path B: "Server"). Let an agent do ei
 
 - [security-model.md](security-model.md): who can reach Taskdesk, what agents can see, what leaves the machine
 - [server-parity.md](server-parity.md): what works on a server compared with the Mac
+- [iphone.md](iphone.md): build the iPhone and iPad app with your own Apple ID, pair it, push (optional)
 - [RELEASING.md](RELEASING.md): versions, update channels, releases
 - [CLAUDE.md](../CLAUDE.md): the map of the code (written for coding agents, useful for people too)
 - [CONTRIBUTING.md](../CONTRIBUTING.md), [SECURITY.md](../SECURITY.md)
