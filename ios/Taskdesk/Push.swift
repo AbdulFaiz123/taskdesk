@@ -1,0 +1,257 @@
+import SwiftUI
+import UIKit
+import UserNotifications
+
+/// Push notifications: when a task lands in Needs input (a question, a done card, an error, a reminder),
+/// Taskdesk sends a notification over Apple's push service (server/push.ts). A tap opens the task.
+@MainActor
+final class Push: NSObject, ObservableObject {
+    static let shared = Push()
+
+    /// The task a tapped notification wants open (TaskListView opens it and sets this back to nil).
+    @Published var openTask: String?
+    /// A tap on a "login needs you" notification: open Logins.
+    @Published var openLogins = false
+    /// A tap on a protected-account request: open Protected accounts.
+    @Published var openVault = false
+    /// The request whose approval starts at once (Face ID) when Protected opens: the "Approve with Face ID" button of
+    /// a task's approval card (ApprovalsCard). Taken (set back to nil) by the row that starts it.
+    @Published var approveNow: String?
+    /// A tap on a Mac guard request: open Settings › Your Mac.
+    @Published var openMac = false
+    /// A tap on a to-do reminder: open the To-dos list.
+    @Published var openTodos = false
+    @Published private(set) var permission: UNAuthorizationStatus = .notDetermined
+    /// nil until the server answered; false: Taskdesk has no Apple push key (TASKDESK_APNS_*).
+    @Published private(set) var serverReady: Bool?
+    @Published private(set) var problem: String?
+    private var token: String?
+    private var sentFor: String?
+    /// This iPhone's own switch (Settings › Notifications): off, Taskdesk sends it nothing (server/push.ts `muted`).
+    @Published private(set) var enabled: Bool = UserDefaults.standard.object(forKey: Push.enabledKey) as? Bool ?? true
+    private static let enabledKey = "pushEnabled"
+
+    /// Each time the app opens: ask once, then register (the device token can change).
+    func start() {
+        let center = UNUserNotificationCenter.current()
+        center.setNotificationCategories(Self.categories)
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            Task { @MainActor in
+                await self.refreshPermission()
+                if granted { UIApplication.shared.registerForRemoteNotifications() }
+            }
+        }
+    }
+
+    func refreshPermission() async {
+        permission = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }
+
+    func didRegister(_ data: Data) {
+        token = data.map { String(format: "%02x", $0) }.joined()
+        problem = nil
+        Task { await send() }
+    }
+
+    func didFail(_ error: Error) { problem = error.localizedDescription }
+
+    /// Tells the paired Taskdesk this device's token (again after a new pairing).
+    func send(force: Bool = false) async {
+        guard let token, let pairing = Pairing.load() else { return }
+        let key = "\(pairing.host):\(pairing.port):\(token):\(enabled)"
+        if sentFor == key && !force { return }
+        guard let r = API(pairing: pairing).request("/api/push", method: "POST", body: ["token": token, "env": Self.environment, "name": UIDevice.current.name, "muted": !enabled]) else { return }
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: r)
+            guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return }
+            sentFor = key
+            serverReady = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["configured"] as? Bool
+        } catch {
+            // offline: the next start tries again
+        }
+    }
+
+    /// The switch: off tells the server to send this iPhone nothing; on registers again (and asks iOS first when it
+    /// never did). Kept when the server is not reachable now: the next start sends it.
+    func setEnabled(_ on: Bool) async {
+        enabled = on
+        UserDefaults.standard.set(on, forKey: Self.enabledKey)
+        if on && permission == .notDetermined { start() }
+        await send(force: true)
+    }
+
+    /// Before unpairing: the old Taskdesk stops sending to this device.
+    func forget(_ pairing: Pairing) {
+        guard let token, let r = API(pairing: pairing).request("/api/push/remove", method: "POST", body: ["token": token]) else { return }
+        sentFor = nil
+        serverReady = nil
+        Task { _ = try? await URLSession.shared.data(for: r) }
+    }
+
+    /// The app came to the front: every request that waits for a decision pops up at once (ApprovalPrompt.swift), also
+    /// when its notification was missed or swiped away. Paired, but the Mac's logins key is not added yet: Your Mac
+    /// asks for Face ID once (MacView.swift addMacLogins).
+    func checkVault() async {
+        await ApprovalCenter.shared.refresh(force: true)
+        guard ApprovalCenter.shared.shown.isEmpty, let pairing = Pairing.load(), let data = try? await API(pairing: pairing).send("/api/vault", timeout: 10),
+              let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        let logins = o["logins"] as? [String: Any]
+        if logins?["macToAdd"] is [String: Any] && MacGuardKey.pairedLoginsKey != nil { openMac = true }
+    }
+
+    /// A test notification to this person's phones. Returns what to show.
+    func test() async -> String {
+        await send(force: true)
+        guard let pairing = Pairing.load(), let r = API(pairing: pairing).request("/api/push/test", method: "POST", body: [:]) else { return "Not paired." }
+        guard let reply = try? await URLSession.shared.data(for: r),
+              let o = try? JSONSerialization.jsonObject(with: reply.0) as? [String: Any] else { return "Taskdesk is not reachable." }
+        if o["configured"] as? Bool == false { return "Taskdesk has no Apple push key yet. On the server: sudo ./scripts/push-key.sh" }
+        let sent = o["sent"] as? Int ?? 0
+        return sent > 0 ? "Sent. It arrives in a few seconds." : "Not sent: no device registered or Apple refused it. See the Taskdesk log."
+    }
+
+    // MARK: Buttons on a notification (long press): answer without opening the app
+
+    static let answerAction = "td.answer", replyAction = "td.reply", remindAction = "td.remind", archiveAction = "td.archive"
+
+    /// The same category names as categoryOf() in server/push.ts.
+    static let categories: Set<UNNotificationCategory> = {
+        let answer = UNNotificationAction(identifier: answerAction, title: "Send the recommended answer", options: [], icon: UNNotificationActionIcon(systemImageName: "checkmark"))
+        let reply = UNTextInputNotificationAction(identifier: replyAction, title: "Reply", options: [], icon: UNNotificationActionIcon(systemImageName: "arrowshape.turn.up.left"), textInputButtonTitle: "Send", textInputPlaceholder: "Your answer")
+        let remind = UNNotificationAction(identifier: remindAction, title: "Remind in 1 hour", options: [], icon: UNNotificationActionIcon(systemImageName: "clock"))
+        let archive = UNNotificationAction(identifier: archiveAction, title: "Archive", options: [.destructive], icon: UNNotificationActionIcon(systemImageName: "archivebox"))
+        return [
+            UNNotificationCategory(identifier: "td-ask-option", actions: [answer, reply, remind], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "td-done", actions: [reply, remind, archive], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "td-task", actions: [reply, remind], intentIdentifiers: []),
+        ]
+    }()
+
+    /// Runs a notification button against the paired Taskdesk (the app may only be woken in the background for it).
+    nonisolated static func perform(_ action: String, info: [AnyHashable: Any], text: String?) async {
+        guard let id = info["taskId"] as? String, let pairing = Pairing.load() else { return }
+        var api = API(pairing: pairing)
+        api.direct = true
+        let askId = info["askId"] as? String
+        do {
+            switch action {
+            case answerAction:
+                guard let answer = info["answer"] as? String else { return }
+                try await api.reply(id, text: answer, askId: askId)
+            case replyAction:
+                let t = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !t.isEmpty else { return }
+                try await api.reply(id, text: t, askId: askId)
+            case remindAction:
+                try await api.action(id, "remind", body: ["until": remindIn(hours: 1)])
+            case archiveAction:
+                try await api.action(id, "archive")
+            default:
+                return
+            }
+            await clear([id])
+        } catch {
+            // Not sent: say so, so the answer is not silently lost (a tap opens the task).
+            let c = UNMutableNotificationContent()
+            c.title = "Not sent"
+            c.body = "Taskdesk was not reachable. Open the task to answer."
+            c.userInfo = ["taskId": id]
+            try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "failed-\(id)", content: c, trigger: nil))
+        }
+    }
+
+    // MARK: Take back notifications of tasks that no longer wait
+
+    /// Removes the notifications of these tasks from the list (answered elsewhere, archived, reminded).
+    nonisolated static func clear(_ taskIds: [String]) async {
+        let center = UNUserNotificationCenter.current()
+        let ids = Set(taskIds)
+        let stale = await center.deliveredNotifications().filter { ($0.request.content.userInfo["taskId"] as? String).map(ids.contains) ?? false }
+        if !stale.isEmpty { center.removeDeliveredNotifications(withIdentifiers: stale.map(\.request.identifier)) }
+    }
+
+    /// After each list refresh: every notification of a task that no longer waits goes.
+    nonisolated static func prune(waiting: Set<String>) async {
+        let center = UNUserNotificationCenter.current()
+        // Only older ones: a list fetched just before the task came back could else take a brand-new notification.
+        let before = Date().addingTimeInterval(-20)
+        let stale = await center.deliveredNotifications().filter { n in
+            guard let id = n.request.content.userInfo["taskId"] as? String, n.date < before else { return false }
+            return !waiting.contains(id)
+        }
+        if !stale.isEmpty { center.removeDeliveredNotifications(withIdentifiers: stale.map(\.request.identifier)) }
+    }
+
+    /// The push environment of this build: development for builds from Xcode, production for TestFlight and the App Store.
+    static let environment: String = {
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let raw = try? Data(contentsOf: url), let text = String(data: raw, encoding: .isoLatin1),
+              let range = text.range(of: #"<key>aps-environment</key>\s*<string>([a-z]+)</string>"#, options: .regularExpression)
+        else { return "production" } // no profile inside: an App Store build
+        return text[range].contains("production") ? "production" : "development"
+    }()
+}
+
+extension Push: UNUserNotificationCenterDelegate {
+    /// The app is open: still show it, unless that task is on screen anyway.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        // A request for an approval while the app is open: the approval popup opens at once, no banner needed.
+        let open = notification.request.content.userInfo["open"] as? String
+        if open == "vault" || open == "mac" {
+            await ApprovalCenter.shared.refresh(force: true)
+            return [.list]
+        }
+        return [.banner, .list, .sound]
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let info = response.notification.request.content.userInfo
+        if response.actionIdentifier != UNNotificationDefaultActionIdentifier && response.actionIdentifier != UNNotificationDismissActionIdentifier {
+            await Push.perform(response.actionIdentifier, info: info, text: (response as? UNTextInputNotificationResponse)?.userText)
+            return
+        }
+        if ["vault", "mac"].contains(response.notification.request.content.userInfo["open"] as? String) {
+            await Push.shared.checkVault()
+            return
+        }
+        if response.notification.request.content.userInfo["open"] as? String == "todos" {
+            await MainActor.run { Push.shared.openTodos = true }
+            return
+        }
+        if response.notification.request.content.userInfo["open"] as? String == "logins" {
+            await MainActor.run { Push.shared.openLogins = true }
+            return
+        }
+        guard let id = response.notification.request.content.userInfo["taskId"] as? String else { return }
+        await MainActor.run { Push.shared.openTask = id }
+    }
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = Push.shared
+        return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        Task { @MainActor in Push.shared.didRegister(deviceToken) }
+    }
+
+    /// A silent push (server push.ts retractTask): a task no longer waits, so its notification goes and the badge is set.
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
+        guard let ids = userInfo["clear"] as? [String] else { return .noData }
+        await Push.clear(ids)
+        if let badge = userInfo["badge"] as? Int { try? await UNUserNotificationCenter.current().setBadgeCount(badge) }
+        return .newData
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        Task { @MainActor in Push.shared.didFail(error) }
+    }
+
+    /// iPhone: portrait, except while the media viewer is open (Orientation). iPad: every way.
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        if UIDevice.current.userInterfaceIdiom == .pad { return .all }
+        return MainActor.assumeIsolated { Orientation.landscapeAllowed } ? .allButUpsideDown : .portrait
+    }
+}

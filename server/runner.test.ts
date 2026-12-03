@@ -1,0 +1,403 @@
+// The runner in multiplayer against a fake sudo and a fake run-as wrapper (no root, no systemd, no Claude Code):
+// a turn runs as the task's owner in the task's unit, the token goes in on stdin (never argv), the account is
+// recorded, a teammate's reply is labelled, per-person settings and places, the agent tools in process, and the
+// single-user paths (normalized 'bob' events, LOCAL_CTX) stay as they were.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-runner-'));
+const data = path.join(dir, 'data');
+const log = path.join(dir, 'log');
+const work = path.join(dir, 'work');
+for (const d of [data, log, work]) fs.mkdirSync(d);
+process.env.TASKDESK_DATA = data;
+process.env.HOME = dir; // the service user's ~/.claude (old sessions)
+process.env.TASKDESK_PEOPLE_HOME = log;
+process.env.TASKDESK_MODE = 'server';
+process.env.TASKDESK_CRASH_RETRIES = '0'; // the fake Claude Code exits with a bare code 1: show the error at once
+process.env.TASKDESK_ACCOUNT_USAGE = 'off'; // no checks against Claude with the fake tokens
+process.env.TASKDESK_ACCOUNT_TEST_TOKEN = 'tok-test-123';
+process.env.TASKDESK_ACCOUNT_TEST_EMAIL = 'team@example.com';
+process.env.TASKDESK_ACCOUNT_TEST_SHARED = '*';
+// Kim's own account, whose organization turned Claude Code off: the fake Claude Code says so and exits.
+process.env.TASKDESK_ACCOUNT_XORG_TOKEN = 'tok-xorg-456';
+process.env.TASKDESK_ACCOUNT_XORG_EMAIL = 'kim.org@example.com';
+process.env.TASKDESK_ACCOUNT_XORG_OWNER = 'kim';
+fs.writeFileSync(path.join(dir, 'sudo'), `#!/bin/bash\n[ "$1" = -n ] || exit 1\nshift\nexec "$@"\n`, { mode: 0o755 });
+// The wrapper: records the command line and the secrets of each start, then fails like a missing Claude Code.
+fs.writeFileSync(
+  path.join(dir, 'taskdesk-as'),
+  `#!/bin/bash
+L='${log}'
+cmd=$1; shift
+if [ "$cmd" = stop ]; then echo "$*" >> "$L/stop"; exit 0; fi
+user=$1 mode=$2 unit=$3; shift 3
+# incognito-put (the box modes: runas.ts reads this file to see that the wrapper has them)
+if [ "$mode" = incognito-put ]; then
+  while [ "$1" != -- ]; do shift; done; shift
+  mkdir -p "$L/box"; exec cat > "$L/box/$1"
+fi
+if [ "$mode" = pty ]; then
+  while [ "$1" != -- ]; do shift; done; shift
+  mkdir -p "$L/$user"; HOME="$L/$user" exec /bin/bash "$@"
+fi
+printf '%s\\n' "$user" "$mode" "$unit" "$@" > "$L/$unit.args"
+n=0
+while [ $# -gt 0 ] && [ "$1" != -- ]; do [ "$1" = --secrets ] && n=$2; shift; done
+: > "$L/$unit.secrets"
+for ((i = 0; i < n; i++)); do IFS= read -r line; echo "$line" >> "$L/$unit.secrets"; done
+if grep -q tok-xorg "$L/$unit.secrets"; then
+  echo "$unit" >> "$L/xorg-runs"
+  echo '{"type":"assistant","message":{"id":"m1","type":"message","role":"assistant","model":"x","content":[{"type":"text","text":"Your organization has disabled Claude subscription access for Claude Code · Use an Anthropic API key instead, or ask your admin to enable access"}],"stop_reason":null,"usage":{}},"parent_tool_use_id":null,"session_id":"s1","uuid":"u1"}'
+  exit 1
+fi
+echo "no claude here" >&2
+exit 1
+`,
+  { mode: 0o755 },
+);
+process.env.TASKDESK_RUNAS_SUDO = path.join(dir, 'sudo');
+process.env.TASKDESK_RUNAS_WRAPPER = path.join(dir, 'taskdesk-as');
+process.env.TASKDESK_CLAUDE = path.join(dir, 'taskdesk-as');
+
+const person = (id: string, name: string, admin: boolean) => ({ id, name, logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin, git: { name, email: `${id}@example.com` }, gateway: { port: 1 }, accountOrder: [], allowAgentWake: 'notify' });
+fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('sam', 'Sam', true), person('kim', 'Kim', false)] }));
+fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Server' }));
+
+const store = await import('./store.ts');
+const { send, stop } = await import('./runner.ts');
+const { unitForTask } = await import('./runas.ts');
+const settings = await import('./settings.ts');
+const places = await import('./places.ts');
+const { agentCtx, callApi, ownerName, taskdeskTools } = await import('./tools.ts');
+
+// Removed at exit: the store may still write its files after the last test.
+process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+
+const ownTask = (owner: string) => store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner, createdBy: { kind: 'person', person: owner } });
+
+test('a turn runs as the owner in the task unit; the token goes on stdin; the account is recorded', async () => {
+  const task = ownTask('sam');
+  await send(task.id, 'hello', 'continue', 'person', undefined, { person: 'sam' });
+  const unit = unitForTask(task.id);
+  const args = fs.readFileSync(path.join(log, `${unit}.args`), 'utf8').split('\n');
+  assert.deepEqual(args.slice(0, 3), ['td-sam', 'claude', unit]);
+  assert.ok(args.includes('--cwd') && args.includes(work));
+  assert.ok(!args.join(' ').includes('tok-test-123'), 'no token in argv');
+  assert.equal(fs.readFileSync(path.join(log, `${unit}.secrets`), 'utf8'), 'CLAUDE_CODE_OAUTH_TOKEN=tok-test-123\n');
+  const t = store.getTask(task.id)!;
+  assert.equal(t.account, 'test', 'the id of the account in the registry (from TASKDESK_ACCOUNT_TEST_TOKEN)');
+  assert.equal(t.pending, 'error', 'the fake Claude Code fails: the task shows the error');
+  const ev = store.getEvents(task.id).find((e) => e.kind === 'user');
+  assert.ok(ev?.kind === 'user' && ev.by === 'person' && ev.person === 'sam');
+});
+
+test('a teammate replies: the event names them, the turn still runs as the owner', async () => {
+  const task = ownTask('sam');
+  await settings.asPerson('kim', () => send(task.id, 'from kim', 'continue', 'person'));
+  const ev = store.getEvents(task.id).find((e) => e.kind === 'user');
+  assert.ok(ev?.kind === 'user' && ev.by === 'person' && ev.person === 'kim');
+  assert.equal(fs.readFileSync(path.join(log, `${unitForTask(task.id)}.args`), 'utf8').split('\n')[0], 'td-sam');
+});
+
+test('a task without an owner does not run', async () => {
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus' });
+  await send(task.id, 'hi', 'continue');
+  assert.ok(!fs.existsSync(path.join(log, `${unitForTask(task.id)}.args`)));
+  const err = store.getEvents(task.id).find((e) => e.kind === 'error');
+  assert.ok(err?.kind === 'error' && /no owner/.test(err.text));
+});
+
+test('an account its organization turned off is skipped: the task goes on with the next account and the list says why', async () => {
+  const accounts = await import('./accounts.ts');
+  const kimCtx = { person: 'kim', actor: { kind: 'person' as const, person: 'kim' } };
+  const task = ownTask('kim');
+  await send(task.id, 'hello', 'continue', 'person', undefined, { person: 'kim' });
+  assert.equal(fs.readFileSync(path.join(log, 'xorg-runs'), 'utf8').trim().split('\n').length, 1, 'the blocked account ran once');
+  const t = store.getTask(task.id)!;
+  assert.equal(t.account, 'test', 'the second turn ran on the next account of Kim\'s order');
+  const evs = store.getEvents(task.id);
+  const sw = evs.find((e) => e.kind === 'activity' && e.act === 'account');
+  assert.ok(sw?.kind === 'activity');
+  assert.equal(sw.text, 'Account switched from kim.org@example.com to team@example.com: Your organization has disabled Claude subscription access for Claude Code');
+  assert.equal(t.pending, 'error', 'the next account\'s turn fails like any other turn here (no Claude Code): a task error, no account problem');
+  let list = await accounts.listAccountsFor(kimCtx);
+  const xorg = list.find((a) => a.id === 'xorg')!;
+  assert.equal(xorg.problem, 'Your organization has disabled Claude subscription access for Claude Code');
+  assert.equal(xorg.active, false, 'Kim\'s new tasks skip it');
+  assert.equal(list.find((a) => a.id === 'test')!.problem, null, 'a task error does not mark the account');
+
+  // Skipped from now on: a new turn goes straight to the next account.
+  await send(task.id, 'again', 'continue', 'person', undefined, { person: 'kim' });
+  assert.equal(fs.readFileSync(path.join(log, 'xorg-runs'), 'utf8').trim().split('\n').length, 1, 'no second try on the blocked account');
+
+  // Its owner checks it again: tried on the next turn (and blocked again, since it still fails).
+  accounts.checkAccountAgain(kimCtx, 'xorg');
+  list = await accounts.listAccountsFor(kimCtx);
+  assert.equal(list.find((a) => a.id === 'xorg')!.problem, null);
+  // Another person's agent may not; the agent of sam's own task acts for sam (agents do every app action without a click).
+  assert.throws(() => accounts.checkAccountAgain({ person: 'sam', actor: { kind: 'agent' as const, taskId: 'x', person: 'kim' } }, 'xorg'), /signed-in person/);
+
+  // A turn that works clears the mark.
+  accounts.accountProblemHit('xorg', { reason: 'Your organization has disabled Claude subscription access for Claude Code', auth: false }, 'kim');
+  assert.notEqual((await accounts.listAccountsFor(kimCtx)).find((a) => a.id === 'xorg')!.problem, null);
+  accounts.accountWorked('xorg');
+  assert.equal((await accounts.listAccountsFor(kimCtx)).find((a) => a.id === 'xorg')!.problem, null);
+});
+
+test('other providers are refused in multiplayer', async () => {
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'x', provider: 'openrouter', owner: 'sam' });
+  await send(task.id, 'hi', 'continue');
+  // The provider is not configured here, so it is the removed-provider error; either way nothing ran.
+  assert.ok(!fs.existsSync(path.join(log, `${unitForTask(task.id)}.args`)));
+  assert.equal(store.getTask(task.id)!.pending, 'error');
+});
+
+test('a shared server: OpenRouter runs as the owner with their key as a secret; Codex is refused with a clear reason', async () => {
+  fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
+    { id: 'or-test', kind: 'openrouter', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api', key: 'OPENROUTER_API_KEY', models: ['z-ai/glm-5.4'] },
+    { id: 'codex-test', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] },
+  ]));
+  const { writeProviderKey } = await import('./tokenstore.ts');
+  const before = process.env.TASKDESK_SECRETS_DIR;
+  process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
+  writeProviderKey('sam', 'OPENROUTER_API_KEY', 'or-sam-secret');
+  try {
+    const or = store.createTask({ prompt: 'p', cwd: work, model: 'z-ai/glm-5.4', provider: 'or-test', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+    await send(or.id, 'hi', 'continue');
+    const unit = unitForTask(or.id);
+    const args = fs.readFileSync(path.join(log, `${unit}.args`), 'utf8');
+    assert.match(args, /ANTHROPIC_BASE_URL.*openrouter\.ai/, 'the endpoint goes in through the settings');
+    assert.ok(!args.includes('or-sam-secret'), 'the key is never in argv');
+    assert.match(fs.readFileSync(path.join(log, `${unit}.secrets`), 'utf8'), /^ANTHROPIC_API_KEY=or-sam-secret$/m);
+    assert.doesNotMatch(fs.readFileSync(path.join(log, `${unit}.secrets`), 'utf8'), /CLAUDE_CODE_OAUTH_TOKEN/, 'no Claude token for another provider');
+
+    const cx = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-test', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+    await send(cx.id, 'hi', 'continue');
+    assert.ok(!fs.existsSync(path.join(log, `${unitForTask(cx.id)}.args`)), 'nothing ran');
+    const err = store.getEvents(cx.id).filter((e) => e.kind === 'error').pop() as { text: string } | undefined;
+    assert.match(err?.text ?? '', /OpenAI Codex is not available on a shared Taskdesk: it would run as the server's own user/);
+  } finally {
+    fs.rmSync(path.join(data, 'providers.json'), { force: true });
+    if (before === undefined) delete process.env.TASKDESK_SECRETS_DIR;
+    else process.env.TASKDESK_SECRETS_DIR = before;
+  }
+});
+
+test('stop on a task that is not running does nothing', () => {
+  stop('nope');
+  assert.ok(!fs.existsSync(path.join(log, 'stop')));
+});
+
+test('settings and places are per person in scope; the name comes from people.json', () => {
+  assert.equal(settings.userName(), 'Server', 'outside any scope: the server settings');
+  settings.asPerson('kim', () => {
+    assert.equal(settings.userName(), 'Kim');
+    settings.saveSettings({ place: 'box' });
+    places.savePlace({ name: 'Box', ssh: 'box.example.com' });
+  });
+  assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'people', 'kim', 'settings.json'), 'utf8')).place, 'box');
+  assert.ok(fs.existsSync(path.join(data, 'people', 'kim', 'places.json')));
+  assert.equal(settings.getSettings().place, null, 'the server settings did not change');
+  assert.deepEqual(places.listPlaces().map((p) => p.id), ['mac'], 'Kim\'s places are not the server\'s');
+  assert.deepEqual(settings.asPerson('kim', () => places.listPlaces().map((p) => p.id)), ['mac', 'box']);
+  assert.equal(settings.asPerson('sam', () => settings.getSettings().place), null);
+  assert.throws(() => settings.asPerson('nobody', () => settings.getSettings()), /Unknown person/);
+});
+
+test('agent tools: the owner\'s Ctx, names in descriptions, in-process API calls', async () => {
+  const task = ownTask('kim');
+  assert.deepEqual(agentCtx(task), { person: 'kim', actor: { kind: 'agent', taskId: task.id, person: 'kim' } });
+  assert.equal(ownerName(task), 'Kim');
+  const tools = taskdeskTools(task.id, () => ({ ask: null, done: null }));
+  assert.match(tools.find((t) => t.name === 'ask_user')!.description, /ask Kim/);
+  const list = await tools.find((t) => t.name === 'list_tasks')!.handler({});
+  // One line per task: id · status · title · folder · owner.
+  const line = (list.content[0].text as string).split('\n').find((l) => l.startsWith(`${task.id} · `));
+  assert.match(line ?? '', / · Kim($| · )/);
+  const one = await tools.find((t) => t.name === 'list_tasks')!.handler({ query: task.id });
+  assert.equal((one.content[0].text as string).split('\n')[0].startsWith(task.id), true);
+  // A route that reads settings runs in the owner's scope.
+  const r = await callApi(agentCtx(task), 'GET', '/api/places');
+  assert.equal(r.status, 200);
+  assert.ok((r.body as { id: string }[]).some((p) => p.id === 'box'), 'Kim\'s places');
+  const bad = await tools.find((t) => t.name === 'task_action')!.handler({ taskId: '../x', action: 'stop' });
+  assert.equal(bad.isError, true);
+});
+
+test('an agent starts no task itself: propose_split puts a card in the owner\'s task', async () => {
+  const parent = ownTask('kim');
+  const tools = taskdeskTools(parent.id, () => ({ ask: null, done: null }));
+  assert.ok(!tools.some((t) => t.name === 'new_task'));
+  const before = store.listTasks().length;
+  const r = await tools.find((t) => t.name === 'propose_split')!.handler({ title: 'Child work', brief: 'child work', reason: 'another area' });
+  assert.ok(!r.isError, r.content[0].text);
+  assert.equal(store.listTasks().length, before, 'only the card, no task');
+  const card = store.getEvents(parent.id).find((e) => e.kind === 'ask' && e.proposal?.kind === 'split');
+  assert.ok(card?.kind === 'ask');
+  assert.deepEqual(card.proposal, { kind: 'split', title: 'Child work', brief: 'child work' });
+  assert.equal(store.getTask(parent.id)?.owner, 'kim');
+});
+
+test('old sessions of the service user start fresh as the owner; uploads are copied to the owner', async () => {
+  fs.mkdirSync(path.join(dir, '.claude', 'projects', '-old'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.claude', 'projects', '-old', 'old-session.jsonl'), '{}\n');
+  const up = path.join(data, 'uploads', '2026-11-19');
+  fs.mkdirSync(up, { recursive: true });
+  fs.writeFileSync(path.join(up, 'note.txt'), 'secret note');
+  const task = ownTask('sam');
+  store.updateTask(task.id, { sessionId: 'old-session' });
+  await send(task.id, `look at ${path.join(up, 'note.txt')} please`, 'continue');
+  const argv = fs.readFileSync(path.join(log, `${unitForTask(task.id)}.args`), 'utf8');
+  assert.ok(!argv.includes('old-session'), 'no --resume of a session the owner cannot read');
+  assert.equal(fs.readFileSync(path.join(log, 'td-sam', 'tmp', 'taskdesk-uploads', '2026-11-19-note.txt'), 'utf8'), 'secret note');
+});
+
+test('a terminal of a task runs as its owner through the wrapper (no token)', async () => {
+  const { openTerminal, terminalOwner } = await import('./terminal.ts');
+  const task = ownTask('kim');
+  const out = await new Promise<{ code: number; output: string }>((resolve) => {
+    const id = openTerminal({ cwd: work, taskId: task.id, command: 'echo "home=$HOME token=${CLAUDE_CODE_OAUTH_TOKEN:-none}"', onExit: (code, output) => resolve({ code, output }) });
+    assert.equal(terminalOwner(id), 'kim');
+  });
+  assert.equal(out.code, 0);
+  assert.match(out.output, new RegExp(`home=${path.join(log, 'td-kim')} token=none`));
+});
+
+test('OpenRouter in-flight 402 counts as short-lived (the task retries on its provider)', async () => {
+  const { TRANSIENT_LIMIT } = await import('./runner.ts');
+  assert.ok(TRANSIENT_LIMIT.test('402 This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits.'));
+  assert.ok(!TRANSIENT_LIMIT.test('402 Insufficient credits. Add more using https://openrouter.ai/settings/credits'));
+});
+
+test('a bare Claude Code crash is tried again twice, an error with a cause is not', async () => {
+  const { crashRetryDelay } = await import('./runner.ts');
+  const d = (e: string | undefined, n: number) => crashRetryDelay(e, n, 2);
+  assert.equal(d('Claude Code process exited with code 1', 1), 30);
+  assert.equal(d('Claude Code process exited with code 1', 2), 60);
+  assert.equal(d('Claude Code process exited with code 1', 3), null);
+  assert.equal(d('Claude Code process terminated by signal SIGKILL', 1), 30);
+  assert.equal(d('Claude Code process exited with code 1. stderr: [claude-code:unrecognized_model] {"model":"x"}', 1), null);
+  assert.equal(d('ENOSPC: no space left on device, write', 1), null);
+  assert.equal(d(undefined, 1), null);
+});
+
+test('a task on the Mac waits for it when the session ended because the Mac was gone', async () => {
+  const { macWentAway } = await import('./runner.ts');
+  assert.ok(macWentAway('The Mac is not connected.', false));
+  assert.ok(macWentAway('Could not reach the Mac: no answer', true));
+  assert.ok(macWentAway('Claude Code process terminated by signal SIGTERM', false), 'the channel dropped with the session');
+  assert.ok(!macWentAway('Claude Code process terminated by signal SIGTERM', true), 'a crash while connected: the crash retry');
+  assert.ok(!macWentAway('ENOSPC: no space left on device', false));
+  assert.ok(!macWentAway(undefined, false));
+  assert.ok(macWentAway('Could not create /Users/sam/Source on the Mac: The Mac went offline while it ran.', true), 'the folder step on the Mac');
+});
+
+test('failOverAllowed: only a task on the Mac place of a server, never incognito or when turned off', async () => {
+  const { failOverAllowed, macFailoverIn } = await import('./runner.ts');
+  assert.ok(failOverAllowed({ place: 'my-mac' }, true, {}));
+  assert.ok(!failOverAllowed({ place: 'my-mac' }, false, {}), "a Mac's own Taskdesk (also its private sessions) never moves a task");
+  assert.ok(!failOverAllowed({ place: 'my-mac', incognito: true }, true, {}));
+  assert.ok(!failOverAllowed({ place: 'my-mac' }, true, { TASKDESK_MAC_FAILOVER: '0' }));
+  assert.ok(!failOverAllowed({ place: undefined }, true, {}), 'already on the server');
+  assert.equal(macFailoverIn(10_000, 90_000), 80_000);
+  assert.equal(macFailoverIn(120_000, 90_000), 0);
+});
+
+/** Sam's Mac is paired but not connected (as after it went offline). */
+const pairSamsMac = () => fs.writeFileSync(path.join(data, 'mac.json'), JSON.stringify({ macs: { sam: { id: 'n-sam', name: "Sam's Mac", pairedAt: 1 } }, pending: {} }));
+const settled = async (id: string) => {
+  for (let i = 0; i < 200 && (store.getTask(id)?.busy || !fs.existsSync(path.join(log, `${unitForTask(id)}.args`))); i++) await new Promise((r) => setTimeout(r, 25));
+};
+
+test('the Mac went offline during a turn: the task waits the grace, then moves to the server and goes on there', async () => {
+  const { macFailover } = await import('./runner.ts');
+  pairSamsMac();
+  process.env.TASKDESK_MAC_GRACE_MS = '600000';
+  try {
+    const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' }, place: 'my-mac' });
+    await send(task.id, 'hello', 'continue', 'person', undefined, { person: 'sam' });
+    let t = store.getTask(task.id)!;
+    assert.equal(t.place, 'my-mac', 'within the grace it stays on the Mac');
+    assert.ok(t.macWait, 'it waits for the Mac');
+    assert.equal(t.status, 'working');
+    assert.ok(!fs.existsSync(path.join(log, `${unitForTask(task.id)}.args`)), 'nothing ran on the server yet');
+    assert.ok(store.getEvents(task.id).some((e) => e.kind === 'status' && /not back within 600 s/.test(e.text)));
+    // The grace is over and the Mac is still away.
+    process.env.TASKDESK_MAC_GRACE_MS = '0';
+    macFailover(task.id);
+    await settled(task.id);
+    t = store.getTask(task.id)!;
+    assert.equal(t.place, undefined, 'moved to the server');
+    assert.ok(!t.macWait);
+    assert.ok(fs.existsSync(path.join(log, `${unitForTask(task.id)}.args`)), 'the turn ran on the server');
+    const evs = store.getEvents(task.id);
+    assert.ok(evs.some((e) => e.kind === 'activity' && /Moved to .*Mac went offline/.test(e.text)));
+    assert.ok(evs.some((e) => e.kind === 'status' && /moved to .* and goes on there/.test(e.text)));
+    assert.ok(evs.some((e) => e.kind === 'user' && e.by === 'system' && /Your Mac went offline/.test(e.text)));
+  } finally {
+    delete process.env.TASKDESK_MAC_GRACE_MS;
+  }
+});
+
+test('a new message while the Mac has been away longer than the grace runs on the server at once', async () => {
+  pairSamsMac();
+  process.env.TASKDESK_MAC_GRACE_MS = '0';
+  try {
+    const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' }, place: 'my-mac' });
+    await send(task.id, 'hello', 'continue', 'person', undefined, { person: 'sam' });
+    const t = store.getTask(task.id)!;
+    assert.equal(t.place, undefined);
+    assert.ok(!t.macWait, 'no wait for the Mac');
+    assert.ok(fs.existsSync(path.join(log, `${unitForTask(task.id)}.args`)), 'the turn ran on the server');
+    assert.ok(!store.getEvents(task.id).some((e) => e.kind === 'error' && /Mac is not connected/.test(e.text)));
+  } finally {
+    delete process.env.TASKDESK_MAC_GRACE_MS;
+  }
+});
+
+test('neverStarted: a new task whose start a restart cut off (folder or place choice) starts again', async () => {
+  const { neverStarted } = await import('./runner.ts');
+  const base = { status: 'working' as const, busy: false, sessionId: null, pending: null, queue: [] };
+  assert.equal(neverStarted(base), true);
+  assert.equal(neverStarted({ ...base, sessionId: 'abc' }), false);
+  assert.equal(neverStarted({ ...base, busy: true }), false);
+  assert.equal(neverStarted({ ...base, status: 'input' }), false);
+  assert.equal(neverStarted({ ...base, pending: 'limit' }), false);
+});
+
+test('an incognito task runs in its box: no Taskdesk prompt, tools or name; Taskdesk\'s own messages become one neutral line', async () => {
+  const { boxFor, incognitoAvailable, INCOGNITO_CONTINUE } = await import('./incognito.ts');
+  assert.equal(incognitoAvailable(), true);
+  // A normal task for comparison: it reads the person's settings (CLAUDE.md, memory, skills).
+  const normal = ownTask('sam');
+  await send(normal.id, 'hello', 'continue', 'person', undefined, { person: 'sam' });
+  assert.match(fs.readFileSync(path.join(log, `${unitForTask(normal.id)}.args`), 'utf8'), /--setting-sources=user,project,local/);
+
+  const up = path.join(data, 'uploads', 'u1');
+  fs.mkdirSync(up, { recursive: true });
+  fs.writeFileSync(path.join(up, 'note.txt'), 'file text');
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' }, incognito: true });
+  await send(task.id, `read ${path.join(up, 'note.txt')}`, 'continue', 'person', undefined, { person: 'sam' });
+  const unit = unitForTask(task.id);
+  const raw = fs.readFileSync(path.join(log, `${unit}.args`), 'utf8');
+  const args = raw.split('\n');
+  assert.deepEqual(args.slice(0, 7), ['td-sam', 'incognito', unit, '--cwd', '/home/user', '--box', boxFor(task.id)]);
+  assert.ok(!/report_done|ask_user|Taskdesk|taskdesk|Sam\b/.test(args.slice(7).join('\n').replace(/TASKDESK_|taskdesk-as/g, '')), 'nothing of Taskdesk or the person on the command line');
+  assert.ok(!raw.includes(work), 'not the folder of the task on the server');
+  assert.ok(!/setting-sources=\w/.test(raw), 'no settings, CLAUDE.md or memory of the person');
+  assert.equal(fs.readFileSync(path.join(log, 'box', 'u1-note.txt'), 'utf8'), 'file text', 'the upload went into the box');
+  assert.equal(fs.readFileSync(path.join(log, `${unit}.secrets`), 'utf8'), 'CLAUDE_CODE_OAUTH_TOKEN=tok-test-123\n');
+  // What Taskdesk says by itself: one neutral line in the chat (and so to the agent).
+  await send(task.id, 'The Taskdesk service restarted while you were working. Check where you stopped and continue.', 'continue', 'system');
+  const users = store.getEvents(task.id).filter((e) => e.kind === 'user');
+  assert.equal(users.at(-1)?.kind === 'user' && users.at(-1)?.text, INCOGNITO_CONTINUE);
+  // No place, terminal, command or fork: the task has no folder on the server.
+  for (const action of ['place', 'terminal', 'fork', 'command']) {
+    const r = await settings.asPerson('sam', () => callApi(agentCtx(task), 'POST', `/api/tasks/${task.id}/${action}`, { place: 'mac' }));
+    assert.equal(r.status, 400, action);
+  }
+});

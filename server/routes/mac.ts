@@ -1,0 +1,72 @@
+// The Mac channel in the app: the person's Mac (online, a Mac that waits for an OK) and the
+// log (server mode, macchannel.ts); on the Mac the state of its end (macagent.ts).
+import type { Router } from './router.ts';
+import { json, readBody, route } from './router.ts';
+import { isServer } from '../mode.ts';
+import { answerPairing, macAuto, macGuardShown, macLog, macStatus, setMacAuto, unpair } from '../macchannel.ts';
+import { macAgentStatus } from '../macagent.ts';
+import { ACTIONS } from '../macactions.ts';
+import { forgetMacPhone, setMacGuard, unpairQueued } from '../macguard.ts';
+import { removeMacKey } from '../sitelogins.ts';
+import { dismissAllOnMac } from '../loginsonmac.ts';
+
+/**
+ * The Mac guard as the Mac said (its own setting): on, an iPhone paired, and whether it can switch it with Touch ID.
+ * While the Mac is offline: what it said last (`live: false`), so a paired iPhone still shows as paired.
+ */
+function guardView(person: string | null) {
+  const info = macStatus(person).info;
+  const g = macGuardShown(person);
+  if (!g) return null;
+  const queued = unpairQueued(person);
+  return { on: g.on, paired: g.paired && !(queued && !g.live), live: g.live, setOnMac: !!info?.caps.includes('guard-set'), unpairQueued: queued };
+}
+
+export function register(router: Router) {
+  router.add(async (ctx, req, res, url) => {
+    const { parts, method } = route(req, url);
+    if (parts[1] !== 'mac') return false;
+    if (!isServer()) return method === 'GET' && parts.length === 2 ? json(res, 200, { side: 'mac', agent: macAgentStatus() }) : json(res, 404, { error: 'Not found' });
+    if (method === 'GET' && parts.length === 2) {
+      return json(res, 200, { side: 'server', ...macStatus(ctx.person), guard: guardView(ctx.person), auto: macAuto(ctx.person), log: macLog(ctx.person), actions: Object.entries(ACTIONS).map(([name, d]) => ({ name, about: d.about, args: d.args, writes: d.writes })) });
+    }
+    if (method !== 'POST') return false;
+    // Only the person themselves: an agent never pairs a Mac or changes what runs there without a click.
+    if (ctx.actor.kind === 'agent') return json(res, 403, { error: 'Only the person can change the Mac channel.' });
+    const body = await readBody(req);
+    try {
+      if (parts[2] === 'pairing') {
+        answerPairing(ctx.person, body.allow === true);
+        return json(res, 200, macStatus(ctx.person));
+      }
+      // "Run on my Mac without asking": the person's own setting.
+      if (parts[2] === 'auto') {
+        if (typeof body.on !== 'boolean') return json(res, 400, { error: 'on must be true or false' });
+        return json(res, 200, setMacAuto(ctx.person, body.on));
+      }
+      // The Mac guard: the Mac asks for Touch ID and decides (macguardmac.ts setGuardHere); the server only asks. Waits
+      // for the person at the Mac (up to two minutes).
+      if (parts[2] === 'guard' && parts.length === 3) {
+        if (typeof body.on !== 'boolean') return json(res, 400, { error: 'on must be true or false' });
+        const r = await setMacGuard(ctx.person, body.on);
+        return json(res, r.ok ? 200 : 400, r.ok ? { ok: true, guard: guardView(ctx.person) } : { error: r.error ?? 'Not changed.' });
+      }
+      // Forget the paired iPhone on the Mac (Touch ID there): the server's copy of that pairing goes too.
+      if (parts[2] === 'guard' && parts[3] === 'forget') {
+        const r = await forgetMacPhone(ctx.person);
+        if (r.ok && isServer() && ctx.person) {
+          removeMacKey(ctx.person, { pairing: true });
+          dismissAllOnMac(ctx.person);
+        }
+        return json(res, r.ok ? 200 : 400, r.ok ? { ok: true, guard: guardView(ctx.person) } : { error: r.error ?? 'Not changed.' });
+      }
+      if (parts[2] === 'unpair') {
+        unpair(ctx.person);
+        return json(res, 200, macStatus(ctx.person));
+      }
+    } catch (e) {
+      return json(res, 400, { error: (e as Error).message });
+    }
+    return false;
+  });
+}

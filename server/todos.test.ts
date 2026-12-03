@@ -1,0 +1,136 @@
+// The to-do list: due dates, reminder steps and groups (web/todos.ts rules, server/todos.ts store and timer), and the
+// same fields on a done card's to-dos.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-todos-'));
+fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
+process.env.TASKDESK_DATA = path.join(dir, 'data');
+process.env.HOME = dir;
+process.env.TASKDESK_MOBILE = '0';
+process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
+
+const rules = await import('../web/todos.ts');
+const todos = await import('./todos.ts');
+const store = await import('./store.ts');
+const { callApi } = await import('./tools.ts');
+const { LOCAL_CTX } = await import('./ctx.ts');
+
+const local = (y: number, mo: number, d: number, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime();
+
+test('due dates: a day is due at 09:00, a time at that time; bad dates are refused', () => {
+  assert.equal(rules.dueAt('2026-12-24'), local(2026, 12, 24, 9));
+  assert.equal(rules.dueAt('2026-12-24T15:30'), local(2026, 12, 24, 15, 30));
+  assert.equal(rules.cleanDue('2026-02-30'), null);
+  assert.equal(rules.cleanDue('2026-12-24T25:00'), null);
+  assert.equal(rules.cleanDue('24.12.2026'), null);
+  assert.equal(rules.cleanDue(' 2026-12-24 '), '2026-12-24');
+});
+
+test('reminder steps: cleaned, the due one always fires, past ones are marked when set', () => {
+  assert.deepEqual(rules.cleanRemind([60, '1440', 60, -5, 'x', 99999]), [1440, 60]);
+  const fires = rules.fireTimes('2026-12-24T15:00', [60, 1440]);
+  assert.deepEqual(fires.map((f) => f.before), [1440, 60, 0]);
+  // Set at 14:30 on the day: the 1-day and 1-hour ones are past, the due one is ahead.
+  assert.deepEqual(rules.pastFires('2026-12-24T15:00', [60, 1440], local(2026, 12, 24, 14, 30)), ['1440@2026-12-24T15:00', '60@2026-12-24T15:00']);
+});
+
+test('dueFires: sends what is due once; only the latest of several; a very late step is skipped, the due one not', () => {
+  const due = '2026-12-24T15:00';
+  let r = rules.dueFires(due, [60], [], local(2026, 12, 24, 14, 1));
+  assert.deepEqual(r.send.map((f) => f.before), [60]);
+  r = rules.dueFires(due, [60], ['60@' + due], local(2026, 12, 24, 15, 0));
+  assert.deepEqual(r.send.map((f) => f.before), [0]);
+  r = rules.dueFires(due, [60], [], local(2026, 12, 24, 15, 5));
+  assert.deepEqual([r.send.map((f) => f.before), r.skip.map((f) => f.before)], [[0], [60]]);
+  r = rules.dueFires(due, [60], [], local(2026, 12, 26, 15, 0));
+  assert.deepEqual([r.send.map((f) => f.before), r.skip.map((f) => f.before)], [[0], [60]]);
+});
+
+test('labels and buckets', () => {
+  const now = local(2026, 12, 1, 12);
+  assert.deepEqual(rules.dueLabel('2026-12-01', now), { text: 'Today', tone: 'today' });
+  assert.deepEqual(rules.dueLabel('2026-12-01T10:00', now), { text: 'Today 10:00', tone: 'overdue' });
+  assert.deepEqual(rules.dueLabel('2026-12-02T08:00', now), { text: 'Tomorrow 08:00', tone: 'soon' });
+  assert.deepEqual(rules.dueLabel('2026-11-28', now), { text: '3 days overdue', tone: 'overdue' });
+  assert.equal(rules.dueLabel('2027-01-05', now).text, '5 Jan 2027');
+  assert.equal(rules.bucketOf(null, now), 'No date');
+  assert.equal(rules.bucketOf('2026-12-05', now), 'Next 7 days');
+  assert.equal(rules.bucketOf('2026-12-20', now), 'Later');
+  const list = [{ due: null, at: 2 }, { due: '2026-12-05', at: 1 }, { due: '2026-11-30', at: 1 }, { due: null, at: 3 }];
+  assert.deepEqual([...list].sort(rules.byDue).map((x) => x.due ?? x.at), ['2026-11-30', '2026-12-05', 3, 2]);
+});
+
+test('own to-dos and groups: add, find a group by name, edit, remove a group', () => {
+  const g = todos.addGroup(null, '  Acme ');
+  assert.equal(g.name, 'Acme');
+  assert.equal(todos.addGroup(null, 'acme').id, g.id, 'same name: the same group');
+  const p = todos.addGroup(null, 'Privat');
+  assert.notEqual(p.color, g.color);
+  assert.throws(() => todos.addTodo(null, { text: '' }), /needs a text/);
+  assert.throws(() => todos.addTodo(null, { text: 'x', group: 'Nope' }), /No group/);
+  assert.throws(() => todos.addTodo(null, { text: 'x', due: 'tomorrow' }), /due must be/);
+  const t = todos.addTodo(null, { text: 'Physio-Rezept holen', group: 'privat', due: '2099-01-10', remind: [1440] });
+  assert.equal(t.group, p.id);
+  assert.deepEqual(t.fired, []);
+  const u = todos.updateTodo(null, t.id, { due: null, done: true });
+  assert.equal(u.due, undefined);
+  assert.equal(u.done, true);
+  assert.ok(u.doneAt);
+  todos.removeGroup(null, p.id);
+  assert.equal(todos.listTodos(null).todos.find((x) => x.id === t.id)?.group, undefined);
+  todos.resetTodosCache();
+  assert.equal(todos.listTodos(null).groups.length, 1, 'saved to the file');
+});
+
+test('the timer: a reminder that is due goes out once, with the group in the text', () => {
+  const g = todos.addGroup(null, 'Examplecorp');
+  const due = new Date(Date.now() + 30 * 60_000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const dueText = `${due.getFullYear()}-${pad(due.getMonth() + 1)}-${pad(due.getDate())}T${pad(due.getHours())}:${pad(due.getMinutes())}`;
+  const t = todos.addTodo(null, { text: 'Cloudflare-Kosten prüfen', group: g.id, due: dueText, remind: [60] });
+  assert.equal(t.fired?.length, 1, 'the 1-hour step was already past when it was set');
+  const sent: string[] = [];
+  todos.checkTodoReminders((n) => sent.push(`${n.title}|${n.body}`));
+  assert.equal(sent.length, 0);
+  const later = rules.dueAt(dueText) + 1000;
+  todos.checkTodoReminders((n) => sent.push(`${n.title}|${n.body}`), later);
+  todos.checkTodoReminders((n) => sent.push(`${n.title}|${n.body}`), later + 60_000);
+  assert.deepEqual(sent, ['To-do due now|Cloudflare-Kosten prüfen · Examplecorp']);
+});
+
+test('card to-dos: the todo action sets due, remind and group; the timer reminds; ticking still works', async () => {
+  const task = store.createTask({ prompt: 'x', cwd: dir, model: 'm', title: 'Card' });
+  store.addEvent(task.id, { kind: 'done', summary: 'Done', links: [], todos: [{ text: 'Rechnung zahlen' }] } as never);
+  const g = todos.listTodos(null).groups[0];
+  let r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${task.id}/todo`, { index: 0, due: '2026-12-24', remind: [1440], group: g.name });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const open = store.getTask(task.id)!.openTodos!;
+  assert.deepEqual(open, [{ i: 0, text: 'Rechnung zahlen', due: '2026-12-24', remind: [1440], group: g.id }]);
+  const sent: string[] = [];
+  todos.checkTodoReminders((n) => sent.push(n.title), rules.dueAt('2026-12-24') - 1440 * 60_000 + 1000);
+  assert.deepEqual(sent, ['To-do due in 1 day']);
+  r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${task.id}/todo`, { index: 0, due: 'soon' });
+  assert.equal(r.status, 400);
+  r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${task.id}/todo`, { index: 0, done: true });
+  assert.equal(r.status, 200);
+  assert.equal(store.getTask(task.id)!.openTodos, undefined);
+  assert.equal(store.getTask(task.id)!.doneTodos?.[0].text, 'Rechnung zahlen');
+});
+
+test('the API: list, add, edit, delete', async () => {
+  let r = await callApi(LOCAL_CTX, 'POST', '/api/todos', { text: 'Testament aufsetzen', due: '2026-12-06' });
+  assert.equal(r.status, 200);
+  const id = (r.body as { id: string }).id;
+  r = await callApi(LOCAL_CTX, 'POST', `/api/todos/${id}`, { notes: 'Notar?' });
+  assert.equal((r.body as { notes: string }).notes, 'Notar?');
+  r = await callApi(LOCAL_CTX, 'GET', '/api/todos');
+  assert.ok((r.body as { todos: { id: string }[] }).todos.some((t) => t.id === id));
+  r = await callApi(LOCAL_CTX, 'DELETE', `/api/todos/${id}`);
+  assert.equal(r.status, 200);
+  r = await callApi(LOCAL_CTX, 'POST', `/api/todos/${id}`, { done: true });
+  assert.equal(r.status, 400);
+});

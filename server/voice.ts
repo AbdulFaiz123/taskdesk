@@ -1,0 +1,177 @@
+// Voice messages, as in WhatsApp: the person records and sends at once; Taskdesk transcribes afterwards.
+// The app uploads the WAV (POST /api/voice) and sends the reply or the new task with its id at once. The chat shows a
+// voice bubble ("Transcribing…") until the text is ready; the agent reads the message only then (runner.ts `send`).
+// The audio stays in <data>/voice, so a restart of the service transcribes a pending message again.
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { DATA_DIR } from './store.ts';
+import { cleanup, transcribe } from './dictate.ts';
+
+const DIR = path.join(DATA_DIR, 'voice');
+
+export type VoiceState = 'pending' | 'done' | 'empty' | 'failed';
+/** What a user event carries for a voice message. `text`: the transcript (event.text is the typed text plus it). */
+export type VoiceMeta = { id: string; seconds: number; state: VoiceState; text?: string; error?: string };
+export type VoiceResult = { state: Exclude<VoiceState, 'pending'>; text: string; error?: string };
+
+type Saved = { id: string; seconds: number; person: string | null; lang: string; /** the task it was sent to */ used?: string };
+
+const results = new Map<string, Promise<VoiceResult>>();
+
+const isId = (id: string) => /^[a-f0-9-]{36}$/.test(id);
+const wavPath = (id: string) => path.join(DIR, `${id}.wav`);
+const metaPath = (id: string) => path.join(DIR, `${id}.json`);
+
+/** Seconds of audio in a PCM WAV (0 when the header cannot be read). */
+export function wavSeconds(wav: Buffer): number {
+  let i = 12;
+  let rate = 16000;
+  let bits = 16;
+  let channels = 1;
+  while (i + 8 <= wav.length) {
+    const id = wav.toString('ascii', i, i + 4);
+    const size = wav.readUInt32LE(i + 4);
+    if (id === 'fmt ' && i + 24 <= wav.length) {
+      channels = wav.readUInt16LE(i + 10) || 1;
+      rate = wav.readUInt32LE(i + 12) || 16000;
+      bits = wav.readUInt16LE(i + 22) || 16;
+    } else if (id === 'data') {
+      // A header written before the end (size 0 or too big): the rest of the file is the audio.
+      const bytes = size > 0 && size <= wav.length - i - 8 ? size : wav.length - i - 8;
+      return Math.round((bytes / (rate * channels * (bits / 8))) * 10) / 10;
+    }
+    i += 8 + size + (size % 2);
+  }
+  return 0;
+}
+
+function readSaved(id: string): (Saved & Partial<VoiceResult>) | null {
+  try {
+    return JSON.parse(fs.readFileSync(metaPath(id), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+/** Saves the recording and starts its transcription at once. */
+export function saveVoice(wav: Buffer, person: string | null, lang = 'auto'): { id: string; seconds: number } {
+  if (wav.length < 44 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE') throw new Error('Send a WAV recording.');
+  fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
+  const id = randomUUID();
+  const seconds = wavSeconds(wav);
+  fs.writeFileSync(wavPath(id), wav, { mode: 0o600 });
+  const saved: Saved = { id, seconds, person, lang: /^(auto|de|en)$/.test(lang) ? lang : 'auto' };
+  fs.writeFileSync(metaPath(id), JSON.stringify(saved));
+  voiceResult(id);
+  return { id, seconds };
+}
+
+/** The recording of this person (null: single-user), or null when there is none. */
+export function voiceOf(id: unknown, person: string | null): { id: string; seconds: number } | null {
+  if (typeof id !== 'string' || !isId(id)) return null;
+  const s = readSaved(id);
+  if (!s || (s.person ?? null) !== person) return null;
+  return { id: s.id, seconds: s.seconds };
+}
+
+/** Marks the recording as sent to a task. False when it was sent already (the app sent it again after a lost answer). */
+export function claimVoice(id: string, taskId: string): boolean {
+  const s = readSaved(id);
+  if (!s || s.used) return false;
+  fs.writeFileSync(metaPath(id), JSON.stringify({ ...s, used: taskId }));
+  return true;
+}
+
+/** The task a recording was sent to, if any. */
+export const voiceTask = (id: string): string | undefined => readSaved(id)?.used;
+
+/** The recording's file to play it back, or null when there is none (a wrong or unknown id). */
+export function voiceAudio(id: string): string | null {
+  if (!isId(id)) return null;
+  return fs.existsSync(wavPath(id)) ? wavPath(id) : null;
+}
+
+/** Where the audio is (for the agent when the transcription failed). */
+export const voiceFile = (id: string) => wavPath(id);
+
+/** The transcript (cleaned up like dictation). Transcribes once; later calls and a restart get the saved result. */
+export function voiceResult(id: string): Promise<VoiceResult> {
+  const known = results.get(id);
+  if (known) return known;
+  const p = (async (): Promise<VoiceResult> => {
+    const s = readSaved(id);
+    if (s?.state) return { state: s.state, text: s.text ?? '', ...(s.error ? { error: s.error } : {}) };
+    let wav: Buffer;
+    try {
+      wav = fs.readFileSync(wavPath(id));
+    } catch {
+      return { state: 'failed', text: '', error: 'The recording is gone.' };
+    }
+    let r: VoiceResult = { state: 'failed', text: '', error: '' };
+    // A network hiccup or a busy model: try again a few times before giving up.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const text = (await runner(wav, s?.lang ?? 'auto')).trim();
+        r = text ? { state: 'done', text } : { state: 'empty', text: '' };
+        break;
+      } catch (e) {
+        r = { state: 'failed', text: '', error: (e as Error).message.slice(0, 200) };
+        await new Promise((ok) => setTimeout(ok, 1500 * (attempt + 1)));
+      }
+    }
+    fs.writeFileSync(metaPath(id), JSON.stringify({ ...(readSaved(id) ?? s), ...r }));
+    return r;
+  })();
+  results.set(id, p);
+  return p;
+}
+
+let runner = defaultRun;
+async function defaultRun(wav: Buffer, lang: string): Promise<string> {
+  const raw = await transcribe(wav, lang);
+  if (!raw) return '';
+  return cleanup(raw).catch(() => raw);
+}
+
+/** The event's voice field for a result. */
+export function voiceMeta(v: { id: string; seconds: number }, r?: VoiceResult): VoiceMeta {
+  if (!r) return { id: v.id, seconds: v.seconds, state: 'pending' };
+  return { id: v.id, seconds: v.seconds, state: r.state, ...(r.text ? { text: r.text } : {}), ...(r.error ? { error: r.error } : {}) };
+}
+
+/** Typed text and transcript as one message (what the chat shows and the agent reads). */
+export const joinVoice = (typed: string, said: string) => [typed.trim(), said.trim()].filter(Boolean).join('\n\n');
+
+/** What the agent reads for a voice message. */
+export function voiceForAgent(typed: string, r: VoiceResult, id: string): string {
+  if (r.state === 'done') return `${joinVoice(typed, r.text)}\n\n[Taskdesk: this came as a voice message, transcribed automatically; a word may be misheard.]`;
+  if (r.state === 'failed') return `${typed.trim() ? `${typed.trim()}\n\n` : ''}[Taskdesk: a voice message came with this, but its transcription failed (${r.error || 'unknown error'}). The audio is ${voiceFile(id)} (16 kHz WAV).]`;
+  return typed.trim();
+}
+
+// One task's messages reach the agent in the order they were sent: a message waits for the voice messages before it.
+const gates = new Map<string, Promise<void>>();
+
+/** Call when a message to the task is sent. Returns what to await before the agent reads it, and (voice) the result. */
+export function voiceGate(taskId: string, voiceId?: string): { before: Promise<void> | undefined; result: Promise<VoiceResult> | undefined } {
+  const before = gates.get(taskId);
+  if (!voiceId) return { before, result: undefined };
+  const result = voiceResult(voiceId);
+  const g: Promise<void> = Promise.all([before, result]).then(
+    () => undefined,
+    () => undefined,
+  );
+  gates.set(taskId, g);
+  void g.then(() => {
+    if (gates.get(taskId) === g) gates.delete(taskId);
+  });
+  return { before, result };
+}
+
+/** Tests: forget what is in memory; `run` stands in for the transcription. */
+export function _resetVoice(run: (wav: Buffer, lang: string) => Promise<string> = defaultRun) {
+  runner = run;
+  results.clear();
+  gates.clear();
+}

@@ -1,0 +1,55 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { DEFAULT_URL, normalize, read, write, resolve, privateUrl } = require('./server.cjs');
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-app-server-'));
+const file = path.join(dir, 'settings', 'server.json');
+test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+test('the app opens the local service by default', () => {
+  assert.equal(resolve({ env: {}, file }), DEFAULT_URL);
+});
+
+test('a saved server address survives app updates', () => {
+  assert.equal(write(file, 'https://myserver.tailxxxx.ts.net/'), 'https://myserver.tailxxxx.ts.net');
+  assert.equal(read(file), 'https://myserver.tailxxxx.ts.net');
+  assert.equal(resolve({ env: {}, file }), 'https://myserver.tailxxxx.ts.net');
+});
+
+test('TASKDESK_URL overrides the saved address without replacing it', () => {
+  write(file, 'https://myserver.tailxxxx.ts.net');
+  assert.equal(resolve({ env: { TASKDESK_URL: 'http://127.0.0.1:5271' }, file }), 'http://127.0.0.1:5271');
+  assert.equal(read(file), 'https://myserver.tailxxxx.ts.net');
+});
+
+test('a missing or invalid saved address falls back to the local service', () => {
+  fs.writeFileSync(file, '{broken');
+  assert.equal(read(file), null);
+  assert.equal(resolve({ env: {}, file }), DEFAULT_URL);
+});
+
+test('only server root addresses without credentials are accepted', () => {
+  for (const value of ['file:///tmp/taskdesk', 'https://user:secret@example.com', 'https://example.com/taskdesk', 'https://example.com/?x=1', 'not a URL']) {
+    assert.throws(() => normalize(value));
+  }
+  assert.equal(normalize('http://127.0.0.1:5270'), DEFAULT_URL);
+});
+
+test('private sessions: the local service, only while the app shows a server', () => {
+  assert.equal(privateUrl('https://myserver.tailxxxx.ts.net'), DEFAULT_URL);
+  assert.equal(privateUrl(DEFAULT_URL), null);
+  assert.equal(privateUrl('http://localhost:5271'), null);
+});
+
+test('a private task from the server finds the same folder under ~/Source on the Mac', () => {
+  const { privateCwd } = require('./server.cjs');
+  const have = new Set(['/Users/j/Source/acme/app']);
+  const exists = (p) => have.has(p);
+  assert.equal(privateCwd('/home/td-j/Source/acme/app', '/Users/j', exists), '/Users/j/Source/acme/app');
+  assert.equal(privateCwd('/home/td-j/Source/other', '/Users/j', exists), 'auto');
+  assert.equal(privateCwd('auto', '/Users/j', exists), 'auto');
+  assert.equal(privateCwd('/srv/x', '/Users/j', exists), 'auto');
+});

@@ -1,0 +1,157 @@
+// The WhatsApp chat: who may write, how cards look in WhatsApp, how a typed number answers a card.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-wa-'));
+fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
+process.env.TASKDESK_DATA = path.join(dir, 'data');
+process.env.HOME = dir;
+process.env.TASKDESK_MOBILE = '0';
+
+const wa = await import('./whatsapp.ts');
+type Ev = Parameters<typeof wa.outgoing>[0];
+const ev = (e: Record<string, unknown>): Ev => ({ id: String(e.id ?? Math.random()), at: 1, ...e }) as Ev;
+
+test('numbers: country code kept, formats normalized, junk refused', () => {
+  assert.equal(wa.normalizeNumber('+1 555 0123'), '15550123');
+  assert.equal(wa.normalizeNumber('001 555 0123'), '15550123');
+  assert.equal(wa.normalizeNumber('15550123'), '15550123');
+  assert.equal(wa.normalizeNumber('12'), null);
+  assert.equal(wa.normalizeNumber('abc'), null);
+});
+
+test('sender: phone jid, LID with its phone twin, LID mapped, groups and own messages not direct', () => {
+  assert.equal(wa.senderNumber({ remoteJid: '15550123@s.whatsapp.net' }), '15550123');
+  assert.equal(wa.senderNumber({ remoteJid: '1234567@lid', remoteJidAlt: '15550123@s.whatsapp.net' }), '15550123');
+  assert.equal(wa.senderNumber({ remoteJid: '1234567@lid' }), null);
+  assert.equal(wa.senderNumber({ remoteJid: '1234567@lid' }, () => '15550123:2@s.whatsapp.net'), '15550123');
+  assert.equal(wa.isDirect({ remoteJid: '12345-678@g.us' }), false); // private-scan: allow fake WhatsApp group id
+  assert.equal(wa.isDirect({ remoteJid: 'status@broadcast' }), false);
+  assert.equal(wa.isDirect({ remoteJid: '15550123@s.whatsapp.net', fromMe: true }), false);
+  assert.equal(wa.isDirect({ remoteJid: '1234567@lid' }), true);
+});
+
+test('allowlist: only the person sets it, never an agent', () => {
+  const person = { person: 'bob', actor: { kind: 'person', person: 'bob' } } as const;
+  const agent = { person: 'bob', actor: { kind: 'agent', taskId: 'abcd1234', person: 'bob' } } as const;
+  assert.throws(() => wa.setAllow(agent, ['+15550123']), /Only the person/);
+  assert.deepEqual(wa.readConfig('bob').allow, []);
+  wa.setAllow(person, ['+1 555 0123', '15550123']);
+  assert.deepEqual(wa.readConfig('bob').allow, ['15550123']);
+  assert.throws(() => wa.setAllow(person, ['12']), /country code/);
+});
+
+test('markdown becomes WhatsApp text; long text is cut at paragraphs', () => {
+  assert.equal(wa.toWhatsApp('## Plan\n**Done** see [PR](https://x.y/1)'), '*Plan*\n*Done* see PR (https://x.y/1)');
+  const long = `${'a'.repeat(3000)}\n\n${'b'.repeat(3000)}`;
+  assert.deepEqual(wa.chunks(long).map((c) => c[0]), ['a', 'b']);
+});
+
+test('cards: question with numbered options, done with numbered next steps; orchestrator rows stay out', () => {
+  const ask = wa.outgoing(ev({ kind: 'ask', question: 'Which one?', options: [{ label: 'A (Recommended)' }, { label: 'B' }, { label: 'Later', kind: 'remind', at: '+1h' }], links: [], commands: [] }));
+  assert.match(ask!.text, /Which one\?/);
+  assert.match(ask!.text, /1\. A \(Recommended\)\n2\. B/);
+  assert.doesNotMatch(ask!.text, /Later/);
+  const done = wa.outgoing(ev({ kind: 'done', summary: 'Booked.', links: [{ label: 'Calendar', url: 'https://c' }], nextSteps: [{ label: 'Tell Alice', kind: 'here', description: 'a Slack note' }] }));
+  assert.match(done!.text, /✅ Booked\.[\s\S]*1\. Tell Alice – a Slack note[\s\S]*Calendar: https:\/\/c/);
+  assert.equal(wa.outgoing(ev({ kind: 'orchestrator', action: 'continue', text: 'go on' })), null);
+  assert.equal(wa.outgoing(ev({ kind: 'ask', question: 'x', options: [], links: [], commands: [], deciding: true })), null);
+});
+
+test('a typed number answers the open card or picks next steps; other text is a reply', () => {
+  const ask = ev({ id: 'q1', kind: 'ask', question: 'Which?', options: [{ label: 'A', reply: 'Take A' }, { label: 'B' }], links: [], commands: [] });
+  assert.deepEqual(wa.routeReply([ask], '1'), { action: 'reply', body: { text: 'Take A', askId: 'q1' } });
+  assert.deepEqual(wa.routeReply([ask], 'neither, do C'), { action: 'reply', body: { text: 'neither, do C', askId: 'q1' } });
+  // single choice: "1, 2" is no pick
+  assert.deepEqual(wa.routeReply([ask], '1, 2'), { action: 'reply', body: { text: '1, 2', askId: 'q1' } });
+  const done = ev({ kind: 'done', summary: 's', links: [], nextSteps: [{ label: 'X', kind: 'here' }, { label: 'Soon', kind: 'remind', at: '+1h' }, { label: 'Y', kind: 'here' }] });
+  assert.deepEqual(wa.routeReply([done], '1 und 2'), { action: 'next', body: { indices: [0, 2] } });
+  assert.deepEqual(wa.routeReply([done], '7'), { action: 'reply', body: { text: '7' } });
+  // after the person wrote, the done card is no longer open
+  assert.deepEqual(wa.routeReply([done, ev({ kind: 'user', text: 'hi', by: 'person', mode: 'continue' })], '1'), { action: 'reply', body: { text: '1' } });
+  assert.deepEqual(wa.routeReply([], 'hi', 'v1'), { action: 'reply', body: { text: 'hi', voice: 'v1' } });
+});
+
+test('shared line: a guest joins with a one-time code and then writes to their own agent', () => {
+  const bob = { person: 'bob', actor: { kind: 'person', person: 'bob' } } as const;
+  const agent = { person: 'bob', actor: { kind: 'agent', taskId: 'abcd1234', person: 'bob' } } as const;
+  assert.throws(() => wa.invite(agent, 'alice'), /Only the person/);
+  const { code } = wa.invite(bob, 'alice');
+  const cfg = wa.readConfig('bob');
+  assert.deepEqual(wa.whoWrites(cfg, 'bob', '15550123', 'hi'), { person: 'bob' });
+  assert.equal(wa.whoWrites(cfg, 'bob', '15550199', 'hi'), null);
+  assert.deepEqual(wa.whoWrites(cfg, 'bob', '15550199', `activate ${code.toLowerCase()}`), { person: 'alice', joined: true });
+  assert.equal(wa.whoWrites(cfg, 'bob', '15550199', `${code}`, Date.now() + 25 * 3600_000), null);
+  assert.deepEqual(wa.whoWrites({ ...cfg, guests: { '15550199': 'alice' } }, 'bob', '15550199', 'hi'), { person: 'alice' });
+});
+
+test('replyRef: a leading [re #n] marks the message an answer quotes', () => {
+  assert.deepEqual(wa.replyRef('[re #12] Done.'), { ref: 12, text: 'Done.' });
+  assert.deepEqual(wa.replyRef('  [RE #3]\nHi'), { ref: 3, text: 'Hi' });
+  assert.deepEqual(wa.replyRef('See [re #3] later'), { ref: null, text: 'See [re #3] later' });
+});
+
+test('the own number is masked in the summary: country code start and the last 3 digits only', () => {
+  assert.equal(wa.maskNumber('+1 555 0123'), '+15 ••• 123');
+  assert.equal(wa.maskNumber('15550126'), '+15 ••• 126');
+  assert.equal(wa.maskNumber(null), null);
+  assert.equal(wa.maskNumber('abc'), null);
+});
+
+test("the chat's folder: default in the home, relative or ~/ paths, never outside the home", () => {
+  const home = '/home/ann';
+  assert.equal(wa.notesDir(null, home), '/home/ann/.claude/wa');
+  assert.equal(wa.notesDir('', home), '/home/ann/.claude/wa');
+  assert.equal(wa.notesDir('assistant', home), '/home/ann/assistant');
+  assert.equal(wa.notesDir('~/notes/wa', home), '/home/ann/notes/wa');
+  assert.equal(wa.notesDir('/home/ann/wa', home), '/home/ann/wa');
+  // out of the home: the default (the service reads threads.md from there into the agent's context)
+  assert.equal(wa.notesDir('../ben/.claude/wa', home), '/home/ann/.claude/wa');
+  assert.equal(wa.notesDir('/etc', home), '/home/ann/.claude/wa');
+  assert.equal(wa.notesDir('/home/annex', home), '/home/ann/.claude/wa');
+  assert.equal(wa.notesDir('~/../ben', home), '/home/ann/.claude/wa');
+});
+
+test("the chat's folder is the person's config, not code: config.json `notes`, shown as ~/… in the prompt", () => {
+  const cfgDir = path.join(dir, 'data', 'whatsapp', 'cara');
+  fs.mkdirSync(cfgDir, { recursive: true });
+  assert.equal(wa.chatNotesDir('cara', '/home/cara'), '/home/cara/.claude/wa');
+  assert.equal(wa.chatNotesShown('cara', '/home/cara'), '~/.claude/wa');
+  fs.writeFileSync(path.join(cfgDir, 'config.json'), JSON.stringify({ allow: ['+1 555 0124'], notes: 'assistant/wa' }));
+  assert.equal(wa.readConfig('cara').notes, 'assistant/wa');
+  assert.equal(wa.chatNotesDir('cara', '/home/cara'), '/home/cara/assistant/wa');
+  assert.equal(wa.chatNotesShown('cara', '/home/cara'), '~/assistant/wa');
+});
+
+test('the prompt names the configured folder and no fixed person, path or routine', async () => {
+  const { whatsappNote } = await import('./prompts.ts');
+  const p = whatsappNote('Cara', '~/assistant/wa');
+  assert.match(p, /~\/assistant\/wa\/threads\.md/);
+  assert.doesNotMatch(p, /\.claude\/wa/);
+  assert.doesNotMatch(p, /\bTim\b|Janik|reminders\.json|7:30/);
+  assert.match(whatsappNote('Cara'), /~\/\.claude\/wa\/threads\.md/);
+});
+
+test('GET /api/whatsapp summary: cheap, masked, with the allow count; off when TASKDESK_WHATSAPP=off', () => {
+  const s = wa.summary('cara');
+  assert.deepEqual(Object.keys(s).sort(), ['allowed', 'available', 'linked', 'number', 'state']);
+  assert.equal(s.available, true);
+  assert.equal(s.linked, false);
+  assert.equal(s.state, 'off');
+  assert.equal(s.number, null);
+  assert.equal(s.allowed, 1);
+  const auth = path.join(dir, 'data', 'whatsapp', 'cara', 'auth');
+  fs.mkdirSync(auth, { recursive: true });
+  fs.writeFileSync(path.join(auth, 'creds.json'), JSON.stringify({ me: { id: '15550125:7@s.whatsapp.net' } }));
+  assert.deepEqual(wa.summary('cara'), { available: true, linked: true, state: 'off', number: '+15 ••• 125', allowed: 1 });
+  process.env.TASKDESK_WHATSAPP = 'off';
+  try {
+    assert.deepEqual(wa.summary('cara'), { available: false, linked: false, state: 'off', number: null, allowed: 0 });
+    assert.equal(wa.whatsappAvailable(), false);
+  } finally {
+    delete process.env.TASKDESK_WHATSAPP;
+  }
+});

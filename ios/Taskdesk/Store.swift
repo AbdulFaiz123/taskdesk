@@ -1,0 +1,338 @@
+import Foundation
+import SwiftUI
+import UserNotifications
+
+@MainActor
+final class Store: ObservableObject {
+    @Published var pairing: Pairing? = Pairing.load()
+    /// The Mac's list with the local changes on top (instant UI, Optimistic.swift).
+    @Published private(set) var tasks: [TaskItem] = []
+    private var server: [TaskItem] = []
+    private struct Local { var patch: TaskPatch; var at: Date; var seq: Int }
+    private var local: [String: Local] = [:]
+    private var seq = 0
+    private static let keep: TimeInterval = 15
+    @Published var error: String?
+    /// The server could not be reached on the last try: the app is view-only (the cached list and chats show,
+    /// nothing can be sent or changed) until a list comes in again. Same rule on the Mac (web App.tsx `connected`).
+    @Published private(set) var offline = false {
+        didSet { API.viewOnly = offline }
+    }
+    /// Where agents can run (from the Mac); loaded when needed.
+    @Published var places: [PlaceItem] = []
+    @Published var loaded = false
+    /// A list from the server came in since the pairing (until then the list shows shadow rows).
+    @Published var fetched = false
+    /// True from opening the app until the list from the Mac is in: the list on screen may be old.
+    @Published var updating = false
+
+    /// Who the phone acts as (from /api/me); nil until known.
+    @Published var me: Me?
+    /// Multiplayer: everyone on the server by id (names and colors for owners and authors).
+    @Published var people: [String: PersonItem] = [:]
+    /// Multiplayer: the list shows only mine or everyone's tasks. Every app start opens on mine.
+    @Published var onlyMine = true
+    /// The refusal of an action (e.g. "Only Alice can archive this task."), shown once as an alert.
+    @Published var notice: String?
+    /// The to-do list's own to-dos and groups (server/todos.ts), loaded with the task list.
+    @Published var ownTodos: [OwnTodo] = []
+    @Published var todoGroups: [TodoGroup] = []
+    /// A background call that failed after the screen already showed it (a new task that did not start).
+    @Published var failure: String?
+    /// The text of a new task that did not start: the New task sheet opens with it again.
+    var newTaskDraft: String?
+    /// Multiplayer: how many of my logins or keys need me (the badge on Settings).
+    @Published var brokenLogins = 0
+    /// Server mode: there is a server browser for me (its live view in the task list).
+    @Published var serverBrowser = false
+    /// The globe shows: the server said it has a browser for me, or this is a shared server (its status check may have timed out).
+    var hasBrowser: Bool { serverBrowser || multiplayer }
+    /// A short note after an action that left the task ("Archived", "Reminder set · back tomorrow 9:00").
+    /// `undo`: what Undo runs (nil: no Undo); `reopen`: the task Undo opens again.
+    struct Flash: Identifiable, Equatable {
+        let id = UUID()
+        let text: String
+        var undo: (() -> Void)?
+        var reopen: String?
+        /// The task "Next" opens: the one in Needs you that waits longest (the chat stayed open after the decision).
+        var next: String?
+        var icon = "bell.fill"
+        static func == (a: Flash, b: Flash) -> Bool { a.id == b.id }
+    }
+    @Published var flash: Flash?
+    /// `undoTask`: a reminder's Undo (takes the reminder back and opens that task again).
+    func show(_ text: String, undoTask: String? = nil, icon: String = "bell.fill") {
+        let id = undoTask
+        show(text, undo: id.map { i in { [weak self] in Task { await self?.run(i, "unremind") } } }, reopen: id, icon: icon)
+    }
+    func show(_ text: String, undo: (() -> Void)?, reopen: String?, next: String? = nil, icon: String = "checkmark") {
+        let f = Flash(text: text, undo: undo, reopen: reopen, next: next, icon: icon)
+        flash = f
+        Task { try? await Task.sleep(for: .seconds(6)); if flash?.id == f.id { flash = nil } }
+    }
+
+    private var timer: Timer?
+
+    var api: API? { pairing.map { API(pairing: $0) } }
+
+    func loadPlaces() async {
+        guard let api, let p = try? await api.places() else { return }
+        places = p
+    }
+
+    /// The name of a task's place (the default place without one).
+    func placeName(_ id: String?) -> String { places.first { $0.id == (id ?? "mac") }?.name ?? (id == nil || id == "mac" ? "Default" : id!) }
+
+    func pair(_ p: Pairing) {
+        p.save()
+        pairing = p
+        server = []; local = [:]; tasks = []
+        me = nil; people = [:]
+        loaded = false
+        fetched = false
+        Task { await loadMe(); await refresh(); await Push.shared.send() }
+    }
+
+    func unpair() {
+        if let pairing { Push.shared.forget(pairing) }
+        Pairing.clear()
+        pairing = nil
+        server = []; local = [:]; tasks = []
+        me = nil; people = [:]
+    }
+
+    var multiplayer: Bool { me?.multiplayer == true }
+    /// Settings › Protected: only when the server has protected connectors or website logins (older servers: always).
+    var showProtected: Bool {
+        guard let c = me?.caps else { return true }
+        return (c.vault ?? true) || (c.logins ?? true)
+    }
+
+    /// The badge: how many logins or keys are broken (the server's last state).
+    func loadLogins() async {
+        guard let api, multiplayer, let n = try? await api.loginsBroken() else { return }
+        brokenLogins = n
+    }
+
+    /// Who the phone acts as, and the people on a shared server.
+    func loadMe() async {
+        guard let api else { return }
+        do {
+            let m = try await api.me()
+            me = m
+            Host.isServer = m.multiplayer
+            if m.multiplayer, let list = try? await api.people() { people = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
+            if m.multiplayer { await loadLogins() }
+            if let b = try? await api.serverBrowser() { serverBrowser = b.enabled && !b.profiles.isEmpty }
+            withAnimation(.snappy) { publish() }
+        } catch {
+            // offline: try again on the next open
+        }
+    }
+
+    /// A person's name by id (the id itself when the server does not list them).
+    func personName(_ id: String?) -> String? { id.map { people[$0]?.name ?? $0.prefix(1).uppercased() + $0.dropFirst() } }
+
+    /// The owner of a teammate's task (nil for my own tasks and in single-user Taskdesk).
+    func teammate(_ t: TaskItem) -> PersonItem? {
+        guard isTeammates(t), let o = t.owner else { return nil }
+        return people[o] ?? PersonItem(id: o, name: personName(o) ?? o)
+    }
+
+    /// The task belongs to someone else (multiplayer only).
+    func isTeammates(_ t: TaskItem) -> Bool { multiplayer && t.owner != nil && t.owner != me?.person }
+
+    /// May I do the owner-only actions (archive, remind, rename, place …)? The same rule as can() in server/authz.ts:
+    /// single-user always; multiplayer the owner, and for a task without owner the admin.
+    func canOwn(_ t: TaskItem?) -> Bool {
+        guard multiplayer, let t else { return true }
+        if let o = t.owner { return o == me?.person }
+        return me?.admin == true
+    }
+
+    func start() {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.refresh() }
+        }
+        API.resetConnections()
+        updating = true
+        Task { await loadMe() }
+        Task { await refreshAfterOpen() }
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "demoPair") != nil { return } // walkthroughs: no permission prompt
+        #endif
+        Push.shared.start()
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    /// After the app opens: try again fast until the list is in, so an old list never stays (the timer polls every 4 s).
+    private func refreshAfterOpen() async {
+        for wait in [0.0, 1, 2, 3] {
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            guard updating else { return } // a poll got the list already
+            if await refresh(), !updating { return }
+        }
+        updating = false
+    }
+
+    private var inFlight = false
+    private var again = false
+
+    /// Loads the list. Only one request at a time, so slow requests do not pile up; a call while one runs
+    /// (after an action) loads once more when it is done, so the result of the action always shows.
+    @discardableResult
+    func refresh() async -> Bool {
+        guard let api else { return false }
+        if inFlight { again = true; return false }
+        inFlight = true
+        defer {
+            inFlight = false
+            if again { again = false; Task { await refresh() } }
+        }
+        var ok = false
+        do {
+            let list = try await api.tasks()
+            server = list
+            withAnimation(.snappy) { fetched = true; publish() }
+            ChatCache.prefetch(list, api: api)
+            if let page = try? await api.todos(), page.todos != ownTodos || page.groups != todoGroups { ownTodos = page.todos; todoGroups = page.groups }
+            error = nil
+            if offline { offline = false }
+            updating = false
+            ok = true
+        } catch {
+            self.error = error.localizedDescription
+            if case APIError.offline = error, !offline { offline = true }
+        }
+        loaded = true
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "demoPair") != nil { return ok }
+        #endif
+        // The badge counts what waits for me: on a shared server my own tasks only.
+        let waiting = tasks.filter { $0.view == .input && !isTeammates($0) }
+        try? await UNUserNotificationCenter.current().setBadgeCount(waiting.count)
+        // Notifications of tasks that no longer wait (answered on the web or the Mac): out of the list.
+        if fetched { await Push.prune(waiting: Set(tasks.filter { $0.view == .input }.map(\.id))) }
+        return ok
+    }
+
+    var needsInput: [TaskItem] { inView(.input).sorted { $0.listTime > $1.listTime } }
+    var working: [TaskItem] { inView(.working).sorted { $0.listTime > $1.listTime } }
+    var workflows: [TaskItem] { inView(.workflows).sorted { $0.listTime > $1.listTime } }
+    var reminders: [TaskItem] { inView(.reminders).sorted { ($0.remindAt ?? 0) < ($1.remindAt ?? 0) } }
+    var archived: [TaskItem] { inView(.archived).sorted { $0.archivedTime > $1.archivedTime } }
+
+    private func inView(_ v: Section4) -> [TaskItem] { tasks.filter { $0.view == v && (!onlyMine || !isTeammates($0)) } }
+
+    /// One open to-do in "Your to-dos": the task it belongs to and its index on the done card.
+    struct TodoRow: Identifiable, Equatable { let task: TaskItem; let i: Int; let text: String; var id: String { "\(task.id)#\(i)" } }
+    /// Your to-dos (docs/cards.md §5): the open to-dos of my own tasks, archived ones too, newest task first.
+    var todos: [TodoRow] {
+        tasks.filter { !isTeammates($0) && !($0.openTodos ?? []).isEmpty }
+            .sorted { $0.updatedAt > $1.updatedAt }
+            .flatMap { t in (t.openTodos ?? []).map { TodoRow(task: t, i: $0.i, text: $0.text) } }
+    }
+    /// The ticked ones, newest tick first: To-dos › Done, where one tap brings a to-do back.
+    var doneTodos: [TodoRow] {
+        tasks.filter { !isTeammates($0) && !($0.doneTodos ?? []).isEmpty }
+            .flatMap { t in (t.doneTodos ?? []).map { (TodoRow(task: t, i: $0.i, text: $0.text), $0.at) } }
+            .sorted { $0.1 > $1.1 }
+            .map(\.0)
+    }
+
+    /// The task that opens after a decision (docs/cards.md §3): the one in Needs you that waits longest (oldest change),
+    /// not this one, and one I may act on.
+    /// The person's choice on this device (Settings › After a decision): on = the next task that needs them opens by
+    /// itself after a decision; off (default) = the chat stays open and the note has a Next button.
+    static let autoNextKey = "autoNext"
+    var autoNext: Bool { UserDefaults.standard.bool(forKey: Store.autoNextKey) }
+
+    func nextNeedsYou(after id: String) -> TaskItem? {
+        needsInput.filter { $0.id != id && canOwn($0) }.min { $0.updatedAt < $1.updatedAt }
+    }
+
+    func task(_ id: String) -> TaskItem? { tasks.first { $0.id == id } }
+
+    func list(_ v: Section4) -> [TaskItem] {
+        switch v {
+        case .input: return needsInput
+        case .working: return working
+        case .workflows: return workflows
+        case .reminders: return reminders
+        case .archived: return archived
+        case .todos: return []
+        }
+    }
+
+    /// The list on screen: the Mac's tasks with the local changes the Mac does not show yet.
+    private func publish() {
+        let now = Date()
+        local = local.filter { id, l in now.timeIntervalSince(l.at) < Self.keep && !l.patch.shown(in: server.first { $0.id == id }) }
+        tasks = server.compactMap { t in
+            guard let l = local[t.id] else { return t }
+            if l.patch.deleted { return nil }
+            var c = t
+            l.patch.apply(&c)
+            c.updatedAt = max(c.updatedAt, l.at.timeIntervalSince1970 * 1000)
+            return c
+        }
+    }
+
+    /// A task the Mac just created: in the list at once, before the next poll.
+    func add(_ t: TaskItem) {
+        guard !server.contains(where: { $0.id == t.id }) else { return }
+        server.insert(t, at: 0)
+        withAnimation(.snappy) { publish() }
+    }
+
+    /// A task shown before Taskdesk had it, whose create failed: out of the list again.
+    func drop(_ id: String) {
+        server.removeAll { $0.id == id }
+        withAnimation(.snappy) { publish() }
+    }
+
+    /// Shows the change at once, then runs the call in the background. A failed call takes the change back and throws.
+    func mutate(_ id: String, _ patch: TaskPatch?, _ call: () async throws -> Void) async throws {
+        // Offline: no local change at all (it could not reach the server, and would only have to be taken back).
+        if offline { throw APIError.viewOnly }
+        seq += 1
+        let mine = seq
+        if let patch {
+            let before = local[id]?.patch
+            local[id] = Local(patch: before?.then(patch) ?? patch, at: Date(), seq: mine)
+            withAnimation(.snappy) { publish() }
+        }
+        do {
+            try await call()
+        } catch {
+            if local[id]?.seq == mine { local[id] = nil; withAnimation(.snappy) { publish() } }
+            throw error
+        }
+    }
+
+    /// Runs a task action: the result shows at once, the Mac gets it in the background.
+    /// false: the call did not go through (the caller puts back what it took, e.g. the reply box's text).
+    @discardableResult
+    func run(_ id: String, _ action: String, body: [String: Any] = [:], patch: TaskPatch? = nil) async -> Bool {
+        guard let api else { return false }
+        do {
+            try await mutate(id, patch ?? TaskPatch.of(action, task: task(id), body: body)) {
+                try await api.action(id, action, body: body)
+            }
+            await refresh()
+            return true
+        } catch let APIError.http(403, msg) {
+            notice = msg.isEmpty ? "Only the owner can do this." : msg
+        } catch APIError.viewOnly {
+            notice = APIError.viewOnly.errorDescription
+        } catch {
+            self.error = error.localizedDescription
+        }
+        return false
+    }
+}

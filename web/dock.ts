@@ -1,0 +1,174 @@
+// The open cards (docs/cards.md §1): what in a task needs the person. They show at the end of the chat's stream, right
+// above the reply box. Which ones, given the task's events. Pure, tested in dock.test.ts.
+import type { ChatEvent, NextStep } from './api.ts';
+
+type Ev<K extends ChatEvent['kind']> = Extract<ChatEvent, { kind: K }>;
+export type AskEv = Ev<'ask'>;
+export type DoneEv = Ev<'done'>;
+
+export type Dock = {
+  /** The open question card of the agent: at most one. The server keeps one open (a new card replaces the older one);
+   *  old data with several shows the newest, then the next after an answer. */
+  asks: AskEv[];
+  /** An open merge/split/move/Mac proposal ("Taskdesk suggests"), shown only when no question is open. */
+  proposal: AskEv | null;
+  /** The open done card, shown only when nothing else is open. */
+  done: DoneEv | null;
+};
+
+/** An ask card that waits for the person: not answered, not closed, not still with the orchestrator, not rewound. */
+export const isOpenAsk = (e: ChatEvent): e is AskEv => e.kind === 'ask' && askIsOpen(e);
+export const askIsOpen = (e: AskEv): boolean => !e.answered && !e.closed && !e.hidden && !(e as { deciding?: boolean }).deciding;
+
+/** A person's message that moves the work on (the done card is then no longer open): not a question only (wait) and not an Explain. */
+export const movesOn = (e: ChatEvent): boolean =>
+  e.kind === 'user' && !e.hidden && (e.by === 'person' || e.by === 'coordinator') && !e.explain && e.mode !== 'wait';
+
+/** The newest done card when no person message moved on after it and none of its next steps was chosen. */
+export function openDoneOf(events: ChatEvent[]): DoneEv | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.hidden) continue;
+    if (movesOn(e)) return null;
+    if (e.kind === 'done') return e.chosen === undefined && !e.chosenMany?.length ? e : null;
+  }
+  return null;
+}
+
+/** A person's voice message whose transcript is not ready yet: the service marks the card it answers only then
+ *  (server runner.ts `send`). Until then the card already counts as answered, so it moves into the chat above it. */
+const voiceOnItsWay = (e: ChatEvent): boolean =>
+  e.kind === 'user' && !e.hidden && !e.explain && e.by !== 'system' && e.by !== 'orchestrator' && e.voice?.state === 'pending';
+
+/** The open question cards a voice message on its way answers: every one before such a message. */
+export function voiceAnswered(events: ChatEvent[]): Set<string> {
+  const out = new Set<string>();
+  const last = events.findLastIndex(voiceOnItsWay);
+  for (let i = 0; i < last; i++) if (isOpenAsk(events[i]) && !(events[i] as AskEv).proposal) out.add(events[i].id);
+  return out;
+}
+
+/** The open cards. `live`: the task is not archived (an archived task has none). */
+export function dockOf(events: ChatEvent[], live: boolean): Dock {
+  if (!live) return { asks: [], proposal: null, done: null };
+  const byVoice = voiceAnswered(events);
+  const open = events.filter((e): e is AskEv => isOpenAsk(e) && !byVoice.has(e.id));
+  const asks = open.filter((a) => !a.proposal);
+  if (asks.length) return { asks: asks.slice(-1), proposal: null, done: null };
+  const proposal = open.findLast((a) => !!a.proposal) ?? null;
+  if (proposal) return { asks: [], proposal, done: null };
+  return { asks: [], proposal: null, done: openDoneOf(events) };
+}
+
+/** The open card of a dock (the one `OpenCards` draws), or null. */
+export const openCardOf = (dock: Dock): AskEv | DoneEv | null => dock.asks[0] ?? dock.proposal ?? dock.done;
+
+/** Where the chat goes on below the open card: the id of the first Explain click that came after the card. The card
+ *  stays where it is, and the click, what the agent looked at and its answer show under it (the newest thing is at the
+ *  bottom). Null: nothing shows below the card. */
+export function belowCardFrom(events: ChatEvent[], dock: Dock): string | null {
+  const card = openCardOf(dock);
+  if (!card) return null;
+  const at = events.findIndex((e) => e.id === card.id);
+  if (at < 0) return null;
+  return events.slice(at + 1).find((e) => e.kind === 'user' && !e.hidden && !!e.explain)?.id ?? null;
+}
+
+/** A question card that wants a written answer: it has `input`, or nothing to click (only reminders, no command). */
+export const wantsText = (a: AskEv): boolean =>
+  !a.proposal && (!!a.input || (a.options.every((o) => o.kind === 'remind') && a.commands.length === 0 && !a.browser));
+
+/** An option's label while the reply box has text: "EU + note". */
+export const withNoteLabel = (label: string, note: string): string => (note.trim() ? `${label} + note` : label);
+
+/** The done card's buttons: the next steps (not reminders) as one list, the first one the recommendation,
+ *  reminders as bell chips. `keys`: the step index of number key n is keys[n - 1]. */
+export function doneSteps(steps: NextStep[]): { primary: number | null; more: number[]; remind: number[]; keys: number[] } {
+  const plain = steps.flatMap((s, i) => (s.kind === 'remind' ? [] : [i]));
+  return {
+    primary: plain[0] ?? null,
+    more: plain.slice(1),
+    remind: steps.flatMap((s, i) => (s.kind === 'remind' ? [i] : [])),
+    keys: plain,
+  };
+}
+
+/** The message a pick with a note becomes (same as withNote in server/asks.ts): the reply, then the note. */
+export function withNote(reply: string, note: string | undefined): string {
+  const n = note?.trim() ?? '';
+  return n ? `${reply.trim()}\n\n${n}` : reply.trim();
+}
+
+/** How a past question card was answered: the person's message after it, read as the option(s) they picked plus their
+ *  note, or as a written answer (`picked` empty). `evId`: that message (a pure pick is not shown again as a bubble). */
+export type CardAnswer = { evId: string; text: string; picked: number[]; note: string };
+
+const SEVERAL = 'I pick several of the options:\n';
+
+/** Reads an answer message against the card's options (the forms `withNote` and `combineReplies` make). */
+export function readAnswer(options: { label: string; reply?: string; kind?: string }[], text: string): { picked: number[]; note: string } {
+  const t = text.trim();
+  const replies = options.map((o) => (o.kind === 'remind' ? '' : (o.reply || o.label).trim()));
+  const index = (r: string) => replies.findIndex((x) => x && x === r.trim());
+  if (t.startsWith(SEVERAL)) {
+    const [list, ...rest] = t.slice(SEVERAL.length).split('\n\n');
+    const picked = list.split('\n').map((l) => index(l.replace(/^- /, ''))).filter((i) => i >= 0);
+    if (picked.length) return { picked, note: rest.join('\n\n').trim() };
+  }
+  // The longest reply first: "Send" must not win over "Send and archive".
+  const order = replies.map((r, i) => i).filter((i) => replies[i]).sort((a, b) => replies[b].length - replies[a].length);
+  for (const i of order) {
+    const r = replies[i];
+    if (t === r) return { picked: [i], note: '' };
+    if (t.startsWith(`${r}\n\n`)) return { picked: [i], note: t.slice(r.length).trim() };
+  }
+  return { picked: [], note: '' };
+}
+
+/** The answers of the past question cards, by card id: the next message a person wrote after the card. */
+export function cardAnswers(events: ChatEvent[]): Record<string, CardAnswer> {
+  const out: Record<string, CardAnswer> = {};
+  let waiting: AskEv[] = [];
+  for (const e of events) {
+    if (e.hidden) continue;
+    if (e.kind === 'ask' && e.answered && !e.closed && !e.proposal) waiting.push(e);
+    else if (e.kind === 'user' && (e.by === 'person' || e.by === 'coordinator') && !e.explain && waiting.length) {
+      for (const a of waiting) out[a.id] = { evId: e.id, text: e.text, ...readAnswer(a.options, e.text) };
+      waiting = [];
+    }
+  }
+  return out;
+}
+
+/** How a past done card was answered: the next step(s) the person picked are on the card (`chosen`/`chosenMany`);
+ *  their message after it (the step's reply, or "picked several next steps at once…", with the note after it) is
+ *  `evId`, and is not shown again as a bubble. `note`: the person's own words with the pick. */
+export type DoneAnswer = { evId: string; note: string };
+
+export function doneAnswers(events: ChatEvent[]): Record<string, DoneAnswer> {
+  const out: Record<string, DoneAnswer> = {};
+  let waiting: DoneEv | null = null;
+  for (const e of events) {
+    if (e.hidden) continue;
+    if (e.kind === 'done') waiting = e.chosen !== undefined || e.chosenMany?.length ? e : null;
+    else if (waiting && e.kind === 'user' && (e.by === 'person' || e.by === 'coordinator') && !e.explain) {
+      const steps = waiting.nextSteps ?? [];
+      const picked = (waiting.chosenMany?.length ? waiting.chosenMany : [waiting.chosen ?? -1]).map((i) => steps[i]).filter(Boolean);
+      const here = picked.filter((s) => s.kind !== 'new' && s.kind !== 'remind');
+      const t = e.text.trim();
+      let note: string | null = null;
+      if (/picked several next steps at once/i.test(t.split('\n')[0])) note = t.split('\n\n').slice(1).join('\n\n');
+      else if (here.length === 1) {
+        const r = (here[0].reply?.trim() || here[0].label).trim();
+        if (t === r || t.startsWith(`${r}\n\n`)) note = t.slice(r.length);
+      }
+      if (note !== null) {
+        // "(Started as their own tasks: …)" is Taskdesk's, not the person's.
+        note = note.split('\n\n').filter((b) => !b.trim().startsWith('(Started as their own tasks')).join('\n\n').trim();
+        out[waiting.id] = { evId: e.id, note };
+      }
+      waiting = null;
+    }
+  }
+  return out;
+}

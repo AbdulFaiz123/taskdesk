@@ -1,0 +1,145 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' blob:; style-src 'unsafe-inline'; worker-src blob:">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font: 13px/1.4 -apple-system, BlinkMacSystemFont, sans-serif; -webkit-user-select: none; }
+  .wrap { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; }
+  .pill { max-width: 600px; min-width: 120px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-radius: 22px;
+    background: rgba(24, 22, 20, 0.92); color: #f4f1ec; box-shadow: 0 8px 28px rgba(0,0,0,.28), 0 0 0 1px rgba(255,255,255,.08) inset;
+    opacity: 0; transform: translateY(8px); transition: opacity .15s, transform .15s; }
+  .pill.on { opacity: 1; transform: none; }
+  .bars { display: flex; align-items: center; gap: 2px; height: 18px; flex: none; }
+  .bars i { display: block; width: 3px; height: 3px; border-radius: 2px; background: #f4f1ec; transition: height .07s; }
+  .text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+  .text span { direction: ltr; unicode-bidi: plaintext; }
+  .text.hint { color: #a8a29b; }
+  .mode { flex: none; font-size: 11px; color: #a8a29b; border: 1px solid rgba(255,255,255,.18); border-radius: 6px; padding: 0 5px; }
+  .pill.err .bars i { background: #e5484d; }
+  .pill.done .bars i { background: #30a46c; }
+  .pill.polish .bars i { animation: pulse 0.9s ease-in-out infinite; }
+  .pill.polish .bars i:nth-child(odd) { animation-delay: .3s; }
+  @keyframes pulse { 50% { height: 14px; opacity: .6; } }
+</style>
+</head>
+<body>
+<div class="wrap"><div class="pill" id="pill"><div class="bars" id="bars"></div><div class="text hint" id="text"><span>Listening…</span></div><span class="mode" id="mode" hidden>fn to stop · esc</span></div></div>
+<script>
+const RATE = 16000;
+const pill = document.getElementById('pill');
+const bars = document.getElementById('bars');
+const textEl = document.getElementById('text');
+const modeEl = document.getElementById('mode');
+const N = 9;
+for (let i = 0; i < N; i++) bars.appendChild(document.createElement('i'));
+const levels = new Array(N).fill(0);
+
+// Runs in the audio thread: collects 16 kHz samples into ~100 ms Int16 chunks.
+const WORKLET = `
+class Rec extends AudioWorkletProcessor {
+  constructor() { super(); this.buf = new Int16Array(1600); this.n = 0; this.peak = 0; this.port.onmessage = () => this.flush(); }
+  flush() { if (this.n) { this.port.postMessage({ pcm: this.buf.slice(0, this.n).buffer, peak: this.peak }); } this.n = 0; this.peak = 0; this.port.postMessage({ flushed: true }); }
+  process(inputs) {
+    const ch = inputs[0] && inputs[0][0];
+    if (!ch) return true;
+    for (let i = 0; i < ch.length; i++) {
+      const s = Math.max(-1, Math.min(1, ch[i]));
+      this.peak = Math.max(this.peak, Math.abs(s));
+      this.buf[this.n++] = s < 0 ? s * 0x8000 : s * 0x7fff;
+      if (this.n === this.buf.length) { this.port.postMessage({ pcm: this.buf.slice().buffer, peak: this.peak }); this.n = 0; this.peak = 0; }
+    }
+    return true;
+  }
+}
+registerProcessor('rec', Rec);`;
+
+let ctx = null, stream = null, node = null, src = null, running = false;
+
+function setText(t, hint) {
+  textEl.className = 'text' + (hint ? ' hint' : '');
+  textEl.firstChild.textContent = t;
+}
+
+function meter(peak) {
+  levels.shift();
+  levels.push(Math.min(1, peak * 3));
+  bars.childNodes.forEach((b, i) => { b.style.height = (3 + levels[i] * 15).toFixed(1) + 'px'; });
+}
+
+// Each start gets a number: a fast stop and start (many quick key presses) must not let an old, slow start
+// use or close the audio of the new one.
+let micRun = 0;
+async function startMic() {
+  const run = ++micRun;
+  node = null;  // until this start is ready, a stop must not wait for an older recorder
+  let myStream, myCtx;
+  const stale = () => run !== micRun;
+  try {
+    myStream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    if (stale()) return myStream.getTracks().forEach((t) => t.stop());
+    myCtx = new AudioContext({ sampleRate: RATE });
+    await myCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
+    if (stale()) { myStream.getTracks().forEach((t) => t.stop()); myCtx.close(); return; }
+    stream = myStream; ctx = myCtx;
+    src = ctx.createMediaStreamSource(stream);
+    node = new AudioWorkletNode(ctx, 'rec');
+    const mine = { stream, ctx, src, node };
+    node.port.onmessage = (e) => {
+      if (e.data.flushed) {
+        if (stale()) return closeMic(mine);  // a newer start owns the shared audio now
+        if (!running) { dict.ended(); closeMic(); }
+        return;
+      }
+      dict.audio(e.data.pcm, e.data.peak);
+      meter(e.data.peak);
+    };
+    src.connect(node);
+  } catch (err) {
+    myStream && myStream.getTracks().forEach((t) => t.stop());
+    myCtx && myCtx.state !== 'closed' && myCtx.close();
+    if (!stale()) dict.micError(err && err.message || err);
+  }
+}
+
+function closeMic(m = { stream, ctx, src, node }) {
+  try { m.src && m.src.disconnect(); } catch {}
+  m.stream && m.stream.getTracks().forEach((t) => t.stop());
+  m.ctx && m.ctx.state !== 'closed' && m.ctx.close();
+  if (m.ctx === ctx) ctx = stream = node = src = null;
+}
+
+dict.on('dict:start', ({ mode }) => {
+  pill.className = 'pill on';
+  modeEl.hidden = mode !== 'free';
+  if (!running) {
+    running = true;
+    setText('Listening…', true);
+    levels.fill(0);
+    startMic();
+  }
+});
+dict.on('dict:stop', () => {
+  running = false;
+  modeEl.hidden = true;
+  if (node) node.port.postMessage('flush');
+  else { micRun++; dict.ended(); }  // released before the mic was ready: drop the pending start
+});
+dict.on('dict:text', ({ text }) => setText(text, false));
+dict.on('dict:state', ({ state, message }) => {
+  if (state === 'finishing') setText(textEl.firstChild.textContent === 'Listening…' ? 'Transcribing…' : textEl.firstChild.textContent, false);
+  if (state === 'error') { pill.className = 'pill on err'; setText(message || 'Dictation failed', true); }
+  if (state === 'empty') setText('Nothing heard', true);
+  if (state === 'cancelled') { closeMic(); setText('Cancelled', true); }
+  if (state === 'done') pill.className = 'pill on done';
+  if (state === 'copied') { pill.className = 'pill on done'; setText('No text box open: copied, press ⌘V', true); }
+  if (state === 'polishing') pill.className = 'pill on polish';
+  if (state === 'learn') { pill.className = 'pill on'; modeEl.hidden = true; setText('Press the key you want for dictation…', true); }
+  if (state === 'learned') { pill.className = 'pill on done'; setText('Dictation key: ' + message, false); }
+  if (state === 'learn-failed') { pill.className = 'pill on err'; setText('That key sends nothing to the Mac. Pick Right Option in View › Dictation.', true); }
+  if (['learned', 'learn-failed'].includes(state)) return;
+  if (['empty', 'cancelled', 'done', 'error'].includes(state)) setTimeout(() => { if (!running) pill.className = pill.className.replace(' on', ''); }, state === 'error' ? 2200 : 600);
+});
+</script>
+</body>
+</html>

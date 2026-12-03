@@ -1,0 +1,194 @@
+#!/usr/bin/env node
+// claude-kit pinned-installs: a PreToolUse hook for Bash against supply-chain attacks through installs an agent
+// makes on the spot. Agents run with wide rights (on a server: the person's keys, sudo), so a hijacked package
+// release that an agent pulls in runs with all of them. Most hijacked releases are found and pulled within hours to
+// days; so a package from outside a lockfile must name an exact version, and that version must be out for
+// MIN_DAYS (3) days.
+//
+// Checked, as commands (not as text inside grep or echo):
+//   npx -y|--yes PKG, npx PKG@latest            → PKG@x.y.z (a tool already in node_modules runs as before)
+//   npm i -g / npm install --global / pnpm add -g / yarn global add / bun add -g   → name@x.y.z
+//   npm i PKG / yarn add PKG / bun add PKG (adds to a project without a release-age guard) → name@x.y.z
+//   uvx PKG, uv tool install PKG, pipx install|run PKG, pip install PKG / uv pip install PKG → PKG@x.y.z or PKG==x.y.z
+//   curl|wget … | sh|bash|zsh|python                                                   → download, read, then run
+// Not checked: installs from a lockfile (pnpm/npm ci, `pnpm install`, `pip install -r`), `pnpm add` (pnpm's own
+// minimumReleaseAge guards it), local paths and git URLs, apt (the distribution's signed archive).
+//
+// A pinned version younger than MIN_DAYS is refused too (asked at the npm registry or PyPI, 5 s at most; when they
+// cannot be reached the call runs). A hit exits 2 with what to do instead. Profile "team" turns it on.
+//
+// Emergency: a security fix does not wait. A command that names the vulnerability it fixes
+// (SECURITY_FIX=CVE-2026-1234 npm i -g pkg@1.2.4, or a GHSA id) may install a pinned version younger than MIN_DAYS;
+// the exact version is still required, and the id stays in the session's history.
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+export const MIN_DAYS = Number(process.env.CLAUDE_KIT_MIN_RELEASE_DAYS ?? 3)
+
+// Start of a command: line start, after ; & | ( or a shell keyword, with optional sudo/env/timeout prefixes.
+const AT = String.raw`(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*(?:(?:sudo(?:\s+-\S+)*|command|exec|nohup|env|\w+=\S*|timeout\s+\S+)\s+)*`
+
+/** The words after a matched command up to the next shell separator. */
+function argsAfter(cmd, index) {
+  const rest = cmd.slice(index)
+  const end = rest.search(/[;&|\n)]/)
+  return (end < 0 ? rest : rest.slice(0, end)).trim().split(/\s+/).filter(Boolean)
+}
+const PKG_OPTS_WITH_VALUE = new Set(['--registry', '--prefix', '-C', '--dir', '--cache', '--python', '-p', '--from', '--with', '--index-url', '-i', '--extra-index-url', '--package'])
+/** The package words (not options, not values of options) of an install command. */
+function packages(words) {
+  const out = []
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i].replace(/^['"]|['"]$/g, '')
+    if (PKG_OPTS_WITH_VALUE.has(w)) {
+      i++
+      continue
+    }
+    if (w.startsWith('-')) continue
+    out.push(w)
+  }
+  return out
+}
+const local = p => /^(\.{0,2}\/|~|file:|git\+|https?:|github:|link:|workspace:)/.test(p) || /\.(tgz|tar\.gz|whl|zip)$/.test(p)
+const npmName = p => p.replace(/@[^@/]+$/, '')
+const npmVersion = p => (/^(@[^/]+\/)?[^@]+@(.+)$/.exec(p) ?? [])[2] ?? null
+const exact = v => !!v && /^\d+\.\d+\.\d+([-+][\w.-]+)?$/.test(v)
+const pySplit = p => {
+  const m = /^([A-Za-z0-9._-]+)(?:\[[^\]]*\])?(?:==|@)(\d[\w.+!-]*)$/.exec(p)
+  return m ? { name: m[1], version: m[2] } : { name: p.replace(/[<>=!~@\[].*$/, ''), version: null }
+}
+
+/** What one tool call would install without a pin, plus the pinned ones whose age to check. */
+export function check(call) {
+  if (call?.tool_name !== 'Bash') return { loose: [], pinned: [] }
+  const cmd = String(call?.tool_input?.command ?? '')
+  const loose = []
+  const pinned = []
+  const npmLike = (label, re, opts = {}) => {
+    for (const m of cmd.matchAll(new RegExp(AT + re, 'g'))) {
+      const words = argsAfter(cmd, m.index + m[0].length)
+      if (opts.needs && !words.some(w => opts.needs.includes(w))) continue
+      for (const p of packages(words)) {
+        if (local(p)) continue
+        const v = npmVersion(p)
+        if (!exact(v)) loose.push(`${label} ${p}`)
+        else pinned.push({ eco: 'npm', name: npmName(p), version: v })
+      }
+    }
+  }
+  // npx: only when it may download (-y/--yes, or @latest/@range asked for).
+  for (const m of cmd.matchAll(new RegExp(AT + String.raw`npx\s+`, 'g'))) {
+    const words = argsAfter(cmd, m.index + m[0].length)
+    const yes = words.some(w => w === '-y' || w === '--yes')
+    const first = packages(words)[0]
+    if (!first || local(first)) continue
+    const v = npmVersion(first)
+    if (exact(v)) pinned.push({ eco: 'npm', name: npmName(first), version: v })
+    else if (yes || v) loose.push(`npx ${first}`)
+  }
+  npmLike('npm install -g', String.raw`npm\s+(?:i|install|add)\s+`, { needs: ['-g', '--global'] })
+  npmLike('pnpm add -g', String.raw`pnpm\s+(?:add|install|i)\s+`, { needs: ['-g', '--global'] })
+  npmLike('bun add -g', String.raw`bun\s+(?:add|install|i)\s+`, { needs: ['-g', '--global'] })
+  npmLike('yarn global add', String.raw`yarn\s+global\s+add\s+`)
+  // Into a project without pnpm's guard: npm/yarn/bun add with a package name.
+  for (const [label, re] of [['npm install', String.raw`npm\s+(?:i|install|add)\s+`], ['yarn add', String.raw`yarn\s+add\s+`], ['bun add', String.raw`bun\s+add\s+`]]) {
+    for (const m of cmd.matchAll(new RegExp(AT + re, 'g'))) {
+      const words = argsAfter(cmd, m.index + m[0].length)
+      if (words.some(w => w === '-g' || w === '--global')) continue
+      for (const p of packages(words)) {
+        if (local(p)) continue
+        const v = npmVersion(p)
+        if (!exact(v)) loose.push(`${label} ${p}`)
+        else pinned.push({ eco: 'npm', name: npmName(p), version: v })
+      }
+    }
+  }
+  // Python: uvx, uv tool install, pipx install/run, pip install, uv pip install.
+  const py = (label, re, firstOnly) => {
+    for (const m of cmd.matchAll(new RegExp(AT + re, 'g'))) {
+      const words = argsAfter(cmd, m.index + m[0].length)
+      if (words.includes('-r') || words.includes('--requirement') || words.includes('-e') || words.includes('--editable')) continue
+      const from = words.indexOf('--from')
+      const list = from >= 0 && words[from + 1] ? [words[from + 1]] : firstOnly ? packages(words).slice(0, 1) : packages(words)
+      for (const p of list) {
+        if (local(p) || p === '.') continue
+        const s = pySplit(p.replace(/^['"]|['"]$/g, ''))
+        if (!s.version) loose.push(`${label} ${p}`)
+        else pinned.push({ eco: 'pypi', name: s.name, version: s.version })
+      }
+    }
+  }
+  py('uvx', String.raw`uvx\s+`, true)
+  py('uv tool install', String.raw`uv\s+tool\s+(?:install|run)\s+`, true)
+  py('pipx', String.raw`pipx\s+(?:install|run)\s+`, true)
+  py('pip install', String.raw`(?:uv\s+)?pip3?\s+install\s+`, false)
+  py('python -m pip install', String.raw`python3?\s+-m\s+pip\s+install\s+`, false)
+  // Install scripts piped straight into a shell.
+  if (new RegExp(AT + String.raw`(?:curl|wget)\b[^\n;&]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:ba|z|da)?sh\b`).test(cmd) || new RegExp(AT + String.raw`(?:curl|wget)\b[^\n;&]*\|\s*python3?\b`).test(cmd)) loose.push('curl … | sh')
+  return { loose, pinned }
+}
+
+/** When this exact version came out (ms), or null when the registry cannot say. */
+async function publishedAt({ eco, name, version }) {
+  try {
+    if (eco === 'npm') {
+      const r = await fetch(`https://registry.npmjs.org/${name.replace('/', '%2F')}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(5000) })
+      if (!r.ok) return null
+      const t = (await r.json())?.time?.[version]
+      return t ? Date.parse(t) : null
+    }
+    const r = await fetch(`https://pypi.org/pypi/${encodeURIComponent(name)}/${encodeURIComponent(version)}/json`, { signal: AbortSignal.timeout(5000) })
+    if (!r.ok) return null
+    const files = (await r.json())?.urls ?? []
+    const times = files.map(f => Date.parse(f.upload_time_iso_8601 ?? f.upload_time)).filter(Number.isFinite)
+    return times.length ? Math.min(...times) : null
+  } catch {
+    return null
+  }
+}
+
+/** The pinned packages younger than MIN_DAYS. */
+export async function tooYoung(pinned, now = Date.now(), lookup = publishedAt) {
+  const young = []
+  for (const p of pinned.slice(0, 10)) {
+    const at = await lookup(p)
+    if (at && now - at < MIN_DAYS * 86_400_000) young.push(`${p.name}@${p.version} (out for ${Math.max(0, Math.floor((now - at) / 3_600_000))} h)`)
+  }
+  return young
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+if (isMain) {
+  let call = {}
+  try {
+    call = JSON.parse(fs.readFileSync(0, 'utf8') || '{}')
+  } catch {
+    process.exit(0)
+  }
+  const { loose, pinned } = check(call)
+  if (loose.length) {
+    process.stderr.write(
+      `Blocked by claude-kit (pinned-installs): ${loose.join(', ')}. Supply chain: a package from outside a lockfile ` +
+        `needs an exact version that is out for at least ${MIN_DAYS} days. Look up the versions ` +
+        '(npm view PKG time --json / https://pypi.org/pypi/PKG/json), take the newest one older than that, and run it ' +
+        'pinned: npx -y PKG@1.2.3, npm i -g PKG@1.2.3, uvx PKG@1.2.3, pip install PKG==1.2.3. For an install script ' +
+        '(curl … | sh): download it to a file, read it, then run the file. In a project, add packages with pnpm ' +
+        '(its minimumReleaseAge guards them).\n',
+    )
+    process.exit(2)
+  }
+  const fix = /\bSECURITY_FIX=(CVE-\d{4}-\d{4,}|GHSA(?:-[a-z0-9]{4}){3})\b/i.test(String(call?.tool_input?.command ?? ''))
+  if (pinned.length && !fix) {
+    const young = await tooYoung(pinned)
+    if (young.length) {
+      process.stderr.write(
+        `Blocked by claude-kit (pinned-installs): ${young.join(', ')} is younger than ${MIN_DAYS} days. Take the newest ` +
+          `version that is out for at least ${MIN_DAYS} days (npm view PKG time --json / https://pypi.org/pypi/PKG/json). ` +
+          'A security fix that cannot wait: name it in the command, SECURITY_FIX=CVE-YYYY-NNNN <the same command>.\n',
+      )
+      process.exit(2)
+    }
+  }
+  process.exit(0)
+}

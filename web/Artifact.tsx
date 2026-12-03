@@ -1,0 +1,282 @@
+// claude.ai artifacts: a card in the chat and a preview pane next to the chat.
+// The pane is an Electron <webview> with its own persistent claude.ai session. The person signs in there once,
+// or copies the claude.ai sign-in of a Chrome profile into it (Mac app only, through window.taskdeskApp).
+// claude.ai blocks iframes (CSP frame-ancestors), so outside the Mac app "View" opens Chrome.
+import { createElement, useEffect, useRef, useState } from "react";
+import type { Link } from "./api.ts";
+import { I } from "./icons.tsx";
+import { linkTarget } from "./mode.ts";
+import { openLink } from "./links.ts";
+
+export const inElectron = navigator.userAgent.includes("Electron");
+
+type ChromeProfile = { dir: string; name: string; lastUsed: boolean };
+type TaskdeskApp = {
+  chromeProfiles: () => Promise<ChromeProfile[]>;
+  useChromeSignIn: (dir: string) => Promise<{ ok: boolean; count?: number; error?: string }>;
+};
+const desktop = (window as Window & { taskdeskApp?: TaskdeskApp }).taskdeskApp;
+
+/** Copy the claude.ai sign-in of a Chrome profile into the preview session. */
+function ChromeSignIn({ onDone }: { onDone: (profile: string) => void }) {
+  const [profiles, setProfiles] = useState<ChromeProfile[] | null>(null);
+  const [dir, setDir] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    desktop
+      ?.chromeProfiles()
+      .then((list) => {
+        if (!live) return;
+        setProfiles(list);
+        setDir(list[0]?.dir ?? "");
+      })
+      .catch(() => live && setProfiles([]));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  if (!desktop) return null;
+  if (!profiles) return <span className="preview-signin muted">Looking for Chrome sign-ins…</span>;
+  if (!profiles.length) return <span className="preview-signin muted">No Chrome profile is signed in to claude.ai.</span>;
+
+  const go = async () => {
+    setBusy(true);
+    setError("");
+    const r = await desktop.useChromeSignIn(dir).catch((e: unknown) => ({ ok: false, error: String(e) }));
+    setBusy(false);
+    if (r.ok) onDone(profiles.find((p) => p.dir === dir)?.name ?? dir);
+    else setError(r.error || "The sign-in could not be copied.");
+  };
+
+  return (
+    <span className="preview-signin">
+      <span>Use the sign-in of Chrome profile</span>
+      <select value={dir} onChange={(e) => setDir(e.target.value)} disabled={busy} aria-label="Chrome profile">
+        {profiles.map((p) => (
+          <option key={p.dir} value={p.dir}>
+            {p.name}
+            {p.lastUsed ? " (last used)" : ""}
+          </option>
+        ))}
+      </select>
+      <button type="button" className="btn sm primary" onClick={go} disabled={busy || !dir}>
+        {busy ? "Copying…" : "Use Chrome sign-in"}
+      </button>
+      {busy && <span className="preview-hint">If macOS asks for Keychain access, click “Allow”, not “Always Allow”.</span>}
+      {error && <span className="preview-error">{error}</span>}
+    </span>
+  );
+}
+
+const ARTIFACT_RE =
+  /^https:\/\/(?:claude\.ai\/(?:artifact|artifacts|public\/artifacts)\/|(?:[\w-]+\.)?claude\.site\/artifacts?\/)[\w-]+/i;
+const URL_RE =
+  /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)<>"'`\]]+)/g;
+
+export const isArtifact = (url: string) => ARTIFACT_RE.test(url);
+
+const shortId = (url: string) =>
+  url.replace(/[?#].*$/, "").split("/").filter(Boolean).pop() ?? "";
+
+/** Artifact links of a message: card links first, then links in its text. One entry per artifact. */
+export function artifactsIn(links: Link[], ...texts: (string | undefined)[]): Link[] {
+  const out = new Map<string, Link>();
+  for (const l of links) if (isArtifact(l.url) && !out.has(l.url)) out.set(l.url, l);
+  for (const text of texts) {
+    for (const m of (text ?? "").matchAll(URL_RE)) {
+      const url = (m[2] ?? m[3]).replace(/[.,;:]+$/, "");
+      if (isArtifact(url) && !out.has(url))
+        out.set(url, { label: m[1] ?? "", url });
+    }
+  }
+  return [...out.values()];
+}
+
+export type Preview = Link;
+
+/** Opens the preview pane (App listens). Outside the Mac app the artifact opens in Chrome. */
+export function viewArtifact(l: Link) {
+  if (!inElectron) {
+    openLink(l.url);
+    return;
+  }
+  window.dispatchEvent(new CustomEvent("taskdesk:artifact", { detail: l }));
+}
+
+export function ArtifactCards({ items }: { items: Link[] }) {
+  if (!items.length) return null;
+  return (
+    <div className="artifacts">
+      {items.map((a) => (
+        <div className="artifact-card" key={a.url}>
+          <span className="artifact-icon">
+            <I.artifact />
+          </span>
+          <button
+            type="button"
+            className="artifact-main"
+            onClick={() => viewArtifact(a)}
+            title={a.url}
+          >
+            <span className="artifact-title">
+              {a.label && a.label !== a.url ? a.label : "Claude artifact"}
+            </span>
+            <span className="artifact-sub">claude.ai · {shortId(a.url)}</span>
+          </button>
+          <button
+            type="button"
+            className="btn primary sm"
+            onClick={() => viewArtifact(a)}
+            data-tip={inElectron ? "Show next to the chat" : `Open in ${linkTarget()}`}
+          >
+            View
+          </button>
+          <a
+            className="icon-btn"
+            href={a.url}
+            target="_blank"
+            rel="noreferrer"
+            data-tip={`Open in ${linkTarget()}`}
+          >
+            <I.external />
+          </a>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+type WebviewEl = HTMLElement & {
+  reload: () => void;
+  getURL: () => string;
+  canGoBack: () => boolean;
+  goBack: () => void;
+};
+
+export function ArtifactPane({ preview, onClose, hidden }: { preview: Preview; onClose: () => void; hidden?: boolean }) {
+  const ref = useRef<WebviewEl | null>(null);
+  const [title, setTitle] = useState(preview.label || "Claude artifact");
+  const [loading, setLoading] = useState(true);
+  const [signIn, setSignIn] = useState(false);
+  const [account, setAccount] = useState(false);
+  const [done, setDone] = useState("");
+
+  useEffect(() => {
+    setTitle(preview.label || "Claude artifact");
+    setLoading(true);
+  }, [preview.url, preview.label]);
+
+  useEffect(() => {
+    const wv = ref.current;
+    if (!wv) return;
+    const onTitle = (e: Event) => {
+      const t = String((e as Event & { title?: string }).title ?? "");
+      const login = /anmeld|log ?in|sign ?in/i.test(t);
+      setSignIn(login);
+      if (t && !login && !/^claude( artifact)?$/i.test(t.trim())) setTitle(t.replace(/\s*[|–-]\s*Claude$/, ""));
+    };
+    const onStart = () => setLoading(true);
+    const onStop = () => setLoading(false);
+    wv.addEventListener("page-title-updated", onTitle);
+    wv.addEventListener("did-start-loading", onStart);
+    wv.addEventListener("did-stop-loading", onStop);
+    return () => {
+      wv.removeEventListener("page-title-updated", onTitle);
+      wv.removeEventListener("did-start-loading", onStart);
+      wv.removeEventListener("did-stop-loading", onStop);
+    };
+  }, [preview.url]);
+
+  const current = () => {
+    try {
+      return ref.current?.getURL() || preview.url;
+    } catch {
+      return preview.url;
+    }
+  };
+
+  return (
+    <aside className="preview" hidden={hidden}>
+      <div className="preview-head">
+        <span className="artifact-icon sm">
+          <I.artifact />
+        </span>
+        <span className="preview-title" title={preview.url}>
+          {title}
+        </span>
+        {loading && <span className="spin sm" />}
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => {
+            const wv = ref.current;
+            if (wv?.canGoBack()) wv.goBack();
+          }}
+          data-tip="Back"
+          aria-label="Back"
+        >
+          <I.back />
+        </button>
+        {desktop && (
+          <button
+            type="button"
+            className={`icon-btn${account ? " on" : ""}`}
+            onClick={() => setAccount((a) => !a)}
+            data-tip="Change claude.ai account"
+            aria-label="Change claude.ai account"
+          >
+            <I.user />
+          </button>
+        )}
+        <button type="button" className="icon-btn" onClick={() => ref.current?.reload()} data-tip="Reload" aria-label="Reload">
+          <I.reload />
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => window.open(current(), "_blank")}
+          data-tip="Open in Chrome"
+          aria-label="Open in Chrome"
+        >
+          <I.external />
+        </button>
+        <button type="button" className="icon-btn" onClick={onClose} data-tip="Close preview · V" aria-label="Close preview">
+          <I.close />
+        </button>
+      </div>
+      {(signIn || account) && (
+        <div className="preview-note">
+          {signIn && !desktop && "Sign in to claude.ai once here. Taskdesk keeps this sign-in for all artifacts."}
+          {signIn && desktop && "This artifact needs a claude.ai sign-in. "}
+          {account && !signIn && "Show the artifact with another claude.ai account. "}
+          <ChromeSignIn
+            onDone={(name) => {
+              setDone(name);
+              setAccount(false);
+              setSignIn(false);
+              ref.current?.reload();
+            }}
+          />
+          {signIn && desktop && <span className="muted"> Or sign in on the page below.</span>}
+        </div>
+      )}
+      {done && !signIn && !account && (
+        <div className="preview-note ok" onAnimationEnd={() => setDone("")}>
+          Signed in with Chrome profile “{done}”.
+        </div>
+      )}
+      {createElement("webview", {
+        ref,
+        key: preview.url,
+        src: preview.url,
+        partition: "persist:claude",
+        allowpopups: "true",
+        className: "preview-view",
+      })}
+    </aside>
+  );
+}

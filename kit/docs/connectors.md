@@ -1,0 +1,195 @@
+[← README](../README.md)
+
+# Connectors
+
+## Find and add
+
+```bash
+claude-kit search notion
+```
+
+```bash
+claude-kit add granola
+```
+
+```bash
+claude-kit add https://mcp.example.com/mcp --name example
+```
+
+`search` looks in three places, best first, and labels each hit:
+
+| Label | Source | What it means |
+|---|---|---|
+| `tested` | **Recipes** in [`recipes.json`](../recipes.json) | Tested by us. For services whose vendor publishes no usable server (Slack, HubSpot, Cal.com, Qonto, Google Workspace), or where the vendor's server works better with a key (Linear) |
+| `vendor` | Anthropic's directory or the **official MCP Registry** | Published by the service itself. The registry only accepts `com.notion/…` from whoever controls notion.com, and `io.github.github/…` from the GitHub org "github" |
+| `anthropic` | **Anthropic's connector directory** | The list claude.ai shows, vetted by Anthropic, published by someone other than the service |
+| `community`, `proxy` | Official MCP Registry, only with `--all` | Anyone's server, or a third party relaying the service through its own servers and key |
+
+The second column says how it connects: `login` (a remote server), `local` (a package that runs on your Mac) or `recipe`. A service never shows up twice: when the vendor publishes a server, there is no recipe for it.
+
+When you add a remote server, claude-kit reads its public OAuth metadata and tells you which login it needs:
+
+- **browser login:** run `/mcp` in Claude Code, pick the server, Authenticate. The login is stored on this Mac, not in the claude.ai account.
+- **needs an OAuth app of your own:** the service doesn't let apps register themselves (Slack, HubSpot, GitHub, DocuSign). Use the recipe if there is one, or see [Own OAuth app](#own-oauth-app).
+  GitHub is easier: `claude-kit add github --account acme` uses a token, and `claude-kit secret set GITHUB_TOKEN --from-gh` takes it from your GitHub CLI login (`gh auth login`), so you don't create one.
+- **key:** `add` asks for it with hidden input and stores it in the Keychain.
+
+Local packages from the registry declare the keys they need; `add` asks for exactly those.
+
+Any other MCP server URL works too.
+
+## Several accounts of one service
+
+A personal Microsoft mailbox (outlook.com, live.de, hotmail) works the same way: `claude-kit add ms365 --account private --email <your-address>`, then `claude-kit login ms365-private` (a device code: open the link, enter the code, sign in). The protected variant on the iPhone is the other way to connect it.
+
+`--account` works for every connector, not just Google: a second Slack workspace, another Linear team, a client's Notion.
+
+```bash
+claude-kit add linear --account acme
+```
+
+This adds `linear-acme` next to `linear`. To give the first one a matching name, so they sort together: `claude-kit rename linear linear-work` (the login stays). Recipes ask for their own key, stored as `LINEAR_API_KEY_ACME`; OAuth connectors get their own login under `/mcp`.
+
+## Manage
+
+```bash
+claude-kit list
+```
+
+```bash
+claude-kit remove granola
+```
+
+```bash
+claude-kit secret set NOTION_TOKEN
+```
+
+```bash
+claude-kit apply
+```
+
+After setting a key, `apply` connects everything that was waiting for it. Your choices live in `~/.config/claude-kit/connectors.json`. Keys never go into a file:
+
+- HTTP servers get them through Claude Code's `headersHelper` (`claude-kit headers <name>`) each time they connect.
+- Local servers are started by `claude-kit run <name>` with the keys in their environment.
+
+## Recipes
+
+| Recipe | Key | Where to get it |
+|---|---|---|
+| `linear` | `LINEAR_API_KEY` | Linear → Settings → Security & access → Personal API keys. Runs on Linear's own server, with the key instead of the browser login |
+| `slack` | `SLACK_USER_TOKEN` | api.slack.com/apps → Create New App → **From a manifest** → paste [`assets/slack-app-manifest.json`](../assets/slack-app-manifest.json) → Install to Workspace → copy the User OAuth Token (`xoxp-…`). One app per workspace; more workspaces with `--account`. Details: [Slack](#slack) |
+| `google` | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | see [Google](#google) |
+| `hubspot` | `HUBSPOT_PRIVATE_APP_TOKEN` | HubSpot → Settings → Integrations → **Service keys** (they replace private apps). Scopes: see [HubSpot](#hubspot) |
+| `calcom` | `CAL_API_KEY` | cal.com → Settings → Developer → API Keys |
+| `qonto` | none | Qonto's official server with a browser login; one connector per Qonto organisation (`--account`) |
+
+Each key is created by you, in your own account at that service. Don't share keys between people.
+
+The recipes' packages are pinned to a tested version (`slack-mcp-server@1.3.0`, `@hubspot/mcp-server@0.4.0`, `@calcom/cal-mcp@0.0.6`), so a broken or tampered release never reaches anyone by itself. To update one: raise the version in `recipes.json`, test it, merge it to master; every Mac gets it within about 10 minutes ([Same setup on every Mac](same-setup.md)).
+
+### Slack
+
+The manifest asks for every user scope Claude could need: read and write in channels, private channels, DMs and group DMs (also starting new DMs), search, reactions, files, pins, bookmarks, saved items, reminders, canvases, lists, user groups, profiles, emoji and DND status. Claude acts as you and sees only what you can see.
+
+The server ([slack-mcp-server](https://github.com/korotovsky/slack-mcp-server)) has all its write tools switched on: posting, reactions, reading file contents and marking as read. For what it has no tool for (uploading a file, a reminder, a canvas), Claude can call the Slack API with the same key.
+
+**App icon:** Slack can't take the icon from the manifest. Under **Basic Information** → **Display Information** → **App icon**, upload [`assets/slack-app-icon.png`](../assets/slack-app-icon.png), then Save Changes.
+
+**Already have the app?** api.slack.com/apps → your app → **App Manifest** → paste the current manifest → Save → **Reinstall to Workspace**. The token usually stays the same; if Slack shows a new one, store it again with `claude-kit secret set`.
+
+### HubSpot
+
+`@hubspot/mcp-server` covers the whole CRM: search, read, create and update any object, associations, notes, tasks, calls and meetings, properties, schemas and workflows. What it may touch is decided by the service key's scopes. In the scope picker, add these (read **and** write wherever both exist):
+
+- CRM objects: `crm.objects.contacts`, `crm.objects.companies`, `crm.objects.deals`, `crm.objects.line_items`, `crm.objects.quotes`, `crm.objects.products`, `crm.objects.leads`, `crm.objects.custom`, `crm.objects.owners`, `crm.objects.users`, `crm.objects.goals`, `tickets`, `e-commerce`
+- Schemas and lists: `crm.schemas.contacts`, `crm.schemas.companies`, `crm.schemas.deals`, `crm.schemas.line_items`, `crm.schemas.quotes`, `crm.schemas.custom`, `crm.lists`
+- Everything else the server uses: `automation` (workflows), `forms`, `files`, `sales-email-read` (email bodies on the timeline), `timeline`
+
+The *sensitive* and *highly sensitive* variants only unlock properties marked as sensitive (health or financial data); add them only if you keep such data in HubSpot.
+
+**Already have the key?** Edit it, add the scopes and save. If HubSpot shows a new key, store it again with `claude-kit secret set`.
+
+### Google
+
+One local server (`workspace-mcp`) covers Gmail, Calendar, Drive, Docs, Sheets and Slides, for as many Google accounts as you like. It needs `uv` (`brew install uv`) and one OAuth client per team.
+
+It runs with the full tool set (`--tool-tier complete`), so Claude can do what you do in Gmail: archive, label, mark read, draft, read threads and attachments, manage filters. The same goes for Calendar, Drive and the rest.
+
+**Make the team's client (once, by an admin):**
+
+1. Go to console.cloud.google.com and create a project, e.g. "claude-kit".
+2. Enable these APIs: Gmail, Google Calendar, Google Drive, Google Docs, Google Sheets, Google Slides.
+3. Under Google Auth Platform:
+   - **Branding:** app name, support email, home page and privacy policy link; the privacy link's domain goes under Authorized domains. Don't upload a logo: an external app with a logo needs Google's verification first.
+   - **Audience:** External, then **Publish app**. While it says "Testing", Google expires every login after 7 days.
+4. Under Clients, create a client of type **Desktop app**, tick "AI-powered agent", and download the JSON.
+
+**Everyone on the team** then imports that file and applies:
+
+```bash
+claude-kit secret import ~/Downloads/client_secret_….json
+```
+
+```bash
+claude-kit apply
+```
+
+Keep the file in a password manager and delete it from Downloads.
+
+
+**One connector per Google account.** Give each account a short name and its address:
+
+```bash
+claude-kit add google --account work --email you@example.com
+```
+
+```bash
+claude-kit add google --account private --email <your-address>
+```
+
+That makes `google-work` and `google-private`, each pinned to its address, so Claude always knows which mailbox or calendar it is using. Log each one in right away (or let Claude ask on first use):
+
+```bash
+claude-kit login google-work
+```
+
+Because the app is not verified by Google, the login shows a warning once: click **Advanced**, then **Go to claude-kit**. The tokens stay in `~/.config/claude-kit/google`. Up to 100 people can use one unverified client.
+
+**Signed in for at most N days.** `claude-kit max-age google-work 7` keeps an account signed in for 7 days at a time (`off` removes the limit; `--signed-in-at <time>` sets when the last sign-in was). The kit notes each browser sign-in of `claude-kit login` in `~/.config/claude-kit/signins.json` (the token file's date is no use: the server rewrites it at every token refresh). After N days it deletes the token file (never a revoke at Google: the same OAuth project holds the iPhone's protected sign-ins, and a revoke would end those too), the gateway stops the running server, and `gateway status --json` says `signedIn: false` with `signedInAt` and `expiresAt` (every Google account row has `loginable: true`). A token without a noted sign-in (copied by `export-to`) starts its clock when the kit first sees it. Taskdesk then tells the person (notice, push, WhatsApp) and its Connectors page signs in again: it runs `claude-kit login <name> --fresh` and clicks through Google's pages in the person's server browser. `--fresh` signs in through the browser although the token still works; the old token comes back when the new sign-in does not finish.
+
+### Own OAuth app
+
+Some vendors (DocuSign, Zoom, Slack's and HubSpot's official servers) only accept OAuth apps registered with them. Create an app in their developer console with the redirect URL `http://localhost:8765/callback`, then add it with Claude Code directly. Example for Zoom:
+
+```bash
+claude mcp add --transport http zoom https://mcp.zoom.us/mcp/zoom/streamable --client-id YOUR_ID --client-secret --callback-port 8765 -s user
+```
+
+## Plugins that bring their own connector
+
+Some Claude Code plugins come with an MCP server of their own: the Vercel plugin, for example, adds `plugin:vercel:vercel` (https://mcp.vercel.com). If one of your connectors already covers that service (`vercel-acme`), the plugin's copy only asks for a second login in every session. So `apply`, `setup`, `add`, `remove` and the server side of `export-to` switch such a plugin server off: they list it under `deniedMcpServers` in `~/.claude/settings.json`. The plugin's skills and agents keep working, and the entry survives plugin updates and reinstalls. A plugin server counts as covered when its URL has the same host as one of your connectors, or when its name (or the plugin's name) is the service of a connector (`vercel` for `vercel` or `vercel-<account>`). Without such a connector nothing changes. When the connector goes, the plugin server comes back. The kit keeps track of the names it added in `plugin-mcp-denied.json` and leaves your own entries alone. To keep a plugin's server on anyway, add `"keepPluginServers": ["plugin:vercel:vercel"]` to `~/.config/claude-kit/config.json`.
+
+## Strict mode
+
+While you move over, the claude.ai connectors of the account you're logged in to stay visible in Claude Code next to yours. Once your keys are set, switch them off so nothing account-bound is left:
+
+```bash
+claude-kit setup --strict
+```
+
+This turns off every claude.ai connector of the account except Anthropic's own: **Claude Docs, Meetings and Claude Data** stay, because nothing on your Mac replaces them, so old docs stay readable and editable. claude-kit lists them by name under `deniedMcpServers` in `~/.claude/settings.json`; the background job adds connectors that show up in the account later (once a day, and after `claude-kit switch`). Your own entries in that list are left alone.
+
+**Desktop app (Code tab): one more step.** The desktop app loads the account's connectors itself and ignores `deniedMcpServers`, so in a desktop session they would still show up next to yours. Switch them off once per Claude account: in any Code session, open the **+** menu → **Connectors** and turn off everything except Claude Docs, Meetings and Claude Data (or ask Claude: "turn off all claude.ai connectors except Claude Docs, Meetings and Claude Data"). That choice is the default for every new session of that account. Repeat it after logging in to a new account.
+
+To switch off Anthropic's own too:
+
+```bash
+claude-kit setup --strict=all
+```
+
+To undo it:
+
+```bash
+claude-kit setup --no-strict
+```

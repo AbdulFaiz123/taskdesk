@@ -1,0 +1,94 @@
+// The browser host with a real Chrome/Chromium (skipped when none is installed): Chrome started through the host keeps
+// running when the service's connection ends (a service restart), the next connection adopts it with its tabs and
+// page state, a late answer to the old connection never reaches the new one, and "stop" ends Chrome.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import type { ServerBrowser as ServerBrowserT } from './browser.ts';
+
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'td-browserhost-test-'));
+process.env.TASKDESK_DATA = path.join(TMP, 'data');
+const SOCK = path.join(TMP, 'host.sock');
+process.env.TASKDESK_BROWSER_HOST_SOCKET = SOCK;
+const { ServerBrowser, findChrome, hostUp } = await import('./browser.ts');
+const { startHost } = await import('./browserhost.ts');
+
+const BIN = findChrome();
+const skip = BIN ? false : 'no Chrome or Chromium on this machine';
+const site = http.createServer((_req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Kept page</title><p>kept</p>'));
+let pageUrl = '';
+let host: ReturnType<typeof startHost> | null = null;
+const open: ServerBrowserT[] = [];
+
+after(async () => {
+  for (const b of open) await b.stop().catch(() => {});
+  if (host) await Promise.all([...host.browsers.values()].map((b) => b.stop()));
+  host?.server.close();
+  site.close();
+  fs.rmSync(TMP, { recursive: true, force: true });
+});
+
+const make = () => {
+  const b = new ServerBrowser({ name: 'kept', bin: BIN!, dir: path.join(TMP, 'profile'), sandbox: false, headless: true, host: SOCK, xvfb: null });
+  open.push(b);
+  return b;
+};
+
+test('a service restart keeps Chrome, its tab and the page state', { skip, timeout: 90_000 }, async () => {
+  await new Promise<void>((r) => site.listen(0, '127.0.0.1', () => r()));
+  pageUrl = `http://127.0.0.1:${(site.address() as { port: number }).port}/`;
+  host = startHost(SOCK);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(await hostUp(SOCK), true);
+
+  // First "service": opens a page and leaves state in it (session storage is lost when Chrome restarts).
+  const a = make();
+  const m1 = await a.start();
+  assert.ok(m1, `first start failed: ${a.error}`);
+  assert.equal(a.adopted, false);
+  const c1 = await m1.caller();
+  const { targetId } = await c1.cdp.call<{ targetId: string }>('Target.createTarget', { url: pageUrl });
+  const { sessionId } = await c1.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
+  await new Promise((r) => setTimeout(r, 800));
+  await c1.cdp.call('Runtime.evaluate', { expression: 'sessionStorage.setItem("code", "481516")' }, sessionId);
+  const pid = host.browsers.get('kept')!.proc!.pid;
+  // An answer still on its way when the service goes: it must not reach the next connection.
+  void c1.cdp.call('Runtime.evaluate', { expression: 'new Promise(r => setTimeout(() => r(1), 1500))', awaitPromise: true }, sessionId).catch(() => {});
+  await a.stop(); // the service restarts: only its connection ends
+
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(host.browsers.get('kept')!.alive(), true, 'Chrome must keep running');
+
+  // Second "service": adopts the same Chrome.
+  const b = make();
+  const m2 = await b.start();
+  assert.ok(m2, `second start failed: ${b.error}`);
+  assert.equal(b.adopted, true);
+  assert.equal(host.browsers.get('kept')!.proc!.pid, pid, 'same Chrome process');
+  const c2 = await m2.caller();
+  const { targetInfos } = await c2.cdp.call<{ targetInfos: { targetId: string; url: string; type: string }[] }>('Target.getTargets');
+  assert.ok(targetInfos.some((t) => t.targetId === targetId && t.url === pageUrl), 'the tab is still open');
+  const s2 = await c2.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
+  const r = await c2.cdp.call<{ result: { value: string } }>('Runtime.evaluate', { expression: 'sessionStorage.getItem("code")', returnByValue: true }, s2.sessionId);
+  assert.equal(r.result.value, '481516', 'page state survives');
+  // The old connection's late answer (1.5 s) comes and goes without confusing this one.
+  await new Promise((r2) => setTimeout(r2, 1_800));
+  const v = await c2.cdp.call<{ product: string }>('Browser.getVersion');
+  assert.match(v.product, /Chrome|Chromium/);
+  c2.client.close();
+  await b.stop();
+});
+
+test('stop through the host ends Chrome; the next start is a fresh one', { skip, timeout: 60_000 }, async () => {
+  assert.ok(host);
+  await host.browsers.get('kept')!.stop();
+  assert.equal(host.browsers.get('kept')!.alive(), false);
+  const c = make();
+  const m = await c.start();
+  assert.ok(m, `start after stop failed: ${c.error}`);
+  assert.equal(c.adopted, false);
+  await c.stop();
+});

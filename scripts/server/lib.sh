@@ -1,0 +1,100 @@
+# Shared helpers for the optional server scripts in scripts/server/ (harden.sh, limits.sh, auto-reboot.sh, backup.sh,
+# browser-exit.sh) and scripts/add-person.sh. Source it, do not run it.
+#
+# Every script that sources this takes --dry-run (or DRY_RUN=1): it then prints what it would write or run and changes
+# nothing. write_file only writes when the content differs, so every script is safe to run again.
+# shellcheck shell=bash
+
+export DEBIAN_FRONTEND=noninteractive
+export NEEDRESTART_SUSPEND=1
+DRY_RUN="${DRY_RUN:-0}"
+CHANGED=0
+
+ok() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
+info() { printf '  · %s\n' "$*"; }
+warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
+die() { printf '  \033[31m✗\033[0m %s\n' "$*" >&2; exit 1; }
+step() { printf '\n%s\n' "$*"; }
+have() { command -v "$1" >/dev/null 2>&1; }
+dry() { [ "$DRY_RUN" = 1 ]; }
+systemd_up() { [ "${SKIP_SYSTEMD:-0}" != 1 ] && [ -d /run/systemd/system ]; }
+
+# Takes --dry-run out of "$@" (call: parse_dry "$@"; set -- "${ARGS[@]}").
+ARGS=()
+parse_dry() {
+  ARGS=()
+  local a
+  for a in "$@"; do
+    if [ "$a" = --dry-run ] || [ "$a" = -n ]; then DRY_RUN=1; else ARGS+=("$a"); fi
+  done
+  if dry; then info "dry run: nothing is changed"; fi
+}
+
+need_root() {
+  [ "$(id -u)" = 0 ] && return 0
+  dry && { warn "not root: a dry run only shows what root would do"; return 0; }
+  die "Run it as root: sudo $0"
+}
+
+# run CMD...: runs it, or prints it in a dry run.
+run() {
+  if dry; then printf '    would run: %s\n' "$*"; return 0; fi
+  "$@"
+}
+
+# write_file DEST [MODE] [OWNER:GROUP] < content. Writes only when the content changed (CHANGED=1), else CHANGED=0.
+# A dry run prints the difference instead.
+write_file() {
+  local dest="$1" mode="${2:-0644}" own="${3:-root:root}" tmp
+  tmp="$(mktemp)"
+  cat >"$tmp"
+  if [ -f "$dest" ] && cmp -s "$tmp" "$dest"; then
+    CHANGED=0
+    dry || { chmod "$mode" "$dest"; chown "$own" "$dest"; }
+  elif dry; then
+    CHANGED=1
+    if [ -f "$dest" ]; then
+      printf '    would change %s:\n' "$dest"
+      diff -u "$dest" "$tmp" | sed -n '3,$p' | sed 's/^/      /' || true
+    else
+      printf '    would write %s (%s %s):\n' "$dest" "$mode" "$own"
+      sed 's/^/      /' "$tmp"
+    fi
+  else
+    install -D -m "$mode" -o "${own%%:*}" -g "${own##*:}" "$tmp" "$dest"
+    CHANGED=1
+  fi
+  rm -f "$tmp"
+}
+changed() { [ "$CHANGED" = 1 ]; }
+
+# install_copy SRC DEST [MODE] [OWNER:GROUP]: write_file with the content of SRC.
+install_copy() { local src="$1"; shift; write_file "$@" <"$src"; }
+
+# set_env FILE KEY VALUE: one line KEY=VALUE in an env file (root 0600). Never prints the value. Returns 1 if unchanged.
+set_env() {
+  local file="$1" key="$2" value="$3" tmp
+  grep -qxF "$key=$value" "$file" 2>/dev/null && return 1
+  if dry; then printf '    would set %s in %s\n' "$key" "$file"; return 0; fi
+  tmp="$(mktemp)"
+  chmod 600 "$tmp"
+  grep -v "^$key=" "$file" >"$tmp" 2>/dev/null || true
+  printf '%s=%s\n' "$key" "$value" >>"$tmp"
+  cat "$tmp" >"$file"
+  rm -f "$tmp"
+  chmod 600 "$file"
+}
+
+apt_install() {
+  if dry; then printf '    would install: %s\n' "$*"; return 0; fi
+  apt-get install -y -qq --no-install-recommends "$@" >/dev/null
+}
+
+# Memory of this machine in MiB, and a share of it ("60%" → MiB, "8G" stays as it is).
+mem_mib() { awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo; }
+mem_share() {
+  case "$1" in
+    *%) echo "$(($(mem_mib) * ${1%\%} / 100))M" ;;
+    *) echo "$1" ;;
+  esac
+}

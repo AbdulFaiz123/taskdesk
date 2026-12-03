@@ -1,0 +1,156 @@
+// The people of a shared server (multiplayer): who they are, which Tailscale logins they sign in with and which
+// Linux user runs their code. Read from <DATA_DIR>/people.json. Without that file Taskdesk is single-user and
+// behaves exactly as before.
+//
+// A broken file never crashes the service and never falls back to single-user mode: invalid entries are dropped
+// with a log line, and a file that does not parse at all means multiplayer with nobody in it (every request is
+// refused until the file is fixed).
+import fs from 'node:fs';
+import path from 'node:path';
+import { DATA_DIR } from './store.ts';
+
+export type PersonId = string;
+export type Person = {
+  id: PersonId;
+  name: string;
+  /** Tailscale logins, e.g. "someone@example.com". */
+  logins: string[];
+  linuxUser: string;
+  admin: boolean;
+  color?: string;
+  git: { name: string; email: string };
+  /** The claude-kit gateway port of this person. */
+  gateway: { port: number };
+  accountOrder: string[];
+  allowAgentWake: 'yes' | 'notify' | 'no';
+};
+
+export const PEOPLE_FILE = path.join(DATA_DIR, 'people.json');
+
+const ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const LINUX_USER = /^td-[a-z0-9-]+$/;
+// A Tailscale login: no whitespace, commas or control characters (a comma would hide a second, joined header value).
+const LOGIN = /^[^\s,\u0000-\u001f\u007f]+@[^\s,\u0000-\u001f\u007f]+$/;
+const COLOR = /^#[0-9a-fA-F]{3,8}$/;
+const WAKE = ['yes', 'notify', 'no'] as const;
+const KEYS = new Set(['id', 'name', 'logins', 'linuxUser', 'admin', 'color', 'git', 'gateway', 'accountOrder', 'allowAgentWake']);
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const line = (v: unknown) => typeof v === 'string' && v.trim() !== '' && !/[\u0000-\u001f\u007f]/.test(v);
+
+/** Why this entry is not a valid Person, or null when it is. */
+function invalid(p: unknown): string | null {
+  if (!isObj(p)) return 'not an object';
+  const unknown = Object.keys(p).filter((k) => !KEYS.has(k));
+  if (unknown.length) return `unknown field ${unknown.join(', ')}`;
+  if (typeof p.id !== 'string' || !ID.test(p.id)) return 'id must be lowercase letters, digits and dashes';
+  if (!line(p.name)) return 'name must be a non-empty string';
+  if (!Array.isArray(p.logins) || p.logins.length === 0) return 'logins must be a non-empty list';
+  for (const l of p.logins) if (typeof l !== 'string' || !LOGIN.test(l)) return `invalid login ${JSON.stringify(l)}`;
+  if (typeof p.linuxUser !== 'string' || !LINUX_USER.test(p.linuxUser)) return 'linuxUser must match ^td-[a-z0-9-]+$';
+  if (typeof p.admin !== 'boolean') return 'admin must be true or false';
+  if (p.color !== undefined && (typeof p.color !== 'string' || !COLOR.test(p.color))) return 'color must be a hex color like #3b82f6';
+  if (!isObj(p.git) || Object.keys(p.git).some((k) => k !== 'name' && k !== 'email')) return 'git must be { name, email }';
+  if (!line(p.git.name)) return 'git.name must be a non-empty string';
+  if (typeof p.git.email !== 'string' || !LOGIN.test(p.git.email)) return 'git.email must be an email address';
+  if (!isObj(p.gateway) || Object.keys(p.gateway).some((k) => k !== 'port')) return 'gateway must be { port }';
+  const port = p.gateway.port;
+  if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return 'gateway.port must be a port number';
+  if (!Array.isArray(p.accountOrder) || p.accountOrder.some((a) => !line(a))) return 'accountOrder must be a list of account names';
+  if (!WAKE.includes(p.allowAgentWake as never)) return 'allowAgentWake must be yes, notify or no';
+  return null;
+}
+
+/** The valid people of a people.json text and one message per dropped entry. Pure, for tests. */
+export function parsePeople(text: string): { people: Person[]; errors: string[] } {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch (e) {
+    return { people: [], errors: [`not valid JSON (${(e as Error).message})`] };
+  }
+  if (!isObj(data) || !Array.isArray(data.people)) return { people: [], errors: ['expected { "people": [...] }'] };
+  const errors: string[] = [];
+  const extra = Object.keys(data).filter((k) => k !== 'people');
+  if (extra.length) errors.push(`ignored unknown field ${extra.join(', ')}`);
+  const people: Person[] = [];
+  const ids = new Set<string>();
+  const logins = new Set<string>();
+  const users = new Set<string>();
+  data.people.forEach((raw, i) => {
+    const where = `entry ${i}${isObj(raw) && typeof raw.id === 'string' ? ` (${JSON.stringify(raw.id)})` : ''}`;
+    const why = invalid(raw);
+    if (why) return void errors.push(`${where}: ${why}`);
+    const p = raw as Person;
+    const lower = p.logins.map((l) => l.toLowerCase());
+    if (ids.has(p.id)) return void errors.push(`${where}: duplicate id`);
+    if (users.has(p.linuxUser)) return void errors.push(`${where}: linuxUser ${p.linuxUser} is already used`);
+    const taken = lower.find((l, j) => logins.has(l) || lower.indexOf(l) !== j);
+    if (taken) return void errors.push(`${where}: login ${taken} is already used`);
+    ids.add(p.id);
+    users.add(p.linuxUser);
+    for (const l of lower) logins.add(l);
+    people.push(
+      deepFreeze({
+        id: p.id,
+        name: p.name.trim(),
+        logins: [...p.logins],
+        linuxUser: p.linuxUser,
+        admin: p.admin,
+        ...(p.color !== undefined ? { color: p.color } : {}),
+        git: { name: p.git.name.trim(), email: p.git.email },
+        gateway: { port: p.gateway.port },
+        accountOrder: [...p.accountOrder],
+        allowAgentWake: p.allowAgentWake,
+      }),
+    );
+  });
+  return { people, errors };
+}
+
+function deepFreeze<T>(o: T): T {
+  for (const v of Object.values(o as object)) if (typeof v === 'object' && v !== null) deepFreeze(v);
+  return Object.freeze(o);
+}
+
+type State = { multiplayer: boolean; people: Person[]; byId: Map<string, Person>; byLogin: Map<string, Person> };
+let state: State | null = null;
+
+function load(): State {
+  let text: string;
+  try {
+    text = fs.readFileSync(PEOPLE_FILE, 'utf8');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT')
+      console.error(`taskdesk: could not read ${PEOPLE_FILE} (${(e as Error).message}); nobody can sign in until it is readable`);
+    // No file: single-user. A file that exists but cannot be read: multiplayer with nobody (fail closed).
+    const multiplayer = (e as NodeJS.ErrnoException).code !== 'ENOENT';
+    return { multiplayer, people: [], byId: new Map(), byLogin: new Map() };
+  }
+  const { people, errors } = parsePeople(text);
+  for (const err of errors) console.error(`taskdesk: people.json ${err}`);
+  if (people.length === 0) console.error('taskdesk: people.json has no valid person; nobody can sign in');
+  const byLogin = new Map<string, Person>();
+  for (const p of people) for (const l of p.logins) byLogin.set(l.toLowerCase(), p);
+  return { multiplayer: true, people, byId: new Map(people.map((p) => [p.id, p])), byLogin };
+}
+
+const current = () => (state ??= load());
+
+/** Multiplayer is on when people.json exists (even when it is broken: then nobody can sign in). */
+export const isMultiplayer = (): boolean => current().multiplayer;
+export const listPeople = (): Person[] => [...current().people];
+export const getPerson = (id: PersonId): Person | undefined => current().byId.get(id);
+/** The person with this Tailscale login (case-insensitive, otherwise exact). */
+/** The people as the app may see them (for owner names and colours): no logins, Linux users, git or ports. */
+export const publicPeople = (): { id: PersonId; name: string; color?: string; admin: boolean }[] =>
+  current().people.map((p) => ({ id: p.id, name: p.name, ...(p.color ? { color: p.color } : {}), admin: p.admin }));
+
+export function personByLogin(login: string): Person | undefined {
+  if (typeof login !== 'string' || !LOGIN.test(login)) return undefined;
+  return current().byLogin.get(login.toLowerCase());
+}
+/** Reads people.json again (after it was edited). */
+export function reloadPeople(): void {
+  state = load();
+}

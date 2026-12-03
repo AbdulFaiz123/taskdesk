@@ -1,0 +1,575 @@
+// The server browser with a real Chrome/Chromium (Google Chrome, Chromium or Playwright's; skipped when none is installed):
+// the shared pipe connection, the agent endpoint, the live view, "Send login to server" and a crash restart.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+import { WebSocket, WebSocketServer } from 'ws';
+import type { CdpMux } from './cdpmux.ts';
+import type { LiveView as LiveViewT, ServerBrowser as ServerBrowserT } from './browser.ts';
+
+// A throwaway data folder before anything reads it (people.json decides single-user or multiplayer).
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'td-browser-test-'));
+process.env.TASKDESK_DATA = path.join(TMP, 'data');
+const { LiveView, ServerBrowser, findChrome, importLogin, navUrl, startEndpoint, desktopUA, profileNames, personProfiles, migrateDefaultProfile, ownedProfile, browserFor, activeProfileNames } = await import('./browser.ts');
+const { reloadPeople, isMultiplayer, PEOPLE_FILE } = await import('./people.ts');
+
+const BIN = findChrome();
+const skip = BIN ? false : 'no Chrome or Chromium on this machine (install Google Chrome or `npx playwright install chromium`)';
+let browser: ServerBrowserT | null = null;
+let mux: CdpMux | null = null;
+
+// A local page with an input field (never a real site).
+const PAGE = `<!doctype html><meta name="viewport" content="width=device-width"><title>Test form</title><body style="margin:0"><input id="f" style="position:absolute;left:20px;top:20px;width:300px;height:40px;font-size:20px"><p id="p" style="position:absolute;top:100px">still page</p></body>`;
+const site = http.createServer((_req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(PAGE));
+let pageUrl = '';
+
+// Viewers a failed test left open (closing twice does no harm).
+const viewers: (() => void)[] = [];
+
+after(async () => {
+  for (const close of viewers) close();
+  await browser?.stop();
+  site.closeAllConnections();
+  site.close();
+  fs.rmSync(TMP, { recursive: true, force: true });
+});
+
+async function start() {
+  if (mux && !mux.dead) return mux;
+  await new Promise<void>((r) => site.listen(0, '127.0.0.1', r));
+  pageUrl = `http://127.0.0.1:${(site.address() as { port: number }).port}/`;
+  // Throwaway profile; sandbox off only because some CI containers have no user namespaces.
+  browser = new ServerBrowser({ name: 'default', bin: BIN!, dir: path.join(TMP, 'profile'), sandbox: process.env.CI ? false : undefined });
+  mux = await browser.start();
+  assert.ok(mux, `Chrome did not start: ${browser.error}`);
+  return mux;
+}
+
+const until = async (fn: () => boolean | Promise<boolean>, ms = 15_000) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await fn()) return true;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return false;
+};
+
+test('address bar: http(s) only', () => {
+  assert.equal(navUrl('stripe.com'), 'https://stripe.com/');
+  assert.equal(navUrl('https://a.example/x?y=1'), 'https://a.example/x?y=1');
+  assert.equal(navUrl('localhost:5173'), 'http://localhost:5173/');
+  assert.equal(navUrl('javascript:alert(1)'), null);
+  assert.equal(navUrl('file:///etc/passwd'), null);
+  assert.equal(navUrl('chrome://settings'), null);
+  assert.equal(navUrl('just words'), null);
+  assert.match(desktopUA(150), /Chrome\/150\.0\.0\.0 Safari/);
+  assert.doesNotMatch(desktopUA(150), /Headless/);
+  assert.deepEqual(profileNames({ TASKDESK_BROWSER_PROFILES: 'default, Work examplecorp ../x' }), ['default', 'work', 'examplecorp']);
+});
+
+const person = (id: string, admin: boolean) => ({
+  id, name: id, logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin, git: { name: id, email: `${id}@example.com` },
+  gateway: { port: 7000 }, accountOrder: [], allowAgentWake: 'notify' as const,
+});
+
+test('single-user: every profile, "default" as asked, no person needed', () => {
+  assert.equal(isMultiplayer(), false);
+  assert.deepEqual(activeProfileNames(), profileNames());
+  const ctx = { person: null, actor: { kind: 'system' as const } };
+  assert.equal(ownedProfile(ctx, 'default'), 'default');
+  assert.equal(ownedProfile(ctx, 'work'), 'work');
+});
+
+test('multiplayer: one profile per person (first admin first), each person only their own', () => {
+  fs.mkdirSync(path.dirname(PEOPLE_FILE), { recursive: true });
+  fs.writeFileSync(PEOPLE_FILE, JSON.stringify({ people: [person('bob', false), person('alice', true)] }));
+  reloadPeople();
+  try {
+    assert.equal(isMultiplayer(), true);
+    assert.deepEqual(activeProfileNames(), ['alice', 'bob']);
+    assert.deepEqual(personProfiles([person('a', false), person('b', false)]), ['a', 'b']);
+    const alice = { person: 'alice', actor: { kind: 'person' as const, person: 'alice' } };
+    const bob = { person: 'bob', actor: { kind: 'person' as const, person: 'bob' } };
+    assert.equal(ownedProfile(alice, 'default'), 'alice', 'the UI and the Mac ask for "default": that is the own profile');
+    assert.equal(ownedProfile(alice, 'alice'), 'alice');
+    assert.equal(ownedProfile(bob, 'alice'), null, 'never another person’s live view or login import');
+    assert.equal(ownedProfile({ person: null, actor: { kind: 'system' } }, 'default'), null);
+    // No browser running here: nobody gets one, and never without a person.
+    assert.deepEqual(browserFor('alice', true), {});
+    assert.deepEqual(browserFor(null, true), {});
+  } finally {
+    fs.rmSync(PEOPLE_FILE, { force: true });
+    reloadPeople();
+  }
+  assert.equal(isMultiplayer(), false);
+});
+
+test('first multiplayer start: the default profile is copied to the admin, default stays, only once', () => {
+  const dir = path.join(TMP, 'migrate');
+  fs.mkdirSync(path.join(dir, 'default', 'Default'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'default', 'Default', 'Cookies'), 'signed in');
+  fs.writeFileSync(path.join(dir, 'default', 'SingletonCookie'), 'old process');
+  assert.equal(migrateDefaultProfile(dir, 'alice'), true);
+  assert.equal(fs.readFileSync(path.join(dir, 'alice', 'Default', 'Cookies'), 'utf8'), 'signed in');
+  assert.equal(fs.existsSync(path.join(dir, 'alice', 'SingletonCookie')), false, 'no stale Chrome lock');
+  assert.equal(fs.readFileSync(path.join(dir, 'default', 'Default', 'Cookies'), 'utf8'), 'signed in', 'the default profile is kept');
+  assert.equal(fs.statSync(path.join(dir, 'alice')).mode & 0o777, 0o700);
+  // Later starts never overwrite the admin's own sign-ins.
+  fs.writeFileSync(path.join(dir, 'alice', 'Default', 'Cookies'), 'newer');
+  assert.equal(migrateDefaultProfile(dir, 'alice'), false);
+  assert.equal(fs.readFileSync(path.join(dir, 'alice', 'Default', 'Cookies'), 'utf8'), 'newer');
+  assert.equal(migrateDefaultProfile(path.join(TMP, 'nothing-here'), 'alice'), false);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['alice', 'default']);
+});
+
+test('one pipe, many clients: each has its own sessions, agents cannot close the browser', { skip }, async () => {
+  const m = await start();
+  const a = await m.caller('agent');
+  const b = await m.caller('agent');
+  const { targetId } = await a.cdp.call<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
+  const { sessionId } = await a.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
+  const r = await a.cdp.call<{ result: { value: number } }>('Runtime.evaluate', { expression: '6*7', returnByValue: true }, sessionId);
+  assert.equal(r.result.value, 42);
+  // b may not use a's session
+  await assert.rejects(b.cdp.call('Runtime.evaluate', { expression: '1' }, sessionId), /Session not found/);
+  await assert.rejects(b.cdp.call('Browser.close'), /not allowed/);
+  assert.equal(m.agentActive(targetId), true);
+  // While paused, an agent's call waits and goes on after resume.
+  m.setPaused(true);
+  let done = false;
+  const p = a.cdp.call('Runtime.evaluate', { expression: '1+1', returnByValue: true }, sessionId).then(() => (done = true));
+  await new Promise((res) => setTimeout(res, 300));
+  assert.equal(done, false);
+  m.setPaused(false);
+  await p;
+  assert.equal(done, true);
+  await a.cdp.call('Target.closeTarget', { targetId });
+  a.client.close();
+  b.client.close();
+  assert.equal(m.listClients().filter((c) => c.kind === 'agent').length, 0);
+  assert.equal((await m.caller()).client.closed, false);
+});
+
+test('agent endpoint: loopback with the token only, no browser pages, 0600 socket', { skip }, async () => {
+  await start();
+  const ep = await startEndpoint('default', () => browser!.mux, TMP, null);
+  try {
+    assert.equal(fs.statSync(ep.socket).mode & 0o777, 0o600);
+    const open = (url: string, headers: Record<string, string> = {}) =>
+      new Promise<WebSocket | null>((resolve) => {
+        const ws = new WebSocket(url, { headers });
+        ws.once('open', () => resolve(ws));
+        ws.once('error', () => resolve(null));
+      });
+    assert.equal(await open(`ws://127.0.0.1:${ep.port}/devtools/browser/wrong`), null);
+    assert.equal(await open(`ws://127.0.0.1:${ep.port}/devtools/browser/${ep.token}`, { origin: 'https://evil.example' }), null);
+    assert.equal(await open(`ws://127.0.0.1:${ep.port}/devtools/browser/${ep.token}`, { host: 'evil.example' }), null);
+    const ws = await open(`ws://127.0.0.1:${ep.port}/devtools/browser/${ep.token}`);
+    assert.ok(ws);
+    const answer = await new Promise<any>((resolve) => {
+      ws.once('message', (d) => resolve(JSON.parse(d.toString())));
+      ws.send(JSON.stringify({ id: 7, method: 'Target.getTargets' }));
+    });
+    assert.equal(answer.id, 7);
+    assert.ok(Array.isArray(answer.result.targetInfos));
+    ws.close();
+    const viaSocket = await open(`ws+unix://${ep.socket}:/devtools/browser`);
+    assert.ok(viaSocket);
+    viaSocket.close();
+  } finally {
+    for (const s of ep.servers) s.close();
+  }
+});
+
+test('the Mac tunnel: /mac/<token> reaches the shared Chrome behind a Unix socket, also for a message sent right after connecting', { skip }, async () => {
+  await start();
+  // Stand-in for the Mac: a second throwaway Chromium with a DevTools port on 127.0.0.1, put behind a Unix socket the
+  // way the SSH reverse tunnel does it.
+  const dir = path.join(TMP, 'mac-profile');
+  const mac = spawn(BIN!, [`--user-data-dir=${dir}`, '--headless=new', '--remote-debugging-port=0', '--no-first-run', 'about:blank'], { stdio: 'ignore' });
+  let port = 0;
+  assert.ok(await until(() => {
+    try {
+      port = Number(fs.readFileSync(path.join(dir, 'DevToolsActivePort'), 'utf8').split('\n')[0]);
+    } catch {}
+    return port > 0;
+  }, 20_000), 'the stand-in Chrome did not start');
+  const sock = path.join(TMP, 'mac.sock');
+  const tunnel = net.createServer((c) => {
+    const t = net.connect(port, '127.0.0.1');
+    c.pipe(t).pipe(c);
+    c.on('error', () => t.destroy());
+    t.on('error', () => c.destroy());
+  });
+  await new Promise<void>((r) => tunnel.listen(sock, r));
+  const ep = await startEndpoint('default', () => browser!.mux, TMP, sock);
+  try {
+    assert.equal(await new Promise((r) => {
+      const bad = new WebSocket(`ws://127.0.0.1:${ep.port}/mac/wrong`);
+      bad.once('open', () => r('open'));
+      bad.once('error', () => r('refused'));
+    }), 'refused');
+    const ws = new WebSocket(`ws://127.0.0.1:${ep.port}/mac/${ep.token}`);
+    ws.on('error', () => {});
+    const answer = await new Promise<any>((resolve, reject) => {
+      ws.once('open', () => ws.send(JSON.stringify({ id: 3, method: 'Target.getBrowserContexts' })));
+      ws.once('message', (d) => resolve(JSON.parse(d.toString())));
+      ws.once('close', (c) => reject(new Error(`closed ${c}`)));
+      setTimeout(() => reject(new Error('no answer through the tunnel')), 10_000);
+    });
+    assert.equal(answer.id, 3);
+    assert.ok(answer.result.defaultBrowserContextId);
+    ws.close();
+  } finally {
+    for (const s of ep.servers) s.close();
+    tunnel.close();
+    mac.kill('SIGKILL');
+    await new Promise((r) => mac.once('exit', r));
+  }
+});
+
+/** A live view client: a real WebSocket pair, the server side handed to LiveView.add. */
+async function viewer(view: LiveViewT, url?: string) {
+  const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  await new Promise((r) => wss.once('listening', r));
+  const got: any[] = [];
+  const server = new Promise<WebSocket>((r) => wss.once('connection', r));
+  const ws = new WebSocket(`ws://127.0.0.1:${(wss.address() as { port: number }).port}`);
+  // Like the apps: every frame is confirmed, so the next one comes (and taps use the size of the newest picture).
+  ws.on('message', (d) => {
+    const m = JSON.parse(d.toString());
+    got.push(m);
+    if (m.t === 'frame' && ws.readyState === WebSocket.OPEN) ws.send('{"t":"ack"}');
+  });
+  await new Promise((r) => ws.once('open', r));
+  view.add(await server, url);
+  const close = () => {
+    ws.close();
+    wss.close();
+  };
+  viewers.push(close);
+  return { ws, got, send: (m: object) => ws.send(JSON.stringify(m)), close };
+}
+
+test('live view: a still page shows at once, also for a second viewer; clicks and typing reach the page; a pause stops agents', { skip }, async () => {
+  const m = await start();
+  const view = new LiveView('default', () => browser!.mux);
+  const v1 = await viewer(view, pageUrl);
+  assert.ok(await until(() => v1.got.some((x) => x.t === 'frame')), 'first viewer got no frame');
+  assert.ok(await until(() => v1.got.some((x) => x.t === 'state' && x.url === pageUrl)), 'state with the URL');
+  // The page does not change any more: a new viewer must still get a picture right away.
+  await new Promise((r) => setTimeout(r, 800));
+  const v2 = await viewer(view);
+  assert.ok(await until(() => v2.got.some((x) => x.t === 'frame'), 3_000), 'second viewer saw nothing on a still page');
+  // The iPhone app asks to hear when a tap focuses a text field (it opens its keyboard then).
+  v2.send({ t: 'size', ack: true, focus: true, w: 390, h: 700, dpr: 3 });
+  v2.send({ t: 'mouse', type: 'mousePressed', x: 60, y: 300 });
+  v2.send({ t: 'mouse', type: 'mouseReleased', x: 60, y: 300 });
+  assert.ok(await until(() => v2.got.some((x) => x.t === 'focus' && x.editable === false)), 'a tap beside the field: no text field');
+  assert.ok(!v1.got.some((x) => x.t === 'focus'), 'only the viewer that asked hears about focus');
+  // Click into the field and type, as the web UI does.
+  v2.send({ t: 'mouse', type: 'mousePressed', x: 60, y: 40 });
+  v2.send({ t: 'mouse', type: 'mouseReleased', x: 60, y: 40 });
+  assert.ok(await until(() => v2.got.some((x) => x.t === 'focus' && x.editable === true && x.kind === 'text')), 'a tap on the field: a text field');
+  v2.send({ t: 'text', text: 'hello ' });
+  v2.send({ t: 'pause', on: true });
+  assert.ok(await until(() => m.paused), 'pause did not pause agents');
+  v2.send({ t: 'text', text: 'sk-test-not-a-real-key' });
+  v2.send({ t: 'pause', on: false });
+  assert.ok(await until(() => !m.paused), 'agents stayed paused');
+  v2.send({ t: 'key', key: 'Backspace' });
+  const probe = await m.caller();
+  const { targetInfos } = await probe.cdp.call<{ targetInfos: { targetId: string; url: string }[] }>('Target.getTargets');
+  const t = targetInfos.find((x) => x.url === pageUrl)!;
+  const { sessionId } = await probe.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: t.targetId, flatten: true });
+  const value = async () => (await probe.cdp.call<{ result: { value: string } }>('Runtime.evaluate', { expression: 'document.getElementById("f").value', returnByValue: true }, sessionId)).result.value;
+  assert.ok(await until(async () => (await value()) === 'hello sk-test-not-a-real-ke'), `field has "${await value()}"`);
+  // A long-press: a right-click, and what is under the finger for the phone's own menu.
+  v2.send({ t: 'contextmenu', x: 60, y: 40 });
+  assert.ok(await until(() => v2.got.some((x) => x.t === 'context' && x.handled === false && x.editable === true)), 'long-press on the field');
+  v2.send({ t: 'contextmenu', x: 20, y: 125 });
+  assert.ok(await until(() => v2.got.some((x) => x.t === 'context' && x.text === 'still')), `long-press on a word selects it: ${JSON.stringify(v2.got.filter((x) => x.t === 'context'))}`);
+  // Fit: the page lays out at the phone's width.
+  v2.send({ t: 'viewport', on: true, w: 390, h: 700, dpr: 3, mobile: true });
+  const evalNum = async (e: string) => (await probe.cdp.call<{ result: { value: number } }>('Runtime.evaluate', { expression: e, returnByValue: true }, sessionId)).result.value;
+  assert.ok(await until(async () => (await evalNum('innerWidth')) === 390));
+  assert.ok(await until(async () => (await evalNum('navigator.maxTouchPoints')) === 5), 'the phone layout is a touch screen');
+  // A finger: a touch tap focuses the field (and reports it), a touch drag scrolls the page.
+  await evalNum('(document.activeElement.blur(), document.body.style.height = "5000px", 0)');
+  v2.got.length = 0;
+  v2.send({ t: 'touch', type: 'touchStart', points: [{ x: 60, y: 40 }] });
+  v2.send({ t: 'touch', type: 'touchEnd' });
+  assert.ok(await until(() => v2.got.some((x) => x.t === 'focus' && x.editable === true)), 'a touch tap on the field');
+  v2.send({ t: 'touch', type: 'touchStart', points: [{ x: 200, y: 600 }] });
+  for (let y = 580; y >= 200; y -= 20) v2.send({ t: 'touch', type: 'touchMove', points: [{ x: 200, y }] });
+  v2.send({ t: 'touch', type: 'touchEnd' });
+  assert.ok(await until(async () => (await evalNum('scrollY')) > 100), 'a touch drag scrolls');
+  v2.send({ t: 'viewport', on: false });
+  // The address bar refuses javascript:
+  v2.send({ t: 'nav', url: 'javascript:alert(1)' });
+  assert.ok(await until(() => v2.got.some((x) => x.t === 'error' && /web address/.test(x.text))));
+  probe.client.close();
+  v1.close();
+  v2.close();
+  assert.ok(await until(() => view.viewerCount === 0));
+});
+
+test('send login to server: only the chosen site, never an account login', { skip }, async () => {
+  const m = await start();
+  const cookies = [
+    { name: 'sid', value: 'v1', domain: '.td-test.example', path: '/', secure: true, httpOnly: true, sameSite: 'Lax', expires: Date.now() / 1000 + 3600 },
+    { name: 'pref', value: 'v2', domain: 'app.td-test.example', path: '/', secure: true },
+    { name: 'other', value: 'nope', domain: '.other-site.example', path: '/', secure: true },
+    { name: 'evil', value: 'nope', domain: 'td-test.example.attacker.example', path: '/' },
+  ];
+  const r = await importLogin(m, { site: 'https://app.td-test.example/login', cookies, storage: [{ origin: 'http://td-test.example', items: [['k', 'v']] }], check: false });
+  assert.equal(r.site, 'td-test.example');
+  assert.equal(r.cookies, 2);
+  assert.equal(r.dropped, 2);
+  assert.equal(r.storage, 0, 'plain http storage is not taken');
+  const c = await m.caller();
+  const { cookies: jar } = await c.cdp.call<{ cookies: { name: string; domain: string }[] }>('Storage.getCookies');
+  c.client.close();
+  const names = jar.map((x) => x.name).sort();
+  assert.ok(names.includes('sid') && names.includes('pref'));
+  assert.ok(!names.includes('other') && !names.includes('evil'));
+  await assert.rejects(importLogin(m, { site: 'accounts.google.com', cookies: [{ name: 'SID', value: 'x', domain: '.google.com' }], check: false }), /never by handoff/);
+  await assert.rejects(importLogin(m, { site: 'td-test.example', cookies: [cookies[2]], check: false }), /Nothing for td-test.example/);
+});
+
+test('the profile keeps its cookies across a restart', { skip }, async () => {
+  const m0 = await start();
+  const c0 = await m0.caller();
+  await c0.cdp.call('Storage.setCookies', { cookies: [{ name: 'kept', value: 'v', domain: 'td-keep.example', path: '/', secure: true, expires: Date.now() / 1000 + 3600 }] });
+  c0.client.close();
+  await browser!.stop();
+  mux = await browser!.start();
+  assert.ok(mux);
+  const c = await mux.caller();
+  const { cookies } = await c.cdp.call<{ cookies: { name: string }[] }>('Storage.getCookies');
+  c.client.close();
+  assert.ok(cookies.some((x) => x.name === 'kept'), 'cookie lost after the restart');
+});
+
+test('a crashed Chrome comes back by itself', { skip }, async () => {
+  const m = await start();
+  const pid = browser!.proc!.pid!;
+  process.kill(pid, 'SIGKILL');
+  assert.ok(await until(() => m.dead));
+  assert.ok(await until(() => browser!.state === 'running' && !!browser!.mux && !browser!.mux.dead, 30_000), `not back: ${browser!.error}`);
+  mux = browser!.mux;
+  const c = await mux!.caller();
+  assert.ok((await c.cdp.call<{ product: string }>('Browser.getVersion')).product);
+  c.client.close();
+});
+
+test('live view: in the phone layout a zoomed-out desktop page gets taps where the picture shows them', { skip }, async (t) => {
+  const m = await start();
+  // A desktop page (no viewport tag, 1600 px wide): the phone layout shows it zoomed out to about a quarter.
+  const wide = http.createServer((_q, res) => res.writeHead(200, { 'content-type': 'text/html' }).end('<body style="margin:0"><div style="width:1600px;height:3000px"></div><script>window.l=[];addEventListener("pointerdown",e=>l.push([e.clientX,e.clientY]))</script>'));
+  await new Promise<void>((r) => wide.listen(0, '127.0.0.1', r));
+  t.after(() => {
+    wide.closeAllConnections();
+    wide.close();
+  });
+  const url = `http://127.0.0.1:${(wide.address() as { port: number }).port}/`;
+  const view = new LiveView('default', () => browser!.mux);
+  const v = await viewer(view, url);
+  v.send({ t: 'size', ack: true, focus: true, w: 393, h: 852, dpr: 3 });
+  v.send({ t: 'viewport', on: true, w: 393, h: 700, dpr: 3, mobile: true });
+  // Frames come in screen pixels of the phone layout.
+  assert.ok(await until(() => v.got.some((x) => x.t === 'frame' && x.w === 393)), `frames: ${JSON.stringify(v.got.filter((x) => x.t === 'frame').map((x) => [x.w, x.h]))}`);
+  const probe = await m.caller();
+  const { targetInfos } = await probe.cdp.call<{ targetInfos: { targetId: string; url: string }[] }>('Target.getTargets');
+  const { sessionId } = await probe.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: targetInfos.find((x) => x.url === url)!.targetId, flatten: true });
+  const ev = async (e: string) => (await probe.cdp.call<{ result: { value: any } }>('Runtime.evaluate', { expression: e, returnByValue: true }, sessionId)).result.value;
+  // The phone layout reaches the page a moment after the first frame: wait until it shows zoomed out.
+  assert.ok(await until(async () => (await ev('visualViewport.scale')) < 0.5), `page is zoomed out (${await ev('visualViewport.scale')})`);
+  const scale = await ev('visualViewport.scale');
+  const vw = await ev('visualViewport.width');
+  const vh = await ev('visualViewport.height');
+  // A tap in the middle of the picture (in the units of the last frame, as the apps do) lands in the middle of what
+  // the picture shows.
+  const last = v.got.filter((x) => x.t === 'frame').pop();
+  v.send({ t: 'touch', type: 'touchStart', points: [{ x: last.w / 2, y: last.h / 7 }] });
+  v.send({ t: 'touch', type: 'touchEnd' });
+  assert.ok(await until(async () => (await ev('l.length')) > 0));
+  const [cx, cy] = (await ev('l[0]')) as [number, number];
+  let diag = '';
+  if (!(Math.abs(cx - vw / 2) < 8 && Math.abs(cy - vh / 7) < 8)) {
+    // Diagnostics for a miss: where a mouse click at the same picture point lands, and Chrome's version.
+    v.send({ t: 'mouse', type: 'mousePressed', x: last.w / 2, y: last.h / 7 });
+    v.send({ t: 'mouse', type: 'mouseReleased', x: last.w / 2, y: last.h / 7 });
+    await until(async () => (await ev('l.length')) > 1, 3000);
+    diag = ` mouse landed at ${JSON.stringify(await ev('l[1]'))}, dpr ${await ev('devicePixelRatio')}, scale ${scale}, ${await ev('navigator.userAgent')}`;
+  }
+  assert.ok(Math.abs(cx - vw / 2) < 8 && Math.abs(cy - vh / 7) < 8, `tap landed at ${cx},${cy} (page ${vw}x${vh}, picture ${last.w}x${last.h})${diag}`);
+  probe.client.close();
+  v.close();
+  assert.ok(await until(() => view.viewerCount === 0));
+});
+
+test('live view: a file input asks the viewer; the file it sends goes into the page', { skip }, async (t) => {
+  const m = await start();
+  const form = http.createServer((_q, res) => res.writeHead(200, { 'content-type': 'text/html' }).end('<body style="margin:0"><input id="u" type="file" accept="image/*,.pdf" style="position:absolute;left:10px;top:10px;width:200px;height:40px"></body>'));
+  await new Promise<void>((r) => form.listen(0, '127.0.0.1', r));
+  t.after(() => {
+    form.closeAllConnections();
+    form.close();
+  });
+  const url = `http://127.0.0.1:${(form.address() as { port: number }).port}/`;
+  const view = new LiveView('default', () => browser!.mux);
+  const v = await viewer(view, url);
+  assert.ok(await until(() => v.got.some((x) => x.t === 'state' && x.url === url)));
+  await new Promise((r) => setTimeout(r, 500));
+  v.send({ t: 'mouse', type: 'mousePressed', x: 60, y: 30 });
+  v.send({ t: 'mouse', type: 'mouseReleased', x: 60, y: 30 });
+  assert.ok(await until(() => v.got.some((x) => x.t === 'state' && x.fileChooser?.accept === 'image/*,.pdf')), 'the viewer hears that the page wants a file');
+  // Sent in two pieces, as the phone does.
+  const content = Buffer.from('%PDF-1.4 test file from the phone\n'.repeat(100));
+  const half = Math.floor(content.length / 2);
+  v.send({ t: 'upload', id: 'f1', name: '../../etc/Scan 1.pdf', data: content.subarray(0, half).toString('base64') });
+  v.send({ t: 'upload', id: 'f1', name: '../../etc/Scan 1.pdf', data: content.subarray(half).toString('base64') });
+  v.send({ t: 'files', ids: ['f1'] });
+  assert.ok(await until(() => v.got.some((x) => x.t === 'state' && x.fileChooser === null)), 'the chooser closes');
+  const probe = await m.caller();
+  const { targetInfos } = await probe.cdp.call<{ targetInfos: { targetId: string; url: string }[] }>('Target.getTargets');
+  const { sessionId } = await probe.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: targetInfos.find((x) => x.url === url)!.targetId, flatten: true });
+  const got = async () => (await probe.cdp.call<{ result: { value: any } }>('Runtime.evaluate', { expression: 'u.files[0] ? u.files[0].text().then(t => [u.files[0].name, t.length]) : null', awaitPromise: true, returnByValue: true }, sessionId)).result.value;
+  assert.ok(await until(async () => (await got()) !== null), 'no file in the input');
+  assert.deepEqual(await got(), ['Scan 1.pdf', content.length]);
+  probe.client.close();
+  v.close();
+  assert.ok(await until(() => view.viewerCount === 0));
+});
+
+/** Width of a JPEG from its SOF marker. */
+function jpegWidth(b64: string) {
+  const b = Buffer.from(b64, 'base64');
+  for (let i = 2; i + 9 < b.length; ) {
+    const mk = b[i + 1];
+    if (mk >= 0xc0 && mk <= 0xc2) return b.readUInt16BE(i + 7);
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  return 0;
+}
+
+test('live view: a still page gets one sharp picture; a change brings quick frames, then sharp again', { skip }, async (t) => {
+  await start();
+  const view = new LiveView('default', () => browser!.mux);
+  const v = await viewer(view, pageUrl);
+  v.send({ t: 'size', ack: true, w: 800, h: 600, dpr: 2 });
+  const acked = new Set<unknown>();
+  const ack = setInterval(() => { for (const x of v.got) if (x.t === 'frame' && !acked.has(x)) { acked.add(x); v.send({ t: 'ack' }); } }, 20);
+  // Also when an assertion fails: a running interval would keep the test process alive forever.
+  t.after(() => clearInterval(ack));
+  assert.ok(await until(() => v.got.some((x) => x.t === 'frame' && x.still)), 'no sharp picture on a still page');
+  // The capture's own repaint is not a change: no loop of pictures on a still page.
+  const n = v.got.filter((x) => x.t === 'frame').length;
+  await new Promise((r) => setTimeout(r, 2000));
+  assert.ok(v.got.filter((x) => x.t === 'frame').length - n <= 1, 'pictures keep coming on a still page');
+  // A change: quick frames again, then one more sharp picture.
+  const before = v.got.length;
+  v.send({ t: 'mouse', type: 'mousePressed', x: 60, y: 40 });
+  v.send({ t: 'mouse', type: 'mouseReleased', x: 60, y: 40 });
+  v.send({ t: 'text', text: 'moving ' });
+  assert.ok(await until(() => v.got.slice(before).some((x) => x.t === 'frame' && !x.still)), 'no quick frame after a change');
+  assert.ok(await until(() => v.got.slice(before).some((x) => x.t === 'frame' && x.still)), 'no sharp picture after the change');
+  // Quick frames are smaller than the sharp picture. Compared here, after the change: before it, the first picture of
+  // the page can be the full-window screenshot a new viewer gets at once (taken before its size arrived).
+  const still = v.got.slice(before).find((x) => x.t === 'frame' && x.still);
+  const moving = v.got.slice(before).find((x) => x.t === 'frame' && !x.still);
+  assert.ok(jpegWidth(still.data) > jpegWidth(moving.data) * 1.3, `sharp ${jpegWidth(still.data)} vs moving ${jpegWidth(moving.data)}`);
+  assert.equal(still.w, moving.w, 'same page size, so taps map the same');
+  v.close();
+  assert.ok(await until(() => view.viewerCount === 0));
+});
+
+test('live view video: the viewed tab arrives as WebRTC video at full pixel size; frames then carry only the size', { skip }, async (t) => {
+  const m = await start();
+  const recvPage = `<title>recv</title><script>
+    window.cands = []; window.pc = new RTCPeerConnection();
+    pc.onicecandidate = (e) => e.candidate && cands.push(e.candidate.toJSON());
+    window.offer = async (sdp) => { await pc.setRemoteDescription(sdp); await pc.setLocalDescription(await pc.createAnswer()); return pc.localDescription.toJSON(); };
+    window.stats = async () => { let o = {}; (await pc.getStats()).forEach((r) => { if (r.type === 'inbound-rtp') o = { decoded: r.framesDecoded, w: r.frameWidth, h: r.frameHeight }; }); return o; };
+  </script>`;
+  const pages = http.createServer((q, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(q.url === '/recv' ? recvPage : '<meta name="viewport" content="width=device-width"><body style="margin:0"><div id="c" style="font-size:40px"></div><script>let n=0;setInterval(()=>c.textContent=n++,30)</script>'));
+  await new Promise<void>((r) => pages.listen(0, '127.0.0.1', r));
+  t.after(() => {
+    pages.closeAllConnections();
+    pages.close();
+  });
+  const base = `http://127.0.0.1:${(pages.address() as { port: number }).port}`;
+  const view = new LiveView('default', () => browser!.mux);
+  const v = await viewer(view, `${base}/target`);
+  v.send({ t: 'size', ack: true, w: 393, h: 852, dpr: 3 });
+  v.send({ t: 'viewport', on: true, w: 393, h: 700, dpr: 3, mobile: true });
+  assert.ok(await until(() => v.got.some((x) => x.t === 'frame')));
+  // The receiver: another tab of the same Chrome, in the role of the iPhone's WebKit or the web UI.
+  const probe = await m.caller();
+  const { targetId } = await probe.cdp.call<{ targetId: string }>('Target.createTarget', { url: `${base}/recv`, background: true });
+  const { sessionId } = await probe.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
+  const ev = async (e: string) => (await probe.cdp.call<{ result: { value: any } }>('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }, sessionId)).result.value;
+  await until(async () => (await ev('typeof offer')) === 'function');
+  v.send({ t: 'rtc-start' });
+  let answered = false;
+  let sent = 0;
+  let stats: any = {};
+  for (let i = 0; i < 200 && !(stats.decoded > 20); i++) {
+    for (const x of v.got.filter((g) => g.t === 'rtc' && !g.done)) {
+      x.done = true;
+      if (x.sdp && !answered) {
+        v.send({ t: 'rtc', sdp: await ev(`offer(${JSON.stringify(x.sdp)})`) });
+        answered = true;
+      } else if (x.candidate) await ev(`pc.addIceCandidate(${JSON.stringify(x.candidate)})`);
+    }
+    const cs = (await ev('cands')) as unknown[];
+    for (; sent < cs.length; sent++) v.send({ t: 'rtc', candidate: cs[sent] });
+    stats = await ev('stats()');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.ok(stats.decoded > 20, `no video frames: ${JSON.stringify(stats)} ${JSON.stringify(v.got.filter((x) => x.t === 'error' || x.t === 'notice'))}`);
+  assert.ok(stats.w > 1000 && stats.h > 1800, `video at the phone's pixels (1179x2100), got ${stats.w}x${stats.h}`);
+  // The video plays: no more pictures for this viewer, only the page size.
+  v.send({ t: 'rtc-playing', on: true });
+  assert.ok(await until(() => v.got.some((x) => x.t === 'meta' && x.w > 0)));
+  const n = v.got.filter((x) => x.t === 'frame').length;
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal(v.got.filter((x) => x.t === 'frame').length, n, 'pictures still sent while the video plays');
+  await probe.cdp.call('Target.closeTarget', { targetId });
+  probe.client.close();
+  v.close();
+  assert.ok(await until(() => view.viewerCount === 0));
+});
+
+test('live view on a phone: the mobile site (phone user agent), a switch to the desktop site, plain again after', { skip }, async () => {
+  const m = await start();
+  const page = http.createServer((q, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(`<body>${q.headers['sec-ch-ua-mobile'] ?? ''}|${q.headers['user-agent']}</body>`));
+  await new Promise<void>((r) => page.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${(page.address() as { port: number }).port}/`;
+  const view = new LiveView('default', () => browser!.mux);
+  const v = await viewer(view, url);
+  assert.ok(await until(() => v.got.some((x) => x.t === 'state' && x.url === url)));
+  const probe = await m.caller();
+  const { targetInfos } = await probe.cdp.call<{ targetInfos: { targetId: string; url: string }[] }>('Target.getTargets');
+  const { sessionId } = await probe.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: targetInfos.find((x) => x.url === url)!.targetId, flatten: true });
+  const ev = async (e: string) => (await probe.cdp.call<{ result: { value: any } }>('Runtime.evaluate', { expression: e, returnByValue: true }, sessionId)).result.value;
+  // An iPhone opens the view with Fit: phone size, and the page is loaded again as the phone's (mobile) site.
+  v.send({ t: 'size', ack: true, w: 393, h: 852, dpr: 3 });
+  v.send({ t: 'viewport', on: true, w: 393, h: 700, dpr: 3, mobile: true });
+  assert.ok(await until(async () => /^\?1\|.*Mobile/.test(await ev('document.body.innerText'))), `mobile site: ${await ev('document.body.innerText')}`);
+  // "Request desktop website": the desktop site again.
+  v.send({ t: 'viewport', on: false, reload: true });
+  assert.ok(await until(async () => /^\?0\|.*X11; Linux/.test(await ev('document.body.innerText'))), `desktop site: ${await ev('document.body.innerText')}`);
+  // Nobody watches: the tab is the plain desktop Chrome again.
+  v.close();
+  assert.ok(await until(() => view.viewerCount === 0));
+  assert.match(await ev('navigator.userAgent'), /X11; Linux/);
+  probe.client.close();
+  page.close();
+});

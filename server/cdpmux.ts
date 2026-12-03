@@ -1,0 +1,478 @@
+// One Chrome DevTools connection (Chrome's --remote-debugging-pipe), shared by many clients: agents (chrome-devtools-mcp),
+// the live view and Taskdesk itself. Chrome has no TCP debugging port at all; every client gets its own browser session
+// (Target.attachToBrowserTarget), so to the client it looks like a connection of its own: its own targets, auto-attach
+// and sessions. Messages are routed by session id; ids are renumbered so clients never see each other's answers.
+// Agents can be paused (their messages wait until resume) and their activity per tab is tracked for the live view's
+// "agent is using this tab" bar. Message contents are never logged (typed text and pasted keys pass through here).
+import { EventEmitter } from 'node:events';
+
+export type Raw = { id?: number; method?: string; params?: any; result?: any; error?: { code: number; message: string }; sessionId?: string };
+export type ClientKind = 'agent' | 'view' | 'internal';
+export type Transport = { send(s: string): void; on(ev: 'message', fn: (s: string) => void): unknown; on(ev: 'close', fn: () => void): unknown };
+
+/** The pipe to Chrome: fd 3 (Chrome reads) and fd 4 (Chrome writes), messages are JSON ended by a NUL byte. */
+export class PipeTransport extends EventEmitter {
+  private buf = '';
+  private readonly out: NodeJS.WritableStream;
+  constructor(out: NodeJS.WritableStream, inp: NodeJS.ReadableStream) {
+    super();
+    this.out = out;
+    inp.on('data', (d: Buffer) => {
+      this.buf += d.toString('utf8');
+      let i: number;
+      while ((i = this.buf.indexOf('\0')) >= 0) {
+        const s = this.buf.slice(0, i);
+        this.buf = this.buf.slice(i + 1);
+        if (s) this.emit('message', s);
+      }
+    });
+    inp.on('close', () => this.emit('close'));
+    inp.on('error', () => this.emit('close'));
+    // On Linux both pipe ends are sockets: when Chrome dies, either one may report ECONNRESET/EPIPE. Unhandled, that
+    // would take the whole service down.
+    out.on('error', () => this.emit('close'));
+  }
+  send(s: string) {
+    const o = this.out as NodeJS.WritableStream & { destroyed?: boolean; writableEnded?: boolean };
+    if (o.destroyed || o.writableEnded) return;
+    this.out.write(s + '\0');
+  }
+}
+
+/** The browser host's connection (browserhost.ts): the same NUL-ended messages over a unix socket. `rest`: bytes that
+ * came with the host's answer line. */
+export class SocketTransport extends EventEmitter {
+  private buf = '';
+  private readonly sock: import('node:net').Socket;
+  constructor(sock: import('node:net').Socket, rest: Buffer = Buffer.alloc(0)) {
+    super();
+    this.sock = sock;
+    const onData = (d: Buffer) => {
+      this.buf += d.toString('utf8');
+      let i: number;
+      while ((i = this.buf.indexOf('\0')) >= 0) {
+        const s = this.buf.slice(0, i);
+        this.buf = this.buf.slice(i + 1);
+        if (s) this.emit('message', s);
+      }
+    };
+    sock.on('data', onData);
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      this.emit('close');
+    };
+    sock.on('close', close);
+    sock.on('error', close);
+    if (rest.length) queueMicrotask(() => onData(rest));
+  }
+  send(s: string) {
+    if (this.sock.destroyed || this.sock.writableEnded) return;
+    this.sock.write(s + '\0');
+  }
+}
+
+/** Methods an agent may not call: closing or crashing the shared browser (the service owns its life). Extensions.* too:
+ * only Taskdesk loads extensions (its live video, livevideo.ts), and an agent may not read their storage. */
+const AGENT_BLOCKED = new Set(['Browser.close', 'Browser.crash', 'Browser.crashGpuProcess', 'Target.exposeDevToolsProtocol']);
+/** Agent calls that use a tab (navigate, input, look at it, bring it to the front), not the setup on attach. */
+const USES_TAB = /^(Page\.(navigate|reload|navigateToHistoryEntry|captureScreenshot|bringToFront|printToPDF)|Input\.\w+|Accessibility\.getFullAXTree|Target\.activateTarget|Emulation\.setDeviceMetricsOverride)$/;
+/** An agent message within this window counts as "the agent is using this tab". */
+export const ACTIVE_MS = 8_000;
+/** A new tab an agent's auto-attach holds runs anyway after this long (the agent normally lets it run at once). */
+export const RESUME_MS = 3_000;
+
+export class MuxClient extends EventEmitter {
+  browserSession = '';
+  readonly sessions = new Set<string>();
+  /** targetId → last time this client sent something to it. */
+  readonly touched = new Map<string, number>();
+  lastActive = 0;
+  closed = false;
+  /** The client's input in order (real input, realinput.ts, takes a moment). */
+  inputChain: Promise<void> = Promise.resolve();
+  /** Calls waiting in inputChain: while any wait, the client's later calls queue behind them (order stays). */
+  chained = 0;
+  readonly queue: string[] = [];
+  readonly id: number;
+  readonly kind: ClientKind;
+  readonly sink: (msg: string) => void;
+  private readonly mux: CdpMux;
+  constructor(id: number, kind: ClientKind, sink: (msg: string) => void, mux: CdpMux) {
+    super();
+    this.id = id;
+    this.kind = kind;
+    this.sink = sink;
+    this.mux = mux;
+  }
+  /** A message from the client (a CDP command as JSON text). */
+  send(text: string) {
+    this.mux.fromClient(this, text);
+  }
+  close() {
+    this.mux.removeClient(this);
+  }
+}
+
+/** Promise-style CDP calls for Taskdesk's own use (live view, cookie import). Events come as 'event' (method, params, sessionId). */
+export class CdpCaller extends EventEmitter {
+  private next = 1;
+  private readonly pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
+  private readonly sendRaw: (text: string) => void;
+  constructor(sendRaw: (text: string) => void) {
+    super();
+    this.sendRaw = sendRaw;
+  }
+  receive(text: string) {
+    let m: Raw;
+    try {
+      m = JSON.parse(text) as Raw;
+    } catch {
+      return;
+    }
+    if (m.id !== undefined) {
+      const p = this.pending.get(m.id);
+      if (!p) return;
+      this.pending.delete(m.id);
+      if (m.error) p.reject(new Error(m.error.message));
+      else p.resolve(m.result ?? {});
+    } else if (m.method) this.emit('event', m.method, m.params ?? {}, m.sessionId);
+  }
+  call<T = any>(method: string, params: Record<string, unknown> = {}, sessionId?: string, timeoutMs = 30_000): Promise<T> {
+    const id = this.next++;
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`${method} timed out`));
+      }, timeoutMs);
+      this.pending.set(id, {
+        resolve: (v) => {
+          clearTimeout(timer);
+          resolve(v as T);
+        },
+        reject: (e) => {
+          clearTimeout(timer);
+          reject(e);
+        },
+      });
+      this.sendRaw(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
+  }
+  failAll(reason: string) {
+    for (const p of this.pending.values()) p.reject(new Error(reason));
+    this.pending.clear();
+  }
+}
+
+export class CdpMux extends EventEmitter {
+  private nextId = 1;
+  private nextClient = 1;
+  private readonly clients = new Set<MuxClient>();
+  /** our id → who asked and with which id (null client = the mux itself). */
+  private readonly pending = new Map<number, { client: MuxClient | null; id: number | undefined; method: string; target?: string; resolve?: (m: Raw) => void }>();
+  /** sessionId → owning client. */
+  private readonly owners = new Map<string, MuxClient>();
+  /** sessionId → targetId (pages the sessions are attached to). */
+  readonly targets = new Map<string, string>();
+  paused = false;
+  dead = false;
+  /** Values Taskdesk filled into pages (website logins, loginfill.ts): scrubbed from everything agents get, until then. */
+  private redactions: { variants: string[]; until: number; quoted?: boolean }[] = [];
+  /** A card's digits with any separators between them (4-4-4-4, Amex 4-6-5, …), and until when. */
+  private digitRedactions: { re: RegExp; until: number }[] = [];
+  /** While a card was filled lately: request bodies (postData) are not given to agents at all (the code goes
+   *  form-encoded to the processor: card[cvc]=123). */
+  private dropBodiesUntil = 0;
+  /**
+   * Real mouse input (realinput.ts): a mouse event of an agent or the live view on a tab, done as a real X11 event.
+   * Resolves true when it was done that way (the client gets an empty result), false to send it over DevTools.
+   */
+  realInput: ((target: string, params: Record<string, unknown>, kind: ClientKind) => Promise<boolean>) | null = null;
+  /**
+   * Careful mode (careful.ts): how long an agent's call on a tab waits before it goes (ms; 0 at once). Only agents,
+   * only on tabs; the wait keeps the agent's order (it runs in the client's input chain).
+   */
+  pace: ((target: string, method: string, params: Record<string, unknown>) => number) | null = null;
+  private readonly transport: Transport;
+
+  constructor(transport: Transport) {
+    super();
+    this.transport = transport;
+    transport.on('message', (s) => this.fromChrome(s));
+    transport.on('close', () => this.shutdown('the browser closed'));
+  }
+
+  /** A raw call on the root connection (only the mux uses it). */
+  private root(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<Raw> {
+    if (this.dead) return Promise.reject(new Error('the browser is not running'));
+    const id = this.nextId++;
+    return new Promise((resolve) => {
+      this.pending.set(id, { client: null, id: undefined, method, resolve });
+      this.transport.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
+  }
+
+  /**
+   * A password Taskdesk fills into a page: for `ms` every message to an agent client has it replaced (raw, JSON- and
+   * URL-encoded), and posted form bodies as bytes (postDataEntries) are left out. So neither reading the field
+   * (evaluate) nor the network panel (the sent form) hands it to the agent. Values under 6 characters are not scrubbed.
+   */
+  redact(values: (string | undefined)[], ms: number) {
+    const now = Date.now();
+    this.redactions = this.redactions.filter((r) => r.until > now);
+    for (const v of values) {
+      if (!v || v.length < 6) continue;
+      const json = JSON.stringify(v).slice(1, -1);
+      const uri = encodeURIComponent(v);
+      const variants = [...new Set([json, JSON.stringify(json).slice(1, -1), uri, uri.replace(/%20/g, '+'), JSON.stringify(uri).slice(1, -1)])].filter((x) => x.length >= 6);
+      this.redactions.push({ variants, until: now + ms });
+    }
+  }
+
+  /**
+   * Short values (a card's security code): scrubbed only where they are a whole JSON string ("123" → "[filled by
+   * Taskdesk]"), so other numbers in a message stay. The card's number goes through `redact` (long enough).
+   */
+  redactShort(values: (string | undefined)[], ms: number) {
+    const now = Date.now();
+    this.dropBodiesUntil = Math.max(this.dropBodiesUntil, now + ms);
+    for (const v of values) {
+      if (!v || v.length < 3) continue;
+      this.redactions.push({ variants: [JSON.stringify(v), JSON.stringify(JSON.stringify(v)).slice(1, -1)], until: now + ms, quoted: true });
+    }
+  }
+
+  /** A card number: its digits are scrubbed whatever stands between them (spaces, dashes, dots), for `ms`. */
+  redactDigits(number: string | undefined, ms: number) {
+    const d = String(number ?? '').replace(/\D/g, '');
+    if (d.length < 12) return;
+    this.digitRedactions.push({ re: new RegExp(d.split('').join('[\\s.\\-\\u00a0\\u2009\\u202f]{0,3}'), 'g'), until: Date.now() + ms });
+  }
+
+  /** A message on its way to an agent client, with filled values scrubbed. */
+  private scrub(text: string): string {
+    if (!this.redactions.length && !this.digitRedactions.length) return text;
+    const now = Date.now();
+    this.redactions = this.redactions.filter((r) => r.until > now);
+    this.digitRedactions = this.digitRedactions.filter((r) => r.until > now);
+    if (!this.redactions.length && !this.digitRedactions.length) return text;
+    let out = text;
+    const bodies = this.dropBodiesUntil > now;
+    if (out.includes('"postDataEntries"') || (bodies && out.includes('"postData"'))) {
+      try {
+        out = JSON.stringify(JSON.parse(out, (k, v) => (k === 'postDataEntries' || (bodies && k === 'postData') ? undefined : v)));
+      } catch {
+        // not JSON: left as it is, the string scrub below still runs
+      }
+    }
+    for (const r of this.digitRedactions) out = out.replace(r.re, '[filled by Taskdesk]');
+    for (const r of this.redactions)
+      for (const [i, v] of r.variants.entries()) if (out.includes(v)) out = out.split(v).join(r.quoted ? (i === 0 ? '"[filled by Taskdesk]"' : '\\"[filled by Taskdesk]\\"') : '[filled by Taskdesk]');
+    return out;
+  }
+
+  /** Sends to a client; agents get the scrubbed text. */
+  private deliver(c: MuxClient, text: string) {
+    c.sink(c.kind === 'agent' ? this.scrub(text) : text);
+  }
+
+  /** A new client with its own browser session. `sink` gets every message for it (JSON text). */
+  async addClient(kind: ClientKind, sink: (msg: string) => void): Promise<MuxClient> {
+    const c = new MuxClient(this.nextClient++, kind, sink, this);
+    const r = await this.root('Target.attachToBrowserTarget');
+    if (r.error || !r.result?.sessionId) throw new Error(r.error?.message ?? 'no browser session');
+    c.browserSession = r.result.sessionId as string;
+    this.owners.set(c.browserSession, c);
+    this.clients.add(c);
+    return c;
+  }
+
+  /** A client for Taskdesk itself, with promise calls. */
+  async caller(kind: ClientKind = 'internal'): Promise<{ client: MuxClient; cdp: CdpCaller }> {
+    let cdp: CdpCaller | null = null;
+    const client = await this.addClient(kind, (m) => cdp?.receive(m));
+    cdp = new CdpCaller((t) => client.send(t));
+    client.on('close', () => cdp?.failAll('closed'));
+    return { client, cdp };
+  }
+
+  removeClient(c: MuxClient) {
+    if (c.closed) return;
+    c.closed = true;
+    this.clients.delete(c);
+    for (const s of c.sessions) this.owners.delete(s);
+    this.owners.delete(c.browserSession);
+    // Detaching the browser session drops its auto-attach (no tab waits for a debugger that left) and its child sessions.
+    if (!this.dead) {
+      for (const s of c.sessions) void this.root('Target.detachFromTarget', { sessionId: s });
+      void this.root('Target.detachFromTarget', { sessionId: c.browserSession });
+    }
+    for (const s of c.sessions) this.targets.delete(s);
+    c.emit('close');
+    this.emit('clients');
+  }
+
+  listClients() {
+    return [...this.clients];
+  }
+
+  /** Agents active on a target within ACTIVE_MS (or on any target when targetId is empty). */
+  agentActive(targetId?: string, now = Date.now()): boolean {
+    for (const c of this.clients) {
+      if (c.kind !== 'agent') continue;
+      if (!targetId) {
+        if (now - c.lastActive < ACTIVE_MS) return true;
+      } else if (now - (c.touched.get(targetId) ?? 0) < ACTIVE_MS) return true;
+    }
+    return false;
+  }
+
+  setPaused(on: boolean) {
+    this.paused = on;
+    if (!on) {
+      for (const c of this.clients) {
+        const q = c.queue.splice(0);
+        for (const t of q) this.fromClient(c, t);
+      }
+    }
+    this.emit('paused', on);
+  }
+
+  fromClient(c: MuxClient, text: string) {
+    if (c.closed) return;
+    if (this.dead) return;
+    let m: Raw;
+    try {
+      m = JSON.parse(text) as Raw;
+    } catch {
+      return;
+    }
+    if (typeof m.id !== 'number' || typeof m.method !== 'string') return;
+    if (c.kind === 'agent' && this.paused) {
+      c.queue.push(text);
+      return;
+    }
+    const answer = (error: string) => c.sink(JSON.stringify({ id: m.id, error: { code: -32000, message: error }, ...(m.sessionId ? { sessionId: m.sessionId } : {}) }));
+    if (c.kind === 'agent' && (AGENT_BLOCKED.has(m.method) || m.method.startsWith('Extensions.'))) return answer(`${m.method} is not allowed here: Taskdesk owns this browser.`);
+    let sessionId = m.sessionId;
+    if (!sessionId) sessionId = c.browserSession;
+    else if (sessionId !== c.browserSession && !c.sessions.has(sessionId)) return answer('Session not found');
+    if (c.kind === 'agent') {
+      const now = Date.now();
+      c.lastActive = now;
+      const t = this.targets.get(sessionId) ?? (m.params && typeof m.params.targetId === 'string' ? (m.params.targetId as string) : undefined);
+      if (t) {
+        c.touched.set(t, now);
+        // Only real use makes a tab the agent's (tabs per task); attaching to every tab when it starts does not.
+        if (USES_TAB.test(m.method)) this.emit('agentTouch', t);
+        // The live view's agent pointer: where the agent clicks and what it types on this tab.
+        const p = m.params ?? {};
+        if (m.method === 'Input.dispatchMouseEvent' && typeof p.x === 'number' && typeof p.y === 'number') this.emit('agentInput', { target: t, kind: p.type === 'mousePressed' ? 'press' : 'move', x: p.x, y: p.y });
+        else if (m.method === 'Input.insertText' && typeof p.text === 'string') this.emit('agentInput', { target: t, kind: 'text', text: p.text.slice(0, 40) });
+        else if (m.method === 'Input.dispatchKeyEvent' && p.type === 'keyDown' && typeof p.text === 'string' && p.text) this.emit('agentInput', { target: t, kind: 'text', text: p.text.slice(0, 40) });
+      }
+      this.emit('activity');
+    }
+    // Mouse input on a tab goes as a real X11 event when it can (bot checks reject DevTools clicks). One client's
+    // input stays in order: it waits behind the client's previous input. On a careful site an agent's input and page
+    // loads first wait a moment (careful.ts).
+    const target = this.targets.get(sessionId);
+    const wait = target && c.kind === 'agent' && this.pace ? this.pace(target, m.method, m.params ?? {}) : 0;
+    const realHere = !!(this.realInput && target && (c.kind === 'agent' || c.kind === 'view') && m.method.startsWith('Input.'));
+    if (wait > 0 || realHere || c.chained > 0) {
+      const real = realHere ? this.realInput : null;
+      const msg = m;
+      const sid = sessionId;
+      c.chained++;
+      c.inputChain = c.inputChain.then(async () => {
+        try {
+          if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+          if (c.closed || this.dead) return;
+          const done = real && target && msg.method === 'Input.dispatchMouseEvent' ? await real(target, msg.params ?? {}, c.kind).catch(() => false) : false;
+          if (c.closed || this.dead) return;
+          if (done) c.sink(JSON.stringify({ id: msg.id, result: {}, ...(msg.sessionId ? { sessionId: msg.sessionId } : {}) }));
+          else this.forward(c, msg, sid);
+        } finally {
+          c.chained--;
+        }
+      });
+      return;
+    }
+    this.forward(c, m, sessionId);
+  }
+
+  private forward(c: MuxClient, m: Raw, sessionId: string) {
+    const id = this.nextId++;
+    const target = m.method === 'Target.attachToTarget' && typeof m.params?.targetId === 'string' ? (m.params.targetId as string) : undefined;
+    this.pending.set(id, { client: c, id: m.id, method: m.method as string, target });
+    this.transport.send(JSON.stringify({ ...m, id, sessionId }));
+  }
+
+  private own(c: MuxClient, sessionId: string, targetId?: string) {
+    c.sessions.add(sessionId);
+    this.owners.set(sessionId, c);
+    if (targetId) this.targets.set(sessionId, targetId);
+  }
+
+  private fromChrome(text: string) {
+    let m: Raw;
+    try {
+      m = JSON.parse(text) as Raw;
+    } catch {
+      return;
+    }
+    if (m.id !== undefined) {
+      const p = this.pending.get(m.id);
+      if (!p) return;
+      this.pending.delete(m.id);
+      if (!p.client) return p.resolve?.(m);
+      const c = p.client;
+      if (c.closed) return;
+      // Sessions a client made itself (attachToTarget, flatten) are its own.
+      if (!m.error && typeof m.result?.sessionId === 'string' && p.method === 'Target.attachToTarget') this.own(c, m.result.sessionId, p.target);
+      // A tab an agent opens is its own (tabs per task).
+      if (!m.error && c.kind === 'agent' && p.method === 'Target.createTarget' && typeof m.result?.targetId === 'string') this.emit('agentTouch', m.result.targetId);
+      const out: Raw = { ...m, id: p.id };
+      if (out.sessionId === c.browserSession) delete out.sessionId;
+      this.deliver(c, JSON.stringify(out));
+      return;
+    }
+    if (!m.method) return;
+    if (!m.sessionId) return; // root events: only for the mux (it subscribes to none)
+    const c = this.owners.get(m.sessionId);
+    if (!c || c.closed) return;
+    if (m.method === 'Target.attachedToTarget' && m.params?.sessionId) {
+      this.own(c, m.params.sessionId, m.params.targetInfo?.targetId);
+      // An agent's auto-attach (waitForDebuggerOnStart) holds every new tab until that agent lets it run. A stuck or
+      // paused agent would leave a tab the person opened blank for good: after a moment the mux lets it run itself
+      // (harmless when the agent already did).
+      if (m.params.waitingForDebugger) {
+        const sid = m.params.sessionId as string;
+        setTimeout(() => {
+          if (!this.dead && this.owners.has(sid)) void this.root('Runtime.runIfWaitingForDebugger', {}, sid);
+        }, RESUME_MS).unref();
+      }
+    }
+    const out: Raw = { ...m };
+    if (out.sessionId === c.browserSession) delete out.sessionId;
+    this.deliver(c, JSON.stringify(out));
+    if (m.method === 'Target.detachedFromTarget' && m.params?.sessionId) {
+      c.sessions.delete(m.params.sessionId);
+      this.owners.delete(m.params.sessionId);
+      this.targets.delete(m.params.sessionId);
+    }
+  }
+
+  shutdown(reason: string) {
+    if (this.dead) return;
+    this.dead = true;
+    for (const p of this.pending.values()) {
+      if (p.client && !p.client.closed) p.client.sink(JSON.stringify({ id: p.id, error: { code: -32000, message: reason } }));
+      else p.resolve?.({ error: { code: -32000, message: reason } });
+    }
+    this.pending.clear();
+    for (const c of [...this.clients]) this.removeClient(c);
+    this.emit('dead', reason);
+  }
+}

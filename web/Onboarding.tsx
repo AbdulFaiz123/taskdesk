@@ -1,0 +1,686 @@
+// The welcome tour. First start: name, the agent connection (one model account), the shortcuts (a practice inbox
+// where every step waits for the real key), then the app opens on the setup task: an agent sets up the rest with the
+// person, its checklist on the right (SetupRail). From ⌘K › Welcome tour: how it works, the practice, tips.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, type SetupInfo } from './api.ts';
+import { I } from './icons.tsx';
+import { isMultiplayer } from './team.ts';
+import { ConnectModel } from './TourModel.tsx';
+
+// The Mac app (Electron) puts Chrome next to Taskdesk (⌥⌘L); a plain browser tab does not.
+const inElectron = navigator.userAgent.includes('Electron');
+
+type Screen = 'hello' | 'model' | 'how' | 'practice' | 'ready';
+const FIRST_RUN: Screen[] = ['hello', 'model', 'practice'];
+const TOUR: Screen[] = ['how', 'practice', 'ready'];
+/** What comes after the tour: the setup task (first start), a new task, or the app as it is. */
+export type TourEnd = 'agent' | 'task' | 'none';
+
+export function Onboarding({
+  onFinish,
+  firstRun = false,
+}: {
+  onFinish: (then: TourEnd) => void;
+  firstRun?: boolean;
+}) {
+  const SCREENS = firstRun ? FIRST_RUN : TOUR;
+  const [screen, setScreen] = useState<Screen>(SCREENS[0]);
+  const [name, setName] = useState('');
+  const [setup, setSetup] = useState<SetupInfo | null>(null);
+  // A model choice is open on the agent connection: its fields and terminal own the keys.
+  const [connecting, setConnecting] = useState(false);
+  const server = setup?.mode === 'server';
+  // Server-wide setup (/etc/taskdesk/env) is the admin's; an older server without caps: as before.
+  const admin = setup?.caps?.admin !== false;
+
+  const load = useCallback(() => {
+    api
+      .setup()
+      .then((s) => {
+        setSetup(s);
+        setName((n) => n || s.name);
+      })
+      .catch(() => {});
+  }, []);
+  useEffect(load, [load]);
+  // On the agent connection: check again every few seconds, so the tour goes on once a model is connected.
+  useEffect(() => {
+    if (screen !== 'model') return;
+    load();
+    const t = setInterval(load, 3000);
+    return () => clearInterval(t);
+  }, [screen, load]);
+  const ready = !!setup && (setup.models ? setup.models.ready : setup.claude && !!setup.login);
+
+  const finish = useCallback(
+    (then: TourEnd) => {
+      // Instant: the tour ends at once; the settings save in the background.
+      onFinish(then);
+      void api.saveSettings({ name: name.trim() || setup?.name, onboarded: true }).catch(() => {});
+    },
+    [name, setup, onFinish],
+  );
+  // First start: the end is the setup task, as soon as a model can run it.
+  const end = useCallback(() => finish(firstRun && ready ? 'agent' : 'none'), [finish, firstRun, ready]);
+
+  const next = useCallback(() => {
+    const i = SCREENS.indexOf(screen);
+    if (i >= SCREENS.length - 1) return end();
+    setScreen(SCREENS[i + 1]);
+  }, [SCREENS, screen, end]);
+  const back = useCallback(() => {
+    setScreen((s) => SCREENS[Math.max(0, SCREENS.indexOf(s) - 1)]);
+  }, [SCREENS]);
+
+  // Every key belongs to the tour while it is open: nothing reaches the app behind it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (screen === 'model' && connecting && !ready) return;
+      e.stopPropagation();
+      if (screen === 'practice') {
+        // The practice handles its own keys; Esc skips the rest of the tour, as on every screen.
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          end();
+        }
+        return;
+      }
+      const typing = (e.target as HTMLElement | null)?.tagName === 'INPUT';
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        if (screen === 'hello') void api.saveSettings({ name: name.trim() || setup?.name });
+        if (screen === 'model' && !ready) return;
+        if (screen !== 'ready') next();
+        return;
+      }
+      if (typing) return;
+      if (e.key === 'ArrowLeft' || e.key === 'Backspace') {
+        e.preventDefault();
+        back();
+      } else if (screen === 'ready' && e.key.toLowerCase() === 'c' && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        finish('task');
+      } else if (e.key === 'Escape') {
+        // Esc skips the rest of the tour (on the last screen: "look around first").
+        e.preventDefault();
+        end();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [screen, name, setup, ready, connecting, next, back, finish, end]);
+
+  const first = (name.trim() || setup?.name || '').split(/\s+/)[0];
+
+  return (
+    <div className="tour">
+      <div className="drag-strip" />
+      <div className="tour-top">
+        <span className="tour-brand">
+          <span className="tour-logo" /> Taskdesk
+        </span>
+        <span className="tour-dots" aria-label={`Step ${SCREENS.indexOf(screen) + 1} of ${SCREENS.length}`}>
+          {SCREENS.map((s) => (
+            <span key={s} className={`tour-dot ${s === screen ? 'on' : SCREENS.indexOf(s) < SCREENS.indexOf(screen) ? 'done' : ''}`} />
+          ))}
+        </span>
+        <button type="button" className="tour-skip" onClick={end} title="Skip the tour (esc)">
+          Skip <kbd>esc</kbd>
+        </button>
+      </div>
+
+      <div className={`tour-body ${screen === 'practice' ? 'wide' : ''}`} key={screen}>
+        {screen === 'hello' && (
+          <section className="tour-card">
+            <p className="tour-eyebrow">Welcome</p>
+            <h1>Hi{first ? ` ${first}` : ''}. Let’s get you set up.</h1>
+            <p className="tour-lede">
+              Taskdesk is your desk for Claude agents. You hand over a task, an agent works on it in the background, and you only hear back when it is done or truly needs you. Think of it as an inbox where
+              the emails do the work.
+            </p>
+            <label className="tour-field">
+              <span>What should your agents call you?</span>
+              <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Your first name" maxLength={40} />
+            </label>
+            <p className="tour-note">They use it when they ask you something. Two minutes, then you are ready.</p>
+            <Footer onNext={next} />
+          </section>
+        )}
+
+        {screen === 'how' && (
+          <section className="tour-card">
+            <p className="tour-eyebrow">How it works</p>
+            <h1>One task, one agent, zero babysitting.</h1>
+            <ol className="tour-steps">
+              <li>
+                <span className="tour-num">1</span>
+                <span>
+                  <b>You start a task</b> with <kbd>C</kbd>: say what you want and pick a folder. Each task is a normal Claude Code session in that folder.
+                </span>
+              </li>
+              <li>
+                <span className="tour-num">2</span>
+                <span>
+                  <b>The agent works</b> on its own: code, tests, checks in {server ? 'a headless browser' : 'Chrome'}. When it stops early, a second Claude (the <i>orchestrator</i>) reads the stop and sends it back to work if it does not really need you.
+                </span>
+              </li>
+              <li>
+                <span className="tour-num">3</span>
+                <span>
+                  <b>You get a card</b> only for real decisions, logins, approvals and finished work. Those land in <b>Needs you</b>. Everything else stays in <b>Working</b>.
+                </span>
+              </li>
+            </ol>
+            <div className="tour-tabs">
+              <span className="tour-tab on">Needs you</span>
+              <span className="tour-tab">Working</span>
+              <span className="tour-tab">Archive</span>
+              <span className="tour-tabs-note">The three tabs at the top left. Later and Workflows sit just above them.</span>
+            </div>
+            <Footer onNext={next} onBack={back} />
+          </section>
+        )}
+
+        {screen === 'model' && (
+          <section className="tour-card">
+            <p className="tour-eyebrow">Agent connection</p>
+            <h1>{ready ? 'Your agents can think.' : 'Connect the model your agents use.'}</h1>
+            <p className="tour-lede">
+              {ready
+                ? 'That is all Taskdesk needs from you now. Next the shortcuts, then an agent sets up the rest with you.'
+                : 'Each task is an agent session. Pick the account it thinks with and connect it right here. The agent then sets up the rest with you.'}
+            </p>
+            {!setup ? (
+              <p className="muted">Checking…</p>
+            ) : (
+              ready && (
+                <ul className="tour-checks">
+                  {(setup.models?.which ?? [setup.login?.email ?? 'Claude']).map((m) => (
+                    <Check key={m} ok label={m} detail={m === 'Claude' && setup.login ? [setup.login.email, setup.login.plan].filter(Boolean).join(' · ') : 'Ready'} fix="" />
+                  ))}
+                </ul>
+              )
+            )}
+            {setup && !ready && (
+              <>
+                {!setup.claude && !server && (
+                  <p className="tm-note">
+                    Claude Code is not installed yet. Every model but Codex runs on it: <code>curl -fsSL https://claude.ai/install.sh | bash</code>
+                  </p>
+                )}
+                <ConnectModel server={server} shared={isMultiplayer()} onKeys={setConnecting} />
+              </>
+            )}
+            {ready ? (
+              <Footer onNext={next} onBack={back} />
+            ) : (
+              <div className="tour-foot">
+                <button type="button" className="btn ghost" onClick={back}>
+                  Back
+                </button>
+                <button type="button" className="btn ghost" onClick={next} title="Go on without a model; the setup waits for one">
+                  Later
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+
+        {screen === 'practice' && <Practice onDone={next} />}
+
+        {screen === 'ready' && (
+          <section className="tour-card">
+            <p className="tour-eyebrow">You’re ready</p>
+            <h1>Nice work{first ? `, ${first}` : ''}. Now a real one.</h1>
+            <p className="tour-lede">A few things that help in the first days:</p>
+            <ul className="tour-tips">
+              <li>
+                <b>Write tasks like you would to a colleague.</b> What you want, where, and how you know it is done. The agent asks if something is unclear.
+              </li>
+              {server ? (
+                <li>
+                  <b>Agents test in headless browsers</b> on the server and show you screenshots and videos. <b>Bottom left</b> shows the Claude login and your connectors; <kbd>⇧A</kbd> shows each account's usage.
+                </li>
+              ) : (
+                <>
+                  {inElectron && setup?.chrome !== false && (
+                    <li>
+                      <b>Chrome sits on the right.</b> Agents open and test your pages there. <kbd>⌥⌘L</kbd> puts both windows side by side again.
+                    </li>
+                  )}
+                  <li>
+                    <b>Bottom left</b> shows the Claude login{inElectron && setup?.chrome !== false ? ', the Chrome profile' : ''} and your connectors. <kbd>⇧A</kbd> shows the usage that is left.
+                  </li>
+                </>
+              )}
+              <li>
+                <b>Forgot a key?</b> <kbd>?</kbd> lists all of them, <kbd>⌘K</kbd> finds every command, also this tour again.
+              </li>
+            </ul>
+            <div className="tour-cta">
+              <button type="button" className="btn primary lg" onClick={() => finish('task')}>
+                <I.plus /> Start your first task <kbd>C</kbd>
+              </button>
+              <button type="button" className="btn ghost" onClick={() => finish('none')}>
+                Look around first <kbd>esc</kbd>
+              </button>
+            </div>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
+
+function Footer({ onNext, onBack, label = 'Continue' }: { onNext: () => void; onBack?: () => void; label?: string }) {
+  return (
+    <div className="tour-foot">
+      {onBack ? (
+        <button type="button" className="btn ghost" onClick={onBack}>
+          Back <kbd>←</kbd>
+        </button>
+      ) : (
+        <span />
+      )}
+      <button type="button" className="btn primary" onClick={onNext}>
+        {label} <kbd>↵</kbd>
+      </button>
+    </div>
+  );
+}
+
+function Check({ ok, warn, label, detail, fix }: { ok: boolean; warn?: boolean; label: string; detail: string; fix: string }) {
+  const cls = ok ? 'ok' : warn ? 'warn' : 'bad';
+  return (
+    <li className={`tour-check ${cls}`}>
+      <span className="tour-check-mark">{ok ? <I.check /> : warn ? '·' : '!'}</span>
+      <span className="tour-check-text">
+        <b>{label}</b>
+        <span>{detail}</span>
+        {!ok && <span className="tour-fix">{fix}</span>}
+      </span>
+    </li>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Practice: a small inbox with demo tasks. Each step names one shortcut and waits until it is pressed.
+
+type DemoTask = {
+  id: string;
+  title: string;
+  folder: string;
+  kind: 'ask' | 'done' | 'reply';
+  tab: 'input' | 'working' | 'archived';
+  text: string;
+  options?: string[];
+};
+
+const DEMO: DemoTask[] = [
+  {
+    id: 'a',
+    title: 'Fix the signup button on phones',
+    folder: 'webshop',
+    kind: 'ask',
+    tab: 'input',
+    text: 'The button is cut off below 380 px. Should it take the full width on phones?',
+    options: ['Yes, full width (Recommended)', 'No, keep it small and wrap the text'],
+  },
+  {
+    id: 'b',
+    title: 'Weekly bug report from Linear',
+    folder: 'ops',
+    kind: 'done',
+    tab: 'input',
+    text: 'Done. 14 new bugs this week, 3 urgent. The report is in docs/reports/week-46.md, and I posted the summary to the issue.',
+  },
+  {
+    id: 'c',
+    title: 'Update the pricing page copy',
+    folder: 'website',
+    kind: 'reply',
+    tab: 'input',
+    text: 'I rewrote the three plan cards. What price should the Pro plan show per month?',
+  },
+];
+
+type Step = {
+  id: string;
+  say: string;
+  keys: string[];
+  /** Check a key press; return true when it is the one the step wants. */
+  match: (e: KeyboardEvent) => boolean;
+};
+
+const plain = (e: KeyboardEvent) => !e.metaKey && !e.ctrlKey && !e.altKey;
+const STEPS: Step[] = [
+  { id: 'down', say: 'Move to the next task.', keys: ['J'], match: (e) => plain(e) && (e.key.toLowerCase() === 'j' || e.key === 'ArrowDown') },
+  { id: 'up', say: 'And back up.', keys: ['K'], match: (e) => plain(e) && (e.key.toLowerCase() === 'k' || e.key === 'ArrowUp') },
+  { id: 'option', say: 'The agent asks you something. Pick the first answer.', keys: ['1'], match: (e) => plain(e) && e.key === '1' },
+  { id: 'archive', say: 'This one is done. Archive it.', keys: ['E'], match: (e) => plain(e) && e.key.toLowerCase() === 'e' },
+  { id: 'undo', say: 'Oops, too fast? Undo it.', keys: ['Z'], match: (e) => plain(e) && e.key.toLowerCase() === 'z' },
+  { id: 'archive2', say: 'All read. Archive it again.', keys: ['E'], match: (e) => plain(e) && e.key.toLowerCase() === 'e' },
+  { id: 'reply', say: 'This agent needs a few words. Open the reply box.', keys: ['↵'], match: (e) => plain(e) && e.key === 'Enter' },
+  { id: 'send', say: 'Write an answer, then send it.', keys: ['↵'], match: () => false },
+  { id: 'goto', say: 'Nothing needs you anymore. Go to Working.', keys: ['G', 'W'], match: () => false },
+  { id: 'palette', say: 'Every command is one search away.', keys: ['⌘', 'K'], match: (e) => (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' },
+  { id: 'close', say: 'Close it again.', keys: ['esc'], match: (e) => e.key === 'Escape' },
+  { id: 'help', say: 'Last one: the list of all keys.', keys: ['?'], match: (e) => e.key === '?' || (e.shiftKey && e.code === 'Slash') },
+  { id: 'close2', say: 'That’s it. Close the list.', keys: ['esc'], match: (e) => e.key === 'Escape' },
+];
+
+const WHY: Record<string, string> = {
+  down: 'J and K move through the list, like in Gmail or Superhuman. The arrow keys work too.',
+  up: 'Needs you sorts the newest first. Work from top to bottom.',
+  option: 'Number keys pick the options and run the commands an agent offers. The agent goes on right away.',
+  archive: 'E archives. The agent stops; its session stays, so you can come back to it later.',
+  undo: 'Z puts back the last archive or reminder.',
+  archive2: 'Inbox zero is the goal: everything you read either gets an answer or goes to the archive.',
+  reply: '↵ opens the reply box. While it is open, letters are text, never shortcuts.',
+  send: '↵ sends and the task goes back to Working. ⌥↵ sends and keeps you in the chat for a quick back and forth.',
+  goto: 'G then a letter jumps to a tab: G I Needs you, G W Working, G A Archive. ⌘1 to ⌘5 work too.',
+  palette: '⌘K finds every action, also those without their own key.',
+  close: 'esc always closes the top dialog or leaves a text field.',
+  help: '? shows every shortcut. You do not need to learn them all today.',
+  close2: '',
+};
+
+function Practice({ onDone }: { onDone: () => void }) {
+  const [step, setStep] = useState(0);
+  const [tasks, setTasks] = useState(DEMO);
+  const [tab, setTab] = useState<'input' | 'working'>('input');
+  const [sel, setSel] = useState(0);
+  const [composer, setComposer] = useState<string | null>(null);
+  const [overlay, setOverlay] = useState<'palette' | 'help' | null>(null);
+  const [miss, setMiss] = useState(0);
+  const [toast, setToast] = useState<string | null>(null);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const gAt = useRef(0);
+  const lastArchived = useRef<string | null>(null);
+  const boxRef = useRef<HTMLTextAreaElement>(null);
+  const cur = STEPS[step];
+
+  const list = useMemo(() => tasks.filter((t) => t.tab === tab), [tasks, tab]);
+  const selected = list[Math.min(sel, Math.max(0, list.length - 1))];
+
+  const say = (t: string) => {
+    setToast(t);
+    window.setTimeout(() => setToast((x) => (x === t ? null : x)), 1800);
+  };
+  const advance = useCallback(() => {
+    setMiss(0);
+    setStep((s) => s + 1);
+  }, []);
+  const moveTo = (id: string, to: DemoTask['tab']) => setTasks((l) => l.map((t) => (t.id === id ? { ...t, tab: to } : t)));
+
+  useEffect(() => {
+    if (step >= STEPS.length) {
+      const t = window.setTimeout(onDone, 700);
+      return () => window.clearTimeout(t);
+    }
+  }, [step, onDone]);
+
+  const send = () => {
+    const text = (composer ?? '').trim();
+    if (!text || !selected) return;
+    setAnswers((a) => ({ ...a, [selected.id]: text }));
+    moveTo(selected.id, 'working');
+    setComposer(null);
+    setSel(0);
+    say('Sent. The agent goes on.');
+    advance();
+  };
+
+  useEffect(() => {
+    if (!cur) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.stopPropagation();
+      if (['Shift', 'Meta', 'Control', 'Alt', 'CapsLock'].includes(e.key)) return;
+      // Typing in the reply box.
+      if (cur.id === 'send') {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          if ((composer ?? '').trim()) send();
+          else setMiss((m) => m + 1);
+        }
+        return;
+      }
+      if (cur.id === 'goto') {
+        e.preventDefault();
+        if (plain(e) && e.key.toLowerCase() === 'g') {
+          gAt.current = Date.now();
+          return;
+        }
+        if (plain(e) && e.key.toLowerCase() === 'w' && Date.now() - gAt.current < 1500) {
+          setTab('working');
+          setSel(0);
+          advance();
+          return;
+        }
+        setMiss((m) => m + 1);
+        return;
+      }
+      if (!cur.match(e)) {
+        if (e.key !== 'Tab') e.preventDefault();
+        setMiss((m) => m + 1);
+        return;
+      }
+      e.preventDefault();
+      switch (cur.id) {
+        case 'down':
+          setSel(1);
+          break;
+        case 'up':
+          setSel(0);
+          break;
+        case 'option':
+          setAnswers((a) => ({ ...a, a: DEMO[0].options![0] }));
+          moveTo('a', 'working');
+          setSel(0);
+          say('Answered. The agent goes on.');
+          break;
+        case 'archive':
+        case 'archive2':
+          lastArchived.current = 'b';
+          moveTo('b', 'archived');
+          setSel(0);
+          say('Archived. Z to undo.');
+          break;
+        case 'undo':
+          if (lastArchived.current) moveTo(lastArchived.current, 'input');
+          setSel(0);
+          say('Back in Needs you.');
+          break;
+        case 'reply':
+          setComposer('');
+          window.setTimeout(() => boxRef.current?.focus(), 0);
+          break;
+        case 'palette':
+          setOverlay('palette');
+          break;
+        case 'help':
+          setOverlay('help');
+          break;
+        case 'close':
+        case 'close2':
+          setOverlay(null);
+          break;
+      }
+      advance();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [cur, composer, advance]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const counts = { input: tasks.filter((t) => t.tab === 'input').length, working: tasks.filter((t) => t.tab === 'working').length };
+  const doneSteps = Math.min(step, STEPS.length);
+
+  return (
+    <div className="practice">
+      <div className="coach">
+        <p className="tour-eyebrow">
+          Practice · {doneSteps} of {STEPS.length}
+        </p>
+        <h1 className="coach-title">Your hands stay on the keyboard.</h1>
+        <p className="tour-lede">This inbox is a demo with made-up tasks. Every step waits for the real key, so your fingers learn it once.</p>
+        <div className="coach-bar">
+          <div style={{ width: `${(doneSteps / STEPS.length) * 100}%` }} />
+        </div>
+        {cur ? (
+          <div className={`coach-step ${miss ? 'miss' : ''}`} key={`${cur.id}-${miss}`}>
+            <div className="coach-say">{cur.say}</div>
+            <div className="coach-keys">
+              {cur.id === 'send' ? <span className="coach-or">type, then</span> : null}
+              {cur.keys.map((k, i) => (
+                <span key={k + i} className="coach-flow">
+                  {i > 0 && <span className="coach-then">{cur.id === 'goto' ? 'then' : '+'}</span>}
+                  <kbd className="keycap">{k}</kbd>
+                </span>
+              ))}
+            </div>
+            {miss > 0 && <div className="coach-miss">{miss > 2 ? `Press ${cur.keys.join(cur.id === 'goto' ? ', then ' : ' + ')} on your keyboard.` : 'Not that one. Try again.'}</div>}
+            {WHY[cur.id] && <p className="coach-why">{WHY[cur.id]}</p>}
+          </div>
+        ) : (
+          <div className="coach-step">
+            <div className="coach-say">
+              <I.check /> All keys done.
+            </div>
+          </div>
+        )}
+        <ol className="coach-list">
+          {STEPS.map((s, i) => (
+            <li key={s.id} className={i < step ? 'done' : i === step ? 'on' : ''}>
+              <span className="coach-list-keys">{s.keys.join(s.id === 'goto' ? ' ' : '')}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      <div className="demo" aria-label="Demo inbox">
+        <div className="demo-side">
+          <div className="demo-tabs">
+            <span className={tab === 'input' ? 'on' : ''}>
+              Needs you {counts.input > 0 && <b>{counts.input}</b>}
+            </span>
+            <span className={tab === 'working' ? 'on' : ''}>
+              Working {counts.working > 0 && <i>{counts.working}</i>}
+            </span>
+            <span>Archive</span>
+          </div>
+          <div className="demo-list">
+            {list.length === 0 && <div className="demo-empty">Nothing needs you.</div>}
+            {list.map((t, i) => (
+              <div key={t.id} className={`demo-row ${t === selected ? 'sel' : ''}`}>
+                {t.tab === 'working' ? <span className="spin" /> : <span className={`mark ${t.kind === 'done' ? 'ring' : 'needs'}`} />}
+                <span className="demo-row-text">
+                  <span className="demo-row-title">{t.title}</span>
+                  <span className="demo-row-meta">
+                    {t.folder} · {t.tab === 'working' ? 'working' : t.kind === 'ask' ? 'question' : t.kind === 'done' ? 'done' : 'question'}
+                  </span>
+                </span>
+                <span className="demo-row-time">{i + 2}m</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="demo-main">
+          {selected ? (
+            <>
+              <div className="demo-head">
+                <b>{selected.title}</b>
+                <span className="muted">~/{selected.folder}</span>
+              </div>
+              <div className="demo-chat">
+                <div className="demo-bubble">
+                  {selected.kind === 'done' ? 'Make the weekly report from our Linear bugs.' : selected.kind === 'ask' ? 'The signup button breaks on small phones, fix it.' : 'Make the pricing page copy shorter and clearer.'}
+                </div>
+                {selected.tab === 'working' ? (
+                  <>
+                    {answers[selected.id] && <div className="demo-bubble">{answers[selected.id]}</div>}
+                    <div className="demo-working">
+                      <span className="spin" /> Working on it…
+                    </div>
+                  </>
+                ) : (
+                  <div className={`demo-card ${selected.kind}`}>
+                    <div className="demo-card-k">{selected.kind === 'done' ? 'Done' : 'Question'}</div>
+                    <div>{selected.text}</div>
+                    {selected.options && (
+                      <div className="demo-opts">
+                        {selected.options.map((o, i) => (
+                          <span key={o} className={`demo-opt ${cur?.id === 'option' && i === 0 ? 'hot' : ''}`}>
+                            <kbd>{i + 1}</kbd> {o}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+              {composer !== null && (
+                <div className="demo-composer">
+                  <textarea
+                    ref={boxRef}
+                    value={composer}
+                    onChange={(e) => setComposer(e.target.value)}
+                    placeholder="For example: $29 per month"
+                    rows={2}
+                  />
+                  <span className="hint">
+                    <kbd>↵</kbd> send
+                  </span>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="demo-empty big">Nothing needs you. Your agents have it.</div>
+          )}
+          {overlay === 'palette' && (
+            <div className="demo-overlay">
+              <div className="demo-pal">
+                <div className="demo-pal-q">Type a command…</div>
+                {[
+                  ['New task', 'C'],
+                  ['Remind me later…', 'H'],
+                  ['Terminal in the task folder', 'T'],
+                  ['Switch the Claude account…', '⇧A'],
+                  ['Welcome tour', ''],
+                ].map(([l, k]) => (
+                  <div key={l} className="demo-pal-row">
+                    <span>{l}</span>
+                    {k && <kbd>{k}</kbd>}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {overlay === 'help' && (
+            <div className="demo-overlay">
+              <div className="demo-pal">
+                <div className="demo-pal-q">Keyboard</div>
+                {[
+                  ['C', 'New task'],
+                  ['J / K', 'Next / previous task'],
+                  ['↵', 'Reply'],
+                  ['1 – 9', 'Pick an option'],
+                  ['E · Z', 'Archive · undo'],
+                  ['H', 'Remind me later'],
+                  ['T', 'Terminal'],
+                  ['⌘\\', 'Details panel'],
+                ].map(([k, l]) => (
+                  <div key={k} className="demo-pal-row">
+                    <span>{l}</span>
+                    <kbd>{k}</kbd>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {toast && <div className="demo-toast">{toast}</div>}
+        </div>
+      </div>
+    </div>
+  );
+}

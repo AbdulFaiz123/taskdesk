@@ -1,0 +1,241 @@
+# Cards, questions and the inbox
+
+One system on the web (Mac app, browser) and the iPhone. Same rules, same words. This file is the spec both clients
+follow; when one changes a rule here, the other follows in the same PR or the next.
+
+Why (measured on one person's tasks over a week): 85 % of option clicks pick the first (recommended) option; 31 % of card answers
+are typed, often "option, but …"; 23 % of question cards go stale; 22 % of new cards arrive while another is open;
+61 % of done cards are followed by more work in the same task; "wait" mode, Explain and multi-select on questions were
+used 2, 1 and 2 times; only 21 % of to-dos get ticked while open to-dos blocked Archive.
+
+## Words
+
+| Thing | Name everywhere |
+| --- | --- |
+| The list of tasks that wait for the person | **Needs you** |
+| Hidden until a time | **Later** |
+| Archived tasks | **Archive** |
+| Recurring tasks | **Workflows** |
+| The agent's done card | **Done** (never "Finished") |
+| The agent's answers to the person's questions | **Questions** (panel on the web, sheet on the iPhone) |
+| Open to-dos of done cards, across tasks | **Your to-dos** |
+| Split / merge / move / Mac cards | **Taskdesk suggests** |
+
+## Web and Mac app: one stream
+
+On the web and in the Mac app a task is **one continuous stream**: everything shows in the chat, in the order it
+happened. There is no dock and no Questions column; only past question cards fold (below). Where §1 and §2 below say otherwise,
+they describe the iPhone only.
+
+- **Past cards** stay where they were in the chat. An older done card folds to the summary's first sentence and the
+  picked step(s) with the note; a click shows it whole (`DoneCard` in `web/Chat.tsx`, `doneAnswers` in `web/dock.ts`). The
+  message that picked the step is not shown again as a bubble. A past question card (so the person sees how they interacted with the cards) folds to the
+  question and how it was answered: the picked option(s) with the note, "Answered in your message below" for a
+  written answer, or "No longer needed · reason". A click shows the whole card with its options, the pick ticked, the
+  note below (`AskCard`; `cardAnswers`/`readAnswer` in `web/dock.ts`). A message that only picked an option is not
+  shown again as a bubble; a written answer stays a message. The iPhone does the same (`FoldedCard`, `PastAnswer`).
+- **Open cards** (the same choice as in §1: the open questions, else a proposal, else the open done card; `web/dock.ts`)
+  are the last thing in the stream, right above the reply box, whole: no height limit, no scroll of their own, no fold,
+  no handle, no F key (`OpenCards` in `web/Dock.tsx`). Only ever one open card shows: no tabs, no "1 of 2". The number keys and the reply box
+  answer it.
+- **Questions and answers** show in the chat like every message: the person's question (tagged "question only"), what
+  the agent looked at, then its answer as plain text. An Explain click shows as a short message ("Explain “EU”").
+- **Explain goes below the open card.** An Explain click on the open card, what the agent looked at and its answer
+  show under that card, not above it (`belowCardFrom` in `web/dock.ts`): the card stays where it is and the newest
+  thing is at the bottom. Once the card is answered, everything is in the stream in its order again.
+- **Q** (or "Ask" next to the closed reply box) opens the reply box as a question field: it sends `wait` (the agent
+  only answers, the task stays where it was). ↵ opens it as the normal reply box, which sends `continue`.
+- **Web: the closed reply box** is one quiet field ("Reply", or the draft's first line) with ↵, and "Ask" with Q next
+  to it; no row of key hints (E, H, J/K, ? are in the header's tooltips and the ? help). Open, its placeholder is
+  "Your answer…" while a question card is open.
+- **Web task header:** title, folder (and branch) as quiet text, then Next (J/K), Later (H), Archive (E), a ⋯ menu
+  (terminal T, Open in Claude Code, server browser ⇧B, tiling ⌥⌘L, Rename) and the details panel (⌘\). The details
+  panel: the task's summary (only when it says more than the title), subagents, Outputs (filters only when two kinds
+  have items), Details (folder, branch, connectors with the folder rule in the tip, model, place).
+- The cards themselves (options, option + note, Explain, multi, commands, reminders, the done card's steps and Archive)
+  are as described in §1.
+
+## One open card
+
+A task has at most **one open card of its agent**. A new `ask_user` card replaces the earlier open one: the server
+closes it ("Replaced by a newer card.", `tools.ts`) and tells the agent, whose instructions say to put everything that
+still needs the person on the one new card. A done card closes open questions too. No client has tabs for several
+questions. "Taskdesk suggests" cards (merge, split, move,
+Mac) are the app's own and wait behind an open question.
+
+A card also closes when the person answers it: an option, its field, or any message from the reply box while it is open
+(web and iPhone send the open card's id with it, so the message is that card's answer, also when it is about something
+else). The agent is told every time (`closedNote` in `server/asks.ts`, added by `markAnswered` in `runner.ts`): a pick
+in one line; a written message with "the card is closed now, nothing is open to click; when you still need it, reply,
+then put it up again with ask_user". A message without the card's id closes it only for now (an answer-only turn opens
+it again), and its note says so. Before this, agents kept pointing to a card that was gone ("the open card is still
+valid, click it"). Cards that stay open are named under every message ("still open", `stillOpen`).
+
+## 1. The dock
+
+The one place in a task that needs the person: pinned between the chat and the reply box. It shows, in this order:
+
+1. the open question cards of the agent (`ask`, not answered, not closed, not `deciding`, no `proposal`);
+2. else an open proposal (`ask` with `proposal`) as a slim "Taskdesk suggests" bar;
+3. else the open done card: the newest `done` event that no person message (other than a question only, mode `wait`, or
+   an Explain) came after, and whose next step was not chosen;
+4. else nothing (the dock is gone).
+
+- Only one question card is open (see "One open card"): no tabs. Old data with several open questions shows the
+  newest, then the next after an answer.
+- **Two sizes on the web and Mac app: full or folded** (the iPhone: see below). Full (the default) shows the whole card: as tall as its
+  content, up to the chat's full height (a strip of the chat stays above it); a short card stays small, a longer one
+  scrolls inside. No "more"/"less" anywhere in a card: the question's context and the Done summary always show whole.
+  Folded: one line ("Needs you · <question>", "Done · <summary>"); a click or tap opens it full again. Nothing in
+  between. A new card comes in full.
+- Web and Mac app: a grab handle inside the card's top edge (a short bar, shows on hover): a click or a drag down folds
+  the card, F switches.
+- **iPhone: one scrolling pane, no sizes.** The open card is the chat's last item and scrolls with the messages (no
+  separate dock pane, nothing to fold or drag). The chat opens at the card (its top when it is taller than the screen).
+  While the card is scrolled out of sight, one line above the reply box ("Needs you · <question>", "Done · <summary>")
+  leads back: a tap scrolls to the card's top.
+- Answered and closed cards leave the dock. In the chat they stay where they were, folded to the question and the
+  pick with the note (or "Answered in your message below", or "No longer needed · reason"); a tap unfolds them.
+- **The reply box answers the open card** (send its `askId`).
+
+### Question card in the dock
+
+- Head: "Needs you" (iPhone; the web has no head line: the question is the head). Then question (bold), context (muted, 3 lines, "more").
+- **Options are single choice** unless the card has `multi: true`. A click or the number key (1–9, web) sends at once.
+  The first option is the recommendation: drawn dark, with a small "Recommended" tag only when the label does not say
+  so already. A "?" next to each option explains it; checkboxes only with `multi`.
+- **Option + note** (off: a pick never takes the reply box's text; it stays until it is sent or deleted. The server still reads `note`): when the reply box had text, the options read "EU + note"; a click sends `{ text: reply, note }`
+  and empties the box. Without text a click sends the reply alone.
+- `multi: true`: checkboxes next to the options and "Send N" (⇧1–9, ⇧↵ on the web), as before.
+- **Explain**: a "?" next to every option and next step, always visible (web also ⌥1–9, iPhone also long-press).
+- **No text field inside the card.** A card with `input` (or without options) puts the reply box into answer mode: its
+  placeholder becomes the card's placeholder (else "Your answer…"), the web opens and focuses the reply box.
+- Remind options: one row of small bell chips under the options ("🔔 Fri 9:35"), not big buttons.
+- Commands, the server-browser button, links and media stay on the card, compact. Commands run from both clients
+  (`card-command`); secret commands only on the web (they need the terminal).
+
+### Approval cards (passkey)
+
+A card with `approval` ({url, label, check}, ask_user; `server/approval.ts`) waits for the person's passkey on a page of
+another site: a production guard, a release OK, a shell window. The passkey belongs to that page's origin, so Taskdesk
+cannot sign itself; the page opens in a window of its own on the device the person uses.
+
+- Head "Needs your passkey" with a lock. A box: "<label> waits for your passkey", one button **Approve with passkey**
+  (web: number key 1 after the commands) and the page's host. The card also gets an option **Approved** (not drawn as
+  the recommendation): the fallback when there is no `check` or it is slow.
+- Where the page opens: web in a browser: a popup window (`web/approval.ts`); Mac app: a small Chrome app window
+  (`electron/approval.cjs`: Electron has no iCloud Keychain passkeys for other sites, Chrome has; Apple's sign-in sheet,
+  ASWebAuthenticationSession, hands the page to the default browser too). Chrome opens it behind the Taskdesk window,
+  so the app raises it (`frontScript`) and first closes a window of the same request from an earlier click; iPhone: Safari's
+  in-app view as a sheet (`ApprovalButton` in `Dock.swift`, SFSafariViewController: Safari's passkeys for that origin).
+  The card shows on every device, so the person approves where they are.
+- Closes by itself: while the card is open Taskdesk asks `check` every 5 s (for 3 h); a 2xx answers the card
+  (`approval.done`), the agent gets a message and goes on, and the window this device opened closes again (Mac app: the
+  Chrome window on that page; iPhone: the sheet). The folded card reads "✓ Approved with your passkey".
+- The lists show a "Passkey" badge (`Task.approval`, kept by `syncAsking`); the push says "<label> waits for your
+  passkey" and has no one-tap answer. The orchestrator never answers such a card.
+
+### Done card in the dock
+
+- Head "✓ Done" (iPhone; the web has no head line). Summary clamped to 3 lines with "more".
+- To-dos as a checklist (tick = `todo`). They never block anything.
+- The next steps as one list, like the classic cards: each a full-width row with its description (a step that starts
+  a new task has the tag "New task"), the first one dark (the recommendation), a "?" next to each; with two or more, boxes to tick several
+  and "Send n together". **Archive** below (E on the web), dark when there are no next steps; on the web in one foot row with the reminders and links.
+- Remind steps: bell chips. Links: chips.
+- Archive with open to-dos: archives; the to-dos stay in Your to-dos (`Task.openTodos`). Archive's tooltip says so.
+- A normal reply folds the done card into the chat (one line) and the dock goes away while the agent works. A side
+  question (Questions panel) or an Explain does **not** fold it.
+
+### Taskdesk suggests (proposals)
+
+A slim bar in the dock: icon, the question in one line, the options as small buttons. No Explain, no note, no number
+keys besides 1–9 on the web. After a choice the client shows what happened ("Split into its own task", "Merged").
+
+## 2. Questions
+
+Questions and answers stay in the chat on every client (web, Mac app, iPhone); there is no Questions sheet or column.
+Since 01.12.2026 this is the only mode (it was the "Lean mode" setting before; the setting, the `answer` tool and its
+Answer cards are gone):
+
+- the agent answers questions, Explain clicks and replies in plain chat text, like Claude Code itself; cards only for
+  Needs you (`ask_user`) and Done (`report_done`) (`agentAppend` in `server/prompts.ts`). Old `answer` events read as
+  plain agent text (`normalizeEvent` in `server/store.ts`);
+- a plain-text turn after a message that asked something (a `?`, or an Explain click) waits under Needs you at once,
+  with no orchestrator: its open question or done card stays, else as a reply (`runner.ts`);
+- any other plain-text stop still goes to the orchestrator, which is told that plain text is a normal reply: it sends
+  the agent on only when it clearly stopped in the middle of work. When it escalates, Taskdesk puts up no card of its
+  own: the text waits as a reply;
+- Q on the web opens the reply box as a question field that sends `wait` (the agent only answers, the task stays where
+  it was); the reply box sends `continue`;
+- a turn that ends with plain text and leaves nothing open (no question, done card or proposal; the task waits as
+  a reply) shows a small Archive under that text (web `replyArchiveId` in `Chat.tsx`, iPhone `replyArchive`): such
+  chats often just end there. E archives too.
+
+## 3. Inbox flow
+
+After a decision in a task (an option, a next step, a proposal, Archive, a reminder) every client stays in the task: the toast has a **Next task** button (web: →) that opens the next task that needs the person. The iPhone has
+a setting on the device, "Open the next task after a decision" (off by default), that opens it **at once** instead, and the task's row leaves Needs you at once (only the chat stays open). The call never waits (no waiting bar, no waiting for the network: the call runs behind the screen). A toast
+says what happened ("Sent", "Archived", "Back Fri 9:35"), with **Undo** when the action has one (Archive, reminder).
+Next = the task in Needs you that waits longest (oldest `updatedAt`), not the current one. Nothing left: back to the
+list (iPhone) or stay (web), with "Nothing else needs you". A call that fails after the screen moved on shows as an
+alert (iPhone) or a toast (web).
+
+## 4. Now line
+
+`Task.now` (server/now.ts): while a task works, what it does right now ("Running the tests", "step 4 of 6").
+
+- Web: the sidebar row's second line (green dot) for working tasks; next to the title in the task header.
+- iPhone: the list row's preview line for working tasks; the "Working…" line in the chat says it too, with **Stop**.
+
+## 5. Your to-dos
+
+`Task.openTodos` of the person's own tasks (also archived ones): one list.
+
+- Web: a sidebar section "Your to-dos (n)" under the views, foldable. Row: checkbox (tick = `todo` with `index: i`),
+  the text, the task's title (click opens the task).
+- iPhone: a list chip "To-dos n" with the same rows.
+
+## 6. Lists
+
+- Web sidebar: **Needs you · Working · Later · Archive · Workflows** (+ Your to-dos).
+- iPhone: the standard tab bar **Tasks · To-dos · Browser · Settings** (a SwiftUI `TabView`, so the system places it:
+  at the bottom of an iPhone, in the side strip at the right edge of the iPhone Duo, together with the navigation bar's
+  buttons; Apple's Duo guidelines adapt only standard bars). New task is the compose button in the Tasks page's bar
+  (with the quick link), as in Mail and Notes. On Tasks, a segmented control **Active · Later · Archive · Flows** over
+  grouped rows (swipe: Archive, Remind 1h). Active is Needs you with Working below it (a section head over each when both have
+  tasks), so nobody switches between two tabs; its count is what needs the person. Settings › "Working as its own chip"
+  (each person's own, `workingChip` in settings.ts, off by default) shows **Needs you · Working** as two segments
+  instead of Active. An open task: back chevron, Later (clock) and Archive as small buttons in the top bar, and at the
+  bottom only the big reply box (paperclip inside) and the mic.
+- Web at phone width (≤ 700 px, `phone` in App.tsx): the same layout, one page at a time: the list with a large title,
+  segmented **Needs you · Working · Archive · Later · Flows**, grouped rows and the bottom bar; the chat with a back
+  chevron, Later and Archive top right, and the reply box with the mic below.
+- Two columns (regular width: the open iPhone Duo, an iPad): a standard `NavigationSplitView`, the list in the first
+  column, the open task's chat in the second; while the Duo is partly folded the system keeps the columns clear of the
+  fold. The server browser opens in the second column and the chat moves to the first; Done brings the list and the
+  chat back. The closed Duo and an iPhone are one page: the chat is pushed over the list, the tab bar stays (on iOS 26
+  it shrinks while the chat scrolls).
+- A row in Needs you: title; one preview line (the open question, "Recommended: …", or the done summary); kind and age.
+
+## 7. Limit row
+
+A task that waits for a usage limit or an expired Claude login (`pending: "limit"`, `limitLogin`) shows one row at the
+end of the chat, on the web and the iPhone: "The Claude account hit its usage limit. Switch the account and the task
+goes on." with **Switch account**, or "The Claude login expired. Sign in again (or switch the account), then reply to
+go on." with **Sign in again**. The web opens ⇧A; the iPhone opens its account list: "Use this account" puts it first
+(`POST /api/accounts/switch`), "Sign in again" on a rejected login starts Taskdesk's automatic re-login
+(`POST /api/accounts/:id/relogin`, shared server). These two are the only account changes the phone may make
+(`allowed` in `server/mobile.ts`).
+
+## Web: what the spec left open (decided in the web PR)
+
+- Up next names what happened: "Sent", "Archived", "Back Fri 9:35" (a reminder), "New task started", or the
+  proposal's outcome ("Split off into a new task"). Decisions on cards, Archive, reminders and a typed reply that
+  answers a waiting task show it, for 6 s, with "Next task" (→) while another task needs the person. Nothing jumps. Z undoes. With nothing left the web stays where it is.
+- Number keys in the open card follow the order on the card: the commands, then the options that are not reminders; remind
+  options and links have no number. On the done card the steps are numbered 1… in list order.
+- The reply box still opens on ↵ (it opens by itself for a card that wants text). Option + note works with the box
+  open (click) or closed with its draft kept (esc, then 1–9).
+- Your to-dos sits under Later and Workflows in the sidebar; its fold is remembered on the device. A working task's Now
+  line replaces the row's folder line while it works.

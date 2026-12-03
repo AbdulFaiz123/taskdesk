@@ -1,0 +1,48 @@
+# The server browser's host (server/browserhost.ts). Installed by scripts/install-server.sh to
+# /etc/systemd/system/taskdesk-browser.service. It runs the server browser's Chromes (and their Xvfb screens) apart
+# from taskdesk.service, so a restart of the service (every deploy) does not close them: tabs, sign-ins in progress
+# and page state stay. taskdesk.service connects to it over $TASKDESK_DATA/browser/host.sock (0600, same user).
+# A deploy restarts this unit only when browserhost.ts, browserproxy.ts or this file changed (that ends the browsers once).
+# No secrets: it does not read /etc/taskdesk/env.
+
+[Unit]
+Description=Taskdesk server browser (keeps Chrome running through service restarts)
+Documentation=https://github.com/linedesk/taskdesk-oss/blob/master/SETUP.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=taskdesk
+Group=taskdesk
+WorkingDirectory=/srv/taskdesk/app
+Environment=TASKDESK_MODE=server
+Environment=TASKDESK_DATA=/srv/taskdesk/data
+Environment=HOME=/home/taskdesk
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node /srv/taskdesk/app/server/browserhost.ts
+Restart=always
+RestartSec=3
+TimeoutStopSec=30
+LimitNOFILE=65536
+TasksMax=8192
+
+# Same limits as taskdesk.service, where Chrome ran before.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/taskdesk /home/taskdesk
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

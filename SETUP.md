@@ -1,0 +1,321 @@
+# Set up Taskdesk (for an AI agent)
+
+Starting from one prompt? [docs/AGENTS-SETUP.md](docs/AGENTS-SETUP.md) is the short path for an agent: it links back here for details and adds the full setup (passwords and payments, mail, iPhone, computer use).
+
+You are a coding agent (Claude Code or similar) on the Mac of a new Taskdesk user. Follow this file from top to bottom and set up Taskdesk so it works for them: the app, the service, Chrome, the connectors and the UI videos. Do every step yourself. Stop and ask the person only for things only they can do (marked **Person:**). Check each step before you go to the next one.
+
+Rules while you work:
+- Never type a key, token or password yourself, and never ask for one in the chat. Keys go into the macOS Keychain with `claude-kit secret set <NAME>`; the person types the value in their own terminal.
+- Never use `sudo` without asking. Never change files outside this repo, `~/.taskdesk`, `~/.claude` and `~/Library/LaunchAgents/dev.taskdesk.service.plist` without asking.
+- At the end, give the person a short list: what works, what they still must do, and the checks you ran.
+
+## 1. What the Mac needs
+
+Check each one and install what is missing (Homebrew: https://brew.sh; ask before you install Homebrew itself):
+
+| Tool | Check | Install |
+| --- | --- | --- |
+| macOS | `uname` is `Darwin` | Taskdesk runs on macOS only |
+| Node 22.18 or newer | `node -v` | `brew install node` |
+| pnpm | `pnpm -v` | `corepack enable pnpm` or `npm install -g pnpm` |
+| ffmpeg (UI videos) | `ffmpeg -version` | `brew install ffmpeg` |
+| Google Chrome | `/Applications/Google Chrome.app` | **Person:** install from google.com/chrome |
+| Claude Code | `claude --version` | `curl -fsSL https://claude.ai/install.sh \| bash` |
+| Claude login | `claude auth status` or `~/.claude.json` has `oauthAccount` | **Person:** run `claude` once in a terminal and sign in |
+
+## 2. Install Taskdesk
+
+Clone this repo anywhere (for example `~/Source/taskdesk`) and run:
+
+```bash
+./scripts/install.sh
+```
+
+Taskdesk does not run from that clone: the installer makes its own copy in `~/.taskdesk/app` (a clone on the trunk of origin, `scripts/update-mac.sh`) and installs from there, so branches and edits in your clone never change what runs. The launchd job `dev.taskdesk.update` updates the copy every 5 minutes (only merged code; the open app shows "New version ready" top right; an update that restarts the service waits up to 10 min for a moment without a running agent session; log `~/.taskdesk/update.log`). Update now: Taskdesk › Update Now in the menu bar, or `./scripts/update-mac.sh`. Developing Taskdesk itself: `TASKDESK_INSTALL_HERE=1 ./scripts/install.sh` runs your clone instead (live reload; the hourly update is then off until you run `update-mac.sh` again). `TASKDESK_AUTO_UPDATE=0` keeps the job off.
+
+It checks the tools above, builds the UI, starts the background service (launchd job `dev.taskdesk.service`, http://127.0.0.1:5270), installs `~/Applications/Taskdesk.app` and links the `ui-walkthrough` skill to `~/.claude/skills/ui-walkthrough` (with Playwright's Chromium). Read its output: every line with `!` or `✗` is a step for you.
+
+Check: `curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/setup` returns JSON. `claude`, `chrome` and `walkthrough` are `true` and `login` is not `null`.
+
+## 3. claude-kit: accounts and connectors (recommended)
+
+The kit (formerly the separate claude-kit) is part of Taskdesk: `kit/` in this checkout, command `taskdesk` (or `claude-kit`, the same). Link it once with `./scripts/kit-adopt-mac.sh`: that also moves a Mac that still has its own `~/Source/claude-kit` clone (the clone is kept in `~/.local/share/taskdesk/`, keys, accounts and connectors stay). From then on the kit updates with Taskdesk (within minutes, or `./scripts/update-mac.sh`; `install.sh` runs its setup again and moves the kit's links along when Taskdesk moved to its own copy); it no longer pulls itself.
+
+Taskdesk works without the kit: it then shows the one Claude login of the terminal and the MCP servers in `~/.claude.json`, and keys go into the Keychain with `security add-generic-password -U -s claude-kit -a <NAME> -w` (Taskdesk shows this command where it needs a key). With claude-kit you get several Claude accounts to switch between (bottom left in Taskdesk, `⇧A`), connectors that stay after an account switch, and shared rules and hooks:
+
+```bash
+claude-kit setup --profile <profiles>
+claude-kit account add                         # Person: one sign-in per Claude account
+claude-kit doctor
+```
+
+Connectors: add the ones the person needs with `claude-kit search <service>`, then `claude-kit add <name>` (for a second account of one service: `--account <a>`). Ask the person which services they use. Keys: **Person:** `claude-kit secret set <NAME>` in their terminal. Browser logins: **Person:** `/mcp` in Claude Code → the server → Authenticate. Then `claude-kit doctor` again.
+
+Never add connectors as claude.ai account connectors and never use `claude mcp add`: claude-kit owns them.
+
+Check: Taskdesk's bottom left shows "Tools: N connectors" with the right names.
+
+## 4. Chrome
+
+Agents check their work in the person's real Chrome. Preferred: the `chrome-devtools` connector (Chrome DevTools MCP with `--autoConnect`). It is faster and needs no extension login:
+
+1. **Person:** turn on `chrome://inspect/#remote-debugging` once (Chrome 144+).
+2. `claude-kit add chrome-devtools`.
+3. Add `chrome-devtools` to the folder's connector rule in Taskdesk.
+4. **Person:** click "Allow" in Chrome when a session connects.
+
+Without claude-kit: `claude mcp add chrome-devtools -s user -- npx -y chrome-devtools-mcp@latest --autoConnect --no-usage-statistics` instead of step 2.
+
+Fallback, and for providers without the connector: the **Claude in Chrome** extension.
+
+1. **Person:** install it from the Chrome Web Store (search "Claude", publisher Anthropic) in the Chrome profile they work in, and sign in to claude.ai in the extension.
+2. Check: `/api/setup` shows `extension: true`.
+
+Known limit: the extension has its own claude.ai login. After a Claude account switch in Taskdesk the agents use the new account, but the extension stays on the old one until the person signs in again in Chrome. Taskdesk cannot do this step for them yet. Ideas for a better way are in [docs/chrome.md](docs/chrome.md).
+
+## 5. Dictation (optional, like Wispr Flow)
+
+Hold **fn** and speak; on release the text is typed where the cursor is (Taskdesk or any other app). A short tap on fn = hands-free until the next fn press; esc cancels. To keep fn for macOS or another app, untick View › Dictation › **Hold fn / 🌐 to Dictate** (`"fn": false` in `~/.taskdesk/dictation.json`); ⌃⌥D, the mic button and an extra key still work. Speech to text runs on this Mac (whisper.cpp, large-v3-turbo, about 1 s per pass); nothing leaves the machine. `scripts/install.sh` installs whisper-cpp, llama.cpp, the models (`~/.taskdesk/models`, about 3 GB) and the fn helper.
+
+- **Mic button** in the reply box: click, speak, click again.
+- **Own words:** names and terms Whisper should know go into `~/.taskdesk/dictation.json` as `"words": ["Alex", "Acme"]`; `pnpm restart` after a change.
+- **AI clean-up** (View › Dictation, on by default): a small local model (Qwen3-4B, llama.cpp) removes filler words and false starts, keeps only the corrected version of a self-correction and fixes punctuation. It never translates. If it fails or is slow, the raw text is used.
+- **Logitech MX Keys**: the fn key of Logitech keyboards never leaves the keyboard (it is handled in the keyboard firmware, also over HID++), so it cannot start dictation. Hold the **🎤 Dictation key (F5)** instead: Taskdesk reads it over HID++ (Bolt receiver or Bluetooth). If Logi Options+ also gives the key an action, set it to "No action" in Logi Options+ so only Taskdesk reacts.
+- **Other keyboards**: their fn key often never reaches macOS. View › Dictation › **Set Key…**, then press the key. If the bar says the key sends nothing, pick **Right Option** (or Right Command / Right Control) in the same menu. The setting is in `~/.taskdesk/dictation.json`.
+- **In Taskdesk** the live text goes straight into the text box at the cursor (else the reply box) and stays editable; at the end the cleaned-up text replaces it. In other apps a bar at the bottom shows the live text and the text is pasted at the end.
+
+**Person:**
+1. System Settings › Keyboard › "Press 🌐 key to" → **Do Nothing** (else macOS opens its own dictation or the emoji picker).
+2. Allow Taskdesk in System Settings › Privacy & Security › **Input Monitoring** (to see fn), **Accessibility** (to paste into other apps) and **Microphone**. macOS asks on first use. With an Apple Development certificate in the Keychain, `install.sh` signs the app with it, so the switches stay on after updates; without one (ad-hoc signature) they can be off after each install. When fn is off, View › Dictation shows a link to the setting; `~/.taskdesk/dictation.log` shows `perm listen=… ax=…`.
+
+Check: `curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/dictate` shows `installed: true`. Menu View › Dictation › Start / Stop Dictation (⌃⌥D) starts it without a key.
+
+## 6. Other providers: OpenRouter, Codex, local models (optional)
+
+Tasks can also run on other models than Claude, with all of Taskdesk (questions, done cards, schedules, the orchestrator). `⇧A` → **Add a provider** (`A`):
+
+| Provider | Runs on | What the person needs |
+| --- | --- | --- |
+| OpenRouter | Claude Code (Anthropic-compatible API) | a key from openrouter.ai/keys, typed with `claude-kit secret set OPENROUTER_API_KEY` |
+| OpenAI Codex | the Codex CLI that comes with `@openai/codex-sdk` | sign in with ChatGPT (`S` in `⇧A`), or an OpenAI key (`OPENAI_API_KEY`) |
+| Ollama | Claude Code | Ollama 0.14 or newer running (`ollama serve`) and a model pulled (`ollama pull qwen3-coder:30b`) |
+| LM Studio | Claude Code | LM Studio 0.4.1 or newer with the server on (port 1234) |
+| Custom endpoint | Claude Code | any Anthropic-compatible address (LiteLLM, a gateway); key optional |
+
+- Keys stay in the macOS Keychain (service `claude-kit`). Taskdesk only stores the key's name in `~/.taskdesk/providers.json`; Claude Code reads the key through `apiKeyHelper`, so it is never in the agent's environment. **Person:** types the key in the terminal that `Y` (in `⇧A`) opens. Never type it into a chat or a file.
+- Pick a provider row in `⇧A` (number or `↵`), then a model: new tasks run on it, and tasks stopped by a usage limit move to it and go on. The footer shows "Tasks: <model>". Picking the Claude account goes back to Claude.
+- One task to another model: `⌘K` → "Change the model of this task" (or click the model in the panel). The new provider gets a handover of the chat.
+- Known limit: on a non-Claude provider Claude Code says "claude.ai connectors are disabled". claude.ai account connectors do not load there; connectors from claude-kit / `~/.claude.json` do.
+
+Check: `⇧A` shows the provider without "Not ready", and a small task on it ends with a done card.
+
+## 6b. iPhone and iPad app (optional)
+
+`ios/` holds a SwiftUI app for the iPhone and the iPad: the task lists (Needs input, Working, Reminders, Archive), the chat with question and done cards (answer buttons, links, walkthrough videos), replies, new tasks, stop/resume, remind and archive. It reaches the service over **Tailscale only**: the service opens a second listener on the Mac's Tailscale address, port 5272 (`TASKDESK_MOBILE_PORT`; `TASKDESK_MOBILE=0` turns it off), with a token in `~/.taskdesk/mobile-token`. It never listens on other addresses, and it opens only the calls the app needs (no terminals, commands, accounts or settings).
+
+**TestFlight (no Mac needed; only for a team that runs its own App Store Connect setup, else build it yourself as below):** every merge to master that touches `ios/` builds the app in the cloud (`.github/workflows/testflight.yml`, also by hand: `gh workflow run testflight.yml`) and uploads it to TestFlight. Everyone on the Apple developer team gets each build: the workflow puts all team members into the internal TestFlight group "Team" (`scripts/testflight-testers.mjs`). For a new person: invite them in App Store Connect › Users and Access (any role); after they accept, `.github/workflows/testflight-testers.yml` adds them within 6 hours (or at once: `gh workflow run testflight-testers.yml`) and TestFlight mails them an invitation. On the iPhone: install the TestFlight app, accept the invitation, install Taskdesk, then pair it (web UI `⇧I`, scan the QR code). TestFlight updates the app in place; its pairing stays. Repo secrets: `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8_B64` (an App Store Connect API key with the Admin role; Xcode signs with it in the cloud). The steps below build on a Mac instead, for trying changes before a merge.
+
+**Needs:** Tailscale on the Mac and on the iPhone/iPad, same tailnet; Xcode with the iOS platform (`xcodebuild -downloadPlatform iOS`), `brew install xcodegen`, an Apple ID in Xcode › Settings › Accounts; Developer Mode on (iPhone and iPad: Settings › Privacy & Security › Developer Mode).
+
+1. iPhone or iPad on the cable, unlocked: `pnpm mobile:install` (builds, installs and pairs). It installs on every paired iPhone and iPad it finds (`TASKDESK_DEVICE=<id>` for just one). Later installs work without the cable when the device is unlocked and on the same Wi-Fi as the Mac (Tailscale alone is not enough).
+2. **Person:** the macOS firewall must let the service's `node` take incoming connections: System Settings › Network › Firewall › Options, or `sudo /usr/libexec/ApplicationFirewall/socketfilterfw --add "$(readlink -f "$(which node)")" --unblockapp "$(readlink -f "$(which node)")"`. After a Node upgrade, do it again.
+   - **App already installed under another bundle id** (e.g. `dev.taskdesk.mobile.xyz`, because the default one belongs to another team): `TASKDESK_BUNDLE_ID=dev.taskdesk.mobile.xyz pnpm mobile:install` updates that app in place. Without it, a second app appears next to the old one.
+   - **App paired with a Taskdesk server** (not this Mac): `TASKDESK_PAIR=skip pnpm mobile:install` keeps that pairing. `TASKDESK_PAIR='taskdesk://pair?…'` sends a pairing link instead (it holds the token: keep it private). Default `local` pairs with the Taskdesk on this Mac.
+   - **Update over the air from a Taskdesk server** (no cable, no shared Wi-Fi; the iPhone needs only Tailscale): `TASKDESK_OTA=<server>:/srv/ota/<you> TASKDESK_OTA_URL=https://<server>.<tailnet>.ts.net/ota/<you> pnpm mobile:install`. The Mac builds the app and copies it with `scp` into that folder on the server, which `tailscale serve` must serve over HTTPS (on a server: `sudo mkdir /srv/ota/<you> && sudo chown td-<you> /srv/ota/<you>`; `/ota/` serves `/srv/ota`). Then open the printed page in Safari on the iPhone and tap Install: the app updates in place and keeps its pairing. The iPhone must be in the app's provisioning profile (the first cable install puts it there); a free Apple team's profile runs out after 7 days, then build again.
+   - To set these once: put the `KEY=value` lines (`TASKDESK_BUNDLE_ID`, `TASKDESK_PAIR`, `TASKDESK_TEAM`, `TASKDESK_DEVICE`, `TASKDESK_OTA`, `TASKDESK_OTA_URL`) into `~/.taskdesk/mobile.env`. The environment wins over the file. With a custom bundle id, push notifications on the server need `TASKDESK_APNS_TOPIC=<that id>`.
+3. Another iPhone, or pair again: `pnpm mobile:pair` shows a QR code; scan it with the camera and confirm in the app. Whoever has the token controls Taskdesk and so this Mac: never share the QR code. To make a new token (unpairs all phones): delete `~/.taskdesk/mobile-token`, `pnpm restart`, pair again.
+
+Dictation (the mic button): Taskdesk makes the text (on the Mac whisper.cpp, needs §5 dictation; on a server OpenAI), then the AI clean-up. While you speak, the text box shows a quick preview from the iPhone's own speech recognizer (Settings › Dictation › Live text: German + English, German or English; with German + English, English goes to Apple's speech server). The final text replaces it; when Taskdesk cannot transcribe, the preview stays. Send during dictation waits for the final text.
+
+With a free Apple ID the app runs for 7 days; then run `pnpm mobile:install` again. To update the app: `git pull`, then `pnpm mobile:install`. The app polls while it is open.
+
+**Push notifications** (needs a paid Apple developer team; with a free Apple ID the install script builds without them): a notification each time a task needs you (question, done card, error, usage limit, due reminder), with the question or summary as text; a tap opens the task. On a shared server each person gets only their own tasks. **Person:** at developer.apple.com › Certificates, Identifiers & Profiles › Keys, make a key with "Apple Push Notifications service (APNs)" and download the `.p8` (only possible once). Server: `sudo ./scripts/push-key.sh` (asks for Key ID, Team ID and the key text, restarts Taskdesk). Mac: `TASKDESK_APNS_KEY_FILE=/path/AuthKey_….p8`, `TASKDESK_APNS_KEY_ID`, `TASKDESK_APNS_TEAM_ID` in the service's environment. Then in the app: Settings › Notifications › Send a test notification.
+
+Check: the app shows the same tasks as the Mac app.
+
+## 6c. Keep awake (on by default)
+
+While at least one task is in **Working**, the Mac does not sleep, also with the lid closed and on battery (`pmset disablesleep 1`). Needs input, Workflows and Reminders do not count. With no working task (or when the service stops) the Mac sleeps as usual again. `⇧W` (or `⌘K` → "Keep awake") turns it off and on; the setting is `keepAwake` in `~/.taskdesk/settings.json`.
+
+**Person, once:** allow exactly that pmset call: `claude-kit setup --awake` prints the `sudo` command (or run `curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/awake` and use `command`). With claude-kit's awake hooks on, Taskdesk shares their markers in `~/.claude/awake` (`taskdesk-5270.busy`), so the two never fight; Taskdesk sessions run with `TASKDESK_SESSION=1`, and the kit hooks skip them (a current claude-kit), so `⇧W` off really lets the Mac sleep; other Claude Code sessions still keep it awake through the kit.
+
+Warning: with the lid closed the Mac keeps running, also in a bag. Turn it off with `⇧W` when you do not want that.
+
+## 7. First start
+
+```bash
+open ~/Applications/Taskdesk.app
+```
+
+The welcome tour starts on the first open: it asks for the person's name (agents use it), checks this Mac and makes them press each main key once. **Person:** go through it (about 3 minutes). Taskdesk sits on the left half of the screen, Chrome on the right.
+
+Check: the tour's "Your Mac" screen shows all green. Then start one small task (for example "Tell me which git repos are in ~/Source") and see that it ends with a done card.
+
+## 8. Hand over
+
+Tell the person:
+- How to develop Taskdesk: see [CLAUDE.md](CLAUDE.md) (`pnpm watch` for the UI, `pnpm restart` for the service).
+- What is still open for them (keys, logins, the Chrome extension sign-in, provider keys).
+- Where the log is: `~/.taskdesk/service.log`.
+
+## Server: Taskdesk on a Linux server (optional)
+
+Taskdesk can also run around the clock on an Ubuntu 24.04 server, so tasks go on while the Mac is closed. The person reaches the web UI (and the iPhone app) over Tailscale only. Everything server-only sits behind `TASKDESK_MODE=server`; on a Mac nothing changes.
+
+What is different in server mode:
+- **Claude accounts as tokens.** No Keychain: each Claude account is one long-lived token from `claude setup-token` in `/etc/taskdesk/env` (root only; systemd reads it for the service), as `TASKDESK_ACCOUNT_<LABEL>_TOKEN=` with optional `TASKDESK_ACCOUNT_<LABEL>_EMAIL=` and `_PLAN=` for what `⇧A` shows (`TASKDESK_ACCOUNTS="WORK PERSONAL"` sets the order, commas or spaces, any case; else alphabetical by label). A single `CLAUDE_CODE_OAUTH_TOKEN=` still works as the one account. See "Several Claude accounts" below.
+- **Keys** for providers and Linear go into the same file as `TASKDESK_SECRET_<NAME>=…` (for example `TASKDESK_SECRET_OPENROUTER_API_KEY`). Taskdesk removes them and the Claude token from the environment of sessions and terminals. The agents run as the same Unix user as the service, so this is no hard boundary yet; use a server without production secrets.
+- **No Mac parts:** no Electron app, no keep awake, no Chrome next to the app and no `--chrome`. Instead the **server browser** (`⇧B`, below): one Chrome on the server with saved sign-ins that agents drive and the person watches and types into from any device. Agents still use headless Chromium (Playwright, the `ui-walkthrough` skill) for screenshots and videos. Dictation for the iPhone app is optional (`WITH_DICTATION=1 sudo ./scripts/install-server.sh`).
+- **Connector sign-ins** (OAuth) without a browser on the server: `⇧M` → "Open Claude Code on this server" → `/mcp` → the connector → Authenticate, open the link on your device, and paste the `localhost` address the browser ends on into `⇧M`. Add connectors with `claude mcp add --scope user …` in a Taskdesk terminal.
+- **iPhone:** in the web UI, `⇧I` (or `⌘K` → "Pair iPhone app") shows your own pairing QR code: scan it with the iPhone camera (or tap "Open in the app" in Safari on the iPhone). No Mac or SSH needed; keep the code private. Alternative on the server: `sudo -u taskdesk -H /srv/taskdesk/app/scripts/mobile-pair.sh` shows the pairing QR code in the terminal. On a shared server (people.json) each person has their own token in `/srv/taskdesk/data/mobile-tokens/<person>`, made when the service starts; name the person: `… mobile-pair.sh <person>`. **Notifications** in the browser: `⌘K` → "Notifications in this browser".
+- **Update:** `sudo ./scripts/update-server.sh` in the checkout (fetch the trunk, install; it restarts the service only when `server/`, `native/`, the packages or the unit changed, so a web-only change keeps every task running; `RESTART=1` forces a restart, `RESTART=0` skips it). Only merged code goes live: both scripts refuse a checkout that is not on the trunk, has uncommitted changes or is older than the live commit (`/etc/taskdesk/deployed-commit`); `DEPLOY_BRANCH=1` deploys anyway. Test a branch on a second instance (`TASKDESK_DATA=/tmp/td-test TASKDESK_PORT=5271 node server/index.ts`). It works for a root-owned detached deploy copy too: run with sudo from a user with `gh auth login`, and the fetch uses that login for this one command (nothing stored for root). Or fetch from a local clone: `sudo UPDATE_FROM=~/Source/taskdesk ./scripts/update-server.sh` (its `origin/master`); `UPDATE_REF=<branch|tag|sha>` picks another commit. apt waits for a held lock (unattended-upgrades) up to `APT_LOCK_WAIT` seconds (900). Two installs never run at once (the second waits), and Ubuntu's needrestart never restarts Taskdesk or its agents after a library update (`/etc/needrestart/conf.d/50-taskdesk.conf`). Logs: `journalctl -u taskdesk -f`.
+- **Restart without lost work:** a stop or restart of `taskdesk.service` lets each working agent finish its current tool call first (a build or a test it started ends and its result is saved in the session), then ends the session; after the start the task goes on by itself. The wait is at most `TASKDESK_DRAIN_SECONDS` (120, in `/etc/taskdesk/env`); a tool call still running then is cut off as before. The web UI keeps answering meanwhile; messages sent then wait for the start. Multiplayer task units are not bound to the service (`taskdesk-as` starts them without `BindsTo=`): the service ends them itself, and one left from a crash on its next start.
+- What works where, feature by feature: [docs/server-parity.md](docs/server-parity.md).
+- **Network:** the service listens on `127.0.0.1:5270` and on the unix sockets `/run/taskdesk/http.sock` (for `tailscale serve`) and `/run/taskdesk/admin.sock` (for scripts on the server), both 0600 and owned by `taskdesk`. `tailscale serve` puts the first one on the tailnet over HTTPS; its name goes into `TASKDESK_PUBLIC_HOSTS` (comma list) so the Host, media and WebSocket checks accept it. Any other Host gets 403.
+- **Mac app on the server:** run `TASKDESK_URL=https://<machine>.<tailnet>.ts.net ./scripts/install.sh` on the Mac. The app then opens that server instead of the local service and remembers the address in `~/Library/Application Support/Taskdesk/server.json` across updates. Use `TASKDESK_URL=http://127.0.0.1:5270 ./scripts/install.sh` to switch back. `TASKDESK_URL=… pnpm app` overrides the saved address for one development run.
+
+### What the server needs
+
+- **Machine:** Ubuntu 24.04 LTS, amd64 (arm64 works, but the server browser then uses Playwright's Chromium instead of Google Chrome). A fresh VM or bare-metal box that runs nothing else important.
+- **Size:** for one person with the server browser at least 4 vCPU, 8 GB RAM and 80 GB disk; agents that build and test large repos want more. For a team, 16 GB RAM or more (about 4 GB per person who works at the same time) and 8 vCPU.
+- **Accounts you need:** a Tailscale account (the only way in; the server has no public port), one model account (a Claude subscription for `claude setup-token`, or a provider key: OpenRouter, OpenAI, …), and a GitHub account or token for the repos the agents work on.
+- **Optional accounts:** an S3-compatible bucket or any other restic repository for backups; a VPN with WireGuard configs or a residential proxy for the browser exits; an OpenAI key for cloud dictation; an Apple developer account for iPhone push; a Google Cloud project or a Microsoft Entra app for protected connectors; a 1Password account for website logins.
+
+Install (**Person:** has root on the server; the agent may run the steps over SSH when the person allows it):
+
+```bash
+git clone https://github.com/linedesk/taskdesk-oss.git taskdesk && cd taskdesk
+sudo ./scripts/install-server.sh
+```
+
+It installs git, ffmpeg, Node 22, pnpm, Claude Code, gh, Docker CE, Playwright's Chromium with its libraries, Google Chrome (amd64; on arm64 the server browser uses Playwright's Chromium) with fonts and an AppArmor profile that keeps Chrome's sandbox on, and Tailscale; creates the user `taskdesk` (home `/home/taskdesk`, repos in `~/Source`), `/srv/taskdesk/{app,data,work,repos,run}` and `/etc/taskdesk/env`; copies the checkout to `/srv/taskdesk/app`, builds it and installs and starts `deploy/taskdesk.service`. Run it again after `git pull` to update. It never signs in anywhere; at the end it prints the steps for the person:
+
+1. **Person:** `sudo tailscale up --ssh` (sign-in link).
+2. **Person:** a token per Claude account (below), or one as `CLAUDE_CODE_OAUTH_TOKEN=`. Never paste a token into a chat.
+3. `TASKDESK_PUBLIC_HOSTS=<machine>.<tailnet>.ts.net` in the same file, then `sudo systemctl restart taskdesk`.
+4. `sudo tailscale serve --bg --https=443 unix:/run/taskdesk/http.sock` (the socket `TASKDESK_SOCKET` that install-server.sh sets; serve then passes the Tailscale login of each request, which Taskdesk needs to tell people apart). A tailnet ACL should let only the person's devices reach the server.
+5. **Person:** `sudo -u taskdesk -H gh auth login` (a fine-grained token for the repos the agents may change).
+6. **Person:** `⇧B` in Taskdesk and sign in to the sites the agents need (below).
+7. Optional: the scripts in "Optional server scripts" below (hardening, limits, reboots, backups, browser exits), and "Several people" for a team.
+
+Check: `sudo /srv/taskdesk/app/scripts/doctor-server.sh` passes, and `https://<machine>.<tailnet>.ts.net/` shows Taskdesk on another device of the tailnet. Opened on the server itself (curl, the server browser) it answers 403 when it reaches Taskdesk over the unix socket (`TASKDESK_SOCKET`): serve would name the machine's owner for every local user there (SECURITY.md). Scripts on the server use `TASKDESK_ADMIN_SOCKET` instead. Logs: `journalctl -u taskdesk -f`. `./scripts/smoke-server.sh` checks server mode without systemd (it starts a second instance on port 5297).
+
+### Several Claude accounts
+
+Like `⇧A` on the Mac: new tasks run on the account in use, and at a usage limit Taskdesk moves on by itself.
+
+1. **Person**, once per account: `sudo -u taskdesk -H /home/taskdesk/.local/bin/claude setup-token`. It shows a link: open it in a browser that is signed in to **that** Claude account (a private window per account helps), approve, and copy the token it prints (shown once).
+2. `sudoedit /etc/taskdesk/env` and add it under its own label, for example `TASKDESK_ACCOUNT_WORK_TOKEN=…`, `TASKDESK_ACCOUNT_WORK_EMAIL=you@example.com`, `TASKDESK_ACCOUNT_WORK_PLAN=Team` (labels: letters, digits, `_`; any case, Taskdesk reads them in upper case). `TASKDESK_ACCOUNTS="WORK PERSONAL"` (or `work,personal`) sets the order. Remove `CLAUDE_CODE_OAUTH_TOKEN` (with account tokens it is not used).
+3. `sudo systemctl restart taskdesk`, then `sudo /srv/taskdesk/app/scripts/doctor-server.sh`: it tries each token with one tiny `claude -p` call (`DOCTOR_PROBE=0` skips that) and checks that the service sees every account.
+
+How it decides:
+- Each new Claude session gets the token of the active account (the first one, or the one picked in `⇧A`; the choice survives restarts in `server-accounts.json` in the data folder, without tokens). Running sessions keep their account.
+- When a session reports that its account's limit is used up (a `rate_limit_event` with status `rejected`, or Claude Code's "usage limit" message), that account is limited until the reset time Claude gives (else for an hour). If it was the active account, the next account in order that is neither limited nor rejected becomes active, and the tasks waiting at the limit go on with it. When every account is limited, tasks wait and go on once one resets.
+- When Claude rejects a token (expired or revoked), that account is skipped until the service restarts with a new token; `⇧A` shows "Token rejected".
+- `TASKDESK_ACCOUNT_AUTOSWITCH=off` keeps the active account at a limit (tasks wait, as on the Mac). Usage bars come from the sessions' rate-limit events; Taskdesk also asks Anthropic's usage endpoint with each token at most every 5 minutes (`TASKDESK_ACCOUNT_USAGE=off` never asks).
+- Claude in Chrome is not switched on a server; the server browser has its own sign-ins, independent of Claude accounts.
+- The app names each account by its email address (`_EMAIL`), else by its label. A token from `claude setup-token` cannot read the account's profile, so Taskdesk cannot look the address up itself: set `_EMAIL` so people can tell the accounts apart. An `_EMAIL` added after the account is already known is taken over at the next restart.
+
+### Server browser (⇧B)
+
+One Chrome per profile runs on the server as part of the service (restarted when it crashes), with its sign-ins saved in `/srv/taskdesk/data/browser/<profile>`. It has no debugging port: Taskdesk talks to it over a pipe and gives agents the `browser` tools (chrome-devtools-mcp) through a loopback-only endpoint with a token (0600 config files), plus a 0600 Unix socket for scripts. Each agent gets its own tabs; agents cannot close the browser.
+
+- **Live view:** `⇧B` (or ⌘K → "Server browser (live view)", or the button on a question card) shows the page; click, type, scroll, address bar, tabs. **Paste** opens a box for a key or password: agents pause while it is open, and the text goes straight into the focused field (never into a task, log or event). **Fit** lays the page out for the screen (default on phones); **Keys** opens the phone keyboard. On the iPhone this is the web UI in Safari (or its home-screen PWA); the native app has no live view. A red bar shows when an agent is using the page; "Pause agents" stops them while you work.
+- **Agents ask:** an agent that needs a login calls `ask_user` with a sign-in URL; the question card gets "Open the server browser", and "Signed in" lets it go on.
+- **Location (VPN for the browser only):** `TASKDESK_BROWSER_PROXY=socks5://127.0.0.1:25344` sends the server browser's traffic (and the Cloudflare solver's) through a proxy, e.g. a VPN exit with `wireproxy` (WireGuard → SOCKS5; `scripts/server/browser-exit.sh wireguard`, see "Browser exits" below). Loopback, `*.ts.net`, the tailnet range and `.local` stay direct. WebRTC sends no UDP outside the proxy: Taskdesk sets the profile preference `webrtc.ip_handling_policy=disable_non_proxied_udp` before Chrome starts (Chrome 158 ignores the `--force-webrtc-ip-handling-policy` flag; a STUN test showed the real IPv4 and IPv6 until the preference was set). Set `TASKDESK_BROWSER_TZ` (e.g. `America/New_York`) and `TASKDESK_BROWSER_LANG=en-US` with it: a time zone that does not match the IP is itself a bot signal (`server/browsernet.ts`). The service, agents and deploys keep the server's own connection. **Only some sites:** `TASKDESK_BROWSER_PROXY_SITES=openai.com,telnyx.com,…` sends only those sites (and their subdomains) through the proxy and all others direct, with the server's speed. Through the VPN a new connection takes about 0.5 s longer (Europe to New York); direct sites see the server's real IP but still the browser's time zone. WebRTC stays closed for UDP on every site with it. **A default exit with exceptions:** `TASKDESK_BROWSER_PROXY_ROUTES=socks5://127.0.0.1:25344=openai.com,telnyx.com;…` gives the listed sites their own proxy (e.g. a US exit) while every other site uses `TASKDESK_BROWSER_PROXY` (e.g. a German exit, a second `wireproxy` unit on another port); it wins over `_PROXY_SITES`. **Named exits and careful mode:** `TASKDESK_BROWSER_EXITS=careful=http://127.0.0.1:25346;us=socks5://127.0.0.1:25344` names exits that a site can be moved to while Taskdesk runs: `POST /api/browser/routes {site, exit}` (exit `default` moves it back; agents call it with `api`) saves `<data>/browser/site-routes.json`; it applies at once for every profile, without a browser restart. Chrome has one fixed proxy, a local one the browser host runs (`server/browserproxy.ts`, `--proxy-server=http://127.0.0.1:<port>`): it picks the exit per host (CONNECT and plain HTTP; SOCKS5 or HTTP upstreams, host names resolved at the exit), reads the routes file again when it changes and closes the open connections of a moved site, so Chrome connects again through the new exit. The Cloudflare solver's Chrome uses the same proxy, so it gets the same IP. Without the browser host (a Mac, a test instance) the service runs the proxy itself. The exit `careful` is careful mode: a residential IP for sites with hard bot checks (e.g. a residential or ISP proxy behind the small local forwarder of `scripts/server/browser-exit.sh forward`, which adds its login; exits are URLs without credentials), and an agent's clicks, typing and page loads on those sites wait a moment like a person's (`server/careful.ts`: about 0.35–0.9 s before a click, 40 ms a character up to 2.5 s, at least 3 s between page loads on one site; the live view is never paced). One good IP keeps its reputation only while what comes from it looks human, so don't route everything through it. `TASKDESK_BROWSER_PROXY_NAME="VPN Germany"` names the default exit in the agents' instructions, which also list the careful sites and tell agents to move a site there as soon as it shows a check. A full-page Cloudflare check ("Just a moment...") on a site that is not careful yet moves it there by itself (`cfsolve.ts`, `toCareful`), together with `challenges.cloudflare.com` (the check must come from the same IP as the site), and reloads the tab through it before the solver tries. **Show as a Mac:** `TASKDESK_BROWSER_OS=mac` makes the server browser's user agent, `navigator.platform` and client hints (`Sec-CH-UA-Platform`) say macOS: the flag changes the user agent, and `server/uapersona.ts` sets the rest on every page and frame, since a Mac user agent with Linux hints is itself a bot signal.
+- **Real clicks:** with a real window (Xvfb, `xdisplay.ts`) and `xdotool` installed, a click of an agent or of the live view on a tab is a real X11 click, not a DevTools one (`server/realinput.ts`; bot checks such as Cloudflare's reject DevTools clicks). The tab comes to the front of its window, the pointer moves there and presses; hover, wheel, touch and keys stay on DevTools. One pointer per screen: presses of parallel agents run one after another (about 0.2 s each), everything else stays parallel. A tab sized for a phone (Fit) or zoomed falls back to DevTools. `TASKDESK_BROWSER_REALINPUT=0` turns it off.
+- **Cloudflare checks** ("Just a moment...", claude.ai and other sites): Cloudflare rejects a "Verify you are human" click sent over DevTools, so in the headless server browser the check looped forever. Webdriver off, a headed Chrome on Xvfb and a home IP each did not fix it (tested 2026-11-20); a real X11 click did. So `server/cfsolve.ts` watches every tab: on the check page it opens a short-lived headed Chrome on its own Xvfb display (empty profile, same user agent and IP), clicks the checkbox with `xdotool` when one shows, copies only the Cloudflare cookies (`cf_clearance`, `__cf_bm`, ...) back and reloads the tab. At most 3 tries per site in 10 minutes. Needs `xvfb` and `xdotool` (`install-server.sh` installs them). "Send login to server" no longer brings Cloudflare cookies along: they are bound to the Mac's browser and IP.
+- **Profiles:** `TASKDESK_BROWSER_PROFILES=default,client` in `/etc/taskdesk/env` (agents get `browser` for the first, `browser_<name>` for the others). `TASKDESK_BROWSER=off` turns the server browser off. The sandbox stays on (`TASKDESK_BROWSER_SANDBOX=0` only if a host cannot give Chrome user namespaces).
+- **Send login to server** (Mac app, `⇧B` on the Mac): for sites the server cannot sign in to (passkeys, Touch ID, a device check). It opens a separate **Taskdesk Chrome** profile (`~/Library/Application Support/Taskdesk/chrome-profile`, never the person's own Chrome profiles). **Person:** sign in there, pick that one site and press "Send login to server": only that site's cookies (and its https local storage) go to the server over Tailscale HTTPS; Google, Apple, Microsoft and mail logins are refused. Set the server address (`https://<machine>.<tailnet>.ts.net`) in the same dialog once.
+- **Share the Mac's Taskdesk Chrome** (optional, off by default): "Share with the server" opens `ssh -N -R /srv/taskdesk/run/mac-chrome.sock:127.0.0.1:<port> <ssh target>` from the Mac; while it runs, new agent turns on the server get `browser_mac`. It ends after 2 hours or with "Stop sharing", and only the Taskdesk Chrome is reachable (its debugging port listens on the Mac's 127.0.0.1 only). The SSH login must be the server user `taskdesk`:
+  - with Tailscale SSH (Tailscale 1.104.4 or newer on both ends): the tailnet's SSH rule must allow the person's devices to log in as `taskdesk`; target `taskdesk@<machine>`.
+  - with OpenSSH instead: a key only for this, in `/home/taskdesk/.ssh/authorized_keys` as `restrict,port-forwarding,permitopen="127.0.0.1:9",command="/bin/false" ssh-ed25519 …` (no shell; `permitopen` points local forwards at a closed port, so the key can only offer the reverse tunnel).
+- `doctor-server.sh` checks the browser: Chrome found, running, sandbox on, no Chrome TCP port, the socket and config files 0600, every listener on loopback or Tailscale only.
+
+### Run on the Mac (⇧D)
+
+Server agents run things on the person's Mac only when a step concerns that machine (its Keychain logins and Claude accounts, the desktop app, its Chrome profiles, launchd jobs, a local file); everything else runs on the server.
+
+- **The channel:** Taskdesk on the Mac (the service, `server/macagent.ts`) opens a WebSocket to `/macchannel` on the server it knows (the app's saved server from `TASKDESK_URL=… ./scripts/install.sh`, else the "Send login to server" address) and keeps it open while it runs; it reconnects by itself. Nothing connects into the Mac: no Remote Login, no SSH to it. `TASKDESK_MAC_CHANNEL=off` on the Mac turns it off.
+- **Which Mac:** the request must come through `tailscale serve` with a Tailscale login of `people.json`, and `tailscale whois` on the forwarded address must be a macOS device of that same login (never the server itself). The first connection only asks: the person sees "<Mac> wants to connect as your Mac" in the sidebar and allows it once in ⇧D. From then on only that device counts as their Mac (`mac.json` in the data folder; "Forget" in ⇧D unpairs). A Mac that a newer Mac replaced, or that the person refused, does not ask again (it is turned away without a question), so an old Mac that still runs Taskdesk cannot take the pairing back with every reconnect; "Forget" clears that list. Only the person's own tasks run on their Mac.
+- **Agents:** `run_on_mac` (a shell command in the person's login shell, the kit on the PATH, or a named action: `account.list`, `account.add`, `account.rm`, `account.use`, `desktop.use`, `chrome.use`, `chrome.profiles`, `jobs.setup`, `kit.doctor`, `file.read`, `file.write`; `server/macactions.ts`), or `ask_user` with `commands[].where: "mac"`. `run_on_mac` shows the task's owner a card (**Run on my Mac** / **Always run on my Mac** / **Don't run**, on the web and the iPhone), unless they switched on **Run on my Mac without asking** (⇧D, key A; ⌘K; the iPhone's Settings; or "Always run on my Mac" on a card; per person, default off). With it on, the command runs at once while the Mac is online and returns the output; offline it waits and runs as soon as the Mac connects. That covers every kind: plain commands, shell syntax and file writes (`file.write`). The same setting lets an agent's `use_place "my-mac"` move the task without the Move card (the Move card has "Always run on my Mac" too). Only the owner's own tasks, only their paired Mac; agents can never change the setting. Every run is in the log (⇧D: task, command, who or which setting approved it, exit code, time; never the output). A command on an `ask_user` card runs when the task's owner clicks "Run on Mac" ("Approve for later" while the Mac is away).
+- **Updating Taskdesk through the channel:** `./scripts/update-mac.sh`, `./scripts/install.sh` (and `pnpm restart`) restart the service that carries the channel. Run through it, they only leave a mark (`$TASKDESK_RESTART_MARK`, `~/.taskdesk/restart-after-run`); the Mac agent restarts the service once the server has the command's result (at the latest after 5 min), through a one-shot launchd job `dev.taskdesk.restart` (`scripts/restart-service.sh --detached`, log `~/.taskdesk/restart.log`), and the channel is back seconds later. Run from Taskdesk's terminal on the Mac, `install.sh` uses that job too. A Mac on an older checkout loses the result; the agent then hears that the command restarted the service, not that the Mac slept.
+- **Log:** every run goes into `mac-log.jsonl` (task, command, who approved, exit code, time, never the output); ⇧D shows the last ones. `secret: true` keeps the output out of the agent's result and the chat too.
+
+
+### Several people
+
+One server can serve a team. Each person signs in with their own Tailscale login, sees only their own tasks (admins see everyone's), and their agents run as their own Linux user `td-<id>`, with their own `~/.claude`, connectors, keys and repos.
+
+1. `sudo TASKDESK_MULTIPLAYER=1 ./scripts/install-server.sh`: installs the root wrapper `/usr/local/libexec/taskdesk-as` (from `deploy/taskdesk-as`; it starts each task as a transient systemd unit `td-task-*` of that person's user, with a sandbox, and the incognito boxes in `/var/lib/tdx`), its sudoers rule `/etc/sudoers.d/taskdesk-as` (the service may run only that wrapper as root), the lists `/etc/taskdesk/people.allow` (Linux users the wrapper may run as) and `people.sudo` (users whose tasks run without the sandbox), a `security` shim for scripts that expect the macOS Keychain command, and the service drop-in that lets the service read the people's homes.
+2. Per person: `sudo ./scripts/add-person.sh <id> --login <tailscale login> [--name N] [--admin] [--docker]` (`--dry-run` first shows everything). It makes the user (no password, no SSH key), installs Claude Code for it, adds it to `people.allow`, writes its entry in `people.json`, gives it a connector gateway port and starts its gateway (`taskdesk-gateway@td-<id>`). `--sudo` gives that person's agents root; leave it out unless you trust every agent they run. Run install-server.sh with `TASKDESK_MULTIPLAYER=1` again afterwards (and `limits.sh`, when you use it).
+3. The person opens `https://<machine>.<tailnet>.ts.net/`; the Tailscale login decides who they are. Their keys and connectors: `claude-kit export-to <machine> --user td-<id> --use-server` from their Mac, or the Connectors page (⇧L).
+
+`/srv/taskdesk/data/people.json` (owner `taskdesk`, 0640; add-person.sh keeps it, editing by hand works too, then restart):
+
+```json
+{
+  "people": [
+    {
+      "id": "alice",                        // lower case; the Linux user is td-alice
+      "name": "Alice",
+      "logins": ["alice@example.com"],      // Tailscale logins of this person
+      "linuxUser": "td-alice",
+      "admin": true,                        // may manage people, accounts and other people's tasks
+      "color": "#3b82f6",                   // optional
+      "git": { "name": "Alice", "email": "alice@example.com" },
+      "gateway": { "port": 7391 },          // the person's connector gateway (one port each)
+      "accountOrder": ["WORK"],             // Claude account labels in the order their tasks use them
+      "allowAgentWake": "notify"            // yes | notify | no: may other people's agents wake this person's tasks
+    }
+  ]
+}
+```
+
+Claude accounts on a shared server (`/etc/taskdesk/env`, next to `TASKDESK_ACCOUNT_<LABEL>_TOKEN`):
+- `TASKDESK_ACCOUNT_<LABEL>_OWNER=company` or `=<person id>`: whose account it is. Without it, the person whose id equals the label (`ALICE` → `alice`) owns it, else the first admin.
+- `TASKDESK_ACCOUNT_<LABEL>_SHARED=*` or `=<id>,<id>`: who else may use it. A `company` account is shared with everyone unless `_SHARED` says otherwise; a person's account is not shared unless `_SHARED` says so.
+
+### Optional server scripts
+
+All of them are optional, safe to run again, take `--dry-run` (shows every file and command, changes nothing) and leave out anything specific to one provider: you give the bucket, the VPN config or the proxy. Run them by hand, or let install-server.sh run them with a flag:
+
+| Flag for install-server.sh | Script | What it does |
+| --- | --- | --- |
+| `WITH_HARDEN=1` | `scripts/server/harden.sh` | Automatic security updates (never an automatic reboot), journald cap, sysctl and file limits, a swapfile, SSH with keys only and no root login (refuses when that would lock you out), ufw (inbound only over Tailscale, public SSH open with fail2ban until `--lockdown`). `--lockdown` closes public SSH once SSH over Tailscale works; `--undo-lockdown` opens it again. |
+| `WITH_LIMITS=1` | `scripts/server/limits.sh` | Memory ceilings so that one runaway agent cannot take the machine down: the service, all agents of several people (`taskdesk-agents.slice`), system Docker (`taskdesk-docker.slice`, plus safe `daemon.json` defaults: ports on 127.0.0.1, rotated logs) and each person's user slice. Values as sizes or shares of the RAM. |
+| `WITH_AUTO_REBOOT=1` | `scripts/server/auto-reboot.sh` | Reboots for updates only inside a window (`REBOOT_WINDOW`, 04:00–06:00), only when no task works and nobody is logged in. Settings `/etc/taskdesk/reboot.env`; `sudo taskdesk-reboot-if-needed --status`. |
+| `WITH_BACKUP=1` | `scripts/server/backup.sh` | Daily encrypted restic backup to any restic repository (below). |
+| `TASKDESK_MULTIPLAYER=1` | wrapper, sudoers, lists | Several people (above); `scripts/add-person.sh` per person. |
+| — | `scripts/server/browser-exit.sh` | VPN and proxy exits for the server browser (below). |
+
+`sudo /srv/taskdesk/app/scripts/doctor-server.sh` checks the parts that are installed (sockets, wrapper, people, hardening, limits, reboots, backups, exits) and skips the others.
+
+Not in these scripts (do it your own way if you want it): a regular malware/rootkit scan (e.g. a weekly `rkhunter`/`clamav` timer) and a weekly `docker system prune` per person; a remote desktop for the server.
+
+### Browser exits
+
+Where the server browser appears to be on the internet (the routing is in "Server browser" above). Each exit is a proxy on `127.0.0.1` used only by the server browser:
+
+- **VPN (WireGuard):** `sudo ./scripts/server/browser-exit.sh wireguard us 25344 ~/us.conf` runs a wg-quick config from any VPN provider as a SOCKS5 proxy with `wireproxy` (a pinned release, SHA-256 checked; unit `taskdesk-exit-wireproxy@us`). The config is copied to `/etc/taskdesk/exits/us.conf` (root 0600) and given to the unit as a systemd credential; delete your copy.
+- **Proxy with a login (residential or ISP proxy):** `sudo ./scripts/server/browser-exit.sh forward careful 25346` asks for `http://user:pass@host:port` (hidden) and runs a small forwarder that adds the login (`deploy/proxy-forward.mjs`, unit `taskdesk-exit-forward@careful`), so Chrome and Taskdesk only see `http://127.0.0.1:25346`.
+- `list` and `remove <name>` manage them. The script never edits `/etc/taskdesk/env`; it prints the lines to add, e.g. `TASKDESK_BROWSER_PROXY=socks5://127.0.0.1:25344` or `TASKDESK_BROWSER_EXITS=careful=http://127.0.0.1:25346`, then `sudo systemctl restart taskdesk`.
+
+### Backups and restore
+
+`sudo ./scripts/server/backup.sh` installs restic, `taskdesk-backup` and a daily timer, and writes `/etc/taskdesk/backup.env` (root 0600, all settings commented out) and a random password in `/etc/taskdesk/restic.pass`. The timer stays off until you set the repository:
+
+1. `sudoedit /etc/taskdesk/backup.env`: `RESTIC_REPOSITORY=s3:https://<endpoint>/<bucket>/taskdesk` (or `sftp:…`, a local path, anything restic takes) and the repository's keys (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` for S3). Use a bucket at another provider than the server, with a key for that bucket only.
+2. `sudo ./scripts/server/backup.sh` again: it runs `restic init` and turns the timer on (`BACKUP_TIME`, 03:15). Keep a copy of `restic.pass` outside the server: without it the backups cannot be read.
+3. Check: `sudo taskdesk-backup run`, `sudo taskdesk-backup snapshots`. doctor-server.sh warns when the last good backup is older than two days.
+
+It backs up `/srv/taskdesk/data`, `/etc/taskdesk` and `/home` (`BACKUP_PATHS`), without caches, `node_modules` and worktrees, and keeps `BACKUP_KEEP` (7 daily, 4 weekly, 6 monthly; pruned on Sundays). The backup holds every token and key of the server.
+
+Restore on a new server: `sudo ./scripts/install-server.sh` (and `TASKDESK_MULTIPLAYER=1` plus add-person.sh with the same ids, when it had several people), copy `backup.env` and `restic.pass` to `/etc/taskdesk/`, `sudo systemctl stop taskdesk`, `sudo taskdesk-backup restore latest /` (or `sudo taskdesk-backup restore latest / --include /srv/taskdesk/data` for one folder), then `sudo ./scripts/install-server.sh` again and `doctor-server.sh`.
+
+### More keys in /etc/taskdesk/env (optional)
+
+- **Cloud dictation:** `TASKDESK_SECRET_OPENAI_KEY=…` turns dictation and voice messages on without whisper.cpp (OpenAI `gpt-4o-transcribe`, clean-up with `gpt-4.1-mini`; `TASKDESK_STT_MODEL` and `TASKDESK_CLEANUP_MODEL` change them).
+- **iPhone push:** `sudo ./scripts/push-key.sh` asks for an APNs auth key (developer.apple.com › Certificates, Identifiers & Profiles › Keys › "+" › Apple Push Notifications service: Key ID, Team ID and the `.p8` file) and writes `TASKDESK_SECRET_APNS_KEY`, `TASKDESK_APNS_KEY_ID`, `TASKDESK_APNS_TEAM_ID`. `TASKDESK_APNS_TOPIC` is the app's bundle id when you build the app under your own.
+- **Protected connectors (Google):** `TASKDESK_VAULT_GOOGLE_CLIENT_ID=<id>.apps.googleusercontent.com`. In Google Cloud Console: a project, the APIs you need (Gmail, Drive, Calendar, Docs), the OAuth consent screen (your Workspace only, or External with your accounts as test users), then Credentials › Create OAuth client ID › **iOS** with the app's bundle id. An iOS client has no secret; its redirect is the reversed client id, which Taskdesk uses by itself.
+- **Protected connectors (Microsoft):** `TASKDESK_VAULT_MICROSOFT_CLIENT_ID=<application id>`. In the Entra admin center: App registrations › New registration, "Personal Microsoft accounts only", platform **Mobile and desktop applications** with the redirect `msauth.<bundle id>://auth` (the shipped app's by default; `TASKDESK_VAULT_MICROSOFT_REDIRECT` for your own), "Allow public client flows" on, delegated Graph permissions for mail, files and calendar.

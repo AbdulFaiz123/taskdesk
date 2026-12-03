@@ -1,0 +1,134 @@
+// The Mac app's connection to the Taskdesk service: retry timing, why it failed, and the page shown meanwhile.
+// Pure functions (no Electron), tested in connect.test.cjs.
+
+/** The address the offline page navigates to when the person clicks Retry; main.cjs catches it. */
+const RETRY_URL = 'taskdesk-retry://now';
+
+/** Wait before try number `attempt` (0 = first retry): 1 s, 2 s, 4 s … up to 15 s, with ±20 % jitter. */
+function backoff(attempt, random = Math.random) {
+  const base = Math.min(15_000, 1000 * 2 ** Math.max(0, attempt));
+  return Math.round(base * (0.8 + 0.4 * random()));
+}
+
+function isLocal(url) {
+  try {
+    const host = new URL(url).hostname;
+    return host === '127.0.0.1' || host === 'localhost' || host === '[::1]';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Why the service could not be reached, as one of:
+ * starting (the local service is not up yet), offline (no network and the service is on another machine),
+ * unreachable (network on, the server does not answer), error (the server answered with an error).
+ */
+function reasonOf({ url, online, status = null }) {
+  if (status) return { kind: 'error', status };
+  if (isLocal(url)) return { kind: 'starting' };
+  return { kind: online ? 'unreachable' : 'offline' };
+}
+
+const TEXT = {
+  connecting: { title: 'Connecting to Taskdesk…', body: '' },
+  starting: { title: 'Starting Taskdesk…', body: 'The Taskdesk service on this Mac is not up yet. This is normal right after you log in.' },
+  offline: { title: 'You are offline', body: 'Taskdesk connects again by itself when your network is back. Your tasks keep running on the server.' },
+  unreachable: {
+    title: 'Can’t reach the Taskdesk server',
+    body: 'Your network is on, but the server does not answer. Check that Tailscale (or your VPN) is connected. Your tasks keep running on the server.',
+  },
+  error: { title: 'The Taskdesk server has a problem', body: 'It answered with an error. It is probably restarting after an update.' },
+};
+
+function textOf(state) {
+  const t = TEXT[state.kind] || TEXT.unreachable;
+  return { title: t.title, body: state.kind === 'error' && state.status ? `${t.body} (HTTP ${state.status})` : t.body };
+}
+
+/** The page state the offline page renders: everything it shows, as plain JSON. */
+function pageState({ url, reason, nextAt = null, attempt = 0 }) {
+  const { title, body } = textOf(reason);
+  let host = url;
+  try {
+    host = new URL(url).host;
+  } catch {}
+  return {
+    kind: reason.kind,
+    title,
+    body,
+    host,
+    local: isLocal(url),
+    nextAt,
+    attempt,
+  };
+}
+
+/** The offline page as a data: URL. It updates itself through window.tdState(state) without a reload. */
+function offlinePage(state) {
+  const json = JSON.stringify(state).replace(/</g, '\\u003c');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Taskdesk</title><style>
+  :root { --bg:#fafaf8; --ink:#2b2724; --muted:#857d76; --line:#e7e3de; --accent:#d97757; --ok:#5b9a6b; --bad:#c2554a; --btn:#2b2724; --btnink:#fafaf8; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1d1b1a; --ink:#ece8e3; --muted:#9a928b; --line:#36322f; --btn:#ece8e3; --btnink:#1d1b1a; } }
+  * { box-sizing:border-box }
+  html,body { height:100%; margin:0 }
+  body { font:14px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif; background:var(--bg); color:var(--ink);
+    display:grid; place-items:center; -webkit-app-region:drag; user-select:none }
+  .card { width:min(420px,86vw); text-align:center; opacity:0; animation:in .35s ease-out .25s forwards }
+  @keyframes in { from { opacity:0; transform:translateY(6px) } to { opacity:1; transform:none } }
+  .orb { position:relative; width:84px; height:84px; margin:0 auto 22px; color:var(--accent) }
+  .orb .dot { position:absolute; inset:30px; border-radius:50%; background:currentColor; transition:background .3s }
+  .orb .ring { position:absolute; inset:30px; border-radius:50%; border:2px solid currentColor; opacity:0; animation:ring 2.4s cubic-bezier(.2,.6,.3,1) infinite }
+  .orb .ring:nth-child(2) { animation-delay:.8s } .orb .ring:nth-child(3) { animation-delay:1.6s }
+  @keyframes ring { 0% { inset:30px; opacity:.55 } 100% { inset:0; opacity:0 } }
+  .orb svg { position:absolute; inset:0; margin:auto; width:20px; height:20px; color:var(--bg) }
+  body[data-kind=offline] .orb, body[data-kind=unreachable] .orb { color:var(--muted) }
+  body[data-kind=error] .orb { color:var(--bad) }
+  body[data-kind=offline] .ring { animation-duration:3.6s }
+  h1 { font-size:17px; font-weight:600; margin:0 0 6px }
+  p { margin:0; color:var(--muted) }
+  .next { margin-top:18px; font-size:12.5px; color:var(--muted); min-height:19px; font-variant-numeric:tabular-nums }
+  .next .spin { display:inline-block; width:10px; height:10px; margin-right:6px; vertical-align:-1px; border:1.5px solid currentColor; border-right-color:transparent; border-radius:50%; animation:spin .8s linear infinite }
+  @keyframes spin { to { transform:rotate(360deg) } }
+  button { -webkit-app-region:no-drag; margin-top:14px; font:inherit; font-weight:550; padding:7px 18px; border-radius:8px; border:0; background:var(--btn); color:var(--btnink); cursor:pointer }
+  button:hover { opacity:.88 } button:active { transform:scale(.98) }
+  button kbd { font:11px ui-monospace,Menlo,monospace; opacity:.6; margin-left:8px }
+  .host { margin-top:22px; font:11.5px ui-monospace,Menlo,monospace; color:var(--muted); opacity:.8 }
+  details { -webkit-app-region:no-drag; margin-top:10px; font-size:12px; color:var(--muted) }
+  summary { cursor:pointer } code { font:11.5px ui-monospace,Menlo,monospace; user-select:text; display:block; margin-top:6px; padding:6px 8px; border:1px solid var(--line); border-radius:6px }
+  body[data-kind=connecting] button, body[data-kind=connecting] .host, body[data-kind=connecting] details { visibility:hidden }
+  @media (prefers-reduced-motion: reduce) { .ring, .spin { animation:none !important } }
+</style></head><body>
+<div class="card" role="status" aria-live="polite">
+  <div class="orb" aria-hidden="true"><div class="ring"></div><div class="ring"></div><div class="ring"></div><div class="dot"></div></div>
+  <h1 id="t"></h1><p id="b"></p>
+  <div class="next" id="n"></div>
+  <button id="r" type="button">Retry now<kbd>↵</kbd></button>
+  <div class="host" id="h"></div>
+  <details id="d" hidden><summary>Still stuck?</summary>Restart the service in Terminal:<code>launchctl kickstart -k gui/$(id -u)/dev.taskdesk.service</code></details>
+</div>
+<script>
+  let s = ${json}, retrying = false;
+  const $ = (id) => document.getElementById(id);
+  function retry() { if (retrying) return; retrying = true; render(); location.href = ${JSON.stringify(RETRY_URL)}; }
+  function render() {
+    document.body.dataset.kind = s.kind;
+    $('t').textContent = s.title; $('b').textContent = s.body; $('b').hidden = !s.body;
+    $('h').textContent = s.local ? '' : s.host;
+    $('d').hidden = !(s.local && s.attempt >= 4);
+    const left = s.nextAt ? Math.max(0, Math.ceil((s.nextAt - Date.now()) / 1000)) : 0;
+    $('n').innerHTML = retrying || s.kind === 'connecting' || !s.nextAt || left === 0
+      ? '<span class="spin"></span>Connecting…'
+      : 'Trying again in ' + left + ' s' + (s.attempt > 1 ? ' · attempt ' + s.attempt : '');
+  }
+  window.tdState = (next) => { s = next; retrying = false; render(); };
+  $('r').onclick = retry;
+  addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'r') retry(); });
+  addEventListener('online', retry);
+  setInterval(render, 250);
+  render();
+</script></body></html>`;
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+}
+
+module.exports = { RETRY_URL, backoff, isLocal, reasonOf, pageState, offlinePage };

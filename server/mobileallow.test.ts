@@ -1,0 +1,41 @@
+// The phone's allowlist (mobile.ts `allowed`): the limit row may switch the account and start a re-login, nothing
+// else of the accounts API (adding, sharing, order, deleting, tokens).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+const { allowed } = await import('./mobile.ts');
+const ok = (method: string, path: string) => allowed(method, path.split('/').filter(Boolean));
+
+test('the phone may switch the account and sign one in again', () => {
+  assert.equal(ok('GET', '/api/accounts'), true);
+  assert.equal(ok('POST', '/api/accounts/switch'), true);
+  assert.equal(ok('POST', '/api/accounts/acct-1/relogin'), true);
+});
+
+test('the rest of the accounts API stays off the phone', () => {
+  for (const [m, p] of [
+    ['GET', '/api/accounts/switch'],
+    ['GET', '/api/accounts/acct-1/relogin'],
+    ['POST', '/api/accounts'],
+    ['POST', '/api/accounts/login'],
+    ['POST', '/api/accounts/order'],
+    ['POST', '/api/accounts/add'],
+    ['POST', '/api/accounts/add/relogin'],
+    ['POST', '/api/accounts/add/x/code'],
+    ['POST', '/api/accounts/acct-1/check'],
+    ['POST', '/api/accounts/acct-1/sharing'],
+    ['POST', '/api/accounts/acct-1/delete'],
+    ['POST', '/api/accounts/acct-1/env-removed'],
+    ['POST', '/api/accounts/switch/x'],
+    ['POST', '/api/accounts/acct-1/relogin/x'],
+    ['POST', '/api/account'],
+  ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
+});
+
+test('the phone may set its own Working chip, no other setting', () => {
+  assert.equal(ok('POST', '/api/settings/lean'), false, 'Lean mode is gone: it is the only mode');
+  assert.equal(ok('POST', '/api/settings/working-chip'), true);
+  assert.equal(ok('GET', '/api/settings/working-chip'), false);
+  assert.equal(ok('POST', '/api/settings'), false);
+  assert.equal(ok('POST', '/api/settings/other'), false);
+});

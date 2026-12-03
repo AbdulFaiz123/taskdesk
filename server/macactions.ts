@@ -1,0 +1,86 @@
+// What server agents may run on the person's Mac (run_on_mac, macchannel.ts): shell commands and named actions.
+// Pure functions shared by the server (cards, the log) and the Mac (macagent.ts runs them).
+//
+// Named actions are the Mac-only parts of the kit (kit/): Keychain logins, the desktop app's account, the Chrome
+// profiles, the launchd jobs. The server sends the name and the arguments; the Mac builds the argv itself (no shell),
+// so an argument can never become a second command.
+
+export type MacAction = { name: string; args?: Record<string, string> };
+
+type ActionDef = {
+  /** One line for the card and the agents' tool description. */
+  about: string;
+  /** Argument names (all strings). Required unless they end with "?". */
+  args: string[];
+  /** The kit command line (argv after `claude-kit`), or null for actions the Mac does itself (file.read/file.write). */
+  argv: ((a: Record<string, string>) => string[]) | null;
+  /** Changes something on the Mac. */
+  writes: boolean;
+};
+
+export const ACTIONS: Record<string, ActionDef> = {
+  'account.list': { about: 'The saved Claude logins of the Mac (* = active).', args: [], argv: () => ['account', 'list'], writes: false },
+  'account.add': { about: 'Save the current login, then log in to another account in the browser and save it.', args: ['email?'], argv: (a) => ['account', 'add', ...(a.email ? ['--email', a.email] : [])], writes: true },
+  'account.rm': { about: 'Forget a saved login.', args: ['account'], argv: (a) => ['account', 'rm', a.account], writes: true },
+  'account.use': { about: 'Switch the terminal, the desktop app and Claude in Chrome to a saved account.', args: ['account'], argv: (a) => ['use', a.account], writes: true },
+  'desktop.use': { about: 'Switch the terminal and the desktop app (not Chrome) to a saved account.', args: ['account'], argv: (a) => ['use', a.account, '--no-chrome'], writes: true },
+  'chrome.use': { about: 'Switch only Claude in Chrome to a saved account.', args: ['account'], argv: (a) => ['chrome', 'use', a.account], writes: true },
+  'chrome.profiles': { about: 'Which Chrome profiles a switch touches (space-separated names, or "all").', args: ['profiles'], argv: (a) => ['chrome', 'profiles', ...a.profiles.split(/\s+/).filter(Boolean)], writes: true },
+  'jobs.setup': { about: "Install or update the kit's launchd jobs (claude-kit setup).", args: [], argv: () => ['setup'], writes: true },
+  'kit.doctor': { about: "Check the kit's setup on the Mac.", args: [], argv: () => ['doctor'], writes: false },
+  'file.read': { about: 'Read a text file on the Mac (at most 200 KB).', args: ['path'], argv: null, writes: false },
+  'file.write': { about: 'Write a text file on the Mac (creates folders). Asks first unless the person lets their Mac run without asking.', args: ['path', 'content'], argv: null, writes: true },
+};
+
+const ARG_MAX = 100_000;
+// An argument of a kit action: one value, no option of its own (no leading dash), no control characters.
+const ARG = /^[^\s\u0000-\u001f\u007f-][^\u0000-\u001f\u007f]*$/;
+
+/** The action with checked arguments, or an error message. */
+export function checkAction(input: unknown): { action: MacAction } | { error: string } {
+  if (!input || typeof input !== 'object') return { error: 'action must be { name, args }' };
+  const { name, args } = input as { name?: unknown; args?: unknown };
+  const def = typeof name === 'string' ? ACTIONS[name] : undefined;
+  if (!def || typeof name !== 'string') return { error: `Unknown action. Known: ${Object.keys(ACTIONS).join(', ')}` };
+  const given = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
+  const out: Record<string, string> = {};
+  const known = new Set(def.args.map((a) => a.replace(/\?$/, '')));
+  for (const k of Object.keys(given)) if (!known.has(k)) return { error: `${name}: unknown argument ${k}` };
+  for (const a of def.args) {
+    const key = a.replace(/\?$/, '');
+    const v = given[key];
+    if (v === undefined || v === '') {
+      if (a.endsWith('?')) continue;
+      return { error: `${name} needs ${key}` };
+    }
+    if (typeof v !== 'string' || v.length > ARG_MAX) return { error: `${name}: ${key} must be a string` };
+    // file.write's content is free text; everything else is one value on a command line or a path.
+    if (!(name === 'file.write' && key === 'content') && (!ARG.test(v) || v.length > 1000)) return { error: `${name}: invalid ${key}` };
+    out[key] = v;
+  }
+  return { action: { name, ...(Object.keys(out).length ? { args: out } : {}) } };
+}
+
+/** The argv after `claude-kit` for a kit action, or null (file actions, unknown names). */
+export function actionArgv(a: MacAction): string[] | null {
+  const def = ACTIONS[a.name];
+  return def?.argv ? def.argv(a.args ?? {}) : null;
+}
+
+/** How a card and the log show an action: the kit command line, or "read <path>" / "write <path> (n bytes)". */
+export function actionLabel(a: MacAction): string {
+  if (a.name === 'file.read') return `read ${a.args?.path ?? ''}`;
+  if (a.name === 'file.write') return `write ${a.args?.path ?? ''} (${Buffer.byteLength(a.args?.content ?? '')} bytes)`;
+  const argv = actionArgv(a);
+  return argv ? ['claude-kit', ...argv.map(quote)].join(' ') : a.name;
+}
+
+const quote = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+
+/** The text agents read about the actions (tool description). */
+export function actionsHelp(): string {
+  return Object.entries(ACTIONS)
+    .map(([n, d]) => `${n}${d.args.length ? ` {${d.args.join(', ')}}` : ''}: ${d.about}`)
+    .join('\n');
+}
+

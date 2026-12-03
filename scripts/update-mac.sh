@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Updates Taskdesk on this Mac, the way update-server.sh does on a server: the service runs its own copy of the repo
+# (~/.taskdesk/app, a clone on the trunk), never a checkout you work in. This script brings that copy to the newest
+# trunk of origin and runs its install.sh (the UI is rebuilt; the service restarts only when server code changed,
+# working tasks resume; the app is rebuilt only when electron/ changed).
+#
+#   ./scripts/update-mac.sh          from any Taskdesk checkout (the first run creates ~/.taskdesk/app and moves the
+#                                     service, the app, the skill and the kit links there)
+#   ~/.taskdesk/app/scripts/update-mac.sh --now
+#                                     update at once in a launchd job of its own (from an agent, Taskdesk's terminal,
+#                                     the app's Taskdesk › Update Now): the service restart cannot end it halfway
+#   ~/.taskdesk/app/scripts/update-mac.sh --auto
+#                                     what the launchd job dev.taskdesk.update runs every 5 minutes: quiet; a merge is
+#                                     live within minutes (the open app shows "New version ready" top right and loads
+#                                     it). An update that restarts the service waits up to 10 min for a moment without
+#                                     a running agent session, then restarts anyway (the sessions resume)
+#
+# Only merged code runs: the copy follows its update channel (scripts/update-channel.sh: stable = the newest release tag,
+# trunk = origin's trunk; the channel is in ~/.taskdesk/update-channel or TASKDESK_UPDATE_CHANNEL), refuses local changes
+# and never goes back to an older commit.
+# FORCE=1 installs again also when nothing changed. TASKDESK_APP_DIR moves the copy. To run a checkout of your own
+# instead (developing Taskdesk itself): TASKDESK_INSTALL_HERE=1 ./scripts/install.sh in that checkout.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+APP_DIR="${TASKDESK_APP_DIR:-$HOME/.taskdesk/app}"
+LABEL="dev.taskdesk.service"
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+AUTO=0
+[ "${1:-}" = --auto ] && AUTO=1
+if [ "${1:-}" = --now ]; then
+  # Update at once, in a one-shot launchd job of its own: run from inside the service (an agent, Taskdesk's terminal)
+  # or the app (Taskdesk › Update Now), the service's restart or the app's swap would end this script halfway.
+  NOW_LABEL="dev.taskdesk.update-now"
+  launchctl remove "$NOW_LABEL" 2>/dev/null || true
+  launchctl submit -l "$NOW_LABEL" -o "$HOME/.taskdesk/update.log" -e "$HOME/.taskdesk/update.log" -- /usr/bin/env -u XPC_SERVICE_NAME -u TASKDESK_TASK \
+    "PATH=$PATH" /bin/bash -c '"$0"; launchctl remove '"$NOW_LABEL" "$APP_DIR/scripts/update-mac.sh"
+  echo "Updating in the background (log ~/.taskdesk/update.log); the open app shows \"New version ready\"."
+  exit 0
+fi
+say() { echo "$(date '+%F %T') $*"; }
+# shellcheck source=scripts/update-channel.sh
+. "$HERE/scripts/update-channel.sh"
+CHANNEL_FILE="$HOME/.taskdesk/update-channel"
+[ "$(uname)" = Darwin ] || { echo "update-mac.sh is for macOS. On a server: sudo ./scripts/update-server.sh" >&2; exit 2; }
+
+FIRST=0
+EXISTING=0
+[ -d "$APP_DIR/.git" ] && EXISTING=1
+if [ ! -d "$APP_DIR/.git" ]; then
+  [ "$AUTO" = 1 ] && { say "no copy in $APP_DIR yet: run scripts/update-mac.sh once by hand"; exit 0; }
+  URL="${UPDATE_FROM:-$(git -C "$HERE" remote get-url origin 2>/dev/null || echo https://github.com/linedesk/taskdesk-oss.git)}"
+  echo "Creating Taskdesk's own copy in $APP_DIR (from $URL)"
+  mkdir -p "$(dirname "$APP_DIR")"
+  git clone --quiet "$URL" "$APP_DIR"
+  FIRST=1
+fi
+g() { git -C "$APP_DIR" "$@"; }
+
+if [ -n "$(g status --porcelain --untracked-files=no)" ]; then
+  say "$APP_DIR has local changes. It only runs merged code: work in your own checkout, then git -C \"$APP_DIR\" checkout -- . and run this again." >&2
+  exit 3
+fi
+CHANNEL="$(td_update_channel "$CHANNEL_FILE" "$EXISTING" "$APP_DIR")" || exit 2
+if ! GIT_TERMINAL_PROMPT=0 g fetch --quiet --tags origin; then
+  say "Could not fetch from origin ($(g remote get-url origin)). Check your GitHub login (gh auth status)." >&2
+  exit 1
+fi
+TRUNK="$(g symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##' || true)"
+TRUNK="${TRUNK:-master}"
+TRUNK_HEAD="$(g rev-parse "origin/$TRUNK")"
+BEFORE="$(g rev-parse HEAD)"
+# The commit to install: the trunk, or (stable) the newest release tag; a fresh clone without any release takes the trunk.
+STATUS=0
+TARGET="$(td_update_target g "$CHANNEL" "$([ "$FIRST" = 1 ] || echo "$BEFORE")" "$TRUNK_HEAD")" || STATUS=$?
+case "$STATUS" in
+  0) ;;
+  4) if [ "$FIRST" = 1 ]; then
+       echo "No release (vX.Y.Z tag) yet: installing the trunk for now; the next release is installed when it is newer."
+       TARGET="$TRUNK_HEAD trunk"
+     else
+       TARGET="$BEFORE the running commit (channel stable: no vX.Y.Z release yet)"
+     fi ;;
+  *) exit 3 ;;
+esac
+NEW="${TARGET%% *}"
+WHAT="${TARGET#* }"
+[ "$WHAT" = trunk ] && WHAT="origin/$TRUNK"
+SERVES_HERE=0
+grep -qF "<string>$APP_DIR/server/index.ts</string>" "$PLIST" 2>/dev/null && SERVES_HERE=1
+
+if [ "$BEFORE" = "$NEW" ] && [ "$SERVES_HERE" = 1 ] && [ "$FIRST" = 0 ] && [ "${FORCE:-0}" != 1 ]; then
+  [ "$AUTO" = 1 ] || echo "Already up to date ($(g rev-parse --short HEAD), channel $CHANNEL). FORCE=1 installs again anyway."
+  exit 0
+fi
+if [ "$FIRST" = 0 ] && [ "$BEFORE" != "$NEW" ] && ! g merge-base --is-ancestor "$BEFORE" "$NEW"; then
+  say "$WHAT ($(g rev-parse --short "$NEW")) is not newer than the running copy ($(g rev-parse --short "$BEFORE")): not going back." >&2
+  exit 3
+fi
+
+if [ "$AUTO" = 1 ] && [ "$SERVES_HERE" = 1 ]; then
+  # A restart of the service ends the agent sessions it runs (they resume, but lose the step they were in): an update
+  # with server changes waits for a moment without one, at most WAIT_MAX seconds since it first waited.
+  WAIT_FILE="$HOME/.taskdesk/update-waiting"
+  WAIT_MAX="${TASKDESK_UPDATE_WAIT:-600}"
+  if ! g diff --quiet "$BEFORE" "$NEW" -- server electron/server.cjs package.json pnpm-lock.yaml; then
+    SVC_PID="$(launchctl list 2>/dev/null | awk -v l="$LABEL" '$3 == l { print $1 }')"
+    if [ -n "$SVC_PID" ] && [ "$SVC_PID" != - ] && pgrep -a -P "$SVC_PID" -f '(^|/)claude ' >/dev/null 2>&1; then
+      SINCE="$(cat "$WAIT_FILE" 2>/dev/null || true)"
+      case "$SINCE" in '' | *[!0-9]*) SINCE="$(date +%s)"; printf '%s\n' "$SINCE" > "$WAIT_FILE" ;; esac
+      if [ $(( $(date +%s) - SINCE )) -lt "$WAIT_MAX" ]; then
+        say "update to $(g rev-parse --short "$NEW") waits: it restarts the service and an agent session is running"
+        exit 0
+      fi
+      say "update to $(g rev-parse --short "$NEW") waited $(( WAIT_MAX / 60 )) min: restarting now (the sessions resume)"
+    fi
+  fi
+  rm -f "$WAIT_FILE"
+fi
+
+g checkout --quiet --detach "$NEW"
+rm -f "$HOME/.taskdesk/install-here"   # back to the copy (a checkout run with TASKDESK_INSTALL_HERE=1 is left)
+say "Updating $(git -C "$APP_DIR" rev-parse --short "$BEFORE") → $(g rev-parse --short HEAD) ($WHAT, channel $CHANNEL)"
+TASKDESK_INSTALL_HERE=1 "$APP_DIR/scripts/install.sh"

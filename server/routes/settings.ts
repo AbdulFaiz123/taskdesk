@@ -1,0 +1,54 @@
+// The person's settings: name, the welcome tour, keep awake.
+import type { Router } from './router.ts';
+import { json, readBody, route } from './router.ts';
+import { getSettings, saveSettings } from '../settings.ts';
+import { awakeSettingChanged } from '../awake.ts';
+import { isAdmin } from '../authz.ts';
+import { ROUTE_MODES, type RouteMode } from '../modelroute.ts';
+
+export function register(router: Router) {
+  router.add(async (ctx, req, res, url) => {
+    const { parts, method } = route(req, url);
+    // The phone's switch for "Working as its own chip" (mobile.ts allows it): each person's own.
+    if (parts[1] === 'settings' && parts[2] === 'working-chip' && parts.length === 3 && method === 'POST') {
+      const body = await readBody(req);
+      if (typeof body.on !== 'boolean') return json(res, 400, { error: 'on must be true or false' });
+      return json(res, 200, { on: saveSettings({ workingChip: body.on }).workingChip });
+    }
+    if (parts[1] === 'settings') {
+      if (method === 'GET') return json(res, 200, getSettings());
+      if (method === 'POST') {
+        const body = await readBody(req);
+        // Multiplayer: name and keep awake stay the admin's. The end of the welcome tour is each person's own (their
+        // settings file, the request runs in their scope), so it does not come back on every load.
+        // The tour's end sends the name together with `onboarded`: the name is then ignored, so the end still counts.
+        // "Only my tasks" is each person's own too.
+        if (typeof body.onlyMine === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ onlyMine: body.onlyMine }));
+        // "Follow-ups in the same task" is each person's own too.
+        if (typeof body.sameTask === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ sameTask: body.sameTask }));
+        // "Bring the Mac app to the front" is each person's own too.
+        if (typeof body.bringToFront === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ bringToFront: body.bringToFront }));
+        // How Automatic picks (Economy / Balanced / Quality) is each person's own too.
+        if (typeof body.routeMode === 'string' && Object.keys(body).length === 1) {
+          if (!ROUTE_MODES.includes(body.routeMode as RouteMode)) return json(res, 400, { error: 'routeMode must be economy, balanced or quality' });
+          return json(res, 200, saveSettings({ routeMode: body.routeMode as RouteMode }));
+        }
+        if (typeof body.workingChip === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ workingChip: body.workingChip }));
+        if (!isAdmin(ctx)) {
+          if (typeof body.onboarded === 'boolean') return json(res, 200, saveSettings({ onboardedAt: body.onboarded ? Date.now() : null }));
+          if (Object.keys(body).length) return json(res, 403, { error: 'Only an admin can change the settings.' });
+          return json(res, 200, getSettings());
+        }
+        const patch: Partial<ReturnType<typeof getSettings>> = {};
+        if (typeof body.name === 'string') patch.name = body.name;
+        if (body.onboarded === true) patch.onboardedAt = Date.now();
+        if (body.onboarded === false) patch.onboardedAt = null;
+        if (typeof body.keepAwake === 'boolean') patch.keepAwake = body.keepAwake;
+        const saved = saveSettings(patch);
+        if (patch.keepAwake !== undefined) awakeSettingChanged();
+        return json(res, 200, saved);
+      }
+    }
+    return false;
+  });
+}

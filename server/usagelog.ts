@@ -1,0 +1,564 @@
+// Usage: where the Claude capacity goes. Every model call Taskdesk makes is one row in a daily ledger
+// (`<data>/usage/YYYY-MM-DD.jsonl`, UTC days): the turns of a task, scheduled workflow runs, subagents, the
+// orchestrator and Taskdesk's own small calls (router, summaries, titles). `scripts/usage-import.ts` fills earlier days
+// from the Claude Code transcripts (also sessions outside Taskdesk: kind "outside").
+// Cost is the list-price equivalent of the tokens (the accounts are subscriptions: it measures how fast the limits
+// fill, not money). Each task gets a category (coding, ops, …) from a small model on OpenRouter, cached in
+// `<data>/usage/categories.json`. GET /api/usage gives the summary (routes/usage.ts): admins see everyone, others
+// only their own tasks.
+import fs from 'node:fs';
+import path from 'node:path';
+import { DATA_DIR, getEvents, getTask, listTasks } from './store.ts';
+
+export type UsageKind = 'task' | 'workflow' | 'subagent' | 'orchestrator' | 'taskdesk' | 'outside';
+export const KINDS: UsageKind[] = ['task', 'workflow', 'subagent', 'orchestrator', 'taskdesk', 'outside'];
+export const KIND_LABEL: Record<UsageKind, string> = {
+  task: 'Task turns',
+  workflow: 'Workflow runs',
+  subagent: 'Subagents',
+  orchestrator: 'Orchestrator',
+  taskdesk: 'Router, summaries',
+  outside: 'Outside Taskdesk',
+};
+
+export type Category = 'coding' | 'ops' | 'research' | 'assistant' | 'watch' | 'other';
+export const CATEGORIES: Category[] = ['coding', 'ops', 'research', 'assistant', 'watch', 'other'];
+export const CATEGORY_LABEL: Record<Category | 'unsorted', string> = {
+  coding: 'Coding',
+  ops: 'Ops, DevOps',
+  research: 'Research, planning',
+  assistant: 'Personal assistant',
+  watch: 'Mail, Slack, PR watch',
+  other: 'Other',
+  unsorted: 'Not sorted yet',
+};
+
+/** One API response. `task` or `s` (a session outside Taskdesk) says what it belongs to. */
+export type UsageRow = {
+  t: number;
+  p?: string;
+  task?: string;
+  s?: string;
+  k: UsageKind;
+  m: string;
+  a?: string;
+  i: number;
+  o: number;
+  cr: number;
+  cw: number;
+  /** Of cw: written for 1 hour (priced higher). */
+  c1?: number;
+};
+
+export const usageDir = () => path.join(DATA_DIR, 'usage');
+const dayOf = (t: number) => new Date(t).toISOString().slice(0, 10);
+
+// ---- prices ($ per million tokens: input, output, cache read, cache write 5 min, cache write 1 h) ----
+
+const PRICES: [RegExp, [number, number, number, number, number]][] = [
+  [/fable-5-2|mythos-5-2/, [8, 40, 0.2, 10, 16]],
+  [/fable|mythos/, [10, 50, 1, 12.5, 20]],
+  [/opus-5-5/, [4, 20, 0.2, 5, 8]],
+  [/opus/, [5, 25, 0.5, 6.25, 10]],
+  [/sonnet-5-5/, [2, 10, 0.1, 2.5, 4]],
+  [/sonnet-5/, [2, 10, 0.2, 2.5, 4]],
+  [/sonnet/, [3, 15, 0.3, 3.75, 6]],
+  [/haiku-5-5/, [0.1, 0.5, 0.01, 0.125, 0.2]],
+  [/haiku/, [1, 5, 0.1, 1.25, 2]],
+];
+
+type Row = Pick<UsageRow, 'm' | 'i' | 'o' | 'cr' | 'cw' | 'c1'>;
+
+/** The prices of a row's model, or null for a model of another provider (it does not fill the Claude limits). */
+function prices(m: string): [number, number, number, number, number] | null {
+  const p = PRICES.find(([re]) => re.test(m))?.[1];
+  return p && /claude|^(opus|sonnet|haiku)/.test(m) ? p : null;
+}
+
+/** List-price $ of one row; 0 for models of other providers (they do not fill the Claude limits). */
+export function costOf(r: Row): number {
+  const p = prices(r.m);
+  if (!p) return 0;
+  const c1 = Math.min(r.c1 ?? 0, r.cw);
+  return (r.i * p[0] + r.o * p[1] + r.cr * p[2] + (r.cw - c1) * p[3] + c1 * p[4]) / 1e6;
+}
+
+/**
+ * The same $ of one row, split by what the call paid for: new input, the answer, reading the prompt cache and
+ * writing it. The four add up to `costOf`; the parts show what makes the limits fill (a big context is mostly cache
+ * reads and writes).
+ */
+export function costPartsOf(r: Row): { input: number; output: number; cacheRead: number; cacheWrite: number } {
+  const p = prices(r.m);
+  if (!p) return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  const c1 = Math.min(r.c1 ?? 0, r.cw);
+  return {
+    input: (r.i * p[0]) / 1e6,
+    output: (r.o * p[1]) / 1e6,
+    cacheRead: (r.cr * p[2]) / 1e6,
+    cacheWrite: ((r.cw - c1) * p[3] + c1 * p[4]) / 1e6,
+  };
+}
+
+/** 00:00–07:00 local: scheduled runs and long agents fill the limits while nobody watches. */
+export const isNight = (t: number) => new Date(t).getHours() < 7;
+
+export function family(m: string): string {
+  if (!/claude|^(opus|sonnet|haiku)/.test(m)) return 'Other';
+  for (const f of ['fable', 'opus', 'sonnet', 'haiku']) if (m.includes(f)) return f[0].toUpperCase() + f.slice(1);
+  return 'Other';
+}
+
+// ---- recording ----
+
+type Pending = { row: UsageRow; seen: number };
+const pending = new Map<string, Pending>();
+let timer: NodeJS.Timeout | null = null;
+
+export type UsageCtx = { task?: string; person?: string; kind: UsageKind; account?: string | null };
+
+type AnyMsg = { type?: string; parent_tool_use_id?: string | null; message?: { id?: string; model?: string; usage?: Record<string, unknown> } };
+
+/**
+ * Notes the usage of one SDK message (only assistant messages carry it). One response comes as several messages
+ * (one per content block) with the same id: the row with the most output counts, written once the id is quiet.
+ * A subagent's message (parent_tool_use_id) counts as kind "subagent".
+ */
+export function observeUsage(ctx: UsageCtx, m: unknown): void {
+  const msg = m as AnyMsg;
+  if (msg?.type !== 'assistant' || !msg.message?.usage) return;
+  const model = msg.message.model ?? '';
+  if (!model || model === '<synthetic>') return;
+  const u = msg.message.usage as { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number; cache_creation?: { ephemeral_1h_input_tokens?: number } };
+  const row: UsageRow = {
+    t: Date.now(),
+    ...(ctx.person ? { p: ctx.person } : {}),
+    ...(ctx.task ? { task: ctx.task } : {}),
+    k: msg.parent_tool_use_id ? 'subagent' : ctx.kind,
+    m: model,
+    ...(ctx.account ? { a: ctx.account } : {}),
+    i: u.input_tokens ?? 0,
+    o: u.output_tokens ?? 0,
+    cr: u.cache_read_input_tokens ?? 0,
+    cw: u.cache_creation_input_tokens ?? 0,
+    ...(u.cache_creation?.ephemeral_1h_input_tokens ? { c1: u.cache_creation.ephemeral_1h_input_tokens } : {}),
+  };
+  const key = msg.message.id ?? `${ctx.task ?? ''}:${row.t}:${Math.random()}`;
+  const old = pending.get(key);
+  if (old && old.row.o > row.o) old.seen = Date.now();
+  else pending.set(key, { row: old ? { ...row, t: old.row.t } : row, seen: Date.now() });
+  timer ??= setInterval(() => flushUsage(false), 10_000);
+  timer.unref?.();
+}
+
+/** Writes the rows whose id was quiet for 20 s (all of them with `all`, e.g. when the service stops). */
+export function flushUsage(all = true): void {
+  const now = Date.now();
+  const out = new Map<string, string[]>();
+  for (const [k, p] of pending) {
+    if (!all && now - p.seen < 20_000) continue;
+    pending.delete(k);
+    const day = dayOf(p.row.t);
+    out.set(day, [...(out.get(day) ?? []), JSON.stringify(p.row)]);
+  }
+  if (!out.size) return;
+  try {
+    fs.mkdirSync(usageDir(), { recursive: true });
+    for (const [day, lines] of out) fs.appendFileSync(path.join(usageDir(), `${day}.jsonl`), lines.join('\n') + '\n');
+  } catch (e) {
+    console.warn(`taskdesk: usage ledger: ${(e as Error).message}`);
+  }
+}
+
+// ---- reading ----
+
+const fileCache = new Map<string, { mtime: number; size: number; rows: UsageRow[] }>();
+
+export function parseRows(text: string): UsageRow[] {
+  const rows: UsageRow[] = [];
+  for (const line of text.split('\n')) {
+    if (!line) continue;
+    try {
+      const r = JSON.parse(line) as UsageRow;
+      if (typeof r.t === 'number' && typeof r.m === 'string') rows.push(r);
+    } catch {
+      /* a torn last line */
+    }
+  }
+  return rows;
+}
+
+/** The rows from `from` (ms) to now. */
+export function loadRows(from: number, to = Date.now()): UsageRow[] {
+  flushUsage(true);
+  const rows: UsageRow[] = [];
+  for (let d = Date.parse(dayOf(from)); d <= to; d += 86_400_000) {
+    const file = path.join(usageDir(), `${dayOf(d)}.jsonl`);
+    let st: fs.Stats;
+    try {
+      st = fs.statSync(file);
+    } catch {
+      continue;
+    }
+    let c = fileCache.get(file);
+    if (!c || c.mtime !== st.mtimeMs || c.size !== st.size) {
+      c = { mtime: st.mtimeMs, size: st.size, rows: parseRows(fs.readFileSync(file, 'utf8')) };
+      fileCache.set(file, c);
+    }
+    for (const r of c.rows) if (r.t >= from && r.t <= to) rows.push(r);
+  }
+  return rows;
+}
+
+// ---- categories ----
+
+type CatEntry = { c: Category; title?: string; at: number };
+let cats: Record<string, CatEntry> | null = null;
+let catMtime = 0;
+const catFile = () => path.join(usageDir(), 'categories.json');
+
+/** The cached categories; read again when the file changed on disk (the import script seeds it). */
+export function categories(): Record<string, CatEntry> {
+  let m = 0;
+  try {
+    m = fs.statSync(catFile()).mtimeMs;
+  } catch {
+    /* no file yet */
+  }
+  if (cats && m === catMtime) return cats;
+  try {
+    cats = JSON.parse(fs.readFileSync(catFile(), 'utf8')) as Record<string, CatEntry>;
+  } catch {
+    cats = cats ?? {};
+  }
+  catMtime = m;
+  return cats;
+}
+
+export function saveCategories(add: Record<string, CatEntry>): void {
+  cats = { ...categories(), ...add };
+  fs.mkdirSync(usageDir(), { recursive: true });
+  const tmp = `${catFile()}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(cats));
+  fs.renameSync(tmp, catFile());
+  catMtime = fs.statSync(catFile()).mtimeMs;
+}
+
+export const CLASSIFIER_MODEL = process.env.TASKDESK_USAGE_CLASSIFIER || 'typesafe/jev-router';
+
+export const classifyPrompt = (items: { id: string; title: string; folder: string; first: string }[]) =>
+  `Sort each work item of an AI agent into one category.
+Categories:
+- coding: building or fixing software, pull requests, UI, tests, app releases
+- ops: servers, deploys, infrastructure, security, accounts and tool setup, DNS, CI
+- research: research, analysis, comparisons, planning, strategy, writing docs or texts
+- assistant: personal assistant work: travel, shopping, calendar, email drafts, personal admin, a WhatsApp chat
+- watch: recurring watches and monitoring: inbox, mail, Slack, PR or review watch, scheduled checks
+- other: none of these
+Answer only with JSON: {"<id>": "<category>", ...}
+
+Items:
+${items.map((x) => JSON.stringify(x)).join('\n')}`;
+
+/** Reads the model's JSON answer: only known ids and categories count. */
+export function parseCategories(text: string, ids: string[]): Record<string, Category> {
+  const m = text.match(/\{[\s\S]*\}/);
+  if (!m) return {};
+  let o: Record<string, unknown>;
+  try {
+    o = JSON.parse(m[0]) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+  const out: Record<string, Category> = {};
+  for (const id of ids) {
+    const c = String(o[id] ?? '').toLowerCase().trim() as Category;
+    if (CATEGORIES.includes(c)) out[id] = c;
+  }
+  return out;
+}
+
+/** What the classifier sees of a task: title, folder and the first message (short). */
+function itemOf(taskId: string): { id: string; title: string; folder: string; first: string } | null {
+  const t = getTask(taskId);
+  if (!t) return null;
+  const first = getEvents(taskId).find((e) => e.kind === 'user');
+  const text = first && 'text' in first ? String(first.text) : '';
+  return { id: taskId, title: t.title, folder: t.cwd.replace(/^\/home\/[^/]+\//, '~/'), first: text.replace(/\s+/g, ' ').slice(0, 400) };
+}
+
+let classifying: Promise<void> | null = null;
+/** Tasks the model left out of its answer: after 3 misses they count as "other". */
+const misses = new Map<string, number>();
+
+/** One request for a batch: the categories the model gave (the router model sometimes answers empty: try twice). */
+async function classifyBatch(items: { id: string; title: string; folder: string; first: string }[], key: string, fetchImpl: typeof fetch): Promise<Record<string, Category>> {
+  let got: Record<string, Category> = {};
+  for (let attempt = 0; attempt < 2 && Object.keys(got).length < items.length; attempt++) {
+    const res = await fetchImpl('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', 'x-title': 'Taskdesk' },
+      body: JSON.stringify({ model: CLASSIFIER_MODEL, reasoning: { effort: 'low' }, max_tokens: 4000, messages: [{ role: 'user', content: classifyPrompt(items) }] }),
+      signal: AbortSignal.timeout(90_000),
+    });
+    if (!res.ok) throw new Error(`OpenRouter ${res.status}`);
+    const body = (await res.json()) as { choices?: { message?: { content?: string | null } }[] };
+    got = { ...parseCategories(body.choices?.[0]?.message?.content ?? '', items.map((x) => x.id)), ...got };
+  }
+  return got;
+}
+
+/** Sorts the tasks without a category (at most 100 per call, 20 per request), in the background. A task the model
+ *  leaves out stays unsorted and is asked again next time; after 3 misses it counts as "other". */
+export function classifyMissing(taskIds: string[], key: string | null, fetchImpl: typeof fetch = fetch): Promise<void> {
+  if (classifying || !key) return classifying ?? Promise.resolve();
+  const have = categories();
+  const todo = taskIds.filter((id) => !have[id] && getTask(id)).slice(0, 100);
+  if (!todo.length) return Promise.resolve();
+  classifying = (async () => {
+    for (let i = 0; i < todo.length; i += 20) {
+      const items = todo.slice(i, i + 20).flatMap((id) => itemOf(id) ?? []);
+      try {
+        const got = await classifyBatch(items, key, fetchImpl);
+        const add: Record<string, CatEntry> = {};
+        for (const it of items) {
+          const n = got[it.id] ? 0 : (misses.get(it.id) ?? 0) + 1;
+          misses.set(it.id, n);
+          if (got[it.id] || n >= 3) add[it.id] = { c: got[it.id] ?? 'other', title: it.title, at: Date.now() };
+        }
+        if (Object.keys(add).length) saveCategories(add);
+      } catch (e) {
+        console.warn(`taskdesk: usage categories: ${(e as Error).message}`);
+        break;
+      }
+    }
+  })().finally(() => {
+    classifying = null;
+  });
+  return classifying;
+}
+
+export const isClassifying = () => !!classifying;
+
+// ---- summary ----
+
+/** PR #474 and #473 (cheaper sessions, model router) went live here: the before/after line compares around it. */
+export const CHANGE_AT = Date.parse('2026-12-03T17:15:00Z');
+
+type Agg = { cost: number; calls: number; i: number; o: number; cr: number; cw: number };
+const blank = (): Agg => ({ cost: 0, calls: 0, i: 0, o: 0, cr: 0, cw: 0 });
+function add(a: Agg, r: UsageRow, c: number) {
+  a.cost += c;
+  a.calls += 1;
+  a.i += r.i;
+  a.o += r.o;
+  a.cr += r.cr;
+  a.cw += r.cw;
+}
+
+export type Share = { id: string; label: string; cost: number; share: number; calls: number };
+export type TopItem = {
+  id: string;
+  title: string;
+  person?: string;
+  category: Category | 'unsorted';
+  cost: number;
+  calls: number;
+  kinds: Partial<Record<UsageKind, number>>;
+  model: string;
+  avgContext: number;
+  cacheHit: number;
+  why: string;
+};
+export type UsageSummary = {
+  from: number;
+  to: number;
+  days: number;
+  total: { cost: number; calls: number; tokens: number };
+  people: Share[];
+  kinds: Share[];
+  categories: Share[];
+  models: Share[];
+  daily: { day: string; cost: number; byPerson: Record<string, number> }[];
+  top: TopItem[];
+  stats: {
+    cacheHit: number;
+    over400k: number;
+    over400kCalls: number;
+    opusShare: number;
+    avgContext: number;
+    contexts: { label: string; calls: number; cost: number; perCall: number }[];
+    /** The list price split by what the calls paid for ($; the four add up to the total cost). */
+    parts: { input: number; output: number; cacheRead: number; cacheWrite: number };
+    /** Share of the cost that fell between 00:00 and 07:00 local. */
+    night: number;
+  };
+  change: { at: number; beforePerDay: number; afterPerDay: number; afterHours: number } | null;
+  unsorted: number;
+  classifying: boolean;
+};
+
+const CTX = [
+  [50e3, '<50k'],
+  [100e3, '50–100k'],
+  [200e3, '100–200k'],
+  [400e3, '200–400k'],
+  [700e3, '400–700k'],
+  [Infinity, '700k+'],
+] as const;
+const ctxOf = (r: UsageRow) => r.i + r.cr + r.cw;
+
+function shares(m: Map<string, Agg>, total: number, label: (id: string) => string): Share[] {
+  return [...m.entries()]
+    .map(([id, a]) => ({ id, label: label(id), cost: a.cost, share: total ? a.cost / total : 0, calls: a.calls }))
+    .sort((a, b) => b.cost - a.cost);
+}
+
+/** Why an item was expensive, in a few words: its cost drivers (the numbers themselves show next to it). */
+export function whyExpensive(a: Agg & { opus: number; kinds?: Partial<Record<UsageKind, number>> }): string {
+  const inTok = a.i + a.cr + a.cw;
+  const avg = a.calls ? inTok / a.calls : 0;
+  const share = (k: UsageKind) => (a.cost ? (a.kinds?.[k] ?? 0) / a.cost : 0);
+  const parts: string[] = [];
+  if (avg >= 300e3) parts.push('big context');
+  if (a.calls >= 500) parts.push('many calls');
+  if (share('workflow') > 0.5) parts.push('mostly workflow runs');
+  if (share('subagent') > 0.4) parts.push('many subagents');
+  if (a.cost && (a.cw * 5e-6) / a.cost > 0.3) parts.push('many cache writes');
+  if (a.cost && a.opus / a.cost > 0.9) parts.push('Opus/Fable');
+  return parts.length ? parts.join(', ') : 'long work';
+}
+
+/**
+ * The summary of `rows` (already the rows the person may see). `names`: person id → name; `title`: the title of a
+ * task or outside session id.
+ */
+export function summarize(rows: UsageRow[], o: { from: number; to: number; names?: (id: string) => string; title?: (id: string) => string | undefined; category?: (id: string) => Category | undefined; now?: number }): UsageSummary {
+  const total = blank();
+  const people = new Map<string, Agg>();
+  const kinds = new Map<string, Agg>();
+  const cats = new Map<string, Agg>();
+  const models = new Map<string, Agg>();
+  const ctx = new Map<string, Agg>();
+  const daily = new Map<string, { cost: number; byPerson: Record<string, number> }>();
+  const items = new Map<string, Agg & { opus: number; maxCtx: number; person?: string; kinds: Partial<Record<UsageKind, number>>; models: Map<string, number> }>();
+  const catOf = (id: string): Category | 'unsorted' => o.category?.(id) ?? (id.startsWith('k:') ? 'other' : 'unsorted');
+  let opus = 0;
+  let unsorted = 0;
+  let before = 0;
+  let after = 0;
+  const parts = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  let night = 0;
+  for (const r of rows) {
+    const c = costOf(r);
+    const cp = costPartsOf(r);
+    parts.input += cp.input;
+    parts.output += cp.output;
+    parts.cacheRead += cp.cacheRead;
+    parts.cacheWrite += cp.cacheWrite;
+    if (isNight(r.t)) night += c;
+    add(total, r, c);
+    const get = (m: Map<string, Agg>, k: string) => m.get(k) ?? (m.set(k, blank()), m.get(k)!);
+    add(get(people, r.p ?? 'unknown'), r, c);
+    add(get(kinds, r.k), r, c);
+    const fam = family(r.m);
+    add(get(models, fam), r, c);
+    if (fam === 'Opus' || fam === 'Fable') opus += c;
+    const id = r.task ?? (r.s ? `s:${r.s}` : `k:${r.k}`);
+    const cat = catOf(id);
+    if (cat === 'unsorted') unsorted += c;
+    add(get(cats, cat), r, c);
+    if (r.k !== 'orchestrator' && r.k !== 'taskdesk') add(get(ctx, CTX.find(([lim]) => ctxOf(r) < lim)![1]), r, c);
+    const d = dayOf(r.t);
+    const dd = daily.get(d) ?? (daily.set(d, { cost: 0, byPerson: {} }), daily.get(d)!);
+    dd.cost += c;
+    dd.byPerson[r.p ?? 'unknown'] = (dd.byPerson[r.p ?? 'unknown'] ?? 0) + c;
+    const it = items.get(id) ?? (items.set(id, { ...blank(), opus: 0, maxCtx: 0, person: r.p, kinds: {}, models: new Map() }), items.get(id)!);
+    add(it, r, c);
+    if (fam === 'Opus' || fam === 'Fable') it.opus += c;
+    it.maxCtx = Math.max(it.maxCtx, ctxOf(r));
+    it.kinds[r.k] = (it.kinds[r.k] ?? 0) + c;
+    it.models.set(r.m, (it.models.get(r.m) ?? 0) + c);
+    if (r.t < CHANGE_AT) before += c;
+    else after += c;
+  }
+  const inTok = total.i + total.cr + total.cw;
+  const ctxRows = [...ctx.values()].reduce((s, a) => s + a.cost, 0);
+  const over = ['400–700k', '700k+'].reduce((s, k) => s + (ctx.get(k)?.cost ?? 0), 0);
+  const overCalls = ['400–700k', '700k+'].reduce((s, k) => s + (ctx.get(k)?.calls ?? 0), 0);
+  const ctxCalls = [...ctx.values()].reduce((s, a) => s + a.calls, 0);
+  const ctxIn = [...ctx.values()].reduce((s, a) => s + a.i + a.cr + a.cw, 0);
+  const now = o.now ?? Date.now();
+  const beforeDays = Math.max(0, (Math.min(CHANGE_AT, o.to) - o.from) / 86_400_000);
+  const afterHours = Math.max(0, (Math.min(now, o.to) - Math.max(CHANGE_AT, o.from)) / 3_600_000);
+  const names = o.names ?? ((id: string) => id);
+  return {
+    from: o.from,
+    to: o.to,
+    days: Math.round((o.to - o.from) / 86_400_000),
+    total: { cost: total.cost, calls: total.calls, tokens: inTok + total.o },
+    people: shares(people, total.cost, names),
+    kinds: shares(kinds, total.cost, (k) => KIND_LABEL[k as UsageKind] ?? k),
+    categories: shares(cats, total.cost, (k) => CATEGORY_LABEL[k as Category] ?? k),
+    models: shares(models, total.cost, (k) => k),
+    daily: [...daily.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, v]) => ({ day, ...v })),
+    top: [...items.entries()]
+      .sort(([, a], [, b]) => b.cost - a.cost)
+      .slice(0, 12)
+      .map(([id, a]) => ({
+        id,
+        title: o.title?.(id) ?? (id.startsWith('k:') ? `Without a task (${KIND_LABEL[id.slice(2) as UsageKind] ?? id.slice(2)})` : id),
+        person: a.person,
+        category: catOf(id),
+        cost: a.cost,
+        calls: a.calls,
+        kinds: a.kinds,
+        model: [...a.models.entries()].sort(([, x], [, y]) => y - x)[0]?.[0] ?? '',
+        avgContext: a.calls ? (a.i + a.cr + a.cw) / a.calls : 0,
+        cacheHit: a.i + a.cr + a.cw ? a.cr / (a.i + a.cr + a.cw) : 0,
+        why: whyExpensive(a),
+      })),
+    stats: {
+      cacheHit: inTok ? total.cr / inTok : 0,
+      over400k: ctxRows ? over / ctxRows : 0,
+      over400kCalls: ctxCalls ? overCalls / ctxCalls : 0,
+      opusShare: total.cost ? opus / total.cost : 0,
+      avgContext: ctxCalls ? ctxIn / ctxCalls : 0,
+      contexts: CTX.map(([, label]) => {
+        const a = ctx.get(label) ?? blank();
+        return { label, calls: a.calls, cost: a.cost, perCall: a.calls ? a.cost / a.calls : 0 };
+      }),
+      parts,
+      night: total.cost ? night / total.cost : 0,
+    },
+    change: CHANGE_AT > o.from && CHANGE_AT < now ? { at: CHANGE_AT, beforePerDay: beforeDays ? before / beforeDays : 0, afterPerDay: afterHours ? (after / afterHours) * 24 : 0, afterHours } : null,
+    unsorted,
+    classifying: isClassifying(),
+  };
+}
+
+/** Titles of tasks and of the outside sessions the import named. */
+export function titleOf(id: string): string | undefined {
+  if (!id.startsWith('s:') && !id.startsWith('k:')) {
+    const t = getTask(id);
+    if (t) return t.title;
+  }
+  return categories()[id]?.title ?? (id.startsWith('s:') ? 'Claude Code session outside Taskdesk' : undefined);
+}
+
+export const categoryOf = (id: string): Category | undefined => categories()[id]?.c;
+
+/** The category the summary shows for an id. Ids no classifier will ever sort count as "other": rows of a deleted
+ *  task, and sessions outside Taskdesk. An existing task without a category stays "unsorted" (the classifier's job). */
+export const categoryFor = (id: string): Category | undefined =>
+  categoryOf(id) ?? (id.startsWith('k:') || id.startsWith('s:') || !getTask(id) ? 'other' : undefined);
+
+/** Ids of tasks in `rows` without a category yet, most expensive first. */
+export function unsortedTasks(rows: UsageRow[]): string[] {
+  const cost = new Map<string, number>();
+  const have = categories();
+  for (const r of rows) if (r.task && !have[r.task]) cost.set(r.task, (cost.get(r.task) ?? 0) + costOf(r));
+  return [...cost.entries()].sort(([, a], [, b]) => b - a).map(([id]) => id);
+}
+
+export const allTaskIds = () => listTasks().map((t) => t.id);

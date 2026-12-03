@@ -1,0 +1,12 @@
+# Daily restic backup of the Taskdesk server (settings: /etc/taskdesk/backup.env). Installed by scripts/server/backup.sh.
+[Unit]
+Description=Taskdesk backup (restic)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/taskdesk-backup run
+Nice=10
+IOSchedulingClass=idle
+CPUSchedulingPolicy=batch

@@ -1,0 +1,70 @@
+# Security model
+
+What Taskdesk protects, what it does not, and what leaves your machine. To report a problem, see [SECURITY.md](../SECURITY.md).
+
+## The one rule first: agents can do what you can do
+
+Agents run Claude Code (or Codex) in **bypass-permissions mode**. An agent reads and changes files and runs commands as the Unix user it runs as, without asking. Taskdesk does not sandbox normal tasks. Give Taskdesk only a machine, accounts and keys that you trust an agent with. A prompt injection (a web page, an email, a file that tells the agent to do something) can make an agent act against you; Taskdesk limits where secrets go, but it cannot stop an agent from misusing what it can reach.
+
+Everything below is the boundary around the agents: who can reach Taskdesk, and which secrets an agent can and cannot see.
+
+## Three ways to run it
+
+| Setup | Who the agents run as | Who can reach the UI and API |
+| --- | --- | --- |
+| **Single-user Mac** (path A) | your own macOS user | only this Mac: `127.0.0.1:5270`, `Host` check and an `x-taskdesk` header, so web pages cannot call it |
+| **Single-user server** (path B, one person) | the service's Unix user `taskdesk`; all agents share it, its files and its keys | only your tailnet, through `tailscale serve` on a unix socket |
+| **Multiplayer server** (`people.json`) | one Linux user per person (`td-<person>`), started through the root wrapper `taskdesk-as`; a person's agents cannot read another person's home | only the tailnet; each request acts as the Tailscale login that `tailscale serve` names |
+
+More about each:
+
+- **Tailscale only.** A server never listens on a public address. The web UI and the API go through `tailscale serve`; a request that starts on the server itself (no forwarded Tailscale login, or one of the server's own addresses) acts as nobody and gets 403, so a local process cannot act as a person. Agents reach Taskdesk only through their own task's MCP endpoint on `127.0.0.1` with a token per task. Do not use Tailscale Funnel for Taskdesk.
+- **Incognito tasks** (multiplayer server) run in a box of their own: an empty home, their own uid, no `/home`, `/opt`, `/var`, `/run`, `/usr/local`, no localhost and no tailnet, no connectors, no Taskdesk tools, no memory or CLAUDE.md. Deleting the task deletes the box.
+- **The iPhone listener** binds to the Tailscale address only, needs a bearer token and allows a fixed list of calls (no terminals, commands, accounts or settings).
+- **A single-user server is not a multi-user boundary.** All agents there share one Unix user. Use the multiplayer setup when more than one person uses the server.
+
+## Keys and tokens
+
+- On a Mac, keys stay in the macOS Keychain; on a server in `/etc/taskdesk/env` (root only) or the per-person token store (readable by the service only). Taskdesk stores only their names and never puts a key into a session's environment, a task event or an API response.
+- Provider keys reach Claude Code through an `apiKeyHelper`, not through the environment.
+- Connector keys and logins (on a server) live in the person's connector gateway (`taskdesk-gateway@<user>`), which runs the connectors; sessions talk to the gateway, not to the keys.
+
+## The Mac guard
+
+When a server can run commands on your Mac (`run_on_mac`, Mac as a place), the Mac guard makes the Mac refuse every job of the server unless you approved it: with Face ID on your paired iPhone (a grant signed by the iPhone's Secure Enclave key) or with Touch ID on the Mac. Grants are limited in time (at most 24 h) and checked by the Mac with its own clock. Turning the guard off, ending a grant and unpairing are signed too, so a taken-over server cannot create, extend or switch off the guard. Details: [CLAUDE.md](../CLAUDE.md), "Mac guard".
+
+## Website logins and payment cards (1Password)
+
+Agents never see passwords, one-time codes or card numbers. Taskdesk types them into the page itself (`login_fill`, `login_otp`, `card_fill`), only on the item's own site, and checks the page's address again just before it types.
+
+- **Free vaults:** a 1Password service-account token that only the service can read. Fills from these vaults need no approval.
+- **On-request vaults:** the token is sealed to the Secure Enclave key of your iPhone (or your Mac). The server cannot open it. Each use needs your Face ID or Touch ID for that task and site; the opened items stay in memory only, for at most 2 hours.
+- **Cards:** always on request, one approval for one fill.
+- **SMS codes:** forwarded from your iPhone only after a Face ID approval, kept 5 minutes, filled once.
+
+The full threat model is in [logins.md](logins.md).
+
+## Protected connectors
+
+A protected connector (Google, Microsoft) keeps its sign-in only in your iPhone's Keychain. Every task that wants to use it needs your Face ID approval (read only, or with writing). The approval mints a short-lived access token that stays in the service's memory and is gone at the end of the approval or on a restart. Every call is logged on the phone.
+
+## Sensitive sites
+
+The server browser forgets its cookies and storage for production dashboards (Cloudflare, Stripe, cloud providers, Tailscale, admin consoles; the list is in `<data>/browser/sensitive-sites.json`) at the end of each agent turn and after 30 minutes without a tab on the site. A sign-in there never outlives the task that needed it.
+
+## What leaves the machine
+
+Taskdesk itself sends **no telemetry** and no analytics. The Electron app does not start Electron's crash reporter and has no auto-updater; nothing is uploaded when it crashes. Taskdesk connects to:
+
+| To | When |
+| --- | --- |
+| Your model provider: Anthropic (Claude), OpenAI (Codex), OpenRouter, or the endpoint you added | every agent turn and every orchestrator decision. Ollama and LM Studio stay on your machine. |
+| GitHub (or wherever your clone points) | the update job: `git fetch` every 5 minutes on a Mac, on each `update-server.sh` on a server |
+| Tailscale | the server, the iPhone app and the Mac channel use your tailnet; Tailscale's coordination server sees the devices, not the traffic |
+| 1Password | only when you set up website logins: the `op` CLI or the 1Password SDK reads the vaults you chose |
+| Apple Push Notification service | only with a paired iPhone and your own APNs key: a push when a task needs you (the task title and up to 240 characters of the question or summary, through Apple) |
+| Google, Microsoft | only for protected connectors: the token exchange at sign-in and approval |
+| WhatsApp | only when you link a WhatsApp number (the WhatsApp chat). It uses the unofficial Baileys library, which WhatsApp does not allow: a linked number can be banned. Use a number you can lose. |
+| Hugging Face, npm, Homebrew, apt | at install time: the dictation models, packages |
+
+The agents themselves reach whatever their task needs: the connectors you set up, websites, package registries, your servers. Claude Code and Codex may send their own usage and error reports to their vendors under their own settings; see their documentation (for Claude Code, `DISABLE_TELEMETRY=1` or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` in your environment turns them off). Sessions on other providers already run with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`.

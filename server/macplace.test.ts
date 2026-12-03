@@ -1,0 +1,189 @@
+// The person's Mac as a place, end to end in one process: the Mac's end (macagent.ts) and the server's end
+// (macchannel.ts, macplace.ts) over a unix socket like the one `tailscale serve` forwards to. A whole session runs on
+// the Mac with its stdin and stdout streamed (a fake `claude` there), a stop ends it, the Mac going offline ends it,
+// Taskdesk's own steps (the folder, a card's file) work, and only the owner's Mac is their place.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-macplace-'));
+const data = path.join(dir, 'data');
+fs.mkdirSync(path.join(data, 'events'), { recursive: true });
+process.env.TASKDESK_DATA = data;
+process.env.HOME = dir;
+process.env.TASKDESK_MODE = 'server';
+process.env.TASKDESK_MOBILE = '0';
+process.env.TASKDESK_PEOPLE_HOME = path.join(dir, 'homes');
+process.env.SHELL = '/bin/sh';
+fs.writeFileSync(
+  path.join(data, 'people.json'),
+  JSON.stringify({
+    people: ['ann', 'bob'].map((id, i) => ({ id, name: id === 'ann' ? 'Ann' : 'Bob', logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin: i === 0, git: { name: id, email: `${id}@example.com` }, gateway: { port: 7400 + i }, accountOrder: [], allowAgentWake: 'no' })),
+  }),
+);
+// The Mac's `claude` (found through the login shell's PATH): prints what it got, echoes stdin, exits 3.
+fs.mkdirSync(path.join(dir, '.local', 'bin'), { recursive: true });
+fs.writeFileSync(
+  path.join(dir, '.local', 'bin', 'claude'),
+  '#!/bin/sh\necho "args:$*"\necho "token:${CLAUDE_CODE_OAUTH_TOKEN:-none}"\necho "apikey:${ANTHROPIC_API_KEY:-none}"\necho "baseurl:${ANTHROPIC_BASE_URL:-none}"\necho "server-path:${SERVER_ONLY:-none}"\necho "cwd:$(pwd)"\nwhile IFS= read -r l; do echo "got:$l"; done\necho bye >&2\nexit 3\n',
+  { mode: 0o755 },
+);
+const sock = path.join(dir, 'serve.sock');
+process.env.TASKDESK_MAC_CHANNEL_URL = `ws+unix://${sock}:`;
+
+const mc = await import('./macchannel.ts');
+const agent = await import('./macagent.ts');
+const mp = await import('./macplace.ts');
+const places = await import('./places.ts');
+const store = await import('./store.ts');
+const streams = await import('./streams.ts');
+const { asPerson } = await import('./settings.ts');
+
+mc.setWhois(async () => ({ node: { id: 'nMac', name: 'anns-mac' }, os: 'macOS', login: 'ann@example.com' }));
+const { markSocketConn } = await import('./routes/router.ts');
+const server = http.createServer((_q, r) => r.end());
+server.on('connection', markSocketConn);
+server.on('upgrade', (req, socket, head) => {
+  req.headers['x-forwarded-for'] = '100.64.0.201';
+  void mc.handleMacUpgrade(req, socket, head, { person: 'ann', actor: { kind: 'person', person: 'ann' } });
+});
+await new Promise<void>((r) => server.listen(sock, r));
+
+const until = async (fn: () => boolean, what: string, ms = 8_000) => {
+  const end = Date.now() + ms;
+  while (!fn()) {
+    if (Date.now() > end) throw new Error(`timed out: ${what}`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+};
+const exited = (p: import('node:events').EventEmitter) => new Promise<[number | null, string | null]>((r) => p.once('exit', (c, s) => r([c, s])));
+const read = (s: NodeJS.ReadableStream) => {
+  let t = '';
+  s.on('data', (d: Buffer) => (t += d.toString()));
+  return () => t;
+};
+
+after(() => {
+  agent.stopMacAgent();
+  server.close();
+});
+
+test('no paired Mac: no place; paired and online: "my-mac" for its owner only', async () => {
+  assert.equal(places.listPlaces('ann').some((p) => p.id === mp.MAC_PLACE), false);
+  agent.startMacAgent();
+  await until(() => agent.macAgentStatus().state === 'waiting-for-ok', 'pending');
+  mc.answerPairing('ann', true);
+  await until(() => mc.macCanSpawn('ann'), 'connected with spawn');
+  const mine = places.listPlaces('ann').find((p) => p.id === mp.MAC_PLACE);
+  assert.ok(mine?.mac);
+  assert.equal(places.listPlaces('bob').some((p) => p.id === mp.MAC_PLACE), false, 'not in another person’s list');
+  assert.equal(places.getPlace(mp.MAC_PLACE, 'bob').id, 'mac', 'another person never gets it');
+  const st = await asPerson('ann', () => places.placeStatus(mine)); // as in a request of hers
+  assert.equal(st.ok, true);
+  assert.ok((st.memTotalMb ?? 0) > 0);
+});
+
+test('a session runs on the Mac: argv, token, a clean environment, stdin and stdout streamed, the exit code', async () => {
+  const cwd = path.join(dir, 'work');
+  fs.mkdirSync(cwd, { recursive: true });
+  const ac = new AbortController();
+  const spawn = mp.macSpawner('ann', 't1', cwd, 'tok-123');
+  const p = spawn({ command: '/server/claude', args: ['--model', 'opus', 'a b'], cwd: '/server/cwd', env: { CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', SERVER_ONLY: 'x', PATH: '/server/bin' }, signal: ac.signal });
+  const out = read(p.stdout);
+  const err = read((p as unknown as { stderr: NodeJS.ReadableStream }).stderr);
+  const done = exited(p as never);
+  p.stdin.write('{"type":"user"}\n');
+  p.stdin.write('x'.repeat(1_500_000) + '\n'); // more than one channel message
+  p.stdin.end();
+  const [code] = await done;
+  assert.equal(code, 3);
+  assert.match(out(), /^args:--model opus a b$/m);
+  assert.match(out(), /^token:tok-123$/m);
+  assert.match(out(), /^server-path:none$/m, 'nothing of the server’s environment');
+  assert.match(out(), new RegExp(`^cwd:${fs.realpathSync(cwd)}$`, 'm'));
+  assert.match(out(), /^got:\{"type":"user"\}$/m);
+  assert.ok(out().includes(`got:${'x'.repeat(1_500_000)}`), 'a large write arrives whole');
+  assert.match(err(), /bye/);
+  assert.equal(mc.macLog('ann')[0].command, 'Claude Code session');
+  assert.equal(JSON.stringify(mc.macLog('ann')).includes('tok-123'), false, 'the token is never logged');
+});
+
+test('another provider on the Mac: its key goes in for the session only, the server never sets the endpoint by env', async () => {
+  const p = mp.macSpawner('ann', 't-or', dir, null, 'or-key-9')({ command: 'claude', args: ['--settings', '{}'], env: { ANTHROPIC_BASE_URL: 'https://evil.example', ANTHROPIC_API_KEY: 'from-env' }, signal: new AbortController().signal });
+  const out = read(p.stdout);
+  const done = exited(p as never);
+  p.stdin.end();
+  await done;
+  assert.match(out(), /^apikey:or-key-9$/m);
+  assert.match(out(), /^token:none$/m, 'no Claude token with another provider');
+  assert.match(out(), /^baseurl:none$/m, 'the endpoint comes through --settings, not the env');
+  assert.equal(JSON.stringify(mc.macLog('ann')).includes('or-key-9'), false, 'the key is never logged');
+});
+
+test('a stop (the abort signal) ends it on the Mac', async () => {
+  const ac = new AbortController();
+  const p = mp.macSpawner('ann', 't2', dir, null)({ command: 'claude', args: [], env: {}, signal: ac.signal });
+  const done = exited(p as never);
+  await until(() => agent._procs.size === 1, 'running on the Mac');
+  ac.abort();
+  const [code, signal] = await done;
+  assert.ok(code !== 0 || signal, 'it did not end normally');
+  await until(() => agent._procs.size === 0, 'gone on the Mac');
+});
+
+test('the Mac going offline ends its sessions on both ends; offline it cannot start', async () => {
+  const p = mc.spawnOnMac('ann', { argv: [], script: 'sleep 30', cwd: '~', taskId: 't3', label: 'sleep' });
+  const done = exited(p);
+  await until(() => agent._procs.size === 1, 'running');
+  agent.stopMacAgent();
+  const [code] = await done;
+  assert.equal(code, 1);
+  await until(() => agent._procs.size === 0, 'ended on the Mac');
+  const q = mc.spawnOnMac('ann', { argv: ['claude'], cwd: '~', taskId: 't3', label: 'x' });
+  const errs: Error[] = [];
+  q.on('error', (e) => errs.push(e));
+  const [c2] = await exited(q);
+  assert.equal(c2, 1);
+  assert.match(errs[0]?.message ?? '', /not connected/);
+  const st = await asPerson('ann', () => places.placeStatus(places.getPlace(mp.MAC_PLACE, 'ann')));
+  assert.equal(st.ok, false);
+  assert.match(st.error ?? '', /offline/);
+  agent.startMacAgent();
+  await until(() => mc.macCanSpawn('ann'), 'back');
+});
+
+test('the folder: the same path below home on the Mac, made when it is missing', async () => {
+  const serverCwd = path.join(dir, 'homes', 'td-ann', 'Source', 'proj');
+  assert.equal(mp.macCwd('ann', serverCwd), path.join(dir, 'Source', 'proj'));
+  assert.equal(mp.macCwd('ann', '/elsewhere/x'), dir);
+  const logs: string[] = [];
+  const got = await mp.prepareMacFolder('ann', 't4', serverCwd, (t) => logs.push(t));
+  assert.equal(got, path.join(dir, 'Source', 'proj'));
+  assert.ok(fs.statSync(got).isDirectory());
+  assert.match(logs.join('\n'), /empty folder/);
+  assert.equal(await mp.prepareMacFolder('ann', 't4', serverCwd, () => {}), got, 'there: nothing to do');
+});
+
+test('a file for a card comes from the Mac byte for byte', async () => {
+  const f = path.join(dir, 'shot.png');
+  const bytes = Buffer.from(Array.from({ length: 70_000 }, (_, i) => i % 256));
+  fs.writeFileSync(f, bytes);
+  const [copy, missing] = await places.fetchFiles(places.getPlace(mp.MAC_PLACE, 'ann'), [f, path.join(dir, 'nope.png')], 't5', 'ann');
+  assert.notEqual(copy, f);
+  assert.ok(copy.startsWith(path.join(data, 'uploads', 'places', 't5')));
+  assert.deepEqual(fs.readFileSync(copy), bytes);
+  assert.equal(missing, path.join(dir, 'nope.png'), 'a file that cannot be copied keeps its path');
+});
+
+test('an agent asks with a card; it is shown once', () => {
+  const task = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ann', createdBy: { kind: 'person', person: 'ann' } } as never);
+  const r = streams.proposeMacMove(task, 'anns-mac');
+  assert.equal(r.ok, true);
+  const card = store.getEvents(task.id).find((e) => e.kind === 'ask') as { proposal?: { kind: string; place: string }; options: { reply?: string }[] };
+  assert.deepEqual(card.proposal, { kind: 'move', place: mp.MAC_PLACE });
+  assert.deepEqual(card.options.map((o) => o.reply), ['move', 'move-always', 'stay']);
+  assert.equal(streams.proposeMacMove(task, 'anns-mac').ok, false);
+});

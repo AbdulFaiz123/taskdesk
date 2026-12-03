@@ -1,0 +1,56 @@
+{
+  "display_information": {
+    "name": "claude-kit",
+    "description": "Lets Claude read, search, post, react and handle files in Slack as you (user token, stays on your Mac).",
+    "background_color": "#1f2a44"
+  },
+  "oauth_config": {
+    "scopes": {
+      "user": [
+        "channels:history",
+        "channels:read",
+        "channels:write",
+        "groups:history",
+        "groups:read",
+        "groups:write",
+        "im:history",
+        "im:read",
+        "im:write",
+        "mpim:history",
+        "mpim:read",
+        "mpim:write",
+        "chat:write",
+        "search:read",
+        "users:read",
+        "users:read.email",
+        "users.profile:read",
+        "usergroups:read",
+        "usergroups:write",
+        "reactions:read",
+        "reactions:write",
+        "files:read",
+        "files:write",
+        "pins:read",
+        "pins:write",
+        "bookmarks:read",
+        "bookmarks:write",
+        "stars:read",
+        "stars:write",
+        "reminders:read",
+        "reminders:write",
+        "canvases:read",
+        "canvases:write",
+        "lists:read",
+        "lists:write",
+        "team:read",
+        "emoji:read",
+        "dnd:read"
+      ]
+    }
+  },
+  "settings": {
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": false,
+    "token_rotation_enabled": false
+  }
+}

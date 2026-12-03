@@ -1,0 +1,372 @@
+// Credit cards from 1Password (docs/logins.md, "Credit cards"): parsing (no secret in the meta), always on request,
+// one approval = one fill, the Mac's dialog text, and the fill itself in a real Chrome: a payment form whose card
+// fields live in a cross-origin iframe (a stand-in for Stripe Elements on js.stripe.com), a field that only takes real
+// typing, the pay button only with submit, a lookalike top page gets nothing, and an agent reading the field gets
+// the number scrubbed. Fake card numbers only (test numbers), fake 1Password.
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import https from 'node:https';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawn } from 'node:child_process';
+import { createECDH } from 'node:crypto';
+
+process.env.TASKDESK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'td-cards-'));
+process.env.TASKDESK_SECRETS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'td-cards-secrets-'));
+const sl = await import('./sitelogins.ts');
+const sealed = await import('./sealed.ts');
+const op = await import('./onepass.ts');
+const flow = await import('./loginflow.ts');
+const cf = await import('./cardfill.ts');
+const macEnd = await import('./loginsmac.ts');
+const { CdpMux, PipeTransport } = await import('./cdpmux.ts');
+
+const keep = setInterval(() => {}, 1000);
+after(() => clearInterval(keep));
+
+const NUMBER = '4242424242424242';
+const CVC = '737';
+const TOKEN = `ops_${'C'.repeat(60)}`;
+const VAULT = 'Server Prod (Freigabe)';
+const SLUG = sl.slugOf(VAULT);
+const CARD = 'eeeeeeeeeecard0001';
+const cardJson = (id = CARD, number = NUMBER) =>
+  JSON.stringify({
+    id,
+    title: 'Company card',
+    category: 'CREDIT_CARD',
+    fields: [
+      { id: 'cardholder', type: 'STRING', label: 'cardholder name', value: 'Ann Example' },
+      { id: 'type', type: 'CREDIT_CARD_TYPE', label: 'type', value: 'visa' },
+      { id: 'ccnum', type: 'CREDIT_CARD_NUMBER', label: 'number', value: number.replace(/(\d{4})/g, '$1 ').trim() },
+      { id: 'cvv', type: 'CONCEALED', label: 'verification number', value: CVC },
+      { id: 'expiry', type: 'MONTH_YEAR', label: 'expiry date', value: '202712' },
+      { id: 'zip', type: 'STRING', label: 'ZIP code', value: '10115' },
+    ],
+  });
+const opCalls: string[][] = [];
+const fakeOp: import('./onepass.ts').OpRunner = async (token, args) => {
+  opCalls.push(args);
+  if (token !== TOKEN) throw new Error("1Password: You don't have access to this vault.");
+  if (args[0] === 'item' && args[1] === 'get' && args[2] === CARD) return cardJson();
+  throw new Error('unexpected op call');
+};
+const phone = (() => {
+  const e = createECDH('prime256v1');
+  e.generateKeys();
+  return { pub: e.getPublicKey().toString('base64'), priv: e.getPrivateKey() };
+})();
+const aad = sealed.aadFor('alice', SLUG);
+function setup() {
+  sl._reset();
+  opCalls.length = 0;
+  sl.setPhoneKey('alice', phone.pub, undefined);
+  sl.putVault('alice', { name: VAULT, account: 'x', tier: 'request', sealed: sealed.seal(phone.pub, TOKEN, aad), tokenHash: sl.tokenHashOf(TOKEN), index: [], cards: [{ id: CARD, title: 'Company card', last4: '4242', exp: '12/2027' }] });
+}
+const phoneApprove = (id: string) => sl.approveLogin('alice', id, { [SLUG]: sealed.open(phone.priv, phone.pub, sl.vaultsOf('alice')[0].sealed!, aad) }, 1, fakeOp);
+const ctx = { person: 'alice', taskId: 't1', taskTitle: 'Upgrade', name: 'Ann' };
+
+test('1Password card items: the meta has only title, last 4 and expiry; the secrets parse (MM/YY, spaces)', () => {
+  const { meta, secrets } = op.parseCard(cardJson());
+  assert.deepEqual(meta, { id: CARD, title: 'Company card', last4: '4242', exp: '12/2027' });
+  assert.deepEqual(secrets, { number: NUMBER, name: 'Ann Example', expMonth: '12', expYear: '2027', cvc: CVC, zip: '10115' });
+  assert.deepEqual(op.parseExpiry('3/28'), { month: '03', year: '2028' });
+  assert.equal(op.parseExpiry('13/28'), null);
+  assert.equal(op.parseCard(JSON.stringify({ id: CARD, category: 'LOGIN' })).meta, null);
+  const list = op.parseCardList(JSON.stringify([{ id: CARD, title: 'Company card', category: 'CREDIT_CARD', additional_information: '•••• 4242' }, { id: 'x', category: 'LOGIN' }]));
+  assert.deepEqual(list, [{ id: CARD, title: 'Company card', last4: '4242' }]);
+  // The index the server keeps: nothing secret survives cleaning.
+  setup();
+  sl.setIndex('alice', { name: VAULT, cards: [{ id: CARD, title: 'Company card', last4: '4242', exp: '12/2027', number: NUMBER, cvc: CVC } as never, { id: 'bad', last4: '42' } as never] });
+  assert.deepEqual(sl.vaultsOf('alice')[0].cards, [{ id: CARD, title: 'Company card', last4: '4242', exp: '12/2027' }]);
+  assert.ok(!fs.readFileSync(sl._file, 'utf8').includes(NUMBER));
+});
+
+test('card_fill: always asks, one approval = one fill, then it asks again; never from a free vault', async () => {
+  setup();
+  const fills: import('./cardfill.ts').CardRequest[] = [];
+  const deps: import('./loginflow.ts').FlowDeps = {
+    tab: async () => ({ profile: 'alice', targetId: 'T1', url: 'https://portal.example.com/upgrade', title: 'Upgrade' }),
+    fill: async () => ({}) as never,
+    fillCard: async (_p, _t, req) => (fills.push(req), { ok: true, host: 'portal.example.com', filled: ['number', 'exp', 'cvc'], frames: ['js.stripe.com'], submitted: false }),
+    run: fakeOp,
+    waitMs: 3_000,
+  };
+  assert.match(flow.cardList(ctx).text, /Company card •••• 4242, expires 12\/2027 · Server Prod/);
+  assert.ok(!flow.cardList(ctx).text.includes(NUMBER));
+  assert.match((await flow.cardFill(ctx, {}, deps)).text, /reason/);
+  const p = flow.cardFill(ctx, { reason: 'Upgrade the account', amount: '$20.00' }, deps);
+  await new Promise((r) => setTimeout(r, 30));
+  const g = sl.loginGrantsOf('alice')[0];
+  assert.equal(g.kind, 'card');
+  assert.equal(g.amount, '$20.00');
+  assert.deepEqual(g.sites, ['example.com']);
+  assert.equal(g.submit, false);
+  // The phone sees the card's title and last 4, never more.
+  const view = JSON.stringify(sl.phoneView('alice'));
+  assert.ok(view.includes('Company card •••• 4242') && !view.includes(NUMBER) && !view.includes(CVC));
+  // The Mac's dialog says what it is.
+  const a = sl.macAskOf(g);
+  assert.equal(a, null, 'no Mac added: only the iPhone');
+  const r0 = await phoneApprove(g.id);
+  assert.equal(r0.state, 'active');
+  assert.deepEqual(opCalls.map((c) => c.slice(0, 3)), [['item', 'get', CARD]]);
+  const r = await p;
+  assert.ok(!r.isError, r.text);
+  assert.equal(fills.length, 1);
+  assert.equal(fills[0].values.number, NUMBER);
+  assert.equal(fills[0].submit, false);
+  assert.ok(!r.text.includes(NUMBER) && !r.text.includes(CVC));
+  // Used up: the next payment asks again.
+  assert.equal(sl.getLoginGrant(g.id)!.state, 'ended');
+  assert.equal(sl.getLoginGrant(g.id)!.endedBy, 'used');
+  const again = await flow.cardFill(ctx, { reason: 'again' }, { ...deps, waitMs: 10 });
+  assert.ok(again.waiting, again.text);
+  assert.equal(fills.length, 1);
+  // A login request of the same task never joins a card request (and the other way round).
+  const login = sl.requestLogin({ person: 'alice', taskId: 't1', taskTitle: 'x', reason: 'sign in', site: 'example.com', host: 'portal.example.com', vaults: [SLUG] });
+  assert.equal(login.joined, false);
+  // A card in a free vault never fills.
+  sl.putVault('alice', { name: 'Server', account: 'x', tier: 'free', token: `ops_${'F'.repeat(60)}`, cards: [{ id: 'ffffffffffcard0001', title: 'Free card', last4: '1111' }] });
+  assert.match((await flow.cardFill({ ...ctx, taskId: 't9' }, { reason: 'x pay', item_id: 'ffffffffffcard0001' }, deps)).text, /free vault/);
+  // Not https, or a lookalike tab after the approval: nothing.
+  assert.match((await flow.cardFill({ ...ctx, taskId: 't8' }, { reason: 'pay' }, { ...deps, tab: async () => ({ profile: 'alice', targetId: 'T1', url: 'http://portal.example.com/', title: '' }) })).text, /not on https/);
+});
+
+test('submit only when asked and approved; a deny is final; the approval page names the amount on the Mac', async () => {
+  setup();
+  const fills: import('./cardfill.ts').CardRequest[] = [];
+  const deps: import('./loginflow.ts').FlowDeps = {
+    tab: async () => ({ profile: 'alice', targetId: 'T1', url: 'https://portal.example.com/upgrade', title: '' }),
+    fill: async () => ({}) as never,
+    fillCard: async (_p, _t, req) => (fills.push(req), { ok: true, host: 'portal.example.com', filled: ['number', 'exp', 'cvc'], frames: [], submitted: req.submit }),
+    run: fakeOp,
+    waitMs: 3_000,
+  };
+  const p = flow.cardFill(ctx, { reason: 'Upgrade', amount: '$20', submit: true }, deps);
+  await new Promise((r) => setTimeout(r, 30));
+  const g = sl.loginGrantsOf('alice')[0];
+  assert.equal(g.submit, true);
+  const t = macEnd.askText({ id: g.id, rev: 1, person: 'alice', taskTitle: g.taskTitle, reason: g.reason, sites: g.sites, items: [{ title: g.items[0].title, host: 'portal.example.com', vault: VAULT }], minutes: g.minutes, sealed: {}, vaultNames: { [SLUG]: VAULT }, kind: 'card', amount: '$20', submit: true });
+  assert.match(t.title, /pay with a card on example\.com/);
+  assert.match(t.info, /Amount: \$20/);
+  assert.match(t.info, /presses its pay button/);
+  await phoneApprove(g.id);
+  const r = await p;
+  assert.match(r.text, /pay button was pressed/);
+  assert.equal(fills[0].submit, true);
+  const q = flow.cardFill({ ...ctx, taskId: 't2' }, { reason: 'Other' }, deps);
+  await new Promise((r2) => setTimeout(r2, 30));
+  sl.denyLogin('alice', sl.loginGrantsOf('alice')[0].id);
+  assert.match((await q).text, /denied/);
+  assert.equal(fills.length, 1);
+});
+
+test('card_fill says plainly what the item lacks (no expiry date) and never presses pay then', async () => {
+  setup();
+  sl.putVault('alice', { ...sl.vaultsOf('alice')[0], cards: [{ id: CARD, title: 'Company card', last4: '4242' }] });
+  assert.match(flow.cardList(ctx).text, /Company card •••• 4242, no expiry date in 1Password/);
+  const deps: import('./loginflow.ts').FlowDeps = {
+    tab: async () => ({ profile: 'alice', targetId: 'T1', url: 'https://checkout.example.com/pay', title: '' }),
+    fill: async () => ({}) as never,
+    fillCard: async () => ({ ok: true, host: 'checkout.example.com', filled: ['number', 'cvc'], frames: ['js.stripe.com'], submitted: false, error: 'incomplete', missing: ['exp'], lacking: ['exp'] }),
+    run: fakeOp,
+    waitMs: 3_000,
+  };
+  const p = flow.cardFill(ctx, { reason: 'Pay the plan', submit: true }, deps);
+  await new Promise((r) => setTimeout(r, 30));
+  await phoneApprove(sl.loginGrantsOf('alice')[0].id);
+  const r = await p;
+  assert.match(r.text, /^Filled card number, security code/);
+  assert.match(r.text, /the card item in 1Password has no expiry date: ask Ann to add it/);
+  assert.match(r.text, /type it yourself if Ann gave it to you/);
+  assert.match(r.text, /pay button was not pressed because the form is not complete/);
+  assert.doesNotMatch(r.text, /Not filled: expiry/, 'said once, not twice');
+  assert.equal(flow.cardLackingText([], 'Ann'), '');
+  assert.match(flow.cardLackingText(['zip', 'country', 'exp'], 'Ann'), /billing ZIP \/ postal code, billing country and expiry date/);
+});
+
+// ---------- the fill in a real Chrome ----------
+
+const chrome = ['/usr/bin/google-chrome-stable', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((b) => fs.existsSync(b));
+
+test('a payment form with its fields in a cross-origin iframe: filled, masked, scrubbed; a lookalike page gets nothing', { skip: !chrome && 'needs Chrome' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-cardchrome-'));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', path.join(dir, 'k.pem'), '-out', path.join(dir, 'c.pem'), '-days', '1', '-subj', '/CN=test'], { stdio: 'ignore' });
+  let paid = 0;
+  const top = (port: number) => `<!doctype html><title>Upgrade</title>
+    <form onsubmit="event.preventDefault(); fetch('/paid')">
+      <input name="cardholder-name" autocomplete="cc-name" placeholder="Name on card">
+      <input name="phone_number" autocomplete="tel" placeholder="Phone number" id="phone">
+      <input name="vat_number" placeholder="VAT number" id="vat">
+      <iframe src="https://js.stripe.com:${port}/elements" style="width:400px;height:200px" name="__privateStripeFrame"></iframe>
+      <button type="submit">Pay $20.00</button>
+    </form>`;
+  const frame = `<!doctype html><title>card</title>
+    <input name="cardnumber" autocomplete="cc-number" placeholder="Card number">
+    <input name="exp-date" autocomplete="cc-exp" placeholder="MM / YY">
+    <input name="cvc" autocomplete="cc-csc" placeholder="CVC" id="cvc">
+    <input name="postal" autocomplete="postal-code" placeholder="ZIP">
+    <script>
+      const n = document.querySelector('[name=cardnumber]');
+      // Formats itself, like Stripe: groups of four.
+      n.addEventListener('input', () => { n.value = n.value.replace(/\\D/g, '').replace(/(\\d{4})(?=\\d)/g, '$1 '); });
+      // Takes only real typing (untrusted input is thrown away).
+      const c = document.getElementById('cvc');
+      c.addEventListener('input', (e) => { if (!e.isTrusted) c.value = ''; });
+    </script>`;
+  const srv = https.createServer({ key: fs.readFileSync(path.join(dir, 'k.pem')), cert: fs.readFileSync(path.join(dir, 'c.pem')) }, (req, res) => {
+    const port = (srv.address() as { port: number }).port;
+    if (req.url === '/paid') paid++;
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(req.headers.host?.startsWith('js.stripe.com') ? frame : top(port));
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+  const port = (srv.address() as { port: number }).port;
+  const proc = spawn(chrome!, ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${path.join(dir, 'p')}`, '--no-first-run', '--no-sandbox', '--ignore-certificate-errors', '--site-per-process', '--host-resolver-rules=MAP portal.example.com 127.0.0.1, MAP js.stripe.com 127.0.0.1, MAP portal.example.org 127.0.0.1', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+  const mux = new CdpMux(new PipeTransport(proc.stdio[3] as NodeJS.WritableStream, proc.stdio[4] as NodeJS.ReadableStream));
+  try {
+    const { cdp } = await mux.caller('internal');
+    const open = async (url: string) => {
+      const { targetId } = await cdp.call<{ targetId: string }>('Target.createTarget', { url });
+      for (let i = 0; i < 50; i++) {
+        const { targetInfos } = await cdp.call<{ targetInfos: { targetId: string; type: string; url: string }[] }>('Target.getTargets');
+        if (targetInfos.some((t) => t.type === 'iframe' && t.url.includes('/elements'))) break;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      await new Promise((r) => setTimeout(r, 300));
+      return targetId;
+    };
+    const values = { number: NUMBER, name: 'Ann Example', expMonth: '12', expYear: '2027', cvc: CVC, zip: '10115' };
+    // A lookalike top page (portal.example.org) for the site example.com: nothing.
+    const evil = await open(`https://portal.example.org:${port}/`);
+    const bad = await cf.fillCardTab(cdp, evil, { values, site: 'example.com', submit: true });
+    assert.equal(bad.error, 'host');
+    assert.equal(paid, 0);
+
+    const tab = await open(`https://portal.example.com:${port}/`);
+    mux.redact([NUMBER, NUMBER.replace(/(\d{4})(?=\d)/g, '$1 ')], 60_000);
+    mux.redactShort([CVC], 60_000);
+    const r = await cf.fillCardTab(cdp, tab, { values, site: 'example.com', submit: false });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual(new Set(r.filled), new Set(['name', 'number', 'exp', 'cvc', 'zip']));
+    assert.deepEqual(r.frames.sort(), ['js.stripe.com', 'portal.example.com'].sort());
+    assert.equal(r.submitted, false);
+    assert.equal(r.error, undefined, JSON.stringify(r.missing));
+    assert.ok(!JSON.stringify(r).includes(NUMBER) && !JSON.stringify(r).includes(`"${CVC}"`));
+    // What the page has now (read by Taskdesk itself, inside the iframe's own target).
+    const { targetInfos } = await cdp.call<{ targetInfos: { targetId: string; type: string; url: string }[] }>('Target.getTargets');
+    const iframe = (targetInfos as { targetId: string; type: string; url: string; parentId?: string }[]).find((t) => t.type === 'iframe' && t.parentId === tab)!;
+    assert.ok(iframe, 'the card fields are in an out-of-process iframe');
+    const read = async (c: typeof cdp, expr: string) => {
+      const { sessionId } = await c.call<{ sessionId: string }>('Target.attachToTarget', { targetId: iframe.targetId, flatten: true });
+      const v = await c.call<{ result: { value: string } }>('Runtime.evaluate', { expression: expr, returnByValue: true }, sessionId);
+      await c.call('Target.detachFromTarget', { sessionId }).catch(() => {});
+      return v.result.value;
+    };
+    assert.equal(await read(cdp, `JSON.stringify([...document.querySelectorAll('input')].map((e) => e.value))`), JSON.stringify(['4242 4242 4242 4242', '12 / 27', CVC, '10115']));
+    assert.equal(await read(cdp, `getComputedStyle(document.querySelector('[name=cardnumber]')).webkitTextSecurity`), 'disc', 'shown as dots');
+    // An agent reading the same fields gets the number and the code scrubbed.
+    const { cdp: agent } = await mux.caller('agent');
+    const seen = await read(agent, `JSON.stringify({ n: document.querySelector('[name=cardnumber]').value, c: document.getElementById('cvc').value })`);
+    assert.ok(!seen.includes('4242 4242') && !seen.includes(`"${CVC}"`) && !seen.includes(`\\"${CVC}\\"`), seen);
+    // Other number fields of the merchant's page get nothing.
+    const { sessionId: ts } = await cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: tab, flatten: true });
+    const others = await cdp.call<{ result: { value: string } }>('Runtime.evaluate', { expression: `document.getElementById('phone').value + '|' + document.getElementById('vat').value`, returnByValue: true }, ts);
+    assert.equal(others.result.value, '|');
+    // The scrub itself: any separators (Amex 4-6-5 too), and request bodies while a card was filled.
+    const scrub = (t: string) => (mux as unknown as { scrub: (x: string) => string }).scrub(t);
+    mux.redactDigits('378282246310005', 60_000);
+    assert.ok(!scrub('{"v":"3782 822463 10005"}').includes('822463'));
+    assert.ok(!scrub('{"v":"3782-8224-6310-005"}').includes('8224'));
+    assert.ok(!scrub(JSON.stringify({ params: { request: { postData: `card[number]=x&card[cvc]=${CVC}` } } })).includes(`cvc]=${CVC}`));
+    assert.equal(JSON.parse(scrub('{"a":"order 123456"}')).a, 'order 123456', 'other text stays');
+    // With submit: the pay button.
+    const tab2 = await open(`https://portal.example.com:${port}/`);
+    const r2 = await cf.fillCardTab(cdp, tab2, { values, site: 'example.com', submit: true });
+    assert.equal(r2.submitted, true);
+    await new Promise((res) => setTimeout(res, 300));
+    assert.equal(paid, 1);
+  } finally {
+    const gone = new Promise((res) => proc.once('exit', res));
+    proc.kill('SIGKILL');
+    await gone;
+    srv.close();
+    try {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    } catch {
+      // Chrome's helpers may still write for a moment
+    }
+  }
+});
+
+test('no expiry in the item: number and code only, the form says so; a billing address block (country select, address combobox) is filled with the focus in the field', { skip: !chrome && 'needs Chrome' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-cardaddr-'));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', path.join(dir, 'k.pem'), '-out', path.join(dir, 'c.pem'), '-days', '1', '-subj', '/CN=test'], { stdio: 'ignore' });
+  let paid = 0;
+  // Like x.com's checkout: the card in Stripe's iframe, a billing address block on the page with a country select and
+  // an address search combobox that drops untrusted input, and keyboard shortcuts on the page.
+  const top = (port: number) => `<!doctype html><title>Checkout</title>
+    <form onsubmit="event.preventDefault(); fetch('/paid')">
+      <iframe src="https://js.stripe.com:${port}/elements" style="width:400px;height:160px"></iframe>
+      <input autocomplete="billing name" placeholder="Full name">
+      <select autocomplete="billing country" id="country"><option value="">Country</option><option value="US">United States</option><option value="DE">Germany</option></select>
+      <input autocomplete="billing address-line1" role="combobox" aria-autocomplete="list" placeholder="Address" id="addr">
+      <input autocomplete="billing postal-code" placeholder="ZIP">
+      <button type="submit">Subscribe</button>
+    </form>
+    <script>
+      window.shortcuts = 0;
+      document.addEventListener('keydown', (e) => { if (!(e.target instanceof HTMLInputElement)) window.shortcuts++; });
+      const a = document.getElementById('addr');
+      a.addEventListener('input', (e) => { if (!e.isTrusted) a.value = ''; });
+    </script>`;
+  const frame = `<!doctype html><title>card</title>
+    <input name="cardnumber" autocomplete="cc-number" placeholder="Card number">
+    <input name="exp-date" autocomplete="cc-exp" placeholder="MM / YY">
+    <input name="cvc" autocomplete="cc-csc" placeholder="CVC">`;
+  const srv = https.createServer({ key: fs.readFileSync(path.join(dir, 'k.pem')), cert: fs.readFileSync(path.join(dir, 'c.pem')) }, (req, res) => {
+    const port = (srv.address() as { port: number }).port;
+    if (req.url === '/paid') paid++;
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(req.headers.host?.startsWith('js.stripe.com') ? frame : top(port));
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+  const port = (srv.address() as { port: number }).port;
+  const proc = spawn(chrome!, ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${path.join(dir, 'p')}`, '--no-first-run', '--no-sandbox', '--ignore-certificate-errors', '--site-per-process', '--host-resolver-rules=MAP checkout.example.com 127.0.0.1, MAP js.stripe.com 127.0.0.1', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+  const mux = new CdpMux(new PipeTransport(proc.stdio[3] as NodeJS.WritableStream, proc.stdio[4] as NodeJS.ReadableStream));
+  try {
+    const { cdp } = await mux.caller('internal');
+    const { targetId: tab } = await cdp.call<{ targetId: string }>('Target.createTarget', { url: `https://checkout.example.com:${port}/` });
+    for (let i = 0; i < 50; i++) {
+      const { targetInfos } = await cdp.call<{ targetInfos: { type: string; url: string }[] }>('Target.getTargets');
+      if (targetInfos.some((t) => t.type === 'iframe' && t.url.includes('/elements'))) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    const values = { number: NUMBER, cvc: CVC, name: 'Ann Example', country: 'de', address: 'Example Street 1', zip: '10115' };
+    const r = await cf.fillCardTab(cdp, tab, { values, site: 'example.com', submit: true });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual(new Set(r.filled), new Set(['number', 'cvc', 'name', 'country', 'address', 'zip']));
+    assert.deepEqual(r.lacking, ['exp']);
+    assert.deepEqual(r.missing, ['exp']);
+    assert.equal(r.unfilled, undefined, 'the combobox kept the retyped address');
+    assert.equal(r.submitted, false, 'no pay on an incomplete form');
+    const { sessionId } = await cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: tab, flatten: true });
+    const v = await cdp.call<{ result: { value: string } }>('Runtime.evaluate', { expression: `JSON.stringify({ c: document.getElementById('country').value, a: document.getElementById('addr').value, s: window.shortcuts })`, returnByValue: true }, sessionId);
+    assert.deepEqual(JSON.parse(v.result.value), { c: 'DE', a: 'Example Street 1', s: 0 });
+    await new Promise((res) => setTimeout(res, 200));
+    assert.equal(paid, 0);
+  } finally {
+    const gone = new Promise((res) => proc.once('exit', res));
+    proc.kill('SIGKILL');
+    await gone;
+    srv.close();
+    try {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    } catch {
+      // Chrome's helpers may still write for a moment
+    }
+  }
+});

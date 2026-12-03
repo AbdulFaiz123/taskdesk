@@ -1,0 +1,114 @@
+// The WhatsApp chat log: writing, reading by date, search, the new-day rule, the context of a new session, backfill.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-chatlog-'));
+fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
+process.env.TASKDESK_DATA = path.join(dir, 'data');
+process.env.HOME = dir;
+process.env.TASKDESK_MOBILE = '0';
+
+const log = await import('./chatlog.ts');
+const store = await import('./store.ts');
+const wa = await import('./whatsapp.ts');
+const { parseWhen } = await import('./tools.ts');
+
+const at = (s: string) => new Date(s).getTime();
+
+test('append and read: per month, by date range, oldest first, cut lines skipped', () => {
+  log.appendChat('ann', { at: at('2026-11-30T10:00'), from: 'person', ref: 1, text: 'Flug nach Lissabon buchen' });
+  log.appendChat('ann', { at: at('2026-12-01T09:00'), from: 'agent', ref: 1, text: 'Booked TAP 512, seat 14C.' });
+  log.appendChat('ann', { at: at('2026-12-01T09:05'), from: 'person', ref: 2, text: 'Danke! Und das Hotel für Müller?', voice: true });
+  log.appendChat('ann', { at: at('2026-12-02T20:00'), from: 'person', text: '   ' });
+  fs.appendFileSync(path.join(log.chatDir('ann'), '2026-12.jsonl'), '{"at": 12');
+  assert.deepEqual(fs.readdirSync(log.chatDir('ann')).sort(), ['2026-11.jsonl', '2026-12.jsonl']);
+  assert.equal(log.readChat('ann').length, 3);
+  assert.equal(log.readChat('ann', at('2026-12-01T00:00')).length, 2);
+  assert.equal(log.readChat('ann', 0, at('2026-11-30T23:59')).length, 1);
+  assert.deepEqual(log.readChat('bob'), []);
+});
+
+test('render: who, number, voice; long chats keep the newest', () => {
+  const [a, b, c] = log.readChat('ann');
+  assert.equal(log.renderEntry(a, 'Ann'), '2026-11-30 10:00 · Ann #1: Flug nach Lissabon buchen');
+  assert.equal(log.renderEntry(b, 'Ann'), '2026-12-01 09:00 · You (re #1): Booked TAP 512, seat 14C.');
+  assert.match(log.renderEntry(c, 'Ann'), /Ann #2 \(voice\): Danke/);
+  const out = log.renderChat([a, b, c], 'Ann', 150);
+  assert.match(out, /^\[… 1 older messages/);
+  assert.match(out, /Müller\?$/);
+});
+
+test('search: all words, either word, accents, sender and dates, context, regex', () => {
+  assert.equal(log.searchChat('ann', { query: 'lissabon flug' }, 'Ann').hits, 1);
+  assert.equal(log.searchChat('ann', { query: 'flight|flug' }, 'Ann').hits, 1);
+  assert.equal(log.searchChat('ann', { query: 'MULLER hotel' }, 'Ann').hits, 1);
+  assert.equal(log.searchChat('ann', { query: 'tap', from: 'person' }, 'Ann').hits, 0);
+  assert.equal(log.searchChat('ann', { query: 'tap', from: 'agent' }, 'Ann').hits, 1);
+  assert.equal(log.searchChat('ann', { query: 'flug', since: at('2026-12-01T00:00') }, 'Ann').hits, 0);
+  const r = log.searchChat('ann', { query: 'TAP', context: 1 }, 'Ann');
+  assert.match(r.text, /  2026-11-30 10:00 · Ann #1/);
+  assert.match(r.text, /> 2026-12-01 09:00 · You/);
+  assert.equal(log.searchChat('ann', { query: 'seat \\d+C', regex: true }, 'Ann').hits, 1);
+  assert.equal(log.searchChat('ann', { query: 'zebra' }, 'Ann').text, 'No message matches.');
+});
+
+test('dates for the tools: a day, a time, the end of a day, junk refused', () => {
+  assert.equal(parseWhen('2026-12-03'), at('2026-12-03T00:00'));
+  assert.equal(parseWhen('2026-12-03 18:30'), at('2026-12-03T18:30'));
+  assert.equal(parseWhen('2026-12-03', true), at('2026-12-04T00:00') - 1);
+  assert.equal(parseWhen(undefined), undefined);
+  assert.throws(() => parseWhen('yesterday'), /Not a date/);
+});
+
+test('new session: only on a new chat day (from 04:00) after 4 h quiet', () => {
+  assert.equal(log.newDaySession(null, at('2026-12-03T08:00')), false);
+  assert.equal(log.newDaySession(at('2026-12-02T22:00'), at('2026-12-03T08:00')), true);
+  // late night still belongs to the evening before
+  assert.equal(log.newDaySession(at('2026-12-02T21:00'), at('2026-12-03T02:00')), false);
+  // a new day, but the chat is still going on
+  assert.equal(log.newDaySession(at('2026-12-03T03:30'), at('2026-12-03T05:00')), false);
+  // the same day, long quiet: no reset
+  assert.equal(log.newDaySession(at('2026-12-03T06:00'), at('2026-12-03T20:00')), false);
+});
+
+test('context of a new session: threads (cut), last two days, hint to the tools', () => {
+  const home = path.join(dir, 'home-ann');
+  fs.mkdirSync(path.join(home, '.claude', 'wa'), { recursive: true });
+  let c = log.chatContext('ann', path.join(home, '.claude', 'wa'), 'Ann', 'new', at('2026-12-02T12:00'));
+  assert.match(c, /\(none yet\)/);
+  assert.match(c, /chat_search/);
+  assert.match(c, /Booked TAP 512/);
+  assert.doesNotMatch(c, /Lissabon/); // older than two days
+  fs.writeFileSync(path.join(home, '.claude', 'wa', 'threads.md'), `- 2026-12-01 hotel for Müller: waiting for dates\n${'x'.repeat(4000)}`);
+  c = log.chatContext('ann', path.join(home, '.claude', 'wa'), 'Ann', 'compact', at('2026-12-02T12:00'));
+  assert.match(c, /just compacted/);
+  assert.match(c, /hotel for Müller/);
+  assert.match(c, /keep threads.md under 3000/);
+});
+
+test('backfill: the chat tasks\' events once, before what the live log has', () => {
+  const t = store.createTask({ prompt: 'hi', model: 'opus', title: 'WhatsApp', cwd: dir, owner: 'cat', channel: 'whatsapp' } as never);
+  store.addEvent(t.id, { kind: 'user', text: '[#3] Wann geht mein Zug?', by: 'person', mode: 'continue' } as never);
+  store.addEvent(t.id, { kind: 'user', text: 'orchestrator note', by: 'orchestrator', mode: 'continue' } as never);
+  store.addEvent(t.id, { kind: 'assistant', text: '[re #3] ICE 597 at 14:10.' } as never);
+  store.addEvent(t.id, { kind: 'assistant', text: 'Quiet: nothing new.' } as never);
+  store.addEvent(t.id, { kind: 'tool', name: 'mcp__taskdesk__api', summary: 'send', input: JSON.stringify({ method: 'POST', path: '/api/whatsapp/send', body: { text: 'Your train is late.' } }) } as never);
+  log.appendChat('cat', { at: Date.now() + 1000, from: 'person', text: 'live message' });
+  assert.equal(log.backfill('cat', wa.outgoing), 3);
+  assert.equal(log.backfill('cat', wa.outgoing), 0);
+  const all = log.readChat('cat');
+  assert.deepEqual(
+    all.map((e) => [e.from, e.ref ?? null, e.text]),
+    [
+      ['person', 3, 'Wann geht mein Zug?'],
+      ['agent', 3, 'ICE 597 at 14:10.'],
+      ['agent', null, 'Your train is late.'],
+      ['person', null, 'live message'],
+    ],
+  );
+  assert.equal(log.backfill('nobody', wa.outgoing), 0);
+  assert.equal(fs.existsSync(path.join(log.chatDir('nobody'), '.backfilled')), false);
+});

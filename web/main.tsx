@@ -1,0 +1,72 @@
+import { Component, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import '@fontsource/geist/400.css';
+import '@fontsource/geist/500.css';
+import '@fontsource/geist/600.css';
+import '@fontsource/geist-mono/400.css';
+import '@fontsource/geist-mono/500.css';
+import './styles.css';
+import { App } from './App.tsx';
+
+if (navigator.userAgent.includes('Electron')) document.documentElement.classList.add('electron');
+// A file dropped outside a drop zone must not open in the window.
+for (const type of ['dragover', 'drop'] as const) window.addEventListener(type, (e) => e.preventDefault());
+
+// A lazy chunk of an older build is gone after an update: load the new build instead of failing.
+window.addEventListener('vite:preloadError', (e) => {
+  e.preventDefault();
+  location.reload();
+});
+
+// An error while rendering unmounts the whole app and leaves a white window. Show what happened instead, and load
+// again by itself once (most such errors come from a state that a fresh load no longer has); a second error within
+// a minute waits for the person (R or the button), so a lasting bug never loops.
+const RELOAD_KEY = 'taskdesk-crash-reload';
+class Crashed extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidCatch(error: Error) {
+    console.error('[taskdesk] render error', error);
+    let last = 0;
+    try {
+      last = Number(sessionStorage.getItem(RELOAD_KEY)) || 0;
+    } catch {}
+    if (Date.now() - last < 60_000) return;
+    try {
+      sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
+    } catch {}
+    setTimeout(() => location.reload(), 1500);
+  }
+  componentDidUpdate() {
+    if (this.state.error) window.addEventListener('keydown', onReloadKey);
+  }
+  render() {
+    const { error } = this.state;
+    if (!error) return this.props.children;
+    return (
+      <div className="crashed" role="alert">
+        <div className="crashed-box">
+          <b>Taskdesk hit an error</b>
+          <code>{error.message}</code>
+          <button type="button" className="btn" onClick={() => location.reload()} data-tip="Load again · R">
+            Load again
+          </button>
+        </div>
+      </div>
+    );
+  }
+}
+function onReloadKey(e: KeyboardEvent) {
+  if (e.key === 'r' || e.key === 'R') location.reload();
+}
+
+createRoot(document.getElementById('root')!).render(
+  <Crashed>
+    <App />
+  </Crashed>,
+);
+try {
+  sessionStorage.removeItem('taskdesk-boot-retries'); // the boot guard in index.html: the app runs
+} catch {}

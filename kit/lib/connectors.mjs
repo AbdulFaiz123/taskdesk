@@ -1,0 +1,452 @@
+// Your connectors: kept in ~/.config/claude-kit/connectors.json and registered in Claude Code at user
+// scope. Keys are filled in only when Claude Code connects: HTTP servers get their headers from
+// `claude-kit headers <name>` (headersHelper), local servers are started by `claude-kit run <name>`.
+// So ~/.claude.json never holds a key, and nothing depends on the claude.ai account.
+import { spawn, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { directory, dirTrust, recipes, resolve } from './catalog.mjs'
+import { LOGIN_TEXT, loginMethod } from './probe.mjs'
+import { applyPluginServersQuietly } from './plugins.mjs'
+import { getSecret, hasSecret, keychainRead, keychainWrite, promptSecret } from './secrets.mjs'
+import { BIN, CACHE_DIR, CONFIG_DIR, HOME, NODE, UPDATING, fail, fill, has, placeholders, readJson, slug, tryRun, writeJson } from './util.mjs'
+import { signinState } from './signin.mjs'
+
+const SOURCE_TEXT = { recipe: 'tested recipe', directory: 'Anthropic directory', registry: 'MCP Registry', url: 'added by URL' }
+
+/** One line on where a connector comes from and how it logs in, e.g. "vendor com.notion · browser login". */
+export function describe(c) {
+  const who = c.trust === 'vendor' ? `vendor ${c.registryName?.split('/')[0]}` : c.trust === 'community' || c.trust === 'proxy' ? `${c.trust} ${c.registryName?.split('/')[0]}` : c.registryName ? `${SOURCE_TEXT[c.source]} ${c.registryName.split('/')[0]}` : SOURCE_TEXT[c.source] ?? c.source
+  const how = recipes()[c.recipe]?.loginText ?? (c.type === 'stdio' ? (secretsOf(c).length ? 'key' : 'local') : secretsOf(c).length ? 'key' : c.login ? LOGIN_TEXT[c.login] : 'OAuth')
+  return `${who} · ${how}`
+}
+
+const FILE = path.join(CONFIG_DIR, 'connectors.json')
+
+export const loadConnectors = () => readJson(FILE, { connectors: {} }).connectors
+export const saveConnectors = connectors => writeJson(FILE, { connectors })
+const save = saveConnectors
+
+/** Every ${NAME} a connector needs from the Keychain. */
+export function secretsOf(c) {
+  const fields = [c.url, ...(c.args ?? []), ...Object.values(c.env ?? {}), ...Object.values(c.headers ?? {})]
+  return [...new Set(fields.filter(Boolean).flatMap(placeholders))]
+}
+
+const missingSecrets = c => secretsOf(c).filter(n => !hasSecret(n))
+/** Keys and tools a connector still waits for. */
+// Server mode (`claude-kit use-server`): every connector is reached through the connector gateway on a server
+// (lib/gateway.mjs), which owns the keys and logins. ~/.config/claude-kit/server.json: { "url": "http://host:7391" }.
+export const GATEWAY_TOKEN = 'CLAUDE_KIT_GATEWAY_TOKEN'
+const SERVER_FILE = path.join(CONFIG_DIR, 'server.json')
+/** The gateway this machine uses, or null (connectors run here). */
+export const serverMode = () => readJson(SERVER_FILE, null)?.url ?? null
+export const setServerMode = url => (url ? writeJson(SERVER_FILE, { url, at: new Date().toISOString() }) : fs.rmSync(SERVER_FILE, { force: true }))
+
+const installHint = t => (process.platform === 'darwin' ? `brew install ${t === 'uvx' ? 'uv' : 'node'}` : t === 'uvx' ? 'uv: astral.sh/uv' : 'Node.js 20+')
+/** A connector that drives this machine itself (its Chrome, its apps): it never moves to a gateway. */
+const THIS_MACHINE = ['chrome-devtools', 'cua-driver']
+export const thisMachine = c => Boolean(c && (c.thisMachine ?? recipes()[c.recipe]?.thisMachine ?? THIS_MACHINE.includes(c.recipe)))
+const viaGateway = c => Boolean(serverMode()) && !thisMachine(c)
+
+export const blockers = c => c.protected ? [] : viaGateway(c) ? (hasSecret(GATEWAY_TOKEN) ? [] : [GATEWAY_TOKEN]) : [...(c.requires ?? []).filter(t => !has(t)).map(t => `${t} (${installHint(t)})`), ...missingSecrets(c)]
+
+/** What Claude Code gets in ~/.claude.json for this connector (no secrets in it). */
+// Absolute node + script paths: the desktop app may start Claude Code without Homebrew on the PATH.
+// A kit with its own config folder (CLAUDE_KIT_HOME, e.g. one person's folder on a server) passes it on to the
+// commands Claude Code runs, so they read that folder's keys.
+const helper = name => `${process.env.CLAUDE_KIT_HOME ? `CLAUDE_KIT_HOME='${CONFIG_DIR}' ` : ''}'${NODE}' '${BIN}' headers ${name}`
+function claudeConfig(name, c) {
+  const gw = viaGateway(c) && serverMode()
+  if (gw) return { type: 'http', url: `${gw.replace(/\/$/, '')}/mcp/${name}`, headersHelper: helper(name) }
+  if (c.type === 'stdio') return { type: 'stdio', command: NODE, args: [BIN, 'run', name], ...(process.env.CLAUDE_KIT_HOME ? { env: { CLAUDE_KIT_HOME: CONFIG_DIR } } : {}) }
+  const out = { type: c.type, url: c.url }
+  if (Object.keys(c.headers ?? {}).length) out.headersHelper = helper(name)
+  return out
+}
+
+// `claude mcp remove` also deletes the server's OAuth login, so a connector that is already registered
+// the same way is left alone, and one that changes keeps its login when its URL stays the same.
+const same = (a, b) => JSON.stringify(a, Object.keys(a ?? {}).sort()) === JSON.stringify(b, Object.keys(b ?? {}).sort())
+
+/** keepLogins: keep the OAuth login in Claude Code's credentials even though the URL changes (switching to or from a gateway). */
+export function register(name, c, { keepLogins = false } = {}) {
+  const have = readJson(path.join(HOME, '.claude.json'), {}).mcpServers?.[name]
+  // A protected connector (lib/protected.mjs) is never in ~/.claude.json: Taskdesk hands it to a task's session
+  // itself, and only through an approval on the person's iPhone.
+  if (c.protected) {
+    if (have) tryRun('claude', ['mcp', 'remove', name, '-s', 'user'])
+    return false
+  }
+  const want = claudeConfig(name, c)
+  if (have && same({ ...have, type: have.type ?? 'stdio' }, want)) return false
+  // Keeping the login means reading and writing Claude Code's Keychain item; Taskdesk's update never
+  // touches the Keychain, so such a connector waits for a setup by hand.
+  if (UPDATING && have && have.url && have.url === want.url) return 'deferred'
+  const logins = have && (have.url === want.url || keepLogins) ? savedLogins(name) : {}
+  tryRun('claude', ['mcp', 'remove', name, '-s', 'user'])
+  const r = tryRun('claude', ['mcp', 'add-json', name, JSON.stringify(want), '-s', 'user'])
+  if (!r.ok) throw new Error(`claude mcp add-json ${name}: ${(r.err || r.out).trim()}`)
+  if (Object.keys(logins).length) restoreLogins(logins)
+  return true
+}
+
+const CREDS = 'Claude Code-credentials'
+/** applyAll's reason for a connector Taskdesk's update (CLAUDE_KIT_UPDATE=1) left to a setup by hand. */
+export const SETUP_BY_HAND = 'claude-kit setup by hand (keeps its login)'
+function savedLogins(name) {
+  try {
+    const all = JSON.parse(keychainRead(CREDS, process.env.USER) ?? '{}').mcpOAuth ?? {}
+    return Object.fromEntries(Object.entries(all).filter(([k, v]) => k.startsWith(`${name}|`) && v.accessToken))
+  } catch {
+    return {}
+  }
+}
+function restoreLogins(logins) {
+  try {
+    const blob = JSON.parse(keychainRead(CREDS, process.env.USER) ?? '{}')
+    blob.mcpOAuth = { ...blob.mcpOAuth, ...logins }
+    keychainWrite(CREDS, process.env.USER, JSON.stringify(blob))
+  } catch {}
+}
+
+/** Claude Code's saved OAuth logins of these connectors ("name|hash" → login), from the Keychain or ~/.claude/.credentials.json. */
+export function loginsOf(names) {
+  const want = new Set(names)
+  let all = {}
+  try {
+    all = JSON.parse(keychainRead(CREDS, process.env.USER) ?? '{}').mcpOAuth ?? {}
+  } catch {}
+  return Object.fromEntries(Object.entries(all).filter(([k, v]) => want.has(k.split('|')[0]) && v?.accessToken))
+}
+
+export function unregister(name) {
+  return tryRun('claude', ['mcp', 'remove', name, '-s', 'user']).ok
+}
+
+/** Asks for every missing key of a connector; false when one stays missing. */
+function ensureSecrets(c, help = {}) {
+  for (const n of missingSecrets(c)) {
+    if (!process.stdin.isTTY) return false
+    if (!promptSecret(n, help[n] ? `\n${n}: ${help[n]}` : `\n${n}:`)) return false
+  }
+  return true
+}
+
+/**
+ * Adds a connector by recipe id, directory name, or URL (`--name` for a URL).
+ * Recipes connect with a key; directory entries and plain URLs log in with OAuth in Claude Code.
+ */
+export async function addConnector(input, { name: wanted, account, email, noPrompt = false, quiet = false } = {}) {
+  const log = msg => quiet || console.log(msg)
+  // A second (third, …) login to the same service: its own instance "<service>-<account>",
+  // with its own keys (NAME_ACCOUNT) and, for OAuth, its own login in Claude Code.
+  const label = account ? slug(account) : null
+  const named = base => wanted ?? (label ? `${base}-${label}` : base)
+  let name
+  let c
+  let help = {}
+  let note
+  if (/^https?:\/\//.test(input)) {
+    name = named(slug(new URL(input).hostname.replace(/^(mcp|api)\./, '').split('.')[0]))
+    c = { source: 'url', type: 'http', url: input }
+  } else {
+    const found = await resolve(input)
+    if (!found) throw new Error(`No connector "${input}" (or more than one). Search with: claude-kit search ${input}`)
+    name = named(found.id)
+    if (found.kind === 'recipe') {
+      c = { source: 'recipe', recipe: found.id, ...structuredClone(found.server) }
+      if (found.requires?.length) c.requires = found.requires
+      help = Object.fromEntries((found.secrets ?? []).map(s => [s.name, s.help]))
+      note = found.note
+      if (found.accountEnv) {
+        // One login per instance, e.g. Google: USER_GOOGLE_EMAIL pins the instance to that address.
+        if (label && !email) throw new Error(`${found.id} --account ${label} also needs --email <the address to log in with>`)
+        if (email) c.env = { ...c.env, [found.accountEnv]: email }
+      }
+      if (label) {
+        const own = (found.secrets ?? []).filter(s => !s.shared).map(s => s.name)
+        const rename = v => (typeof v === 'string' ? v.replace(/\$\{([A-Za-z0-9_]+)\}/g, (m, n) => (own.includes(n) ? `\${${n}_${label.toUpperCase().replace(/-/g, '_')}}` : m)) : v)
+        const map = o => o && Object.fromEntries(Object.entries(o).map(([k, v]) => [k, rename(v)]))
+        if (c.url) c.url = rename(c.url)
+        if (c.args) c.args = c.args.map(rename)
+        c.env = map(c.env)
+        c.headers = map(c.headers)
+        for (const n of own) help[`${n}_${label.toUpperCase().replace(/-/g, '_')}`] = help[n]
+      }
+    } else if (found.package) {
+      // A local package from the official registry: run it with npx/uvx, keys from its declared env vars.
+      const p = found.package
+      const npm = p.registryType === 'npm'
+      c = { source: 'registry', registryName: found.registryName, trust: found.trust, title: found.title, type: 'stdio', command: npm ? 'npx' : 'uvx', args: npm ? ['-y', `${p.identifier}@${p.version}`] : [`${p.identifier}@${p.version}`], env: {}, requires: [npm ? 'npx' : 'uvx'] }
+      for (const a of p.packageArguments ?? []) if (a.value && !/\{[^}]+\}/.test(a.value)) c.args.push(...(a.type === 'named' ? [a.name, a.value] : [a.value]))
+      for (const v of p.environmentVariables ?? []) {
+        if (v.isSecret || (v.isRequired && v.default == null)) {
+          c.env[v.name] = `\${${v.name}}`
+          help[v.name] = v.description ?? ''
+        } else if (v.default != null) c.env[v.name] = String(v.default)
+      }
+      if (label) {
+        const sfx = `_${label.toUpperCase().replace(/-/g, '_')}`
+        for (const [k, v] of Object.entries(c.env)) {
+          if (!/^\$\{[A-Za-z0-9_]+\}$/.test(v)) continue
+          const n = v.slice(2, -1)
+          c.env[k] = `\${${n}${sfx}}`
+          help[`${n}${sfx}`] = help[n]
+        }
+      }
+    } else {
+      // A remote server from Anthropic's directory or the official registry.
+      c = { source: found.kind === 'registry' ? 'registry' : 'directory', registryName: found.registryName, trust: found.trust, title: found.title, type: found.transport, url: found.url }
+      const secretHeaders = found.headers.filter(h => h.secret || /\{[^}]+\}/.test(h.value ?? ''))
+      if (secretHeaders.length) {
+        c.headers = {}
+        // Same shape as the recipes' keys: <SERVICE>_<KEY>[_<ACCOUNT>], e.g. GITHUB_TOKEN_ACME.
+        const up = x => x.toUpperCase().replace(/[^A-Z0-9]+/g, '_')
+        const base = label && name.endsWith(`-${label}`) ? name.slice(0, -(label.length + 1)) : name
+        const key = n => `${up(base)}_${up(n)}${label ? `_${up(label)}` : ''}`
+        for (const h of found.headers) {
+          const vars = [...(h.value ?? '').matchAll(/\{([^}]+)\}/g)].map(m => m[1])
+          // "Authorization" with no template is a bearer token: store just the token.
+          if (vars.length) c.headers[h.name] = h.value.replace(/\{([^}]+)\}/g, (_, n) => `\${${key(n)}}`)
+          else if (/^authorization$/i.test(h.name)) c.headers[h.name] = `Bearer \${${key('token')}}`
+          else c.headers[h.name] = `\${${key(h.name)}}`
+          if (h.description) for (const n of placeholders(c.headers[h.name])) help[n] = h.description
+        }
+      }
+    }
+  }
+  // Recipes and URLs: what login the server asks for, so the hint below is the right one.
+  if (c.type !== 'stdio' && !secretsOf(c).length) c.login = await loginMethod(c.url)
+  if (label) c.account = label
+  if (email) c.email = email
+  for (const k of ['env', 'headers']) if (c[k] && !Object.keys(c[k]).length) delete c[k]
+  const connectors = loadConnectors()
+  connectors[name] = c
+  save(connectors)
+  if (!noPrompt && !ensureSecrets(c, help)) {
+    log(`Saved ${name}; missing key(s): ${missingSecrets(c).join(', ')}. Set them with claude-kit secret set NAME, then claude-kit apply.`)
+    return name
+  }
+  if (blockers(c).length) {
+    log(`Saved ${name}; waits for: ${blockers(c).join(', ')}`)
+    return name
+  }
+  register(name, c)
+  log(`+ ${name} (${describe(c)})`)
+  for (const l of applyPluginServersQuietly()) log(`  ${l}`)
+  if (note) log(`  ${note}`)
+  if (c.trust === 'community' || c.trust === 'proxy') log(`  Note: published by ${c.registryName?.split('/')[0]}, not by the service itself.`)
+  if (c.login === 'login' || c.login === 'unknown') log(`  Log in once: in Claude Code run /mcp → ${name} → Authenticate. The login stays on this Mac.`)
+  if (c.login === 'own-app') log(`  This service doesn't let apps register themselves, so the login needs an OAuth app of your own. See docs/connectors.md#own-oauth-app, or use a recipe if there is one (claude-kit search ${name}).`)
+  return name
+}
+
+/**
+ * Renames a connector (e.g. notion → notion-acme) without losing its login: the new name is
+ * registered first, the OAuth login is carried over (it is keyed by name and URL), then the old
+ * name goes. Keys stay where they are.
+ */
+export function renameConnector(from, to) {
+  const all = loadConnectors()
+  const c = all[from]
+  if (!c) throw new Error(`No connector ${from}. See: claude-kit list`)
+  if (all[to]) throw new Error(`${to} exists already.`)
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(to)) throw new Error('Use lower-case letters, digits and dashes.')
+  const logins = savedLogins(from)
+  const moved = Object.fromEntries(Object.entries(logins).map(([k, v]) => [`${to}|${k.split('|')[1]}`, v]))
+  const base = c.recipe ?? from
+  all[to] = { ...c }
+  if (!c.account && to.startsWith(`${base}-`)) all[to].account = to.slice(base.length + 1)
+  delete all[from]
+  save(all)
+  const registered = !blockers(c).length
+  if (registered) register(to, all[to])
+  if (Object.keys(moved).length) restoreLogins(moved)
+  unregister(from)
+  // Removing the old name must not take the carried-over login with it.
+  if (Object.keys(moved).length && !Object.keys(savedLogins(to)).length) restoreLogins(moved)
+  return { registered, login: Object.keys(moved).length > 0 }
+}
+
+export function removeConnector(name) {
+  const connectors = loadConnectors()
+  const existed = name in connectors
+  delete connectors[name]
+  save(connectors)
+  const gone = unregister(name) || existed
+  for (const l of applyPluginServersQuietly()) console.log(l)
+  return gone
+}
+
+/**
+ * Fills in where older connectors come from and how they log in (matched by URL against the recipes
+ * and Anthropic's directory), so `doctor` and `list` can show it. Changes nothing Claude Code sees.
+ */
+export async function annotate() {
+  const connectors = loadConnectors()
+  let dir = []
+  try {
+    dir = await directory()
+  } catch {}
+  const recipeUrls = Object.fromEntries(Object.entries(recipes()).filter(([, r]) => r.server?.url).map(([id, r]) => [r.server.url, id]))
+  let changed = false
+  await Promise.all(
+    Object.values(connectors).map(async c => {
+      if (c.source === 'url' && c.url && recipeUrls[c.url]) Object.assign(c, { source: 'recipe', recipe: recipeUrls[c.url] }), (changed = true)
+      if (!c.registryName && c.url && c.source !== 'recipe') {
+        const e = dir.find(d => d.url === c.url || d.url.replace(/\/$/, '') === c.url.replace(/\/$/, ''))
+        if (e) Object.assign(c, { source: 'directory', registryName: e.registryName, title: e.title }), (changed = true)
+      }
+      if (!c.trust) {
+        c.trust = c.source === 'recipe' ? 'tested' : c.registryName ? dirTrust({ registryName: c.registryName, title: c.title ?? '', url: c.url }) : undefined
+        if (c.trust) changed = true
+      }
+      if (c.type !== 'stdio' && !secretsOf(c).length && !c.login) (c.login = await loginMethod(c.url)), (changed = true)
+    }),
+  )
+  if (changed) save(connectors)
+  return connectors
+}
+
+/**
+ * Brings connectors made from a recipe up to date with recipes.json: command, arguments (the pinned
+ * package version) and plain settings in env. Key placeholders (${…}) stay as they are, so account
+ * suffixes survive. Returns the names that changed.
+ */
+export function refreshFromRecipes() {
+  const connectors = loadConnectors()
+  const all = recipes()
+  const changed = []
+  for (const [name, c] of Object.entries(connectors)) {
+    const srv = all[c.recipe]?.server
+    if (!srv || srv.type !== c.type) continue
+    const before = JSON.stringify(c)
+    if (srv.type === 'stdio') {
+      if (srv.command) c.command = srv.command
+      if (srv.args) c.args = [...srv.args]
+      for (const [k, v] of Object.entries(srv.env ?? {})) if (!/\$\{/.test(String(v))) (c.env ??= {})[k] = v
+    } else if (srv.url) c.url = srv.url
+    if (JSON.stringify(c) !== before) changed.push(name)
+  }
+  if (changed.length) save(connectors)
+  return changed
+}
+
+/** Registers every saved connector whose keys are present; returns [registered, skipped]. */
+export function applyAll() {
+  const done = []
+  const skipped = []
+  for (const [name, c] of Object.entries(loadConnectors())) {
+    const missing = blockers(c)
+    if (missing.length) {
+      skipped.push([name, missing])
+      continue
+    }
+    const r = register(name, c)
+    if (r === 'deferred') skipped.push([name, [SETUP_BY_HAND]])
+    else if (r) done.push(name)
+  }
+  // Plugin connectors these connectors cover (lib/plugins.mjs): third, so callers that take two still work.
+  return [done, skipped, applyPluginServersQuietly()]
+}
+
+/** headersHelper: prints the connector's headers as JSON. */
+export function printHeaders(name) {
+  if (viaGateway(loadConnectors()[name] ?? {})) return process.stdout.write(JSON.stringify({ Authorization: `Bearer ${getSecret(GATEWAY_TOKEN) ?? fail(`claude-kit: key ${GATEWAY_TOKEN} missing`, 3)}` }))
+  const c = loadConnectors()[name] ?? fail(`claude-kit: no connector ${name}`, 2)
+  const headers = {}
+  for (const [k, v] of Object.entries(c.headers ?? {})) headers[k] = fill(v, n => getSecret(n) ?? fail(`claude-kit: key ${n} missing`, 3))
+  process.stdout.write(JSON.stringify(headers))
+}
+
+/** Starts a local (stdio) connector with its keys in the environment. */
+export function runServer(name) {
+  const c = loadConnectors()[name] ?? fail(`claude-kit: no connector ${name}`, 2)
+  if (c.type !== 'stdio') fail(`claude-kit: ${name} is not a local server`, 2)
+  // A Google account past its maximum age starts without its sign-in (signin.mjs deletes the token file).
+  signinState(name, c)
+  // A protected connector runs only inside an approval: the gateway passes that approval's access in
+  // CLAUDE_KIT_GRANT_ENV (lib/protected.mjs), it needs no key from the store.
+  const lookup = n => getSecret(n) ?? (c.protected ? '' : fail(`claude-kit: key ${n} missing (claude-kit secret set ${n})`, 3))
+  const env = { ...process.env }
+  delete env.CLAUDE_KIT_GRANT_ENV
+  // The desktop app may start this without the shell's PATH; make Homebrew, ~/.local/bin and node findable.
+  env.PATH = [path.dirname(NODE), '/opt/homebrew/bin', '/usr/local/bin', path.join(process.env.HOME ?? '', '.local', 'bin'), env.PATH].filter(Boolean).join(':')
+  for (const [k, v] of Object.entries(c.env ?? {})) env[k] = fill(v, lookup)
+  if (c.protected) {
+    let grant = {}
+    try {
+      grant = JSON.parse(process.env.CLAUDE_KIT_GRANT_ENV || '{}')
+    } catch {}
+    for (const [k, v] of Object.entries(grant)) if (typeof v === 'string') env[k] = v
+  }
+  const args = [...(c.args ?? []), ...launchArgs(name, c, env)].map(a => fill(a, lookup))
+  // `npx -y pkg@1.2.3` keeps an npm process (~40-150 MB) alive next to the server; start the installed bin instead.
+  const direct = c.command === 'npx' ? npxBin(args) : null
+  const child = direct ? spawn(direct.command, direct.args, { env, stdio: 'inherit' }) : spawn(c.command, args, { env, stdio: 'inherit' })
+  // A command that is not there (npx, uvx not installed): one clear line instead of a crash with a stack trace.
+  child.on('error', e => fail(`claude-kit: ${name}: could not start ${direct?.command ?? c.command} (${e.code ?? e.message})`, 127))
+  child.on('exit', code => process.exit(code ?? 1))
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => child.kill(sig))
+}
+
+/**
+ * `launchArgs: { check, args }`: args that only a newly launched shared daemon accepts (cua-driver's
+ * `--grant`). `command …check` exits 0 while the daemon runs; then they are left out. When none runs,
+ * the first session (a lock in the cache dir) passes them; sessions that start at the same moment wait
+ * up to `waitMs` for that daemon, so they do not pass them too and fail.
+ */
+export function launchArgs(name, c, env, { lockDir = path.join(CACHE_DIR, `${name}.launch`), waitMs = 15000, staleMs = 30000 } = {}) {
+  const l = c.launchArgs
+  if (!l?.args?.length) return []
+  const running = () => spawnSync(c.command, l.check ?? [], { env, stdio: 'ignore', timeout: 5000 }).status === 0
+  if (running()) return []
+  try {
+    fs.mkdirSync(path.dirname(lockDir), { recursive: true })
+    // A stale lock is renamed first, so two sessions cannot both remove it and both win.
+    if (Date.now() - (fs.statSync(lockDir, { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > staleMs) {
+      const old = `${lockDir}.${process.pid}`
+      fs.renameSync(lockDir, old)
+      fs.rmSync(old, { recursive: true, force: true })
+    }
+    fs.mkdirSync(lockDir)
+    return l.args
+  } catch {}
+  for (const end = Date.now() + waitMs; Date.now() < end; ) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250)
+    if (running()) return []
+  }
+  return l.args
+}
+
+/**
+ * The bin npx already installed for `npx [-y] pkg@version args…`, so it can start without npm.
+ * Only an exact version that npx installed before (~/.npm/_npx); else null and npx runs as usual.
+ */
+export function npxBin(args, root = path.join(HOME, '.npm', '_npx')) {
+  let i = 0
+  while (args[i] === '-y' || args[i] === '--yes') i++
+  const spec = args[i]
+  const m = spec && /^(@?[^@\s]+)@(\d+\.\d+\.\d+[^\s]*)$/.exec(spec)
+  if (!m || args.slice(i + 1).some(a => a === '-p' || a === '--package' || a.startsWith('--package='))) return null
+  const [, name, version] = m
+  let dirs = []
+  try {
+    dirs = fs.readdirSync(root, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name)
+  } catch {
+    return null
+  }
+  for (const d of dirs) {
+    const dir = path.join(root, d)
+    if (!readJson(path.join(dir, 'package.json'), {})._npx?.packages?.includes(spec)) continue
+    const pkg = readJson(path.join(dir, 'node_modules', name, 'package.json'), null)
+    if (pkg?.version !== version) continue
+    const bins = typeof pkg.bin === 'string' ? { [name.split('/').pop()]: pkg.bin } : pkg.bin ?? {}
+    const keys = Object.keys(bins)
+    const bin = keys.length === 1 ? keys[0] : keys.find(k => k === name.split('/').pop())
+    const file = bin && path.join(dir, 'node_modules', '.bin', bin)
+    if (file && fs.existsSync(file)) return { command: file, args: args.slice(i + 1) }
+  }
+  return null
+}

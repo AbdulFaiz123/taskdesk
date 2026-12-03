@@ -1,0 +1,189 @@
+// runas.ts against a fake sudo and a fake wrapper (no root, no systemd): argv, env, secrets on stdin, exit codes,
+// stop through the wrapper on kill and abort, and that the result fits the Agent SDK's spawnClaudeCodeProcess.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { ChildProcess } from 'node:child_process';
+import type { Options } from '@anthropic-ai/claude-agent-sdk';
+import { claudeSpawnerFor, runAs, runAsCommand, stopRunAs, unitForTask } from './runas.ts';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-runas-'));
+const log = path.join(dir, 'log');
+const person = { linuxUser: 'td-alice' };
+
+before(() => {
+  fs.mkdirSync(log);
+  // sudo: records its own environment, then runs the command (sudo resets the env anyway; we check what we hand it).
+  fs.writeFileSync(path.join(dir, 'sudo'), `#!/bin/bash\nenv > '${log}/sudo.env'\n[ "$1" = -n ] || { echo "no -n" >&2; exit 1; }\nshift\nexec "$@"\n`, { mode: 0o755 });
+  // The wrapper: start reads the secrets, records everything and runs a few test behaviours by argv[0]; stop kills.
+  fs.writeFileSync(
+    path.join(dir, 'taskdesk-as'),
+    `#!/bin/bash
+L='${log}'
+cmd=$1; shift
+if [ "$cmd" = stop ]; then
+  echo "$*" >> "$L/stop"
+  [ -f "$L/$1.pid" ] && kill -TERM "$(cat "$L/$1.pid")" 2>/dev/null
+  exit 0
+fi
+[ "$cmd" = start ] || { echo "unknown command" >&2; exit 2; }
+user=$1 mode=$2 unit=$3; shift 3
+n=0
+printf '%s\\n' "$user" "$mode" "$unit" > "$L/$unit.args"
+while [ $# -gt 0 ] && [ "$1" != -- ]; do
+  case "$1" in --secrets) n=$2; shift 2 ;; *) printf '%s\\n' "$1" "$2" >> "$L/$unit.args"; shift 2 ;; esac
+done
+shift
+printf '%s\\n' "$@" > "$L/$unit.argv"
+: > "$L/$unit.secrets"
+for ((i = 0; i < n; i++)); do IFS= read -r line; echo "$line" >> "$L/$unit.secrets"; done
+case "$1" in
+  echo) shift; echo "$*"; echo "to stderr" >&2 ;;
+  cat) exec cat ;;
+  exit) exit "$2" ;;
+  sleep) sleep 30 & echo $! > "$L/$unit.pid"; wait ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+  process.env.TASKDESK_RUNAS_SUDO = path.join(dir, 'sudo');
+  process.env.TASKDESK_RUNAS_WRAPPER = path.join(dir, 'taskdesk-as');
+  process.env.TASKDESK_SECRET_TEST_KEY = 'service-secret';
+});
+after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+function done(child: ChildProcess): Promise<{ code: number | null; out: string; err: string }> {
+  let out = '';
+  let err = '';
+  child.stdout!.on('data', (d) => (out += d));
+  child.stderr!.on('data', (d) => (err += d));
+  return new Promise((resolve) => child.on('close', (code) => resolve({ code, out, err })));
+}
+const read = (f: string) => fs.readFileSync(path.join(log, f), 'utf8');
+const waitFor = async (f: string) => {
+  for (let i = 0; i < 100 && !fs.existsSync(path.join(log, f)); i++) await new Promise((r) => setTimeout(r, 30));
+};
+
+test('unitForTask: plain ids stay readable, odd or long ones get a hash and still match the wrapper rule', () => {
+  assert.equal(unitForTask('a1b2c3d4'), 'td-task-a1b2c3d4');
+  const odd = unitForTask('Foo_Bar/1');
+  assert.match(odd, /^td-task-foo-bar-1-[0-9a-f]{10}$/);
+  assert.notEqual(unitForTask('Foo_Bar/1'), unitForTask('foo-bar-1'));
+  for (const id of ['x'.repeat(200), '___', 'ÄÖÜ', '-a-']) assert.match(unitForTask(id), /^td-[a-z0-9-]{1,60}$/);
+});
+
+test('runAs: argv, env, secrets on stdin (not argv, not sudo env), stdout/stderr and exit code pass through', async () => {
+  const child = runAs(person, 'git', ['echo', 'hello', 'world'], {
+    cwd: '/home/td-alice/Source',
+    env: { ANTHROPIC_MODEL: 'opus', TASKDESK_SESSION: '1' },
+    secrets: { GH_TOKEN: 'gh-secret', CLAUDE_CODE_OAUTH_TOKEN: 'claude-secret' },
+    unit: 'td-task-t1',
+  });
+  assert.equal(child.unit, 'td-task-t1');
+  const r = await done(child);
+  assert.equal(r.code, 0);
+  assert.equal(r.out, 'hello world\n');
+  assert.equal(r.err, 'to stderr\n');
+  assert.deepEqual(read('td-task-t1.args').trim().split('\n'), [
+    'td-alice', 'git', 'td-task-t1', '--cwd', '/home/td-alice/Source', '--env', 'ANTHROPIC_MODEL=opus', '--env', 'TASKDESK_SESSION=1',
+  ]);
+  assert.equal(read('td-task-t1.argv'), 'echo\nhello\nworld\n');
+  assert.equal(read('td-task-t1.secrets'), 'GH_TOKEN=gh-secret\nCLAUDE_CODE_OAUTH_TOKEN=claude-secret\n');
+  const cmd = runAsCommand(person, 'git', ['x'], { cwd: '/', secrets: { GH_TOKEN: 'gh-secret' }, unit: 'td-x' });
+  assert.ok(!cmd.args.join(' ').includes('gh-secret'));
+  assert.deepEqual(cmd.args.slice(-4), ['--secrets', '1', '--', 'x']);
+  const sudoEnv = read('sudo.env');
+  assert.ok(!sudoEnv.includes('secret'), sudoEnv);
+});
+
+test('runAs: the rest of stdin reaches the command after the secrets; no --secrets without secrets', async () => {
+  const child = runAs(person, 'claude', ['cat'], { cwd: '/tmp', secrets: { ANTHROPIC_API_KEY: 'k' }, unit: 'td-task-cat' });
+  child.stdin!.end('line1\nline2\n');
+  const r = await done(child);
+  assert.equal(r.out, 'line1\nline2\n');
+  assert.equal(read('td-task-cat.secrets'), 'ANTHROPIC_API_KEY=k\n');
+  assert.ok(!runAsCommand(person, 'git', [], { cwd: '/' }).args.includes('--secrets'));
+});
+
+test('runAs: exit code of the command; generated unit names', async () => {
+  const child = runAs(person, 'git', ['exit', '7'], { cwd: '/tmp' });
+  assert.match(child.unit, /^td-run-[0-9a-f-]{12}$/);
+  assert.equal((await done(child)).code, 7);
+});
+
+test('runAs refuses bad input before anything runs', () => {
+  const ok = { cwd: '/tmp' };
+  assert.throws(() => runAs({ linuxUser: 'root' }, 'git', [], ok), /agent user/);
+  assert.throws(() => runAs(person, 'shell' as never, [], ok), /mode/);
+  assert.throws(() => runAs(person, 'git', [], { cwd: 'relative' }), /absolute/);
+  assert.throws(() => runAs(person, 'git', [], { ...ok, unit: 'Task 1' }), /unit/);
+  assert.throws(() => runAs(person, 'git', [], { ...ok, env: { CLAUDE_CODE_OAUTH_TOKEN: 'x' } }), /secret/);
+  assert.throws(() => runAs(person, 'git', [], { ...ok, env: { TASKDESK_SECRET_X: 'x' } }), /secret/);
+  assert.throws(() => runAs(person, 'git', [], { ...ok, env: { LD_PRELOAD: 'x' } }), /not allowed/);
+  assert.throws(() => runAs(person, 'git', [], { ...ok, secrets: { AWS_SECRET: 'x' } }), /not allowed/);
+  assert.throws(() => runAs(person, 'git', [], { ...ok, secrets: { GH_TOKEN: 'a\nB=c' } }), /newline/);
+  assert.throws(() => runAs(person, 'git', [], { ...ok, secrets: { GH_TOKEN: '' } }), /empty/);
+});
+
+test('stopRunAs calls the wrapper; kill() on a runAs process stops its unit', async () => {
+  fs.rmSync(path.join(log, 'stop'), { force: true });
+  await stopRunAs('td-task-x');
+  await stopRunAs('td-task-y', 'KILL');
+  await assert.rejects(stopRunAs('bad unit'), /bad unit/);
+  const child = runAs(person, 'git', ['sleep'], { cwd: '/tmp', unit: 'td-task-sleep' });
+  const exit = done(child);
+  await waitFor('td-task-sleep.pid');
+  child.kill('SIGKILL');
+  await exit;
+  for (let i = 0; i < 100 && !read('stop').includes('td-task-sleep'); i++) await new Promise((r) => setTimeout(r, 30));
+  assert.equal(read('stop'), 'td-task-x\ntd-task-y --signal KILL\ntd-task-sleep --signal KILL\n');
+});
+
+test('claudeSpawnerFor: fits the SDK, only allowed env goes along, tokens move to stdin, abort stops the unit', async () => {
+  fs.rmSync(path.join(log, 'stop'), { force: true });
+  const stderr: string[] = [];
+  const spawner = claudeSpawnerFor(person, { cwd: '/home/td-alice/w', unit: 'td-task-abc', secrets: { GH_TOKEN: 'gh' }, onStderr: (d) => stderr.push(d) });
+  const sdk: Options['spawnClaudeCodeProcess'] = spawner;
+  assert.ok(sdk);
+  const ac = new AbortController();
+  const child = spawner({
+    command: '/usr/local/bin/claude',
+    args: ['sleep'],
+    env: { CLAUDE_CODE_OAUTH_TOKEN: 'tok', CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', TASKDESK_SECRET_X: 'no', TASKDESK_DATA: '/srv', HOME: '/home/taskdesk', MAX_THINKING_TOKENS: '9', NOPE: undefined },
+    signal: ac.signal,
+  });
+  const exit = done(child);
+  await waitFor('td-task-abc.pid');
+  assert.deepEqual(read('td-task-abc.args').trim().split('\n'), ['td-alice', 'claude', 'td-task-abc', '--cwd', '/home/td-alice/w', '--env', 'CLAUDE_CODE_ENTRYPOINT=sdk-ts']);
+  assert.equal(read('td-task-abc.secrets'), 'CLAUDE_CODE_OAUTH_TOKEN=tok\nGH_TOKEN=gh\n');
+  assert.equal(read('td-task-abc.argv'), 'sleep\n');
+  ac.abort();
+  await exit;
+  assert.equal(read('stop'), 'td-task-abc\n');
+  const echo = claudeSpawnerFor(person, { cwd: '/tmp', unit: 'td-task-echo', secrets: {}, onStderr: (d) => stderr.push(d) });
+  const e = echo({ command: 'claude', args: ['echo', 'hi'], env: {}, signal: new AbortController().signal });
+  let out = '';
+  e.stdout!.on('data', (d) => (out += d));
+  await new Promise((r) => e.on('close', r));
+  assert.equal(out, 'hi\n');
+  assert.match(stderr.join(''), /to stderr\n$/);
+  assert.ok(!read('td-task-echo.args').includes('--secrets'));
+});
+
+test('incognito: the box goes to the wrapper; a box only with the incognito modes; no GitHub token and no Taskdesk env in it', async () => {
+  const cmd = runAsCommand(person, 'incognito', ['--version'], { cwd: '/home/user', unit: 'td-task-box1', box: 'task-box1' });
+  assert.deepEqual(cmd.args.slice(2), ['start', 'td-alice', 'incognito', 'td-task-box1', '--cwd', '/home/user', '--box', 'task-box1', '--', '--version']);
+  assert.throws(() => runAs(person, 'incognito', [], { cwd: '/home/user' }), /needs a box/);
+  assert.throws(() => runAs(person, 'incognito-put', ['f'], { cwd: '/home/user' }), /needs a box/);
+  assert.throws(() => runAs(person, 'claude', [], { cwd: '/tmp', box: 'task-box1' }), /only for the incognito/);
+  assert.throws(() => runAs(person, 'incognito', [], { cwd: '/home/user', box: '../x' }), /bad box/);
+  assert.throws(() => runAs(person, 'incognito', [], { cwd: '/home/user', box: 'Box' }), /bad box/);
+  const spawner = claudeSpawnerFor(person, { cwd: '/home/user', unit: 'td-task-box2', secrets: { CLAUDE_CODE_OAUTH_TOKEN: 'tok', GH_TOKEN: 'gh' }, box: 'task-box2' });
+  const e = spawner({ command: 'claude', args: ['echo', 'hi'], env: { TASKDESK_SESSION: '1', CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', GH_TOKEN: 'gh2' }, signal: new AbortController().signal });
+  e.stdout!.resume();
+  await new Promise((r) => e.on('close', r));
+  assert.deepEqual(read('td-task-box2.args').trim().split('\n'), ['td-alice', 'incognito', 'td-task-box2', '--cwd', '/home/user', '--box', 'task-box2', '--env', 'CLAUDE_CODE_ENTRYPOINT=sdk-ts']);
+  assert.equal(read('td-task-box2.secrets'), 'CLAUDE_CODE_OAUTH_TOKEN=tok\n');
+});

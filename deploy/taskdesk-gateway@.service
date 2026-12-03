@@ -1,0 +1,36 @@
+# Taskdesk connector gateway, one per person: instance = that person's Linux user (taskdesk-gateway@td-<person>).
+# Installed by scripts/install-server.sh; runs the kit Taskdesk brings (/opt/taskdesk/kit, updated with every
+# deploy). Serves only that person, from the user's own ~/.config/claude-kit; the port comes from its gateway.json
+# (or CLAUDE_KIT_GATEWAY_PORT in gateway.env). Listens on 127.0.0.1 and the Tailscale address only, bearer key
+# CLAUDE_KIT_GATEWAY_TOKEN. Replaces claude-kit-gateway@ (the same files, ports and keys).
+[Unit]
+Description=Taskdesk connector gateway for %i
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=%i
+Group=%i
+Environment=HOME=/home/%i
+Environment=PATH=/home/%i/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-/home/%i/.config/claude-kit/gateway.env
+WorkingDirectory=/home/%i
+ExecStart=/usr/bin/node /opt/taskdesk/kit/bin/claude-kit gateway serve
+Restart=always
+RestartSec=3
+KillMode=control-group
+MemoryMax=4G
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindPaths=/home/%i
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

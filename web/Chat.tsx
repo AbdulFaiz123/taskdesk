@@ -1,0 +1,2199 @@
+// The conversation of one task, laid out like Claude Code desktop.
+import { deferSend, useAttachments } from "./Attach.tsx";
+import { useVoice, VoiceBar, VoiceHead, VoiceMic, isVoiceKey } from "./Voice.tsx";
+import type { Recording } from "./voice.ts";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { TaskActions } from "./optimistic.ts";
+import {
+  api,
+  type ChatEvent,
+  type VoiceMeta,
+  type Command,
+  type GitInfo,
+  type Link,
+  type RemindFrom,
+  type RewindPreview,
+  type Task,
+} from "./api.ts";
+import { remindAtOf, whenText } from "./when.ts";
+import { ArtifactCards, artifactsIn, isArtifact } from "./Artifact.tsx";
+import { I } from "./icons.tsx";
+import { isServerMode } from "./mode.ts";
+import { linkChoice, openLinkAs } from "./links.ts";
+import { LinkChoicePopup } from "./LinkChoice.tsx";
+import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
+import { ModelLabel } from "./Models.tsx";
+import { Md, duration, folderName, kTok, tildify } from "./md.tsx";
+import { MacCmd, SiteLoginRequests } from "./Mac.tsx";
+import { answeredBy, authorOf, canDo, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
+import { Avatar } from "./Team.tsx";
+import { askIsOpen, belowCardFrom, cardAnswers, dockOf, doneAnswers, voiceAnswered, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
+import { archiveLabel } from "./view.ts";
+import { OpenCards } from "./Dock.tsx";
+import { closeAnswered } from "./approval.ts";
+
+/** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
+const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, action) ? tip : onlyText(task, action));
+
+/** Q or ⌘K "Ask a question" (App.tsx): the reply box opens as a question field. */
+const ASK_KEY = "taskdesk:ask";
+
+type Ev<K extends ChatEvent["kind"]> = Extract<ChatEvent, { kind: K }>;
+
+/** An "Explain" click as a short message: only what it asks about, not the whole instruction to the agent. */
+function explainText(text: string): string {
+  const m = /"([^"]+)"/.exec(text);
+  return m ? `Explain “${m[1]}”` : "Explain";
+}
+
+type Tool = Ev<"tool"> | Ev<"command">;
+type Item =
+  | { type: "event"; ev: ChatEvent }
+  | { type: "echo"; ev: Ev<"assistant"> }
+  | { type: "tools"; id: string; tools: Tool[] };
+
+/** The question card a command run belongs to. */
+export type CardRef = { askId: string; index: number };
+
+/** The last run of each command on a card (by index); undefined = not run yet. */
+export function cardRuns(
+  events: ChatEvent[],
+  ask: Ev<"ask">,
+): (Ev<"command"> | undefined)[] {
+  const runs: (Ev<"command"> | undefined)[] = ask.commands.map(() => undefined);
+  for (const e of events)
+    if (
+      e.kind === "command" &&
+      e.askId === ask.id &&
+      e.index !== undefined &&
+      e.index < runs.length
+    )
+      runs[e.index] = e;
+  return runs;
+}
+
+// Plan bookkeeping and tool loading show as the plan card, not as steps.
+const HIDDEN_TOOLS = new Set([
+  "TodoWrite",
+  "TaskCreate",
+  "TaskUpdate",
+  "TaskList",
+  "TaskGet",
+  "ToolSearch",
+]);
+
+/** Turn events into chat items: runs of tool calls become one collapsible line; repeats after cards are dropped. */
+function toItems(events: ChatEvent[]): Item[] {
+  const items: Item[] = [];
+  let prev: ChatEvent | null = null;
+  // An answered card stays where it was while it was open (at the bottom): right above the message that answered
+  // it, not up above the text the agent wrote after asking.
+  const isReply = (e: ChatEvent) => e.kind === "user" && e.by !== "orchestrator" && !e.hidden;
+  const held: Item[] = [];
+  const hasReplyAfter = (i: number) => events.slice(i + 1).some(isReply);
+  const byVoice = voiceAnswered(events);
+  for (const [i, ev] of events.entries()) {
+    if (ev.hidden) continue;
+    if (isReply(ev) && held.length) items.push(...held.splice(0));
+    const skip =
+      (ev.kind === "user" && ev.by === "orchestrator") ||
+      (ev.kind === "tool" && HIDDEN_TOOLS.has(ev.name));
+    // Text right after a question or summary card mostly repeats it: drop short repeats, fold long ones.
+    if (
+      ev.kind === "assistant" &&
+      prev &&
+      (prev.kind === "ask" || prev.kind === "done")
+    ) {
+      prev = ev;
+      if (ev.text.length > 400) items.push({ type: "echo", ev });
+      continue;
+    }
+    if (ev.kind !== "tool" || !HIDDEN_TOOLS.has(ev.name)) prev = ev;
+    if (skip) continue;
+    if (ev.kind === "tool" || ev.kind === "command") {
+      const last = items[items.length - 1];
+      if (last?.type === "tools") last.tools.push(ev);
+      else items.push({ type: "tools", id: ev.id, tools: [ev] });
+    } else if (ev.kind === "ask" && (ev.answered || byVoice.has(ev.id)) && hasReplyAfter(i)) held.push({ type: "event", ev });
+    else items.push({ type: "event", ev });
+  }
+  return [...items, ...held];
+}
+
+const VERB: Record<string, [string, string]> = {
+  Bash: ["Ran a command", "Ran {n} commands"],
+  Read: ["Read a file", "Read {n} files"],
+  Edit: ["Edited a file", "Edited {n} files"],
+  MultiEdit: ["Edited a file", "Edited {n} files"],
+  Write: ["Created a file", "Created {n} files"],
+  Grep: ["Searched", "Searched {n} times"],
+  Glob: ["Searched", "Searched {n} times"],
+  WebFetch: ["Read a web page", "Read {n} web pages"],
+  WebSearch: ["Searched the web", "Searched the web {n} times"],
+  Agent: ["Started a subagent", "Started {n} subagents"],
+  Task: ["Started a subagent", "Started {n} subagents"],
+  Skill: ["Used a skill", "Used {n} skills"],
+  browser: ["Used the browser", "Used the browser {n} times"],
+  mcp: ["Used a tool", "Used {n} tools"],
+  you: ["You ran a command", "You ran {n} commands"],
+  mac: ["Ran a command on the Mac", "Ran {n} commands on the Mac"],
+};
+function verbKey(t: Tool) {
+  if (t.kind === "command") return t.where === "mac" ? "mac" : "you";
+  if (t.name.includes("claude-in-chrome") || t.name.includes("Claude_Browser"))
+    return "browser";
+  if (VERB[t.name]) return t.name;
+  return t.name.startsWith("mcp__") ? "mcp" : "mcp";
+}
+
+function groupLabel(tools: Tool[]) {
+  const counts = new Map<string, number>();
+  for (const t of tools)
+    counts.set(verbKey(t), (counts.get(verbKey(t)) ?? 0) + 1);
+  const parts = [...counts].map(([k, n]) =>
+    n === 1 ? VERB[k][0] : VERB[k][1].replace("{n}", String(n)),
+  );
+  const text = parts.join(", ");
+  return (
+    text.charAt(0) +
+    text
+      .slice(1)
+      .toLowerCase()
+      .replace(/\byou\b/g, "you")
+      .replace(/\bmac\b/g, "Mac")
+  );
+}
+
+function toolTitle(t: Tool) {
+  if (t.kind === "command") return t.where === "mac" ? `On the Mac${t.approvedBy ? ` (${t.approvedBy})` : ""}` : "You ran";
+  if (t.name.startsWith("mcp__"))
+    return t.name.replace(/^mcp__/, "").replace(/__/, " · ");
+  return t.name;
+}
+
+function ToolRow({ t }: { t: Tool }) {
+  const [open, setOpen] = useState(false);
+  const failed = t.kind === "tool" ? t.isError : t.exitCode !== 0;
+  const running = t.kind === "tool" && t.result === undefined;
+  const summary =
+    t.kind === "tool" ? (t.file ? tildify(t.file) : t.summary) : t.command;
+  return (
+    <div className={`trow ${failed ? "err" : ""}`}>
+      <button
+        type="button"
+        className="trow-line"
+        onClick={() => setOpen(!open)}
+      >
+        <span className="trow-name">{toolTitle(t)}</span>
+        <span className="trow-sum">{summary}</span>
+        {t.kind === "tool" && (t.added || t.removed) ? (
+          <span className="diffstat">
+            {t.added ? <span className="add">+{t.added}</span> : null}
+            {t.removed ? <span className="del">−{t.removed}</span> : null}
+          </span>
+        ) : null}
+        {running && <span className="spin sm" />}
+      </button>
+      {open && (
+        <div className="trow-detail">
+          {t.kind === "tool" && <pre>{t.input}</pre>}
+          {t.kind === "tool" && t.result !== undefined && (
+            <pre className="out">{t.result || "(no output)"}</pre>
+          )}
+          {t.kind === "command" && (
+            <pre className="out">
+              {t.secret ? "(output hidden: secret)" : t.output || "(no output)"}
+            </pre>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A compaction of the session (server/runner.ts): the row Claude Code shows for /compact and for compacting by
+ *  itself. Closed it is one line with the sizes; a click shows the summary the agent keeps from now on (the row comes
+ *  with the boundary, so a first version of it has no summary yet). */
+function CompactRow({ ev }: { ev: Ev<"compact"> }) {
+  const [open, setOpen] = useState(false);
+  const sizes = (
+    <span className="trow-sum">
+      {ev.after === undefined ? `${kTok(ev.before)} tokens` : `${kTok(ev.before)} → ${kTok(ev.after)} tokens`}
+    </span>
+  );
+  const name = <span className="trow-name">{ev.trigger === "manual" ? "Compacted" : "Auto-compacted"}</span>;
+  if (!ev.summary) return <div className="trow compact"><div className="trow-line">{name}{sizes}</div></div>;
+  return (
+    <div className="trow compact">
+      <button type="button" className="trow-line" onClick={() => setOpen(!open)} data-tip={open ? "Hide the summary" : "Show the summary the agent keeps"}>
+        {name}
+        {sizes}
+        <span className={open ? "chev down" : "chev"}>
+          <I.chevron />
+        </span>
+      </button>
+      {open && (
+        <div className="trow-detail">
+          <div className="compact-summary">
+            <Md text={ev.summary} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ToolGroup({ tools, live }: { tools: Tool[]; live: boolean }) {
+  const [open, setOpen] = useState(false);
+  const added = tools.reduce(
+    (n, t) => n + (t.kind === "tool" ? (t.added ?? 0) : 0),
+    0,
+  );
+  const removed = tools.reduce(
+    (n, t) => n + (t.kind === "tool" ? (t.removed ?? 0) : 0),
+    0,
+  );
+  const running =
+    live && tools.some((t) => t.kind === "tool" && t.result === undefined);
+  const failed = tools.some((t) =>
+    t.kind === "tool" ? t.isError : t.exitCode !== 0,
+  );
+  return (
+    <div className={`tgroup ${open ? "open" : ""}`}>
+      <button
+        type="button"
+        className="tgroup-line"
+        onClick={() => setOpen(!open)}
+      >
+        <span>{groupLabel(tools)}</span>
+        {(added > 0 || removed > 0) && (
+          <span className="diffstat">
+            {added > 0 && <span className="add">+{added}</span>}
+            {removed > 0 && <span className="del">−{removed}</span>}
+          </span>
+        )}
+        {failed && <span className="fail-dot" title="A step failed" />}
+        {running ? (
+          <span className="spin sm" />
+        ) : (
+          <span className="chev">
+            <I.chevron />
+          </span>
+        )}
+      </button>
+      {open && (
+        <div className="tgroup-body">
+          {tools.map((t) => (
+            <ToolRow key={t.id} t={t} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const MEDIA_RE = /\.(mp4|webm|mov|png|jpe?g|gif|webp)$/i;
+
+/** Media of a card: the `media` paths plus file:// links that point to a video or image. */
+export function mediaOf(ev: { media?: string[]; links: Link[] }): string[] {
+  const fromLinks = ev.links
+    .filter((l) => l.url.startsWith("file://") && MEDIA_RE.test(l.url))
+    .map((l) => decodeURIComponent(l.url.slice("file://".length)));
+  return [...new Set([...(ev.media ?? []), ...fromLinks])];
+}
+
+/** A video or image got its size: the chat scrolls down again, so the card's links and actions stay in view. */
+/** How many chat items a task shows in its first frame (Chat: the rest follows right after). */
+const FIRST_PAINT = 60;
+const mediaLoaded = () => window.dispatchEvent(new Event("taskdesk:media"));
+
+const ATTACHED = "Attached files (open them with the Read tool):";
+
+/** Splits the file list the composer appends ("Attached files ...") off a message. */
+function splitAttachments(text: string) {
+  const i = text.indexOf(ATTACHED);
+  if (i < 0) return { body: text, files: [] as string[] };
+  const files = text
+    .slice(i + ATTACHED.length)
+    .split("\n")
+    .map((l) => l.replace(/^- /, "").trim())
+    .filter(Boolean);
+  return { body: text.slice(0, i).trim(), files };
+}
+
+/** The person's message: the text, then attached images and videos as previews, other files as names. */
+function UserMsg({ text, author, label, voice, children }: { text: string; author?: string; label?: string; voice?: VoiceMeta; children?: ReactNode }) {
+  const { body, files } = splitAttachments(text);
+  const media = files.filter((f) => /\.(png|jpe?g|gif|webp|mp4|webm|mov)$/i.test(f));
+  const other = files.filter((f) => !media.includes(f));
+  return (
+    <div className={`msg-user${voice ? ` voice ${voice.state}` : ""}`}>
+      {author && !label && (
+        <div className="msg-author">
+          <Avatar person={author} size={16} /> {personName(author)}
+        </div>
+      )}
+      {label && (
+        <div className="msg-author">{label}</div>
+      )}
+      {voice && <VoiceHead voice={voice} />}
+      {body && <Md text={body} />}
+      {voice?.state === "pending" && (
+        <div className="voice-skel" aria-hidden="true">
+          <i style={{ width: `${Math.min(92, 40 + voice.seconds * 4)}%` }} />
+          {voice.seconds > 6 && <i style={{ width: `${Math.min(70, 25 + voice.seconds * 2)}%` }} />}
+        </div>
+      )}
+      {media.length > 0 && <MediaList paths={media} />}
+      {other.map((f) => (
+        <div key={f} className="msg-file" title={f}>
+          {f.split("/").pop()}
+        </div>
+      ))}
+      {children}
+    </div>
+  );
+}
+
+/** A preview image downscaled in high quality to the size it shows at (Chrome's own downscale of a big screenshot
+ *  into a card is soft). The full file stays for the lightbox. */
+function SharpImg({ src, alt, onOpen }: { src: string; alt: string; onOpen: (from: DOMRect) => void }) {
+  const ref = useRef<HTMLImageElement>(null);
+  const [shown, setShown] = useState(src);
+  const done = useRef(0);
+  useEffect(() => {
+    const img = ref.current;
+    if (!img) return;
+    let url = "";
+    let gone = false;
+    const sharpen = async () => {
+      const full = new Image();
+      full.src = src;
+      await full.decode().catch(() => {});
+      const w = Math.round(img.clientWidth * (window.devicePixelRatio || 1));
+      // Only when the browser would shrink it a lot, and again only when the card got wider.
+      if (gone || !full.naturalWidth || w < 40 || full.naturalWidth < w * 1.3 || w <= done.current) return;
+      try {
+        const h = Math.round((full.naturalHeight * w) / full.naturalWidth);
+        const bmp = await createImageBitmap(full, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
+        const c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        c.getContext("2d")?.drawImage(bmp, 0, 0);
+        bmp.close();
+        const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/png"));
+        if (!blob || gone) return;
+        if (url) URL.revokeObjectURL(url);
+        url = URL.createObjectURL(blob);
+        done.current = w;
+        setShown(url);
+      } catch {
+        // no createImageBitmap resize: the browser's own downscale stays
+      }
+    };
+    const ro = new ResizeObserver(() => void sharpen());
+    ro.observe(img);
+    return () => {
+      gone = true;
+      ro.disconnect();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [src]);
+  return (
+    <button type="button" className="media-thumb" onClick={(e) => onOpen((e.currentTarget.querySelector("img") ?? e.currentTarget).getBoundingClientRect())} data-tip="Open full size" aria-label={`Open ${alt} full size`}>
+      <img ref={ref} src={shown} alt={alt} onLoad={mediaLoaded} draggable={false} />
+      <span className="media-expand" aria-hidden="true">
+        <I.expand />
+      </span>
+    </button>
+  );
+}
+
+export function MediaList({ paths }: { paths: string[] }) {
+  const [open, setOpen] = useState<number | null>(null);
+  const [from, setFrom] = useState<DOMRect | null>(null);
+  if (!paths.length) return null;
+  return (
+    <div className="media">
+      {paths.map((p, i) => {
+        const src = mediaSrc(p);
+        const name = p.split("/").slice(-2).join("/");
+        return (
+          <figure key={p} className="media-item">
+            {isVideo(p) ? (
+              <video
+                src={src}
+                controls
+                preload="metadata"
+                playsInline
+                onLoadedMetadata={mediaLoaded}
+              />
+            ) : (
+              <SharpImg
+                src={src}
+                alt={name}
+                onOpen={(r) => {
+                  setFrom(r);
+                  setOpen(i);
+                }}
+              />
+            )}
+            <figcaption title={p}>{name}</figcaption>
+          </figure>
+        );
+      })}
+      {open !== null && <Lightbox paths={paths} start={open} from={from} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+export function LinkChips({ links: all }: { links: Link[] }) {
+  // Artifacts get their own card above.
+  const links = all.filter((l) => !isArtifact(l.url));
+  if (!links.length) return null;
+  // Server mode: a click asks where to open the link (the server browser or Chrome on this device), unless the
+  // person told it to remember. ⌥-click or a right click always asks.
+  if (isServerMode()) return <ChoiceChips links={links} />;
+  return (
+    <div className="links" data-tip="All links of this task · L">
+      {links.map((l) => (
+        <a
+          key={l.url + l.label}
+          href={l.url}
+          target="_blank"
+          rel="noreferrer"
+          className="linkchip"
+          title={l.url}
+        >
+          <I.globe />
+          {l.label}
+          <I.external />
+        </a>
+      ))}
+    </div>
+  );
+}
+
+function ChoiceChips({ links }: { links: Link[] }) {
+  const [pick, setPick] = useState<{ link: Link; rect: DOMRect } | null>(null);
+  const ask = (link: Link, el: HTMLElement) => setPick({ link, rect: el.getBoundingClientRect() });
+  return (
+    <div className="links">
+      {links.map((l) => (
+        <a
+          key={l.url + l.label}
+          href={l.url}
+          target="_blank"
+          rel="noreferrer"
+          data-here=""
+          className="linkchip"
+          data-tip={`${l.url} · ⌥-click: choose again`}
+          onClick={(e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey) return; // opens on this device, as before
+            e.preventDefault();
+            const how = linkChoice();
+            if (how && !e.altKey) openLinkAs(l.url, how);
+            else ask(l, e.currentTarget);
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            ask(l, e.currentTarget);
+          }}
+        >
+          <I.globe />
+          <span className="lc-label">{l.label}</span>
+          <I.external />
+        </a>
+      ))}
+      {pick && <LinkChoicePopup link={pick.link} rect={pick.rect} onClose={() => setPick(null)} />}
+    </div>
+  );
+}
+
+/** Several options or next steps at once: a box next to each; ⇧1–9 ticks one, ⇧↵ sends them (newest card only). */
+export const PICK_TOGGLE = "taskdesk:pick-toggle";
+export const PICK_SEND = "taskdesk:pick-send";
+/** `offset`: how many numbered rows come before the first tickable one (the commands of a question card). */
+export function usePicks(keys: boolean, onSend: (picked: number[]) => void, offset = 0) {
+  const [picked, setPicked] = useState<number[]>([]);
+  const toggle = useCallback((i: number) => setPicked((p) => (p.includes(i) ? p.filter((x) => x !== i) : [...p, i].sort((a, b) => a - b))), []);
+  const send = useCallback(() => {
+    setPicked((p) => {
+      if (p.length) onSend(p);
+      return [];
+    });
+  }, [onSend]);
+  useEffect(() => {
+    if (!keys) return;
+    const t = (e: Event) => {
+      const i = (e as CustomEvent<number>).detail - offset;
+      if (i >= 0) toggle(i);
+    };
+    window.addEventListener(PICK_TOGGLE, t);
+    window.addEventListener(PICK_SEND, send);
+    return () => {
+      window.removeEventListener(PICK_TOGGLE, t);
+      window.removeEventListener(PICK_SEND, send);
+    };
+  }, [keys, toggle, send, offset]);
+  return { picked, toggle, send, clear: () => setPicked([]) };
+}
+
+/** One answer for several picked options: each option's reply as a list. */
+export function combineReplies(replies: string[]): string {
+  return replies.length === 1 ? replies[0] : `I pick several of the options:\n${replies.map((r) => `- ${r}`).join("\n")}`;
+}
+
+export function PickBox({ on, n, keys, onToggle }: { on: boolean; n: number; keys: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      className={`opt-pick ${on ? "on" : ""}`}
+      role="checkbox"
+      aria-checked={on}
+      onClick={onToggle}
+      data-tip={`Pick several, then send them together${keys && n <= 9 ? ` · ⇧${n}` : ""}`}
+      aria-label="Pick several, then send them together"
+    >
+      <span className="todo-box">{on && <I.check />}</span>
+    </button>
+  );
+}
+
+/** "Explain" next to an option or a next step: the agent explains it in the chat, nothing is picked and the card
+ *  keeps its buttons. ⌥1–9 on the newest card (App.tsx sends EXPLAIN with the index). */
+export const EXPLAIN = "taskdesk:explain";
+export function useExplainKey(keys: boolean, onExplain: (i: number) => void) {
+  useEffect(() => {
+    if (!keys) return;
+    const f = (e: Event) => onExplain((e as CustomEvent<number>).detail);
+    window.addEventListener(EXPLAIN, f);
+    return () => window.removeEventListener(EXPLAIN, f);
+  }, [keys, onExplain]);
+}
+
+export function ExplainBtn({ n, keys, what, asked, onExplain }: { n: number; keys: boolean; what: "option" | "next step"; asked: boolean; onExplain: () => void }) {
+  const tip = asked ? "Asked. The answer shows above this card" : `Explain this ${what} before you decide. Nothing is picked${keys && n <= 9 ? ` · ⌥${n}` : ""}`;
+  return (
+    <button type="button" className={`opt-explain${asked ? " asked" : ""}`} onClick={onExplain} data-tip={tip} aria-label={`Explain this ${what}`}>
+      ?
+    </button>
+  );
+}
+
+/** Which options of a card were sent to the agent to explain (this view only): their button shows it. */
+export function useExplained(onExplain: ((i: number) => void) | undefined) {
+  const [asked, setAsked] = useState<number[]>([]);
+  const explain = useCallback(
+    (i: number) => {
+      if (!onExplain) return;
+      setAsked((a) => (a.includes(i) ? a : [...a, i]));
+      onExplain(i);
+    },
+    [onExplain],
+  );
+  return { asked, explain };
+}
+
+export function PicksBar({ count, keys, onSend, onClear, what }: { count: number; keys: boolean; onSend: () => void; onClear: () => void; what: string }) {
+  if (!count) return null;
+  return (
+    <div className="picks-bar">
+      <button type="button" className="btn sm primary" onClick={onSend} data-tip={`Sends the ${count} picked ${what} together${keys ? " · ⇧↵" : ""}`}>
+        Send {count} together {keys && <kbd>⇧↵</kbd>}
+      </button>
+      <button type="button" className="btn sm" onClick={onClear} data-tip="Untick all">
+        Clear
+      </button>
+    </div>
+  );
+}
+
+/** What a past card was answered with, in one line: the picked option(s) and the note, or the written answer. */
+function AnsweredWith({ ev, answer }: { ev: Ev<"ask">; answer?: CardAnswer }) {
+  if (ev.closed) return <div className="fold-answer muted">No longer needed · {ev.closed}</div>;
+  if (ev.approval?.done)
+    return (
+      <div className="fold-answer">
+        <span className="fold-pick">
+          <I.check /> Approved with your passkey
+        </span>
+      </div>
+    );
+  if (!answer) return null;
+  const labels = answer.picked.map((i) => ev.options[i]?.label).filter(Boolean);
+  if (labels.length)
+    return (
+      <div className="fold-answer">
+        <span className="fold-pick">
+          <I.check /> {labels.join(" · ")}
+        </span>
+        {answer.note && <span className="fold-note">{answer.note}</span>}
+      </div>
+    );
+  // A written answer stays a message of its own, right below the card.
+  return <div className="fold-answer muted">Answered in your message below</div>;
+}
+
+/** A question card that is no longer open (answered or closed): it stays in the chat, folded to the question and what
+ *  the person answered (option, note or written answer); a click shows the whole card with its options. */
+export function AskCard({
+  ev,
+  task,
+  by,
+  runs = [],
+  answer,
+}: {
+  ev: Ev<"ask">;
+  task: Task;
+  /** Multiplayer: who answered it. */
+  by?: string;
+  /** The last run of each command (from cardRuns). */
+  runs?: (Ev<"command"> | undefined)[];
+  /** How the person answered it (cardAnswers). */
+  answer?: CardAnswer;
+}) {
+  const [open, setOpen] = useState(false);
+  const ran = runs.filter((r) => r?.exitCode === 0).length;
+  if (!open)
+    return (
+      <div className="card ask faded folded">
+        <button type="button" className="fold-head" onClick={() => setOpen(true)} data-tip="Show the whole card" aria-expanded={false}>
+          <span className="card-icon">
+            <I.question />
+          </span>
+          <span className="fold-q">{ev.question}</span>
+          {!ev.closed && by && <span className="card-by">Answered by {nameOrYou(by)}</span>}
+          <span className="chev">
+            <I.chevron />
+          </span>
+        </button>
+        <AnsweredWith ev={ev} answer={answer} />
+      </div>
+    );
+  return (
+    <div className="card ask faded unfolded">
+      <button type="button" className="card-head fold-toggle" onClick={() => setOpen(false)} data-tip="Fold the card" aria-expanded={true}>
+        <span className="card-icon">
+          <I.question />
+        </span>
+        {ev.closed ? "No longer needed" : "Asked you"}
+        {!ev.closed && by && <span className="card-by">Answered by {nameOrYou(by)}</span>}
+        <span className="chev open">
+          <I.chevron />
+        </span>
+      </button>
+      <Md text={ev.question} className="ask-q" />
+      {ev.closed && <div className="ask-closed">{ev.closed}</div>}
+      {ev.context && <Md text={ev.context} className="ask-ctx" />}
+      {ev.options.some((o) => o.kind !== "remind") && (
+        <div className="past-opts">
+          {ev.options.map((o, i) =>
+            o.kind === "remind" ? null : (
+              <div key={o.label + i} className={`past-opt${answer?.picked.includes(i) ? " picked" : ""}`}>
+                {answer?.picked.includes(i) ? <I.check /> : <span className="past-dot" />}
+                <span>{o.label}</span>
+              </div>
+            ),
+          )}
+        </div>
+      )}
+      {answer && !ev.closed && (answer.picked.length ? answer.note && <div className="fold-answer flush"><span className="fold-note">{answer.note}</span></div> : <AnsweredWith ev={ev} answer={answer} />)}
+      {ev.commands.length > 0 && (
+        <div className="cmds">
+          {ev.commands.length > 1 && (
+            <div className="cmds-head">
+              {ran} of {ev.commands.length} ran
+            </div>
+          )}
+          {ev.commands.map((c, i) => {
+            const run = runs[i];
+            const ok = run?.exitCode === 0;
+            if (c.where === "mac")
+              return (
+                <MacCmd
+                  key={c.command + i}
+                  c={c}
+                  run={run}
+                  state={ev.mac?.[i]}
+                  n={null}
+                  live={false}
+                  can={canDo(task, "command")}
+                  tip=""
+                  onRun={() => {}}
+                  cardButtons={ev.proposal?.kind === "mac"}
+                />
+              );
+            return (
+              <div className={`cmd${run ? (ok ? " ok" : " failed") : ""}`} key={c.command + i}>
+                <div className="cmd-label">
+                  {c.label}
+                  {c.secret && <span className="badge">secret</span>}
+                  {run && (
+                    <span
+                      className={`cmd-state ${ok ? "ok" : "failed"}`}
+                      data-tip={`Last run: exit code ${run.exitCode}`}
+                    >
+                      {ok ? <I.check /> : "✗"} exit {run.exitCode}
+                    </span>
+                  )}
+                </div>
+                <div className="cmd-box">
+                  <code>{c.command}</code>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={() => navigator.clipboard.writeText(c.command)}
+                    data-tip="Copy"
+                    aria-label="Copy the command"
+                  >
+                    <I.copy />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <MediaList paths={mediaOf(ev)} />
+      <ArtifactCards items={artifactsIn(ev.links, ev.question, ev.context)} />
+      <LinkChips links={ev.links} />
+    </div>
+  );
+}
+
+/** The first sentence of a summary as plain text, for a one-line preview. */
+export function headline(md: string): string {
+  const line = md.split("\n").map((l) => l.replace(/^[#>*\-\s]+/, "").replace(/[*_`]|\[([^\]]*)\]\([^)]*\)/g, "$1").trim()).find(Boolean) ?? "";
+  const m = /^(.+?[.!?])(\s|$)/.exec(line);
+  return m ? m[1] : line;
+}
+
+/** A done card that is no longer open (a reply came after it, a step was picked): it stays in the chat, folded to the
+ *  summary's first sentence and the picked step(s) with the person's note; a click shows the whole card. */
+export function DoneCard({ ev, answer }: { ev: Ev<"done">; answer?: DoneAnswer }) {
+  const [open, setOpen] = useState(false);
+  const steps = ev.nextSteps ?? [];
+  const todos = ev.todos ?? [];
+  const openTodos = todos.filter((t) => !t.done).length;
+  const picked = ev.chosenMany?.length ? ev.chosenMany : ev.chosen !== undefined ? [ev.chosen] : [];
+  const chosenAll = picked.map((i) => steps[i]).filter(Boolean);
+  if (!open)
+    return (
+      <div className="card done faded folded" data-ev={ev.id}>
+        <button type="button" className="fold-head" onClick={() => setOpen(true)} data-tip="Show the whole card" aria-expanded={false}>
+          <span className="card-icon ok">
+            <I.check />
+          </span>
+          <span className="fold-q">{headline(ev.summary) || "Done"}</span>
+          <span className="chev">
+            <I.chevron />
+          </span>
+        </button>
+        {(chosenAll.length > 0 || openTodos > 0) && (
+          <div className="fold-answer">
+            {chosenAll.length > 0 && (
+              <span className="fold-pick">
+                <I.check /> {chosenAll.map((c) => (c.kind === "new" ? `${c.label} (new task)` : c.label)).join(" · ")}
+              </span>
+            )}
+            {answer?.note && <span className="fold-note">{answer.note}</span>}
+            {!chosenAll.length && openTodos > 0 && <span className="fold-note">{openTodos === 1 ? "1 to-do open" : `${openTodos} to-dos open`}</span>}
+          </div>
+        )}
+      </div>
+    );
+  return (
+    <div className="card done faded unfolded" data-ev={ev.id}>
+      <button type="button" className="card-head fold-toggle" onClick={() => setOpen(false)} data-tip="Fold the card" aria-expanded={true}>
+        <span className="card-icon ok">
+          <I.check />
+        </span>
+        Done
+        <span className="chev open">
+          <I.chevron />
+        </span>
+      </button>
+      <Md text={ev.summary} />
+      <MediaList paths={mediaOf(ev)} />
+      <ArtifactCards items={artifactsIn(ev.links, ev.summary)} />
+      {todos.length > 0 && (
+        <div className="todos">
+          <div className="next-head">
+            Your to-dos{openTodos ? ` · ${openTodos} open` : " · all done"}
+          </div>
+          {todos.map((t, i) => (
+            <button type="button" key={t.text + i} className={`todo ${t.done ? "done" : ""}`} disabled>
+              <span className="todo-box">{t.done && <I.check />}</span>
+              <span className="todo-text">{t.text}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {steps.length > 0 && (
+        <div className="past-opts">
+          <div className="next-head">Next steps</div>
+          {/* The steps as they were offered, not clickable; the picked one(s) ticked (as AskCard's options). */}
+          {steps.map((c, i) => (
+            <div key={c.label + i} className={`past-opt${picked.includes(i) ? " picked" : ""}`}>
+              {picked.includes(i) ? <I.check /> : <span className="past-dot" />}
+              <span>
+                {c.label}
+                {c.kind === "new" && <span className="past-kind"> · new task</span>}
+                {c.kind === "remind" && <span className="past-kind"> · reminder</span>}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {answer?.note && (
+        <div className="fold-answer flush">
+          <span className="fold-note">{answer.note}</span>
+        </div>
+      )}
+      <LinkChips links={ev.links} />
+    </div>
+  );
+}
+
+/** The tooltip of an agent's remind button: when, and what happens then. */
+export function remindTip(at: string, reply?: string): string {
+  const until = remindAtOf(at);
+  if (until === null) return "This time has passed: pick another one in Remind me";
+  return `Hides this task until ${whenText(until)}; ${reply?.trim() ? "then the agent goes on by itself" : "then it comes back to Needs you"}`;
+}
+
+/** The time of an agent's remind button, with a bell. `bare`: inside a next step's kind tag. */
+export function RemindTag({ at, bare }: { at: string; bare?: boolean }) {
+  const until = remindAtOf(at);
+  const body = (
+    <>
+      <I.bell /> {until === null ? "Passed" : whenText(until)}
+    </>
+  );
+  return bare ? body : <span className="step-kind kind-remind">{body}</span>;
+}
+
+/** The icon of an activity row (server/activity.ts). */
+const ACT_ICON: Record<Ev<"activity">["act"], () => ReactNode> = {
+  split: I.split,
+  kept: I.keep,
+  merge: I.merge,
+  closed: I.closeCard,
+  account: I.account,
+  provider: I.cpu,
+  place: I.server,
+  schedule: I.repeat,
+  unschedule: I.repeat,
+  remind: I.bell,
+  unremind: I.bellOff,
+  reminded: I.bell,
+  archive: I.archive,
+  unarchive: I.unarchive,
+  reply: I.message,
+  stop: I.stop,
+  resume: I.play,
+  rename: I.pencil,
+  access: I.lock,
+};
+
+/** "14:05" today, else "21 Nov, 14:05". */
+function actTime(at: number): string {
+  const d = new Date(at);
+  const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { day: "numeric", month: "short" })}, ${t}`;
+}
+
+/** Something done to the task without a message (a split, a merge, a reminder, …): one quiet line, icon + text + time. */
+function ActivityRow({ ev, onOpenTask }: { ev: Ev<"activity">; onOpenTask?: (id: string) => boolean | void }) {
+  const Icon = ACT_ICON[ev.act] ?? I.clock;
+  return (
+    <div className="act-row" data-act={ev.act}>
+      <span className="act-ico"><Icon /></span>
+      <span className="act-text">
+        {ev.text}
+        {ev.ref && (
+          <>
+            {" "}
+            <button type="button" className="act-link" data-tip="Open this task" onClick={() => onOpenTask?.(ev.ref!.id)}>
+              {ev.ref.title}
+            </button>
+          </>
+        )}
+        {ev.who && <span className="act-who"> {ev.who}</span>}
+      </span>
+      <time className="act-time" dateTime={new Date(ev.at).toISOString()} title={new Date(ev.at).toLocaleString()}>
+        {actTime(ev.at)}
+      </time>
+    </div>
+  );
+}
+
+function OrchestratorNote({ ev }: { ev: Ev<"orchestrator"> }) {
+  const [open, setOpen] = useState(false);
+  const label =
+    ev.action === "continue"
+      ? "Orchestrator told the agent to go on"
+      : ev.action === "answer"
+        ? "Orchestrator answered for you"
+        : "Orchestrator: this needs you";
+  return (
+    <div className={`orch ${ev.action}`}>
+      <button
+        type="button"
+        className="orch-line"
+        onClick={() => ev.text && setOpen(!open)}
+      >
+        <I.orchestrator />
+        <span className="orch-words">
+          <span className="orch-label">{label}</span>
+          {ev.reason && <span className="orch-reason"> · {ev.reason}</span>}
+        </span>
+        {ev.text && (
+          <span className={`chev ${open ? "down" : ""}`}>
+            <I.chevron />
+          </span>
+        )}
+      </button>
+      {open && ev.text && <Md text={ev.text} className="orch-text" />}
+    </div>
+  );
+}
+
+type Todo = {
+  content: string;
+  status: "pending" | "in_progress" | "completed";
+  activeForm?: string;
+};
+
+/** The agent's current plan: from TodoWrite (older CLIs) or TaskCreate/TaskUpdate (newer ones). */
+function planOf(events: ChatEvent[]): Todo[] | null {
+  let plan: (Todo & { id: string })[] | null = null;
+  for (const ev of events) {
+    if (ev.kind !== "tool") continue;
+    let input: Record<string, unknown>;
+    try {
+      input = JSON.parse(ev.input);
+    } catch {
+      continue;
+    }
+    if (ev.name === "TodoWrite" && Array.isArray(input.todos)) {
+      plan = (input.todos as Todo[]).map((t, i) => ({
+        ...t,
+        id: String(i + 1),
+      }));
+    } else if (ev.name === "TaskCreate") {
+      plan ??= [];
+      const id = ev.result?.match(/#(\d+)/)?.[1] ?? String(plan.length + 1);
+      plan.push({
+        id,
+        content: String(input.subject ?? input.description ?? ""),
+        activeForm: input.activeForm as string | undefined,
+        status: "pending",
+      });
+    } else if (ev.name === "TaskUpdate" && plan) {
+      const t = plan.find((p) => p.id === String(input.taskId));
+      if (!t) continue;
+      if (input.status === "deleted") plan = plan.filter((p) => p !== t);
+      else if (typeof input.status === "string")
+        t.status = input.status as Todo["status"];
+      if (typeof input.subject === "string") t.content = input.subject;
+    }
+  }
+  return plan && plan.length ? plan : null;
+}
+
+function PlanCard({ todos }: { todos: Todo[] }) {
+  const [open, setOpen] = useState(true);
+  const done = todos.filter((t) => t.status === "completed").length;
+  return (
+    <div className="plan">
+      <button
+        type="button"
+        className="plan-head"
+        onClick={() => setOpen(!open)}
+      >
+        <span>Plan</span>
+        <span className="muted">
+          {done}/{todos.length}
+        </span>
+        <span className={`chev ${open ? "down" : ""}`}>
+          <I.chevron />
+        </span>
+      </button>
+      {open && (
+        <ul>
+          {todos.map((t, i) => (
+            <li key={i} className={t.status}>
+              <span className="todo-mark">
+                {t.status === "completed" ? (
+                  <I.check />
+                ) : t.status === "in_progress" ? (
+                  <span className="spin sm" />
+                ) : null}
+              </span>
+              {t.status === "in_progress" && t.activeForm
+                ? t.activeForm
+                : t.content}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+
+// --- Copy, rewind, fork, cancel (like Claude Code desktop) -------------------------------------------------------------
+
+const flashNote = (text: string) => window.dispatchEvent(new CustomEvent("taskdesk:flash", { detail: text }));
+
+/** Copies text; the icon turns into a check for a moment. */
+export function CopyBtn({ text, tip = "Copy" }: { text: string; tip?: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      className="msg-act"
+      data-tip={done ? "Copied" : tip}
+      aria-label={tip}
+      onClick={() => {
+        void navigator.clipboard.writeText(text).then(
+          () => {
+            setDone(true);
+            setTimeout(() => setDone(false), 1200);
+          },
+          () => flashNote("Could not copy"),
+        );
+      }}
+    >
+      {done ? <I.check /> : <I.copy />}
+    </button>
+  );
+}
+
+type UserEv = Ev<"user">;
+const isPersonMsg = (e: ChatEvent): e is UserEv => e.kind === "user" && e.by === "person" && !e.hidden;
+/** A message I can rewind to: Claude Code knows it (it has a uuid and the agent read it), and the task is mine. */
+export const canRewind = (task: Task, e: ChatEvent): e is UserEv => isPersonMsg(e) && !!e.uuid && !e.queued && isMine(task);
+
+/** The text of a person's message without the attachment list. */
+const bodyOf = (text: string) => splitAttachments(text).body || text;
+const short = (text: string, n = 70) => {
+  const one = bodyOf(text).replace(/\s+/g, " ").trim();
+  return one.length > n ? `${one.slice(0, n - 1)}…` : one;
+};
+
+const CHOICES = [
+  { key: "1", code: true, conversation: true, label: "Restore code and conversation", tip: "Undo the file changes and go back in the chat" },
+  { key: "2", code: false, conversation: true, label: "Restore conversation only", tip: "Go back in the chat; keep the files as they are now" },
+  { key: "3", code: true, conversation: false, label: "Restore code only", tip: "Undo the file changes; keep the chat" },
+] as const;
+
+/**
+ * Rewind: pick one of my messages (↑ ↓ ↵), then what to restore (1 2 3). After a conversation rewind the message goes
+ * back into the reply box, to change and send again.
+ */
+function RewindDialog({ task, events, start, onClose, onRestored }: {
+  task: Task;
+  events: ChatEvent[];
+  start: string | null;
+  onClose: () => void;
+  onRestored: (text: string, conversation: boolean) => void;
+}) {
+  const list = useMemo(() => events.filter((e) => canRewind(task, e)).reverse(), [events, task]);
+  const [picked, setPicked] = useState<string | null>(start);
+  const [cursor, setCursor] = useState(0);
+  const [preview, setPreview] = useState<RewindPreview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const ev = picked ? list.find((e) => e.id === picked) : undefined;
+
+  useEffect(() => {
+    if (!picked) return;
+    setPreview(null);
+    setError(null);
+    let current = true; // ignore the answer for a message that is no longer picked
+    api.rewindPreview(task.id, picked).then(
+      (p) => current && setPreview(p),
+      (e: Error) => current && setError(e.message),
+    );
+    return () => {
+      current = false;
+    };
+  }, [picked, task.id]);
+
+  const allowed = (c: (typeof CHOICES)[number]) =>
+    !!preview && (!c.code || preview.files.canRewind) && (!c.conversation || preview.conversation.ok);
+
+  const run = async (c: (typeof CHOICES)[number]) => {
+    if (!picked || busy || !allowed(c)) return;
+    setBusy(true);
+    try {
+      const r = await api.rewind(task.id, picked, { code: c.code, conversation: c.conversation });
+      onRestored(r.text, c.conversation);
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  // Keys of this dialog only: the app's shortcuts (E, A, 1–9) must not fire under it.
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {});
+  keys.current = (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    e.stopPropagation();
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (picked && !start) setPicked(null);
+      else onClose();
+      return;
+    }
+    if (!picked) {
+      if (e.key === "ArrowDown" || e.key === "j") setCursor((c) => Math.min(list.length - 1, c + 1));
+      else if (e.key === "ArrowUp" || e.key === "k") setCursor((c) => Math.max(0, c - 1));
+      else if (e.key === "Enter" && list[cursor]) setPicked(list[cursor].id);
+      else return;
+      e.preventDefault();
+      return;
+    }
+    const c = CHOICES.find((x) => x.key === e.key);
+    if (c) {
+      e.preventDefault();
+      void run(c);
+    }
+  };
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => keys.current(e);
+    window.addEventListener("keydown", on, true);
+    return () => window.removeEventListener("keydown", on, true);
+  }, []);
+
+  const files = preview?.files;
+  const filesText = !preview
+    ? "Checking the files…"
+    : files?.canRewind
+      ? files.filesChanged?.length
+        ? `${files.filesChanged.length} file${files.filesChanged.length === 1 ? "" : "s"} changed since then`
+        : "No file changes since then"
+      : `Code: ${files?.error ?? "cannot restore"}`;
+
+  return (
+    <div className="scrim" onMouseDown={() => !busy && onClose()}>
+      <div className="dialog rewind" role="dialog" aria-label="Rewind" onMouseDown={(e) => e.stopPropagation()}>
+        <h2>Rewind</h2>
+        {!picked ? (
+          <>
+            <p className="dialog-lede">Go back to before one of your messages. <kbd>↑</kbd> <kbd>↓</kbd> to choose, <kbd>↵</kbd> to pick, <kbd>esc</kbd> to close.</p>
+            {list.length === 0 ? (
+              <p className="rw-empty">No message to rewind to yet. Messages sent before this update, and messages the agent has not read yet, cannot be rewound.</p>
+            ) : (
+              <div className="rw-list">
+                {list.map((m, i) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`rw-row${i === cursor ? " on" : ""}`}
+                    onMouseEnter={() => setCursor(i)}
+                    onClick={() => setPicked(m.id)}
+                  >
+                    <span className="rw-text">{short(m.text, 110)}</span>
+                    <span className="rw-time">{new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            <p className="dialog-lede">To before “{ev ? short(ev.text) : "this message"}”</p>
+            <div className="rw-facts">
+              <div>
+                {filesText}
+                {files?.canRewind && !!files.filesChanged?.length && (
+                  <span className="diffstat">
+                    <span className="add">+{files.insertions ?? 0}</span>
+                    <span className="del">−{files.deletions ?? 0}</span>
+                  </span>
+                )}
+              </div>
+              {files?.canRewind && !!files.filesChanged?.length && (
+                <ul className="rw-files">
+                  {files.filesChanged.slice(0, 8).map((f) => (
+                    <li key={f} title={f}>{tildify(f)}</li>
+                  ))}
+                  {files.filesChanged.length > 8 && <li>and {files.filesChanged.length - 8} more</li>}
+                </ul>
+              )}
+              {preview && (
+                <div>
+                  {preview.conversation.ok
+                    ? `${preview.conversation.later} later item${preview.conversation.later === 1 ? "" : "s"} leave the chat`
+                    : `Conversation: ${preview.conversation.error ?? "cannot rewind"}`}
+                </div>
+              )}
+            </div>
+            <div className="rw-choices">
+              {CHOICES.map((c) => (
+                <button
+                  key={c.key}
+                  type="button"
+                  className="btn rw-choice"
+                  disabled={busy || !allowed(c)}
+                  data-tip={c.tip}
+                  onClick={() => void run(c)}
+                >
+                  <kbd>{c.key}</kbd> {c.label}
+                </button>
+              ))}
+            </div>
+            {task.busy && <p className="rw-note">The agent is working: rewind stops it first.</p>}
+          </>
+        )}
+        {error && <div className="note danger">{error}</div>}
+        <div className="rw-foot">
+          <button type="button" className="btn ghost sm" onClick={onClose} disabled={busy}>
+            Cancel <kbd>esc</kbd>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function Chat(props: {
+  task: Task;
+  events: ChatEvent[] | undefined;
+  stream: string;
+  info: GitInfo | null;
+  panelOpen: boolean;
+  composerRef: React.RefObject<HTMLTextAreaElement | null>;
+  composing: boolean;
+  onOpenComposer: () => void;
+  onCloseComposer: () => void;
+  /** `full`: the text with its files, once their uploads end (the message shows `text` at once). */
+  onReply: (
+    text: string,
+    mode: "wait" | "continue",
+    askId?: string,
+    full?: () => Promise<string>,
+  ) => Promise<void>;
+  /** A voice message: shows at once, sent in the background; the service transcribes it (`text`: the typed part). */
+  onVoice: (rec: Recording, text: string, mode: "wait" | "continue", askId?: string, full?: () => Promise<string>) => void;
+  onCommand: (c: Command, card: CardRef) => void;
+  /** Fork before this message: the new task shows and opens at once. */
+  onFork?: (eventId: string) => void;
+  /** Take a queued message back (it hides at once). */
+  onCancelQueued?: (eventId: string) => void;
+  onArchive: () => void;
+  /** Phone width: the chat is a page of its own; this goes back to the list (the back chevron). */
+  onBack?: () => void;
+  /** `note`: the reply box's text along with the step ("option + note"). */
+  onNext: (index: number, note?: string) => void;
+  onNextMany: (indices: number[], note?: string) => void;
+  /** An option of a question card picked in the dock (with the reply box's text as a note). */
+  onPick?: (reply: string, askId: string, note: string) => void;
+  /** "Explain" under an option or a next step (App.tsx: api.explain). */
+  onExplain: (cardId: string, index: number) => void;
+  onTodo: (index: number, done: boolean) => void;
+  /** Remind me on a card: hide the task until `until` (null: remove the reminder); `from`: the agent's own remind button. */
+  onRemind: (until: number | null, from?: RemindFrom) => void;
+  onRemindCustom: () => void;
+  onShell: () => void;
+  onOpenClaude: () => void;
+  onTogglePanel: () => void;
+  onTile?: () => void;
+  /** Server mode: a button for the server browser's live view (⇧B), like on the iPhone; the globe (Chrome next to Taskdesk) stays. */
+  onServerBrowser?: () => void;
+  next?: { keys: string; left: number; run: () => void };
+  onSwitchAccount: () => void;
+  /** Multiplayer: the task whose agent (or workflow) started this one. */
+  parent?: { id: string; title: string };
+  onOpenTask?: (id: string) => boolean | void;
+  /** Shown right under the header: a Bot's stat tiles (web/Bots.tsx). */
+  top?: ReactNode;
+}) {
+  const { task, events, composerRef } = props;
+  const actions = useContext(TaskActions);
+  const [draft, setDraft] = useState(() => {
+    try {
+      return localStorage.getItem(`draft:${task.id}`) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  // Text that was not sent comes back into the box (keepDraft in App.tsx), in front of what was typed since.
+  const openComposerRef = useRef(props.onOpenComposer);
+  openComposerRef.current = props.onOpenComposer;
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent).detail as { taskId: string; text: string };
+      if (d?.taskId !== task.id || !d.text) return;
+      setDraft((cur) => (cur.includes(d.text) ? cur : cur.trim() ? `${d.text}\n\n${cur}` : d.text));
+      openComposerRef.current(); // the box opens again, so the text is in view
+    };
+    window.addEventListener("taskdesk:draft", on);
+    return () => window.removeEventListener("taskdesk:draft", on);
+  }, [task.id]);
+  const [renaming, setRenaming] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+
+  useEffect(() => {
+    try {
+      if (draft) localStorage.setItem(`draft:${task.id}`, draft);
+      else localStorage.removeItem(`draft:${task.id}`);
+    } catch {
+      // storage blocked
+    }
+  }, [draft, task.id]);
+
+  useEffect(() => {
+    if (!task.busy) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [task.busy]);
+
+  // One stream: every event shows in the chat where it happened, also the person's questions and the agent's answers.
+  const items = useMemo(() => toItems(events ?? []), [events]);
+  // How each past question card was answered. A pure pick (an option, with or without a note) shows on its card, so
+  // its message is not shown a second time as a bubble; a written answer stays a message of its own.
+  const answers = useMemo(() => cardAnswers(events ?? []), [events]);
+  // An approval card that got answered closes the window this device opened for it (web/approval.ts).
+  useEffect(() => closeAnswered(events ?? []), [events]);
+  // The same for done cards: the step picked (with its note) shows on the folded card, not again as a bubble.
+  const dones = useMemo(() => doneAnswers(events ?? []), [events]);
+  // Cards a voice message on its way answers: already in the chat above it (dock.ts voiceAnswered).
+  const byVoice = useMemo(() => voiceAnswered(events ?? []), [events]);
+  const picks = useMemo(
+    () => new Set([...Object.values(answers).filter((a) => a.picked.length).map((a) => a.evId), ...Object.values(dones).map((a) => a.evId)]),
+    [answers, dones],
+  );
+  // A long chat paints its end first, so the task opens at once; the rest follows right after the first frame.
+  const [full, setFull] = useState(false);
+  const loaded = !!events;
+  useEffect(() => {
+    if (!loaded || full) return;
+    let t = 0;
+    const r = requestAnimationFrame(() => (t = window.setTimeout(() => setFull(true), 30)));
+    return () => {
+      cancelAnimationFrame(r);
+      clearTimeout(t);
+    };
+  }, [loaded, full]);
+  const shown = full || items.length <= FIRST_PAINT ? items : items.slice(-FIRST_PAINT);
+  const lastDone = useMemo(
+    () => [...(events ?? [])].reverse().find((e) => e.kind === "done")?.id,
+    [events],
+  );
+  const todos = useMemo(() => planOf(events ?? []), [events]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [items.length, props.stream, task.busy, events, full]);
+
+  useEffect(() => {
+    const onMedia = () => {
+      const el = scrollRef.current;
+      if (el && stick.current) el.scrollTop = el.scrollHeight;
+    };
+    window.addEventListener("taskdesk:media", onMedia);
+    return () => window.removeEventListener("taskdesk:media", onMedia);
+  }, []);
+
+  // Rewind (⇧R, ⌘K or a message's button): null = closed, "" = pick a message, else that message's event id.
+  const [rewindAt, setRewindAt] = useState<string | null>(null);
+  useEffect(() => {
+    const on = () => setRewindAt((r) => r ?? "");
+    window.addEventListener("taskdesk:rewind", on);
+    return () => window.removeEventListener("taskdesk:rewind", on);
+  }, []);
+  const openRef = useRef(props.onOpenTask);
+  openRef.current = props.onOpenTask;
+  const fork = async (eventId: string) => {
+    // Instant: App shows and opens the new task at once (onFork).
+    if (props.onFork) return props.onFork(eventId);
+    try {
+      const r = await api.fork(task.id, eventId);
+      try {
+        localStorage.setItem(`draft:${r.newTaskId}`, r.text);
+      } catch {
+        // storage blocked
+      }
+      flashNote("Forked into a new task");
+      // The new task reaches the list over the socket; open it as soon as it is there.
+      let tries = 0;
+      const open = () => {
+        tries++;
+        // The latest prop: an older render's callback does not see the new task yet.
+        if (openRef.current?.(r.newTaskId) === true) return;
+        if (tries < 10) setTimeout(open, 300);
+      };
+      open();
+    } catch (e) {
+      flashNote((e as Error).message);
+    }
+  };
+  // Instant: the message goes from the chat at once (App's onCancelQueued); a failed call brings it back.
+  // Send now answers at once: the message shows "Sending now…" until the agent reads it (the server marks it too).
+  const [sendingNow, setSendingNow] = useState<Set<string>>(() => new Set());
+  const sendNow = (eventId: string) => {
+    setSendingNow((s) => new Set(s).add(eventId));
+    void api.sendNow(task.id, eventId).catch((e: Error) => {
+      setSendingNow((s) => {
+        const n = new Set(s);
+        n.delete(eventId);
+        return n;
+      });
+      flashNote(e.message);
+    });
+  };
+  const cancelQueued = (eventId: string) =>
+    props.onCancelQueued ? props.onCancelQueued(eventId) : void api.cancelQueued(task.id, eventId).catch((e: Error) => flashNote(e.message));
+
+  const { composing, onOpenComposer } = props;
+  const [titleOpen, setTitleOpen] = useState(false);
+  const files = useAttachments();
+  // Dropped or pasted files need the reply box, so it opens for them.
+  useEffect(() => {
+    if (files.items.length && !composing) onOpenComposer();
+  }, [files.items.length, composing, onOpenComposer]);
+  // Files still uploading do not hold the message back: it shows at once, the send waits for them (deferSend).
+  const canSend = !!draft.trim() || files.items.some((it) => !it.error);
+
+  // A voice message: the mic (or ⌃⌥R) records, Send (↵ or ⌃⌥R) sends it at once with the typed text and files.
+  const sendVoice = (rec: Recording | null) => {
+    if (!rec) return;
+    const typed = draft.trim();
+    props.onCloseComposer();
+    setDraft("");
+    stick.current = true;
+    const mode = asking ? "wait" : "continue";
+    const askId = asking ? undefined : focused?.id;
+    deferSend(files, typed, (t, full) => props.onVoice(rec, t, mode, askId, full));
+  };
+  const voice = useVoice(sendVoice);
+  const voiceRef = useRef(voice);
+  voiceRef.current = voice;
+  // ⌃⌥R anywhere in the chat: open the reply box and record; again: send.
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const v = voiceRef.current;
+      // While recording: ↵ sends (with the typed text and files), esc deletes the recording.
+      if (v.recording && (e.key === "Enter" || e.key === "Escape") && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key === "Enter") v.toggle();
+        else v.cancel();
+        return;
+      }
+      if (!isVoiceKey(e) || !voiceRef.current.available) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!composing) onOpenComposer();
+      voiceRef.current.toggle();
+    };
+    // ⌘K "Record a voice message".
+    const fromPalette = () => {
+      if (!voiceRef.current.available) return;
+      if (!composing) onOpenComposer();
+      if (!voiceRef.current.recording) void voiceRef.current.start();
+    };
+    window.addEventListener("keydown", on, true);
+    window.addEventListener("taskdesk:voice", fromPalette);
+    return () => {
+      window.removeEventListener("keydown", on, true);
+      window.removeEventListener("taskdesk:voice", fromPalette);
+    };
+  }, [composing, onOpenComposer]);
+  // The box closed (esc, another task): the recording goes.
+  useEffect(() => {
+    if (!composing && voiceRef.current.recording) voiceRef.current.cancel();
+  }, [composing]);
+
+  const send = () => {
+    if (voice.recording) return void voice.stop().then(sendVoice);
+    if (!canSend) return;
+    const typed = draft.trim();
+    // Sending closes the reply box, so the single-key shortcuts work again.
+    props.onCloseComposer();
+    setDraft("");
+    stick.current = true;
+    // A question (Q) only gets an answer: the task stays where it is. Else the reply answers the focused card, never
+    // silently the newest one.
+    if (asking) return deferSend(files, typed, (t, full) => void props.onReply(t, "wait", undefined, full));
+    const askId = focused?.id;
+    deferSend(files, typed, (t, full) => void props.onReply(t, "continue", askId, full));
+  };
+
+  const live = task.status !== "archived";
+  const lastItem = items[items.length - 1];
+  // Open questions and the summary always sit at the bottom of the chat, under anything the agent did after them.
+  // A newer question does not replace an older one: every unanswered question stays answerable.
+  const openAsks = useMemo(
+    () =>
+      live
+        ? (events ?? []).filter(
+            (e): e is Ev<"ask"> => e.kind === "ask" && !e.answered,
+          )
+        : [],
+    [events, live],
+  );
+
+  // The turn answers an "Explain" click: the open card stays below, the label says what runs.
+  const explaining = useMemo(() => {
+    const last = [...(events ?? [])].reverse().find((e): e is Ev<"user"> => e.kind === "user" && e.by !== "system");
+    return !!last?.explain;
+  }, [events]);
+
+  // Q: the reply box as a question field. The agent only answers (mode "wait"); the task stays where it is. The
+  // question and its answer show in the chat like every other message.
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    if (!composing) setAsking(false);
+  }, [composing]);
+  const openAsk = useCallback(() => {
+    setAsking(true);
+    onOpenComposer();
+    requestAnimationFrame(() => composerRef.current?.focus());
+  }, [onOpenComposer, composerRef]);
+  useEffect(() => {
+    window.addEventListener(ASK_KEY, openAsk);
+    return () => window.removeEventListener(ASK_KEY, openAsk);
+  }, [openAsk]);
+
+  // Compact the session now (⇧C, the button): the session summarizes the conversation and goes on from the summary.
+  const compactNow = useCallback(() => {
+    if (task.busy) return flashNote("The agent is working: compact it when it is done");
+    api
+      .compact(task.id)
+      .then(() => flashNote("Compacting the session…"))
+      .catch((e: Error) => flashNote(e.message));
+  }, [task.id, task.busy]);
+
+  // The open cards (docs/cards.md §1) at the end of the chat, and the reply box that answers the focused one.
+  const dock = useMemo(() => dockOf(events ?? [], live), [events, live]);
+  // A turn that ended with plain text (a reply) and nothing else waits: a small Archive under that text,
+  // since the chat often just ends there.
+  const lastSaid = [...(events ?? [])].reverse().find((e) => !e.hidden && (e.kind === "user" || e.kind === "ask" || e.kind === "done" || e.kind === "assistant"));
+  const replyArchiveId =
+    live && !task.busy && task.status === "input" && task.pending === "reply" && openAsks.length === 0 && !dock.done && !dock.proposal && lastSaid?.kind === "assistant" && canDo(task, "archive") ? lastSaid.id : null;
+  const focused = dock.asks[0] ?? null;
+  // An Explain click and its answer show below the open card, not above it (dock.ts belowCardFrom).
+  const belowId = useMemo(() => belowCardFrom(events ?? [], dock), [events, dock]);
+  const belowAt = belowId ? items.findIndex((it) => it.type === "event" && it.ev.id === belowId) : -1;
+  const cut = belowAt < 0 ? shown.length : Math.max(0, belowAt - (items.length - shown.length));
+  const above = shown.slice(0, cut);
+  const below = shown.slice(cut);
+  const writeOpen = useRef<string | null>(null);
+  const onWrite = useCallback(() => {
+    // Once per card (it opens the reply box when it shows), and again on a click.
+    onOpenComposer();
+    requestAnimationFrame(() => composerRef.current?.focus());
+  }, [onOpenComposer, composerRef]);
+  const onWriteOnce = useCallback(() => {
+    if (!focused || writeOpen.current === focused.id) return;
+    writeOpen.current = focused.id;
+    onWrite();
+  }, [focused, onWrite]);
+  // What runs now (streamed text, the Working line): at the end of the stream, so below an Explain's rows.
+  const liveRows = (
+    <>
+        {props.stream && (
+          <Md text={props.stream} className="msg-agent streaming" />
+        )}
+        {task.busy && (
+          <div className="working">
+            <span className="spark" />
+            <span>
+              {task.status === "working"
+                ? "Working"
+                : explaining
+                  ? "Explaining"
+                  : task.pending === "ask" || task.pending === "done"
+                    ? "Still running in the background"
+                  : "Answering"}
+            </span>
+            {task.turnStartedAt && (
+              <span className="muted">
+                {duration(now - task.turnStartedAt)}
+              </span>
+            )}
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => actions.stop(task)}
+            >
+              Stop <kbd>X</kbd>
+            </button>
+          </div>
+        )}
+        {!task.busy && task.status === "working" && (
+          <div className="working">
+            <span className="muted">Waiting for the orchestrator…</span>
+          </div>
+        )}
+    </>
+  );
+  const renderItem = (it: Item): ReactNode => {
+  if (it.type === "echo")
+    return (
+      <details key={it.ev.id} className="echo">
+        <summary>
+          More from the agent
+          <span className="chev">
+            <I.chevron />
+          </span>
+        </summary>
+        <Md text={it.ev.text} className="msg-agent" />
+      </details>
+    );
+  if (it.type === "tools")
+    return (
+      <ToolGroup
+        key={it.id}
+        tools={it.tools}
+        live={task.busy && it === lastItem}
+      />
+    );
+  const ev = it.ev;
+  switch (ev.kind) {
+    case "user":
+      if (picks.has(ev.id) && !ev.queued && !ev.local) return null;
+      if (ev.by === "system")
+        return (
+          <div key={ev.id} className="sysline">
+            ↻ {ev.text.split("\n")[0]}
+          </div>
+        );
+      return (
+        <div key={ev.id} className="msg-row user">
+        <UserMsg
+          text={ev.explain ? explainText(ev.text) : ev.text}
+          voice={ev.voice}
+          author={isMultiplayer() && ev.by === "person" ? authorOf(ev, task) : undefined}
+          label={ev.by === "coordinator" ? (isMultiplayer() && ev.person && ev.person !== task.owner ? `from ${personName(ev.person)}’s Coordinator` : "from Coordinator") : undefined}
+        >
+          {ev.mode === "wait" && !ev.explain && <span className="msg-mode">question only</span>}
+        </UserMsg>
+        <div className={`msg-actions${ev.queued || ev.local ? " show" : ""}`}>
+          {ev.local && <span className="msg-queued" data-tip="Shown now; it reaches the server in the background">Sending</span>}
+          {ev.queued && (ev.sendingNow || sendingNow.has(ev.id)) && (
+            <span className="msg-queued" data-tip="The agent's current step is being stopped; it reads this at once">Sending now…</span>
+          )}
+          {ev.queued && !ev.sendingNow && !sendingNow.has(ev.id) && (
+            <>
+              <span className="msg-queued" data-tip="Sent while the agent works; it reads it at its next step">Queued</span>
+              {live && (isMine(task) || !isMultiplayer() || ev.person === myId()) && (
+                <>
+                  <button type="button" className="msg-act text" onClick={() => sendNow(ev.id)} data-tip="Stop the agent's current step and send this now">
+                    Send now
+                  </button>
+                  <button type="button" className="msg-act text" onClick={() => cancelQueued(ev.id)} data-tip="Take this message back before the agent reads it">
+                    Cancel
+                  </button>
+                </>
+              )}
+            </>
+          )}
+          <CopyBtn text={bodyOf(ev.text)} />
+          {live && canRewind(task, ev) && (
+            <button type="button" className="msg-act" onClick={() => setRewindAt(ev.id)} data-tip="Rewind to before this message (⇧R)" aria-label="Rewind">
+              <I.rewind />
+            </button>
+          )}
+          {ev.by === "person" && !ev.queued && !ev.local && isMine(task) && !task.incognito && (
+            <button type="button" className="msg-act" onClick={() => void fork(ev.id)} data-tip="Fork: a new task with the conversation before this message" aria-label="Fork">
+              <I.fork />
+            </button>
+          )}
+        </div>
+        </div>
+      );
+    case "assistant":
+      return (
+        <div key={ev.id} className="msg-agent-wrap">
+          <Md text={ev.text} className="msg-agent" />
+          <ArtifactCards items={artifactsIn([], ev.text)} />
+          {ev.id === replyArchiveId && (
+            <button type="button" className="reply-archive" onClick={props.onArchive} data-tip={task.workflow?.jobs.length ? "Send this task back to Workflows; its runs go on · E" : "Archive this task · E"}>
+              <I.archive /> {archiveLabel(task)} <kbd>E</kbd>
+            </button>
+          )}
+          <div className="msg-actions agent">
+            <CopyBtn text={ev.text} />
+          </div>
+        </div>
+      );
+    case "ask":
+      // An open card shows at the end of the chat (OpenCards); a past one stays here, whole.
+      if (live && askIsOpen(ev) && !byVoice.has(ev.id)) return null;
+      return <AskCard key={ev.id} ev={ev} task={task} by={isMultiplayer() ? answeredBy(events ?? [], ev.id, task) : undefined} runs={cardRuns(events ?? [], ev)} answer={answers[ev.id]} />;
+    case "done":
+      return ev.id === dock.done?.id ? null : <DoneCard key={ev.id} ev={ev} answer={dones[ev.id]} />;
+    case "orchestrator":
+      return <OrchestratorNote key={ev.id} ev={ev} />;
+    case "activity":
+      return <ActivityRow key={ev.id} ev={ev} onOpenTask={props.onOpenTask} />;
+    case "compact":
+      return <CompactRow key={ev.id} ev={ev} />;
+    case "status":
+      return (
+        <div key={ev.id} className="sysline">
+          {ev.text}
+        </div>
+      );
+    case "error":
+      return (
+        <div key={ev.id} className="note danger">
+          {ev.text}
+        </div>
+      );
+    default:
+      return null;
+  }
+  };
+
+  return (
+    <div className="chat" {...files.dropProps}>
+      {rewindAt !== null && (
+        <RewindDialog
+          task={task}
+          events={events ?? []}
+          start={rewindAt || null}
+          onClose={() => setRewindAt(null)}
+          onRestored={(text, conversation) => {
+            if (!conversation) return;
+            // The rewound message comes back into the box; text already there stays below it.
+            setDraft((cur) => (cur.trim() ? `${bodyOf(text)}\n\n${cur}` : bodyOf(text)));
+            onOpenComposer();
+          }}
+        />
+      )}
+      {files.overlay}
+      <header className="chat-head">
+        {props.onBack && (
+          <button type="button" className="phone-back" onClick={props.onBack} aria-label="Back to the tasks">
+            <I.back />
+            <span>Tasks</span>
+          </button>
+        )}
+        <div className="chat-title">
+          {renaming ? (
+            <input
+              autoFocus
+              defaultValue={task.title}
+              className="rename"
+              onBlur={() => setRenaming(false)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  actions.rename(task, e.currentTarget.value);
+                  setRenaming(false);
+                }
+                if (e.key === "Escape") setRenaming(false);
+              }}
+            />
+          ) : (
+            <button
+              type="button"
+              className={`title-btn${titleOpen ? " open" : ""}`}
+              // Phone: the topic shows one line with "…"; a tap shows all of it (rename stays on wider screens).
+              onClick={() => (props.onBack ? setTitleOpen((v) => !v) : canDo(task, "rename") && setRenaming(true))}
+              data-tip={tipFor(task, "rename", "Rename")}
+            >
+              {task.title}
+            </button>
+          )}
+          {task.busy && task.now && (
+            <span className="now-chip" title={task.now.text}>
+              <i className="now-dot" />
+              <span className="chip-text">
+                {task.now.text}
+                {task.now.of ? ` · step ${task.now.step} of ${task.now.of}` : ""}
+              </span>
+            </span>
+          )}
+          {isMultiplayer() && task.owner && !isMine(task) && (
+            <span className="chip owner-chip" title={`${personName(task.owner)}’s task: you can read, reply, answer and stop it`}>
+              <Avatar person={task.owner} size={16} />
+              <span className="chip-text">{personName(task.owner)}’s task</span>
+            </span>
+          )}
+          {props.parent && (
+            <button
+              type="button"
+              className="chip chip-link"
+              onClick={() => props.onOpenTask?.(props.parent!.id)}
+              data-tip="Open the task that started this one"
+            >
+              <I.repeat />
+              <span className="chip-text">started by {props.parent.title}</span>
+            </button>
+          )}
+          {task.incognito ? (
+            <span className="chip incognito" data-tip="Incognito: the agent runs in an empty box. It knows nothing of you, your files, your memory or this server; it has no connectors and no Taskdesk tools.">
+              <I.incognito />
+              <span className="chip-text">Incognito</span>
+            </span>
+          ) : (
+            <span className="chip quiet" title={task.cwd}>
+              <I.folder />
+              <span className="chip-text">{folderName(task.cwd)}</span>
+            </span>
+          )}
+          {/* The model the session runs on, always (also with Automatic: "Sonnet 5.5 · Auto"); a click changes it. */}
+          <span className="chip quiet">
+            <ModelLabel task={task} button />
+          </span>
+          {props.info?.branch && (
+            <span className="chip quiet" title={`Git branch of the task folder: ${props.info.branch}`}>
+              <I.branch />
+              <span className="chip-text">{props.info.branch}</span>
+              {props.info.changed > 0 && (
+                <span className="muted chip-tail">· {props.info.changed} changed</span>
+              )}
+            </span>
+          )}
+        </div>
+        <div className="chat-actions">
+          {props.next && (
+            <button
+              type="button"
+              className="next-btn"
+              onClick={props.next.run}
+              data-tip={`Next task · ${props.next.left} more need you · ${props.next.keys}`}
+            >
+              Next <kbd>{props.next.keys}</kbd>
+            </button>
+          )}
+          {(() => {
+            const n = (task.subagents ?? []).filter((a) => a.status === "running").length;
+            return n > 0 && !props.panelOpen ? (
+              <button
+                type="button"
+                className="sub-chip"
+                onClick={props.onTogglePanel}
+                data-tip="Show subagents in the details panel · ⌘\\"
+              >
+                <span className="spin sm" />
+                {n} {n === 1 ? "subagent" : "subagents"}
+              </button>
+            ) : null;
+          })()}
+          {task.status !== "archived" && (
+            <button
+              type="button"
+              className="icon-btn head-later"
+              onClick={props.onRemindCustom}
+              disabled={!canDo(task, "remind")}
+              data-tip={tipFor(task, "remind", "Later: hide until a time · H")}
+              aria-label="Later"
+            >
+              <I.clock />
+            </button>
+          )}
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={props.onArchive}
+            disabled={!canDo(task, "archive")}
+            data-tip={tipFor(
+              task,
+              task.status === "archived" ? "unarchive" : "archive",
+              task.status === "archived" ? "Unarchive · E" : `${archiveLabel(task)} · E`,
+            )}
+            aria-label={task.status === "archived" ? "Unarchive" : archiveLabel(task)}
+          >
+            <I.archive />
+          </button>
+          {props.onServerBrowser && (
+            <button type="button" className="icon-btn phone-only" onClick={props.onServerBrowser} aria-label="Server browser">
+              <I.server />
+            </button>
+          )}
+          <HeadMenu
+            items={[
+              // An incognito task has no folder on the server: no terminal, no Claude Code TUI (server/incognito.ts).
+              ...(!task.incognito
+                ? [
+                    { label: "Terminal in the task folder", keys: "T", run: props.onShell, off: !canDo(task, "terminal") },
+                    { label: "Open in Claude Code", hint: "stops the background run", run: props.onOpenClaude, off: !canDo(task, "open-claude") },
+                  ]
+                : []),
+              ...(props.onServerBrowser ? [{ label: "Server browser", keys: "⇧B", run: props.onServerBrowser }] : []),
+              ...(props.onTile ? [{ label: "Taskdesk left, Chrome right", keys: "⌥⌘L", run: props.onTile }] : []),
+              { label: "Rename", run: () => setRenaming(true), off: !canDo(task, "rename") },
+            ]}
+          />
+          <button
+            type="button"
+            className={`icon-btn ${props.panelOpen ? "on" : ""}`}
+            onClick={props.onTogglePanel}
+            data-tip="Details panel · ⌘\\"
+            aria-label="Details panel"
+            aria-pressed={props.panelOpen}
+          >
+            <I.panel />
+          </button>
+        </div>
+      </header>
+      {props.top}
+
+      <div className="chat-row">
+      <div className="chat-col">
+      <div
+        className="chat-scroll"
+        ref={scrollRef}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          stick.current =
+            el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+        }}
+      >
+        <div className="chat-body-wrap">
+        <div className="chat-body">
+          {!events ? (
+            <div className="skeleton-lines">
+              <div />
+              <div />
+              <div />
+            </div>
+          ) : (
+            above.map(renderItem)
+          )}
+          {below.length === 0 && liveRows}
+          {/* An approval this task waits for (1Password, a card, a protected account, an SMS code): Touch ID / iPhone. */}
+          {task.id && <SiteLoginRequests taskId={task.id} />}
+          {/* What needs the person: the open card, the last thing in the stream. Only an Explain click and its
+              answer show below it. */}
+            <OpenCards
+              task={task}
+              events={events ?? []}
+              dock={dock}
+              // A pick never takes the reply box's text along: the text stays until it is sent or deleted.
+              note=""
+              onPick={(reply, askId, note) => {
+                if (note) {
+                  setDraft("");
+                  props.onCloseComposer();
+                }
+                stick.current = true;
+                props.onPick?.(reply, askId, note);
+              }}
+              onProposal={(reply, askId) => void props.onReply(reply, "continue", askId)}
+              onCommand={props.onCommand}
+              onExplain={props.onExplain}
+              onRemind={props.onRemind}
+              onArchive={props.onArchive}
+              onNext={(i, note) => {
+                if (note) {
+                  setDraft("");
+                  props.onCloseComposer();
+                }
+                stick.current = true;
+                props.onNext(i, note);
+              }}
+              onNextMany={(idx, note) => {
+                if (note) {
+                  setDraft("");
+                  props.onCloseComposer();
+                }
+                props.onNextMany(idx, note);
+              }}
+              onTodo={props.onTodo}
+              onWrite={onWriteOnce}
+            />
+          {below.map(renderItem)}
+          {below.length > 0 && liveRows}
+          {task.pending === "limit" && task.status === "input" && (
+            <div className="limit-banner">
+              <span>
+                {task.limitLogin
+                  ? "The Claude login expired. Sign in again (or switch the account), then reply to go on."
+                  : "The Claude account hit its usage limit. Switch the account and the task goes on."}
+              </span>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={props.onSwitchAccount}
+              >
+                {task.limitLogin ? "Sign in again" : "Switch account"}{" "}
+                <kbd>⇧A</kbd>
+              </button>
+            </div>
+          )}
+        </div>
+        </div>
+      </div>
+      <div className="chat-foot">
+      <div className="chat-foot-main">
+        {todos && todos.some((t) => t.status !== "completed") && (
+          <PlanCard todos={todos} />
+        )}
+        {composing && (
+          <div className="composer">
+            {files.chips}
+            {files.picker}
+            <textarea
+              ref={composerRef}
+              // On a phone the box is always there: no keyboard until it is tapped.
+              autoFocus={!props.onBack}
+              // A reopened draft continues at its end, not before the old text.
+              onFocus={(e) => {
+                const n = e.currentTarget.value.length;
+                e.currentTarget.setSelectionRange(n, n);
+              }}
+              onPaste={files.onPaste}
+              value={draft}
+              placeholder={
+                asking
+                  ? "Ask about this task (the agent only answers)"
+                  : task.status === "archived"
+                  ? "Reply to reopen this task"
+                  : focused
+                    ? wantsText(focused)
+                      ? focused.input?.placeholder || "Your answer…"
+                      : "Your answer…"
+                    : dock?.done
+                      ? "Reply to keep going…"
+                      : task.busy
+                        ? "Message the agent while it works"
+                        : "Reply"
+              }
+              rows={Math.min(10, Math.max(1, draft.split("\n").length))}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  !e.shiftKey &&
+                  !e.nativeEvent.isComposing
+                ) {
+                  e.preventDefault();
+                  void send();
+                }
+              }}
+            />
+            {/* The typed text and the files stay in view while recording: they go with the voice message. */}
+            {voice.recording && <VoiceBar voice={voice} />}
+            {voice.error && !voice.recording && <div className="voice-error">{voice.error}</div>}
+            <div className="composer-bar">
+              <span className="composer-meta">
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  onClick={files.pick}
+                  data-tip="Attach files · or drop or paste them"
+                  aria-label="Attach files"
+                >
+                  <I.clip />
+                </button>
+                <VoiceMic voice={voice} />
+                <ModelLabel task={task} button />{" "}
+                {task.chrome && <span className="chip tiny">Chrome</span>}
+              </span>
+              <span className="composer-btns">
+                {/* Compact the session by hand (Claude Code's /compact): only between turns, the CLI compacts the
+                    conversation and the agent goes on from the summary. */}
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  disabled={task.busy || (task.provider ?? "claude") !== "claude" || !!task.incognito}
+                  onClick={() => void compactNow()}
+                  data-tip={
+                    task.busy
+                      ? "Compact: the agent is working; compact it when it is done"
+                      : "Compact the session: the agent summarizes and goes on from the summary · ⇧C"
+                  }
+                  aria-label="Compact the session"
+                >
+                  <I.shrink />
+                </button>
+                {task.busy && !draft.trim() && !files.items.length && !voice.recording ? (
+                  <button
+                    type="button"
+                    className="send stop"
+                    onClick={() => actions.stop(task)}
+                    data-tip="Stop · X"
+                    aria-label="Stop"
+                  >
+                    <I.stop />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="send"
+                    disabled={!canSend && !voice.recording}
+                    onClick={() => send()}
+                    data-tip={voice.recording ? "Send the voice message now; Taskdesk writes it down · ↵" : asking ? "Ask · ↵ (⇧↵ new line, esc closes)" : focused ? "Answer this card · ↵ (⇧↵ new line, esc closes)" : "Send · ↵ (⇧↵ new line, esc closes)"}
+                    aria-label="Send"
+                  >
+                    <I.arrowUp />
+                  </button>
+                )}
+              </span>
+            </div>
+          </div>
+        )}
+        {!composing && (
+          // Closed, the reply box is one quiet field: a click or ↵ opens it, Q opens it as a question.
+          // The other keys (E, H, J/K, ?) are in the header's tooltips and the ? help.
+          <div className="reply-stub">
+            <button type="button" className="reply-stub-field" onClick={onOpenComposer} data-tip="Write · ↵">
+              <span className="reply-stub-text">{draft.trim() ? draft.trim().split("\n")[0] : dock?.done ? "Reply to keep going" : task.status === "archived" ? "Reply to reopen this task" : "Reply"}</span>
+              <kbd>↵</kbd>
+            </button>
+            <button type="button" className="reply-stub-ask" onClick={openAsk} data-tip="Ask about this task: the agent only answers, the task stays where it is · Q">
+              Ask <kbd>Q</kbd>
+            </button>
+          </div>
+        )}
+      </div>
+      </div>
+      </div>
+      </div>
+    </div>
+  );
+}
+
+/** The task header's ⋯ menu: the rare actions (terminal, Claude Code, server browser, tiling, rename), each with its key. */
+function HeadMenu({ items }: { items: { label: string; keys?: string; hint?: string; off?: boolean; run: () => void }[] }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const off = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && (e.stopImmediatePropagation(), setOpen(false));
+    document.addEventListener("mousedown", off);
+    window.addEventListener("keydown", esc, true);
+    return () => (document.removeEventListener("mousedown", off), window.removeEventListener("keydown", esc, true));
+  }, [open]);
+  return (
+    <span className="rowmenu head-menu" ref={ref}>
+      <button type="button" className={`icon-btn${open ? " on" : ""}`} aria-label="More actions" aria-haspopup="menu" aria-expanded={open} data-tip={open ? undefined : "More"} onClick={() => setOpen((o) => !o)}>
+        <I.more />
+      </button>
+      {open && (
+        <span className="rowmenu-list" role="menu">
+          {items.map((it) => (
+            <button key={it.label} type="button" role="menuitem" disabled={it.off} title={it.hint} onClick={() => (setOpen(false), it.run())}>
+              <span className="head-menu-label">{it.label}</span>
+              {it.keys && <kbd>{it.keys}</kbd>}
+            </button>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** What a next step does, under its label: its description, or (older cards without one) the message it sends or the
+ *  start of the new task's prompt, so a button never shows only a label. */
+export function stepText(s: { description?: string; kind: string; reply?: string; prompt?: string; label: string }): string {
+  if (s.description?.trim()) return s.description.trim();
+  const text = (s.kind === 'new' ? s.prompt : s.reply)?.trim() ?? '';
+  if (!text || text === s.label) return '';
+  return text.length > 220 ? `${text.slice(0, 217).trimEnd()}…` : text;
+}

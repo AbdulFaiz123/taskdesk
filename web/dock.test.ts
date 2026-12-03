@@ -1,0 +1,141 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { ChatEvent } from './api.ts';
+import { withNote, belowCardFrom, cardAnswers, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, voiceAnswered, wantsText, withNoteLabel } from './dock.ts';
+
+let n = 0;
+const ev = (e: Record<string, unknown>): ChatEvent => ({ id: `e${++n}`, at: n, ...e }) as ChatEvent;
+const user = (text: string, extra: Record<string, unknown> = {}) => ev({ kind: 'user', text, by: 'person', mode: 'continue', ...extra });
+const ask = (question: string, extra: Record<string, unknown> = {}) => ev({ kind: 'ask', question, options: [{ label: 'EU' }, { label: 'US' }], links: [], commands: [], ...extra });
+const done = (extra: Record<string, unknown> = {}) => ev({ kind: 'done', summary: 'Done.', links: [], nextSteps: [{ label: 'Go on', kind: 'here' }], ...extra });
+
+test('an open question comes first, only one (the newest); answered, closed, deciding and rewound ones leave', () => {
+  const a = ask('Region?');
+  const b = ask('Name?', { input: { placeholder: 'A name' } });
+  const gone = [ask('x', { answered: true }), ask('y', { closed: 'not needed' }), ask('z', { deciding: true }), ask('w', { hidden: 'rewound' })];
+  const d = dockOf([user('Build'), done(), a, ...gone, b], true);
+  assert.deepEqual(d.asks.map((x) => x.id), [b.id]);
+  assert.deepEqual(dockOf([user('Build'), a], true).asks.map((x) => x.id), [a.id]);
+  assert.equal(d.done, null);
+  assert.equal(d.proposal, null);
+});
+
+test('a proposal shows only without open questions; an archived task has no dock', () => {
+  const p = ask('Merge with X?', { proposal: { kind: 'merge' } });
+  assert.equal(dockOf([user('a'), p], true).proposal?.id, p.id);
+  const q = ask('Region?');
+  const both = dockOf([user('a'), p, q], true);
+  assert.equal(both.proposal, null);
+  assert.equal(both.asks[0].id, q.id);
+  assert.deepEqual(dockOf([user('a'), q], false), { asks: [], proposal: null, done: null });
+});
+
+test('the done card stays through side questions and Explain, and folds on a normal reply or a chosen step', () => {
+  const d = done();
+  assert.equal(openDoneOf([user('a'), d])?.id, d.id);
+  assert.equal(openDoneOf([user('a'), d, user('why?', { mode: 'wait' }), ev({ kind: 'assistant', text: 'a' })])?.id, d.id);
+  assert.equal(openDoneOf([user('a'), d, user('Explain', { explain: true })])?.id, d.id);
+  assert.equal(openDoneOf([user('a'), d, user('Now do Y')]), null);
+  assert.equal(openDoneOf([user('a'), done({ chosen: 0 })]), null);
+  assert.equal(openDoneOf([user('a'), d, user('Now do Y', { hidden: 'rewound' })])?.id, d.id);
+  // A system note (a restart) does not fold it.
+  assert.equal(openDoneOf([user('a'), d, user('restarted', { by: 'system' })])?.id, d.id);
+});
+
+test('a card wants text when it has input or nothing to click', () => {
+  assert.equal(wantsText(ask('A', { input: {} }) as never), true);
+  assert.equal(wantsText(ask('A', { options: [] }) as never), true);
+  assert.equal(wantsText(ask('A', { options: [], commands: [{ label: 'x', command: 'ls' }] }) as never), false);
+  assert.equal(wantsText(ask('A') as never), false);
+});
+
+test('done steps: first plain step on the main row, the rest under More steps, reminders as chips', () => {
+  const s = doneSteps([
+    { label: 'Later', kind: 'remind', at: '+1d' },
+    { label: 'A', kind: 'here' },
+    { label: 'B', kind: 'new', prompt: 'p' },
+    { label: 'C', kind: 'here' },
+  ]);
+  assert.equal(s.primary, 1);
+  assert.deepEqual(s.more, [2, 3]);
+  assert.deepEqual(s.remind, [0]);
+  assert.deepEqual(s.keys, [1, 2, 3]);
+  assert.equal(doneSteps([]).primary, null);
+});
+
+test('labels', () => {
+  assert.equal(withNoteLabel('EU', ' but '), 'EU + note');
+  assert.equal(withNoteLabel('EU', '  '), 'EU');
+});
+
+test('a pick with a note: the reply, then the note on its own paragraph', () => {
+  assert.equal(withNote('Use the EU region', ' but keep backups in the US '), 'Use the EU region\n\nbut keep backups in the US');
+  assert.equal(withNote('Use the EU region', ''), 'Use the EU region');
+  assert.equal(withNote('Use the EU region', undefined), 'Use the EU region');
+});
+
+test('an Explain click and what follows show below the open card', () => {
+  const d = done();
+  const ex = user('Explain "A"', { explain: true });
+  const before = [user('Explain "old"', { explain: true }), user('a'), d];
+  const below = (evs: ChatEvent[]) => belowCardFrom(evs, dockOf(evs, true));
+  assert.equal(below(before), null);
+  assert.equal(below([...before, user('why?', { mode: 'wait' })]), null);
+  assert.equal(below([...before, ex, ev({ kind: 'assistant', text: 'a' }), user('Explain "B"', { explain: true })]), ex.id);
+  assert.equal(below([...before, user('Explain "A"', { explain: true, hidden: 'rewound' })]), null);
+  // The card is no longer open: everything is in the stream again.
+  assert.equal(below([...before, ex, user('Now do Y')]), null);
+  assert.equal(belowCardFrom([...before, ex], dockOf([...before, ex], false)), null);
+});
+
+test('an answered card shows what the person picked and their note, or what they wrote', () => {
+  const opts = [{ label: 'Send (Recommended)', reply: 'Send' }, { label: 'Send and archive' }, { label: 'Later', kind: 'remind' as const, at: '+2h' }];
+  assert.deepEqual(readAnswer(opts, 'Send'), { picked: [0], note: '' });
+  assert.deepEqual(readAnswer(opts, 'Send and archive'), { picked: [1], note: '' }, 'the longer reply wins');
+  assert.deepEqual(readAnswer(opts, withNote('Send', 'but without the PS')), { picked: [0], note: 'but without the PS' });
+  assert.deepEqual(readAnswer(opts, 'I pick several of the options:\n- Send\n- Send and archive\n\nboth please'), { picked: [0, 1], note: 'both please' });
+  assert.deepEqual(readAnswer(opts, 'Why not tomorrow?'), { picked: [], note: '' });
+  assert.deepEqual(readAnswer(opts, 'Later'), { picked: [], note: '' }, 'a reminder is no answer');
+  const evs = [
+    { id: 'q', at: 1, kind: 'ask', question: 'Send it?', options: opts, links: [], commands: [], answered: true },
+    { id: 'u', at: 2, kind: 'user', text: 'Send', by: 'person', mode: 'continue' },
+    { id: 'q2', at: 3, kind: 'ask', question: 'Gone?', options: [], links: [], commands: [], answered: true, closed: 'Replaced by a newer card.' },
+    { id: 'q3', at: 4, kind: 'ask', question: 'Explain first?', options: opts, links: [], commands: [], answered: true },
+    { id: 'x', at: 5, kind: 'user', text: 'Explain this option', by: 'person', mode: 'wait', explain: true },
+    { id: 'u3', at: 6, kind: 'user', text: 'Wait for Bob', by: 'person', mode: 'continue' },
+  ] as ChatEvent[];
+  const a = cardAnswers(evs);
+  assert.deepEqual(a.q, { evId: 'u', text: 'Send', picked: [0], note: '' });
+  assert.equal(a.q2, undefined, 'a closed card has no answer');
+  assert.deepEqual(a.q3, { evId: 'u3', text: 'Wait for Bob', picked: [], note: '' }, 'an Explain click is no answer');
+});
+
+test('a past done card knows the message that picked its step and the note with it', () => {
+  const steps = [{ label: 'Check the archive', kind: 'here', reply: 'Check the archive' }, { label: 'Write the changelog', kind: 'here' }, { label: 'Docs page', kind: 'new', prompt: 'x' }];
+  const evs = [
+    { id: 'd1', at: 1, kind: 'done', summary: 'Removed the old demo tasks.', links: [], nextSteps: steps, chosen: 0 },
+    { id: 'u1', at: 2, kind: 'user', text: 'Check the archive\n\nand the trash too', by: 'person', mode: 'continue' },
+    { id: 'd2', at: 3, kind: 'done', summary: 'Done again.', links: [], nextSteps: steps, chosen: 0, chosenMany: [0, 1, 2] },
+    { id: 'u2', at: 4, kind: 'user', text: 'Alice picked several next steps at once. Do all of them:\n1. Check the archive\n2. Write the changelog\n\n(Started as their own tasks: Docs page.)', by: 'person', mode: 'continue' },
+    { id: 'd3', at: 5, kind: 'done', summary: 'Moved on.', links: [], nextSteps: steps },
+    { id: 'u3', at: 6, kind: 'user', text: 'Also rename the folder', by: 'person', mode: 'continue' },
+  ] as ChatEvent[];
+  const a = doneAnswers(evs);
+  assert.deepEqual(a.d1, { evId: 'u1', note: 'and the trash too' });
+  assert.deepEqual(a.d2, { evId: 'u2', note: '' });
+  assert.equal(a.d3, undefined, 'no step picked: the message stays a message');
+});
+
+test('a voice message on its way answers the card before it at once: it leaves the dock (the transcript comes later)', () => {
+  const a = ask('Region?');
+  const pending = user('', { voice: { id: 'v', seconds: 4, state: 'pending' } });
+  assert.deepEqual([...voiceAnswered([user('a'), a, pending])], [a.id]);
+  assert.deepEqual(dockOf([user('a'), a, pending], true).asks, []);
+  // Transcribed: the service marked the card (or nothing was said and it stays open).
+  assert.equal(dockOf([user('a'), a, user('EU', { voice: { id: 'v', seconds: 4, state: 'empty' } })], true).asks[0].id, a.id);
+  // A card after the voice message, a proposal and an Explain click are not answered by it.
+  const later = ask('Name?');
+  assert.equal(dockOf([user('a'), a, pending, later], true).asks[0].id, later.id);
+  assert.deepEqual([...voiceAnswered([ask('Merge?', { proposal: { kind: 'merge' } }), pending])], []);
+  assert.deepEqual([...voiceAnswered([a, user('', { explain: true, voice: { id: 'w', seconds: 1, state: 'pending' } })])], []);
+});

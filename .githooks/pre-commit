@@ -1,0 +1,5 @@
+#!/bin/sh
+# private-scan of the staged diff (kit/lib/privatescan.mjs), then any earlier pre-commit hook.
+d="$(dirname "$0")"
+"$d/run.sh" pre-commit staged || exit 1
+exec "$d/chain.sh" pre-commit "$@"

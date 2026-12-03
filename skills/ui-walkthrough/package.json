@@ -1,0 +1,13 @@
+{
+  "name": "ui-walkthrough",
+  "version": "1.0.0",
+  "description": "UI walkthrough videos for agent reports",
+  "scripts": {},
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "playwright": "^1.65.1"
+  }
+}

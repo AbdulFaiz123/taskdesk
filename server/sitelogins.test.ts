@@ -1,0 +1,553 @@
+// Website logins from 1Password: tiers, host matching (anti-phishing), approvals per task + site, bundling, sealed
+// tokens (ECIES with a fake phone key), the approval flow and that no secret reaches a log, a file or the agent.
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createECDH } from 'node:crypto';
+
+process.env.TASKDESK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'td-logins-'));
+process.env.TASKDESK_SECRETS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'td-logins-secrets-'));
+const sl = await import('./sitelogins.ts');
+const sealed = await import('./sealed.ts');
+const op = await import('./onepass.ts');
+const flow = await import('./loginflow.ts');
+const { FILL_FN } = await import('./loginfill.ts');
+const { _personOf, _openRequests, _phoneOnly } = await import('./routes/sitelogins.ts');
+
+// ---------- fakes ----------
+
+const FREE_TOKEN = `ops_${'F'.repeat(60)}`;
+const PROD_TOKEN = `ops_${'P'.repeat(60)}`;
+const PRIV_TOKEN = `ops_${'Q'.repeat(60)}`;
+const PASSWORD = ['fake', 'pass', 'one', '9'].join('-');
+const PRIV_PASSWORD = ['fake', 'private', 'two', '7'].join('-');
+const TOTP_URI = 'otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub';
+
+const ids = { github: 'aaaaaaaaaagithub01', gitlab: 'aaaaaaaaaagitlab01', prod: 'bbbbbbbbbbprodadm1', bank: 'ccccccccccbank0001', bank2: 'ccccccccccbank0002' };
+const vaults: Record<string, { token: string; items: { id: string; title: string; url: string; user: string; password: string; otp?: string }[] }> = {
+  Server: {
+    token: FREE_TOKEN,
+    items: [
+      { id: ids.github, title: 'GitHub', url: 'https://github.com/login', user: 'bot@example.com', password: PASSWORD, otp: TOTP_URI },
+      { id: ids.gitlab, title: 'GitLab', url: 'gitlab.com', user: 'bot2@example.com', password: PASSWORD },
+    ],
+  },
+  'Server Prod (Freigabe)': { token: PROD_TOKEN, items: [{ id: ids.prod, title: 'Prod admin', url: 'https://admin.example.com', user: 'admin', password: PASSWORD }] },
+  'Privat (auf Anfrage)': {
+    token: PRIV_TOKEN,
+    items: [
+      { id: ids.bank, title: 'Bank', url: 'https://banking.mybank.de/login', user: 'me', password: PRIV_PASSWORD, otp: 'JBSWY3DPEHPK3PXP' },
+      { id: ids.bank2, title: 'Bank (old)', url: 'https://mybank.de', user: 'me-old', password: 'x' },
+    ],
+  },
+};
+const opCalls: { token: string; args: string[] }[] = [];
+const fakeOp: import('./onepass.ts').OpRunner = async (token, args) => {
+  opCalls.push({ token, args });
+  const vi = args.indexOf('--vault');
+  const v = vaults[args[vi + 1]];
+  if (!v || v.token !== token) throw new Error("1Password: You don't have access to this vault.");
+  if (args[0] === 'item' && args[1] === 'list') return JSON.stringify(v.items.map((i) => ({ id: i.id, title: i.title, category: 'LOGIN', urls: [{ primary: true, href: i.url }], additional_information: i.user })));
+  if (args[0] === 'item' && args[1] === 'get') {
+    const i = v.items.find((x) => x.id === args[2]);
+    if (!i) throw new Error('1Password: item not found');
+    return JSON.stringify({
+      id: i.id,
+      title: i.title,
+      category: 'LOGIN',
+      urls: [{ primary: true, href: i.url }],
+      fields: [
+        { id: 'username', type: 'STRING', purpose: 'USERNAME', label: 'username', value: i.user },
+        { id: 'password', type: 'CONCEALED', purpose: 'PASSWORD', label: 'password', value: i.password },
+        ...(i.otp ? [{ id: 'otp', type: 'OTP', label: 'one-time password', value: i.otp, totp: '000000' }] : []),
+      ],
+    });
+  }
+  throw new Error('unexpected op call');
+};
+
+/** A fake phone: its own P-256 key pair; the private half stays in the test like in a Secure Enclave. */
+const phone = (() => {
+  const e = createECDH('prime256v1');
+  e.generateKeys();
+  return { pub: e.getPublicKey().toString('base64'), priv: e.getPrivateKey() };
+})();
+
+type Tab = { profile: string; targetId: string; url: string; title: string };
+function browser(url: string) {
+  const state = { tab: { profile: 'alice', targetId: 'T1', url, title: 'Sign in' } as Tab | null, fills: [] as import('./loginfill.ts').FillRequest[] };
+  const deps: import('./loginflow.ts').FlowDeps = {
+    tab: async () => state.tab,
+    fill: async (_p, _t, req) => {
+      state.fills.push(req);
+      const host = new URL(state.tab!.url).hostname;
+      const ok = req.hosts.some((h) => sl.hostMatch(h, host) > 0);
+      return ok ? { ok: true, host, filled: req.password ? ['username', 'password'] : ['otp'], fields: { username: true, password: !!req.password, otp: !req.password }, submitted: req.submit } : { ok: false, host, filled: [], fields: { username: false, password: false, otp: false }, submitted: false, error: 'host' };
+    },
+    run: fakeOp,
+    waitMs: 2_000,
+  };
+  return { state, deps };
+}
+const ctx = { person: 'alice', taskId: 't1', taskTitle: 'Deploy check', name: 'Alice' };
+
+/** Everything the process wrote to the console during fn, and the files on disk after. */
+async function captured<T>(fn: () => Promise<T>): Promise<{ out: T; logs: string }> {
+  const logs: string[] = [];
+  const keep = { log: console.log, error: console.error, warn: console.warn };
+  console.log = console.error = console.warn = (...a: unknown[]) => void logs.push(a.map(String).join(' '));
+  try {
+    return { out: await fn(), logs: logs.join('\n') };
+  } finally {
+    Object.assign(console, keep);
+  }
+}
+function filesText(): string {
+  const all: string[] = [];
+  const walk = (d: string) => {
+    for (const f of fs.readdirSync(d, { withFileTypes: true })) (f.isDirectory() ? walk(path.join(d, f.name)) : all.push(fs.readFileSync(path.join(d, f.name), 'utf8')));
+  };
+  walk(process.env.TASKDESK_DATA!);
+  return all.join('\n');
+}
+
+async function setup() {
+  sl._reset();
+  opCalls.length = 0;
+  sl.setPhoneKey('alice', phone.pub, undefined);
+  sl.putVault('alice', { name: 'Server', account: 'biz.1password.eu', tier: 'free', token: FREE_TOKEN });
+  for (const name of ['Server Prod (Freigabe)', 'Privat (auf Anfrage)']) {
+    const slug = sl.slugOf(name);
+    const index = op.parseList(await fakeOp(vaults[name].token, ['item', 'list', '--vault', name]));
+    sl.putVault('alice', { name, account: 'x', tier: 'request', sealed: sealed.seal(phone.pub, vaults[name].token, sealed.aadFor('alice', slug)), tokenHash: sl.tokenHashOf(vaults[name].token), index });
+  }
+  opCalls.length = 0;
+}
+
+/** The fake phone approves: opens each sealed token of the request with its private key. */
+function phoneApprove(grantId: string) {
+  const view = sl.phoneView('alice').grants.find((g) => g.id === grantId)!;
+  const tokens: Record<string, string> = {};
+  for (const [slug, box] of Object.entries((view as unknown as { sealed: Record<string, import('./sealed.ts').Sealed> }).sealed)) tokens[slug] = sealed.open(phone.priv, phone.pub, box, sealed.aadFor('alice', slug));
+  return sl.approveLogin('alice', grantId, tokens, view.rev, fakeOp);
+}
+
+// The waits for the phone use unref'd timers (they never hold the service open); the tests keep the loop alive.
+const keepAlive = setInterval(() => {}, 1000);
+after(() => clearInterval(keepAlive));
+
+// ---------- tests ----------
+
+test('ECIES: a token sealed to the phone key opens only with that key and that vault', () => {
+  const s = sealed.seal(phone.pub, PROD_TOKEN, sealed.aadFor('alice', 'server-prod'));
+  assert.equal(s.kid, sealed.keyCode(phone.pub));
+  assert.ok(!JSON.stringify(s).includes(PROD_TOKEN));
+  assert.equal(sealed.open(phone.priv, phone.pub, s, sealed.aadFor('alice', 'server-prod')), PROD_TOKEN);
+  // Passed off as another vault's token, or another person's: refused.
+  assert.throws(() => sealed.open(phone.priv, phone.pub, s, sealed.aadFor('alice', 'privat')));
+  assert.throws(() => sealed.open(phone.priv, phone.pub, s, sealed.aadFor('bob', 'server-prod')));
+  const other = createECDH('prime256v1');
+  other.generateKeys();
+  assert.throws(() => sealed.open(other.getPrivateKey(), phone.pub, s, sealed.aadFor('alice', 'server-prod')));
+  assert.ok(sealed.isSealed(s, phone.pub));
+  assert.ok(!sealed.isSealed(s, other.getPublicKey().toString('base64')));
+  assert.throws(() => sealed.seal('AAAA', 'x', Buffer.alloc(0)));
+});
+
+test('host matching: same host, a subdomain of the item host, or the same registrable domain; never a lookalike', () => {
+  assert.equal(sl.hostMatch('github.com', 'github.com'), 3);
+  assert.equal(sl.hostMatch('www.github.com', 'github.com'), 3);
+  assert.equal(sl.hostMatch('github.com', 'gist.github.com'), 2);
+  // Siblings and parents on the same registrable domain fit too (the lowest tier).
+  assert.equal(sl.hostMatch('gist.github.com', 'github.com'), 1);
+  assert.equal(sl.hostMatch('dashboard.stripe.com', 'connect.stripe.com'), 1);
+  assert.equal(sl.hostMatch('dashboard.stripe.com', 'stripe.com'), 1);
+  assert.equal(sl.hostMatch('www.example.com', 'login.example.com'), 1);
+  assert.equal(sl.hostMatch('a.example.co.uk', 'b.example.co.uk'), 1);
+  // Never a lookalike, and never two apps on a shared host (private suffixes of the Public Suffix List).
+  assert.equal(sl.hostMatch('github.com', 'github.com.evil.io'), 0);
+  assert.equal(sl.hostMatch('github.com', 'evilgithub.com'), 0);
+  assert.equal(sl.hostMatch('good.vercel.app', 'evil.vercel.app'), 0);
+  assert.equal(sl.hostMatch('me.github.io', 'evil.github.io'), 0);
+  assert.equal(sl.hostMatch('a.pages.dev', 'b.pages.dev'), 0);
+  assert.equal(sl.hostMatch('example.co.uk', 'other.co.uk'), 0);
+  assert.equal(sl.siteOf('banking.mybank.de'), 'mybank.de');
+  assert.equal(sl.siteOf('www.example.co.uk'), 'example.co.uk');
+  assert.equal(sl.siteOf('good.vercel.app'), 'good.vercel.app');
+  const items = [
+    { id: 'a', hosts: ['mybank.de'] },
+    { id: 'b', hosts: ['banking.mybank.de'] },
+  ];
+  assert.deepEqual(sl.matchItems(items, 'banking.mybank.de').map((i) => i.id), ['b']);
+  assert.deepEqual(sl.matchItems(items, 'www.mybank.de').map((i) => i.id), ['a']);
+  assert.deepEqual(sl.matchItems(items, 'mybank.de.phish.io'), []);
+  // The most specific login wins: staging's own login on the staging tab, prod's only when there is none.
+  const env = [
+    { id: 'prod', hosts: ['app.example.ai'] },
+    { id: 'staging', hosts: ['staging.example.ai'] },
+  ];
+  assert.deepEqual(sl.matchItems(env, 'staging.example.ai').map((i) => i.id), ['staging']);
+  assert.deepEqual(sl.matchItems(env, 'app.example.ai').map((i) => i.id), ['prod']);
+  assert.deepEqual(sl.matchItems(env, 'docs.example.ai').map((i) => i.id).sort(), ['prod', 'staging'], 'neither fits better: the agent picks');
+  assert.deepEqual(sl.matchItems([{ id: 's', hosts: ['dashboard.stripe.com'] }], 'connect.stripe.com').map((i) => i.id), ['s']);
+  assert.equal(sl.fillAllowed('https://connect.stripe.com/login', ['dashboard.stripe.com']).ok, true);
+  assert.equal(sl.fillAllowed('https://evil.vercel.app/', ['good.vercel.app']).ok, false);
+  assert.equal(sl.fillAllowed('http://github.com/login', ['github.com']).ok, false);
+  assert.equal(sl.fillAllowed('https://github.com.evil.io/login', ['github.com']).ok, false);
+  assert.equal(sl.fillAllowed('https://github.com/login', ['github.com']).ok, true);
+  // Never localhost or an IP (any local user can listen on a port).
+  assert.equal(sl.fillAllowed('http://localhost:3000/', ['localhost']).ok, false);
+  assert.equal(sl.fillAllowed('https://127.0.0.1/', ['127.0.0.1']).ok, false);
+  assert.equal(sl.hostMatch('a.localhost', 'b.localhost'), 0);
+  // An item saved for a public suffix itself fits nothing.
+  assert.equal(sl.hostMatch('vercel.app', 'evil.vercel.app'), 0);
+  assert.equal(sl.hostMatch('github.io', 'github.io'), 0);
+  assert.equal(sl.hostMatch('co.uk', 'example.co.uk'), 0);
+  assert.equal(sl.hostMatch('www.example.com', 'example.com'), 3);
+  assert.equal(sl.hostMatch('example.com', 'www.example.com'), 3);
+});
+
+test('the page function checks its own address again and fills only login fields', () => {
+  // A tiny fake DOM: enough for FILL_FN.
+  const mk = (type: string, name: string, extra: Record<string, unknown> = {}) => {
+    const el: Record<string, unknown> = { type, name, id: name, placeholder: '', autocomplete: '', disabled: false, readOnly: false, maxLength: -1, value: '', form: null, events: [] as string[], ...extra };
+    el.getAttribute = () => null;
+    el.getBoundingClientRect = () => ({ width: 100, height: 20 });
+    el.focus = () => {};
+    el.dispatchEvent = (e: { type: string }) => (el.events as string[]).push(e.type);
+    el.compareDocumentPosition = (other: unknown) => (inputs.indexOf(other as never) > inputs.indexOf(el as never) ? 4 : 2);
+    return el;
+  };
+  const inputs = [mk('email', 'login'), mk('password', 'password')];
+  const run = (hostname: string, req: Record<string, unknown>) => {
+    const proto = {};
+    Object.defineProperty(proto, 'value', { set(this: { value: string }, v: string) { Object.defineProperty(this, 'value', { value: v, writable: true, configurable: true }); }, configurable: true });
+    const fn = new Function('location', 'document', 'getComputedStyle', 'HTMLInputElement', 'Event', 'KeyboardEvent', `return (${FILL_FN})(arguments[6]);`);
+    for (const i of inputs) Object.defineProperty(i, 'value', { value: '', writable: true, configurable: true });
+    class Ev { type: string; constructor(t: string) { this.type = t; } }
+    return fn({ hostname, protocol: 'https:' }, { querySelectorAll: () => inputs, querySelector: () => null }, () => ({ visibility: 'visible', display: 'block' }), { prototype: proto }, Ev, Ev, req);
+  };
+  const bad = run('github.com.evil.io', { hosts: ['github.com'], username: 'u', password: 'p', submit: false });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.error, 'host');
+  assert.equal(inputs[1].value, '');
+  assert.equal(run('connect.stripe.com', { hosts: ['dashboard.stripe.com'], username: 'u', password: 'p', submit: false }).error, 'host', 'without tabHost: only the item host rule');
+  assert.equal(run('connect.stripe.com', { hosts: ['dashboard.stripe.com'], tabHost: 'connect.stripe.com', username: 'u', password: 'p', submit: false }).error, undefined, 'the host the server checked');
+  assert.equal(run('evil.stripe.com', { hosts: ['dashboard.stripe.com'], tabHost: 'connect.stripe.com', username: 'u', password: 'p', submit: false }).error, 'host', 'moved to another host since the check');
+  assert.equal(run('dashboard.stripe.com', { hosts: ['dashboard.stripe.com'], tabHost: 'connect.stripe.com', username: 'u', password: 'p', submit: false }).error, 'host', 'tabHost is exact');
+  const ok = run('github.com', { hosts: ['github.com'], username: 'u', password: 'p', submit: false });
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.filled, ['username', 'password']);
+  assert.equal(inputs[0].value, 'u');
+  assert.equal(inputs[1].value, 'p');
+  assert.ok(!JSON.stringify(ok).includes('"p"'), 'the result never carries a value');
+});
+
+test('the page function knows TAN fields (TK smsTAN, label text) and no lookalike words', () => {
+  const mk = (name: string, label: string) => {
+    const el: Record<string, unknown> = { type: 'text', name, id: name, placeholder: '', autocomplete: 'off', disabled: false, readOnly: false, maxLength: 2147483647, form: null, labels: [{ textContent: label }] };
+    el.getAttribute = () => null;
+    el.getBoundingClientRect = () => ({ width: 100, height: 20 });
+    el.focus = () => {};
+    el.dispatchEvent = () => {};
+    el.compareDocumentPosition = () => 4;
+    return el;
+  };
+  const run = (inputs: Record<string, unknown>[]) => {
+    const proto = {};
+    Object.defineProperty(proto, 'value', { set(this: { value: string }, v: string) { Object.defineProperty(this, 'value', { value: v, writable: true, configurable: true }); }, configurable: true });
+    for (const i of inputs) Object.defineProperty(i, 'value', { value: '', writable: true, configurable: true });
+    class Ev { type: string; constructor(t: string) { this.type = t; } }
+    const fn = new Function('location', 'document', 'getComputedStyle', 'HTMLInputElement', 'Event', 'KeyboardEvent', `return (${FILL_FN})(arguments[6]);`);
+    return fn({ hostname: 'www.tk.de', protocol: 'https:' }, { querySelectorAll: () => inputs, querySelector: () => null }, () => ({ visibility: 'visible', display: 'block' }), { prototype: proto }, Ev, Ev, { hosts: ['www.tk.de'], tabHost: 'www.tk.de', otp: '482913', submit: false });
+  };
+  const tk = mk('smstanEingabe:smstan', 'smsTAN*');
+  const r = run([tk]);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.filled, ['otp']);
+  assert.equal(tk.value, '482913');
+  assert.equal(run([mk('field1', 'Bestätigungscode')]).ok, true, 'German label');
+  assert.equal(run([mk('pushtan', '')]).ok, true);
+  for (const [n, l] of [['standort', 'Standort'], ['tank', 'Tankstelle'], ['city', 'Stadt']]) assert.equal(run([mk(n, l)]).ok, false, `${n} is no code field`);
+});
+
+test('TOTP: RFC 6238 test vector and otpauth URIs', () => {
+  const t = op.parseTotp('otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=8');
+  assert.equal(op.totpCode(t, 59_000), '94287082');
+  assert.equal(op.totpCode(t, 1111111109_000), '07081804');
+  assert.equal(op.totpCode(op.parseTotp('JBSWY3DPEHPK3PXP'), 0).length, 6);
+  assert.throws(() => op.parseTotp('otpauth://hotp/x?secret=JBSWY3DPEHPK3PXP'));
+});
+
+test('tier resolution: a free vault fills at once, nothing is asked', async () => {
+  await setup();
+  const b = browser('https://github.com/login');
+  const r = await flow.loginFill(ctx, { reason: 'Check the deploy' }, 'login', b.deps);
+  assert.ok(!r.isError, r.text);
+  assert.match(r.text, /Filled username and password of "GitHub" on github\.com/);
+  assert.equal(b.state.fills.length, 1);
+  assert.equal(b.state.fills[0].password, PASSWORD);
+  assert.equal(b.state.fills[0].username, 'bot@example.com');
+  assert.ok(b.state.fills[0].otp && /^\d{6}$/.test(b.state.fills[0].otp), 'the TOTP code goes along for a 2FA field on the page');
+  assert.equal(sl.loginGrantsOf('alice').length, 0);
+  // Only the free token was used, and only for the free vault.
+  assert.ok(opCalls.every((c) => c.token === FREE_TOKEN));
+  assert.ok(!r.text.includes(PASSWORD));
+});
+
+test('anti-phishing: a tab on a lookalike host gets nothing', async () => {
+  await setup();
+  const b = browser('https://github.com.login-check.io/session');
+  const r = await flow.loginFill(ctx, { reason: 'x' }, 'login', b.deps);
+  assert.equal(r.isError, true);
+  assert.equal(b.state.fills.length, 0);
+  // The tab moved after the server's check: the page's own check refuses.
+  const c = browser('https://github.com/login');
+  const deps = { ...c.deps, fill: async (...a: Parameters<typeof c.deps.fill>) => (c.state.tab!.url = 'https://evil.io/', c.deps.fill(...a)) };
+  const r2 = await flow.loginFill(ctx, { reason: 'x' }, 'login', deps);
+  assert.equal(r2.isError, true);
+  assert.match(r2.text, /Nothing was filled/);
+});
+
+test('several items fit: the agent gets titles and ids, no secrets, and picks one', async () => {
+  await setup();
+  const b = browser('https://mybank.de/');
+  const r = await flow.loginFill(ctx, { reason: 'Download the statement' }, 'login', { ...b.deps, waitMs: 10 });
+  // mybank.de fits "Bank (old)" exactly and "Bank" not at all (banking.mybank.de is more specific than the tab).
+  assert.match(r.text, /Waiting|Filled|approval/);
+  const list = await flow.loginList(ctx, 'banking.mybank.de', b.deps);
+  assert.match(list.text, /Bank .*on request/);
+  assert.ok(!list.text.includes(PRIV_PASSWORD) && !list.text.includes('me-old'), 'no secrets, no usernames of on-request vaults');
+});
+
+test('an item saved for the parent domain stays pickable by item_id next to one for the exact host', async () => {
+  await setup();
+  const b = browser('https://banking.mybank.de/login');
+  // "Bank (old)" is saved for mybank.de, "Bank" for banking.mybank.de: the exact one fills by itself, but the agent
+  // may still pick the other one (e.g. a Google account saved for google.com on accounts.google.com).
+  const r = await flow.loginFill(ctx, { reason: 'Old account', item_id: ids.bank2 }, 'login', { ...b.deps, waitMs: 10 });
+  assert.doesNotMatch(r.text, /No login with item_id/);
+  const wrong = await flow.loginFill(ctx, { reason: 'x', item_id: 'zzzzzzzzzzzzzzzzzz' }, 'login', { ...b.deps, waitMs: 10 });
+  assert.match(wrong.text, /These do:[\s\S]*Bank \(old\)/, 'the list names every item that fits, the parent-domain one too');
+});
+
+test('on request: approval on the phone, the token fetches only the approved item and is gone; the grant covers task + site', async () => {
+  await setup();
+  const b = browser('https://banking.mybank.de/login');
+  const pending = flow.loginFill(ctx, { reason: 'Download the November statement' }, 'login', { ...b.deps, waitMs: 5_000 });
+  await new Promise((r) => setTimeout(r, 50));
+  const g = sl.loginGrantsOf('alice')[0];
+  assert.equal(g.state, 'pending');
+  assert.deepEqual(g.sites, ['mybank.de']);
+  assert.deepEqual(g.vaults, ['privat-auf-anfrage']);
+  opCalls.length = 0;
+  const { out, logs } = await captured(() => phoneApprove(g.id));
+  assert.equal(out.state, 'active');
+  // Exactly the approved item was fetched with the opened token: no list, no other item.
+  assert.deepEqual(opCalls.map((c) => [c.token === PRIV_TOKEN, c.args[0], c.args[1], c.args[2]]), [[true, 'item', 'get', ids.bank]]);
+  const r = await pending;
+  assert.ok(!r.isError, r.text);
+  assert.equal(b.state.fills[0].password, PRIV_PASSWORD);
+  // A second fill on the same site in the same task: no new approval, no 1Password call (the token is gone).
+  opCalls.length = 0;
+  const r2 = await flow.loginFill(ctx, { reason: 'again' }, 'otp', b.deps);
+  assert.ok(!r2.isError, r2.text);
+  assert.ok(opCalls.every((c) => c.token !== PRIV_TOKEN), 'the opened token is not kept');
+  assert.equal(sl.loginGrantsOf('alice').length, 1);
+  assert.match(b.state.fills[1].otp ?? '', /^\d{6}$/);
+  // Another task, same site: asks again.
+  const other = await flow.loginFill({ ...ctx, taskId: 't2' }, { reason: 'other task' }, 'login', { ...b.deps, waitMs: 10 });
+  assert.ok(other.waiting);
+  // No secret in a log, an answer or a file.
+  const files = filesText();
+  for (const s of [PRIV_PASSWORD, PRIV_TOKEN, PROD_TOKEN, FREE_TOKEN, PASSWORD, 'JBSWY3DPEHPK3PXP']) {
+    assert.ok(!logs.includes(s), `log has ${s.slice(0, 6)}`);
+    assert.ok(!files.includes(s), `a data file has ${s.slice(0, 6)}`);
+    assert.ok(!r.text.includes(s) && !r2.text.includes(s));
+    assert.ok(!JSON.stringify(sl.phoneView('alice')).includes(s), 'the phone view has no secret');
+  }
+});
+
+test('the free token lives only in the service-only secret store, 0600', async () => {
+  await setup();
+  const f = path.join(process.env.TASKDESK_SECRETS_DIR!, 'onepassword', 'alice', 'server');
+  assert.equal(fs.readFileSync(f, 'utf8'), FREE_TOKEN);
+  assert.equal(fs.statSync(f).mode & 0o777, 0o600);
+  assert.ok(!filesText().includes(FREE_TOKEN));
+  assert.ok(!JSON.stringify(sl.overview('alice')).includes(FREE_TOKEN));
+  // An on-request vault never takes a token in the clear.
+  assert.throws(() => sl.putVault('alice', { name: 'Server Prod (Freigabe)', account: 'x', tier: 'request', sealed: sealed.seal(phone.pub, PROD_TOKEN, sealed.aadFor('alice', 'server-prod-freigabe')) }), /tokenHash/);
+  assert.throws(() => sl.putVault('alice', { name: 'Privat (auf Anfrage)', account: 'x', tier: 'request', token: PRIV_TOKEN, sealed: sealed.seal(phone.pub, PRIV_TOKEN, sealed.aadFor('alice', 'privat-auf-anfrage')) }));
+});
+
+test('grant expiry: an approval ends after its minutes and its secrets are gone', async () => {
+  await setup();
+  const b = browser('https://admin.example.com/');
+  const p = flow.loginFill(ctx, { reason: 'Check prod' }, 'login', { ...b.deps, waitMs: 5_000 });
+  await new Promise((r) => setTimeout(r, 50));
+  const g = sl.loginGrantsOf('alice')[0];
+  await phoneApprove(g.id);
+  await p;
+  const until = sl.getLoginGrant(g.id)!.until!;
+  assert.ok(Math.abs(until - Date.now() - sl.DEFAULT_MINUTES * 60_000) < 5_000);
+  const key = `server-prod-freigabe/${ids.prod}`;
+  assert.ok(sl.secretsOf(g.id, key));
+  sl.sweep(until + 1);
+  assert.equal(sl.getLoginGrant(g.id)!.state, 'ended');
+  assert.equal(sl.secretsOf(g.id, key), null);
+  assert.equal(sl.activeFor('t1', 'example.com'), undefined);
+});
+
+test('bundling: requests of one task within the window become one request; later ones a new one', async () => {
+  await setup();
+  const now = Date.now();
+  const a = sl.requestLogin({ person: 'alice', taskId: 't9', taskTitle: 'x', reason: 'one', site: 'mybank.de', host: 'banking.mybank.de', vaults: ['privat-auf-anfrage'], item: { vault: 'privat-auf-anfrage', id: ids.bank, title: 'Bank' } }, now);
+  const b = sl.requestLogin({ person: 'alice', taskId: 't9', taskTitle: 'x', reason: 'two', site: 'example.com', host: 'admin.example.com', vaults: ['server-prod-freigabe'], item: { vault: 'server-prod-freigabe', id: ids.prod, title: 'Prod admin' } }, now + 10_000);
+  assert.equal(b.joined, true);
+  assert.equal(b.grant.id, a.grant.id);
+  assert.deepEqual(b.grant.sites, ['mybank.de', 'example.com']);
+  assert.deepEqual(b.grant.vaults, ['privat-auf-anfrage', 'server-prod-freigabe']);
+  // Another task: its own request.
+  assert.notEqual(sl.requestLogin({ person: 'alice', taskId: 't8', taskTitle: 'y', reason: 'three', site: 'mybank.de', host: 'mybank.de', vaults: ['privat-auf-anfrage'] }, now + 11_000).grant.id, a.grant.id);
+  // After the window: a new request.
+  const c = sl.requestLogin({ person: 'alice', taskId: 't9', taskTitle: 'x', reason: 'four', site: 'mybank.de', host: 'mybank.de', vaults: ['privat-auf-anfrage'] }, now + sl.BUNDLE_MS + 1);
+  assert.equal(c.joined, false);
+  // One approval opens both vaults and covers both sites.
+  const out = await phoneApprove(a.grant.id);
+  assert.equal(out.state, 'active');
+  assert.ok(sl.activeFor('t9', 'mybank.de'));
+  assert.ok(sl.activeFor('t9', 'example.com'));
+});
+
+test('deny, a wrong token and a missing vault: nothing is filled', async () => {
+  await setup();
+  const b = browser('https://admin.example.com/');
+  const p = flow.loginFill(ctx, { reason: 'Check prod' }, 'login', { ...b.deps, waitMs: 5_000 });
+  await new Promise((r) => setTimeout(r, 50));
+  sl.denyLogin('alice', sl.loginGrantsOf('alice')[0].id);
+  assert.match((await p).text, /denied/);
+  assert.equal(b.state.fills.length, 0);
+  const q = sl.requestLogin({ person: 'alice', taskId: 't5', taskTitle: 'x', reason: 'wrong token', site: 'example.com', host: 'admin.example.com', vaults: ['server-prod-freigabe'], item: { vault: 'server-prod-freigabe', id: ids.prod, title: 'Prod admin' } });
+  const r = await sl.approveLogin('alice', q.grant.id, { 'server-prod-freigabe': PRIV_TOKEN }, q.grant.rev, fakeOp);
+  assert.equal(r.state, 'ended');
+  assert.equal(r.endedBy, 'error');
+  await assert.rejects(sl.approveLogin('bob', q.grant.id, {}, 1, fakeOp));
+});
+
+test('a site without a known item: the approval lists the vault once and fetches only that site\'s items', async () => {
+  await setup();
+  sl.vaultsOf('alice').find((v) => v.slug === 'privat-auf-anfrage')!.index = undefined;
+  const q = sl.requestLogin({ person: 'alice', taskId: 't6', taskTitle: 'x', reason: 'bank', site: 'mybank.de', host: 'banking.mybank.de', vaults: ['privat-auf-anfrage'] });
+  opCalls.length = 0;
+  const r = await phoneApprove(q.grant.id);
+  assert.equal(r.state, 'active');
+  assert.deepEqual(opCalls.map((c) => c.args.slice(0, 3).join(' ')), ['item list --vault', `item get ${ids.bank}`]);
+});
+
+test('setup routes: only the person themself, never an agent or a task tool', () => {
+  assert.equal(_personOf({ person: null, actor: { kind: 'system' } }, true), '');
+  assert.equal(_personOf({ person: null, actor: { kind: 'system' }, via: 't1' }, true), null);
+  assert.equal(_personOf({ person: null, actor: { kind: 'system' }, via: 't1' }, false), '');
+});
+
+test('review fixes: the approval is the one the phone showed, a deny during the fetch wins, only the setup\'s token opens a vault', async () => {
+  await setup();
+  const q = sl.requestLogin({ person: 'alice', taskId: 't20', taskTitle: 'x', reason: 'github', site: 'example.com', host: 'admin.example.com', vaults: ['server-prod-freigabe'], item: { vault: 'server-prod-freigabe', id: ids.prod, title: 'Prod admin' } });
+  const shown = q.grant.rev;
+  // Another item joins while the person looks at the card.
+  sl.requestLogin({ person: 'alice', taskId: 't20', taskTitle: 'x', reason: 'bank too', site: 'mybank.de', host: 'banking.mybank.de', vaults: ['privat-auf-anfrage'], item: { vault: 'privat-auf-anfrage', id: ids.bank, title: 'Bank' } });
+  await assert.rejects(sl.approveLogin('alice', q.grant.id, { 'server-prod-freigabe': PROD_TOKEN, 'privat-auf-anfrage': PRIV_TOKEN }, shown, fakeOp), /changed/);
+  assert.equal(sl.getLoginGrant(q.grant.id)!.state, 'pending');
+  // Deny while Taskdesk fetches: no secrets stay.
+  const slow: import('./onepass.ts').OpRunner = async (t, a) => (sl.denyLogin('alice', q.grant.id), fakeOp(t, a));
+  const g = await sl.approveLogin('alice', q.grant.id, { 'server-prod-freigabe': PROD_TOKEN, 'privat-auf-anfrage': PRIV_TOKEN }, sl.getLoginGrant(q.grant.id)!.rev, slow);
+  assert.equal(g.state, 'denied');
+  assert.equal(sl.approvedItems('t20', 'example.com').length, 0);
+  // Nothing joins an approval in progress; a token that is not the vault's own is refused before any fetch.
+  const r = sl.requestLogin({ person: 'alice', taskId: 't21', taskTitle: 'x', reason: 'prod', site: 'example.com', host: 'admin.example.com', vaults: ['server-prod-freigabe'], item: { vault: 'server-prod-freigabe', id: ids.prod, title: 'Prod admin' } });
+  opCalls.length = 0;
+  const bad = await sl.approveLogin('alice', r.grant.id, { 'server-prod-freigabe': `ops_${'Z'.repeat(60)}` }, r.grant.rev, fakeOp);
+  assert.equal(bad.state, 'ended');
+  assert.equal(opCalls.length, 0);
+});
+
+test('review fixes: tier changes need a remove first; at most a few requests per task', async () => {
+  await setup();
+  assert.throws(() => sl.putVault('alice', { name: 'Privat (auf Anfrage)', account: 'x', tier: 'free', token: PRIV_TOKEN }), /remove it first/);
+  const base = Date.now();
+  for (let i = 0; i < sl.MAX_REQUESTS_10MIN; i++) sl.requestLogin({ person: 'alice', taskId: 't30', taskTitle: 'x', reason: `reason ${i}`, site: `s${i}.de`, host: `s${i}.de`, vaults: ['privat-auf-anfrage'] }, base + i * (sl.BUNDLE_MS + 1));
+  assert.throws(() => sl.requestLogin({ person: 'alice', taskId: 't30', taskTitle: 'x', reason: 'again', site: 'x.de', host: 'x.de', vaults: ['privat-auf-anfrage'] }, base + 9 * 60_000 - 1), /times in 10 minutes/);
+});
+
+test('the browser scrubs a filled password from everything agents get (evaluate, the sent form)', async () => {
+  const { CdpMux } = await import('./cdpmux.ts');
+  const { EventEmitter } = await import('node:events');
+  const t = new EventEmitter() as InstanceType<typeof EventEmitter> & { send(s: string): void };
+  const sent: string[] = [];
+  t.send = (x: string) => {
+    sent.push(x);
+    const m = JSON.parse(x);
+    if (m.method === 'Target.attachToBrowserTarget') queueMicrotask(() => t.emit('message', JSON.stringify({ id: m.id, result: { sessionId: `B${m.id}` } })));
+    else queueMicrotask(() => t.emit('message', JSON.stringify({ id: m.id, result: { result: { value: PASSWORD } } })));
+  };
+  const mux = new CdpMux(t as never);
+  const got: string[] = [];
+  const agent = await mux.addClient('agent', (x) => got.push(x));
+  const own: string[] = [];
+  const internal = await mux.addClient('internal', (x) => own.push(x));
+  mux.redact([PASSWORD], 60_000);
+  agent.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: 'document.querySelector("[type=password]").value' } }));
+  internal.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: {} }));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(got.length && got.every((x) => !x.includes(PASSWORD)), 'the agent never gets it');
+  assert.ok(got.some((x) => x.includes('[filled by Taskdesk]')));
+  assert.ok(own.some((x) => x.includes(PASSWORD)), 'Taskdesk itself is not scrubbed');
+  // The sent form: URL-encoded body text and its bytes.
+  const form = `user=bot&password=${encodeURIComponent(PASSWORD)}`;
+  t.emit('message', JSON.stringify({ method: 'Network.requestWillBeSent', sessionId: agent.browserSession, params: { request: { postData: form, postDataEntries: [{ bytes: Buffer.from(form).toString('base64') }] } } }));
+  const last = got[got.length - 1];
+  assert.ok(!last.includes(encodeURIComponent(PASSWORD)) && !last.includes('postDataEntries'));
+});
+
+test('setup routes refuse requests that start on the server itself (tailscale serve names the node owner)', async () => {
+  const { fromThisMachine } = await import('./identity.ts');
+  const req = (xff?: string, unix = true) => ({ headers: xff ? { 'x-forwarded-for': xff } : {}, socket: { server: { address: () => (unix ? '/run/taskdesk/http.sock' : { port: 1 }) } } }) as never;
+  const mine = new Set(['100.64.0.34']);
+  assert.equal(fromThisMachine(req('100.64.0.34'), mine), true);
+  assert.equal(fromThisMachine(req(), mine), true);
+  assert.equal(fromThisMachine(req('100.64.0.99'), mine), false);
+  assert.equal(fromThisMachine(req('100.64.0.34', false), mine), false);
+  // A local client's own header comes first; serve's address is last.
+  assert.equal(fromThisMachine(req('100.64.0.99, 100.64.0.34'), mine), true);
+});
+
+test('login_list search: a site also lists logins on its subdomains, a bare TLD does not', async () => {
+  const { listMatch } = await import('./loginflow.ts');
+  const items = [{ id: 'a', hosts: ['dashboard.stripe.com'] }, { id: 'b', hosts: ['stripe.com'] }, { id: 'c', hosts: ['notstripe.com'] }, { id: 'd', hosts: ['github.com'] }];
+  assert.deepEqual(listMatch(items, 'stripe.com').map((i) => i.id), ['b', 'a']);
+  assert.deepEqual(listMatch(items, 'connect.stripe.com').map((i) => i.id), ['b', 'a']);
+  assert.deepEqual(listMatch(items, 'dashboard.stripe.com').map((i) => i.id), ['a', 'b']);
+  assert.deepEqual(listMatch(items, 'com').map((i) => i.id), []);
+});
+
+test("the app's approval card lists every kind of a task's approval: logins and cards (Mac or iPhone), protected accounts and SMS codes (iPhone only)", async () => {
+  const vault = await import('./vault.ts');
+  const sms = await import('./smscode.ts');
+  const login = sl.requestLogin({ person: 'alice', taskId: 'card-t', taskTitle: 'Card check', reason: 'sign in', site: 'mybank.de', host: 'banking.mybank.de', vaults: ['privat-auf-anfrage'], item: { vault: 'privat-auf-anfrage', id: ids.bank, title: 'Bank' } }).grant;
+  const acc = vault.addAccount('alice', 'google', 'alice@example.com');
+  const prot = vault.request({ person: 'alice', taskId: 'card-t', taskTitle: 'Card check', account: acc, reason: 'read mails' });
+  const code = sms.requestSms({ person: 'alice', taskId: 'card-t', taskTitle: 'Card check', reason: 'bank TAN', site: 'mybank.de', host: 'banking.mybank.de' }).req;
+  const req = _openRequests('alice').find((r) => r.id === login.id)!;
+  assert.equal(req.taskId, 'card-t', 'shown in that task\'s chat');
+  assert.equal(req.onMac, false, 'no Mac here: only "Open on iPhone"');
+  const only = _phoneOnly('alice').filter((r) => r.taskId === 'card-t');
+  assert.deepEqual(only.map((r) => [r.kind, r.id]).sort(), [['protected', prot.id], ['sms', code.id]].sort());
+  assert.match(only.find((r) => r.kind === 'protected')!.what, /alice@example\.com \(read only\)/);
+  assert.match(only.find((r) => r.kind === 'sms')!.what, /SMS code for mybank\.de/);
+  sl.denyLogin('alice', login.id);
+  vault.deny('alice', prot.id);
+  sms.denySms('alice', code.id);
+  assert.equal(_openRequests('alice').some((r) => r.id === login.id) || _phoneOnly('alice').some((r) => r.taskId === 'card-t'), false, 'decided: gone from the card');
+});

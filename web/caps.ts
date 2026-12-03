@@ -1,0 +1,111 @@
+// What this Taskdesk has set up (server/caps.ts, from /api/setup) plus what only the client knows (the Mac app,
+// its updater). One rule for the `?` help, the ⌘K palette, the keys and the Settings list: a feature shows only
+// when its prerequisite is here. Until /api/setup answers, and against an older server without `caps`, everything
+// shows as before. App sets it once; components read it while they render (like mode.ts).
+
+/** The server's part (server/caps.ts UiCaps). */
+export type ServerCaps = {
+  multiplayer: boolean;
+  admin: boolean;
+  serverLinked: boolean;
+  mobile: boolean;
+  push: boolean;
+  dictation: boolean;
+  logins: boolean;
+  vault: boolean;
+  awakeReady: boolean;
+  incognito: boolean;
+  /** Bots for this person (feature flag, server/bots.ts botsOn). An older server has none. */
+  bots: boolean;
+};
+
+export type Caps = ServerCaps & {
+  /** Server mode (TASKDESK_MODE=server). */
+  server: boolean;
+  /** The Mac app (Electron). */
+  electron: boolean;
+  /** The Mac app's Update Now, or a new version is waiting. */
+  updater: boolean;
+};
+
+const ALL: ServerCaps = {
+  multiplayer: false,
+  admin: true,
+  serverLinked: true,
+  mobile: true,
+  push: true,
+  dictation: true,
+  logins: true,
+  vault: true,
+  awakeReady: true,
+  incognito: false,
+  bots: false,
+};
+
+/** The server's caps merged over "everything as before" (a field an older server leaves out stays on). */
+export function serverCaps(c: Partial<ServerCaps> | null | undefined): ServerCaps {
+  return { ...ALL, ...(c ?? {}) };
+}
+
+let current: ServerCaps = ALL;
+export function setCaps(c: Partial<ServerCaps> | null | undefined) {
+  current = serverCaps(c);
+}
+export const getCaps = () => current;
+
+/** Things the UI offers only with their prerequisite. */
+export type Feature =
+  | 'awake' // ⇧W keep awake: the Mac
+  | 'mac' // ⇧D Your Mac: a server
+  | 'tile' // ⌥⌘L Taskdesk left, Chrome right: the Mac app
+  | 'private' // ⌥⌘P private sessions: the Mac app showing a server
+  | 'iphone' // ⇧I Pair the iPhone app: the iPhone listener (or the linked server)
+  | 'browser' // ⇧B server browser, or the Taskdesk Chrome of a Mac linked to a server
+  | 'voice' // ⌃⌥R voice messages: transcription is set up
+  | 'update' // ⇧U update now
+  | 'incognito' // ⇧⌘U incognito tasks
+  | 'logins'; // ⇧L connector logins: multiplayer
+
+export function has(f: Feature, c: Caps): boolean {
+  switch (f) {
+    case 'awake':
+      return !c.server;
+    case 'mac':
+      return c.server;
+    case 'tile':
+      return c.electron;
+    case 'private':
+      return c.electron && c.server;
+    case 'iphone':
+      return c.mobile;
+    case 'browser':
+      return c.server || c.serverLinked;
+    case 'voice':
+      return c.dictation;
+    case 'update':
+      return c.updater;
+    case 'incognito':
+      return c.incognito;
+    case 'logins':
+      return c.multiplayer;
+  }
+}
+
+/** The feature a `?` help row belongs to (its key column), or null for rows that always show. */
+const HELP_KEYS: Record<string, Feature> = {
+  '⇧W': 'awake',
+  '⇧D': 'mac',
+  '⌥⌘L': 'tile',
+  '⌥⌘P': 'private',
+  '⇧I': 'iphone',
+  '⇧B': 'browser',
+  '⇧E': 'browser',
+  '⌃⌥R': 'voice',
+  '⇧U': 'update',
+};
+
+/** Whether a `?` help row shows (by its key column). */
+export const helpRowShown = (key: string, c: Caps): boolean => {
+  const f = HELP_KEYS[key];
+  return !f || has(f, c);
+};

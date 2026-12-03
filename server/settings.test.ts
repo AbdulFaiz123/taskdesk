@@ -1,0 +1,39 @@
+// A person's settings file is shared with serveraccounts.ts (accountOrder): saving a setting must keep it.
+// Also requestUrl (routes/router.ts): a request line that is no valid URL must not throw.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type http from 'node:http';
+
+const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-settings-'));
+process.env.TASKDESK_DATA = data;
+process.on('exit', () => fs.rmSync(data, { recursive: true, force: true }));
+fs.writeFileSync(
+  path.join(data, 'people.json'),
+  JSON.stringify({
+    people: [{ id: 'ana', name: 'Ana', logins: ['ana@example.com'], linuxUser: 'td-ana', admin: true, git: { name: 'Ana', email: 'ana@example.com' }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' }],
+  }),
+);
+const people = await import('./people.ts');
+people.reloadPeople();
+const settings = await import('./settings.ts');
+const accounts = await import('./serveraccounts.ts');
+const { requestUrl } = await import('./routes/router.ts');
+
+test('saving a setting keeps the account order of the same file', () => {
+  accounts.writePersonOrder('ana', ['work', 'private']);
+  settings.saveSettings({ onlyMine: true }, 'ana');
+  assert.deepEqual(accounts.readPersonOrder('ana'), ['work', 'private']);
+  assert.equal(settings.getSettings('ana').onlyMine, true);
+  // and the other way round
+  accounts.writePersonOrder('ana', ['private']);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'people', 'ana', 'settings.json'), 'utf8')).onlyMine, true);
+});
+
+test('requestUrl: a bad request line gives null instead of throwing', () => {
+  const req = (url: string) => ({ url }) as http.IncomingMessage;
+  assert.equal(requestUrl(req('//a:b')), null);
+  assert.equal(requestUrl(req('/api/tasks?x=1'))?.pathname, '/api/tasks');
+});

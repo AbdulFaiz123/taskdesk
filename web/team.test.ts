@@ -1,0 +1,105 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { ChatEvent, KitConnector, Task } from './api.ts';
+import { answeredBy, canDo, connectorState, filterTasks, isMine, moveInOrder, onlyText, personColor, setMe, sortByRank, teammateNote } from './team.ts';
+
+const people = [
+  { id: 'ana', name: 'Ana', admin: true, color: '#3b82f6' },
+  { id: 'ben', name: 'Ben', admin: false },
+];
+const asAna = () => setMe({ person: 'ana', name: 'Ana', admin: true, multiplayer: true, people });
+const asBen = () => setMe({ person: 'ben', name: 'Ben', admin: false, multiplayer: true, people });
+const single = () => setMe({ person: null, multiplayer: false });
+
+const task = (id: string, owner?: string) => ({ id, owner, title: `Task ${id}` }) as Task;
+const ev = (e: Partial<ChatEvent> & { kind: ChatEvent['kind'] }, id: string): ChatEvent => ({ id, at: 0, ...e }) as ChatEvent;
+
+test('single-user: everything is mine and allowed, the filter shows all', () => {
+  single();
+  const list = [task('a', 'ana'), task('b', 'ben'), task('c')];
+  assert.equal(isMine(task('a', 'ben')), true);
+  assert.equal(canDo(task('a', 'ben'), 'archive'), true);
+  assert.deepEqual(filterTasks(list, 'mine'), list);
+  // Nothing to tell: no teammates.
+  assert.equal(teammateNote(ev({ kind: 'user', by: 'person', person: 'ben', text: 'hi', mode: 'continue' }, '1'), task('a', 'ana')), null);
+});
+
+test('multiplayer: owner-only actions on a teammate’s task are refused with who may do them', () => {
+  asBen();
+  assert.equal(canDo(task('a', 'ben'), 'archive'), true);
+  assert.equal(canDo(task('a', 'ana'), 'terminal'), false);
+  assert.equal(onlyText(task('a', 'ana'), 'archive'), 'Only Ana can archive this task.');
+  // A task without an owner (from before multiplayer) is the admin's.
+  assert.equal(isMine(task('old')), false);
+  assert.equal(onlyText(task('old'), 'rename'), 'Only the admin can rename this task.');
+  asAna();
+  assert.equal(isMine(task('old')), true);
+});
+
+test('the Mine filter keeps my tasks; Everyone keeps all', () => {
+  asBen();
+  const list = [task('a', 'ana'), task('b', 'ben'), task('c', 'ben')];
+  assert.deepEqual(filterTasks(list, 'mine').map((t) => t.id), ['b', 'c']);
+  assert.deepEqual(filterTasks(list, 'all').map((t) => t.id), ['a', 'b', 'c']);
+});
+
+test('answered by: the first person message after the answered card', () => {
+  asAna();
+  const evs = [
+    ev({ kind: 'ask', question: 'Which?', options: [], links: [], commands: [], answered: true }, 'q1'),
+    ev({ kind: 'assistant', text: 'thinking' }, 'x'),
+    ev({ kind: 'user', by: 'orchestrator', text: 'go', mode: 'continue' }, 'o'),
+    ev({ kind: 'user', by: 'person', person: 'ben', text: 'B', mode: 'continue' }, 'u1'),
+    ev({ kind: 'ask', question: 'Open?', options: [], links: [], commands: [] }, 'q2'),
+    ev({ kind: 'ask', question: 'Old', options: [], links: [], commands: [], answered: true }, 'q3'),
+    ev({ kind: 'user', by: 'person', text: 'no person', mode: 'continue' }, 'u2'),
+  ];
+  assert.equal(answeredBy(evs, 'q1', task('t', 'ana')), 'ben');
+  assert.equal(answeredBy(evs, 'q2', task('t', 'ana')), undefined);
+  // A message without `person` (single-user) counts as the owner's.
+  assert.equal(answeredBy(evs, 'q3', task('t', 'ana')), 'ana');
+});
+
+test('a teammate’s reply on my task is announced; my own and replies on other tasks are not', () => {
+  asAna();
+  const msg = (person?: string, by: 'person' | 'agent' = 'person') => ev({ kind: 'user', by, person, text: 'x', mode: 'continue' }, 'm');
+  assert.equal(teammateNote(msg('ben'), task('a', 'ana')), 'Ben replied on “Task a”');
+  assert.equal(teammateNote(msg('ben'), task('a', 'ana'), true), 'Ben answered “Task a”');
+  assert.equal(teammateNote(msg('ana'), task('a', 'ana')), null);
+  assert.equal(teammateNote(msg('ana'), task('b', 'ben')), null);
+  assert.equal(teammateNote(msg('ben', 'agent'), task('a', 'ana')), null);
+  assert.equal(teammateNote(ev({ kind: 'assistant', text: 'x' }, 'z'), task('a', 'ana')), null);
+  assert.equal(teammateNote(msg('ben'), undefined), null);
+});
+
+test('person colours: people.json first, else a stable one from the palette', () => {
+  asAna();
+  assert.equal(personColor('ana'), '#3b82f6');
+  assert.equal(personColor('ben'), personColor('ben'));
+  assert.match(personColor('ben'), /^#[0-9a-f]{6}$/);
+});
+
+test('connector state in words', () => {
+  const now = Date.parse('2026-11-19T12:00:00Z');
+  const c = (x: Partial<KitConnector>): KitConnector => ({ name: 'n', kind: 'key', state: 'registered', waitsFor: [], ...x });
+  assert.deepEqual(connectorState(c({}), [], now), { ok: true, text: 'Ready' });
+  assert.deepEqual(connectorState(c({ state: 'waiting', waitsFor: ['A_KEY', 'B_KEY'] }), ['A_KEY'], now), { ok: false, text: 'Waits for B_KEY' });
+  assert.deepEqual(connectorState(c({ state: 'not registered' }), [], now), { ok: false, text: 'Not set up' });
+  assert.deepEqual(connectorState(c({ kind: 'login' }), [], now), { ok: false, text: 'Not signed in' });
+  assert.deepEqual(connectorState(c({ kind: 'login', signedIn: true, expiresAt: '2026-11-22T12:00:00Z' }), [], now), { ok: true, text: 'Signed in · renews in 3 days' });
+  assert.deepEqual(connectorState(c({ kind: 'login', signedIn: true, expiresAt: '2026-11-19T15:00:00Z', renews: false }), [], now), { ok: true, text: 'Signed in · ends in 3h' });
+  assert.deepEqual(connectorState(c({ kind: 'login', signedIn: true, expiresAt: '2026-11-18T12:00:00Z' }), [], now), { ok: false, text: 'Sign-in expired' });
+});
+
+test('my account order: move up and down, sort by rank', () => {
+  assert.deepEqual(moveInOrder(['a', 'b', 'c'], 'b', -1), ['b', 'a', 'c']);
+  assert.deepEqual(moveInOrder(['a', 'b', 'c'], 'c', 1), ['a', 'b', 'c']);
+  assert.deepEqual(moveInOrder(['a', 'b'], 'x', 1), ['a', 'b']);
+  const list = [
+    { id: 'a', rank: null },
+    { id: 'b', rank: 1 },
+    { id: 'c', rank: 0 },
+    { id: 'd', rank: null },
+  ];
+  assert.deepEqual(sortByRank(list).map((x) => x.id), ['c', 'b', 'a', 'd']);
+});

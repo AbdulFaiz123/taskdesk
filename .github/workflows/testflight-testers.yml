@@ -1,0 +1,35 @@
+name: TestFlight testers
+
+# Puts every Apple developer team member into the internal TestFlight group "Team" (scripts/testflight-testers.mjs).
+# Xcode Cloud builds the app since 24.11.2026 and does not add new team members to the group, so this runs on its own:
+# every 6 hours and by hand (`gh workflow run testflight-testers.yml`). A person who accepted the team invitation gets
+# the TestFlight invitation mail after the next run.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */6 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  testers:
+    # Needs the maintainers' App Store Connect secrets: only in their repository, never in forks or the public copy.
+    if: github.repository == 'linedesk/taskdesk'
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+      - name: Testers
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_B64: ${{ secrets.ASC_KEY_P8_B64 }}
+          ASC_BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}  # repository variable
+        run: |
+          printf '%s' "$ASC_KEY_P8_B64" | base64 --decode > "$RUNNER_TEMP/key.p8"
+          ASC_KEY_FILE="$RUNNER_TEMP/key.p8" node scripts/testflight-testers.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+          rm -f "$RUNNER_TEMP/key.p8"

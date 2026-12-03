@@ -1,0 +1,1056 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Logo } from './Logo.tsx';
+import { I } from './icons.tsx';
+import { api, type Account, type Model, type ProviderKind, type ProviderStatus, type Task, type Use, type UsageWindow } from './api.ts';
+import { ModelPicker, modelName, AUTO_PICK } from './Models.tsx';
+import { here, isServerMode, linkTarget } from './mode.ts';
+import { isMultiplayer } from './team.ts';
+import type { ReactNode } from 'react';
+import { at, DAY, nextWeekday, suggestWhen, whenText } from './when.ts';
+import { CloseButton, Surface } from './surface.tsx';
+import { has, helpRowShown, serverCaps, type Caps } from './caps.ts';
+
+// "Taskdesk left, Chrome right" (⌥⌘L) exists only in the Mac app.
+const inElectron = navigator.userAgent.includes('Electron');
+
+/** A key column text ("⇧1 – ⇧9, then ⇧↵") with its keys as keycaps; words between them stay text. */
+const KEY = /^(?:[⌘⇧⌥⌃]*[A-Z0-9↵↑↓\\`?]|esc)$/;
+export function keycaps(text: string): ReactNode {
+  if (text === '/') return <kbd>/</kbd>;
+  return text.split(/\s+/).filter(Boolean).map((part, i) => {
+    const comma = part.endsWith(',') && part.length > 1;
+    const word = comma ? part.slice(0, -1) : part;
+    return (
+      <span key={i} className="keys-part">
+        {KEY.test(word) ? <kbd>{word}</kbd> : word}
+        {comma ? ',' : ''}
+      </span>
+    );
+  });
+}
+
+export function Help({ onClose, server = false, caps: given, whatsapp = false }: { onClose: () => void; server?: boolean; caps?: Caps; whatsapp?: boolean }) {
+  // What is set up here (caps.ts): a row shows only when its key works. Without caps: everything as before.
+  const caps: Caps = given ?? { ...serverCaps(null), incognito: server, multiplayer: isMultiplayer(), server, electron: inElectron, updater: true };
+  const rows = ([
+    ['#Tasks', ''],
+    ['C   or   ⌘N', 'New task'],
+    ['/', 'Search'],
+    ['⇧T', 'New to-do'],
+    ['⌘K', 'All commands'],
+    ['G I   or   ⌘1', 'Needs you'],
+    ['G W   or   ⌘2', 'Working'],
+    ['G A   or   ⌘3', 'Archive'],
+    ['G R   or   ⌘4', 'Later'],
+    ['G F   or   ⌘5', 'Workflows'],
+    ['J / K   or   ↓ / ↑', 'Next / previous task'],
+    ...(caps.bots ? ([['#Bots', ''], ['G B', 'All Bots'], ['⇧N', 'Hire a Bot'], ['⇧G  (on a Bot)', 'Bot settings: name, job, budget, level']] as [string, string][]) : []),
+    ['#New task', ''],
+    ['↵', 'Start'],
+    ['⇧↵', 'New line'],
+    ['⌘O', 'Folder'],
+    ['⇧⌘M', 'Model'],
+    ['⇧⌘P', 'Place'],
+    ...(inElectron && server ? [['⇧⌘I', 'Private: only on this Mac'] as [string, string]] : []),
+    ...(has('incognito', caps) ? [['⇧⌘U', 'Incognito: the agent knows nothing of you'] as [string, string]] : []),
+    ['#Reply', ''],
+    ['↵', 'Write a reply'],
+    ['↵  (in reply)', 'Send'],
+    ['Q', 'Ask a question: the agent only answers, the task stays'],
+    ['⌃⌥R', 'Voice message: ↵ sends, esc deletes'],
+    ['#Cards', ''],
+    ['1 – 9', 'Pick an option, next step or command'],
+    ['⇧1 – ⇧9, then ⇧↵', 'Tick several, then send them'],
+    ['⌥1 – ⌥9', 'Ask the agent to explain an option'],
+    ['→  (Next task)', 'After a decision: open the next task that needs you'],
+    ['#This task', ''],
+    ['E', 'Archive / unarchive'],
+    ['Z', 'Undo archive or reminder'],
+    ['H', 'Remind: hide until a time'],
+    ['X', 'Stop the agent'],
+    ['⇧R', 'Rewind: code, conversation or both'],
+    ['⇧K', 'Context window of this task: 400k or 1M'],
+    ['⇧C', 'Compact the session: the agent summarizes and goes on from the summary'],
+    ['T   or   ⌃`', 'Terminal'],
+    ['L, then 1 – 9', `Open a link in ${linkTarget()}`],
+    ...(isServerMode() ? [['L, then ⌥↵', 'Choose again where the link opens'] as [string, string]] : []),
+    ...(isServerMode() ? [['Click a link', 'Server browser; ⌘-click opens it on this device'] as [string, string]] : []),
+    ...(isServerMode() ? [['Click a link chip', 'Choose where it opens; ⌥-click asks again'] as [string, string]] : []),
+    ['V', 'Artifact preview'],
+    ['Click an image', 'Full size: ← / → move, + / − / 0 zoom'],
+    ['⌘K → Model', 'Model of this task'],
+    ['⌘\\', 'Details panel'],
+    ['#Taskdesk', ''],
+    ['⌘,', 'Settings'],
+    ...(isMultiplayer()
+      ? ([
+          ['O', 'Mine / Everyone'],
+          ['⇧O', 'Only my tasks'],
+          ['⇧A', 'Claude accounts and models'],
+          ['⇧M   or   ⇧L', 'Connectors'],
+        ] as [string, string][])
+      : ([
+          ['⇧A', 'Accounts and models'],
+          ['⇧M', 'Connectors per folder'],
+        ] as [string, string][])),
+    ['⇧P', `Places: ${here()} or another machine`],
+    ['⇧Y', 'Usage: where the Claude limits go'],
+    ['⇧D', 'Your Mac'],
+    ['⇧I', 'Pair the iPhone app'],
+    ...(whatsapp ? ([['⇧H', 'WhatsApp: talk to your agent from WhatsApp']] as [string, string][]) : []),
+    ['⇧B', server ? 'Server browser' : 'Taskdesk Chrome'],
+    ...(server ? ([['⇧E', 'Server browser: docked / full screen']] as [string, string][]) : []),
+    ['⇧S', 'Setup checklist'],
+    ['⇧U', 'Update Taskdesk'],
+    ['⇧W', 'Keep awake'],
+    ['⌥⌘L', 'Taskdesk left, Chrome right'],
+    ['⌥⌘P', 'Private sessions'],
+    ['esc', 'Leave a field, close dialogs'],
+  ] as [string, string][]).filter(([k]) => helpRowShown(k, caps));
+  const [q, setQ] = useState('');
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const hit = ([k, v]: [string, string]) => words.every((w) => `${k} ${v}`.toLowerCase().includes(w));
+  // A group heading shows only when one of its rows matches.
+  const shown = rows.filter((r, i) => {
+    if (!r[0].startsWith('#')) return hit(r);
+    for (let j = i + 1; j < rows.length && !rows[j][0].startsWith('#'); j++) if (hit(rows[j])) return true;
+    return false;
+  });
+  return (
+    <div className="scrim" onMouseDown={onClose}>
+      <div className="dialog help" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="help-head">
+          <h2>Keyboard</h2>
+          <input className="help-filter" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter" aria-label="Filter the keys" spellCheck={false} />
+          <CloseButton onClose={onClose} />
+        </div>
+        <div className="help-body">
+          {shown.length === 0 && <p className="dialog-lede">No key matches “{q}”.</p>}
+          <table>
+            <tbody>
+              {shown.map(([k, v], i) =>
+                k.startsWith('#') ? (
+                  <tr key={k} className="help-group">
+                    <th colSpan={2}>{k.slice(1)}</th>
+                  </tr>
+                ) : (
+                  <tr key={`${k}-${i}`}>
+                    <td className="keys">{keycaps(k)}</td>
+                    <td>{v}</td>
+                  </tr>
+                ),
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ⇧A, or by itself when a task hits the usage limit: pick the Claude account, see its usage, go on.
+
+export function resetText(ms: number | null): string {
+  if (!ms) return '';
+  const left = ms - Date.now();
+  if (left <= 0) return 'resets now';
+  if (left < 24 * 3600_000) {
+    const mins = Math.round(left / 60_000);
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return `resets in ${h ? `${h}h` : ''}${h && m ? ' ' : ''}${m || !h ? `${m}m` : ''}`;
+  }
+  return `resets ${new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(ms)}`;
+}
+
+export function Bar({ label, w }: { label: string; w: UsageWindow | null }) {
+  if (!w)
+    return (
+      <div className="ubar none" title="Claude did not report this limit">
+        <div className="ubar-top">
+          <span>
+            {label} <b>—</b>
+          </span>
+          <span>not reported</span>
+        </div>
+        <div className="ubar-track" />
+      </div>
+    );
+  const used = Math.max(0, Math.min(100, Math.round(w.pct)));
+  return (
+    // The same as the iPhone: the bar fills with what is used, the number says the same, red from 90 %.
+    <div className={`ubar ${used >= 90 ? 'full' : ''}`}>
+      <div className="ubar-top">
+        <span>
+          {label} <b>{used}% used</b>
+        </span>
+        <span>{w.resetsAt ? resetText(w.resetsAt) : ''}</span>
+      </div>
+      <div className="ubar-track">
+        <div className="ubar-fill" style={{ width: `${used}%` }} />
+      </div>
+    </div>
+  );
+}
+
+/** The 5-hour and weekly bars of an account; an account with only a weekly limit (Claude Ultra) shows no 5-hour bar. */
+export function UsageBars({ usage }: { usage: NonNullable<Account['usage']> }) {
+  return (
+    <span className="acct-bars">
+      {usage.noFiveHour ? (
+        <span className="ubar-nolimit" title="Claude reports only a weekly limit for this account">
+          No 5-hour limit reported
+        </span>
+      ) : (
+        <Bar label="5 h" w={usage.fiveHour} />
+      )}
+      <Bar label="Week" w={usage.sevenDay} />
+    </span>
+  );
+}
+
+const minutesAgo = (at: number) => {
+  const m = Math.round((Date.now() - at) / 60_000);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
+};
+
+export const KIND_INFO: { kind: ProviderKind; label: string; hint: string; baseUrl?: string; key?: string; keyOptional?: boolean }[] = [
+  { kind: 'openrouter', label: 'OpenRouter', hint: 'Any model on OpenRouter, also open-source models (Qwen, Kimi, GLM, DeepSeek). Pay per token with an API key.', key: 'OPENROUTER_API_KEY' },
+  { kind: 'codex', label: 'OpenAI Codex', hint: 'The Codex agent: sign in with your ChatGPT plan, or use an OpenAI API key.', key: 'OPENAI_API_KEY', keyOptional: true },
+  { kind: 'ollama', label: 'Ollama', hint: 'Models on this machine. Ollama 0.14 or newer must run (ollama serve).', baseUrl: 'http://127.0.0.1:11434', keyOptional: true },
+  { kind: 'lmstudio', label: 'LM Studio', hint: 'Models on this machine. LM Studio 0.4.1 or newer with the server on.', baseUrl: 'http://127.0.0.1:1234', keyOptional: true },
+  { kind: 'anthropic', label: 'Custom endpoint', hint: 'Any Anthropic-compatible API: a LiteLLM proxy, a gateway, the Anthropic API.', baseUrl: '', keyOptional: true },
+];
+
+type Row = { type: 'acct'; a: Account } | { type: 'newAcct' } | { type: 'prov'; p: ProviderStatus } | { type: 'add' };
+
+/** ⇧A: the Claude accounts with their usage, the other providers (OpenRouter, Codex, local models), and adding one. */
+export function AccountSwitch({
+  waiting,
+  loginExpired = 0,
+  onClose,
+  onSwitched,
+  onTerminal,
+  onStartTerminal,
+  server = false,
+  providersOnly = false,
+}: {
+  server?: boolean;
+  /** Shared server: the Claude accounts have their own page (Team.tsx); this one shows only the other providers. */
+  providersOnly?: boolean;
+  waiting: number;
+  /** Of the waiting tasks, those that stopped because the Claude login expired. */
+  loginExpired?: number;
+  onClose: () => void;
+  onSwitched: (message: string) => void;
+  onTerminal: (terminalId: string, label: string) => void;
+  /** Instant: the terminal opens at once ("Starting…") and connects when the call has started it. */
+  onStartTerminal?: (label: string, call: () => Promise<{ terminalId: string }>) => void;
+}) {
+  const [accounts, setAccounts] = useState<Account[] | null>(null);
+  const [providers, setProviders] = useState<ProviderStatus[]>([]);
+  const [use, setUse] = useState<Use>(null);
+  const [models, setModels] = useState<Model[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [chrome, setChrome] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [active, setActive] = useState(0);
+  const [choose, setChoose] = useState<ProviderStatus | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  // Shared server: each person types their own provider key here (no terminal, no env file).
+  const [keyFor, setKeyFor] = useState<ProviderStatus | null>(null);
+  const [keyValue, setKeyValue] = useState('');
+  // Mac only: the email of a Claude account to add (claude-kit signs it in, in a terminal). null = the form is closed.
+  const [newEmail, setNewEmail] = useState<string | null>(null);
+
+  const others = providers.filter((p) => p.id !== 'claude');
+  const shownAccounts = providersOnly ? [] : (accounts ?? []);
+  const rows: Row[] = [
+    ...shownAccounts.map((a) => ({ type: 'acct' as const, a })),
+    ...(accounts && !server && !providersOnly ? [{ type: 'newAcct' as const }] : []),
+    ...others.map((p) => ({ type: 'prov' as const, p })),
+    { type: 'add' },
+  ];
+
+  const loadProviders = useCallback(() => {
+    api
+      .providers()
+      .then((r) => {
+        setProviders(r.providers);
+        setUse(r.use);
+      })
+      .catch((e) => setError((e as Error).message));
+    api.models().then(setModels).catch(() => undefined);
+  }, []);
+  const load = useCallback(() => {
+    setError(null);
+    setLoading(true);
+    loadProviders();
+    api
+      .accounts()
+      .finally(() => setLoading(false))
+      .then((a) => {
+        setAccounts(a);
+        // Start on the usable account with the most 5-hour room (weekly room for an account without a 5-hour limit).
+        const best = a
+          .map((x, i) => ({ i, ok: !x.active && !x.expired, left: 100 - ((x.usage?.noFiveHour ? x.usage.sevenDay?.pct : x.usage?.fiveHour?.pct) ?? 50) }))
+          .filter((x) => x.ok)
+          .sort((p, q) => q.left - p.left)[0];
+        setActive(best?.i ?? 0);
+      })
+      .catch((e) => setError((e as Error).message));
+  }, [loadProviders]);
+  useEffect(load, [load]);
+
+  // The active Claude account is clickable while another provider is the default: it makes Claude the default again.
+  // Switching to another Claude account keeps the default provider.
+  const acctUsable = (a: Account) => !a.expired && (!a.active || !!use);
+
+  // Instant: the dialog closes at once; the result (or the error) is flashed when the switch is done.
+  const pickAccount = (a: Account) => {
+    if (busy) return;
+    if (a.expired && !server) return signIn(a.email, false);
+    if (!acctUsable(a)) return;
+    const req = a.active ? api.use('auto', 'auto').then((r) => ({ message: `New tasks run on Claude again, Automatic (${a.email}).`, resumed: r.resumed })) : api.switchAccount(a.email, chrome && !server);
+    onSwitched(a.active ? 'Switching new tasks back to Claude…' : `Switching to ${a.email}…`);
+    onClose();
+    req
+      .then((r) => onSwitched(r.resumed ? `${r.message} ${r.resumed} task${r.resumed > 1 ? 's go' : ' goes'} on.` : r.message))
+      .catch((e) => onSwitched(`Could not switch: ${(e as Error).message}`));
+  };
+
+  /** A terminal for a key or a sign-in: opens at once where the app can (onStartTerminal), else when the call answers. */
+  const openTerminal = (label: string, call: () => Promise<{ terminalId: string }>) => {
+    if (onStartTerminal) {
+      onClose();
+      return onStartTerminal(label, call);
+    }
+    call()
+      .then((r) => {
+        onClose();
+        onTerminal(r.terminalId, label);
+      })
+      .catch((e) => setError((e as Error).message));
+  };
+
+  const terminal = (p: ProviderStatus, what: 'key' | 'login') => {
+    if (what === 'key' && server && isMultiplayer()) {
+      setKeyFor(p);
+      setKeyValue('');
+      setError(null);
+      return;
+    }
+    openTerminal(what === 'key' ? `${p.name}: enter the key ${p.key}` : `${p.name}: sign in`, () => (what === 'key' ? api.providerKey(p.id) : api.providerLogin(p.id)));
+  };
+
+  // Add a Claude account or sign a saved one in again: claude-kit runs the browser sign-in in a terminal.
+  const signIn = (email: string, isNew: boolean) => {
+    openTerminal(isNew ? `Add ${email.trim()}: sign in in the browser, then ⇧A again` : `${email}: sign in again`, () => api.loginAccount(email.trim()));
+  };
+
+  const saveKey = () => {
+    const p = keyFor;
+    if (!p || !keyValue.trim() || busy) return;
+    setBusy(`key:${p.id}`);
+    api
+      .setProviderKey(p.id, keyValue.trim())
+      .then((st) => {
+        setKeyFor(null);
+        setKeyValue('');
+        setError(st.ready ? null : `${st.name}: ${st.status}`);
+        loadProviders();
+      })
+      .catch((e) => setError((e as Error).message))
+      .finally(() => setBusy(null));
+  };
+
+  const pickProvider = (p: ProviderStatus) => {
+    if (busy) return;
+    if (!p.ready) {
+      // Not ready: the one step that fixes it.
+      if (p.kind === 'codex' && p.loginCommand) return terminal(p, 'login');
+      if (p.key && /key/i.test(p.status)) return terminal(p, 'key');
+      setError(`${p.name}: ${p.status}`);
+      return;
+    }
+    setChoose(p);
+  };
+
+  // Instant: the dialog closes and says so at once; a failure is flashed.
+  const pickModel = (p: ProviderStatus, model: string) => {
+    setChoose(null);
+    const message = `New tasks run on ${modelName(models, providers, { provider: p.id, model })}.`;
+    onSwitched(message);
+    onClose();
+    api
+      .use(p.id, model)
+      .then((r) => r.resumed && onSwitched(`${message} ${r.resumed} task${r.resumed > 1 ? 's go' : ' goes'} on.`))
+      .catch((e) => onSwitched(`Could not switch: ${(e as Error).message}`));
+  };
+
+  const pick = (r: Row | undefined) => {
+    if (!r) return;
+    if (r.type === 'acct') pickAccount(r.a);
+    else if (r.type === 'newAcct') setNewEmail('');
+    else if (r.type === 'prov') pickProvider(r.p);
+    else setAdding(true);
+  };
+
+  useEffect(() => {
+    if (choose || adding || keyFor || newEmail !== null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const cur = rows[active];
+      const prov = cur?.type === 'prov' ? cur.p : null;
+      const acct = cur?.type === 'acct' && !server ? cur.a : null;
+      if (e.key !== 'Backspace') setRemoving(null);
+      if (/^[1-9]$/.test(e.key)) pick(rows[Number(e.key) - 1]);
+      else if (e.key === 'ArrowDown' || e.key === 'j') setActive((i) => Math.min(rows.length - 1, i + 1));
+      else if (e.key === 'ArrowUp' || e.key === 'k') setActive((i) => Math.max(0, i - 1));
+      else if (e.key === 'Enter') pick(cur);
+      else if (e.key === 'c' && !server) setChrome((c) => !c);
+      else if (e.key === 'a') setAdding(true);
+      else if (e.key === 'n' && !server && accounts) setNewEmail('');
+      else if (e.key === 'y' && prov?.key) terminal(prov, 'key');
+      else if (e.key === 's' && prov?.loginCommand) terminal(prov, 'login');
+      else if (e.key === 's' && acct) signIn(acct.email, false);
+      else if (e.key === 'Backspace' && prov) {
+        if (removing !== prov.id) setRemoving(prov.id);
+        else {
+          // Instant: the row goes at once; a failure brings it back with the error.
+          setRemoving(null);
+          setActive((i) => Math.max(0, i - 1));
+          setProviders((l) => l.filter((x) => x.id !== prov.id));
+          api
+            .removeProvider(prov.id)
+            .catch((err) => setError((err as Error).message))
+            .finally(loadProviders);
+        }
+      } else if (e.key === 'r' && !busy) load();
+      else if (e.key === 'Escape' && !busy) onClose();
+      else return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  });
+
+  if (adding)
+    return (
+      <AddProvider
+        onClose={() => setAdding(false)}
+        onAdded={(p) => {
+          setAdding(false);
+          loadProviders();
+          setActive((accounts?.length ?? 0) + (server ? 0 : 1) + others.length);
+          // The next step right away: the key or the ChatGPT sign-in.
+          if (!p.ready && p.kind === 'codex' && p.loginCommand) terminal(p, 'login');
+          else if (!p.ready && p.key) terminal(p, 'key');
+        }}
+      />
+    );
+
+  let n = 0;
+  const num = () => ++n;
+  return (
+      <Surface onClose={() => !busy && onClose()} className="acct-dialog">
+        <h2 className="acct-title">
+          {providersOnly ? 'Other providers' : 'Accounts and providers'}
+          <button type="button" className={`acct-refresh ${loading ? 'busy' : ''}`} onClick={() => !loading && !busy && load()} data-tip="Check the usage again · R" aria-label="Refresh">
+            {loading ? <span className="spin sm" /> : <span className="acct-refresh-icon"><I.refresh /></span>}
+            <span>{loading ? 'Checking usage…' : 'Refresh'}</span>
+          </button>
+        </h2>
+        <p className="dialog-lede">
+          {loginExpired && loginExpired === waiting
+            ? `The Claude login expired, so ${waiting > 1 ? `${waiting} tasks wait` : '1 task waits'}. Sign in again (S on the account) or pick another account, then reply to go on.`
+            : waiting
+            ? `${waiting} task${waiting > 1 ? 's wait' : ' waits'} for a usage limit. Pick an account or a model and ${waiting > 1 ? 'they go' : 'it goes'} on.`
+            : providersOnly
+            ? 'Models besides Claude: OpenRouter, OpenAI Codex, local models or any Anthropic-compatible endpoint. Pick one and new tasks run on it; the Claude accounts are under Claude accounts.'
+            : 'New tasks run on the account or provider you pick.'}
+        </p>
+        <div className={`pick-list ${loading && accounts ? 'refreshing' : ''}`}>
+          {!accounts && !error && !providersOnly && (
+            <>
+              <div className="acct-section">Claude accounts</div>
+              {[0, 1].map((k) => (
+                <div key={k} className="acct-row skel" aria-hidden>
+                  <span className="kbd-space" />
+                  <span className="acct-head">
+                    <span className="skel-line w40" />
+                  </span>
+                  <span className="acct-bars">
+                    <span className="skel-bar" />
+                    <span className="skel-bar" />
+                  </span>
+                </div>
+              ))}
+            </>
+          )}
+          {shownAccounts.length > 0 && <div className="acct-section">Claude accounts</div>}
+          {shownAccounts.map((a) => {
+            const i = num() - 1;
+            return (
+              <button
+                type="button"
+                key={a.email}
+                className={`acct-row ${i === active ? 'on' : ''} ${a.active ? 'current' : ''}`}
+                disabled={!(acctUsable(a) || (a.expired && !server)) || !!busy}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => pickAccount(a)}
+              >
+                {i < 9 ? <kbd>{i + 1}</kbd> : <span className="kbd-space" />}
+                <span className="acct-head">
+                  <Logo kind="claude" />
+                  <span className="acct-email">{a.email}</span>
+                  {a.active && <span className={`badge ${use ? '' : 'now'}`}>{use ? 'Signed in · pick to use Claude again' : 'In use'}</span>}
+                  {a.expired && <span className="badge bad">{server ? 'Token rejected' : 'Login expired'}</span>}
+                  {!a.expired && a.limitedUntil && <span className="badge bad">Limited · {resetText(a.limitedUntil)}</span>}
+                  {busy === a.email && <span className="badge">Switching…</span>}
+                  <span className="acct-sub">{[a.org, a.plan].filter(Boolean).join(' · ')}</span>
+                  {a.usage && a.source === 'cached' && <span className="acct-checked">checked {minutesAgo(a.usage.at)}</span>}
+                </span>
+                {a.usage ? (
+                  <UsageBars usage={a.usage} />
+                ) : (
+                  <span className="acct-note">{a.expired ? (server ? 'New token: claude setup-token, then /etc/taskdesk/env' : '↵ sign in again in the browser') : server ? 'Usage shows after its first session' : 'Usage not known yet'}</span>
+                )}
+                {i === active && !server && (
+                  <span className="acct-actions">
+                    <span className="link" onClick={(e) => (e.stopPropagation(), signIn(a.email, false))}>
+                      <kbd>S</kbd> sign in again
+                    </span>
+                  </span>
+                )}
+              </button>
+            );
+          })}
+          {accounts &&
+            !server &&
+            !providersOnly &&
+            (() => {
+              const i = num() - 1;
+              if (newEmail !== null)
+                return (
+                  <form
+                    className="acct-row add on"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      // Read the field itself: computer use can set it without an input event (React state stays old).
+                      const field = (e.currentTarget as HTMLFormElement).querySelector('input');
+                      const value = (field?.value ?? newEmail).trim();
+                      if (/^[^\s@'"]+@[^\s@'"]+\.[^\s@'"]{2,}$/.test(value)) signIn(value, true);
+                    }}
+                  >
+                    <span className="kbd-space" />
+                    <span className="acct-head">
+                      <input
+                        autoFocus
+                        type="email"
+                        placeholder="Email of the Claude account"
+                        value={newEmail}
+                        onChange={(e) => setNewEmail(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setNewEmail(null);
+                          }
+                        }}
+                      />
+                      <button type="submit" className="btn primary" aria-label="Sign in to the new Claude account">
+                        Sign in
+                      </button>
+                    </span>
+                  </form>
+                );
+              return (
+                <button type="button" className={`acct-row add ${i === active ? 'on' : ''}`} onMouseEnter={() => setActive(i)} onClick={() => setNewEmail('')}>
+                  {i < 9 ? <kbd>{i + 1}</kbd> : <span className="kbd-space" />}
+                  <span className="acct-head">
+                    <span className="acct-email">Add a Claude account</span>
+                    <span className="acct-sub">Sign in in the browser · N</span>
+                  </span>
+                </button>
+              );
+            })()}
+          {!providersOnly && accounts && accounts.length === 1 && others.length === 0 && (
+            <p className="acct-note">
+              {server
+                ? 'To use several Claude accounts on this server, add one token per account as TASKDESK_ACCOUNT_<LABEL>_TOKEN in /etc/taskdesk/env (claude setup-token) and restart the service. At a usage limit new tasks then move to the next account.'
+                : 'To switch between several Claude accounts, add each one here (N); they then show here with their usage.'}
+            </p>
+          )}
+          {accounts && !providersOnly && <div className="acct-section">Other providers</div>}
+          {accounts &&
+            others.map((p) => {
+              const i = num() - 1;
+              const isUse = use?.provider === p.id;
+              return (
+                <button
+                  type="button"
+                  key={p.id}
+                  className={`acct-row ${i === active ? 'on' : ''}`}
+                  disabled={!!busy}
+                  onMouseEnter={() => setActive(i)}
+                  onClick={() => pickProvider(p)}
+                >
+                  {i < 9 ? <kbd>{i + 1}</kbd> : <span className="kbd-space" />}
+                  <span className="acct-head">
+                    <Logo kind={p.kind} />
+                    <span className="acct-email">{p.name}</span>
+                    {isUse && <span className="badge now">New tasks · {modelName(models, providers, use!).split(' · ')[0]}</span>}
+                    {!p.ready && <span className="badge bad">Not ready</span>}
+                    {busy === p.id && <span className="badge">Switching…</span>}
+                    {p.name !== KIND_INFO.find((k) => k.kind === p.kind)?.label && <span className="acct-sub">{KIND_INFO.find((k) => k.kind === p.kind)?.label}</span>}
+                  </span>
+                  <span className={`acct-note ${p.ready ? '' : 'bad'}`}>
+                    {removing === p.id ? `Press ⌫ again to remove this provider (the key stays in ${isServerMode() ? '/etc/taskdesk/env' : 'the Keychain'}).` : p.status}
+                  </span>
+                  {i === active && (
+                    <span className="acct-actions">
+                      {p.ready ? <span>↵ choose a model</span> : null}
+                      {p.key && (
+                        <span className="link" onClick={(e) => (e.stopPropagation(), terminal(p, 'key'))}>
+                          <kbd>Y</kbd> {p.ready && !/sign|ChatGPT/i.test(p.status) ? 'new key' : 'enter key'}
+                        </span>
+                      )}
+                      {p.loginCommand && (
+                        <span className="link" onClick={(e) => (e.stopPropagation(), terminal(p, 'login'))}>
+                          <kbd>S</kbd> sign in with ChatGPT
+                        </span>
+                      )}
+                      <span>
+                        <kbd>⌫</kbd> remove
+                      </span>
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          {accounts &&
+            (() => {
+              const i = num() - 1;
+              return (
+                <button type="button" className={`acct-row add ${i === active ? 'on' : ''}`} onMouseEnter={() => setActive(i)} onClick={() => setAdding(true)}>
+                  {i < 9 ? <kbd>{i + 1}</kbd> : <span className="kbd-space" />}
+                  <span className="acct-head">
+                    <span className="acct-email">Add a provider</span>
+                    <span className="acct-sub">OpenRouter, OpenAI Codex, Ollama, LM Studio, any endpoint</span>
+                  </span>
+                </button>
+              );
+            })()}
+        </div>
+        {keyFor && (
+          <div className="team-keyform acct-keyform">
+            <input
+              className="plain"
+              type="password"
+              value={keyValue}
+              autoFocus
+              onChange={(e) => setKeyValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.preventDefault(), saveKey());
+                else if (e.key === 'Escape') (e.preventDefault(), e.stopPropagation(), setKeyFor(null));
+              }}
+              placeholder={`Your ${keyFor.name} key (${keyFor.key})`}
+              autoComplete="off"
+              aria-label={`Your key for ${keyFor.name}`}
+            />
+            <button type="button" className="btn sm primary" disabled={!keyValue.trim() || !!busy} onClick={saveKey}>
+              {busy === `key:${keyFor.id}` ? 'Checking…' : 'Save'} <kbd>↵</kbd>
+            </button>
+            <button type="button" className="btn sm ghost" onClick={() => setKeyFor(null)}>
+              Cancel <kbd>esc</kbd>
+            </button>
+          </div>
+        )}
+        {error && <div className="note danger">{error}</div>}
+        {!providersOnly && accounts && accounts.length > 1 && server && <p className="acct-note">New tasks use the account in use; running tasks keep theirs. At a usage limit Taskdesk moves on to the next account by itself.</p>}
+        {accounts && accounts.length > 1 && !server && (
+          <div className="acct-opts">
+            <label>
+              <input type="checkbox" checked={chrome} onChange={(e) => setChrome(e.target.checked)} /> Also switch Claude in Chrome (restarts Chrome) <kbd>C</kbd>
+            </label>
+          </div>
+        )}
+        <div className="dialog-bar">
+          <span className="composer-hint">
+            <span className="hint-item"><kbd>1</kbd>–<kbd>9</kbd> pick</span>
+            <span className="hint-item"><kbd>↑</kbd><kbd>↓</kbd><kbd>↵</kbd> choose</span>
+            <span className="hint-item"><kbd>A</kbd> add a provider</span>
+            {!server && (<><span className="hint-item"><kbd>S</kbd> sign in again</span><span className="hint-item"><kbd>N</kbd> new account</span></>)}
+            <span className="hint-item"><kbd>R</kbd> refresh</span>
+          </span>
+          <span style={{ flex: 1 }} />
+          <CloseButton onClose={() => !busy && onClose()} />
+        </div>
+        {choose && (
+          <div className="acct-models">
+            <ModelPicker
+              className="pick"
+              models={models}
+              providers={providers}
+              only={choose.id}
+              current={use?.provider === choose.id ? use : { provider: choose.id, model: choose.models[0] ?? '' }}
+              onClose={() => setChoose(null)}
+              onPick={(m) => pickModel(choose, m.model)}
+            />
+          </div>
+        )}
+    </Surface>
+  );
+}
+
+/** Add a provider: kind, then name, address and key name. The key itself goes into the Keychain in a terminal, never here. */
+export function AddProvider({ onClose, onAdded, initialKind = 'openrouter' }: { onClose: () => void; onAdded: (p: ProviderStatus) => void; initialKind?: ProviderKind }) {
+  const [kind, setKind] = useState<ProviderKind>(initialKind);
+  const info = KIND_INFO.find((k) => k.kind === kind)!;
+  const [name, setName] = useState('');
+  const [baseUrl, setBaseUrl] = useState('');
+  const [key, setKey] = useState('');
+  const [models, setModels] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setBaseUrl(info.baseUrl ?? '');
+    setKey(info.key ?? '');
+    setName('');
+  }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const submit = () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    api
+      .addProvider({
+        kind,
+        name: name.trim() || undefined,
+        baseUrl: kind === 'openrouter' || kind === 'codex' ? undefined : baseUrl.trim(),
+        key: key.trim() || undefined,
+        models: models.split(/[\s,]+/).filter(Boolean),
+      })
+      .then(onAdded)
+      .catch((e) => {
+        setError((e as Error).message);
+        setBusy(false);
+      });
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const inField = (e.target as HTMLElement)?.tagName === 'INPUT';
+      if (e.key === 'Escape') onClose();
+      else if (e.key === 'Enter' && !e.shiftKey) submit();
+      else if (!inField && !e.metaKey && !e.ctrlKey && /^[1-5]$/.test(e.key)) setKind(KIND_INFO[Number(e.key) - 1].kind);
+      else return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  });
+
+  const showUrl = kind === 'ollama' || kind === 'lmstudio' || kind === 'anthropic';
+  return (
+    <div className="scrim" onMouseDown={onClose}>
+      <div className="dialog acct-dialog" onMouseDown={(e) => e.stopPropagation()}>
+        <h2>Add a provider</h2>
+        <p className="dialog-lede">Tasks on it keep everything: questions, done reports, schedules, the orchestrator. {isServerMode() ? 'Keys stay in /etc/taskdesk/env on the server (TASKDESK_SECRET_<NAME>).' : 'Keys stay in the macOS Keychain.'}</p>
+        <div className="kind-grid">
+          {KIND_INFO.map((k, i) => (
+            <button type="button" key={k.kind} className={`kind-card ${k.kind === kind ? 'on' : ''}`} onClick={() => setKind(k.kind)}>
+              <kbd>{i + 1}</kbd>
+              <Logo kind={k.kind} size={18} />
+              <span className="kind-name">{k.label}</span>
+            </button>
+          ))}
+        </div>
+        <p className="acct-note">{info.hint}</p>
+        <div className="fields">
+          <label>
+            Name
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder={info.label} spellCheck={false} />
+          </label>
+          {(info.key || kind === 'anthropic') && (
+            <label>
+              {isServerMode() ? 'Key name' : 'Key name in the Keychain'}{info.keyOptional ? ' (optional)' : ''}
+              <input value={key} onChange={(e) => setKey(e.target.value.toUpperCase())} placeholder={kind === 'anthropic' ? 'MY_GATEWAY_KEY' : info.key} spellCheck={false} />
+            </label>
+          )}
+        </div>
+        {showUrl && (
+          <div className="fields">
+            <label>
+              Address
+              <input autoFocus={kind === 'anthropic'} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://…" spellCheck={false} />
+            </label>
+          </div>
+        )}
+        {kind !== 'codex' && (
+          <div className="fields">
+            <label>
+              Favourite models (optional, space-separated; {kind === 'ollama' || kind === 'lmstudio' ? 'installed models show by themselves' : 'you can also type any id in the model picker'})
+              <input value={models} onChange={(e) => setModels(e.target.value)} placeholder={kind === 'openrouter' ? 'qwen/qwen3-coder moonshotai/kimi-k2' : kind === 'anthropic' ? 'model-id' : kind === 'lmstudio' ? 'qwen/qwen3-8b' : 'qwen3:8b'} spellCheck={false} />
+            </label>
+          </div>
+        )}
+        {error && <div className="field-error">{error}</div>}
+        <div className="dialog-bar">
+          <button type="button" className="btn ghost" onClick={onClose}>
+            Back <kbd>esc</kbd>
+          </button>
+          <button type="button" className="btn primary" disabled={busy} onClick={submit}>
+            {kind === 'codex' ? 'Add, then sign in' : info.key && !info.keyOptional ? 'Add, then enter the key' : 'Add'} <kbd>↵</kbd>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** ⌘K → "Change the model of this task": another model or provider for one task. */
+export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () => void; onDone: (message: string) => void }) {
+  const [models, setModels] = useState<Model[]>([]);
+  const [providers, setProviders] = useState<ProviderStatus[]>([]);
+  useEffect(() => {
+    api.models().then(setModels).catch(() => undefined);
+    api
+      .providers()
+      .then((r) => setProviders(r.providers))
+      .catch(() => undefined);
+  }, []);
+  return (
+    <div className="scrim" onMouseDown={onClose}>
+      <div className="dialog acct-dialog" onMouseDown={(e) => e.stopPropagation()}>
+        <h2>Model of this task</h2>
+        <p className="dialog-lede">Now: {task.route && !task.provider ? (task.route.pick === 'pending' ? 'Automatic' : `Automatic (${modelName(models, providers, { provider: 'claude', model: task.model })})`) : modelName(models, providers, { provider: task.provider ?? 'claude', model: task.model })}. {task.incognito ? 'An incognito task runs on Claude models only.' : 'Another provider starts a new session with a handover of the chat.'}</p>
+        <div className="acct-models static">
+          <ModelPicker
+            className="pick"
+            models={models}
+            providers={providers}
+            only={task.incognito ? 'claude' : undefined}
+            auto
+            current={task.route && !task.provider ? AUTO_PICK : { provider: task.provider ?? 'claude', model: task.model }}
+            onClose={onClose}
+            onPick={(m) => {
+              // Instant: closes and says so at once; a failure is flashed.
+              onDone(`Model: ${modelName(models, providers, m)}.`);
+              api.setModel(task.id, m.provider, m.model).catch((e) => onDone(`Could not change the model: ${(e as Error).message}`));
+            }}
+          />
+        </div>
+        <div className="dialog-bar">
+          <span className="composer-hint">
+            <span className="hint-item"><kbd>↑</kbd><kbd>↓</kbd> choose</span>
+            <span className="hint-item"><kbd>↵</kbd> set</span>
+          </span>
+          <span style={{ flex: 1 }} />
+          <CloseButton onClose={onClose} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ⌘K: every command in one list.
+
+export type PaletteCommand = { id: string; label: string; group: string; keys?: string; hint?: string };
+
+const norm = (s: string) => s.toLowerCase().normalize('NFKD');
+function score(cmd: PaletteCommand, q: string): number {
+  if (!q) return 1;
+  const label = norm(cmd.label);
+  const words = norm(q).split(/\s+/).filter(Boolean);
+  if (!words.every((w) => label.includes(w) || norm(cmd.group).includes(w) || norm(cmd.hint ?? '').includes(w))) return 0;
+  return label.startsWith(words[0]) ? 3 : label.split(/\s+/).some((w) => w.startsWith(words[0])) ? 2 : 1;
+}
+
+export function CommandPalette({ commands, onRun, onClose }: { commands: PaletteCommand[]; onRun: (id: string) => void; onClose: () => void }) {
+  const [q, setQ] = useState('');
+  const [active, setActive] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
+  const shown = useMemo(() => {
+    const hits = commands.map((c, i) => ({ c, i, s: score(c, q.trim()) })).filter((x) => x.s > 0);
+    // Typed: best match first. Empty: one block per group, in the order the groups first appear.
+    const order = [...new Set(commands.map((c) => c.group))];
+    if (q.trim()) hits.sort((a, b) => b.s - a.s || a.i - b.i);
+    else hits.sort((a, b) => order.indexOf(a.c.group) - order.indexOf(b.c.group) || a.i - b.i);
+    return hits.map((x) => x.c);
+  }, [commands, q]);
+  useEffect(() => setActive(0), [q]);
+  useEffect(() => {
+    listRef.current?.querySelector('.pal-row.on')?.scrollIntoView({ block: 'nearest' });
+  }, [active]);
+
+  const run = (c: PaletteCommand | undefined) => {
+    if (!c) return;
+    onClose();
+    onRun(c.id);
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const down = e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n');
+      const up = e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p');
+      if (down) setActive((i) => Math.min(shown.length - 1, i + 1));
+      else if (up) setActive((i) => Math.max(0, i - 1));
+      else if (e.key === 'Enter') run(shown[active]);
+      else if (e.key === 'Escape' || (e.metaKey && e.key.toLowerCase() === 'k')) onClose();
+      else return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  });
+
+  let lastGroup = '';
+  return (
+    <div className="scrim" onMouseDown={onClose}>
+      <div className="dialog palette" onMouseDown={(e) => e.stopPropagation()}>
+        <input autoFocus className="pal-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search commands" spellCheck={false} />
+        <div className="pick-list pal-list" ref={listRef}>
+          {shown.length === 0 && <div className="pal-empty">No command matches.</div>}
+          {shown.map((c, i) => {
+            const head = !q.trim() && c.group !== lastGroup ? c.group : null;
+            lastGroup = c.group;
+            return (
+              <div key={c.id}>
+                {head && <div className="pal-group">{head}</div>}
+                <button type="button" className={`pal-row ${i === active ? 'on' : ''}`} onMouseMove={() => setActive(i)} onClick={() => run(c)}>
+                  <span className="pal-label">{c.label}</span>
+                  {c.hint && i === active && <span className="pal-hint">{c.hint}</span>}
+                  {c.keys && (
+                    <span className="pal-keys">
+                      {c.keys.split(', ').map((group, g) => (
+                        <span key={g} className="pal-keygroup">
+                          {g > 0 && <span className="pal-then">then</span>}
+                          {group.split(' ').filter(Boolean).map((k, j) => (
+                            <kbd key={j}>{k}</kbd>
+                          ))}
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// H: hide the task until a time; then it comes back to Needs you.
+
+export { parseWhen, whenText } from './when.ts';
+
+function presets(nowMs: number): { label: string; at: number }[] {
+  const now = new Date(nowMs);
+  const evening = at(now, 18);
+  const late = evening.getTime() - nowMs < 3600_000;
+  return [
+    { label: 'In 1 hour', at: nowMs + 3600_000 },
+    { label: 'In 3 hours', at: nowMs + 3 * 3600_000 },
+    late ? { label: 'Tomorrow evening', at: evening.getTime() + DAY } : { label: 'This evening', at: evening.getTime() },
+    { label: 'Tomorrow morning', at: at(new Date(nowMs + DAY), 9).getTime() },
+    { label: 'Monday morning', at: at(nextWeekday(now, 1), 9).getTime() },
+    { label: 'In one week', at: nowMs + 7 * DAY },
+  ];
+}
+
+export function RemindDialog({ title, current, onPick, onClear, onClose }: { title: string; current: number | null; onPick: (at: number) => void; onClear: () => void; onClose: () => void }) {
+  // Like Superhuman: the field has the focus from the start. Type "2 days", "fri 3pm", "next week"; the presets filter
+  // as you type; ↑ ↓ choose, ↵ sets.
+  const [now] = useState(() => Date.now());
+  const [custom, setCustom] = useState('');
+  const [active, setActive] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const q = custom.trim().toLowerCase();
+  // Autocomplete: "2d" → In 2 days; an unclear "2" or "fri 3" lists every reading, each with its time.
+  const typed = useMemo(() => (q ? suggestWhen(q, now) : []), [q, now]);
+  type Row = { key: string; label: string; hint: string; run: () => void };
+  const rows = useMemo(() => {
+    const out: Row[] = typed.map((t, i) => ({ key: `typed-${i}`, label: t.label, hint: whenText(t.at, now), run: () => onPick(t.at) }));
+    const words = q.split(' ').filter(Boolean);
+    for (const p of presets(now))
+      if (words.every((w) => p.label.toLowerCase().split(' ').some((l) => l.startsWith(w))) && !typed.some((t) => t.at === p.at))
+        out.push({ key: p.label, label: p.label, hint: whenText(p.at, now), run: () => onPick(p.at) });
+    if (current && (!q || 'remove the reminder'.split(' ').some((l) => l.startsWith(q))))
+      out.push({ key: 'remove', label: 'Remove the reminder', hint: 'back to its tab now', run: onClear });
+    return out;
+  }, [q, typed, now, current]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sel = Math.min(active, Math.max(0, rows.length - 1));
+
+  useEffect(() => setActive(0), [q]);
+  useEffect(() => inputRef.current?.focus(), []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.altKey) return;
+      if (e.key === 'Escape') {
+        if (custom) setCustom('');
+        else onClose();
+      } else if (e.key === 'ArrowDown' || (e.ctrlKey && (e.key === 'n' || e.key === 'j')) || (e.key === 'Tab' && !e.shiftKey))
+        setActive(rows.length ? (sel + 1) % rows.length : 0);
+      else if (e.key === 'ArrowUp' || (e.ctrlKey && (e.key === 'p' || e.key === 'k')) || (e.key === 'Tab' && e.shiftKey))
+        setActive(rows.length ? (sel - 1 + rows.length) % rows.length : 0);
+      else if (e.key === 'Enter') rows[sel]?.run();
+      else {
+        // Any other key types into the field, also when the focus left it (a click on the list).
+        if (document.activeElement !== inputRef.current && !e.ctrlKey) inputRef.current?.focus();
+        return;
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  });
+
+  return (
+    <div className="scrim" onMouseDown={onClose}>
+      <div className="dialog remind-dialog" onMouseDown={(e) => e.stopPropagation()}>
+        <h2>Remind me</h2>
+        <p className="dialog-lede">
+          “{title}” comes back to Needs you at this time.{current ? ` Now set for ${whenText(current)}.` : ''}
+        </p>
+        <label className="remind-custom">
+          <input
+            ref={inputRef}
+            value={custom}
+            onChange={(e) => setCustom(e.target.value)}
+            placeholder="Type a time: 2 days, 3h, tomorrow evening, fri 3pm, next week, 24.12."
+            spellCheck={false}
+            autoFocus
+          />
+          {q && rows.length === 0 && <span className="remind-preview bad">Not a time</span>}
+        </label>
+        <div className="pick-list remind-list">
+          {rows.map((r, i) => (
+            <button type="button" key={r.key} className={`pal-row ${i === sel ? 'on' : ''}`} onMouseMove={() => setActive(i)} onClick={r.run}>
+              <span className="pal-label">{r.label}</span>
+              <span className="pal-hint">{r.hint}</span>
+            </button>
+          ))}
+        </div>
+        <div className="dialog-bar">
+          <span className="composer-hint">
+            <span className="hint-item"><kbd>↑</kbd><kbd>↓</kbd> choose</span>
+            <span className="hint-item"><kbd>↵</kbd> set</span>
+          </span>
+          <span style={{ flex: 1 }} />
+          <CloseButton onClose={onClose} />
+        </div>
+      </div>
+    </div>
+  );
+}
+

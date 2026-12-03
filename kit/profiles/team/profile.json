@@ -1,0 +1,18 @@
+{
+  "description": "Shared working rules for everyone on the team (both companies); stack it with a company and a personal profile",
+  "connectors": [],
+  "hooks": [
+    "no-ai-attribution",
+    "private-scan",
+    "no-docker-desktop",
+    "pinned-installs",
+    "merge-needs-green",
+    "status-reminder",
+    "leftovers-reminder",
+    "pre-compact"
+  ],
+  "autoCompact": {
+    "pct": 55,
+    "window": 400000
+  }
+}

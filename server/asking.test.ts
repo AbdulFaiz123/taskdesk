@@ -1,0 +1,64 @@
+// Task.asking: a card that waits for the person puts the task under Needs input, also while its agent still works
+// (a split proposal, a question card from before); answered, closed or still with the orchestrator, it does not.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-asking-'));
+fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
+process.env.TASKDESK_DATA = path.join(dir, 'data');
+process.env.HOME = dir;
+process.env.TASKDESK_MOBILE = '0';
+process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
+
+const store = await import('./store.ts');
+const { proposeSplit } = await import('./streams.ts');
+const { viewOf } = await import('./push.ts');
+
+const card = { kind: 'ask' as const, question: 'Q?', options: [], links: [], commands: [] };
+
+test('a split card while the agent works puts the task under Needs input until it is answered', () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  store.updateTask(t.id, { status: 'working', busy: true, pending: null });
+  assert.equal(viewOf(store.getTask(t.id)!), 'working');
+  assert.equal(proposeSplit(store.getTask(t.id)!, { title: 'Other', brief: 'b', reason: 'r' }).ok, true);
+  assert.equal(store.getTask(t.id)!.asking, true);
+  assert.equal(viewOf(store.getTask(t.id)!), 'input');
+  const ask = store.getEvents(t.id).find((e) => e.kind === 'ask')!;
+  store.patchEvent(t.id, ask.id, { answered: true });
+  assert.equal(store.getTask(t.id)!.asking, false);
+  assert.equal(viewOf(store.getTask(t.id)!), 'working');
+});
+
+test('a card the orchestrator still decides on, or a closed one, does not count', () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  store.updateTask(t.id, { status: 'working', busy: true, pending: null });
+  const ev = store.addEvent(t.id, { ...card, deciding: true });
+  assert.equal(!!store.getTask(t.id)!.asking, false);
+  store.patchEvent(t.id, ev.id, { deciding: false });
+  assert.equal(store.getTask(t.id)!.asking, true);
+  store.patchEvent(t.id, ev.id, { answered: true, closed: 'No longer needed.' });
+  assert.equal(store.getTask(t.id)!.asking, false);
+  // An answer-only turn opens the card again.
+  store.patchEvent(t.id, ev.id, { answered: false, closed: undefined });
+  assert.equal(store.getTask(t.id)!.asking, true);
+});
+
+test('viewAt: a task keeps its place while it stays in a list and moves to the top when it comes into another', async () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  store.updateTask(t.id, { status: 'working', busy: true, pending: null });
+  const since = store.getTask(t.id)!.viewAt!;
+  await new Promise((r) => setTimeout(r, 5));
+  store.updateTask(t.id, { costUsd: 1, busy: false });
+  assert.equal(store.getTask(t.id)!.viewAt, since, 'still Working: same place');
+  store.updateTask(t.id, { status: 'input', pending: 'done' });
+  assert.ok(store.getTask(t.id)!.viewAt! > since, 'into Needs input: newest');
+  const back = Date.now() + 60_000;
+  store.updateTask(t.id, { remindAt: back });
+  const hidden = store.getTask(t.id)!.viewAt!;
+  await new Promise((r) => setTimeout(r, 5));
+  store.updateTask(t.id, { remindAt: null });
+  assert.ok(store.getTask(t.id)!.viewAt! > hidden, 'back from a reminder: newest');
+});

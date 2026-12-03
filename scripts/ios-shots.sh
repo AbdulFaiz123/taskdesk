@@ -1,0 +1,363 @@
+#!/usr/bin/env bash
+# CI (macOS): screenshots of the iPhone app against a real Taskdesk in server mode with its server browser.
+# Expects the simulator build in ios/build (see .github/workflows/ios.yml). Writes PNGs to ios-shots/.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT="${SHOTS_PORT:-5272}"
+# A quick local run: SHOTS_IP="$(tailscale ip -4)" SHOTS_PORT=5282 (the address is already there, no alias), and
+# SHOTS_ONLY=remind for only the Remind me shots.
+# SHOTS_ONLY=dark for only the dark mode shots.
+# SHOTS_ONLY=approval for only the approval popup shots.
+# SHOTS_ONLY=workingchip for the list with Working as its own chip (the person's setting `workingChip`).
+mkdir -p "$OUT" "$DATA/events"
+[ "${SHOTS_ONLY:-}" = workingchip ] && echo '{"workingChip":true}' > "$DATA/settings.json"
+# The phone listener binds to a Tailscale address only: give the loopback one.
+ifconfig | grep -q "inet $IP " || sudo ifconfig lo0 alias "$IP" up
+NOW=$(($(date +%s) * 1000))
+cat > "$DATA/tasks.json" <<JSON
+[{"id":"demo-ask","title":"Forward Claude account mails","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"ask","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$NOW,"queue":[],"lastMode":"wait"},
+ {"id":"demo-multi","title":"Pick the launch channels","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"ask","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 1000)),"queue":[],"lastMode":"wait"},
+ {"id":"demo-text","title":"Name the new workspace","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"ask","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 500)),"queue":[],"lastMode":"wait"},
+ {"id":"demo-remind-done","title":"Telnyx number port","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"done","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 3000)),"queue":[],"lastMode":"wait"},
+ {"id":"demo-remind-ask","title":"Stripe payout question","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"ask","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 4000)),"queue":[],"lastMode":"wait"},
+ {"id":"demo-done-behind","title":"Ship the release notes","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"done","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 5000)),"queue":[],"lastMode":"wait"},
+ {"id":"demo-done-todo","title":"Renew the TLS certificate","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"done","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 6000)),"queue":[],"lastMode":"wait"},
+ {"id":"demo-workflow-busy","title":"Outbound calls (cleanup on 5 Dec)","cwd":"$HOME/Source/taskdesk","model":"opus","status":"working","busy":false,"pending":null,"sessionId":"demo-s3","autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 2200)),"queue":[],"lastMode":"continue","workflow":{"jobs":[{"id":"j1","cron":"0 9 5 12 *","prompt":"Clean up the test calls.","nextRunAt":$((NOW + 600000000))}]}},
+ {"id":"demo-workflow-idle","title":"Inbox cleanup 3x daily","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":null,"sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 9700)),"queue":[],"lastMode":"continue","workflow":{"jobs":[{"id":"j2","cron":"0 8,13,18 * * *","prompt":"Clean up the inbox.","nextRunAt":$((NOW + 3600000))}]}},
+ {"id":"demo-queued","title":"Wait for the CI run","cwd":"$HOME/Source/taskdesk","model":"opus","status":"working","busy":true,"pending":null,"sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 2500)),"queue":[],"lastMode":"continue"},
+ {"id":"demo-side","title":"Invoice CSV export","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"done","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 7000)),"queue":[],"lastMode":"wait"},
+ {"id":"demo-dock","title":"Pick the workspace region","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"ask","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 9000)),"queue":[],"lastMode":"wait"},
+ {"id":"demo-name","title":"Name the new workspace","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"ask","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 9100)),"queue":[],"lastMode":"wait"},
+ {"id":"demo-long","title":"Rotate the API keys","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"done","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 9900)),"queue":[],"lastMode":"wait"},
+ {"id":"demo-tls","title":"Renew the TLS certificate of the API host and the staging host before Friday","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"done","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 8000)),"queue":[],"lastMode":"wait","openTodos":[{"i":0,"text":"Approve the DNS change in the registrar"}]},
+ {"id":"demo-suggest","title":"Billing page redesign","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"ask","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 8500)),"queue":[],"lastMode":"wait"},
+ {"id":"demo-now1","title":"Migrate the staging database","cwd":"$HOME/Source/taskdesk","model":"opus","status":"working","busy":false,"pending":null,"sessionId":"demo-s1","autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 1500)),"queue":[],"lastMode":"continue","now":{"text":"Copying tables 4 of 9","step":2,"of":5}},
+ {"id":"demo-now2","title":"Fix the login redirect","cwd":"$HOME/Source/taskdesk","model":"opus","status":"working","busy":false,"pending":null,"sessionId":"demo-s2","autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 1800)),"queue":[],"lastMode":"continue","now":{"text":"Running the tests","step":4,"of":6}},
+ {"id":"demo-archived-todo","title":"Forward the invoice","cwd":"$HOME/Source/taskdesk","model":"opus","status":"archived","busy":false,"pending":null,"sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 90000)),"archivedAt":$((NOW - 90000)),"queue":[],"lastMode":"wait","openTodos":[{"i":0,"text":"Forward the invoice to accounting"}]},
+ {"id":"demo-limit","title":"Translate the help pages","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"limit","limitResetsAt":$((NOW + 7200000)),"sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 9500)),"queue":[],"lastMode":"continue"},
+ {"id":"demo-login","title":"Write the onboarding e-mails","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"limit","limitLogin":true,"sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 9800)),"queue":[],"lastMode":"continue"},
+ {"id":"demo-done","title":"Clean up the demo data","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"done","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 2000)),"queue":[],"lastMode":"wait"},
+ {"id":"demo-answered","title":"Release v0.3.2","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"reply","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 9990)),"queue":[],"lastMode":"continue"},
+ {"id":"demo-approval","title":"Release Acme API v0.2.7","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"ask","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 200)),"queue":[],"lastMode":"wait"},
+ {"id":"demo-reply","title":"Staging certificate","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"reply","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$((NOW - 9995)),"queue":[],"lastMode":"continue"}]
+JSON
+cat > "$DATA/events/demo-ask.jsonl" <<JSON
+{"id":"e1","at":$((NOW - 60000)),"kind":"user","by":"person","text":"Set up forwarding for the Claude account mails."}
+{"id":"e2","at":$NOW,"kind":"ask","question":"Please sign in to Example in the server browser","context":"The forwarding rule needs the admin console. Sign in there once; the agent goes on from that session.","options":[{"label":"Signed in"},{"label":"Skip this step"}],"browser":"https://example.com/"}
+JSON
+# An approval card: a passkey OK on another site's page (server/approval.ts). The check address never answers, so it stays open.
+cat > "$DATA/events/demo-approval.jsonl" <<JSON
+{"id":"ap1","at":$((NOW - 60000)),"kind":"user","by":"person","text":"Ship v0.2.7 to production."}
+{"id":"ap2","at":$NOW,"kind":"ask","question":"Approve the production release v0.2.7","context":"The deploy job waits up to 30 min for a passkey OK of tag v0.2.7.","options":[{"label":"Approved","reply":"Approved."}],"links":[],"commands":[],"approval":{"url":"https://example.com/?r=demo","label":"Production release v0.2.7","check":"https://example.invalid/api/proof/demo"}}
+JSON
+# Several options or next steps at once: a question with three options, and a done card with three next steps
+# below an older done card whose two steps were sent together (chosenMany).
+cat > "$DATA/events/demo-multi.jsonl" <<JSON
+{"id":"m1","at":$((NOW - 60000)),"kind":"user","by":"person","text":"Where should the launch post go?"}
+{"id":"m2","at":$NOW,"kind":"ask","multi":true,"question":"Which channels should get the launch post?","context":"The text is ready. Pick one, or tick several and send them together.","options":[{"label":"Blog","reply":"Post it on the blog","description":"Long version with screenshots"},{"label":"Newsletter","reply":"Send it in the newsletter"},{"label":"Social","reply":"Post the short version on social","description":"Three lines and the video"}],"links":[],"commands":[]}
+JSON
+cat > "$DATA/events/demo-reply.jsonl" <<JSON
+{"id":"rp1","at":$((NOW - 30000)),"kind":"user","by":"person","text":"Is the staging certificate still valid?"}
+{"id":"rp2","at":$((NOW - 20000)),"kind":"assistant","text":"Yes. The staging certificate is valid until 14 February 2027, and auto-renewal is on, so nothing to do."}
+JSON
+cat > "$DATA/events/demo-answered.jsonl" <<JSON
+{"id":"an1","at":$((NOW - 90000)),"kind":"user","by":"person","text":"Check the staging deploy and tell me if we can release."}
+{"id":"an2","at":$((NOW - 85000)),"kind":"assistant","text":"Staging is green. Release notes are drafted."}
+{"id":"an3","at":$((NOW - 80000)),"kind":"ask","question":"Release v0.3.2 to production now?","context":"All checks on staging passed. 4 PRs go out.","options":[{"label":"Release now (Recommended)","reply":"Release now"},{"label":"Wait until Monday"}],"links":[],"commands":[],"answered":true}
+{"id":"an4","at":$((NOW - 75000)),"kind":"user","by":"person","text":"Release now\n\nbut post the release notes in #general first"}
+{"id":"an5","at":$((NOW - 70000)),"kind":"assistant","text":"Posted the notes in #general and released v0.3.2. Production is healthy."}
+{"id":"an6","at":$((NOW - 60000)),"kind":"ask","question":"Delete the old staging snapshot (12 GB)?","options":[{"label":"Delete it"},{"label":"Keep it"}],"links":[],"commands":[],"answered":true,"closed":"Replaced by a newer card."}
+{"id":"an7","at":$((NOW - 55000)),"kind":"ask","question":"Which snapshots should go: the October ones or all before v0.3?","options":[{"label":"October only"},{"label":"All before v0.3"}],"links":[],"commands":[],"answered":true}
+{"id":"an8","at":$((NOW - 50000)),"kind":"user","by":"person","text":"Keep everything until the audit is done. Ask me again in January."}
+{"id":"an9","at":$((NOW - 45000)),"kind":"assistant","text":"Got it: all snapshots stay. I set a reminder for January."}
+JSON
+cat > "$DATA/events/demo-done.jsonl" <<JSON
+{"id":"d1","at":$((NOW - 120000)),"kind":"user","by":"person","text":"Clean up the demo data."}
+{"id":"d2","at":$((NOW - 90000)),"kind":"done","summary":"Removed the old demo tasks.","links":[],"nextSteps":[{"label":"Check the archive","kind":"here","reply":"Check the archive"},{"label":"Rename the folder","kind":"here","reply":"Rename the folder"},{"label":"Write the changelog","kind":"here","reply":"Write the changelog"}],"chosen":0,"chosenMany":[0,2]}
+{"id":"d3","at":$((NOW - 80000)),"kind":"user","by":"person","text":"Picked several next steps at once. Do all of them: 1. Check the archive 2. Write the changelog"}
+{"id":"d4","at":$NOW,"kind":"done","summary":"Archive checked and the changelog is written.","links":[],"nextSteps":[{"label":"Tidy the test data","kind":"here","reply":"Tidy the test data","description":"Removes the files under /tmp/demo"},{"label":"Write the docs page","kind":"new","prompt":"Write the docs page for the demo data."},{"label":"Run the checks again","kind":"here","reply":"Run the checks again"}]}
+JSON
+# A reply sent while the agent works and not read yet: Queued, Send now, Cancel.
+cat > "$DATA/events/demo-queued.jsonl" <<JSON
+{"id":"qq1","at":$((NOW - 120000)),"kind":"user","by":"person","text":"Wait for the CI run and tell me when it is green."}
+{"id":"qq2","at":$((NOW - 90000)),"kind":"tool","name":"Bash","summary":"Watching the CI run"}
+{"id":"qq3","at":$NOW,"kind":"user","by":"person","text":"What is the status?","queued":true,"mode":"continue"}
+JSON
+# Remind me: a done card with the agent's own remind step, a question card with a remind option; both get the row.
+cat > "$DATA/events/demo-remind-done.jsonl" <<JSON
+{"id":"r1","at":$((NOW - 60000)),"kind":"user","by":"person","text":"Telnyx answered the ticket. Check what they need."}
+{"id":"r2","at":$NOW,"kind":"done","summary":"Re-sent the signed LOA to Telnyx support. Their review window ends **Monday**.","links":[],"nextSteps":[{"label":"Check Telnyx again Monday","kind":"remind","at":"mon 9:00","reply":"Check the Telnyx ticket again.","description":"When their review ends, I look at the ticket and go on."},{"label":"Write to their sales contact","kind":"here","reply":"Write to the Telnyx sales contact."}]}
+JSON
+cat > "$DATA/events/demo-remind-ask.jsonl" <<JSON
+{"id":"s1","at":$((NOW - 60000)),"kind":"user","by":"person","text":"Why is the payout on hold?"}
+{"id":"s2","at":$NOW,"kind":"ask","question":"Stripe asked for a bank statement. Did you upload it?","context":"The payout is on hold until Stripe has it.","options":[{"label":"Yes, uploaded","reply":"Yes, I uploaded it."},{"label":"In 2 h, check Stripe","kind":"remind","at":"+2h","reply":"Check whether the payout hold is lifted."}],"links":[],"commands":[]}
+JSON
+# The person wrote after the open done card: the card folds into its place in the chat, the answer shows at the
+# bottom with a slim bar (status, Show summary, Archive). An "Explain" click does not count.
+cat > "$DATA/events/demo-done-behind.jsonl" <<JSON
+{"id":"b1","at":$((NOW - 120000)),"kind":"user","by":"person","text":"Publish the release notes for 2.4."}
+{"id":"b2","at":$((NOW - 90000)),"kind":"done","summary":"Published the 2.4 release notes on the website. The changelog and the in-app banner link to them.","links":[],"nextSteps":[{"label":"Send the newsletter","kind":"here","reply":"Send the newsletter","description":"Uses the notes as the main story"},{"label":"Post on social","kind":"here","reply":"Post on social"}]}
+{"id":"b3","at":$((NOW - 60000)),"kind":"user","by":"person","text":"Did the German version go out too?"}
+{"id":"b4","at":$NOW,"kind":"assistant","text":"Yes. The German notes went live at 10:12 with the same links, and the banner switches by the browser language."}
+JSON
+cat > "$DATA/events/demo-done-todo.jsonl" <<JSON
+{"id":"c1","at":$((NOW - 120000)),"kind":"user","by":"person","text":"Renew the TLS certificate before it runs out."}
+{"id":"c2","at":$((NOW - 90000)),"kind":"done","summary":"Renewed the certificate for the API host. It is valid until March 2027.","links":[],"todos":[{"text":"Approve the DNS change in the registrar","done":false}],"nextSteps":[]}
+{"id":"c3","at":$((NOW - 60000)),"kind":"user","by":"person","text":"Which registrar account is it?"}
+{"id":"c4","at":$NOW,"kind":"assistant","text":"The company account at the registrar, the one with the billing mail. The DNS change waits there for your OK."}
+JSON
+# A task that waits for a usage limit, and one that waits for an expired Claude login: the limit row.
+cat > "$DATA/events/demo-limit.jsonl" <<JSON
+{"id":"u1","at":$((NOW - 60000)),"kind":"user","by":"person","text":"Translate the help pages into German."}
+{"id":"u2","at":$((NOW - 30000)),"kind":"assistant","text":"Translated 6 of 14 pages."}
+JSON
+cat > "$DATA/events/demo-login.jsonl" <<JSON
+{"id":"o1","at":$((NOW - 60000)),"kind":"user","by":"person","text":"Write the three onboarding e-mails."}
+{"id":"o2","at":$((NOW - 30000)),"kind":"assistant","text":"The first e-mail is drafted."}
+JSON
+cat > "$DATA/events/demo-side.jsonl" <<JSON
+{"id":"x1","at":$((NOW - 120000)),"kind":"user","by":"person","text":"Add a CSV export to the invoice list."}
+{"id":"x2","at":$((NOW - 110000)),"kind":"assistant","text":"Added an **Export CSV** button next to the filters. It exports the rows that match the filter."}
+{"id":"x3","at":$((NOW - 100000)),"kind":"user","by":"person","text":"Which date format does the export use?","mode":"wait"}
+{"id":"x4","at":$((NOW - 95000)),"kind":"tool","name":"Read","summary":"Read export.ts"}
+{"id":"x5","at":$((NOW - 90000)),"kind":"assistant","text":"ISO 8601 (2026-11-24). Spreadsheets read it in every locale, and it sorts as text."}
+{"id":"x6","at":$((NOW - 80000)),"kind":"user","by":"person","text":"Also add the export to the keyboard menu."}
+{"id":"x7","at":$((NOW - 70000)),"kind":"done","summary":"The export is in the keyboard menu too (Export invoices). Tests pass.","links":[],"nextSteps":[]}
+JSON
+# An open question: a text field as the main action, the options below as "Or pick one". The tool event's string
+# `input` must not break the chat's decoding.
+cat > "$DATA/events/demo-text.jsonl" <<JSON
+{"id":"t1","at":$((NOW - 60000)),"kind":"user","by":"person","text":"Set up the new workspace."}
+{"id":"t2","at":$((NOW - 30000)),"kind":"tool","name":"Bash","summary":"Listed the workspaces","input":"ls workspaces"}
+{"id":"t3","at":$NOW,"kind":"ask","question":"What should the new workspace be called?","context":"It shows in the sidebar and in every invite.","input":{"placeholder":"A short name, e.g. Acme Support"},"options":[{"label":"Use the company name","reply":"Use the company name"}],"links":[],"commands":[]}
+JSON
+# The new cards (docs/cards.md): one open question in the dock (options and a command; in another task a
+# written-answer card), a done card
+# with a to-do and several next steps, a "Taskdesk suggests" bar.
+cat > "$DATA/events/demo-dock.jsonl" <<JSON
+{"id":"k1","at":$((NOW - 120000)),"kind":"user","by":"person","text":"Set up the new workspace for the support team."}
+{"id":"k2","at":$((NOW - 100000)),"kind":"tool","name":"Bash","summary":"Created the team"}
+{"id":"k3","at":$((NOW - 90000)),"kind":"tool","name":"Bash","summary":"Created the default inbox"}
+{"id":"k4","at":$((NOW - 80000)),"kind":"assistant","text":"I created the team and the default inbox. One thing only you can decide:"}
+{"id":"k5","at":$((NOW - 70000)),"kind":"ask","question":"Should the workspace use the EU region?","context":"EU keeps the data in Frankfurt; US is 20 % cheaper. Moving later takes a maintenance window of about an hour.","options":[{"label":"EU","reply":"Use the EU region"},{"label":"US","reply":"Use the US region"},{"label":"Tomorrow 9:00","kind":"remind","at":"+18h","reply":"Ask me about the region again."}],"links":[],"commands":[{"label":"Check the regions","command":"fly regions list"}]}
+JSON
+cat > "$DATA/events/demo-name.jsonl" <<JSON
+{"id":"n1","at":$((NOW - 120000)),"kind":"user","by":"person","text":"Set up the new workspace for the support team."}
+{"id":"n2","at":$((NOW - 100000)),"kind":"tool","name":"Bash","summary":"Created the team"}
+{"id":"n3","at":$((NOW - 60000)),"kind":"ask","question":"What should the new workspace be called?","context":"It shows in the sidebar and in every invite.","input":{"placeholder":"A short name, e.g. Acme Support"},"options":[],"links":[],"commands":[]}
+JSON
+# A long chat that ends in a done card: the card scrolls with the chat (the gesture test, SHOTS_ONLY=gestures TASK=demo-long).
+{
+  echo '{"id":"k0","at":'$((NOW - 900000))',"kind":"user","by":"person","text":"Rotate the API keys of all services and update the secrets."}'
+  for i in $(seq 1 12); do
+    echo '{"id":"ka'$i'","at":'$((NOW - 800000 + i * 1000))',"kind":"assistant","text":"Service '$i': the old key is revoked, the new one is in the secret store, and the deploy picked it up. The health check is green again after the restart."}'
+    echo '{"id":"kt'$i'","at":'$((NOW - 800000 + i * 1000 + 500))',"kind":"tool","name":"Bash","summary":"Rotated key '$i'"}'
+  done
+  echo '{"id":"kd","at":'$((NOW - 10000))',"kind":"done","summary":"Rotated the keys of all 12 services. Every service is healthy with its new key, the old keys are revoked, and the secret store has the new values.","links":[],"nextSteps":[{"label":"Rotate the staging keys too","kind":"here","reply":"Rotate the staging keys too.","description":"Same steps for staging."},{"label":"Schedule the next rotation","kind":"remind","at":"2027-02-25T09:00:00+01:00"}]}'
+} > "$DATA/events/demo-long.jsonl"
+cat > "$DATA/events/demo-tls.jsonl" <<JSON
+{"id":"l1","at":$((NOW - 120000)),"kind":"user","by":"person","text":"Renew the TLS certificate of the API host before it runs out."}
+{"id":"l2","at":$((NOW - 100000)),"kind":"tool","name":"Bash","summary":"Ran certbot"}
+{"id":"l3","at":$((NOW - 90000)),"kind":"done","summary":"Renewed the certificate for **api.example.com**, valid until March 2027. The old one is revoked. Staging still uses the old chain, and the monitoring check needs the new fingerprint before Friday.","links":[{"label":"SSL check","url":"https://www.ssllabs.com/ssltest/"}],"todos":[{"text":"Approve the DNS change in the registrar","done":false}],"nextSteps":[{"label":"Renew staging too","kind":"here","reply":"Renew the staging certificate too.","description":"Same steps for staging, about 5 minutes."},{"label":"Automate renewals","kind":"new","prompt":"Automate the certificate renewals.","description":"A separate task: a cron job plus an alert."},{"label":"Update the monitoring","kind":"here","reply":"Update the monitoring fingerprint."},{"label":"Check expiry in March","kind":"remind","at":"2027-03-01T09:00:00+01:00"}]}
+JSON
+cat > "$DATA/events/demo-suggest.jsonl" <<JSON
+{"id":"g1","at":$((NOW - 120000)),"kind":"user","by":"person","text":"Redesign the billing page, and also look at the invoice e-mails."}
+{"id":"g2","at":$((NOW - 90000)),"kind":"assistant","text":"The billing page is done. The invoice e-mails are a separate piece of work."}
+{"id":"g3","at":$((NOW - 80000)),"kind":"ask","question":"Split the invoice e-mails into their own task?","options":[{"label":"Split"},{"label":"Keep together"}],"links":[],"commands":[],"proposal":{"kind":"split"}}
+JSON
+cat > "$DATA/events/demo-now1.jsonl" <<JSON
+{"id":"w1","at":$((NOW - 60000)),"kind":"user","by":"person","text":"Migrate the staging database to the new cluster."}
+{"id":"w2","at":$((NOW - 30000)),"kind":"tool","name":"Bash","summary":"Copying tables"}
+JSON
+cat > "$DATA/events/demo-now2.jsonl" <<JSON
+{"id":"v1","at":$((NOW - 60000)),"kind":"user","by":"person","text":"Fix the redirect after the login."}
+JSON
+cat > "$DATA/events/demo-archived-todo.jsonl" <<JSON
+{"id":"a1","at":$((NOW - 120000)),"kind":"user","by":"person","text":"Get the invoice from the supplier."}
+{"id":"a2","at":$((NOW - 100000)),"kind":"done","summary":"Downloaded the invoice.","links":[],"todos":[{"text":"Forward the invoice to accounting","done":false}],"nextSteps":[]}
+JSON
+CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+TASKDESK_MODE=server TASKDESK_DATA="$DATA" TASKDESK_PORT=5290 TASKDESK_MOBILE_PORT=$PORT TASKDESK_MOBILE_HOST=$IP \
+  TASKDESK_ACCOUNT_USAGE=off TASKDESK_BROWSER_BIN="$CHROME" node "$ROOT/server/index.ts" > "$OUT/server.log" 2>&1 &
+for _ in $(seq 1 60); do grep -q "Chrome .* up\|did not start" "$OUT/server.log" 2>/dev/null && break; sleep 1; done
+cat "$OUT/server.log"
+TOKEN="$(cat "$DATA/mobile-token")"
+# SHOTS_DEVICE=<udid>: another simulator (e.g. the iPhone Duo, which needs the iOS 27.1 runtime).
+DEV="${SHOTS_DEVICE:-}"
+[ -n "$DEV" ] || DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
+xcrun simctl boot "$DEV" || true
+xcrun simctl bootstatus "$DEV" -b
+xcrun simctl ui "$DEV" appearance light || true
+APP="$ROOT/ios/build/Build/Products/Debug-iphonesimulator/Taskdesk.app"
+xcrun simctl install "$DEV" "$APP"
+PAIR="taskdesk://pair?host=$IP&port=$PORT&token=$TOKEN"
+shot() { # name, wait seconds, launch args…
+  local name="$1" wait="$2"; shift 2
+  xcrun simctl terminate "$DEV" dev.taskdesk.mobile 2>/dev/null || true
+  xcrun simctl launch "$DEV" dev.taskdesk.mobile -demoPair "$PAIR" "$@"
+  sleep "$wait"
+  xcrun simctl io "$DEV" screenshot ${SHOTS_DISPLAY:+--display="$SHOTS_DISPLAY" --mask=black} "$OUT/$name.png"
+}
+# SHOTS_ONLY=serve: set up the demo server and the app, write $OUT/shot.sh (shot <name> <wait> <args…>) and keep the
+# server running, so shots can be taken by hand between pose changes (the Duo's Closed/Open in the simulator's
+# Device Hub). SHOTS_DISPLAY picks the screen (the Duo: primary = outer, primary-1 = inner).
+if [ "${SHOTS_ONLY:-}" = serve ]; then
+  cat > "$OUT/shot.sh" <<SH
+#!/usr/bin/env bash
+name="\$1" wait="\$2"; shift 2
+xcrun simctl terminate "$DEV" dev.taskdesk.mobile 2>/dev/null || true
+xcrun simctl launch "$DEV" dev.taskdesk.mobile -demoPair "$PAIR" "\$@"
+sleep "\$wait"
+xcrun simctl io "$DEV" screenshot \${SHOTS_DISPLAY:+--display="\$SHOTS_DISPLAY" --mask=black} "$OUT/\$name.png"
+SH
+  chmod +x "$OUT/shot.sh"
+  echo "serving: $OUT/shot.sh"
+  wait
+fi
+# The same flow as the app, from node: ticket with a page, WebSocket, the state and frames it sends.
+node --input-type=module -e "
+import { WebSocket } from 'ws';
+const h = { authorization: 'Bearer $TOKEN', 'content-type': 'application/json' };
+const r = await fetch('http://$IP:$PORT/api/browser/ticket', { method: 'POST', headers: h, body: JSON.stringify({ profile: 'default', url: 'https://example.com/' }) });
+const { path } = await r.json();
+const ws = new WebSocket('ws://$IP:$PORT' + path, { headers: h });
+let n = 0;
+ws.on('message', (d) => { const m = JSON.parse(d); if (m.t === 'frame') n++; else console.log('node client:', m.t, m.url ?? '', m.text ?? '', (m.tabs ?? []).map((t) => t.url).join(' ')); });
+setTimeout(() => { console.log('node client frames', n); process.exit(0); }, 8000);
+" || true
+voice_shots() { # the voice reply (tap the mic to start, tap ■ to stop): idle mic, recording
+  shot 16-voice-idle 8 -demoOpen demo-remind-done
+  shot 20-voice-locked 8 -demoOpen demo-remind-done -demoVoice locked
+}
+voice_shots2() { # queued reply in the chat; the tap-to-record mic on the new task screen
+  shot 22-queued-send-now 8 -demoOpen demo-queued
+  shot 23-new-task-mic 8 -demoNew 1
+  shot 25-new-task-locked 8 -demoNew 1 -demoNewVoice locked
+}
+if [ "${SHOTS_ONLY:-}" = gestures ]; then
+  # The card's swipes with real touches (ios/TaskdeskUITests), recorded: $OUT/gestures.mp4. TASK picks the demo task.
+  xcrun simctl io "$DEV" recordVideo --codec h264 --force "$OUT/gestures.mp4" &
+  REC=$!
+  sleep 1
+  (cd "$ROOT/ios" && TEST_RUNNER_PAIR="$PAIR" TEST_RUNNER_TASK="${TASK:-demo-long}" xcodebuild test -project Taskdesk.xcodeproj \
+    -scheme Taskdesk -destination "id=$DEV" -only-testing:TaskdeskUITests 2>&1 | grep -E "Test Case|error:|TEST (SUCCEEDED|FAILED)") || true
+  kill -INT "$REC"; wait "$REC" 2>/dev/null || true
+  kill %1 2>/dev/null || true
+  exit 0
+fi
+if [ "${SHOTS_ONLY:-}" = voice ]; then voice_shots; voice_shots2; kill %1 2>/dev/null || true; exit 0; fi
+if [ "${SHOTS_ONLY:-}" = side ]; then
+  shot 26-side-chat 8 -demoOpen demo-side
+  kill %1 2>/dev/null || true
+  exit 0
+fi
+cards_shots() { # the cards (docs/cards.md): dock, Up next, the list's chips and Now line
+  shot 30-dock-question 10 -demoOpen demo-dock
+  shot 31-dock-option-note 10 -demoOpen demo-dock -demoDraft "but keep the backups in the US account"
+  shot 32-dock-answer-field 10 -demoOpen demo-name
+  shot 33-dock-done-todos 10 -demoOpen demo-tls
+  shot 34-dock-done-steps 10 -demoOpen demo-tls
+  shot 34b-topic-open 10 -demoOpen demo-tls -demoTopicOpen 1  # the whole topic after a tap on its one-line bar
+  shot 35-dock-suggests 10 -demoOpen demo-suggest
+  shot 38-up-next 8 -demoOpen demo-dock -demoUpNext 1
+  shot 39-list-needs-you 8
+  shot 40-list-working-now 8 -demoSection working
+  shot 41-list-todos 8 -demoSection todos
+  shot 48-list-workflows 8 -demoSection workflows  # a workflow whose agent works shows under Working (40), not here
+  shot 42-card-in-chat 10 -demoOpen demo-tls
+  shot 43-card-line 10 -demoOpen demo-long -demoScrollTop 1
+  shot 47-reply-four-lines 10 -demoOpen demo-tls -demoDraft "Renew staging too, but first check that the monitoring knows the new fingerprint. Then tell me which hosts still use the old chain, and whether the cron job for the renewals can run on the same box as the backups."
+}
+approval_shots() { # the approval popup (ApprovalPrompt.swift), one per kind, demo data from -demoApproval
+  shot 70-approval-login 8 -demoApproval login
+  shot 71-approval-card 8 -demoApproval card
+  shot 72-approval-mac 8 -demoApproval mac
+  shot 73-approval-sms 8 -demoApproval sms
+  shot 74-approval-connector 8 -demoApproval connector
+}
+if [ "${SHOTS_ONLY:-}" = approval ]; then
+  approval_shots
+  xcrun simctl ui "$DEV" appearance dark
+  shot 75-dark-approval-card 8 -demoApproval card
+  kill %1 2>/dev/null || true
+  exit 0
+fi
+if [ "${SHOTS_ONLY:-}" = limit ]; then
+  shot 44-limit-row 8 -demoOpen demo-limit
+  shot 45-login-row 8 -demoOpen demo-login
+  kill %1 2>/dev/null || true
+  exit 0
+fi
+dark_shots() { # the main screens in dark mode (contrast: nothing light on light)
+  xcrun simctl ui "$DEV" appearance dark
+  shot 60-dark-task-list 8
+  shot 61-dark-ask-card 10 -demoOpen demo-ask
+  shot 62-dark-done-card 10 -demoOpen demo-done -demoPick 0,2
+  shot 63-dark-answered 10 -demoOpen demo-answered
+  shot 65-dark-settings 8 -demoSettings 1
+  shot 66-dark-new-task 8 -demoNew 1
+  xcrun simctl ui "$DEV" appearance light
+}
+if [ "${SHOTS_ONLY:-}" = dark ]; then dark_shots; kill %1 2>/dev/null || true; exit 0; fi
+if [ "${SHOTS_ONLY:-}" = workingchip ]; then
+  shot 50-chips-needs-you 8
+  shot 51-chips-working 8 -demoSection working
+  shot 52-settings-working-chip 8 -demoSettings 1 -demoBehavior 1
+  kill %1 2>/dev/null || true; exit 0
+fi
+if [ "${SHOTS_ONLY:-}" = cards ]; then cards_shots; kill %1 2>/dev/null || true; exit 0; fi
+if [ "${SHOTS_ONLY:-}" = remind ]; then
+  shot 13-remind-done 10 -demoOpen demo-remind-done
+  shot 14-remind-ask 10 -demoOpen demo-remind-ask
+  kill %1 2>/dev/null || true
+  exit 0
+fi
+shot 1-ask-card 10 -demoOpen demo-ask
+shot 70-approval-card 10 -demoOpen demo-approval
+shot 48-answered-cards 10 -demoOpen demo-answered
+shot 49-reply-archive 10 -demoOpen demo-reply
+shot 2-live-view 16 -demoBrowser https://example.com/
+shot 4-task-list 8
+voice_shots
+voice_shots2
+shot 4b-settings 8 -demoSettings 1
+shot 4c-settings-behavior 8 -demoSettings 1 -demoBehavior 1 -linksInApp 1
+shot 4d-in-app-link 14 -demoOpen demo-done -demoInAppLink https://example.com/
+# Several at once (a `multi` card, and the done card's steps): boxes ticked (the first and the third), then the app
+# sends them together itself and the server must have got one combined reply and the indices of both next steps.
+shot 5-multi-ask 10 -demoOpen demo-multi -demoPick 0,2
+shot 6-multi-done 10 -demoOpen demo-done -demoPick 0,2
+shot 7-multi-ask-sent 12 -demoOpen demo-multi -demoPick 0,2 -demoSendPicks 1
+shot 8-multi-done-sent 12 -demoOpen demo-done -demoPick 0,2 -demoSendPicks 1
+ev() { curl -sf -H "authorization: Bearer $TOKEN" "http://$IP:$PORT/api/tasks/$1/events"; }
+ev demo-multi | node -e '
+const ev = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const want = "I pick several of the options:\n- Post it on the blog\n- Post the short version on social";
+if (!ev.some((e) => e.kind === "user" && e.text === want)) { console.error("multi ask: no combined reply", JSON.stringify(ev.filter((e) => e.kind === "user"))); process.exit(1); }
+if (!ev.find((e) => e.id === "m2")?.answered) { console.error("multi ask: card not answered"); process.exit(1); }
+console.log("multi ask: one combined reply, card answered");'
+ev demo-done | node -e '
+const ev = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const d = ev.find((e) => e.id === "d4");
+if (JSON.stringify(d?.chosenMany) !== "[0,2]") { console.error("multi done: chosenMany", JSON.stringify(d)); process.exit(1); }
+if (!ev.some((e) => e.kind === "user" && /Tidy the test data[\s\S]*Run the checks again/.test(e.text ?? ""))) { console.error("multi done: no numbered message"); process.exit(1); }
+console.log("multi done: chosenMany [0,2], one numbered message");'
+shot 9-multi-done-after 8 -demoOpen demo-done
+# An open question: the reply box is its field (its placeholder), then typed and sent as the reply to that card.
+shot 10-text-ask 10 -demoOpen demo-text
+shot 11-text-ask-typed 10 -demoOpen demo-text -demoDraft "Acme Support"
+shot 13-remind-done 10 -demoOpen demo-remind-done
+shot 14-remind-ask 10 -demoOpen demo-remind-ask
+shot 16-done-behind 10 -demoOpen demo-done-behind
+shot 18-done-behind-todo 10 -demoOpen demo-done-todo
+shot 26-side-chat 8 -demoOpen demo-side
+cards_shots
+approval_shots
+dark_shots
+shot 12-text-ask-sent 12 -demoOpen demo-text -demoDraft "Acme Support" -demoSend 1
+ev demo-text | node -e '
+const ev = JSON.parse(require("fs").readFileSync(0, "utf8"));
+if (!ev.some((e) => e.kind === "user" && e.text === "Acme Support")) { console.error("text ask: no reply", JSON.stringify(ev.filter((e) => e.kind === "user"))); process.exit(1); }
+if (!ev.find((e) => e.id === "t3")?.answered) { console.error("text ask: card not answered"); process.exit(1); }
+console.log("text ask: reply sent, card answered");'
+cat "$OUT/server.log"

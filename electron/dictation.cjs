@@ -1,0 +1,518 @@
+// Dictation like Wispr Flow: hold fn and speak, release and the text is typed where the cursor is.
+// A short tap on fn starts hands-free mode; the next fn press ends it. Esc cancels.
+// fn comes from a small Swift helper (taskdesk-fn); speech is turned into text by the Taskdesk service
+// (whisper.cpp on this Mac). In Taskdesk the live text streams straight into the text box at the cursor; for other
+// apps a small overlay at the bottom of the screen shows it, and the text is pasted at the end.
+const { BrowserWindow, clipboard, ipcMain, screen, shell, systemPreferences } = require('electron');
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const RATE = 16000;
+const TAP_MS = 300; // shorter fn press = tap = hands-free
+const PARTIAL_MS = 650; // how often the live text updates
+const PARTIAL_WINDOW_S = 25; // live text uses at most the last 25 s; the final pass uses everything
+const SHOW_AFTER_MS = 200;
+const END_WAIT_MS = 250; // after release: wait at most this long for the last audio chunk // the bar shows after this; a shortcut (⌥ + L, fn + ←) cancels before it appears
+const CONFIG = path.join(os.homedir(), '.taskdesk', 'dictation.json');
+
+// Keys that can start dictation. fn works on keyboards that report it (on by default, off in View › Dictation);
+// the extra key is for keyboards whose fn never reaches macOS (Logitech MX Keys and most other non-Apple keyboards).
+// `key: 'fn'` means no extra key.
+const KEYS = [
+  { spec: 'fn', label: 'None' },
+  { spec: 'key:61', label: 'Right Option (⌥)' },
+  { spec: 'key:54', label: 'Right Command (⌘)' },
+  { spec: 'key:62', label: 'Right Control (⌃)' },
+];
+function keyLabel(spec) {
+  const k = KEYS.find((x) => x.spec === spec);
+  if (k) return k.label;
+  const f = { 105: 'F13', 107: 'F14', 113: 'F15', 106: 'F16', 64: 'F17', 79: 'F18', 80: 'F19', 90: 'F20' }[spec.split(':')[1]];
+  if (spec.startsWith('key:') && f) return f;
+  if (spec === 'hidpp:259') return 'Dictation key 🎤 (Logitech)';
+  return spec.startsWith('hid:') ? `Special key (${spec.slice(4)})` : spec;
+}
+function loadConfig() {
+  try {
+    return { key: 'fn', fn: true, cleanup: true, ...JSON.parse(fs.readFileSync(CONFIG, 'utf8')) };
+  } catch {
+    return { key: 'fn', fn: true, cleanup: true };
+  }
+}
+
+function wav(samples) {
+  const buf = Buffer.alloc(44 + samples.length * 2);
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(36 + samples.length * 2, 4);
+  buf.write('WAVEfmt ', 8);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(RATE, 24);
+  buf.writeUInt32LE(RATE * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(samples.length * 2, 40);
+  Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength).copy(buf, 44);
+  return buf;
+}
+
+// `deliver` and `askMic` are for tests only.
+function setup({ serviceUrl, getMainWindow, helperPath, log = () => {}, deliver, askMic = true, onChange = () => {} }) {
+  let config = loadConfig();
+  function saveConfig(patch) {
+    config = { ...config, ...patch };
+    try {
+      fs.writeFileSync(CONFIG, JSON.stringify(config, null, 2));
+    } catch (err) {
+      log('config not saved', err.message);
+    }
+    sendKeys();
+    onChange();
+  }
+  function sendKeys() {
+    const keys = [config.fn ? 'fn' : '', config.key === 'fn' ? '' : config.key].filter(Boolean);
+    helper?.stdin.write(`keys ${keys.join(',')}\n`);
+  }
+  let helper = null;
+  let overlay = null;
+  // The dictation key: held now, and when it last went down and up (start can wait for the microphone prompt).
+  const key = { held: false, downAt: 0, upAt: 0 };
+  let starting = false;
+  let helperState = 'starting'; // starting | ready | noperm | missing
+  // One dictation at a time.
+  let rec = null; // { mode, downAt, chunks, samples, peak, target, busy, sentSamples, timer, text, ended }
+
+  function send(ch, ...args) {
+    if (overlay && !overlay.isDestroyed()) overlay.webContents.send(ch, ...args);
+  }
+
+  function place() {
+    const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    const w = 620;
+    const h = 96;
+    overlay.setBounds({ x: Math.round(d.workArea.x + (d.workArea.width - w) / 2), y: d.workArea.y + d.workArea.height - h - 24, width: w, height: h });
+  }
+
+  function makeOverlay() {
+    overlay = new BrowserWindow({
+      width: 620,
+      height: 96,
+      show: false,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      movable: false,
+      focusable: false,
+      hasShadow: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false, preload: path.join(__dirname, 'overlay-preload.cjs') },
+    });
+    overlay.setAlwaysOnTop(true, 'screen-saver');
+    overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    overlay.setIgnoreMouseEvents(true);
+    overlay.loadFile(path.join(__dirname, 'overlay.html'));
+    overlay.webContents.on('console-message', (e) => log('overlay:', e.message ?? e));
+    overlay.on('closed', () => {
+      overlay = null;
+    });
+  }
+
+  async function post(samples) {
+    const res = await fetch(`${serviceUrl}/api/dictate?lang=auto`, {
+      method: 'POST',
+      headers: { 'x-taskdesk': '1', 'content-type': 'audio/wav' },
+      body: wav(samples),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+    return body.text || '';
+  }
+
+  function all(r, fromSample = 0) {
+    const out = new Int16Array(r.samples - fromSample);
+    let at = 0;
+    let skip = fromSample;
+    for (const c of r.chunks) {
+      if (skip >= c.length) {
+        skip -= c.length;
+        continue;
+      }
+      const part = skip ? c.subarray(skip) : c;
+      skip = 0;
+      out.set(part, at);
+      at += part.length;
+    }
+    return out;
+  }
+
+  async function partial(r) {
+    if (r.busy || r.ended || r.samples < RATE * 0.4 || r.samples === r.sentSamples) return;
+    r.busy = true;
+    r.sentSamples = r.samples;
+    const from = Math.max(0, r.samples - PARTIAL_WINDOW_S * RATE);
+    const upTo = r.samples;
+    try {
+      const text = await post(all(r, from));
+      // A partial of the whole recording can stand in for the final pass (see deliverText).
+      r.done = { upTo, text, cut: from > 0 };
+      if (!r.ended && text) {
+        r.text = text;
+        send('dict:text', { text, cut: from > 0 });
+        if (r.target === 'taskdesk' && !from) pageLive('text', text);
+      }
+    } catch (err) {
+      if (!r.ended) send('dict:state', { state: 'error', message: String(err.message || err) });
+    } finally {
+      r.busy = false;
+    }
+  }
+
+  async function start(mode, forceTarget) {
+    if (rec || starting) return;
+    if (!overlay) makeOverlay();
+    if (askMic && systemPreferences.getMediaAccessStatus('microphone') !== 'granted') {
+      starting = true;
+      const ok = await systemPreferences.askForMediaAccess('microphone').finally(() => (starting = false));
+      if (!ok) return void log('dictation: no microphone access');
+    }
+    const main = getMainWindow();
+    // Where the text goes: the Taskdesk page when it has focus, else the app in front (paste).
+    const target = forceTarget || (main && !main.isDestroyed() && main.isFocused() ? 'taskdesk' : 'front');
+    rec = { mode, downAt: mode === 'hold' && key.held ? key.downAt : Date.now(), chunks: [], peaks: [], samples: 0, peak: 0, target, busy: false, sentSamples: 0, text: '', ended: false };
+    rec.timer = setInterval(() => rec && partial(rec), PARTIAL_MS);
+    place();
+    send('dict:start', { mode });
+    const r = rec;
+    // In Taskdesk the text box itself shows the live text; the bar is for other apps.
+    if (target === 'taskdesk')
+      pageLive('start').then((res) => {
+        log('page start', res);
+        // Where the box comes a moment later, ask again.
+        if (res === 'opening') setTimeout(() => readPage().then((s) => log('page attach', s)), 600);
+      });
+    else
+      setTimeout(() => {
+        if (rec === r) overlay?.showInactive();
+      }, SHOW_AFTER_MS);
+    pageState('rec');
+    log('dictation start', mode, target, `focused=${main ? main.isFocused() : 'none'}`, `visible=${main ? main.isVisible() : 'none'}`);
+    // The key went up while this started (the microphone prompt): a tap listens on, a hold ends now.
+    if (mode === 'hold' && !key.held && key.upAt >= key.downAt) {
+      if (key.upAt - key.downAt < TAP_MS) {
+        r.mode = 'free';
+        send('dict:start', { mode: 'free' });
+      } else void stop();
+    }
+  }
+
+  // Tell the Taskdesk page the state, so its mic button shows it: rec | busy | idle.
+  function pageState(state) {
+    const main = getMainWindow();
+    if (!main || main.isDestroyed()) return;
+    main.webContents
+      .executeJavaScript(`window.dispatchEvent(new CustomEvent('taskdesk:dictation-state',{detail:${JSON.stringify(state)}}))`)
+      .catch(() => {});
+  }
+
+  // Live text in the Taskdesk text box: start | text | polish | final | cancel.
+  // Returns what the page did (window.__dictation), or null when the page could not be reached.
+  function pageLive(phase, text = '') {
+    const main = getMainWindow();
+    if (!main || main.isDestroyed()) return Promise.resolve(null);
+    return main.webContents
+      .executeJavaScript(
+        `window.__dictation=null;window.dispatchEvent(new CustomEvent('taskdesk:dictation-live',{detail:${JSON.stringify({ phase, text })}}));window.__dictation`,
+      )
+      .catch(() => null);
+  }
+
+  function readPage() {
+    const main = getMainWindow();
+    if (!main || main.isDestroyed()) return Promise.resolve(null);
+    return main.webContents
+      .executeJavaScript(`JSON.stringify({res:window.__dictation,focus:document.hasFocus(),active:document.activeElement&&document.activeElement.tagName})`)
+      .catch((e) => String(e));
+  }
+
+  // Loudest level in the audio after sample `from` (the part a partial did not hear).
+  function tailPeak(r, from) {
+    let at = 0;
+    let peak = 0;
+    r.chunks.forEach((c, i) => {
+      if (at + c.length > from) peak = Math.max(peak, r.peaks[i] ?? 1);
+      at += c.length;
+    });
+    return peak;
+  }
+
+  function finish(r) {
+    clearInterval(r.timer);
+    r.ended = true;
+    if (rec === r) rec = null;
+  }
+
+  function cancel() {
+    if (!rec) return;
+    const r = rec;
+    finish(r);
+    pageState('idle');
+    if (r.target === 'taskdesk') pageLive('cancel');
+    send('dict:stop');
+    // Cancelled before the bar showed (a shortcut like ⌥ + L): nothing to say.
+    if (Date.now() - r.downAt < SHOW_AFTER_MS) return void overlay?.hide();
+    send('dict:state', { state: 'cancelled' });
+    setTimeout(() => overlay?.hide(), 500);
+  }
+
+  async function stop() {
+    if (!rec) return;
+    pageState('busy');
+    try {
+      await deliverText(rec);
+    } finally {
+      pageState('idle');
+    }
+  }
+
+  async function deliverText(r) {
+    clearInterval(r.timer);
+    send('dict:stop');
+    send('dict:state', { state: 'finishing' });
+    // The overlay sends its last audio, then 'dict:ended'.
+    const t0 = Date.now();
+    await new Promise((resolve) => {
+      r.onEnded = resolve;
+      setTimeout(resolve, END_WAIT_MS);
+    });
+    while (r.busy) await new Promise((res) => setTimeout(res, 15));
+    finish(r);
+    const inTaskdesk = r.target === 'taskdesk' && !deliver;
+    let text = '';
+    let reused = false;
+    // Nothing above a whisper: no request, so a stray fn tap types nothing.
+    if (r.samples > RATE * 0.25 && r.peak > 0.015) {
+      // The last partial heard everything but a quiet tail (the pause before release): use it, no second pass.
+      const d = r.done;
+      if (d && !d.cut && d.text && tailPeak(r, d.upTo) < Math.max(0.02, r.peak * 0.12)) {
+        text = d.text;
+        reused = true;
+      } else {
+        try {
+          text = await post(all(r));
+        } catch (err) {
+          log('dictation error', String(err.message || err));
+          if (inTaskdesk) pageLive('cancel');
+          send('dict:state', { state: 'error', message: String(err.message || err) });
+          overlay?.showInactive();
+          setTimeout(() => overlay?.hide(), 2500);
+          return;
+        }
+      }
+    }
+    const tText = Date.now();
+    log('dictation heard', `audio ${(r.samples / RATE).toFixed(1)} s`, `peak ${r.peak.toFixed(3)}`, text ? `${text.length} chars` : 'nothing');
+    if (!text) {
+      if (inTaskdesk) pageLive('cancel');
+      send('dict:state', { state: 'empty' });
+      setTimeout(() => overlay?.hide(), 700);
+      return;
+    }
+    if (config.cleanup) {
+      send('dict:text', { text });
+      send('dict:state', { state: 'polishing' });
+      if (inTaskdesk) pageLive('polish', text);
+      text = await polish(text);
+    }
+    send('dict:text', { text, final: true });
+    (deliver || insert)(text, r.target);
+    log(`dictation timing: text ${tText - t0} ms${reused ? ' (partial reused)' : ''}, total ${Date.now() - t0} ms, audio ${(r.samples / RATE).toFixed(1)} s`);
+    send('dict:state', { state: 'done' });
+    setTimeout(() => {
+      if (!rec) overlay?.hide();
+    }, 900);
+    log('dictation done', r.target, text.length);
+  }
+
+  // AI clean-up on this Mac (filler words, self-corrections, punctuation). The raw text wins when it fails.
+  async function polish(text) {
+    try {
+      const res = await fetch(`${serviceUrl}/api/dictate/cleanup`, {
+        method: 'POST',
+        headers: { 'x-taskdesk': '1', 'content-type': 'application/json' },
+        body: JSON.stringify({ text }),
+        signal: AbortSignal.timeout(6000),
+      });
+      const body = await res.json().catch(() => ({}));
+      return (res.ok && body.text) || text;
+    } catch {
+      return text;
+    }
+  }
+
+  // "Set key…": the next special key the person presses becomes the dictation key.
+  function learn() {
+    if (!helper) return;
+    if (!overlay) makeOverlay();
+    place();
+    overlay.showInactive();
+    send('dict:state', { state: 'learn' });
+    helper.stdin.write('learn\n');
+  }
+  function learned(spec) {
+    if (spec) {
+      saveConfig(spec === 'fn' ? { fn: true } : { key: spec });
+      send('dict:state', { state: 'learned', message: spec === 'fn' ? 'fn / 🌐' : keyLabel(spec) });
+    } else send('dict:state', { state: 'learn-failed' });
+    setTimeout(() => {
+      if (!rec) overlay?.hide();
+    }, spec ? 1800 : 4000);
+  }
+
+  function insert(text, target) {
+    const main = getMainWindow();
+    if (target === 'taskdesk' && main && !main.isDestroyed()) {
+      pageLive('final', text).then((res) => {
+        log('page final', res);
+        // No box took the text (no task open, box gone): keep it on the clipboard so nothing is lost.
+        if (res !== 'inserted' && res !== 'edited') {
+          clipboard.writeText(text);
+          send('dict:state', { state: 'copied' });
+          overlay?.showInactive();
+          setTimeout(() => !rec && overlay?.hide(), 2200);
+        }
+      });
+      return;
+    }
+    // Another app: put the text on the clipboard, press ⌘V, then give the old clipboard back.
+    const saved = { text: clipboard.readText(), html: clipboard.readHTML(), image: clipboard.readImage(), rtf: clipboard.readRTF() };
+    clipboard.writeText(text);
+    helper?.stdin.write('paste\n');
+    setTimeout(() => {
+      const data = {};
+      if (saved.text) data.text = saved.text;
+      if (saved.html) data.html = saved.html;
+      if (saved.rtf) data.rtf = saved.rtf;
+      if (!saved.image.isEmpty()) data.image = saved.image;
+      if (Object.keys(data).length) clipboard.write(data);
+      else clipboard.clear();
+    }, 600);
+  }
+
+  // Audio from the overlay: 16 kHz mono Int16 chunks with their peak level.
+  ipcMain.on('dict:audio', (e, { pcm, peak }) => {
+    if (!overlay || e.sender !== overlay.webContents || !rec) return;
+    const chunk = new Int16Array(pcm);
+    rec.chunks.push(chunk);
+    rec.peaks.push(peak);
+    rec.samples += chunk.length;
+    rec.peak = Math.max(rec.peak, peak);
+  });
+  ipcMain.on('dict:ended', (e) => {
+    if (overlay && e.sender === overlay.webContents) {
+      for (const r of [rec]) r?.onEnded?.();
+    }
+  });
+  ipcMain.on('dict:mic-error', (e, message) => {
+    if (overlay && e.sender === overlay.webContents) {
+      log('mic error', message);
+      cancel();
+    }
+  });
+
+  function onKey(word) {
+    if (word === 'down') Object.assign(key, { held: true, downAt: Date.now() });
+    else if (word === 'up') Object.assign(key, { held: false, upAt: Date.now() });
+    if (word === 'down' || word === 'up' || word === 'other' || word.startsWith('perm ') || word.startsWith('hidpp ')) log('key', word);
+    if (word === 'down') {
+      if (rec && rec.mode === 'free') return void stop();
+      if (!rec) void start('hold');
+    } else if (word === 'up') {
+      if (!rec || rec.mode !== 'hold') return;
+      if (Date.now() - rec.downAt < TAP_MS) {
+        rec.mode = 'free'; // a tap: keep listening until the next fn press
+        send('dict:start', { mode: 'free' });
+      } else void stop();
+    } else if (word === 'other') {
+      // fn was a modifier (fn + arrow, fn + F-key): not dictation.
+      if (rec && rec.mode === 'hold') cancel();
+    } else if (word === 'esc') {
+      if (rec) cancel();
+    } else if (word.startsWith('learned ')) {
+      learned(word.slice(8));
+    } else if (word === 'learn-timeout') {
+      learned(null);
+    } else if (word === 'ready' || word === 'noperm') {
+      helperState = word;
+      log('fn helper', word);
+      onChange();
+    } else if (word === 'noaccess') {
+      log('fn helper: no Accessibility permission, cannot paste');
+    }
+  }
+
+  function startHelper() {
+    if (!fs.existsSync(helperPath)) {
+      helperState = 'missing';
+      log('fn helper missing', helperPath);
+      return;
+    }
+    helper = spawn(helperPath, [], { stdio: ['pipe', 'pipe', 'ignore'] });
+    sendKeys();
+    let buf = '';
+    helper.stdout.on('data', (d) => {
+      buf += d;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        onKey(buf.slice(0, i).trim());
+        buf = buf.slice(i + 1);
+      }
+    });
+    helper.on('exit', () => {
+      helper = null;
+      setTimeout(startHelper, 3000);
+    });
+  }
+
+  startHelper();
+  makeOverlay();
+  return {
+    status: () => ({ helper: helperState }),
+    toggle: (target) => (rec ? stop() : start('free', target)),
+    /** Menu items for View › Dictation. */
+    menu: () => [
+      ...(helperState === 'noperm'
+        ? [
+            {
+              label: '⚠︎ fn key off: allow Taskdesk in Input Monitoring…',
+              click: () => shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent'),
+            },
+            { type: 'separator' },
+          ]
+        : []),
+      { label: 'Start / Stop Dictation', accelerator: 'Ctrl+Alt+D', click: () => (rec ? stop() : start('free')) },
+      { type: 'separator' },
+      { label: 'Hold fn / 🌐 to Dictate', type: 'checkbox', checked: !!config.fn, click: (item) => saveConfig({ fn: item.checked }) },
+      { type: 'separator' },
+      { label: 'Extra Dictation Key', enabled: false },
+      ...KEYS.map((k) => ({
+        label: k.label,
+        type: 'radio',
+        checked: config.key === k.spec,
+        click: () => saveConfig({ key: k.spec }),
+      })),
+      ...(KEYS.some((k) => k.spec === config.key) ? [] : [{ label: keyLabel(config.key), type: 'radio', checked: true }]),
+      { label: 'Set Key… (press it)', click: learn },
+      { type: 'separator' },
+      { label: 'AI Clean-up', type: 'checkbox', checked: !!config.cleanup, click: (item) => saveConfig({ cleanup: item.checked }) },
+    ],
+    quit: () => helper?.kill(),
+    capture: () => overlay?.webContents.capturePage(), // tests and screenshots
+  };
+}
+
+module.exports = { setup };

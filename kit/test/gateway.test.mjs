@@ -1,0 +1,540 @@
+// The connector gateway (lib/gateway.mjs) and server mode on the Mac (use-server / use-local, lib/export.mjs).
+// Real HTTP on 127.0.0.1, a fake stdio MCP server, a fake OAuth service; HOME / CLAUDE_KIT_HOME are temp folders.
+// Run: node --test test/*.test.mjs
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'claude-kit')
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckgw-')))
+process.env.HOME = root
+process.env.CLAUDE_KIT_HOME = path.join(root, '.config', 'claude-kit')
+process.env.CLAUDE_KIT_SECRETS = 'file'
+const gw = await import('../lib/gateway.mjs')
+
+const TOKEN = 'gw-test-token-0123456789'
+const BOB = 'bob-token-abcdefghijklmn'
+const listening = s => new Promise(r => (s.listening ? r() : s.once('listening', r)))
+/** alice's own folder (one Linux user per person) with these connectors and keys. */
+function own(connectors, keys = {}) {
+  const dir = fs.mkdtempSync(path.join(root, 'own-'))
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors }))
+  fs.writeFileSync(path.join(dir, 'secrets.json'), JSON.stringify({ 'claude-kit': { CLAUDE_KIT_GATEWAY_TOKEN: TOKEN, ...keys } }))
+  return dir
+}
+async function start(connectors, extra = {}, keys = {}) {
+  const dir = own(connectors, keys)
+  const g = gw.serve({ hosts: ['127.0.0.1'], port: 0, single: { name: 'alice', dir }, log: () => {}, ...extra })
+  await listening(g.servers[0])
+  const base = `http://127.0.0.1:${g.servers[0].address().port}`
+  return { g, base, u: `${base}/u/alice`, store: gw.storeAt(dir, 'alice') }
+}
+const post = (url, body, token = TOKEN, headers = {}) =>
+  fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers }, body: JSON.stringify(body) })
+
+// A stdio MCP server: answers initialize, tools/list, tools/call (echo); asks its client for roots once; counts starts.
+const STARTS = path.join(root, 'starts.log')
+const fakeServer = path.join(root, 'fake-mcp.mjs')
+fs.writeFileSync(
+  fakeServer,
+  `import fs from 'node:fs'
+import readline from 'node:readline'
+fs.appendFileSync(${JSON.stringify(STARTS)}, 'start\\n')
+const out = m => process.stdout.write(JSON.stringify(m) + '\\n')
+let roots = null
+const waiting = []
+readline.createInterface({ input: process.stdin }).on('line', l => {
+  const m = JSON.parse(l)
+  if (m.method === 'initialize') return out({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'fake', version: '1' } } })
+  if (m.method === 'notifications/initialized') return out({ jsonrpc: '2.0', id: 'ask1', method: 'roots/list' })
+  if (m.id === 'ask1') return (roots = m.result), waiting.splice(0).forEach(f => f())
+  if (m.method === 'tools/list') return out({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'echo', inputSchema: { type: 'object' } }] } })
+  // Answers once its roots question is answered (the gateway may still be on its way with it).
+  const call = () => out({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify({ args: m.params.arguments, roots }) }] } })
+  if (m.method === 'tools/call') return roots ? call() : waiting.push(call)
+  if (m.id !== undefined) out({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'nope' } })
+})
+`,
+)
+
+test('only loopback and Tailscale (100.64/10) addresses are listened on', () => {
+  const ifaces = {
+    lo: [{ family: 'IPv4', address: '127.0.0.1' }],
+    eno1: [{ family: 'IPv4', address: '203.0.113.10' }, { family: 'IPv6', address: '2001:db8::1' }],
+    tailscale0: [{ family: 'IPv4', address: '100.64.0.34' }],
+    docker0: [{ family: 'IPv4', address: '172.20.0.1' }],
+    odd: [{ family: 'IPv4', address: '100.128.0.1' }, { family: 'IPv4', address: '100.63.0.1' }], // private-scan: allow range boundaries
+  }
+  assert.deepEqual(gw.tailnetAddresses(ifaces), ['100.64.0.34'])
+})
+
+test('the bearer key is required; health says nothing else', async () => {
+  const { g, base, u } = await start({ a: { type: 'stdio' } })
+  try {
+    assert.equal((await fetch(`${base}/health`)).status, 200)
+    assert.equal((await post(`${u}/mcp/a`, {}, null)).status, 403)
+    assert.equal((await post(`${u}/mcp/a`, {}, 'wrong')).status, 403)
+    assert.equal((await post(`${u}/mcp/a`, {}, `${TOKEN}x`)).status, 403)
+    // Same length in characters, longer in bytes: a plain 403, not a 500 that tells the person exists.
+    assert.equal((await post(`${u}/mcp/a`, {}, `${TOKEN.slice(0, -1)}é`)).status, 403)
+    assert.equal(gw.sameKey(`Bearer ${TOKEN}`, TOKEN), true)
+    assert.equal(gw.sameKey(`Bearer ${TOKEN}`, null), false)
+    assert.equal(gw.sameKey(undefined, TOKEN), false)
+    assert.equal((await post(`${base}/mcp/a`, {})).status, 403, 'no path without a person')
+    assert.deepEqual(await (await fetch(`${u}/connectors`, { headers: { authorization: `Bearer ${TOKEN}` } })).json(), { connectors: ['a'] })
+    assert.equal((await post(`${u}/mcp/nope`, {})).status, 404)
+  } finally {
+    await g.close()
+  }
+})
+
+test("only the person's own key opens their connectors", async () => {
+  const { g, base } = await start({ a: { type: 'stdio' } })
+  try {
+    const list = (p, t) => fetch(`${base}/u/${p}/connectors`, { headers: { authorization: `Bearer ${t}` } })
+    assert.equal((await list('alice', BOB)).status, 403, "another key does not open alice's")
+    assert.equal((await post(`${base}/u/alice/mcp/a`, {}, BOB)).status, 403)
+    assert.equal((await list('nobody', TOKEN)).status, 403, 'an unknown person looks like a wrong key')
+    assert.equal((await list('..', TOKEN)).status, 403)
+  } finally {
+    await g.close()
+  }
+})
+
+test('a local connector: one shared process; every client gets its own initialize and ids', async () => {
+  fs.rmSync(STARTS, { force: true })
+  const { g, u } = await start({ loc: { type: 'stdio', command: 'x' } }, { runCommand: () => [process.execPath, fakeServer] })
+  try {
+    const url = `${u}/mcp/loc`
+    for (const id of [1, 'b']) {
+      const r = await post(url, { jsonrpc: '2.0', id, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'c', version: '1' } } })
+      const j = await r.json()
+      assert.equal(j.id, id)
+      assert.equal(j.result.serverInfo.name, 'fake')
+      assert.equal((await post(url, { jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202)
+    }
+    const [x, y] = await Promise.all([
+      post(url, { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'echo', arguments: { n: 1 } } }).then(r => r.json()),
+      post(url, { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'echo', arguments: { n: 2 } } }).then(r => r.json()),
+    ])
+    assert.deepEqual([x.id, y.id], [7, 7])
+    assert.deepEqual(JSON.parse(x.result.content[0].text), { args: { n: 1 }, roots: { roots: [] } })
+    assert.deepEqual(JSON.parse(y.result.content[0].text).args, { n: 2 })
+    const batch = await (await post(url, [{ jsonrpc: '2.0', id: 'l', method: 'tools/list' }, { jsonrpc: '2.0', method: 'notifications/x' }])).json()
+    assert.equal(batch.length, 1)
+    assert.equal(batch[0].result.tools[0].name, 'echo')
+    assert.equal((await fetch(url, { headers: { authorization: `Bearer ${TOKEN}` } })).status, 405, 'no server stream for local connectors')
+    assert.equal(fs.readFileSync(STARTS, 'utf8').trim().split('\n').length, 1, 'one process for all clients')
+  } finally {
+    await g.close()
+  }
+})
+
+/** A service with OAuth (RFC 9728 + 8414 metadata) whose refresh tokens rotate. */
+async function service() {
+  const s = { valid: 'at-1', refresh: 'rt-1', refreshes: 0, seen: [] }
+  const srv = http.createServer((req, res) => {
+    const json = (st, b, h = {}) => res.writeHead(st, { 'content-type': 'application/json', ...h }).end(JSON.stringify(b))
+    const origin = `http://127.0.0.1:${srv.address().port}`
+    if (req.url === '/.well-known/oauth-protected-resource/mcp') return json(200, { resource: `${origin}/mcp`, authorization_servers: [`${origin}/auth`] })
+    if (req.url === '/.well-known/oauth-authorization-server/auth') return json(200, { issuer: `${origin}/auth`, token_endpoint: `${origin}/auth/token` })
+    let body = ''
+    req.on('data', d => (body += d))
+    req.on('end', () => {
+      if (req.url === '/auth/token') {
+        const p = new URLSearchParams(body)
+        if (p.get('grant_type') !== 'refresh_token' || p.get('refresh_token') !== s.refresh || p.get('client_id') !== 'cid') return json(400, { error: 'invalid_grant' })
+        s.refreshes++
+        s.valid = `at-${s.refreshes + 1}`
+        s.refresh = `rt-${s.refreshes + 1}`
+        return json(200, { access_token: s.valid, refresh_token: s.refresh, expires_in: 3600 })
+      }
+      if (req.url === '/mcp') {
+        s.seen.push(req.headers.authorization ?? '')
+        if (req.headers.authorization !== `Bearer ${s.valid}`) return json(401, { error: 'invalid_token' })
+        const m = JSON.parse(body)
+        return json(200, { jsonrpc: '2.0', id: m.id, result: { ok: true } }, { 'mcp-session-id': 'sess-1' })
+      }
+      json(404, {})
+    })
+  })
+  srv.listen(0, '127.0.0.1')
+  await listening(srv)
+  s.url = `http://127.0.0.1:${srv.address().port}/mcp`
+  s.close = () => new Promise(r => srv.close(r))
+  return s
+}
+
+test("an OAuth connector: the server's login, renewed only by the gateway (rotating refresh token saved)", async () => {
+  const s = await service()
+  const { g, u: base, store } = await start({ oa: { type: 'http', url: s.url } })
+  store.saveLogin('oa', { serverUrl: s.url, clientId: 'cid', accessToken: 'at-old', refreshToken: 'rt-1', expiresAt: Date.now() + 3600e3 })
+  try {
+    const r = await post(`${base}/mcp/oa`, { jsonrpc: '2.0', id: 1, method: 'tools/list' }, TOKEN, { 'mcp-session-id': 'sess-1' })
+    assert.equal(r.status, 200)
+    assert.equal(r.headers.get('mcp-session-id'), 'sess-1')
+    assert.deepEqual((await r.json()).result, { ok: true })
+    assert.deepEqual(s.seen, ['Bearer at-old', 'Bearer at-2'], 'refused once, renewed, then accepted')
+    assert.doesNotMatch(s.seen.join(), new RegExp(TOKEN), 'the gateway key never reaches the service')
+    const saved = store.logins().oa
+    assert.equal(fs.statSync(path.join(store.dir, 'gateway-logins.json')).mode & 0o777, 0o600)
+    assert.equal(saved.accessToken, 'at-2')
+    assert.equal(saved.refreshToken, 'rt-2', 'the rotated refresh token is kept')
+    assert.equal((await post(`${base}/mcp/oa`, { jsonrpc: '2.0', id: 2, method: 'ping' })).status, 200)
+    assert.equal(s.refreshes, 1, 'no second renewal while the token is valid')
+    // Login gone bad at the service: the client gets a 502 with the fix, never a 401 (that would start an OAuth login against the gateway).
+    s.refresh = 'revoked'
+    s.valid = 'other'
+    const bad = await post(`${base}/mcp/oa`, { jsonrpc: '2.0', id: 3, method: 'ping' })
+    assert.equal(bad.status, 502)
+    assert.match((await bad.json()).error.message, /claude-kit gateway login oa --person alice/)
+  } finally {
+    await g.close()
+    await s.close()
+  }
+})
+
+test('a connector with a key: headers filled in on the server', async () => {
+  const seen = []
+  const up = http.createServer((req, res) => {
+    seen.push(req.headers.authorization)
+    req.resume().on('end', () => res.writeHead(200, { 'content-type': 'application/json' }).end('{"jsonrpc":"2.0","id":1,"result":{}}'))
+  })
+  up.listen(0, '127.0.0.1')
+  await listening(up)
+  const { g, u: base } = await start({ keyed: { type: 'http', url: `http://127.0.0.1:${up.address().port}/mcp`, headers: { Authorization: 'Bearer ${UP_KEY}' } } }, {}, { UP_KEY: 'k-123' })
+  try {
+    assert.equal((await post(`${base}/mcp/keyed`, { jsonrpc: '2.0', id: 1, method: 'ping' })).status, 200)
+    assert.deepEqual(seen, ['Bearer k-123'])
+  } finally {
+    await g.close()
+    await new Promise(r => up.close(r))
+  }
+})
+
+test('use-server / use-local on the Mac: everything through the gateway, local logins kept for the way back', async () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckgwmac-')))
+  const bin = path.join(home, 'fakebin')
+  fs.mkdirSync(bin)
+  fs.writeFileSync(
+    path.join(bin, 'claude'),
+    `#!${process.execPath}
+const fs = require('fs'), f = process.env.HOME + '/.claude.json', a = process.argv.slice(2)
+const j = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {}
+j.mcpServers ??= {}
+if (a[1] === 'add-json') j.mcpServers[a[2]] = JSON.parse(a[3])
+if (a[1] === 'remove') {
+  delete j.mcpServers[a[2]]
+  const cf = process.env.HOME + '/.claude/.credentials.json'
+  const c = JSON.parse(fs.readFileSync(cf, 'utf8'))
+  for (const k of Object.keys(c.mcpOAuth ?? {})) if (k.split('|')[0] === a[2]) delete c.mcpOAuth[k]
+  fs.writeFileSync(cf, JSON.stringify(c))
+}
+fs.writeFileSync(f, JSON.stringify(j))
+`,
+    { mode: 0o755 },
+  )
+  fs.writeFileSync(path.join(bin, 'npx'), '#!/bin/sh\n', { mode: 0o755 })
+  const cdir = path.join(home, '.config', 'claude-kit')
+  fs.mkdirSync(cdir, { recursive: true })
+  fs.mkdirSync(path.join(home, '.claude'))
+  const connectors = {
+    notion: { type: 'http', url: 'https://mcp.notion.com/mcp', login: 'login' },
+    slack: { type: 'stdio', command: 'npx', args: ['-y', 'slack@1.0.0'], env: { T: '${SLACK_TOKEN}' }, requires: ['npx'] },
+    'chrome-devtools': { source: 'recipe', recipe: 'chrome-devtools', type: 'stdio', command: 'npx', args: ['-y', 'chrome-devtools-mcp@1.0.0'], requires: ['npx'] },
+  }
+  fs.writeFileSync(path.join(cdir, 'connectors.json'), JSON.stringify({ connectors }))
+  fs.writeFileSync(path.join(cdir, 'secrets.json'), JSON.stringify({ 'claude-kit': { SLACK_TOKEN: 's', CLAUDE_KIT_GATEWAY_TOKEN: TOKEN } }))
+  const orig = { notion: { type: 'http', url: 'https://mcp.notion.com/mcp' }, slack: { type: 'stdio', command: 'n', args: [BIN, 'run', 'slack'] }, stripe2: { type: 'http', url: 'https://mcp.stripe.com' } }
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: orig }))
+  const creds = { claudeAiOauth: { accessToken: 'own' }, mcpOAuth: { 'notion|h1': { accessToken: 'mac-notion' }, 'stripe2|h2': { accessToken: 'mac-stripe' } } }
+  fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), JSON.stringify(creds))
+  const env = { ...process.env, HOME: home, CLAUDE_KIT_HOME: cdir, CLAUDE_KIT_SECRETS: 'file', PATH: `${bin}:/usr/bin:/bin`, USER: 'alice' }
+  const kit = args => new Promise(resolve => {
+    const p = require_spawn(process.execPath, [BIN, ...args], { env })
+    let out = ''
+    p.stdout.on('data', d => (out += d))
+    p.stderr.on('data', d => (out += d))
+    p.on('exit', status => resolve({ status, out }))
+  })
+  const { g, base } = await start({ notion: {}, slack: {}, stripe2: {}, 'chrome-devtools': {} })
+  try {
+    const r = await kit(['use-server', base, '--person', 'alice'])
+    assert.equal(r.status, 0, r.out)
+    assert.doesNotMatch(r.out, new RegExp(`${TOKEN}|mac-notion|mac-stripe|"s"`), 'no value printed')
+    assert.match(r.out, /taken into the kit: stripe2/)
+    assert.match(r.out, /keys in the Keychain.*SLACK_TOKEN/)
+    assert.match(r.out, /connector logins in Claude Code's Keychain item: notion, stripe2/)
+    const reg = JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8')).mcpServers
+    for (const n of ['notion', 'slack', 'stripe2']) {
+      assert.equal(reg[n].url, `${base}/u/alice/mcp/${n}`)
+      assert.match(reg[n].headersHelper, new RegExp(`headers ${n}$`))
+    }
+    assert.match(r.out, /chrome-devtools: stays on this Mac/)
+    assert.deepEqual(reg['chrome-devtools'].args.slice(-2), ['run', 'chrome-devtools'], 'a connector that drives this Mac stays local')
+    assert.equal(spawnSync(process.execPath, [BIN, 'headers', 'chrome-devtools'], { env, encoding: 'utf8' }).stdout, '{}')
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, '.claude', '.credentials.json'), 'utf8')), creds, 'Mac logins left as they were (unused now)')
+    const h = spawnSync(process.execPath, [BIN, 'headers', 'notion'], { env, encoding: 'utf8' })
+    assert.equal(h.stdout, `{"Authorization":"Bearer ${TOKEN}"}`)
+
+    const back = await kit(['use-local'])
+    assert.equal(back.status, 0, back.out)
+    const reg2 = JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8')).mcpServers
+    assert.deepEqual(reg2.notion, { type: 'http', url: 'https://mcp.notion.com/mcp' })
+    assert.deepEqual(reg2.slack.args.slice(-2), ['run', 'slack'])
+    assert.equal(reg2.stripe2.url, 'https://mcp.stripe.com')
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, '.claude', '.credentials.json'), 'utf8')), creds, 'logins still there for the way back')
+    assert.equal(fs.existsSync(path.join(cdir, 'server.json')), false)
+  } finally {
+    await g.close()
+  }
+})
+
+
+test('the port: --port, then CLAUDE_KIT_GATEWAY_PORT, then gateway.json, then 7391', () => {
+  assert.equal(gw.gatewayPort({ env: undefined, config: null }), 7391)
+  assert.equal(gw.gatewayPort({ env: undefined, config: { person: 'alice', port: 7393 } }), 7393)
+  assert.equal(gw.gatewayPort({ env: '7392', config: { port: 7393 } }), 7392)
+  assert.equal(gw.gatewayPort({ flag: '7400', env: '7392', config: { port: 7393 } }), 7400)
+  assert.throws(() => gw.gatewayPort({ flag: '80' }), /--port: not a port/)
+  assert.throws(() => gw.gatewayPort({ env: 'x' }), /CLAUDE_KIT_GATEWAY_PORT: not a port/)
+  const envFile = path.join(root, 'gateway.env')
+  fs.writeFileSync(envFile, '# port\nCLAUDE_KIT_GATEWAY_PORT=7395\n')
+  assert.equal(gw.envFilePort(envFile), '7395', 'what the template unit reads, the CLI reads too')
+  assert.equal(gw.envFilePort(path.join(root, 'none.env')), undefined)
+})
+
+test("one user per person: the gateway serves only that person, from the user's own folder", async () => {
+  const dir = own({ a: { type: 'stdio' } })
+  assert.throws(() => gw.serve({ hosts: ['127.0.0.1'], port: 0, log: () => {} }), /no person to serve/)
+  const g = gw.serve({ hosts: ['127.0.0.1'], port: 0, single: { name: 'alice', dir }, log: () => {} })
+  await listening(g.servers[0])
+  const base = `http://127.0.0.1:${g.servers[0].address().port}`
+  try {
+    const list = (p, t) => fetch(`${base}/u/${p}/connectors`, { headers: { authorization: `Bearer ${t}` } })
+    assert.deepEqual(await (await list('alice', TOKEN)).json(), { connectors: ['a'] })
+    assert.equal((await list('bob', BOB)).status, 403, 'nobody else on this gateway')
+    assert.equal((await list('bob', TOKEN)).status, 403)
+  } finally {
+    await g.close()
+  }
+})
+
+test('authServer: the resource the server names wins over its URL; else the URL', async () => {
+  const meta = resource => async u => {
+    const p = new URL(u).pathname
+    if (p.startsWith('/.well-known/oauth-protected-resource')) return Response.json({ ...(resource ? { resource } : {}), authorization_servers: ['https://auth.example.com'] })
+    if (p === '/.well-known/oauth-authorization-server') return Response.json({ token_endpoint: 'https://auth.example.com/token' })
+    return new Response('', { status: 404 })
+  }
+  assert.equal((await gw.authServer('https://named.example.com/mcp', meta('https://named.example.com'))).resource, 'https://named.example.com')
+  assert.equal((await gw.authServer('https://plain.example.com/mcp', meta())).resource, 'https://plain.example.com/mcp')
+})
+
+/** A service with OAuth discovery, client registration and the authorization-code grant (PKCE checked). */
+async function loginService() {
+  const s = { registered: [], codes: new Map() }
+  const srv = http.createServer((req, res) => {
+    const json = (st, b) => res.writeHead(st, { 'content-type': 'application/json' }).end(JSON.stringify(b))
+    const origin = `http://127.0.0.1:${srv.address().port}`
+    // Like DigitalOcean: the resource it names is the origin, not the /mcp URL; tokens must be asked for it.
+    if (req.url === '/.well-known/oauth-protected-resource/mcp') return json(200, { resource: origin, authorization_servers: [origin] })
+    if (req.url === '/.well-known/oauth-authorization-server') return json(200, { issuer: origin, token_endpoint: `${origin}/token`, authorization_endpoint: `${origin}/authorize`, registration_endpoint: `${origin}/register` })
+    let body = ''
+    req.on('data', d => (body += d))
+    req.on('end', () => {
+      if (req.url === '/register') {
+        const j = JSON.parse(body)
+        s.registered.push(j.redirect_uris[0])
+        return json(201, { client_id: `cid-${s.registered.length}` })
+      }
+      if (req.url === '/token') {
+        const p = new URLSearchParams(body)
+        const c = s.codes.get(p.get('code'))
+        const ok = c && p.get('resource') === origin && c.resource === origin && p.get('grant_type') === 'authorization_code' && p.get('redirect_uri') === c.redirect && p.get('client_id') === c.client && crypto.createHash('sha256').update(p.get('code_verifier') ?? '').digest('base64url') === c.challenge
+        if (!ok) return json(400, { error: 'invalid_grant' })
+        s.codes.delete(p.get('code'))
+        return json(200, { access_token: 'AT-SECRET', refresh_token: 'RT-SECRET', expires_in: 3600 })
+      }
+      json(404, {})
+    })
+  })
+  srv.listen(0, '127.0.0.1')
+  await listening(srv)
+  s.url = `http://127.0.0.1:${srv.address().port}/mcp`
+  // What the browser does: the service approves and sends the browser to the redirect with a code.
+  s.approve = authorizeUrl => {
+    const q = new URL(authorizeUrl).searchParams
+    const code = `code-${s.codes.size + 1}-${Math.random()}`
+    s.codes.set(code, { redirect: q.get('redirect_uri'), client: q.get('client_id'), challenge: q.get('code_challenge'), resource: q.get('resource') })
+    const back = new URL(q.get('redirect_uri'))
+    back.searchParams.set('code', code)
+    back.searchParams.set('state', q.get('state'))
+    return back.toString()
+  }
+  s.close = () => new Promise(r => srv.close(r))
+  return s
+}
+
+test('gateway login --start / --finish: no terminal needed, a redirect of our choosing, JSON without secrets', async () => {
+  const s = await loginService()
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cklogin-')))
+  const cdir = path.join(home, '.config', 'claude-kit')
+  fs.mkdirSync(cdir, { recursive: true })
+  fs.writeFileSync(path.join(cdir, 'connectors.json'), JSON.stringify({ connectors: { oa: { type: 'http', url: s.url }, keyed: { type: 'http', url: s.url, headers: { A: '${K}' } } } }))
+  fs.writeFileSync(path.join(cdir, 'secrets.json'), JSON.stringify({ 'claude-kit': { CLAUDE_KIT_GATEWAY_TOKEN: TOKEN } }))
+  fs.writeFileSync(path.join(cdir, 'gateway.json'), JSON.stringify({ person: 'alice', port: 7392 }))
+  const env = { ...process.env, HOME: home, CLAUDE_KIT_SECRETS: 'file' }
+  delete env.CLAUDE_KIT_HOME
+  const kit = args => new Promise(resolve => {
+    const p = require_spawn(process.execPath, [BIN, ...args], { env })
+    let out = ''
+    p.stdout.on('data', d => (out += d))
+    p.stderr.on('data', d => (out += d))
+    p.on('exit', status => resolve({ status, out }))
+  })
+  try {
+    const redirect = 'https://taskdesk.example.com/oauth/cb/alice/oa'
+    const st = await kit(['gateway', 'login', 'oa', '--start', '--redirect', redirect])
+    assert.equal(st.status, 0, st.out)
+    const j = JSON.parse(st.out)
+    assert.deepEqual(Object.keys(j).sort(), ['connector', 'expiresAt', 'redirectUri', 'state', 'url'])
+    assert.equal(j.redirectUri, redirect)
+    assert.equal(new URL(j.url).searchParams.get('redirect_uri'), redirect)
+    assert.equal(new URL(j.url).searchParams.get('code_challenge_method'), 'S256')
+    assert.deepEqual(s.registered, [redirect], 'a client registered for that redirect')
+    const pending = path.join(cdir, 'gateway-pending.json')
+    assert.equal(fs.statSync(pending).mode & 0o777, 0o600)
+    const verifier = JSON.parse(fs.readFileSync(pending, 'utf8'))[j.state].verifier
+    assert.doesNotMatch(st.out, new RegExp(verifier), 'the PKCE verifier stays on the server')
+
+    const back = s.approve(j.url)
+    const wrong = new URL(back)
+    wrong.searchParams.set('state', 'other')
+    const w = await kit(['gateway', 'login', '--finish', wrong.toString()])
+    assert.equal(w.status, 1)
+    assert.match(JSON.parse(w.out).error, /unknown or expired/)
+    const mism = await kit(['gateway', 'login', 'keyed', '--finish', back])
+    assert.equal(mism.status, 1)
+    assert.match(JSON.parse(mism.out).error, /belongs to the login of oa/)
+
+    const fin = await kit(['gateway', 'login', 'oa', '--finish', back])
+    assert.equal(fin.status, 0, fin.out)
+    assert.deepEqual(JSON.parse(fin.out), { connector: 'oa', ok: true })
+    assert.doesNotMatch(fin.out, /SECRET/)
+    const saved = JSON.parse(fs.readFileSync(path.join(cdir, 'gateway-logins.json'), 'utf8')).oa
+    assert.equal(saved.accessToken, 'AT-SECRET')
+    assert.equal(saved.refreshToken, 'RT-SECRET')
+    assert.equal(saved.redirectUri, redirect)
+    assert.equal(saved.clientId, 'cid-1')
+    assert.deepEqual(JSON.parse(fs.readFileSync(pending, 'utf8')), {}, 'used up')
+    assert.equal((await kit(['gateway', 'login', 'oa', '--finish', back])).status, 1, 'a second finish of the same address fails')
+
+    const status = JSON.parse((await kit(['gateway', 'status', '--json'])).out)
+    assert.deepEqual(status.connectors.find(c => c.name === 'oa'), { name: 'oa', kind: 'login', signedIn: true, state: 'ok', expiresAt: status.connectors.find(c => c.name === 'oa').expiresAt, renews: true })
+    assert.equal(status.connectors.find(c => c.name === 'keyed').kind, 'key')
+    assert.doesNotMatch(JSON.stringify(status), /SECRET/)
+
+    // The service says no: reported, and the waiting login is gone.
+    const again = JSON.parse((await kit(['gateway', 'login', 'oa', '--start', '--redirect', redirect])).out)
+    assert.deepEqual(s.registered, [redirect], 'same redirect: the registered client is reused')
+    const denied = new URL(redirect)
+    denied.searchParams.set('error', 'access_denied')
+    denied.searchParams.set('state', again.state)
+    const d = await kit(['gateway', 'login', '--finish', denied.toString()])
+    assert.equal(d.status, 1)
+    assert.match(JSON.parse(d.out).error, /access_denied/)
+
+    for (const bad of ['http://taskdesk.example.com/cb', 'javascript:alert(1)', 'https://u:p@x.example.com/cb']) {
+      const b = await kit(['gateway', 'login', 'oa', '--start', '--redirect', bad])
+      assert.equal(b.status, 1)
+      assert.match(JSON.parse(b.out).error, /--redirect/)
+    }
+    assert.match(JSON.parse((await kit(['gateway', 'login', 'keyed', '--start'])).out).error, /uses a key/)
+  } finally {
+    await s.close()
+  }
+})
+
+test('gateway login, interactive: the pasted address still works (default localhost redirect)', async () => {
+  const s = await loginService()
+  fs.mkdirSync(process.env.CLAUDE_KIT_HOME, { recursive: true })
+  fs.writeFileSync(path.join(process.env.CLAUDE_KIT_HOME, 'connectors.json'), JSON.stringify({ connectors: { oi: { type: 'http', url: s.url } } }))
+  let link
+  const lines = []
+  await gw.login('oi', { out: l => (lines.push(l), (link ??= l.match(/http\S+authorize\S+/)?.[0])), ask: async () => s.approve(link) })
+  assert.match(lines.join('\n'), /Signed in: oi/)
+  assert.equal(new URL(link).searchParams.get('redirect_uri'), gw.LOCAL_REDIRECT)
+  assert.equal(gw.loadLogins().oi.accessToken, 'AT-SECRET')
+  // A started login waits 15 minutes, then it is gone.
+  const st = await gw.startLogin('oi', { redirect: 'https://x.example.com/cb' })
+  await assert.rejects(gw.finishLogin(s.approve(st.url), { now: Date.now() + 16 * 60_000 }), /unknown or expired/)
+  await s.close()
+})
+
+import { spawn as require_spawn } from 'node:child_process'
+
+// Protected connectors (lib/protected.mjs): only initialize and tools/list without an approval; with one, a server
+// of that approval with its access token; a read approval lets only read-only tools through.
+const protFake = path.join(root, 'fake-protected.mjs')
+fs.writeFileSync(
+  protFake,
+  `import readline from 'node:readline'
+const out = m => process.stdout.write(JSON.stringify(m) + '\\n')
+readline.createInterface({ input: process.stdin }).on('line', l => {
+  const m = JSON.parse(l)
+  if (m.method === 'initialize') return out({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'prot', version: '1' } } })
+  if (m.method === 'tools/list') return out({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'peek', annotations: { readOnlyHint: true }, inputSchema: { type: 'object' } }, { name: 'poke', annotations: { readOnlyHint: false }, inputSchema: { type: 'object' } }] } })
+  if (m.method === 'tools/call') return out({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: process.env.CLAUDE_KIT_GRANT_ENV || 'none' }] } })
+  if (m.id !== undefined) out({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'nope' } })
+})
+`,
+)
+
+test('a protected connector: tools list without approval, calls only with one, read approvals read only', async () => {
+  const { g, u, store } = await start({ priv: { type: 'stdio', command: 'x', protected: { provider: 'microsoft', email: 'a@b.example' } } }, { runCommand: () => [process.execPath, protFake] })
+  try {
+    const url = `${u}/mcp/priv`
+    const init = await (await post(url, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'c', version: '1' } } })).json()
+    assert.equal(init.result.serverInfo.name, 'prot')
+    const list = await (await post(url, { jsonrpc: '2.0', id: 2, method: 'tools/list' })).json()
+    assert.deepEqual(list.result.tools.map(t => t.name), ['peek', 'poke'])
+    assert.ok(fs.existsSync(path.join(store.dir, 'protected-cache', 'priv.json')), 'the list is kept for later sessions')
+    const blocked = await (await post(url, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'peek', arguments: {} } })).json()
+    assert.match(blocked.error.message, /protected/)
+    const grant = { 'x-claude-kit-grant': 'grant_abc123', 'x-claude-kit-grant-token': 'access-token-xyz', 'x-claude-kit-grant-mode': 'read', 'x-claude-kit-grant-expires': String(Date.now() + 60_000) }
+    const peek = await (await post(url, { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'peek', arguments: {} } }, TOKEN, grant)).json()
+    assert.deepEqual(JSON.parse(peek.result.content[0].text), { MS365_MCP_OAUTH_TOKEN: 'access-token-xyz' })
+    const poke = await (await post(url, { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'poke', arguments: {} } }, TOKEN, grant)).json()
+    assert.match(poke.error.message, /read only/)
+    const pokeW = await (await post(url, { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'poke', arguments: {} } }, TOKEN, { ...grant, 'x-claude-kit-grant': 'grant_def456', 'x-claude-kit-grant-mode': 'write' })).json()
+    assert.equal(pokeW.result.content[0].text.includes('access-token-xyz'), true)
+    // Bob's key never opens Alice's protected connector.
+    assert.equal((await post(url, { jsonrpc: '2.0', id: 7, method: 'tools/list' }, BOB)).status, 403)
+  } finally {
+    await g.close()
+  }
+})
+
+test('protect add writes a protected connector that is never registered for Claude Code', async () => {
+  const { protectConnector, grantEnv } = await import('../lib/protected.mjs')
+  let saved = {}
+  const c = protectConnector({ provider: 'google', name: 'google-private', email: 'Me@Example.com' }, { load: () => ({}), save: x => (saved = x) })
+  assert.equal(c.protected.email, 'me@example.com')
+  assert.equal(saved['google-private'].env.USER_GOOGLE_EMAIL, 'me@example.com')
+  assert.throws(() => protectConnector({ provider: 'google', name: 'google-acme', email: 'a@b.example' }, { load: () => ({ 'google-acme': { type: 'stdio' } }), save: () => {} }), /open connector/)
+  const dir = path.join(root, 'grant-g')
+  const e = grantEnv(saved['google-private'], 'tok', { dir, scopes: ['https://www.googleapis.com/auth/drive.readonly'] })
+  const file = JSON.parse(fs.readFileSync(path.join(dir, 'me@example.com.json'), 'utf8'))
+  assert.equal(file.token, 'tok')
+  assert.equal(file.refresh_token, null)
+  assert.deepEqual(file.scopes, ['https://www.googleapis.com/auth/drive.readonly'])
+  assert.equal(e.env.WORKSPACE_MCP_CREDENTIALS_DIR, dir)
+  assert.equal((fs.statSync(path.join(dir, 'me@example.com.json')).mode & 0o777).toString(8), '600')
+})

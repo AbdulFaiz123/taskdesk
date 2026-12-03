@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="claude-kit">
+  <title>claude-kit</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1F2A44"/>
+      <stop offset="1" stop-color="#0E1424"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F2B66D"/>
+      <stop offset="1" stop-color="#E07A4F"/>
+    </linearGradient>
+  </defs>
+  <!-- tile -->
+  <rect width="256" height="256" rx="56" fill="url(#bg)"/>
+  <g transform="translate(6 10)">
+  <!-- key: a ring of accounts as the bow, connectors as the bit -->
+  <g fill="none" stroke="url(#ring)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="96" cy="112" r="44"/>
+    <path d="M134 134 L206 176"/>
+    <path d="M172 156 L160 177"/>
+    <path d="M194 169 L182 190"/>
+  </g>
+  <!-- the accounts: three nodes on the ring, all lit -->
+  <g fill="#FFF4E6">
+    <circle cx="96" cy="68" r="11"/>
+    <circle cx="58" cy="134" r="11"/>
+    <circle cx="134" cy="134" r="11"/>
+  </g>
+  </g>
+</svg>

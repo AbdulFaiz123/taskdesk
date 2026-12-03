@@ -1,0 +1,424 @@
+// Push notifications for the iPhone and iPad app (Apple Push Notification service). When a task lands in Needs input
+// (a question, a done card, an error, a usage limit, a reminder that is due), every phone of the person it belongs to
+// gets a notification; a tap opens the task. Phones register their device token over the mobile listener
+// (POST /api/push, mobile.ts). The Apple key comes from the environment, never from the repo:
+//   TASKDESK_SECRET_APNS_KEY  the .p8 auth key, base64 in one line (server: /etc/taskdesk/env, scripts/push-key.sh;
+//                             TASKDESK_SECRET_* never reaches a session), or TASKDESK_APNS_KEY_FILE with the .p8 file
+//   TASKDESK_APNS_KEY_ID    the key's id (10 characters)
+//   TASKDESK_APNS_TEAM_ID   the Apple developer team id
+//   TASKDESK_APNS_TOPIC     optional, the app's bundle id (default dev.taskdesk.mobile)
+import { viewOf, type View } from '../web/view.ts';
+import fs from 'node:fs';
+import http2 from 'node:http2';
+import path from 'node:path';
+import { createPrivateKey, sign, type KeyObject } from 'node:crypto';
+import { DATA_DIR, getEvents, getTask, listTasks, onChange, type Task } from './store.ts';
+import { whatsappLive } from './whatsapp.ts';
+
+export type ApnsEnv = 'development' | 'production';
+/** muted: the phone's own switch (Settings › Notifications) is off; nothing is sent to it, also no badge. */
+export type Device = { token: string; env: ApnsEnv; person: string | null; name?: string; at: number; muted?: boolean };
+
+const DEVICES_FILE = path.join(DATA_DIR, 'push-devices.json');
+const HOSTS: Record<ApnsEnv, string> = { production: 'https://api.push.apple.com', development: 'https://api.sandbox.push.apple.com' };
+const TOKEN_RE = /^[0-9a-f]{64,200}$/;
+
+// ---------- devices ----------
+
+function loadDevices(): Device[] {
+  try {
+    const list = JSON.parse(fs.readFileSync(DEVICES_FILE, 'utf8')) as Device[];
+    return Array.isArray(list) ? list.filter((d) => TOKEN_RE.test(d.token)) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The devices pushes go to: not the muted ones. */
+const liveDevices = () => loadDevices().filter((d) => !d.muted);
+
+/** The person's paired phones (muted ones too): the setup checklist's "iPhone app" item. */
+export const phonesOf = (person: string | null) => loadDevices().filter((d) => d.person === person);
+
+function saveDevices(list: Device[]) {
+  fs.writeFileSync(DEVICES_FILE, JSON.stringify(list, null, 2), { mode: 0o600 });
+}
+
+/** A phone tells us its device token (on every start: tokens can change) and whether its notifications are on (its
+ *  own switch; `muted: true` = off). One entry per token. */
+export function registerDevice(input: { token?: unknown; env?: unknown; name?: unknown; muted?: unknown }, person: string | null): Device {
+  const token = String(input.token ?? '').toLowerCase();
+  if (!TOKEN_RE.test(token)) throw new Error('Bad device token');
+  const env: ApnsEnv = input.env === 'production' ? 'production' : 'development';
+  const name = typeof input.name === 'string' ? input.name.slice(0, 80) : undefined;
+  const d: Device = { token, env, person, ...(name ? { name } : {}), at: Date.now(), ...(input.muted === true ? { muted: true } : {}) };
+  saveDevices([...loadDevices().filter((x) => x.token !== token), d]);
+  return d;
+}
+
+/** The phone was unpaired (or Apple says the token is gone). */
+export function removeDevice(token: string) {
+  const list = loadDevices();
+  const rest = list.filter((d) => d.token !== token.toLowerCase());
+  if (rest.length !== list.length) saveDevices(rest);
+}
+
+/** The phones of the person a task belongs to. Single-user: every phone. */
+export function devicesFor(task: Pick<Task, 'owner'>, list: Device[] = liveDevices()): Device[] {
+  return list.filter((d) => !d.muted && (d.person === null || !task.owner || d.person === task.owner));
+}
+
+// ---------- when to notify ----------
+
+/** The list a task shows in: the same rule as the apps (web/view.ts; the iPhone's `TaskItem.view` in ios API.swift). */
+export { viewOf };
+
+/**
+ * Notify when a task comes into Needs input from Working (the agent stopped and needs the person) or from Reminders
+ * (a reminder is due). Not when the person did it themselves: a stop, an unarchive.
+ */
+export function shouldNotify(before: View | undefined, after: View, pending: Task['pending']): boolean {
+  if (after !== 'input' || before === 'input') return false;
+  if (pending === 'stopped') return false;
+  return before === 'working' || before === 'reminders';
+}
+
+/** A task left Needs input: its notification on the phones is stale. */
+export function shouldRetract(before: View | undefined, after: View): boolean {
+  return before === 'input' && after !== 'input';
+}
+
+const WHY: Record<string, string> = {
+  ask: 'Question',
+  done: 'Done',
+  error: 'Stopped with an error',
+  limit: 'Usage limit',
+  reply: 'Waits for your reply',
+};
+
+/** The text of a notification: the open question or the done summary, else why the task waits. */
+export function message(task: Task, events = getEvents(task.id)): { title: string; body: string } {
+  const last = [...events].reverse().find((e) => e.kind === 'ask' || e.kind === 'done' || e.kind === 'error');
+  let body = WHY[task.pending ?? ''] ?? 'Needs you';
+  if (task.pending === 'ask' && last?.kind === 'ask') body = last.approval && !last.answered && !last.closed ? `${last.approval.label ?? last.question} waits for your passkey` : last.question;
+  else if (task.pending === 'done' && last?.kind === 'done') body = `Done: ${last.summary}`;
+  else if (task.pending === 'error' && last?.kind === 'error') body = `Error: ${last.text}`;
+  else if (task.asking && task.status === 'working') {
+    // A card while the agent goes on working (a split proposal, a Mac command): its question.
+    const open = [...events].reverse().find((e) => e.kind === 'ask' && !e.answered && !e.closed);
+    if (open?.kind === 'ask') body = open.question;
+  }
+  body = body.replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim();
+  return { title: task.title || 'Taskdesk', body: body.length > 240 ? `${body.slice(0, 239)}…` : body };
+}
+
+/**
+ * What a notification can answer without opening the app (the actions in ios Push.swift): the open question with its
+ * first option (the agent's recommendation; not a reminder option), or a done card.
+ */
+export type Card = { kind: 'ask'; askId: string; answer?: string; answerLabel?: string } | { kind: 'done' } | null;
+export function cardOf(task: Pick<Task, 'pending' | 'asking'>, events: ReturnType<typeof getEvents>): Card {
+  const open = [...events].reverse().find((e) => e.kind === 'ask' && !e.answered && !e.closed && !e.deciding);
+  if (open?.kind === 'ask' && (task.pending === 'ask' || task.asking)) {
+    const first = open.options.find((o) => o.kind !== 'remind');
+    // A card that asks for a written answer gets no one-tap answer: its options are only suggestions.
+    // Nor a merge, split or Mac proposal: Taskdesk's own question, never answered blind from the lock screen.
+    // Nor an approval card: only the passkey on its page answers it.
+    return first && !open.input && !open.proposal && !open.approval ? { kind: 'ask', askId: open.id, answer: first.reply ?? first.label, answerLabel: first.label } : { kind: 'ask', askId: open.id };
+  }
+  return task.pending === 'done' ? { kind: 'done' } : null;
+}
+
+/** The notification's category (ios Push.swift registers the same names and their buttons). */
+export function categoryOf(card: Card): string {
+  if (card?.kind === 'ask' && card.answer) return 'td-ask-option';
+  if (card?.kind === 'done') return 'td-done';
+  return 'td-task';
+}
+
+const previews = new Map<string, { at: number; text: string | null }>();
+/** One line for the list on the phone: what a task in Needs input waits for (cached per task change). */
+export function previewOf(task: Task): string | null {
+  if (viewOf(task) !== 'input') return null;
+  const have = previews.get(task.id);
+  if (have && have.at === task.updatedAt) return have.text;
+  const { body } = message(task);
+  // The row's badge already says Done / Error: no prefix twice.
+  const text = body && body !== WHY[task.pending ?? ''] ? body.replace(/^(Done|Error): /, '') : null;
+  previews.set(task.id, { at: task.updatedAt, text });
+  return text;
+}
+
+// ---------- APNs ----------
+
+type Config = { key: KeyObject; keyId: string; teamId: string; topic: string };
+
+let cachedConfig: Config | null | undefined;
+export function apnsConfig(env: NodeJS.ProcessEnv = process.env): Config | null {
+  const raw = env.TASKDESK_SECRET_APNS_KEY ?? env.TASKDESK_APNS_KEY ?? (env.TASKDESK_APNS_KEY_FILE ? readOrNull(env.TASKDESK_APNS_KEY_FILE) : null);
+  // PEM text, or the PEM in base64 (one line fits an env file).
+  const keyText = raw && !raw.includes('-----BEGIN') ? Buffer.from(raw.trim(), 'base64').toString('utf8') : raw;
+  const keyId = env.TASKDESK_APNS_KEY_ID;
+  const teamId = env.TASKDESK_APNS_TEAM_ID;
+  if (!keyText || !keyId || !teamId) return null;
+  try {
+    return { key: createPrivateKey(keyText.replace(/\\n/g, '\n')), keyId, teamId, topic: env.TASKDESK_APNS_TOPIC || 'dev.taskdesk.mobile' };
+  } catch (e) {
+    console.error(`[push] the APNs key cannot be read: ${(e as Error).message}`);
+    return null;
+  }
+}
+
+function config(): Config | null {
+  if (cachedConfig === undefined) cachedConfig = apnsConfig();
+  return cachedConfig;
+}
+
+export const pushConfigured = () => config() !== null;
+
+function readOrNull(file: string): string | null {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+const b64url = (b: Buffer | string) => Buffer.from(b).toString('base64url');
+
+/** The provider token (an ES256 JWT). Apple wants a new one at most every 20 and at least every 60 minutes. */
+export function providerToken(c: Pick<Config, 'key' | 'keyId' | 'teamId'>, now = Date.now()): string {
+  const head = b64url(JSON.stringify({ alg: 'ES256', kid: c.keyId }));
+  const claims = b64url(JSON.stringify({ iss: c.teamId, iat: Math.floor(now / 1000) }));
+  const sig = sign('sha256', Buffer.from(`${head}.${claims}`), { key: c.key, dsaEncoding: 'ieee-p1363' });
+  return `${head}.${claims}.${b64url(sig)}`;
+}
+
+let jwt: { token: string; at: number } | null = null;
+function currentJwt(c: Config): string {
+  if (!jwt || Date.now() - jwt.at > 40 * 60_000) jwt = { token: providerToken(c), at: Date.now() };
+  return jwt.token;
+}
+
+const sessions = new Map<ApnsEnv, http2.ClientHttp2Session>();
+function session(env: ApnsEnv): http2.ClientHttp2Session {
+  const have = sessions.get(env);
+  if (have && !have.closed && !have.destroyed) return have;
+  const s = http2.connect(HOSTS[env]);
+  s.on('error', () => sessions.delete(env));
+  s.on('close', () => sessions.delete(env));
+  s.unref();
+  sessions.set(env, s);
+  return s;
+}
+
+type Sent = { status: number; reason?: string };
+
+function post(c: Config, env: ApnsEnv, token: string, payload: object, collapseId: string, type: 'alert' | 'background' = 'alert'): Promise<Sent> {
+  return new Promise((resolve) => {
+    let req: http2.ClientHttp2Stream;
+    try {
+      req = session(env).request({
+        ':method': 'POST',
+        ':path': `/3/device/${token}`,
+        authorization: `bearer ${currentJwt(c)}`,
+        'apns-topic': c.topic,
+        'apns-push-type': type,
+        // Apple: background pushes must go with priority 5 and no collapse id is needed for them.
+        'apns-priority': type === 'background' ? '5' : '10',
+        ...(type === 'alert' ? { 'apns-collapse-id': collapseId.slice(0, 64) } : {}),
+      });
+    } catch (e) {
+      return resolve({ status: 0, reason: (e as Error).message });
+    }
+    let status = 0;
+    let body = '';
+    req.setTimeout(15_000, () => req.close(http2.constants.NGHTTP2_CANCEL));
+    req.on('response', (h) => (status = Number(h[':status'] ?? 0)));
+    req.on('data', (d) => (body += d));
+    req.on('error', (e) => resolve({ status: 0, reason: e.message }));
+    req.on('close', () => {
+      let reason: string | undefined;
+      try {
+        reason = body ? (JSON.parse(body) as { reason?: string }).reason : undefined;
+      } catch {
+        reason = body.slice(0, 100);
+      }
+      resolve({ status, reason });
+    });
+    req.end(JSON.stringify(payload));
+  });
+}
+
+/** Sends to one phone. A token from the other environment (a development build vs. TestFlight) is tried there once. */
+async function sendTo(c: Config, d: Device, payload: object, collapseId: string, type: 'alert' | 'background' = 'alert'): Promise<boolean> {
+  let r = await post(c, d.env, d.token, payload, collapseId, type);
+  if (r.status === 400 && r.reason === 'BadDeviceToken') {
+    const other: ApnsEnv = d.env === 'development' ? 'production' : 'development';
+    const again = await post(c, other, d.token, payload, collapseId, type);
+    if (again.status === 200) {
+      registerDevice({ token: d.token, env: other, name: d.name }, d.person);
+      return true;
+    }
+    r = again;
+  }
+  if (r.status === 200) return true;
+  // The app was deleted or the token is gone: forget the phone.
+  if (r.status === 410 || (r.status === 400 && (r.reason === 'BadDeviceToken' || r.reason === 'DeviceTokenNotForTopic'))) removeDevice(d.token);
+  console.error(`[push] ${d.name ?? d.token.slice(0, 8)}: ${r.status} ${r.reason ?? ''}`.trim());
+  return false;
+}
+
+/** The badge: the tasks in Needs input of this person (single-user: all). */
+function badgeFor(person: string | null): number {
+  const now = Date.now();
+  return listTasks().filter((t) => viewOf(t, now) === 'input' && (person === null || !t.owner || t.owner === person)).length;
+}
+
+export async function notifyTask(task: Task): Promise<number> {
+  const c = config();
+  if (!c) return 0;
+  const devices = devicesFor(task);
+  if (!devices.length) return 0;
+  const events = getEvents(task.id);
+  const { title, body } = message(task, events);
+  const card = cardOf(task, events);
+  let sent = 0;
+  for (const d of devices) {
+    const alert: Record<string, string> = { title, body };
+    if (card?.kind === 'ask' && card.answerLabel) alert.subtitle = `Recommended: ${card.answerLabel}`;
+    const payload = {
+      aps: { alert, sound: 'default', badge: badgeFor(d.person), 'thread-id': task.id, category: categoryOf(card) },
+      taskId: task.id,
+      ...(card?.kind === 'ask' ? { askId: card.askId, ...(card.answer ? { answer: card.answer } : {}) } : {}),
+    };
+    if (await sendTo(c, d, payload, task.id)) sent++;
+  }
+  return sent;
+}
+
+/**
+ * The task no longer waits (answered on the web or the Mac, archived, reminded, the agent went on): its notification
+ * goes from the phones' lists and the badge is right again. A silent background push wakes the app, which removes the
+ * task's notifications (ios Push.swift); iOS may delay or drop those, so a badge-only push sets the number in any case.
+ */
+export async function retractTask(task: Task): Promise<number> {
+  const c = config();
+  if (!c) return 0;
+  let sent = 0;
+  for (const d of devicesFor(task)) {
+    const badge = badgeFor(d.person);
+    if (await sendTo(c, d, { aps: { 'content-available': 1 }, clear: [task.id], badge }, `clear-${task.id}`, 'background')) sent++;
+    await sendTo(c, d, { aps: { badge } }, `badge-${task.id}`);
+  }
+  return sent;
+}
+
+/** A notification about the person, not a task (a broken login): to their phones only; a tap opens Logins. */
+export async function notifyPerson(person: string, title: string, body: string): Promise<number> {
+  const c = config();
+  if (!c) return 0;
+  let sent = 0;
+  for (const d of liveDevices().filter((x) => x.person === person)) {
+    if (await sendTo(c, d, { aps: { alert: { title, body }, sound: 'default' }, open: 'logins' }, 'logins')) sent++;
+  }
+  return sent;
+}
+
+/** A protected-account request (vault.ts) or a Mac guard request (open "mac", macguard.ts): to the person's phones
+ *  only (single-user: every phone); a tap opens the request on the phone (Protected or Your Mac), where Face ID decides. Time-sensitive, so a Focus mode lets it through when allowed. */
+export async function notifyVault(person: string | null, title: string, body: string, grantId: string, open: 'vault' | 'mac' = 'vault'): Promise<number> {
+  const c = config();
+  if (!c) return 0;
+  let sent = 0;
+  for (const d of liveDevices().filter((x) => person === null || x.person === null || x.person === person)) {
+    if (await sendTo(c, d, { aps: { alert: { title, body }, sound: 'default', 'interruption-level': 'time-sensitive' }, open, grant: grantId }, `vault-${grantId}`)) sent++;
+  }
+  return sent;
+}
+
+/** A to-do reminder (todos.ts): to the person's phones (single-user: every phone); a tap opens the to-do list. The one at
+ *  the due time is time-sensitive, so a Focus mode lets it through when allowed. */
+export async function notifyTodo(n: { person: string | null; key: string; title: string; body: string; ref: { todo?: string; taskId?: string; i?: number }; fire: { before: number } }): Promise<number> {
+  const c = config();
+  if (!c) return 0;
+  let sent = 0;
+  const aps: Record<string, unknown> = { alert: { title: n.title, body: n.body }, sound: 'default', 'thread-id': 'todos' };
+  if (n.fire.before === 0) aps['interruption-level'] = 'time-sensitive';
+  for (const d of liveDevices().filter((x) => n.person === null || x.person === null || x.person === n.person)) {
+    if (await sendTo(c, d, { aps, open: 'todos', ...(n.ref.todo ? { todo: n.ref.todo } : {}), ...(n.ref.taskId ? { todoTask: n.ref.taskId, todoIndex: n.ref.i ?? null } : {}) }, `todo-${n.key}`.slice(0, 64))) sent++;
+  }
+  return sent;
+}
+
+/** A test notification to the phones of one person (the "Send a test" button in the app). */
+export async function notifyTest(person: string | null): Promise<{ sent: number; devices: number; configured: boolean }> {
+  const c = config();
+  const devices = liveDevices().filter((d) => person === null || d.person === null || d.person === person);
+  if (!c) return { sent: 0, devices: devices.length, configured: false };
+  let sent = 0;
+  for (const d of devices) {
+    if (await sendTo(c, d, { aps: { alert: { title: 'Taskdesk', body: 'Notifications work.' }, sound: 'default' } }, 'test')) sent++;
+  }
+  return { sent, devices: devices.length, configured: true };
+}
+
+// ---------- watch the tasks ----------
+
+let started = false;
+export function startPush() {
+  if (started || process.env.TASKDESK_PUSH === '0') return;
+  started = true;
+  if (!config()) {
+    console.log('[push] iPhone notifications off: no Apple push key (server: sudo ./scripts/push-key.sh; Mac: TASKDESK_APNS_KEY_FILE, _KEY_ID, _TEAM_ID).');
+  }
+  const views = new Map<string, View>();
+  for (const t of listTasks()) views.set(t.id, viewOf(t));
+  const due = new Map<string, NodeJS.Timeout>();
+  const gone = new Map<string, NodeJS.Timeout>();
+  onChange((msg) => {
+    const m = msg as { type?: string; task?: Task; id?: string };
+    if (m.type === 'task-deleted' && m.id) {
+      const was = views.get(m.id);
+      views.delete(m.id);
+      previews.delete(m.id);
+      if (was === 'input') retractTask({ id: m.id } as Task).catch((e) => console.error(`[push] ${(e as Error).message}`));
+      return;
+    }
+    if (m.type !== 'task' || !m.task) return;
+    const t = m.task;
+    const before = views.get(t.id);
+    const after = viewOf(t);
+    views.set(t.id, after);
+    if (shouldRetract(before, after)) {
+      clearTimeout(due.get(t.id));
+      due.delete(t.id);
+      clearTimeout(gone.get(t.id));
+      gone.set(
+        t.id,
+        setTimeout(() => {
+          gone.delete(t.id);
+          const now = getTask(t.id);
+          if (now && viewOf(now) === 'input') return; // back in Needs input meanwhile: its notification stays
+          retractTask(now ?? t).catch((e) => console.error(`[push] ${(e as Error).message}`));
+        }, 3000).unref(),
+      );
+      return;
+    }
+    if (!shouldNotify(before, after, t.pending)) return;
+    clearTimeout(gone.get(t.id));
+    // Wait a moment: the turn may go on at once (a message that came in late). Then only if it still waits.
+    clearTimeout(due.get(t.id));
+    due.set(
+      t.id,
+      setTimeout(() => {
+        due.delete(t.id);
+        const now = getTask(t.id);
+        if (!now || viewOf(now) !== 'input') return;
+        // The WhatsApp chat (whatsapp.ts) already reached the person in WhatsApp: no second notification.
+        if (now.channel === 'whatsapp' && whatsappLive(now.owner ?? null)) return;
+        notifyTask(now).catch((e) => console.error(`[push] ${(e as Error).message}`));
+      }, 2000).unref(),
+    );
+  });
+}

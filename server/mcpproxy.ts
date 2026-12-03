@@ -1,0 +1,406 @@
+// Shared connectors. A local (stdio) connector is one process for all sessions instead of one per session (with
+// 9 sessions that was ~3.5 GB of npm/node processes). It runs in this service and reaches each session through the
+// SDK's control protocol; sessions on another place get every connector this way (same logins, no key leaves this Mac).
+// One upstream connection per connector serves every session (started when first needed, closed when idle);
+// the answers to initialize and the */list calls are cached, so a new session does not start every server.
+// Multiplayer: a person's own connectors never go through here (their session reaches their claude-kit gateway
+// itself, mcp.ts personSessionMcp); this proxy only shares Taskdesk's own servers (the server browser), and never
+// with the service's connector logins.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
+import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
+import { ResultSchema, type JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
+import type { McpServerConfig, McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
+import { cleanEnv } from './env.ts';
+import { isServer } from './mode.ts';
+import { isMultiplayer } from './people.ts';
+import { readLive, updateLive } from './accounts.ts';
+import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/stdio.js';
+import { spawnOnMac, type MacProc } from './macchannel.ts';
+import { realPointerUse, realPointerRefusal } from './macpointer.ts';
+import { userName } from './settings.ts';
+
+const DATA_DIR = process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk');
+const CACHE_FILE = path.join(DATA_DIR, 'mcp-cache.json');
+const CACHE_TTL = 24 * 3600_000;
+const IDLE_MS = 15 * 60_000;
+const CALL_TIMEOUT = 30 * 60_000;
+
+type Cfg = McpServerConfig & { person?: string | null; command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string>; headersHelper?: string; type?: string };
+type Cached = { at: number; init?: { capabilities: unknown; serverInfo: unknown; instructions?: string }; lists: Record<string, unknown> };
+
+let cache: Record<string, Cached> | null = null;
+function loadCache(): Record<string, Cached> {
+  if (!cache) {
+    try {
+      cache = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8')) as Record<string, Cached>;
+    } catch {
+      cache = {};
+    }
+  }
+  return cache;
+}
+let saveTimer: NodeJS.Timeout | null = null;
+function saveCache() {
+  saveTimer ??= setTimeout(() => {
+    saveTimer = null;
+    // A full disk (ENOSPC) or a read-only folder: the cache is only a speed-up, so it must not end the process.
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(CACHE_FILE, JSON.stringify(cache ?? {}));
+    } catch (e) {
+      console.error(`mcp-cache: ${(e as Error).message}`);
+    }
+  }, 500);
+}
+
+/** ${VAR} and ${VAR:-default} from this Mac's environment, as Claude Code expands them in MCP configs. */
+const expand = (s: string) => s.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g, (_, k: string, d?: string) => process.env[k] ?? d ?? '');
+
+/** Headers from a headersHelper command (prints a JSON object). */
+function helperHeaders(name: string, cfg: Cfg): Promise<Record<string, string>> {
+  if (!cfg.headersHelper) return Promise.resolve({});
+  return new Promise((resolve, reject) => {
+    execFile('/bin/sh', ['-c', cfg.headersHelper!], { env: cleanEnv({ CLAUDE_CODE_MCP_SERVER_NAME: name, CLAUDE_CODE_MCP_SERVER_URL: cfg.url ?? '' }), timeout: 30_000 }, (e, out) => {
+      if (e) return reject(new Error(`${name}: its headers helper failed (${e.message.split('\n')[0]})`));
+      try {
+        resolve(JSON.parse(String(out)) as Record<string, string>);
+      } catch {
+        reject(new Error(`${name}: its headers helper did not print JSON`));
+      }
+    });
+  });
+}
+
+type OAuthEntry = { serverName?: string; serverUrl?: string; accessToken?: string; refreshToken?: string; expiresAt?: number; clientId?: string; clientSecret?: string; redirectUri?: string };
+
+/** The login Claude Code keeps for this connector in the Keychain ("name|hash" in mcpOAuth). */
+function oauthKey(item: Record<string, unknown> | null, name: string, url: string): string | null {
+  const all = (item?.mcpOAuth ?? {}) as Record<string, OAuthEntry>;
+  const norm = (u?: string) => (u ?? '').replace(/\/+$/, '');
+  return Object.keys(all).find((k) => k.split('|')[0] === name && norm(all[k].serverUrl) === norm(url)) ?? null;
+}
+
+/** OAuth for an HTTP connector with this Mac's login. A refresh is written back, so Claude Code here keeps working. */
+function keychainAuth(name: string, url: string): OAuthClientProvider {
+  let kept: OAuthEntry | null = null; // a refresh the Keychain did not take
+  const entry = (): OAuthEntry | null => {
+    if (kept) return kept;
+    const item = readLive();
+    const k = oauthKey(item, name, url);
+    return k ? ((item!.mcpOAuth as Record<string, OAuthEntry>)[k] ?? null) : null;
+  };
+  const redirect = () => entry()?.redirectUri ?? 'http://localhost/callback';
+  return {
+    get redirectUrl() {
+      return redirect();
+    },
+    get clientMetadata() {
+      return { redirect_uris: [redirect()], client_name: 'Claude Code' };
+    },
+    clientInformation() {
+      const e = entry();
+      return e?.clientId ? { client_id: e.clientId, ...(e.clientSecret ? { client_secret: e.clientSecret } : {}) } : undefined;
+    },
+    tokens() {
+      const e = entry();
+      if (!e?.accessToken) return undefined;
+      return {
+        access_token: e.accessToken,
+        token_type: 'Bearer',
+        ...(e.refreshToken ? { refresh_token: e.refreshToken } : {}),
+        ...(e.expiresAt ? { expires_in: Math.max(0, Math.round((e.expiresAt - Date.now()) / 1000)) } : {}),
+      };
+    },
+    saveTokens(t) {
+      const fresh = { accessToken: t.access_token, ...(t.refresh_token ? { refreshToken: t.refresh_token } : {}), ...(t.expires_in ? { expiresAt: Date.now() + t.expires_in * 1000 } : {}) };
+      try {
+        updateLive((item) => {
+          const k = oauthKey(item, name, url);
+          if (!k) return;
+          const all = item.mcpOAuth as Record<string, OAuthEntry>;
+          all[k] = { ...all[k], ...fresh };
+        });
+        kept = null;
+      } catch (e) {
+        kept = { ...(entry() ?? {}), ...fresh };
+        console.error(`taskdesk: ${name}: the refreshed login could not be saved to the Keychain (${(e as Error).message}); it is kept in memory`);
+      }
+    },
+    redirectToAuthorization() {
+      throw new Error(isServer() ? `${name} needs a new login on the server: in Taskdesk ⇧M → Sign in to a connector, pick ${name}.` : `${name} needs a new login on the Mac: open Claude Code there, run /mcp and pick ${name}.`);
+    },
+    saveCodeVerifier() {},
+    codeVerifier() {
+      throw new Error(`${name} needs a new login on ${isServer() ? 'the server' : 'the Mac'}.`);
+    },
+  };
+}
+
+/**
+ * A stdio MCP server that runs on the person's Mac (cua_mac: Cua Driver), its stdin and stdout over the Mac channel.
+ * The Mac starts it through the login shell, so the Mac's PATH finds it.
+ */
+export class MacStdioTransport implements Transport {
+  onclose?: () => void;
+  onerror?: (e: Error) => void;
+  onmessage?: (m: JSONRPCMessage) => void;
+  private proc: MacProc | null = null;
+  private readonly buf = new ReadBuffer();
+  private readonly o: { person: string | null; argv: string[]; label: string };
+  constructor(o: { person: string | null; argv: string[]; label: string }) {
+    this.o = o;
+  }
+  async start() {
+    const p = spawnOnMac(this.o.person, { argv: this.o.argv, cwd: '~', taskId: 'mcp', label: this.o.label });
+    this.proc = p;
+    p.stdout.on('data', (d: Buffer) => {
+      this.buf.append(d);
+      for (;;) {
+        let m: JSONRPCMessage | null;
+        try {
+          m = this.buf.readMessage();
+        } catch (e) {
+          this.onerror?.(e as Error);
+          continue;
+        }
+        if (!m) break;
+        this.onmessage?.(m);
+      }
+    });
+    p.stderr.on('data', () => {});
+    p.on('error', (e: Error) => this.onerror?.(e));
+    p.once('exit', () => {
+      this.proc = null;
+      this.onclose?.();
+    });
+  }
+  async send(m: JSONRPCMessage) {
+    const p = this.proc;
+    if (!p) throw new Error('The Mac is not connected.');
+    await new Promise<void>((resolve) => p.stdin.write(serializeMessage(m), () => resolve()));
+  }
+  async close() {
+    this.proc?.kill('SIGTERM');
+  }
+}
+
+async function openTransport(name: string, cfg: Cfg, cwd: string): Promise<Transport> {
+  const type: string = cfg.type ?? 'stdio';
+  if (type === 'mac') {
+    if (!cfg.command) throw new Error(`${name}: no command`);
+    return new MacStdioTransport({ person: cfg.person ?? null, argv: [cfg.command, ...(cfg.args ?? [])], label: `${name} (MCP server)` });
+  }
+  if (type === 'stdio') {
+    if (!cfg.command) throw new Error(`${name}: no command`);
+    const env: Record<string, string> = cleanEnv();
+    for (const [k, v] of Object.entries(cfg.env ?? {})) env[k] = expand(v);
+    return new StdioClientTransport({ command: expand(cfg.command), args: (cfg.args ?? []).map(expand), env, cwd, stderr: 'ignore' });
+  }
+  if (type === 'http' || type === 'sse') {
+    const url = new URL(expand(cfg.url ?? ''));
+    const headers: Record<string, string> = {};
+    for (const [k, v] of Object.entries(cfg.headers ?? {})) headers[k] = expand(v);
+    Object.assign(headers, await helperHeaders(name, cfg));
+    const hasAuth = Object.keys(headers).some((h) => h.toLowerCase() === 'authorization');
+    // Multiplayer: the service's logins belong to nobody; never lend them to a session.
+    const authProvider = hasAuth || isMultiplayer() ? undefined : keychainAuth(name, url.toString());
+    return type === 'sse' ? new SSEClientTransport(url, { requestInit: { headers }, authProvider }) : new StreamableHTTPClientTransport(url, { requestInit: { headers }, authProvider });
+  }
+  throw new Error(`${name}: connector type "${type}" is not supported on another place`);
+}
+
+type Up = { client: Promise<Client>; last: number; timer: NodeJS.Timeout | null };
+const ups = new Map<string, Up>();
+/** The processes of the shared local connectors, stopped when the service exits. */
+const pids = new Set<number>();
+process.on('exit', () => {
+  for (const pid of pids) {
+    try {
+      process.kill(pid, 'SIGTERM');
+    } catch {
+      // already gone
+    }
+  }
+});
+
+function closeUp(key: string) {
+  const u = ups.get(key);
+  if (!u) return;
+  ups.delete(key);
+  void u.client.then((c) => c.close()).catch(() => {});
+}
+
+/** The shared connection to a connector, started when first needed. */
+function upstream(key: string, name: string, cfg: Cfg, cwd: string): Promise<Client> {
+  let u = ups.get(key);
+  if (!u) {
+    const client = (async () => {
+      const c = new Client({ name: 'taskdesk', version: '1' }, { capabilities: {} });
+      const t = await openTransport(name, cfg, cwd);
+      await c.connect(t);
+      const pid = t instanceof StdioClientTransport ? t.pid : null;
+      if (pid) pids.add(pid);
+      // A crashed or closed server is started again by the next call, not kept as a dead connection.
+      c.onclose = () => {
+        if (pid) pids.delete(pid);
+        if (ups.get(key)?.client === client) {
+          const u = ups.get(key)!;
+          if (u.timer) clearTimeout(u.timer);
+          ups.delete(key);
+        }
+      };
+      const entry = (loadCache()[key] ??= { at: Date.now(), lists: {} });
+      entry.init = { capabilities: c.getServerCapabilities() ?? {}, serverInfo: c.getServerVersion() ?? { name, version: '0' }, instructions: c.getInstructions() };
+      entry.at = Date.now();
+      saveCache();
+      return c;
+    })();
+    client.catch(() => {
+      if (ups.get(key)?.client === client) ups.delete(key);
+    });
+    u = { client, last: Date.now(), timer: null };
+    ups.set(key, u);
+  }
+  u.last = Date.now();
+  if (u.timer) clearTimeout(u.timer);
+  const mine = u;
+  u.timer = setTimeout(() => {
+    if (ups.get(key) === mine && Date.now() - mine.last >= IDLE_MS) closeUp(key);
+  }, IDLE_MS + 1000);
+  return u.client;
+}
+
+type Req = { jsonrpc: '2.0'; id: string | number; method: string; params?: Record<string, unknown> };
+
+async function answer(key: string, name: string, cfg: Cfg, cwd: string, m: Req): Promise<{ result?: unknown; error?: { code: number; message: string; data?: unknown } }> {
+  const fresh = (c: Cached | undefined) => !!c && Date.now() - c.at < CACHE_TTL;
+  const cached = loadCache()[key];
+  if (m.method === 'ping') return { result: {} };
+  if (m.method === 'initialize') {
+    if (!fresh(cached) || !cached?.init) await upstream(key, name, cfg, cwd);
+    const init = loadCache()[key]!.init!;
+    return { result: { protocolVersion: (m.params?.protocolVersion as string) ?? '2025-06-18', ...init, ...(init.instructions ? {} : { instructions: undefined }) } };
+  }
+  const isList = m.method.endsWith('/list') && !m.params?.cursor;
+  if (isList && fresh(cached) && cached!.lists[m.method]) return { result: cached!.lists[m.method] };
+  const client = await upstream(key, name, cfg, cwd);
+  const result = await client.request({ method: m.method, params: m.params } as never, ResultSchema, { timeout: CALL_TIMEOUT, resetTimeoutOnProgress: true });
+  if (isList) {
+    const entry = (loadCache()[key] ??= { at: Date.now(), lists: {} });
+    entry.lists[m.method] = result;
+    saveCache();
+  }
+  return { result };
+}
+
+type ToolCall = { name?: string; arguments?: Record<string, unknown> };
+type ToolResult = { content?: { type: string; text?: string }[]; structuredContent?: { pages?: { id?: unknown; selected?: unknown }[] }; isError?: boolean };
+
+/** Tools of this connector that take a pageId (from the cached tools/list), or null when it has no pages. */
+function pageTools(key: string): Set<string> | null {
+  const tools = (loadCache()[key]?.lists['tools/list'] as { tools?: { name: string; inputSchema?: { properties?: Record<string, unknown> } }[] } | undefined)?.tools;
+  if (!tools?.some((t) => t.name === 'select_page') || !tools.some((t) => t.name === 'new_page')) return null;
+  return new Set(tools.filter((t) => t.inputSchema?.properties && 'pageId' in t.inputSchema.properties).map((t) => t.name));
+}
+
+/** The page a new_page result selected. */
+function selectedPage(r: ToolResult): number | null {
+  const s = r.structuredContent?.pages?.find((p) => p.selected === true && typeof p.id === 'number');
+  if (s) return s.id as number;
+  for (const c of r.content ?? []) {
+    const m = c.type === 'text' && c.text ? /^(\d+): .*\[selected\]/m.exec(c.text) : null;
+    if (m) return Number(m[1]);
+  }
+  return null;
+}
+
+/**
+ * A connector as an SDK MCP server (raw JSON-RPC, every method), shared by every session that uses it.
+ * cwd: where a stdio server starts; servers with the same config and cwd are one process.
+ * A browser connector (chrome-devtools) has one "selected page" for all its clients, so each session keeps its own:
+ * calls without a pageId go to the page this session last opened or selected.
+ */
+/** Per connector: the tool call that runs now (calls of a server browser run one at a time, see `tabs`). */
+const callChains = new Map<string, Promise<unknown>>();
+
+export type ProxyOpts = {
+  /** The server browser's tabs per task: its calls run one at a time, each marked with this task while it runs. */
+  tabs?: { task: string; mark: (task: string | null, tool?: string) => void };
+};
+
+export function proxyServer(name: string, config: McpServerConfig, cwd = os.homedir(), opts: ProxyOpts = {}): McpSdkServerConfigWithInstance {
+  const cfg = config as Cfg;
+  const key = `${name}:${crypto.createHash('sha1').update(JSON.stringify(cfg) + (cfg.type && cfg.type !== 'stdio' ? '' : cwd)).digest('hex').slice(0, 12)}`;
+  let page: number | null = null; // this session's page
+  const instance = {
+    async connect(t: Transport) {
+      t.onmessage = (msg: JSONRPCMessage) => {
+        if (!('method' in msg) || !('id' in msg)) return; // notifications and stray responses
+        let m = msg as unknown as Req;
+        const call = m.method === 'tools/call' ? (m.params as ToolCall | undefined) : undefined;
+        const paged = call?.name ? pageTools(key) : null;
+        if (paged && call?.name && page !== null && paged.has(call.name) && call.name !== 'close_page' && call.arguments?.pageId === undefined) {
+          m = { ...m, params: { ...m.params, arguments: { ...call.arguments, pageId: page } } };
+        }
+        // Cua Driver on the person's Mac stays in the background: never their real pointer or focus.
+        const why = (cfg.type as string | undefined) === 'mac' && call?.name ? realPointerUse(call.name, call.arguments) : null;
+        if (why) {
+          void t.send({ jsonrpc: '2.0', id: m.id, result: realPointerRefusal(why, userName(cfg.person ?? null)) } as JSONRPCMessage).catch(() => {});
+          return;
+        }
+        const tabs = opts.tabs;
+        const run = (): Promise<Awaited<ReturnType<typeof answer>>> => {
+          if (!tabs || m.method !== 'tools/call') return answer(key, name, cfg, cwd, m);
+          // One call at a time per browser, so every tab a call touches belongs to its task (chrome-devtools-mcp
+          // runs its tools one at a time anyway).
+          const prev = callChains.get(key) ?? Promise.resolve();
+          const mine = prev
+            .catch(() => {})
+            .then(async () => {
+              tabs.mark(tabs.task, call?.name);
+              try {
+                return await answer(key, name, cfg, cwd, m);
+              } finally {
+                tabs.mark(null);
+              }
+            });
+          callChains.set(key, mine.catch(() => {}));
+          return mine;
+        };
+        run()
+          .then((r) => {
+            if (paged && call?.name && r.result && !(r.result as ToolResult).isError) {
+              const pid = (m.params as ToolCall).arguments?.pageId;
+              if (call.name === 'new_page') page = selectedPage(r.result as ToolResult) ?? page;
+              else if (call.name === 'select_page' && typeof pid === 'number') page = pid;
+              else if (call.name === 'close_page' && pid === page) page = null;
+            }
+            return r;
+          })
+          .then((r) => t.send({ jsonrpc: '2.0', id: m.id, ...(r.error ? { error: r.error } : { result: r.result }) } as JSONRPCMessage))
+          .catch((e: unknown) => {
+            const err = e as { code?: unknown; message?: string; data?: unknown };
+            const code = typeof err.code === 'number' ? err.code : -32603;
+            void t.send({ jsonrpc: '2.0', id: m.id, error: { code, message: err.message ?? String(e), ...(err.data !== undefined ? { data: err.data } : {}) } } as JSONRPCMessage).catch(() => {});
+          });
+      };
+      await t.start();
+    },
+    async close() {},
+  };
+  return { type: 'sdk', name, instance } as unknown as McpSdkServerConfigWithInstance;
+}
+
+/** Stop every upstream connection (service shutdown). */
+export function closeProxies() {
+  for (const key of [...ups.keys()]) closeUp(key);
+}

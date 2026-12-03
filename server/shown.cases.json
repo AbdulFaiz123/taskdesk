@@ -1,0 +1,89 @@
+{
+ "changes": [
+  {
+   "text": "{\"before\":null,\"change\":\"{\\\"fields\\\":{\\\"notes\\\":\\\"n\\\",\\\"otpSha256\\\":\\\"ffe201531900e4fa7014c4fb1c8e1ef172dc763727315d5a4497385fc4d53bee\\\",\\\"passwordSha256\\\":\\\"cf9e504b774572e03ef3df6063d5178cb586146a688a8199ba5bcbe334e8ea0e\\\",\\\"title\\\":\\\"Canva\\\",\\\"url\\\":\\\"https://canva.com\\\",\\\"username\\\":\\\"a@b.c\\\"},\\\"op\\\":\\\"create\\\",\\\"vault\\\":\\\"privat\\\"}\",\"id\":\"login_0123456789ab\",\"kind\":\"logins-change\",\"notAfter\":1,\"person\":\"p\",\"reason\":\"Why\",\"rev\":1,\"task\":\"Task\",\"v\":2,\"vaults\":{\"privat\":{\"account\":\"my.1password.eu\",\"name\":\"Privat\"},\"server\":{\"account\":\"company.1password.eu\",\"name\":\"Server\"},\"server-items\":{\"account\":\"company.1password.eu\",\"name\":\"Server Items\"}}}",
+   "lines": [
+    "New login in Privat",
+    "Title: Canva",
+    "Website: https://canva.com",
+    "Username: a@b.c",
+    "Password: the password the agent gives",
+    "One-time code: set",
+    "Notes: set"
+   ]
+  },
+  {
+   "text": "{\"before\":null,\"change\":\"{\\\"fields\\\":{\\\"generate\\\":true,\\\"title\\\":\\\"Neu\\\"},\\\"op\\\":\\\"create\\\",\\\"vault\\\":\\\"server\\\"}\",\"id\":\"login_0123456789ab\",\"kind\":\"logins-change\",\"notAfter\":1,\"person\":\"p\",\"reason\":\"Why\",\"rev\":1,\"task\":\"Task\",\"v\":2,\"vaults\":{\"privat\":{\"account\":\"my.1password.eu\",\"name\":\"Privat\"},\"server\":{\"account\":\"company.1password.eu\",\"name\":\"Server\"},\"server-items\":{\"account\":\"company.1password.eu\",\"name\":\"Server Items\"}}}",
+   "lines": [
+    "New login in Server",
+    "Title: Neu",
+    "Password: a new generated password"
+   ]
+  },
+  {
+   "text": "{\"before\":{\"title\":\"TK\",\"url\":\"tk.de\",\"username\":\"old@example.com\"},\"change\":\"{\\\"fields\\\":{\\\"passwordSha256\\\":\\\"a2fa39f567417daedb57c5e9ab678919dabf8417deedf7f5dde73d9e270b136a\\\",\\\"title\\\":\\\"TK\\\",\\\"url\\\":\\\"https://tk.de/x\\\",\\\"username\\\":\\\"neu@example.com\\\"},\\\"item\\\":\\\"aaaaaaaaaatkkasse1\\\",\\\"op\\\":\\\"edit\\\",\\\"vault\\\":\\\"privat\\\"}\",\"id\":\"login_0123456789ab\",\"kind\":\"logins-change\",\"notAfter\":1,\"person\":\"p\",\"reason\":\"Why\",\"rev\":1,\"task\":\"Task\",\"v\":2,\"vaults\":{\"privat\":{\"account\":\"my.1password.eu\",\"name\":\"Privat\"},\"server\":{\"account\":\"company.1password.eu\",\"name\":\"Server\"},\"server-items\":{\"account\":\"company.1password.eu\",\"name\":\"Server Items\"}}}",
+   "lines": [
+    "Change “TK” in Privat",
+    "Title: TK",
+    "Website: tk.de → https://tk.de/x",
+    "Username: old@example.com → neu@example.com",
+    "Password: the password the agent gives"
+   ]
+  },
+  {
+   "text": "{\"before\":{\"title\":\"TK\"},\"change\":\"{\\\"fields\\\":{\\\"username\\\":\\\"\\\"},\\\"item\\\":\\\"aaaaaaaaaatkkasse1\\\",\\\"op\\\":\\\"edit\\\",\\\"vault\\\":\\\"privat\\\"}\",\"id\":\"login_0123456789ab\",\"kind\":\"logins-change\",\"notAfter\":1,\"person\":\"p\",\"reason\":\"Why\",\"rev\":1,\"task\":\"Task\",\"v\":2,\"vaults\":{\"privat\":{\"account\":\"my.1password.eu\",\"name\":\"Privat\"},\"server\":{\"account\":\"company.1password.eu\",\"name\":\"Server\"},\"server-items\":{\"account\":\"company.1password.eu\",\"name\":\"Server Items\"}}}",
+   "lines": [
+    "Change “TK” in Privat",
+    "Username: –"
+   ]
+  },
+  {
+   "text": "{\"before\":{\"title\":\"TK\"},\"change\":\"{\\\"archive\\\":true,\\\"item\\\":\\\"aaaaaaaaaatkkasse1\\\",\\\"op\\\":\\\"delete\\\",\\\"vault\\\":\\\"privat\\\"}\",\"id\":\"login_0123456789ab\",\"kind\":\"logins-change\",\"notAfter\":1,\"person\":\"p\",\"reason\":\"Why\",\"rev\":1,\"task\":\"Task\",\"v\":2,\"vaults\":{\"privat\":{\"account\":\"my.1password.eu\",\"name\":\"Privat\"},\"server\":{\"account\":\"company.1password.eu\",\"name\":\"Server\"},\"server-items\":{\"account\":\"company.1password.eu\",\"name\":\"Server Items\"}}}",
+   "lines": [
+    "Archive “TK” in Privat (it can be restored from the archive)"
+   ]
+  },
+  {
+   "text": "{\"before\":{\"title\":\"TK\"},\"change\":\"{\\\"archive\\\":false,\\\"item\\\":\\\"aaaaaaaaaatkkasse1\\\",\\\"op\\\":\\\"delete\\\",\\\"vault\\\":\\\"privat\\\"}\",\"id\":\"login_0123456789ab\",\"kind\":\"logins-change\",\"notAfter\":1,\"person\":\"p\",\"reason\":\"Why\",\"rev\":1,\"task\":\"Task\",\"v\":2,\"vaults\":{\"privat\":{\"account\":\"my.1password.eu\",\"name\":\"Privat\"},\"server\":{\"account\":\"company.1password.eu\",\"name\":\"Server\"},\"server-items\":{\"account\":\"company.1password.eu\",\"name\":\"Server Items\"}}}",
+   "lines": [
+    "Delete “TK” in Privat (30 days in Recently Deleted)"
+   ]
+  },
+  {
+   "text": "{\"before\":{\"title\":\"Canva\"},\"change\":\"{\\\"item\\\":\\\"aaaaaaaaaatkkasse1\\\",\\\"op\\\":\\\"move\\\",\\\"to\\\":\\\"server-items\\\",\\\"vault\\\":\\\"server\\\"}\",\"id\":\"login_0123456789ab\",\"kind\":\"logins-change\",\"notAfter\":1,\"person\":\"p\",\"reason\":\"Why\",\"rev\":1,\"task\":\"Task\",\"v\":2,\"vaults\":{\"privat\":{\"account\":\"my.1password.eu\",\"name\":\"Privat\"},\"server\":{\"account\":\"company.1password.eu\",\"name\":\"Server\"},\"server-items\":{\"account\":\"company.1password.eu\",\"name\":\"Server Items\"}}}",
+   "lines": [
+    "Move “Canva” from Server to Server Items"
+   ]
+  }
+ ],
+ "slugs": [
+  {
+   "name": "Privat (auf Anfrage)",
+   "slug": "privat-auf-anfrage"
+  },
+  {
+   "name": "Privat · geschützt",
+   "slug": "privat-geschutzt"
+  },
+  {
+   "name": "Server Prod (Freigabe)",
+   "slug": "server-prod-freigabe"
+  },
+  {
+   "name": "Müller & Söhne",
+   "slug": "muller-sohne"
+  },
+  {
+   "name": "  --Ärger--  ",
+   "slug": "arger"
+  },
+  {
+   "name": "日本",
+   "slug": "vault"
+  },
+  {
+   "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+   "slug": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+ ]
+}

@@ -1,0 +1,313 @@
+// The setup checklist (docs/onboarding-research.md): a fixed list of setup items, coded here. Each item's state comes
+// from a real check where one exists (`detect` in routes/setup.ts), plus a small file per person for what a check
+// cannot see: "skipped", and "done" with who did it (the setup agent or the person). The definitions and `resolve`
+// are pure (tested in setupitems.test.ts); the web draws them (web/SetupChecklist.tsx), and the setup agent gets the
+// open ones in its prompt (setupPrompt.ts) and ticks them with `POST /api/setup-items/<id>`.
+import { CATALOG } from '../web/connectorCatalog.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DATA_DIR } from './store.ts';
+
+export type ItemId = 'model' | 'place' | 'desktop' | 'folders' | 'connectors' | 'logins' | 'mail' | 'cua' | 'mac' | 'iphone' | 'whatsapp' | 'awake' | 'notify';
+export type ItemState = 'done' | 'todo' | 'skipped' | 'declined' | 'na';
+export type DoneBy = 'agent' | 'person' | 'detected';
+export type Platform = 'mac' | 'server';
+
+export type SetupItem = {
+  id: ItemId;
+  title: string;
+  /** One line: what it gives. */
+  about: string;
+  /** Not needed for a working Taskdesk; the checklist says "Optional". */
+  optional?: boolean;
+  /** Only where its prerequisites can exist. Elsewhere the item is not shown at all. */
+  only?: Platform;
+  /** The manual path: the Settings section that does it (web `SettingsId`), and short steps. */
+  manual: { open?: string; label: string; steps: string[] };
+  /** For the setup agent: what it does, what the person still does, and how it checks. */
+  agent: { how: string; you: string; check: string };
+};
+
+/** The checklist, in its order. */
+export const SETUP_ITEMS: SetupItem[] = [
+  {
+    id: 'model',
+    title: 'Model account',
+    about: 'The account the agents think with: Claude, Codex, OpenRouter or a local model.',
+    manual: { open: 'accounts', label: 'Open accounts', steps: ['Settings › Accounts (⇧A)', 'Add a Claude account, or add another provider (Codex, OpenRouter, Ollama, LM Studio).'] },
+    agent: {
+      how: 'Check `GET /api/setup` (login) and `GET /api/providers`. With no account: a Claude login needs the person (`claude setup-token` in the embedded terminal, or the Accounts page); another provider\'s key goes into the key store only (`taskdesk secret set <NAME>`, hidden input), then add the provider.',
+      you: 'Sign in to Claude, or type an API key into a hidden prompt',
+      check: '`GET /api/providers`: the provider\'s status is ok; one short test turn answers',
+    },
+  },
+  {
+    id: 'place',
+    title: 'Where agents run',
+    about: 'This computer, or a server that keeps working while this computer sleeps.',
+    manual: { open: 'places', label: 'Open places', steps: ['Settings › Places (⇧P)', 'Keep this computer, or add a server over SSH. For a server of its own, see docs/AGENTS-SETUP.md.'] },
+    agent: {
+      how: 'Mac: ask once whether this Mac is enough or a server should run the agents; for a server, give the person the prompt of docs/AGENTS-SETUP.md (or run it with SSH access you were given) and add the place (`POST /api/places`). Server: nothing to do.',
+      you: 'Choose; for a server: rent a VM and sign in to Tailscale',
+      check: '`GET /api/places`: the place is online',
+    },
+  },
+  {
+    id: 'desktop',
+    title: 'Desktop app',
+    about: 'The Taskdesk Mac app: its own window, keys, dictation and Chrome next to it. Recommended over the browser tab.',
+    manual: {
+      label: 'Show steps',
+      steps: [
+        'On your Mac: git clone https://github.com/linedesk/taskdesk-oss.git ~/Source/taskdesk, then cd ~/Source/taskdesk.',
+        'This Mac runs the agents: ./scripts/install.sh. Agents run on a server: TASKDESK_URL=https://<your server> ./scripts/install.sh.',
+        'Open ~/Applications/Taskdesk.app. The item ticks itself the first time the app opens Taskdesk.',
+      ],
+    },
+    agent: {
+      how: 'Mac: the app is ~/Applications/Taskdesk.app (install.sh makes it); if it is missing, run `./scripts/install.sh` in ~/.taskdesk/app, then `open ~/Applications/Taskdesk.app`. Server: while the Mac is paired, run the install on it with `run_on_mac` (clone to ~/Source/taskdesk if missing, then `TASKDESK_URL=<this server\'s https address> ./scripts/install.sh`); else give the person that one command for their Mac\'s terminal. Taskdesk records the first request from the app.',
+      you: 'Nothing on this Mac; for a server: paste one command into the Mac\'s terminal',
+      check: '`GET /api/setup-items`: desktop is done (Taskdesk saw a request from the Mac app)',
+    },
+  },
+  {
+    id: 'folders',
+    title: 'Folders and repos',
+    about: 'The folders tasks start in: your git repos under ~/Source.',
+    manual: { label: 'Show steps', steps: ['Clone your repos into ~/Source (gh repo clone <owner>/<repo> ~/Source/<repo>).', 'New tasks pick the folder by themselves (Auto), or you pick one.'] },
+    agent: {
+      how: 'Ask which repos the person works on (one card, input). Clone each into ~/Source with `gh repo clone` (sign in to GitHub first with `gh auth login` in the embedded terminal if needed).',
+      you: 'Name the repos; sign in to GitHub once',
+      check: '`GET /api/setup`: folders ≥ 1; `git -C ~/Source/<repo> status` works',
+    },
+  },
+  {
+    id: 'connectors',
+    title: 'Connectors',
+    about: 'GitHub, Linear, Google, Slack, Notion, … for every agent.',
+    manual: { open: 'connectors', label: 'Open connectors', steps: ['Settings › Connectors', 'Click Connect next to a service; sign in, or paste its key into the hidden field.'] },
+    agent: {
+      how: `Ask which services the person uses: one card with \`multi: true\`, the most used ones of Taskdesk's list as options (${CATALOG.filter((e) => e.popular).map((e) => e.title).join(', ')}), and an input field for others (the full list: ${CATALOG.filter((e) => !e.popular).map((e) => e.title).join(', ')}, or any other service). Add each with the kit: \`taskdesk add <id>\`, ids: ${CATALOG.map((e) => `${e.title} = \`${e.add}\``).join(', ')}; other services: \`taskdesk search <service>\`. Keys only through the key store (\`taskdesk secret set <NAME>\` on a command card with \`secret: true\`). Browser sign-ins: the Connectors page (Connect) or the server browser.`,
+      you: 'Sign in per service, or type a key into a hidden prompt',
+      check: '`taskdesk doctor` shows each connector ready',
+    },
+  },
+  {
+    id: 'logins',
+    title: 'Passwords and payments',
+    about: 'A password manager (1Password recommended) holds the logins and payment cards agents may use. Agents never see them; you approve with Face ID or Touch ID.',
+    only: 'server',
+    manual: {
+      label: 'Show steps',
+      steps: [
+        'In 1Password: a vault with the website logins agents may use (with their one-time codes), and your payment cards in a vault that asks you each time (on request or one item per approval).',
+        'iPhone: Taskdesk › Settings › Protected › Website logins › Set up (Face ID).',
+        'In the Mac\'s Terminal: node ~/.taskdesk/app/scripts/logins-setup.ts --item "<account>:<vault>" (or --free / --request; docs/logins.md, "Setup"). Touch ID in 1Password.',
+        'Every login on request and every payment (one approval per payment) then asks you on the iPhone (Face ID) or the paired Mac (Touch ID).',
+      ],
+    },
+    agent: {
+      how: 'Explain in one card what this gives: agents sign in to websites (login_fill, login_otp) and pay (card_fill) with items from 1Password, each sign-in on request and each payment approved by the person with Face ID or Touch ID; the agent never sees a password or card number. Then follow docs/logins.md "Setup": the person makes the vaults in 1Password (logins; payment cards in an on-request or item vault, since a card in a free vault is refused; optionally a mail account login), sets up Website logins on the iPhone, and runs the setup script in their own Mac Terminal (docs/logins.md says not through an agent; give them the one command with their vaults, `--item` recommended). Prepare the Mac first yourself: the 1Password app with Settings › Developer › "Integrate with 1Password CLI", and `brew install 1password-cli` (through `run_on_mac` when the Mac is paired). No password manager wanted: manual sign-ins in the server browser (⇧B) need nothing now: say so and mark the item done.',
+      you: 'Make the vaults in 1Password; Face ID on the iPhone; run one command in the Mac\'s Terminal (Touch ID)',
+      check: '`login_list` lists at least one login and `card_list` the cards when there are some (never print a secret)',
+    },
+  },
+  {
+    id: 'mail',
+    title: 'Mail and calendar',
+    about: 'Gmail and Google Calendar or Microsoft 365 for the agents. On a server the protected kind: the sign-in lives only on your iPhone, and each task asks you once (Face ID).',
+    optional: true,
+    manual: {
+      open: 'connectors',
+      label: 'Open connectors',
+      steps: [
+        'Server (recommended): iPhone › Settings › Protected › Add Google or Microsoft account. Pick read only or with writing.',
+        'Or an open connector: taskdesk search google (or ms365), then taskdesk add <name>, and sign in.',
+      ],
+    },
+    agent: {
+      how: 'Ask which mail and calendar the person uses (Google or Microsoft, which addresses). Server with the iPhone paired: recommend protected connectors (the sign-in stays in the iPhone Keychain, each task asks once with Face ID, read only or with writing): the person adds the account on the iPhone under Settings › Protected; nothing to install here. Else (a Mac, no iPhone, or they want it always on): an open connector through the kit (`taskdesk search google` / `ms365`, `taskdesk add <name> --account <a>`), sign-in in the browser.',
+      you: 'Sign in to the mail account (on the iPhone for the protected kind)',
+      check: '`GET /api/setup-items`: mail done (a Google or Microsoft connector, or a protected account); one read-only call (list the calendars) works',
+    },
+  },
+  {
+    id: 'cua',
+    title: 'Computer use (Cua Driver)',
+    about: 'Agents use Mac apps in the background, without taking your mouse.',
+    only: 'mac',
+    optional: true,
+    manual: { label: 'Show steps', steps: ['In a terminal: taskdesk search cua, then taskdesk add <name>.', 'Allow Accessibility and Screen Recording for Cua Driver in System Settings › Privacy & Security.'] },
+    agent: {
+      how: 'Install Cua Driver and its connector through the kit (`taskdesk search cua`, `taskdesk add <name>`).',
+      you: 'Allow Accessibility and Screen Recording once in System Settings',
+      check: 'cua-driver `check_permissions` shows both on',
+    },
+  },
+  {
+    id: 'mac',
+    title: 'Pair your Mac',
+    about: 'Agents on the server can run things on your Mac, after your OK.',
+    only: 'server',
+    manual: { open: 'mac', label: 'Open Mac', steps: ['On the Mac: TASKDESK_URL=<this server> ./scripts/install.sh', 'Settings › Mac (⇧D) here: trust the Mac.'] },
+    agent: {
+      how: 'Give the person the one install command for the Mac (with this server\'s URL), then wait for the Mac in `GET /api/mac` and ask them to trust it (⇧D).',
+      you: 'Run one command on the Mac; one click to trust it',
+      check: '`GET /api/mac`: online; one harmless `run_on_mac` (kit.doctor) works',
+    },
+  },
+  {
+    id: 'iphone',
+    title: 'iPhone app',
+    about: 'Answer cards from your phone, approve sign-ins, payments and Mac jobs with Face ID, and get a push when a task needs you.',
+    manual: {
+      open: 'iphone',
+      label: 'Show QR code',
+      steps: [
+        'The app is not in the App Store: build it on your Mac with Xcode (SETUP.md, "iPhone and iPad app"): iPhone on the cable, then pnpm mobile:install in ~/Source/taskdesk. Or TestFlight, if your team offers it.',
+        'Tailscale on the iPhone, in the same tailnet.',
+        'Settings › iPhone (⇧I): scan the QR code with the iPhone camera.',
+      ],
+    },
+    agent: {
+      how: 'Check that the Mac has Xcode with the iOS platform and xcodegen (`brew install xcodegen`); install what is missing (through `run_on_mac` on a server). The person plugs the iPhone in, unlocked, with Developer Mode on; then run `pnpm mobile:install` in their Taskdesk checkout on the Mac (`TASKDESK_TEAM=<their Apple team id>` and `TASKDESK_BUNDLE_ID=<a bundle id of theirs>` when the default one is taken; on a server add `TASKDESK_PAIR=skip`). Then get the pairing link (`GET /api/mobile/pair`) and show it as a QR code on a card (media). Push needs their own APNs key (`scripts/push-key.sh`, they type it).',
+      you: 'Sign in to Xcode with your Apple ID; plug in the iPhone and allow Developer Mode; scan the QR code',
+      check: 'The phone shows up (`GET /api/setup-items`: iphone done) and a test push arrives',
+    },
+  },
+  {
+    id: 'whatsapp',
+    title: 'WhatsApp agent',
+    about: 'Talk to an agent on WhatsApp, on a number of your own.',
+    optional: true,
+    manual: { open: 'whatsapp', label: 'Open WhatsApp', steps: ['Link a number of your own as a WhatsApp linked device (QR code).', 'Add your own number to the allowlist.'] },
+    agent: {
+      how: 'Start the link (`POST /api/whatsapp/link`; the QR code also in `GET /api/whatsapp/status`) and show the QR code on a card (the `qrFile` as media). The allowlist is the person\'s own step in the app: tell them where (never set it yourself).',
+      you: 'Scan the QR code in WhatsApp; add your own number to the allowlist',
+      check: '`GET /api/whatsapp`: linked, state connected, allowed ≥ 1',
+    },
+  },
+  {
+    id: 'awake',
+    title: 'Keep awake',
+    about: 'The Mac does not sleep while a task works, also with the lid closed.',
+    only: 'mac',
+    optional: true,
+    manual: { open: 'general', label: 'Open settings', steps: ['Settings › General: turn on Keep the Mac awake (⇧W).'] },
+    agent: {
+      how: 'Turn on keep awake (`POST /api/settings` with keepAwake: true); if the sudoers rule is missing, put its one command on a card for the person (it needs their password).',
+      you: 'Type your Mac password once',
+      check: '`GET /api/settings`: keepAwake true; `GET /api/awake` ready',
+    },
+  },
+  {
+    id: 'notify',
+    title: 'Notifications',
+    about: 'A notification when a task needs you.',
+    manual: { open: 'notifications', label: 'Open notifications', steps: ['Settings › Notifications: allow notifications in this browser or the Mac app.', 'On the iPhone: allow them when the app asks.'] },
+    agent: {
+      how: 'This needs a click in the person\'s browser: ask them to open Settings › Notifications and allow them. With the iPhone paired, send a test push (`POST /api/push/test`).',
+      you: 'Click Allow once',
+      check: 'The person sees the test notification',
+    },
+  },
+];
+
+export const itemsFor = (platform: Platform, list: SetupItem[] = SETUP_ITEMS) => list.filter((i) => !i.only || i.only === platform);
+export const isItemId = (id: string): id is ItemId => SETUP_ITEMS.some((i) => i.id === id);
+
+/** What a real check found. `na`: the prerequisite is missing here (with the reason). */
+export type Detected = { ok: boolean; detail?: string; na?: string };
+/** The stored part: what no check can see. */
+export type Stored = {
+  skipped: Partial<Record<ItemId, number>>;
+  /** "No, I don't need it": the person turned the item down (shown as not wanted; the agent never offers it again). */
+  declined?: Partial<Record<ItemId, number>>;
+  done: Partial<Record<ItemId, { by: 'agent' | 'person'; at: number; note?: string }>>;
+  /** The person's setup task (the session that sets up the rest), kept so the app can show the checklist next to it. */
+  task?: string;
+  /** When Taskdesk first saw a request from the desktop app (Electron) of this person: the `desktop` item. */
+  desktopAt?: number;
+};
+export type ItemStatus = { id: ItemId; state: ItemState; by?: DoneBy; detail?: string; at?: number };
+
+/** One item's state: a passing check wins (done, by whoever marked it, else "detected"), then a mark, then "no", then a skip. */
+export function resolveOne(id: ItemId, det: Detected | undefined, stored: Stored): ItemStatus {
+  if (det?.na) return { id, state: 'na', detail: det.na };
+  const mark = stored.done[id];
+  if (det?.ok) return { id, state: 'done', by: mark?.by ?? 'detected', detail: det.detail, ...(mark ? { at: mark.at } : {}) };
+  if (mark) return { id, state: 'done', by: mark.by, detail: mark.note ?? det?.detail, at: mark.at };
+  if (stored.declined?.[id]) return { id, state: 'declined', detail: det?.detail, at: stored.declined[id] };
+  if (stored.skipped[id]) return { id, state: 'skipped', detail: det?.detail, at: stored.skipped[id] };
+  return { id, state: 'todo', detail: det?.detail };
+}
+
+export const resolve = (items: SetupItem[], detected: Partial<Record<ItemId, Detected>>, stored: Stored): ItemStatus[] => items.map((i) => resolveOne(i.id, detected[i.id], stored));
+
+/** The items the setup agent still has to do: open, not skipped, not marked. */
+export const openItems = (items: SetupItem[], statuses: ItemStatus[]) => items.filter((i) => statuses.find((s) => s.id === i.id)?.state === 'todo');
+
+export type Action = 'done' | 'undone' | 'skip' | 'decline' | 'unskip';
+export const ACTIONS: Action[] = ['done', 'undone', 'skip', 'decline', 'unskip'];
+/** A change to the stored part. `by` only for done. */
+export function applyAction(s: Stored, id: ItemId, action: Action, by: 'agent' | 'person', note?: string, now = Date.now()): Stored {
+  const skipped = { ...s.skipped };
+  const declined = { ...(s.declined ?? {}) };
+  const done = { ...s.done };
+  if (action === 'done') {
+    done[id] = { by, at: now, ...(note?.trim() ? { note: note.trim().slice(0, 200) } : {}) };
+    delete skipped[id];
+    delete declined[id];
+  } else if (action === 'undone') delete done[id];
+  else if (action === 'skip' || action === 'decline') {
+    (action === 'skip' ? skipped : declined)[id] = now;
+    delete (action === 'skip' ? declined : skipped)[id];
+    delete done[id];
+  } else {
+    // unskip: back on the list, from "later" and from "no".
+    delete skipped[id];
+    delete declined[id];
+  }
+  return { ...s, skipped, declined, done };
+}
+
+// The file: <data>/setup-items.json (single user) or <data>/people/<person>/setup-items.json.
+const fileOf = (person: string | null) => (person ? path.join(DATA_DIR, 'people', person, 'setup-items.json') : path.join(DATA_DIR, 'setup-items.json'));
+
+export function loadStored(person: string | null): Stored {
+  try {
+    const raw = JSON.parse(fs.readFileSync(fileOf(person), 'utf8')) as Partial<Stored>;
+    return { skipped: raw.skipped ?? {}, declined: raw.declined ?? {}, done: raw.done ?? {}, ...(typeof raw.task === 'string' ? { task: raw.task } : {}), ...(typeof raw.desktopAt === 'number' ? { desktopAt: raw.desktopAt } : {}) };
+  } catch {
+    return { skipped: {}, done: {} };
+  }
+}
+
+export function saveStored(person: string | null, s: Stored) {
+  const f = fileOf(person);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, JSON.stringify(s, null, 2));
+}
+
+/** A Google or Microsoft mail/calendar connector by its kit name (google, google-work, ms365, outlook-private, …). */
+export const isMailConnector = (name: string) => /^(google|gmail|gcal|ms-?365|microsoft|outlook)(-|$)/i.test(name);
+
+/** The desktop app's User-Agent carries "Electron/<version>" (electron/main.cjs keeps it for the main window). */
+export const isDesktopAgent = (ua: string | undefined) => !!ua && /\bElectron\//.test(ua);
+
+// People whose desktop app is already recorded: one file write per person, not one per request.
+const desktopKnown = new Set<string>();
+
+/** Called for every API request: the first request from the desktop app ticks the `desktop` item. */
+export function noteClient(person: string | null, ua: string | undefined, now = Date.now()) {
+  if (!isDesktopAgent(ua)) return;
+  const key = person ?? '';
+  if (desktopKnown.has(key)) return;
+  desktopKnown.add(key);
+  try {
+    const s = loadStored(person);
+    if (!s.desktopAt) saveStored(person, { ...s, desktopAt: now });
+  } catch {
+    desktopKnown.delete(key);
+  }
+}

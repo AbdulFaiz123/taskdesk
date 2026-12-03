@@ -1,0 +1,129 @@
+// L: the task's important links in one list; 1–9 opens one in Chrome (a new tab on a server).
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ChatEvent, Link } from './api.ts';
+import { I } from './icons.tsx';
+import { isServerMode, linkTarget } from './mode.ts';
+import { linkChoice, openLink, openLinkAs } from './links.ts';
+import { LinkChoicePopup } from './LinkChoice.tsx';
+
+/** Links the agent offered (newest card first), then other web links from the agent's recent messages. */
+export function taskLinks(events: ChatEvent[]): Link[] {
+  const out = new Map<string, Link>();
+  const cards = events.filter((e) => e.kind === 'ask' || e.kind === 'done').reverse();
+  for (const ev of cards) if (ev.kind === 'ask' || ev.kind === 'done') for (const l of ev.links) if (!out.has(l.url)) out.set(l.url, l);
+  const texts = events
+    .slice(-40)
+    .reverse()
+    .map((e) => (e.kind === 'assistant' ? e.text : e.kind === 'ask' ? `${e.question}\n${e.context ?? ''}` : e.kind === 'done' ? e.summary : ''));
+  for (const text of texts) {
+    for (const m of text.matchAll(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)<>"'`]+)/g)) {
+      const url = (m[2] ?? m[3]).replace(/[.,;:]+$/, '');
+      if (!out.has(url)) out.set(url, { label: m[1] ?? url.replace(/^https?:\/\//, '').slice(0, 60), url });
+    }
+  }
+  return [...out.values()];
+}
+
+export function LinkPicker({ links, onClose }: { links: Link[]; onClose: () => void }) {
+  const [active, setActive] = useState(0);
+  const server = isServerMode();
+  // Server mode: a link without a remembered choice asks where to open it, in the same popup as a card's link chip.
+  const [choosing, setChoosing] = useState<{ link: Link; rect: DOMRect } | null>(null);
+  const rows = useRef<(HTMLButtonElement | null)[]>([]);
+  const open = (l: Link | undefined, ask = false) => {
+    if (!l) return;
+    if (server && (ask || !linkChoice())) {
+      const i = links.indexOf(l);
+      const el = rows.current[i];
+      if (el) {
+        setActive(i);
+        return setChoosing({ link: l, rect: el.getBoundingClientRect() });
+      }
+    }
+    const chosen = server ? linkChoice() : null;
+    if (chosen) openLinkAs(l.url, chosen);
+    else openLink(l.url);
+    onClose();
+  };
+  const host = useMemo(() => links.map((l) => l.url.replace(/^https?:\/\//, '').split('/')[0]), [links]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (choosing) return; // the popup has the keys
+      if (e.metaKey || e.ctrlKey) return;
+      if (e.altKey && e.key === 'Enter') {
+        open(links[active], true);
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
+      if (e.altKey) return;
+      if (/^[1-9]$/.test(e.key)) open(links[Number(e.key) - 1]);
+      else if (e.key === 'ArrowDown' || e.key === 'j') setActive((a) => Math.min(links.length - 1, a + 1));
+      else if (e.key === 'ArrowUp' || e.key === 'k') setActive((a) => Math.max(0, a - 1));
+      else if (e.key === 'Enter') open(links[active]);
+      else if (e.key === 'Escape' || e.key === 'l') onClose();
+      else return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    // Capture phase: runs before the app's own shortcuts.
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  });
+
+  return (
+    <div className="scrim" onMouseDown={onClose}>
+      <div className="dialog links-dialog" onMouseDown={(e) => e.stopPropagation()}>
+        <h2>Links</h2>
+        {links.length === 0 ? (
+          <p className="muted">This task has no links yet.</p>
+        ) : (
+          <div className="pick-list">
+            {links.map((l, i) => (
+              <button type="button" key={l.url} ref={(el) => {
+                  rows.current[i] = el;
+                }}
+                className={`pick-row ${i === active ? 'on' : ''}`}
+                onMouseEnter={() => setActive(i)}
+                onClick={(e) => open(l, e.altKey)}
+              >
+                {i < 9 ? <kbd>{i + 1}</kbd> : <span className="kbd-space" />}
+                <span className="pick-name">{l.label}</span>
+                <span className="pick-path">{host[i]}</span>
+                <I.external />
+              </button>
+            ))}
+          </div>
+        )}
+        {choosing && (
+          <LinkChoicePopup
+            link={choosing.link}
+            rect={choosing.rect}
+            onClose={() => setChoosing(null)}
+            onDone={onClose}
+          />
+        )}
+        <div className="dialog-bar">
+          <span className="composer-hint">
+          {server ? (
+            <>
+              <span className="hint-item"><kbd>1</kbd>–<kbd>9</kbd> or <kbd>↵</kbd> open</span>
+              {linkChoice() ? <span className="hint-item"><kbd>⌥↵</kbd> choose again</span> : null}
+            </>
+          ) : (
+            <>
+              <span className="hint-item"><kbd>1</kbd>–<kbd>9</kbd> open in {linkTarget()}</span>
+              <span className="hint-item"><kbd>↑</kbd><kbd>↓</kbd><kbd>↵</kbd> choose</span>
+            </>
+          )}
+          </span>
+          <span style={{ flex: 1 }} />
+          <button type="button" className="btn ghost" onClick={onClose}>
+            Close <kbd>esc</kbd>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

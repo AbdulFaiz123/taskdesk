@@ -1,0 +1,240 @@
+// Multiplayer screens (a shared server with people.json): the person's own connectors and keys (their claude-kit on
+// the server), and the Claude accounts with their owners, sharing and the person's own order. Single-user Taskdesk
+// never shows these; it keeps Connectors.tsx and the ⇧A dialog in dialogs.tsx. The Models page (⇧A) is ModelsPage.tsx.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, type AddFlow, type TeamAccount } from './api.ts';
+import { I } from './icons.tsx';
+import { getMe, initial, myId, personColor, personName } from './team.ts';
+
+/** A small round badge with the person's initial in their colour. */
+export function Avatar({ person, size = 18, title }: { person: string | null | undefined; size?: number; title?: string }) {
+  const company = person === 'company';
+  return (
+    <span
+      className={`avatar ${company ? 'company' : ''}`}
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.55), ...(company ? {} : { background: personColor(person) }) }}
+      title={title ?? (company ? 'Company' : personName(person))}
+      aria-hidden={!title}
+    >
+      {company ? <I.server /> : initial(person)}
+    </span>
+  );
+}
+
+
+export function useKeys(handler: (e: KeyboardEvent) => boolean) {
+  const ref = useRef(handler);
+  ref.current = handler;
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (ref.current(e)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    };
+    window.addEventListener('keydown', on, true);
+    return () => window.removeEventListener('keydown', on, true);
+  }, []);
+}
+
+export const typing = () => {
+  const el = document.activeElement as HTMLElement | null;
+  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
+};
+
+/** The kit's own key for the person's gateway: never set or deleted here (server/kit.ts refuses it). */
+
+
+// --- Claude accounts ------------------------------------------------------------------------------------------------
+
+export function Sharing({ a, onSaved, onError, onChange }: { a: TeamAccount; onSaved: () => void; onError: (m: string) => void; onChange: (change: { owner?: string; sharedWith?: string[] }) => void }) {
+  const people = getMe().people ?? [];
+  const everyone = a.sharedWith.includes('*');
+  // Instant: the chips change at once (onChange); a failure reloads the real state and shows the error.
+  const save = (change: { owner?: string; sharedWith?: string[] }) => {
+    onChange(change);
+    api.accountSharing(a.id, change).then(onSaved, (e) => (onError((e as Error).message), onSaved()));
+  };
+  const toggle = (id: string) => save({ sharedWith: a.sharedWith.includes(id) ? a.sharedWith.filter((x) => x !== id) : [...a.sharedWith.filter((x) => x !== '*'), id] });
+  return (
+    <div className="team-sharing" onClick={(e) => e.stopPropagation()}>
+      <div className="team-sharing-row">
+        <span className="muted">Owner</span>
+        {['company', ...people.map((p) => p.id)].map((o) => (
+          <button type="button" key={o} className={`mcp-chip ${a.owner === o ? 'on' : ''}`} onClick={() => a.owner !== o && save({ owner: o })}>
+            <Avatar person={o} size={14} /> {o === 'company' ? 'Company' : personName(o)}
+          </button>
+        ))}
+      </div>
+      <div className="team-sharing-row">
+        <span className="muted">Shared with</span>
+        <button type="button" className={`mcp-chip ${everyone ? 'on' : ''}`} onClick={() => save({ sharedWith: everyone ? [] : ['*'] })}>
+          Everyone
+        </button>
+        {people
+          .filter((p) => p.id !== a.owner)
+          .map((p) => (
+            <button type="button" key={p.id} disabled={everyone} className={`mcp-chip ${!everyone && a.sharedWith.includes(p.id) ? 'on' : ''}`}
+              data-tip={everyone ? 'Everyone may use it already' : undefined} onClick={() => toggle(p.id)}>
+              <Avatar person={p.id} size={14} /> {personName(p.id)}
+            </button>
+          ))}
+      </div>
+    </div>
+  );
+}
+
+/** Add a Claude account (or sign one in again): its email address, then Claude's sign-in page, then the code it shows. No name: accounts show as their email. */
+export function AddAccount({ again, onDone, onCancel }: { again?: TeamAccount; onDone: (message: string) => void; onCancel: () => void }) {
+  const [email, setEmail] = useState('');
+  const isEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim());
+  // The fields are read from the page when a button is pressed, not only from React state: an agent's computer use
+  // (accessibility "set value") changes the field without an input event, and the buttons must still work.
+  const emailRef = useRef<HTMLInputElement>(null);
+  const codeRef = useRef<HTMLInputElement>(null);
+  const emailNow = () => emailRef.current?.value ?? email;
+  const codeNow = () => codeRef.current?.value ?? code;
+  const [flow, setFlow] = useState<AddFlow | null>(null);
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const start = useCallback(
+    (body: { email?: string; account?: string }) => {
+      setBusy(true);
+      setError('');
+      api
+        .addAccount(body)
+        .then(setFlow)
+        .catch((e) => setError((e as Error).message))
+        .finally(() => setBusy(false));
+    },
+    [],
+  );
+  const startWithEmail = () => {
+    const value = emailNow().trim();
+    if (!isEmail(value)) return setError('Enter the email address of the Claude account.');
+    setEmail(value);
+    start({ email: value });
+  };
+  useEffect(() => {
+    if (again) start({ account: again.id });
+  }, [again, start]);
+  // The flow runs on the server: ask for its state until it has the link, then until the code went through.
+  const state = flow?.state;
+  useEffect(() => {
+    if (!flow || state === 'done' || state === 'failed' || state === 'cancelled' || (state === 'url' && !busy)) return;
+    const t = setTimeout(() => api.addAccountStatus(flow.id).then(setFlow).catch((e) => setError((e as Error).message)), 800);
+    return () => clearTimeout(t);
+  }, [flow, state, busy]);
+  useEffect(() => {
+    if (state === 'done') onDone(again ? `${again.name} is signed in again.` : `${emailNow().trim().toLowerCase()} added. Everyone's tasks can use it.`);
+  }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cancel = () => {
+    if (flow && (state === 'url' || state === 'starting' || state === 'code-sent')) void api.addAccountCancel(flow.id).catch(() => {});
+    onCancel();
+  };
+  const sendCode = () => {
+    const value = codeNow().trim();
+    if (!flow || !value) return setError(flow ? 'Paste the code from the sign-in page first.' : '');
+    setBusy(true);
+    api
+      .addAccountCode(flow.id, value)
+      .then((f) => {
+        setFlow(f);
+        setCode('');
+      })
+      .catch((e) => setError((e as Error).message))
+      .finally(() => setBusy(false));
+  };
+  const step = !flow ? 1 : state === 'url' ? 2 : 3;
+  return (
+    <div className="team-add" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="team-add-head">
+        {again ? `Sign ${again.name} in again` : 'Add a Claude account'}
+        <span className="team-steps">
+          {[1, 2, 3].map((n) => (
+            <span key={n} className={n <= step ? 'on' : ''} />
+          ))}
+        </span>
+      </div>
+      {!flow && !again && (
+        <div className="team-keyform">
+          <input
+            ref={emailRef}
+            autoFocus
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') (e.preventDefault(), startWithEmail());
+              if (e.key === 'Escape') (e.preventDefault(), e.stopPropagation(), cancel());
+            }}
+            className="plain"
+            placeholder="Email of the Claude account"
+            spellCheck={false}
+            autoComplete="off"
+            aria-label="Email of the Claude account"
+          />
+          <button type="button" className="btn sm primary" disabled={busy} onClick={startWithEmail} aria-label="Continue to Claude's sign-in page">
+            {busy ? 'Starting…' : 'Next'} <kbd>↵</kbd>
+          </button>
+        </div>
+      )}
+      {flow && (state === 'starting' || (state === 'url' && !flow.url)) && (
+        <div className="muted small">
+          <span className="spin sm" /> Getting the sign-in link from Claude…
+        </div>
+      )}
+      {flow && state === 'url' && flow.url && (
+        <>
+          <div className="team-add-step">
+            <span className="team-step-n">1</span>
+            <span>Open Claude’s sign-in page and allow access with the account you want to add.</span>
+            {/* data-here: always this device's browser, never the server browser (claude.ai shows a captcha there, and the person signs in themselves). */}
+            <a className="btn sm primary" href={flow.url} target="_blank" rel="noreferrer" data-here="">
+              Open sign-in page <I.external />
+            </a>
+          </div>
+          <div className="team-add-step">
+            <span className="team-step-n">2</span>
+            <span>Paste the code it shows:</span>
+          </div>
+          <div className="team-keyform">
+            <input
+              ref={codeRef}
+              autoFocus
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), sendCode())}
+              placeholder="Code from the sign-in page"
+              spellCheck={false}
+              autoComplete="off"
+              aria-label="Code"
+            />
+            <button type="button" className="btn sm primary" disabled={busy} onClick={sendCode} aria-label="Finish adding the account">
+              {busy ? 'Checking…' : 'Finish'} <kbd>↵</kbd>
+            </button>
+          </div>
+        </>
+      )}
+      {flow && state === 'code-sent' && (
+        <div className="muted small">
+          <span className="spin sm" /> Checking the code…
+        </div>
+      )}
+      {flow && (state === 'failed' || state === 'cancelled') && <div className="field-error">{flow.message || 'The sign-in did not finish.'}</div>}
+      {error && <div className="field-error">{error}</div>}
+      <div className="dialog-bar">
+        {flow && state === 'failed' && (
+          <button type="button" className="btn sm" onClick={() => (setFlow(null), again && start({ account: again.id }))}>
+            Try again
+          </button>
+        )}
+        <button type="button" className="btn sm ghost" onClick={cancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}

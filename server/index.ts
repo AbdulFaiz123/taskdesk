@@ -1,0 +1,457 @@
+// Taskdesk service: HTTP API, WebSocket updates, terminals. Listens on 127.0.0.1 only.
+// Server mode: still 127.0.0.1 only; `tailscale serve` in front forwards the tailnet name, which
+// TASKDESK_PUBLIC_HOSTS adds to the Host and Origin checks (routes/router.ts).
+// TASKDESK_SOCKET: also listen on this unix socket (for `tailscale serve` to a socket); the host checks there use X-Forwarded-Host.
+// TASKDESK_ADMIN_SOCKET: one more unix socket (0600) for the service's own scripts (doctor, smoke tests, cutover):
+// there, and only there, X-Taskdesk-Person (a person id) or Tailscale-User-Login names the person a request acts as.
+// The API itself is in routes/: one module per topic, each registers its handlers on the router.
+//
+// Multiplayer (people.json, see people.ts): every request of a person must come over the unix socket with the
+// Tailscale login (identity.ts); anything else gets 403. Only /mcp stays on 127.0.0.1, with a token per task (authz.ts).
+// What a person may do to a task is in authz.ts.
+import { startOpenModelRefresh } from './openmodels.ts';
+import { handleMacUpgrade } from './macchannel.ts';
+import { startMacAgent } from './macagent.ts';
+import fs from 'node:fs';
+import http from 'node:http';
+import type net from 'node:net';
+import path from 'node:path';
+import { pipeline } from 'node:stream';
+import { WebSocketServer } from 'ws';
+import { recover, startTimers, handleMcp, drain } from './runner.ts';
+import { handleVaultMcp } from './vaultmcp.ts';
+import { runMigrations } from './migrate.ts';
+import { broadcast, getTask, isHiddenTask, onChange } from './store.ts';
+import { attachTerminal } from './terminal.ts';
+import { startMobile } from './mobile.ts';
+import { notifyPerson, notifyTodo, startPush } from './push.ts';
+import { notifyWhatsApp, startWhatsApp } from './whatsapp.ts';
+import { startAwake } from './awake.ts';
+import { startSystem } from './system.ts';
+import { startCleanup } from './cleanup.ts';
+import { isServer } from './mode.ts';
+import { handleLiveView, planBrowsers, startBrowsers, stopBrowsers } from './browser.ts';
+import { LOCAL_CTX, type Ctx } from './ctx.ts';
+import { localRefused, resolveCtx, viaUnixSocket } from './identity.ts';
+import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
+import { asPerson } from './settings.ts';
+import { MCP_TOKEN_HEADER, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
+import { DEMO, DIST, Router, allowedHost, allowedOrigin, json, markSocketConn, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
+import { serveMedia, sendMedia } from './routes/media.ts';
+import * as tasks from './routes/tasks.ts';
+import * as accounts from './routes/accounts.ts';
+import * as connectors from './routes/connectors.ts';
+import * as logins from './routes/logins.ts';
+import { setLoginsIo, startLogins } from './logins.ts';
+import * as places from './routes/places.ts';
+import * as browser from './routes/browser.ts';
+import * as system from './routes/system.ts';
+import * as settings from './routes/settings.ts';
+import * as mac from './routes/mac.ts';
+import * as media from './routes/media.ts';
+import * as agents from './routes/agents.ts';
+import * as notify from './routes/notify.ts';
+import * as mobilePair from './routes/mobile.ts';
+import * as siteLogins from './routes/sitelogins.ts';
+import * as todosRoutes from './routes/todos.ts';
+import * as whatsappRoutes from './routes/whatsapp.ts';
+import * as usageRoutes from './routes/usage.ts';
+import * as botRoutes from './routes/bots.ts';
+import * as setupRoutes from './routes/setup.ts';
+import { flushUsage } from './usagelog.ts';
+import { startTodoReminders } from './todos.ts';
+import { startStreams } from './streams.ts';
+import { ensureRetro } from './retro.ts';
+import { requestRelogin } from './relogin.ts';
+import { onAccountRejected, setReloginStarter } from './accounts.ts';
+import { send as sendToTask } from './runner.ts';
+import { noteClient } from './setupitems.ts';
+
+// Many calls start work in the background (`void send(…)`, `void summarize(…)`). One that rejects must not end the
+// service with every running task in it: log it and go on (Node's default for an unhandled rejection is to exit).
+process.on('unhandledRejection', (e) => console.error(`[unhandled] ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`));
+
+const PORT = Number(process.env.TASKDESK_PORT ?? 5270);
+const SOCKET = process.env.TASKDESK_SOCKET?.trim() || '';
+const ADMIN_SOCKET = process.env.TASKDESK_ADMIN_SOCKET?.trim() || '';
+
+const router = new Router();
+for (const m of [tasks, system, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, todosRoutes, whatsappRoutes, usageRoutes, botRoutes, setupRoutes]) m.register(router);
+
+/** Server-wide changes that are the admin's in multiplayer (in route modules that do not check it themselves). */
+const adminOnly = (method: string, parts: string[]) => parts[1] === 'places' && method !== 'GET';
+
+/** The API for this app (and the iPhone listener), as the person of the request. */
+const api = (ctx: Ctx, req: http.IncomingMessage, res: http.ServerResponse, url: URL) => {
+  if (!isAdmin(ctx) && adminOnly(req.method ?? 'GET', url.pathname.split('/').filter(Boolean))) {
+    json(res, 403, { error: 'Only an admin can change this.' });
+    return Promise.resolve();
+  }
+  noteClient(ctx.person, req.headers['user-agent']);
+  // Settings, places and terminals of the request are the caller's (multiplayer; single-user: the server's own).
+  return asPerson(ctx.person, () => router.handle(ctx, req, res, url));
+};
+
+/** Connections on TASKDESK_ADMIN_SOCKET. */
+const adminConns = new WeakSet<net.Socket>();
+const viaAdmin = (req: http.IncomingMessage) => adminConns.has(req.socket);
+const PERSON_HEADER = 'x-taskdesk-person';
+
+/** The value of exactly one header (sent twice or empty: null). */
+function oneHeader(req: http.IncomingMessage, name: string): string | null {
+  const values: string[] = [];
+  for (let i = 0; i + 1 < req.rawHeaders.length; i += 2) if (req.rawHeaders[i].toLowerCase() === name) values.push(req.rawHeaders[i + 1]);
+  return values.length === 1 && values[0].trim() ? values[0].trim() : null;
+}
+
+/** Who sent a request. The admin socket (only the service's user can connect): the person named in
+ *  X-Taskdesk-Person, else in Tailscale-User-Login (multiplayer), the local person otherwise. Everywhere else:
+ *  identity.ts, where X-Taskdesk-Person is never read and the Tailscale login only on the serve socket. */
+function ctxOf(req: http.IncomingMessage, opts: { allowLocal?: boolean } = {}): Ctx | 'forbidden' {
+  if (viaAdmin(req)) {
+    if (!isMultiplayer()) return LOCAL_CTX;
+    const id = oneHeader(req, PERSON_HEADER);
+    const login = id ? null : oneHeader(req, 'tailscale-user-login');
+    const p = id ? getPerson(id) : login ? personByLogin(login) : undefined;
+    return p ? { person: p.id, actor: { kind: 'person', person: p.id } } : 'forbidden';
+  }
+  return resolveCtx(req, opts);
+}
+
+const isLoopback = (req: http.IncomingMessage) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.json': 'application/json',
+};
+
+// While `vite build` rewrites dist/ (pnpm watch, install.sh), index.html is gone for a moment: a short page that
+// tries again, never a blank window.
+const BUILDING_PAGE = `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="1"><title>Taskdesk</title>
+<body style="font:14px -apple-system,sans-serif;background:#fafaf8;color:#645d57;display:grid;place-items:center;height:100vh;margin:0">Loading the new version…</body>`;
+
+function serveStatic(res: http.ServerResponse, pathname: string) {
+  let file = path.join(DIST, pathname);
+  const exists = file.startsWith(DIST) && fs.existsSync(file) && !fs.statSync(file).isDirectory();
+  // A missing file with an extension (an old build's /assets/index-<hash>.js) is a 404. Sending index.html in its
+  // place makes the browser refuse the module script (wrong MIME type) and the window stays white.
+  if (!exists && path.extname(pathname)) {
+    res.writeHead(404, { 'cache-control': 'no-store' });
+    res.end();
+    return;
+  }
+  if (!exists) file = path.join(DIST, 'index.html');
+  if (!fs.existsSync(file)) {
+    res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(BUILDING_PAGE);
+    return;
+  }
+  // Hashed assets never change; index.html must always come fresh, else a cached one points at deleted assets.
+  const cache = pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
+  res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': cache });
+  pipeline(fs.createReadStream(file), res, () => {});
+}
+
+const onRequest: http.RequestListener = (req, res) => {
+  const url = requestUrl(req);
+  if (!url) {
+    res.writeHead(400).end();
+    return;
+  }
+  if (url.pathname.startsWith('/mcp/')) return handleMcpRequest(req, res, url);
+  if (url.pathname.startsWith('/vaultmcp/')) return handleMcpRequest(req, res, url, true);
+  const ctx = ctxOf(req, { allowLocal: url.pathname.startsWith('/oauth/cb/') });
+  if (ctx === 'forbidden') {
+    // Server mode: a request through serve that started on this machine (identity.ts localRefused).
+    if (localRefused(req) && !viaAdmin(req)) {
+      if (url.pathname.startsWith('/api/')) json(res, 403, { error: 'Forbidden: requests that start on this server do not act as a person. Use the admin socket or a task token.' });
+      else {
+        res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+        res.end('Forbidden: open Taskdesk from your own device, not from the server itself.');
+      }
+      return;
+    }
+    // Multiplayer: not over the socket of `tailscale serve`, or a login that is not in people.json.
+    if (url.pathname.startsWith('/api/')) json(res, 403, { error: 'Forbidden: sign in with a Tailscale login of this server.' });
+    else {
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('Forbidden: open Taskdesk through its Tailscale name with a login of this server.');
+    }
+    return;
+  }
+  if (url.pathname === '/media') {
+    serveMedia(ctx, req, res, url);
+    return;
+  }
+  if (url.pathname.startsWith('/oauth/cb/') || url.pathname.startsWith('/oauth/google/')) {
+    // A connector's sign-in comes back here as a browser redirect (routes/connectors.ts), or a Google account's
+    // sign-in page (googlesignin.ts, a ticket from the API): no x-taskdesk header possible, so only the Host check;
+    // the person is the one signed in through Tailscale.
+    if (!allowedHost(req)) {
+      res.writeHead(403);
+      res.end('Forbidden');
+      return;
+    }
+    api(ctx, req, res, url).catch((err) => json(res, 500, { error: err instanceof Error ? err.message : String(err) }));
+    return;
+  }
+  if (url.pathname.startsWith('/api/')) {
+    // Tasks run with full rights: only this app may call the API. The Host check stops DNS rebinding;
+    // the custom header stops other websites (a cross-site request with it needs CORS, which we never allow).
+    if (!allowedHost(req) || req.headers['x-taskdesk'] !== '1') {
+      json(res, 403, { error: 'Forbidden' });
+      return;
+    }
+    api(ctx, req, res, url).catch((err) => json(res, 500, { error: err instanceof Error ? err.message : String(err) }));
+    return;
+  }
+  // Server mode: the UI too only under a known name (the Mac serves it to any Host, as before).
+  if (isServer() && !allowedHost(req)) {
+    res.writeHead(403);
+    res.end('Forbidden');
+    return;
+  }
+  serveStatic(res, url.pathname);
+};
+
+/** The Taskdesk tools (ask_user, report_done, …) for Codex tasks, as an MCP server over HTTP. Same guard as the API,
+ *  but on the 127.0.0.1 port only: never over a unix socket (that is the proxy in front or the admin's scripts, not
+ *  a task). Multiplayer: every local user can reach that port, so the request must carry its task's token
+ *  (authz.ts mcpTokenFor, header MCP_TOKEN_HEADER). */
+function handleMcpRequest(req: http.IncomingMessage, res: http.ServerResponse, url: URL, vault = false) {
+  const host = requestHost(req);
+  // /vaultmcp/<task>/<connector>: a protected connector of the task's person (vaultmcp.ts).
+  const [taskId, connector] = vault ? url.pathname.slice(10).split('/') : [url.pathname.slice(5), ''];
+  if (viaSocket(req) || viaUnixSocket(req) || !isLoopback(req) || !['127.0.0.1', 'localhost'].includes(host) || req.headers['x-taskdesk'] !== '1') {
+    json(res, 403, { error: 'Forbidden' });
+    return;
+  }
+  if (!mcpAllowed(taskId, req.headers[MCP_TOKEN_HEADER])) {
+    json(res, 403, { error: 'Forbidden: wrong or missing task token.' });
+    return;
+  }
+  if (req.method !== 'POST') {
+    res.writeHead(405, { allow: 'POST' }).end();
+    return;
+  }
+  readBody(req)
+    .then(async (body) => {
+      const batch = Array.isArray(body) ? (body as Parameters<typeof handleMcp>[1][]) : [body as Parameters<typeof handleMcp>[1]];
+      const out = (await Promise.all(batch.map((m) => (vault ? handleVaultMcp(taskId, connector ?? '', m) : handleMcp(taskId, m))))).filter((r) => r !== null);
+      if (!out.length) res.writeHead(202).end();
+      else json(res, 200, Array.isArray(body) ? out : out[0]);
+    })
+    .catch((err) => json(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: err instanceof Error ? err.message : String(err) } }));
+}
+const server = http.createServer(onRequest);
+
+const wss = new WebSocketServer({ noServer: true });
+const browserWss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
+/** The app windows with the person each one belongs to. */
+const clients = new Map<import('ws').WebSocket, Ctx>();
+const ownerOf = (taskId: string) => getTask(taskId)?.owner;
+// Hook for live messages: a message with a `person` field goes to that person only; `ui` to the task's owner
+// (authz.ts visibleTo). Terminals and the browser live view have their own sockets, checked below.
+onChange((msg) => {
+  // The WhatsApp chat's task and events stay out of the apps (whatsapp.ts: the person sees it in WhatsApp only).
+  const m = msg as { taskId?: string; task?: { id?: string }; id?: string };
+  if (isHiddenTask(getTask(m.taskId ?? m.task?.id ?? m.id ?? ''))) return;
+  const data = JSON.stringify(msg);
+  for (const [c, ctx] of clients) if (visibleTo(ctx, msg, ownerOf)) c.send(data);
+});
+
+const onUpgrade = (req: http.IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
+  const url = requestUrl(req);
+  if (!url) {
+    socket.destroy();
+    return;
+  }
+  const ctx = ctxOf(req);
+  if (ctx === 'forbidden') {
+    socket.end('HTTP/1.1 403 Forbidden\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
+    return;
+  }
+  // Only pages served from this service may connect (no other website in the browser).
+  const origin = req.headers.origin ?? '';
+  if (origin && !allowedOrigin(origin)) {
+    socket.destroy();
+    return;
+  }
+  // The person's Mac opens its channel here (server mode; macchannel.ts checks which Mac it is).
+  if (url.pathname === '/macchannel') {
+    if (!isServer() || origin) {
+      socket.destroy();
+      return;
+    }
+    void handleMacUpgrade(req, socket, head, ctx);
+    return;
+  }
+  // The live view of the server browser: only from a page of this service (an Origin is required) with a ticket from the API.
+  if (url.pathname.startsWith('/browser/')) {
+    if (!isServer() || !origin || !allowedHost(req)) {
+      socket.destroy();
+      return;
+    }
+    // Multiplayer: a person's server browser profile is named after them; only they may watch and drive it.
+    let profile: string | null;
+    try {
+      profile = decodeURIComponent(url.pathname.split('/')[2] ?? '');
+    } catch {
+      profile = null; // a bad %-escape
+    }
+    if (profile === null || (ctx.person !== null && profile !== ctx.person)) {
+      socket.end('HTTP/1.1 403 Forbidden\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
+      return;
+    }
+    browserWss.handleUpgrade(req, socket, head, (ws) => handleLiveView(ws, url, ctx));
+    return;
+  }
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    // A bad frame (invalid UTF-8, too large) emits 'error' on the socket; without a listener that ends the service.
+    ws.on('error', () => {});
+    if (url.pathname === '/ws') {
+      clients.set(ws, ctx);
+      alive.add(ws);
+      ws.on('pong', () => alive.add(ws));
+      ws.on('close', () => {
+        clients.delete(ws);
+        alive.delete(ws);
+      });
+    } else if (url.pathname.startsWith('/pty/')) {
+      const id = url.pathname.slice(5);
+      // A terminal runs code as its owner: only they see its output and type into it.
+      if (!canAttachTerminal(ctx, id)) ws.close(4403, 'forbidden');
+      else attachTerminal(id, ws);
+    } else ws.close();
+  });
+};
+server.on('upgrade', onUpgrade);
+
+// Heartbeat of the app windows' sockets. A window whose network went away (sleep, Wi-Fi switch, VPN down) leaves a
+// half-open socket that never closes by itself: a ping finds it and frees it. The `hb` message lets the page see a
+// dead socket too (browsers do not expose pings): no message for a while means it reconnects (web/App.tsx).
+const alive = new Set<import('ws').WebSocket>();
+const HEARTBEAT_MS = 20_000;
+setInterval(() => {
+  for (const ws of clients.keys()) {
+    if (!alive.has(ws)) {
+      ws.terminate();
+      continue;
+    }
+    alive.delete(ws);
+    try {
+      ws.ping();
+      ws.send('{"type":"hb"}');
+    } catch {}
+  }
+}, HEARTBEAT_MS).unref();
+
+// Multiplayer: old tasks get their owner (the first admin) before anything serves or runs them (recover, timers).
+try {
+  await runMigrations();
+} catch (e) {
+  console.error(`migrate: ${(e as Error).message}`);
+}
+
+// Mac mode: what tasks left behind ends; sessions left from the last run end before recover() resumes them (cleanup.ts).
+if (!isServer() && !DEMO) await startCleanup();
+
+server.listen(PORT, '127.0.0.1', () => {
+  console.log(`Taskdesk on http://127.0.0.1:${PORT}`);
+  startStreams();
+  // Sessions that resume now wait for the server browser (browserReady in runner.ts), so they keep their browser tools.
+  if (isServer() && !DEMO) planBrowsers();
+  recover();
+  startTimers();
+  startOpenModelRefresh();
+  // Every person's nightly retro task (new people too, so it checks again every hour).
+  const retro = () => { try { ensureRetro(); } catch (e) { console.error('retro:', e); } };
+  retro();
+  setInterval(retro, 3_600_000).unref();
+  // Claude rejected an account's login: sign it in again by itself (relogin.ts); the tasks already use the next account.
+  const relogin = (a: { id: string; email: string; owner: string }, person: string | null, force = false) =>
+    requestRelogin(a, (taskId, text) => sendToTask(taskId, text, 'continue', 'system'), { force, person });
+  onAccountRejected((a, person) => relogin(a, person));
+  setReloginStarter(relogin);
+  startMobile(api, sendMedia, (req, socket, head, url, ctx) => browserWss.handleUpgrade(req, socket, head, (ws) => handleLiveView(ws, url, ctx)));
+  if (!DEMO) startPush();
+  // WhatsApp chats (whatsapp.ts): the links saved before connect again. Off with TASKDESK_WHATSAPP=off.
+  if (!DEMO && process.env.TASKDESK_WHATSAPP !== 'off') startWhatsApp(isMultiplayer() ? listPeople().map((p) => p.id) : [null]);
+  // To-do reminders (todos.ts): a push to the person's phones and a note in the open apps.
+  if (!DEMO)
+    startTodoReminders((n) => {
+      broadcast({ type: 'todo-due', person: n.person, title: n.title, body: n.body, ref: n.ref });
+      notifyTodo(n).catch((e) => console.error(`[push] ${(e as Error).message}`));
+    });
+  if (!DEMO) {
+    setLoginsIo({ push: notifyPerson, chat: notifyWhatsApp });
+    startLogins();
+  }
+  startAwake();
+  // Mac mode: the channel to the Taskdesk server, when one is set (macagent.ts).
+  if (!isServer() && !DEMO) startMacAgent();
+  if (!DEMO) startSystem(); // the demo keeps its made-up numbers
+  if (isServer() && !DEMO) void startBrowsers().catch((e) => {
+    planBrowsers(false);
+    console.error(`[browser] ${(e as Error).message}`);
+  });
+});
+
+// Server mode: a stop or restart of the service (deploy, `systemctl restart`) lets each working agent finish its current
+// tool call first, then ends its session; recover() resumes it after the start. The web UI keeps answering meanwhile
+// (new messages wait for the restart). TASKDESK_DRAIN_SECONDS (default 120) caps the wait; deploy/taskdesk.service
+// gives the service TimeoutStopSec on top of it. A second signal ends at once. The Mac keeps its old behavior.
+if (isServer()) {
+  let stopping = false;
+  const onStop = (sig: NodeJS.Signals) => {
+    if (stopping) process.exit(0);
+    stopping = true;
+    const secs = Number(process.env.TASKDESK_DRAIN_SECONDS ?? 120);
+    console.log(`${sig}: ending sessions after their current tool call (at most ${secs}s)`);
+    void drain(Math.max(0, secs) * 1000)
+      .then((r) => console.log(`Stopped: ${r.parked} session(s) at a safe point, ${r.forced} in a tool call; they go on after the start.`))
+      .catch((e) => console.error(`drain: ${(e as Error).message}`))
+      // Then the server browser closes properly (fresh sign-ins are written to the profile), at most 8 s.
+      .then(() => Promise.race([stopBrowsers().catch(() => {}), new Promise((r) => setTimeout(r, 8_000))]))
+      .finally(() => {
+        flushUsage();
+        process.exit(0);
+      });
+  };
+  process.on('SIGTERM', onStop);
+  process.on('SIGINT', onStop);
+}
+
+/** TASKDESK_SOCKET: the same service on a unix socket too (0600), for a proxy on this machine (tailscale serve).
+ *  `admin`: TASKDESK_ADMIN_SOCKET (X-Taskdesk-Person instead of the Tailscale login; Host as on the TCP port). */
+function listenSocket(file: string, admin = false) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  // A socket file left from an earlier run: remove it. Anything else at that path stays (and listen fails).
+  try {
+    if (fs.lstatSync(file).isSocket()) fs.unlinkSync(file);
+  } catch {
+    // not there
+  }
+  const sock = http.createServer(onRequest);
+  sock.on('connection', admin ? (c: net.Socket) => void adminConns.add(c) : markSocketConn);
+  sock.on('upgrade', onUpgrade);
+  sock.on('error', (e) => console.error(`[socket] ${(e as Error).message}`));
+  // Created with 0600 right away (no moment where others could connect), then made sure with chmod.
+  const umask = process.umask(0o177);
+  try {
+    sock.listen(file, () => {
+      fs.chmodSync(file, 0o600);
+      console.log(`Taskdesk on ${file}${admin ? ' (admin)' : ''}`);
+    });
+  } finally {
+    process.umask(umask);
+  }
+}
+if (SOCKET) listenSocket(SOCKET);
+if (ADMIN_SOCKET) listenSocket(ADMIN_SOCKET, true);

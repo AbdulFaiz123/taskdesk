@@ -1,0 +1,45 @@
+/**
+ * The list a task shows in: one rule for the web and Mac app (App.tsx), the server's push and badge logic (push.ts),
+ * and, written again in Swift, the iPhone app (`TaskItem.view` in ios/Taskdesk/API.swift). Change all of them together;
+ * the cases are in view.test.ts.
+ */
+export type View = 'input' | 'working' | 'workflows' | 'reminders' | 'archived';
+
+export type ViewTask = {
+  status: 'working' | 'input' | 'archived';
+  busy: boolean;
+  pending: 'ask' | 'done' | 'reply' | 'stopped' | 'error' | 'limit' | null;
+  asking?: boolean | null;
+  remindAt?: number | null;
+  workflow?: { jobs: unknown[] } | null;
+};
+
+/**
+ * The task waits for the person: an open card, or a stop (done, error, limit, stopped) not yet put away. Not while its
+ * agent is at work (busy, or status working: between its own turns) unless a card is open.
+ */
+export const needsYou = (t: ViewTask) =>
+  !!t.asking || (!t.busy && t.status !== 'working' && !!t.pending && t.pending !== 'reply');
+
+/**
+ * 1. Archived without a schedule: Archived. (Archive does not stop a workflow; "End this workflow" does.)
+ * 2. Hidden until later: Reminders.
+ * 3. Needs the person: Needs input (also a workflow, also while its agent works on with a card open).
+ * 4. Its agent is at work (a turn runs, or it waits on its own steps between turns): Working. Also a task with a
+ *    schedule: a schedule never hides an agent that works.
+ * 5. A task with a schedule, idle between its runs: Workflows. Not with a reply to read: a run or an answer that ended
+ *    with something for the person shows under Needs input until they send it back (Archive).
+ * 6. Else: Needs input (a reply to read).
+ */
+export function viewOf(t: ViewTask, now = Date.now()): View {
+  const workflow = !!t.workflow?.jobs.length;
+  if (t.status === 'archived' && !workflow) return 'archived';
+  if (t.remindAt && t.remindAt > now) return 'reminders';
+  if (needsYou(t)) return 'input';
+  if (t.busy || t.status === 'working') return 'working';
+  if (workflow && !(t.status === 'input' && t.pending === 'reply')) return 'workflows';
+  return 'input';
+}
+
+/** Archive on a task with a schedule sends it back to Workflows (its runs go on): the buttons say so. */
+export const archiveLabel = (t: ViewTask) => (t.workflow?.jobs.length ? 'Back to Workflows' : 'Archive');

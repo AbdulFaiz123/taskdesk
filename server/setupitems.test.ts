@@ -1,0 +1,95 @@
+// The setup checklist's rules: which items show where, how a state is decided, and what the setup agent gets.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, openItems, resolve, resolveOne, type Stored } from './setupitems.ts';
+
+const empty: Stored = { skipped: {}, done: {} };
+
+test('items only show where they can exist', () => {
+  const mac = itemsFor('mac').map((i) => i.id);
+  const server = itemsFor('server').map((i) => i.id);
+  assert.ok(mac.includes('cua') && mac.includes('awake') && !mac.includes('mac') && !mac.includes('logins'));
+  assert.ok(server.includes('mac') && server.includes('logins') && !server.includes('cua') && !server.includes('awake'));
+  for (const id of ['model', 'place', 'desktop', 'folders', 'connectors', 'mail', 'iphone', 'whatsapp', 'notify']) assert.ok(mac.includes(id as never) && server.includes(id as never), id);
+});
+
+test('a passing check wins; a mark says who did it; a skip only when nothing is done', () => {
+  assert.deepEqual(resolveOne('model', { ok: true, detail: 'a@b' }, empty), { id: 'model', state: 'done', by: 'detected', detail: 'a@b' });
+  const marked = applyAction(empty, 'model', 'done', 'agent', 'checked', 5);
+  assert.equal(resolveOne('model', { ok: true }, marked).by, 'agent');
+  assert.deepEqual(resolveOne('model', { ok: false }, marked), { id: 'model', state: 'done', by: 'agent', detail: 'checked', at: 5 });
+  const skipped = applyAction(empty, 'whatsapp', 'skip', 'person', undefined, 7);
+  assert.equal(resolveOne('whatsapp', { ok: false }, skipped).state, 'skipped');
+  assert.equal(resolveOne('whatsapp', { ok: true }, skipped).state, 'done');
+  assert.equal(resolveOne('whatsapp', { ok: false, na: 'off here' }, skipped).state, 'na');
+  assert.equal(resolveOne('whatsapp', { ok: false }, applyAction(skipped, 'whatsapp', 'unskip', 'person')).state, 'todo');
+  // Done after a skip clears the skip; undone goes back to the check.
+  const both = applyAction(skipped, 'whatsapp', 'done', 'person');
+  assert.equal(both.skipped.whatsapp, undefined);
+  assert.equal(resolveOne('whatsapp', undefined, applyAction(both, 'whatsapp', 'undone', 'person')).state, 'todo');
+});
+
+test('the setup agent gets only open, not skipped items', () => {
+  const items = itemsFor('server');
+  let s = applyAction(empty, 'whatsapp', 'skip', 'person');
+  s = applyAction(s, 'iphone', 'done', 'person');
+  const st = resolve(items, { model: { ok: true } }, s);
+  const open = openItems(items, st).map((i) => i.id);
+  assert.ok(!open.includes('model') && !open.includes('whatsapp') && !open.includes('iphone'));
+  assert.ok(open.includes('connectors') && open.includes('mac'));
+  assert.equal(SETUP_ITEMS.length, new Set(SETUP_ITEMS.map((i) => i.id)).size);
+});
+
+test('applyAction keeps the setup task', () => {
+  const s: Stored = { skipped: {}, done: {}, task: 't1' };
+  assert.equal(applyAction(s, 'model', 'skip', 'person').task, 't1');
+  assert.equal(applyAction(s, 'model', 'done', 'agent').task, 't1');
+});
+
+test('the order: model and place first, the desktop app before the rest, notifications last', () => {
+  assert.deepEqual(SETUP_ITEMS.map((i) => i.id), ['model', 'place', 'desktop', 'folders', 'connectors', 'logins', 'mail', 'cua', 'mac', 'iphone', 'whatsapp', 'awake', 'notify']);
+  assert.ok(SETUP_ITEMS.find((i) => i.id === 'mail')?.optional);
+  assert.ok(!SETUP_ITEMS.find((i) => i.id === 'desktop')?.optional);
+});
+
+test('the desktop app is told by its User-Agent', () => {
+  assert.ok(isDesktopAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Taskdesk/0.1.0 Chrome/140 Electron/38 Safari/537.36'));
+  assert.ok(!isDesktopAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Safari/537.36'));
+  assert.ok(!isDesktopAgent('Taskdesk/1 CFNetwork/1568 Darwin/24.0.0'));
+  assert.ok(!isDesktopAgent(undefined));
+});
+
+test('mail connectors by their kit names', () => {
+  for (const n of ['google', 'google-work', 'gmail', 'ms365', 'ms-365-private', 'outlook', 'microsoft-work']) assert.ok(isMailConnector(n), n);
+  for (const n of ['github', 'linear', 'googledrive-x', 'slack', 'notion-private']) assert.ok(!isMailConnector(n), n);
+});
+
+test('a stored desktop sighting survives every action', () => {
+  const s: Stored = { skipped: {}, done: {}, desktopAt: 9 };
+  assert.equal(applyAction(s, 'desktop', 'skip', 'person').desktopAt, 9);
+});
+
+test('setup prompt: one item per card, then more accounts', async () => {
+  const { setupAgentPrompt } = await import('./setupPrompt.ts');
+  const { SETUP_ITEMS } = await import('./setupitems.ts');
+  for (const platform of ['mac', 'server'] as const) {
+    const p = setupAgentPrompt({ platform, items: SETUP_ITEMS, name: 'Alice Example' });
+    assert.match(p, /never several items on one card/);
+    assert.doesNotMatch(p, /Which of these should I set up now/);
+    assert.match(p, /"action": "decline"/);
+    assert.match(p, /No, I don't need it/);
+    assert.match(p, /more model accounts/);
+  }
+});
+
+test('later and no: marked, and back with unskip', () => {
+  const empty: Stored = { skipped: {}, done: {} };
+  const no = applyAction(empty, 'whatsapp', 'decline', 'person', undefined, 5);
+  assert.equal(resolveOne('whatsapp', undefined, no).state, 'declined');
+  const later = applyAction(no, 'whatsapp', 'skip', 'agent', undefined, 6);
+  assert.equal(resolveOne('whatsapp', undefined, later).state, 'skipped');
+  assert.deepEqual(later.declined, {});
+  assert.equal(resolveOne('whatsapp', undefined, applyAction(later, 'whatsapp', 'unskip', 'person')).state, 'todo');
+  assert.equal(resolveOne('whatsapp', { ok: true }, no).state, 'done');
+  assert.equal(openItems(SETUP_ITEMS, resolve(SETUP_ITEMS, {}, no)).some((i) => i.id === 'whatsapp'), false);
+});

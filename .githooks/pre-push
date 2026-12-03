@@ -1,0 +1,10 @@
+#!/bin/sh
+# private-scan of the branch names being pushed, then any earlier pre-push hook.
+d="$(dirname "$0")"
+input="$(cat)"
+names="$(printf '%s\n' "$input" | awk '$3 ~ /^refs\/heads\// { sub(/^refs\/heads\//, "", $3); print $3 }')"
+if [ -n "$names" ]; then
+  # shellcheck disable=SC2086
+  "$d/run.sh" pre-push branch $names || exit 1
+fi
+printf '%s\n' "$input" | "$d/chain.sh" pre-push "$@"

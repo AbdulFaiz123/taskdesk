@@ -1,0 +1,130 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DEFAULT_SENSITIVE, IDLE_WIPE_MS, loadSensitive, normPattern, planWipe, saveSensitive, sensitiveSiteOf, sensitiveSiteOfUrl, wipeLog, wipeOffline } from './sensitive.ts';
+import type { Cookie } from './sitefilter.ts';
+
+const S = DEFAULT_SENSITIVE;
+const ck = (domain: string, name = 'sid'): Cookie => ({ name, value: 'secret-value', domain, path: '/' });
+
+test('matching: a pattern covers itself and its subdomains, nothing else', () => {
+  assert.equal(sensitiveSiteOf('dash.cloudflare.com', S), 'cloudflare.com');
+  assert.equal(sensitiveSiteOf('.cloudflare.com', S), 'cloudflare.com');
+  assert.equal(sensitiveSiteOf('manager.us.ovhcloud.com', S), 'ovhcloud.com');
+  assert.equal(sensitiveSiteOf('www.ovh.com', S), 'ovh.com');
+  assert.equal(sensitiveSiteOf('dashboard.stripe.com', S), 'stripe.com');
+  const own = [...S, 'app.example.com'];
+  assert.equal(sensitiveSiteOf('app.example.com', own), 'app.example.com');
+  assert.equal(sensitiveSiteOf('staging.example.com', own), null, 'only the prod admin, not the whole domain');
+  assert.equal(sensitiveSiteOf('example.com', own), null);
+  assert.equal(sensitiveSiteOf('.admin.google.com', S), 'admin.google.com');
+  assert.equal(sensitiveSiteOf('.google.com', S), null, 'the Google account itself is not on the list');
+  assert.equal(sensitiveSiteOf('mail.google.com', S), null);
+  assert.equal(sensitiveSiteOf('notcloudflare.com', S), null);
+  assert.equal(sensitiveSiteOf('cloudflare.com.evil.net', S), null);
+  assert.equal(sensitiveSiteOf('challenges.cloudflare.com', S), null, "Cloudflare's bot check is kept");
+});
+
+test('matching: the most specific pattern wins; URLs by host', () => {
+  assert.equal(sensitiveSiteOf('admin.google.com', ['google.com', 'admin.google.com']), 'admin.google.com');
+  assert.equal(sensitiveSiteOfUrl('https://dash.cloudflare.com/abc/dns', S), 'cloudflare.com');
+  assert.equal(sensitiveSiteOfUrl('https://example.com/?to=https://stripe.com', S), null);
+  assert.equal(sensitiveSiteOfUrl('chrome-extension://x/popup.html', S), null);
+  assert.equal(sensitiveSiteOfUrl('not a url', S), null);
+});
+
+test('patterns: typed sites are normalized, junk is refused', () => {
+  assert.equal(normPattern('https://Dash.Cloudflare.com/login'), 'dash.cloudflare.com');
+  assert.equal(normPattern('*.stripe.com'), 'stripe.com');
+  assert.equal(normPattern('admin.google.com'), 'admin.google.com');
+  assert.equal(normPattern('localhost'), null);
+  assert.equal(normPattern(''), null);
+  assert.equal(normPattern('a b.com'), null);
+});
+
+test('plan: a site without a tab is wiped at the end of a turn, one with a tab is left alone', () => {
+  const since = new Map<string, number>();
+  const plan = planWipe({
+    cookies: [ck('dash.cloudflare.com'), ck('.cloudflare.com', 'auth'), ck('.stripe.com'), ck('.github.com'), ck('challenges.cloudflare.com', 'cf')],
+    tabs: ['https://dashboard.stripe.com/payments', 'https://github.com/'],
+    sites: S,
+    reason: 'turn',
+    now: 1_000,
+    noTabSince: since,
+  });
+  assert.deepEqual(plan.open, ['stripe.com']);
+  assert.equal(plan.wipe.length, 1);
+  const w = plan.wipe[0];
+  assert.equal(w.site, 'cloudflare.com');
+  assert.deepEqual(w.cookies.map((c) => c.domain).sort(), ['.cloudflare.com', 'dash.cloudflare.com'], 'not the bot check cookie, not other sites');
+  assert.ok(w.origins.includes('https://dash.cloudflare.com') && w.origins.includes('https://cloudflare.com') && w.origins.includes('https://www.cloudflare.com'));
+  assert.ok(!w.origins.some((o) => o.includes('challenges')));
+});
+
+test('plan: the timer waits 30 minutes without a tab, a tab in between starts the clock again', () => {
+  const since = new Map<string, number>();
+  const cookies = [ck('portal.telnyx.com')];
+  const at = (now: number, tabs: string[] = []) => planWipe({ cookies, tabs, sites: S, reason: 'timer', now, noTabSince: since });
+  assert.deepEqual(at(0).waiting, ['telnyx.com'], 'first seen: the clock starts');
+  assert.equal(at(IDLE_WIPE_MS - 1).wipe.length, 0);
+  assert.deepEqual(at(IDLE_WIPE_MS - 1 + 60_000, ['https://portal.telnyx.com/#/numbers']).open, ['telnyx.com'], 'a tab is open');
+  const t = IDLE_WIPE_MS + 120_000;
+  assert.deepEqual(at(t).waiting, ['telnyx.com'], 'tab closed: 30 minutes from now');
+  assert.equal(at(t + IDLE_WIPE_MS - 1).wipe.length, 0);
+  assert.deepEqual(at(t + IDLE_WIPE_MS).wipe.map((w) => w.site), ['telnyx.com']);
+  assert.equal(since.has('telnyx.com'), false, 'the clock is cleared after a wipe');
+});
+
+test('plan: start wipes at once, also storage found on disk without cookies; nothing stored, nothing planned', () => {
+  const since = new Map<string, number>();
+  const plan = planWipe({ cookies: [], tabs: [], hosts: ['app.resend.com', 'example.org'], sites: S, reason: 'start', now: 0, noTabSince: since });
+  assert.deepEqual(plan.wipe.map((w) => [w.site, w.cookies.length]), [['resend.com', 0]]);
+  assert.ok(plan.wipe[0].origins.includes('https://app.resend.com'));
+  assert.deepEqual(planWipe({ cookies: [ck('.github.com')], tabs: [], sites: S, reason: 'start', now: 0, noTabSince: since }), { wipe: [], open: [], waiting: [] });
+});
+
+test('settings: the list defaults, an old per-profile on/off is ignored, the file never holds cookie data', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-sens-'));
+  const env = { TASKDESK_DATA: dir };
+  try {
+    assert.deepEqual(loadSensitive(env).sites, DEFAULT_SENSITIVE);
+    fs.mkdirSync(path.join(dir, 'browser'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'browser', 'sensitive-sites.json'), JSON.stringify({ sites: ['stripe.com'], on: { alice: true, bob: false } }));
+    assert.deepEqual(loadSensitive(env), { sites: ['stripe.com'] }, 'old files keep their list, the on/off is gone');
+    saveSensitive({ sites: ['https://Stripe.com/x', 'stripe.com', 'telnyx.com'] }, env);
+    assert.deepEqual(loadSensitive(env).sites, ['stripe.com', 'telnyx.com']);
+    assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'browser', 'sensitive-sites.json'), 'utf8'))), ['sites']);
+    assert.throws(() => saveSensitive({ sites: ['not a site'] }, env), /Not a site/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('log line: site, profile, reason and counts, never a cookie value', () => {
+  const line = wipeLog('alice', 'turn', 'stripe.com', 3, 2);
+  assert.match(line, /\[browser alice\] sensitive site stripe\.com: wiped 3 cookie\(s\) and the storage of 2 origin\(s\) \(turn\)/);
+  assert.ok(!line.includes('secret'));
+});
+
+test('offline profile: sensitive cookie rows and IndexedDB folders go, others stay', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-sens-prof-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'Default', 'IndexedDB', 'https_dash.cloudflare.com_0.indexeddb.leveldb'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'Default', 'IndexedDB', 'https_github.com_0.indexeddb.leveldb'), { recursive: true });
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(path.join(dir, 'Default', 'Cookies'));
+    db.exec('CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT)');
+    for (const h of ['.stripe.com', 'dashboard.stripe.com', '.github.com', 'challenges.cloudflare.com']) db.prepare('INSERT INTO cookies VALUES (?, ?, ?)').run(h, 'n', 'v');
+    db.close();
+    const done = await wipeOffline(dir, S);
+    assert.deepEqual(done?.map((r) => [r.site, r.cookies, r.folders]).sort(), [['cloudflare.com', 0, 1], ['stripe.com', 2, 0]]);
+    const after = new DatabaseSync(path.join(dir, 'Default', 'Cookies'));
+    assert.deepEqual((after.prepare('SELECT host_key FROM cookies ORDER BY host_key').all() as { host_key: string }[]).map((r) => r.host_key), ['.github.com', 'challenges.cloudflare.com']);
+    after.close();
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'Default', 'IndexedDB')), ['https_github.com_0.indexeddb.leveldb']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

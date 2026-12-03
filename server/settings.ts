@@ -1,0 +1,124 @@
+// Settings of the person who uses this Taskdesk: their name (the agents and the orchestrator use it) and
+// whether they went through the welcome tour. Stored in ~/.taskdesk/settings.json.
+//
+// Multiplayer (people.json exists): every person has their own file, <DATA_DIR>/people/<id>/settings.json (migrate.ts
+// copies the old one to the admin's). Which person's file getSettings() reads comes from the scope a request or a turn
+// runs in (asPerson); outside any person's scope it is the server's own settings.json. The name is the person's name
+// from people.json.
+import { AsyncLocalStorage } from 'node:async_hooks';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { DATA_DIR } from './store.ts';
+import { getPerson, isMultiplayer } from './people.ts';
+import { routeModeOf, type RouteMode } from './modelroute.ts';
+
+/** A folder (and everything below it) and the connectors (MCP servers) its sessions get. */
+export type McpRule = { folder: string; servers: string[] };
+/** rules: the longest matching folder wins. default: the connectors for folders without a rule; null = all. */
+export type McpSettings = { rules: McpRule[]; default: string[] | null };
+
+/** use: the provider and model new tasks start on (null = Claude, the model the person picks). */
+/** keepAwake: the Mac does not sleep (lid closed too) while a task is in Working (server/awake.ts). */
+/** place: where new tasks run (places.ts); null = this Mac. */
+/** onlyMine (multiplayer): the person sees only their own tasks; no Mine / Everyone switch. Each person's own. */
+/** macAuto (server mode): their agents' Mac commands (file writes and shell syntax too) and moves to their Mac run
+ *  without a card (macchannel.ts). */
+/** sameTask: follow-ups stay in the task they came from: a next step of kind "new" becomes one of kind "here", and
+ *  propose_split shows no card (tools.ts, streams.ts). Each person's own. */
+/** workingChip: the iPhone shows Working as its own chip, not below Needs you in Active. Each person's own, off by default. */
+/** routeMode: how much Automatic leans to Opus: economy, balanced (default) or quality (modelroute.ts). Each person's own. */
+/** bringToFront: the Mac app comes to the front when a task newly lands in Needs you (a question, Done, an error).
+ *  Each person's own, on by default; only the Mac app acts on it (web/App.tsx, electron/main.cjs 'window:front'). */
+export type Settings = { name: string; onboardedAt: number | null; use: { provider: string; model: string } | null; mcp: McpSettings; keepAwake: boolean; place: string | null; onlyMine: boolean; macAuto: boolean; sameTask: boolean; workingChip: boolean; bringToFront: boolean; routeMode: RouteMode };
+
+const FILE = path.join(DATA_DIR, 'settings.json');
+
+/** A first name to start with: git's user.name, else the macOS full name, else the login name. */
+function guessName(): string {
+  const tries = [
+    () => execFileSync('git', ['config', '--global', 'user.name'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }),
+    () => execFileSync('id', ['-F'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }),
+  ];
+  for (const t of tries) {
+    try {
+      const first = t().trim().split(/\s+/)[0];
+      if (first) return first;
+    } catch {
+      // try the next source
+    }
+  }
+  const u = os.userInfo().username;
+  return u.charAt(0).toUpperCase() + u.slice(1);
+}
+
+const names = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.trim()))] : []);
+
+/** Keeps only well-formed rules (a folder and a list of names). */
+export function cleanMcp(v: unknown): McpSettings {
+  const o = (v && typeof v === 'object' ? v : {}) as { rules?: unknown; default?: unknown };
+  const rules = (Array.isArray(o.rules) ? o.rules : [])
+    .filter((r): r is { folder: string; servers: unknown } => !!r && typeof (r as McpRule).folder === 'string')
+    .map((r) => ({ folder: r.folder.trim(), servers: names(r.servers) }));
+  return { rules, default: o.default == null ? null : names(o.default) };
+}
+
+const scope = new AsyncLocalStorage<{ person: string | null }>();
+
+/** Runs fn (and everything it starts, also later async work) as this person: their settings, places and terminals. */
+export function asPerson<T>(person: string | null | undefined, fn: () => T): T {
+  return scope.run({ person: person ?? null }, fn);
+}
+
+/** The person whose scope this code runs in (multiplayer only; null in single-user mode or outside any scope). */
+export function currentPerson(): string | null {
+  return isMultiplayer() ? (scope.getStore()?.person ?? null) : null;
+}
+
+/** The folder of a person's own files in multiplayer (settings, places). Throws for someone not in people.json. */
+export function personDir(person: string): string {
+  if (!getPerson(person)) throw new Error(`Unknown person ${JSON.stringify(person)}`);
+  return path.join(DATA_DIR, 'people', person);
+}
+
+const fileOf = (person: string | null) => (person ? path.join(personDir(person), 'settings.json') : FILE);
+const cache = new Map<string, Settings>();
+
+export function getSettings(person: string | null = currentPerson()): Settings {
+  const key = person ?? '';
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const file = fileOf(person);
+  let saved: Partial<Settings> = {};
+  try {
+    saved = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<Settings>;
+  } catch {
+    // first start
+  }
+  const name = (person && getPerson(person)?.name) || saved.name?.trim() || guessName();
+  const s: Settings = { name, onboardedAt: saved.onboardedAt ?? null, use: saved.use ?? null, mcp: cleanMcp(saved.mcp), keepAwake: saved.keepAwake !== false, place: typeof saved.place === 'string' && saved.place !== 'mac' ? saved.place : null, onlyMine: saved.onlyMine === true, macAuto: saved.macAuto === true, sameTask: saved.sameTask === true, workingChip: saved.workingChip === true, bringToFront: saved.bringToFront !== false, routeMode: routeModeOf(saved.routeMode) };
+  cache.set(key, s);
+  return s;
+}
+
+export function saveSettings(patch: Partial<Settings>, person: string | null = currentPerson()): Settings {
+  const next = { ...getSettings(person), ...patch };
+  next.name = (person && getPerson(person)?.name) || String(next.name ?? '').trim().slice(0, 40) || guessName();
+  const file = fileOf(person);
+  // Keep what other modules keep in the same file (serveraccounts.ts: a person's accountOrder).
+  let raw: Record<string, unknown> = {};
+  try {
+    raw = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+  } catch {
+    // first save
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(`${file}.tmp`, JSON.stringify({ ...raw, ...next }, null, 2));
+  fs.renameSync(`${file}.tmp`, file);
+  cache.set(person ?? '', next);
+  return next;
+}
+
+/** The name the agents and the orchestrator use for the person (in multiplayer: the person in scope, or the one given). */
+export const userName = (person: string | null = currentPerson()) => getSettings(person).name;

@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Loads the Taskdesk service (launchd job dev.taskdesk.service) again from its plist: install.sh after it wrote it.
+#
+#   restart-service.sh             now (from a terminal outside Taskdesk)
+#   restart-service.sh --detached  from inside the service (its Mac channel or its terminal). A bootout ends every
+#                                  process of the job, this script too, and then nobody loads it again: the Mac stays
+#                                  offline. So a one-shot launchd job of its own does it, a moment later.
+#
+# Under the Mac channel the Mac agent (server/macagent.ts) calls --detached only after the server got the result of
+# the command that asked for it (install.sh writes $TASKDESK_RESTART_MARK instead of restarting).
+set -euo pipefail
+LABEL="dev.taskdesk.service"
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+DOMAIN="gui/$(id -u)"
+SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+
+if [ "${1:-}" = --detached ]; then
+  R="dev.taskdesk.restart"
+  RP="$HOME/.taskdesk/$R.plist"
+  mkdir -p "$HOME/.taskdesk"
+  cat > "$RP" <<PL
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$R</string>
+  <key>ProgramArguments</key><array><string>/bin/bash</string><string>$SELF</string><string>--after</string><string>2</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>$HOME/.taskdesk/restart.log</string>
+  <key>StandardErrorPath</key><string>$HOME/.taskdesk/restart.log</string>
+</dict></plist>
+PL
+  # The one-shot job of the last restart is still loaded (it ran and ended): replace it.
+  launchctl bootout "$DOMAIN/$R" 2>/dev/null || true
+  for _ in $(seq 1 40); do launchctl print "$DOMAIN/$R" >/dev/null 2>&1 || break; sleep 0.25; done
+  launchctl bootstrap "$DOMAIN" "$RP"
+  echo "The Taskdesk service restarts in a few seconds (log ~/.taskdesk/restart.log)."
+  exit 0
+fi
+
+if [ "${1:-}" = --after ]; then
+  sleep "${2:-2}"
+  echo "$(date '+%F %T') restarting $LABEL"
+fi
+
+# bootout returns before launchd has removed the job; a bootstrap right after it fails ("Input/output error")
+# and leaves no service. Wait until the job is gone, and retry the bootstrap a few times.
+launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+for _ in $(seq 1 40); do launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1 || break; sleep 0.25; done
+for i in 1 2 3 4 5; do
+  launchctl bootstrap "$DOMAIN" "$PLIST" 2>/dev/null && break
+  [ "$i" = 5 ] && { echo "Could not load $LABEL. Run: launchctl bootstrap $DOMAIN $PLIST" >&2; exit 1; }
+  sleep 1
+done
+for _ in $(seq 1 20); do curl -s -o /dev/null -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/settings && break; sleep 0.5; done
+printf '  \033[32m✓\033[0m %s\n' "Service running: http://127.0.0.1:5270"

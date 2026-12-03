@@ -1,0 +1,64 @@
+# Taskdesk on a Linux server (TASKDESK_MODE=server). Installed by scripts/install-server.sh to
+# /etc/systemd/system/taskdesk.service. The service listens on 127.0.0.1 only; `tailscale serve` puts it on the tailnet.
+#
+# Secrets go into /etc/taskdesk/env (root:root, 0600). systemd reads it as root before it drops to the taskdesk
+# user, so the user cannot read the file itself:
+#   TASKDESK_ACCOUNT_<LABEL>_TOKEN=...   from `claude setup-token`, one per Claude account (_EMAIL, _PLAN optional);
+#                                        new tasks move to the next account at a usage limit
+#   CLAUDE_CODE_OAUTH_TOKEN=...          or this one, for a single account
+#   TASKDESK_PUBLIC_HOSTS=name.tailnet.ts.net   the name `tailscale serve` forwards (Host and Origin checks)
+#   TASKDESK_SECRET_<NAME>=...           provider keys (OPENROUTER_API_KEY, LINEAR_API_KEY, ...)
+
+[Unit]
+Description=Taskdesk (background Claude Code agents)
+Documentation=https://github.com/linedesk/taskdesk-oss/blob/master/SETUP.md
+After=network-online.target docker.service tailscaled.service taskdesk-browser.service
+Wants=network-online.target taskdesk-browser.service
+
+[Service]
+Type=simple
+User=taskdesk
+Group=taskdesk
+SupplementaryGroups=docker
+WorkingDirectory=/srv/taskdesk/app
+Environment=TASKDESK_MODE=server
+Environment=TASKDESK_DATA=/srv/taskdesk/data
+Environment=TASKDESK_PORT=5270
+Environment=HOME=/home/taskdesk
+Environment=SHELL=/bin/bash
+Environment=NODE_ENV=production
+EnvironmentFile=/etc/taskdesk/env
+ExecStart=/usr/bin/node /srv/taskdesk/app/server/index.ts
+Restart=always
+RestartSec=3
+# SIGTERM to the service first: it lets each working agent finish its current tool call (at most
+# TASKDESK_DRAIN_SECONDS, default 120), ends the sessions and exits; working tasks resume after the start. The rest
+# of the cgroup is killed after the timeout. Multiplayer sessions run in their own units (taskdesk-as), which are
+# not bound to this service: the service ends them itself (and a leftover one from a crash on its next start).
+KillMode=mixed
+TimeoutStopSec=180
+LimitNOFILE=65536
+TasksMax=8192
+
+# Hardening. Agents run as the same user (M1: the VM is the isolation boundary); they may write to their home,
+# /srv/taskdesk and /tmp, and use Docker through the docker group.
+# Several people (TASKDESK_MULTIPLAYER=1): install-server.sh adds taskdesk.service.d/multiplayer.conf, which turns
+# NoNewPrivileges off (sudo for the run-as wrapper), adds the td-* homes to ReadWritePaths and creates /run/taskdesk.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/taskdesk /home/taskdesk
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

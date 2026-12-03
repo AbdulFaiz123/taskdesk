@@ -1,0 +1,1470 @@
+// ⇧B. Server mode: the live view of the server browser (click, type, paste, address bar, tabs, "Fit" for the phone).
+// Mac mode: the Taskdesk Chrome profile: send one site's login to the server, share the profile with the server.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { I } from './icons.tsx';
+import { api, wsUrl, type MacBrowserStatus, type SiteInfo } from './api.ts';
+import { CloseButton, Surface } from './surface.tsx';
+
+/** task: the task this tab belongs to (its agent used it, or the person opened it there); at: when, last. */
+type Tab = { id: string; url: string; title: string; task?: string; at?: number; signin?: 'empty' | 'filled' };
+type State = { videoFit?: boolean; running: boolean; tabs: Tab[]; active: string | null; url: string; title: string; agent: boolean; agents: number; paused: boolean; manualPause: boolean; viewers: number; agentAction?: { task: string; tool: string; at: number } | null; fileChooser?: { multiple: boolean; accept: string } | null };
+const SPECIAL = ['Enter', 'Backspace', 'Tab', 'Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Delete', 'Home', 'End', 'PageUp', 'PageDown'];
+
+/** Sends files for the page's file chooser in pieces under the socket's 1 MB limit, then picks them. */
+export async function sendFiles(send: (m: object) => void, files: File[]) {
+  const ids: string[] = [];
+  for (const f of files) {
+    const id = Math.random().toString(36).slice(2, 12);
+    const buf = new Uint8Array(await f.arrayBuffer());
+    for (let at = 0; at < buf.length || at === 0; at += 512 * 1024) {
+      let bin = '';
+      const part = buf.subarray(at, at + 512 * 1024);
+      for (let i = 0; i < part.length; i += 0x8000) bin += String.fromCharCode(...part.subarray(i, i + 0x8000));
+      send({ t: 'upload', id, name: f.name, data: btoa(bin) });
+      if (!buf.length) break;
+    }
+    ids.push(id);
+  }
+  send({ t: 'files', ids });
+}
+
+/** Pointer position on the picture → CSS pixels of the remote page. */
+export function toPage(clientX: number, clientY: number, rect: { left: number; top: number; width: number; height: number }, page: { w: number; h: number }) {
+  return { x: Math.round(((clientX - rect.left) * page.w) / rect.width), y: Math.round(((clientY - rect.top) * page.h) / rect.height) };
+}
+
+/** Docked: a pane right of the chat (wide screens with a mouse). Else full screen (the phone, or "Expand"). */
+export function ServerBrowser({
+  url: startUrl,
+  openSeq,
+  onClose,
+  docked = false,
+  onDock,
+  taskId = null,
+  manual = false,
+  parked = false,
+  taskTitle,
+}: {
+  url?: string;
+  /** Changes with every open of `url`, so the same link clicked again shows its page again. */
+  openSeq?: number;
+  onClose: () => void;
+  docked?: boolean;
+  /** Present where docking is possible: switch between the pane and full screen. */
+  onDock?: (dock: boolean) => void;
+  /** The task open in the app: the browser shows its last tab, and a tab opened here belongs to it. */
+  taskId?: string | null;
+  /** The person opened the browser on this task (⇧B, a card): show it also when the task has no tab yet. */
+  manual?: boolean;
+  /** Connected but hidden (preloaded at the app's start, kept after closing): opening it again is instant. */
+  parked?: boolean;
+  /** A task's title (the agent pointer's label). */
+  taskTitle?: (id: string) => string | undefined;
+}) {
+  const pane = useRef<HTMLElement>(null);
+  const parkedRef = useRef(parked);
+  parkedRef.current = parked;
+  /** A picture of the shown tab arrived (else a spinner: never an empty pane). */
+  const [framed, setFramed] = useState(false);
+  const framedRef = useRef(false);
+  const ackLater = useRef(false);
+  const [state, setState] = useState<State | null>(null);
+  const [status, setStatus] = useState('Connecting…');
+  const [error, setError] = useState<string | null>(null);
+  const [address, setAddress] = useState('');
+  // The element picker: pick an element on the page, write what should change, send the notes to the task's agent.
+  const [picking, setPicking] = useState(false);
+  const pickingRef = useRef(false);
+  pickingRef.current = picking;
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const [notes, setNotes] = useState<PickNote[]>([]);
+  const pickAt = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  // Take over / hand back: the agents wait while the person has the tab; handing back sends an optional note.
+  const [handNote, setHandNote] = useState('');
+  // Replay strip: the agents' last steps (tool + a small picture of the page after it).
+  const [steps, setSteps] = useState<Step[]>([]);
+  const [stepsOpen, setStepsOpen] = useState(false);
+  const [stepView, setStepView] = useState<Step | null>(null);
+  const stepViewRef = useRef<Step | null>(null);
+  // Picker pins: the notes stay as numbered pins on their elements until marked fixed.
+  const [pins, setPins] = useState<Pin[]>([]);
+  // Downloads chip: files the pages downloaded; save them here or send them to the task's agent.
+  const [downloads, setDownloads] = useState<Download[]>([]);
+  const [dlOpen, setDlOpen] = useState(false);
+  const dlOpenRef = useRef(false);
+  dlOpenRef.current = dlOpen;
+  const [dlSeen, setDlSeen] = useState<Set<string>>(new Set());
+  const [dlSent, setDlSent] = useState<Set<string>>(new Set());
+  stepViewRef.current = stepView;
+  const takenFrom = useRef<string | null>(null);
+  const handBack = async () => {
+    send({ t: 'pause', on: false });
+    const note = handNote.trim();
+    const to = takenFrom.current ?? taskId;
+    setHandNote('');
+    takenFrom.current = null;
+    if (to) await api.reply(to, `I took over the server browser for a moment and handed it back${note ? `: ${/[.!?]$/.test(note) ? note : `${note}.`}` : '.'} Go on from the page as it is now.`, 'continue').catch((e: Error) => setError(e.message));
+  };
+  /** The last hovered point while picking: page coordinates and where on the stage (for ↵). */
+  const hoverAt = useRef<{ page: { x: number; y: number }; stage: { x: number; y: number } } | null>(null);
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  // Fit by default: the page fills the picture area (the window, the docked pane; on a phone the mobile site).
+  const [fit, setFit] = useState(true);
+  const ws = useRef<WebSocket | null>(null);
+  const img = useRef<HTMLImageElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const pc = useRef<RTCPeerConnection | null>(null);
+  // The live view as video (WebRTC, server/livevideo.ts); the JPEG pictures stay as the fallback until it plays.
+  const [videoOn, setVideoOn] = useState(false);
+  // The server's Chrome has a real window (videoFit): its video follows Fit's size, so the video stays on with Fit.
+  const videoFit = !!state?.videoFit;
+  const videoFitRef = useRef(false);
+  videoFitRef.current = videoFit;
+  const videoOnRef = useRef(false);
+  videoOnRef.current = videoOn;
+  /** The element the picture is on: the video while it plays, else the image. */
+  const surface = () => (videoOnRef.current && video.current ? video.current : img.current);
+  const stage = useRef<HTMLDivElement>(null);
+  const kbd = useRef<HTMLTextAreaElement>(null);
+  const addr = useRef<HTMLInputElement>(null);
+  const page = useRef({ w: 1280, h: 800 });
+  /**
+   * The picture always takes the page's shown size (page size × the scale that fits the stage), whatever the frame's
+   * resolution: moving frames are smaller than the sharp still, and shown at their own size the page jumped between
+   * small and full.
+   */
+  const shown = useRef({ w: 0, h: 0 });
+  const lastPics = useRef(new Map<string, { src: string; w: number; h: number }>());
+  // The agent pointer: where an agent clicks and what it types, on the picture (page CSS px → stage px).
+  const [agentCur, setAgentCur] = useState<(AgentCursor & { sx: number; sy: number; n: number }) | null>(null);
+  const agentTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showAgent = (a: AgentCursor) => {
+    const st = stage.current;
+    const pic = st?.querySelector<HTMLElement>(videoOnRef.current ? '.bp-video' : 'img');
+    if (!st || !pic) return;
+    const r = pic.getBoundingClientRect();
+    const sr = st.getBoundingClientRect();
+    setAgentCur((prev) => {
+      const sx = typeof a.x === 'number' ? r.left - sr.left + (a.x / page.current.w) * r.width : prev?.sx ?? sr.width / 2;
+      const sy = typeof a.y === 'number' ? r.top - sr.top + (a.y / page.current.h) * r.height : prev?.sy ?? sr.height / 2;
+      return { ...a, text: a.kind === 'text' ? (prev?.kind === 'text' && prev.text ? (prev.text + (a.text ?? '')).slice(-30) : a.text) : undefined, sx, sy, n: (prev?.n ?? 0) + (a.kind === 'press' ? 1 : 0) };
+    });
+    if (agentTimer.current) clearTimeout(agentTimer.current);
+    agentTimer.current = setTimeout(() => setAgentCur(null), 4000);
+  };
+  const layoutPic = useCallback(() => {
+    const st = stage.current;
+    if (!st) return;
+    const sw = st.clientWidth;
+    const sh = st.clientHeight;
+    const { w, h } = page.current;
+    if (!sw || !sh || !w || !h) return;
+    const k = Math.min(sw / w, sh / h);
+    const W = Math.round(w * k);
+    const H = Math.round(h * k);
+    if (W === shown.current.w && H === shown.current.h) return;
+    shown.current = { w: W, h: H };
+    for (const el of [img.current, video.current]) {
+      if (!el) continue;
+      el.style.width = `${W}px`;
+      el.style.height = `${H}px`;
+    }
+  }, []);
+  useEffect(() => {
+    const st = stage.current;
+    if (!st) return;
+    const ro = new ResizeObserver(() => layoutPic());
+    ro.observe(st);
+    return () => ro.disconnect();
+  }, [layoutPic]);
+  // Parked or shown: the server stops or restarts the pictures and Fit; video only while shown.
+  const wasParked = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (wasParked.current === parked) return;
+    const first = wasParked.current === null;
+    wasParked.current = parked;
+    if (first && !parked) return; // a plain open: nothing to undo
+    send({ t: 'park', on: parked });
+    const s = ws.current;
+    if (parked) {
+      setPicking(false);
+      setPicked(null);
+      if (pc.current) {
+        stopVideo();
+        if (s?.readyState === WebSocket.OPEN) s.send(JSON.stringify({ t: 'rtc-stop' }));
+      }
+      return;
+    }
+    if (ackLater.current && s?.readyState === WebSocket.OPEN) {
+      ackLater.current = false;
+      s.send('{"t":"ack"}');
+    }
+    if (fitRef.current) setTimeout(() => sendFit(true), 30);
+    if ((!fitRef.current || videoFitRef.current) && !pc.current && s?.readyState === WebSocket.OPEN) startVideo(s);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [parked]);
+
+  /** Switch tabs: its last picture at once (no empty or old picture while the live one connects), then the tab. */
+  const showTab = (id: string) => {
+    const pic = lastPics.current.get(id);
+    // The video plays: it follows the new tab by itself, and no picture comes that would end a spinner (it stayed for good).
+    if (videoOnRef.current) {
+      send({ t: 'tab', id });
+      return;
+    }
+    if (pic && img.current) {
+      img.current.src = pic.src;
+      page.current = { w: pic.w, h: pic.h };
+      layoutPic();
+    } else {
+      framedRef.current = false;
+      setFramed(false);
+    }
+    send({ t: 'tab', id });
+  };
+  const fitRef = useRef(fit);
+  fitRef.current = fit;
+
+  const send = useCallback((m: object) => {
+    if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify(m));
+  }, []);
+
+  // On a phone, Fit is the mobile site (the server browser then presents itself as phone Chrome); off is the desktop site.
+  const sendFit = useCallback(
+    (on: boolean, reload = false) => {
+      const r = stage.current?.getBoundingClientRect();
+      if (!r || r.width < 50) return; // hidden (a task without tabs): keep the last size
+      send({ t: 'viewport', on, w: Math.round(r.width), h: Math.round(r.height), dpr: window.devicePixelRatio || 1, mobile: on && matchMedia('(pointer: coarse)').matches, reload });
+    },
+    [send],
+  );
+
+  const stopVideo = useCallback(() => {
+    pc.current?.close();
+    pc.current = null;
+    setVideoOn(false);
+  }, []);
+
+  /** Asks the server for video; it sends an offer (and ICE candidates) back as {t:'rtc'}. */
+  const startVideo = useCallback(
+    (s: WebSocket) => {
+      if (typeof RTCPeerConnection === 'undefined') return;
+      pc.current?.close();
+      const p = new RTCPeerConnection();
+      pc.current = p;
+      p.onicecandidate = (e) => {
+        if (e.candidate && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ t: 'rtc', candidate: e.candidate.toJSON() }));
+      };
+      p.ontrack = (e) => {
+        const v = video.current;
+        if (!v) return;
+        v.srcObject = e.streams[0] ?? new MediaStream([e.track]);
+        void v.play().catch(() => {});
+      };
+      p.onconnectionstatechange = () => {
+        if (p !== pc.current) return;
+        if (p.connectionState === 'failed' || p.connectionState === 'closed' || p.connectionState === 'disconnected') {
+          setVideoOn(false);
+          if (s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ t: 'rtc-playing', on: false }));
+        }
+      };
+      s.send(JSON.stringify({ t: 'rtc-start' }));
+    },
+    [],
+  );
+
+  const onRtc = useCallback(async (s: WebSocket, m: { sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit | null }) => {
+    const p = pc.current;
+    if (!p) return;
+    if (m.sdp) {
+      await p.setRemoteDescription(m.sdp);
+      await p.setLocalDescription(await p.createAnswer());
+      if (s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ t: 'rtc', sdp: p.localDescription }));
+    } else if (m.candidate) await p.addIceCandidate(m.candidate).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    let closed = false;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    const connect = async () => {
+      try {
+        const { path } = await api.browserTicket('default');
+        if (closed) return;
+        const s = new WebSocket(wsUrl(path));
+        ws.current = s;
+        s.onopen = () => {
+          setStatus('Connected');
+          setError(null);
+          if (fitRef.current) setTimeout(() => sendFit(true), 50);
+          const r = stage.current?.getBoundingClientRect();
+          if (r && r.width > 0) s.send(JSON.stringify({ t: 'size', ack: true, w: Math.round(r.width), h: Math.round(r.height), dpr: window.devicePixelRatio || 1 }));
+          // Preloaded (parked): the server holds the pictures until the view shows.
+          if (parkedRef.current) s.send(JSON.stringify({ t: 'park', on: true }));
+          else if (!fitRef.current || videoFitRef.current) startVideo(s);
+        };
+        s.onclose = () => {
+          stopVideo();
+          if (closed) return;
+          setStatus('Disconnected, connecting again…');
+          retry = setTimeout(() => void connect(), 2000);
+        };
+        s.onmessage = (e) => {
+          const m = JSON.parse(e.data as string);
+          if (m.t === 'frame') {
+            const src = `data:image/jpeg;base64,${m.data}`;
+            if (img.current) img.current.src = src;
+            // The last picture of each tab: a tab switch shows it at once while the live picture follows.
+            const act = stateRef.current?.active;
+            if (act) lastPics.current.set(act, { src, w: m.w, h: m.h });
+            // The server sends the next picture only after this ack: no backlog on a slow link. Parked: no ack, so no
+            // more pictures until the view shows again.
+            if (parkedRef.current) ackLater.current = true;
+            else s.send('{"t":"ack"}');
+            if (!framedRef.current) {
+              framedRef.current = true;
+              setFramed(true);
+            }
+            page.current = { w: m.w, h: m.h };
+            layoutPic();
+          } else if (m.t === 'meta') {
+            // The video shows the tab (meta replaces the pictures while it plays).
+            if (videoOnRef.current && !framedRef.current) {
+              framedRef.current = true;
+              setFramed(true);
+            }
+            page.current = { w: m.w, h: m.h };
+            layoutPic();
+          } else if (m.t === 'rtc') {
+            void onRtc(s, m);
+          } else if (m.t === 'state') {
+            stateRef.current = m as State;
+            setState(m as State);
+            rememberUrl(taskRef.current, (m as State).url);
+            if (document.activeElement !== addr.current) setAddress(m.url === 'about:blank' ? '' : m.url);
+          } else if (m.t === 'error') setError(m.text);
+          else if (m.t === 'pins') setPins(m.list as Pin[]);
+          else if (m.t === 'downloads') setDownloads(m.list as Download[]);
+          else if (m.t === 'file') saveFile(m.name as string, m.data as string);
+          else if (m.t === 'steps') setSteps(m.steps as Step[]);
+          else if (m.t === 'step') setSteps((cur) => [...cur, m.step as Step].slice(-60));
+          else if (m.t === 'agentCursor') {
+            showAgent(m as AgentCursor);
+          } else if (m.t === 'cursor') {
+            // The remote page's pointer shape (a hand over links, a text cursor in fields), like Chrome.
+            if (stage.current && typeof m.c === 'string' && /^[a-z-]+$/.test(m.c)) stage.current.style.setProperty('--bp-cursor', m.c);
+          } else if (m.t === 'picked') {
+            if (m.info) setPicked({ info: m.info as PickInfo, shot: (m.shot as string | null) ?? null, at: pickAt.current });
+            else setError('Nothing to pick there.');
+          } else if (m.t === 'notice') {
+            setError(m.text);
+            setTimeout(() => setError((cur) => (cur === m.text ? null : cur)), 8000);
+          }
+        };
+      } catch (e) {
+        setError((e as Error).message);
+        if (!closed) retry = setTimeout(() => void connect(), 4000);
+      }
+    };
+    void connect();
+    return () => {
+      closed = true;
+      if (retry) clearTimeout(retry);
+      ws.current?.close();
+    };
+    // startUrl only matters for the first connection
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Video only without Fit: the tab capture records the real window, not Fit's emulated size, so with Fit
+  // the video showed a cropped page. With Fit the pictures (sharp, at the fitted size) take over.
+  useEffect(() => {
+    const s = ws.current;
+    if (!s || s.readyState !== WebSocket.OPEN) return;
+    const video = !fit || videoFit;
+    if (!video && pc.current) {
+      stopVideo();
+      s.send(JSON.stringify({ t: 'rtc-stop' }));
+    } else if (video && !pc.current && !parkedRef.current) startVideo(s);
+  }, [fit, videoFit, startVideo, stopVideo]);
+
+  // Tell the server how big the picture is shown, so it sends frames no larger than that (much less data on a slow link).
+  useEffect(() => {
+    if (!stage.current) return;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const tell = () => {
+      const r = stage.current?.getBoundingClientRect();
+      if (r && r.width > 0) send({ t: 'size', ack: true, w: Math.round(r.width), h: Math.round(r.height), dpr: window.devicePixelRatio || 1 });
+    };
+    const ro = new ResizeObserver(() => {
+      if (t) clearTimeout(t);
+      t = setTimeout(tell, 200);
+    });
+    ro.observe(stage.current);
+    const again = setInterval(tell, 10_000); // after a reconnect too
+    tell();
+    return () => {
+      if (t) clearTimeout(t);
+      clearInterval(again);
+      ro.disconnect();
+    };
+  }, [send]);
+
+  // Docking turns Fit on (the page then fills the pane); the resize observer below follows the size.
+  const wasDocked = useRef(docked);
+  useEffect(() => {
+    if (docked && !wasDocked.current && !fitRef.current) {
+      setFit(true);
+      sendFit(true);
+    }
+    wasDocked.current = docked;
+  }, [docked, sendFit]);
+
+  // Tabs per task. A task's tabs: newest first.
+  const stateRef = useRef<State | null>(null);
+  const taskRef = useRef(taskId);
+  taskRef.current = taskId;
+  const tabsOf = (st: State | null, task: string | null) => (st?.tabs ?? []).filter((t) => !!task && t.task === task).sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+  /** An address for this task: in its own tab (the active one when it is this task's or nobody's, else a new one). */
+  const openedFor = useRef<string | null | undefined>(undefined);
+  const openUrl = useCallback(
+    (url: string | null) => {
+      const st = stateRef.current;
+      const task = taskRef.current;
+      const active = st?.tabs.find((t) => t.id === st.active);
+      const own = tabsOf(st, task)[0];
+      if (own && own.id !== st?.active) showTab(own.id);
+      // The task has a tab for this address on its way: the "open on this task" step below must not add a blank one.
+      if (url) openedFor.current = task;
+      if (url && (own || (active && !active.task) || !task)) send({ t: 'nav', url, task });
+      else if (!own) send({ t: 'newtab', url: url ?? '', task });
+    },
+    [send],
+  );
+  // The address to open (a card's sign-in page, ⇧B on a task): once the tab list is known.
+  const pendingUrl = useRef<string | null | undefined>(startUrl ?? (manual ? null : undefined));
+  useEffect(() => {
+    if (!startUrl) return;
+    // Already connected (preloaded): open it now; else once the tab list is known.
+    if (stateRef.current) openUrl(startUrl);
+    else pendingUrl.current = startUrl;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startUrl, openSeq]);
+  // Another task opened in the app: its last tab.
+  const shownFor = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!state) return;
+    const mine = tabsOf(state, taskId);
+    const key = `${taskId}|${manual}`; // ⇧B on a task is a new step too (opens a tab for it)
+    const firstTime = shownFor.current !== key;
+    if (pendingUrl.current !== undefined) {
+      const u = pendingUrl.current;
+      pendingUrl.current = undefined;
+      shownFor.current = key;
+      openUrl(u);
+    } else if (firstTime) {
+      shownFor.current = key;
+      if (mine.length && !mine.some((t) => t.id === state.active)) showTab(mine[0].id);
+      else if (!mine.length && manual && taskId && openedFor.current !== taskId) openUrl(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, taskId, manual]);
+
+  // Re-fit when the picture area changes size: the window, the phone rotating or a banner opening.
+  useEffect(() => {
+    if (!fit || !stage.current) return;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    // Only a real change of the area lays the page out again (not a pixel of rounding or a scrollbar).
+    let last = { w: 0, h: 0 };
+    const ro = new ResizeObserver(([e]) => {
+      const { width: w, height: h } = e.contentRect;
+      if (Math.abs(w - last.w) < 4 && Math.abs(h - last.h) < 4) return;
+      last = { w, h };
+      if (t) clearTimeout(t);
+      t = setTimeout(() => sendFit(true), 150);
+    });
+    ro.observe(stage.current);
+    return () => {
+      if (t) clearTimeout(t);
+      ro.disconnect();
+    };
+  }, [fit, sendFit]);
+
+  // Keys typed while the picture has focus go to the remote page; Escape outside the picture closes the view.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (parkedRef.current) return; // hidden (preloaded): the app's keys are the app's
+      const t = e.target as HTMLElement | null;
+      const inStage = !!t && (t === stage.current || t === kbd.current);
+      // Full screen: the app ignores its own shortcuts while the browser is open. Docked: the app keeps its keys,
+      // and Escape closes the pane only when the focus is in it.
+      if (e.key === 'Escape' && stepViewRef.current) {
+        e.preventDefault();
+        setStepView(null);
+        return;
+      }
+      if (e.key === 'Escape' && dlOpenRef.current) {
+        e.preventDefault();
+        setDlOpen(false);
+        return;
+      }
+      if (t?.closest?.('.bp-pickbox, .bp-overlay')) return; // the note box and the banners handle their own keys
+      if (!inStage) {
+        const typing = !!t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
+        if (e.key === 'E' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !typing && onDock) {
+          e.preventDefault();
+          onDock(!docked);
+          return;
+        }
+        if (e.key === 'Escape' && t !== addr.current && (!docked || (!!t && !!pane.current?.contains(t)))) {
+          e.preventDefault();
+          onClose();
+        }
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && ['a', 'z', 'y'].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+        send({ t: 'shortcut', key: e.key.toLowerCase(), shift: e.shiftKey });
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v') {
+        // the paste event below sends the text
+      } else if (SPECIAL.includes(e.key)) {
+        e.preventDefault();
+        send({ t: 'key', key: e.key, shift: e.shiftKey, alt: e.altKey });
+      } else if (t === stage.current && e.key.length === 1 && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        send({ t: 'text', text: e.key });
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [send, onClose, docked, onDock]);
+
+  const down = useRef<{ x: number; y: number; cx: number; cy: number; touch: boolean; moved: boolean } | null>(null);
+  const pos = (e: { clientX: number; clientY: number }) => toPage(e.clientX, e.clientY, surface()!.getBoundingClientRect(), page.current);
+  const onDown = (e: React.PointerEvent) => {
+    const el = surface();
+    if (!el || e.button === 1) return;
+    e.preventDefault();
+    if (pickingRef.current) {
+      // Picking: this click chooses the element; the page does not get it.
+      const r = stage.current!.getBoundingClientRect();
+      pickAt.current = { x: e.clientX - r.left, y: e.clientY - r.top };
+      send({ t: 'pick', what: 'at', ...pos(e) });
+      send({ t: 'pick', what: 'off' });
+      setPicking(false);
+      return;
+    }
+    ripple(e.clientX, e.clientY);
+    el.setPointerCapture(e.pointerId);
+    const p = pos(e);
+    down.current = { ...p, cx: e.clientX, cy: e.clientY, touch: e.pointerType !== 'mouse', moved: false };
+    if (!down.current.touch) {
+      send({ t: 'mouse', type: 'mousePressed', ...p, button: e.button === 2 ? 'right' : 'left', clickCount: e.detail || 1 });
+      stage.current?.focus({ preventScroll: true });
+    }
+  };
+  /** Instant feedback: a ring where the click lands, before the server's picture shows the result. */
+  const ripple = (cx: number, cy: number) => {
+    const st = stage.current;
+    if (!st) return;
+    const r = st.getBoundingClientRect();
+    const d = document.createElement('span');
+    d.className = 'bp-ripple';
+    d.style.left = `${cx - r.left}px`;
+    d.style.top = `${cy - r.top}px`;
+    st.appendChild(d);
+    setTimeout(() => d.remove(), 550);
+  };
+  const lastHover = useRef(0);
+  const onMove = (e: React.PointerEvent) => {
+    if (pickingRef.current) {
+      const now = Date.now();
+      const p = pos(e);
+      const r = stage.current!.getBoundingClientRect();
+      hoverAt.current = { page: p, stage: { x: e.clientX - r.left, y: e.clientY - r.top } };
+      if (now - lastHover.current > 60) {
+        lastHover.current = now;
+        send({ t: 'pick', what: 'hover', ...p });
+      }
+      return;
+    }
+    const d = down.current;
+    if (!d) return send({ t: 'mouse', type: 'mouseMoved', ...pos(e) });
+    if (d.touch) {
+      // One finger drags = scroll on the phone.
+      const dx = d.cx - e.clientX;
+      const dy = d.cy - e.clientY;
+      if (d.moved || Math.abs(dx) + Math.abs(dy) > 8) {
+        d.moved = true;
+        const r = surface()!.getBoundingClientRect();
+        send({ t: 'wheel', x: d.x, y: d.y, dx: (dx * page.current.w) / r.width, dy: (dy * page.current.h) / r.height });
+        d.cx = e.clientX;
+        d.cy = e.clientY;
+      }
+    } else send({ t: 'mouse', type: 'mouseMoved', ...pos(e) });
+  };
+  const onUp = (e: React.PointerEvent) => {
+    const d = down.current;
+    down.current = null;
+    if (!d) return;
+    if (d.touch) {
+      if (!d.moved) {
+        send({ t: 'mouse', type: 'mousePressed', x: d.x, y: d.y });
+        send({ t: 'mouse', type: 'mouseReleased', x: d.x, y: d.y });
+      }
+    } else send({ t: 'mouse', type: 'mouseReleased', ...pos(e), button: e.button === 2 ? 'right' : 'left', clickCount: e.detail || 1 });
+  };
+
+  const togglePick = (on = !pickingRef.current) => {
+    setPicking(on);
+    setPicked(null);
+    if (!on) send({ t: 'pick', what: 'off' });
+    stage.current?.focus({ preventScroll: true });
+  };
+  /**
+   * The notes as one message to the task's agent; each element's picture as an attached file.
+   * Instant: the notes clear at once; uploads and the reply run in the background, a failure brings them back.
+   */
+  const sendNotes = async (list: PickNote[]) => {
+    if (!taskId || !list.length) return;
+    setNotes([]);
+    setError(null);
+    try {
+      const files: string[] = [];
+      for (const [i, n] of list.entries()) {
+        if (!n.shot) continue;
+        const bin = Uint8Array.from(atob(n.shot), (c) => c.charCodeAt(0));
+        const up = await api.upload(new File([bin], `element-${i + 1}.png`, { type: 'image/png' }));
+        files.push(up.path);
+      }
+      await api.reply(taskId, notesMessage(list, files), 'continue');
+    } catch (e) {
+      setError((e as Error).message);
+      setNotes((cur) => [...list, ...cur]);
+    }
+  };
+  const sendNotesRef = useRef(sendNotes);
+  sendNotesRef.current = sendNotes;
+  const notesRef = useRef(notes);
+  notesRef.current = notes;
+  const togglePickRef = useRef(togglePick);
+  togglePickRef.current = togglePick;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (parkedRef.current) return;
+      const inPane = !!pane.current && pane.current.contains(e.target as Node);
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && (e.key === '[' || e.key === ']') && (inPane || !docked)) {
+        // Like Chrome: ⌘[ back, ⌘] forward, ⌘L the address bar.
+        e.preventDefault();
+        e.stopPropagation();
+        send({ t: e.key === '[' ? 'back' : 'forward' });
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'w' && inPane && stateRef.current?.active) {
+        // Like Chrome: ⌘W closes the tab (only with the focus in the browser, never the app window).
+        e.preventDefault();
+        e.stopPropagation();
+        send({ t: 'closetab', id: stateRef.current.active });
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'l' && (inPane || !docked)) {
+        e.preventDefault();
+        e.stopPropagation();
+        addr.current?.focus();
+        addr.current?.select();
+      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && ['y', 'j'].includes(e.key.toLowerCase()) && (inPane || !docked)) {
+        // ⌘⇧Y the agent's steps, ⌘⇧J the downloaded files (Chrome's keys for history and downloads).
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key.toLowerCase() === 'y') toggleStepsRef.current();
+        else toggleFilesRef.current();
+      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'c' && (inPane || !docked)) {
+        e.preventDefault();
+        e.stopPropagation();
+        togglePickRef.current();
+      } else if (e.key === 'Enter' && pickingRef.current && hoverAt.current) {
+        // Keyboard: ↵ picks the outlined element.
+        e.preventDefault();
+        e.stopPropagation();
+        const h = hoverAt.current;
+        pickAt.current = h.stage;
+        send({ t: 'pick', what: 'at', ...h.page });
+        send({ t: 'pick', what: 'off' });
+        setPicking(false);
+      } else if (e.key === 'Escape' && pickingRef.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        togglePickRef.current(false);
+      } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && inPane && notesRef.current.length && !(e.target as HTMLElement).closest('.bp-pickbox')) {
+        e.preventDefault();
+        void sendNotesRef.current(notesRef.current);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [docked]);
+
+  // Only the open task's tabs (all tabs when no task is open); the active tab always shows.
+  const tabs = (state?.tabs ?? []).filter((t) => !taskId || t.task === taskId || t.id === state?.active);
+  const myDownloads = downloads.filter((d) => !taskId || !d.task || d.task === taskId).reverse();
+  const dlNew = myDownloads.filter((d) => !dlSeen.has(d.id)).length;
+  const sendDownload = async (d: Download) => {
+    if (!taskId || !d.path) return;
+    setDlSent((cur) => new Set(cur).add(d.id));
+    await api.reply(taskId, `The server browser downloaded a file: ${d.path} (${d.name}, ${bytes(d.received)}).`, 'continue').catch((e: Error) => setError(e.message));
+  };
+  const pagePins = pins.filter((p) => p.task === taskId && state?.url && p.url.split('#')[0] === state.url.split('#')[0]).sort((a, b) => a.n - b.n);
+  const toggleSteps = () => {
+    setStepsOpen((o) => !o);
+    setStepView(null);
+  };
+  const toggleFiles = () => {
+    setDlOpen((o) => !o);
+    setDlSeen(new Set(downloads.map((d) => d.id)));
+  };
+  const toggleStepsRef = useRef(toggleSteps);
+  toggleStepsRef.current = toggleSteps;
+  const toggleFilesRef = useRef(toggleFiles);
+  toggleFilesRef.current = toggleFiles;
+  const mySteps = steps.filter((st) => !taskId || st.task === taskId).slice(-20);
+  return (
+    <aside
+      ref={pane}
+      className={docked ? 'preview browser-dock' : 'browser-pane'}
+      hidden={parked}
+      role={docked ? 'complementary' : 'dialog'}
+      aria-label="Server browser"
+    >
+      {docked && <DockResizer />}
+      <div className="bp-bar">
+        <button type="button" className="icon-btn" onClick={() => send({ t: 'back' })} data-tip="Back · ⌘[" aria-label="Back">
+          ←
+        </button>
+        <button type="button" className="icon-btn hide-narrow" onClick={() => send({ t: 'forward' })} data-tip="Forward · ⌘]" aria-label="Forward">
+          →
+        </button>
+        <button type="button" className="icon-btn" onClick={() => send({ t: 'reload' })} data-tip="Reload" aria-label="Reload">
+          ↻
+        </button>
+        <input
+          ref={addr}
+          className="bp-address"
+          value={address}
+          placeholder="Search or type an address"
+          list="bp-suggest"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          inputMode="url"
+          onChange={(e) => setAddress(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault(); // handled: not also the app's ↵ (it would open the reply box)
+              send({ t: 'nav', url: address, task: taskId });
+              stage.current?.focus({ preventScroll: true });
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              setAddress(state?.url ?? '');
+              stage.current?.focus({ preventScroll: true });
+            }
+          }}
+        />
+        <datalist id="bp-suggest">
+          {[...new Set([...taskHistory(taskId), ...tabs.map((t) => t.url)])]
+            .filter((u) => /^https?:/.test(u))
+            .slice(0, 20)
+            .map((u) => (
+              <option key={u} value={u} />
+            ))}
+        </datalist>
+        {/* Only on touch screens: a computer has its own keyboard. */}
+        {!docked && coarse && (
+          <button type="button" className="btn sm" onClick={() => kbd.current?.focus()} data-tip="Open the keyboard (phone)">
+            Keys
+          </button>
+        )}
+        {myDownloads.length > 0 && (
+          <button
+            type="button"
+            className={`btn sm bp-dl-chip ${dlOpen ? 'primary' : ''}`}
+            onClick={toggleFiles}
+            data-tip="Files the pages downloaded: save them here or send them to the agent · ⌘⇧J"
+          >
+            <span aria-hidden="true">↓</span> {myDownloads[0].state === 'progress' ? `${pct(myDownloads[0])}` : 'Files'}
+            {dlNew > 0 && <span className="bp-count">{dlNew}</span>}
+          </button>
+        )}
+        {mySteps.length > 0 && (
+          <button
+            type="button"
+            className={`btn sm ${stepsOpen ? 'primary' : ''}`}
+            onClick={toggleSteps}
+            data-tip="The agent's last steps, with a picture of the page after each · ⌘⇧Y"
+          >
+            Steps <span className="bp-count">{mySteps.length}</span>
+          </button>
+        )}
+        <button
+          type="button"
+          className={`btn sm ${picking ? 'primary' : ''}`}
+          onClick={() => togglePick()}
+          data-tip="Pick an element and tell the agent what to change · ⌘⇧C"
+        >
+          Pick
+        </button>
+        <button
+          type="button"
+          className={`btn sm ${fit ? 'primary' : ''}`}
+          onClick={() => {
+            setFit(!fit);
+            sendFit(!fit, true);
+          }}
+          data-tip={coarse ? (fit ? 'Request the desktop website' : 'Request the mobile website') : docked ? 'Lay the page out for this pane (agents see the same size while it is on)' : 'Lay the page out for this screen'}
+        >
+          {coarse ? (fit ? 'Desktop site' : 'Mobile site') : 'Fit'}
+        </button>
+        {onDock && (
+          <button type="button" className="icon-btn" onClick={() => onDock(!docked)} data-tip={docked ? 'Full screen · ⇧E' : 'Dock right of the chat · ⇧E'} aria-label={docked ? 'Full screen' : 'Dock'}>
+            {docked ? <I.expand /> : <I.dock />}
+          </button>
+        )}
+        {docked ? (
+          <button type="button" className="icon-btn" onClick={onClose} data-tip="Close the browser · ⇧B" aria-label="Close">
+            <I.close />
+          </button>
+        ) : (
+          <button type="button" className="btn sm primary" onClick={onClose} data-tip="Close the browser · esc">
+            Done
+          </button>
+        )}
+      </div>
+      {/* Always there (also with one tab): its row coming and going would change the page's size. */}
+      {(
+        <div className="bp-tabs">
+          {tabs.map((t) => (
+            <span key={t.id} className={`bp-tab ${t.id === state?.active ? 'on' : ''} ${t.task && t.task !== taskId ? 'other' : ''}`} title={t.task && t.task !== taskId ? 'A tab of another task' : undefined}>
+              {t.signin && (
+                <button
+                  type="button"
+                  className={`bp-lock ${t.signin}`}
+                  aria-label={t.signin === 'filled' ? 'Login filled' : 'Sign-in page'}
+                  data-tip={t.signin === 'filled' ? 'Login filled: ready to sign in' : 'Sign-in page, login not filled yet'}
+                  onClick={() => {
+                    if (t.id !== state?.active) showTab(t.id);
+                  }}
+                >
+                  <LockIcon open={t.signin === 'empty'} />
+                </button>
+              )}
+              <button type="button" onClick={() => showTab(t.id)} onAuxClick={(e) => e.button === 1 && send({ t: 'closetab', id: t.id })} title={t.title || t.url}>
+                {t.title || t.url || 'New tab'}
+              </button>
+              <button type="button" className="bp-x" aria-label="Close tab" data-tip="Close tab · ⌘W" onClick={() => send({ t: 'closetab', id: t.id })}>
+                <I.close />
+              </button>
+            </span>
+          ))}
+          <button type="button" className="bp-tab" onClick={() => send({ t: 'newtab', task: taskId })} aria-label="New tab">
+            +
+          </button>
+        </div>
+      )}
+      <div
+        className={`bp-stage ${picking ? 'picking' : ''}`}
+        aria-busy={!framed}
+        ref={stage}
+        tabIndex={0}
+        onPaste={(e) => {
+          if ((e.target as HTMLElement).closest('.bp-overlay')) return; // a field in a banner
+          const text = e.clipboardData.getData('text');
+          if (text) {
+            e.preventDefault();
+            send({ t: 'text', text });
+          }
+        }}
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        {/* Over the page, never above it: a banner coming and going must not change the page's size (Fit lays it out again). */}
+        <div className="bp-overlay top">
+          {state?.fileChooser && (
+            <div className="bp-banner">
+              <span>The page asks for {state.fileChooser.multiple ? 'files' : 'a file'}.</span>
+              <label className="btn sm">
+                Choose…
+                <input
+                  type="file"
+                  hidden
+                  multiple={state.fileChooser.multiple}
+                  accept={state.fileChooser.accept || undefined}
+                  onChange={(e) => {
+                    const list = [...(e.currentTarget.files ?? [])];
+                    e.currentTarget.value = '';
+                    void sendFiles(send, list);
+                  }}
+                />
+              </label>
+              <button type="button" className="btn sm" onClick={() => send({ t: 'files', ids: [] })}>
+                Cancel
+              </button>
+            </div>
+          )}
+          {(state?.agent || state?.paused) && !state?.manualPause && (
+            // A slim line, not a banner: what the agent does now (its last browser tool), and Take over.
+            <div className={`bp-activity ${state.paused ? 'paused' : ''}`}>
+              <span className={`bp-dot ${state.paused ? '' : 'live'}`} />
+              <span className="bp-activity-text">
+                {state.paused
+                  ? 'Agents are paused'
+                  : `Agent${state.agentAction && state.agentAction.task !== taskId ? ' of another task' : ''}: ${toolLabel(state.agentAction?.tool)}`}
+              </span>
+              <button
+                type="button"
+                className="bp-activity-btn"
+                onClick={() => {
+                  takenFrom.current = state.agentAction?.task ?? taskId;
+                  send({ t: 'pause', on: true });
+                  stage.current?.focus({ preventScroll: true });
+                }}
+                data-tip="Take over: the agents wait, the tab is yours until you hand it back"
+              >
+                Take over
+              </button>
+            </div>
+          )}
+        </div>
+        <img
+          ref={img}
+          alt="Server browser"
+          draggable={false}
+          style={videoOn ? { display: 'none' } : undefined}
+          onPointerDown={onDown}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onWheel={(e) => send({ t: 'wheel', ...pos(e), dx: e.deltaX, dy: e.deltaY })}
+        />
+        <video
+          ref={video}
+          className="bp-video"
+          muted
+          playsInline
+          autoPlay
+          style={videoOn ? undefined : { opacity: 0, pointerEvents: 'none' }}
+          onPlaying={() => {
+            if (videoOnRef.current) return;
+            setVideoOn(true);
+            framedRef.current = true;
+            setFramed(true);
+            send({ t: 'rtc-playing', on: true });
+          }}
+          onPointerDown={onDown}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onWheel={(e) => send({ t: 'wheel', ...pos(e), dx: e.deltaX, dy: e.deltaY })}
+        />
+        <textarea
+          ref={kbd}
+          className="bp-kbd"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          aria-label="Keyboard"
+          onInput={(e) => {
+            const v = (e.target as HTMLTextAreaElement).value;
+            if (v) send({ t: 'text', text: v });
+            (e.target as HTMLTextAreaElement).value = '';
+          }}
+        />
+        {agentCur && (
+          <div className="bp-agent" style={{ left: agentCur.sx, top: agentCur.sy }} aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24">
+              <path d="M4 2l16 9-7 1.6L9.6 20z" fill="#7c3aed" stroke="#fff" strokeWidth="1.6" strokeLinejoin="round" />
+            </svg>
+            {agentCur.kind === 'press' && <span key={agentCur.n} className="bp-agent-ring" />}
+            <span className="bp-agent-label">
+              {(agentCur.task && taskTitle?.(agentCur.task)) || 'Agent'}
+              {agentCur.text ? <em> “{agentCur.text}”</em> : null}
+            </span>
+          </div>
+        )}
+        {/* No picture yet: a spinner while it connects; the reason when it cannot (the browser is off). */}
+        {!framed &&
+          (error ? (
+            <div className="bp-off" role="status">
+              {error}
+            </div>
+          ) : (
+            <div className="bp-loading" aria-label="Loading">
+              <span />
+            </div>
+          ))}
+        {picked && (
+          <PickBox
+            picked={picked}
+            stage={stage.current}
+            canSend={!!taskId}
+            onCancel={() => setPicked(null)}
+            onAdd={(note, now) => {
+              const all = [...notes, { ...picked, note }];
+              setPicked(null);
+              if (taskId) send({ t: 'pin', task: taskId, url: picked.info.url, selector: picked.info.selector, rect: picked.info.rect, note });
+              if (now) void sendNotes(all);
+              else setNotes(all);
+              stage.current?.focus({ preventScroll: true });
+            }}
+          />
+        )}
+        {dlOpen && myDownloads.length > 0 && (
+          <div className="bp-dl-menu" role="list" aria-label="Downloads">
+            {myDownloads.map((d) => (
+              <div key={d.id} className="bp-dl" role="listitem">
+                <span className="bp-dl-name" title={d.url}>
+                  <strong>{d.name}</strong>
+                  <span>{d.state === 'progress' ? `Downloading… ${pct(d)}` : d.state === 'canceled' ? 'Canceled' : `${bytes(d.received)} · ${ago(d.at)}`}</span>
+                </span>
+                {d.state === 'done' && (
+                  <>
+                    <button type="button" className="btn sm" onClick={() => send({ t: 'getdownload', id: d.id })} data-tip="Save the file on this device">
+                      Save
+                    </button>
+                    <button type="button" className="btn sm primary" disabled={!taskId || dlSent.has(d.id)} onClick={() => void sendDownload(d)} data-tip={taskId ? 'Tell this task’s agent where the file is' : 'Open a task first'}>
+                      {dlSent.has(d.id) ? 'Sent' : 'Send to agent'}
+                    </button>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        {stepView && (
+          <div className="bp-stepview" onClick={() => setStepView(null)}>
+            <figure onClick={(e) => e.stopPropagation()}>
+              {stepView.thumb ? <img src={`data:image/jpeg;base64,${stepView.thumb}`} alt="" /> : <div className="bp-step-none">No picture</div>}
+              <figcaption>
+                <span>
+                  <strong>{(taskId !== stepView.task && taskTitle?.(stepView.task)) || 'Agent'}</strong>: {toolLabel(stepView.tool)} · {ago(stepView.at)}
+                  <br />
+                  <code>{stepView.url}</code>
+                </span>
+                {(state?.tabs ?? []).some((t) => t.id === stepView.target) && stepView.target !== state?.active && (
+                  <button
+                    type="button"
+                    className="btn sm"
+                    onClick={() => {
+                      showTab(stepView.target);
+                      setStepView(null);
+                    }}
+                  >
+                    Show this tab
+                  </button>
+                )}
+                <button type="button" className="btn sm primary" onClick={() => setStepView(null)} data-tip="Back to the live page · esc">
+                  Live page
+                </button>
+              </figcaption>
+            </figure>
+          </div>
+        )}
+        <div className="bp-overlay bottom">
+          {stepsOpen && mySteps.length > 0 && (
+            <div className="bp-steps" role="list" aria-label="Agent steps">
+              {[...mySteps].reverse().map((st) => (
+                <button key={st.id} type="button" role="listitem" className={`bp-step ${stepView?.id === st.id ? 'on' : ''}`} onClick={() => setStepView(stepView?.id === st.id ? null : st)} title={st.url}>
+                  {st.thumb ? <img src={`data:image/jpeg;base64,${st.thumb}`} alt="" /> : <span className="bp-step-none" />}
+                  <span className="bp-step-label">{toolLabel(st.tool)}</span>
+                  <span className="bp-step-time">{ago(st.at)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {state?.manualPause && (
+            <div className="bp-takeover">
+              <span className="bp-dot" />
+              <strong>You have the browser.</strong>
+              <span className="bp-takeover-sub">Agents wait.</span>
+              <input
+                value={handNote}
+                placeholder="Note for the agent (optional): e.g. I signed in"
+                onChange={(e) => setHandNote(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handBack();
+                  }
+                }}
+              />
+              <button type="button" className="btn sm primary" onClick={() => void handBack()} data-tip="The agents go on; your note goes to the agent's task">
+                Hand back
+              </button>
+            </div>
+          )}
+          {pagePins.length > 0 && !picking && !picked && (
+            <div className="bp-pinbar">
+              <span className="bp-pinbar-head">
+                {pagePins.length} {pagePins.length === 1 ? 'pin' : 'pins'} on this page
+              </span>
+              <span className="bp-pinlist">
+                {pagePins.map((p) => (
+                  <span key={p.id} className="bp-pin" title={p.note || '(no note)'}>
+                    <b>{p.n}</b>
+                    <span className="bp-pin-note">{p.note || '(no note)'}</span>
+                    <button type="button" aria-label={`Pin ${p.n} is fixed`} data-tip="Fixed: remove this pin" onClick={() => send({ t: 'unpin', id: p.id })}>
+                      ✓
+                    </button>
+                  </span>
+                ))}
+              </span>
+              <button type="button" className="btn sm" onClick={() => send({ t: 'unpin', task: taskId, url: state?.url })} data-tip="Remove all pins of this page">
+                All fixed
+              </button>
+            </div>
+          )}
+          {picking && <div className="bp-pickhint">Click an element (or ↵ for the outlined one) · esc cancels</div>}
+          {notes.length > 0 && !picked && (
+            <div className="bp-notes">
+              <span>
+                {notes.length} {notes.length === 1 ? 'note' : 'notes'} for the agent
+              </span>
+              <button type="button" className="btn sm" onClick={() => setNotes([])}>
+                Clear
+              </button>
+              <button type="button" className="btn sm primary" onClick={() => void sendNotes(notes)} disabled={!taskId} data-tip={taskId ? 'Send them to this task’s agent · ⌘↵' : 'Open a task first'}>
+                Send to agent
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="bp-status">
+        {error && framed ? <span className="field-error">{error}</span> : <span>{error ? 'Not connected' : state && !state.running ? 'The server browser is not running.' : state?.title || status}</span>}
+        <span className="hint">{docked ? 'Click into the page to type.' : 'Click into the page first. Sign-ins stay in the server’s profile; never in Taskdesk.'}</span>
+      </div>
+    </aside>
+  );
+}
+
+const DOCK_MIN = 360;
+/** The pane's width: drag its left edge; double-click goes back to the default. Kept over a reload. */
+function DockResizer() {
+  const app = () => document.querySelector<HTMLElement>('.app');
+  useEffect(() => {
+    const w = Number(localStorage.getItem('browserDockW'));
+    if (w >= DOCK_MIN) app()?.style.setProperty('--dock-w', `${w}px`);
+  }, []);
+  const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    document.body.classList.add('dock-dragging');
+    const move = (ev: PointerEvent) => {
+      const w = Math.round(Math.max(DOCK_MIN, Math.min(window.innerWidth - 420, window.innerWidth - ev.clientX)));
+      app()?.style.setProperty('--dock-w', `${w}px`);
+      localStorage.setItem('browserDockW', String(w));
+    };
+    const up = () => {
+      document.body.classList.remove('dock-dragging');
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+  };
+  return (
+    <div
+      className="dock-resize"
+      onPointerDown={onDown}
+      onDoubleClick={() => {
+        app()?.style.removeProperty('--dock-w');
+        localStorage.removeItem('browserDockW');
+      }}
+      data-tip="Drag to resize · double-click resets"
+      role="separator"
+      aria-orientation="vertical"
+    />
+  );
+}
+
+/** An agent's browser tool as a short phrase for the activity line. */
+export function toolLabel(tool: string | undefined): string {
+  const t = (tool ?? '').replace(/^mcp__\w+__/, '');
+  const words: Record<string, string> = {
+    navigate_page: 'opening a page', new_page: 'opening a tab', click: 'clicking', fill: 'typing', fill_form: 'filling a form', type_text: 'typing',
+    press_key: 'pressing a key', hover: 'pointing', take_snapshot: 'reading the page', take_screenshot: 'looking at the page', wait_for: 'waiting for the page',
+    evaluate_script: 'running a script', select_page: 'switching tabs', close_page: 'closing a tab', upload_file: 'uploading a file', drag: 'dragging',
+    list_pages: 'looking at the tabs', handle_dialog: 'answering a dialog', emulate: 'changing the view', resize_page: 'resizing the page',
+  };
+  return words[t] ?? (t ? t.replace(/_/g, ' ') : 'using this browser');
+}
+
+/** Addresses this task visited (newest first), for the address bar's suggestions. */
+const HISTORY_KEY = 'browserHistory';
+function taskHistory(task: string | null): string[] {
+  try {
+    const all = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '{}') as Record<string, string[]>;
+    return task ? all[task] ?? [] : [];
+  } catch {
+    return [];
+  }
+}
+function rememberUrl(task: string | null, url: string) {
+  if (!task || !/^https?:/.test(url)) return;
+  try {
+    const all = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '{}') as Record<string, string[]>;
+    const list = [url, ...(all[task] ?? []).filter((u) => u !== url)].slice(0, 30);
+    all[task] = list;
+    // Keep the 40 most recent tasks.
+    const keys = Object.keys(all);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 40))) if (k !== task) delete all[k];
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(all));
+  } catch {
+    // storage full or off: no suggestions
+  }
+}
+
+/** The tab's sign-in lock: open while the login is empty, closed once filled. */
+function LockIcon({ open }: { open: boolean }) {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="3" y="7" width="10" height="7.5" rx="1.6" fill="currentColor" />
+      <path d={open ? 'M5.5 7V4.8a2.5 2.5 0 0 1 4.9-.6' : 'M5.5 7V4.8a2.5 2.5 0 0 1 5 0V7'} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  );
+}
+type Pin = { id: number; task: string; url: string; selector: string; note: string; n: number };
+type Download = { id: string; name: string; url: string; task?: string; at: number; state: 'progress' | 'done' | 'canceled'; received: number; total: number; path?: string };
+const pct = (d: Download) => (d.total > 0 ? `${Math.round((d.received / d.total) * 100)} %` : bytes(d.received));
+function bytes(n: number): string {
+  return n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+/** A file from the server browser, saved on this device. */
+function saveFile(name: string, data: string) {
+  const bin = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bin]));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+type Step = { id: number; task: string; tool: string; at: number; url: string; target: string; thumb?: string };
+/** "now", "12 s ago", "3 min ago", "2 h ago". */
+function ago(at: number): string {
+  const s = Math.max(0, Math.round((Date.now() - at) / 1000));
+  return s < 5 ? 'now' : s < 60 ? `${s} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
+}
+type AgentCursor = { kind: string; x?: number; y?: number; text?: string; task?: string | null };
+
+type PickInfo = { url: string; title: string; name: string; selector: string; text: string; html: string; rect: { x: number; y: number; w: number; h: number }; viewport: { w: number; h: number } };
+type Picked = { info: PickInfo; shot: string | null; at: { x: number; y: number } };
+type PickNote = Picked & { note: string };
+
+/** The message for the agent: per element where it is, what it shows, and what the person wants changed. */
+export function notesMessage(list: { info: PickInfo; note: string }[], files: string[]): string {
+  const urls = [...new Set(list.map((n) => n.info.url))];
+  const head = urls.length === 1 ? `Feedback on ${urls[0]} (picked in the server browser):` : 'Feedback on these pages (picked in the server browser):';
+  const items = list.map((n, i) => {
+    const r = n.info.rect;
+    return [
+      `${i + 1}. ${n.note.trim() || '(no note)'}`,
+      urls.length > 1 ? `   Page: ${n.info.url}` : '',
+      `   Element: \`${n.info.selector}\` (${n.info.name}, ${Math.round(r.w)}×${Math.round(r.h)} at ${Math.round(r.x)},${Math.round(r.y)} in a ${n.info.viewport.w}×${n.info.viewport.h} view)`,
+      n.info.text ? `   Text: "${n.info.text.slice(0, 200)}"` : '',
+      `   HTML: \`${n.info.html.replace(/\s+/g, ' ').slice(0, 400)}\``,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  });
+  const body = `${head}\n\n${items.join('\n\n')}`;
+  return files.length ? `${body}\n\nAttached files (open them with the Read tool):\n${files.map((f) => `- ${f}`).join('\n')}` : body;
+}
+
+/** After a pick: the element and a field for what should change. ↵ adds the note, ⌘↵ sends all notes now. */
+function PickBox({ picked, stage, canSend, onCancel, onAdd }: { picked: Picked; stage: HTMLElement | null; canSend: boolean; onCancel: () => void; onAdd: (note: string, now: boolean) => void }) {
+  const [note, setNote] = useState('');
+  const W = 320;
+  const sw = stage?.clientWidth ?? 600;
+  const sh = stage?.clientHeight ?? 600;
+  const left = Math.max(8, Math.min(picked.at.x - W / 2, sw - W - 8));
+  const below = picked.at.y + 16;
+  const top = below + 230 < sh ? below : Math.max(8, picked.at.y - 246);
+  return (
+    <div className="bp-pickbox" style={{ left, top, width: W }} onPointerDown={(e) => e.stopPropagation()}>
+      <div className="bp-pickhead">
+        {picked.shot && <img src={`data:image/png;base64,${picked.shot}`} alt="" />}
+        <div>
+          <code>{picked.info.name}</code>
+          {picked.info.text && <span>{picked.info.text.slice(0, 80)}</span>}
+        </div>
+      </div>
+      <textarea
+        autoFocus
+        rows={3}
+        value={note}
+        placeholder="What should change here?"
+        onChange={(e) => setNote(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            onCancel();
+          } else if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            e.stopPropagation();
+            onAdd(note, (e.metaKey || e.ctrlKey) && canSend);
+          }
+        }}
+      />
+      <div className="bp-pickrow">
+        <button type="button" className="btn sm" onClick={onCancel}>
+          Cancel
+        </button>
+        <span className="spacer" />
+        <button type="button" className="btn sm" onClick={() => onAdd(note, false)} data-tip="Add it; pick more, then send them together · ↵">
+          Add
+        </button>
+        <button type="button" className="btn sm primary" disabled={!canSend} onClick={() => onAdd(note, true)} data-tip={canSend ? 'Send to this task’s agent now · ⌘↵' : 'Open a task first'}>
+          Send
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Mac: the Taskdesk Chrome profile, "Send login to server" and sharing it with the server's agents. */
+export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onDone: (m: string) => void }) {
+  const [st, setSt] = useState<MacBrowserStatus | null>(null);
+  const [sites, setSites] = useState<SiteInfo[]>([]);
+  const [site, setSite] = useState('');
+  const [names, setNames] = useState<{ name: string; domain: string }[] | null>(null);
+  const [server, setServer] = useState('');
+  const [ssh, setSsh] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+
+  const load = useCallback(async () => {
+    const s = await api.macBrowser();
+    setSt(s);
+    setServer((v) => v || s.server);
+    setSsh((v) => v || s.ssh);
+    if (s.running) setSites((await api.macBrowserSites()).sites);
+  }, []);
+  useEffect(() => {
+    void load().catch((e) => setError((e as Error).message));
+    box.current?.focus();
+  }, [load]);
+  useEffect(() => {
+    setNames(null);
+    if (!site) return;
+    const t = setTimeout(() => void api.macBrowserPreview(site).then((p) => setNames(p.cookies)).catch(() => setNames(null)), 250);
+    return () => clearTimeout(t);
+  }, [site]);
+
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  // Instant: settings and the share switch show at once; the call runs in the background, a failure reloads with the error.
+  const quiet = (fn: () => Promise<MacBrowserStatus>) => {
+    setError(null);
+    fn().then(setSt, (e) => (setError((e as Error).message), void load().catch(() => {})));
+  };
+  const blocked = sites.find((s) => s.site === site)?.blocked ?? null;
+  return (
+      <Surface onClose={onClose}
+        className="mac-browser"
+        ref={box}
+        tabIndex={-1}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.stopPropagation();
+            onClose();
+          }
+        }}
+      >
+        <h2>Taskdesk Chrome and the server</h2>
+        <p className="hint">
+          A Chrome profile of its own, never your personal one. Sign in there to sites the server browser cannot sign in to (passkeys, Touch ID), then send that one site’s login to the server.
+        </p>
+        <div className="fields">
+          <label>
+            Server (Taskdesk over Tailscale)
+            <input value={server} placeholder="https://myserver.tail0000.ts.net" onChange={(e) => setServer(e.target.value)} onBlur={() => server !== st?.server && quiet(() => api.macBrowserSettings({ server }))} />
+          </label>
+        </div>
+        <div className="row">
+          <button type="button" className="btn sm" disabled={busy} onClick={() => void run(async () => (await api.macBrowserOpen(), await load()))}>
+            {st?.running ? 'Show the Taskdesk Chrome' : 'Open the Taskdesk Chrome'}
+          </button>
+          <span className="hint">{st?.running ? 'Running' : 'Not running'}</span>
+        </div>
+        {st?.running && (
+          <>
+            <div className="fields">
+              <label>
+                Site to send
+                <input list="td-sites" value={site} placeholder="stripe.com" onChange={(e) => setSite(e.target.value.trim())} />
+                <datalist id="td-sites">
+                  {sites.map((s) => (
+                    <option key={s.site} value={s.site}>{`${s.cookies} cookies`}</option>
+                  ))}
+                </datalist>
+              </label>
+            </div>
+            {blocked && <div className="field-error">{blocked}</div>}
+            {names && !blocked && (
+              <div className="hint">
+                {names.length ? `${names.length} cookies: ${names.map((n) => n.name).slice(0, 12).join(', ')}${names.length > 12 ? ', …' : ''}` : 'No cookies for this site in the Taskdesk Chrome.'} Values are never shown or logged.
+              </div>
+            )}
+            <div className="row">
+              <button
+                type="button"
+                className="btn sm primary"
+                disabled={busy || !site || !!blocked || !st.server}
+                onClick={() =>
+                  void run(async () => {
+                    const r = await api.macBrowserSend(site);
+                    onDone(`Sent ${r.cookies} cookies for ${r.site} to the server${r.check?.signedOut ? ', but the site still shows a sign-in page there' : ''}.`);
+                  })
+                }
+              >
+                Send login to server{names?.length ? ` (${names.length} cookies)` : ''}
+              </button>
+            </div>
+          </>
+        )}
+        <h2>Share with the server’s agents</h2>
+        <p className="hint">Off by default. While on, agents on the server can use this Taskdesk Chrome on your Mac (the Mac must stay awake). It ends by itself after 2 hours.</p>
+        <div className="fields">
+          <label>
+            SSH to the server as
+            <input value={ssh} placeholder="taskdesk@myserver" onChange={(e) => setSsh(e.target.value)} onBlur={() => ssh !== st?.ssh && quiet(() => api.macBrowserSettings({ ssh }))} />
+          </label>
+        </div>
+        <div className="row">
+          <button
+            type="button"
+            className={`btn sm ${st?.share.on ? 'primary' : ''}`}
+            disabled={!ssh}
+            onClick={() => {
+              const on = !st?.share.on;
+              setSt((x) => (x ? { ...x, share: { ...x.share, on, error: null } } : x));
+              quiet(() => api.macBrowserShare(on));
+            }}
+          >
+            {st?.share.on ? 'Stop sharing' : 'Share with the server'}
+          </button>
+          <span className="hint">{st?.share.on && st.share.until ? `On until ${new Date(st.share.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : st?.share.error ?? 'Off'}</span>
+        </div>
+        {error && <div className="field-error">{error}</div>}
+        <div className="dialog-bar">
+          <span style={{ flex: 1 }} />
+          <CloseButton onClose={onClose} />
+        </div>
+    </Surface>
+  );
+}

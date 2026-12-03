@@ -1,0 +1,479 @@
+// Mac mode: the Mac's end of the Mac channel (server side: macchannel.ts). The service opens a WebSocket to the
+// Taskdesk server it knows (the app's saved server, else the "Send login to server" address) and keeps it open while
+// it runs: reconnects by itself, with a growing pause. Nothing listens on the Mac for it.
+//
+// The server sends one command or named action at a time: an agent's run_on_mac (no click needed) or a card command
+// the person clicked. Commands run in the person's login shell (zsh -l), with the kit's bin folder on the
+// PATH; named actions run the kit without a shell; file.read / file.write are done here. The output goes back once,
+// cut to the last 20 000 characters. A command keeps the Mac awake while it runs (keep awake, lid closed too) and
+// outlives a dropped channel: its result is kept until the server acknowledges it and goes out again after the
+// reconnect. TASKDESK_MAC_CHANNEL=off turns the channel off.
+//
+// A command that restarts this service (scripts/install.sh, pnpm restart) would cut the channel it runs on and lose
+// its result. Run here, those scripts only leave a mark ($TASKDESK_RESTART_MARK); the restart follows once the server
+// acknowledged the result, in a one-shot launchd job of its own (scripts/restart-service.sh --detached).
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { WebSocket } from 'ws';
+import { relayPasskey } from './macbrowser.ts';
+import { loginsAskHere, loginsDismissHere, loginsKeyFile, loginsKeyForPairing } from './loginsmac.ts';
+import { dismissAsk, onAsk, onChange, onRead, doneFile, onRun, setConfig, startItems, syncNow, tokensFile, shareWithPhone, configDue } from './macitemlogins.ts';
+import { channelServer, refusePrivatePath } from './private.ts';
+import { ACTIONS, actionArgv, checkAction } from './macactions.ts';
+import { availableMb } from './places.ts';
+import { setChannelBusy } from './awake.ts';
+import { lastSystem } from './system.ts';
+import { addGrant, allowed, askHere, dismissHere, forgetPhoneHere, guardFile, guardInfo, hasHelper, pair, pairBegin, revokeGrant, setGuardHere, unpair } from './macguardmac.ts';
+
+/** The same file: real paths (links resolved, also of a file not there yet), case-insensitive like APFS on the Mac. */
+export function samePath(a: string, b: string): boolean {
+  const real = (p: string) => {
+    const abs = path.resolve(p);
+    try {
+      return fs.realpathSync.native(abs);
+    } catch {
+      try {
+        return path.join(fs.realpathSync.native(path.dirname(abs)), path.basename(abs));
+      } catch {
+        return abs;
+      }
+    }
+  };
+  const x = real(a), y = real(b);
+  return process.platform === 'darwin' ? x.toLowerCase() === y.toLowerCase() : x === y;
+}
+
+const OUTPUT_MAX = 20_000;
+const FILE_MAX = 200_000;
+const REPO = path.resolve(import.meta.dirname, '..');
+const KIT_BIN = path.join(REPO, 'kit', 'bin');
+
+/** ws(s)://host/macchannel for the server address. */
+export { channelServer };
+export const channelUrl = (server: string) => `${server.replace(/^http/, 'ws')}/macchannel`;
+
+type State = 'off' | 'connecting' | 'waiting-for-ok' | 'connected' | 'offline';
+const status: { state: State; server: string | null; error: string | null; since: number | null; runs: number } = { state: 'off', server: null, error: null, since: null, runs: 0 };
+export const macAgentStatus = () => ({ ...status });
+
+let ws: WebSocket | null = null;
+/** This agent instance: the server sends a command again after a reconnect only to the instance that got it. */
+const AGENT = randomUUID();
+/** Sends on the channel that is open now (a command outlives the connection it came on). */
+const sendNow = (m: unknown) => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
+
+/**
+ * The server's commands: running, or done with the result kept until the server acknowledges it. A reconnect does
+ * not stop them: the result goes out on the new connection (caps "resume"). Kept results expire after KEEP_MS.
+ */
+type Job = { state: 'running' } | { state: 'done'; result: RunResult; at: number };
+const jobs = new Map<string, Job>();
+const KEEP_MS = 30 * 60_000;
+export const _jobs = jobs;
+
+function onJob(m: { t?: string; id?: string; resume?: unknown } & Record<string, unknown>) {
+  const id = m.id as string;
+  const known = jobs.get(id);
+  if (known) {
+    // Sent again after a reconnect: still running (its result comes when it ends), or done (send the result again).
+    if (known.state === 'done') sendNow({ t: 'result', id, ...known.result });
+    return;
+  }
+  // Mac guard: nothing runs without the iPhone's grant once one is paired (passkeys ask for Touch ID themselves).
+  const ok = m.t === 'passkey' ? { ok: true as const } : allowed(m);
+  if (!ok.ok) {
+    const r: RunResult = { exitCode: null, output: '', ms: 0, error: ok.error };
+    jobs.set(id, { state: 'done', result: r, at: Date.now() });
+    sendNow({ t: 'result', id, ...r, guard: ok.scope });
+    return;
+  }
+  jobs.set(id, { state: 'running' });
+  status.runs++;
+  busyChanged();
+  void execute(m).then((r) => {
+    const script = takeRestartMark();
+    if (script) {
+      restart = { script };
+      r = { ...r, output: `${r.output}${r.output && !r.output.endsWith('\n') ? '\n' : ''}${RESTART_NOTE}` };
+      // The server may never acknowledge (the channel stays down): the update still loads, a little later.
+      restartTimer = setTimeout(() => restartNow('no acknowledgement'), RESTART_WAIT_MS);
+      restartTimer.unref();
+    }
+    jobs.set(id, { state: 'done', result: r, at: Date.now() });
+    busyChanged();
+    sendNow({ t: 'result', id, ...r });
+  });
+}
+
+/** What the server hears with the result of a command that asked for a restart. */
+export const RESTART_NOTE = '[Taskdesk] The command restarts the Taskdesk service on this Mac. It restarts right after this result reached the server; the Mac channel is back a few seconds later.';
+/** Where install.sh / restart.sh leave the restart for later (in the commands' environment as TASKDESK_RESTART_MARK). */
+export const restartMark = () => path.join(os.homedir(), '.taskdesk', 'restart-after-run');
+const RESTART_WAIT_MS = 5 * 60_000;
+let restart: { script: string } | null = null;
+let restartTimer: NodeJS.Timeout | null = null;
+/** How the service restarts (tests replace it). */
+let restarter = (script: string) => {
+  const p = spawn('/bin/bash', [script, '--detached'], { cwd: os.homedir(), stdio: 'ignore', detached: true });
+  p.on('error', (e) => console.log(`[mac channel] restart failed: ${e.message}`));
+  p.unref();
+};
+export function _setRestarter(fn: (script: string) => void) {
+  restarter = fn;
+}
+
+/** The mark a command left: the restart script to run (only scripts/restart-service.sh of a checkout). */
+function takeRestartMark(): string | null {
+  let text: string;
+  try {
+    text = fs.readFileSync(restartMark(), 'utf8').trim();
+    fs.rmSync(restartMark(), { force: true });
+  } catch {
+    return null;
+  }
+  if (path.isAbsolute(text) && path.basename(text) === 'restart-service.sh' && fs.existsSync(text)) return text;
+  return path.join(REPO, 'scripts', 'restart-service.sh');
+}
+
+function restartNow(why: string) {
+  if (!restart) return;
+  const { script } = restart;
+  restart = null;
+  if (restartTimer) clearTimeout(restartTimer);
+  restartTimer = null;
+  console.log(`[mac channel] restarting the service (${why})`);
+  restarter(script);
+}
+
+function pruneJobs() {
+  for (const [id, j] of jobs) if (j.state === 'done' && Date.now() - j.at > KEEP_MS) jobs.delete(id);
+}
+let stopped = false;
+let retry = 2_000;
+let timer: NodeJS.Timeout | null = null;
+
+export function startMacAgent() {
+  const server = channelServer();
+  status.server = server;
+  if (!server) return;
+  // A mark from before this start is old: this start already loaded what it was for.
+  fs.rmSync(restartMark(), { force: true });
+  stopped = false;
+  connect(server);
+}
+
+/** Tests: the channel drops like on a network change (no close frame); the agent reconnects by itself. */
+export function _dropChannel() {
+  ws?.terminate();
+}
+
+export function stopMacAgent() {
+  stopped = true;
+  if (timer) clearTimeout(timer);
+  ws?.close();
+  ws = null;
+  status.state = 'off';
+}
+
+function connect(server: string) {
+  status.state = 'connecting';
+  const sock = new WebSocket(channelUrl(server), { headers: { 'x-taskdesk': '1' }, handshakeTimeout: 15_000, maxPayload: 4 * 1024 * 1024 });
+  ws = sock;
+  const send = (m: unknown) => sock.readyState === sock.OPEN && sock.send(JSON.stringify(m));
+  let stats: NodeJS.Timeout | null = null;
+  // Heartbeat: a server restart behind `tailscale serve` can leave this socket open with nobody behind it, and no
+  // close ever comes. Nothing from the server within 30 s ends it, so the reconnect below runs. Anything counts: a
+  // WebSocket pong, or any message (the server sends its own `ping` message every 25 s). `tailscale serve` does not
+  // always pass WebSocket pongs on; counting only them dropped the channel after every 60 s (02.12.2026).
+  let alive = true;
+  let beat: NodeJS.Timeout | null = null;
+  sock.on('pong', () => (alive = true));
+  sock.on('open', () => {
+    beat = setInterval(() => {
+      if (!alive) return sock.terminate();
+      alive = false;
+      sock.ping();
+    }, 30_000);
+    beat.unref();
+    retry = 2_000;
+    status.error = null;
+    // caps "spawn": this Mac runs whole task sessions for the server (procs below).
+    send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version ?? '', agent: AGENT, caps: ['spawn', 'resume', 'passkey', 'guard', 'guard-ask', 'guard-pair2', 'logins-ask', 'items', ...(hasHelper() ? ['guard-set'] : [])], guard: guardInfo(), home: os.homedir(), ...machine() });
+    stats = setInterval(() => send({ t: 'stats', ...machine() }), 60_000);
+    stats.unref();
+  });
+  sock.on('message', (raw) => {
+    alive = true;
+    let m: { t?: string; id?: string; resume?: unknown; command?: string; cwd?: string; name?: string; args?: unknown; timeoutMs?: number; argv?: unknown; script?: unknown; env?: unknown; d?: unknown; signal?: unknown; grant?: unknown };
+    try {
+      m = JSON.parse(String(raw));
+    } catch {
+      return;
+    }
+    // The server's ping: answered, so the server hears from this Mac every 25 s, not only with the stats each minute.
+    if (m.t === 'ping') return send({ t: 'pong' });
+    if (m.t === 'pending') status.state = 'waiting-for-ok';
+    else if (m.t === 'ready') {
+      status.state = 'connected';
+      status.since = Date.now();
+      console.log(`[mac channel] connected to ${server}`);
+      // Results that finished while the channel was down (the server acknowledges each).
+      pruneJobs();
+      for (const [id, j] of jobs) if (j.state === 'done') send({ t: 'result', id, ...j.result });
+      // Item vaults (macitemlogins.ts): the phone key from the server, then the sync.
+      startItems(sendNow);
+    } else if ((m.t === 'run' || m.t === 'action' || m.t === 'passkey') && typeof m.id === 'string') onJob(m as Parameters<typeof onJob>[0]);
+    // Mac guard (macguardmac.ts): pairing with the iPhone (confirmed here), and the grants it signed.
+    // Pairing (v2): first the phone's commitment, answered with this Mac's logins key (made now if there is none) and
+    // a nonce; then the pairing itself, whose one code covers both keys (macguardmac.ts).
+    else if (m.t === 'guard-pair-begin' && typeof m.id === 'string') {
+      const id = m.id;
+      const commit = (m as { commit?: unknown }).commit;
+      void loginsKeyForPairing().then((loginsKey) => send({ t: 'guard-result', id, ...pairBegin(commit, loginsKey) }));
+    } else if (m.t === 'guard-pair' && typeof m.id === 'string') {
+      const id = m.id;
+      const p = m as { publicKey?: unknown; nonce?: unknown };
+      void pair(p.publicKey, undefined, p.nonce).then((r) => send({ t: 'guard-result', id, ...r, guard: guardInfo() }));
+    } else if ((m.t === 'guard-grant' || m.t === 'guard-revoke' || m.t === 'guard-unpair') && typeof m.id === 'string') {
+      const g = m as { text?: unknown; signature?: unknown };
+      const r = m.t === 'guard-grant' ? addGrant(g.text, g.signature) : m.t === 'guard-revoke' ? revokeGrant(g.text, g.signature) : unpair(g.text, g.signature);
+      send({ t: 'guard-result', id: m.id, ...r, guard: guardInfo() });
+    }
+    // The person's own steps here (the app's switch, ⌘K): the guard on or off, forget the paired iPhone. The server
+    // only asks; the Touch ID dialog here decides (macguardmac.ts setGuardHere, forgetPhoneHere).
+    else if ((m.t === 'guard-set' || m.t === 'guard-forget') && typeof m.id === 'string') {
+      const id = m.id;
+      void (m.t === 'guard-set' ? setGuardHere((m as { on?: unknown }).on) : forgetPhoneHere()).then((r) => send({ t: 'guard-result', id, ...r, guard: guardInfo() }));
+    }
+    // Asked here too (Touch ID): the open request, and its end when the iPhone answered first.
+    else if (m.t === 'guard-ask') {
+      askHere(m as Parameters<typeof askHere>[0], (a) => sendNow({ t: 'guard-local', ...a }));
+    } else if (m.t === 'guard-dismiss') dismissHere(m.id);
+    // Website logins (loginsmac.ts): requests approved here with Touch ID.
+    else if (m.t === 'logins-ask') loginsAskHere(m as Record<string, unknown>, (a) => sendNow({ t: 'logins-local', ...a }));
+    else if (m.t === 'logins-dismiss') (loginsDismissHere(m.id), dismissAsk(m.id));
+    // Item vaults (macitemlogins.ts): this Mac reads and writes them, only for signed or Touch ID approvals.
+    else if (m.t === 'items-config') {
+      if (setConfig(m as Record<string, unknown>)) {
+        void shareWithPhone(m as Record<string, unknown>, sendNow);
+        if (configDue()) void syncNow(sendNow);
+      } else console.log('[items] the server sent no person: no sync');
+    } else if ((m.t === 'items-read' || m.t === 'items-change' || m.t === 'items-run') && typeof m.id === 'string') {
+      const id = m.id;
+      void (m.t === 'items-read' ? onRead(m as Record<string, unknown>) : m.t === 'items-run' ? onRun(m as Record<string, unknown>, sendNow) : onChange(m as Record<string, unknown>, sendNow)).then((r) => sendNow({ t: 'items-result', id, ...r }));
+    } else if (m.t === 'items-ask') void onAsk(m as Record<string, unknown>, sendNow);
+    // A change the iPhone made itself: read that vault's list now (no secrets leave this Mac).
+    else if (m.t === 'items-sync-now') {
+      const v = (m as Record<string, unknown>).vault;
+      if (typeof v === 'string' && v.length <= 80) void syncNow(sendNow, v);
+    }
+    else if (m.t === 'ack' && typeof m.id === 'string') {
+      if (jobs.get(m.id)?.state === 'done') jobs.delete(m.id);
+      // Restart once every command ended and the server has all results (the restart would lose the others).
+      if (restart && jobs.size === 0) restartNow('result delivered');
+    } else if (status.state === 'connected' && typeof m.id === 'string') onProc(m.id, m, send);
+  });
+  sock.on('unexpected-response', (_req, res) => {
+    status.error = `The server refused the channel (HTTP ${res.statusCode}).`;
+  });
+  sock.on('error', (e) => {
+    status.error ??= e.message;
+  });
+  sock.on('close', (code) => {
+    if (stats) clearInterval(stats);
+    if (beat) clearInterval(beat);
+    // Nothing runs on without the server: every process it started ends (the session can be resumed later).
+    endProcs();
+    if (ws !== sock) return;
+    ws = null;
+    status.state = 'offline';
+    status.since = null;
+    if (code === 4403) status.error = 'The server did not allow this Mac.';
+    if (stopped) return;
+    timer = setTimeout(() => connect(server), retry);
+    timer.unref();
+    retry = Math.min(retry * 2, 60_000);
+  });
+}
+
+export type RunResult = { exitCode: number | null; output: string; ms: number; error?: string };
+
+/** One job from the server. Exported for the tests. */
+export async function execute(m: { t?: string; command?: string; cwd?: string; name?: string; args?: unknown; timeoutMs?: number; origin?: unknown; op?: unknown; publicKey?: unknown }): Promise<RunResult> {
+  const started = Date.now();
+  const timeoutMs = Math.min(Math.max(Number(m.timeoutMs) || 600_000, 1_000), 600_000);
+  try {
+    // A passkey request of the server browser: confirmed in the Taskdesk Chrome here (macbrowser.ts, passkey.ts).
+    if (m.t === 'passkey') return { exitCode: 0, output: await relayPasskey(m, timeoutMs), ms: Date.now() - started };
+    if (m.t === 'run') {
+      if (typeof m.command !== 'string' || !m.command.trim()) return { exitCode: null, output: '', ms: 0, error: 'empty command' };
+      return await run(process.env.SHELL || '/bin/zsh', ['-lc', m.command], cwdOf(m.cwd), timeoutMs, started);
+    }
+    const checked = checkAction({ name: m.name, args: m.args });
+    if ('error' in checked) return { exitCode: null, output: '', ms: 0, error: checked.error };
+    const a = checked.action;
+    // The private side's tasks, chats and memory (private.ts) stay on this Mac.
+    const at = (f: string) => samePath(expand(a.args!.path), f);
+    const refused = a.name === 'file.read' || a.name === 'file.write' ? (at(guardFile()) ? 'The Mac guard file stays on this Mac.' : at(loginsKeyFile()) ? 'The logins key file stays on this Mac.' : at(tokensFile()) ? 'The 1Password tokens stay on this Mac.' : at(doneFile()) ? 'The list of changes this Mac ran stays on this Mac.' : refusePrivatePath(expand(a.args!.path))) : null;
+    if (refused) return { exitCode: 1, output: '', ms: Date.now() - started, error: refused };
+    if (a.name === 'file.read') {
+      const file = expand(a.args!.path);
+      const st = fs.statSync(file);
+      if (!st.isFile()) return { exitCode: 1, output: '', ms: Date.now() - started, error: 'not a file' };
+      const fd = fs.openSync(file, 'r');
+      const buf = Buffer.alloc(Math.min(st.size, FILE_MAX));
+      fs.readSync(fd, buf, 0, buf.length, 0);
+      fs.closeSync(fd);
+      return { exitCode: 0, output: buf.toString('utf8') + (st.size > FILE_MAX ? `\n… (${st.size - FILE_MAX} more bytes)` : ''), ms: Date.now() - started };
+    }
+    if (a.name === 'file.write') {
+      const file = expand(a.args!.path);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, a.args!.content);
+      return { exitCode: 0, output: `Wrote ${Buffer.byteLength(a.args!.content)} bytes to ${file}`, ms: Date.now() - started };
+    }
+    const argv = actionArgv(a);
+    if (!argv || !ACTIONS[a.name]) return { exitCode: null, output: '', ms: 0, error: 'unknown action' };
+    return await run(path.join(KIT_BIN, 'claude-kit'), argv, os.homedir(), timeoutMs, started);
+  } catch (e) {
+    return { exitCode: 1, output: '', ms: Date.now() - started, error: (e as Error).message };
+  }
+}
+
+function expand(p: string): string {
+  const full = p === '~' ? os.homedir() : p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p;
+  if (!path.isAbsolute(full)) throw new Error('Use an absolute path (or ~/…).');
+  return full;
+}
+
+function cwdOf(cwd?: string): string {
+  try {
+    const d = cwd ? expand(cwd) : os.homedir();
+    return fs.statSync(d).isDirectory() ? d : os.homedir();
+  } catch {
+    return os.homedir();
+  }
+}
+
+function run(bin: string, args: string[], cwd: string, timeoutMs: number, started: number): Promise<RunResult> {
+  return new Promise((resolve) => {
+    const env = { ...process.env, PATH: [KIT_BIN, '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH ?? '/usr/bin:/bin'].join(':'), TASKDESK_MAC_CHANNEL_RUN: '1', TASKDESK_RESTART_MARK: restartMark() };
+    // Its own process group: a command that restarts this service (install.sh unloads and loads the launchd job) is
+    // not killed with it and can finish; a timeout stops the whole group.
+    const p = spawn(bin, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    let out = '';
+    const add = (d: Buffer) => {
+      out = (out + d.toString()).slice(-OUTPUT_MAX * 2);
+    };
+    p.stdout.on('data', add);
+    p.stderr.on('data', add);
+    const t = setTimeout(() => killGroup(p, 'SIGTERM'), timeoutMs);
+    p.on('error', (e) => {
+      clearTimeout(t);
+      resolve({ exitCode: null, output: out.slice(-OUTPUT_MAX), ms: Date.now() - started, error: e.message });
+    });
+    p.on('close', (code, signal) => {
+      clearTimeout(t);
+      resolve({ exitCode: code ?? null, output: out.slice(-OUTPUT_MAX), ms: Date.now() - started, ...(signal ? { error: `stopped (${signal})${Date.now() - started >= timeoutMs ? ' after the time limit' : ''}` } : {}) });
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Processes for the server: the Claude Code session of a task that runs on this Mac (server: macplace.ts), and
+// Taskdesk's own short steps for it (is the folder there, clone it, copy a file for a card). The server starts them
+// only for its owner's task on this paired Mac. Each runs in its own process group, so a stop ends all it started;
+// while one runs, keep awake holds the Mac awake.
+
+const procs = new Map<string, ChildProcess>();
+/** Of the service's environment, never these into a session here (a key or another Claude folder would win). */
+const DROP = /^(ANTHROPIC_[A-Z_]+|CLAUDE_CONFIG_DIR|CLAUDECODE|CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_CODE_ENTRYPOINT|TASKDESK_[A-Z_]+|npm_[a-z_]+|NODE_OPTIONS)$/;
+/** What the server may set (ANTHROPIC_API_KEY: another provider's key for one session, like the Claude token). */
+const ENV_OK = /^(ANTHROPIC_MODEL|ANTHROPIC_API_KEY|CLAUDE_CODE_[A-Z_]+|CLAUDE_AGENT_SDK_VERSION|CLAUDE_AUTOCOMPACT_PCT_OVERRIDE|MAX_THINKING_TOKENS|TASKDESK_SESSION|TASKDESK_TASK)$/;
+
+/** Memory, CPU and disk for the server's sidebar line. With the 5 s samples (system.ts) the same numbers as this
+ *  Mac's own footer: memory from the kernel's pressure level, CPU over the last minute, free disk of the home volume. */
+function machine() {
+  const MB = 2 ** 20;
+  const s = lastSystem();
+  const memTotalMb = Math.round(os.totalmem() / MB);
+  return {
+    memTotalMb,
+    memAvailableMb: s?.memTotal ? Math.round((s.memTotal - s.memUsed) / MB) : availableMb(),
+    cpus: os.cpus().length,
+    load: Math.round(os.loadavg()[0] * 100) / 100,
+    ...(s ? { cpuPct: s.cpuAvg, ...(s.total ? { diskFree: s.free, diskTotal: s.total } : {}) } : {}),
+  };
+}
+
+/** Sessions and running commands keep the Mac awake (keep awake, ⇧W): a command must not stop when the lid closes. */
+const busyChanged = () =>
+  setChannelBusy([...procs.values()].filter((p) => (p as ChildProcess & { session?: boolean }).session).length + [...jobs.values()].filter((j) => j.state === 'running').length);
+
+function killGroup(p: ChildProcess, signal: NodeJS.Signals) {
+  try {
+    if (p.pid) process.kill(-p.pid, signal);
+  } catch {
+    try {
+      p.kill(signal);
+    } catch {
+      // gone
+    }
+  }
+}
+
+function endProcs() {
+  for (const p of procs.values()) {
+    killGroup(p, 'SIGTERM');
+    setTimeout(() => killGroup(p, 'SIGKILL'), 5_000).unref();
+  }
+}
+
+/** spawn / stdin / stdin-end / kill from the server. Exported for the tests. */
+export function onProc(id: string, m: { t?: string; argv?: unknown; script?: unknown; cwd?: string; env?: unknown; d?: unknown; signal?: unknown; grant?: unknown }, send: (m: unknown) => void) {
+  if (m.t === 'spawn') {
+    if (procs.has(id)) return;
+    const ok = allowed(m as Parameters<typeof allowed>[0]);
+    if (!ok.ok) return send({ t: 'exit', id, code: null, error: ok.error, guard: ok.scope });
+    const argv = Array.isArray(m.argv) ? m.argv.filter((a): a is string => typeof a === 'string') : [];
+    const script = typeof m.script === 'string' ? m.script : null;
+    if (!script && !argv.length) return send({ t: 'exit', id, code: null, error: 'nothing to run' });
+    const env: Record<string, string> = {};
+    for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !DROP.test(k)) env[k] = v;
+    env.PATH = [KIT_BIN, path.join(os.homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH ?? '/usr/bin:/bin'].join(':');
+    if (m.env && typeof m.env === 'object') for (const [k, v] of Object.entries(m.env as Record<string, unknown>)) if (typeof v === 'string' && ENV_OK.test(k)) env[k] = v;
+    const shell = process.env.SHELL || '/bin/zsh';
+    // A login shell finds `claude` (and the person's own PATH); "$@" keeps every argument as it is.
+    const args = script ? ['-lc', script] : ['-lc', 'c=$(command -v "$1" 2>/dev/null) || c="$HOME/.local/bin/$1"; shift; exec "$c" "$@"', 'taskdesk', ...argv];
+    let p: ChildProcess;
+    try {
+      p = spawn(shell, args, { cwd: cwdOf(m.cwd), env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+    } catch (e) {
+      return send({ t: 'exit', id, code: null, error: (e as Error).message });
+    }
+    (p as ChildProcess & { session?: boolean }).session = !script;
+    procs.set(id, p);
+    busyChanged();
+    p.stdout!.on('data', (d: Buffer) => send({ t: 'out', id, d: d.toString('base64') }));
+    p.stderr!.on('data', (d: Buffer) => send({ t: 'err', id, d: d.toString('base64') }));
+    p.stdin!.on('error', () => {});
+    let failed: string | null = null;
+    p.on('error', (e) => (failed = e.message));
+    p.on('close', (code, signal) => {
+      procs.delete(id);
+      busyChanged();
+      send({ t: 'exit', id, code, signal, ...(failed ? { error: failed } : {}) });
+    });
+    return;
+  }
+  const p = procs.get(id);
+  if (!p) return;
+  if (m.t === 'stdin' && typeof m.d === 'string') p.stdin?.write(Buffer.from(m.d, 'base64'));
+  else if (m.t === 'stdin-end') p.stdin?.end();
+  else if (m.t === 'kill') killGroup(p, m.signal === 'SIGKILL' || m.signal === 'SIGINT' ? m.signal : 'SIGTERM');
+}
+
+export const _procs = procs;

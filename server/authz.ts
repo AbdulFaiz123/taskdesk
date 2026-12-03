@@ -1,0 +1,161 @@
+// Who may do what to a task (multiplayer). Single-user Taskdesk (no people.json): everything, as before.
+//
+// Both people see all tasks. A teammate may read a task, reply, answer its question cards, pick a next step, tick a
+// to-do, stop and resume it, and refresh its brief; what they did is recorded with their name. Everything that
+// changes the task itself or runs code in the owner's account is the owner's alone: archive, unarchive, delete,
+// rename, remind, schedule, model and place, command cards, terminals and "Open in Claude Code".
+// A task without an owner (written before multiplayer and not migrated yet) is shared; its owner-only actions are
+// the admin's.
+//
+// Also here: the per-task tokens of the /mcp endpoint (Codex tasks reach the Taskdesk tools over HTTP on 127.0.0.1;
+// any local user can connect there, so the request must carry the token of its task), the terminals' owners, and
+// which live messages a WebSocket client gets.
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import path from 'node:path';
+import type { Ctx } from './ctx.ts';
+import { getPerson, isMultiplayer, type Person } from './people.ts';
+
+export type Action =
+  | 'read'
+  | 'reply'
+  | 'answer'
+  | 'next'
+  | 'todo'
+  | 'stop'
+  | 'resume'
+  | 'archive'
+  | 'unarchive'
+  | 'delete'
+  | 'rename'
+  | 'remind'
+  | 'schedule'
+  | 'model'
+  | 'place'
+  | 'brief'
+  | 'command'
+  | 'terminal'
+  | 'open-claude'
+  | 'rewind'
+  | 'linear';
+
+/** What a teammate may do to a task of the other person. Everything else is owner-only. */
+const SHARED: ReadonlySet<Action> = new Set<Action>(['read', 'reply', 'answer', 'next', 'todo', 'stop', 'resume', 'brief', 'linear']);
+
+export const isShared = (action: Action) => SHARED.has(action);
+
+export function can(ctx: Ctx, task: { owner?: string }, action: Action): boolean {
+  if (ctx.person === null) return true;
+  if (SHARED.has(action)) return true;
+  if (task.owner) return task.owner === ctx.person;
+  return getPerson(ctx.person)?.admin === true;
+}
+
+/** The person who did something, for the event ("answered by …"). Undefined in single-user mode and for agents. */
+export function actorPerson(ctx: Ctx): string | undefined {
+  return ctx.actor.kind === 'person' ? ctx.actor.person : undefined;
+}
+
+/** The person a request acts for in the app's settings (Claude accounts, connectors, logins): the signed-in person,
+ *  or the agent of one of their tasks acting for them (agents can do every action of the app without a click).
+ *  The system and agents acting for someone else get none. Typing a secret stays the person's (routes check that). */
+export function actingPerson(ctx: Ctx): Person | undefined {
+  const a = ctx.actor;
+  if (!ctx.person || a.kind === 'system' || a.person !== ctx.person) return undefined;
+  return getPerson(ctx.person);
+}
+
+/** The person behind a ctx (a person, or the owner of the agent's task). */
+export const ctxPerson = (ctx: Ctx): Person | undefined => (ctx.person ? getPerson(ctx.person) : undefined);
+
+export const isAdmin = (ctx: Ctx): boolean => ctx.person === null || ctxPerson(ctx)?.admin === true;
+
+const VERBS: Partial<Record<Action, string>> = {
+  'open-claude': 'open this task in Claude Code',
+  command: 'run commands of this task',
+  terminal: 'open a terminal of this task',
+  model: 'change the model of this task',
+  place: 'move this task',
+  schedule: 'change the schedule of this task',
+  remind: 'set a reminder on this task',
+  rewind: 'rewind or fork this task',
+};
+
+/** The refusal for the person, e.g. "Only Alice can archive this task." */
+export function deniedMessage(task: { owner?: string }, action: Action): string {
+  const who = task.owner ? (getPerson(task.owner)?.name ?? task.owner) : 'the admin';
+  return `Only ${who} can ${VERBS[action] ?? `${action} this task`}.`;
+}
+
+/** The home folder of a person's Linux user (their code, worktrees and media live there). */
+export const personHome = (p: Pick<Person, 'linuxUser'>) => path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', p.linuxUser);
+
+/** A folder inside the person's home (where their tasks may run). */
+export function insideHome(p: Pick<Person, 'linuxUser'>, dir: string): boolean {
+  const home = personHome(p);
+  const resolved = path.resolve(dir);
+  return resolved === home || resolved.startsWith(home + path.sep);
+}
+
+// --- /mcp tokens --------------------------------------------------------------------------------------------------
+
+/** The header a Codex task sends its token in (put it into the task's MCP server config next to x-taskdesk). */
+export const MCP_TOKEN_HEADER = 'x-taskdesk-token';
+const mcpTokens = new Map<string, string>();
+
+/** The /mcp token of a task: random, made on first use, kept while the service runs. The runner puts it into the
+ *  Codex config as the MCP_TOKEN_HEADER header of `taskdesk` (`http_headers`). Never log it. */
+export function mcpTokenFor(taskId: string): string {
+  let t = mcpTokens.get(taskId);
+  if (!t) {
+    t = randomBytes(32).toString('base64url');
+    mcpTokens.set(taskId, t);
+  }
+  return t;
+}
+
+/** Forgets a task's token (the task was deleted). */
+export const dropMcpToken = (taskId: string) => void mcpTokens.delete(taskId);
+
+/** The request's token is the task's (compared in constant time). Without a token made for the task: false. */
+export function mcpTokenOk(taskId: string, given: unknown): boolean {
+  const want = mcpTokens.get(taskId);
+  if (!want || typeof given !== 'string') return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(want);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** Multiplayer needs the token on /mcp; single-user keeps the loopback trust of before (a token, when sent, must fit). */
+export function mcpAllowed(taskId: string, given: unknown): boolean {
+  if (given !== undefined) return mcpTokenOk(taskId, given);
+  return !isMultiplayer();
+}
+
+// --- terminals ----------------------------------------------------------------------------------------------------
+
+/** Terminal id → the person who may see and type in it (null: single-user). */
+const terminals = new Map<string, string | null>();
+export const trackTerminal = (id: string, person: string | null) => void terminals.set(id, person);
+
+/** May this person attach to the terminal? Multiplayer: only terminals opened through the API, by their owner. */
+export function canAttachTerminal(ctx: Ctx, id: string): boolean {
+  if (ctx.person === null) return true;
+  return terminals.has(id) && terminals.get(id) === ctx.person;
+}
+
+// --- live messages ------------------------------------------------------------------------------------------------
+
+/** Does a WebSocket client get this live message? Tasks, events and streamed text go to everyone (both people see
+ *  all tasks); a `ui` command (an agent driving the window) only to the task's owner; anything that names a person
+ *  (`person`/`owner` field outside a task) only to that person. */
+export function visibleTo(ctx: Ctx, msg: unknown, ownerOf: (taskId: string) => string | undefined): boolean {
+  if (ctx.person === null) return true;
+  if (!msg || typeof msg !== 'object') return true;
+  const m = msg as { type?: unknown; taskId?: unknown; person?: unknown };
+  if (typeof m.person === 'string') return m.person === ctx.person;
+  if (m.type === 'ui') {
+    const owner = typeof m.taskId === 'string' ? ownerOf(m.taskId) : undefined;
+    return owner ? owner === ctx.person : isAdmin(ctx);
+  }
+  return true;
+}

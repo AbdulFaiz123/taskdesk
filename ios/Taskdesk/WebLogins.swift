@@ -1,0 +1,639 @@
+import CryptoKit
+import Foundation
+import LocalAuthentication
+import Security
+import SwiftUI
+
+/// Website logins from 1Password (server/sitelogins.ts, docs/logins.md). Agents in the server browser ask Taskdesk to
+/// fill a login; vaults "on request" need an approval here. Their service-account tokens are stored on the server only
+/// sealed to a P-256 key in this iPhone's Secure Enclave (server/sealed.ts: ECDH, HKDF-SHA256, AES-GCM). Approve opens
+/// them after Face ID and hands them over for that one request: Taskdesk fetches the approved site's login(s) with them
+/// and drops the tokens; only those logins stay in its memory for the approval's time.
+enum LoginsKey {
+    private static let service = "ai.linedesk.taskdesk.logins"
+    private static let account = "secure-enclave-key"
+
+    private static func blob() -> Data? {
+        var out: CFTypeRef?
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account, kSecReturnData as String: true]
+        return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
+    }
+
+    /// The public key (x9.63, base64), or nil before the setup.
+    static func existing() -> String? {
+        guard let b = blob(), let k = try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: b) else { return nil }
+        return k.publicKey.x963Representation.base64EncodedString()
+    }
+
+    /// Makes the key (Face ID guards every use of it) and returns its public half.
+    static func make() throws -> String {
+        guard SecureEnclave.isAvailable else { throw MacGuardKey.Failure.noSecureEnclave }
+        var err: Unmanaged<CFError>?
+        guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .userPresence], &err) else { throw MacGuardKey.Failure.keychain(-1) }
+        let k = try SecureEnclave.P256.KeyAgreement.PrivateKey(accessControl: access)
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account] as CFDictionary)
+        let add: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account, kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly, kSecValueData as String: k.dataRepresentation]
+        let s = SecItemAdd(add as CFDictionary, nil)
+        guard s == errSecSuccess else { throw MacGuardKey.Failure.keychain(s) }
+        return k.publicKey.x963Representation.base64EncodedString()
+    }
+
+    /// The code to compare with the Mac's setup: 16 hex characters of the key's SHA-256 (server/sealed.ts keyCode),
+    /// computed here from this iPhone's own key, never taken from the server.
+    static func code(_ publicKey: String) -> String {
+        guard let d = Data(base64Encoded: publicKey) else { return "" }
+        let hex = SHA256.hash(data: d).map { String(format: "%02X", $0) }.joined()
+        return stride(from: 0, to: 16, by: 4).map { i in String(hex.dropFirst(i).prefix(4)) }.joined(separator: "-")
+    }
+
+    /// What the Mac guard key signs, so the Mac's setup can trust this key: {"key":…,"kind":"logins-key","v":1}.
+    static func keyText(_ publicKey: String) -> String {
+        let o: [String: Any] = ["v": 1, "kind": "logins-key", "key": publicKey]
+        return String(data: (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])) ?? Data(), encoding: .utf8) ?? ""
+    }
+
+    /// Seals a token to another key (the Mac's logins key), the same ECIES as server/sealed.ts: an ephemeral P-256 key,
+    /// ECDH, HKDF-SHA256 (salt "taskdesk-logins/v1", info = ephemeral key ‖ recipient key), AES-256-GCM with the AAD.
+    static func seal(_ token: String, to recipient: String, person: String, vault: String) throws -> SealedToken {
+        guard let rData = Data(base64Encoded: recipient) else { throw APIError.http(0, "Not a key.") }
+        let rpk = try P256.KeyAgreement.PublicKey(x963Representation: rData)
+        let eph = P256.KeyAgreement.PrivateKey()
+        let epkData = eph.publicKey.x963Representation
+        let shared = try eph.sharedSecretFromKeyAgreement(with: rpk)
+        let key = shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data("taskdesk-logins/v1".utf8), sharedInfo: epkData + rpk.x963Representation, outputByteCount: 32)
+        let box = try AES.GCM.seal(Data(token.utf8), using: key, authenticating: Data("taskdesk-logins/v1/\(person)/\(vault)".utf8))
+        guard let combined = box.combined else { throw APIError.http(0, "Could not seal.") }
+        return SealedToken(v: 1, epk: epkData.base64EncodedString(), box: combined.base64EncodedString(), kid: code(recipient))
+    }
+
+    /// What the Mac guard key signs to add the paired Mac's logins key: {"key":…,"kind":"logins-mac-key","v":1}
+    /// (server/sitelogins.ts setMacKey; MacView.swift does it right after the pairing).
+    static func macKeyText(_ publicKey: String) -> String {
+        let o: [String: Any] = ["v": 1, "kind": "logins-mac-key", "key": publicKey]
+        return String(data: (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data(), encoding: .utf8) ?? ""
+    }
+
+    /// Opens one sealed token (the context has passed Face ID already).
+    static func open(_ s: SealedToken, person: String, vault: String, context: LAContext) throws -> String {
+        // Sealed to another iPhone's key (a new iPhone, or "Use this iPhone" since): say so, not a CryptoKit error.
+        if let mine = existing().map(code), s.kid != mine { throw otherKey(vault) }
+        let data: Data
+        do { data = try openBox(s, aad: "taskdesk-logins/v1/\(person)/\(vault)", context: context) } catch is CryptoKitError { throw otherKey(vault) }
+        guard let token = String(data: data, encoding: .utf8) else { throw APIError.http(0, "A sealed token is damaged.") }
+        return token
+    }
+
+    /// The vault's access was made for another iPhone's key. The paired Mac hands it to this iPhone by itself within a
+    /// few minutes while it is online (companion mode, server/itemsonmac.ts items-share).
+    static func otherKey(_ vault: String) -> Error {
+        APIError.http(0, "“\(vault)” is not handed to this iPhone yet: it still opens only on the iPhone it was set up with. Keep your Mac on with Taskdesk running for a few minutes; it hands the vault over by itself. Then approve again. (A vault without a Mac copy needs its setup again on this iPhone.)")
+    }
+
+    /// Checks an item read from 1Password here against the signed item: the id, the title, and a login's own host
+    /// (or a card's last 4), as the text names them. Returns its secrets.
+    static func checked(_ got: [String: Any], _ item: SignedItem, card: Bool) throws -> [String: Any] {
+        let meta = got["meta"] as? [String: Any] ?? [:]
+        let hosts = meta["hosts"] as? [String] ?? []
+        let isCard = got["kind"] as? String == "card"
+        let same: Bool
+        if let l = item.last4 { same = card && isCard && meta["last4"] as? String == l } else { same = !isCard && item.itemHost.map { hosts.contains($0) } == true }
+        guard meta["id"] as? String == item.id, !item.title.isEmpty, meta["title"] as? String == item.title, same, let secrets = got["secrets"] as? [String: Any] else {
+            throw APIError.http(0, "“\(item.title)” does not match the login in 1Password. Nothing was sent.")
+        }
+        return secrets
+    }
+
+    /// A vault's slug from its name (server/onepass.ts slugOf): lower case, compatibility-decomposed, every run of other
+    /// characters one "-". The sealed box's AAD names the slug, so a vault name the server shows must have it.
+    static func slugOf(_ name: String) -> String {
+        var out = ""
+        for u in name.lowercased().decomposedStringWithCompatibilityMapping.unicodeScalars {
+            if (0x300...0x36F).contains(u.value) { continue } // accents drop (onepass.ts slugOf: privat-geschutzt)
+            if (97...122).contains(u.value) || (48...57).contains(u.value) { out.unicodeScalars.append(u) } else if !out.hasSuffix("-") { out += "-" }
+        }
+        while out.hasPrefix("-") { out.removeFirst() }
+        while out.hasSuffix("-") { out.removeLast() }
+        let s = String(out.prefix(40))
+        return s.isEmpty ? "vault" : s
+    }
+
+    private static func openBox(_ s: SealedToken, aad: String, context: LAContext) throws -> Data {
+        guard let b = blob() else { throw MacGuardKey.Failure.keychain(errSecItemNotFound) }
+        guard let epkData = Data(base64Encoded: s.epk), let boxData = Data(base64Encoded: s.box) else { throw APIError.http(0, "A sealed token is damaged.") }
+        let priv = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: b, authenticationContext: context)
+        let epk = try P256.KeyAgreement.PublicKey(x963Representation: epkData)
+        let shared = try priv.sharedSecretFromKeyAgreement(with: epk)
+        let key = shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data("taskdesk-logins/v1".utf8), sharedInfo: epkData + priv.publicKey.x963Representation, outputByteCount: 32)
+        let box = try AES.GCM.SealedBox(combined: boxData)
+        return try AES.GCM.open(box, using: key, authenticating: Data(aad.utf8))
+    }
+}
+
+/// The text the phone signs (server/itemlogins.ts releaseText / changeText, v2) holds everything the request shows: the
+/// card is drawn from it alone, so what the person sees is what Face ID signs (and what the Mac checks and runs).
+struct SignedItem: Codable { var vault: String; var id: String; var title: String; var host: String; var itemHost: String?; var last4: String? }
+/// A signed item as one line: title, a card's last 4.
+func itemLabel(_ i: SignedItem) -> String {
+    guard let l = i.last4 else { return i.title }
+    return "\(i.title) •••• \(l)"
+}
+struct ShownVault: Codable { var name: String; var account: String }
+struct ShownCard: Codable { var amount: String; var submit: Bool }
+struct ShownBefore: Codable { var title: String; var url: String?; var username: String? }
+struct Shown: Codable {
+    var v: Int
+    var kind: String
+    var id: String
+    var rev: Int
+    var person: String
+    var task: String
+    var reason: String
+    var minutes: Int?
+    var sites: [String]?
+    var vaults: [String: ShownVault]
+    var items: [SignedItem]?
+    var card: ShownCard?
+    var change: String?
+    var before: ShownBefore?
+    func vaultName(_ slug: String) -> String { vaults[slug]?.name ?? slug }
+}
+/// What the phone signs: the byte 0xFF, this prefix and the text (server/itemlogins.ts shownText). Builds before it
+/// signed any string the server sent; a Swift string is valid UTF-8 and never holds 0xFF, so the Mac takes none of those.
+let shownPrefix = "taskdesk-logins/shown/v2\n"
+func shownBytes(_ text: String) -> Data { Data([0xFF]) + Data((shownPrefix + text).utf8) }
+
+/// A signed change as lines, old → new (server/itemlogins.ts changeLines; never a secret: the text holds only hashes).
+enum ShownChange {
+    static func lines(_ s: Shown) -> [String]? {
+        guard let data = s.change?.data(using: .utf8), let c = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let op = c["op"] as? String, let vault = c["vault"] as? String else { return nil }
+        let f = c["fields"] as? [String: Any] ?? [:]
+        let pw: String? = f["generate"] as? Bool == true ? "a new generated password" : (f["passwordSha256"] != nil || f["password"] != nil) ? "the password the agent gives" : nil
+        let otp = f["otpSha256"] != nil || f["otp"] != nil
+        let dash = { (v: String) in v.isEmpty ? "–" : v }
+        func row(_ label: String, _ now: String?, _ was: String? = nil) -> String? {
+            guard let now else { return nil }
+            if let was, was != now { return "\(label): \(dash(was)) → \(dash(now))" }
+            return "\(label): \(dash(now))"
+        }
+        let title = f["title"] as? String, url = f["url"] as? String, user = f["username"] as? String
+        let notes = f["notes"] != nil
+        if op == "create" {
+            return ["New login in \(s.vaultName(vault))", row("Title", title), row("Website", url), row("Username", user), pw.map { "Password: \($0)" }, otp ? "One-time code: set" : nil, notes ? "Notes: set" : nil].compactMap { $0 }
+        }
+        guard let item = c["item"] as? String else { return nil }
+        let name = s.before.map { "“\($0.title)”" } ?? item
+        if op == "delete" {
+            let archive = c["archive"] as? Bool ?? true
+            return ["\(archive ? "Archive" : "Delete") \(name) in \(s.vaultName(vault))\(archive ? " (it can be restored from the archive)" : " (30 days in Recently Deleted)")"]
+        }
+        if op == "move" {
+            guard let to = c["to"] as? String else { return nil }
+            return ["Move \(name) from \(s.vaultName(vault)) to \(s.vaultName(to))"]
+        }
+        guard op == "edit" else { return nil }
+        return ["Change \(name) in \(s.vaultName(vault))", row("Title", title, s.before?.title), row("Website", url, s.before?.url), row("Username", user, s.before?.username), pw.map { "Password: \($0)" }, otp ? "One-time code: new" : nil, notes ? "Notes: new" : nil].compactMap { $0 }
+    }
+}
+
+struct SealedToken: Codable { var v: Int; var epk: String; var box: String; var kid: String }
+struct LoginFill: Codable { var at: Double; var item: String; var site: String; var kind: String; var status: String; var taskTitle: String? }
+struct LoginItemRef: Codable { var vault: String; var id: String?; var title: String; var host: String }
+struct LoginGrantItem: Codable, Identifiable {
+    var id: String
+    var taskId: String?
+    var taskTitle: String
+    var reason: String
+    var sites: [String]
+    var items: [LoginItemRef]
+    var vaults: [String]
+    var vaultNames: [String: String]?
+    var minutes: Int
+    var state: String
+    var rev: Int?
+    var until: Double?
+    var error: String?
+    var fills: [LoginFill]
+    var sealed: [String: SealedToken?]?
+    /// "card": one card fill (server/cardfill.ts), with the amount the agent named and whether it presses pay.
+    var kind: String?
+    var amount: String?
+    var submit: Bool?
+    /// One item per approval (server/itemlogins.ts): this phone's sealed tokens of the request's item vaults by slug
+    /// (it reads or changes the items itself with them, OnePassword.swift), the text it shows and signs, and for a
+    /// change the values the text names only by hash (a password the agent gave, a one-time-code secret).
+    var itemTokens: [String: SealedToken]?
+    var changeSecrets: [String: String]?
+    var signText: String?
+    var lines: [String]?
+    /// The signed text, read here (v2 only, this request only): the only source of what the card shows for it.
+    var shown: Shown? {
+        guard let t = signText, let s = try? JSONDecoder().decode(Shown.self, from: Data(t.utf8)), s.v == 2, s.id == id, s.rev == (rev ?? 1) else { return nil }
+        return s
+    }
+    /// The vaults whose whole token this approval opens (on-request vaults), named only when the name fits the slug the
+    /// sealed box is bound to.
+    var opens: [String] {
+        (sealed ?? [:]).keys.sorted().map { slug in
+            if let n = vaultNames?[slug], LoginsKey.slugOf(n) == slug { return n }
+            return slug
+        }
+    }
+}
+struct LoginVaultInfo: Codable, Identifiable { var slug: String; var name: String; var account: String?; var tier: String; var items: Int?; var indexedAt: Double?; var sealedTo: String?; var id: String { slug } }
+struct LoginKeyInfo: Codable { var publicKey: String; var code: String }
+struct LoginMacInfo: Codable { var publicKey: String; var host: String; var code: String }
+/// The pairing covered a Mac logins key the server does not have yet (MacView.swift adds it with Face ID).
+struct LoginMacToAdd: Codable { var host: String }
+struct WebLoginsPage: Codable {
+    var person: String
+    var minutes: Int
+    var key: LoginKeyInfo?
+    var mac: LoginMacInfo?
+    var macToAdd: LoginMacToAdd?
+    /// This iPhone's own sealed copy of each on-request token, to seal to the paired Mac's logins key (MacView.swift).
+    var macSeal: [String: SealedToken?]?
+    var vaults: [LoginVaultInfo]
+    var grants: [LoginGrantItem]
+    var fills: [LoginFill]?
+    /// This iPhone's own token copies of item vaults (sealed to its key): it reads their lists itself with them and
+    /// sends them (while the Mac is offline, or without a Mac).
+    var listTokens: [String: SealedToken]?
+    /// The vaults this iPhone holds a token for (item and free): it reads and changes them itself.
+    var phoneVaults: [String]?
+    /// A Mac is paired (companion mode): the Mac sets vaults up and hands this iPhone its copies by itself.
+    var paired: Bool?
+}
+
+/// What this iPhone kept of each vault's items since its last list (versions, titles, sites, usernames; never a
+/// secret), so a new list reads only new or changed items (family accounts allow 1,000 reads a day).
+enum KnownLists {
+    private static var file: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("logins-known.json")
+    }
+    private static func all() -> [String: Any] {
+        guard let d = try? Data(contentsOf: file), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return [:] }
+        return o
+    }
+    static func of(_ person: String, _ slug: String) -> [String: Any] { (all()[person] as? [String: Any])?[slug] as? [String: Any] ?? [:] }
+    static func set(_ person: String, _ slug: String, _ known: [String: Any]) {
+        var a = all()
+        var p = a[person] as? [String: Any] ?? [:]
+        p[slug] = known
+        a[person] = p
+        if let d = try? JSONSerialization.data(withJSONObject: a) { try? d.write(to: file, options: [.atomic, .completeFileProtection]) }
+    }
+    static func drop(_ person: String, _ slug: String) {
+        var a = all()
+        var p = a[person] as? [String: Any] ?? [:]
+        p.removeValue(forKey: slug)
+        a[person] = p
+        if let d = try? JSONSerialization.data(withJSONObject: a) { try? d.write(to: file, options: [.atomic, .completeFileProtection]) }
+    }
+}
+
+extension SealedToken {
+    var dict: [String: Any] { ["v": v, "epk": epk, "box": box, "kid": kid] }
+}
+
+/// Reads a vault's list with the SDK and sends it to Taskdesk (no secrets), keeping what it read for next time.
+@MainActor
+func sendList(api: API, person: String, slug: String, name: String, token: String) async throws -> (items: Int, failed: String?) {
+    let r = try await OnePassword.shared.listing(token: token, vault: name, known: KnownLists.of(person, slug))
+    let index = r["index"] as? [Any] ?? []
+    _ = try await api.send("/api/vault/logins/list", method: "POST", body: ["vault": slug, "index": index, "cards": r["cards"] as? [Any] ?? []], timeout: 30)
+    if let known = r["known"] as? [String: Any] { KnownLists.set(person, slug, known) }
+    let failed = (r["failed"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    return (index.count, failed)
+}
+/// /api/vault's `logins` part, read on its own so a part it cannot read never breaks the rest of the page.
+struct LoginsEnvelope: Codable { var logins: WebLoginsPage? }
+
+/// The "Website logins" part of Settings → Protected: requests (Approve with Face ID / Deny), approvals now (End
+/// now), this iPhone's key and the vaults.
+struct WebLoginsSections: View {
+    @EnvironmentObject var store: Store
+    let page: WebLoginsPage
+    let reload: () async -> Void
+    @State private var busy: String?
+    @State private var note: (ok: Bool, text: String)?
+    @State private var adding = false
+    @State private var removing: LoginVaultInfo?
+
+    var body: some View {
+        if let note {
+            Section { Label(note.text, systemImage: note.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(note.ok ? Color.green : Color.red).font(.subheadline) }
+        }
+        let open = page.grants.filter { $0.state == "pending" }
+        if !open.isEmpty {
+            Section("Asks for a website login") { ForEach(open) { g in requestRow(g) } }
+                // A task's "Approve with Face ID" (ApprovalsCard): this request's Face ID starts at once.
+                .task(id: open.map(\.id).joined(separator: ",")) {
+                    if let id = Push.shared.approveNow, let g = open.first(where: { $0.id == id }), busy == nil {
+                        Push.shared.approveNow = nil
+                        await approve(g)
+                    }
+                }
+        }
+        let active = page.grants.filter { $0.state == "active" }
+        if !active.isEmpty {
+            Section("Website logins now") { ForEach(active) { g in activeRow(g) } }
+        }
+        Section {
+            let mine = LoginsKey.existing()
+            if let k = page.key {
+                if mine != k.publicKey {
+                    Text("The server's key is not this iPhone's. On-request vaults only open on the iPhone that made the key.").font(.caption).foregroundStyle(.red)
+                    Button("Use this iPhone (setup again on the Mac)") { Task { await setUp(replace: true) } }.disabled(busy != nil)
+                }
+            } else {
+                Button { Task { await setUp(replace: false) } } label: {
+                    if busy == "key" { ProgressView() } else { Label("Set up", systemImage: "key") }
+                }
+                .disabled(busy != nil)
+            }
+            if page.key != nil, page.mac == nil, page.macToAdd != nil {
+                // The Mac is set up only on Settings → Your Mac (pairing adds its key; unpairing removes it).
+                Text("Open Settings → Your Mac to let your Mac approve too (\(Biometry.name) once).").font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(page.vaults) { v in
+                HStack {
+                    Image(systemName: v.tier == "free" ? "lock.open" : "faceid").foregroundStyle(v.tier == "free" ? Color.secondary : Color.green)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(v.name).font(.subheadline.weight(.medium))
+                        Text("\(v.tier == "free" ? "Fills at once" : "Needs your approval here")\(v.items.map { " · \($0) logins" } ?? (page.listTokens?[v.slug] != nil ? " · list not read yet" : ""))").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                // Without a Mac this iPhone sets the vaults up itself, and takes them away again.
+                .swipeActions {
+                    if page.paired != true { Button("Remove", role: .destructive) { removing = v } }
+                }
+            }
+            if let lt = page.listTokens, !lt.isEmpty {
+                // The lists come from the Mac too; this reads them here (for a Mac that is offline, or none).
+                Button { Task { await syncLists() } } label: {
+                    if busy == "lists" { ProgressView() } else { Label("Read the lists from 1Password", systemImage: "arrow.clockwise") }
+                }
+                .disabled(busy != nil)
+            }
+            if page.paired != true, page.key != nil, LoginsKey.existing() == page.key?.publicKey {
+                Button { adding = true } label: { Label("Add a vault", systemImage: "plus") }.disabled(busy != nil)
+            }
+            if let fills = page.fills, !fills.isEmpty {
+                DisclosureGroup("Fills from free vaults") { fillRows(fills) }
+            }
+        } header: {
+            Text("Website logins")
+                .sheet(isPresented: $adding) { AddVaultSheet(page: page, done: { msg in adding = false; note = msg; Task { await reload() } }).environmentObject(store) }
+                .confirmationDialog("Remove \(removing?.name ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
+                    Button("Remove", role: .destructive) { if let v = removing { Task { await remove(v) } } }
+                } message: { Text("Agents can no longer use its logins. The vault and its entries stay in 1Password.") }
+        } footer: {
+            Text("Agents in the server browser get logins from your 1Password without seeing them. Protected vaults open only with your approval: here with \(Biometry.name)\(page.paired == true ? ", or on your Mac with Touch ID" : ""); one approval covers that task and site for \(page.minutes / 60) hours. \(page.paired == true ? "Your Mac sets the vaults up and gives this iPhone its own access to them, so it works on its own while the Mac is offline." : "Without a Mac, add the vaults here with a 1Password service-account token.")")
+        }
+    }
+
+    /// Reads the lists of the vaults this iPhone holds a token for and sends them to Taskdesk (Face ID once).
+    private func syncLists() async {
+        guard let api = store.api, page.listTokens?.isEmpty == false else { return }
+        busy = "lists"
+        defer { busy = nil }
+        let ctx = LAContext()
+        do { try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Read your website login lists from 1Password") } catch { return }
+        let r = await ApproveActions.syncLists(api: api, page: page, only: nil, ctx: ctx)
+        note = (r.ok, r.lines.joined(separator: "\n"))
+        await reload()
+    }
+
+    private func remove(_ v: LoginVaultInfo) async {
+        guard let api = store.api else { return }
+        do {
+            _ = try await api.send("/api/vault/logins/remove", method: "POST", body: ["vault": v.slug], timeout: 20)
+            KnownLists.drop(page.person, v.slug)
+            note = (true, "\(v.name) is removed.")
+        } catch { note = (false, error.localizedDescription) }
+        removing = nil
+        await reload()
+    }
+
+    private func vaultText(_ g: LoginGrantItem) -> String { g.vaults.map { g.vaultNames?[$0] ?? $0 }.joined(separator: ", ") }
+
+    private func requestRow(_ g: LoginGrantItem) -> some View {
+        let shown = g.shown
+        let lines = shown.flatMap { $0.kind == "logins-change" ? ShownChange.lines($0) : nil }
+        // A change is approved only from its signed text; one the server sends without one cannot be shown truly.
+        let cannot = g.kind == "change" && (shown == nil || lines == nil)
+        return VStack(alignment: .leading, spacing: 8) {
+            if let s = shown {
+                // Everything from the signed text: what Face ID signs is what this shows.
+                let sites = (s.sites ?? []).joined(separator: ", ")
+                Text(s.kind == "logins-change" ? "Change in 1Password" : s.card != nil ? "Pay on \(sites)\(s.card!.amount.isEmpty ? "" : " · \(s.card!.amount)")" : sites).font(.subheadline.weight(.semibold))
+                if s.kind == "logins-change" {
+                    ForEach(Array((lines ?? []).enumerated()), id: \.offset) { n, l in
+                        Text(l).font(n == 0 ? .callout : .caption).foregroundStyle(n == 0 ? .primary : .secondary)
+                    }
+                } else {
+                    ForEach(Array((s.items ?? []).enumerated()), id: \.offset) { _, i in
+                        Label("\(itemLabel(i)) · \(i.itemHost ?? i.host) · \(s.vaultName(i.vault))", systemImage: s.card != nil ? "creditcard" : "key").font(.caption)
+                    }
+                }
+                Text(s.reason).font(.body)
+                Text(s.kind == "logins-change" ? "\(s.task) · your Mac makes this change" : s.card != nil ? "\(s.task) · one payment\(s.card!.submit ? ", Taskdesk presses pay" : "")" : "\(s.task) · \((s.minutes ?? 120) / 60) h · only these logins").font(.caption).foregroundStyle(.secondary)
+            } else if cannot {
+                Text("Change in 1Password").font(.subheadline.weight(.semibold))
+                Text("This change cannot be shown as it would be signed. Update Taskdesk on the server, then look again.").font(.caption).foregroundStyle(.red)
+            } else {
+                Text(g.kind == "card" ? "Pay on \(g.sites.joined(separator: ", "))\(g.amount.map { " · \($0)" } ?? "")" : g.sites.joined(separator: ", ")).font(.subheadline.weight(.semibold))
+                ForEach(Array(g.items.enumerated()), id: \.offset) { _, i in
+                    Label("\(i.id == nil ? "Any login for \(i.host)" : i.title) · \(g.vaultNames?[i.vault] ?? i.vault)", systemImage: g.kind == "card" ? "creditcard" : "key").font(.caption)
+                }
+                Text(g.reason).font(.body)
+                Text(g.kind == "card" ? "\(g.taskTitle) · one payment\(g.submit == true ? ", Taskdesk presses pay" : "")" : "\(g.taskTitle) · \(g.minutes / 60) h").font(.caption).foregroundStyle(.secondary)
+            }
+            if !g.opens.isEmpty {
+                // An on-request vault hands its whole token over for the fetch: that is what Face ID opens here.
+                Text("Opens the vault token of \(g.opens.joined(separator: ", ")) for this fetch").font(.caption).foregroundStyle(.orange)
+            }
+            HStack {
+                Button { Task { await approve(g) } } label: {
+                    if busy == g.id { ProgressView().frame(maxWidth: .infinity) } else { Label("Approve", systemImage: "faceid").frame(maxWidth: .infinity) }
+                }
+                .buttonStyle(InkButtonStyle())
+                .disabled(cannot)
+                Button("Deny", role: .destructive) { Task { await act(g, "deny") } }.buttonStyle(.bordered)
+            }
+            .disabled(busy != nil)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func activeRow(_ g: LoginGrantItem) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(g.sites.joined(separator: ", ")).font(.subheadline.weight(.semibold))
+                Spacer()
+                if let until = g.until { Text(Date(timeIntervalSince1970: until / 1000), style: .timer).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+            }
+            Text("\(g.taskTitle): \(g.reason)").font(.caption).foregroundStyle(.secondary)
+            if g.fills.isEmpty { Text("Not filled yet").font(.caption).foregroundStyle(.secondary) } else { fillRows(g.fills) }
+            Button("End now", role: .destructive) { Task { await act(g, "end") } }.buttonStyle(.bordered)
+        }
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder private func fillRows(_ fills: [LoginFill]) -> some View {
+        ForEach(Array(fills.suffix(20).reversed().enumerated()), id: \.offset) { _, f in
+            HStack(alignment: .top) {
+                Text(Date(timeIntervalSince1970: f.at / 1000), style: .time).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                Text("\(f.kind == "otp" ? "Code" : "Login") \(f.item) · \(f.site)").font(.caption2).lineLimit(2)
+                Spacer()
+                Text(f.status).font(.caption2).foregroundStyle(f.status == "ok" ? Color.secondary : Color.red)
+            }
+        }
+    }
+
+    /// Makes this iPhone's key and sends its public half, signed with the Mac guard key (Face ID).
+    private func setUp(replace: Bool) async {
+        guard let api = store.api else { return }
+        busy = "key"
+        defer { busy = nil }
+        do {
+            let pub = try (replace ? nil : LoginsKey.existing()) ?? LoginsKey.make()
+            let text = LoginsKey.keyText(pub)
+            _ = try MacGuardKey.publicKey()
+            let signature = try await MacGuardKey.sign(text, reason: "Set up website logins on this iPhone")
+            _ = try await api.send("/api/vault/logins/key", method: "POST", body: ["publicKey": pub, "text": text, "signature": signature, "replace": replace], timeout: 20)
+            note = (true, page.paired == true ? "Key \(LoginsKey.code(pub)) is set. Your Mac gives this iPhone its vaults by itself within a few minutes." : "Key \(LoginsKey.code(pub)) is set. Now add a vault.")
+        } catch MacGuardKey.Failure.cancelled {
+            return
+        } catch { note = (false, error.localizedDescription) }
+        await reload()
+    }
+
+    /// Face ID once, then each sealed token of the request opens here (ApproveActions.login).
+    private func approve(_ g: LoginGrantItem) async {
+        guard let api = store.api else { return }
+        busy = g.id
+        defer { busy = nil }
+        guard let n = await ApproveActions.login(api: api, g, page) else { return }
+        note = n
+        await reload()
+    }
+
+    private func act(_ g: LoginGrantItem, _ action: String) async {
+        guard let api = store.api else { return }
+        do {
+            _ = try await api.send("/api/vault/logins/\(g.id)/\(action)", method: "POST", body: [:], timeout: 20)
+        } catch { note = (false, error.localizedDescription) }
+        await reload()
+    }
+}
+
+/// Adds a vault on this iPhone itself (no Mac paired): a 1Password service-account token, checked here with the SDK.
+/// One token per vault. "Needs approval": the token is stored only sealed to this iPhone's key; this phone reads,
+/// changes and lists the vault itself. "Fills at once": the server also gets a second, read-only token to fill
+/// without asking; the first one stays sealed to this iPhone for changes.
+struct AddVaultSheet: View {
+    @EnvironmentObject var store: Store
+    let page: WebLoginsPage
+    let done: ((ok: Bool, text: String)?) -> Void
+    @State private var token = ""
+    @State private var readOnly = ""
+    @State private var free = false
+    @State private var found: [String] = []
+    @State private var pick = ""
+    @State private var busy = false
+    @State private var error: String?
+
+    /// The sign-in address in a service-account token (ops_ + base64 JSON).
+    private var account: String {
+        let t = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.hasPrefix("ops_") else { return "" }
+        var b = String(t.dropFirst(4)).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while b.count % 4 != 0 { b += "=" }
+        guard let d = Data(base64Encoded: b), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return "" }
+        return (o["signInAddress"] as? String) ?? ""
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    SecureField("ops_…", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .onChange(of: token) { _, _ in found = []; pick = ""; error = nil }
+                } header: { Text("Service-account token") } footer: {
+                    Text("Make one in 1Password (Developer › Service accounts) with access to the vault. It stays sealed to this iPhone's key; only this iPhone opens it, with \(Biometry.name).")
+                }
+                if !found.isEmpty {
+                    Section("Vault") { Text(pick) }
+                    Section {
+                        Picker("Use", selection: $free) {
+                            Text("Needs approval").tag(false)
+                            Text("Fills at once").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                    } footer: {
+                        Text(free ? "Agents get these logins without asking." : "Each login needs your approval here with \(Biometry.name). The server never sees the token.")
+                    }
+                    if free {
+                        Section {
+                            SecureField("ops_…", text: $readOnly).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        } header: { Text("Read-only token for the server") } footer: {
+                            Text("A second service account for this vault that can only read: the server keeps it to fill without asking. The token above stays on this iPhone for changes.")
+                        }
+                    }
+                }
+                if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) } }
+            }
+            .navigationTitle("Add a vault")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { done(nil) } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if busy { ProgressView() } else if found.isEmpty {
+                        Button("Check") { Task { await check() } }.disabled(!token.hasPrefix("ops_"))
+                    } else {
+                        Button("Add") { Task { await add() } }.disabled(pick.isEmpty || (free && !readOnly.hasPrefix("ops_")))
+                    }
+                }
+            }
+        }
+    }
+
+    private func check() async {
+        busy = true
+        defer { busy = false }
+        do {
+            let vs = try await OnePassword.shared.vaults(token: token.trimmingCharacters(in: .whitespacesAndNewlines)).compactMap { $0["title"] as? String }
+            // One service account per vault: a token that reaches several vaults is never taken.
+            guard vs.count == 1 else { throw APIError.http(0, vs.isEmpty ? "This token reads no vault." : "This token reads \(vs.count) vaults. Make a service account for one vault only.") }
+            if page.vaults.contains(where: { $0.slug == LoginsKey.slugOf(vs[0]) }) { throw APIError.http(0, "\(vs[0]) is set up already.") }
+            found = vs
+            pick = vs[0]
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func add() async {
+        guard let api = store.api, let mine = LoginsKey.existing() else { return }
+        busy = true
+        defer { busy = false }
+        let t = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        let slug = LoginsKey.slugOf(pick)
+        do {
+            let sealed = try LoginsKey.seal(t, to: mine, person: page.person, vault: slug)
+            var body: [String: Any] = ["name": pick, "account": account, "tier": free ? "free" : "item", "sealed": sealed.dict]
+            if free { body["token"] = readOnly.trimmingCharacters(in: .whitespacesAndNewlines) }
+            _ = try await api.send("/api/vault/logins/vault", method: "POST", body: body, timeout: 60)
+            var text = "\(pick) is added."
+            if !free {
+                // Its list right away (this phone has the token in hand: no Face ID needed for that).
+                let r = try await sendList(api: api, person: page.person, slug: slug, name: pick, token: t)
+                text = "\(pick) is added: \(r.items) logins\(r.failed == nil ? "" : ", some not read yet").".replacingOccurrences(of: "..", with: ".")
+            }
+            token = ""
+            readOnly = ""
+            done((true, text))
+        } catch { self.error = error.localizedDescription }
+    }
+}

@@ -1,0 +1,142 @@
+// Website logins from 1Password (server/sitelogins.ts, docs/logins.md): the person's vaults and the setup.
+//   GET  /api/site-logins          { available, minutes, key: { publicKey, signature, code } | null, vaults: [...] }
+//                                  (names, tiers and counts; never a token)
+//   POST /api/site-logins/vault    { name, account, tier: "free", token, index? } | { name, account, tier: "request",
+//                                  sealed, index? }: the setup on the Mac (scripts/logins-setup.ts). A free token is
+//                                  checked (it must read the vault) and stored service-only; an on-request token
+//                                  only arrives sealed to the person's iPhone key.
+//   POST /api/site-logins/remove   { slug }
+//   POST /api/site-logins/index    { name, index?, cards? }: a new item list without a new token (logins-setup.ts
+//                                  --reindex; titles, URLs, the cards' last 4 digits and expiry, nothing secret)
+//   POST /api/site-logins/mac/remove   takes the Mac out (approvals stay on the iPhone)
+//   POST /api/site-logins/ask-mac  { id }: shows an open request in the Mac's Touch ID dialog (again)
+//   POST /api/site-logins/ask-phone { id }: sends the iPhone a push that opens its approval (Face ID); also for
+//                                  protected-account and SMS-code requests
+// The two POSTs are the person's own: never an agent (the `api` tool, a task's via), never "nobody".
+import type http from 'node:http';
+import type { Router } from './router.ts';
+import { json, readBody, route } from './router.ts';
+import type { Ctx } from '../ctx.ts';
+import { isMultiplayer } from '../people.ts';
+import { isServer } from '../mode.ts';
+import { checkFreeToken, getLoginGrant, macAskOf, setIndex, setPhoneToken, loginGrantsOf, onLoginGrantChange, overview, putVault, removeMacKey, removeVault } from '../sitelogins.ts';
+import { askOnMac, dismissAllOnMac } from '../loginsonmac.ts';
+import { askItemsOnMac, macCanAnswer, macNoteOf, onMacNote } from '../itemsonmac.ts';
+import { macGuardOf } from '../macchannel.ts';
+import { accountsOf, getGrant as getVaultGrant, grantsOf as vaultGrantsOf, onGrantChange as onVaultGrantChange } from '../vault.ts';
+import { getSms, onSmsChange, smsView } from '../smscode.ts';
+import { notifyVault } from '../push.ts';
+import { broadcast } from '../store.ts';
+
+/** The person's open requests, for the app's card (no sealed box, no token). `onMac`: the Mac's Touch ID dialog can
+ *  approve it (the card's "Approve with Touch ID" shows it there); every request can be approved on the iPhone. */
+const openRequests = (p: string) =>
+  loginGrantsOf(p)
+    .filter((g) => g.state === 'pending')
+    .map((g) => ({ id: g.id, taskId: g.taskId, taskTitle: g.taskTitle, reason: g.reason, sites: g.sites, items: g.kind === 'change' ? (g.lines ?? []).slice(0, 4) : g.items.map((i) => (i.id ? i.title : `Any login for ${i.host}`)), createdAt: g.createdAt, onMac: macCanAnswer(g) || (g.kind !== 'change' && !!macAskOf(g) && !!macGuardOf(p || null)?.on), ...(macNoteOf(g.id) ? { macError: macNoteOf(g.id) } : {}), ...(g.kind === 'card' ? { kind: 'card', ...(g.amount ? { amount: g.amount } : {}) } : g.kind === 'change' ? { kind: 'change' } : {}) }));
+/** The other open approvals that only the iPhone can give (the sign-in or the code lives there): protected accounts
+ *  (protected_access, vault.ts) and SMS codes (sms_code, smscode.ts). */
+const phoneOnly = (p: string) => [
+  ...vaultGrantsOf(p)
+    .filter((g) => g.state === 'pending')
+    .map((g) => ({ id: g.id, kind: 'protected' as const, taskId: g.taskId, taskTitle: g.taskTitle, reason: g.reason, what: `${accountsOf(p).find((a) => a.id === g.account)?.email ?? 'Protected account'} (${g.mode === 'write' ? 'read and write' : 'read only'})`, createdAt: g.createdAt })),
+  ...smsView(p)
+    .filter((r) => r.state === 'pending')
+    .map((r) => ({ id: r.id, kind: 'sms' as const, taskId: r.taskId, taskTitle: r.taskTitle, reason: r.reason, what: `SMS code for ${r.site}`, createdAt: r.createdAt })),
+];
+/** The app reloads its website-logins card. */
+const changed = (p: string) => broadcast({ type: 'site-logins', ...(p ? { person: p } : {}) });
+onMacNote(changed);
+onLoginGrantChange((g, change) => {
+  if (change !== 'fill') changed(g.person);
+});
+onVaultGrantChange((g) => changed(g.person));
+onSmsChange((r) => changed(r.person));
+import { fromThisMachine } from '../identity.ts';
+
+/** The person a request acts for, or null; `own`: only the person themself (no agent, no task's tool). */
+function personOf(ctx: Ctx, own: boolean): string | null {
+  if (own && (ctx.via || ctx.actor.kind === 'agent')) return null;
+  if (!isMultiplayer()) return '';
+  if (!ctx.person) return null;
+  if (ctx.actor.kind === 'person' && ctx.actor.person === ctx.person) return ctx.person;
+  return own ? null : ctx.actor.kind === 'agent' && ctx.actor.person === ctx.person ? ctx.person : null;
+}
+
+export function register(router: Router) {
+  router.add(async (ctx, req, res, url) => {
+    const { parts, method } = route(req, url);
+    if (parts[0] !== 'api' || parts[1] !== 'site-logins' || parts.length > 4 || (parts.length === 4 && parts[2] !== 'mac')) return false;
+    if (!isServer()) return json(res, 200, { available: false });
+    const what = parts[2];
+    if (!what && method === 'GET') {
+      const p = personOf(ctx, false);
+      if (p === null) return json(res, 403, { error: 'Forbidden' });
+      return json(res, 200, { available: true, person: p, ...overview(p), requests: openRequests(p), phoneOnly: phoneOnly(p) });
+    }
+    if (method !== 'POST') return json(res, 404, { error: 'Not found' });
+    const p = personOf(ctx, true);
+    if (p === null) return json(res, 403, { error: 'Only the person themself sets up their vaults (the setup on their Mac).' });
+    // Not from this server itself: there every local user (any person's agents) would count as the node's owner.
+    if (isMultiplayer() && fromThisMachine(req)) return json(res, 403, { error: 'The setup runs on your Mac, not on the server.' });
+    try {
+      const body = await readBody(req, 4 * 1024 * 1024);
+      if (what === 'vault') {
+        let index = Array.isArray(body.index) ? body.index : undefined;
+        if (body.tier === 'free') {
+          if (typeof body.token !== 'string') return json(res, 400, { error: 'A free vault needs its token.' });
+          // The token must read the vault it is meant for; its list is the index.
+          const items = await checkFreeToken(body.token.trim(), String(body.name ?? ''));
+          index = JSON.parse(JSON.stringify(items)) as unknown[];
+        }
+        const v = putVault(p, { name: body.name, account: body.account, tier: body.tier, token: body.token, sealed: body.sealed, sealedMac: body.sealedMac, tokenHash: body.tokenHash, index, cards: body.cards });
+        console.log(`[logins] ${p || 'single'}: vault "${v.name}" set up (${v.tier}, ${v.index?.length ?? '?'} logins)`);
+        return json(res, 200, { vault: { slug: v.slug, name: v.name, tier: v.tier, items: v.index?.length ?? null } });
+      }
+      if (what === 'remove') return json(res, 200, { ok: removeVault(p, body.slug) });
+      // An item vault's token for the iPhone (the setup on the Mac): sealed to the phone's key, never in the clear.
+      if (what === 'phone-token') {
+        const v = setPhoneToken(p, { name: body.name, account: body.account, sealed: body.sealed });
+        console.log(`[logins] ${p || 'single'}: vault "${v.name}" can be read on the iPhone now`);
+        return json(res, 200, { vault: { slug: v.slug, name: v.name, tier: v.tier } });
+      }
+      if (what === 'index') {
+        const v = setIndex(p, { name: body.name, index: body.index, cards: body.cards });
+        console.log(`[logins] ${p || 'single'}: vault "${v.name}" re-indexed (${v.index?.length ?? '?'} logins, ${v.cards?.length ?? 0} cards)`);
+        return json(res, 200, { vault: { slug: v.slug, name: v.name, tier: v.tier, items: v.index?.length ?? null, cards: v.cards?.length ?? 0 } });
+      }
+      if (what === 'mac' && parts[3] === 'remove') {
+        const ok = removeMacKey(p);
+        dismissAllOnMac(p);
+        changed(p);
+        return json(res, 200, { ok });
+      }
+      if (what === 'ask-mac') {
+        const g = typeof body.id === 'string' ? getLoginGrant(body.id) : undefined;
+        if (!g || g.person !== p || g.state !== 'pending') return json(res, 404, { error: 'No such open request.' });
+        // A change or an item-vault login: the Mac's own dialog (itemsonmac.ts); an on-request login: loginsonmac.ts.
+        return json(res, 200, { ok: askItemsOnMac(g) || askOnMac(g) });
+      }
+      if (what === 'ask-phone') {
+        // The approval on the iPhone again: a push that opens its approval sheet (Face ID there).
+        const id = typeof body.id === 'string' ? body.id : '';
+        const g = getLoginGrant(id);
+        const v = g ? undefined : getVaultGrant(id);
+        const r = g || v ? undefined : getSms(id);
+        const it = g ?? v ?? r;
+        if (!it || it.person !== p || it.state !== 'pending') return json(res, 404, { error: 'No such open request.' });
+        const title = g ? (g.kind === 'change' ? 'Change in 1Password?' : g.kind === 'card' ? `Pay on ${g.sites.join(', ')}?` : `Login for ${g.sites.join(', ')}?`) : v ? 'Protected account access?' : 'SMS code?';
+        const sent = await notifyVault(isMultiplayer() ? p : null, title, `${it.taskTitle}: ${it.reason}`.slice(0, 220), it.id);
+        return json(res, 200, { ok: sent > 0, sent });
+      }
+    } catch (e) {
+      return json(res, 400, { error: (e as Error).message });
+    }
+    return json(res, 404, { error: 'Not found' });
+  });
+}
+
+/** For the tests. */
+export const _personOf = personOf;
+export const _openRequests = openRequests;
+export const _phoneOnly = phoneOnly;

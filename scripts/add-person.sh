@@ -1,0 +1,254 @@
+#!/usr/bin/env bash
+# Adds one person to a shared Taskdesk server (multiplayer). Run as root, after install-server.sh:
+#
+#   sudo ./scripts/add-person.sh <id> --login <tailscale login> [options]
+#   sudo ./scripts/add-person.sh alice --login alice@example.com --name "Alice Example" --admin --docker
+#
+# <id>: lower-case letters, digits, "-" (starts with a letter). The person's Linux user is td-<id>.
+# Options:
+#   --login L        Tailscale login the person signs in with (repeat for more than one). Required for a new entry.
+#   --name N         display name (default: the id)
+#   --admin          may manage people, accounts and other people's tasks (the first person is always admin)
+#   --git-name N     git identity of the person's agents (default: the name)
+#   --git-email E    (default: the first login)
+#   --port P         port of the person's connector gateway (default: the first free one from 7391)
+#   --color C        hex colour, e.g. #3b82f6
+#   --accounts A,B   order of Claude account labels the person's tasks use (default: all they may use)
+#   --wake W         allowAgentWake: yes | notify (default) | no
+#   --docker         rootless Docker for the person (an own daemon in their user manager; no docker group)
+#   --sudo           general passwordless sudo for the person's user (their agents can then do anything as root;
+#                    their task units run without the sandbox). Leave it out unless you trust every agent they run.
+#   --dry-run        show what would change, change nothing
+#
+# What it does (each part skipped when already done; safe to run again):
+#  1. Linux user td-<id>: no password, no SSH key (reachable only through Taskdesk's wrapper and root), home 0750 with
+#     the group td-<id>, which the user taskdesk joins (so the service can read what it must; secret files stay 0600),
+#     ~/tmp ~/Source ~/.local/bin, subuid/subgid ranges, linger on (a user manager for /run/user/<uid>).
+#  2. Claude Code for that user (the official installer, to ~/.local/bin/claude).
+#  3. /etc/taskdesk/people.allow (who the wrapper may run as), with --sudo also /etc/taskdesk/people.sudo and
+#     /etc/sudoers.d/td-<id>.
+#  4. An entry in /srv/taskdesk/data/people.json (taskdesk 0640). Creating that file turns Taskdesk into a shared
+#     server. Fields (server/people.ts checks them):
+#       id, name, logins[], linuxUser ("td-<id>"), admin, color?, git {name, email}, gateway {port}, accountOrder[],
+#       allowAgentWake ("yes" | "notify" | "no")
+#  5. The kit and the connector gateway: ~/.config/claude-kit/gateway.json {person, port}, td-<id> in
+#     /etc/taskdesk/kit.people, then scripts/kit-adopt-server.sh (links /opt/taskdesk/kit, starts
+#     taskdesk-gateway@td-<id> on 127.0.0.1:<port> and the Tailscale address).
+# Afterwards (printed at the end): run install-server.sh again with TASKDESK_MULTIPLAYER=1 (it adds the home to the
+# service's writable paths and restarts the service, which reads people.json then), and optionally copy the person's
+# connectors and keys from their Mac with `claude-kit export-to <server> --user td-<id> --use-server`.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source-path=SCRIPTDIR source=server/lib.sh
+. "$ROOT/scripts/server/lib.sh"
+parse_dry "$@"
+set -- "${ARGS[@]+"${ARGS[@]}"}"
+
+usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[ $# -ge 1 ] || usage
+case "$1" in -h | --help) usage ;; esac
+ID="$1"
+shift
+NAME="" ADMIN=false GIT_NAME="" GIT_EMAIL="" PORT="" COLOR="" ACCOUNTS="" WAKE=notify DOCKER=0 SUDO=0
+LOGINS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --login) LOGINS+=("${2:?--login needs a value}"); shift 2 ;;
+    --name) NAME="${2:?}"; shift 2 ;;
+    --admin) ADMIN=true; shift ;;
+    --git-name) GIT_NAME="${2:?}"; shift 2 ;;
+    --git-email) GIT_EMAIL="${2:?}"; shift 2 ;;
+    --port) PORT="${2:?}"; shift 2 ;;
+    --color) COLOR="${2:?}"; shift 2 ;;
+    --accounts) ACCOUNTS="${2:?}"; shift 2 ;;
+    --wake) WAKE="${2:?}"; shift 2 ;;
+    --docker) DOCKER=1; shift ;;
+    --sudo) SUDO=1; shift ;;
+    *) die "unknown option $1 (--help)" ;;
+  esac
+done
+[[ $ID =~ ^[a-z][a-z0-9-]{0,29}$ ]] || die "id '$ID': lower-case letters, digits and -, starting with a letter"
+U="td-$ID"
+H="/home/$U"
+NAME="${NAME:-$ID}"
+GIT_NAME="${GIT_NAME:-$NAME}"
+case "$WAKE" in yes | notify | no) ;; *) die "--wake must be yes, notify or no" ;; esac
+[[ -z $PORT || $PORT =~ ^[0-9]+$ ]] || die "--port must be a number"
+[[ -z $COLOR || $COLOR =~ ^#[0-9a-fA-F]{3,8}$ ]] || die "--color must be a hex colour like #3b82f6"
+need_root
+
+ETC=/etc/taskdesk
+DATA=/srv/taskdesk/data
+PEOPLE="$DATA/people.json"
+ALLOW="$ETC/people.allow"
+SUDO_LIST="$ETC/people.sudo"
+id taskdesk >/dev/null 2>&1 || dry || die "no user taskdesk: run scripts/install-server.sh first"
+have jq || die "jq is missing: run scripts/install-server.sh first"
+
+# Run a command as the person, with a clean login-like environment and their user manager's bus.
+as_person() {
+  local uid
+  uid="$(id -u "$U")"
+  sudo -u "$U" -H env -i HOME="$H" USER="$U" LOGNAME="$U" SHELL=/bin/bash LANG=C.UTF-8 \
+    PATH="$H/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+    XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+    bash -c 'cd ~ && "$@"' _ "$@"
+}
+# Adds a subordinate id range to /etc/subuid or /etc/subgid when the user has none (useradd usually makes one).
+ensure_subid() {
+  local file="$1" flag="$2" next
+  grep -q "^$U:" "$file" 2>/dev/null && return 0
+  next="$(awk -F: 'BEGIN{m=100000} {e=$2+$3; if (e>m) m=e} END{print m}' "$file" 2>/dev/null || echo 100000)"
+  run usermod "$flag" "$next-$((next + 65535))" "$U"
+}
+# Adds one line to a root-owned list file (0644) unless it is there.
+add_line() {
+  local file="$1" line="$2"
+  grep -qxF "$line" "$file" 2>/dev/null && return 0
+  { cat "$file" 2>/dev/null || true; echo "$line"; } | write_file "$file" 0644 root:root
+}
+
+step "1. Linux user $U"
+if id "$U" >/dev/null 2>&1; then
+  ok "$U exists (uid $(id -u "$U"))"
+else
+  run useradd --create-home --home-dir "$H" --shell /bin/bash --user-group "$U"
+  run passwd -l "$U" >/dev/null
+  ok "$U created (no password, no SSH key)"
+fi
+if id "$U" >/dev/null 2>&1; then
+  [ "$(getent passwd "$U" | cut -d: -f6)" = "$H" ] || die "$U has another home than $H"
+  if id -nG "$U" | tr ' ' '\n' | grep -Eqx 'sudo|adm|docker'; then
+    die "$U is in the sudo, adm or docker group: remove it (gpasswd -d $U <group>); use --sudo for general sudo"
+  fi
+fi
+run chmod 0750 "$H"
+id taskdesk >/dev/null 2>&1 && run usermod -aG "$U" taskdesk
+run install -d -o "$U" -g "$U" -m 0700 "$H/tmp"
+run install -d -o "$U" -g "$U" -m 0750 "$H/Source" "$H/.local" "$H/.local/bin"
+if id "$U" >/dev/null 2>&1; then
+  ensure_subid /etc/subuid --add-subuids
+  ensure_subid /etc/subgid --add-subgids
+fi
+systemd_up && run loginctl enable-linger "$U"
+ok "home 0750 (group $U, taskdesk is in it), ~/tmp ~/Source ~/.local/bin, linger on"
+
+step "2. Claude Code"
+if [ -x "$H/.local/bin/claude" ]; then
+  ok "Claude Code $(as_person "$H/.local/bin/claude" --version 2>/dev/null | head -1)"
+elif dry; then
+  echo "    would install Claude Code for $U (curl -fsSL https://claude.ai/install.sh | bash, as $U)"
+else
+  as_person bash -c 'curl -fsSL https://claude.ai/install.sh | bash' >/dev/null
+  [ -x "$H/.local/bin/claude" ] || die "Claude Code did not install to $H/.local/bin/claude"
+  ok "Claude Code $(as_person "$H/.local/bin/claude" --version 2>/dev/null | head -1)"
+fi
+
+if [ "$DOCKER" = 1 ]; then
+  step "Rootless Docker"
+  [ -f /etc/apt/sources.list.d/docker.list ] || dry || die "no Docker apt repo: install-server.sh (without SKIP_DOCKER) first"
+  apt_install docker-ce-rootless-extras uidmap dbus-user-session
+  if dry; then
+    echo "    would run dockerd-rootless-setuptool.sh install as $U"
+  else
+    uid="$(id -u "$U")"
+    for _ in $(seq 1 30); do [ -S "/run/user/$uid/bus" ] && break; sleep 1; done
+    [ -S "/run/user/$uid/bus" ] || die "no user bus for $U (/run/user/$uid/bus) after enable-linger"
+    install -d -o "$U" -g "$U" -m 0700 "$H/.config" "$H/.config/docker"
+    # Like the system daemon (limits.sh): published ports on 127.0.0.1, rotated logs.
+    write_file "$H/.config/docker/daemon.json" 0644 "$U:$U" <<'EOF'
+{
+  "log-driver": "local",
+  "log-opts": { "max-size": "20m", "max-file": "5" },
+  "ip": "127.0.0.1",
+  "features": { "buildkit": true }
+}
+EOF
+    if ! as_person systemctl --user is-enabled -q docker 2>/dev/null; then
+      as_person dockerd-rootless-setuptool.sh install 2>&1 | sed 's/^/    │ /'
+    elif changed; then
+      as_person systemctl --user restart docker
+    fi
+    for _ in $(seq 1 30); do as_person env DOCKER_HOST="unix:///run/user/$uid/docker.sock" docker info >/dev/null 2>&1 && break; sleep 1; done
+    as_person env DOCKER_HOST="unix:///run/user/$uid/docker.sock" docker info >/dev/null 2>&1 || die "rootless Docker does not answer for $U"
+    ok "rootless Docker (/run/user/$uid/docker.sock; the wrapper sets DOCKER_HOST)"
+  fi
+fi
+
+step "3. Wrapper lists and sudo"
+[ -d "$ETC" ] || run install -d -o root -g root -m 0700 "$ETC"
+add_line "$ALLOW" "$U"
+ok "$ALLOW has $U"
+if [ "$SUDO" = 1 ]; then
+  add_line "$SUDO_LIST" "$U"
+  tmp="$(mktemp)"
+  printf '# Written by Taskdesk'"'"'s scripts/add-person.sh --sudo: general passwordless sudo for %s.\n%s ALL=(ALL) NOPASSWD:ALL\n' "$U" "$U" >"$tmp"
+  visudo -cqf "$tmp" || { rm -f "$tmp"; die "sudoers file for $U does not pass visudo"; }
+  install_copy "$tmp" "/etc/sudoers.d/$U" 0440 root:root
+  rm -f "$tmp"
+  dry || visudo -cq || { rm -f "/etc/sudoers.d/$U"; die "sudoers check failed: removed /etc/sudoers.d/$U again"; }
+  warn "$U has general sudo; its task units run without the sandbox"
+else
+  [ -e "/etc/sudoers.d/$U" ] && warn "/etc/sudoers.d/$U exists (from an earlier --sudo): left as it is"
+  ok "no sudo for $U"
+fi
+
+step "4. people.json"
+cur='{"people":[]}'
+if [ -f "$PEOPLE" ]; then cur="$(cat "$PEOPLE")"; fi
+printf '%s' "$cur" | jq -e '.people | type == "array"' >/dev/null 2>&1 || die "$PEOPLE is not {\"people\": [...]}: fix it first"
+if printf '%s' "$cur" | jq -e --arg id "$ID" '.people[] | select(.id == $id)' >/dev/null; then
+  PORT="$(printf '%s' "$cur" | jq -r --arg id "$ID" '.people[] | select(.id == $id) | .gateway.port')"
+  ok "$ID is in $PEOPLE already (gateway port $PORT): edit the file by hand to change the entry"
+else
+  [ ${#LOGINS[@]} -gt 0 ] || die "--login is required for a new person"
+  GIT_EMAIL="${GIT_EMAIL:-${LOGINS[0]}}"
+  if [ "$(printf '%s' "$cur" | jq '.people | length')" = 0 ] && [ "$ADMIN" != true ]; then
+    ADMIN=true
+    info "the first person is an admin"
+  fi
+  if [ -z "$PORT" ]; then
+    PORT=7391
+    used="$(printf '%s' "$cur" | jq -r '.people[].gateway.port')"
+    while grep -qx "$PORT" <<<"$used" || { have ss && [ -n "$(ss -Hltn "sport = :$PORT" 2>/dev/null)" ]; }; do PORT=$((PORT + 1)); done
+  fi
+  logins_json="$(printf '%s\n' "${LOGINS[@]}" | jq -R . | jq -s .)"
+  accounts_json="$(tr ', ' '\n\n' <<<"$ACCOUNTS" | sed '/^$/d' | jq -R . | jq -s .)"
+  # shellcheck disable=SC2016  # jq program
+  printf '%s' "$cur" | jq --indent 2 --arg id "$ID" --arg name "$NAME" --arg user "$U" --argjson admin "$ADMIN" \
+    --arg color "$COLOR" --arg gn "$GIT_NAME" --arg ge "$GIT_EMAIL" --argjson port "$PORT" --arg wake "$WAKE" \
+    --argjson logins "$logins_json" --argjson accounts "$accounts_json" \
+    '.people += [{id: $id, name: $name, logins: $logins, linuxUser: $user, admin: $admin}
+       + (if $color == "" then {} else {color: $color} end)
+       + {git: {name: $gn, email: $ge}, gateway: {port: $port}, accountOrder: $accounts, allowAgentWake: $wake}]' |
+    write_file "$PEOPLE" 0640 taskdesk:taskdesk
+  ok "$ID added to $PEOPLE (admin: $ADMIN, gateway port $PORT)"
+fi
+
+step "5. Kit and connector gateway"
+GW="$H/.config/claude-kit/gateway.json"
+if [ -f "$GW" ]; then
+  ok "$GW exists"
+else
+  run install -d -o "$U" -g "$U" -m 0700 "$H/.config" "$H/.config/claude-kit"
+  jq -n --arg p "$ID" --argjson port "$PORT" '{person: $p, port: $port}' | write_file "$GW" 0600 "$U:$U"
+  ok "$GW (person $ID, port $PORT)"
+fi
+add_line "$ETC/kit.people" "$U"
+if dry; then
+  echo "    would run scripts/kit-adopt-server.sh $U"
+elif [ -x /opt/taskdesk/kit/bin/claude-kit ] && systemd_up; then
+  "$ROOT/scripts/kit-adopt-server.sh" "$U" | sed 's/^/  /' || warn "kit for $U: see above"
+else
+  warn "no kit in /opt/taskdesk/kit yet: install-server.sh adopts $U on its next run"
+fi
+
+step "Next"
+cat <<NEXT
+  1. Let the service use the new home and read people.json (restarts Taskdesk; working tasks resume):
+       sudo TASKDESK_MULTIPLAYER=1 /srv/taskdesk/app/scripts/install-server.sh
+     (with scripts/server/limits.sh in use, run it again too: it caps the new user's slice)
+  2. The person opens https://<this machine>.<tailnet>.ts.net/ signed in to Tailscale as ${LOGINS[0]:-their login}.
+  3. Optional, their connectors and keys from their Mac:  claude-kit export-to <this machine> --user $U --use-server
+  4. Optional, GitHub for their agents:  sudo -u $U -H gh auth login
+NEXT

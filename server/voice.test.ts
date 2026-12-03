@@ -1,0 +1,154 @@
+// Voice messages: sent at once, transcribed afterwards; the agent reads them in the order they were sent.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-voice-'));
+fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
+process.env.TASKDESK_DATA = path.join(dir, 'data');
+process.env.HOME = dir;
+process.env.TASKDESK_MOBILE = '0';
+process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
+
+const store = await import('./store.ts');
+const voice = await import('./voice.ts');
+const { send } = await import('./runner.ts');
+
+/** A 16 kHz mono 16-bit WAV of `seconds` silence. */
+function wav(seconds: number): Buffer {
+  const data = Math.round(seconds * 16000) * 2;
+  const b = Buffer.alloc(44 + data);
+  b.write('RIFF', 0);
+  b.writeUInt32LE(36 + data, 4);
+  b.write('WAVE', 8);
+  b.write('fmt ', 12);
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20);
+  b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(16000, 24);
+  b.writeUInt32LE(32000, 28);
+  b.writeUInt16LE(2, 32);
+  b.writeUInt16LE(16, 34);
+  b.write('data', 36);
+  b.writeUInt32LE(data, 40);
+  return b;
+}
+
+const until = async (ok: () => boolean) => {
+  for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 10));
+};
+
+test('the length of a recording comes from its header', () => {
+  assert.equal(voice.wavSeconds(wav(2.5)), 2.5);
+  assert.throws(() => voice.saveVoice(Buffer.from('not a wav'), null));
+});
+
+test('a recording is transcribed once, belongs to its person and is sent once', async () => {
+  let calls = 0;
+  voice._resetVoice(async () => {
+    calls++;
+    return 'Bitte den Deploy prüfen.';
+  });
+  const v = voice.saveVoice(wav(1), 'bob');
+  assert.equal(v.seconds, 1);
+  assert.equal(voice.voiceOf(v.id, 'alice'), null);
+  assert.deepEqual(voice.voiceOf(v.id, 'bob'), v);
+  assert.deepEqual(await voice.voiceResult(v.id), { state: 'done', text: 'Bitte den Deploy prüfen.' });
+  await voice.voiceResult(v.id);
+  assert.equal(calls, 1);
+  assert.equal(voice.claimVoice(v.id, 't1'), true);
+  assert.equal(voice.claimVoice(v.id, 't1'), false);
+  assert.equal(voice.voiceTask(v.id), 't1');
+  // After a restart (memory gone) the saved result is read, not transcribed again.
+  voice._resetVoice(async () => {
+    calls++;
+    return 'other';
+  });
+  assert.equal((await voice.voiceResult(v.id)).text, 'Bitte den Deploy prüfen.');
+  assert.equal(calls, 1);
+});
+
+test('a failed transcription is tried again, then the agent gets the audio path', async () => {
+  let calls = 0;
+  voice._resetVoice(async () => {
+    calls++;
+    if (calls < 2) throw new Error('503');
+    return 'ok';
+  });
+  const v = voice.saveVoice(wav(1), null);
+  assert.equal((await voice.voiceResult(v.id)).text, 'ok');
+  assert.match(voice.voiceForAgent('', { state: 'failed', text: '', error: 'down' }, v.id), /transcription failed \(down\).*\.wav/);
+  assert.match(voice.voiceForAgent('Hi', { state: 'done', text: 'there' }, v.id), /^Hi\n\nthere\n\n\[Taskdesk: this came as a voice message/);
+  assert.equal(voice.voiceForAgent('', { state: 'empty', text: '' }, v.id), '');
+});
+
+test('a message after a voice message waits for its transcript', async () => {
+  let release!: () => void;
+  const slow = new Promise<void>((r) => (release = r));
+  voice._resetVoice(async () => {
+    await slow;
+    return 'first';
+  });
+  const v = voice.saveVoice(wav(1), null);
+  const order: string[] = [];
+  const a = voice.voiceGate('task-a', v.id);
+  void Promise.all([a.before, a.result]).then(() => order.push('voice'));
+  const b = voice.voiceGate('task-a');
+  void Promise.resolve(b.before).then(() => order.push('text'));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(order, []);
+  release();
+  await until(() => order.length === 2);
+  assert.deepEqual(order, ['voice', 'text']);
+  // Another task does not wait.
+  assert.equal(voice.voiceGate('task-b').before, undefined);
+});
+
+test('the chat shows a voice message at once and its transcript when it is ready', async () => {
+  let release!: () => void;
+  const slow = new Promise<void>((r) => (release = r));
+  voice._resetVoice(async () => {
+    await slow;
+    return 'Mach den Header grün.';
+  });
+  const task = store.createTask({ prompt: 'x', cwd: dir, model: 'sonnet' });
+  store.updateTask(task.id, { status: 'input', pending: 'done' });
+  const v = voice.saveVoice(wav(3), null);
+  void send(task.id, '', 'continue', 'person', undefined, { voice: v });
+  await until(() => store.getEvents(task.id).some((e) => e.kind === 'user'));
+  const ev = store.getEvents(task.id).find((e) => e.kind === 'user')!;
+  assert.equal(ev.kind === 'user' && ev.voice?.state, 'pending');
+  assert.equal(ev.kind === 'user' && ev.text, '');
+  // Sent: the task shows as working while the text is made.
+  assert.equal(store.getTask(task.id)?.status, 'working');
+  release();
+  await until(() => {
+    const e = store.getEvents(task.id).find((x) => x.id === ev.id);
+    return e?.kind === 'user' && e.voice?.state === 'done';
+  });
+  const done = store.getEvents(task.id).find((x) => x.id === ev.id)!;
+  assert.equal(done.kind === 'user' && done.text, 'Mach den Header grün.');
+  assert.deepEqual(done.kind === 'user' && done.voice, { id: v.id, seconds: 3, state: 'done', text: 'Mach den Header grün.' });
+});
+
+test('silence sends nothing to the agent and puts the task back', async () => {
+  voice._resetVoice(async () => '');
+  const task = store.createTask({ prompt: 'x', cwd: dir, model: 'sonnet' });
+  store.updateTask(task.id, { status: 'input', pending: 'done' });
+  const v = voice.saveVoice(wav(1), null);
+  await send(task.id, '', 'continue', 'person', undefined, { voice: v });
+  const ev = store.getEvents(task.id).find((e) => e.kind === 'user')!;
+  assert.equal(ev.kind === 'user' && ev.voice?.state, 'empty');
+  assert.equal(store.getTask(task.id)?.status, 'input');
+  assert.equal(store.getTask(task.id)?.pending, 'done');
+});
+
+test('a recording can be played back by its id, nothing else', () => {
+  voice._resetVoice(async () => 'x');
+  const v = voice.saveVoice(wav(1), null);
+  assert.ok(voice.voiceAudio(v.id)?.endsWith(`${v.id}.wav`));
+  assert.equal(voice.voiceAudio('../../etc/passwd'), null);
+  assert.equal(voice.voiceAudio('00000000-0000-0000-0000-000000000000'), null);
+});

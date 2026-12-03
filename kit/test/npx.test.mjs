@@ -1,0 +1,47 @@
+// `claude-kit run`: a pinned `npx -y pkg@version` connector starts its installed bin without npm (lib/connectors.mjs).
+// Run: node --test test/*.test.mjs
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { npxBin } from '../lib/connectors.mjs'
+
+function cache(entries) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'npx-'))
+  for (const [hash, spec, name, version, bin] of entries) {
+    const dir = path.join(root, hash)
+    fs.mkdirSync(path.join(dir, 'node_modules', name), { recursive: true })
+    fs.mkdirSync(path.join(dir, 'node_modules', '.bin'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ _npx: { packages: [spec] } }))
+    fs.writeFileSync(path.join(dir, 'node_modules', name, 'package.json'), JSON.stringify({ name, version, bin }))
+    for (const b of typeof bin === 'string' ? [name.split('/').pop()] : Object.keys(bin)) fs.writeFileSync(path.join(dir, 'node_modules', '.bin', b), '')
+  }
+  fs.writeFileSync(path.join(root, 'stray-file'), '')
+  return root
+}
+
+test('pinned package: its bin with the remaining args', () => {
+  const root = cache([['a1', 'slack-mcp-server@1.3.0', 'slack-mcp-server', '1.3.0', { 'slack-mcp-server': 'bin/index.js' }]])
+  assert.deepEqual(npxBin(['-y', 'slack-mcp-server@1.3.0', '--transport', 'stdio'], root), { command: path.join(root, 'a1', 'node_modules', '.bin', 'slack-mcp-server'), args: ['--transport', 'stdio'] })
+})
+
+test('scoped package with a differently named single bin', () => {
+  const root = cache([['b2', '@hubspot/mcp-server@0.4.0', '@hubspot/mcp-server', '0.4.0', { 'mcp-hubspot': 'dist/index.js' }]])
+  assert.equal(npxBin(['-y', '@hubspot/mcp-server@0.4.0'], root)?.command, path.join(root, 'b2', 'node_modules', '.bin', 'mcp-hubspot'))
+})
+
+test('several bins: the one named like the package', () => {
+  const root = cache([['c3', 'tool@2.0.0', 'tool', '2.0.0', { helper: 'h.js', tool: 't.js' }]])
+  assert.equal(npxBin(['tool@2.0.0'], root)?.command, path.join(root, 'c3', 'node_modules', '.bin', 'tool'))
+})
+
+test('falls back to npx: no version, other version, not installed, --package', () => {
+  const root = cache([['d4', 'x@1.0.0', 'x', '1.0.1', 'i.js'], ['e5', 'y@latest', 'y', '1.0.0', 'i.js']])
+  assert.equal(npxBin(['-y', 'x@1.0.0'], root), null)
+  assert.equal(npxBin(['-y', 'y@latest'], root), null)
+  assert.equal(npxBin(['-y', 'y'], root), null)
+  assert.equal(npxBin(['-y', 'z@1.0.0'], root), null)
+  assert.equal(npxBin(['-y', 'x@1.0.0', '--package', 'q'], root), null)
+  assert.equal(npxBin(['-y', 'x@1.0.0'], path.join(root, 'missing')), null)
+})

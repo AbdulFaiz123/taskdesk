@@ -1,0 +1,140 @@
+// A task's way to its person's protected connectors (vault.ts): /vaultmcp/<task>/<connector> on the 127.0.0.1 port,
+// with the task's token like /mcp/<task>. Taskdesk passes it to the session in place of the connector (runner.ts).
+//
+// initialize, ping and tools/list go straight to the person's gateway (it answers them without any access). A tool
+// call needs an approval of this task for this connector: read-only tools a read approval, the others one with
+// writing. Without one, Taskdesk asks the person (vault.ts request: a push, the sheet when the app opens) and waits
+// up to 45 s; then the call goes to the gateway with the approval's access token, and is logged for the phone.
+import { getPerson, isMultiplayer } from './people.ts';
+import { getTask } from './store.ts';
+import { kitText } from './kit.ts';
+import { type Account, type Grant, type Mode, accessOf, accountOfConnector, accountsOf, activeGrant, logCall, pendingGrant, request, revokeGrant, waitFor } from './vault.ts';
+
+type Msg = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
+type Tool = { name: string; annotations?: { readOnlyHint?: boolean } };
+
+/** Below the MCP client's own call timeout (about 60 s): past it the agent gets the waiting message, not a timeout. */
+const WAIT_MS = 45_000;
+/** The person's gateway key, from their kit (run as them), kept for 10 minutes. */
+const keys = new Map<string, { key: string; at: number }>();
+/** The tool lists the gateway gave, per person and connector: which tools only read. */
+const toolLists = new Map<string, Tool[]>();
+
+/** The person a task's protected connectors belong to ('' single-user). */
+export const vaultPersonOf = (taskId: string) => (isMultiplayer() ? (getTask(taskId)?.owner ?? '') : '');
+
+/** The protected connectors a task's session gets (the person's accounts that have one). */
+export function protectedConnectors(person: string): { name: string; account: Account }[] {
+  return accountsOf(person)
+    .filter((a) => a.connector)
+    .map((a) => ({ name: a.connector!, account: a }));
+}
+
+async function gatewayKey(personId: string, connector: string): Promise<string> {
+  const hit = keys.get(personId);
+  if (hit && Date.now() - hit.at < 600_000) return hit.key;
+  const person = getPerson(personId);
+  if (!person) throw new Error('No such person.');
+  const out = await kitText(person, ['headers', connector]);
+  const auth = (JSON.parse(out) as { Authorization?: string }).Authorization;
+  if (!auth) throw new Error('No gateway key for this person.');
+  keys.set(personId, { key: auth, at: Date.now() });
+  return auth;
+}
+
+async function toGateway(personId: string, connector: string, msg: Msg, grant?: { id: string; token: string; mode: Mode; until: number; scope?: string }): Promise<Msg & { result?: unknown; error?: unknown }> {
+  const person = getPerson(personId);
+  if (!person) throw new Error('No such person.');
+  const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: await gatewayKey(personId, connector) };
+  if (grant) {
+    headers['x-claude-kit-grant'] = grant.id;
+    headers['x-claude-kit-grant-token'] = grant.token;
+    headers['x-claude-kit-grant-mode'] = grant.mode;
+    headers['x-claude-kit-grant-expires'] = String(grant.until);
+    if (grant.scope) headers['x-claude-kit-grant-scopes'] = grant.scope;
+  }
+  const r = await fetch(`http://127.0.0.1:${person.gateway.port}/u/${encodeURIComponent(personId)}/mcp/${encodeURIComponent(connector)}`, { method: 'POST', headers, body: JSON.stringify(msg), signal: AbortSignal.timeout(15 * 60_000) });
+  if (r.status === 403) keys.delete(personId);
+  const text = await r.text();
+  try {
+    return JSON.parse(text) as Msg;
+  } catch {
+    return { jsonrpc: '2.0', id: msg.id ?? null, error: { code: -32000, message: `gateway ${r.status}` } } as Msg;
+  }
+}
+
+const toolError = (id: Msg['id'], text: string) => ({ jsonrpc: '2.0', id: id ?? null, result: { content: [{ type: 'text', text }], isError: true } });
+
+/** A short, readable line of a tool call for the person's phone: its name and its first arguments. */
+export function callSummary(tool: string, args: unknown): string {
+  const parts = Object.entries((args && typeof args === 'object' ? args : {}) as Record<string, unknown>)
+    .filter(([k]) => !/^user_google_email$|^account$/.test(k))
+    .slice(0, 3)
+    .map(([k, v]) => `${k}: ${typeof v === 'string' ? v.slice(0, 60) : JSON.stringify(v)?.slice(0, 60)}`);
+  return `${tool}${parts.length ? ` (${parts.join(', ')})` : ''}`;
+}
+
+/** One JSON-RPC message of a task's session to one of its person's protected connectors. */
+export async function handleVaultMcp(taskId: string, connector: string, msg: Msg): Promise<unknown | null> {
+  if (msg.id === undefined || msg.id === null) return null;
+  const task = getTask(taskId);
+  if (!task) return { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'Unknown task' } };
+  const personId = vaultPersonOf(taskId);
+  const account = accountOfConnector(personId, connector);
+  if (!account) return { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: `${connector} is not a protected connector of this task's person` } };
+  const listKey = `${personId}/${connector}`;
+  try {
+    if (msg.method !== 'tools/call') {
+      const r = await toGateway(personId, connector, msg);
+      const tools = (r.result as { tools?: Tool[] } | undefined)?.tools;
+      if (msg.method === 'tools/list' && tools) toolLists.set(listKey, tools);
+      return r;
+    }
+    const tool = String(msg.params?.name ?? '');
+    let list = toolLists.get(listKey);
+    if (!list) {
+      const r = await toGateway(personId, connector, { jsonrpc: '2.0', id: 'list', method: 'tools/list' });
+      list = (r.result as { tools?: Tool[] } | undefined)?.tools ?? [];
+      toolLists.set(listKey, list);
+    }
+    const mode: Mode = list.find((t) => t.name === tool)?.annotations?.readOnlyHint === true ? 'read' : 'write';
+    if (mode === 'write' && !account.write) {
+      return toolError(msg.id, `${tool} changes data in ${account.email}, which may only be read (writing was not allowed when it was added on the phone). Use read-only tools, or ask the person to add the account again on the iPhone with writing on.`);
+    }
+    let g: Grant | undefined = activeGrant(taskId, account.id, mode);
+    if (!g) {
+      // Ask (unless this task asked already), then wait for the phone.
+      const open = pendingGrant(taskId, account.id, mode) ?? request({ person: personId, taskId, taskTitle: task.title, account, mode, reason: callSummary(tool, msg.params?.arguments), minutes: 30 });
+      const after = await waitFor(open.id, WAIT_MS);
+      if (after?.state === 'denied') return toolError(msg.id, `The person denied access to ${connector} on the phone. Accept it; do not try another way to reach ${account.email}.`);
+      if (after?.state !== 'active') return toolError(msg.id, `${connector} is protected: waiting for the person's approval on the phone (${mode === 'write' ? 'read and write' : 'read only'}). End your turn now with one short line saying so; Taskdesk sends you a message when they decide, then call the tool again.`);
+      g = after;
+    }
+    const access = accessOf(g.id);
+    if (!access) return toolError(msg.id, `The access to ${connector} is over. Call the tool again to ask anew.`);
+    const r = await toGateway(personId, connector, msg, { id: g.id, token: access.token, mode: g.mode, until: access.until, scope: access.scope });
+    const result = r.result as { isError?: boolean; content?: { text?: string }[] } | undefined;
+    const err = r.error as { message?: string } | undefined;
+    const text = err?.message ?? (result?.isError ? (result.content?.[0]?.text ?? '') : '');
+    logCall(g.id, { tool: callSummary(tool, msg.params?.arguments), status: err || result?.isError ? 'error' : 'ok', ...(text ? { detail: text } : {}) });
+    // The provider refused the access (revoked, ran out): this approval is over.
+    if (/\b401\b|invalid_grant|unauthenticated|invalid credentials|token (has )?expired/i.test(text)) revokeGrant(g.id);
+    return r;
+  } catch (e) {
+    return { jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: (e as Error).message } };
+  }
+}
+
+/** For the agent's own `protected_access`: an approval asked ahead, with a reason. */
+export function askAhead(taskId: string, connectorOrEmail: string, reason: string, opts: { write?: boolean; minutes?: number }) {
+  const task = getTask(taskId);
+  if (!task) throw new Error('No such task.');
+  const personId = vaultPersonOf(taskId);
+  const account = accountsOf(personId).find((a) => a.connector === connectorOrEmail || a.email === connectorOrEmail.trim().toLowerCase());
+  if (!account) throw new Error(`"${connectorOrEmail}" is not a protected connector. Protected: ${protectedConnectors(personId).map((c) => `${c.name} (${c.account.email})`).join(', ') || 'none'}.`);
+  const mode: Mode = opts.write ? 'write' : 'read';
+  const have = activeGrant(taskId, account.id, mode);
+  if (have) return { grant: have, account, already: true };
+  const g = pendingGrant(taskId, account.id, mode) ?? request({ person: personId, taskId, taskTitle: task.title, account, mode, reason, minutes: opts.minutes });
+  return { grant: g, account, already: false };
+}

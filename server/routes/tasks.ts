@@ -1,0 +1,912 @@
+// Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
+import { isAuto, ROUTE_START } from '../modelroute.ts';
+import { cardTodoFields } from '../todos.ts';
+import fs from 'node:fs';
+import type { Router } from './router.ts';
+import { expandHome, json, jsonGz, readBody, route } from './router.ts';
+import { modelFor } from './accounts.ts';
+import { folders, gitInfoAs } from './system.ts';
+import { askSmall, cancelQueued, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, send, stop, isRunning, summarize } from '../runner.ts';
+import { ownerName } from '../tools.ts';
+import { getProvider, runsElsewhere, inferProvider, listProviders, label as modelLabel } from '../providers.ts';
+import { defaultProvider } from '../modelready.ts';
+import { afterCardCommand, explainText, withNote } from '../asks.ts';
+import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify } from '../macchannel.ts';
+import { addEvent, copyEvents, createTask, getEvents, getTask, listTasks, shownTasks, patchEvent, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
+import { issueKeys, linearIssues } from '../linear.ts';
+import { openTerminal, plainTail } from '../terminal.ts';
+import { currentPerson, getSettings, userName } from '../settings.ts';
+import { getPlace, listPlaces } from '../places.ts';
+import { AUTO, choosePlace } from '../auto.ts';
+import type { Ctx } from '../ctx.ts';
+import { actorPerson, can, ctxPerson, deniedMessage, dropMcpToken, insideHome, personHome, trackTerminal, type Action } from '../authz.ts';
+import { getPerson, isMultiplayer, type Person } from '../people.ts';
+import { purgeBox, runAs, stopRunAs, unitForTask } from '../runas.ts';
+import { boxFor, incognitoAvailable, INCOGNITO_ONLY_HERE } from '../incognito.ts';
+import { keepSeparate, keepTogether, mergeMessage, proposeMacMove } from '../streams.ts';
+import { MAC_PLACE } from '../macplace.ts';
+import { AUTO_FOLDER, aboutFolder, facts, makeRepo, projectsRoot, readChoice, rules, within, type Candidate, type FolderChoice } from '../folderpick.ts';
+import os from 'node:os';
+import { CHAT_WINDOW, FULL_WINDOW, compactWindow } from '../env.ts';
+import { activity, byOf, refOf } from '../activity.ts';
+import { botFrom, botsOn, LEVELS } from '../bots.ts';
+import { remindAtOf } from '../../web/when.ts';
+import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask } from '../voice.ts';
+
+/** What a request to /api/tasks/<id>/<action> does, for authz.ts. */
+/** A reminder time for an activity row: "Mon 21 Nov, 09:00" (the server's time zone). */
+const remindLabel = (at: number) => new Date(at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+/**
+ * When a reminder fires and what it does then, from a request: `until` (ms), or `at` (text, remindAtOf), with an
+ * optional `reply` for the agent; or a "remind" step of the latest done card (`step`), or a "remind" option of a
+ * question card (`askId` + `option`), whose `at` counts from now and whose `reply` goes to the agent when it is due.
+ */
+export function resolveRemind(task: Task, body: Record<string, unknown>, now = Date.now()): { until: number; then: Task['remindThen']; title?: string } | { error: string } {
+  const events = () => getEvents(task.id);
+  let at: unknown = body.until ?? body.at;
+  let reply = typeof body.reply === 'string' ? body.reply.trim() : '';
+  let title = typeof body.title === 'string' ? body.title.trim() : '';
+  let askId: string | undefined;
+  if (body.step !== undefined) {
+    const done = [...events()].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done');
+    const step = done?.nextSteps?.[Number(body.step)];
+    if (!step || step.kind !== 'remind') return { error: 'No such reminder on the done card.' };
+    at = step.at;
+    reply = step.reply?.trim() ?? '';
+    title = step.title?.trim() ?? '';
+  } else if (typeof body.askId === 'string' && body.option !== undefined) {
+    const ask = events().find((e): e is AskEv => e.kind === 'ask' && e.id === body.askId);
+    const opt = ask?.options[Number(body.option)];
+    if (!ask || !opt || opt.kind !== 'remind') return { error: 'No such reminder on this card.' };
+    if (ask.answered) return { error: 'This card was already answered.' };
+    at = opt.at;
+    reply = opt.reply?.trim() ?? '';
+    title = opt.title?.trim() ?? '';
+    askId = ask.id;
+  }
+  const until = typeof at === 'string' && !/^\d+$/.test(at.trim()) ? remindAtOf(at, now) : Number(at);
+  if (until === null || !Number.isFinite(until) || until <= now) return { error: 'Pick a time in the future.' };
+  return { until, then: reply ? { reply, ...(askId ? { askId } : {}) } : null, ...(title ? { title: title.slice(0, 90) } : {}) };
+}
+
+/**
+ * Hides the task until `until` (Reminders), then it comes back; `then`: the agent goes on with its reply. The title
+ * becomes why the task waits (the reminder's `title`, else laterTitle writes one), so Later reads as a list of reasons.
+ */
+function remindTask(ctx: Ctx, task: Task, until: number, then: Task['remindThen'], title?: string) {
+  updateTask(task.id, { remindAt: until, remindThen: then ?? null, status: task.status === 'archived' ? 'input' : task.status });
+  activity(task.id, 'remind', `Reminder set for ${remindLabel(until)}${then ? ', then the agent goes on' : ''}`, { by: byOf(ctx, task.id) });
+  if (title) renameForLater(task.id, title);
+  else void laterTitle(task.id, then?.reply);
+}
+
+function actionOf(method: string, action: string | undefined, body: Record<string, unknown>): Action | null {
+  if (method === 'GET') return action === 'events' || action === 'info' ? 'read' : action === 'linear' ? 'linear' : null;
+  switch (action) {
+    case 'card-command':
+      return 'command';
+    case 'reply':
+      return typeof body.askId === 'string' ? 'answer' : 'reply';
+    case 'next':
+    case 'todo':
+    case 'model':
+    case 'place':
+    case 'brief':
+    case 'archive':
+    case 'unarchive':
+    case 'remind':
+    case 'stop':
+    case 'resume':
+    case 'rename':
+    case 'delete':
+    case 'command':
+    case 'terminal':
+    case 'open-claude':
+      return action;
+    case 'context': // the task's context window: like a model change
+    case 'compact': // compacting the session: a message into it
+      return 'model';
+    case 'restore': // undo: puts back status and reminder, like unarchive
+      return 'unarchive';
+    case 'unremind':
+      return 'remind';
+    case 'rewind':
+    case 'rewind-preview':
+    case 'fork':
+      return 'rewind';
+    case 'cancel-queued':
+    case 'send-now':
+    case 'explain':
+      return 'reply';
+    case 'unschedule':
+    case 'resume-job':
+    case 'bot': // a Bot's settings: like its schedule
+      return 'schedule';
+    default:
+      return null;
+  }
+}
+
+/**
+ * A person's message to a task. Multiplayer: the event records who wrote it (`by: 'person'`, `person`), so the chat
+ * can say "answered by …"; a message from an agent or the system counts as the task owner's, as before.
+ */
+export function sendAs(ctx: Ctx, taskId: string, text: string, mode: 'wait' | 'continue', askId?: string, explain?: string, voice?: { id: string; seconds: number }) {
+  return send(taskId, text, mode, 'person', askId, { person: actorPerson(ctx) ?? null, explain, ...(voice ? { voice } : {}) });
+}
+
+const found0 = (taskId: string, askId: string) => getEvents(taskId).find((e): e is AskEv => e.id === askId && e.kind === 'ask');
+
+/** Multiplayer: who a new task belongs to and who started it (a person, or the agent of a task). Single-user:
+ *  nothing (the task stays as before). */
+export function origin(ctx: Ctx, owner = ctx.person ?? undefined): { owner?: string; createdBy?: CreatedBy } {
+  if (!owner) return {};
+  const person = actorPerson(ctx);
+  if (person) return { owner, createdBy: { kind: 'person', person } };
+  if (ctx.actor.kind === 'agent') return { owner, createdBy: { kind: 'agent', taskId: ctx.actor.taskId } };
+  return { owner };
+}
+
+/** A terminal for this person (or, single-user, for anyone). */
+function track(ctx: Ctx, id: string) {
+  trackTerminal(id, ctx.person);
+  return id;
+}
+
+/** Multiplayer: tasks run on this server only (another place would run with the service's SSH login, not the person's). */
+const LOCAL_ONLY = 'On a shared server tasks run on this server only.';
+
+/** Move a task to another provider and/or model. The next turn starts a new session on it (with a handover). */
+function setTaskModel(ctx: Ctx, task: Task, provider: string, model: string) {
+  const p = getProvider(provider);
+  // A model picked by hand (or by the task's agent) wins: Automatic routing ends for this task.
+  updateTask(task.id, { provider: p.id === 'claude' ? undefined : p.id, model, route: null });
+  activity(task.id, 'provider', `Model: ${modelLabel(p, model)}`, { by: byOf(ctx, task.id) });
+}
+
+/** Run a command in the embedded terminal. `card`: the question card it belongs to; the card stays open until all its commands ran. */
+function runCommand(taskId: string, cmd: Command, card?: { askId: string; index: number }): string {
+  const task = getTask(taskId);
+  if (!task) throw new Error('No such task');
+  // Multiplayer: the terminal runs as the task's owner, so ~ is their home and the folder must be in it.
+  const owner = task.owner ? getPerson(task.owner) : undefined;
+  const want = expandHome(cmd.cwd || task.cwd, owner ? personHome(owner) : undefined);
+  return openTerminal({
+    cwd: owner && !insideHome(owner, want) ? task.cwd : want,
+    taskId,
+    command: cmd.command,
+    onExit: (code, output) => {
+      const tail = cmd.secret ? undefined : plainTail(output, 1500);
+      addEvent(taskId, { kind: 'command', label: cmd.label, command: cmd.command, exitCode: code, secret: cmd.secret, output: tail, ...card });
+      const t = getTask(taskId);
+      if (!t || t.status === 'archived') return;
+      if (card) {
+        const next = afterCardCommand(getEvents(taskId), card.askId, code, userName(task.owner ?? currentPerson()));
+        if (next.action === 'answer') void send(taskId, next.text, 'continue', 'system', card.askId);
+        // The card still waits for an option: the agent gets the results, but the person's choice decides how it goes on.
+        else if (next.action === 'inform') void send(taskId, next.text, 'wait', 'system');
+        return;
+      }
+      if (code !== 0) return;
+      const out = cmd.secret ? '(Output not shown: the command takes a secret.)' : `Output (last lines):\n\`\`\`\n${tail?.trim() ?? ''}\n\`\`\``;
+      void send(taskId, `${userName(task.owner ?? currentPerson())} ran \`${cmd.command}\` in the terminal. It exited with code 0.\n${out}\nContinue.`, 'continue', 'system');
+    },
+  });
+}
+
+
+const VOICE_TITLE = 'Voice message';
+
+/** A task started with a voice message: its text (and title) once the transcript is ready. */
+async function voicePrompt(taskId: string, typed: string, voiceId: string): Promise<void> {
+  const r = await voiceResult(voiceId);
+  const t = getTask(taskId);
+  if (!t) return;
+  const prompt = joinVoice(typed, r.text);
+  if (!prompt) return;
+  const first = prompt.split('\n')[0] ?? '';
+  updateTask(taskId, { prompt, ...(t.title === VOICE_TITLE ? { title: first.length > 80 ? `${first.slice(0, 77)}…` : first } : {}) });
+}
+
+/** Folder "auto": the folder this task is about, or a new project folder (made as the owner). Falls back to the projects root. */
+/** The longest the folder or place choice may take: after it the task starts with the fallback, never stays in
+ *  "choosing…" (a hung login or model call would leave it in Working without a session). */
+const CHOOSE_MS = 60_000;
+
+async function chooseFolder(ctx: Ctx, task: Task, me: Person | undefined): Promise<FolderChoice> {
+  const home = me ? personHome(me) : os.homedir();
+  const root = projectsRoot(home);
+  const mine = ctx.person === null ? listTasks() : listTasks().filter((t) => t.owner === ctx.person);
+  const candidates: Candidate[] = folders(ctx)
+    .filter((f) => f.path !== home)
+    .slice(0, 40)
+    .map((f) => ({
+      ...f,
+      about: aboutFolder(f.path),
+      titles: mine.filter((t) => t.cwd === f.path && t.id !== task.id).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 3).map((t) => t.title),
+    }));
+  const name = userName(task.owner ?? currentPerson());
+  let choice: FolderChoice | null = null;
+  try {
+    const out = await askSmall(rules(name, root), `${facts(candidates, root)}\n\nThe task as ${name} wrote it:\n${task.prompt.slice(0, 4000)}`, task);
+    choice = readChoice(out, candidates, root);
+  } catch {
+    // no answer: the root folder below
+  }
+  if (!choice) return { cwd: root, reason: 'no folder clearly fits' };
+  if (choice.create) {
+    const asPerson = me
+      ? (argv: string[]) =>
+          new Promise<boolean>((resolve) => {
+            try {
+              const child = runAs(me, 'git', argv, { cwd: home });
+              child.stdout?.resume();
+              child.stderr?.resume();
+              child.once('error', () => resolve(false));
+              child.once('close', (code) => resolve(code === 0));
+            } catch {
+              resolve(false);
+            }
+          })
+      : undefined;
+    if (!(await makeRepo(choice.cwd, asPerson))) return { cwd: root, reason: `could not make ${choice.cwd}` };
+  }
+  return choice;
+}
+
+type AskEv = Extract<ChatEvent, { kind: 'ask' }>;
+
+/** The person's click on a merge or split card. Merge and Split change tasks, so they need the owner's rights. */
+async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string): Promise<{ status: number; body: unknown }> {
+  const p = card.proposal!;
+  const owner = task.owner ?? null;
+  const notOwner = ctx.actor.kind === 'agent' || (isMultiplayer() && owner !== ctx.person);
+  if (p.kind === 'mac') {
+    // A run_on_mac that asks first (macchannel.ts): only the owner approves what runs on their Mac.
+    if (notOwner) return { status: 403, body: { error: 'Only the owner of the task approves commands for their Mac.' } };
+    if (choice === 'mac-no') {
+      patchEvent(task.id, card.id, { answered: true });
+      addEvent(task.id, { kind: 'status', text: 'Not run on the Mac.' });
+      void sendAs(ctx, task.id, `${userName()} did not let this run on their Mac: \`${card.commands[0]?.command ?? ''}\`. Do not run it on the Mac; go on without it, or ask them why if you need it.`, 'continue', card.id);
+      return { status: 200, body: { ok: true } };
+    }
+    try {
+      // The click approves this one (logged with their name); Always then lets the next ones run without asking.
+      const state = approveCardCommand(task.id, card.id, 0, userName(owner ?? currentPerson()));
+      if (choice === 'mac-always') setMacAuto(owner, true);
+      return { status: 200, body: { mac: state } };
+    } catch (e) {
+      return { status: 400, body: { error: (e as Error).message } };
+    }
+  }
+  if (p.kind === 'move') {
+    // Only the owner puts a task on their Mac (it runs code there as them).
+    if (notOwner) return { status: 403, body: { error: 'Only the owner of this task can move it to their Mac.' } };
+    patchEvent(task.id, card.id, { answered: true });
+    if (choice === 'move-always') setMacAuto(owner, true);
+    if (choice !== 'move' && choice !== 'move-always') {
+      activity(task.id, 'place', 'Stays here, not on the Mac');
+      void send(task.id, `${userName()} keeps this task here (not on the Mac). Go on here; use run_on_mac for single steps on the Mac.`, 'continue', 'system');
+      return { status: 200, body: { ok: true } };
+    }
+    const mac = listPlaces(task.owner ?? null).find((x) => x.id === p.place);
+    if (!mac) return { status: 400, body: { error: 'No Mac is paired any more.' } };
+    updateTask(task.id, { place: mac.id });
+    activity(task.id, 'place', `Moved to ${mac.name}`);
+    if (!isRunning(task.id)) void send(task.id, `You are now on ${mac.name}. Continue the task where you stopped.`, 'continue', 'system');
+    return { status: 200, body: { ok: true, place: mac.id } };
+  }
+  if (p.kind === 'merge') {
+    if (choice !== 'merge') {
+      keepSeparate(task, card);
+      return { status: 200, body: { ok: true } };
+    }
+    const into = getTask(p.other);
+    if (!into || into.status === 'archived') {
+      patchEvent(task.id, card.id, { answered: true });
+      addEvent(task.id, { kind: 'status', text: 'Nothing to merge: the other task is archived or gone.' });
+      return { status: 200, body: { ok: true } };
+    }
+    if (!can(ctx, task, 'archive') || !can(ctx, into, 'reply')) return { status: 403, body: { error: deniedMessage(task, 'archive') } };
+    patchEvent(task.id, card.id, { answered: true });
+    // This task hands over and is archived with its chat; the other one goes on with both.
+    const message = mergeMessage(task, into);
+    stop(task.id);
+    activity(task.id, 'merge', 'Merged into', { ref: refOf(into.id) });
+    updateTask(task.id, { status: 'archived', pending: null, remindAt: null, workflow: null });
+    activity(into.id, 'merge', 'Merged in', { ref: refOf(task.id) });
+    // Archive no longer stops a workflow: its schedule goes with the chat into the other task.
+    if (task.workflow?.jobs?.length) updateTask(into.id, { workflow: { jobs: [...(into.workflow?.jobs ?? []), ...task.workflow.jobs] } });
+    if (into.remindAt) updateTask(into.id, { remindAt: null });
+    void send(into.id, message, into.status === 'working' || into.busy ? 'continue' : 'wait', 'system');
+    return { status: 200, body: { ok: true, mergedInto: into.id } };
+  }
+  if (choice !== 'split') {
+    keepTogether(task, card);
+    return { status: 200, body: { ok: true } };
+  }
+  if (!can(ctx, task, 'archive')) return { status: 403, body: { error: deniedMessage(task, 'archive') } };
+  if (!fs.existsSync(task.cwd)) return { status: 400, body: { error: 'The folder of this task does not exist any more.' } };
+  patchEvent(task.id, card.id, { answered: true });
+  const want = listProviders().some((x) => x.id === (task.provider ?? 'claude')) ? (task.provider ?? 'claude') : defaultProvider(task.owner ?? currentPerson()).provider;
+  // A split of an automatic task is automatic too: the router picks for the new part.
+  const routed = !!task.route && want === 'claude';
+  const model = routed ? ROUTE_START : await modelFor(getProvider(want), want === (task.provider ?? 'claude') ? task.model : undefined);
+  if (model === null) return { status: 400, body: { error: `Pick a model for ${getProvider(want).name} first.` } };
+  const prompt = `${p.brief}
+
+(Split off from the Taskdesk task “${task.title}” (${task.id}), which keeps the rest.)`;
+  // Same folder, same person: the person's click started it.
+  const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: p.title, place: task.place, parentTaskId: task.id, ...(routed ? { route: { pick: 'pending' } as const } : {}), ...origin(ctx, task.owner) });
+  void sendAs(ctx, next.id, prompt, 'continue');
+  void summarize(next.id);
+  activity(task.id, 'split', 'Split off', { ref: refOf(next.id) });
+  activity(next.id, 'split', 'Split off from', { ref: refOf(task.id) });
+  // The agent hears it at once while it works, else with the next message.
+  const note = `[Taskdesk: the person split “${p.title}” off into its own task (${next.id}). Leave that part to it; go on with the rest.]`;
+  if (isRunning(task.id)) void send(task.id, note, 'continue', 'system');
+  else updateTask(task.id, { notes: [...(task.notes ?? []), note] });
+  return { status: 200, body: { ok: true, newTaskId: next.id } };
+}
+
+export function register(router: Router) {
+  // What the agent hears when a Mac command of a card finished (as for a terminal command).
+  setMacNotify((taskId, text, mode, askId) => void send(taskId, text, mode, 'system', askId));
+  router.add(async (ctx, req, res, url) => {
+    const { parts, method } = route(req, url);
+    if (parts[1] === 'tasks' && parts.length === 2) {
+      if (method === 'GET') return json(res, 200, ctx.actor.kind === 'agent' ? listTasks() : shownTasks());
+      if (method === 'POST') {
+        const body = await readBody(req);
+        const prompt = String(body.prompt ?? '').trim();
+        const me = ctxPerson(ctx);
+        if (ctx.person !== null && !me) return json(res, 403, { error: 'You are not a person of this server.' });
+        // cwd "auto": Taskdesk picks the folder after the task exists (it starts in the home folder until then).
+        const autoFolder = String(body.cwd ?? '').trim() === AUTO_FOLDER;
+        const cwd = autoFolder ? (me ? personHome(me) : os.homedir()) : expandHome(String(body.cwd ?? '').trim(), me ? personHome(me) : undefined);
+        // A voice message as the task (voice.ts): the task starts now, its text comes with the transcript.
+        const voice = body.voice === undefined ? null : voiceOf(body.voice, ctx.person);
+        if (body.voice !== undefined && !voice) return json(res, 400, { error: 'This recording is not here (record it again).' });
+        if (voice) {
+          const sent = voiceTask(voice.id);
+          const was = sent ? getTask(sent) : undefined;
+          if (was) return json(res, 200, was);
+        }
+        if (!prompt && !voice) return json(res, 400, { error: 'Write what the task is.' });
+        // Incognito (incognito.ts): no folder, place or provider to pick. The agent runs in a box of its own.
+        if (body.incognito === true) {
+          if (!me || !incognitoAvailable()) return json(res, 400, { error: 'Incognito tasks need a shared Taskdesk server with the incognito box.' });
+          const claude = getProvider('claude');
+          const autoIncognito = isAuto(body) || (!body.model && !getSettings().use);
+          const model = autoIncognito ? ROUTE_START : await modelFor(claude, typeof body.model === 'string' && body.model && inferProvider(body.model, 'claude') === 'claude' ? body.model : getSettings().use?.provider === 'claude' ? getSettings().use?.model : undefined);
+          if (model === null) return json(res, 400, { error: 'Pick a Claude model first.' });
+          const asked = typeof body.id === 'string' ? body.id : undefined;
+          const again = asked ? getTask(asked) : undefined;
+          if (again) return again.prompt === prompt && again.owner === origin(ctx).owner ? json(res, 200, again) : json(res, 409, { error: 'This task id is taken.' });
+          const task = createTask({ id: asked, prompt, cwd: personHome(me), provider: 'claude', model, incognito: true, ...(autoIncognito ? { route: { pick: 'pending' } as const } : {}), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...origin(ctx) });
+          addEvent(task.id, { kind: 'status', text: 'Incognito: the agent runs in an empty box. It knows nothing of you, your files or this server.' });
+          if (voice) claimVoice(voice.id, task.id);
+          void sendAs(ctx, task.id, prompt, 'continue', undefined, undefined, voice ?? undefined);
+          void (voice ? voicePrompt(task.id, prompt, voice.id) : Promise.resolve()).then(() => summarize(task.id));
+          return json(res, 200, task);
+        }
+        if (me && cwd && !insideHome(me, cwd)) return json(res, 400, { error: 'Pick a folder in your home folder.' });
+        if (!cwd || !fs.existsSync(cwd)) return json(res, 400, { error: 'This folder does not exist.' });
+        const use = getSettings().use;
+        // An install without a Claude login and no saved default: the first other provider that is set up (modelready.ts).
+        const def = defaultProvider(currentPerson());
+        const other = !use && def.provider !== 'claude' ? def.provider : null;
+        // Automatic (modelroute.ts, Claude models): asked for, or the default (no saved default, no model or provider given).
+        const auto = !other && (isAuto(body) || (!use && !body.provider && !(typeof body.model === 'string' && body.model)));
+        const given = isAuto(body) ? '' : String(body.provider || '');
+        const fallback = auto ? 'claude' : String(given || use?.provider || other || 'claude');
+        const want = given && !auto ? fallback : auto ? 'claude' : inferProvider(isAuto(body) ? undefined : body.model, fallback);
+        if (!listProviders().some((p) => p.id === want)) return json(res, 400, { error: `No provider "${want}". Add it in ⇧A first.` });
+        const provider = want;
+        const model = auto ? ROUTE_START : await modelFor(getProvider(provider), typeof body.model === 'string' && body.model && !isAuto(body) ? body.model : provider === use?.provider ? use.model : undefined);
+        if (model === null) return json(res, 400, { error: `Pick a model for ${getProvider(provider).name} first.` });
+        // Multiplayer: this server, or the person's own Mac (macplace.ts).
+        const place = me ? (body.place === MAC_PLACE ? MAC_PLACE : 'mac') : String(body.place || getSettings().place || 'mac');
+        if (me && body.place && body.place !== 'mac' && body.place !== MAC_PLACE && body.place !== AUTO) return json(res, 400, { error: LOCAL_ONLY });
+        // Only the person starts a task on their Mac; an agent asks them first (use_place on its own task).
+        if (place === MAC_PLACE && ctx.actor.kind === 'agent') return json(res, 403, { error: `Only ${userName()} can start a task on their Mac. Start it here, then call use_place "${MAC_PLACE}" with thisTask: true in that task: ${userName()} gets a card to allow the move.` });
+        if (place !== AUTO && !listPlaces().some((x) => x.id === place)) return json(res, 400, { error: `No place "${place}". Add it in ⌘K → Places first.` });
+        // "Auto" may pick another place only for a provider that runs there (not Codex, not a local server): else it stays here.
+        const autoPlace = place === AUTO && runsElsewhere(getProvider(provider));
+        // The app picks the id to show the task at once (web/NewSession.tsx); the same id again is the same request.
+        const asked = typeof body.id === 'string' ? body.id : undefined;
+        const again = asked ? getTask(asked) : undefined;
+        if (again) return again.prompt === prompt && again.owner === origin(ctx).owner ? json(res, 200, again) : json(res, 409, { error: 'This task id is taken.' });
+        // The WhatsApp chat (whatsapp.ts) starts its task here too: it is marked, so the agent knows where it writes.
+        const channel = body.channel === 'whatsapp' ? ({ channel: 'whatsapp', title: 'WhatsApp' } as const) : {};
+        const task = createTask({ id: asked, prompt, cwd, provider, model, ...(auto ? { route: { pick: 'pending' } as const } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...channel, ...origin(ctx) });
+        if (voice) claimVoice(voice.id, task.id);
+        // With a voice message the summary, the folder and the place wait for its transcript (the task's text).
+        const told = voice ? voicePrompt(task.id, prompt, voice.id) : Promise.resolve();
+        if (!autoFolder && !autoPlace) {
+          void sendAs(ctx, task.id, prompt, 'continue', undefined, undefined, voice ?? undefined);
+          void told.then(() => summarize(task.id));
+          return json(res, 200, task);
+        }
+        if (autoFolder) addEvent(task.id, { kind: 'status', text: 'Taskdesk is choosing the folder…' });
+        else addEvent(task.id, { kind: 'status', text: 'Taskdesk is choosing where this task runs…' });
+        void (async () => {
+          let dir = cwd;
+          await told;
+          if (autoFolder) {
+            const f = await within(chooseFolder(ctx, getTask(task.id) ?? task, me), CHOOSE_MS, { cwd, reason: 'the choice took too long', create: false }).catch(() => ({ cwd, reason: 'the choice failed', create: false }));
+            if (!getTask(task.id)) return;
+            dir = f.cwd;
+            updateTask(task.id, { cwd: dir });
+            addEvent(task.id, { kind: 'status', text: `${f.create ? 'Taskdesk made a new folder' : 'Taskdesk chose the folder'} ${dir.replace(cwd, '~')}: ${f.reason}.` });
+            if (autoPlace) addEvent(task.id, { kind: 'status', text: 'Taskdesk is choosing where this task runs…' });
+          }
+          if (autoPlace) {
+            const c = await within(choosePlace(getTask(task.id)?.prompt || prompt, dir), CHOOSE_MS, { place: getPlace('mac'), reason: 'the choice took too long' }).catch(() => ({ place: getPlace('mac'), reason: 'the choice failed' }));
+            if (!getTask(task.id)) return;
+            updateTask(task.id, { place: c.place.id === 'mac' ? undefined : c.place.id });
+            addEvent(task.id, { kind: 'status', text: `Taskdesk chose ${c.place.name}: ${c.reason}.` });
+          }
+          void sendAs(ctx, task.id, prompt, 'continue', undefined, undefined, voice ?? undefined);
+        })();
+        void told.then(() => summarize(task.id));
+        return json(res, 200, task);
+      }
+    }
+    if (parts[1] === 'tasks' && parts[2]) {
+      const task = getTask(parts[2]);
+      if (!task) return json(res, 404, { error: 'No such task' });
+      const action = parts[3];
+      const body = method === 'POST' ? await readBody(req) : {};
+      const act = actionOf(method, action, body);
+      if (act && !can(ctx, task, act)) return json(res, 403, { error: deniedMessage(task, act) });
+      // Incognito (incognito.ts): the task stays in its box. No other place, no terminal or command in a folder of
+      // the server, no fork (the session lives in the box).
+      if (task.incognito && method !== 'GET' && ['place', 'fork', 'command', 'terminal', 'open-claude'].includes(action)) return json(res, 400, { error: action === 'place' ? INCOGNITO_ONLY_HERE : 'Not for an incognito task: it has no folder on this server.' });
+      if (method === 'GET' && action === 'events') return jsonGz(req, res, 200, getEvents(task.id));
+      if (method === 'GET' && action === 'info') return json(res, 200, await gitInfoAs(task.owner ? getPerson(task.owner) : undefined, task.cwd));
+      if (method === 'GET' && action === 'linear') return json(res, 200, await linearIssues(issueKeys(getEvents(task.id))));
+      if (method === 'POST') {
+        if (action === 'reply') {
+          const picked = String(body.text ?? '').trim();
+          const mode = body.mode === 'wait' ? 'wait' : 'continue';
+          // "Option + note": an option picked with the person's own text along ("EU, but keep the backups in the US").
+          const note = typeof body.note === 'string' ? body.note.trim() : '';
+          // A voice message (voice.ts): sent now, the agent reads it with its transcript.
+          const voice = body.voice === undefined ? null : voiceOf(body.voice, ctx.person);
+          if (body.voice !== undefined && !voice) return json(res, 400, { error: 'This recording is not here (record it again).' });
+          if (voice) {
+            if (byOf(ctx, task.id).foreign) return json(res, 400, { error: 'Only the person sends voice messages.' });
+            if (!claimVoice(voice.id, task.id)) return json(res, 200, { ok: true });
+            if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
+            void sendAs(ctx, task.id, picked, mode, typeof body.askId === 'string' && !found0(task.id, body.askId)?.proposal ? body.askId : undefined, undefined, voice);
+            return json(res, 200, { ok: true });
+          }
+          if (!picked) return json(res, 400, { error: 'Empty reply' });
+          // A merge or split card (streams.ts): Taskdesk answers it, not the agent. Only its buttons answer it; other
+          // text (the iPhone sends the newest open card's id with a typed message) goes to the agent as a message.
+          const found = typeof body.askId === 'string' ? getEvents(task.id).find((e): e is AskEv => e.id === body.askId && e.kind === 'ask') : undefined;
+          const card = found?.proposal ? found : undefined;
+          if (card && card.options.some((o) => (o.reply ?? o.label) === picked)) {
+            if (card.answered) return json(res, 409, { error: 'This card was already answered.' });
+            const r = await answerProposal(ctx, task, card, picked);
+            if (note && r.status < 400) void sendAs(ctx, task.id, note, mode);
+            return json(res, r.status, r.body);
+          }
+          const text = withNote(picked, note);
+          if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
+          const by = byOf(ctx, task.id);
+          if (by.foreign && task.incognito) return json(res, 400, { error: 'An incognito task reads only what its person writes.' });
+          if (by.foreign) {
+            // Another task's agent: a note, not the person's answer. It answers none of the person's cards (their run
+            // buttons and options stay) and does not count as the person's message.
+            activity(task.id, 'reply', 'Message from the agent of', { ref: by.ref });
+            void send(task.id, `[A note from the agent of the task "${by.ref?.title ?? 'another task'}", not from ${ownerName(task)}.]\n${text}`, mode, 'system');
+            return json(res, 200, { ok: true });
+          }
+          void sendAs(ctx, task.id, text, mode, typeof body.askId === 'string' && !found?.proposal ? body.askId : undefined);
+          return json(res, 200, { ok: true });
+        }
+        if (action === 'explain') {
+          // "Explain" under an option or a next step: the agent explains it in the chat; nothing is picked and
+          // every card keeps its buttons (send with `explain`, asks.ts explainText).
+          const who = userName(actorPerson(ctx) ?? task.owner ?? currentPerson());
+          const ex = explainText(getEvents(task.id), String(body.cardId ?? ''), Number(body.index), who);
+          if (!ex) return json(res, 400, { error: 'No such option.' });
+          if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
+          void sendAs(ctx, task.id, ex.text, 'wait', undefined, ex.note);
+          return json(res, 200, { ok: true });
+        }
+        if (action === 'next') {
+          // A next-step button on the done card: go on here, or archive this task and start a new one in the same folder.
+          const done = [...getEvents(task.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done');
+          if (Array.isArray(body.indices)) {
+            // Several steps at once: the "here" ones go to this task as one message; each "new" one starts its own
+            // task. This task is archived only when every picked step was a new task.
+            const indices = [...new Set((body.indices as unknown[]).map(Number))].filter((i) => Number.isInteger(i) && done?.nextSteps?.[i] && done.nextSteps[i].kind !== 'remind');
+            if (!done || !indices.length) return json(res, 400, { error: 'No such next step.' });
+            if (done.chosen !== undefined) return json(res, 409, { error: 'A next step of this card was already chosen.' });
+            const steps = indices.map((i) => done.nextSteps![i]);
+            const here = steps.filter((st) => st.kind === 'here');
+            const fresh = steps.filter((st) => st.kind === 'new');
+            if (fresh.length && !fs.existsSync(task.cwd)) return json(res, 400, { error: 'The folder of this task does not exist any more.' });
+            const newTaskIds: string[] = [];
+            if (fresh.length) {
+              const want = listProviders().some((x) => x.id === (task.provider ?? 'claude')) ? (task.provider ?? 'claude') : defaultProvider(task.owner ?? currentPerson()).provider;
+              const model = await modelFor(getProvider(want), want === (task.provider ?? 'claude') ? task.model : undefined);
+              if (model === null) return json(res, 400, { error: `Pick a model for ${getProvider(want).name} first.` });
+              // Only new tasks picked: the person's note goes to each of them (with a "here" step it goes to this task).
+              const freshNote = !here.length && typeof body.note === 'string' ? body.note.trim() : '';
+              for (const st of fresh) {
+                const prompt = `${withNote(st.prompt ?? '', freshNote)}\n\n(Follow-up from the Taskdesk task "${task.title}".)`;
+                const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: st.label, place: task.place, ...origin(ctx, task.owner) });
+                void sendAs(ctx, next.id, prompt, 'continue');
+                void summarize(next.id);
+                newTaskIds.push(next.id);
+              }
+            }
+            patchEvent(task.id, done.id, { chosen: indices[0], chosenMany: indices, ...(newTaskIds.length ? { newTaskIds, newTaskId: newTaskIds[0] } : {}) });
+            if (here.length) {
+              if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: 'input', remindAt: null });
+              const replies = here.map((st) => st.reply?.trim() || st.label);
+              const nextNote = typeof body.note === 'string' ? body.note.trim() : '';
+              const started = fresh.length ? `\n\n(Started as their own tasks: ${fresh.map((st) => st.label).join(', ')}.)` : '';
+              const text = withNote(replies.length === 1 ? replies[0] + started : `${userName(task.owner ?? currentPerson())} picked several next steps at once. Do all of them:\n${replies.map((r, i) => `${i + 1}. ${r}`).join('\n')}${started}`, nextNote);
+              void sendAs(ctx, task.id, text, 'continue');
+              return json(res, 200, { ok: true, newTaskIds, archived: false });
+            }
+            stop(task.id);
+            updateTask(task.id, { status: 'archived', pending: null, remindAt: null });
+            return json(res, 200, { ok: true, newTaskIds, archived: true });
+          }
+          const index = Number(body.index);
+          const step = done?.nextSteps?.[index];
+          if (!done || !step) return json(res, 400, { error: 'No such next step.' });
+          if (done.chosen !== undefined) return json(res, 409, { error: 'A next step of this card was already chosen.' });
+          if (step.kind === 'remind') {
+            // Not a choice that ends the card: the task hides until then and comes back with the card still open.
+            if (!can(ctx, task, 'remind')) return json(res, 403, { error: deniedMessage(task, 'remind') });
+            const r = resolveRemind(task, { step: index });
+            if ('error' in r) return json(res, 400, { error: r.error });
+            remindTask(ctx, task, r.until, r.then, r.title);
+            return json(res, 200, { ok: true, until: r.until });
+          }
+          if (step.kind === 'here') {
+            patchEvent(task.id, done.id, { chosen: index });
+            if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: 'input', remindAt: null });
+            void sendAs(ctx, task.id, withNote(step.reply?.trim() || step.label, typeof body.note === 'string' ? body.note.trim() : ''), 'continue');
+            return json(res, 200, { ok: true });
+          }
+          if (!fs.existsSync(task.cwd)) return json(res, 400, { error: 'The folder of this task does not exist any more.' });
+          const want = listProviders().some((x) => x.id === (task.provider ?? 'claude')) ? (task.provider ?? 'claude') : defaultProvider(task.owner ?? currentPerson()).provider;
+          const model = await modelFor(getProvider(want), want === (task.provider ?? 'claude') ? task.model : undefined);
+          if (model === null) return json(res, 400, { error: `Pick a model for ${getProvider(want).name} first.` });
+          const prompt = `${withNote(step.prompt ?? '', typeof body.note === 'string' ? body.note.trim() : '')}\n\n(Follow-up from the Taskdesk task "${task.title}".)`;
+          // The follow-up runs in the same folder, so it belongs to the same person (whoever picked the step).
+          const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: step.label, place: task.place, ...origin(ctx, task.owner) });
+          void sendAs(ctx, next.id, prompt, 'continue');
+          void summarize(next.id);
+          patchEvent(task.id, done.id, { chosen: index, newTaskId: next.id });
+          stop(task.id);
+          updateTask(task.id, { status: 'archived', pending: null, remindAt: null });
+          return json(res, 200, { ok: true, newTaskId: next.id });
+        }
+        if (action === 'todo') {
+          // Ticks or unticks a to-do of the latest done card. The card offers Archive only when none is open.
+          const done = [...getEvents(task.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done');
+          const index = Number(body.index);
+          if (!done?.todos?.[index]) return json(res, 400, { error: 'No such to-do.' });
+          // Edits from the to-do list (due, remind, group, text): only the fields given; `done` only when given.
+          const edit = ['due', 'remind', 'group', 'text'].some((k) => k in body);
+          let fields: Record<string, unknown> = {};
+          if (edit) {
+            try {
+              fields = cardTodoFields(task.owner ?? null, done.todos[index], body);
+            } catch (e) {
+              return json(res, 400, { error: (e as Error).message });
+            }
+          }
+          const todos = done.todos.map((t, i) => {
+            if (i !== index) return t;
+            const next = { ...t, ...fields };
+            for (const k of Object.keys(next) as (keyof typeof next)[]) if (next[k] === undefined) delete next[k];
+            if (edit && !('done' in body)) return next;
+            const { doneAt: _was, ...rest } = next;
+            return body.done !== false ? { ...rest, done: true, doneAt: Date.now() } : { ...rest, done: false };
+          });
+          patchEvent(task.id, done.id, { todos });
+          return json(res, 200, { ok: true });
+        }
+        if (action === 'model') {
+          // Automatic again: Claude, and the router picks before the next turn.
+          if (isAuto(body)) {
+            if (task.route) return json(res, 200, { ok: true });
+            updateTask(task.id, { provider: undefined, model: ROUTE_START, route: { pick: 'pending' } });
+            activity(task.id, 'provider', 'Model: Automatic', { by: byOf(ctx, task.id) });
+            return json(res, 200, { ok: true });
+          }
+          const current = task.provider ?? 'claude';
+          const want = body.provider ? String(body.provider) : inferProvider(body.model, current);
+          if (!listProviders().some((x) => x.id === want)) return json(res, 400, { error: `No provider "${want}".` });
+          const p = getProvider(want);
+          if (task.incognito && p.kind !== 'claude') return json(res, 400, { error: INCOGNITO_ONLY_HERE });
+          const model = await modelFor(p, body.model);
+          if (model === null) return json(res, 400, { error: `Pick a model for ${p.name} first.` });
+          // A move off Claude at a usage limit is for the limit only: the task comes back when an account has room.
+          const atLimit = task.pending === 'limit' && getProvider(current).kind === 'claude' && p.kind !== 'claude';
+          const from = atLimit ? (task.limitFrom ?? { provider: current, model: task.model }) : null;
+          setTaskModel(ctx, task, p.id, model);
+          updateTask(task.id, { limitFrom: from });
+          // A task that waits for a usage limit goes on at once on the new model.
+          if (task.pending === 'limit' && !isRunning(task.id)) {
+            updateTask(task.id, { limitResetsAt: null });
+            void send(task.id, `${userName()} moved this task to ${modelLabel(p, model)} after the usage limit. Continue where you stopped.`, 'continue', 'system');
+          }
+          return json(res, 200, { ok: true });
+        }
+        if (action === 'context') {
+          // `full`: the model's whole 1M window for this task; `default` (or anything else): back to 400k.
+          const full = body.window === 'full' || body.window === FULL_WINDOW;
+          if (full === !!task.contextWindow) return json(res, 200, { ok: true, contextWindow: task.contextWindow ?? null });
+          updateTask(task.id, { contextWindow: full ? FULL_WINDOW : undefined });
+          const when = isRunning(task.id) ? ' from the next message' : '';
+          activity(task.id, 'provider', full ? `Context window: 1M, compacts only near it${when}` : `Context window: default (${Math.round((task.channel === 'whatsapp' ? CHAT_WINDOW : (compactWindow() ?? 400_000)) / 1000)}k)${when}`, { by: byOf(ctx, task.id) });
+          return json(res, 200, { ok: true, contextWindow: full ? FULL_WINDOW : null });
+        }
+        if (action === 'compact') {
+          // Compact the session by hand (Claude Code's /compact): the agent summarizes the conversation and goes on
+          // from the summary. Only between turns: a command the CLI reads in the middle of one compacts the wrong turn.
+          if (task.incognito) return json(res, 400, { error: 'An incognito task keeps its session to itself.' });
+          if (getProvider(task.provider).kind !== 'claude') return json(res, 400, { error: 'Only Claude sessions compact.' });
+          if (isRunning(task.id)) return json(res, 409, { error: 'The agent is working: compact it when it is done.' });
+          // The compaction runs as that message's turn; the answer comes at once (the row appears in the chat, an
+          // error the CLI reports shows up there too).
+          void sendAs(ctx, task.id, '/compact', 'continue');
+          return json(res, 200, { ok: true });
+        }
+        if (action === 'place') {
+          const want = String(body.place ?? 'mac');
+          if (ctx.person !== null && want !== 'mac' && want !== MAC_PLACE) return json(res, 400, { error: LOCAL_ONLY });
+          const p = listPlaces(task.owner ?? ctx.person).find((x) => x.id === want);
+          if (!p) return json(res, 400, { error: want === MAC_PLACE ? 'No Mac is paired: open Taskdesk on the Mac and allow it (⇧D).' : `No place "${want}".` });
+          if ((task.place ?? 'mac') === p.id) return json(res, 200, { ok: true, place: p.id });
+          // An agent moves a task to the person's Mac only when they let their Mac run without asking (their setting,
+          // never the agent's); else the owner allows it on a card. Another person's move always gets the card.
+          if (p.mac && (ctx.actor.kind === 'agent' || (isMultiplayer() && (task.owner ?? null) !== ctx.person))) {
+            const own = ctx.actor.kind === 'agent' && (ctx.person ?? null) === (task.owner ?? null);
+            if (!own || !macAuto(task.owner ?? null).on) {
+              const r = proposeMacMove(task, p.name);
+              return json(res, r.ok ? 202 : 409, { asked: r.ok, text: r.text });
+            }
+            logMac({ at: Date.now(), person: task.owner ?? '', taskId: task.id, command: `move the task to ${p.name}`, approvedBy: autoBy(task.owner ?? null), exitCode: 0, ms: 0 });
+          }
+          updateTask(task.id, { place: p.id === 'mac' ? undefined : p.id });
+          activity(task.id, 'place', `Moved to ${p.name}${isRunning(task.id) ? ' from the next message' : ''}`, { by: byOf(ctx, task.id) });
+          // Every place runs with this Mac's account, so a move does not help at a usage limit: the task still waits.
+          return json(res, 200, { ok: true, place: p.id });
+        }
+        if (action === 'brief') {
+          void summarize(task.id);
+          return json(res, 200, { ok: true });
+        }
+        if (action === 'archive') {
+          stop(task.id);
+          updateTask(task.id, { status: 'archived', pending: null, remindAt: null });
+          activity(task.id, 'archive', 'Archived', { by: byOf(ctx, task.id) });
+          return json(res, 200, { ok: true });
+        }
+        if (action === 'unarchive') {
+          updateTask(task.id, { status: 'input', pending: 'reply', remindAt: null });
+          activity(task.id, 'unarchive', 'Unarchived', { by: byOf(ctx, task.id) });
+          return json(res, 200, { ok: true });
+        }
+        if (action === 'remind') {
+          const r = resolveRemind(task, body);
+          if ('error' in r) return json(res, 400, { error: r.error });
+          remindTask(ctx, task, r.until, r.then, r.title);
+          return json(res, 200, { ok: true, until: r.until });
+        }
+        if (action === 'restore') {
+          // Undo (Z): put back the status, pending and reminder from before an action; a task that was stopped by it goes on.
+          const STATUSES = ['working', 'input', 'archived'];
+          const PENDINGS = ['ask', 'done', 'reply', 'stopped', 'error', 'limit'];
+          if (!STATUSES.includes(String(body.status))) return json(res, 400, { error: 'Unknown status' });
+          const pending = PENDINGS.includes(String(body.pending)) ? (body.pending as Task['pending']) : null;
+          const remindAt = Number.isFinite(Number(body.remindAt)) && Number(body.remindAt) > Date.now() ? Number(body.remindAt) : null;
+          updateTask(task.id, { status: body.status as Task['status'], pending, remindAt });
+          if (task.status === 'archived' && body.status !== 'archived') activity(task.id, 'unarchive', 'Unarchived (undo)', { by: byOf(ctx, task.id) });
+          else if (body.status === 'archived' && task.status !== 'archived') activity(task.id, 'archive', 'Archived again (undo)', { by: byOf(ctx, task.id) });
+          else if (task.remindAt && !remindAt) activity(task.id, 'unremind', 'Reminder removed (undo)', { by: byOf(ctx, task.id) });
+          if (body.resume === true && !isRunning(task.id)) {
+            void send(task.id, `${userName()} archived this task by mistake and took it back; that stopped you. Check where you stopped and continue.`, 'continue', 'system');
+          }
+          return json(res, 200, { ok: true });
+        }
+        if (action === 'unremind') {
+          if (task.remindAt) activity(task.id, 'unremind', 'Reminder removed', { by: byOf(ctx, task.id) });
+          updateTask(task.id, { remindAt: null });
+          return json(res, 200, { ok: true });
+        }
+        if (action === 'unschedule') {
+          // One scheduled run (jobId), or the whole workflow.
+          const jobs = task.workflow?.jobs ?? [];
+          const left = typeof body.jobId === 'string' ? jobs.filter((j) => j.id !== body.jobId) : [];
+          updateTask(task.id, { workflow: left.length ? { jobs: left } : null });
+          const gone = jobs.filter((j) => !left.includes(j));
+          if (gone.length) activity(task.id, 'unschedule', left.length ? `Scheduled run ${gone.map((j) => j.cron).join(', ')} removed` : 'Workflow ended', { by: byOf(ctx, task.id) });
+          return json(res, 200, { ok: true });
+        }
+        if (action === 'bot') {
+          // Make the task a Bot, change it (only the fields given) or end it (`off: true`); docs/bots.md.
+          if (body.off === true) {
+            if (task.bot) activity(task.id, 'schedule', `No longer a Bot (was ${task.bot.name})`, { by: byOf(ctx, task.id) });
+            updateTask(task.id, { bot: null });
+            return json(res, 200, { ok: true, bot: null });
+          }
+          if (task.incognito || task.channel) return json(res, 400, { error: 'This task cannot be a Bot.' });
+          if (!task.bot && !botsOn(ctx.person)) return json(res, 403, { error: 'Bots are not turned on for you yet (TASKDESK_BOTS).' });
+          const bot = botFrom(body, task.bot, task.id);
+          if ('error' in bot) return json(res, 400, { error: bot.error });
+          const was = task.bot;
+          // Its wake-ups are fresh runs: the jobs it has become fresh (bots.ts).
+          const jobs = task.workflow?.jobs;
+          updateTask(task.id, { bot, ...(jobs?.some((j) => !j.fresh) ? { workflow: { jobs: jobs.map((j) => ({ ...j, fresh: true })) } } : {}), ...(!was && task.status === 'archived' ? { status: 'input' as const, pending: 'reply' as const } : {}) });
+          if (!was) {
+            updateTask(task.id, { title: `${bot.face} ${bot.name}` });
+            activity(task.id, 'schedule', `Now the Bot ${bot.face} ${bot.name}: $${bot.budget}/week, level ${bot.level} (${LEVELS[bot.level]})`, { by: byOf(ctx, task.id) });
+          } else {
+            const changed = [was.name !== bot.name && `name ${bot.name}`, was.budget !== bot.budget && `budget $${bot.budget}/week`, was.level !== bot.level && `level ${bot.level} (${LEVELS[bot.level]})`, was.job !== bot.job && 'job'].filter(Boolean);
+            if (changed.length) activity(task.id, 'schedule', `Bot changed: ${changed.join(', ')}`, { by: byOf(ctx, task.id) });
+          }
+          return json(res, 200, { ok: true, bot });
+        }
+        if (action === 'resume-job') {
+          // A job Taskdesk paused after failed runs (countFailure in runner.ts) runs again.
+          const jobs = task.workflow?.jobs ?? [];
+          const job = jobs.find((j) => j.id === body.jobId);
+          if (!job) return json(res, 404, { error: 'No such scheduled run.' });
+          updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, paused: null, failures: 0 } : j)) } });
+          activity(task.id, 'schedule', `Resumed the job ${job.cron}`, { by: byOf(ctx, task.id) });
+          return json(res, 200, { ok: true });
+        }
+        if (action === 'rewind-preview') {
+          try {
+            return json(res, 200, await rewindPreview(task.id, String(body.eventId ?? '')));
+          } catch (e) {
+            return json(res, 400, { error: (e as Error).message });
+          }
+        }
+        if (action === 'rewind') {
+          try {
+            return json(res, 200, await rewind(task.id, String(body.eventId ?? ''), { code: body.code === true, conversation: body.conversation === true }));
+          } catch (e) {
+            return json(res, 400, { error: (e as Error).message });
+          }
+        }
+        if (action === 'send-now') {
+          try {
+            await sendNow(task.id, String(body.eventId ?? ''));
+            return json(res, 200, { ok: true });
+          } catch (e) {
+            return json(res, 409, { error: (e as Error).message });
+          }
+        }
+        if (action === 'cancel-queued') {
+          // Only who wrote the message (or the task's owner) takes it back.
+          const qev = getEvents(task.id).find((e) => e.id === body.eventId);
+          const me = actorPerson(ctx);
+          if (isMultiplayer() && qev?.kind === 'user' && me && qev.person && qev.person !== me && task.owner !== me) return json(res, 403, { error: `Only ${qev.person} or the task's owner can take this message back.` });
+          try {
+            await cancelQueued(task.id, String(body.eventId ?? ''));
+            return json(res, 200, { ok: true });
+          } catch (e) {
+            return json(res, 409, { error: (e as Error).message });
+          }
+        }
+        if (action === 'fork') {
+          // A new task with the conversation up to (not with) this message; the message goes into its reply box.
+          const ev = getEvents(task.id).find((e) => e.id === body.eventId);
+          if (!ev || ev.kind !== 'user') return json(res, 400, { error: 'No such message.' });
+          if (!fs.existsSync(task.cwd)) return json(res, 400, { error: 'The folder of this task does not exist any more.' });
+          const session = await forkAt(task.id, ev.id);
+          const next = createTask({ id: typeof body.id === 'string' ? body.id : undefined, prompt: task.prompt, cwd: task.cwd, provider: task.provider ?? 'claude', model: task.model, title: `${task.title} (fork)`.slice(0, 90), place: task.place, parentTaskId: task.id, ...origin(ctx, task.owner) });
+          copyEvents(task.id, next.id, ev.id);
+          addEvent(next.id, { kind: 'status', text: `Forked from “${task.title}” before “${ev.text.split('\n')[0].slice(0, 80)}”.` });
+          updateTask(next.id, {
+            status: 'input',
+            pending: 'reply',
+            brief: task.brief,
+            ...(session.sessionId ? { sessionId: session.sessionId, sessionProvider: task.provider ?? 'claude', sessionPlace: task.place ?? 'mac', lastUuid: session.lastUuid } : { notes: [handoverNote(next.id, task.title)] }),
+          });
+          return json(res, 200, { ok: true, newTaskId: next.id, text: ev.text });
+        }
+        if (action === 'stop') {
+          stop(task.id, byOf(ctx, task.id));
+          return json(res, 200, { ok: true });
+        }
+        if (action === 'resume') {
+          if (isRunning(task.id)) return json(res, 200, { ok: true });
+          const by = byOf(ctx, task.id);
+          if (by.foreign) activity(task.id, 'resume', 'Resumed', { by });
+          void sendAs(ctx, task.id, 'Continue.', 'continue');
+          return json(res, 200, { ok: true });
+        }
+        if (action === 'rename') {
+          const title = String(body.title ?? task.title).slice(0, 90);
+          if (title !== task.title) activity(task.id, 'rename', `Renamed to “${title}”`, { by: byOf(ctx, task.id) });
+          updateTask(task.id, { title });
+          return json(res, 200, { ok: true });
+        }
+        if (action === 'delete') {
+          stop(task.id);
+          deleteTask(task.id);
+          dropMcpToken(task.id);
+          // Incognito: the box goes with the task (its files and its session), once its units have ended.
+          if (task.incognito) {
+            const unit = unitForTask(task.id);
+            void Promise.allSettled([stopRunAs(unit), stopRunAs(`${unit}-ctl`)]).then(() => purgeBox(boxFor(task.id))).catch((e) => console.error(String(e)));
+          }
+          return json(res, 200, { ok: true });
+        }
+        if (action === 'card-command') {
+          // A command of a question card, run from the iPhone (or any client): only what the agent put on the card,
+          // never free text. Secret commands need the terminal to type into, so they stay on the web.
+          const index = Number(body.index);
+          const ask = typeof body.askId === 'string' ? getEvents(task.id).find((e): e is AskEv => e.kind === 'ask' && e.id === body.askId) : undefined;
+          const cmd = ask?.commands[index];
+          if (!ask || !cmd) return json(res, 400, { error: 'This command is not on the card.' });
+          if (ask.answered) return json(res, 409, { error: 'This card is no longer open.' });
+          if (cmd.secret) return json(res, 400, { error: 'This command asks for a secret: run it from the web, where you can type into its terminal.' });
+          if (cmd.where === 'mac') {
+            if (ctx.actor.kind === 'agent' || (ctx.person !== null && ctx.person !== task.owner)) return json(res, 403, { error: 'Only the owner of the task approves commands for their Mac.' });
+            try {
+              return json(res, 200, { mac: approveCardCommand(task.id, ask.id, index, userName(task.owner ?? currentPerson())) });
+            } catch (e) {
+              return json(res, 400, { error: (e as Error).message });
+            }
+          }
+          return json(res, 200, { terminalId: track(ctx, runCommand(task.id, cmd, { askId: ask.id, index })) });
+        }
+        if (action === 'command') {
+          // A command of a question card: run the command the agent put on the card, and remember which one it was.
+          if (typeof body.askId === 'string') {
+            const index = Number(body.index);
+            const ask = getEvents(task.id).find((e) => e.kind === 'ask' && e.id === body.askId);
+            const cmd = ask?.kind === 'ask' ? ask.commands[index] : undefined;
+            if (!cmd) return json(res, 400, { error: 'This command is not on the card.' });
+            // A Mac command: the click is the approval, so it must be the task's owner themselves (never an agent).
+            if (cmd.where === 'mac') {
+              if (ctx.actor.kind === 'agent' || (ctx.person !== null && ctx.person !== task.owner)) return json(res, 403, { error: 'Only the owner of the task approves commands for their Mac.' });
+              try {
+                const state = approveCardCommand(task.id, body.askId, index, userName(task.owner ?? currentPerson()));
+                return json(res, 200, { mac: state });
+              } catch (e) {
+                return json(res, 400, { error: (e as Error).message });
+              }
+            }
+            return json(res, 200, { terminalId: track(ctx, runCommand(task.id, cmd, { askId: body.askId, index })) });
+          }
+          const id = runCommand(task.id, {
+            label: String(body.label ?? ''),
+            command: String(body.command ?? ''),
+            cwd: body.cwd ? String(body.cwd) : undefined,
+            secret: body.secret === true,
+          });
+          return json(res, 200, { terminalId: track(ctx, id) });
+        }
+        if (action === 'terminal') {
+          return json(res, 200, { terminalId: track(ctx, openTerminal({ cwd: task.cwd, taskId: task.id })) });
+        }
+        if (action === 'open-claude') {
+          // A real terminal with the same session, for when the person wants the full Claude Code TUI.
+          if (!task.sessionId) return json(res, 400, { error: 'The session has not started yet.' });
+          stop(task.id);
+          const id = openTerminal({ cwd: task.cwd, taskId: task.id, command: `claude --resume ${task.sessionId}` });
+          return json(res, 200, { terminalId: track(ctx, id) });
+        }
+      }
+    }
+    return false;
+  });
+}

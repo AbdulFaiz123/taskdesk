@@ -1,0 +1,178 @@
+// Multiplayer: runs code as a person's Linux user (td-<name>) through the root wrapper `taskdesk-as`, one transient
+// systemd unit per task. The service (user taskdesk) cannot signal another user's processes, so stopping goes through
+// the wrapper too (`stop <unit>` ends every process of the unit, also ones that left the process group).
+//
+//   sudo -n /usr/local/libexec/taskdesk-as start <user> <mode> <unit> --cwd DIR [--env K=V]... [--secrets N] -- <argv...>
+//   sudo -n /usr/local/libexec/taskdesk-as stop <unit> [--signal TERM|KILL]
+//
+// Secrets (Claude token, API key, GitHub token) go in as the first N lines of stdin (K=V), never in argv (command
+// lines are readable by every user) and never in the environment of sudo. TASKDESK_RUNAS_SUDO and
+// TASKDESK_RUNAS_WRAPPER override the two paths (tests use a fake wrapper without sudo).
+import { type ChildProcess, execFile, spawn } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import type { SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
+
+/** What runAs needs of a person (people.ts `Person` fits). */
+export type RunAsPerson = { linuxUser: string };
+export type RunAsMode = 'claude' | 'pty' | 'kit' | 'git' | 'incognito' | 'incognito-put';
+/** `box`: the incognito box (incognito.ts), only with the incognito modes; `cwd` is then a path inside the box. */
+export type RunAsOpts = { cwd: string; env?: Record<string, string>; secrets?: Record<string, string>; unit?: string; box?: string };
+/** The sudo process; `unit` is the systemd unit the command runs in (generated when opts.unit was not given). */
+export type RunAsChild = ChildProcess & { unit: string };
+
+const sudoPath = () => process.env.TASKDESK_RUNAS_SUDO || '/usr/bin/sudo';
+const wrapperPath = () => process.env.TASKDESK_RUNAS_WRAPPER || '/usr/local/libexec/taskdesk-as';
+
+const MODES = new Set<RunAsMode>(['claude', 'pty', 'kit', 'git', 'incognito', 'incognito-put']);
+const BOX = /^[a-z0-9][a-z0-9-]{0,59}$/;
+const UNIT = /^td-[a-z0-9-]{1,60}$/;
+const USER = /^td-[a-z0-9-]{1,30}$/;
+/** Env keys the wrapper lets through (it sets HOME, USER, PATH, TMPDIR, LANG itself; TERM, COLUMNS, LINES for terminals). */
+export const ENV_KEY = /^(ANTHROPIC_MODEL|CLAUDE_CODE_[A-Z_]+|TASKDESK_[A-Z_]+|FORCE_COLOR|NO_COLOR|TERM|COLUMNS|LINES)$/;
+/** Keys that only travel as secrets on stdin. */
+export const SECRET_KEYS = ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'GH_TOKEN'] as const;
+const SECRET_KEY = new Set<string>(SECRET_KEYS);
+/** Never as plain env, even when the key would pass ENV_KEY (CLAUDE_CODE_OAUTH_TOKEN, TASKDESK_SECRET_*, …). */
+const SECRET_LIKE = /(^TASKDESK_(SECRET|ACCOUNT)_)|(_(TOKEN|KEY|SECRET|PASSWORD)$)/;
+
+/** systemd unit for a task: "td-task-<id>", lower case, only [a-z0-9-]; long or changed ids get a hash so they stay unique. */
+export function unitForTask(taskId: string): string {
+  const clean = taskId.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+  const max = 60 - 'task-'.length;
+  if (clean && clean === taskId && clean.length <= max) return `td-task-${clean}`;
+  const hash = createHash('sha256').update(taskId).digest('hex').slice(0, 10);
+  return `td-task-${`${clean.slice(0, max - hash.length - 1)}-${hash}`.replace(/^-/, '')}`;
+}
+
+/** The sudo command line and the stdin prefix for runAs (also for callers that spawn through node-pty). */
+export function runAsCommand(person: RunAsPerson, mode: RunAsMode, argv: string[], opts: RunAsOpts) {
+  if (!USER.test(person.linuxUser)) throw new Error(`runAs: not an agent user: ${person.linuxUser}`);
+  if (!MODES.has(mode)) throw new Error(`runAs: unknown mode ${mode}`);
+  const unit = opts.unit ?? `td-run-${randomUUID().slice(0, 12)}`;
+  if (!UNIT.test(unit)) throw new Error(`runAs: bad unit name ${unit}`);
+  if (!opts.cwd.startsWith('/')) throw new Error('runAs: cwd must be an absolute path');
+  const boxed = mode === 'incognito' || mode === 'incognito-put';
+  if (boxed !== !!opts.box) throw new Error(boxed ? `runAs: ${mode} needs a box` : 'runAs: a box is only for the incognito modes');
+  if (opts.box && !BOX.test(opts.box)) throw new Error(`runAs: bad box name ${opts.box}`);
+  const envArgs: string[] = [];
+  for (const [k, v] of Object.entries(opts.env ?? {})) {
+    if (SECRET_KEY.has(k) || SECRET_LIKE.test(k)) throw new Error(`runAs: ${k} is a secret: pass it in opts.secrets`);
+    if (!ENV_KEY.test(k)) throw new Error(`runAs: env key not allowed: ${k}`);
+    if (/[\0\n]/.test(v)) throw new Error(`runAs: env value of ${k} has a newline`);
+    envArgs.push('--env', `${k}=${v}`);
+  }
+  const lines: string[] = [];
+  for (const [k, v] of Object.entries(opts.secrets ?? {})) {
+    if (!SECRET_KEY.has(k)) throw new Error(`runAs: secret key not allowed: ${k}`);
+    if (!v || /[\0\r\n]/.test(v)) throw new Error(`runAs: secret ${k} is empty or has a newline`);
+    lines.push(`${k}=${v}\n`);
+  }
+  const args = ['-n', wrapperPath(), 'start', person.linuxUser, mode, unit, '--cwd', opts.cwd, ...(opts.box ? ['--box', opts.box] : []), ...envArgs];
+  if (lines.length) args.push('--secrets', String(lines.length));
+  args.push('--', ...argv);
+  return { file: sudoPath(), args, unit, stdinPrefix: lines.join('') };
+}
+
+/** sudo's own environment: nothing of the service (its keys stay out of every process it starts). */
+function sudoEnv(): NodeJS.ProcessEnv {
+  return { PATH: '/usr/sbin:/usr/bin:/sbin:/bin', LANG: process.env.LANG || 'C.UTF-8' };
+}
+
+/**
+ * Runs argv as the person (the wrapper picks the executable by mode). stdout/stderr are the command's, the exit code
+ * is the command's (the wrapper exits 2 when it refuses). kill() on the returned process stops the whole unit.
+ */
+export function runAs(person: RunAsPerson, mode: RunAsMode, argv: string[], opts: RunAsOpts): RunAsChild {
+  const cmd = runAsCommand(person, mode, argv, opts);
+  const child = spawn(cmd.file, cmd.args, { stdio: ['pipe', 'pipe', 'pipe'], env: sudoEnv() }) as RunAsChild;
+  child.unit = cmd.unit;
+  // The secrets go first, before anything the caller writes (same pipe, so they keep their place).
+  if (cmd.stdinPrefix) child.stdin!.write(cmd.stdinPrefix);
+  // The caller may not read stdin errors (EPIPE when the wrapper refuses before reading): not a crash of the service.
+  child.stdin!.on('error', () => {});
+  const kill = child.kill.bind(child);
+  child.kill = (signal?: NodeJS.Signals | number) => {
+    if (child.exitCode === null && child.signalCode === null) {
+      stopRunAs(cmd.unit, signal === 'SIGKILL' || signal === 9 ? 'KILL' : 'TERM').catch(() => {});
+    }
+    return kill(signal);
+  };
+  return child;
+}
+
+/** Stops the unit and every process in it (TERM, then KILL after systemd's timeout; or just this signal). */
+export function stopRunAs(unit: string, signal?: 'TERM' | 'KILL'): Promise<void> {
+  if (!UNIT.test(unit)) return Promise.reject(new Error(`stopRunAs: bad unit name ${unit}`));
+  const args = ['-n', wrapperPath(), 'stop', unit, ...(signal ? ['--signal', signal] : [])];
+  return new Promise((resolve, reject) => {
+    execFile(sudoPath(), args, { env: sudoEnv(), timeout: 30_000 }, (err, _out, stderr) => {
+      if (err) reject(new Error(`stopRunAs ${unit}: ${String(stderr).trim() || err.message}`));
+      else resolve();
+    });
+  });
+}
+
+/** Deletes an incognito box with everything in it (its home, its session files). Stop its units first. */
+export function purgeBox(box: string): Promise<void> {
+  if (!BOX.test(box)) return Promise.reject(new Error(`purgeBox: bad box name ${box}`));
+  return new Promise((resolve, reject) => {
+    execFile(sudoPath(), ['-n', wrapperPath(), 'purge', box], { env: sudoEnv(), timeout: 60_000 }, (err, _out, stderr) => {
+      if (err) reject(new Error(`purgeBox ${box}: ${String(stderr).trim() || err.message}`));
+      else resolve();
+    });
+  });
+}
+
+/** The wrapper on this server knows the incognito modes (an older one refuses them). */
+export function wrapperHasIncognito(file = wrapperPath()): boolean {
+  try {
+    return fs.readFileSync(file, 'utf8').includes('incognito-put');
+  } catch {
+    return false;
+  }
+}
+
+/** Env of a Claude Code session that may go along as plain env; everything else of the SDK's env stays here. */
+const CLAUDE_ENV = /^(ANTHROPIC_MODEL|CLAUDE_CODE_[A-Z_]+|TASKDESK_SESSION|FORCE_COLOR|NO_COLOR)$/;
+
+type SdkSpawnOptions = { command: string; args: string[]; cwd?: string; env: Record<string, string | undefined>; signal: AbortSignal };
+
+/**
+ * spawnClaudeCodeProcess for the Claude Agent SDK: Claude Code runs as the person in its own unit. The SDK's command is
+ * ignored (the wrapper runs the person's ~/.local/bin/claude); its args go through. A Claude token or API key in the
+ * SDK's env moves to the secrets. When the SDK aborts or kills the process, the whole unit stops.
+ */
+export function claudeSpawnerFor(
+  person: RunAsPerson,
+  opts: { cwd: string; unit: string; secrets: Record<string, string>; onStderr?: (d: string) => void; box?: string },
+) {
+  return (o: SdkSpawnOptions): RunAsChild & SpawnedProcess => {
+    const env: Record<string, string> = {};
+    const secrets: Record<string, string> = {};
+    for (const [k, v] of Object.entries(o.env)) {
+      if (v == null) continue;
+      if (SECRET_KEY.has(k)) secrets[k] = v;
+      else if (CLAUDE_ENV.test(k) && !SECRET_LIKE.test(k) && !/[\0\n]/.test(v)) env[k] = v;
+    }
+    Object.assign(secrets, opts.secrets);
+    for (const [k, v] of Object.entries(secrets)) if (!v) delete secrets[k];
+    // An incognito box gets nothing of the service's env but the Claude Code switches, and no GitHub token.
+    if (opts.box) {
+      delete secrets.GH_TOKEN;
+      delete env.TASKDESK_SESSION;
+    }
+    const child = runAs(person, opts.box ? 'incognito' : 'claude', o.args, { cwd: opts.cwd, env, secrets, unit: opts.unit, box: opts.box });
+    // The SDK only reads stdout: stderr must be read too or the pipe fills and Claude Code blocks.
+    child.stderr!.on('data', (d: Buffer) => opts.onStderr?.(d.toString()));
+    const onAbort = () => {
+      stopRunAs(opts.unit).catch((e) => console.error(String(e)));
+    };
+    if (o.signal.aborted) onAbort();
+    else {
+      o.signal.addEventListener('abort', onAbort, { once: true });
+      child.once('exit', () => o.signal.removeEventListener('abort', onAbort));
+    }
+    return child as RunAsChild & SpawnedProcess;
+  };
+}

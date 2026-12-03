@@ -1,0 +1,286 @@
+#!/usr/bin/env bash
+# Sets up Taskdesk on this Mac: checks what it needs, builds the UI, installs the background service (launchd),
+# the Mac app (~/Applications/Taskdesk.app), the ui-walkthrough skill and the update job. Safe to run again.
+#
+# The service runs its own copy of the repo (~/.taskdesk/app, the trunk of origin), like a server runs /srv/taskdesk/app:
+# a checkout you work in (branches, edits, agents) never changes what runs. Run from such a checkout, this script hands
+# over to scripts/update-mac.sh, which brings the copy to the newest trunk and runs the copy's install.sh.
+# TASKDESK_INSTALL_HERE=1 installs this checkout itself instead (developing Taskdesk with pnpm watch / pnpm restart;
+# the update job is then off). That choice is kept in ~/.taskdesk/install-here: install.sh in that checkout then stays
+# there, until update-mac.sh goes back to the copy. A service that still runs a checkout from before (no such file)
+# moves to the copy.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+APP_DIR="${TASKDESK_APP_DIR:-$HOME/.taskdesk/app}"
+HERE_FILE="$HOME/.taskdesk/install-here"
+if [ "${TASKDESK_INSTALL_HERE:-0}" = 1 ] && [ "$ROOT" != "$APP_DIR" ]; then
+  mkdir -p "$HOME/.taskdesk"
+  printf '%s\n' "$ROOT" > "$HERE_FILE"
+fi
+# Git hooks of this checkout: private-scan before every commit and push (keeps hooks set up before).
+"$ROOT/scripts/git-hooks.sh" || true
+if [ "${TASKDESK_INSTALL_HERE:-0}" != 1 ] && [ "$ROOT" != "$APP_DIR" ] && [ -x "$ROOT/scripts/update-mac.sh" ] \
+  && [ "$(cat "$HERE_FILE" 2>/dev/null)" != "$ROOT" ]; then
+  echo "Taskdesk runs its own copy in $APP_DIR (merged code only); this checkout stays yours to work in."
+  exec "$ROOT/scripts/update-mac.sh"
+fi
+cd "$ROOT"
+LABEL="dev.taskdesk.service"
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+APP="$HOME/Applications/Taskdesk.app"
+SKILL="$HOME/.claude/skills/ui-walkthrough"
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+ok() { printf '  \033[32m✓\033[0m %s\n' "$1"; }
+warn() { printf '  \033[33m!\033[0m %s\n' "$1"; }
+fail() { printf '  \033[31m✗\033[0m %s\n' "$1"; exit 1; }
+
+echo "Checking this Mac"
+[ "$(uname)" = Darwin ] || fail "Taskdesk runs on macOS only."
+command -v node >/dev/null || fail "Node.js is missing. Install Node 22.18 or newer (brew install node)."
+node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=18)?0:1)' \
+  || fail "Node $(node -v) is too old. Taskdesk runs .ts files directly and needs Node 22.18 or newer (brew upgrade node)."
+ok "Node $(node -v)"
+if ! command -v pnpm >/dev/null; then
+  if command -v corepack >/dev/null; then corepack enable pnpm >/dev/null 2>&1 || true; fi
+  command -v pnpm >/dev/null || fail "pnpm is missing. Install it: npm install -g pnpm"
+fi
+ok "pnpm $(pnpm -v)"
+if command -v claude >/dev/null; then ok "Claude Code $(claude --version 2>/dev/null | head -1)"; else warn "Claude Code is missing. Install it: curl -fsSL https://claude.ai/install.sh | bash, then run claude once and sign in."; fi
+if [ -d "/Applications/Google Chrome.app" ] || [ -d "$HOME/Applications/Google Chrome.app" ]; then ok "Google Chrome"; else warn "Google Chrome is missing. Agents use it to check their work."; fi
+if command -v ffmpeg >/dev/null; then ok "ffmpeg"; else warn "ffmpeg is missing (UI videos need it): brew install ffmpeg"; fi
+NODE="$(command -v node)"
+mkdir -p "$HOME/.taskdesk" "$HOME/Applications" "$HOME/Library/LaunchAgents"
+
+echo "Building"
+pnpm install --silent
+pnpm build >/dev/null
+ok "UI built (dist/)"
+# pnpm can skip Electron's download in a fresh clone (its build script, from the store's cache): fetch it then.
+[ -d node_modules/electron/dist/Electron.app ] || node node_modules/electron/install.js >/dev/null || fail "Electron did not download: node node_modules/electron/install.js"
+
+# A link of ours: it points into a Taskdesk checkout (this one, or the one Taskdesk ran from before it moved).
+ours() { local t; t="$(readlink "$1" 2>/dev/null)" || return 1; case "$t" in "$ROOT"/*) return 0 ;; */"$2") [ -x "${t%/"$2"}/scripts/install.sh" ] ;; *) return 1 ;; esac; }
+
+# 0. The ui-walkthrough skill: agents record a short video of every UI change. A skill you already have stays.
+if [ -e "$SKILL" ] && ! ours "$SKILL" skills/ui-walkthrough; then
+  ok "ui-walkthrough skill: your own copy in $SKILL stays"
+else
+  mkdir -p "$HOME/.claude/skills"
+  ln -sfn "$ROOT/skills/ui-walkthrough" "$SKILL"
+  (cd "$ROOT/skills/ui-walkthrough" && npm install --silent --no-audit --no-fund && npx --yes playwright install chromium >/dev/null 2>&1) \
+    && ok "ui-walkthrough skill linked and installed" || warn "ui-walkthrough: install failed; run npm install && npx playwright install chromium in skills/ui-walkthrough"
+fi
+
+# 1. Service: always on, restarts after a crash or a login.
+cat > "$PLIST" <<PL
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>ProgramArguments</key><array><string>$NODE</string><string>$ROOT/server/index.ts</string></array>
+  <key>WorkingDirectory</key><string>$ROOT</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ProcessType</key><string>Interactive</string>
+  <key>StandardOutPath</key><string>$HOME/.taskdesk/service.log</string>
+  <key>StandardErrorPath</key><string>$HOME/.taskdesk/service.log</string>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>$HOME/.local/bin:$(dirname "$NODE"):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>HOME</key><string>$HOME</string>
+    <key>SHELL</key><string>${SHELL:-/bin/zsh}</string>
+    <key>LANG</key><string>en_US.UTF-8</string>
+  </dict>
+</dict></plist>
+PL
+# The service runs server/ directly: a restart is needed only when that code, the dependencies or this job changed.
+# A UI-only update keeps it (and the tasks on this Mac) running; the open window reloads itself from dist/.
+SERVICE_STAMP="$(cat "$PLIST" package.json pnpm-lock.yaml; find server electron/server.cjs -type f ! -name '*.test.ts' | LC_ALL=C sort | xargs cat)"
+SERVICE_STAMP="$(printf '%s' "$SERVICE_STAMP" | shasum | cut -c1-40)"
+SERVICE_STAMP_FILE="$HOME/.taskdesk/service.build"
+if [ "${FORCE_SERVICE:-0}" != 1 ] && [ "$(cat "$SERVICE_STAMP_FILE" 2>/dev/null)" = "$SERVICE_STAMP" ] && launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
+  ok "Service: unchanged, keeps running"
+elif [ -n "${TASKDESK_RESTART_MARK:-}" ]; then
+  # Run through the Mac channel (run_on_mac, a card's "Run on Mac"): the service carries that channel, so restarting
+  # it now would cut it before this command's result reaches the server. The Mac agent restarts it right after.
+  mkdir -p "$(dirname "$TASKDESK_RESTART_MARK")"
+  printf '%s\n' "$ROOT/scripts/restart-service.sh" > "$TASKDESK_RESTART_MARK"
+  ok "Service: restarts as soon as the server has this command's result"
+elif [ "${XPC_SERVICE_NAME:-}" = "$LABEL" ]; then
+  # Inside the service (Taskdesk's terminal or an agent on this Mac): a bootout ends every process of the service's
+  # job, this script too. So the restart waits for the end of this script (below), and runs in a job of its own.
+  RESTART_AT_END=1
+  ok "Service: restarts when this script is done"
+else
+  "$ROOT/scripts/restart-service.sh"
+fi
+printf '%s\n' "$SERVICE_STAMP" > "$SERVICE_STAMP_FILE"
+
+# 1a. Mac guard helper: the dialog that approves a request of the server here, with Touch ID (native/macguard.swift,
+# started by the service: server/macguardmac.ts). Built again only when its source changed. Without swiftc the
+# approval stays on the iPhone.
+GUARD_BIN="$HOME/.taskdesk/bin/taskdesk-guard"
+GUARD_STAMP="$(shasum native/macguard.swift | cut -c1-40)"
+if [ "$(cat "$GUARD_BIN.build" 2>/dev/null)" != "$GUARD_STAMP" ] || [ ! -x "$GUARD_BIN" ]; then
+  mkdir -p "$(dirname "$GUARD_BIN")"
+  if swiftc -O native/macguard.swift -o "$GUARD_BIN.new" 2>/dev/null; then
+    mv "$GUARD_BIN.new" "$GUARD_BIN"
+    printf '%s\n' "$GUARD_STAMP" > "$GUARD_BIN.build"
+    ok "Mac guard: Touch ID on this Mac"
+  else
+    warn "Mac guard: swiftc missing (xcode-select --install); approvals stay on the iPhone"
+  fi
+fi
+
+# 1a'. Website logins helper: this Mac's Secure Enclave key for on-request logins, approved here with Touch ID
+# (native/loginskey.swift, started by the service: server/loginsmac.ts; docs/logins.md "On the Mac"). The key itself
+# lives in ~/.taskdesk/logins-key.json and survives a rebuild (the Secure Enclave, not the binary, holds it).
+LOGINS_BIN="$HOME/.taskdesk/bin/taskdesk-logins"
+LOGINS_STAMP="$(shasum native/loginskey.swift | cut -c1-40)"
+if [ "$(cat "$LOGINS_BIN.build" 2>/dev/null)" != "$LOGINS_STAMP" ] || [ ! -x "$LOGINS_BIN" ]; then
+  mkdir -p "$(dirname "$LOGINS_BIN")"
+  if swiftc -O native/loginskey.swift -o "$LOGINS_BIN.new" 2>/dev/null; then
+    mv "$LOGINS_BIN.new" "$LOGINS_BIN"
+    printf '%s\n' "$LOGINS_STAMP" > "$LOGINS_BIN.build"
+    ok "Website logins: Touch ID on this Mac"
+  else
+    warn "Website logins: swiftc missing (xcode-select --install); logins on request stay on the iPhone"
+  fi
+fi
+
+# 1b. Updates: every 5 minutes the job dev.taskdesk.update brings the copy to the newest trunk (scripts/update-mac.sh
+# --auto): a merge is live within minutes, the open app shows "New version ready"; an update that restarts the service
+# waits up to 10 min for a moment without a running agent session. Only for the copy: a checkout installed with
+# TASKDESK_INSTALL_HERE=1 is yours to update. TASKDESK_AUTO_UPDATE=0 turns the job off.
+UPLABEL="dev.taskdesk.update"
+UPPLIST="$HOME/Library/LaunchAgents/$UPLABEL.plist"
+if [ "$ROOT" = "$APP_DIR" ] && [ "${TASKDESK_AUTO_UPDATE:-1}" != 0 ]; then
+  UPNEW="$(cat <<PL
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$UPLABEL</string>
+  <key>ProgramArguments</key><array><string>/bin/bash</string><string>$ROOT/scripts/update-mac.sh</string><string>--auto</string></array>
+  <key>StartInterval</key><integer>300</integer>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>$HOME/.taskdesk/update.log</string>
+  <key>StandardErrorPath</key><string>$HOME/.taskdesk/update.log</string>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>$HOME/.local/bin:$(dirname "$NODE"):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>HOME</key><string>$HOME</string>
+    <key>LANG</key><string>en_US.UTF-8</string>
+  </dict>
+</dict></plist>
+PL
+)"
+  if [ "$(cat "$UPPLIST" 2>/dev/null)" != "$UPNEW" ]; then
+    printf '%s\n' "$UPNEW" > "$UPPLIST"
+    # Inside the job itself a bootout would end this run: the new plist then loads at the next login.
+    if [ "${XPC_SERVICE_NAME:-}" != "$UPLABEL" ]; then
+      launchctl bootout "gui/$(id -u)/$UPLABEL" 2>/dev/null || true
+      launchctl bootstrap "gui/$(id -u)" "$UPPLIST" 2>/dev/null || true
+    fi
+  fi
+  launchctl print "gui/$(id -u)/$UPLABEL" >/dev/null 2>&1 || launchctl bootstrap "gui/$(id -u)" "$UPPLIST" 2>/dev/null || true
+  ok "Updates: every 5 minutes from origin's trunk (log ~/.taskdesk/update.log)"
+elif [ -f "$UPPLIST" ]; then
+  launchctl bootout "gui/$(id -u)/$UPLABEL" 2>/dev/null || true
+  rm -f "$UPPLIST"
+  ok "Updates: job off (this checkout is yours to update; scripts/update-mac.sh goes back to the copy)"
+fi
+
+# Dictation: whisper.cpp with the large-v3-turbo model and the Silero voice detector, all on this Mac.
+command -v whisper-server >/dev/null || brew install whisper-cpp >/dev/null || echo "Dictation: install whisper-cpp with brew"
+M="$HOME/.taskdesk/models"; mkdir -p "$M"
+HF="https://huggingface.co/ggerganov/whisper.cpp/resolve/main"
+W="ggml-large-v3-turbo-q5_0.bin"
+[ -f "$M/$W" ] || { curl -fL -o "$M/$W.part" "$HF/$W" && mv "$M/$W.part" "$M/$W"; } || echo "Dictation: model download failed; run install.sh again"
+[ -f "$M/ggml-silero-v5.1.2.bin" ] || { curl -fL -o "$M/silero.part" "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin" && mv "$M/silero.part" "$M/ggml-silero-v5.1.2.bin"; } || echo "Dictation: voice detector download failed; run install.sh again"
+# AI clean-up of dictated text (filler words, self-corrections): llama.cpp with Qwen3-4B, also on this Mac (2.5 GB).
+command -v llama-server >/dev/null || brew install llama.cpp >/dev/null || echo "Dictation: install llama.cpp with brew (AI clean-up off)"
+Q="Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+[ -f "$M/$Q" ] || { curl -fL -C - -o "$M/$Q.part" "https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen_$Q" && mv "$M/$Q.part" "$M/$Q"; } || echo "Dictation: clean-up model download failed; run install.sh again"
+
+# 2. App: Electron with our main file, renamed to Taskdesk. Most updates change only the UI or the server (the open
+# window reloads itself), so the app is rebuilt only when its own files changed. Then it is built off to the side,
+# swapped in while closed for a moment, registered again (else the Dock can show the plain Electron icon) and opened
+# again when it was open.
+# An optional server address is remembered across app updates. Without it the app opens the local service.
+if [ -n "${TASKDESK_URL:-}" ]; then
+  SERVER_FILE="$HOME/Library/Application Support/Taskdesk/server.json" node -e 'require("./electron/server.cjs").write(process.env.SERVER_FILE, process.env.TASKDESK_URL)'
+  ok "App server: $TASKDESK_URL"
+fi
+# Sign with a stable identity when there is one: macOS then keeps the Input Monitoring and Accessibility
+# permissions (fn key, paste) over updates. An ad-hoc signature changes with each build, so they are lost.
+SIGN_ID=$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development|Developer ID Application/ {print $2; exit}' || true)
+# Every file of electron/ except tests: a new module is in the app without a change here (a fixed list once left
+# connect.cjs out, and the app stopped at start with "Cannot find module './connect.cjs'").
+APP_FILES=()
+for f in electron/*.cjs electron/*.html; do
+  case "$f" in *.test.cjs) ;; *) APP_FILES+=("$f") ;; esac
+done
+# What the app is made of; the recipe number goes up when this section builds the app differently.
+APP_STAMP="recipe 2 | ${SIGN_ID:-adhoc} | $(cat "${APP_FILES[@]}" native/fnkey.swift assets/Taskdesk.icns node_modules/electron/package.json | shasum | cut -c1-40)"
+STAMP_FILE="$APP/Contents/Resources/app/.build"
+if [ -d "$APP" ] && [ "${FORCE_APP:-0}" != 1 ] && [ "$(cat "$STAMP_FILE" 2>/dev/null)" = "$APP_STAMP" ]; then
+  ok "App: unchanged, stays open ($APP)"
+else
+  STAGE_DIR="$HOME/.taskdesk/app-build"
+  STAGE="$STAGE_DIR/Taskdesk.app"
+  rm -rf "$STAGE_DIR"
+  mkdir -p "$STAGE_DIR"
+  cp -R node_modules/electron/dist/Electron.app "$STAGE"
+  mkdir -p "$STAGE/Contents/Resources/app"
+  cp "${APP_FILES[@]}" "$STAGE/Contents/Resources/app/"
+  # fn key helper for dictation (needs the Xcode command line tools).
+  swiftc -O native/fnkey.swift -o "$STAGE/Contents/Resources/app/taskdesk-fn" 2>/dev/null || echo "Dictation: swiftc missing, fn key off"
+  printf '{"name":"taskdesk","productName":"Taskdesk","version":"0.1.0","main":"main.cjs"}\n' > "$STAGE/Contents/Resources/app/package.json"
+  printf '%s\n' "$APP_STAMP" > "$STAGE/Contents/Resources/app/.build"
+  cp assets/Taskdesk.icns "$STAGE/Contents/Resources/electron.icns"
+  P="$STAGE/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleName Taskdesk" -c "Set :CFBundleDisplayName Taskdesk" -c "Set :CFBundleIdentifier dev.taskdesk.app" "$P"
+  [ -n "$SIGN_ID" ] && codesign --force --sign "$SIGN_ID" -i dev.taskdesk.fn "$STAGE/Contents/Resources/app/taskdesk-fn" 2>/dev/null || true
+  codesign --force --deep --sign "${SIGN_ID:--}" "$STAGE" 2>/dev/null || codesign --force --deep --sign - "$STAGE" 2>/dev/null || true
+
+  # Swap: the open app closes only now, for the moment of the move, and opens again right after.
+  WAS_OPEN=0
+  if pgrep -f "$APP/Contents/MacOS/" >/dev/null 2>&1; then
+    WAS_OPEN=1
+    osascript -e 'tell application id "dev.taskdesk.app" to quit' 2>/dev/null || true
+    for _ in $(seq 1 40); do pgrep -f "$APP/Contents/MacOS/" >/dev/null 2>&1 || break; sleep 0.25; done
+    pkill -f "$APP/Contents/MacOS/" 2>/dev/null || true
+  fi
+  rm -rf "$APP.old"
+  [ -d "$APP" ] && mv "$APP" "$APP.old"
+  mv "$STAGE" "$APP"
+  rm -rf "$APP.old" "$STAGE_DIR"
+  LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+  [ -x "$LSREG" ] && "$LSREG" -f "$APP" >/dev/null 2>&1 || true
+  touch "$APP"
+  if [ "$WAS_OPEN" = 1 ]; then
+    open "$APP" 2>/dev/null || true
+    ok "App: updated and opened again ($APP)"
+  else
+    ok "App: $APP"
+  fi
+fi
+
+# 3. The kit (former claude-kit): it updates with this checkout. Adopted Macs get setup again with their saved
+# choices; an old clone gets a hint. Links into the checkout Taskdesk ran from
+# before (it moved to its own copy) follow it here.
+KIT_LINK="$HOME/Source/claude-kit"
+if [ -L "$KIT_LINK" ] && [ "$(readlink "$KIT_LINK")" != "$ROOT/kit" ] && ours "$KIT_LINK" kit; then
+  ln -sfn "$ROOT/kit" "$KIT_LINK"
+  for n in claude-kit taskdesk; do ours "$HOME/.local/bin/$n" kit/bin/claude-kit && ln -sfn "$ROOT/kit/bin/claude-kit" "$HOME/.local/bin/$n"; done
+  ok "Kit: links now point to $ROOT/kit"
+fi
+if [ -L "$KIT_LINK" ] && [ "$(readlink "$KIT_LINK")" = "$ROOT/kit" ]; then
+  if CLAUDE_KIT_UPDATE=1 node "$ROOT/kit/bin/claude-kit" setup >"$HOME/.taskdesk/kit-setup.log" 2>&1; then ok "Kit: setup done (log ~/.taskdesk/kit-setup.log)"
+  else echo "Kit: setup failed, see ~/.taskdesk/kit-setup.log"; fi
+elif [ -d "$KIT_LINK/.git" ]; then
+  echo "Kit: this Mac still runs its own claude-kit clone. Move it into Taskdesk with: ./scripts/kit-adopt-mac.sh"
+fi
+if [ "${RESTART_AT_END:-0}" = 1 ]; then "$ROOT/scripts/restart-service.sh" --detached; fi
+echo
+echo "Done. Open Taskdesk:  open \"$APP\""
+echo "Log: ~/.taskdesk/service.log. The welcome tour starts on the first open."

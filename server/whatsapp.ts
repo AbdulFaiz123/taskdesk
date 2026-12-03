@@ -1,0 +1,783 @@
+// WhatsApp: a person talks to their Taskdesk agent from WhatsApp, like a personal assistant in a chat.
+// The person gives Taskdesk a number of its own (a second SIM, an eSIM, a WhatsApp Business number) and links it to
+// Taskdesk as a WhatsApp linked device (Baileys, the WhatsApp Web protocol; QR code or pairing code). Taskdesk then
+// reads that number's chats, but only messages from the numbers on the person's allowlist reach an agent; every other
+// sender, group, status or channel is ignored without an answer.
+//
+// One task is the chat: the first message starts a task (`channel: 'whatsapp'`, title "WhatsApp"), later messages go
+// to it as replies (voice notes are transcribed like the app's voice messages, photos and files are attached by path).
+// What the agent writes in that task goes back to WhatsApp: its text, its question cards (options as numbers; "2"
+// picks option 2), its done cards (next steps as numbers), errors. "/new" starts a fresh chat task, "/stop" stops the
+// agent. The task is a normal Taskdesk task: the same tools, connectors, browser and schedules (a scheduled run's
+// message reaches WhatsApp too).
+//
+// Data per person: <data>/whatsapp/<person>/config.json (allowlist, the chat task) and auth/ (the linked-device keys,
+// 0700). Only the person changes the allowlist, never an agent (the allowlist is the door to everything their agents
+// can do). Routes: routes/whatsapp.ts.
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import QRCode from 'qrcode';
+import type { Ctx } from './ctx.ts';
+import { DATA_DIR, getEvents, getTask, listTasks, onChange, type ChatEvent, type Task } from './store.ts';
+import { joinVoice, saveVoice, voiceResult } from './voice.ts';
+import { agentEntry, appendChat, backfill } from './chatlog.ts';
+import { mediaServable } from './routes/media.ts';
+import { getPerson } from './people.ts';
+
+type Baileys = typeof import('baileys');
+type Socket = ReturnType<Baileys['makeWASocket']>;
+type WAMessage = import('baileys').WAMessage;
+
+export type WaState = 'off' | 'linking' | 'connecting' | 'connected';
+export type WaConfig = {
+  /** Numbers (digits only, with country code) whose messages reach the agent. */
+  allow: string[];
+  /** The chat task (null: the next message starts one). */
+  taskId?: string | null;
+  /** The chat the agent's messages go to (the last allowed sender's jid). */
+  replyTo?: string | null;
+  /** The linked account whose profile picture Taskdesk already set to its icon. */
+  avatar?: string | null;
+  /** On the line's owner: other people of this server who write to the same number, by their number. Each of them
+   *  talks to their own agent (their own task, their own access), never to the owner's. */
+  guests?: Record<string, string>;
+  /** On the line's owner: one-time codes that let a person's number join (`invite`), until a time (ms). */
+  invites?: Record<string, { person: string; until: number }>;
+  /** On a guest: the person whose linked number carries their chat. */
+  line?: string | null;
+  /** The chat's own folder for the files the agent keeps for it (threads.md, reminders, lists), inside the person's
+   *  home: relative to it or "~/…" (default NOTES_DEFAULT). Set it in config.json; see docs/whatsapp.md. */
+  notes?: string | null;
+};
+/** Cheap state for lists and the setup checklist (GET /api/whatsapp): no QR code, the own number masked. */
+export type WaSummary = { available: boolean; linked: boolean; state: WaState; number: string | null; allowed: number };
+export type WaStatus = { available: boolean; state: WaState; number: string | null; allow: string[]; taskId: string | null; notes: string; line?: string | null; qr?: string; qrFile?: string; code?: string; error?: string };
+
+const ROOT = path.join(DATA_DIR, 'whatsapp');
+/** The chat's folder in the person's home when config.json names none (`notes`). */
+export const NOTES_DEFAULT = '.claude/wa';
+
+/** Whether this server runs the WhatsApp chat at all (TASKDESK_WHATSAPP=off, or a demo instance: no). */
+export const whatsappAvailable = () => process.env.TASKDESK_WHATSAPP !== 'off' && process.env.TASKDESK_DEMO !== '1';
+const keyOf = (person: string | null) => (person && /^[a-z0-9_-]+$/i.test(person) ? person : 'local');
+const dirOf = (person: string | null) => path.join(ROOT, keyOf(person));
+const authDir = (person: string | null) => path.join(dirOf(person), 'auth');
+const configFile = (person: string | null) => path.join(dirOf(person), 'config.json');
+
+// ---------- pure helpers (tested in whatsapp.test.ts) ----------
+
+/** A phone number as WhatsApp keys it: digits with the country code ("+1 555 …" and "001555…" → "1555…"). */
+export function normalizeNumber(raw: unknown): string | null {
+  let d = String(raw ?? '').replace(/[^\d+]/g, '');
+  if (d.startsWith('+')) d = d.slice(1);
+  else if (d.startsWith('00')) d = d.slice(2);
+  d = d.replace(/\D/g, '');
+  return /^[1-9]\d{6,14}$/.test(d) ? d : null;
+}
+
+/** The phone number of a personal jid ("1555…@s.whatsapp.net", also with a device ":3"), else null (a group, a LID). */
+export function numberOfJid(jid: string | null | undefined): string | null {
+  const m = /^(\d+)(?::\d+)?@s\.whatsapp\.net$/.exec(jid ?? '');
+  return m ? m[1] : null;
+}
+
+/** Whether a message is a 1:1 chat message from someone else (not a group, status, channel, broadcast or our own). */
+export function isDirect(key: { remoteJid?: string | null; fromMe?: boolean | null }): boolean {
+  const j = key.remoteJid ?? '';
+  return !key.fromMe && (j.endsWith('@s.whatsapp.net') || j.endsWith('@lid'));
+}
+
+/** The sender's number of a 1:1 message: the jid itself or its phone-number twin (WhatsApp may key chats by LID). */
+export function senderNumber(key: { remoteJid?: string | null; remoteJidAlt?: string | null; senderPn?: string | null }, lidToPn?: (lid: string) => string | null): string | null {
+  for (const j of [key.remoteJid, key.remoteJidAlt, key.senderPn]) {
+    const n = numberOfJid(j);
+    if (n) return n;
+  }
+  const lid = [key.remoteJid, key.remoteJidAlt].find((j) => j?.endsWith('@lid'));
+  return lid && lidToPn ? numberOfJid(lidToPn(lid)) : null;
+}
+
+/** Markdown as WhatsApp shows it: **bold** → *bold*, headings bold, [label](url) → label (url), no html. */
+export function toWhatsApp(md: string): string {
+  return md
+    .replace(/\r/g, '')
+    .replace(/^#{1,6}\s+(.+)$/gm, '*$1*')
+    .replace(/\*\*(.+?)\*\*/g, '*$1*')
+    .replace(/__(.+?)__/g, '*$1*')
+    .replace(/~~(.+?)~~/g, '~$1~')
+    .replace(/!\[[^\]]*\]\(([^)]+)\)/g, '$1')
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, url: string) => (label === url ? url : `${label} (${url})`))
+    .replace(/<\/?[a-z][^>]*>/gi, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** Long text in WhatsApp-sized parts, cut at paragraph or line ends. */
+export function chunks(text: string, max = 3500): string[] {
+  const out: string[] = [];
+  let rest = text;
+  while (rest.length > max) {
+    let cut = rest.lastIndexOf('\n\n', max);
+    if (cut < max / 2) cut = rest.lastIndexOf('\n', max);
+    if (cut < max / 2) cut = rest.lastIndexOf(' ', max);
+    if (cut < max / 2) cut = max;
+    out.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest.trim()) out.push(rest.trim());
+  return out;
+}
+
+type AskEv = Extract<ChatEvent, { kind: 'ask' }>;
+type DoneEv = Extract<ChatEvent, { kind: 'done' }>;
+
+/** Numbers the person typed as a pick: "2", "1, 3", "1 und 3" → [1, 3] (1-based), within 1..n; else null. */
+export function picks(text: string, n: number): number[] | null {
+  const t = text.trim();
+  if (!/^\d{1,2}(\s*(,|\+|&|and|und|\s)\s*\d{1,2})*\.?$/i.test(t)) return null;
+  const nums = [...new Set((t.match(/\d+/g) ?? []).map(Number))];
+  return nums.length && nums.every((x) => x >= 1 && x <= n) ? nums : null;
+}
+
+/** A question card as one WhatsApp message. */
+export function formatAsk(ev: AskEv): string {
+  const lines = [`❓ *${toWhatsApp(ev.question)}*`];
+  if (ev.context) lines.push('', toWhatsApp(ev.context));
+  const opts = ev.options.filter((o) => o.kind !== 'remind');
+  if (opts.length) {
+    lines.push('');
+    opts.forEach((o, i) => lines.push(`${i + 1}. ${o.label}${o.description ? ` – ${o.description}` : ''}`));
+    lines.push('', ev.input ? '_Answer with a number or in your own words._' : ev.multi ? '_Answer with one or more numbers (e.g. 1, 3), or write._' : '_Answer with a number, or write._');
+  }
+  for (const c of ev.commands ?? []) lines.push('', `▶ ${c.label}:`, '```' + c.command + '```');
+  if (ev.commands?.length) lines.push('_Commands run from the Taskdesk app._');
+  if (ev.approval) lines.push('', `🔑 ${ev.approval.label ?? 'A passkey approval'} waits in the Taskdesk app.`);
+  if (ev.browser) lines.push('', `🔐 A sign-in waits in the Taskdesk live view: ${ev.browser}`);
+  for (const l of ev.links ?? []) lines.push(`🔗 ${l.label}: ${l.url}`);
+  return lines.join('\n');
+}
+
+/** A done card as one WhatsApp message. */
+export function formatDone(ev: DoneEv): string {
+  const lines = [`✅ ${toWhatsApp(ev.summary)}`];
+  const steps = (ev.nextSteps ?? []).filter((s) => s.kind !== 'remind');
+  if (steps.length) {
+    lines.push('', '*Next:*');
+    steps.forEach((s, i) => lines.push(`${i + 1}. ${s.label}${s.description ? ` – ${s.description}` : ''}`));
+    lines.push('', '_Reply with a number (or several) to go on._');
+  }
+  for (const l of ev.links ?? []) lines.push(`🔗 ${l.label}: ${l.url}`);
+  return lines.join('\n');
+}
+
+/** What an event of the chat task sends to WhatsApp (null: nothing). */
+export function outgoing(ev: ChatEvent): { text: string; media: string[] } | null {
+  if (ev.hidden) return null;
+  if (ev.kind === 'assistant') return ev.text.trim() ? { text: toWhatsApp(ev.text), media: [] } : null;
+  if (ev.kind === 'ask') return ev.deciding || ev.proposal ? null : { text: formatAsk(ev), media: ev.media ?? [] };
+  if (ev.kind === 'done') return { text: formatDone(ev), media: ev.media ?? [] };
+  if (ev.kind === 'error') return { text: `⚠️ ${ev.text}`, media: [] };
+  return null;
+}
+
+/** The open question card of the task (not answered, closed or still being decided), if any. */
+export function openAsk(events: ChatEvent[]): AskEv | undefined {
+  const ev = [...events].reverse().find((e): e is AskEv => e.kind === 'ask' && !e.hidden);
+  return ev && !ev.answered && !ev.closed && !ev.deciding && !ev.proposal ? ev : undefined;
+}
+
+/** The newest done card while its next steps are still open, if any. */
+export function openDone(events: ChatEvent[]): DoneEv | undefined {
+  const last = [...events].reverse().find((e) => (e.kind === 'done' || e.kind === 'user' || e.kind === 'ask') && !e.hidden);
+  return last?.kind === 'done' && last.chosen === undefined && last.nextSteps?.some((s) => s.kind !== 'remind') ? last : undefined;
+}
+
+/** How a message from WhatsApp goes into the chat task: an API call (path below /api/tasks/<id>/) and its body. */
+export function routeReply(events: ChatEvent[], text: string, voice?: string): { action: 'reply' | 'next'; body: Record<string, unknown> } {
+  const ask = openAsk(events);
+  if (ask) {
+    const opts = ask.options.filter((o) => o.kind !== 'remind');
+    const nums = !voice ? picks(text, opts.length) : null;
+    if (nums && (ask.multi || nums.length === 1)) {
+      const chosen = nums.map((i) => opts[i - 1].reply ?? opts[i - 1].label);
+      return { action: 'reply', body: { text: chosen.join('\n'), askId: ask.id } };
+    }
+    return { action: 'reply', body: { text, askId: ask.id, ...(voice ? { voice } : {}) } };
+  }
+  const done = openDone(events);
+  if (done && !voice) {
+    const steps = (done.nextSteps ?? []).map((s, i) => ({ s, i })).filter((x) => x.s.kind !== 'remind');
+    const nums = picks(text, steps.length);
+    if (nums) return { action: 'next', body: { indices: nums.map((n) => steps[n - 1].i) } };
+  }
+  return { action: 'reply', body: { text, ...(voice ? { voice } : {}) } };
+}
+
+/** A number shown without giving it away: country code start and the last 3 digits ("+15 ••• 100"). */
+export function maskNumber(n: string | null | undefined): string | null {
+  const d = normalizeNumber(n);
+  return d ? `+${d.slice(0, 2)} ••• ${d.slice(-3)}` : null;
+}
+
+/** The chat's folder (`notes` in config.json) as an absolute path inside `home`. Anything that leaves the home ("..",
+ *  another absolute path) falls back to the default: the service reads threads.md from there into the agent's context. */
+export function notesDir(notes: string | null | undefined, home: string): string {
+  const fallback = path.join(home, NOTES_DEFAULT);
+  if (!notes || typeof notes !== 'string') return fallback;
+  const rel = notes.startsWith('~/') ? notes.slice(2) : notes === '~' ? '' : notes;
+  const abs = path.resolve(home, rel);
+  return abs === home || abs.startsWith(home.endsWith('/') ? home : `${home}/`) ? abs : fallback;
+}
+
+/** The chat's folder of a person, for the session start (runner.ts). */
+export const chatNotesDir = (person: string | null, home: string) => notesDir(readConfig(person).notes, home);
+/** The same folder as the agent's prompt names it: "~/…" (its home on any place). */
+export const chatNotesShown = (person: string | null, home: string) => `~/${path.relative(home, chatNotesDir(person, home)) || '.'}`.replace(/\/\.$/, '');
+
+// ---------- config ----------
+
+export function readConfig(person: string | null): WaConfig {
+  try {
+    const c = JSON.parse(fs.readFileSync(configFile(person), 'utf8')) as WaConfig;
+    return { allow: Array.isArray(c.allow) ? c.allow.map(normalizeNumber).filter((x): x is string => !!x) : [], taskId: c.taskId ?? null, replyTo: c.replyTo ?? null, avatar: c.avatar ?? null, guests: c.guests ?? {}, invites: c.invites ?? {}, line: c.line ?? null, notes: typeof c.notes === 'string' ? c.notes : null };
+  } catch {
+    return { allow: [] };
+  }
+}
+
+function writeConfig(person: string | null, patch: Partial<WaConfig>) {
+  const next = { ...readConfig(person), ...patch };
+  fs.mkdirSync(dirOf(person), { recursive: true, mode: 0o700 });
+  const tmp = `${configFile(person)}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, configFile(person));
+  return next;
+}
+
+/** The person sets who may write to their agent. Only the person (never an agent): see the head of this file. */
+export function setAllow(ctx: Ctx, numbers: unknown): WaConfig {
+  if (ctx.actor.kind === 'agent') throw new Error('Only the person changes who may write to the WhatsApp agent.');
+  const list = (Array.isArray(numbers) ? numbers : [numbers]).map(normalizeNumber);
+  if (list.some((x) => !x)) throw new Error('Write each number with its country code, e.g. +1 555 0100.');
+  return writeConfig(ctx.person, { allow: [...new Set(list as string[])] });
+}
+
+/** A one-time code (24 h) that lets another person of this server join the owner's WhatsApp number: they send it from
+ *  their own WhatsApp, and from then on their messages go to their own agent. Only the line's owner, never an agent. */
+export function invite(ctx: Ctx, guest: unknown, valid = 24 * 3600_000): { code: string; until: number } {
+  if (ctx.actor.kind === 'agent') throw new Error('Only the person invites someone to the WhatsApp agent.');
+  if (typeof guest !== 'string' || !/^[a-z0-9_-]+$/i.test(guest) || guest === ctx.person) throw new Error('Name the person to invite.');
+  const code = `TD-${randomBytes(4).toString('hex').toUpperCase()}`;
+  const until = Date.now() + valid;
+  const cfg = readConfig(ctx.person);
+  const live = Object.fromEntries(Object.entries(cfg.invites ?? {}).filter(([, v]) => v.until > Date.now()));
+  writeConfig(ctx.person, { invites: { ...live, [code]: { person: guest, until } } });
+  return { code, until };
+}
+
+/** Who a message on the owner's line is for: the owner, a guest (their own agent), a guest joining with a code, or nobody. */
+export function whoWrites(cfg: WaConfig, owner: string | null, from: string, text: string, now = Date.now()): { person: string | null; joined?: boolean } | null {
+  if (cfg.allow.includes(from)) return { person: owner };
+  const guest = cfg.guests?.[from];
+  if (guest) return { person: guest };
+  const code = /\bTD-[0-9A-F]{8}\b/i.exec(text)?.[0]?.toUpperCase();
+  const inv = code ? cfg.invites?.[code] : undefined;
+  return inv && inv.until > now ? { person: inv.person, joined: true } : null;
+}
+
+// ---------- the connection ----------
+
+type Conn = { sock: Socket | null; state: WaState; qr?: string; code?: string; error?: string; retry?: NodeJS.Timeout; tries: number; stopped?: boolean };
+const conns = new Map<string, Conn>();
+const sent = new Map<string, unknown>(); // message id → content, for WhatsApp's retry requests
+/** Per person: their recent messages by a short number ("[#12]" in the task), for `react` and quoted replies. */
+const inbox = new Map<string, { n: number; msgs: Map<number, WAMessage> }>();
+function file(person: string | null, m: WAMessage): number {
+  const box = inbox.get(keyOf(person)) ?? { n: 0, msgs: new Map() };
+  inbox.set(keyOf(person), box);
+  box.msgs.set(++box.n, m);
+  if (box.msgs.size > 200) box.msgs.delete(box.msgs.keys().next().value!);
+  return box.n;
+}
+const inboxMsg = (person: string | null, n?: number) => {
+  const box = inbox.get(keyOf(person));
+  return box?.msgs.get(n ?? box.n);
+};
+/** An agent's text that starts with "[re #12]": the number of the message it answers, and the text without it. */
+export function replyRef(text: string): { ref: number | null; text: string } {
+  const m = /^\s*\[re #(\d+)\]\s*/i.exec(text);
+  return m ? { ref: Number(m[1]), text: text.slice(m[0].length) } : { ref: null, text };
+}
+let lib: Baileys | null = null;
+const load = async () => (lib ??= await import('baileys'));
+
+const quiet = {
+  level: 'silent',
+  child() {
+    return quiet;
+  },
+  trace() {},
+  debug() {},
+  info() {},
+  warn() {},
+  error(obj: unknown, msg?: string) {
+    if (process.env.TASKDESK_WA_DEBUG) console.error('[whatsapp]', msg ?? '', obj);
+  },
+};
+
+const linked = (person: string | null) => fs.existsSync(path.join(authDir(person), 'creds.json'));
+
+/** The number Taskdesk is linked as (from the saved keys). */
+function ownNumber(person: string | null, sock?: Socket | null): string | null {
+  const id = sock?.user?.id;
+  if (id) return numberOfJid(id.replace(/:\d+@/, '@'));
+  try {
+    const creds = JSON.parse(fs.readFileSync(path.join(authDir(person), 'creds.json'), 'utf8')) as { me?: { id?: string } };
+    return creds.me?.id ? numberOfJid(creds.me.id.replace(/:\d+@/, '@')) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the person's WhatsApp link is up (their chat's messages reach them there). */
+export const whatsappLive = (person: string | null) => conns.get(keyOf(readConfig(person).line ?? person))?.state === 'connected';
+
+export async function status(person: string | null): Promise<WaStatus> {
+  const c = conns.get(keyOf(person));
+  const cfg = readConfig(person);
+  const notes = cfg.notes ? (cfg.notes.startsWith('~') || cfg.notes.startsWith('/') ? cfg.notes : `~/${cfg.notes}`) : `~/${NOTES_DEFAULT}`;
+  const out: WaStatus = { available: whatsappAvailable(), state: c?.state ?? 'off', number: ownNumber(person, c?.sock), allow: cfg.allow, taskId: cfg.taskId ?? null, notes, ...(cfg.line ? { line: cfg.line } : {}) };
+  if (c?.error) out.error = c.error;
+  if (c?.state === 'linking' && c.qr) {
+    out.qr = await QRCode.toDataURL(c.qr, { margin: 2, width: 360 });
+    // A file too, so an agent can show it on a card (media under <data>/uploads is servable).
+    const dir = path.join(DATA_DIR, 'uploads', 'whatsapp');
+    fs.mkdirSync(dir, { recursive: true });
+    out.qrFile = path.join(dir, `link-${keyOf(person)}.png`);
+    await QRCode.toFile(out.qrFile, c.qr, { margin: 2, width: 480 });
+  }
+  if (c?.state === 'linking' && c.code) out.code = c.code;
+  return out;
+}
+
+/** The cheap state (GET /api/whatsapp): no QR code, nothing written, the own number masked. A guest on someone's
+ *  line counts as linked while that line is. */
+export function summary(person: string | null): WaSummary {
+  if (!whatsappAvailable()) return { available: false, linked: false, state: 'off', number: null, allowed: 0 };
+  const cfg = readConfig(person);
+  const line = cfg.line ?? person;
+  const c = conns.get(keyOf(line));
+  return { available: true, linked: linked(line), state: c?.state ?? 'off', number: maskNumber(ownNumber(line, c?.sock)), allowed: cfg.allow.length };
+}
+
+/** Starts the link (shows a QR code; with `phone` also an 8-character pairing code for that number). */
+export async function link(person: string | null, phone?: unknown): Promise<WaStatus> {
+  if (!whatsappAvailable()) throw new Error('WhatsApp is off on this server (TASKDESK_WHATSAPP=off).');
+  const key = keyOf(person);
+  const old = conns.get(key);
+  if (old?.state === 'connected') return status(person);
+  const pair = phone === undefined || phone === '' ? null : normalizeNumber(phone);
+  if (phone !== undefined && phone !== '' && !pair) throw new Error('Write the agent number with its country code, e.g. +1 555 0100.');
+  if (old?.sock && old.state === 'linking' && !pair) return status(person);
+  // A device that is linked and only reconnects keeps its keys.
+  if (old?.state === 'connecting' && old.tries < 3) return status(person);
+  // Otherwise this is a new link: keys left from a link that was never finished (a code that ran out) would make
+  // WhatsApp refuse the connection, so the link starts clean.
+  if (old) {
+    old.stopped = true;
+    clearTimeout(old.retry);
+    old.sock?.end(undefined);
+    conns.delete(keyOf(person));
+  }
+  fs.rmSync(authDir(person), { recursive: true, force: true });
+  await connect(person, { pair });
+  // Wait a moment for the QR code (or the pairing code) to arrive.
+  for (let i = 0; i < 40; i++) {
+    const c = conns.get(key);
+    if (!c || c.state === 'connected' || c.error || (pair ? c.code : c.qr)) break;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return status(person);
+}
+
+/** Logs the linked device out and forgets its keys. */
+export async function unlink(person: string | null): Promise<WaStatus> {
+  const key = keyOf(person);
+  const c = conns.get(key);
+  if (c) {
+    c.stopped = true;
+    clearTimeout(c.retry);
+    await c.sock?.logout().catch(() => {});
+    c.sock?.end(undefined);
+  }
+  conns.delete(key);
+  fs.rmSync(authDir(person), { recursive: true, force: true });
+  return status(person);
+}
+
+/** Forgets the chat task: the next message starts a fresh one. */
+export function newChat(person: string | null) {
+  writeConfig(person, { taskId: null });
+}
+
+async function connect(person: string | null, opts: { pair?: string | null } = {}) {
+  const key = keyOf(person);
+  const B = await load();
+  const prev = conns.get(key);
+  if (prev) {
+    prev.stopped = true;
+    clearTimeout(prev.retry);
+    prev.sock?.end(undefined);
+  }
+  const conn: Conn = { sock: null, state: linked(person) ? 'connecting' : 'linking', tries: prev?.tries ?? 0 };
+  conns.set(key, conn);
+  fs.mkdirSync(authDir(person), { recursive: true, mode: 0o700 });
+  const { state, saveCreds } = await B.useMultiFileAuthState(authDir(person));
+  let version: [number, number, number] | undefined;
+  try {
+    version = (await B.fetchLatestWaWebVersion({})).version as [number, number, number];
+  } catch {
+    // the library's own version
+  }
+  const sock = B.makeWASocket({
+    auth: { creds: state.creds, keys: B.makeCacheableSignalKeyStore(state.keys, quiet as never) },
+    logger: quiet as never,
+    browser: B.Browsers.ubuntu('Taskdesk'),
+    markOnlineOnConnect: false,
+    // A link waits up to 5 min for the scan or the pairing code (the default QR rounds end after about a minute).
+    qrTimeout: 300_000,
+    syncFullHistory: false,
+    ...(version ? { version } : {}),
+    getMessage: async (k) => sent.get(k.id ?? '') as never,
+  });
+  conn.sock = sock;
+  sock.ev.on('creds.update', saveCreds);
+  let asked = false;
+  sock.ev.on('connection.update', (u) => {
+    if (conn.stopped) return;
+    if (u.qr) {
+      conn.qr = u.qr;
+      conn.state = 'linking';
+      if (opts.pair && !asked) {
+        asked = true;
+        sock.requestPairingCode(opts.pair).then(
+          (code) => (conn.code = code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code),
+          (e) => (conn.error = `No pairing code: ${(e as Error).message}`),
+        );
+      }
+    }
+    if (u.connection === 'open') {
+      conn.state = 'connected';
+      conn.qr = undefined;
+      conn.code = undefined;
+      conn.error = undefined;
+      conn.tries = 0;
+      console.log(`[whatsapp] ${key}: connected as ${ownNumber(person, sock) ?? '?'}`);
+      void setAvatar(person, sock);
+    }
+    if (u.connection === 'close') {
+      const code = (u.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
+      if (code === B.DisconnectReason.loggedOut) {
+        console.log(`[whatsapp] ${key}: logged out on the phone; forgetting the link`);
+        conn.state = 'off';
+        conn.stopped = true;
+        fs.rmSync(authDir(person), { recursive: true, force: true });
+        return;
+      }
+      // Linking ended without a scan (the QR codes ran out): stop until the person starts it again.
+      if (!linked(person) && conn.state === 'linking' && code !== B.DisconnectReason.restartRequired) {
+        conn.state = 'off';
+        conn.error = 'The QR code ran out. Start the link again.';
+        return;
+      }
+      conn.state = 'connecting';
+      conn.tries++;
+      const wait = code === B.DisconnectReason.restartRequired ? 500 : Math.min(60_000, 2000 * 2 ** Math.min(conn.tries, 5));
+      conn.retry = setTimeout(() => void connect(person).catch((e) => console.error(`[whatsapp] ${key}: ${(e as Error).message}`)), wait);
+      conn.retry.unref();
+    }
+  });
+  sock.ev.on('messages.upsert', ({ messages, type }) => {
+    if (type !== 'notify') return;
+    for (const m of messages) void incoming(person, sock, m).catch((e) => console.error(`[whatsapp] ${key}: ${(e as Error).message}`));
+  });
+}
+
+/** The Taskdesk icon as the agent number's profile picture, once per link (`avatar` in the config). */
+const ICON = path.join(path.dirname(new URL(import.meta.url).pathname), '../ios/Taskdesk/Assets.xcassets/AppIcon.appiconset/icon.png');
+async function setAvatar(person: string | null, sock: Socket) {
+  const me = sock.user?.id;
+  if (!me || readConfig(person).avatar === me || !fs.existsSync(ICON)) return;
+  try {
+    await sock.updateProfilePicture(me.replace(/:\d+@/, '@'), fs.readFileSync(ICON));
+    writeConfig(person, { avatar: me });
+  } catch (e) {
+    console.error(`[whatsapp] ${keyOf(person)}: profile picture: ${(e as Error).message}`);
+  }
+}
+
+// ---------- incoming ----------
+
+/** The message inside WhatsApp's wrappers (disappearing, view once, a document with caption, an edit). */
+function inner(m: WAMessage['message']): NonNullable<WAMessage['message']> | null {
+  let x = m ?? null;
+  for (let i = 0; i < 5 && x; i++) {
+    const next = x.ephemeralMessage?.message ?? x.viewOnceMessage?.message ?? x.viewOnceMessageV2?.message ?? x.documentWithCaptionMessage?.message ?? x.editedMessage?.message;
+    if (!next) break;
+    x = next;
+  }
+  return x;
+}
+
+function wavOf(audio: Buffer): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-ar', '16000', '-ac', '1', '-f', 'wav', 'pipe:1']);
+    const out: Buffer[] = [];
+    let err = '';
+    p.stdout.on('data', (d: Buffer) => out.push(d));
+    p.stderr.on('data', (d: Buffer) => (err += d));
+    p.on('error', reject);
+    p.on('close', (code) => (code === 0 ? resolve(Buffer.concat(out)) : reject(new Error(err.trim() || `ffmpeg ${code}`))));
+    p.stdin.end(audio);
+  });
+}
+
+function saveFile(buf: Buffer, name: string): string {
+  const safe = path.basename(name).replace(/[^\w.\- ]+/g, '_').slice(-120) || 'file';
+  const dir = path.join(DATA_DIR, 'uploads', new Date().toISOString().slice(0, 10));
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${Date.now().toString(36)}-wa-${safe}`);
+  fs.writeFileSync(file, buf);
+  return file;
+}
+
+const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'application/pdf': 'pdf' };
+
+async function incoming(person: string | null, sock: Socket, m: WAMessage) {
+  const B = await load();
+  const k = m.key as WAMessage['key'] & { remoteJidAlt?: string; senderPn?: string };
+  if (!isDirect(k) || !m.message) return;
+  const lidToPn = (lid: string) => {
+    const map = (sock as unknown as { signalRepository?: { lidMapping?: { getPNForLID?: (l: string) => string | null } } }).signalRepository?.lidMapping;
+    try {
+      const r = map?.getPNForLID?.(lid);
+      return typeof r === 'string' ? r : null;
+    } catch {
+      return null;
+    }
+  };
+  const from = senderNumber(k, lidToPn);
+  const line = person;
+  const lineCfg = readConfig(line);
+  const msg = inner(m.message);
+  const plain = (msg?.conversation ?? msg?.extendedTextMessage?.text ?? '').trim();
+  const who = from ? whoWrites(lineCfg, line, from, plain) : null;
+  if (!who || (who.person !== line && !getPerson(who.person ?? ''))) {
+    console.log(`[whatsapp] ${keyOf(line)}: ignored a message from a number not on the allowlist`);
+    return;
+  }
+  if (!msg || msg.protocolMessage || msg.reactionMessage) return;
+  void sock.readMessages([m.key]).catch(() => {});
+  const jid = k.remoteJid!;
+  if (who.joined) {
+    const code = /\bTD-[0-9A-F]{8}\b/i.exec(plain)![0].toUpperCase();
+    const { [code]: _used, ...rest } = lineCfg.invites ?? {};
+    writeConfig(line, { invites: rest, guests: { ...lineCfg.guests, [from!]: who.person! } });
+    writeConfig(who.person, { line, replyTo: jid, allow: [from!] });
+    console.log(`[whatsapp] ${keyOf(line)}: ${who.person} joined with a code`);
+    return say(who.person, `Welcome${getPerson(who.person ?? '')?.name ? `, ${getPerson(who.person ?? '')!.name}` : ''}! This chat is your own Taskdesk agent now: it works with your access, as in your Taskdesk app. Write or send a voice note to start. /help shows the commands.`);
+  }
+  person = who.person;
+  const ref = file(person, m);
+  const cfg = readConfig(person);
+  if (cfg.replyTo !== jid || (person !== line && cfg.line !== line)) writeConfig(person, { replyTo: jid, ...(person !== line ? { line } : {}) });
+
+  let text = (msg.conversation ?? msg.extendedTextMessage?.text ?? msg.imageMessage?.caption ?? msg.videoMessage?.caption ?? msg.documentMessage?.caption ?? '').trim();
+  const quoted = msg.extendedTextMessage?.contextInfo?.quotedMessage;
+  if (quoted) {
+    const q = inner(quoted);
+    const qt = (q?.conversation ?? q?.extendedTextMessage?.text ?? '').trim();
+    if (qt) text = `(Replying to: "${qt.length > 300 ? `${qt.slice(0, 299)}…` : qt}")\n${text}`;
+  }
+  let voice: string | undefined;
+  const files: string[] = [];
+  const media = msg.audioMessage ?? msg.imageMessage ?? msg.videoMessage ?? msg.documentMessage ?? msg.stickerMessage;
+  if (media) {
+    const buf = (await B.downloadMediaMessage({ ...m, message: msg } as WAMessage, 'buffer', {}, { logger: quiet as never, reuploadRequest: sock.updateMediaMessage })) as Buffer;
+    if (msg.audioMessage) {
+      voice = saveVoice(await wavOf(buf), person).id;
+    } else {
+      const mime = (media as { mimetype?: string | null }).mimetype ?? '';
+      const name = msg.documentMessage?.fileName ?? `whatsapp.${EXT[mime.split(';')[0]] ?? 'bin'}`;
+      files.push(saveFile(buf, name));
+    }
+  }
+  if (files.length) text = `${text}\n\nAttached files (open them with the Read tool):\n${files.map((f) => `- ${f}`).join('\n')}`.trim();
+  if (!text && !voice) return;
+  // The chat log (chatlog.ts); a voice note once its transcript is ready, with the time it came.
+  const at = Date.now();
+  const p = person;
+  if (voice) void voiceResult(voice).then((r) => appendChat(p, { at, from: 'person', ref, text: joinVoice(text, r.text) || '(voice message, not transcribed)', voice: true }), () => {});
+  else appendChat(person, { at, from: 'person', ref, text });
+  await deliver(person, text, voice, ref);
+}
+
+/** Commands the person can write instead of a message. */
+const COMMANDS: Record<string, string> = { '/new': 'new', '/neu': 'new', '/stop': 'stop', '/help': 'help' };
+
+/** The person's message into the chat task (starting it when there is none). */
+export async function deliver(person: string | null, text: string, voice?: string, ref?: number) {
+  const { callApi } = await import('./tools.ts');
+  const ctx: Ctx = person ? { person, actor: { kind: 'person', person } } : { person: null, actor: { kind: 'system' } };
+  const cfg = readConfig(person);
+  const live = (t: Task | undefined): t is Task => !!t && (person === null || t.owner === person);
+  const task = cfg.taskId ? getTask(cfg.taskId) : undefined;
+  const cmd = !voice ? COMMANDS[text.trim().toLowerCase()] : undefined;
+  if (cmd === 'help') return say(person, 'Write or speak to me like in any chat. Numbers answer my questions and pick next steps.\n/new: start a fresh chat\n/stop: stop what I am doing');
+  if (cmd === 'new') {
+    newChat(person);
+    return say(person, 'OK, the next message starts a fresh chat.');
+  }
+  if (cmd === 'stop') {
+    if (live(task)) await callApi(ctx, 'POST', `/api/tasks/${task.id}/stop`);
+    return say(person, 'Stopped.');
+  }
+  if (live(task)) {
+    const r = routeReply(getEvents(task.id), text, voice);
+    if (ref && r.action === 'reply' && r.body.text === text) r.body.text = `[#${ref}] ${text}`.trim();
+    const res = await callApi(ctx, 'POST', `/api/tasks/${task.id}/${r.action}`, { ...r.body, mode: 'continue' });
+    if (res.status < 400) return;
+    // A next step that cannot be picked any more: send it as a plain message.
+    if (r.action === 'next') {
+      const again = await callApi(ctx, 'POST', `/api/tasks/${task.id}/reply`, { text, mode: 'continue' });
+      if (again.status < 400) return;
+    }
+    console.error(`[whatsapp] reply failed: ${JSON.stringify(res.body)}`);
+    return say(person, `⚠️ Taskdesk could not take this message (${(res.body as { error?: string })?.error ?? res.status}).`);
+  }
+  const res = await callApi(ctx, 'POST', '/api/tasks', { prompt: ref ? `[#${ref}] ${text}`.trim() : text, cwd: '~', channel: 'whatsapp', ...(voice ? { voice } : {}) });
+  const id = (res.body as { id?: string })?.id;
+  if (res.status >= 400 || !id) {
+    console.error(`[whatsapp] new chat failed: ${JSON.stringify(res.body)}`);
+    return say(person, `⚠️ Taskdesk could not start the chat (${(res.body as { error?: string })?.error ?? res.status}).`);
+  }
+  writeConfig(person, { taskId: id });
+}
+
+// ---------- outgoing ----------
+
+const queues = new Map<string, Promise<void>>();
+
+/** Sends text (and media) to the person's WhatsApp chat, in order. */
+function say(person: string | null, text: string, media: string[] = []): Promise<void> {
+  const key = keyOf(person);
+  const job = (queues.get(key) ?? Promise.resolve()).then(async () => {
+    const cfg = readConfig(person);
+    const c = conns.get(keyOf(cfg.line ?? person));
+    const to = cfg.replyTo ?? (cfg.allow[0] ? `${cfg.allow[0]}@s.whatsapp.net` : null);
+    if (!c?.sock || c.state !== 'connected' || !to) return;
+    appendChat(person, { ...agentEntry(Date.now(), text), ...(media.length ? { text: [text, ...media.map((f) => `[sent ${path.basename(f)}]`)].join('\n') } : {}) });
+    const re = replyRef(text);
+    const quoted = re.ref ? inboxMsg(person, re.ref) : undefined;
+    text = re.text;
+    for (const [i, part] of chunks(text).entries()) {
+      const r = await c.sock.sendMessage(to, { text: part }, i === 0 && quoted ? { quoted } : {});
+      if (r?.key.id) remember(r.key.id, r.message);
+    }
+    for (const f of media) {
+      if (!mediaServable(f)) continue;
+      const ext = path.extname(f).toLowerCase();
+      const content = ext === '.mp4' ? { video: fs.readFileSync(f) } : ['.png', '.jpg', '.jpeg', '.webp'].includes(ext) ? { image: fs.readFileSync(f) } : null;
+      if (!content) continue;
+      const r = await c.sock.sendMessage(to, content);
+      if (r?.key.id) remember(r.key.id, r.message);
+    }
+  });
+  const safe = job.catch((e) => console.error(`[whatsapp] ${key}: send failed: ${(e as Error).message}`));
+  queues.set(key, safe);
+  return safe;
+}
+
+/** One line from Taskdesk itself to the person's WhatsApp chat while it is live (logins.ts: a connector that broke);
+ *  nothing otherwise. It goes past the chat task: the agent does not see it. */
+export async function notifyWhatsApp(person: string | null, text: string): Promise<void> {
+  if (!whatsappLive(person)) return;
+  await say(person, text);
+}
+
+/** One emoji (or '' to remove it) as a reaction on a message of the person (its number `to`, else their last one). */
+export async function react(person: string | null, emoji: unknown, to?: unknown): Promise<{ ok: true }> {
+  if (typeof emoji !== 'string' || emoji.length > 16 || /[\p{L}\p{N}\s]/u.test(emoji.replace(/[\u{1F1E6}-\u{1F1FF}]/gu, ''))) throw new Error('emoji: one emoji, or "" to remove the reaction');
+  const cfg = readConfig(person);
+  const c = conns.get(keyOf(cfg.line ?? person));
+  const key = inboxMsg(person, to == null ? undefined : Number(to))?.key;
+  if (!c?.sock || c.state !== 'connected') throw new Error('WhatsApp is not connected');
+  if (!key?.remoteJid) throw new Error(to == null ? 'no message to react to yet' : `no message #${to}`);
+  await c.sock.sendMessage(key.remoteJid, { react: { text: emoji, key } });
+  return { ok: true };
+}
+
+/** A message to the person's WhatsApp chat on purpose (a scheduled run's alert or summary). "[re #12]" quotes. */
+export async function sendText(person: string | null, text: unknown, media?: unknown): Promise<{ ok: true }> {
+  if (typeof text !== 'string' || !text.trim() || text.length > 20_000) throw new Error('text: the message (1 to 20000 characters)');
+  const files = Array.isArray(media) ? media.filter((f): f is string => typeof f === 'string') : [];
+  const c = conns.get(keyOf(readConfig(person).line ?? person));
+  if (!c?.sock || c.state !== 'connected') throw new Error('WhatsApp is not connected');
+  await say(person, toWhatsApp(text), files);
+  return { ok: true };
+}
+
+function remember(id: string, message: unknown) {
+  sent.set(id, message);
+  if (sent.size > 500) sent.delete(sent.keys().next().value!);
+}
+
+/** The chat task of a person, if this task is it. */
+const chatOf = (task: Task | undefined): task is Task => !!task && task.channel === 'whatsapp' && readConfig(task.owner ?? null).taskId === task.id;
+
+let typing: NodeJS.Timeout | null = null;
+/** Events already sent to WhatsApp (by id). */
+const sentEvents = new Set<string>();
+
+/** Starts the links saved before (after a restart) and sends the chat tasks' messages to WhatsApp. */
+export function startWhatsApp(people: (string | null)[]) {
+  for (const p of people) {
+    try {
+      const n = backfill(p, outgoing);
+      if (n) console.log(`[whatsapp] ${keyOf(p)}: chat log filled with ${n} earlier messages`);
+    } catch (e) {
+      console.error(`[whatsapp] ${keyOf(p)}: chat log backfill failed: ${(e as Error).message}`);
+    }
+    if (linked(p)) void connect(p).catch((e) => console.error(`[whatsapp] ${keyOf(p)}: ${(e as Error).message}`));
+  }
+  onChange((msg) => {
+    const m = msg as { type?: string; taskId?: string; event?: ChatEvent };
+    if (m.type !== 'event' || !m.taskId || !m.event) return;
+    const task = getTask(m.taskId);
+    if (!chatOf(task)) return;
+    // An event goes out once: a card that is answered or closed later comes back here patched (store.ts patchEvent)
+    // and must not reach WhatsApp a second time.
+    if (sentEvents.has(m.event.id)) return;
+    // A scheduled run's own text (its notes, "nothing new") stays in the task: a run reaches WhatsApp only on purpose,
+    // with POST /api/whatsapp/send (sendText). Its cards and errors still go out.
+    if (m.event.kind === 'assistant' && task.freshRun) return;
+    const out = outgoing(m.event);
+    if (!out) return;
+    sentEvents.add(m.event.id);
+    if (sentEvents.size > 2000) sentEvents.delete(sentEvents.values().next().value!);
+    void say(task.owner ?? null, out.text, out.media);
+  });
+  // "typing…" while the chat's agent works.
+  typing ??= setInterval(() => {
+    for (const t of listTasks()) {
+      if (!chatOf(t) || !t.busy) continue;
+      const cfg = readConfig(t.owner ?? null);
+      const c = conns.get(keyOf(cfg.line ?? t.owner ?? null));
+      const to = cfg.replyTo;
+      if (c?.sock && c.state === 'connected' && to) void c.sock.sendPresenceUpdate('composing', to).catch(() => {});
+    }
+  }, 8000);
+  typing.unref();
+}

@@ -1,0 +1,157 @@
+# Set up Taskdesk with your coding agent
+
+This page is written for a coding agent (Claude Code, Codex, or any agent with a shell) on the person's Mac. The
+person pastes one prompt; the agent follows this page from top to bottom and sets up the whole of Taskdesk: the
+service, the Mac app, a model account, and everything Taskdesk's own setup uses (passwords and payments with Face ID
+or Touch ID approvals, mail and calendar, the iPhone app, computer use, WhatsApp, notifications).
+
+## The prompt (paste this into Claude Code or Codex on your Mac)
+
+```text
+Set up Taskdesk for me: follow https://github.com/linedesk/taskdesk-oss/blob/master/docs/AGENTS-SETUP.md step by step.
+Recommend the full setup. Do every step yourself; stop only for my sign-ins, my keys (I type them into hidden
+prompts, never into this chat) and taps on my devices.
+```
+
+You need: a Mac (Apple silicon or Intel), an account with one model provider (Claude recommended), and about 30
+minutes. For agents that keep working while the Mac sleeps: a fresh Ubuntu 24.04 VM (2 CPU, 4 GB RAM, 40 GB disk) with
+root SSH, and a free [Tailscale](https://tailscale.com) account.
+
+## Rules for the agent
+
+- **Do it yourself.** Run every command yourself. Hand the person only what only they can do: a sign-in in a browser,
+  a key typed into a hidden prompt, a QR scan, Face ID / Touch ID, a click in System Settings, plugging in the iPhone.
+  Ask for one step at a time, with the exact command or click, and wait until it is done.
+- **No secrets in the chat.** Never ask for a token, key or password, never print, echo or log one, never put one on a
+  command line. Keys go into the key store with `taskdesk secret set <NAME>` (hidden input; on a Mac the Keychain) or,
+  on a server, into `/etc/taskdesk/env` with `sudoedit`, typed by the person. Check a key only by whether it works.
+- **Recommend the full setup.** At the start, show the person the list in "The full setup" with one line each on what
+  it gives, recommend all of it, and let them leave out what they do not want. Optional parts stay optional.
+- **Idempotent.** Every script here is safe to run again. When a step fails, read the output, fix the cause, run it
+  again. A step that is already done (its check passes) needs no work.
+- **Nothing public.** A server is reached over Tailscale only: no open ports, no `tailscale funnel`.
+- **Check each step** before the next one. At the end, give a short list: what works, what was left out, what is still
+  open for the person.
+
+## 1. Where should the agents run? (ask once)
+
+- **This Mac** (simplest): agents run on the Mac; they stop when it sleeps (Taskdesk keeps it awake while they work).
+- **A server + this Mac** (recommended for daily use): agents run on a Linux server around the clock; the Mac app, the
+  web UI and the iPhone app connect to it over Tailscale; server agents can still run things on the Mac after the
+  person's OK. Passwords and payments from 1Password, protected mail and SMS codes need the server.
+
+Do section 2 for "This Mac", section 3 for "A server". Then section 4 for both.
+
+## 2. This Mac
+
+Follow [SETUP.md](../SETUP.md) sections 1 and 2 (tools, then the install). In short:
+
+```bash
+xcode-select -p >/dev/null 2>&1 || xcode-select --install          # Person: confirm the dialog
+command -v brew || echo "Homebrew missing: ask the person before installing it (https://brew.sh)"
+brew install node pnpm ffmpeg gh                                     # Node 22.18 or newer
+command -v claude || curl -fsSL https://claude.ai/install.sh | bash  # Claude Code runs the agents
+git clone https://github.com/linedesk/taskdesk-oss.git ~/Source/taskdesk
+cd ~/Source/taskdesk && ./scripts/install.sh
+```
+
+`install.sh` builds the UI, starts the service (http://127.0.0.1:5270), installs `~/Applications/Taskdesk.app`, links
+the kit (command `taskdesk`) and opens the app. Read its output: every `!` or `✗` line is a step. Google Chrome:
+**Person** installs it from google.com/chrome if it is missing.
+
+Check: `curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/setup` returns JSON.
+
+## 3. A server + this Mac
+
+### 3a. Preflight, clone, install (agent, over SSH)
+
+```bash
+ssh root@<server> 'grep -E "^(ID|VERSION_ID)=" /etc/os-release; uname -m; nproc; free -g | head -2; df -h / | tail -1'
+ssh root@<server> 'apt-get update -qq && apt-get install -y -qq git && git clone https://github.com/linedesk/taskdesk-oss.git /root/taskdesk'
+ssh root@<server> 'cd /root/taskdesk && WITH_HARDEN=1 ./scripts/install-server.sh'
+```
+
+Want: `ubuntu` `24.04`, `x86_64` or `aarch64`, 2+ CPU, 4+ GB RAM, 20+ GB free. The install takes 5–15 minutes.
+Optional flags: `WITH_BACKUP=1` (daily encrypted backup), `WITH_LIMITS=1` (memory ceilings), `WITH_DICTATION=1`
+(dictation for the iPhone app), `TASKDESK_MULTIPLAYER=1` (several people, each added with `scripts/add-person.sh`).
+Every piece in `scripts/server/` also runs alone, with `--dry-run` first.
+
+### 3b. Person only, one at a time
+
+1. Join the tailnet: `sudo tailscale up --ssh` on the server (opens a sign-in link). Tailscale on the Mac and the
+   iPhone too, same account.
+2. The model account. Claude: `sudo -u taskdesk -H /home/taskdesk/.local/bin/claude setup-token`, then
+   `sudoedit /etc/taskdesk/env` and add `TASKDESK_ACCOUNT_MAIN_TOKEN=<the token>` (optional `_EMAIL=`, `_PLAN=`).
+   Other providers: `TASKDESK_SECRET_OPENROUTER_API_KEY=…` in the same file, or later in the app (⇧A).
+3. GitHub for the agents: `sudo -u taskdesk -H gh auth login` (a fine-grained token for the repos they may change).
+
+### 3c. On the tailnet (agent)
+
+```bash
+NAME="$(tailscale status --json | jq -r '.Self.DNSName' | sed 's/\.$//')"
+grep -q '^TASKDESK_PUBLIC_HOSTS=' /etc/taskdesk/env \
+  && sed -i "s|^TASKDESK_PUBLIC_HOSTS=.*|TASKDESK_PUBLIC_HOSTS=$NAME|" /etc/taskdesk/env \
+  || echo "TASKDESK_PUBLIC_HOSTS=$NAME" >> /etc/taskdesk/env
+systemctl restart taskdesk
+tailscale serve --bg --https=443 http://127.0.0.1:5270
+echo "https://$NAME/"
+```
+
+(`TASKDESK_PUBLIC_HOSTS` is a name, not a secret. Never `cat` the env file.)
+
+### 3d. Check until green (agent)
+
+```bash
+sudo /srv/taskdesk/app/scripts/doctor-server.sh   # ✓ / ! / ✗ per check; tries each Claude token once
+```
+
+Fix every `✗` and run it again; list the `!` lines for the person. Logs: `journalctl -u taskdesk -n 100`. The address
+`https://<machine>.<tailnet>.ts.net/` opens only from a device in the tailnet (on the server itself it answers 403).
+
+### 3e. The Mac app, connected to the server (agent, on the Mac)
+
+Tools as in section 2 (Node, pnpm, git), then:
+
+```bash
+git clone https://github.com/linedesk/taskdesk-oss.git ~/Source/taskdesk
+cd ~/Source/taskdesk && TASKDESK_URL=https://<machine>.<tailnet>.ts.net ./scripts/install.sh
+```
+
+The Mac app now opens the server. In the app: ⇧D › Pair this Mac, and **Person** trusts it (one click, the same code
+on both sides). From then on, server agents run Mac steps (Xcode builds, the 1Password CLI, Cua Driver) through
+`run_on_mac`, after the person's OK.
+
+## 4. The full setup
+
+Open the app. The first start asks the person's name, checks the model account and teaches the main keys. Then the
+**setup checklist** (⇧S) shows every item below with its live state, and "Set up the rest with the agent" starts
+Taskdesk's own setup agent, which does the open items and ticks them. You can hand over to it now (recommended: it
+runs inside Taskdesk with its tools and ticks the checklist), or do the items yourself from here; on this Mac the
+checklist API is `curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/setup-items`, and
+`POST /api/setup-items/agent` starts that agent.
+
+Recommend all of these. Each line: what it gives, then what to do.
+
+| Item | What it gives | How |
+| --- | --- | --- |
+| **Model account** | The account the agents think with. | ⇧A: a Claude account (several to switch at a usage limit), or OpenRouter, Codex, Ollama, LM Studio. Keys: `taskdesk secret set <NAME>` (person types). |
+| **Desktop app** | The Mac app: its own window, keys, dictation, Chrome next to it. Recommended over the browser tab. | Done in section 2 or 3e. Ticks itself the first time the app talks to Taskdesk. |
+| **Folders and repos** | Where tasks start. | Ask which repos; `gh auth login` (person, once), then `gh repo clone <owner>/<repo> ~/Source/<repo>`. |
+| **Connectors** | GitHub, Linear, Slack, Notion, … for every agent. | `taskdesk search <service>`, `taskdesk add <name>`; keys with `taskdesk secret set`; browser sign-ins in ⇧M. Never `claude mcp add`, never claude.ai account connectors. |
+| **Passwords and payments** (server) | One password manager holds every login and payment card agents may use. Agents sign in (`login_fill`, `login_otp`) and pay (`card_fill`) without seeing a password or card number; each sign-in on request and **every payment** needs the person's Face ID (iPhone) or Touch ID (Mac). | 1Password recommended, see [logins.md](logins.md) "Setup": the person makes vaults (logins with their one-time codes; payment cards in an item or on-request vault; a mail login if wanted), sets up Website logins on the iPhone (Settings › Protected), and runs `node ~/.taskdesk/app/scripts/logins-setup.ts --item "<account>:<vault>"` in their own Mac Terminal. You prepare the Mac: 1Password app with Settings › Developer › "Integrate with 1Password CLI", `brew install 1password-cli`. |
+| **Mail and calendar** (optional) | Gmail and Google Calendar or Microsoft 365 for the agents. | Server: **protected** connectors (recommended): the person adds the account on the iPhone (Settings › Protected › Add); the sign-in lives only in the iPhone Keychain and each task asks once with Face ID, read only or with writing. On a Mac only: `taskdesk add google` / `taskdesk add ms365` (`--account <a>` for a second one). |
+| **Computer use** (Mac, optional) | Agents use Mac apps in the background, without taking the mouse. | Install Cua Driver (github.com/trycua/cua), then `taskdesk add cua-driver`. Person: allow Accessibility and Screen Recording. |
+| **Pair your Mac** (server) | Server agents run things on the Mac after an OK. | Section 3e. |
+| **iPhone app** | Answer cards, approve sign-ins, payments and Mac jobs with Face ID, push when a task needs you. | Not in the App Store: build it on the Mac (SETUP.md, "iPhone and iPad app"). Xcode with the iOS platform (`xcodebuild -downloadPlatform iOS`), `brew install xcodegen`; person: Apple ID in Xcode › Settings › Accounts, iPhone on the cable, Developer Mode on. Then `pnpm mobile:install` in `~/Source/taskdesk` (`TASKDESK_TEAM=<team id>`, `TASKDESK_BUNDLE_ID=<your bundle id>` if the default is taken; for a server add `TASKDESK_PAIR=skip` and pair with the QR code of ⇧I). A free Apple ID works for 7 days at a time; push needs a paid team and an APNs key (`scripts/push-key.sh`, person types it). |
+| **WhatsApp** (optional) | Talk to an agent on WhatsApp, on a number of the person's own. | Settings › WhatsApp (⇧H): link the number with its QR code. The allowlist is the person's own step; never set it. See [whatsapp.md](whatsapp.md). |
+| **Keep awake** (Mac, optional) | The Mac does not sleep while a task works. | ⇧W; the person allows the one `pmset` sudo rule (`taskdesk setup --awake` prints it). |
+| **Notifications** | A notification when a task needs you. | Person: Settings › Notifications › Allow (browser or Mac app); on the iPhone, allow when the app asks. |
+
+Also useful on a Mac: dictation (SETUP.md section 5) and Chrome for the agents (SETUP.md section 4).
+
+## 5. Hand over
+
+1. `taskdesk doctor` (Mac) or `doctor-server.sh` (server): all green, or each `!` explained.
+2. One small task in the app, for example "Tell me which git repos are in ~/Source": it ends with a done card.
+3. Tell the person, short: what works, what was left out (they can do it later from ⇧S), and where the log is
+   (`~/.taskdesk/service.log`, or `journalctl -u taskdesk` on a server).

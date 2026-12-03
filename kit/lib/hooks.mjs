@@ -1,0 +1,117 @@
+// Profile hooks: a profile lists kit hooks by name in profile.json ("hooks": ["no-ai-attribution"]).
+// Setup registers the hooks of the active profiles in ~/.claude/settings.json and removes the kit's
+// hooks that no active profile lists any more. Hand-made hooks (also other copies of the same idea)
+// stay as they are. Without any active profile setup leaves the hooks alone (setupHooks): a server
+// person's config often has no profile, and their hooks were set with applyHooks directly; a plain
+// `claude-kit setup` used to take them all out again.
+import path from 'node:path'
+import { HOME, KIT, NODE, readJson, writeJson } from './util.mjs'
+import { profileJson } from './profiles.mjs'
+
+const SETTINGS = path.join(HOME, '.claude', 'settings.json')
+
+export const HOOKS = {
+  'no-ai-attribution': {
+    events: [['PreToolUse', 'Bash|mcp__.*']],
+    script: path.join(KIT, 'hooks', 'no-ai-attribution.mjs'),
+    about: 'no AI mentions in commits, PRs, branch names, Slack',
+    timeout: 10,
+  },
+  'private-scan': {
+    events: [['PreToolUse', 'Bash']],
+    script: path.join(KIT, 'hooks', 'private-scan.mjs'),
+    about: 'no private data (our IPs, hosts, staff emails, names) in commit messages, PR texts, branch names of repos with a .private-scan.json',
+    timeout: 15,
+  },
+  'no-docker-desktop': {
+    events: [['PreToolUse', 'Bash']],
+    script: path.join(KIT, 'hooks', 'no-docker-desktop.mjs'),
+    about: 'Colima, not Docker Desktop: blocks open -a Docker, docker desktop start, brew services start colima',
+    timeout: 10,
+  },
+  'pinned-installs': {
+    events: [['PreToolUse', 'Bash']],
+    script: path.join(KIT, 'hooks', 'pinned-installs.mjs'),
+    about: 'supply chain: installs outside a lockfile need an exact version that is out for 3 days; no curl | sh',
+    timeout: 20,
+  },
+  'merge-needs-green': {
+    events: [['PreToolUse', 'Bash|mcp__github.*__merge_pull_request']],
+    script: path.join(KIT, 'hooks', 'merge-needs-green.mjs'),
+    about: 'no PR merge while its checks fail or still run (free stand-in for branch protection)',
+    timeout: 30,
+  },
+  'status-reminder': {
+    events: [['Stop'], ['UserPromptSubmit']],
+    script: path.join(KIT, 'hooks', 'status-reminder.mjs'),
+    about: 'coordinator: reminder when the status page is stale or lists a merged PR',
+    timeout: 15,
+  },
+  'leftovers-reminder': {
+    events: [['Stop'], ['UserPromptSubmit']],
+    script: path.join(KIT, 'hooks', 'leftovers-reminder.mjs'),
+    about: 'coordinator: one line when finished work left dev servers, containers or worktrees running (at most every 30 min)',
+    timeout: 20,
+  },
+  'pre-compact': {
+    events: [['PreCompact']],
+    script: path.join(KIT, 'hooks', 'pre-compact.mjs'),
+    about: 'coordinator: status snapshot and compact instructions before each compaction',
+    timeout: 10,
+  },
+}
+
+const ours = (h, def) => typeof h?.command === 'string' && h.command.includes(path.basename(def.script))
+const entry = def => ({ type: 'command', command: `'${NODE}' '${def.script}'`, timeout: def.timeout })
+
+/** The hook names the given profiles ask for, in order, without unknown ones (returned separately). */
+export function profileHooks(profiles) {
+  const want = []
+  const unknown = []
+  for (const p of profiles) {
+    for (const h of profileJson(p).hooks ?? []) {
+      if (!HOOKS[h]) unknown.push(`${p}: ${h}`)
+      else if (!want.includes(h)) want.push(h)
+    }
+  }
+  return { want, unknown }
+}
+
+/** Brings ~/.claude/settings.json to exactly the wanted kit hooks; returns one line per change or state. */
+export function applyHooks(want) {
+  const s = readJson(SETTINGS, {})
+  const had = JSON.stringify(s.hooks ?? null)
+  s.hooks ??= {}
+  const lines = []
+  for (const [name, def] of Object.entries(HOOKS)) {
+    for (const [event, matcher] of def.events) {
+      const groups = (s.hooks[event] ?? [])
+        .map(g => ({ ...g, hooks: (g.hooks ?? []).filter(h => !ours(h, def)) }))
+        .filter(g => g.hooks.length)
+      if (groups.length) s.hooks[event] = groups
+      else delete s.hooks[event]
+      if (want.includes(name)) (s.hooks[event] ??= []).push(matcher ? { matcher, hooks: [entry(def)] } : { hooks: [entry(def)] })
+    }
+    if (want.includes(name)) lines.push(`+ hook ${name} (${def.about})`)
+  }
+  if (!Object.keys(s.hooks).length) delete s.hooks
+  if (JSON.stringify(s.hooks ?? null) !== had) writeJson(SETTINGS, s, { mode: 0o644 })
+  return lines
+}
+
+/** Setup's hook step: the active profiles' hooks, or nothing touched when no profile is active. */
+export function setupHooks(profiles) {
+  if (!profiles?.length) {
+    const kept = Object.keys(HOOKS).filter(name => installed(name))
+    return [`- hooks unchanged, no profile active${kept.length ? ` (kept: ${kept.join(', ')})` : ''}; claude-kit setup --profiles <name> manages them`]
+  }
+  const { want, unknown } = profileHooks(profiles)
+  return [...applyHooks(want), ...unknown.map(u => `! unknown hook in profile ${u}`)]
+}
+
+/** Whether ~/.claude/settings.json has the kit hook of this name. */
+export function installed(name) {
+  const def = HOOKS[name]
+  const s = readJson(SETTINGS, {})
+  return Object.values(s.hooks ?? {}).some(groups => (groups ?? []).some(g => (g.hooks ?? []).some(h => ours(h, def))))
+}

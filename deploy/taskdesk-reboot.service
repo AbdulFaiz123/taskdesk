@@ -1,0 +1,9 @@
+# Reboots for updates when needed: only in the window of /etc/taskdesk/reboot.env and never while an agent works or
+# someone is logged in (/usr/local/sbin/taskdesk-reboot-if-needed). Installed by scripts/server/auto-reboot.sh.
+[Unit]
+Description=Reboot for updates when needed (quiet window, never while agents work)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/taskdesk-reboot-if-needed

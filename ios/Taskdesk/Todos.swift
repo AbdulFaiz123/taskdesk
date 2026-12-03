@@ -1,0 +1,374 @@
+import SwiftUI
+
+/// The to-do list on the phone (docs/todos.md): own to-dos and the open to-dos of my done cards in one list by due date
+/// (Overdue, Today, Next 7 days, Later, No date), group chips to filter, a tap opens the editor. The rules match
+/// web/todos.ts (a day without a time is due at 9:00; the due time itself always reminds).
+enum TodoRules {
+    static let dayTime = (9, 0)
+    static let steps: [(min: Int, label: String)] = [(15, "15 min"), (60, "1 hour"), (180, "3 hours"), (1440, "1 day"), (2880, "2 days"), (10080, "1 week")]
+    enum Tone { case overdue, today, soon, later }
+    static let buckets = ["Overdue", "Today", "Next 7 days", "Later", "No date"]
+
+    static func parts(_ due: String) -> DateComponents? {
+        let p = due.split(separator: "T")
+        let d = p[0].split(separator: "-").compactMap { Int($0) }
+        guard d.count == 3 else { return nil }
+        var c = DateComponents(year: d[0], month: d[1], day: d[2], hour: dayTime.0, minute: dayTime.1)
+        if p.count == 2 {
+            let t = p[1].split(separator: ":").compactMap { Int($0) }
+            if t.count == 2 { c.hour = t[0]; c.minute = t[1] }
+        }
+        return c
+    }
+    static func hasTime(_ due: String) -> Bool { due.contains("T") }
+    static func date(_ due: String) -> Date? { parts(due).flatMap { Calendar.current.date(from: $0) } }
+
+    static func label(_ due: String, now: Date = Date()) -> (text: String, tone: Tone) {
+        guard let d = date(due) else { return (due, .later) }
+        let cal = Calendar.current
+        let days = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: d)).day ?? 0
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        let time = hasTime(due) ? " \(f.string(from: d))" : ""
+        let overdue = hasTime(due) ? d < now : days < 0
+        if overdue {
+            if days < 0 { return (days == -1 ? "Yesterday\(time)" : "\(-days) days overdue", .overdue) }
+            return ("Today\(time)", .overdue)
+        }
+        if days == 0 { return ("Today\(time)", .today) }
+        if days == 1 { return ("Tomorrow\(time)", .soon) }
+        if days < 7 { f.dateFormat = "EEE"; return ("\(f.string(from: d))\(time)", days <= 3 ? .soon : .later) }
+        f.dateFormat = cal.component(.year, from: d) == cal.component(.year, from: now) ? "d MMM" : "d MMM yyyy"
+        return ("\(f.string(from: d))\(time)", .later)
+    }
+
+    static func bucket(_ due: String?, now: Date = Date()) -> String {
+        guard let due, let d = date(due) else { return "No date" }
+        switch label(due, now: now).tone {
+        case .overdue: return "Overdue"
+        case .today: return "Today"
+        default: return d.timeIntervalSince(now) < 7 * 86400 ? "Next 7 days" : "Later"
+        }
+    }
+
+    static func color(_ tone: Tone) -> Color {
+        switch tone {
+        case .overdue: return Palette.danger
+        case .today: return Color(hex: 0xB45309, dark: 0xF59E0B)
+        case .soon: return Palette.inkMuted
+        case .later: return Palette.inkFaint
+        }
+    }
+
+    static func dayString(_ d: Date) -> String {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: d)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+}
+
+/// One row of the list: an own to-do or a done card's to-do.
+struct TodoEntry: Identifiable, Equatable {
+    var id: String
+    var text: String
+    var notes: String?
+    var due: String?
+    var remind: [Int]
+    var group: String?
+    var at: Double
+    var own: OwnTodo?
+    var task: TaskItem?
+    var index: Int?
+}
+
+extension Store {
+    /// My open to-dos, own and from done cards, earliest due first; the ones without a date after them, newest first.
+    var todoEntries: [TodoEntry] {
+        var out = ownTodos.filter { $0.done != true }.map { TodoEntry(id: "own:\($0.id)", text: $0.text, notes: $0.notes, due: $0.due, remind: $0.remind ?? [], group: $0.group, at: $0.at, own: $0, task: $0.taskId.flatMap { task($0) }) }
+        for t in tasks where !isTeammates(t) {
+            for td in t.openTodos ?? [] {
+                out.append(TodoEntry(id: "\(t.id)#\(td.i)", text: td.text, due: td.due, remind: td.remind ?? [], group: td.group, at: t.updatedAt, task: t, index: td.i))
+            }
+        }
+        return out.sorted { a, b in
+            switch (a.due.flatMap(TodoRules.date), b.due.flatMap(TodoRules.date)) {
+            case let (x?, y?): return x == y ? a.at > b.at : x < y
+            case (.some, nil): return true
+            case (nil, .some): return false
+            default: return a.at > b.at
+            }
+        }
+    }
+    var doneOwnTodos: [OwnTodo] { ownTodos.filter { $0.done == true }.sorted { ($0.doneAt ?? 0) > ($1.doneAt ?? 0) } }
+    func todoGroup(_ id: String?) -> TodoGroup? { todoGroups.first { $0.id == id } }
+
+    /// Saves the editor's fields: own to-dos through /api/todos, a card's to-do through its task's `todo` action.
+    func saveTodo(_ entry: TodoEntry?, _ fields: [String: Any]) async -> Bool {
+        guard let api else { return false }
+        do {
+            if let e = entry, let t = e.task, let i = e.index, e.own == nil {
+                var body = fields
+                body["index"] = i
+                body.removeValue(forKey: "notes")
+                try await api.action(t.id, "todo", body: body)
+            } else if let own = entry?.own {
+                try await api.editTodo(own.id, fields)
+            } else {
+                try await api.addTodo(fields)
+            }
+            await refresh()
+            return true
+        } catch {
+            notice = error.localizedDescription
+            return false
+        }
+    }
+
+    func tickTodo(_ e: TodoEntry, done: Bool) async {
+        guard let api else { return }
+        do {
+            if let own = e.own { try await api.editTodo(own.id, ["done": done]) }
+            else if let t = e.task, let i = e.index { try await api.action(t.id, "todo", body: ["index": i, "done": done]) }
+        } catch { notice = error.localizedDescription }
+        await refresh()
+    }
+}
+
+/// A small coloured dot and the group's name.
+struct GroupTag: View {
+    let group: TodoGroup
+    var body: some View {
+        HStack(spacing: 4) {
+            Circle().fill(Color(personHex: group.color) ?? Palette.inkFaint).frame(width: 7, height: 7)
+            Text(group.name)
+        }
+    }
+}
+
+/// The chips above the list: All, each group, and + for a new one. The filter is remembered on this device.
+struct TodoGroupChips: View {
+    @EnvironmentObject var store: Store
+    @Binding var filter: String
+    @State private var adding = false
+    @State private var name = ""
+
+    init(filter: Binding<String>) { _filter = filter }
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                chip("All", on: filter == "all") { filter = "all" }
+                ForEach(store.todoGroups) { g in
+                    Button { filter = filter == g.id ? "all" : g.id } label: { GroupTag(group: g).padding(.horizontal, 10).frame(height: 28) }
+                        .buttonStyle(ChipStyle(on: filter == g.id))
+                        .contextMenu {
+                            Button(role: .destructive) { Task { try? await store.api?.deleteTodoGroup(g.id); if filter == g.id { filter = "all" }; await store.refresh() } } label: { Label("Remove group (its to-dos stay)", systemImage: "trash") }
+                        }
+                }
+                Button { adding = true } label: { Image(systemName: "plus").padding(.horizontal, 10).frame(height: 28) }
+                    .buttonStyle(ChipStyle(on: false)).accessibilityLabel("New group")
+            }
+            .font(.footnote)
+            .padding(.horizontal, 16)
+        }
+        .alert("New group", isPresented: $adding) {
+            TextField("Name, e.g. Private", text: $name)
+            Button("Add") {
+                let n = name.trimmingCharacters(in: .whitespaces)
+                name = ""
+                guard !n.isEmpty else { return }
+                Task { if let g = try? await store.api?.addTodoGroup(n) { filter = g.id }; await store.refresh() }
+            }
+            Button("Cancel", role: .cancel) { name = "" }
+        }
+    }
+
+    private func chip(_ text: String, on: Bool, _ tap: @escaping () -> Void) -> some View {
+        Button(action: tap) { Text(text).padding(.horizontal, 12).frame(height: 28) }.buttonStyle(ChipStyle(on: on))
+    }
+}
+
+struct ChipStyle: ButtonStyle {
+    var on: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(on ? Palette.onInk : Palette.inkMuted)
+            .background(on ? Palette.ink : Palette.surfaceStrong, in: Capsule())
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+/// The editor: text, notes (own to-dos), group, due date (with or without a time) and the reminder steps.
+struct TodoEditor: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let entry: TodoEntry?
+    var defaultGroup: String?
+    var openTask: ((String) -> Void)?
+
+    @State private var text = ""
+    @State private var notes = ""
+    @State private var group: String?
+    @State private var hasDue = false
+    @State private var withTime = false
+    @State private var date = Date()
+    @State private var remind: Set<Int> = []
+    @State private var busy = false
+    @State private var newGroup = false
+    @State private var groupName = ""
+
+    init(entry: TodoEntry?, defaultGroup: String? = nil, openTask: ((String) -> Void)? = nil) {
+        self.entry = entry
+        self.defaultGroup = defaultGroup
+        self.openTask = openTask
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("What needs doing", text: $text, axis: .vertical)
+                    if entry?.own != nil || entry == nil {
+                        TextField("Notes", text: $notes, axis: .vertical).foregroundStyle(Palette.inkMuted)
+                    }
+                }
+                Section("Group") {
+                    Picker("Group", selection: $group) {
+                        Text("None").tag(String?.none)
+                        ForEach(store.todoGroups) { g in GroupTag(group: g).tag(Optional(g.id)) }
+                    }
+                    Button("New group…") { newGroup = true }
+                }
+                Section {
+                    Toggle("Due date", isOn: $hasDue.animation())
+                    if hasDue {
+                        DatePicker("Day", selection: $date, displayedComponents: .date)
+                        Toggle("At a time", isOn: $withTime.animation())
+                        if withTime { DatePicker("Time", selection: $date, displayedComponents: .hourAndMinute) }
+                    }
+                } footer: {
+                    if hasDue { Text(withTime ? "Due at this time." : "Due that day at 9:00.") }
+                }
+                if hasDue {
+                    Section {
+                        ForEach(TodoRules.steps, id: \.min) { s in
+                            Button {
+                                if remind.contains(s.min) { remind.remove(s.min) } else { remind.insert(s.min) }
+                            } label: {
+                                HStack {
+                                    Text("\(s.label) before").foregroundStyle(Palette.ink)
+                                    Spacer()
+                                    if remind.contains(s.min) { Image(systemName: "checkmark").foregroundStyle(Palette.ink) }
+                                }
+                            }
+                        }
+                    } header: { Text("Remind me") } footer: { Text("A notification at the due time, and at each step you pick.") }
+                }
+                if let e = entry {
+                    Section {
+                        if let t = e.task, let openTask {
+                            Button("Open the task") { dismiss(); openTask(t.id) }
+                        }
+                        if let own = e.own {
+                            Button("Delete", role: .destructive) {
+                                Task { try? await store.api?.deleteTodo(own.id); await store.refresh(); dismiss() }
+                            }
+                        }
+                    } footer: { if e.own == nil, let t = e.task { Text("From the done card of “\(t.title)”.") } }
+                }
+            }
+            .navigationTitle(entry == nil ? "New to-do" : "To-do")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(entry == nil ? "Add" : "Save") { Task { await save() } }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
+                }
+            }
+            .alert("New group", isPresented: $newGroup) {
+                TextField("Name", text: $groupName)
+                Button("Add") {
+                    let n = groupName.trimmingCharacters(in: .whitespaces)
+                    groupName = ""
+                    guard !n.isEmpty else { return }
+                    Task { if let g = try? await store.api?.addTodoGroup(n) { store.todoGroups.append(g); group = g.id } }
+                }
+                Button("Cancel", role: .cancel) { groupName = "" }
+            }
+        }
+        .onAppear(perform: fill)
+    }
+
+    private func fill() {
+        guard let e = entry else { group = defaultGroup; return }
+        text = e.text
+        notes = e.notes ?? ""
+        group = e.group
+        remind = Set(e.remind)
+        if let due = e.due, let d = TodoRules.date(due) {
+            hasDue = true
+            withTime = TodoRules.hasTime(due)
+            date = d
+        }
+    }
+
+    private func save() async {
+        busy = true
+        var due: Any = NSNull()
+        if hasDue {
+            let day = TodoRules.dayString(date)
+            if withTime {
+                let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+                due = String(format: "%@T%02d:%02d", day, c.hour ?? 0, c.minute ?? 0)
+            } else { due = day }
+        }
+        var fields: [String: Any] = [
+            "text": text.trimmingCharacters(in: .whitespacesAndNewlines),
+            "group": group.map { $0 as Any } ?? NSNull(),
+            "due": due,
+            "remind": hasDue ? Array(remind).sorted(by: >) : [],
+        ]
+        if entry?.own != nil || entry == nil { fields["notes"] = notes }
+        if await store.saveTodo(entry, fields) { dismiss() }
+        busy = false
+    }
+}
+
+/// One row: the box ticks it, the text, then due date (coloured by how urgent), a bell when it has reminder steps,
+/// the group and, for a card's to-do, the task's title. A tap opens the editor.
+struct TodoRowView: View {
+    let entry: TodoEntry
+    let group: TodoGroup?
+    var done = false
+    let tick: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Button(action: tick) {
+                Image(systemName: done ? "checkmark.square.fill" : "square").font(.system(size: 20)).foregroundStyle(done ? Palette.inkFaint : Palette.inkMuted)
+                    .frame(width: 28, height: 28).contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(done ? "Not done: \(entry.text)" : "Done: \(entry.text)")
+            VStack(alignment: .leading, spacing: 4) {
+                Text(entry.text).font(.body).foregroundStyle(done ? Palette.inkFaint : Palette.ink).strikethrough(done).multilineTextAlignment(.leading)
+                let due = entry.due.map { TodoRules.label($0) }
+                if due != nil || group != nil || (entry.task != nil && entry.own == nil) {
+                    HStack(spacing: 8) {
+                        if let due, !done {
+                            HStack(spacing: 3) {
+                                Text(due.text).fontWeight(.medium)
+                                if !entry.remind.isEmpty { Image(systemName: "bell").font(.caption2) }
+                            }
+                            .foregroundStyle(TodoRules.color(due.tone))
+                        }
+                        if let group { GroupTag(group: group).foregroundStyle(Palette.inkFaint) }
+                        if let t = entry.task, entry.own == nil { Text(IssueKey.split(t.title).title).foregroundStyle(Palette.inkFaint).lineLimit(1) }
+                    }
+                    .font(.caption)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+    }
+}

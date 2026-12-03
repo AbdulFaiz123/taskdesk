@@ -1,0 +1,27 @@
+// The route log for the nightly retro: rows per day, per person, and the verdict per task.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+process.env.TASKDESK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'td-routelog-'));
+const { logRoute, readRoutes, routeOutcomes } = await import('./routelog.ts');
+
+test('logRoute + readRoutes: by time and by person', () => {
+  const t0 = Date.parse('2026-12-02T10:00:00Z');
+  logRoute({ at: t0, task: 'a', owner: 'tim', event: 'pick', model: 'sonnet', mode: 'balanced', reason: 'Small.' });
+  logRoute({ at: t0 + 60e3, task: 'a', owner: 'tim', event: 'up', model: 'opus', mode: 'balanced', reason: 'early check: bigger' });
+  logRoute({ at: t0 + 864e5, task: 'b', owner: 'bob', event: 'pick', model: 'opus', mode: 'balanced', reason: 'Hard.' });
+  assert.equal(readRoutes(t0 - 1, t0 + 2 * 864e5, null).length, 3);
+  assert.equal(readRoutes(t0 - 1, t0 + 2 * 864e5, 'tim').length, 2);
+  assert.equal(readRoutes(t0 + 864e5 - 1, t0 + 2 * 864e5, null).length, 1, 'since cuts the older day');
+});
+
+test('routeOutcomes: under-picks, short Opus tasks to check, "you asked" is no under-pick', () => {
+  const r = (task: string, event: 'pick' | 'up', model: 'opus' | 'sonnet', reason: string, mode: 'balanced' | 'quality' = 'balanced') => ({ at: 1, task, event, model, mode, reason });
+  const rows = [r('a', 'pick', 'sonnet', 'Small.'), r('a', 'up', 'opus', '2 errors in a row'), r('b', 'pick', 'opus', 'Hard.'), r('c', 'pick', 'sonnet', 'Small.'), r('c', 'up', 'opus', 'you asked for Opus'), r('d', 'pick', 'opus', 'Hard.'), r('e', 'pick', 'opus', 'Quality.', 'quality')];
+  const turns: Record<string, number> = { a: 5, b: 1, c: 3, d: 9, e: 1 };
+  const v = Object.fromEntries(routeOutcomes(rows, (t) => turns[t]).map((o) => [o.task, o.verdict]));
+  assert.deepEqual(v, { a: 'under-pick', b: 'check', c: 'ok', d: 'ok', e: 'ok' });
+});

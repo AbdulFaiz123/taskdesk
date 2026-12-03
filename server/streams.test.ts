@@ -1,0 +1,315 @@
+// Work streams: the old Coordinator tasks are archived (never deleted); two tasks that collide get one "Merge?"
+// card (no spam, "Keep separate" is remembered); Merge hands the state over and archives; a split goes only through
+// the "Split?" card (agents start no tasks themselves); "Keep together" is remembered. No Claude Code runs: every turn
+// ends at once with an error.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-streams-'));
+const data = path.join(dir, 'data');
+const homes = path.join(dir, 'home');
+const annHome = path.join(homes, 'td-ann');
+for (const d of [data, path.join(data, 'events'), annHome, path.join(homes, 'td-bob')]) fs.mkdirSync(d, { recursive: true });
+process.env.TASKDESK_DATA = data;
+process.env.HOME = dir;
+process.env.TASKDESK_PEOPLE_HOME = homes;
+process.env.TASKDESK_MODE = 'server';
+process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
+process.env.TASKDESK_MOBILE = '0';
+for (const k of Object.keys(process.env)) if (k.startsWith('TASKDESK_ACCOUNT_')) delete process.env[k];
+
+const person = (id: string, name: string, admin: boolean) => ({
+  id,
+  name,
+  logins: [`${id}@example.com`],
+  linuxUser: `td-${id}`,
+  admin,
+  git: { name, email: `${id}@example.com` },
+  gateway: { port: 7400 },
+  accountOrder: [],
+  allowAgentWake: 'no',
+});
+fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('ann', 'Ann', true), person('bob', 'Bob', false)] }));
+
+import type { ChatEvent } from './store.ts';
+const store = await import('./store.ts');
+const s = await import('./streams.ts');
+const { taskdeskTools } = await import('./tools.ts');
+const { register } = await import('./routes/tasks.ts');
+const { Router } = await import('./routes/router.ts');
+const { Readable } = await import('node:stream');
+const { send } = await import('./runner.ts');
+
+type AskEv = Extract<ChatEvent, { kind: 'ask' }>;
+const settle = () => new Promise((r) => setTimeout(r, 80));
+const ann = { person: 'ann', actor: { kind: 'person' as const, person: 'ann' } };
+const cards = (id: string) => store.getEvents(id).filter((e): e is AskEv => e.kind === 'ask' && !!e.proposal);
+const acts = (id: string) => store.getEvents(id).flatMap((e) => (e.kind === 'activity' ? [e] : []));
+const statuses = (id: string) => store.getEvents(id).filter((e) => e.kind === 'status').map((e) => (e.kind === 'status' ? e.text : ''));
+
+async function reply(taskId: string, text: string, askId?: string, ctx: unknown = ann) {
+  const r = new Router();
+  register(r);
+  const raw = JSON.stringify({ text, mode: 'continue', ...(askId ? { askId } : {}) });
+  const url = `/api/tasks/${taskId}/reply`;
+  const req = Object.assign(Readable.from([Buffer.from(raw)]), { method: 'POST', url, headers: {} });
+  let status = 0;
+  let out = '';
+  const res = { headersSent: false, writeHead: (x: number) => ((status = x), res), setHeader: () => res, end: (x?: unknown) => ((out += x ?? ''), res) };
+  await r.handle(ctx as never, req as never, res as never, new URL(`http://localhost${url}`));
+  return { status, body: out ? JSON.parse(out) : null };
+}
+
+// A repository in Ann's home with a second worktree on another branch.
+const repo = path.join(annHome, 'repo');
+const wt = path.join(annHome, 'repo-wt');
+fs.mkdirSync(path.join(repo, '.git', 'worktrees', 'wt'), { recursive: true });
+fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+fs.mkdirSync(path.join(wt, 'src'), { recursive: true });
+fs.writeFileSync(path.join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+fs.writeFileSync(path.join(wt, '.git'), `gitdir: ${path.join(repo, '.git', 'worktrees', 'wt')}\n`);
+fs.writeFileSync(path.join(repo, '.git', 'worktrees', 'wt', 'HEAD'), 'ref: refs/heads/feature\n');
+fs.writeFileSync(path.join(repo, '.git', 'worktrees', 'wt', 'commondir'), '../..\n');
+
+const edit = (taskId: string, file: string) => store.addEvent(taskId, { kind: 'tool', name: 'Edit', summary: '', input: '', file });
+const work = (title: string, cwd = repo) => store.createTask({ prompt: `Do: ${title}`, cwd, model: 'opus', title, owner: 'ann' });
+
+test('workInfo and findConflicts: two worktrees of one repository match by file; a shared checkout alone is no collision', () => {
+  const ev = (file: string, name = 'Edit') => ({ id: file + name, at: 1, kind: 'tool' as const, name, summary: '', input: '', file });
+  const a = s.workInfo({ id: 'a', title: 'A', cwd: repo }, [ev(path.join(repo, 'src/x.ts')), ev(path.join(repo, 'src/r.ts'), 'Read')]);
+  const b = s.workInfo({ id: 'b', title: 'B', cwd: repo }, [ev(path.join(wt, 'src/x.ts'))]);
+  const c = s.workInfo({ id: 'c', title: 'C', cwd: repo }, [ev('src/y.ts')]);
+  const d = s.workInfo({ id: 'd', title: 'D', cwd: wt }, [ev('src/z.ts')]);
+  assert.deepEqual(a.edits, [{ repo: path.join(repo, '.git'), branch: 'main', file: 'src/x.ts' }]);
+  assert.equal(b.edits[0].branch, 'feature');
+  const conflicts = s.findConflicts([a, b, c, d]);
+  assert.deepEqual(
+    conflicts.map((x) => [x.a, x.b, x.reason]),
+    [
+      ['a', 'b', 'both changed src/x.ts'],
+      ['a', 'c', 'both change files on the branch main'],
+      ['b', 'd', 'both change files on the branch feature'],
+    ],
+  );
+  assert.equal(s.findConflicts([s.workInfo({ id: 'e', title: 'E', cwd: repo }, []), s.workInfo({ id: 'f', title: 'F', cwd: repo }, [])]).length, 0);
+});
+
+test('merge card: one card in the newer task, a note in the older; no repeat, one card per person at a time', () => {
+  const older = work('Pricing page');
+  const newer = work('Pricing copy', wt);
+  store.updateTask(older.id, { createdAt: Date.now() - 60_000 });
+  store.updateTask(newer.id, { status: 'working', busy: true });
+  edit(older.id, path.join(repo, 'src/pricing.ts'));
+  edit(newer.id, path.join(wt, 'src/pricing.ts'));
+  const t0 = Date.now() + 3600_000;
+  assert.equal(s.checkCollisions(t0), 1);
+  const [card] = cards(newer.id);
+  assert.equal(card.question, 'Merge with “Pricing page”?');
+  assert.deepEqual(card.proposal, { kind: 'merge', other: older.id });
+  assert.deepEqual(card.options.map((o: { reply?: string }) => o.reply), ['merge', 'keep']);
+  assert.equal(cards(older.id).length, 0);
+  assert.match(statuses(older.id).at(-1) ?? '', /Collides with “Pricing copy”: both changed src\/pricing.ts/);
+  assert.equal(s.checkCollisions(t0 + 11 * 60_000), 0, 'the open card is enough');
+  assert.equal(s.checkCollisions(t0 + 2 * 24 * 3600_000), 0, 'still open: no second card');
+  store.updateTask(newer.id, { status: 'input', busy: false });
+});
+
+test('a typed message never answers a merge card, also with its id (the iPhone sends the open card\'s id)', async () => {
+  const t = store.listTasks().find((x) => x.title === 'Pricing copy')!;
+  await send(t.id, 'Looks good, go on.', 'continue', 'person', undefined, { person: 'ann' });
+  await settle();
+  assert.equal(cards(t.id)[0].answered, undefined);
+  assert.equal((await reply(t.id, 'Keep going with the copy', cards(t.id)[0].id)).status, 200);
+  await settle();
+  assert.equal(cards(t.id)[0].answered, undefined);
+  assert.equal(store.getTask(t.id)?.status !== 'archived', true);
+  assert.ok(store.getEvents(t.id).some((e) => e.kind === 'user' && e.text === 'Keep going with the copy'));
+});
+
+test('Merge: the state goes to the other task, this one is archived with its chat and a link', async () => {
+  const gone = store.listTasks().find((x) => x.title === 'Pricing copy')!;
+  const into = store.listTasks().find((x) => x.title === 'Pricing page')!;
+  store.addEvent(gone.id, { kind: 'done', summary: 'Copy for the three plans is written.', links: [{ label: 'PR #7', url: 'https://example.com/pr/7' }] });
+  const card = cards(gone.id)[0];
+  const bob = { person: 'bob', actor: { kind: 'person' as const, person: 'bob' } };
+  assert.equal((await reply(gone.id, 'merge', card.id, bob)).status, 403, "a teammate cannot merge Ann's tasks");
+  const r = await reply(gone.id, 'merge', card.id);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.mergedInto, into.id);
+  await settle();
+  assert.equal(store.getTask(gone.id)?.status, 'archived');
+  assert.ok(store.getEvents(gone.id).length > 3, 'nothing is lost');
+  assert.deepEqual(acts(gone.id).map((e) => [e.act, e.text, e.ref?.id]), [['merge', 'Merged into', into.id]], 'a merge row with a link to the other task');
+  assert.deepEqual(acts(into.id).map((e) => [e.act, e.text, e.ref?.id]), [['merge', 'Merged in', gone.id]], 'and one in the task that took it over');
+  assert.equal(cards(gone.id)[0].answered, true);
+  const handover = store.getEvents(into.id).find((e) => e.kind === 'user' && e.by === 'system');
+  assert.ok(handover?.kind === 'user');
+  for (const part of ['merged the task “Pricing copy”', 'Goal: Do: Pricing copy', 'Done: Copy for the three plans is written.', 'branch feature', 'Changed on feature: src/pricing.ts', 'PR #7 https://example.com/pr/7']) {
+    assert.ok(handover.text.includes(part), `handover has "${part}"`);
+  }
+  assert.equal((await reply(gone.id, 'merge', card.id)).status, 409, 'answered once');
+});
+
+test('Keep separate: that pair never gets a card again', async () => {
+  for (const t of store.listTasks()) if (t.status !== 'archived') store.updateTask(t.id, { status: 'archived', busy: false });
+  const a = work('Login fix');
+  const b = work('Login copy');
+  store.updateTask(a.id, { createdAt: Date.now() - 60_000, status: 'working', busy: true });
+  edit(a.id, path.join(repo, 'src/login.ts'));
+  edit(b.id, path.join(repo, 'src/login.ts'));
+  const t0 = Date.now() + 5 * 3600_000;
+  assert.equal(s.checkCollisions(t0), 1);
+  const card = cards(b.id)[0];
+  assert.deepEqual(card.proposal, { kind: 'merge', other: a.id });
+  assert.equal((await reply(b.id, 'keep', card.id)).status, 200);
+  assert.equal(cards(b.id)[0].answered, true);
+  assert.equal(s.checkCollisions(t0 + 3 * 24 * 3600_000), 0);
+  s.resetStreams(); // the decision is on disk, not only in memory
+  assert.equal(s.checkCollisions(t0 + 4 * 24 * 3600_000), 0);
+  store.updateTask(a.id, { status: 'archived', busy: false });
+  store.updateTask(b.id, { status: 'archived' });
+});
+
+test('agents start no tasks themselves: no new_task tool, a split goes through the card', () => {
+  const t = work('Website and billing');
+  const tools = taskdeskTools(t.id, () => ({ ask: null, done: null }));
+  const names = tools.map((x) => x.name);
+  assert.ok(!names.includes('new_task'));
+  assert.ok(names.includes('propose_split'));
+});
+
+test('Split: one card per part, no repeat of an open one; Split starts the task with the brief and tells the agent', async () => {
+  const t = store.listTasks().find((x) => x.title === 'Website and billing')!;
+  const split = taskdeskTools(t.id, () => ({ ask: null, done: null })).find((x) => x.name === 'propose_split')!;
+  const before = store.listTasks().length;
+  const r1 = await split.handler({ title: 'Billing export', brief: 'Build the CSV export of invoices in src/billing.', reason: 'Billing is another area than the website.' });
+  assert.equal(r1.isError, undefined);
+  assert.equal(store.listTasks().length, before, 'no task yet: only the card');
+  const card = cards(t.id)[0];
+  assert.equal(card.question, 'Split “Billing export” into its own task?');
+  assert.match(card.context ?? '', /The new task's brief: Build the CSV export of invoices in src\/billing\./);
+  assert.deepEqual(card.options.map((o: { reply?: string }) => o.reply), ['split', 'together']);
+  const again = await split.handler({ title: 'Billing export', brief: 'x', reason: 'y' });
+  assert.equal(again.isError, true, 'the same part is not asked twice while its card is open');
+  const r2 = await split.handler({ title: 'Docs', brief: 'Write the docs.', reason: 'Docs are another area.' });
+  assert.equal(r2.isError, undefined, 'another part gets its own card at once');
+  const r = await reply(t.id, 'split', card.id);
+  assert.equal(r.status, 200);
+  const next = store.getTask(r.body.newTaskId)!;
+  assert.equal(next.title, 'Billing export');
+  assert.equal(next.owner, 'ann');
+  assert.equal(next.cwd, t.cwd);
+  assert.equal(next.parentTaskId, t.id);
+  assert.match(next.prompt, /^Build the CSV export of invoices in src\/billing\.\n\n\(Split off from the Taskdesk task “Website and billing”/);
+  assert.deepEqual(acts(t.id).map((e) => [e.act, e.text, e.ref?.id]), [['split', 'Split off', next.id]], 'a split row in this task');
+  assert.deepEqual(acts(next.id).map((e) => [e.act, e.text, e.ref?.id]), [['split', 'Split off from', t.id]], 'and in the new one');
+  await settle();
+  // The agent was idle: it hears it with its next turn.
+  assert.match((store.getTask(t.id)?.notes ?? []).join(''), /split “Billing export” off/);
+  const r3 = await split.handler({ title: 'Tests', brief: 'Add tests.', reason: 'Tests are their own stream.' });
+  assert.equal(r3.isError, undefined, 'no waiting time between proposals');
+});
+
+test('Keep together: remembered for that part of that task', async () => {
+  const t = work('App and docs');
+  const split = taskdeskTools(t.id, () => ({ ask: null, done: null })).find((x) => x.name === 'propose_split')!;
+  await split.handler({ title: 'Docs site', brief: 'Write the docs site.', reason: 'Docs are another area.' });
+  const card = cards(t.id)[0];
+  assert.equal((await reply(t.id, 'together', card.id)).status, 200);
+  assert.equal(cards(t.id)[0].answered, true);
+  assert.deepEqual(acts(t.id).map((e) => [e.act, e.text]), [['kept', 'Kept “Docs site” in this task (no split)']]);
+  s.resetStreams(); // also after a restart (the decision is on disk)
+  const again = await split.handler({ title: 'docs site', brief: 'Write the docs site.', reason: 'Docs are another area.' });
+  assert.equal(again.isError, true);
+  assert.match(again.content[0].text, /keeps “docs site” in this task/);
+});
+
+test('Follow-ups in the same task (a setting of the person): no split card, and a "new" next step goes on here', async () => {
+  const { saveSettings } = await import('./settings.ts');
+  saveSettings({ sameTask: true }, 'ann');
+  try {
+    const t = work('Shop texts');
+    const tools = taskdeskTools(t.id, () => ({ ask: null, done: null }));
+    const r = await tools.find((x) => x.name === 'propose_split')!.handler({ title: 'Test box', brief: 'Build it.', reason: 'Product work.' });
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /keeps follow-ups in the same task/);
+    assert.equal(cards(t.id).length, 0, 'no card');
+    await tools.find((x) => x.name === 'report_done')!.handler({
+      summary: 'Done.',
+      next_steps: [
+        { label: 'Build the test box', description: 'A product change.', kind: 'new', prompt: 'Build the test box in src/box.' },
+        { label: 'Check again', description: 'Look once more.', kind: 'here', reply: 'Check again.' },
+      ],
+    });
+    const done = store.getEvents(t.id).filter((e) => e.kind === 'done').at(-1) as { nextSteps?: { kind: string; reply?: string; prompt?: string }[] };
+    assert.deepEqual(
+      done.nextSteps?.map((x) => [x.kind, x.reply, x.prompt]),
+      [
+        ['here', 'Build the test box in src/box.', undefined],
+        ['here', 'Check again.', undefined],
+      ],
+    );
+  } finally {
+    saveSettings({ sameTask: false }, 'ann');
+  }
+});
+
+async function post(taskId: string, action: string, body: Record<string, unknown>, ctx: unknown) {
+  const r = new Router();
+  register(r);
+  const url = `/api/tasks/${taskId}/${action}`;
+  const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'POST', url, headers: {} });
+  let status = 0;
+  let out = '';
+  const res = { headersSent: false, writeHead: (x: number) => ((status = x), res), setHeader: () => res, end: (x?: unknown) => ((out += x ?? ''), res) };
+  await r.handle(ctx as never, req as never, res as never, new URL(`http://localhost${url}`));
+  return { status, body: out ? JSON.parse(out) : null };
+}
+
+test('Mac card: only the owner answers; Don’t run tells the agent; Always switches the setting on and queues it', async () => {
+  const mc = await import('./macchannel.ts');
+  const t = work('Mac step');
+  const c1 = mc.askMacCard(t.id, 'Check macOS', { label: 'Command', command: 'sw_vers', where: 'mac' }, true);
+  const bob = { person: 'bob', actor: { kind: 'person' as const, person: 'bob' } };
+  assert.equal((await reply(t.id, 'mac-run', c1.id, bob)).status, 403, 'another person never approves');
+  assert.equal((await reply(t.id, 'mac-no', c1.id)).status, 200);
+  await settle();
+  assert.equal((store.getEvents(t.id).find((e) => e.id === c1.id) as AskEv).answered, true);
+  assert.ok(store.getEvents(t.id).some((e) => e.kind === 'user' && /did not let this run on their Mac/.test(e.text)));
+  const c2 = mc.askMacCard(t.id, 'Check macOS', { label: 'Command', command: 'sw_vers', where: 'mac' }, true);
+  assert.equal(mc.macAuto('ann').on, false);
+  const r = await reply(t.id, 'mac-always', c2.id);
+  assert.deepEqual(r.body, { mac: 'queued' }, 'the Mac is offline: it waits');
+  assert.equal(mc.macAuto('ann').on, true);
+  assert.equal(mc.macAuto('bob').on, false);
+  mc.setMacAuto('ann', false);
+});
+
+test('Move to the Mac: a card while the setting is off, at once (and logged) while it is on', async () => {
+  const mc = await import('./macchannel.ts');
+  fs.writeFileSync(path.join(data, 'mac.json'), JSON.stringify({ macs: { ann: { id: 'nMac', name: 'anns-mac', pairedAt: 1 } }, pending: {} }));
+  const t = work('Needs the Mac');
+  const agentCtx = { person: 'ann', actor: { kind: 'agent' as const, taskId: t.id, person: 'ann' } };
+  const a = await post(t.id, 'place', { place: 'my-mac' }, agentCtx);
+  assert.equal(a.status, 202);
+  assert.equal(store.getTask(t.id)?.place, undefined, 'not moved yet');
+  const card = cards(t.id).find((x) => x.proposal?.kind === 'move')!;
+  assert.ok(card.options.some((o) => o.reply === 'move-always'));
+  patchAnswered(t.id, card.id);
+  mc.setMacAuto('ann', true);
+  const b = await post(t.id, 'place', { place: 'my-mac' }, agentCtx);
+  assert.equal(b.status, 200);
+  assert.equal(store.getTask(t.id)?.place, 'my-mac');
+  assert.match(mc.macLog('ann')[0].command, /move the task to/);
+  // An agent of another person's task never moves Ann's task without the card.
+  const t2 = work('Ann again');
+  const bobAgent = { person: 'bob', actor: { kind: 'agent' as const, taskId: 'x', person: 'bob' } };
+  assert.notEqual((await post(t2.id, 'place', { place: 'my-mac' }, bobAgent)).status, 200);
+  assert.equal(store.getTask(t2.id)?.place, undefined);
+  mc.setMacAuto('ann', false);
+});
+
+const patchAnswered = (taskId: string, id: string) => store.patchEvent(taskId, id, { answered: true });

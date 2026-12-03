@@ -1,0 +1,281 @@
+// Places: where an agent runs. This Mac, another machine over SSH (same account, connectors and logins), or Auto (⇧P).
+import { useEffect, useRef, useState } from 'react';
+import { api, type Place, type Task } from './api.ts';
+import { I } from './icons.tsx';
+import { amAdmin } from './team.ts';
+import { here, hubLabel, isServerMode, theHub } from './mode.ts';
+import { CloseButton, Surface } from './surface.tsx';
+import { RowMenu, type Item } from './RowMenu.tsx';
+
+const gb = (mb?: number) => (mb == null ? '?' : (mb / 1024).toFixed(1));
+
+export const AUTO = 'auto';
+
+/** "Same account and connectors as this Mac · 11.2 of 15.6 GB free · 4 CPUs" */
+export function placeSub(p: Place): string {
+  if (p.id === AUTO)
+    return isServerMode() ? 'Taskdesk picks per task: this server when it has room, else another place' : 'Taskdesk picks per task: this Mac when it needs your screen, browser or local files, else another place';
+  const s = p.status;
+  if (!s.ok) return s.error ?? 'Not reachable';
+  const parts = [p.id === 'mac' ? 'Runs here' : p.mac ? 'Your Mac: its files, apps, Chrome and Claude setup' : `Same account and connectors as ${here()}`, `${gb(s.memAvailableMb)} of ${gb(s.memTotalMb)} GB free`];
+  if (s.cpus) parts.push(`${s.cpus} CPUs`);
+  return parts.join(' · ');
+}
+
+export function usePlaces(open = true) {
+  const [places, setPlaces] = useState<Place[] | null>(null);
+  const load = (fresh = false) =>
+    api
+      .places(fresh)
+      .then(setPlaces)
+      .catch(() => setPlaces([]));
+  useEffect(() => {
+    if (open) void load();
+  }, [open]);
+  return { places, reload: load, setPlaces };
+}
+
+export const placeName = (places: Place[] | null, id?: string | null) => places?.find((p) => p.id === (id || 'mac'))?.name ?? (id && id !== 'mac' ? id : hubLabel());
+
+/** Small list under the composer's place pill (new task). */
+export function PlacePicker({ places, current, onPick, onClose }: { places: Place[]; current: string; onPick: (id: string) => void; onClose: () => void }) {
+  const [active, setActive] = useState(Math.max(0, places.findIndex((p) => p.id === current)));
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  return (
+    <div
+      className="pick right place-pick"
+      role="dialog"
+      aria-label="Where the agent runs"
+      tabIndex={-1}
+      ref={ref}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowDown') setActive((a) => Math.min(places.length - 1, a + 1));
+        else if (e.key === 'ArrowUp') setActive((a) => Math.max(0, a - 1));
+        else if (e.key === 'Enter' && places[active]) onPick(places[active].id);
+        else if (/^[1-9]$/.test(e.key) && places[Number(e.key) - 1]) onPick(places[Number(e.key) - 1].id);
+        else if (e.key === 'Escape') {
+          e.stopPropagation();
+          onClose();
+        } else return;
+        e.preventDefault();
+      }}
+    >
+      <div className="pick-section">Runs on</div>
+      <div className="pick-list">
+        {places.map((p, i) => (
+          <button type="button" key={p.id} className={`pick-row place-row ${i === active ? 'on' : ''}`} onMouseEnter={() => setActive(i)} onClick={() => onPick(p.id)}>
+            {p.id === AUTO ? <span className="svc auto" /> : <span className={`svc ${p.status.ok ? '' : 'bad'}`} />}
+            <span className="place-text">
+              <span className="pick-name">{p.name}</span>
+              <span className="pick-path">{placeSub(p)}</span>
+            </span>
+            {p.id === current ? (
+              <span className="pick-check">
+                <I.check />
+              </span>
+            ) : (
+              <kbd>{i + 1}</kbd>
+            )}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * ⇧P: where this task runs (with a task), or the places and the default for new tasks (without one).
+ * Also adds and removes places.
+ */
+export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; onClose: () => void; onDone: (message: string) => void }) {
+  const { places: all, reload, setPlaces } = usePlaces();
+  // A task runs on one place; Auto is for new tasks only.
+  const places = task && all ? all.filter((p) => p.id !== AUTO) : all;
+  const [active, setActive] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState('');
+  const [ssh, setSsh] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const current = task ? task.place || 'mac' : places?.find((p) => p.default)?.id ?? 'mac';
+  const list = places ?? [];
+  // Multiplayer: places are the server's settings, the admin's (single-user: always).
+  const admin = amAdmin();
+
+  useEffect(() => {
+    if (places) setActive(Math.max(0, places.findIndex((p) => p.id === current)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [places === null]);
+  useEffect(() => {
+    if (!adding) boxRef.current?.focus();
+  }, [adding, places === null]);
+
+  // Instant: the dialog closes and says so at once; the call runs in the background, a failure is flashed.
+  const pick = (p: Place) => {
+    if (!task && !admin) return setError('Only an admin can change where new tasks run.');
+    const fail = (e: Error) => onDone(`Could not change the place: ${e.message}`);
+    if (task) {
+      onDone(p.id === current ? `Already on ${p.name}.` : `This task runs on ${p.name} from the next message.`);
+      if (p.id !== current) api.setPlace(task.id, p.id).catch(fail);
+    } else {
+      onDone(`New tasks run on ${p.name}.`);
+      api.defaultPlace(p.id).catch(fail);
+    }
+  };
+  // Instant: the list shows the change at once; a failure takes it back (reload) and shows the error.
+  const makeDefault = (p: Place) => {
+    setError(null);
+    setPlaces((l) => l?.map((x) => ({ ...x, default: x.id === p.id })) ?? l);
+    api
+      .defaultPlace(p.id)
+      .catch((e) => (setError((e as Error).message), reload()));
+  };
+  const remove = (p: Place) => {
+    setError(null);
+    setPlaces((l) => l?.filter((x) => x.id !== p.id) ?? l);
+    api
+      .removePlace(p.id)
+      .catch((e) => (setError((e as Error).message), reload()));
+  };
+  const add = async () => {
+    if (!name.trim() || !ssh.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const p = await api.addPlace({ name: name.trim(), ssh: ssh.trim() });
+      await reload();
+      setAdding(false);
+      setName('');
+      setSsh('');
+      if (!p.status.ok) setError(`${p.name}: ${p.status.error}`);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    setBusy(false);
+  };
+
+  return (
+      <Surface onClose={onClose}
+        className="acct-dialog places-dialog"
+        ref={boxRef}
+        tabIndex={-1}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            if (adding) setAdding(false);
+            else onClose();
+            return;
+          }
+          if (adding) {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void add();
+            }
+            return;
+          }
+          const p = list[active];
+          if (e.key === 'ArrowDown') setActive((a) => Math.min(list.length - 1, a + 1));
+          else if (e.key === 'ArrowUp') setActive((a) => Math.max(0, a - 1));
+          else if (e.key === 'Enter' && p) void pick(p);
+          else if (/^[1-9]$/.test(e.key) && list[Number(e.key) - 1]) void pick(list[Number(e.key) - 1]);
+          else if (e.key.toLowerCase() === 'a' && admin) setAdding(true);
+          else if (e.key.toLowerCase() === 'd' && p && !p.mac && task && admin) void makeDefault(p);
+          else if (e.key.toLowerCase() === 'r') void reload(true);
+          else return;
+          e.preventDefault();
+        }}
+      >
+        <div className="mpage-head">
+          <h2>{task ? 'Where this task runs' : 'Places'}</h2>
+          <span className="mrow-fill" />
+          <button type="button" className="btn sm ghost" onClick={() => void reload(true)} data-tip="Check the places again · R">
+            ↻ Refresh
+          </button>
+          {admin && !adding && (
+            <button type="button" className="btn sm primary" onClick={() => setAdding(true)} data-tip="A machine you reach with SSH (key login), with Claude Code installed and signed in · A">
+              + Add
+            </button>
+          )}
+        </div>
+        <div className="mgroup places-list" data-tip={task ? undefined : "Where new tasks run"}>
+          {task && (
+            <div className="mgroup-head" data-tip="A move starts a new session there with a handover of the chat; only pushed work is there">
+              A move starts a new session with a handover of the chat
+            </div>
+          )}
+          {places === null && (
+            <div className="mrow muted">
+              <span className="spin sm" /> Checking the places…
+            </div>
+          )}
+          {list.map((p, i) => {
+            const items: Item[] = [
+              ...(task && !p.default && !p.mac && admin ? [{ label: 'Default for new tasks', keys: 'D', run: () => void makeDefault(p) }] : []),
+              ...(p.ssh && p.tasks === 0 && admin ? [{ label: 'Remove', danger: true, confirm: 'Click again to remove', run: () => void remove(p) }] : []),
+            ];
+            const sub = p.ssh ? `ssh ${p.ssh}` : p.mac ? 'your Mac' : '';
+            return (
+              <div
+                key={p.id}
+                role="button"
+                tabIndex={-1}
+                className={`mrow place-item ${i === active ? 'on' : ''}`}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => void pick(p)}
+                data-tip={`${placeSub(p)}${sub ? ` · ${sub}` : ''} · ${i + 1}`}
+              >
+                <div className="mrow-main">
+                  {p.id === AUTO ? <span className="svc auto" /> : <span className={`svc ${p.status.ok ? '' : 'bad'}`} />}
+                  <span className="mrow-name">{p.name}</span>
+                  {p.id === current && <span className="badge now">{task ? 'This task' : 'New tasks'}</span>}
+                  {task && p.default && p.id !== current && <span className="badge">New tasks</span>}
+                  {!p.status.ok && <span className="badge bad">Not reachable</span>}
+                  <span className="mrow-fill" />
+                  <span className="mrow-usage">{p.id === AUTO ? 'Picks per task' : p.status.ok ? `${gb(p.status.memAvailableMb)} GB free · ${p.tasks === 1 ? '1 task' : `${p.tasks} tasks`}` : ''}</span>
+                  <span onClick={(e) => e.stopPropagation()}>
+                    <RowMenu label={p.name} items={items} />
+                  </span>
+                </div>
+                {!p.status.ok && p.status.error && <div className="mrow-note bad">{p.status.error}</div>}
+              </div>
+            );
+          })}
+          {adding && (
+            <div className="mrow">
+              <div className="mrow-form models-edit place-add">
+                <label>
+                  Name
+                  <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Agent host" spellCheck={false} />
+                </label>
+                <label>
+                  SSH host (alias from ~/.ssh/config or user@host)
+                  <input value={ssh} onChange={(e) => setSsh(e.target.value)} placeholder="my-server" spellCheck={false} />
+                </label>
+                <div className="mrow-actions">
+                  <button type="button" className="btn sm ghost" onClick={() => setAdding(false)}>
+                    Cancel <kbd>esc</kbd>
+                  </button>
+                  <button type="button" className="btn sm primary" disabled={busy || !name.trim() || !ssh.trim()} onClick={() => void add()}>
+                    {busy ? <span className="spin sm light" /> : 'Add and check'} <kbd>↵</kbd>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+        {error && <div className="field-error">{error}</div>}
+        <div className="dialog-bar">
+          <span className="composer-hint">
+            <span className="hint-item"><kbd>1</kbd>–<kbd>9</kbd> {task ? 'move' : 'pick'}</span>
+            {task && admin && <span className="hint-item"><kbd>D</kbd> default</span>}
+            {admin && <span className="hint-item"><kbd>A</kbd> add</span>}
+            <span className="hint-item"><kbd>R</kbd> check again</span>
+          </span>
+          <CloseButton onClose={onClose} />
+        </div>
+    </Surface>
+  );
+}

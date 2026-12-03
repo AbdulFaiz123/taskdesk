@@ -1,0 +1,171 @@
+// Logins (server/logins.ts): the page's rows from the kit's status and keys (never a value), what counts as broken,
+// the notice once per break (also across a restart), the live message only to that person, the iPhone return.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-logins-'));
+process.env.TASKDESK_DATA = dir;
+process.env.TASKDESK_MOBILE = '0';
+const L = await import('./logins.ts');
+const { onChange } = await import('./store.ts');
+
+const status = {
+  person: 'alice',
+  port: 7391,
+  connectors: [
+    { name: 'notes', kind: 'login', signedIn: true, state: 'ok' as const, expiresAt: '2030-01-01T00:00:00.000Z' },
+    { name: 'bank', kind: 'login', signedIn: true, state: 'error' as const, error: 'bank: the login could not be renewed (token endpoint 400 invalid_grant)', errorAt: '2026-01-01T00:00:00.000Z' },
+    { name: 'files', kind: 'login', signedIn: false },
+    { name: 'tracker', kind: 'key' },
+    { name: 'calendar', kind: 'local' },
+  ],
+};
+const secrets = [
+  { service: 'claude-kit', name: 'TRACKER_API_KEY', updatedAt: '2026-01-01T00:00:00.000Z' },
+  { service: 'example-cdn', name: 'deploy', updatedAt: '2026-01-02T00:00:00.000Z', check: { ok: false, at: '2026-01-03T00:00:00.000Z', detail: 'Example refused it (401)' } },
+  { service: 'example-pay', name: 'secret', check: { ok: true, at: '2026-01-03T00:00:00.000Z', detail: 'accepted' } },
+  { service: 'example-mail', name: 'api', check: { ok: null, at: '2026-01-03T00:00:00.000Z' } },
+];
+
+test('summarize: broken logins first, keys and local connectors are fine, failed key checks are broken', () => {
+  const s = L.summarize(status, secrets, new Date('2026-01-04T00:00:00Z'));
+  assert.deepEqual(
+    s.connectors.map((c) => [c.name, c.state, c.canLogin]),
+    [
+      ['bank', 'error', true],
+      ['files', 'needs-login', true],
+      ['calendar', 'ok', false],
+      ['notes', 'ok', true],
+      ['tracker', 'ok', false],
+    ],
+  );
+  assert.deepEqual(
+    s.broken.map((b) => [b.id, b.reason]),
+    [
+      ['connector:bank', 'Sign-in broken: the login could not be renewed (token endpoint 400 invalid_grant)'],
+      ['connector:files', 'Not signed in'],
+      ['secret:example-cdn/deploy', 'Example refused it (401)'],
+    ],
+  );
+  assert.equal(L.secretLabel({ service: 'claude-kit', name: 'X' }), 'X');
+  assert.equal(L.noticeText(s.broken), 'bank: Sign-in broken: the login could not be renewed (token endpoint 400 invalid_grant) (and 2 more)');
+});
+
+test('refresh: a break is told once (a live message to that person and a push), not again after a restart', async () => {
+  const msgs: unknown[] = [];
+  const off = onChange((m) => msgs.push(m));
+  const pushes: string[] = [];
+  let current = L.summarize(status, secrets);
+  L.setLoginsIo({ read: async () => current, push: async (person, _t, body) => void pushes.push(`${person}: ${body}`) });
+  const alice = { id: 'alice', linuxUser: 'td-alice' };
+  await L.refreshLogins(alice);
+  assert.equal(pushes.length, 1);
+  assert.match(pushes[0], /^alice: bank: Sign-in broken/);
+  const live = msgs.at(-1) as { type: string; person: string; broken: number; notice?: string };
+  assert.equal(live.type, 'logins');
+  assert.equal(live.person, 'alice', 'only her app windows get it');
+  assert.equal(live.broken, 3);
+  assert.ok(live.notice);
+  // Same state again, and after a "restart" (the in-memory state gone): no second notice.
+  await L.refreshLogins(alice);
+  L.resetLogins();
+  L.setLoginsIo({ read: async () => current, push: async (person, _t, body) => void pushes.push(`${person}: ${body}`) });
+  await L.refreshLogins(alice);
+  assert.equal(pushes.length, 1);
+  assert.equal((msgs.at(-1) as { notice?: string }).notice, undefined);
+  assert.equal(L.lastLogins('alice')?.broken.length, 3);
+  // Fixed, then broken again: told again.
+  current = L.summarize({ ...status, connectors: status.connectors.filter((c) => c.name === 'notes') }, []);
+  await L.refreshLogins(alice);
+  current = L.summarize(status, []);
+  await L.refreshLogins(alice);
+  assert.equal(pushes.length, 2);
+  // A read the person asked for (the page) never pushes.
+  current = L.summarize({ ...status, connectors: [...status.connectors, { name: 'new', kind: 'login', signedIn: false }] }, []);
+  await L.refreshLogins(alice, { notify: false });
+  assert.equal(pushes.length, 2);
+  assert.doesNotMatch(JSON.stringify(msgs), /value|token-/i);
+  off();
+  L.resetLogins();
+});
+
+test('a sign-in started in the iPhone app returns to the app once, within 15 minutes', () => {
+  L.markAppLogin('alice', 'bank', 1000);
+  assert.equal(L.takeAppLogin('bob', 'bank', 1001), false, 'only that person');
+  assert.equal(L.takeAppLogin('alice', 'bank', 1001), true);
+  assert.equal(L.takeAppLogin('alice', 'bank', 1002), false, 'used up');
+  L.markAppLogin('alice', 'bank', 0);
+  assert.equal(L.takeAppLogin('alice', 'bank', 16 * 60_000), false, 'expired');
+  assert.equal(L.APP_RETURN, 'taskdesk://logins');
+});
+
+test('summarize: groups by how a connector signs in, its keys as secret ids, a missing key is broken', () => {
+  const s = L.summarize(
+    {
+      person: 'alice',
+      port: 7391,
+      connectors: [
+        { name: 'pay', kind: 'login', signedIn: true, state: 'ok' as const },
+        { name: 'code', kind: 'key', keys: ['CODE_TOKEN'] },
+        { name: 'chat', kind: 'local', keys: ['CHAT_TOKEN'] },
+        { name: 'work-mail', kind: 'local', keys: ['G_CLIENT'], email: 'me@work.example' },
+        { name: 'home-mail', kind: 'local', email: 'me@home.example', protected: 'google' },
+        { name: 'tool', kind: 'local' },
+      ],
+    },
+    [{ service: 'claude-kit', name: 'CODE_TOKEN' }, { service: 'claude-kit', name: 'G_CLIENT' }],
+  );
+  const by = Object.fromEntries(s.connectors.map((c) => [c.name, c]));
+  assert.deepEqual(
+    ['pay', 'code', 'chat', 'work-mail', 'home-mail', 'tool'].map((n) => by[n].group),
+    ['login', 'key', 'key', 'account', 'protected', 'server'],
+  );
+  assert.deepEqual(by.code.keys, ['claude-kit/CODE_TOKEN']);
+  assert.equal(by['home-mail'].email, 'me@home.example');
+  assert.deepEqual(s.broken.map((b) => [b.id, b.reason]), [['connector:chat', 'Key missing: CHAT_TOKEN']]);
+});
+
+test('summarize: a Google account the kit keeps is broken when signed out, with "Sign in again" and its end', () => {
+  const g = {
+    person: 'alice',
+    port: 7391,
+    connectors: [
+      { name: 'google-work', kind: 'local', email: 'a@work.example', loginable: true, signedIn: false, signedInAt: '2026-12-02T00:56:00.000Z', maxAgeDays: 7, expiresAt: '2026-12-09T00:56:00.000Z' },
+      { name: 'google-home', kind: 'local', email: 'a@home.example', loginable: true, signedIn: true, signedInAt: '2026-12-02T00:56:00.000Z', maxAgeDays: 7, expiresAt: '2026-12-09T00:56:00.000Z' },
+      { name: 'google-new', kind: 'local', email: 'a@new.example', loginable: true, signedIn: false },
+      { name: 'google-phone', kind: 'local', email: 'a@work.example', protected: 'google' },
+    ],
+  };
+  const s = L.summarize(g, [], new Date('2026-12-09T08:00:00Z'));
+  assert.deepEqual(
+    s.connectors.map((c) => [c.name, c.state, c.canLogin, c.group, c.expiresAt ?? null]),
+    [
+      ['google-new', 'needs-login', true, 'account', null],
+      ['google-work', 'needs-login', true, 'account', '2026-12-09T00:56:00.000Z'],
+      ['google-home', 'ok', true, 'account', '2026-12-09T00:56:00.000Z'],
+      ['google-phone', 'ok', false, 'protected', null],
+    ],
+  );
+  assert.deepEqual(
+    s.broken.map((b) => [b.id, b.reason]),
+    [
+      ['connector:google-new', 'Not signed in'],
+      ['connector:google-work', 'Sign-in ended (7 days)'],
+    ],
+  );
+});
+
+test('a newly broken login also goes to WhatsApp once, with where to fix it', async () => {
+  const lines: string[] = [];
+  const g = { person: 'carol', port: 7391, connectors: [{ name: 'google-work', kind: 'local', email: 'c@work.example', loginable: true, signedIn: false, maxAgeDays: 7, expiresAt: '2026-01-01T00:00:00.000Z' }] };
+  L.setLoginsIo({ read: async () => L.summarize(g, []), push: async () => {}, chat: async (person, text) => void lines.push(`${person}: ${text}`) });
+  const carol = { id: 'carol', linuxUser: 'td-carol' };
+  await L.refreshLogins(carol);
+  await L.refreshLogins(carol);
+  assert.deepEqual(lines, ['carol: 🔑 google-work: Sign-in ended (7 days). Sign in again in Taskdesk › Connectors.']);
+  assert.equal(L.chatText([{ kind: 'connector', id: 'x', name: 'x', reason: 'Not signed in' }], 'td.example.ts.net'), '🔑 x: Not signed in. Sign in again in Taskdesk › Connectors: https://td.example.ts.net/');
+  L.resetLogins();
+});

@@ -1,0 +1,391 @@
+// ⇧A on a shared server: Models. One quiet list: what new tasks use, the Claude accounts, the other providers.
+// Each row shows only its name, a status and (for Claude) the one usage that limits it; everything else sits in the
+// row's ⋯ menu (order, sharing, key, edit, remove). One "Add" button adds a Claude account or a provider.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, type Model, type ProviderKind, type ProviderStatus, type RouteMode, type TeamAccount, type Use } from './api.ts';
+import { AddProvider, KIND_INFO, resetText } from './dialogs.tsx';
+import { Logo } from './Logo.tsx';
+import { AUTO_PICK, ModelPicker, isAutoPick, modelName, refreshModels } from './Models.tsx';
+import { AddAccount, Sharing, typing, useKeys } from './Team.tsx';
+import { amAdmin, moveInOrder, myId, sortByRank } from './team.ts';
+import { CloseButton, Surface } from './surface.tsx';
+import { RowMenu, type Item } from './RowMenu.tsx';
+
+/** Automatic's modes (server/modelroute.ts, RouteMode). */
+const ROUTE_MODE_INFO: Record<RouteMode, { label: string; tip: string }> = {
+  economy: { label: 'Economy', tip: 'More tasks on Sonnet: only clearly hard work gets Opus' },
+  balanced: { label: 'Balanced', tip: 'Sonnet only when the router is sure the task is small; in doubt Opus' },
+  quality: { label: 'Quality', tip: 'Every task on Opus; search subagents keep Opus too' },
+};
+
+/** The one number that limits a Claude account now: the fuller of its 5-hour and weekly windows. */
+function Usage({ a }: { a: TeamAccount }) {
+  const u = a.usage;
+  if (!u) return <span className="mrow-usage muted">{a.hasToken ? 'not checked yet' : ''}</span>;
+  const wins = [u.noFiveHour ? null : u.fiveHour ? { name: '5 h', ...u.fiveHour } : null, u.sevenDay ? { name: 'week', ...u.sevenDay } : null].filter(Boolean) as { name: string; pct: number; resetsAt: number | null }[];
+  const w = wins.sort((x, y) => y.pct - x.pct)[0];
+  if (!w) return <span className="mrow-usage" />;
+  const pct = Math.max(0, Math.min(100, Math.round(w.pct)));
+  return (
+    <span className="mrow-usage" title={wins.map((x) => `${x.name}: ${Math.round(x.pct)} % used${x.resetsAt ? `, ${resetText(x.resetsAt)}` : ''}`).join('\n')}>
+      <span className={`mbar ${pct >= 90 ? 'full' : ''}`}>
+        <span style={{ width: `${pct}%` }} />
+      </span>
+      <span className="mrow-pct">
+        {pct} % · {w.name}
+      </span>
+    </span>
+  );
+}
+
+function accountState(a: TeamAccount): { text: string; tone: '' | 'now' | 'bad' } | null {
+  if (a.expired) return { text: 'Sign-in expired', tone: 'bad' };
+  if (!a.hasToken) return { text: 'No token', tone: 'bad' };
+  if (a.problem) return { text: 'Skipped', tone: 'bad' };
+  if (a.limitedUntil) return { text: `Limited · ${resetText(a.limitedUntil)}`, tone: 'bad' };
+  if (a.active) return { text: 'In use', tone: 'now' };
+  return null;
+}
+
+export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved: (message: string) => void }) {
+  const [accounts, setAccounts] = useState<TeamAccount[] | null>(null);
+  const [providers, setProviders] = useState<ProviderStatus[]>([]);
+  const [models, setModels] = useState<Model[]>([]);
+  const [use, setUse] = useState<Use>(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [sharing, setSharing] = useState<string | null>(null);
+  const [adding, setAdding] = useState<{ again?: TeamAccount } | null>(null);
+  const [addKind, setAddKind] = useState<ProviderKind | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const [picker, setPicker] = useState(false);
+  const [keyFor, setKeyFor] = useState<string | null>(null);
+  const [keyValue, setKeyValue] = useState('');
+  const [edit, setEdit] = useState<{ id: string; name: string; baseUrl: string; models: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState<RouteMode>('balanced');
+  const admin = amAdmin();
+  const me = myId();
+  const addRef = useRef<HTMLSpanElement>(null);
+
+  const loadProviders = useCallback(() => {
+    Promise.all([api.providers(), api.models()])
+      .then(([r, m]) => (setProviders(r.providers), setUse(r.use), setModels(m)))
+      .catch((e) => setError((e as Error).message));
+  }, []);
+  const load = useCallback(
+    (refresh?: unknown) => {
+      setLoading(true);
+      api
+        .teamAccounts(refresh === true)
+        .then((a) => (setAccounts(a), setError('')))
+        .catch((e) => setError((e as Error).message))
+        .finally(() => setLoading(false));
+      loadProviders();
+    },
+    [loadProviders],
+  );
+  useEffect(load, [load]);
+  useEffect(() => {
+    api.settings().then((s) => setMode(s.routeMode ?? 'balanced'), () => {});
+  }, []);
+  const pickMode = (m: RouteMode) => {
+    if (m === mode) return;
+    const was = mode;
+    setMode(m);
+    api.saveSettings({ routeMode: m }).then(() => onSaved(`Automatic: ${ROUTE_MODE_INFO[m].label}.`), (e) => (setMode(was), fail(e)));
+  };
+  useEffect(() => {
+    if (!addOpen) return;
+    const off = (e: MouseEvent) => !addRef.current?.contains(e.target as Node) && setAddOpen(false);
+    document.addEventListener('mousedown', off);
+    return () => document.removeEventListener('mousedown', off);
+  }, [addOpen]);
+
+  const usable = sortByRank((accounts ?? []).filter((a) => a.mayUse));
+  const notShared = (accounts ?? []).filter((a) => !a.mayUse);
+  const others = providers.filter((p) => p.id !== 'claude');
+  const current = use ?? AUTO_PICK;
+  const fail = (e: unknown) => setError((e as Error).message);
+  const providersChanged = () => (loadProviders(), void refreshModels());
+
+  const reorder = (id: string, delta: number) => {
+    const ids = moveInOrder(
+      usable.map((a) => a.id),
+      id,
+      delta,
+    );
+    if (ids.join() === usable.map((a) => a.id).join()) return;
+    setAccounts((all) => all && all.map((a) => (ids.includes(a.id) ? { ...a, rank: ids.indexOf(a.id) } : a)));
+    api.accountOrder(ids).then(() => load(), fail);
+  };
+  const removeAccount = (a: TeamAccount) => {
+    // Instant: the row goes at once; a failure reloads the list with the error.
+    setAccounts((l) => l?.filter((x) => x.id !== a.id) ?? l);
+    api.accountRemove(a.id).then(() => onSaved(`${a.name} removed.`), fail).finally(() => load());
+  };
+  const removeProvider = (p: ProviderStatus) => {
+    setProviders((l) => l.filter((x) => x.id !== p.id));
+    api.removeProvider(p.id).then(() => onSaved(`${p.name} removed.`), fail).finally(providersChanged);
+  };
+  const pickDefault = (p: { provider: string; model: string }) => {
+    setPicker(false);
+    setUse(p);
+    api
+      .use(p.provider, p.model)
+      .then((r) => (void refreshModels(), onSaved(`New tasks run on ${modelName(models, providers, p)}.${r.resumed ? ` ${r.resumed} waiting task${r.resumed > 1 ? 's go' : ' goes'} on.` : ''}`)))
+      .catch(fail);
+  };
+  const saveKey = (p: ProviderStatus) => {
+    if (!keyValue.trim() || busy) return;
+    setBusy(true);
+    api
+      .setProviderKey(p.id, keyValue.trim())
+      .then((st) => (setKeyFor(null), setKeyValue(''), st.ready ? onSaved(`${st.name}: key saved.`) : setError(`${st.name}: ${st.status}`), providersChanged()))
+      .catch(fail)
+      .finally(() => setBusy(false));
+  };
+  const saveEdit = () => {
+    if (!edit || busy) return;
+    const p = providers.find((x) => x.id === edit.id);
+    setBusy(true);
+    api
+      .updateProvider(edit.id, {
+        name: edit.name.trim() || undefined,
+        ...(p && p.kind !== 'openrouter' && p.kind !== 'codex' ? { baseUrl: edit.baseUrl.trim() } : {}),
+        models: edit.models.split(/[\s,]+/).filter(Boolean),
+      })
+      .then(() => (setEdit(null), providersChanged()))
+      .catch(fail)
+      .finally(() => setBusy(false));
+  };
+
+  useKeys((e) => {
+    if (adding || addKind) return false;
+    if (e.key === 'Escape') return (typing() ? (document.activeElement as HTMLElement).blur() : onClose(), true);
+    if (typing()) return false;
+    if (e.key === 'a') return (setAdding({}), true);
+    if (e.key === 'n') return (setAddOpen(true), true);
+    if (e.key === 'm') return (setPicker(true), true);
+    if (e.key === 'r') return (load(true), true);
+    return false;
+  });
+
+  const accountRow = (a: TeamAccount, pos: number) => {
+    const canManage = admin || a.owner === me;
+    const st = accountState(a);
+    const items: Item[] = [
+      ...(pos >= 0 && usable.length > 1
+        ? [
+            { label: 'Move up', icon: '↑', disabled: pos === 0, run: () => reorder(a.id, -1) },
+            { label: 'Move down', icon: '↓', disabled: pos === usable.length - 1, run: () => reorder(a.id, 1) },
+          ]
+        : []),
+      ...(canManage && a.problem ? [{ label: 'Check again', run: () => api.accountCheck(a.id).then(() => load(), fail) }] : []),
+      ...(canManage && (a.expired || !a.hasToken) ? [{ label: 'Sign in again', run: () => setAdding({ again: a }) }] : []),
+      ...(admin ? [{ label: 'Sharing', run: () => setSharing((s) => (s === a.id ? null : a.id)) }] : []),
+      ...(canManage ? [{ label: 'Remove', danger: true, confirm: 'Click again to remove', run: () => removeAccount(a) }] : []),
+    ];
+    return (
+      <div key={a.id} className={`mrow ${a.mayUse ? '' : 'off'}`}>
+        <div className="mrow-main">
+          <Logo kind="claude" size={16} />
+          <span className="mrow-name">{a.name}</span>
+          {st && <span className={`badge ${st.tone}`}>{st.text}</span>}
+          <span className="mrow-fill" />
+          {a.mayUse && !a.problem && <Usage a={a} />}
+          <RowMenu label={a.name} items={items} />
+        </div>
+        {a.problem && <div className="mrow-note bad">{a.problem}</div>}
+        {admin && sharing === a.id && <Sharing a={a} onSaved={() => load()} onError={setError} onChange={(c) => setAccounts((l) => l?.map((x) => (x.id === a.id ? { ...x, ...c } : x)) ?? l)} />}
+      </div>
+    );
+  };
+
+  const providerRow = (p: ProviderStatus) => {
+    const kindLabel = KIND_INFO.find((k) => k.kind === p.kind)?.label;
+    const editing = edit?.id === p.id;
+    const items: Item[] = [
+      { label: 'Edit', run: () => setEdit({ id: p.id, name: p.name, baseUrl: p.baseUrl ?? '', models: p.models.join(' ') }) },
+      ...(p.key ? [{ label: p.ready ? 'Replace key' : 'Enter key', run: () => (setKeyFor(p.id), setKeyValue('')) }] : []),
+      { label: 'Remove', danger: true, confirm: 'Click again to remove', run: () => removeProvider(p) },
+    ];
+    return (
+      <div key={p.id} className="mrow">
+        <div className="mrow-main">
+          <Logo kind={p.kind} size={16} />
+          <span className="mrow-name">{p.name}</span>
+          {p.name !== kindLabel && <span className="muted small">{kindLabel}</span>}
+          <span className={`badge ${p.ready ? 'ok' : 'bad'}`}>{p.ready ? 'Ready' : 'Not ready'}</span>
+          <span className="mrow-fill" />
+          <span className="mrow-usage muted small">{p.status}</span>
+          <RowMenu label={p.name} items={items} />
+        </div>
+        {keyFor === p.id && (
+          <div className="mrow-form team-keyform">
+            <input
+              className="plain"
+              type="password"
+              autoFocus
+              value={keyValue}
+              onChange={(e) => setKeyValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.preventDefault(), saveKey(p));
+                if (e.key === 'Escape') (e.preventDefault(), e.stopPropagation(), setKeyFor(null));
+              }}
+              placeholder={`Your ${p.name} key`}
+              autoComplete="off"
+              aria-label={`Your key for ${p.name}`}
+            />
+            <button type="button" className="btn sm ghost" onClick={() => setKeyFor(null)}>
+              Cancel
+            </button>
+            <button type="button" className="btn sm primary" disabled={!keyValue.trim() || busy} onClick={() => saveKey(p)}>
+              Save
+            </button>
+          </div>
+        )}
+        {editing && (
+          <div className="mrow-form models-edit">
+            <label>
+              Name
+              <input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} spellCheck={false} />
+            </label>
+            {p.kind !== 'openrouter' && p.kind !== 'codex' && (
+              <label>
+                Address
+                <input value={edit.baseUrl} onChange={(e) => setEdit({ ...edit, baseUrl: e.target.value })} placeholder="https://…" spellCheck={false} />
+              </label>
+            )}
+            <label>
+              Models shown first in the model picker (space-separated)
+              <textarea rows={3} value={edit.models} onChange={(e) => setEdit({ ...edit, models: e.target.value })} spellCheck={false} />
+            </label>
+            <div className="mrow-actions">
+              <button type="button" className="btn sm ghost" onClick={() => setEdit(null)}>
+                Cancel
+              </button>
+              <button type="button" className="btn sm primary" disabled={busy} onClick={saveEdit}>
+                Save
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <Surface onClose={onClose} className="acct-dialog models-page">
+      <div className="mpage-head">
+        <h2>Models</h2>
+        <span className="mrow-fill" />
+        <button type="button" className={`btn sm ghost ${loading ? 'busy' : ''}`} onClick={() => !loading && load(true)} data-tip="Check the usage again · R">
+          {loading ? <span className="spin sm" /> : '↻'} Refresh
+        </button>
+        <span className="rowmenu" ref={addRef}>
+          <button type="button" className="btn sm primary" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen((o) => !o)} data-tip="Add a Claude account (A) or a provider (N)">
+            + Add
+          </button>
+          {addOpen && (
+            <span className="rowmenu-list" role="menu">
+              <button type="button" role="menuitem" onClick={() => (setAddOpen(false), setAdding({}))}>
+                <Logo kind="claude" size={14} /> Claude account
+              </button>
+              <span className="rowmenu-sep" />
+              {KIND_INFO.map((k) => (
+                <button key={k.kind} type="button" role="menuitem" onClick={() => (setAddOpen(false), setAddKind(k.kind))}>
+                  <Logo kind={k.kind} size={14} /> {k.label}
+                </button>
+              ))}
+            </span>
+          )}
+        </span>
+      </div>
+
+      <div className="mrow mrow-default">
+        <div className="mrow-main">
+          <span className="mrow-name">New tasks use</span>
+          <span className="mrow-fill" />
+          <span className="rowmenu">
+            <button type="button" className="models-select" onClick={() => setPicker((o) => !o)} data-tip="The model new tasks start on · M" aria-haspopup="dialog">
+              <Logo kind={providers.find((p) => p.id === current.provider)?.kind ?? 'claude'} size={14} />
+              {modelName(models, providers, current)} <span className="muted">▾</span>
+            </button>
+            {picker && (
+              <span className="mpicker">
+                <ModelPicker className="pick" auto models={models} providers={providers.filter((p) => p.ready || p.id === 'claude')} current={current} onClose={() => setPicker(false)} onPick={pickDefault} />
+              </span>
+            )}
+          </span>
+        </div>
+        {isAutoPick(current) && (
+          <div className="mrow-main mrow-mode">
+            <span className="mrow-name muted">Automatic leans to</span>
+            <span className="mrow-fill" />
+            <span className="seg" role="radiogroup" aria-label="Automatic leans to">
+              {(Object.keys(ROUTE_MODE_INFO) as RouteMode[]).map((m) => (
+                <button key={m} type="button" role="radio" aria-checked={mode === m} className={mode === m ? 'on' : ''} data-tip={ROUTE_MODE_INFO[m].tip} onClick={() => pickMode(m)}>
+                  {ROUTE_MODE_INFO[m].label}
+                </button>
+              ))}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {error && <div className="field-error">{error}</div>}
+
+      <div className="mgroup">
+        <div className="mgroup-head">
+          Claude accounts <span className="muted">· tasks use the first one with room</span>
+        </div>
+        {!accounts && !error && <div className="mrow skel"><span className="skel-line w40" /></div>}
+        {usable.map((a, i) => accountRow(a, i))}
+        {notShared.map((a) => accountRow(a, -1))}
+        {accounts && !accounts.length && <div className="mrow muted">No Claude account yet. Add one with + Add.</div>}
+      </div>
+      {adding && (
+        <AddAccount
+          again={adding.again}
+          onCancel={() => setAdding(null)}
+          onDone={(m) => {
+            setAdding(null);
+            onSaved(m);
+            load();
+          }}
+        />
+      )}
+
+      <div className="mgroup">
+        <div className="mgroup-head">Other providers</div>
+        {others.map(providerRow)}
+        {!others.length && <div className="mrow muted">None yet. OpenRouter runs open models such as Kimi, GLM or DeepSeek: + Add.</div>}
+        {others.some((p) => p.kind === 'openrouter') && <p className="mgroup-note">Open models run outside Anthropic. Keep customer data out of tasks on them.</p>}
+      </div>
+
+      {addKind && (
+        <AddProvider
+          initialKind={addKind}
+          onClose={() => setAddKind(null)}
+          onAdded={(p) => {
+            setAddKind(null);
+            providersChanged();
+            // The next step at once: the person's own key.
+            if (!p.ready && p.key) (setKeyFor(p.id), setKeyValue(''));
+          }}
+        />
+      )}
+
+      <div className="dialog-bar">
+        <span className="composer-hint">
+          <span className="hint-item"><kbd>A</kbd> account</span>
+          <span className="hint-item"><kbd>N</kbd> provider</span>
+          <span className="hint-item"><kbd>M</kbd> default</span>
+        </span>
+        <span className="mrow-fill" />
+        <CloseButton onClose={onClose} />
+      </div>
+    </Surface>
+  );
+}

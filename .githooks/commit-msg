@@ -1,0 +1,5 @@
+#!/bin/sh
+# private-scan of the commit message, then any earlier commit-msg hook (e.g. the AI attribution check).
+d="$(dirname "$0")"
+"$d/run.sh" commit-msg msg "$1" || exit 1
+exec "$d/chain.sh" commit-msg "$@"

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Taskdesk</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      // Boot guard: if the app has not drawn anything after 10 s (a script that failed to load, an old build), load
+      // again, at most 5 times in a row; main.tsx clears the count once the app runs.
+      (function () {
+        var KEY = 'taskdesk-boot-retries';
+        setTimeout(function () {
+          var root = document.getElementById('root');
+          if (!root || root.childElementCount) return;
+          var n = 0;
+          try { n = Number(sessionStorage.getItem(KEY)) || 0; sessionStorage.setItem(KEY, String(n + 1)); } catch (e) {}
+          if (n < 5) return location.reload();
+          root.innerHTML = '<div style="font:14px -apple-system,sans-serif;color:#645d57;display:grid;place-items:center;height:100vh;text-align:center">Taskdesk could not start.<br><br><button onclick="location.reload()">Try again</button></div>';
+        }, 10000);
+      })();
+    </script>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

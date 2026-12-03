@@ -1,0 +1,586 @@
+#!/usr/bin/env bash
+# Sets up Taskdesk on a fresh Ubuntu 24.04 server (TASKDESK_MODE=server). Run as root from a checkout of this repo:
+#
+#   sudo ./scripts/install-server.sh
+#
+# Safe to run again at any time (also to update: git pull, then run it again). It installs the tools (git, ffmpeg,
+# Node 22, pnpm, Claude Code, gh, Docker CE, Playwright's system libraries, Google Chrome for the server browser,
+# Tailscale), creates the user `taskdesk`
+# and /srv/taskdesk, copies this checkout to /srv/taskdesk/app, builds it and installs the systemd unit
+# deploy/taskdesk.service. It never signs in anywhere: `tailscale up`, the Claude token, `gh auth login` and
+# `tailscale serve` are printed at the end as steps for you.
+#
+# Skip parts with SKIP_DOCKER=1, SKIP_TAILSCALE=1 or SKIP_SYSTEMD=1 (for example in a container without systemd).
+#
+# TASKDESK_MULTIPLAYER=1 sets up several people (each person's agents run as their own td-* user through sudo and the
+# root wrapper taskdesk-as): it installs the wrapper (deploy/taskdesk-as → /usr/local/libexec/taskdesk-as), its
+# sudoers rule (deploy/sudoers-taskdesk-as) and the Keychain look-alike (deploy/security-shim → /usr/local/bin/security),
+# and the systemd drop-in: sudo needs NoNewPrivileges=no, the service needs the td-* homes writable. Without the
+# variable an existing drop-in is refreshed (new td-* users), with TASKDESK_MULTIPLAYER=0 it is removed. Single-user
+# installs keep NoNewPrivileges=yes. People are added with scripts/add-person.sh.
+#
+# The service also listens on two unix sockets in /run/taskdesk (written into /etc/taskdesk/env once, unless set):
+# TASKDESK_SOCKET=/run/taskdesk/http.sock for `tailscale serve` (the only way in for several people, and it keeps
+# other local users from acting as the owner) and TASKDESK_ADMIN_SOCKET=/run/taskdesk/admin.sock for the server's own
+# scripts (doctor-server.sh). TASKDESK_SOCKETS=0 leaves the env file alone.
+#
+# Optional server pieces (off by default; each is its own script in scripts/server/, which you can also run alone, with
+# --dry-run to see what it would change):
+#   WITH_HARDEN=1       scripts/server/harden.sh: automatic updates, journald cap, sysctl, swap, SSH keys only, ufw
+#                       (closing public SSH is a separate step: harden.sh --lockdown, after Tailscale works)
+#   WITH_LIMITS=1       scripts/server/limits.sh: memory ceilings for Taskdesk, the agents, Docker and each person
+#   WITH_AUTO_REBOOT=1  scripts/server/auto-reboot.sh: reboots for updates in a quiet window, never while agents work
+#   WITH_BACKUP=1       scripts/server/backup.sh: daily restic backup to a bucket (configured in /etc/taskdesk/backup.env)
+#   WITH_DICTATION=1    whisper.cpp for the iPhone app's dictation (below)
+# Browser exits (VPN or proxy for the server browser only) are added one by one: scripts/server/browser-exit.sh.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+USER_NAME=taskdesk
+HOME_DIR=/home/$USER_NAME
+BASE=/srv/taskdesk
+APP=$BASE/app
+DATA=$BASE/data
+ETC=/etc/taskdesk
+ENV_FILE=$ETC/env
+UNIT=/etc/systemd/system/taskdesk.service
+DROPIN=/etc/systemd/system/taskdesk.service.d/multiplayer.conf
+PEOPLE_ALLOW=$ETC/people.allow
+PORT="${TASKDESK_PORT:-5270}"
+NODE_MAJOR=22
+export DEBIAN_FRONTEND=noninteractive
+# Ubuntu's needrestart would list services after every apt run; the unit is restarted below anyway.
+export NEEDRESTART_SUSPEND=1
+
+ok() { printf '  \033[32m✓\033[0m %s\n' "$1"; }
+warn() { printf '  \033[33m!\033[0m %s\n' "$1"; }
+fail() { printf '  \033[31m✗\033[0m %s\n' "$1"; exit 1; }
+step() { printf '\n%s\n' "$1"; }
+as_user() { sudo -u "$USER_NAME" -H env PATH="$HOME_DIR/.local/bin:/usr/local/bin:/usr/bin:/bin" ELECTRON_SKIP_BINARY_DOWNLOAD=1 "$@"; }
+have() { command -v "$1" >/dev/null 2>&1; }
+systemd_up() { [ "${SKIP_SYSTEMD:-0}" != 1 ] && [ -d /run/systemd/system ]; }
+# apt waits for the lock instead of failing (unattended-upgrades often holds it right after boot or at night).
+# DPkg::Lock::Timeout covers dpkg's lock; `apt-get update` ignores it for the lists lock, so a lock error is retried.
+# APT_LOCK_WAIT: seconds to wait in total (default 900).
+APT_LOCK_WAIT="${APT_LOCK_WAIT:-900}"
+# Busy = one of apt's lock files is held (lslocks, util-linux). Process names would mislead: Ubuntu's
+# unattended-upgrade-shutdown runs all the time under the same short name as unattended-upgrade.
+apt_busy() { lslocks -n -o PATH 2>/dev/null | grep -qxE '/var/lib/dpkg/lock(-frontend)?|/var/lib/apt/lists/lock|/var/cache/apt/archives/lock'; }
+wait_apt() {
+  local waited=0
+  while apt_busy && [ "$waited" -lt "$APT_LOCK_WAIT" ]; do
+    [ "$waited" = 0 ] && warn "apt is busy (another apt or unattended-upgrades): waiting up to ${APT_LOCK_WAIT}s"
+    sleep 5
+    waited=$((waited + 5))
+  done
+}
+apt_get() {
+  local err rc waited=0
+  err="$(mktemp)"
+  while :; do
+    wait_apt
+    rc=0
+    apt-get -o DPkg::Lock::Timeout="$APT_LOCK_WAIT" "$@" 2>"$err" || rc=$?
+    if [ "$rc" != 0 ] && grep -qiE 'could not get lock|unable to (acquire|lock)' "$err" && [ "$waited" -lt "$APT_LOCK_WAIT" ]; then
+      [ "$waited" = 0 ] && warn "apt lock is held: waiting up to ${APT_LOCK_WAIT}s"
+      sleep 5
+      waited=$((waited + 5))
+      continue
+    fi
+    cat "$err" >&2
+    rm -f "$err"
+    return "$rc"
+  done
+}
+
+step "Checking this server"
+[ "$(id -u)" = 0 ] || fail "Run it as root: sudo $0"
+# One install at a time: two at once (two deploys from different checkouts or tasks) copy into and build the same
+# /srv/taskdesk/app. The second one waits, then installs its own checkout.
+exec 9>/run/lock/taskdesk-install.lock
+if ! flock -n 9; then
+  warn "another Taskdesk install runs: waiting for it"
+  flock 9
+fi
+[ "$(uname)" = Linux ] || fail "This script is for Linux. On a Mac use ./scripts/install.sh."
+
+# Only merged code goes live: the server is shared, and a deploy from a branch replaces what everyone else runs (the
+# next deploy from another branch takes it away again). Allowed: a clean checkout whose commit is on the trunk
+# (origin's default branch, as last fetched) and not older than the live one. Test a branch on a second instance:
+#   TASKDESK_DATA=/tmp/td-test TASKDESK_PORT=5271 node server/index.ts
+# DEPLOY_BRANCH=1 deploys anyway (for example a hotfix that cannot wait for its merge).
+DEPLOYED_FILE="$ETC/deployed-commit"
+DEPLOY_HEAD=""
+if [ "$ROOT" != "$APP" ] && git -c safe.directory="$ROOT" -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+  g() { git -c safe.directory="$ROOT" -c safe.directory="$ROOT/.git" -C "$ROOT" "$@"; }
+  DEPLOY_HEAD="$(g rev-parse HEAD)"
+  if [ "${DEPLOY_BRANCH:-0}" != 1 ]; then
+    TRUNK="$(g symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##' || true)"
+    [ -n "$TRUNK" ] || TRUNK=master
+    why=""
+    if [ -n "$(g status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+      why="the checkout $ROOT has uncommitted changes"
+    elif [ "${TASKDESK_DEPLOY_TRUNK:-0}" != 1 ] && ! g merge-base --is-ancestor HEAD "refs/remotes/origin/$TRUNK" 2>/dev/null; then
+      why="$(g rev-parse --short HEAD) in $ROOT is not on origin/$TRUNK (an unmerged branch, or fetch first)"
+    elif [ -f "$DEPLOYED_FILE" ]; then
+      live="$(cat "$DEPLOYED_FILE")"
+      if g cat-file -e "$live^{commit}" 2>/dev/null && ! g merge-base --is-ancestor "$live" HEAD; then
+        why="$(g rev-parse --short HEAD) is older than the live $(g rev-parse --short "$live") (pull first)"
+      fi
+    fi
+    if [ -n "$why" ]; then
+      printf '  \033[31m✗\033[0m Not deployed: %s.\n' "$why"
+      cat <<HOW
+    Only merged code goes live on this shared server. Merge the PR, then deploy the trunk:
+      sudo /opt/taskdesk-deploy/scripts/update-server.sh
+    Test a branch on a second instance instead (port 5271, own data, does not touch the live service):
+      TASKDESK_DATA=/tmp/td-test TASKDESK_PORT=5271 node server/index.ts
+    DEPLOY_BRANCH=1 deploys anyway (it replaces what everyone runs).
+HOW
+      exit 3
+    fi
+  else
+    warn "DEPLOY_BRANCH=1: deploying $(g rev-parse --short HEAD) from $ROOT, also if it is not merged"
+  fi
+fi
+. /etc/os-release
+if [ "${ID:-}" = ubuntu ] && [ "${VERSION_ID:-}" = 24.04 ]; then ok "Ubuntu $VERSION_ID"; else warn "Made for Ubuntu 24.04; this is ${PRETTY_NAME:-unknown}. Going on."; fi
+ARCH="$(dpkg --print-architecture)"
+
+if [ "${WITH_HARDEN:-0}" = 1 ]; then
+  step "Hardening (WITH_HARDEN=1)"
+  "$ROOT/scripts/server/harden.sh" 2>&1 | sed 's/^/  /'
+  [ "${PIPESTATUS[0]}" = 0 ] || fail "scripts/server/harden.sh failed (see above)"
+fi
+
+step "System packages"
+apt_get update -qq
+apt_get install -y -qq ca-certificates curl gnupg git jq rsync sudo unzip build-essential python3 ffmpeg procps qrencode xvfb xdotool >/dev/null
+ok "git, curl, jq, rsync, build tools, ffmpeg, qrencode"
+
+step "Node $NODE_MAJOR and pnpm"
+node_ok() { have node && node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=18)?0:1)'; }
+if ! node_ok; then
+  install -d -m 0755 /etc/apt/keyrings
+  curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg
+  echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_$NODE_MAJOR.x nodistro main" >/etc/apt/sources.list.d/nodesource.list
+  apt_get update -qq
+  apt_get install -y -qq nodejs >/dev/null
+fi
+node_ok || fail "Node $(node -v 2>/dev/null) is too old: Taskdesk needs 22.18 or newer."
+[ "$(command -v node)" = /usr/bin/node ] || warn "node is $(command -v node); deploy/taskdesk.service starts /usr/bin/node."
+ok "Node $(node -v)"
+PNPM_VERSION="$(jq -r '.packageManager // "pnpm@10"' "$ROOT/package.json" | sed 's/^pnpm@//; s/+.*//')"
+if ! have pnpm || [ "$(pnpm -v 2>/dev/null)" != "$PNPM_VERSION" ]; then npm install -g --silent "pnpm@$PNPM_VERSION" >/dev/null; fi
+ok "pnpm $(pnpm -v)"
+
+step "GitHub CLI"
+if ! have gh; then
+  install -d -m 0755 /etc/apt/keyrings
+  curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli-archive-keyring.gpg
+  chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
+  echo "deb [arch=$ARCH signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" >/etc/apt/sources.list.d/github-cli.list
+  apt_get update -qq
+  apt_get install -y -qq gh >/dev/null
+fi
+ok "$(gh --version | head -1)"
+
+step "1Password CLI (website logins)"
+"$ROOT/scripts/install-op.sh" | sed 's/^/  /' || warn "1Password CLI not installed: website logins from 1Password stay off"
+
+step "Docker CE"
+if [ "${SKIP_DOCKER:-0}" = 1 ]; then
+  warn "skipped (SKIP_DOCKER=1)"
+elif ! have docker; then
+  install -d -m 0755 /etc/apt/keyrings
+  curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  chmod a+r /etc/apt/keyrings/docker.asc
+  echo "deb [arch=$ARCH signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME:-noble} stable" >/etc/apt/sources.list.d/docker.list
+  apt_get update -qq
+  apt_get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin >/dev/null
+  systemd_up && systemctl enable --now docker >/dev/null 2>&1 || true
+  ok "$(docker --version)"
+else
+  ok "$(docker --version)"
+fi
+getent group docker >/dev/null || groupadd docker
+
+step "Tailscale"
+if [ "${SKIP_TAILSCALE:-0}" = 1 ]; then
+  warn "skipped (SKIP_TAILSCALE=1)"
+elif ! have tailscale; then
+  TS_LOG="$(mktemp)"
+  wait_apt
+  curl -fsSL https://tailscale.com/install.sh | sh >"$TS_LOG" 2>&1 || { cat "$TS_LOG"; fail "Tailscale did not install."; }
+  rm -f "$TS_LOG"
+  ok "Tailscale installed (not signed in: see the steps at the end)"
+else
+  ok "Tailscale $(tailscale version 2>/dev/null | head -1)"
+fi
+
+step "needrestart"
+# Ubuntu's needrestart (auto mode, or unattended-upgrades) would restart these units after a library update, at any
+# time of day: that stops every working task and agent. Taskdesk restarts itself with its deploys; a library update
+# takes effect at the next deploy or reboot.
+if [ -d /etc/needrestart ]; then
+  install -d -m 0755 /etc/needrestart/conf.d
+  cat >/etc/needrestart/conf.d/50-taskdesk.conf <<'NR'
+# Written by Taskdesk's install-server.sh: never restart Taskdesk, its gateways or its agents (td-*) automatically.
+$nrconf{override_rc}{qr(^taskdesk)} = 0;
+$nrconf{override_rc}{qr(^td-)} = 0;
+NR
+  ok "needrestart leaves taskdesk, taskdesk-gateway@* and td-* alone"
+else
+  ok "no needrestart here"
+fi
+
+step "User $USER_NAME and folders"
+id "$USER_NAME" >/dev/null 2>&1 || useradd --create-home --home-dir "$HOME_DIR" --shell /bin/bash "$USER_NAME"
+usermod -aG docker "$USER_NAME"
+install -d -o "$USER_NAME" -g "$USER_NAME" -m 0750 "$BASE" "$DATA" "$BASE/work" "$BASE/repos" "$APP"
+# run/: the Mac's shared Taskdesk Chrome arrives here as a Unix socket (SSH reverse tunnel), only for taskdesk.
+install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$BASE/run"
+install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$HOME_DIR/.claude" "$HOME_DIR/.claude/skills" "$HOME_DIR/Source"
+install -d -o root -g root -m 0700 "$ETC"
+if [ ! -f "$ENV_FILE" ]; then
+  cat >"$ENV_FILE" <<'ENV'
+# Taskdesk server secrets. root:root 0600; systemd reads it for taskdesk.service. Restart the service after a change:
+#   sudo systemctl restart taskdesk
+# Claude accounts: one long-lived token per account from `claude setup-token` (run it as the taskdesk user, signed in
+# to that account in the browser). LABEL: letters, digits, _. New tasks use the first (or the one picked in ⇧A); at a
+# usage limit Taskdesk moves new tasks to the next account (TASKDESK_ACCOUNT_AUTOSWITCH=off turns that off).
+# TASKDESK_ACCOUNT_WORK_TOKEN=
+# TASKDESK_ACCOUNT_WORK_EMAIL=you@example.com
+# TASKDESK_ACCOUNT_WORK_PLAN=Team
+# TASKDESK_ACCOUNT_PERSONAL_TOKEN=
+# TASKDESK_ACCOUNTS=WORK,PERSONAL   (optional order, commas or spaces, any case; else alphabetical)
+# With only one account, CLAUDE_CODE_OAUTH_TOKEN= works too.
+# The name `tailscale serve` forwards, for example taskdesk.example-tailnet.ts.net (comma list):
+TASKDESK_PUBLIC_HOSTS=
+# The server browser (⇧B): Chrome with saved sign-ins for agents and the live view. On by default.
+# TASKDESK_BROWSER=off                  (no server browser)
+# TASKDESK_BROWSER_PROFILES=default      (more profiles, comma list: agents get browser_<name>)
+# Where the server browser appears to be (an exit from scripts/server/browser-exit.sh; SETUP.md "Server browser"):
+# TASKDESK_BROWSER_PROXY=socks5://127.0.0.1:25344
+# TASKDESK_BROWSER_EXITS=careful=http://127.0.0.1:25346
+# TASKDESK_BROWSER_TZ=Europe/Berlin
+# TASKDESK_BROWSER_LANG=de-DE
+# Dictation in the cloud (OpenAI speech to text; faster than whisper.cpp on a server CPU):
+# TASKDESK_SECRET_OPENAI_KEY=
+# Protected connectors (sign-in only on the iPhone; SETUP.md "Protected connectors"):
+# TASKDESK_VAULT_GOOGLE_CLIENT_ID=
+# TASKDESK_VAULT_MICROSOFT_CLIENT_ID=
+# Push notifications for the iPhone app: sudo ./scripts/push-key.sh writes TASKDESK_SECRET_APNS_KEY and its ids.
+# Provider and Linear keys, by the key name Taskdesk shows (⇧A):
+# TASKDESK_SECRET_OPENROUTER_API_KEY=
+# TASKDESK_SECRET_LINEAR_API_KEY=
+ENV
+fi
+chown root:root "$ENV_FILE"
+chmod 0600 "$ENV_FILE"
+ok "$USER_NAME, $BASE/{app,data,work,repos}, $ENV_FILE (0600)"
+
+step "Claude Code CLI"
+if [ ! -x "$HOME_DIR/.local/bin/claude" ]; then
+  as_user bash -c 'curl -fsSL https://claude.ai/install.sh | bash' >/dev/null
+fi
+[ -x "$HOME_DIR/.local/bin/claude" ] || fail "Claude Code did not install to $HOME_DIR/.local/bin/claude."
+# The version every task runs (deploy/claude-code-version, bumped with the SDK by the weekly Claude Code check): the
+# SDK and the binary move together, and nothing younger than 3 days goes in (CLAUDE.md, supply chain).
+CC_WANT="$(tr -d '[:space:]' < "$ROOT/deploy/claude-code-version" 2>/dev/null || true)"
+CC_HAVE="$(as_user "$HOME_DIR/.local/bin/claude" --version 2>/dev/null | awk '{print $1}')"
+if [ -n "$CC_WANT" ] && [ "$CC_WANT" != "$CC_HAVE" ]; then
+  as_user "$HOME_DIR/.local/bin/claude" install "$CC_WANT" >/dev/null 2>&1 || warn "Claude Code $CC_WANT did not install; tasks stay on $CC_HAVE."
+fi
+ok "Claude Code $(as_user "$HOME_DIR/.local/bin/claude" --version 2>/dev/null | head -1)"
+
+step "Taskdesk app in $APP"
+if [ "$ROOT" != "$APP" ]; then
+  rsync -a --delete --exclude node_modules --exclude dist --exclude dist.next --exclude dist.old \
+    --exclude 'skills/ui-walkthrough/node_modules' "$ROOT/" "$APP/"
+  chown -R "$USER_NAME:$USER_NAME" "$APP"
+fi
+# Build next to the live dist/ and swap it in at once: the running service never serves a half-written build.
+(cd "$APP" && as_user pnpm install --frozen-lockfile --silent && as_user pnpm exec vite build --outDir ../dist.next --emptyOutDir >/dev/null)
+rm -rf "$APP/dist.old"
+if [ -d "$APP/dist" ]; then mv "$APP/dist" "$APP/dist.old"; fi
+mv "$APP/dist.next" "$APP/dist"
+rm -rf "$APP/dist.old"
+ok "installed and built"
+
+step "Kit (connectors, gateway, keys, accounts) in /opt/taskdesk/kit"
+# The former claude-kit, one copy for every person's user: root-owned and readable, updated with every deploy. Each
+# person's own files stay in their ~/.config/claude-kit. People move to it with scripts/kit-adopt-server.sh: the
+# users in $ETC/kit.people (one td-* per line) are adopted here on every run.
+KIT_DIR=/opt/taskdesk/kit
+install -d -o root -g root -m 0755 /opt/taskdesk "$KIT_DIR"
+# Count only content changes (a file sent, a new link or folder, a deletion): owner, group, mode and time differences
+# are not new kit code. Counting them restarted every gateway on every deploy, and running sessions lost their
+# connectors ("failed").
+kit_changes="$(rsync -rlpt --checksum --delete --chown=root:root --chmod=u+rwX,go+rX,go-w --itemize-changes \
+  --exclude test --exclude '.DS_Store' "$APP/kit/" "$KIT_DIR/" | grep -cE '^(>|c|\*deleting)' || true)"
+chown -R root:root "$KIT_DIR"
+chmod -R u+rwX,go+rX,go-w "$KIT_DIR"
+ln -sfn "$KIT_DIR/bin/claude-kit" /usr/local/bin/taskdesk
+ln -sfn "$KIT_DIR/bin/claude-kit" /usr/local/bin/claude-kit
+install -m 0644 "$APP/deploy/taskdesk-gateway@.service" /etc/systemd/system/taskdesk-gateway@.service
+ok "kit in $KIT_DIR ($kit_changes changed), taskdesk and claude-kit on the PATH"
+if systemd_up; then
+  systemctl daemon-reload
+  if [ -f "$ETC/kit.people" ]; then
+    while IFS= read -r u; do
+      [[ $u =~ ^td-[a-z0-9-]+$ ]] || continue
+      "$APP/scripts/kit-adopt-server.sh" "$u" || warn "kit for $u: see above"
+    done <"$ETC/kit.people"
+  fi
+  # New kit code: the running gateways load it with a restart (a few seconds without connectors).
+  if [ "$kit_changes" != 0 ]; then
+    for gu in $(systemctl list-units --plain --no-legend --state=active 'taskdesk-gateway@*' | awk '{print $1}'); do
+      systemctl restart "$gu" && ok "$gu restarted (new kit)"
+    done
+  fi
+fi
+
+step "ui-walkthrough skill and headless Chromium"
+SKILL="$HOME_DIR/.claude/skills/ui-walkthrough"
+if [ -e "$SKILL" ] && [ "$(readlink "$SKILL" 2>/dev/null)" != "$APP/skills/ui-walkthrough" ]; then
+  ok "ui-walkthrough: the copy in $SKILL stays"
+else
+  ln -sfn "$APP/skills/ui-walkthrough" "$SKILL"
+  chown -h "$USER_NAME:$USER_NAME" "$SKILL"
+  (cd "$APP/skills/ui-walkthrough" && as_user npm install --silent --no-audit --no-fund)
+fi
+wait_apt
+(cd "$APP/skills/ui-walkthrough" && npx --yes playwright install-deps chromium >/dev/null)
+(cd "$APP/skills/ui-walkthrough" && as_user npx --yes playwright install chromium >/dev/null)
+ok "Playwright Chromium and its system libraries"
+
+step "Server browser (Chrome for the agents and the live view)"
+# Google Chrome stable on amd64 (its .deb adds Google's apt repo, so updates come with apt). Google builds no Linux
+# arm64 Chrome: there Taskdesk uses Playwright's Chromium from the step above.
+apt_get install -y -qq fonts-liberation fonts-noto-color-emoji fonts-noto-core >/dev/null
+if [ "$ARCH" = amd64 ]; then
+  if ! have google-chrome-stable; then
+    CHROME_DEB="$(mktemp --suffix=.deb)"
+    curl -fsSL -o "$CHROME_DEB" https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+    apt_get install -y -qq "$CHROME_DEB" >/dev/null
+    rm -f "$CHROME_DEB"
+  fi
+  ok "$(google-chrome-stable --version)"
+else
+  ok "no Google Chrome for $ARCH: the server browser uses Playwright's Chromium"
+fi
+# No browser sign-in: a Google sign-in on a web page (an agent's or the live view's) must not open Chrome's "Sign in to
+# Chrome?" or "managed profile" dialogs. They are native windows over the whole browser window, so every real click
+# (realinput.ts) lands on them and no tab can be used until someone closes them. Web sign-ins still work.
+for POLICY_DIR in /etc/opt/chrome/policies/managed /etc/chromium/policies/managed; do
+  mkdir -p "$POLICY_DIR"
+  printf '{ "BrowserSignin": 0 }\n' > "$POLICY_DIR/taskdesk.json"
+done
+ok "browser sign-in off (no sign-in dialogs over the server browser)"
+# Ubuntu 24.04 lets only programs with an AppArmor profile use user namespaces, which Chrome's sandbox needs. Without one
+# Chrome would have to run with --no-sandbox; this profile keeps the sandbox on (it only grants userns).
+if [ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1 ] && have apparmor_parser; then
+  AA=/etc/apparmor.d/taskdesk-chrome
+  AA_PATHS=("$HOME_DIR/.cache/ms-playwright/chromium-*/chrome-linux*/chrome")
+  # Google's .deb may bring its own profile for /opt/google/chrome/chrome; two profiles for one path would clash.
+  if [ -x /opt/google/chrome/chrome ] && ! grep -rlsq --exclude=taskdesk-chrome '/opt/google/chrome/chrome' /etc/apparmor.d; then AA_PATHS+=(/opt/google/chrome/chrome); fi
+  {
+    echo "# Written by Taskdesk's install-server.sh: Chrome's sandbox needs user namespaces (Ubuntu 24.04 restricts them)."
+    echo 'abi <abi/4.0>,'
+    echo 'include <tunables/global>'
+    i=0
+    for p in "${AA_PATHS[@]}"; do
+      echo "profile taskdesk-chrome-$i $p flags=(unconfined) {"
+      echo '  userns,'
+      echo "  include if exists <local/taskdesk-chrome-$i>"
+      echo '}'
+      i=$((i + 1))
+    done
+  } >"$AA.new"
+  if ! cmp -s "$AA.new" "$AA" 2>/dev/null; then mv "$AA.new" "$AA"; else rm -f "$AA.new"; fi
+  apparmor_parser -r "$AA" && ok "AppArmor: Chrome may use its sandbox ($AA)" || warn "AppArmor profile $AA did not load: the server browser falls back to no sandbox only if you set TASKDESK_BROWSER_SANDBOX=0"
+fi
+
+step "Dictation (optional)"
+if [ "${WITH_DICTATION:-0}" != 1 ]; then
+  warn "skipped (WITH_DICTATION=1 builds whisper.cpp for the iPhone app's dictation; about 1 GB with the model)"
+else
+  # whisper.cpp from source (no Ubuntu package): whisper-server in /usr/local/bin, the models in the user's ~/.taskdesk.
+  if [ ! -x /usr/local/bin/whisper-server ]; then
+    apt_get install -y -qq cmake >/dev/null
+    WDIR="$(mktemp -d)"
+    git clone -q --depth 1 --branch "${WHISPER_TAG:-v1.9.5}" https://github.com/ggml-org/whisper.cpp "$WDIR/w"
+    cmake -S "$WDIR/w" -B "$WDIR/w/build" -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF -DBUILD_SHARED_LIBS=OFF >/dev/null
+    cmake --build "$WDIR/w/build" -j "$(nproc)" --target whisper-server >/dev/null
+    install -m 0755 "$WDIR/w/build/bin/whisper-server" /usr/local/bin/whisper-server
+    rm -rf "$WDIR"
+  fi
+  M="$HOME_DIR/.taskdesk/models"
+  install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$HOME_DIR/.taskdesk" "$M"
+  HF="https://huggingface.co/ggerganov/whisper.cpp/resolve/main"
+  [ -f "$M/ggml-large-v3-turbo-q5_0.bin" ] || as_user bash -c "curl -fsL -o '$M/w.part' '$HF/ggml-large-v3-turbo-q5_0.bin' && mv '$M/w.part' '$M/ggml-large-v3-turbo-q5_0.bin'"
+  [ -f "$M/ggml-silero-v5.1.2.bin" ] || as_user bash -c "curl -fsL -o '$M/s.part' https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin && mv '$M/s.part' '$M/ggml-silero-v5.1.2.bin'"
+  grep -q '^TASKDESK_DICTATION=' "$ENV_FILE" || echo 'TASKDESK_DICTATION=1' >>"$ENV_FILE"
+  ok "whisper-server and the large-v3-turbo model (TASKDESK_DICTATION=1)"
+fi
+
+if [ "${WITH_LIMITS:-0}" = 1 ]; then
+  step "Memory limits (WITH_LIMITS=1)"
+  "$APP/scripts/server/limits.sh" 2>&1 | sed 's/^/  /'
+  [ "${PIPESTATUS[0]}" = 0 ] || warn "scripts/server/limits.sh failed (see above)"
+fi
+
+step "Service"
+install -m 0644 "$APP/deploy/taskdesk.service" "$UNIT"
+# The unix sockets (TASKDESK_SOCKET for tailscale serve, TASKDESK_ADMIN_SOCKET for scripts). Set once; a value already
+# in the env file stays. The service makes them in /run/taskdesk (RuntimeDirectory, below).
+SOCK_DIR=/run/taskdesk
+if [ "${TASKDESK_SOCKETS:-1}" != 0 ]; then
+  for kv in "TASKDESK_SOCKET=$SOCK_DIR/http.sock" "TASKDESK_ADMIN_SOCKET=$SOCK_DIR/admin.sock"; do
+    if ! grep -q "^${kv%%=*}=" "$ENV_FILE"; then
+      echo "$kv" >>"$ENV_FILE"
+      ok "$ENV_FILE: $kv"
+    fi
+  done
+fi
+SOCKCONF="$(dirname "$DROPIN")/socket.conf"
+MP="${TASKDESK_MULTIPLAYER:-}"
+if [ "$MP" = 1 ] || { [ -z "$MP" ] && [ -f "$DROPIN" ]; }; then
+  # The wrapper, its sudoers rule and the Keychain look-alike (only for several people).
+  install -d -m 0755 /usr/local/libexec
+  install -m 0755 -o root -g root "$APP/deploy/taskdesk-as" /usr/local/libexec/taskdesk-as
+  install -m 0755 -o root -g root "$APP/deploy/security-shim" /usr/local/bin/security
+  visudo -cqf "$APP/deploy/sudoers-taskdesk-as" || fail "deploy/sudoers-taskdesk-as does not pass visudo"
+  install -m 0440 -o root -g root "$APP/deploy/sudoers-taskdesk-as" /etc/sudoers.d/taskdesk-as
+  visudo -cq || { rm -f /etc/sudoers.d/taskdesk-as; fail "sudoers check failed with taskdesk-as: removed it again"; }
+  [ -f "$PEOPLE_ALLOW" ] || install -m 0644 -o root -g root /dev/null "$PEOPLE_ALLOW"
+  ok "wrapper /usr/local/libexec/taskdesk-as, /etc/sudoers.d/taskdesk-as, /usr/local/bin/security"
+  # The td-* users: the wrapper's allow list, else every /home/td-*. ReadWritePaths takes no globs; "-" skips a missing home.
+  TD_USERS=()
+  if [ -f "$PEOPLE_ALLOW" ]; then
+    while IFS= read -r u; do [[ $u =~ ^td-[a-z0-9-]+$ ]] && TD_USERS+=("$u"); done <"$PEOPLE_ALLOW"
+  else
+    for h in /home/td-*; do [ -d "$h" ] && TD_USERS+=("$(basename "$h")"); done
+  fi
+  RW=""
+  for u in "${TD_USERS[@]}"; do RW="$RW -/home/$u"; done
+  # Incognito tasks (server/incognito.ts): the wrapper keeps their boxes here. The service calls the wrapper from its
+  # own mount namespace, where /var is read-only (ProtectSystem=strict): without this path no box can be made.
+  BOXES=/var/lib/tdx
+  install -d -m 0711 -o root -g root "$BOXES"
+  RW="$RW $BOXES"
+  install -d -m 0755 "$(dirname "$DROPIN")"
+  cat >"$DROPIN.new" <<CONF
+# Written by Taskdesk's install-server.sh (TASKDESK_MULTIPLAYER=1). Agents run as each person's td-* user through
+# sudo -n /usr/local/libexec/taskdesk-as, which needs the setuid bit of sudo: NoNewPrivileges must be off.
+[Service]
+NoNewPrivileges=no
+RuntimeDirectory=taskdesk
+RuntimeDirectoryMode=0750
+${RW:+ReadWritePaths=${RW# }}
+CONF
+  if ! cmp -s "$DROPIN.new" "$DROPIN" 2>/dev/null; then mv "$DROPIN.new" "$DROPIN"; else rm -f "$DROPIN.new"; fi
+  ok "multiplayer drop-in $DROPIN (${#TD_USERS[@]} td-* users)"
+  [ ${#TD_USERS[@]} -gt 0 ] || warn "no td-* users yet: run this script again after adding them"
+elif [ "$MP" = 0 ] && [ -f "$DROPIN" ]; then
+  rm -f "$DROPIN"
+  ok "multiplayer drop-in removed"
+fi
+# Single-user: the sockets' folder alone (the multiplayer drop-in has it already; RuntimeDirectory= twice would clash).
+if [ -f "$DROPIN" ]; then
+  rm -f "$SOCKCONF"
+elif grep -Eq "^TASKDESK_(ADMIN_)?SOCKET=$SOCK_DIR/" "$ENV_FILE"; then
+  install -d -m 0755 "$(dirname "$DROPIN")"
+  printf '%s\n' "# Written by Taskdesk's install-server.sh: the folder of TASKDESK_SOCKET and TASKDESK_ADMIN_SOCKET." \
+    '[Service]' 'RuntimeDirectory=taskdesk' 'RuntimeDirectoryMode=0750' >"$SOCKCONF.new"
+  if ! cmp -s "$SOCKCONF.new" "$SOCKCONF" 2>/dev/null; then mv "$SOCKCONF.new" "$SOCKCONF"; else rm -f "$SOCKCONF.new"; fi
+fi
+if systemd_up; then
+  systemctl daemon-reload
+  # The server browser's host (server/browserhost.ts): Chrome runs there, so restarting taskdesk below keeps the open
+  # tabs and sign-ins. It restarts only when its own code or unit changed (that closes the browsers once).
+  install -m 0644 "$APP/deploy/taskdesk-browser.service" /etc/systemd/system/taskdesk-browser.service
+  systemctl daemon-reload
+  systemctl enable taskdesk-browser >/dev/null 2>&1
+  BSTAMP="$ETC/running-browserhost.sha256"
+  BHASH="$(cd "$APP" && sha256sum server/browserhost.ts server/browserproxy.ts deploy/taskdesk-browser.service | sha256sum | cut -d' ' -f1)"
+  if ! systemctl is-active --quiet taskdesk-browser; then
+    systemctl restart taskdesk-browser && echo "$BHASH" >"$BSTAMP" && ok "taskdesk-browser started"
+  elif [ "$BHASH" != "$(cat "$BSTAMP" 2>/dev/null)" ]; then
+    systemctl restart taskdesk-browser && echo "$BHASH" >"$BSTAMP" && ok "taskdesk-browser restarted (its code changed: the server browser starts fresh)"
+  else
+    ok "taskdesk-browser keeps running (the server browser's tabs stay open)"
+  fi
+  for _ in $(seq 1 20); do [ -S "$DATA/browser/host.sock" ] && break; sleep 0.25; done
+  systemctl enable taskdesk >/dev/null 2>&1
+  # Restart only when what the service runs changed: server/, native/, its packages, the unit and drop-ins. A change
+  # to web/ only needs the new build above: the open web UI reloads itself and working tasks keep running (like
+  # `pnpm watch` on a Mac). The stamp is written after a restart, so an install that failed before it restarts next time.
+  # RESTART=1 restarts always, RESTART=0 never.
+  STAMP="$ETC/running-server.sha256"
+  SERVER_HASH="$(cd "$APP" && { find server native deploy/taskdesk.service package.json pnpm-lock.yaml -type f -print0 2>/dev/null || true; \
+    find "$(dirname "$DROPIN")" -name '*.conf' -print0 2>/dev/null || true; } | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+  restart=0
+  [ "$SERVER_HASH" != "$(cat "$STAMP" 2>/dev/null)" ] && restart=1
+  systemctl is-active --quiet taskdesk || restart=1
+  case "${RESTART:-}" in 1) restart=1 ;; 0) restart=0 ;; esac
+  if [ "$restart" = 1 ]; then
+    systemctl restart taskdesk
+    echo "$SERVER_HASH" >"$STAMP"
+  else
+    ok "only the web UI changed: no restart, working tasks keep running (the open web UI reloads on the new build)"
+  fi
+  # Any HTTP answer means it runs (with several people /api/settings answers 403 without a person's identity).
+  answers() { [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'x-taskdesk: 1' "http://127.0.0.1:$PORT/api/settings")" != 000 ]; }
+  for _ in $(seq 1 30); do
+    answers && break
+    sleep 1
+  done
+  answers && ok "taskdesk.service runs on http://127.0.0.1:$PORT" \
+    || warn "taskdesk.service did not answer yet: journalctl -u taskdesk -n 50"
+  [ -n "$DEPLOY_HEAD" ] && echo "$DEPLOY_HEAD" >"$DEPLOYED_FILE"
+else
+  warn "No systemd here: unit installed to $UNIT but not started. Start by hand (as $USER_NAME):"
+  echo "      cd $APP && TASKDESK_MODE=server TASKDESK_DATA=$DATA node server/index.ts"
+fi
+
+if [ "${WITH_AUTO_REBOOT:-0}" = 1 ]; then
+  step "Automatic reboots (WITH_AUTO_REBOOT=1)"
+  "$APP/scripts/server/auto-reboot.sh" 2>&1 | sed 's/^/  /' || warn "scripts/server/auto-reboot.sh failed (see above)"
+fi
+if [ "${WITH_BACKUP:-0}" = 1 ]; then
+  step "Backups (WITH_BACKUP=1)"
+  "$APP/scripts/server/backup.sh" 2>&1 | sed 's/^/  /' || warn "scripts/server/backup.sh failed (see above)"
+fi
+
+TS_NAME=""
+if have tailscale; then TS_NAME="$(tailscale status --json 2>/dev/null | jq -r '.Self.DNSName // empty' | sed 's/\.$//')"; fi
+
+step "Left for you"
+cat <<STEPS
+  1. Join the tailnet (opens a sign-in link; Tailscale SSH lets you close public SSH later):
+       sudo tailscale up --ssh
+  2. A Claude token per Claude account (sign in to that account in the browser it opens; the token is shown once):
+       sudo -u $USER_NAME -H $HOME_DIR/.local/bin/claude setup-token
+     then put each into $ENV_FILE as TASKDESK_ACCOUNT_<LABEL>_TOKEN=... (and _EMAIL=, _PLAN=):
+       sudoedit $ENV_FILE
+  3. The tailnet name into $ENV_FILE as TASKDESK_PUBLIC_HOSTS=${TS_NAME:-<this machine>.<tailnet>.ts.net}
+     and restart: sudo systemctl restart taskdesk
+  4. Put the web UI on the tailnet (HTTPS, tailnet only), to the service's unix socket:
+       sudo tailscale serve --bg --https=443 unix:$SOCK_DIR/http.sock
+     (only with TASKDESK_SOCKETS=0, single-user: http://127.0.0.1:$PORT)
+     Open https://${TS_NAME:-<this machine>.<tailnet>.ts.net}/ from a device in the tailnet.
+  5. GitHub for the agents (a fine-grained token for the repos they may change):
+       sudo -u $USER_NAME -H gh auth login
+  6. Check everything:
+       sudo $APP/scripts/doctor-server.sh
+  7. Optional, the iPhone app (after step 1):
+       sudo -u $USER_NAME -H $APP/scripts/mobile-pair.sh
+  8. The server browser is on: open Taskdesk, press ⇧B (live view) and sign in where the agents need a login.
+     Passkey sites: sign in on the Mac's Taskdesk Chrome and use "Send login to server" there (SETUP.md).
+  9. Several people: run this once more with TASKDESK_MULTIPLAYER=1, then for each person
+       sudo $APP/scripts/add-person.sh <id> --login <their Tailscale login> [--admin]
+ 10. Optional (SETUP.md, "Server"): scripts/server/harden.sh (then --lockdown once SSH over Tailscale works),
+     limits.sh, auto-reboot.sh, backup.sh, browser-exit.sh.
+STEPS

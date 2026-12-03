@@ -1,0 +1,449 @@
+// Start a task like a new session in Claude Code desktop: a big composer in the middle, folder and model in its bar.
+import { useAttachments } from './Attach.tsx';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { api, type GitInfo, type Model, type ProviderStatus, type Task, type VoiceMeta } from './api.ts';
+import { AUTO_PICK, isAutoPick, ModelPicker, modelName, type Pick } from './Models.tsx';
+import { I } from './icons.tsx';
+import { useVoice, VoiceBar, VoiceMic, isVoiceKey } from './Voice.tsx';
+import type { Recording } from './voice.ts';
+import { folderName, tildify } from './md.tsx';
+import { PlacePicker, placeName, usePlaces } from './Places.tsx';
+import { myId } from './team.ts';
+import { isServerMode } from './mode.ts';
+
+/**
+ * Private (⇧⌘I): the Mac app showing a server can start the task in the Mac's own Taskdesk instead, a private session
+ * that never reaches the server (server/private.ts). The app does it (electron/main.cjs, taskdesk://private-task).
+ * Incognito (⇧⌘U, a server that has the box): the agent runs in an empty box and knows nothing of the person, their
+ * files or the server (server/incognito.ts). No folder and no place to pick; a Claude model only.
+ */
+const canPrivate = () => navigator.userAgent.includes('Electron') && isServerMode();
+
+type Folder = { path: string; recent: boolean };
+
+/** Folder "auto": Taskdesk picks the folder from the task, or makes a new one. */
+export const AUTO_FOLDER = 'auto';
+/** A task id like the service makes (8 hex digits): the app shows a new task before the service has it. */
+export const newTaskId = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('');
+const AUTO_HINT = 'Picks the folder from the task, or makes one';
+
+const read = (k: string) => {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+};
+const write = (k: string, v: string | null) => {
+  try {
+    if (v === null) localStorage.removeItem(k);
+    else localStorage.setItem(k, v);
+  } catch {
+    // storage blocked
+  }
+};
+
+function FolderPicker({ folders, current, onPick, onClose }: { folders: Folder[]; current: string; onPick: (p: string) => void; onClose: () => void }) {
+  const [q, setQ] = useState('');
+  const [active, setActive] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
+  const rows = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const match = folders.filter((f) => !needle || f.path.toLowerCase().includes(needle));
+    const typed = /^[~/]/.test(q.trim()) && !folders.some((f) => f.path === q.trim()) ? [{ path: q.trim(), recent: false, typed: true }] : [];
+    const auto = !needle || 'automatic'.includes(needle) ? [{ path: AUTO_FOLDER, recent: false, typed: false }] : [];
+    return [...typed, ...auto, ...match.map((f) => ({ ...f, typed: false }))];
+  }, [folders, q]);
+  useEffect(() => setActive(0), [q]);
+  useEffect(() => {
+    listRef.current?.querySelector('.pick-row.on')?.scrollIntoView({ block: 'nearest' });
+  }, [active]);
+
+  let lastSection = '';
+  return (
+    <div className="pick" role="dialog" aria-label="Choose a folder">
+      <input
+        autoFocus
+        className="pick-search"
+        placeholder="Search folders, or type a path"
+        value={q}
+        spellCheck={false}
+        onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setActive((a) => Math.min(rows.length - 1, a + 1));
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActive((a) => Math.max(0, a - 1));
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            const r = rows[active];
+            if (r) onPick(r.path);
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            onClose();
+          }
+        }}
+      />
+      <div className="pick-list" ref={listRef}>
+        {rows.length === 0 && <div className="pick-empty">No folder matches.</div>}
+        {rows.map((r, i) => {
+          const isAuto = r.path === AUTO_FOLDER;
+          const section = r.typed || isAuto ? '' : r.recent ? 'Recent' : 'Repositories';
+          const head = section && section !== lastSection ? section : null;
+          lastSection = section || lastSection;
+          return (
+            <div key={r.path}>
+              {head && <div className="pick-section">{head}</div>}
+              <button type="button" className={`pick-row ${i === active ? 'on' : ''}`} onMouseEnter={() => setActive(i)} onClick={() => onPick(r.path)}>
+                <I.folder />
+                <span className="pick-name">{r.typed ? `Use ${tildify(r.path)}` : isAuto ? 'Automatic' : folderName(r.path)}</span>
+                {!r.typed && <span className="pick-path">{isAuto ? AUTO_HINT : tildify(r.path).split('/').slice(0, -1).join('/')}</span>}
+                {r.path === current && (
+                  <span className="pick-check">
+                    <I.check />
+                  </span>
+                )}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** A new task the app shows at once; `create` makes it on the service (after the uploads end). */
+export type NewTask = { task: Task; text: string; create: () => Promise<Task>; /** started with a voice message: its bubble shows at once */ voice?: VoiceMeta };
+
+export function NewSession({ onCancel, onStart, error: startError }: { onCancel: () => void; onStart: (n: NewTask) => void; error?: string | null }) {
+  const [prompt, setPrompt] = useState(() => read('new-draft') ?? '');
+  // Every new task starts on "Automatic"; a folder picked here is for this task only.
+  const [cwd, setCwd] = useState(AUTO_FOLDER);
+  // The default for new tasks (⇧A, "New tasks use"; Automatic unless the person picked another). A model picked here is
+  // for this task only: a pick of OpenRouter at a usage limit must not stay the default after the limit is over.
+  const [model, setModel] = useState<Pick>(AUTO_PICK);
+  const [providers, setProviders] = useState<ProviderStatus[]>([]);
+  const [folders, setFolders] = useState<Folder[]>([]);
+  const [models, setModels] = useState<Model[]>([]);
+  const [info, setInfo] = useState<(GitInfo & { exists: boolean }) | null>(null);
+  const [picker, setPicker] = useState<'folder' | 'model' | 'place' | null>(null);
+  const { places } = usePlaces();
+  // The place of the last task; else the default for new tasks (⇧P).
+  const [place, setPlace] = useState<string | null>(() => read('last-place'));
+  const placeId = place && places?.some((p) => p.id === place) ? place : (places?.find((p) => p.default)?.id ?? 'mac');
+  // A create that failed in the background brings the draft back here with its error.
+  const [privateOn, setPrivateOn] = useState(false);
+  const [canIncognito, setCanIncognito] = useState(false);
+  const [incognitoOn, setIncognitoOn] = useState(false);
+  const incognito = incognitoOn && canIncognito;
+  const [privateError, setPrivateError] = useState<string | null>(null);
+  const error = privateError ?? startError ?? null;
+  const textRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    api.folders().then((f) => {
+      setFolders(f);
+    });
+    api.models().then(setModels);
+    api
+      .setup()
+      .then((s) => setCanIncognito(!!s.incognito))
+      .catch(() => {});
+    api.providers().then((r) => {
+      setProviders(r.providers);
+      if (r.use) setModel(r.use);
+    });
+  }, []);
+  useEffect(() => write('new-draft', prompt || null), [prompt]);
+  useEffect(() => {
+    if (!cwd || cwd === AUTO_FOLDER) return setInfo(null);
+    api
+      .folderInfo(cwd)
+      .then(setInfo)
+      .catch(() => setInfo(null));
+  }, [cwd]);
+
+  const closePicker = () => {
+    setPicker(null);
+    textRef.current?.focus();
+  };
+
+  const files = useAttachments();
+
+  // Instant: the task shows and opens at once; uploads still running and the create call go on in the background.
+  // A voice message as the task: the task starts at once, Taskdesk writes the words down afterwards.
+  const voice = useVoice((rec) => rec && submit(rec));
+  const voiceRef = useRef(voice);
+  voiceRef.current = voice;
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const v = voiceRef.current;
+      if (v.recording && (e.key === 'Enter' || e.key === 'Escape') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key === 'Enter') v.toggle();
+        else v.cancel();
+        return;
+      }
+      if (!isVoiceKey(e) || !v.available) return;
+      e.preventDefault();
+      e.stopPropagation();
+      v.toggle();
+    };
+    window.addEventListener('keydown', on, true);
+    return () => window.removeEventListener('keydown', on, true);
+  }, []);
+
+  const submit = (rec?: Recording) => {
+    if (!rec && voice.recording) return void voice.stop().then((r) => r && submit(r));
+    const text = prompt.trim();
+    if (privateOn && canPrivate()) {
+      if (!text) return;
+      // Files are uploaded to the server; a private task must not take that way.
+      if (files.items.length > 0) return setPrivateError('A private task cannot take attachments yet: remove them, or turn Private off.');
+      // The Mac app starts it in the Mac's own Taskdesk (a folder of the same name under ~/Source there) and opens the private window.
+      window.open(`taskdesk://private-task?d=${encodeURIComponent(JSON.stringify({ prompt: text, cwd, model: model.provider === 'claude' || isAutoPick(model) ? model.model : 'opus' }))}`);
+      write('new-draft', null);
+      setPrompt('');
+      onCancel();
+      return;
+    }
+    if ((!text && !rec) || (!incognito && cwd !== AUTO_FOLDER && !info?.exists)) return;
+    // Incognito runs on a Claude model only.
+    const useModel = incognito && model.provider !== 'claude' && !isAutoPick(model) ? { provider: 'claude', model: 'opus' } : model;
+    const id = newTaskId();
+    const compose = files.settled();
+    const now = Date.now();
+    const firstLine = text.split('\n')[0] ?? '';
+    const task: Task = {
+      id,
+      title: (firstLine.length > 80 ? `${firstLine.slice(0, 77)}…` : firstLine) || (rec ? 'Voice message' : 'New task'),
+      prompt: text,
+      cwd: incognito || cwd === AUTO_FOLDER ? '~' : cwd,
+      model: useModel.model,
+      ...(useModel.provider !== 'claude' && !isAutoPick(useModel) ? { provider: useModel.provider } : {}),
+      ...(isAutoPick(useModel) ? { route: { pick: 'pending' } } : {}),
+      ...(incognito ? { incognito: true } : placeId !== 'mac' ? { place: placeId } : {}),
+      ...(myId() ? { owner: myId()! } : {}),
+      status: 'working',
+      busy: true,
+      pending: null,
+      sessionId: null,
+      autoTurns: 0,
+      costUsd: 0,
+      createdAt: now,
+      updatedAt: now,
+      queue: [],
+    };
+    const body = incognito ? { cwd: '', model: useModel.model, provider: isAutoPick(useModel) ? 'auto' : 'claude', incognito: true, id } : { cwd, model: model.model, provider: model.provider, place: placeId, id };
+    files.clear();
+    if (!incognito) {
+      write('last-place', placeId);
+    }
+    write('new-draft', null);
+    if (rec) {
+      setPrompt('');
+      onStart({
+        task,
+        text,
+        voice: { id: 'local', seconds: rec.seconds, state: 'pending' },
+        create: async () => {
+          const v = await api.voice(rec.wav);
+          return api.create({ ...body, prompt: await compose(text), voice: v.id });
+        },
+      });
+      return;
+    }
+    onStart({ task, text, create: async () => api.create({ ...body, prompt: await compose(text) }) });
+  };
+
+  const modelLabel = modelName(models, providers, incognito && model.provider !== 'claude' && !isAutoPick(model) ? { provider: 'claude', model: 'opus' } : model);
+
+  return (
+    <div
+      className="new"
+      {...files.dropProps}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          if (picker) closePicker();
+          else onCancel();
+        } else if (e.metaKey && e.key.toLowerCase() === 'o') {
+          e.preventDefault();
+          e.stopPropagation();
+          setPicker('folder');
+        } else if (e.metaKey && e.shiftKey && e.key.toLowerCase() === 'm') {
+          e.preventDefault();
+          e.stopPropagation();
+          setPicker('model');
+        } else if (e.metaKey && e.shiftKey && e.key.toLowerCase() === 'i' && canPrivate()) {
+          e.preventDefault();
+          e.stopPropagation();
+          setPrivateOn((v) => !v);
+          setIncognitoOn(false);
+          setPrivateError(null);
+        } else if (e.metaKey && e.shiftKey && e.key.toLowerCase() === 'u' && canIncognito) {
+          e.preventDefault();
+          e.stopPropagation();
+          setIncognitoOn((v) => !v);
+          setPrivateOn(false);
+        } else if (e.metaKey && e.shiftKey && e.key.toLowerCase() === 'p') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (places && places.length > 1) setPicker('place');
+        }
+      }}
+    >
+      {files.overlay}
+      <div className="drag-strip" />
+      <div className="new-inner">
+        <h1 className="new-greet">{incognito ? 'Incognito task' : privateOn ? 'Private task' : 'What should the agent do?'}</h1>
+        <div className={`composer big ${incognito ? 'incognito' : privateOn ? 'private' : ''}`}>
+          {files.chips}
+          {files.picker}
+          <textarea
+            ref={textRef}
+            onPaste={files.onPaste}
+            autoFocus
+            value={prompt}
+            rows={Math.min(14, Math.max(3, prompt.split('\n').length + 1))}
+            placeholder="Describe the task"
+            onChange={(e) => setPrompt(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void submit();
+              }
+            }}
+          />
+          {/* The typed text and the files stay in view while recording: they go with the voice message. */}
+          {voice.recording && <VoiceBar voice={voice} />}
+          <div className="composer-bar">
+            <span className="bar-left">
+              <button type="button" className="icon-btn sm" onClick={files.pick} data-tip="Attach files (or drop or paste them)" aria-label="Attach files">
+                <I.clip />
+              </button>
+              {!privateOn && <VoiceMic voice={voice} />}
+              {canPrivate() && (
+                <button
+                  type="button"
+                  className={`pill private-toggle ${privateOn ? 'on' : ''}`}
+                  aria-pressed={privateOn}
+                  onClick={() => {
+                    setPrivateOn((v) => !v);
+                    setIncognitoOn(false);
+                    setPrivateError(null);
+                    textRef.current?.focus();
+                  }}
+                  data-tip={privateOn ? 'Private: only on this Mac; nothing reaches the server · ⇧⌘I' : 'Private: only on this Mac · ⇧⌘I'}
+                >
+                  <I.eyeOff />
+                  {privateOn && <span className="pill-text">Private</span>}
+                </button>
+              )}
+              {canIncognito && (
+                <button
+                  type="button"
+                  className={`pill incognito-toggle ${incognito ? 'on' : ''}`}
+                  aria-pressed={incognito}
+                  onClick={() => {
+                    setIncognitoOn((v) => !v);
+                    setPrivateOn(false);
+                    setPrivateError(null);
+                    setPicker(null);
+                    textRef.current?.focus();
+                  }}
+                  data-tip={incognito ? 'Incognito: the agent knows nothing of you or this server · ⇧⌘U' : 'Incognito: an agent that knows nothing of you · ⇧⌘U'}
+                  aria-label="Incognito"
+                >
+                  <I.incognito />
+                  {incognito && <span className="pill-text">Incognito</span>}
+                </button>
+              )}
+              {!incognito && <button type="button" className={`pill ${picker === 'folder' ? 'on' : ''}`} onClick={() => setPicker(picker === 'folder' ? null : 'folder')} data-tip={cwd === AUTO_FOLDER ? `${AUTO_HINT} · ⌘O` : 'Folder · ⌘O'}>
+                <I.folder />
+                <span className="pill-text">{cwd === AUTO_FOLDER ? 'Auto folder' : cwd ? folderName(cwd) : 'Choose folder'}</span>
+                <span className="caret" />
+              </button>}
+              {!incognito && info?.exists && info.branch && (
+                <span className="pill flat" title="Current branch of this folder. The agent decides if it needs its own worktree.">
+                  <I.branch />
+                  <span className="pill-text">{info.branch}</span>
+                  {info.changed > 0 && <span className="muted">· {info.changed} changed</span>}
+                </span>
+              )}
+              {info && !info.exists && !privateOn && !incognito && <span className="pill flat bad">Folder not found</span>}
+            </span>
+            <span className="bar-right">
+              {!privateOn && !incognito && places && places.length > 1 && (
+                <button
+                  type="button"
+                  className={`pill ${picker === 'place' ? 'on' : ''} ${places.find((p) => p.id === placeId)?.status.ok === false ? 'bad' : ''}`}
+                  onClick={() => setPicker(picker === 'place' ? null : 'place')}
+                  data-tip="Where the agent runs · ⇧⌘P"
+                >
+                  <I.server />
+                  <span className="pill-text">{placeName(places, placeId)}</span>
+                  <span className="caret" />
+                </button>
+              )}
+              <button type="button" className={`pill ${picker === 'model' ? 'on' : ''}`} onClick={() => setPicker(picker === 'model' ? null : 'model')} data-tip="Model · ⇧⌘M">
+                <span className="pill-text">{modelLabel}</span>
+                <span className="caret" />
+              </button>
+              <button type="button" className="send" disabled={(!prompt.trim() && !voice.recording) || (!privateOn && !incognito && cwd !== AUTO_FOLDER && !info?.exists)} onClick={() => submit()} data-tip={voice.recording ? 'Start with this voice message; Taskdesk writes it down · ↵' : 'Start · ↵'} aria-label="Start">
+                <I.arrowUp />
+              </button>
+            </span>
+          </div>
+          {picker === 'folder' && (
+            <FolderPicker
+              folders={folders}
+              current={cwd}
+              onClose={closePicker}
+              onPick={(p) => {
+                setCwd(p);
+                closePicker();
+              }}
+            />
+          )}
+          {picker === 'place' && places && (
+            <PlacePicker
+              places={places}
+              current={placeId}
+              onClose={closePicker}
+              onPick={(id) => {
+                setPlace(id);
+                closePicker();
+              }}
+            />
+          )}
+          {picker === 'model' && (
+            <ModelPicker
+              models={models}
+              providers={providers}
+              only={incognito ? 'claude' : undefined}
+              current={incognito && model.provider !== 'claude' && !isAutoPick(model) ? { provider: 'claude', model: 'opus' } : model}
+              auto
+              onClose={closePicker}
+              onPick={(p) => {
+                setModel(p);
+                closePicker();
+              }}
+            />
+          )}
+        </div>
+        {error && <div className="field-error new-error">{error}</div>}
+        <div className="composer-hint">
+          <span className="hint-item"><kbd>↵</kbd> start</span>
+          <span className="hint-item"><kbd>⇧↵</kbd> new line</span>
+          <span className="hint-item"><kbd>esc</kbd> back</span>
+        </div>
+      </div>
+      {picker && <div className="pick-scrim" onMouseDown={closePicker} />}
+    </div>
+  );
+}

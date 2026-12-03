@@ -1,0 +1,30 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { has, helpRowShown, serverCaps, type Caps } from './caps.ts';
+
+const make = (over: Partial<Caps> = {}): Caps => ({ ...serverCaps(null), server: false, electron: false, updater: false, ...over });
+
+test('an older server without caps: everything shows as before', () => {
+  const c = make({ server: true });
+  for (const k of ['⇧I', '⇧B', '⌃⌥R', '⇧D']) assert.equal(helpRowShown(k, c), true, k);
+});
+
+test('a plain Mac in a browser: no iPhone, no Taskdesk Chrome, no voice, no update, no Mac app keys', () => {
+  const c = make({ ...serverCaps({ serverLinked: false, mobile: false, push: false, dictation: false, awakeReady: false }) });
+  for (const k of ['⇧I', '⇧B', '⌃⌥R', '⇧U', '⌥⌘L', '⌥⌘P', '⇧D']) assert.equal(helpRowShown(k, c), false, k);
+  assert.equal(helpRowShown('⇧W', c), true);
+  assert.equal(helpRowShown('⌘K', c), true);
+});
+
+test('our shared server: everything it has shows', () => {
+  const c = make({ server: true, electron: true, updater: true, multiplayer: true, incognito: true });
+  for (const k of ['⇧I', '⇧B', '⇧E', '⌃⌥R', '⇧U', '⌥⌘L', '⌥⌘P', '⇧D']) assert.equal(helpRowShown(k, c), true, k);
+  assert.equal(helpRowShown('⇧W', c), false);
+  assert.equal(has('incognito', c), true);
+  assert.equal(has('logins', c), true);
+});
+
+test('a Mac linked to a server shows its Taskdesk Chrome', () => {
+  assert.equal(has('browser', make({ serverLinked: true })), true);
+  assert.equal(has('browser', make({ serverLinked: false })), false);
+});

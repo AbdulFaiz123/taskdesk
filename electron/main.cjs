@@ -1,0 +1,721 @@
+// Taskdesk Mac app: a window on the left half of the screen that shows the Taskdesk service.
+// Links open in Google Chrome; ⌥⌘L puts Chrome on the right half (also at start, unless turned off in the Window menu:
+// then Taskdesk opens on the whole screen).
+const { app, BrowserWindow, Menu, ipcMain, net, powerMonitor, screen, session, shell, systemPreferences } = require('electron');
+const { execFile } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const chromeSession = require('./chrome-session.cjs');
+const connect = require('./connect.cjs');
+const dictation = require('./dictation.cjs');
+const server = require('./server.cjs');
+const { mainWindowOptions } = require('./window.cjs');
+const approval = require('./approval.cjs');
+
+app.setName('Taskdesk');
+const SERVER_FILE = path.join(app.getPath('userData'), 'server.json');
+const URL = server.resolve({ file: SERVER_FILE });
+// Private sessions: the Mac's own Taskdesk in a window of its own, while the main window shows a server (null: no server).
+const PRIVATE_URL = server.privateUrl(URL);
+// App preferences of this Mac (Window menu). Chrome on the right at start is on unless the person turns it off.
+const PREFS_FILE = path.join(app.getPath('userData'), 'prefs.json');
+function readPrefs() {
+  try {
+    return JSON.parse(fs.readFileSync(PREFS_FILE, 'utf8')) || {};
+  } catch {
+    return {};
+  }
+}
+function setPref(key, value) {
+  const prefs = { ...readPrefs(), [key]: value };
+  try {
+    fs.writeFileSync(PREFS_FILE, JSON.stringify(prefs, null, 2));
+  } catch (err) {
+    console.log('[prefs] could not save:', err.message);
+  }
+}
+let win = null;
+let dict = null;
+
+function halves() {
+  const { workArea } = screen.getPrimaryDisplay();
+  const w = Math.round(workArea.width / 2);
+  return {
+    left: { x: workArea.x, y: workArea.y, width: w, height: workArea.height },
+    right: { x: workArea.x + w, y: workArea.y, width: workArea.width - w, height: workArea.height },
+    full: { ...workArea },
+  };
+}
+
+// Where the window opens: the left half next to Chrome, or the whole screen when Chrome on the right is turned off.
+function startBounds() {
+  return readPrefs().chromeAtStart !== false ? halves().left : halves().full;
+}
+
+function osa(script) {
+  return new Promise((resolve) => execFile('osascript', ['-e', script], (err, out) => resolve(err ? null : out.trim())));
+}
+
+// The person's own Chrome: the main Chrome process with Chrome's default profile folder. The Taskdesk Chrome
+// (browser_mac) is a second Chrome process with its own --user-data-dir; AppleScript's "Google Chrome" and
+// `open -a` may reach that one when both run, so we pick the process by its pid.
+const CHROME_MAIN = /\/Google Chrome\.app\/Contents\/MacOS\/Google Chrome(\s|$)/;
+function chromePids() {
+  return new Promise((resolve) =>
+    execFile('ps', ['-axo', 'pid=,command='], { maxBuffer: 8 << 20 }, (err, out) => {
+      if (err) return resolve({ own: null, all: 0 });
+      const main = out
+        .split('\n')
+        .map((l) => l.trim().match(/^(\d+)\s+(.*)$/))
+        .filter((m) => m && CHROME_MAIN.test(m[2]) && !/\s--type=/.test(m[2]));
+      const own = main.find((m) => !/\s--user-data-dir=/.test(m[2]));
+      resolve({ own: own ? Number(own[1]) : null, all: main.length });
+    }),
+  );
+}
+
+// A new window (or the start) of the own Chrome: a second launch with the default profile hands it to the running one.
+function launchOwnChrome(args = []) {
+  return new Promise((resolve) => execFile('open', ['-na', 'Google Chrome', ...(args.length ? ['--args', ...args] : [])], () => resolve()));
+}
+
+async function placeChrome() {
+  const r = halves().right;
+  let { own, all } = await chromePids();
+  if (!own) {
+    await launchOwnChrome();
+    for (let i = 0; i < 25 && !own; i++) {
+      await new Promise((res) => setTimeout(res, 200));
+      ({ own, all } = await chromePids());
+    }
+  }
+  if (!own) return;
+  const count = await osa(`tell application "System Events" to count of windows of (first process whose unix id is ${own})`);
+  if (count === '0') {
+    await launchOwnChrome();
+    await new Promise((res) => setTimeout(res, 600));
+  }
+  const moved = await osa(`
+    tell application "System Events"
+      set p to first process whose unix id is ${own}
+      set frontmost of p to true
+      tell window 1 of p
+        set position to {${r.x}, ${r.y}}
+        set size to {${r.width}, ${r.height}}
+      end tell
+    end tell
+    return "ok"`);
+  if (moved === 'ok') return;
+  // No Accessibility for Taskdesk yet: ask macOS once (its own prompt); Chrome's AppleScript is safe only when it is
+  // the one Chrome running.
+  if (process.platform === 'darwin') systemPreferences.isTrustedAccessibilityClient(true);
+  if (all > 1) return;
+  await osa(`
+    tell application "Google Chrome"
+      if (count of windows) = 0 then make new window
+      set bounds of front window to {${r.x}, ${r.y}, ${r.x + r.width}, ${r.y + r.height}}
+      activate
+    end tell`);
+}
+
+async function tile() {
+  if (win) win.setBounds(halves().left);
+  await placeChrome();
+  app.focus({ steal: true });
+  win?.focus();
+}
+
+function openInChrome(url) {
+  if (!/^https?:\/\//.test(url)) return shell.openExternal(url);
+  // Into the own Chrome (default profile), never the Taskdesk Chrome.
+  execFile('open', ['-na', 'Google Chrome', '--args', url], (err) => {
+    if (err) shell.openExternal(url);
+  });
+}
+
+// Artifact preview: the page shows claude.ai artifacts in a <webview> with its own persistent session.
+// Only claude.ai pages may load there, without Node and without a preload.
+const ARTIFACT_PARTITION = 'persist:claude';
+const WEBVIEW_OK = /^https:\/\/((?:[\w-]+\.)*claude\.ai|(?:[\w-]+\.)*claude\.site)(\/|$)/;
+// Sign-in pages may open as a popup inside the preview session; all other links go to Chrome.
+const AUTH_OK = /^https:\/\/((?:[\w-]+\.)*claude\.ai|accounts\.google\.com|appleid\.apple\.com|(?:[\w-]+\.)*anthropic\.com)(\/|$)/;
+
+function setupArtifactSession() {
+  // A plain Chrome user agent: Google sign-in refuses browsers that say "Electron".
+  const ua = app.userAgentFallback.replace(/\s(Electron|Taskdesk|taskdesk)\/\S+/g, '');
+  session.fromPartition(ARTIFACT_PARTITION).setUserAgent(ua);
+}
+
+// The page may ask to copy the claude.ai sign-in of a Chrome profile into the preview session.
+// Only the Taskdesk page itself may ask, never a webview or another page.
+const ORIGIN = new globalThis.URL(URL).origin;
+function sameOrigin(url) {
+  try {
+    return new globalThis.URL(url).origin === ORIGIN;
+  } catch {
+    return false;
+  }
+}
+function fromTaskdesk(e) {
+  return !!win && e.sender === win.webContents && !!e.senderFrame && !e.senderFrame.parent && sameOrigin(e.senderFrame.url);
+}
+ipcMain.handle('claude-session:profiles', async (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  return chromeSession.listProfiles();
+});
+ipcMain.handle('claude-session:import', async (e, dir) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  try {
+    const count = await chromeSession.importInto(session.fromPartition(ARTIFACT_PARTITION), dir);
+    return { ok: true, count };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+});
+
+// A click into a window of an inactive Taskdesk (activate-preload.cjs): bring the app forward with it.
+ipcMain.on('window:clicked', (e) => {
+  const w = BrowserWindow.fromWebContents(e.sender);
+  if (!w || w.isDestroyed() || app.isActive()) return;
+  app.focus({ steal: true });
+  w.focus();
+});
+
+// A task newly needs the person (web/App.tsx, Settings › Behavior › "Bring Taskdesk to the front", on by default):
+// the window that asked comes to the front. Only the top frame of the main or the private window may ask, and
+// nothing happens while Taskdesk is already the active app (no jumping while the person works in it).
+ipcMain.on('window:front', (e) => {
+  const w = BrowserWindow.fromWebContents(e.sender);
+  if (!w || w.isDestroyed() || (w !== win && w !== privateWin) || !e.senderFrame || e.senderFrame.parent) return;
+  if (app.isActive()) return;
+  if (w.isMinimized()) w.restore();
+  // app.focus({ steal: true }) does nothing on current macOS (apps may no longer take the focus themselves), so the
+  // app asks Launch Services, like a click on its Dock icon: `open -a` on its own bundle activates this running app.
+  // No w.focus() before it: an inactive app's own activation attempt made the first `open -a` after it fail.
+  const front = () => {
+    if (w.isDestroyed()) return;
+    w.show();
+    w.focus();
+  };
+  const bundle = app.getPath('exe').replace(/\/Contents\/MacOS\/[^/]+$/, '');
+  if (!bundle.endsWith('.app')) return app.focus({ steal: true }), front();
+  execFile('open', ['-a', bundle], (err) => {
+    if (err) app.focus({ steal: true });
+    front();
+  });
+});
+
+// Approval cards: the passkey page opens as a small Chrome app window (approval.cjs has the why).
+ipcMain.handle('approval:open', async (e, raw) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  const url = approval.approvalUrl(raw);
+  if (!url) return false;
+  const bounds = win && !win.isDestroyed() ? win.getBounds() : null;
+  const area = bounds ? screen.getDisplayMatching(bounds).workArea : null;
+  const script = approval.frontScript(url);
+  // A window of this request from an earlier click may be on another Space: close it, so the new one is the only one.
+  const stale = approval.closeScript(url, { exact: true });
+  if (stale) await osa(stale);
+  execFile('open', approval.openArgs(url, bounds, area), async (err) => {
+    if (err) return shell.openExternal(url);
+    // Chrome opens it behind the Taskdesk window: raise it once it is there (Chrome may take a moment to start).
+    for (let i = 0; script && i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      if ((await osa(script)) === 'true') break;
+    }
+  });
+  return true;
+});
+ipcMain.handle('approval:close', async (e, raw) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  const url = approval.approvalUrl(raw);
+  const script = url && approval.closeScript(url);
+  if (!script) return false;
+  return (await osa(script)) !== null;
+});
+
+ipcMain.handle('update:now', () => new Promise((resolve) => updateNow(resolve)));
+
+ipcMain.handle('dictation:toggle', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!dict) return false;
+  dict.toggle('taskdesk'); // the mic button in the page: the text goes into the page, also when the window was not active
+  return true;
+});
+
+app.on('web-contents-created', (_e, contents) => {
+  contents.on('will-attach-webview', (ev, prefs, params) => {
+    delete prefs.preload;
+    prefs.nodeIntegration = false;
+    prefs.nodeIntegrationInSubFrames = false;
+    prefs.contextIsolation = true;
+    prefs.sandbox = true;
+    if (params.partition !== ARTIFACT_PARTITION || !WEBVIEW_OK.test(params.src || '')) ev.preventDefault();
+  });
+  if (contents.getType() !== 'webview') return;
+  contents.setWindowOpenHandler(({ url }) => {
+    if (AUTH_OK.test(url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, webPreferences: { partition: ARTIFACT_PARTITION } } };
+    openInChrome(url);
+    return { action: 'deny' };
+  });
+});
+
+// The connection to the service. Root cause of the old "Waiting for the Taskdesk service…" hang: the retry chain
+// could die (loading the waiting page was aborted by a second, parallel retry loop from did-fail-load, the error
+// escaped the catch and nothing scheduled the next try), and the probe had no timeout (a half-up network or
+// Tailscale at login kept it open for minutes). Now: one retry loop, a timeout on every step, backoff, and an
+// immediate try when the network comes back, the Mac wakes or the person clicks Retry.
+let attempt = 0;
+let retryTimer = null;
+let loading = false;
+let showingOffline = false;
+let lastKickstart = 0;
+const PROBE_MS = 6000;
+const LOAD_MS = 30_000;
+
+function showOffline(state) {
+  if (!win) return;
+  if (showingOffline && win.webContents.getURL().startsWith('data:')) {
+    win.webContents.executeJavaScript(`window.tdState && window.tdState(${JSON.stringify(state)})`).catch(() => {});
+    return;
+  }
+  showingOffline = true;
+  win.loadURL(connect.offlinePage(state)).catch(() => {});
+}
+
+function scheduleRetry(reason) {
+  clearTimeout(retryTimer);
+  const wait = connect.backoff(attempt);
+  attempt += 1;
+  showOffline(connect.pageState({ url: URL, reason, nextAt: Date.now() + wait, attempt }));
+  retryTimer = setTimeout(load, wait);
+  // The local service is not up after a few tries (a login where launchd started it before its files were there):
+  // start it, at most once a minute. kickstart without -k only starts it when it is not running.
+  if (reason.kind === 'starting' && attempt >= 3 && Date.now() - lastKickstart > 60_000 && process.platform === 'darwin') {
+    lastKickstart = Date.now();
+    execFile('launchctl', ['kickstart', `gui/${process.getuid()}/${SERVICE_LABEL}`], () => {});
+  }
+}
+
+function withTimeout(promise, ms, onTimeout) {
+  let t;
+  return Promise.race([
+    promise.finally(() => clearTimeout(t)),
+    new Promise((_, reject) => {
+      t = setTimeout(() => {
+        onTimeout?.();
+        reject(new Error('timeout'));
+      }, ms);
+    }),
+  ]);
+}
+
+async function load() {
+  if (!win || loading) return;
+  loading = true;
+  clearTimeout(retryTimer);
+  retryTimer = null;
+  let status = null;
+  try {
+    const res = await fetch(`${URL}/`, { method: 'GET', cache: 'no-store', signal: AbortSignal.timeout(PROBE_MS) });
+    if (!res.ok) {
+      status = res.status;
+      throw new Error(String(res.status));
+    }
+    if (!win) return;
+    await withTimeout(win.loadURL(URL), LOAD_MS, () => win?.webContents.stop());
+    attempt = 0;
+    showingOffline = false;
+  } catch {
+    if (win) scheduleRetry(connect.reasonOf({ url: URL, online: net.isOnline(), status }));
+  } finally {
+    loading = false;
+  }
+}
+
+/** Try now (Retry button, network back, wake): only while the app waits for the service. */
+function retryNow() {
+  if (!win || loading || !retryTimer) return;
+  attempt = Math.min(attempt, 1);
+  void load();
+}
+
+// Network back: the offline page's own `online` event covers the page; this covers a changed network (Wi-Fi switch,
+// Tailscale up) where the page saw no event.
+function watchNetwork() {
+  let wasOnline = net.isOnline();
+  setInterval(() => {
+    const online = net.isOnline();
+    if (online && !wasOnline) retryNow();
+    wasOnline = online;
+  }, 2000);
+}
+
+function createWindow() {
+  win = new BrowserWindow(mainWindowOptions(startBounds(), path.join(__dirname, 'preload.cjs')));
+  win.once('ready-to-show', () => {
+    win.setBounds(startBounds());
+    win.show();
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url === 'taskdesk://tile') { void tile(); return { action: 'deny' }; }
+    if (url === 'taskdesk://private') { openPrivate(); return { action: 'deny' }; }
+    if (url.startsWith('taskdesk://private-task?')) { void startPrivateTask(url); return { action: 'deny' }; }
+    openInChrome(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e, url) => {
+    if (url.startsWith(connect.RETRY_URL)) {
+      e.preventDefault();
+      retryNow();
+      return;
+    }
+    if (!sameOrigin(url) && !url.startsWith('data:')) {
+      e.preventDefault();
+      openInChrome(url);
+    }
+  });
+  // The service restarted: reconnect instead of showing an error page.
+  win.webContents.on('did-fail-load', (_e, code, _desc, url, isMainFrame) => {
+    if (!isMainFrame || code === -3 || loading || retryTimer || String(url).startsWith('data:')) return;
+    scheduleRetry(connect.reasonOf({ url: URL, online: net.isOnline() }));
+  });
+  // White window guards. The page process crashed or was killed (memory pressure, GPU): load again.
+  win.webContents.on('render-process-gone', (_e, details) => {
+    console.log('[window] page process gone:', details.reason);
+    if (details.reason !== 'clean-exit') setTimeout(() => win && load(), 1000);
+  });
+  // The page hangs: give it 20 seconds, then load again.
+  let hung = null;
+  win.on('unresponsive', () => {
+    hung ??= setTimeout(() => {
+      hung = null;
+      console.log('[window] page unresponsive, loading again');
+      if (win) win.webContents.forcefullyCrashRenderer(); // render-process-gone loads it again
+    }, 20_000);
+  });
+  win.on('responsive', () => {
+    clearTimeout(hung);
+    hung = null;
+  });
+  // The page loaded but drew nothing (a script that failed, a stuck start): check a while after each load.
+  win.webContents.on('did-finish-load', () => setTimeout(checkDrawn, 15_000));
+  // Back from sleep or from a hidden window, Chromium sometimes keeps a blank surface: paint again.
+  win.on('show', () => win?.webContents.invalidate());
+  win.on('restore', () => win?.webContents.invalidate());
+  win.on('closed', () => {
+    win = null;
+  });
+  // Show "Connecting…" at once (the window would stay hidden while a slow first try runs), then connect.
+  showOffline(connect.pageState({ url: URL, reason: { kind: 'connecting' } }));
+  load();
+}
+
+// The private window: the Mac's own Taskdesk service (server/private.ts). Its tasks, chats, memory and connectors stay
+// on this Mac; nothing in it goes to the server. It has no dictation or artifact sign-in (those belong to the main
+// window). Links open in Chrome like everywhere else.
+let privateWin = null;
+let privateTimer = null;
+const PRIVATE_ORIGIN = PRIVATE_URL ? new globalThis.URL(PRIVATE_URL).origin : null;
+
+// The task the private window opens on next (a private task started from the main window's New task).
+let privateOpenTask = null;
+const privatePage = () => (privateOpenTask ? `${PRIVATE_URL}/?task=${encodeURIComponent(privateOpenTask)}` : PRIVATE_URL);
+
+/**
+ * New task › Private (web/NewSession.tsx): start the task in the Mac's own Taskdesk and show it in the private window.
+ * The folder: the one of the same name under ~/Source here (the server's paths are not the Mac's), else Auto.
+ */
+async function startPrivateTask(url) {
+  if (!PRIVATE_URL) return;
+  let d;
+  try {
+    d = JSON.parse(new globalThis.URL(url).searchParams.get('d') || '{}');
+  } catch {
+    return;
+  }
+  const prompt = String(d.prompt || '').trim();
+  if (!prompt) return;
+  const cwd = server.privateCwd(String(d.cwd || 'auto'), os.homedir(), fs.existsSync);
+  try {
+    const res = await fetch(`${PRIVATE_URL}/api/tasks`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-taskdesk': '1' },
+      body: JSON.stringify({ prompt, cwd, model: String(d.model || 'opus') }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const task = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(task.error || `HTTP ${res.status}`);
+    privateOpenTask = task.id || null;
+  } catch (err) {
+    console.log('[private] could not start the task:', err.message);
+    privateOpenTask = null;
+  }
+  if (privateWin) {
+    privateWin.show();
+    privateWin.focus();
+    void loadPrivate();
+  } else openPrivate();
+}
+
+async function loadPrivate(attempt = 0) {
+  clearTimeout(privateTimer);
+  if (!privateWin) return;
+  try {
+    const res = await fetch(`${PRIVATE_URL}/`, { cache: 'no-store', signal: AbortSignal.timeout(PROBE_MS) });
+    if (!res.ok) throw new Error(String(res.status));
+    if (!privateWin) return;
+    const page = privatePage();
+    privateOpenTask = null;
+    await withTimeout(privateWin.loadURL(page), LOAD_MS, () => privateWin?.webContents.stop());
+  } catch {
+    if (!privateWin) return;
+    const wait = connect.backoff(attempt);
+    const state = connect.pageState({ url: PRIVATE_URL, reason: { kind: 'starting' }, nextAt: Date.now() + wait, attempt: attempt + 1 });
+    if (privateWin.webContents.getURL().startsWith('data:')) privateWin.webContents.executeJavaScript(`window.tdState && window.tdState(${JSON.stringify(state)})`).catch(() => {});
+    else privateWin.loadURL(connect.offlinePage(state)).catch(() => {});
+    // The local service is not up: start it (kickstart without -k only starts it when it is not running).
+    if (attempt === 2 && process.platform === 'darwin') execFile('launchctl', ['kickstart', `gui/${process.getuid()}/${SERVICE_LABEL}`], () => {});
+    privateTimer = setTimeout(() => loadPrivate(attempt + 1), wait);
+  }
+}
+
+function openPrivate() {
+  if (!PRIVATE_URL) return;
+  if (privateWin) {
+    if (privateWin.isMinimized()) privateWin.restore();
+    privateWin.show();
+    privateWin.focus();
+    return;
+  }
+  const b = halves().left;
+  privateWin = new BrowserWindow({ ...mainWindowOptions({ ...b, x: b.x + 40, y: b.y + 40 }, path.join(__dirname, 'activate-preload.cjs')), title: 'Taskdesk · Private' });
+  privateWin.once('ready-to-show', () => privateWin?.show());
+  privateWin.webContents.setWindowOpenHandler(({ url }) => {
+    if (url === 'taskdesk://tile') { void tile(); return { action: 'deny' }; }
+    if (url !== 'taskdesk://private') openInChrome(url);
+    return { action: 'deny' };
+  });
+  privateWin.webContents.on('will-navigate', (e, url) => {
+    if (url.startsWith(connect.RETRY_URL)) {
+      e.preventDefault();
+      void loadPrivate();
+      return;
+    }
+    let origin = null;
+    try {
+      origin = new globalThis.URL(url).origin;
+    } catch {}
+    if (origin !== PRIVATE_ORIGIN && !url.startsWith('data:')) {
+      e.preventDefault();
+      openInChrome(url);
+    }
+  });
+  privateWin.webContents.on('did-fail-load', (_e, code, _desc, url, isMainFrame) => {
+    if (!isMainFrame || code === -3 || privateTimer || String(url).startsWith('data:')) return;
+    privateTimer = setTimeout(() => loadPrivate(), 1000);
+  });
+  privateWin.webContents.on('render-process-gone', (_e, d) => {
+    if (d.reason !== 'clean-exit') setTimeout(() => privateWin && loadPrivate(), 1000);
+  });
+  privateWin.on('closed', () => {
+    clearTimeout(privateTimer);
+    privateTimer = null;
+    privateWin = null;
+  });
+  privateWin.loadURL(connect.offlinePage(connect.pageState({ url: PRIVATE_URL, reason: { kind: 'connecting' } }))).catch(() => {});
+  void loadPrivate();
+}
+
+async function checkDrawn() {
+  if (!win || !sameOrigin(win.webContents.getURL())) return;
+  const drawn = await win.webContents.executeJavaScript(`document.getElementById('root')?.childElementCount || 0`).catch(() => 0);
+  if (!drawn && win) {
+    console.log('[window] page drew nothing, loading again');
+    load();
+  }
+}
+
+// Taskdesk › Update Now: brings ~/.taskdesk/app to the newest trunk at once (scripts/update-mac.sh, without --auto: it
+// does not wait for running sessions). `--now` runs it as a one-shot launchd job of its own: a restart of the service
+// must not end it, and the update may swap this app. The open window then shows "New version ready".
+function updateNow(done = () => {}) {
+  const script = path.join(os.homedir(), '.taskdesk', 'app', 'scripts', 'update-mac.sh');
+  if (!fs.existsSync(script)) return done(false);
+  execFile('/bin/bash', [script, '--now'], (err) => {
+    console.log('[update]', err ? `could not start: ${err.message}` : 'started');
+    done(!err);
+  });
+}
+
+// Menu items run the same commands as ⌘K: the page listens for 'taskdesk:cmd'.
+function cmd(id) {
+  if (!win) return;
+  win.show();
+  win.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent('taskdesk:cmd',{detail:${JSON.stringify(id)}}))`).catch(() => {});
+}
+// A single key (H, E, …) is handled by the page, so the menu only names it in the label. A real accelerator
+// would fire on macOS also while the person types in the reply box (registerAccelerator: false works only on Linux and Windows).
+const item = (label, id, accelerator, local = false) =>
+  local ? { label: `${label} (${accelerator})`, click: () => cmd(id) } : { label, accelerator, click: () => cmd(id) };
+
+function menu() {
+  const template = [
+    {
+      label: 'Taskdesk',
+      submenu: [
+        { role: 'about' },
+        { label: 'Update Now (⇧U)', click: () => updateNow() },
+        { type: 'separator' },
+        item('Settings…', 'settings', 'Cmd+,'),
+        item('Switch Claude Account…', 'account', 'Shift+A', true),
+        item('WhatsApp…', 'whatsapp', 'Shift+H', true),
+        item('Keyboard Shortcuts', 'help', '?', true),
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { type: 'separator' },
+        { role: 'quit' },
+      ],
+    },
+    {
+      label: 'File',
+      submenu: [
+        item('New Task', 'new', 'Cmd+N'),
+        ...(PRIVATE_URL ? [{ label: 'New Private Task (Only This Mac)…', click: () => openPrivate() }] : []),
+        item('Command Palette…', 'palette', 'Cmd+K'),
+      ],
+    },
+    { role: 'editMenu' },
+    {
+      label: 'Task',
+      submenu: [
+        item('Reply', 'reply', 'R', true),
+        item('Remind Me…', 'remind', 'H', true),
+        item('Remove Reminder', 'unremind'),
+        item('Archive / Unarchive', 'archive', 'E', true),
+        { type: 'separator' },
+        item('Stop Agent', 'stop', 'X', true),
+        item('End Workflow', 'unschedule'),
+        { type: 'separator' },
+        item('Open a Link…', 'links', 'L', true),
+        item('Terminal in Task Folder', 'terminal', 'T', true),
+        item('Rename…', 'rename'),
+      ],
+    },
+    {
+      label: 'Go',
+      submenu: [
+        item('Needs Input', 'tab-input', 'Cmd+1'),
+        item('Working', 'tab-working', 'Cmd+2'),
+        item('Workflows', 'tab-workflows', 'Cmd+3'),
+        item('Reminders', 'tab-reminders', 'Cmd+4'),
+        item('Archived', 'tab-archived', 'Cmd+5'),
+        { type: 'separator' },
+        item('Next Task', 'next', 'J', true),
+        item('Previous Task', 'prev', 'K', true),
+        item('Search Tasks', 'search', '/', true),
+      ],
+    },
+    {
+      label: 'View',
+      submenu: [
+        item('Details Panel', 'panel', 'Cmd+\\'),
+        item('Artifact Preview', 'artifact', 'V', true),
+        { label: 'Dictation', submenu: dict ? dict.menu() : [] },
+        { type: 'separator' },
+        { role: 'reload' },
+        { role: 'toggleDevTools' },
+        { type: 'separator' },
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+      ],
+    },
+    {
+      label: 'Window',
+      submenu: [
+        { label: 'Taskdesk Left, Chrome Right', accelerator: 'Alt+Cmd+L', click: () => tile() },
+        ...(PRIVATE_URL ? [{ label: 'Private Sessions (Only This Mac)', accelerator: 'Alt+Cmd+P', click: () => openPrivate() }] : []),
+        {
+          label: 'Open Chrome on the Right at Start',
+          type: 'checkbox',
+          checked: readPrefs().chromeAtStart !== false,
+          click: (mi) => {
+            setPref('chromeAtStart', mi.checked);
+            // Turned off: Taskdesk takes the whole screen now; turned on: back to Taskdesk left, Chrome right.
+            if (mi.checked) void tile();
+            else win?.setBounds(halves().full);
+          },
+        },
+        { type: 'separator' },
+        { role: 'minimize' },
+        { role: 'close' },
+      ],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => {
+  if (win) {
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  }
+});
+
+// The local service (launchd dev.taskdesk.service) also runs the Mac agent: the link that lets a Taskdesk server use
+// this Mac. When it is not loaded (unloaded by hand or by a script that stopped halfway), load it again, also
+// while the app shows a server. Checked at start and every minute.
+const SERVICE_LABEL = 'dev.taskdesk.service';
+const SERVICE_PLIST = path.join(os.homedir(), 'Library', 'LaunchAgents', `${SERVICE_LABEL}.plist`);
+function keepServiceLoaded() {
+  if (process.platform !== 'darwin' || !fs.existsSync(SERVICE_PLIST)) return;
+  const domain = `gui/${process.getuid()}`;
+  execFile('launchctl', ['print', `${domain}/${SERVICE_LABEL}`], (missing) => {
+    if (!missing) return;
+    execFile('launchctl', ['bootstrap', domain, SERVICE_PLIST], (err) => console.log('[service]', err ? `could not load: ${err.message}` : 'loaded again'));
+  });
+}
+
+app.whenReady().then(() => {
+  watchNetwork();
+  keepServiceLoaded();
+  setInterval(keepServiceLoaded, 60_000);
+  setupArtifactSession();
+  menu();
+  createWindow();
+  dict = dictation.setup({
+    serviceUrl: URL,
+    getMainWindow: () => win,
+    helperPath: path.join(__dirname, 'taskdesk-fn'),
+    log: (...a) => {
+      console.log('[dictation]', ...a);
+      try {
+        fs.appendFileSync(path.join(os.homedir(), '.taskdesk', 'dictation.log'), `${new Date().toISOString()} ${a.map(String).join(' ')}\n`);
+      } catch {}
+    },
+    onChange: () => menu(),
+  });
+  menu();
+  if (app.getPath('exe').includes('/Applications/')) app.setLoginItemSettings({ openAtLogin: true });
+  if (readPrefs().chromeAtStart !== false) setTimeout(placeChrome, 800);
+});
+app.on('before-quit', () => dict?.quit());
+// The GPU process restarted (sleep, display change): the window repaints, else it can stay white.
+app.on('child-process-gone', (_e, details) => {
+  if (details.type === 'GPU') setTimeout(() => win?.webContents.invalidate(), 500);
+});
+app.whenReady().then(() =>
+  powerMonitor.on('resume', () =>
+    setTimeout(() => {
+      win?.webContents.invalidate();
+      retryNow(); // back from sleep while waiting: try at once, not after the backoff
+    }, 1000),
+  ),
+);
+app.on('activate', () => {
+  if (!win) createWindow();
+});

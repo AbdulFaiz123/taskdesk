@@ -1,0 +1,32 @@
+{
+  "about": "The list a task shows in. web/view.test.ts (web, Mac app, server push) and ios/TaskdeskTests/ViewTests.swift (iPhone) run every case. remindIn: seconds from now (negative: past). workflow: the task has a schedule.",
+  "cases": [
+    { "name": "a reply to read", "task": { "status": "input", "busy": false, "pending": "reply" }, "view": "input" },
+    { "name": "a question card", "task": { "status": "input", "busy": false, "pending": "ask", "asking": true }, "view": "input" },
+    { "name": "a turn runs", "task": { "status": "working", "busy": true, "pending": null }, "view": "working" },
+    { "name": "between its own turns", "task": { "status": "working", "busy": false, "pending": null }, "view": "working" },
+    { "name": "a card open while the agent works on", "task": { "status": "working", "busy": true, "pending": null, "asking": true }, "view": "input" },
+    { "name": "archived", "task": { "status": "archived", "busy": false, "pending": null }, "view": "archived" },
+    { "name": "hidden until later", "task": { "status": "input", "busy": false, "pending": "done", "remindIn": 600 }, "view": "reminders" },
+    { "name": "hidden until later, also with a card and a working agent", "task": { "status": "working", "busy": true, "pending": null, "asking": true, "remindIn": 600 }, "view": "reminders" },
+    { "name": "a reminder that is due", "task": { "status": "input", "busy": false, "pending": "reply", "remindIn": -60 }, "view": "input" },
+
+    { "name": "workflow: idle between runs", "task": { "status": "input", "busy": false, "pending": null, "workflow": true }, "view": "workflows" },
+    { "name": "workflow: a plain reply to read (an answer, or a run with something for the person)", "task": { "status": "input", "busy": false, "pending": "reply", "workflow": true }, "view": "input" },
+    { "name": "workflow: sent back after a reply (Archive)", "task": { "status": "archived", "busy": false, "pending": null, "workflow": true }, "view": "workflows" },
+    { "name": "workflow: a run is at work", "task": { "status": "working", "busy": true, "pending": null, "workflow": true }, "view": "working" },
+    { "name": "workflow: the agent set the schedule in this turn and works on", "task": { "status": "working", "busy": true, "pending": null, "workflow": true }, "view": "working" },
+    { "name": "workflow: the agent waits on its own steps between turns", "task": { "status": "working", "busy": false, "pending": null, "workflow": true }, "view": "working" },
+    { "name": "workflow: a turn runs after a reply (status still input)", "task": { "status": "input", "busy": true, "pending": "reply", "workflow": true }, "view": "working" },
+    { "name": "workflow: a card while the agent works", "task": { "status": "working", "busy": true, "pending": null, "asking": true, "workflow": true }, "view": "input" },
+    { "name": "workflow: a question card", "task": { "status": "input", "busy": false, "pending": "ask", "asking": true, "workflow": true }, "view": "input" },
+    { "name": "workflow: a done card", "task": { "status": "input", "busy": false, "pending": "done", "workflow": true }, "view": "input" },
+    { "name": "workflow: an error", "task": { "status": "input", "busy": false, "pending": "error", "workflow": true }, "view": "input" },
+    { "name": "workflow: hidden until later", "task": { "status": "input", "busy": false, "pending": null, "workflow": true, "remindIn": 600 }, "view": "reminders" },
+    { "name": "archived workflow: idle", "task": { "status": "archived", "busy": false, "pending": null, "workflow": true }, "view": "workflows" },
+    { "name": "archived workflow: a run is at work", "task": { "status": "archived", "busy": true, "pending": null, "workflow": true }, "view": "working" },
+    { "name": "archived workflow: a question", "task": { "status": "archived", "busy": false, "pending": "ask", "workflow": true }, "view": "input" },
+    { "name": "archived workflow: an open card", "task": { "status": "archived", "busy": false, "pending": null, "asking": true, "workflow": true }, "view": "input" },
+    { "name": "archived workflow: a reply", "task": { "status": "archived", "busy": false, "pending": "reply", "workflow": true }, "view": "workflows" }
+  ]
+}

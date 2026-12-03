@@ -1,0 +1,1804 @@
+import AVKit
+import SwiftUI
+
+struct TaskDetailView: View {
+    let taskId: String
+    /// Closes this task and goes back to the list.
+    var close: () -> Void = {}
+    /// After a card is answered: the next task that waits for the person opens (else the list).
+    var next: (() -> Void)? = nil
+    @EnvironmentObject var store: Store
+    @State private var events: [ChatEvent]
+    /// The chat from the Mac is in (until then the saved copy or the loading look shows).
+    @State private var loaded = false
+    /// The topic bar shows the whole title (else two lines).
+    // `-demoTopicOpen 1` (debug builds): the topic bar opens whole, for the screenshots.
+    @State private var topicOpen = Self.demoTopicOpen
+    /// The globe in the toolbar: the server browser's live view, on the tab it has open.
+    @State private var showBrowser = false
+    /// Two pages on screen (TaskListView): the browser opens on the right page, this chat moves to the left one.
+    @Environment(\.browserBeside) private var browserBeside
+    /// Sent replies that the chat from the Mac does not show yet: they show at once, marked "Sending…".
+    @State private var outbox: [Outgoing] = []
+    @State private var draft: String
+    @StateObject private var files = AttachmentDraft()
+    @State private var sending = false
+    @State private var error: String?
+    @State private var poll: Timer?
+    @FocusState private var focused: Bool
+    /// Cards unfolded in the chat. The open card is the chat's last item (one scrolling pane, docs/cards.md §1): its
+    /// height and where its top is in the visible chat; once it is out of sight, a line above the reply box leads back.
+    @State private var unfolded: Set<String> = []
+    /// Queued replies whose Send now was tapped: they show "Sending now…" at once, until the agent reads them.
+    @State private var sendingNow: Set<String> = []
+    @State private var viewHeight: CGFloat = 700
+    @State private var insetHeight: CGFloat = 0
+    @State private var dockHeight: CGFloat = 0
+    @State private var cardTop: CGFloat = 0
+    /// Bumped by the line above the reply box: the chat scrolls to the card's top.
+    @State private var cardJump = 0
+    /// While earlier messages load: the row that was at the top, so the chat stays on it.
+    @State private var earlierAnchor: String?
+    /// Earlier pages load only after the chat first scrolled to its newest part (not while it lays out at the top).
+    @State private var pagingReady = false
+    @State private var spinnerNear = false
+    @State private var showRemindPicker = false
+    /// A decision moved the screen on to the next task (a late error then shows as an alert there).
+    @State private var moved = false
+    /// The limit row's account switch (pending "limit").
+    @State private var showAccounts = false
+    // Held, not observed: their changes (mic level, finger, live text) must not redraw the chat. The composer row
+    // observes them through VoiceObserving, the mic and the recording bar observe the fast parts themselves.
+    @State private var dictation = Dictation()
+    @State private var voice = VoiceNote()
+    /// Voice messages on their way (and unsent ones with Retry): they show in the chat like the outbox.
+    @ObservedObject private var voiceOutbox = VoiceOutbox.shared
+
+    init(taskId: String, close: @escaping () -> Void = {}, next: (() -> Void)? = nil) {
+        self.taskId = taskId
+        self.close = close
+        self.next = next
+        _events = State(initialValue: ChatCache.get(taskId) ?? [])
+        _draft = State(initialValue: Drafts.get(taskId))
+    }
+
+    private struct Outgoing: Identifiable {
+        let event: ChatEvent
+        /// Replies from the person in the chat when this one was sent; one more means the Mac has it.
+        let before: Int
+        var accepted = false
+        var id: String { event.id }
+    }
+
+    private var task: TaskItem? { store.task(taskId) }
+    /// This task's voice messages that the chat from Taskdesk does not show yet.
+    private var myVoice: [VoiceOutbox.Item] {
+        let shown = Set(events.compactMap { $0.voice?.id })
+        return voiceOutbox.items(for: taskId).filter { $0.voiceId.map { !shown.contains($0) } ?? true }
+    }
+
+    /// Cards the person replied to on this iPhone: they leave the dock at once, before the Mac confirms, so the sent reply shows below them.
+    @State private var repliedCards: Set<String> = []
+    private var openAsks: [ChatEvent] { let v = voiceAnswered; return events.filter { $0.kind == "ask" && $0.answered != true && !repliedCards.contains($0.id) && !v.contains($0.id) } }
+    /// The open question cards a voice message on its way answers (web/dock.ts `voiceAnswered`): Taskdesk marks the card
+    /// only when the transcript is ready, so until then it already counts as answered and moves into the chat above it.
+    private var voiceAnswered: Set<String> {
+        guard let last = events.lastIndex(where: { $0.kind == "user" && $0.explain != true && $0.by != "system" && $0.by != "orchestrator" && $0.voice?.state == "pending" }) else { return [] }
+        return Set(events[..<last].filter { $0.kind == "ask" && $0.answered != true && $0.closed == nil && $0.proposal == nil }.map(\.id))
+    }
+    /// The task's open done card, wherever it shows (web/Chat.tsx `openDone`).
+    private var liveDone: ChatEvent? {
+        guard task?.pending == "done", task?.status == "input", let d = events.last(where: { $0.kind == "done" }) else { return nil }
+        return d
+    }
+    /// A turn that ended with plain text (a reply) and nothing else waits: a small Archive under it, since
+    /// the chat often just ends there (web: `replyArchiveId` in Chat.tsx).
+    private var replyArchive: Bool {
+        guard own, !isWorking, task?.status == "input", task?.pending == "reply", openAsks.isEmpty, outbox.isEmpty, myVoice.isEmpty, liveDone == nil else { return false }
+        return events.last(where: { ["user", "ask", "done", "assistant"].contains($0.kind) })?.kind == "assistant"
+    }
+
+    // MARK: The dock (docs/cards.md §1)
+
+    /// The open questions of the agent: not answered, not closed, not still with the orchestrator, no proposal.
+    private var dockAsks: [ChatEvent] { openAsks.filter { $0.proposal == nil && $0.closed == nil && $0.deciding != true } }
+    /// The focused tab: the one the person tapped, else the newest card.
+    /// The one open question card: the server keeps one open (a new card replaces the older one); old data with
+    /// several shows the newest, then the next after an answer.
+    private var focusedAsk: ChatEvent? { dockAsks.last }
+    /// An open merge, split, move or Mac card: the "Taskdesk suggests" bar.
+    private var dockProposal: ChatEvent? { openAsks.last { $0.proposal != nil && $0.closed == nil && $0.deciding != true } }
+    /// The open done card: the newest done card that no person message came after (other than a question only, mode
+    /// "wait", or an Explain) and whose next step was not chosen (web/dock.ts `openDoneOf`).
+    private var dockDone: ChatEvent? {
+        guard let i = events.lastIndex(where: { $0.kind == "done" }) else { return nil }
+        let d = events[i]
+        guard d.chosen == nil, !repliedCards.contains(d.id) else { return nil }
+        let after = events[(i + 1)...].contains { e in
+            e.kind == "user" && e.by != "system" && e.by != "orchestrator" && e.explain != true && e.mode != "wait"
+        }
+        return after ? nil : d
+    }
+    /// What the dock shows, in this order: questions, else a proposal, else the done card.
+    private var dockIds: Set<String> {
+        if !dockAsks.isEmpty { return Set(dockAsks.map(\.id) + [dockProposal?.id].compactMap { $0 }) }
+        return Set([dockProposal?.id, dockDone?.id].compactMap { $0 })
+    }
+    /// A picked option or step never takes the reply box's text along: the text stays in the box until
+    /// the person sends or deletes it. So the cards never read "X + note".
+    private var hasNote: Bool { false }
+    /// The focused card asks for a written answer: the reply box becomes its answer field.
+    private var answerMode: Bool {
+        guard let a = focusedAsk else { return false }
+        return a.input != nil || ((a.options ?? []).allSatisfy(\.isRemind) && (a.commands ?? []).isEmpty && (a.browser ?? "").isEmpty)
+    }
+
+    /// What each answered question card was answered with: the next message of a person after it, read as the
+    /// picked option(s) and the note, or as a written answer (web/dock.ts `cardAnswers`).
+    private var askAnswers: [String: PastAnswer] {
+        var out: [String: PastAnswer] = [:]
+        var open: [ChatEvent] = []
+        for e in events {
+            if e.kind == "ask", e.answered == true, e.closed == nil { open.append(e) }
+            else if e.kind == "user", e.by != "system", e.by != "orchestrator", e.explain != true, !open.isEmpty {
+                let t = Attachments.split(e.text ?? "").body
+                for a in open { out[a.id] = PastAnswer.read(eventId: e.id, options: a.options ?? [], text: t) }
+                open = []
+            }
+        }
+        return out
+    }
+
+    /// Messages that only picked an option of a card (with or without a note): the folded card shows them, so they
+    /// are not shown a second time as a bubble. A written answer stays a message of its own.
+    private var pickMessages: Set<String> {
+        Set(askAnswers.values.filter { !$0.picked.isEmpty }.map(\.eventId) + doneAnswers.values.map(\.eventId))
+    }
+
+    /// The message that picked a past done card's next step(s), and the note with it (web/dock.ts `doneAnswers`).
+    private var doneAnswers: [String: PastAnswer] {
+        var out: [String: PastAnswer] = [:]
+        var waiting: ChatEvent? = nil
+        for e in events {
+            if e.kind == "done" { waiting = (e.chosen != nil || !(e.chosenMany ?? []).isEmpty) ? e : nil; continue }
+            guard let d = waiting, e.kind == "user", e.by != "system", e.by != "orchestrator", e.explain != true else { continue }
+            waiting = nil
+            let steps = d.nextSteps ?? []
+            let idx = (d.chosenMany ?? []).isEmpty ? [d.chosen ?? -1] : (d.chosenMany ?? [])
+            let here = idx.compactMap { steps[safe: $0] }.filter { $0.kind != "new" && $0.kind != "remind" }
+            let t = Attachments.split(e.text ?? "").body.trimmingCharacters(in: .whitespacesAndNewlines)
+            var note: String? = nil
+            if (t.components(separatedBy: "\n").first ?? "").range(of: "picked several next steps at once", options: .caseInsensitive) != nil {
+                note = t.components(separatedBy: "\n\n").dropFirst().joined(separator: "\n\n")
+            } else if here.count == 1 {
+                let r = ((here[0].reply ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? here[0].label : here[0].reply!).trimmingCharacters(in: .whitespacesAndNewlines)
+                if t == r || t.hasPrefix(r + "\n\n") { note = String(t.dropFirst(r.count)) }
+            }
+            if let n = note {
+                let clean = n.components(separatedBy: "\n\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("(Started as their own tasks") }
+                    .joined(separator: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                out[d.id] = PastAnswer(eventId: e.id, text: t, picked: idx, note: clean)
+            }
+        }
+        return out
+    }
+
+    /// The chat without the cards in the dock; tool calls in a row fold into one line.
+    private var rows: [ChatRow] {
+        let pinned = dockIds
+        var out: [ChatRow] = []
+        // A task just started: its prompt is the first message at once, before the server's chat has it.
+        if let first = firstMessage { out.append(.event(first)) }
+        // An answered card stays where it was while it was open (at the bottom): right above the message that
+        // answered it, not up above the text the agent wrote after asking.
+        let isReply = { (e: ChatEvent) in e.kind == "user" && e.by != "orchestrator" }
+        var held: [ChatRow] = []
+        let lastReply = events.lastIndex(where: isReply)
+        let picks = pickMessages
+        let byVoice = voiceAnswered
+        for (i, e) in events.enumerated() {
+            if isReply(e), !held.isEmpty { out += held; held = [] }
+            if picks.contains(e.id), e.queued != true { continue }
+            guard !pinned.contains(e.id), !(e.kind == "user" && e.by == "system"), e.kind != "status" else { continue }
+            if e.kind == "tool", case let .tools(list)? = out.last {
+                out[out.count - 1] = .tools(list + [e])
+            } else if e.kind == "ask", e.answered == true || repliedCards.contains(e.id) || byVoice.contains(e.id), (lastReply.map { $0 > i } ?? false) || !outbox.isEmpty || !myVoice.isEmpty {
+                held.append(.event(e))
+            } else {
+                out.append(e.kind == "tool" ? .tools([e]) : .event(e))
+            }
+        }
+        out += held
+        for o in outbox { out.append(.event(o.event)) }
+        for v in myVoice { out.append(.event(v.event)) }
+        return out
+    }
+
+    /// Only the newest rows render; older ones come in pages.
+    private static let pageSize = 60
+    @State private var shown = TaskDetailView.pageSize
+    private var hiddenRows: Int { max(0, rows.count - shown) }
+    private var visibleRows: ArraySlice<ChatRow> { let r = rows; return r.suffix(shown) }
+
+    /// Shared server: the owner of a teammate's task (nil for my own tasks).
+    private var teammate: PersonItem? { task.flatMap { store.teammate($0) } }
+    /// Owner-only actions (archive, remind, place) show only for my own tasks; reply, answer, next, stop and resume stay.
+    private var own: Bool { store.canOwn(task) }
+
+    /// Multiplayer: the name above a message someone else typed ("Alice").
+    private func author(_ e: ChatEvent) -> String? {
+        guard store.multiplayer, e.kind == "user", e.by == "person", let p = e.person, p != store.me?.person else { return nil }
+        return store.personName(p)
+    }
+
+    /// Multiplayer: who answered each question card, when it was someone else ("Answered by Alice"): the next message a person typed.
+    private var answeredBy: [String: String] {
+        guard store.multiplayer else { return [:] }
+        var out: [String: String] = [:]
+        var open: [String] = []
+        for e in events {
+            if e.kind == "ask", e.answered == true { open.append(e.id) }
+            else if e.kind == "user", e.by == "person", !open.isEmpty {
+                if let p = e.person, p != store.me?.person, let n = store.personName(p) { for id in open { out[id] = n } }
+                open = []
+            }
+        }
+        return out
+    }
+
+    private var isWorking: Bool { task?.busy == true || task?.status == "working" || outbox.contains { $0.accepted } }
+    private var showSkeleton: Bool { !loaded && events.isEmpty && firstMessage == nil }
+
+    /// The task's prompt as the first message while the server's chat has no message of the person yet (a task this
+    /// phone or the Mac just started): the chat shows it at once instead of after the server's first answer.
+    private var firstMessage: ChatEvent? {
+        // A task started with a voice message: its bubble (VoiceOutbox) shows instead, with the typed part.
+        guard let t = task, let p = t.prompt?.trimmingCharacters(in: .whitespacesAndNewlines), !p.isEmpty, myVoice.isEmpty,
+              Date().timeIntervalSince1970 * 1000 - (t.createdAt ?? 0) < 600_000, // only a task started minutes ago
+              !events.contains(where: { $0.kind == "user" && $0.by != "orchestrator" && $0.by != "system" }) else { return nil }
+        return ChatEvent(id: Self.localPrefix + "first-" + t.id, at: t.createdAt ?? t.updatedAt, kind: "user", text: p, by: "person", mode: "continue", person: t.owner)
+    }
+
+    var body: some View {
+        // The height comes from a GeometryReader around everything: it is what the screen gives (below the navigation
+        // bar, above the keyboard) and never what the content asks for. Measured on the view itself it grew with a
+        // full dock taller than the screen, and the dock then grew with it: a card that could not scroll and a reply
+        // box pushed off the screen.
+        GeometryReader { geo in
+        ScrollViewReader { proxy in
+            ScrollView {
+                // A plain VStack: a LazyVStack with a bottom anchor drops rows and jumps while the keyboard or a card changes height.
+                VStack(alignment: .leading, spacing: 14) {
+                    Color.clear.frame(height: 0).id("top")
+                    if let t = task, let brief = t.brief {
+                        Text(brief).font(.footnote).foregroundStyle(Palette.inkFaint).padding(.bottom, 2)
+                    }
+                    if showSkeleton { ChatSkeleton().transition(.opacity) }
+                    // Scrolled up to the oldest shown row: the next page loads by itself, and the chat stays where it was.
+                    // (Where it really is on screen, not onAppear: in this plain VStack every row "appears" at once.)
+                    if hiddenRows > 0 {
+                        ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 6)
+                            .onGeometryChange(for: Bool.self, of: { $0.frame(in: .scrollView).maxY > -300 }) { near in
+                                spinnerNear = near
+                                loadEarlierIfNear()
+                            }
+                    }
+                    let answers = answeredBy
+                    let asked = askAnswers
+                    let dones = doneAnswers
+                    ForEach(visibleRows) { r in
+                        switch r {
+                        case let .event(e) where (e.kind == "ask" || e.kind == "done") && !e.id.hasPrefix(Self.localPrefix):
+                            // Answered and closed cards (and older done cards) fold to one line.
+                            FoldedCard(event: e, answer: e.kind == "done" ? dones[e.id] : asked[e.id], open: unfolded.contains(e.id), owner: teammate?.name, answeredBy: answers[e.id]) {
+                                if unfolded.contains(e.id) { _ = unfolded.remove(e.id) } else { _ = unfolded.insert(e.id) }
+                            }
+                        case let .event(e) where e.id.hasPrefix(VoiceOutbox.prefix):
+                            // A voice message on its way; one that finally failed offers Retry and Delete (its WAV is kept).
+                            let item = voiceOutbox.item(event: e.id)
+                            EventView(event: e, sending: item?.failed == nil, notSent: item?.failed,
+                                      retry: item.map { it in { voiceOutbox.retry(it.id, store: store) } },
+                                      discard: item.map { it in { withAnimation { voiceOutbox.discard(it.id) } } })
+                        case let .event(e) where e.id.hasPrefix(Self.localPrefix):
+                            // Same height as the sent message, so nothing moves when Taskdesk's copy replaces it.
+                            EventView(event: e, sending: true)
+                        case let .event(e): EventView(event: e, author: author(e), answeredBy: answers[e.id], owner: teammate?.name,
+                                                      sendingNow: sendingNow.contains(e.id),
+                                                      sendNow: e.queued == true ? { queuedAction("send-now", e) } : nil,
+                                                      cancelQueued: e.queued == true ? { queuedAction("cancel-queued", e) } : nil)
+                        case let .tools(list): ToolGroup(tools: list)
+                        }
+                    }
+                    if isWorking { workingLine }
+                    if let t = task, t.pending == "limit", t.status == "input" { limitRow(login: t.limitLogin == true) }
+                    if dockIds.isEmpty, replyArchive { replyArchiveRow }
+                    // The open card, at the end of the chat: it scrolls with the messages like any of them.
+                    if !dockIds.isEmpty {
+                        dockContent
+                            .disabled(store.offline)
+                            .opacity(store.offline ? 0.55 : 1)
+                            .id("card")
+                            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { dockHeight = $0 }
+                            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).minY }) { cardTop = $0 }
+                    }
+                    Color.clear.frame(height: 1).id("bottom")
+                }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+            }
+            .defaultScrollAnchor(.bottom) // opens at the newest message, no visible scroll
+            .background(Palette.bg)
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: isWorking) { _, _ in withAnimation { scrollToNewest(proxy) } }
+            .onChange(of: rows.count) { old, _ in
+                if old == 0 { scrollToNewest(proxy) } else { withAnimation { scrollToNewest(proxy) } }
+            }
+            // A new card: the chat shows it (its top when it is taller than the screen).
+            .onChange(of: dockIds) { was, now in
+                guard !now.isEmpty, was != now else { return }
+                DispatchQueue.main.async { withAnimation { scrollToNewest(proxy) } }
+            }
+            .onChange(of: shown) { _, _ in
+                guard let a = earlierAnchor else { return }
+                DispatchQueue.main.async {
+                    proxy.scrollTo(a, anchor: .top)
+                    // Let the scroll settle before the next page may load (the spinner is off screen again).
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { earlierAnchor = nil; loadEarlierIfNear() }
+                }
+            }
+            .onChange(of: cardJump) { _, _ in withAnimation(.snappy) { proxy.scrollTo("card", anchor: .top) } }
+            .task(id: loaded) {
+                guard loaded else { return }
+                try? await Task.sleep(for: .milliseconds(150))
+                scrollToNewest(proxy)
+                try? await Task.sleep(for: .milliseconds(300))
+                pagingReady = true
+                loadEarlierIfNear()
+                #if DEBUG
+                // `-demoScrollTop 1`: the chat scrolled to its start (the line back to the card shows).
+                if UserDefaults.standard.bool(forKey: "demoScrollTop") { try? await Task.sleep(for: .milliseconds(400)); proxy.scrollTo("top", anchor: .top) }
+                #endif
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 6) {
+                if store.offline { OfflineNote().padding(.horizontal, 12).padding(.top, 6) }
+                // Offline: view only. The cards and the reply box show, but nothing can be picked or sent.
+                Group {
+                    dockArea
+                    composer
+                }
+                .disabled(store.offline)
+                .opacity(store.offline ? 0.55 : 1)
+            }
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { insetHeight = $0 }
+            .animation(.snappy, value: cardInSight)
+            // Solid from the top of the dock down past the home indicator: no chat text shows between the cards,
+            // the reply box and the screen's edge while the chat scrolls behind them.
+            .background {
+                Palette.bg.ignoresSafeArea(edges: .bottom)
+                    .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 0.5) }
+            }
+        }
+        // The task's whole topic under the top bar (the bar itself has no room next to its buttons): one line, a tap
+        // shows all of it.
+        .safeAreaInset(edge: .top, spacing: 0) { topicBar }
+        // The visible chat: this height less the reply box (the keyboard makes it smaller).
+        .onChange(of: geo.size.height, initial: true) { _, h in viewHeight = h }
+        }
+        .navigationTitle(task?.title ?? "Task")
+        .navigationBarTitleDisplayMode(.inline)
+        // The topic bar's background covers the bar's area; no second material of the bar's own on top.
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar {
+            // The title shows whole in the topic bar below; the bar's own title would only show a few letters.
+            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+            // Later and Archive: small buttons in the top bar (the bottom holds only the reply box and the mic).
+            if own, let t = task {
+                ToolbarItem(placement: .topBarTrailing) { laterButton(t) }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if t.status == "archived" {
+                        Button { Task { await store.run(taskId, "unarchive") } } label: { Image(systemName: "tray.and.arrow.up") }.accessibilityLabel("Unarchive")
+                    } else {
+                        Button { archive() } label: { Image(systemName: "archivebox") }.accessibilityLabel(t.archiveLabel)
+                    }
+                }
+            }
+            if store.hasBrowser {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { if let browserBeside { browserBeside(nil) } else { showBrowser = true } } label: { Image(systemName: "globe") }.accessibilityLabel("Server browser")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) { menu }
+        }
+        .sheet(isPresented: $showAccounts) { AccountSwitchView(login: task?.limitLogin == true) }
+        // "Remind at…": any day and time.
+        .sheet(isPresented: $showRemindPicker) {
+            RemindPicker { date in setReminder(date.timeIntervalSince1970 * 1000) }
+                .presentationDetents([.large])
+        }
+        // A card that asks for a written answer: the reply box is its field (its placeholder says so). No keyboard by
+        // itself: on a phone it would cover the dock and the options.
+        // Leaving the task stops the pending "Up next" (it would open another task later).
+        .fullScreenCover(isPresented: $showBrowser) { if let api = store.api { LiveBrowserView(api: api, url: nil) } }
+        .task { await load(); await store.loadPlaces() }
+        .onAppear {
+            poll = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: true) { _ in Task { @MainActor in await load() } }
+            #if DEBUG
+            // Simulator walkthroughs: `-demoDraft <text>` fills the reply box, `-demoAttach <paths>` attaches files, `-demoSend 1` sends it after 2 s, `-demoDictation recording` shows that state.
+            let d = UserDefaults.standard
+            if let t = d.string(forKey: "demoDraft") { draft = t }
+            // `-demoAttach "/path/a.png,/path/b.pdf"`: attaches these files (uploads them) as the paperclip would.
+            if let list = d.string(forKey: "demoAttach"), files.isEmpty { files.addFiles(list.split(separator: ",").map { URL(fileURLWithPath: String($0)) }, api: store.api) }
+            if let t = d.string(forKey: "demoType") { // types the text letter by letter with the keyboard open, then sends with `-demoSend 1`
+                focused = true
+                Task {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    for c in t { draft.append(c); try? await Task.sleep(for: .milliseconds(90)) }
+                    if d.bool(forKey: "demoSend") { try? await Task.sleep(for: .seconds(0.6)); await sendDraft() }
+                }
+            } else if d.bool(forKey: "demoSend"), !Self.demoSent {
+                // Once per launch: the task that opens next ("Up next") must not send the same text.
+                Self.demoSent = true
+                Task { try? await Task.sleep(for: .seconds(2)); await sendDraft() }
+            }
+            if d.string(forKey: "demoDictation") == "recording" { dictation.state = .recording; dictation.level = 0.6 }
+            // `-demoVoice locked`: the recording state for screenshots (no microphone in the simulator).
+            if let v = d.string(forKey: "demoVoice") {
+                if v == "hint" { voice.showHint(for: 60) } else {
+                    voice.begin()
+                    voice.started = Date().addingTimeInterval(-7)
+                    for i in 0 ..< 120 {
+                        let x = Double(i)
+                        let a: Double = abs(sin(x * 0.37))
+                        let b: Double = 0.5 + 0.5 * abs(cos(x * 0.11))
+                        voice.push(Float(0.15 + 0.7 * a * b))
+                    }
+                    dictation.state = .recording
+                    dictation.level = 0.5
+                    switch v {
+                    case "cancel": voice.drag = CGSize(width: -70, height: 0)
+                    case "lock": voice.drag = CGSize(width: 0, height: -45)
+                    case "locked": voice.phase = .locked
+                    default: break
+                    }
+                }
+            }
+            if d.bool(forKey: "demoArchive"), !Self.demoArchived {
+                Self.demoArchived = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { archive() }
+            }
+            if let f = d.string(forKey: "demoDictateUI") {
+                Task {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    try? await dictation.playDemo(f)
+                    if d.bool(forKey: "demoSendWhileLive") {
+                        Dictation.demoLog("demo send while live, box: \(draft)")
+                        await sendDraft()
+                    } else if let t = await dictation.finish(api: store.api) { draft = t }
+                }
+            }
+            #endif
+        }
+        .onDisappear { poll?.invalidate() }
+        .onChange(of: draft) { _, t in Drafts.set(taskId, t) }
+    }
+
+    // MARK: Views
+
+    /// The Working line with what the agent does right now (Task.now) and Stop.
+    private var workingLine: some View {
+        HStack(spacing: 8) {
+            Circle().fill(Palette.live).frame(width: 7, height: 7)
+            let busy = task?.busy == true || outbox.contains { $0.accepted }
+            if busy, let now = task?.now {
+                Text(now.text).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(1)
+                if let step = now.stepText { Text("· \(step)").font(.caption).foregroundStyle(Palette.inkFaint).fixedSize() }
+            } else {
+                Text(busy ? "Working…" : "Waiting for the orchestrator…").font(.footnote).foregroundStyle(Palette.inkMuted)
+            }
+            Spacer(minLength: 6)
+            if task?.busy == true {
+                Button { Task { await store.run(taskId, "stop") } } label: {
+                    Label("Stop", systemImage: "stop.fill").font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10).frame(height: 26)
+                        .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
+                        .foregroundStyle(Palette.ink)
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityHint("Stops the agent")
+            }
+        }
+    }
+
+    /// The task waits for a usage limit or an expired Claude login: the same row as the web's, with the account switch.
+    private func limitRow(login: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(login ? "The Claude login expired. Sign in again (or switch the account), then reply to go on."
+                        : "The Claude account hit its usage limit. Switch the account and the task goes on.",
+                  systemImage: login ? "person.crop.circle.badge.exclamationmark" : "gauge.with.dots.needle.100percent")
+                .font(.footnote).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+            Button { showAccounts = true } label: {
+                Text(login ? "Sign in again" : "Switch account").font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 14).frame(height: 34)
+                    .background(Palette.ink, in: Capsule())
+                    .foregroundStyle(Palette.onInk)
+            }
+            .buttonStyle(PressStyle())
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.dangerSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    /// The small Archive under a plain reply: quiet, not a card.
+    private var replyArchiveRow: some View {
+        Button { archive() } label: {
+            Label(task?.archiveLabel ?? "Archive", systemImage: "archivebox").font(.footnote.weight(.medium))
+                .padding(.horizontal, 12).frame(height: 30)
+                .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
+                .foregroundStyle(Palette.inkMuted)
+        }
+        .buttonStyle(PressStyle())
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Between the chat and the reply box: the line back to the open card while the card is out of sight (scrolled
+    /// up into the chat).
+    @ViewBuilder private var dockArea: some View {
+        // An approval this task waits for (Face ID): its own card with the button that starts it.
+        ApprovalsCard(taskId: taskId).padding(.horizontal, 12)
+        if !dockIds.isEmpty, !cardInSight {
+            DockLine(text: dockLineText) { cardJump += 1 }
+                .padding(.horizontal, 12)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
+    /// The next page of earlier rows, when the oldest shown row is (nearly) on screen and no page is loading.
+    private func loadEarlierIfNear() {
+        guard spinnerNear, pagingReady, earlierAnchor == nil, hiddenRows > 0 else { return }
+        earlierAnchor = visibleRows.first?.id
+        shown += Self.pageSize
+    }
+
+    /// Any part of the card is in the visible chat (above the reply box).
+    private var cardInSight: Bool { cardTop < viewHeight - insetHeight - 4 }
+
+    /// The newest part of the chat: the card's top when the card is taller than the visible chat, else the end.
+    private func scrollToNewest(_ proxy: ScrollViewProxy) {
+        if !dockIds.isEmpty, dockHeight > viewHeight - insetHeight - 24 {
+            proxy.scrollTo("card", anchor: .top)
+        } else {
+            proxy.scrollTo("bottom", anchor: .bottom)
+        }
+    }
+
+    /// What the line back to the card says.
+    private var dockLineText: String {
+        if let a = focusedAsk { return a.question ?? "Needs you" }
+        if let p = dockProposal { return "Taskdesk suggests · " + (p.question ?? "") }
+        if let d = dockDone { return "Done · " + (d.summary ?? "").replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "") }
+        return "Needs you"
+    }
+
+    @ViewBuilder private var dockContent: some View {
+        if let a = focusedAsk {
+            DockAskCard(event: a, owner: teammate?.name, note: hasNote,
+                        pick: { i in pickOption(a, i) }, pickMany: { idx in pickOptions(a, idx) },
+                        explain: { i in explain(a.id, i) },
+                        remindOption: own ? { i in remindFrom(["askId": a.id, "option": i], at: a.options?[safe: i]?.at) } : nil,
+                        run: { i in try await runCommand(a, i) })
+                .id(a.id)
+        } else if let p = dockProposal {
+            SuggestBar(event: p) { i in pickProposal(p, i) }
+        } else if let d = dockDone {
+            DockDoneCard(event: d, canArchive: own && task?.status != "archived", archiveLabel: task?.archiveLabel ?? "Archive", note: hasNote,
+                         archive: { archive() }, next: { i in pickNext(i, d) }, nextMany: { idx in pickNextMany(idx, d) },
+                         tick: { i, done in tickTodo(i, done) }, explain: { i in explain(d.id, i) },
+                         remind: own ? { i in remindFrom(["step": i], at: d.nextSteps?[safe: i]?.at) } : nil)
+                .id(d.id)
+        }
+    }
+
+    // MARK: Decisions and the inbox flow (docs/cards.md §3)
+
+    /// After a decision the chat stays open: a note says what happened, with Undo when it can be taken
+    /// back and Next for the task in Needs you that waits longest. With "Open the next task" on (Settings, this device)
+    /// the screen goes on to that task (or the list) at once instead.
+    private func decided(_ text: String, undo: (() -> Void)? = nil) {
+        guard let next else { return }
+        guard store.autoNext else {
+            let n = store.nextNeedsYou(after: taskId)
+            store.show(n != nil ? text : text + " · nothing else needs you", undo: undo, reopen: nil, next: n?.id, icon: "checkmark")
+            return
+        }
+        focused = false
+        moved = true
+        let more = store.nextNeedsYou(after: taskId) != nil
+        store.show(more ? text : text + " · nothing else needs you", undo: undo, reopen: undo == nil ? nil : taskId, icon: "checkmark")
+        next()
+    }
+
+    /// No note with a pick any more (see hasNote); the callers keep their note paths for the day it comes back.
+    private var noteText: String? { nil }
+
+    /// An option of the dock's card: sent at once; the reply box's text goes along as its note.
+    private func pickOption(_ a: ChatEvent, _ i: Int) {
+        guard let o = a.options?[safe: i] else { return }
+        let note = noteText
+        if send(o.reply ?? o.label, askId: a.id, note: note) { decided("Sent") }
+    }
+
+    /// Several options of a `multi` card, as one answer.
+    private func pickOptions(_ a: ChatEvent, _ idx: [Int]) {
+        let opts = a.options ?? []
+        let replies = idx.filter { $0 < opts.count && !opts[$0].isRemind }.map { opts[$0].reply ?? opts[$0].label }
+        guard !replies.isEmpty else { return }
+        let note = noteText
+        if send(Picks.combine(replies), askId: a.id, note: note) { decided("Sent") }
+    }
+
+    /// A button of a "Taskdesk suggests" bar: only its buttons answer it.
+    private func pickProposal(_ p: ChatEvent, _ i: Int) {
+        guard let o = p.options?[safe: i] else { return }
+        let st = store
+        let id = taskId
+        guard let api = st.api else { return }
+        if st.offline { error = APIError.viewOnly.errorDescription; return }
+        repliedCards.insert(p.id)
+        Task {
+            do {
+                try await st.mutate(id, nil) { try await api.reply(id, text: o.reply ?? o.label, mode: "continue", askId: p.id) }
+                await load()
+                await st.refresh()
+            } catch {
+                repliedCards.remove(p.id)
+                self.error = error.localizedDescription
+                if moved { st.notice = error.localizedDescription }
+            }
+        }
+        decided(SuggestBar.result(p, i))
+    }
+
+    /// Runs a command of the card on the server (or approves it for the Mac): what happened, in a few words.
+    private func runCommand(_ a: ChatEvent, _ i: Int) async throws -> String {
+        guard let api = store.api else { throw APIError.notPaired }
+        let data = try await api.send("/api/tasks/\(taskId)/card-command", method: "POST", body: ["askId": a.id, "index": i])
+        let body = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        Task { try? await Task.sleep(for: .seconds(2)); await load() }
+        return body["mac"] != nil ? "Approved · runs on your Mac" : "Running \(Host.on)"
+    }
+
+    /// The task's topic below the top bar: one line with "…", a tap shows all of it.
+    private var topicBar: some View {
+        Button { withAnimation(.snappy) { topicOpen.toggle() } } label: {
+            // The model the session runs on, always (also with Automatic): small, at the right of the topic.
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(task?.title ?? "")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.ink)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(topicOpen ? nil : 1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let m = task?.modelText {
+                    Text(m).font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                }
+            }
+            .padding(.horizontal, 16).padding(.top, 2).padding(.bottom, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // One solid head from the screen's top edge down to the topic's line: the chat never shows through above it
+        // (behind the top bar's buttons) while the topic itself is solid.
+        .background {
+            Palette.bg.ignoresSafeArea(edges: .top)
+                .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 0.5) }
+        }
+        .accessibilityLabel(task?.title ?? "Task")
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    #if DEBUG
+    private static var demoTopicOpen: Bool { UserDefaults.standard.bool(forKey: "demoTopicOpen") }
+    #else
+    private static let demoTopicOpen = false
+    #endif
+
+    private var composer: some View {
+        VoiceObserving(voice: voice, dictation: dictation) { composerContent }
+    }
+
+    private var composerContent: some View {
+        VStack(spacing: 4) {
+            if let error { Text(error).font(.caption).foregroundStyle(Palette.danger) }
+            DictationStatus(dictation: dictation, quietWhileRecording: true)
+            // The files and the typed text stay in view while recording: they go with the voice reply.
+            AttachmentChips(files: files)
+            if voice.phase != .idle, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(draft)
+                    .font(.subheadline).foregroundStyle(Palette.ink)
+                    .lineLimit(1 ... 4).truncationMode(.head)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+                    .accessibilityLabel("Typed text, sent with the voice reply")
+                    .transition(.opacity)
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                if voice.phase == .idle {
+                    // One big reply box with the paperclip at its left end, then the mic (or send): nothing else
+                    // sits in the bottom bar; archive and remind are in the top bar.
+                    HStack(alignment: .bottom, spacing: 0) {
+                        AttachButton(files: files, api: store.api, inField: true)
+                        TextField(placeholder, text: $draft, axis: .vertical)
+                            .lineLimit(1 ... 4)
+                            // Up to 4 lines always show before the box scrolls: the full card above gives way, not the box.
+                            .fixedSize(horizontal: false, vertical: true)
+                            .focused($focused)
+                            .pastesFiles(into: files, api: store.api, focused: focused)
+                            .padding(.trailing, 14).padding(.vertical, 12)
+                            .frame(minHeight: Composer.row) // one line: the same height as the buttons' row, so all centers line up
+                    }
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: Composer.row / 2, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Composer.row / 2, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+                } else {
+                    // The I-beam: the text goes into the box to read and edit; the send button sends it.
+                    VoiceRecordingBar(voice: voice, dictation: dictation, edit: editVoice)
+                    .transition(.opacity)
+                }
+                // As in WhatsApp: the mic while no text is typed (attached files stay and go with the voice reply);
+                // the send button when there is something to send. Files alone: both, so they can go without a word.
+                let noText = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                let mic = voice.phase == .locked || (noText && !sending && !dictation.busy)
+                if mic {
+                    // While recording it is ↑: the voice message goes at once (sendVoice).
+                    VoiceMicButton(voice: voice, dictation: dictation, prepare: { focused = false; dictation.prefix = draft }, send: sendVoice, stop: editVoice)
+                        .composerSlot()
+                }
+                if !mic || (!files.ready.isEmpty && voice.phase == .idle) {
+                    Button {
+                        if voice.phase == .locked { withAnimation { voice.reset() } }
+                        Task { await sendDraft() }
+                    } label: {
+                        Image(systemName: sending || dictation.busy ? "hourglass" : "arrow.up")
+                            .font(.system(size: 18, weight: .bold))
+                            .frame(width: Composer.knob, height: Composer.knob)
+                            .background(Palette.ink, in: Circle())
+                            .foregroundStyle(Palette.onInk)
+                    }
+                    .composerSlot()
+                    .disabled(sending || dictation.busy || files.uploading)
+                    .accessibilityLabel("Send")
+                }
+            }
+            .animation(.easeOut(duration: 0.18), value: voice.phase)
+        }
+        .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 6)
+    }
+
+    private var placeholder: String {
+        if let a = focusedAsk {
+            if answerMode { return a.input?.placeholder?.isEmpty == false ? a.input!.placeholder! : "Your answer…" }
+            return "Note or own answer…"
+        }
+        if dockDone != nil { return "Reply to keep going…" }
+        return "Reply…"
+    }
+
+    private var menu: some View {
+        Menu {
+            if let t = task {
+                if t.busy || t.status == "working" {
+                    Button("Stop", systemImage: "stop.circle") { Task { await store.run(taskId, "stop") } }
+                } else {
+                    Button("Resume", systemImage: "play.circle") { Task { await store.run(taskId, "resume") } }
+                }
+                // A Claude session that got long: summarize it now and go on from the summary (/compact in Claude Code).
+                if (t.provider ?? "claude") == "claude", t.incognito != true, !t.busy, t.status != "working" {
+                    Button("Compact session", systemImage: "arrow.down.right.and.arrow.up.left") { Task { await store.run(taskId, "compact") } }
+                }
+                if own { ownerActions(t) }
+                Divider()
+                if let who = teammate { Text("\(who.name)'s task") }
+                Text(t.cwd)
+            }
+        } label: { Image(systemName: "ellipsis.circle") }
+    }
+
+    /// The clock in the top bar: Later (remind) with its times, or Unremind.
+    @ViewBuilder private func laterButton(_ t: TaskItem) -> some View {
+        if t.isReminded {
+            Button { Task { await store.run(taskId, "unremind") } } label: { Image(systemName: "bell.slash") }.accessibilityLabel("Unremind")
+        } else {
+            Menu {
+                Button("In 1 hour", systemImage: "clock") { setReminder(remindIn(hours: 1)) }
+                Button("In 3 hours", systemImage: "clock") { setReminder(remindIn(hours: 3)) }
+                Button("Tomorrow 9:00", systemImage: "sunrise") { setReminder(tomorrowMorning()) }
+                Button("At…", systemImage: "calendar.badge.clock") { showRemindPicker = true }
+            } label: { Image(systemName: "clock") }
+            .accessibilityLabel("Later")
+        }
+    }
+
+    /// Moving to another place: the owner's alone (server/authz.ts), so it shows only on my own tasks. Later and Archive
+    /// are in the top bar.
+    @ViewBuilder private func ownerActions(_ t: TaskItem) -> some View {
+        let places = store.places.filter { !$0.isAuto }
+        // An incognito task stays in its box on the server: no other place to pick.
+        if places.count > 1 && t.incognito != true {
+            Divider()
+            // Every place, the current one ticked; a move takes effect from the next message (server/routes/tasks.ts).
+            Menu {
+                ForEach(places) { p in
+                    Button { move(to: p, t) } label: {
+                        if p.id == (t.place ?? "mac") { Label(p.name, systemImage: "checkmark") } else { Text(p.name) }
+                    }
+                }
+                Text("The agent goes on there with a new session from the next message.")
+            } label: { Label("Runs on \(store.placeName(t.place))…", systemImage: "server.rack") }
+        }
+    }
+
+    /// Moves the task to another place; picking the current one does nothing.
+    private func move(to p: PlaceItem, _ t: TaskItem) {
+        guard p.id != (t.place ?? "mac") else { return }
+        Task { await store.run(taskId, "place", body: ["place": p.id]); await load() }
+    }
+
+    /// "Explain" next to an option or a next step: the agent explains it in an answer card. Nothing is picked; the card
+    /// stays open with its buttons (server/routes/tasks.ts, action "explain").
+    private func explain(_ cardId: String, _ index: Int) {
+        let id = taskId
+        let st = store
+        Task {
+            await st.run(id, "explain", body: ["cardId": cardId, "index": index])
+            await load()
+        }
+    }
+
+    /// Remind me (a card or the ⋯ menu): hide the task until then. It goes to Reminders, so the chat closes and the
+    /// list says when it comes back (with Undo). nil removes the reminder.
+    private func setReminder(_ until: Double?) {
+        let id = taskId
+        let st = store
+        guard let until else { Task { await st.run(id, "unremind") }; return }
+        Task { await st.run(id, "remind", body: ["until": until]) }
+        if next != nil {
+            decided("Reminder set · back \(RemindTime.text(until))") { Task { await st.run(id, "unremind") } }
+            return
+        }
+        st.show("Reminder set · back \(RemindTime.text(until))", undoTask: id)
+        close()
+    }
+
+    /// The agent's own remind step or option: the Mac resolves its time and keeps its follow-up.
+    private func remindFrom(_ from: [String: Any], at: String?) {
+        let id = taskId
+        let st = store
+        var body = from
+        let until = at.flatMap { RemindTime.of($0) }
+        body["until"] = until ?? 0
+        if next != nil {
+            Task { await st.run(id, "remind", body: body, patch: until.map { TaskPatch.remind($0, archived: false) } ?? TaskPatch()) }
+            decided(until.map { "Reminder set · back \(RemindTime.text($0))" } ?? "Reminder set") { Task { await st.run(id, "unremind") } }
+            return
+        }
+        st.show(until.map { "Reminder set · back \(RemindTime.text($0))" } ?? "Reminder set", undoTask: id)
+        Task {
+            await st.run(id, "remind", body: body, patch: until.map { TaskPatch.remind($0, archived: false) } ?? TaskPatch())
+            // A time only the Mac reads ("mon 9:00"): the note gets it once the Mac has set the reminder.
+            if until == nil, let r = st.task(id)?.remindAt, st.flash?.reopen == id { st.show("Reminder set · back \(RemindTime.text(r))", undoTask: id) }
+        }
+        close()
+    }
+
+    /// A next step of the done card: "here" goes on in this task; "new" archives it, starts the new task and goes back to the list.
+    private func pickNext(_ i: Int, _ done: ChatEvent) {
+        guard let steps = done.nextSteps, i < steps.count else { return }
+        let s = steps[i]
+        if s.kind == "remind" { remindFrom(["step": i], at: s.at); return }
+        let id = taskId
+        let st = store
+        // The reply box's text goes along as the note; the step folds the card.
+        var body: [String: Any] = ["index": i]
+        // The box empties at once; text that was not sent comes back (it is never lost).
+        let box = draft
+        if let n = noteText { body["note"] = n; draft = "" }
+        repliedCards.insert(done.id)
+        Task {
+            if await st.run(id, "next", body: body, patch: s.kind == "new" ? .archive : .reply("continue")) {
+                if body["note"] != nil { files.clear() }
+            } else {
+                repliedCards.remove(done.id)
+                if body["note"] != nil { Drafts.restore(id, box); draft = draft.isEmpty ? box : draft.contains(box) ? draft : box + "\n\n" + draft }
+            }
+            await load()
+        }
+        if next != nil { decided(s.kind == "new" ? "Started as a new task" : "Sent") } else if s.kind == "new" { close() }
+    }
+
+    /// Several next steps at once: the "here" ones go on in this task as one message; each "new" one starts its own task.
+    /// The Mac archives this task only when every pick was a new task: then the app goes back to the list.
+    private func pickNextMany(_ idx: [Int], _ done: ChatEvent) {
+        guard let steps = done.nextSteps else { return }
+        let picks = idx.filter { $0 >= 0 && $0 < steps.count }
+        guard !picks.isEmpty else { return }
+        let allNew = picks.allSatisfy { steps[$0].kind == "new" }
+        let id = taskId
+        let st = store
+        var body: [String: Any] = ["indices": picks]
+        let box = draft
+        if let n = noteText { body["note"] = n; draft = "" }
+        repliedCards.insert(done.id)
+        Task {
+            if await st.run(id, "next", body: body, patch: allNew ? .archive : .reply("continue")) {
+                if body["note"] != nil { files.clear() }
+            } else {
+                repliedCards.remove(done.id)
+                if body["note"] != nil { Drafts.restore(id, box); draft = draft.isEmpty ? box : draft.contains(box) ? draft : box + "\n\n" + draft }
+            }
+            await load()
+        }
+        if next != nil { decided("Sent") } else if allNew { close() }
+    }
+
+    /// Ticks or unticks a to-do of the done card. Archive shows only when none is open.
+    private func tickTodo(_ i: Int, _ done: Bool) {
+        let id = taskId
+        let st = store
+        Task {
+            await st.run(id, "todo", body: ["index": i, "done": done])
+            await load()
+        }
+    }
+
+    /// Archives the task: the chat stays open with Undo and Next (or, with "Open the next task" on, the next task opens).
+    private func archive() {
+        let id = taskId
+        let s = store
+        let note = task?.isWorkflow == true ? "Back in Workflows" : "Archived"
+        Task { await s.run(id, "archive") }
+        if next != nil {
+            decided(note) { Task { await s.run(id, "unarchive") } }
+            return
+        }
+        s.show(note, undo: { Task { await s.run(id, "unarchive") } }, reopen: id, icon: "archivebox")
+        close()
+    }
+
+    #if DEBUG
+    private static var demoArchived = false
+    private static var demoSent = false
+    #endif
+
+    /// Send now / Cancel on a queued reply. Cancel hides it at once; a failed call shows the error and the next load brings it back.
+    private func queuedAction(_ name: String, _ e: ChatEvent) {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        if name == "cancel-queued" { withAnimation { events.removeAll { $0.id == e.id } } }
+        else { withAnimation { _ = sendingNow.insert(e.id) } }
+        Task {
+            do { try await store.api?.action(taskId, name, body: ["eventId": e.id]) } catch {
+                self.error = error.localizedDescription
+                sendingNow.remove(e.id)
+            }
+            await load()
+        }
+    }
+
+    private func load() async {
+        guard let api = store.api else { return }
+        do {
+            var list = try await api.events(taskId)
+            #if DEBUG
+            // `-demoVoiceBubbles 1`: the voice bubble's states at the end of the chat (screenshots).
+            if UserDefaults.standard.bool(forKey: "demoVoiceBubbles") { list += VoiceBubble.demoEvents }
+            #endif
+            withAnimation(loaded ? nil : .easeOut(duration: 0.2)) {
+                if list != events { events = list }
+                loaded = true
+                settleOutbox()
+            }
+            voiceOutbox.settle(taskId: taskId, events: list)
+            ChatCache.set(taskId, list, updatedAt: task?.updatedAt)
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private static let localPrefix = "local-"
+    private var replyCount: Int { events.filter { $0.kind == "user" && $0.by != "orchestrator" && $0.by != "system" }.count }
+
+    /// A sent reply leaves the outbox when the chat from the Mac shows it.
+    private func settleOutbox() {
+        let n = replyCount
+        let texts = Set(events.filter { $0.kind == "user" }.compactMap { $0.text?.trimmingCharacters(in: .whitespacesAndNewlines) })
+        outbox.removeAll { o in texts.contains(o.event.text ?? "") || (o.accepted && n > o.before) }
+    }
+
+    /// "Edit as text" in the recording bar: the speech becomes text in the box, to read and edit before it is sent.
+    private func editVoice() {
+        withAnimation { voice.reset() }
+        Task { draft = dictation.boxText(await dictation.finish(api: store.api)) }
+    }
+
+    /// Send in the recording bar: the voice message goes at once, as in WhatsApp. The box empties, the bubble shows
+    /// in the chat, and the upload and the reply run in the background (VoiceOutbox); Taskdesk transcribes it and the
+    /// bubble shows the text when it is ready. Text typed before the recording goes along as the typed part, and so do
+    /// the ready attachments. Only silence: nothing is sent, the box keeps its text.
+    private func sendVoice() {
+        withAnimation { voice.reset() }
+        guard let file = dictation.finishRecording() else { return }
+        let typed = dictation.prefix.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sentFiles = files.ready.map(\.id)
+        let text = files.compose(typed)
+        for f in sentFiles { files.remove(f) }
+        dictation.prefix = ""
+        draft = ""
+        error = nil
+        // The card it answers, and the open done card (it ends with any reply), as `send` does.
+        let askId = focusedAsk?.id
+        let answers = [askId, dockDone?.id].compactMap { $0 }
+        repliedCards.formUnion(answers)
+        voiceOutbox.send(taskId: taskId, file: file, typed: text, askId: askId, store: store) { message in
+            repliedCards.subtract(answers)
+            self.error = "Voice message not sent: \(message)"
+        }
+        if askId != nil { decided("Sent") }
+    }
+
+    /// Send while you dictate: first the full transcription and clean-up, then that text goes out (never the raw live text).
+    private func sendDraft() async {
+        if dictation.state == .recording || dictation.busy {
+            sending = true
+            let said = await dictation.finish(api: store.api)
+            draft = dictation.boxText(said)
+            sending = false
+        }
+        // The box answers the focused card of the dock (docs/cards.md §1), never silently the newest one.
+        send(draft, askId: focusedAsk?.id, attach: true)
+    }
+
+    /// `attach`: the box's attachments go with it (a card's answer button sends only its text). True when it was sent.
+    /// `note`: the reply box's text sent along with a picked option; the box empties.
+    @discardableResult
+    private func send(_ text: String, askId: String?, attach: Bool = false, note: String? = nil) -> Bool {
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sentFiles = attach || note != nil ? files.ready.map(\.id) : []
+        let composed = attach ? files.compose(typed) : typed
+        // The chat shows what the agent reads: the option, then the note (server asks.ts withNote).
+        let t = note.map { composed + "\n\n" + $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? composed
+        guard !t.isEmpty, let api = store.api else { return false }
+        if store.offline { error = APIError.viewOnly.errorDescription; return false }
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "demoSendWhileLive") { Dictation.demoLog("demo sent: \(t)"); draft = ""; return true } // dry run: no agent turn
+        #endif
+        // Show the reply at once and empty the box; the Mac's chat replaces it when it has the reply.
+        let mode = "continue"
+        let local = ChatEvent(id: Self.localPrefix + UUID().uuidString, at: Date().timeIntervalSince1970 * 1000, kind: "user", text: t, by: "person", mode: mode, person: store.me?.person)
+        let fromBox = note != nil || typed == draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let boxText = note != nil ? draft : typed
+        // The card it answers, and the open done card (it ends with any reply).
+        let answers = [askId, dockDone?.id].compactMap { $0 }
+        // No animation: the card moves from the bottom into the chat and the reply appears below it in one step.
+        outbox.append(Outgoing(event: local, before: replyCount))
+        repliedCards.formUnion(answers)
+        if fromBox { draft = "" }
+        error = nil
+        // The network runs behind the screen: the reply is already in the chat, and a decision moves on at once.
+        let st = store, id = taskId, reply = note == nil ? t : typed
+        Task {
+            do {
+                try await st.mutate(id, .reply(mode)) { try await api.reply(id, text: reply, mode: mode, askId: askId, note: note) }
+                if let i = outbox.firstIndex(where: { $0.id == local.id }) { outbox[i].accepted = true }
+                for f in sentFiles { files.remove(f) }
+                await load()
+                await st.refresh()
+            } catch {
+                // Not sent: take it out of the chat and put the text back into the box. When the screen already
+                // moved on to the next task, say so there.
+                outbox.removeAll { $0.id == local.id }
+                repliedCards.subtract(answers)
+                // Not sent: the text goes back into the box, in front of what was typed since (also when this
+                // screen is gone: the saved draft gets it).
+                if fromBox { Drafts.restore(id, boxText); draft = draft.isEmpty ? boxText : draft.contains(boxText) ? draft : boxText + "\n\n" + draft }
+                self.error = error.localizedDescription
+                if st.task(id) != nil, moved { st.notice = "Not sent: \(error.localizedDescription)" }
+            }
+        }
+        // A card was answered and the agent goes on: on to the next task that waits (inbox style). The option
+        // buttons do it themselves; a typed answer to a card does it here.
+        if note == nil, attach, askId != nil { decided("Sent") }
+        return true
+    }
+}
+
+// MARK: - Chat rows
+
+/// Something done to the task without a message (server/activity.ts): one quiet pill, icon + text + time. The task it
+/// names opens on a tap.
+struct ActivityRow: View {
+    let event: ChatEvent
+
+    private var icon: String {
+        switch event.act {
+        case "split": return "arrow.triangle.branch"
+        case "kept": return "minus.circle"
+        case "merge": return "arrow.triangle.merge"
+        case "closed": return "xmark.square"
+        case "account": return "person.crop.circle"
+        case "provider": return "cpu"
+        case "place": return "server.rack"
+        case "schedule", "unschedule": return "repeat"
+        case "remind", "reminded": return "bell"
+        case "unremind": return "bell.slash"
+        case "archive": return "archivebox"
+        case "unarchive": return "tray.and.arrow.up"
+        case "reply": return "bubble.left"
+        case "stop": return "stop.fill"
+        case "resume": return "play"
+        case "rename": return "pencil"
+        case "access": return "lock"
+        default: return "clock"
+        }
+    }
+
+    private var time: String {
+        Calendar.current.isDateInToday(event.date) ? event.date.formatted(date: .omitted, time: .shortened) : event.date.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+    }
+
+    private var line: AttributedString {
+        var s = AttributedString(event.text ?? "")
+        if let ref = event.ref {
+            var link = AttributedString(" " + ref.title)
+            link.underlineStyle = .single
+            link.foregroundColor = Palette.inkMuted
+            s += link
+        }
+        if let who = event.who { s += AttributedString(" " + who) }
+        var t = AttributedString(" · " + time)
+        t.foregroundColor = Palette.inkFaint.opacity(0.75)
+        s += t
+        return s
+    }
+
+    var body: some View {
+        let row = HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: icon).font(.system(size: 10, weight: .medium))
+            Text(line).lineLimit(2).multilineTextAlignment(.center)
+        }
+        .font(.caption)
+        .foregroundStyle(Palette.inkFaint)
+        .padding(.horizontal, 10).padding(.vertical, 4)
+        .background(Palette.surfaceHover, in: Capsule())
+        if let ref = event.ref {
+            Button { Push.shared.openTask = ref.id } label: { row }.buttonStyle(.plain).accessibilityHint("Opens \(ref.title)")
+        } else {
+            row
+        }
+    }
+}
+
+/// A compaction of the session (server/runner.ts): one quiet line with the sizes; a tap shows the summary the agent
+/// keeps from now on (the same row as on the web).
+struct CompactRow: View {
+    let event: ChatEvent
+    @State private var open = false
+
+    private func size(_ n: Int?) -> String {
+        guard let n else { return "?" }
+        return n >= 1_000_000 ? String(format: "%.1fM", Double(n) / 1_000_000) : "\(Int((Double(n) / 1000).rounded()))k"
+    }
+
+    private var line: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrow.down.right.and.arrow.up.left").font(.system(size: 10, weight: .medium))
+            Text(event.trigger == "manual" ? "Compacted" : "Auto-compacted").font(.caption)
+            Text(event.after == nil ? "\(size(event.before)) tokens" : "\(size(event.before)) → \(size(event.after)) tokens").font(.caption).foregroundStyle(Palette.inkFaint)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            // The row comes with the boundary, the summary follows: without one it is a plain line (no chevron).
+            Button { withAnimation(.snappy) { open.toggle() } } label: {
+                HStack(spacing: 6) {
+                    line
+                    if event.summary != nil {
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0))
+                    }
+                }
+                .foregroundStyle(Palette.inkFaint)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(event.summary == nil)
+            if open {
+                Text(event.summary ?? "")
+                    .font(.caption)
+                    .textSelection(.enabled)
+                    .foregroundStyle(Palette.inkMuted)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 8))
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+enum ChatRow: Identifiable {
+    case event(ChatEvent)
+    case tools([ChatEvent])
+    var id: String {
+        switch self {
+        case let .event(e): return e.id
+        case let .tools(list): return "tools-" + (list.first?.id ?? "")
+        }
+    }
+}
+
+struct EventView: View {
+    let event: ChatEvent
+    /// A reply that is not yet in Taskdesk's chat: faded, with a clock, at the same height as the sent one.
+    var sending = false
+    /// Shared server: who typed this message, when it was not me ("Alice").
+    var author: String? = nil
+    /// Shared server: who answered this question card, when it was not me.
+    var answeredBy: String? = nil
+    /// Shared server: the owner of a teammate's task (the cards then speak about them, not "you").
+    var owner: String? = nil
+    /// A queued reply (the agent has not read it yet): "Send now" stops the agent's current step, "Cancel" takes it back.
+    /// Send now was tapped on this device (the server's `sendingNow` says the same for every device).
+    var sendingNow = false
+    var sendNow: (() -> Void)? = nil
+    var cancelQueued: (() -> Void)? = nil
+    /// A voice message that could not be sent (VoiceOutbox): why, and Retry / Delete under the bubble.
+    var notSent: String? = nil
+    var retry: (() -> Void)? = nil
+    var discard: (() -> Void)? = nil
+
+    var body: some View {
+        switch event.kind {
+        case "user":
+            HStack(alignment: .bottom, spacing: 6) {
+                Spacer(minLength: 48)
+                if sending { Image(systemName: "clock").font(.caption2).foregroundStyle(Palette.inkFaint).padding(.bottom, 10) }
+                VStack(alignment: .trailing, spacing: 3) {
+                    if event.by == "orchestrator" { Text("Orchestrator").font(.caption2).foregroundStyle(Palette.inkFaint) }
+                    if event.by == "coordinator" { Label("from Coordinator", systemImage: "safari").font(.caption2.weight(.semibold)).foregroundStyle(Palette.info) }
+                    if let author { Text(author).font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkMuted) }
+                    let msg = Attachments.split(event.text ?? "")
+                    if let v = event.voice {
+                        VoiceBubble(voice: v, text: msg.body, fill: userFill)
+                    } else if !msg.body.isEmpty {
+                        Text(Markdown.inline(msg.body)).textSelection(.enabled)
+                            .padding(.horizontal, 14).padding(.vertical, 9)
+                            .foregroundStyle(userInk)
+                            .background(userFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
+                    MediaList(paths: Media.unique(msg.files.filter(Media.isMedia) + Media.inText(msg.body)))
+                    ForEach(msg.files.filter { !Media.isMedia($0) }, id: \.self) { f in
+                        Label((f as NSString).lastPathComponent, systemImage: "doc").font(.caption).foregroundStyle(Palette.inkMuted)
+                    }
+                    if event.mode == "wait" { Text("Agent waits").font(.caption2).foregroundStyle(Palette.inkFaint) }
+                    if let notSent { VoiceNotSent(message: notSent, retry: retry, discard: discard) }
+                    if event.queued == true, !sending { QueuedBar(sendingNow: sendingNow || event.sendingNow == true, sendNow: sendNow, cancel: cancelQueued) }
+                }
+                .opacity(sending ? 0.55 : 1)
+            }
+        case "assistant":
+            VStack(alignment: .leading, spacing: 10) {
+                Markdown(text: event.text ?? "").font(.callout)
+                MediaList(paths: Media.inText(event.text ?? ""))
+            }
+        case "ask":
+            AskCard(event: event, owner: owner, answeredBy: answeredBy)
+        case "done":
+            DoneCard(event: event)
+        case "activity":
+            ActivityRow(event: event).frame(maxWidth: .infinity)
+        case "compact":
+            CompactRow(event: event)
+        case "orchestrator":
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "arrow.triangle.branch").font(.caption2)
+                Text("Orchestrator · \(event.text ?? "")").font(.caption).lineLimit(3)
+            }
+            .foregroundStyle(Palette.inkFaint)
+        case "command":
+            Label("\(event.label ?? "Command") · exit \(event.exitCode.map(String.init) ?? "…")", systemImage: "terminal")
+                .font(.caption).foregroundStyle(event.exitCode.map { $0 != 0 } ?? false ? Palette.danger : Palette.inkFaint)
+        case "error":
+            Label(event.text ?? "", systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Palette.danger)
+                .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Palette.dangerSoft, in: RoundedRectangle(cornerRadius: 10))
+        default:
+            Text(event.text ?? "").font(.caption).foregroundStyle(Palette.inkFaint)
+        }
+    }
+
+    private var userFill: Color { event.by == "orchestrator" ? Palette.surfaceHover : Palette.bubble }
+    private var userInk: Color { Palette.ink }
+}
+
+/// Tool calls in a row as one quiet line ("4 steps · Edited SlotGrid.tsx"); tap to see each step.
+struct ToolGroup: View {
+    let tools: [ChatEvent]
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button { withAnimation(.snappy) { open.toggle() } } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0))
+                    Text(title).font(.footnote).lineLimit(1)
+                    if tools.contains(where: { $0.isError == true }) { Circle().fill(Palette.danger).frame(width: 6, height: 6) }
+                }
+                .foregroundStyle(Palette.inkFaint)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(tools) { t in
+                        Text(t.summary ?? t.name ?? "").font(.caption).foregroundStyle(t.isError == true ? Palette.danger : Palette.inkMuted).lineLimit(2)
+                    }
+                }
+                .padding(.leading, 15)
+            }
+        }
+    }
+
+    private var title: String {
+        let last = tools.last?.summary ?? tools.last?.name ?? ""
+        return tools.count == 1 ? last : "\(tools.count) steps · \(last)"
+    }
+}
+
+/// A past question from the agent, unfolded from its line in the chat (answered or closed): a quiet outline. Open
+/// questions are in the dock (Dock.swift).
+struct AskCard: View {
+    let event: ChatEvent
+    /// Shared server: the owner of a teammate's task ("Asked Alice"); nil for my own tasks.
+    var owner: String? = nil
+    /// Shared server: who answered, when it was not me ("Answered by Alice").
+    var answeredBy: String? = nil
+    /// How it was answered: the picked option is ticked, the note shows below the options.
+    var answer: PastAnswer? = nil
+    /// Folds it back to its line in the chat.
+    var fold: (() -> Void)? = nil
+
+    private var title: String { event.closed != nil ? "No longer needed" : "Asked \(owner ?? "you")" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                CardHead(icon: "questionmark", title: title, strong: false)
+                Spacer(minLength: 8)
+                if let answeredBy, event.closed == nil { Text("Answered by \(answeredBy)").font(.caption).foregroundStyle(Palette.inkFaint) }
+                if let fold {
+                    Button(action: fold) {
+                        Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkFaint)
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Fold the card")
+                }
+            }
+            Markdown(text: event.question ?? "").font(.body.weight(.medium))
+            if let why = event.closed, !why.isEmpty {
+                Text(why).font(.footnote).foregroundStyle(Palette.inkMuted)
+            }
+            if let c = event.context, !c.isEmpty {
+                Markdown(text: c).font(.subheadline).foregroundStyle(Palette.inkMuted)
+            }
+            // The options as they were, the picked one ticked; the note or "answered below" after them.
+            let opts = (event.options ?? []).enumerated().filter { !$0.element.isRemind }
+            if !opts.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(opts, id: \.offset) { i, o in
+                        let on = answer?.picked.contains(i) == true
+                        HStack(spacing: 8) {
+                            Image(systemName: on ? "checkmark" : "circle.fill").font(.system(size: on ? 11 : 5, weight: .bold))
+                                .frame(width: 14).foregroundStyle(on ? Palette.ink : Palette.line)
+                            Text(o.label).font(.subheadline.weight(on ? .semibold : .regular)).foregroundStyle(on ? Palette.ink : Palette.inkFaint)
+                        }
+                    }
+                }
+            }
+            if event.closed == nil, event.approval?.done != nil {
+                Label("Approved with your passkey", systemImage: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+            } else if event.closed == nil, let a = answer {
+                if !a.picked.isEmpty {
+                    if !a.note.isEmpty {
+                        Text(a.note).font(.subheadline).foregroundStyle(Palette.inkMuted)
+                            .padding(.leading, 10).overlay(alignment: .leading) { Rectangle().fill(Palette.line).frame(width: 2) }
+                    }
+                } else {
+                    Text("Answered in your message below").font(.footnote).foregroundStyle(Palette.inkMuted)
+                }
+            }
+            // Video, links and commands stay after the answer, as on the Mac; only the answer buttons go.
+            MediaList(paths: event.mediaPaths)
+            LinkChips(links: event.plainLinks)
+            if let cmds = event.commands, !cmds.isEmpty { CommandList(commands: cmds) }
+        }
+        .modifier(CardChrome())
+    }
+}
+
+/// A past done card, unfolded from its line in the chat: the summary, the to-dos as they were ticked and the picked
+/// next steps. The open done card is in the dock (Dock.swift `DockDoneCard`).
+struct DoneCard: View {
+    let event: ChatEvent
+
+    private var steps: [NextStep] { event.nextSteps ?? [] }
+    private var todos: [TodoItem] { event.todos ?? [] }
+    private var openTodos: Int { todos.filter { $0.done != true }.count }
+    /// The indexes of every picked step of an answered card (several when they were sent together).
+    private var picked: [Int] {
+        let many = event.chosenMany ?? []
+        return many.isEmpty ? (event.chosen.map { [$0] } ?? []) : many
+    }
+
+    /// The first sentence of a summary as plain text, for a one-line preview (web/Chat.tsx `headline`).
+    static func headline(_ md: String) -> String {
+        let line = md.split(separator: "\n").lazy.map { l in
+            String(l).replacingOccurrences(of: #"^[#>*\-\s]+"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+                .replacingOccurrences(of: #"[*_`]"#, with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespaces)
+        }.first { !$0.isEmpty } ?? ""
+        if let r = line.range(of: #"^.+?[.!?](?=\s|$)"#, options: .regularExpression) { return String(line[r]) }
+        return line
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            CardHead(icon: "checkmark", title: "Done", strong: false)
+            Markdown(text: event.summary ?? "").font(.callout)
+            MediaList(paths: event.mediaPaths)
+            LinkChips(links: event.plainLinks)
+            if !todos.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(openTodos > 0 ? "Your to-dos · \(openTodos) open" : "Your to-dos · all done")
+                        .font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                    ForEach(Array(todos.enumerated()), id: \.offset) { _, t in
+                        let done = t.done == true
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: done ? "checkmark.square.fill" : "square")
+                                .foregroundStyle(done ? Palette.ink : Palette.inkMuted)
+                            Text(t.text).font(.callout).multilineTextAlignment(.leading)
+                                .strikethrough(done).foregroundStyle(done ? Palette.inkMuted : Palette.ink)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 9)
+                        .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                }
+            }
+            // The next steps as they were offered, not tappable; the picked one(s) ticked (as AskCard's options).
+            if !steps.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Next steps").font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                    ForEach(Array(steps.enumerated()), id: \.offset) { i, c in
+                        let on = picked.contains(i)
+                        HStack(spacing: 8) {
+                            Image(systemName: on ? "checkmark" : "circle.fill").font(.system(size: on ? 11 : 5, weight: .bold))
+                                .frame(width: 14).foregroundStyle(on ? Palette.ink : Palette.line)
+                            Text(c.label + (c.kind == "new" ? " · new task" : c.kind == "remind" ? " · reminder" : ""))
+                                .font(.subheadline.weight(on ? .semibold : .regular)).foregroundStyle(on ? Palette.ink : Palette.inkFaint)
+                        }
+                    }
+                }
+            }
+        }
+        .modifier(CardChrome())
+    }
+}
+
+/// Past cards in the chat are a thin outline; the open ones are raised in the dock.
+struct CardChrome: ViewModifier {
+    func body(content: Content) -> some View {
+        content.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+            .opacity(0.85)
+    }
+}
+
+struct CommandList: View {
+    let commands: [CommandItem]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(commands, id: \.self) { c in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(c.where == "mac" ? "On your Mac · \(c.label)" : c.label).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                    Text(c.command).font(.caption.monospaced()).textSelection(.enabled)
+                        .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 8))
+                }
+            }
+            if commands.contains(where: { $0.where == "mac" }) {
+                Text("Runs on your Mac after your OK (the card's buttons, or Run on Mac on the web). Approved while the Mac is offline, it runs when the Mac is back.").font(.caption2).foregroundStyle(Palette.inkFaint)
+            }
+            if commands.contains(where: { $0.where != "mac" }) {
+                Text("Commands run \(Host.on), not on this device.").font(.caption2).foregroundStyle(Palette.inkFaint)
+            }
+        }
+    }
+}
+
+// MARK: - Media (walkthrough videos and screenshots from the Mac), as in the Mac app
+
+enum Media {
+    static let exts: Set<String> = ["mp4", "webm", "mov", "png", "jpg", "jpeg", "gif", "webp"]
+    static func isMedia(_ p: String) -> Bool { exts.contains((p as NSString).pathExtension.lowercased()) }
+    static func isVideo(_ p: String) -> Bool { ["mp4", "webm", "mov"].contains((p as NSString).pathExtension.lowercased()) }
+
+    static func unique(_ paths: [String]) -> [String] {
+        var seen = Set<String>()
+        return paths.filter { seen.insert($0).inserted }
+    }
+
+    /// Video and image paths written in a message ("Video: /Users/…/ui-walkthroughs/…/walkthrough.mp4", also file:// links).
+    /// Only the folders the Mac serves (~/ui-walkthroughs, ~/.taskdesk/uploads).
+    static func inText(_ text: String) -> [String] {
+        guard text.contains("ui-walkthroughs") || text.contains(".taskdesk/uploads") else { return [] }
+        let re = /(?:file:\/\/)?(\/Users\/[^\/\s]+\/(?:ui-walkthroughs|\.taskdesk\/uploads)\/[^\s)\]"'`<>]+?\.(?i:mp4|webm|mov|png|jpe?g|gif|webp))(?=$|[\s)\]"'`<>.,;:!?])/
+        return unique(text.matches(of: re).map { String($0.1).removingPercentEncoding ?? String($0.1) })
+    }
+}
+
+extension ChatEvent {
+    /// The card's media plus file:// links to a video or image (as on the Mac).
+    var mediaPaths: [String] {
+        let fromLinks = (links ?? []).filter { $0.url.hasPrefix("file://") && Media.isMedia($0.url) }
+            .map { String($0.url.dropFirst("file://".count)).removingPercentEncoding ?? String($0.url.dropFirst("file://".count)) }
+        return Media.unique((media ?? []) + fromLinks)
+    }
+
+    /// Links without the ones shown as media.
+    var plainLinks: [LinkItem] { (links ?? []).filter { !($0.url.hasPrefix("file://") && Media.isMedia($0.url)) } }
+}
+
+/// The file list the Mac composer appends to a message ("Attached files …").
+enum Attachments {
+    static let marker = "Attached files (open them with the Read tool):"
+    static func split(_ text: String) -> (body: String, files: [String]) {
+        guard let r = text.range(of: marker) else { return (text, []) }
+        let files = text[r.upperBound...].split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: #"^- "#, with: "", options: .regularExpression) }
+            .filter { !$0.isEmpty }
+        return (String(text[..<r.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines), files)
+    }
+}
+
+struct MediaList: View {
+    let paths: [String]
+    /// The image or video open full screen (its index in `paths`).
+    @State private var open: Int?
+    var body: some View {
+        if !paths.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(paths.enumerated()), id: \.element) { i, p in MediaView(path: p) { open = i } }
+            }
+            .fullScreenCover(item: Binding(get: { open.map(Opened.init) }, set: { open = $0?.id })) { o in
+                MediaViewer(paths: paths, index: o.id)
+            }
+            #if DEBUG
+            // Simulator walkthroughs: `-demoViewer <index>` opens the first media list of the open task full screen, once.
+            .task {
+                guard let i = UserDefaults.standard.string(forKey: "demoViewer"), let n = Int(i), paths.indices.contains(n) else { return }
+                try? await Task.sleep(for: .seconds(2))
+                if !MediaViewer.demoShown { open = n }
+            }
+            #endif
+        }
+    }
+    private struct Opened: Identifiable { let id: Int }
+}
+
+/// A video (inline player, starts on tap) or an image, with its name below, like the Mac. A tap on the image, or the
+/// expand button on a video, opens it full screen.
+struct MediaView: View {
+    let path: String
+    var onOpen: () -> Void = {}
+    @EnvironmentObject var store: Store
+    @State private var image: UIImage?
+    @State private var player: AVPlayer?
+    @State private var aspect: CGFloat = 16 / 10
+
+    init(path: String, onOpen: @escaping () -> Void = {}) {
+        self.path = path
+        self.onOpen = onOpen
+        // Loaded images stay in memory, so a card that moves in the chat shows its image at once, at the same height.
+        if let img = MediaCache.images[path] {
+            _image = State(initialValue: img)
+            if img.size.height > 0 { _aspect = State(initialValue: img.size.width / img.size.height) }
+        }
+    }
+    @State private var failed = false
+
+    private var name: String { path.split(separator: "/").suffix(2).joined(separator: "/") }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Group {
+                if Media.isVideo(path) {
+                    if let player {
+                        VideoPlayer(player: player).aspectRatio(aspect, contentMode: .fit)
+                            .overlay(alignment: .topTrailing) {
+                                Button { player.pause(); onOpen() } label: {
+                                    Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(.white).frame(width: 32, height: 32).background(.black.opacity(0.45), in: Circle())
+                                }
+                                .padding(8)
+                                .accessibilityLabel("Full screen")
+                            }
+                    } else {
+                        Palette.surfaceHover.aspectRatio(aspect, contentMode: .fit).overlay { ProgressView() }
+                    }
+                } else if let image {
+                    Image(uiImage: image).resizable().interpolation(.high).antialiased(true).scaledToFit()
+                        .contentShape(Rectangle())
+                        .onTapGesture { onOpen() }
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityHint("Opens the image full screen")
+                } else {
+                    Palette.surfaceHover.aspectRatio(aspect, contentMode: .fit).overlay { failed ? AnyView(Image(systemName: "photo").foregroundStyle(Palette.inkFaint)) : AnyView(ProgressView()) }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: 420)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+            Text(name).font(.caption2).foregroundStyle(Palette.inkFaint).lineLimit(1).truncationMode(.middle)
+        }
+        .task(id: path) { Media.isVideo(path) ? await loadVideo() : await loadImage() }
+    }
+
+    private func loadVideo() async {
+        guard player == nil, let api = store.api, let asset = MediaCache.asset(path, api: api) else { return }
+        if let track = try? await asset.loadTracks(withMediaType: .video).first, let size = try? await track.load(.naturalSize),
+           let t = try? await track.load(.preferredTransform) {
+            let s = size.applying(t)
+            if abs(s.height) > 0 { aspect = abs(s.width) / abs(s.height) }
+        }
+        let p = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+        await p.seek(to: CMTime(seconds: 0.5, preferredTimescale: 600)) // a frame as the poster, as on the Mac
+        player = p
+    }
+
+    private func loadImage() async {
+        guard image == nil, let api = store.api else { return }
+        if let img = await MediaCache.image(path, api: api) {
+            image = img
+            if img.size.height > 0 { aspect = img.size.width / img.size.height }
+        } else {
+            failed = true
+        }
+    }
+}
+
+/// The text in the reply box, saved per task, so it stays when you leave the task or the app (also after the app was closed).
+enum Drafts {
+    private static func key(_ taskId: String) -> String { "draft.\(taskId)" }
+    static func get(_ taskId: String) -> String { UserDefaults.standard.string(forKey: key(taskId)) ?? "" }
+    /// Text that was not sent goes back into the saved draft, in front of what is there (the task's screen may be closed).
+    static func restore(_ taskId: String, _ text: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines), now = get(taskId)
+        guard !t.isEmpty, !now.contains(t) else { return }
+        set(taskId, now.isEmpty ? text : text + "\n\n" + now)
+    }
+    static func set(_ taskId: String, _ text: String) {
+        if text.isEmpty { UserDefaults.standard.removeObject(forKey: key(taskId)) } else { UserDefaults.standard.set(text, forKey: key(taskId)) }
+    }
+}
+
+/// Reminder times on cards, as in web/when.ts: the four quick picks, and the agent's `at` ("+2h", an ISO time; words
+/// such as "mon 9:00" the Mac resolves, so they show as written).
+enum RemindTime {
+    static func presets(_ now: Date = Date()) -> [(label: String, at: Double)] {
+        let cal = Calendar.current
+        let ms = now.timeIntervalSince1970 * 1000
+        let tomorrow = cal.date(bySettingHour: 9, minute: 0, second: 0, of: cal.date(byAdding: .day, value: 1, to: now)!)!
+        var monday = cal.nextDate(after: now, matching: DateComponents(weekday: 2), matchingPolicy: .nextTime)!
+        monday = cal.date(bySettingHour: 9, minute: 0, second: 0, of: monday)!
+        return [("In 1 h", ms + 3_600_000), ("In 3 h", ms + 3 * 3_600_000), ("Tomorrow 9:00", tomorrow.timeIntervalSince1970 * 1000), ("Monday 9:00", monday.timeIntervalSince1970 * 1000)]
+    }
+
+    /// The time an agent's `at` means now, in ms; nil when only the Mac can read it.
+    static func of(_ at: String, now: Date = Date()) -> Double? {
+        let s = at.trimmingCharacters(in: .whitespaces)
+        if s.hasPrefix("+") {
+            let body = s.dropFirst().trimmingCharacters(in: .whitespaces).lowercased()
+            let num = body.prefix { $0.isNumber || $0 == "." }
+            let unit = body.dropFirst(num.count).trimmingCharacters(in: .whitespaces)
+            let secs: Double? = switch unit { case "w": 7 * 86_400; case "d": 86_400; case "h": 3_600; case "m", "min": 60; default: nil }
+            if let n = Double(num), n > 0, let secs { return now.timeIntervalSince1970 * 1000 + n * secs * 1000 }
+            return nil
+        }
+        let iso = ISO8601DateFormatter()
+        if let d = iso.date(from: s) { return d.timeIntervalSince1970 * 1000 }
+        return nil
+    }
+
+    static func text(_ ms: Double) -> String {
+        let d = Date(timeIntervalSince1970: ms / 1000)
+        let cal = Calendar.current
+        let time = d.formatted(date: .omitted, time: .shortened)
+        if cal.isDateInToday(d) { return "today \(time)" }
+        if cal.isDateInTomorrow(d) { return "tomorrow \(time)" }
+        return d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+    }
+
+    /// The tag on an agent's remind button: its time, or what the agent wrote.
+    static func tag(_ at: String?) -> String { at.flatMap { of($0) }.map(text) ?? at ?? "" }
+}
+
+
+/// Under a queued reply: "Queued", then Send now (stop the agent's step, deliver now) and Cancel.
+struct QueuedBar: View {
+    /// Send now was tapped: the agent's step is being stopped; no buttons any more.
+    var sendingNow = false
+    let sendNow: (() -> Void)?
+    let cancel: (() -> Void)?
+
+    var body: some View {
+        if sendingNow {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.mini)
+                Text("Sending now…").font(.caption.weight(.medium)).foregroundStyle(Palette.inkMuted)
+            }
+            .padding(.vertical, 5)
+            .accessibilityLabel("Sending now: the agent's current step is being stopped")
+        } else { buttons }
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 6) {
+            Text("Queued").font(.caption2.weight(.medium)).foregroundStyle(Palette.inkFaint)
+                .padding(.horizontal, 7).padding(.vertical, 3)
+                .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
+            if let sendNow {
+                Button("Send now", action: sendNow)
+                    .font(.caption.weight(.semibold)).foregroundStyle(Palette.ink)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(Palette.surfaceStrong, in: Capsule())
+                    .accessibilityHint("Stops the agent's current step and sends this now")
+            }
+            if let cancel {
+                Button("Cancel", action: cancel)
+                    .font(.caption).foregroundStyle(Palette.inkMuted)
+                    .padding(.horizontal, 8).padding(.vertical, 5)
+                    .accessibilityHint("Takes this message back before the agent reads it")
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// "Remind at…": a day and a time of the person's choosing (the quick picks are 1 h, 3 h and tomorrow 9:00).
+struct RemindPicker: View {
+    let set: (Date) -> Void
+    @State private var date = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0,
+                                                     of: Calendar.current.date(byAdding: .day, value: 1, to: Date())!)!
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                DatePicker("Remind me", selection: $date, in: Date()..., displayedComponents: [.date, .hourAndMinute])
+                    .datePickerStyle(.graphical)
+                Text("The task leaves your list until then, then comes back.").font(.footnote).foregroundStyle(Palette.inkMuted)
+            }
+            .navigationTitle("Remind at")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Set") { set(date); dismiss() }.disabled(date <= Date())
+                }
+            }
+        }
+    }
+}

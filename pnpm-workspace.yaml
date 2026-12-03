@@ -1,0 +1,9 @@
+# Supply chain: pnpm installs no package version younger than 3 days (in minutes). Most hijacked releases on npm
+# are found and pulled within hours to days; a fresh one waits until then. A security fix that cannot wait goes into
+# minimumReleaseAgeExclude with a comment why, and out again once it is 3 days old.
+minimumReleaseAge: 4320
+
+# Security: cross-spawn < 7.1.0 has a command injection on Windows (CVE-2026-137199, GHSA-ghv9-86vm-4v8m);
+# it comes in through @modelcontextprotocol/sdk. Drop this once the SDK requires 7.1 itself.
+overrides:
+  cross-spawn: 7.1.2

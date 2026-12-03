@@ -1,0 +1,648 @@
+// Connector gateway: one place (the server) owns every connector and its logins; Claude Code anywhere reaches them
+// as plain HTTP MCP servers at <gateway>/u/<person>/mcp/<name> with that person's bearer key (CLAUDE_KIT_GATEWAY_TOKEN).
+// One Linux user per person (td-<person>, docs/server.md): a gateway per user (systemd taskdesk-gateway@td-<person>),
+// serving only that person, from the user's own ~/.config/claude-kit (gateway.json names the person and the port).
+// That folder holds connectors.json, secrets.json (keys and the bearer key), gateway-logins.json
+// (OAuth logins), google/ (Google logins); a person's key opens only that person's connectors.
+// - Local (stdio) connectors run here, one shared process each (`claude-kit run <name>`, keys from this user's store).
+//   Every client's initialize is answered from the one upstream initialize; request ids are mapped per client.
+// - HTTP connectors with a key (Linear, GitHub) are passed through with their headers filled in here.
+// - HTTP connectors with an OAuth login are passed through with this server's login (gateway-logins.json, 600).
+//   Only the gateway refreshes those tokens, so no other machine ever holds a refresh token that could go stale.
+// It listens on 127.0.0.1 and the Tailscale address only, never on a public interface. Zero dependencies.
+import { spawn } from 'node:child_process'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import readline from 'node:readline'
+import { Readable } from 'node:stream'
+import { GATEWAY_TOKEN, secretsOf } from './connectors.mjs'
+import { BIN, CONFIG_DIR, NODE, fill, readJson, writeJson } from './util.mjs'
+import { dropGrantFiles, grantDir, grantEnv, grantOf, readCache, readOnlyTool, writeCache } from './protected.mjs'
+import { signinState } from './signin.mjs'
+
+export const DEFAULT_PORT = 7391
+export const TOKEN_NAME = GATEWAY_TOKEN
+/** One Linux user per person: { person, port } of this user's gateway (written by export-to). */
+export const GATEWAY_FILE = path.join(CONFIG_DIR, 'gateway.json')
+export const gatewayConfig = () => readJson(GATEWAY_FILE, null)
+/** The person this Linux user is (gateway.json), else null (no gateway set up for this user). */
+export const ownPerson = () => (validPerson(gatewayConfig()?.person) ? gatewayConfig().person : null)
+export const validPort = p => Number.isInteger(p) && p >= 1024 && p <= 65535
+/** CLAUDE_KIT_GATEWAY_PORT from gateway.env (what the template unit reads), so the CLI sees the same port. */
+export function envFilePort(file = path.join(CONFIG_DIR, 'gateway.env')) {
+  try {
+    return fs.readFileSync(file, 'utf8').match(/^\s*CLAUDE_KIT_GATEWAY_PORT\s*=\s*"?(\d+)"?\s*$/m)?.[1]
+  } catch {
+    return undefined
+  }
+}
+/** The port: --port, else CLAUDE_KIT_GATEWAY_PORT (environment, else gateway.env), else gateway.json, else 7391. */
+export function gatewayPort({ flag, env = process.env.CLAUDE_KIT_GATEWAY_PORT ?? envFilePort(), config = gatewayConfig() } = {}) {
+  for (const [from, v] of [['--port', flag], ['CLAUDE_KIT_GATEWAY_PORT', env], ['gateway.json', config?.port]]) {
+    if (v === undefined || v === null || v === '') continue
+    const n = Number(v)
+    if (!validPort(n)) throw new Error(`${from}: not a port (1024-65535): ${v}`)
+    return n
+  }
+  return DEFAULT_PORT
+}
+/** The gateway's own login store, in a person's folder (the kit's CONFIG_DIR when CLAUDE_KIT_HOME points there). */
+export const LOGINS = path.join(CONFIG_DIR, 'gateway-logins.json')
+export const validPerson = p => typeof p === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(p)
+const PROTOCOL = '2025-06-18'
+const IDLE_MS = 30 * 60_000
+const CALL_MS = 15 * 60_000
+
+/** The person's store in this folder, read from the files each time (Taskdesk or an import may change them while the gateway runs). */
+export function storeAt(dir, name) {
+  if (!validPerson(name) || !fs.existsSync(path.join(dir, 'secrets.json'))) return null
+  const logins = path.join(dir, 'gateway-logins.json')
+  return {
+    name,
+    dir,
+    connectors: () => readJson(path.join(dir, 'connectors.json'), { connectors: {} }).connectors ?? {},
+    secret: n => readJson(path.join(dir, 'secrets.json'), {})['claude-kit']?.[n] ?? null,
+    logins: () => readJson(logins, {}),
+    saveLogin(n, entry) {
+      const all = readJson(logins, {})
+      all[n] = entry
+      writeJson(logins, all)
+    },
+  }
+}
+
+// The store of the folder this process runs for (CLAUDE_KIT_HOME): import and `gateway login` use it.
+export const loadLogins = () => readJson(LOGINS, {})
+export function saveLogin(name, entry) {
+  const all = loadLogins()
+  all[name] = entry
+  writeJson(LOGINS, all)
+}
+
+/** The Tailscale addresses to listen on besides loopback: IPv4 in 100.64/10 only, nothing else. */
+export function tailnetAddresses(ifaces = os.networkInterfaces()) {
+  const out = []
+  for (const list of Object.values(ifaces))
+    for (const a of list ?? []) {
+      if (a.family === 'IPv4' && /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a.address)) out.push(a.address)
+    }
+  return out
+}
+
+const isOAuth = c => (c.type === 'http' || c.type === 'sse') && !secretsOf(c).length
+const send = (res, status, body, headers = {}) => {
+  res.writeHead(status, { 'content-type': 'application/json', ...headers })
+  res.end(typeof body === 'string' ? body : JSON.stringify(body))
+}
+/** The bearer key of a request against the person's key, in constant time; compared as bytes, so a key with
+ * non-ASCII characters is a plain no (403) instead of a timingSafeEqual length error (500). */
+export function sameKey(authorization, want) {
+  if (!want) return false
+  const a = Buffer.from(String(authorization ?? '').replace(/^Bearer\s+/i, ''))
+  const b = Buffer.from(want)
+  return a.length === b.length && crypto.timingSafeEqual(a, b)
+}
+const rpcError = (id, message, code = -32000) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } })
+
+// ---------- OAuth (logins owned by the gateway) ----------
+
+const meta = new Map()
+/** Token and registration endpoints of the server's authorization server (RFC 9728 → RFC 8414, OpenID fallback). */
+export async function authServer(serverUrl, f = fetch) {
+  if (meta.has(serverUrl)) return meta.get(serverUrl)
+  const u = new URL(serverUrl)
+  let issuer = u.origin
+  let scopes
+  // The resource the tokens are for: the one the server names (RFC 9728), else its URL. DigitalOcean names
+  // https://mcp.digitalocean.com for https://mcp.digitalocean.com/mcp and refuses tokens asked for the URL.
+  let resource
+  for (const p of [`/.well-known/oauth-protected-resource${u.pathname.replace(/\/$/, '')}`, '/.well-known/oauth-protected-resource']) {
+    try {
+      const r = await f(new URL(p, u.origin), { signal: AbortSignal.timeout(10_000) })
+      if (!r.ok) continue
+      const j = await r.json()
+      if (j.authorization_servers?.[0]) issuer = j.authorization_servers[0]
+      scopes = j.scopes_supported
+      if (typeof j.resource === 'string' && j.resource) resource = j.resource
+      break
+    } catch {}
+  }
+  const iu = new URL(issuer)
+  const tail = iu.pathname.replace(/\/$/, '')
+  for (const p of [`/.well-known/oauth-authorization-server${tail}`, `${tail}/.well-known/oauth-authorization-server`, `/.well-known/openid-configuration${tail}`, `${tail}/.well-known/openid-configuration`]) {
+    try {
+      const r = await f(new URL(p, iu.origin), { signal: AbortSignal.timeout(10_000) })
+      if (!r.ok) continue
+      const j = await r.json()
+      if (!j.token_endpoint) continue
+      const m = { ...j, scopes: scopes ?? j.scopes_supported, resource: resource ?? serverUrl }
+      meta.set(serverUrl, m)
+      return m
+    } catch {}
+  }
+  // Last resort (older servers): the default paths on the server's origin.
+  const m = { token_endpoint: `${u.origin}/token`, authorization_endpoint: `${u.origin}/authorize`, registration_endpoint: `${u.origin}/register`, resource: resource ?? serverUrl }
+  meta.set(serverUrl, m)
+  return m
+}
+
+async function tokenRequest(endpoint, params, entry, f = fetch) {
+  const body = new URLSearchParams({ ...params, client_id: entry.clientId })
+  const headers = { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }
+  if (entry.clientSecret) body.set('client_secret', entry.clientSecret)
+  const r = await f(endpoint, { method: 'POST', headers, body, signal: AbortSignal.timeout(20_000) })
+  const t = await r.json().catch(() => ({}))
+  if (!r.ok || !t.access_token) throw new Error(`token endpoint ${r.status}${t.error ? ` ${t.error}` : ''}`)
+  return t
+}
+
+/** Keeps the last failure on the login (no token in it), so `gateway status` can show it until a login or renewal works. */
+export function noteError(store, name, error, now = Date.now()) {
+  try {
+    const e = store.logins()[name]
+    if (e) store.saveLogin(name, { ...e, error: String(error).slice(0, 300), errorAt: now })
+  } catch {}
+}
+
+/**
+ * The state of a login connector for people: ok, error (the last renewal or call failed: sign in again), expired
+ * (the token ran out and cannot renew itself), needs-login (none on the server).
+ */
+export function loginState(l, now = Date.now()) {
+  if (!l?.accessToken) return 'needs-login'
+  if (l.error) return 'error'
+  if (l.expiresAt && l.expiresAt <= now && !(l.refreshToken && l.clientId)) return 'expired'
+  return 'ok'
+}
+
+const refreshing = new Map()
+/** A valid access token for this connector, refreshed here when it is (nearly) expired or `force`. */
+export function accessToken(store, name, c, { force = false, f = fetch } = {}) {
+  const e = store.logins()[name]
+  if (!e?.accessToken) return Promise.reject(new Error(`${name} has no login on the server: claude-kit gateway login ${name} --person ${store.name}`))
+  if (!force && (!e.expiresAt || e.expiresAt - Date.now() > 60_000)) return Promise.resolve(e.accessToken)
+  if (!e.refreshToken || !e.clientId) return Promise.reject(new Error(`${name}: the login expired: claude-kit gateway login ${name} --person ${store.name}`))
+  const key = `${store.dir}|${name}`
+  if (refreshing.has(key)) return refreshing.get(key)
+  const p = (async () => {
+    try {
+      // Read again: another refresh may have just finished.
+      const now = store.logins()[name]
+      if (now.refreshToken !== e.refreshToken && now.expiresAt - Date.now() > 60_000) return now.accessToken
+      const m = await authServer(e.serverUrl ?? c.url, f)
+      const t = await tokenRequest(m.token_endpoint, { grant_type: 'refresh_token', refresh_token: now.refreshToken, resource: m.resource }, now, f)
+      const { error: _e, errorAt: _a, ...clean } = now
+      store.saveLogin(name, { ...clean, accessToken: t.access_token, refreshToken: t.refresh_token ?? now.refreshToken, expiresAt: t.expires_in ? Date.now() + t.expires_in * 1000 : undefined, refreshedAt: Date.now() })
+      return t.access_token
+    } catch (err) {
+      noteError(store, name, `the login could not be renewed (${err.message})`)
+      throw new Error(`${name}: the login could not be renewed (${err.message}): claude-kit gateway login ${name} --person ${store.name}`)
+    } finally {
+      refreshing.delete(key)
+    }
+  })()
+  refreshing.set(key, p)
+  return p
+}
+
+// ---------- Logins: claude-kit gateway login ----------
+
+/** The default redirect: a localhost page (the interactive login listens there or takes the pasted address). */
+export const LOCAL_REDIRECT = 'http://localhost:53682/callback'
+/** Logins started with --start and not finished yet (PKCE verifier, client), by state; 600, gone after 15 minutes. */
+export const PENDING = path.join(CONFIG_DIR, 'gateway-pending.json')
+const PENDING_MS = 15 * 60_000
+
+/** A redirect URI the gateway accepts: https anywhere, http only on this machine. */
+export function validRedirect(u) {
+  try {
+    const x = new URL(u)
+    return !x.hash && !x.username && (x.protocol === 'https:' || (x.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(x.hostname)))
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Starts a browser login for an OAuth connector: registers a client for this redirect when needed, and keeps the
+ * PKCE verifier here. Returns what the browser needs (no secret): the authorize URL, the redirect URI and the state.
+ */
+export async function startLogin(name, { redirect = LOCAL_REDIRECT, f = fetch, now = Date.now() } = {}) {
+  const c = readJson(path.join(CONFIG_DIR, 'connectors.json'), { connectors: {} }).connectors?.[name]
+  if (!c) throw new Error(`No connector ${name}`)
+  if (!isOAuth(c)) throw new Error(`${name} uses a key, not a login`)
+  if (!validRedirect(redirect)) throw new Error(`--redirect: an https address (or http on localhost): ${redirect}`)
+  const m = await authServer(c.url, f)
+  const have = loadLogins()[name]
+  let { clientId, clientSecret } = have?.redirectUri === redirect ? have : {}
+  if (!clientId) {
+    if (!m.registration_endpoint) throw new Error(`${name}: the service does not let apps register; no login possible this way`)
+    const r = await f(m.registration_endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ client_name: 'claude-kit gateway', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }),
+    })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok || !j.client_id) throw new Error(`${name}: client registration failed (${r.status})`)
+    clientId = j.client_id
+    clientSecret = j.client_secret
+  }
+  const verifier = crypto.randomBytes(32).toString('base64url')
+  const state = crypto.randomBytes(16).toString('base64url')
+  const u = new URL(m.authorization_endpoint)
+  u.search = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: redirect, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', state, resource: m.resource, ...(m.scopes?.length ? { scope: m.scopes.join(' ') } : {}) }).toString()
+  const pending = Object.fromEntries(Object.entries(readJson(PENDING, {})).filter(([, p]) => p.expiresAt > now && p.connector !== name))
+  pending[state] = { connector: name, serverUrl: c.url, redirectUri: redirect, verifier, clientId, ...(clientSecret ? { clientSecret } : {}), expiresAt: now + PENDING_MS }
+  writeJson(PENDING, pending)
+  return { connector: name, url: u.toString(), redirectUri: redirect, state, expiresAt: new Date(now + PENDING_MS).toISOString() }
+}
+
+/** Finishes a login from the address the browser ended on (code and state in its query). Saves it for the gateway. */
+export async function finishLogin(callbackUrl, { name, f = fetch, now = Date.now() } = {}) {
+  let q
+  try {
+    q = new URL(callbackUrl).searchParams
+  } catch {
+    throw new Error('Not an address.')
+  }
+  const all = readJson(PENDING, {})
+  const p = all[q.get('state') ?? '']
+  if (!p || p.expiresAt <= now) throw new Error('No login waits for this address (unknown or expired state): start it again.')
+  if (name && p.connector !== name) throw new Error(`That address belongs to the login of ${p.connector}, not ${name}.`)
+  const done = () => {
+    delete all[q.get('state')]
+    writeJson(PENDING, all)
+  }
+  if (q.get('error')) {
+    done()
+    throw new Error(`${p.connector}: the service said ${q.get('error')}${q.get('error_description') ? ` (${q.get('error_description')})` : ''}`)
+  }
+  if (!q.get('code')) throw new Error('No code in the address.')
+  const m = await authServer(p.serverUrl, f)
+  const t = await tokenRequest(m.token_endpoint, { grant_type: 'authorization_code', code: q.get('code'), redirect_uri: p.redirectUri, code_verifier: p.verifier, resource: m.resource }, p, f)
+  saveLogin(p.connector, { serverUrl: p.serverUrl, clientId: p.clientId, ...(p.clientSecret ? { clientSecret: p.clientSecret } : {}), redirectUri: p.redirectUri, accessToken: t.access_token, refreshToken: t.refresh_token, expiresAt: t.expires_in ? Date.now() + t.expires_in * 1000 : undefined, at: Date.now() })
+  done()
+  return { connector: p.connector, ok: true }
+}
+
+/** `claude-kit gateway login <name>`: interactive; the localhost page, or the address pasted here. */
+export async function login(name, { out = console.log, ask } = {}) {
+  const s = await startLogin(name)
+  out(`Open this link, sign in, and approve:\n\n${s.url}\n`)
+  out('The browser then ends on a localhost page. If it does not load (another device), copy that address and paste it here.')
+  const address = await new Promise((resolve, reject) => {
+    const srv = http.createServer((req, res) => {
+      const a = new URL(req.url, s.redirectUri)
+      if (a.searchParams.get('state') !== s.state) return send(res, 400, '"wrong state"')
+      res.writeHead(200, { 'content-type': 'text/plain' }).end('Signed in. You can close this tab.')
+      srv.close()
+      resolve(a.toString())
+    })
+    srv.on('error', () => {})
+    srv.listen(53682, '127.0.0.1')
+    ;(ask ?? (q => new Promise(r => readline.createInterface({ input: process.stdin, output: process.stderr }).question(q, r))))('Address: ').then(a => {
+      try {
+        if (new URL(a.trim()).searchParams.get('state') !== s.state) return reject(new Error('That address belongs to another login (state differs).'))
+      } catch {
+        return reject(new Error('Not an address.'))
+      }
+      srv.close()
+      resolve(a.trim())
+    })
+  })
+  await finishLogin(address, { name })
+  out(`Signed in: ${name} (kept on this server only).`)
+}
+
+// ---------- HTTP connectors: pass through ----------
+
+const PASS_REQ = ['content-type', 'accept', 'mcp-session-id', 'mcp-protocol-version', 'last-event-id']
+const PASS_RES = ['content-type', 'mcp-session-id', 'cache-control']
+
+async function passThrough(store, name, c, req, res, body, f = fetch) {
+  const headers = {}
+  for (const h of PASS_REQ) if (req.headers[h]) headers[h] = req.headers[h]
+  for (const [k, v] of Object.entries(c.headers ?? {})) headers[k] = fill(v, n => store.secret(n) ?? '')
+  const oauth = isOAuth(c)
+  const go = async force => {
+    if (oauth) headers.authorization = `Bearer ${await accessToken(store, name, c, { force, f })}`
+    return f(c.url, { method: req.method, headers, body: ['GET', 'HEAD', 'DELETE'].includes(req.method) ? undefined : body, signal: AbortSignal.timeout(CALL_MS) })
+  }
+  let r
+  try {
+    r = await go(false)
+    if (r.status === 401 && oauth) {
+      await r.body?.cancel()
+      r = await go(true)
+    }
+  } catch (e) {
+    return send(res, 502, rpcError(idOf(body), e.message))
+  }
+  // Never hand a 401 to the client: Claude Code would start an OAuth login against the gateway.
+  if (r.status === 401) {
+    if (oauth) noteError(store, name, "the service refused the server's login (401)")
+    return send(res, 502, rpcError(idOf(body), `${name}: the service refused the server's login: claude-kit gateway login ${name} --person ${store.name}`))
+  }
+  if (oauth && r.ok && store.logins()[name]?.error) {
+    const { error: _e, errorAt: _a, ...clean } = store.logins()[name]
+    store.saveLogin(name, clean)
+  }
+  const out = {}
+  for (const h of PASS_RES) if (r.headers.get(h)) out[h] = r.headers.get(h)
+  res.writeHead(r.status, out)
+  if (!r.body) return res.end()
+  // The client gone (or the answer done): stop reading upstream. The request's own 'close' has fired long before
+  // (its body was read above), and the web stream is locked by fromWeb, so destroying the Node stream is what cancels it.
+  const upstream = Readable.fromWeb(r.body).on('error', () => res.destroy())
+  upstream.pipe(res)
+  res.on('close', () => upstream.destroy())
+}
+
+function idOf(body) {
+  try {
+    const j = JSON.parse(body?.toString() || 'null')
+    return Array.isArray(j) ? null : j?.id
+  } catch {
+    return null
+  }
+}
+
+// ---------- Local (stdio) connectors: one shared process ----------
+
+class Local {
+  constructor(name, command, env) {
+    this.name = name
+    this.command = command
+    this.env = env
+    this.proc = null
+    this.ready = null
+    this.pending = new Map()
+    this.seq = 0
+    this.timer = null
+  }
+  start() {
+    if (this.ready) return this.ready
+    const [cmd, ...args] = this.command
+    const p = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'ignore'], cwd: os.homedir(), env: this.env })
+    this.proc = p
+    readline.createInterface({ input: p.stdout }).on('line', line => this.onLine(line))
+    p.on('exit', () => {
+      for (const { reject } of this.pending.values()) reject(new Error(`${this.name} stopped`))
+      this.pending.clear()
+      if (this.proc === p) (this.proc = null), (this.ready = null)
+    })
+    p.on('error', () => {})
+    this.ready = (async () => {
+      const init = await this.call('initialize', { protocolVersion: PROTOCOL, capabilities: { roots: { listChanged: false } }, clientInfo: { name: 'claude-kit-gateway', version: '1' } }, 120_000)
+      this.write({ jsonrpc: '2.0', method: 'notifications/initialized' })
+      return init
+    })()
+    this.ready.catch(() => this.stop())
+    return this.ready
+  }
+  stop() {
+    this.proc?.kill('SIGTERM')
+    this.proc = null
+    this.ready = null
+    this.onStop?.()
+  }
+  touch() {
+    clearTimeout(this.timer)
+    this.timer = setTimeout(() => this.stop(), IDLE_MS)
+    this.timer.unref?.()
+  }
+  write(m) {
+    this.proc?.stdin.write(`${JSON.stringify(m)}\n`)
+  }
+  call(method, params, ms = CALL_MS) {
+    const id = `g${++this.seq}`
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => (this.pending.delete(id), reject(new Error(`${this.name}: ${method} timed out`))), ms)
+      this.pending.set(id, { resolve: v => (clearTimeout(t), resolve(v)), reject: e => (clearTimeout(t), reject(e)) })
+      this.write({ jsonrpc: '2.0', id, method, ...(params !== undefined ? { params } : {}) })
+    })
+  }
+  onLine(line) {
+    let m
+    try {
+      m = JSON.parse(line)
+    } catch {
+      return
+    }
+    if (m.id !== undefined && !m.method) {
+      const p = this.pending.get(m.id)
+      if (!p) return
+      this.pending.delete(m.id)
+      return m.error ? p.resolve({ error: m.error }) : p.resolve({ result: m.result })
+    }
+    // Requests from the server to its client (roots, ping, sampling): answered here, nobody else is listening.
+    if (m.id !== undefined && m.method) {
+      const result = m.method === 'roots/list' ? { roots: [] } : m.method === 'ping' ? {} : null
+      this.write(result ? { jsonrpc: '2.0', id: m.id, result } : rpcError(m.id, 'not supported by the gateway', -32601))
+    }
+  }
+  /** One JSON-RPC message from a client; the answer (or null for a notification). */
+  async handle(msg) {
+    if (msg.id === undefined) return null
+    this.touch()
+    try {
+      const init = await this.start()
+      if (msg.method === 'initialize') {
+        if (init.error) return { jsonrpc: '2.0', id: msg.id, error: init.error }
+        const r = init.result ?? {}
+        return { jsonrpc: '2.0', id: msg.id, result: { ...r, protocolVersion: r.protocolVersion ?? msg.params?.protocolVersion ?? PROTOCOL } }
+      }
+      if (init.error) return { jsonrpc: '2.0', id: msg.id, error: init.error }
+      if (msg.method === 'ping') return { jsonrpc: '2.0', id: msg.id, result: {} }
+      const r = await this.call(msg.method, msg.params)
+      return { jsonrpc: '2.0', id: msg.id, ...r }
+    } catch (e) {
+      return rpcError(msg.id, e.message)
+    }
+  }
+}
+
+async function local(l, req, res, body) {
+  if (req.method === 'GET') return send(res, 405, '', { allow: 'POST' })
+  if (req.method === 'DELETE') return send(res, 200, '{}')
+  let j
+  try {
+    j = JSON.parse(body.toString())
+  } catch {
+    return send(res, 400, rpcError(null, 'Parse error', -32700))
+  }
+  const list = Array.isArray(j) ? j : [j]
+  const answers = (await Promise.all(list.map(m => l.handle(m)))).filter(Boolean)
+  if (!answers.length) return send(res, 202, '')
+  send(res, 200, Array.isArray(j) ? answers : answers[0])
+}
+
+// ---------- Protected connectors (lib/protected.mjs) ----------
+
+const FREE = new Set(['initialize', 'ping', 'tools/list'])
+const GRANT_IDLE_MS = 5 * 60_000
+
+/**
+ * A call to a protected connector. Without approval headers only initialize, ping and tools/list answer (from the
+ * list saved at the last approval; the first time from the server itself, started without any access). With them:
+ * the approval's own server process, started with its access token, which goes when the approval ends.
+ */
+async function protectedCall(store, name, c, req, res, body, { locals, runCommand }) {
+  if (req.method === 'GET') return send(res, 405, '', { allow: 'POST' })
+  if (req.method === 'DELETE') return send(res, 200, '{}')
+  if (c.type !== 'stdio') return send(res, 200, rpcError(null, `${name}: protected connectors run local servers only for now`))
+  let j
+  try {
+    j = JSON.parse(body.toString())
+  } catch {
+    return send(res, 400, rpcError(null, 'Parse error', -32700))
+  }
+  const list = Array.isArray(j) ? j : [j]
+  const grant = grantOf(req)
+  const cache = readCache(store, name)
+  const answer = async m => {
+    if (m.id === undefined) return null
+    if (!grant) {
+      if (!FREE.has(m.method)) return rpcError(m.id, `${name} is protected: it runs only after its owner approves it on their iPhone (Taskdesk asks when a task calls it).`)
+      if (m.method === 'ping') return { jsonrpc: '2.0', id: m.id, result: {} }
+      if (cache?.[m.method === 'initialize' ? 'init' : 'tools']) {
+        if (m.method === 'initialize') return { jsonrpc: '2.0', id: m.id, result: { ...cache.init, protocolVersion: m.params?.protocolVersion ?? cache.init.protocolVersion ?? PROTOCOL } }
+        return { jsonrpc: '2.0', id: m.id, result: { tools: cache.tools } }
+      }
+    }
+    if (grant && grant.mode !== 'write' && m.method === 'tools/call' && !readOnlyTool(cache, m.params?.name)) {
+      return rpcError(m.id, `${m.params?.name} changes data; this approval is read only. Ask again with write access.`)
+    }
+    // The approval's own server (or, without one, a server with no access at all, only to read the tool list).
+    const id = `${store.name}/${name}#${grant?.id ?? 'list'}`
+    let slot = locals.get(id)
+    if (!slot) {
+      const dir = grant ? grantDir(store.name, grant.id) : null
+      const extra = grant ? grantEnv(c, grant.token, { dir, expiresAt: grant.expiresAt, scopes: grant.scopes }) : { env: {} }
+      const l = new Local(name, [...runCommand(), name], { ...process.env, CLAUDE_KIT_HOME: store.dir, CLAUDE_KIT_GRANT_ENV: JSON.stringify(extra.env) })
+      l.onStop = () => {
+        dropGrantFiles(extra.dir)
+        locals.delete(id)
+      }
+      slot = { l, key: 'protected' }
+      locals.set(id, slot)
+      // The approval's end stops its server, whatever happens in between.
+      if (grant?.expiresAt) setTimeout(() => slot.l.stop(), Math.max(1000, grant.expiresAt - Date.now())).unref?.()
+    }
+    const r = await slot.l.handle(m)
+    // Idle approvals and list-only servers go soon.
+    clearTimeout(slot.l.timer)
+    slot.l.timer = setTimeout(() => slot.l.stop(), grant ? GRANT_IDLE_MS : 60_000)
+    slot.l.timer.unref?.()
+    if (m.method === 'initialize' && r?.result) writeCache(store, name, { ...(readCache(store, name) ?? {}), init: r.result })
+    if (m.method === 'tools/list' && r?.result?.tools && !m.params?.cursor) writeCache(store, name, { ...(readCache(store, name) ?? {}), tools: r.result.tools, at: Date.now() })
+    return r
+  }
+  const answers = (await Promise.all(list.map(answer))).filter(Boolean)
+  if (!answers.length) return send(res, 202, '')
+  send(res, 200, Array.isArray(j) ? answers : answers[0])
+}
+
+// ---------- Server ----------
+
+/**
+ * Starts the gateway: /u/<person>/mcp/<name> and /u/<person>/connectors with that person's key.
+ * single: { name, dir }: the one person it serves, from that folder (this user's own, one Linux user per person).
+ * Options for tests: hosts, port, runCommand, fetch.
+ */
+export function serve({ hosts, port = gatewayPort(), single, runCommand = () => [NODE, BIN, 'run'], f = fetch, log = console.error } = {}) {
+  if (!validPerson(single?.name) || !single.dir) throw new Error('gateway: no person to serve (gateway.json)')
+  const locals = new Map()
+  const handler = async (req, res) => {
+    const url = new URL(req.url, 'http://gateway')
+    if (url.pathname === '/health') return send(res, 200, { ok: true })
+    const m = url.pathname.match(/^\/u\/([^/]+)\/(connectors|mcp\/([a-z0-9][a-z0-9-]*))\/?$/)
+    const store = m && m[1] === single.name ? storeAt(single.dir, single.name) : null
+    // One answer for a wrong key, an unknown person and a wrong path: nothing tells who is on this server.
+    const want = store?.secret(TOKEN_NAME)
+    if (!sameKey(req.headers.authorization, want)) return send(res, 403, { error: 'forbidden' })
+    if (m[2] === 'connectors') return send(res, 200, { connectors: Object.keys(store.connectors()).sort() })
+    const name = m[3]
+    const c = store.connectors()[name]
+    if (!c) return send(res, 404, rpcError(null, `no connector ${name} on the server`))
+    const chunks = []
+    for await (const ch of req) chunks.push(ch)
+    const body = Buffer.concat(chunks)
+    if (c.protected) return protectedCall(store, name, c, req, res, body, { locals, runCommand })
+    if (c.type === 'stdio') {
+      const id = `${store.name}/${name}`
+      // A Google account past its maximum age (signin.mjs): its token file goes now, and the running server with
+      // it (it may hold the token in memory); a new sign-in starts a fresh one too.
+      const g = signinState(name, c, { dir: store.dir })
+      const key = `${JSON.stringify(c)}${g ? `|${g.signedIn}` : ''}`
+      if (locals.get(id)?.key !== key) {
+        locals.get(id)?.l.stop()
+        // `claude-kit run` with this person's folder: their connectors.json and keys, nobody else's.
+        locals.set(id, { key, l: new Local(name, [...runCommand(), name], { ...process.env, CLAUDE_KIT_HOME: store.dir }) })
+      }
+      return local(locals.get(id).l, req, res, body)
+    }
+    return passThrough(store, name, c, req, res, body, f)
+  }
+  const list = hosts ?? ['127.0.0.1', ...tailnetAddresses()]
+  const servers = list.map(h =>
+    http
+      .createServer((req, res) =>
+        handler(req, res).catch(e => {
+          log(`gateway: ${e.message}`)
+          if (!res.headersSent) send(res, 500, rpcError(null, e.message))
+          else res.destroy()
+        }),
+      )
+      .listen(port, h),
+  )
+  log(`claude-kit gateway on ${list.map(h => `${h}:${port}`).join(', ')}`)
+  return {
+    servers,
+    close: () => {
+      for (const { l } of locals.values()) l.stop()
+      return Promise.all(servers.map(s => new Promise(r => s.close(r))))
+    },
+  }
+}
+
+/** For the systemd unit: waits for the Tailscale address (tailscaled may come up later), then serves. */
+export async function serveWhenReady({ port = gatewayPort() } = {}) {
+  for (let i = 0; !tailnetAddresses().length && i < 60; i++) await new Promise(r => setTimeout(r, 5000))
+  if (!tailnetAddresses().length) console.error('gateway: no Tailscale address; serving on 127.0.0.1 only')
+  const me = ownPerson()
+  if (!me) throw new Error(`gateway: no person in ${GATEWAY_FILE} (export-to --user td-<person> writes it)`)
+  const g = serve({ port, single: { name: me, dir: CONFIG_DIR } })
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => g.close().then(() => process.exit(0)))
+}
+
+/**
+ * `gateway check <name>`: one MCP initialize through this user's own gateway, so a renewal (if due) happens in the
+ * one process that owns the login, never next to it. { name, ok, error? }; never a token.
+ */
+export async function checkConnector(name, { port = gatewayPort(), person: p = ownPerson(), token, f = fetch } = {}) {
+  if (!p) throw new Error('gateway check runs as a person with their own gateway (gateway.json)')
+  if (!token) throw new Error(`no ${TOKEN_NAME} here`)
+  try {
+    const r = await f(`http://127.0.0.1:${port}/u/${p}/mcp/${encodeURIComponent(name)}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: 'claude-kit-check', version: '1' } } }),
+      signal: AbortSignal.timeout(60_000),
+    })
+    const text = await r.text().catch(() => '')
+    let msg = null
+    try {
+      const line = text.split('\n').find(l => l.startsWith('data:'))
+      const j = JSON.parse(line ? line.slice(5) : text)
+      msg = j?.error?.message ?? null
+    } catch {}
+    if (r.ok && !msg) return { name, ok: true }
+    return { name, ok: false, error: (msg ?? `the gateway answered ${r.status}`).replace(/: claude-kit gateway login .*$/, '').slice(0, 300) }
+  } catch (e) {
+    return { name, ok: false, error: `gateway not reachable (${e.message})` }
+  }
+}

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Status</title>
+<style>
+:root {
+  --bg: #f7f7f5; --card: #fff; --text: #1d1d1f; --muted: #6e6e73; --faint: #a1a1a6; --line: #e8e8e5;
+  --accent: #2f62d9; --you: #b25f00; --you-bg: #fff8ee; --ok: #2e7d4f; --bad: #c4372f; --run: #b8860b;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141416; --card: #1c1c1f; --text: #ececef; --muted: #9a9aa1; --faint: #6b6b72; --line: #2b2b30;
+    --accent: #7ea2ff; --you: #f0a54a; --you-bg: #261f15; --ok: #5cc28a; --bad: #ff7b72; --run: #e0b443;
+  }
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); }
+body { margin: 0; color: var(--text); background: var(--bg);
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+main { max-width: 720px; margin: 0 auto; padding: 40px 16px 56px; }
+header { margin-bottom: 28px; }
+h1 { font-size: 22px; font-weight: 650; letter-spacing: -.01em; margin: 0 0 4px; }
+.sub { color: var(--muted); font-size: 13.5px; }
+.sub.stale { color: var(--you); }
+section { margin-top: 28px; }
+h2 { font-size: 12.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; }
+h2 .n { color: var(--faint); font-weight: 500; margin-left: 4px; }
+ul { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+li { padding: 13px 16px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+li:first-child { border-top: 0; }
+.you ul { background: var(--you-bg); border-color: color-mix(in srgb, var(--you) 30%, var(--line)); }
+.you h2 { color: var(--you); }
+.t { font-weight: 550; }
+.m { color: var(--muted); font-size: 13.5px; margin-top: 2px; }
+.m > * + *::before { content: "·"; margin: 0 7px; color: var(--faint); }
+.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; background: var(--faint); }
+.dot.green { background: var(--ok); } .dot.failed { background: var(--bad); } .dot.running { background: var(--run); }
+.plain li { padding: 10px 16px; }
+.small ul { background: transparent; border: 0; border-radius: 0; }
+.small li { padding: 3px 0; border: 0; color: var(--muted); font-size: 13.5px; }
+.empty { color: var(--muted); padding: 22px 0 0; }
+footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--faint); font-size: 12.5px; }
+footer .notes { color: var(--muted); font-size: 13.5px; margin-bottom: 10px; }
+footer .notes div + div { margin-top: 3px; }
+footer code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+.err { color: var(--bad); }
+@media (max-width: 480px) { main { padding-top: 24px; } h1 { font-size: 20px; } li { padding: 12px 14px; } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1 id="title">Status</h1><div class="sub" id="sub">Loading…</div></header>
+  <div id="body"></div>
+  <footer id="foot"></footer>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const isUrl = u => /^https?:\/\//i.test(String(u || ""));
+const a = (u, text) => isUrl(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener">${text}</a>` : text;
+// Times are filled in separately, so a ticking clock never rebuilds the page.
+const time = iso => `<time data-ts="${esc(iso)}"></time>`;
+function ago(iso) {
+  const t = Date.parse(iso); if (isNaN(t)) return "";
+  const m = Math.round((Date.now() - t) / 60000);
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+}
+const CI = { green: "checks passed", failed: "checks failed", running: "checks running", none: "no checks" };
+
+let lastHtml = "", lastData = null;
+
+function prBit(it, d) {
+  if (!it.pr) return "";
+  const repo = it.repo || (d.status.repos || [])[0];
+  const open = repo && d.github[repo] && (d.github[repo].open || []).find(p => p.number === Number(it.pr));
+  const url = open ? open.url : repo ? `https://github.com/${repo}/pull/${encodeURIComponent(it.pr)}` : null;
+  const dot = open ? `<span class="dot ${esc(open.ci)}" title="${esc(CI[open.ci] || "")}"></span>` : "";
+  return `<span>${dot}${a(url, "#" + esc(it.pr))}</span>`;
+}
+
+function item(it, d, withSince) {
+  if (typeof it === "string") it = { title: it };
+  const title = it.title ?? it.what ?? "";
+  const meta = [
+    prBit(it, d),
+    it.where ? `<span>${isUrl(it.where) ? a(it.where, esc(it.where.replace(/^https?:\/\//, ""))) : esc(it.where)}</span>` : "",
+    it.note ? `<span>${esc(it.note)}</span>` : "",
+    withSince && it.since ? `<span>since ${time(it.since)}</span>` : "",
+  ].filter(Boolean).join("");
+  return `<li><div class="t">${a(it.url, esc(title))}</div>${meta ? `<div class="m">${meta}</div>` : ""}</li>`;
+}
+
+function list(key, label, cls, d, withSince) {
+  const items = (key === "waitingForYou" && d.usage && d.usage.item ? [d.usage.item] : []).concat(d.status[key] || []);
+  if (!items.length) return "";
+  return `<section class="${cls}"><h2>${label}<span class="n">${items.length}</span></h2><ul>${items.map(it => item(it, d, withSince)).join("")}</ul></section>`;
+}
+
+function render(d) {
+  if (d.error) return { title: "Status", sub: `<span class="err">${esc(d.error)}</span>`, body: "", foot: `<code>${esc(d.file)}</code>` };
+  const s = d.status;
+  // Older files name it waitingFor<Name> (e.g. waitingForSam); treat those the same way.
+  if (!s.waitingForYou) { const k = Object.keys(s).find(k => /^waitingFor/.test(k) && Array.isArray(s[k])); if (k) s.waitingForYou = s[k]; }
+  const merged = Object.values(d.github || {}).flatMap(r => r.merged || []);
+  const ghErr = Object.entries(d.github || {}).filter(([, r]) => r.error).map(([n, r]) => `${n}: ${r.error}`);
+  let body = list("waitingForYou", "Waiting for you", "you", d)
+    + list("checkNow", "Ready to check", "", d)
+    + list("inProgress", "In progress", "", d, true)
+    + list("nextUp", "Next up", "plain", d);
+  if (merged.length) body += `<section class="small"><h2>Merged today<span class="n">${merged.length}</span></h2><ul>${merged.map(p => `<li>${a(p.url, "#" + esc(p.number))} ${esc(p.title)}</li>`).join("")}</ul></section>`;
+  if (!body) body = `<div class="empty">All clear. Nothing waits for you.</div>`;
+  const notes = (s.notes || []).map(n => `<div>${typeof n === "string" ? esc(n) : item(n, d).replace(/^<li>|<\/li>$/g, "")}</div>`).join("");
+  const links = (s.links || []).filter(l => isUrl(l.url)).map(l => a(l.url, esc(l.title || l.url)));
+  const handoff = d.handoff ? (d.handoff.exists ? `<a href="/handoff" target="_blank">${esc(d.handoff.name)}</a>` : `${esc(d.handoff.name)} (missing)`) : "";
+  const usage = d.usage && d.usage.line ? `Usage ${esc(d.usage.line)}` : "";
+  const foot = (notes ? `<div class="notes">${notes}</div>` : "")
+    + [usage, handoff && `Handoff: ${handoff}`, ...links, `<code title="${esc(d.file)}">STATUS.json</code>`].filter(Boolean).join(" &nbsp;·&nbsp; ")
+    + (ghErr.length ? `<div class="err">${esc(ghErr.join("; "))}</div>` : "");
+  return { title: esc(s.title || "Status"), sub: `Updated ${time(s.updatedAt)}${s.updatedBy ? ` by ${esc(s.updatedBy)}` : ""}`, body, foot };
+}
+
+function tick() {
+  for (const el of document.querySelectorAll("time[data-ts]")) { const v = ago(el.dataset.ts); if (el.textContent !== v) el.textContent = v; }
+  const t = lastData && lastData.status && Date.parse(lastData.status.updatedAt);
+  $("sub").classList.toggle("stale", !!t && Date.now() - t > 2 * 3600e3);
+}
+
+async function load() {
+  try {
+    const d = await (await fetch("/api/status", { cache: "no-store" })).json();
+    const r = render(d);
+    const html = JSON.stringify(r);
+    if (html !== lastHtml) {
+      lastHtml = html; lastData = d;
+      $("title").innerHTML = r.title; $("sub").innerHTML = r.sub; $("body").innerHTML = r.body; $("foot").innerHTML = r.foot;
+      document.title = (d.status && d.status.title) || "Status";
+    }
+  } catch (e) {
+    // Keep what is shown; only say that the page lost the server.
+    if (!lastHtml) $("sub").innerHTML = `<span class="err">The status server does not answer.</span>`;
+  }
+  tick();
+}
+load();
+setInterval(load, 15000);
+setInterval(tick, 30000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+</script>
+</body>
+</html>

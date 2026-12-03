@@ -1,0 +1,406 @@
+// Providers: where a task's agent runs. "claude" is the Claude account (claude-kit switches it). The others are
+// added in the app: OpenRouter, Ollama, LM Studio and any Anthropic-compatible endpoint run on Claude Code with
+// another base URL (same tools, same loop); OpenAI Codex runs on the Codex SDK. A new provider is one entry in KINDS.
+// Keys are never stored here: only the name of the Keychain item (claude-kit service), read at turn start.
+// Server mode has no Keychain: the key NAME comes from the environment as TASKDESK_SECRET_<NAME> (root-only env file).
+// Multiplayer: keys are per person, in the token store (secrets/providers/<person>/<NAME>, tokenstore.ts); the person
+// sets them in the app. A session of that person gets the key as a secret through the run-as wrapper (providerSecrets).
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFile, execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { DATA_DIR } from './store.ts';
+import { cleanEnv } from './env.ts';
+import { caps, isServer } from './mode.ts';
+import { isMultiplayer } from './people.ts';
+import { readProviderKey } from './tokenstore.ts';
+import { claudeConfigured } from './accounts.ts';
+
+export type Engine = 'claude' | 'codex';
+export type Kind = 'claude' | 'openrouter' | 'codex' | 'ollama' | 'lmstudio' | 'anthropic';
+export type Provider = {
+  id: string;
+  kind: Kind;
+  name: string;
+  /** Anthropic-compatible endpoint (Claude Code engine), or an OpenAI-compatible one for Codex. */
+  baseUrl?: string;
+  /** Name of the key in the Keychain (service "claude-kit"), e.g. OPENROUTER_API_KEY. */
+  key?: string;
+  /** Models to offer first in the picker (any other id can be typed). */
+  models: string[];
+};
+export type Model = { provider: string; id: string; label: string };
+export type ProviderStatus = Provider & { engine: Engine; ready: boolean; status: string; keyCommand?: string; loginCommand?: string };
+
+type KindInfo = {
+  label: string;
+  engine: Engine;
+  baseUrl?: string;
+  key?: string;
+  /** The key is optional (local servers). */
+  keyOptional?: boolean;
+  models: string[];
+  hint: string;
+};
+
+export const KINDS: Record<Kind, KindInfo> = {
+  claude: { label: 'Claude', engine: 'claude', models: ['opus', 'sonnet', 'haiku', 'claude-fable-5-2'], hint: 'Your Claude account (switch accounts with claude-kit).' },
+  openrouter: {
+    label: 'OpenRouter',
+    engine: 'claude',
+    baseUrl: 'https://openrouter.ai/api',
+    key: 'OPENROUTER_API_KEY',
+    models: ['moonshotai/kimi-k3.1-pro', 'z-ai/glm-5.4', 'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4.1-flash', 'qwen/qwen3-coder-next', 'openai/gpt-oss-120b'],
+    hint: 'Any model on OpenRouter, also open-source models. Runs on Claude Code with all Taskdesk tools.',
+  },
+  codex: {
+    label: 'OpenAI Codex',
+    engine: 'codex',
+    key: 'OPENAI_API_KEY',
+    keyOptional: true,
+    models: [''],
+    hint: 'OpenAI Codex agent: sign in with your ChatGPT plan, or use an OpenAI API key.',
+  },
+  ollama: { label: 'Ollama', engine: 'claude', baseUrl: 'http://127.0.0.1:11434', keyOptional: true, models: [], hint: 'Local models in Ollama (0.14 or newer). Runs on Claude Code with all Taskdesk tools.' },
+  lmstudio: { label: 'LM Studio', engine: 'claude', baseUrl: 'http://127.0.0.1:1234', keyOptional: true, models: [], hint: 'Local models in LM Studio (0.4.1 or newer, server on). Runs on Claude Code.' },
+  anthropic: { label: 'Custom endpoint', engine: 'claude', baseUrl: '', keyOptional: true, models: [], hint: 'Any Anthropic-compatible API (a LiteLLM proxy, a gateway, the Anthropic API with a key).' },
+};
+
+const FILE = path.join(DATA_DIR, 'providers.json');
+const CLAUDE: Provider = { id: 'claude', kind: 'claude', name: 'Claude', models: KINDS.claude.models };
+const DEMO = process.env.TASKDESK_DEMO === '1';
+
+function load(): Provider[] {
+  try {
+    const list = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Provider[];
+    return Array.isArray(list) ? list.filter((p) => p.id !== 'claude' && p.kind in KINDS) : [];
+  } catch {
+    return [];
+  }
+}
+function save(list: Provider[]) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(FILE, JSON.stringify(list, null, 2));
+}
+
+export const listProviders = (): Provider[] => [CLAUDE, ...load()];
+export const getProvider = (id: string | undefined): Provider => listProviders().find((p) => p.id === (id || 'claude')) ?? CLAUDE;
+export const engineOf = (p: Provider): Engine => KINDS[p.kind].engine;
+
+/** A model-only task starts on the one provider that offers the model. Ambiguous ids keep the default; an unlisted "vendor/model" id goes to OpenRouter. */
+export function inferProvider(model: unknown, fallback: string, providers: Provider[] = listProviders()): string {
+  if (typeof model !== 'string' || !model.trim()) return fallback;
+  const matches = providers.filter((p) => p.models.includes(model.trim()));
+  if (matches.length === 1) return matches[0].id;
+  // OpenRouter ids are "vendor/model" and any id works there, listed or not: a "vendor/model" id no provider lists goes to the one OpenRouter provider.
+  const routers = providers.filter((p) => p.kind === 'openrouter');
+  return !matches.length && model.includes('/') && routers.length === 1 ? routers[0].id : fallback;
+}
+
+const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/[^\s'"`$;|&<>]*)?$/;
+const HTTPS = /^https:\/\/[a-z0-9.-]+(:\d+)?(\/[^\s'"`$;|&<>]*)?$/i;
+
+/** The address and key name of a provider, checked: a key only goes where its kind allows, and a key name is never shell code. */
+function checked(kind: Kind, baseUrl: string | undefined, key: string | undefined): { baseUrl: string; key: string } {
+  const info = KINDS[kind];
+  const url = (baseUrl ?? info.baseUrl ?? '').trim().replace(/\/+$/, '');
+  const name = (key ?? '').trim();
+  if (name && !KEY_NAME.test(name)) throw new Error('The key name has only A-Z, 0-9 and _ (e.g. OPENROUTER_API_KEY).');
+  if (kind === 'openrouter' && url !== info.baseUrl) throw new Error(`OpenRouter always uses ${info.baseUrl}.`);
+  if ((kind === 'ollama' || kind === 'lmstudio') && !LOCAL.test(url)) throw new Error('Local models need an address on this Mac (http://127.0.0.1:port).');
+  if (kind === 'codex' && url && !HTTPS.test(url) && !LOCAL.test(url)) throw new Error('Give an https:// address, or leave it empty for OpenAI.');
+  if (kind === 'anthropic' && !HTTPS.test(url) && !LOCAL.test(url)) throw new Error('Give the address: https://… (or http://127.0.0.1:port for a proxy on this Mac).');
+  if (!info.keyOptional && !name) throw new Error('Give the key name.');
+  return { baseUrl: url, key: name };
+}
+
+export function addProvider(input: { kind: string; name?: string; baseUrl?: string; key?: string; models?: string[] }): Provider {
+  if (!(input.kind in KINDS) || input.kind === 'claude') throw new Error('Unknown provider type.');
+  const kind = input.kind as Kind;
+  const info = KINDS[kind];
+  const { baseUrl, key } = checked(kind, input.baseUrl, input.key ?? info.key);
+  const list = load();
+  const base = kind === 'anthropic' ? 'custom' : kind;
+  let id = base;
+  for (let n = 2; list.some((p) => p.id === id); n++) id = `${base}-${n}`;
+  const p: Provider = {
+    id,
+    kind,
+    name: (input.name ?? '').trim().slice(0, 40) || (id === base ? info.label : `${info.label} ${id.split('-').pop()}`),
+    ...(baseUrl ? { baseUrl } : {}),
+    ...(key ? { key } : {}),
+    models: (input.models?.map((m) => m.trim()).filter(Boolean) ?? []).length ? input.models!.map((m) => m.trim()).filter(Boolean) : info.models,
+  };
+  save([...list, p]);
+  return p;
+}
+
+export function updateProvider(id: string, patch: Partial<Pick<Provider, 'name' | 'baseUrl' | 'key' | 'models'>>): Provider {
+  const list = load();
+  const i = list.findIndex((p) => p.id === id);
+  if (i < 0) throw new Error('Unknown provider.');
+  const next = { ...list[i], ...(patch.name !== undefined ? { name: String(patch.name).trim().slice(0, 40) || list[i].name } : {}), ...(patch.models ? { models: patch.models } : {}) };
+  if (patch.baseUrl !== undefined || patch.key !== undefined) {
+    const c = checked(next.kind, patch.baseUrl ?? list[i].baseUrl, patch.key ?? list[i].key);
+    next.baseUrl = c.baseUrl || undefined;
+    next.key = c.key || undefined;
+  }
+  if (patch.models) next.models = patch.models.map((m) => m.trim()).filter((m, j, a) => (m || next.kind === 'codex') && a.indexOf(m) === j);
+  list[i] = next;
+  save(list);
+  return next;
+}
+
+export function removeProvider(id: string) {
+  save(load().filter((p) => p.id !== id));
+}
+
+// ---- Keys (Keychain, claude-kit service) ----
+
+const KIT = [path.join(os.homedir(), '.local/bin/claude-kit'), path.join(os.homedir(), 'Source/claude-kit/bin/claude-kit')].find((p) => fs.existsSync(p));
+
+/** The key from the Keychain. Never logged, never sent to the app. */
+export function readKey(name: string | undefined): string | null {
+  if (!name) return null;
+  if (!caps.keychain) return (KEY_NAME.test(name) && process.env[`TASKDESK_SECRET_${name}`]) || null;
+  try {
+    const v = execFileSync('security', ['find-generic-password', '-s', 'claude-kit', '-a', name, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\n$/, '');
+    return v || null;
+  } catch {
+    return null;
+  }
+}
+
+/** The command the person runs in the terminal to type a key (hidden input). */
+const KEY_NAME = /^[A-Z][A-Z0-9_]{1,63}$/;
+export const keyCommand = (name: string) => {
+  if (!KEY_NAME.test(name)) throw new Error('Bad key name.');
+  // Server mode: the person adds TASKDESK_SECRET_<NAME>=… to the root-only env file and restarts the service.
+  if (!caps.keychain) return `sudoedit /etc/taskdesk/env && sudo systemctl restart taskdesk   # add the line TASKDESK_SECRET_${name}=<key>`;
+  return KIT ? `claude-kit secret set ${name}` : `security add-generic-password -U -s claude-kit -a ${name} -w`;
+};
+
+/** Multiplayer: the key of this person (null person = nobody's). Elsewhere: readKey. */
+const perPerson = () => isServer() && isMultiplayer();
+export function readKeyFor(name: string | undefined, person?: string | null): string | null {
+  if (!perPerson()) return readKey(name);
+  return name && person ? readProviderKey(person, name) : null;
+}
+
+/** Multiplayer: the secrets a Claude Code session of `person` on this provider needs (the run-as wrapper hands them to
+ * the session; never argv, never an event). Empty elsewhere (the key comes through apiKeyHelper there). */
+export function providerSecrets(p: Provider, person: string | null | undefined): Record<string, string> {
+  if (!perPerson() || p.kind === 'claude' || engineOf(p) !== 'claude' || !p.key) return {};
+  const key = readKeyFor(p.key, person);
+  return key ? { ANTHROPIC_API_KEY: key } : {};
+}
+
+// ---- Codex CLI (bundled with @openai/codex-sdk) ----
+
+const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+let codexPath: string | null | undefined;
+export function codexBin(): string | null {
+  if (codexPath !== undefined) return codexPath;
+  codexPath = null;
+  const pnpm = path.join(ROOT, 'node_modules/.pnpm');
+  try {
+    for (const d of fs.readdirSync(pnpm).filter((d) => /^@openai\+codex@.*-(darwin|linux)-/.test(d))) {
+      const vendor = path.join(pnpm, d, 'node_modules/@openai/codex/vendor');
+      for (const t of fs.readdirSync(vendor)) {
+        const bin = path.join(vendor, t, 'bin/codex');
+        if (fs.existsSync(bin)) codexPath = bin;
+      }
+    }
+  } catch {
+    // not installed
+  }
+  if (!codexPath) {
+    for (const p of [path.join(os.homedir(), '.local/bin/codex'), '/opt/homebrew/bin/codex', '/usr/local/bin/codex', '/usr/bin/codex']) if (fs.existsSync(p)) codexPath = p;
+  }
+  return codexPath;
+}
+
+function run(bin: string, args: string[], timeout = 10_000): Promise<{ ok: boolean; out: string }> {
+  return new Promise((resolve) => {
+    execFile(bin, args, { env: cleanEnv(), timeout }, (err, stdout, stderr) => resolve({ ok: !err, out: `${stdout}${stderr}`.trim() }));
+  });
+}
+
+// ---- Environment for the Claude Code engine ----
+
+/**
+ * Settings for a Claude Code session on this provider: the key comes from the Keychain through apiKeyHelper,
+ * so it is never in the environment that the agent's shell commands inherit. Undefined for Claude.
+ */
+export function claudeSettings(p: Provider, person?: string | null): { apiKeyHelper: string } | undefined {
+  if (p.kind === 'claude') return undefined;
+  // Multiplayer: the person's key reaches the session as ANTHROPIC_API_KEY (providerSecrets); no helper then.
+  if (perPerson() && p.key && readKeyFor(p.key, person)) return undefined;
+  if (!perPerson() && p.key && KEY_NAME.test(p.key) && readKey(p.key)) {
+    // Server mode: the key is only in the service's environment (systemd EnvironmentFile); the helper reads it from
+    // there, so it is not in the session's environment. Same Unix user as the service: no isolation from the agent
+    // (that comes with per-task containers).
+    if (!caps.keychain) return { apiKeyHelper: `tr '\\0' '\\n' < /proc/${process.pid}/environ | sed -n 's/^TASKDESK_SECRET_${p.key}=//p'` };
+    return { apiKeyHelper: `/usr/bin/security find-generic-password -s claude-kit -a ${p.key} -w` };
+  }
+  // Local servers take any token; a helper also stops Claude Code from using the Claude login.
+  return { apiKeyHelper: `echo ${p.kind}` };
+}
+
+/** Extra environment for a Claude Code session on this provider (no key in it). Throws when the key is missing. */
+export function claudeEnv(p: Provider, model: string, person?: string | null): Record<string, string> {
+  if (p.kind === 'claude') return {};
+  const info = KINDS[p.kind];
+  const url = p.baseUrl || info.baseUrl;
+  if (!url) throw new Error(`${p.name} has no address. Remove it and add it again (⇧A).`);
+  if (!model) throw new Error(`No model chosen for ${p.name}. Pick one: ⌘K → Change the model of this task.`);
+  if (!info.keyOptional && !readKeyFor(p.key, person))
+    throw new Error(perPerson() ? `Your key ${p.key} for ${p.name} is not set. Add it: ⇧A → ${p.name} → Enter key.` : caps.keychain ? `The key ${p.key} for ${p.name} is not in the Keychain. Add it: ⇧A → ${p.name} → Enter key.` : `The key ${p.key} for ${p.name} is not set: add TASKDESK_SECRET_${p.key} to /etc/taskdesk/env and restart the service.`);
+  return {
+    ANTHROPIC_BASE_URL: url,
+    // Every model alias (also the small one Claude Code uses for titles and subagents) goes to the chosen model.
+    ANTHROPIC_MODEL: model,
+    ANTHROPIC_DEFAULT_OPUS_MODEL: model,
+    ANTHROPIC_DEFAULT_SONNET_MODEL: model,
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
+    ANTHROPIC_SMALL_FAST_MODEL: model,
+    CLAUDE_CODE_SUBAGENT_MODEL: model,
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    // Local models can be slow to answer the first request.
+    API_TIMEOUT_MS: '600000',
+  };
+}
+
+/**
+ * Multiplayer: a Claude Code session of `person` on this provider runs as their Linux user through the run-as wrapper,
+ * which passes only a few env keys. The endpoint and model names go in through Claude Code's own settings (`env`, not
+ * secret), the person's key as the ANTHROPIC_API_KEY secret on stdin. Nothing for Claude (its login comes per turn).
+ */
+export function ownerSession(p: Provider, model: string, person: string): { settings?: { apiKeyHelper?: string; env: Record<string, string> }; secrets: Record<string, string> } {
+  if (p.kind === 'claude' || engineOf(p) !== 'claude') return { secrets: {} };
+  const env = claudeEnv(p, model, person);
+  const helper = claudeSettings(p, person);
+  return { settings: { ...(helper ?? {}), env }, secrets: providerSecrets(p, person) };
+}
+
+/**
+ * A Claude Code session on this provider that runs on another machine (an SSH place, the person's own Mac): nothing of
+ * this machine reaches it but Claude Code's settings and the secrets the spawner hands over (the place's stdin, the
+ * Mac channel). The endpoint and model names go in through the settings' `env`; the key as the ANTHROPIC_API_KEY secret.
+ * The apiKeyHelper is a guard: it hands Claude Code that same key (or a dummy for keyless servers), so a session whose key
+ * did not arrive never falls back to the machine's own Claude login and sends its token to another endpoint.
+ */
+export function portableSession(p: Provider, model: string, person: string | null): { settings?: { apiKeyHelper: string; env: Record<string, string> }; secrets: Record<string, string> } {
+  if (p.kind === 'claude' || engineOf(p) !== 'claude') return { secrets: {} };
+  const env = claudeEnv(p, model, person);
+  const key = p.key ? readKeyFor(p.key, person) : null;
+  return key ? { settings: { apiKeyHelper: 'printf %s "$ANTHROPIC_API_KEY"', env }, secrets: { ANTHROPIC_API_KEY: key } } : { settings: { apiKeyHelper: `echo ${p.kind}`, env }, secrets: {} };
+}
+
+/** The provider's address is on this machine (Ollama, LM Studio, a local proxy): another machine cannot reach it. */
+export const isLocalAddress = (p: Provider) => p.kind !== 'claude' && LOCAL.test((p.baseUrl ?? KINDS[p.kind].baseUrl ?? '').trim().replace(/\/+$/, ''));
+
+/**
+ * Why a task on this provider cannot run on another place (an SSH machine or the person's Mac), or null when it can.
+ * Claude and the Claude Code providers with an address on the internet run there (portableSession); Codex runs only
+ * here (its SDK starts the CLI on this machine), a local server only where it listens.
+ */
+export function elsewhereProblem(p: Provider, placeName: string, here: string): string | null {
+  if (p.kind === 'claude') return null;
+  if (engineOf(p) === 'codex') return `${p.name} runs only on ${here}, not on ${placeName}. Move this task to ${here} (⌘K → Run this task on…), or pick another model.`;
+  if (isLocalAddress(p)) return `${p.name} listens at ${p.baseUrl ?? KINDS[p.kind].baseUrl} on ${here}, which ${placeName} cannot reach. Move this task to ${here} (⌘K → Run this task on…), or pick another model.`;
+  return null;
+}
+
+/** Can a task on this provider run on another place at all ("Auto" may only pick one then)? */
+export const runsElsewhere = (p: Provider) => !elsewhereProblem(p, '', '');
+
+// ---- Models and status ----
+
+const modelCache = new Map<string, { at: number; models: Model[] }>();
+
+async function getJson(url: string, headers: Record<string, string> = {}): Promise<unknown> {
+  const r = await fetch(url, { headers, signal: AbortSignal.timeout(4000) });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
+
+const short = (id: string) => (id.includes('/') ? id.split('/').slice(1).join('/') : id);
+const LABELS: Record<string, string> = { opus: 'Opus 5.5', sonnet: 'Sonnet 5.5', haiku: 'Haiku 5.5', 'claude-fable-5-2': 'Fable 5.2', '': 'Default model' };
+
+/** The models a provider offers: its favourites first, then what its API lists (local models, OpenRouter's tool models). */
+export async function providerModels(p: Provider): Promise<Model[]> {
+  const hit = modelCache.get(p.id);
+  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.models;
+  const ids = [...p.models];
+  if (DEMO && p.kind === 'ollama' && !ids.length) ids.push('qwen3-coder:30b', 'gpt-oss:20b', 'llama3.2:3b');
+  try {
+    if (p.kind === 'ollama') {
+      const j = (await getJson(`${p.baseUrl}/api/tags`)) as { models?: { name: string }[] };
+      ids.push(...(j.models ?? []).map((m) => m.name));
+    } else if (p.kind === 'lmstudio') {
+      const j = (await getJson(`${p.baseUrl}/v1/models`)) as { data?: { id: string }[] };
+      ids.push(...(j.data ?? []).map((m) => m.id).filter((id) => !/embed/i.test(id)));
+    } else if (p.kind === 'openrouter') {
+      const j = (await getJson('https://openrouter.ai/api/v1/models?supported_parameters=tools')) as { data?: { id: string }[] };
+      ids.push(...(j.data ?? []).map((m) => m.id));
+    }
+  } catch {
+    // offline or not running: only the favourites
+  }
+  const models = [...new Set(ids)].map((id) => ({ provider: p.id, id, label: LABELS[id] ?? (p.kind === 'openrouter' ? id : short(id)) }));
+  modelCache.set(p.id, { at: Date.now(), models });
+  return models;
+}
+
+export async function allModels(): Promise<Model[]> {
+  const lists = await Promise.all(listProviders().map((p) => providerModels(p)));
+  return lists.flat();
+}
+
+/** Whether the provider can run now, in one line for the switch dialog. */
+export async function providerStatus(p: Provider, person?: string | null): Promise<ProviderStatus> {
+  const info = KINDS[p.kind];
+  const base = { ...p, engine: info.engine, ...(p.key && KEY_NAME.test(p.key) ? { keyCommand: keyCommand(p.key) } : {}) };
+  if (DEMO && p.kind !== 'claude') return { ...base, ready: true, status: p.kind === 'codex' ? 'Signed in with ChatGPT' : p.kind === 'ollama' ? 'Running · 3 local models' : 'Key in Keychain · $18.40 credits left' };
+  // Taskdesk works without a Claude account too (modelready.ts): then Claude is not ready, the other providers are.
+  if (p.kind === 'claude') return claudeConfigured(person ?? null) ? { ...base, ready: true, status: 'Claude account' } : { ...base, ready: false, status: caps.keychain ? 'Not signed in: run claude in a terminal and sign in, or add an account (⇧A)' : 'No Claude account: add one (⇧A), or use another provider' };
+  const key = readKeyFor(p.key, person);
+  if (p.kind === 'openrouter') {
+    if (!key) return { ...base, ready: false, status: `Key missing: ${p.key}` };
+    try {
+      const j = (await getJson('https://openrouter.ai/api/v1/key', { Authorization: `Bearer ${key}` })) as { data?: { limit_remaining?: number | null; usage?: number } };
+      const left = j.data?.limit_remaining;
+      return { ...base, ready: true, status: typeof left === 'number' ? `Key works · $${left.toFixed(2)} left` : `Key works · $${(j.data?.usage ?? 0).toFixed(2)} used` };
+    } catch (e) {
+      return { ...base, ready: false, status: `Key does not work (${(e as Error).message})` };
+    }
+  }
+  if (p.kind === 'codex') {
+    const bin = codexBin();
+    if (!bin) return { ...base, ready: false, status: 'Codex is not installed (pnpm install in the Taskdesk folder)' };
+    // A server has no browser for the localhost callback: the device code flow (a code to type on any device).
+    const login = isServer() ? `"${bin}" login --device-auth` : `"${bin}" login`;
+    if (key) return { ...base, ready: true, status: `OpenAI API key (${p.key})`, loginCommand: login };
+    const r = await run(bin, ['login', 'status']);
+    const ok = r.ok && !/not logged in/i.test(r.out);
+    return { ...base, ready: ok, status: ok ? r.out.split('\n')[0] : 'Not signed in: sign in with ChatGPT, or enter an API key', loginCommand: login };
+  }
+  // Local servers and custom endpoints: is the server up?
+  const url = p.baseUrl ?? info.baseUrl ?? '';
+  try {
+    const models = (await providerModels({ ...p, models: [] })).length;
+    if (p.kind === 'ollama') await getJson(`${url}/api/version`);
+    else if (p.kind === 'lmstudio') await getJson(`${url}/v1/models`);
+    if (p.kind === 'anthropic') return { ...base, ready: !p.key || !!key, status: p.key && !key ? `Key missing: ${p.key}` : url };
+    return { ...base, ready: true, status: `Running · ${models} model${models === 1 ? '' : 's'}` };
+  } catch {
+    return { ...base, ready: false, status: p.kind === 'anthropic' ? url : `Not running at ${url}` };
+  } finally {
+    // The list above was without the favourite models: it must not stay in the cache for the model picker (also on failure).
+    modelCache.delete(p.id);
+  }
+}
+
+export const label = (p: Provider, model: string) => `${LABELS[model] ?? (model ? short(model) : 'Default model')}${p.kind === 'claude' ? '' : ` · ${p.name}`}`;

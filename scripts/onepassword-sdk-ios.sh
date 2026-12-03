@@ -1,0 +1,35 @@
+#!/bin/sh
+# The official 1Password SDK for the iPhone app (ios/Taskdesk/OnePassword.swift runs it in a WKWebView): the exact
+# version of package.json, fetched from the npm registry and checked against the sha512 in pnpm-lock.yaml, unpacked
+# into ios/OnePasswordSDK/ (not in the repo, ~14 MB), together with server/vaultops.cjs (the code the Mac runs too).
+# Run before xcodegen (ios/ci_scripts/ci_post_clone.sh, scripts/mobile-install.sh, the iOS workflows).
+set -eu
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="$ROOT/ios/OnePasswordSDK"
+VERSION="$(sed -n 's/.*"@1password\/sdk": *"\([0-9.]*\)".*/\1/p' "$ROOT/package.json")"
+[ -n "$VERSION" ] || { echo "No @1password/sdk version in package.json." >&2; exit 1; }
+integrity() { # the sha512 of a package in pnpm-lock.yaml (hex)
+  awk -v k="  '$1@$VERSION':" '$0 == k { getline; if (match($0, /sha512-[^}]*/)) print substr($0, RSTART + 7, RLENGTH - 7); exit }' "$ROOT/pnpm-lock.yaml" | base64 -d | od -An -v -tx1 | tr -d ' \n'
+}
+if [ -f "$OUT/.version" ] && [ "$(cat "$OUT/.version")" = "$VERSION" ]; then
+  cp "$ROOT/server/vaultops.cjs" "$OUT/vaultops.cjs"
+  echo "1Password SDK $VERSION for iOS: up to date."
+  exit 0
+fi
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+for pkg in sdk sdk-core; do
+  want="$(integrity "@1password/$pkg")"
+  [ -n "$want" ] || { echo "No integrity for @1password/$pkg@$VERSION in pnpm-lock.yaml." >&2; exit 1; }
+  curl -fsSL "https://registry.npmjs.org/@1password/$pkg/-/$pkg-$VERSION.tgz" -o "$TMP/$pkg.tgz"
+  got="$(shasum -a 512 "$TMP/$pkg.tgz" 2>/dev/null | cut -d' ' -f1 || sha512sum "$TMP/$pkg.tgz" | cut -d' ' -f1)"
+  [ "$got" = "$want" ] || { echo "@1password/$pkg-$VERSION.tgz does not match pnpm-lock.yaml." >&2; exit 1; }
+  mkdir -p "$TMP/$pkg" && tar xzf "$TMP/$pkg.tgz" -C "$TMP/$pkg"
+done
+rm -rf "$OUT"
+mkdir -p "$OUT/sdk" "$OUT/core"
+cp "$TMP/sdk/package/dist/"*.js "$OUT/sdk/"
+cp "$TMP/sdk-core/package/nodejs/core.js" "$TMP/sdk-core/package/nodejs/core_bg.wasm" "$OUT/core/"
+cp "$ROOT/server/vaultops.cjs" "$OUT/vaultops.cjs"
+echo "$VERSION" > "$OUT/.version"
+echo "1Password SDK $VERSION for iOS in ios/OnePasswordSDK."

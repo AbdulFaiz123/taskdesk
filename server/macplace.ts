@@ -1,0 +1,139 @@
+// Server mode: the person's own Mac as a place. A task its owner puts there ("Runs on" when they start it, ⌘K → Run
+// this task on…, or the card an agent shows with use_place) runs its whole Claude Code session on the Mac, through the
+// Mac channel (macchannel.ts ↔ macagent.ts): no SSH and no Remote Login, the Mac connects out to the server.
+//
+// On the Mac the session is the person's own Claude Code: their ~/.claude (instructions, settings, skills, hooks,
+// memory, MCP servers such as the Cua Driver), their Chrome with Claude in Chrome, their files, Keychain and logins.
+// From the server it gets the task's Claude account (a token in the spawn message, never on disk there), the
+// Taskdesk tools, and its folder: the same path below the home folder as on the server.
+//
+// Only the task's owner can put it there: an agent's use_place shows them a card first (routes/tasks.ts).
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
+import { DATA_DIR } from './store.ts';
+import { getPerson, isMultiplayer } from './people.ts';
+import { personHome } from './authz.ts';
+import { runAs } from './runas.ts';
+import { type Place, type PlaceStatus, httpsOrigin, setMacPlaces, sq } from './places.ts';
+import { execOnMac, macStatus, spawnOnMac } from './macchannel.ts';
+
+/** The id of "my Mac" in every person's list of places (each person sees only their own). */
+export const MAC_PLACE = 'my-mac';
+
+export function macPlace(person: string | null): Place | null {
+  const st = macStatus(person);
+  if (!st.paired) return null;
+  return { id: MAC_PLACE, name: st.host ?? st.paired.name, mac: true };
+}
+
+export function macPlaceStatus(p: Place, person: string | null): PlaceStatus {
+  const st = macStatus(person);
+  const now = Date.now();
+  if (!st.online) return { ok: false, error: `${p.name} is offline. Open Taskdesk on the Mac (it connects by itself while the Mac is awake).`, checkedAt: now };
+  const i = st.info;
+  return { ok: true, memTotalMb: i?.memTotalMb, memAvailableMb: i?.memAvailableMb, cpus: i?.cpus, load: i?.load, cpuPct: i?.cpuPct, diskFree: i?.diskFree, diskTotal: i?.diskTotal, git: true, checkedAt: now };
+}
+
+/** The server folder's home: the owner's Linux user (multiplayer), else the service's. */
+const serverHome = (person: string | null) => {
+  const p = person ? getPerson(person) : undefined;
+  return p && isMultiplayer() ? personHome(p) : os.homedir();
+};
+
+/** The folder on the Mac for a task folder on the server: the same path below the home folder (else the Mac's home). */
+export function macCwd(person: string | null, serverCwd: string): string {
+  const home = macStatus(person).info?.home;
+  if (!home) throw new Error('The Mac is not connected.');
+  const rel = path.relative(serverHome(person), serverCwd);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return home;
+  return path.posix.join(home, rel.split(path.sep).join('/'));
+}
+
+/** origin of the server folder, read as its owner (their home is not the service's to read). */
+function serverOrigin(person: string | null, cwd: string): Promise<string> {
+  const p = person ? getPerson(person) : undefined;
+  return new Promise((resolve) => {
+    if (p && isMultiplayer()) {
+      let out = '';
+      try {
+        const child = runAs(p, 'git', ['remote', 'get-url', 'origin'], { cwd });
+        child.stdout?.setEncoding('utf8').on('data', (d: string) => (out += d));
+        child.stderr?.resume();
+        child.once('error', () => resolve(''));
+        child.once('close', (code) => resolve(code === 0 ? out.trim() : ''));
+      } catch {
+        resolve('');
+      }
+      return;
+    }
+    execFile('git', ['-C', cwd, 'remote', 'get-url', 'origin'], { timeout: 5000 }, (e, o) => resolve(e ? '' : String(o).trim()));
+  });
+}
+
+/**
+ * Makes sure the task's folder is on the Mac. Missing: a git folder is cloned from its origin there with the Mac's
+ * own git login, anything else starts as an empty folder. Returns the folder on the Mac.
+ */
+export async function prepareMacFolder(person: string | null, taskId: string, serverCwd: string, log: (text: string) => void): Promise<string> {
+  const dir = macCwd(person, serverCwd);
+  const has = await execOnMac(person, { script: `test -d ${sq(dir)} && echo yes || echo no`, cwd: '~', taskId, label: `check ${dir}` });
+  if (has.code === null) throw new Error(`Could not reach the Mac: ${has.err.trim() || 'no answer'}`);
+  if (has.out.toString().trim() === 'yes') return dir;
+  const origin = httpsOrigin(await serverOrigin(person, serverCwd));
+  if (!origin) {
+    const r = await execOnMac(person, { script: `mkdir -p ${sq(dir)}`, cwd: '~', taskId, label: `mkdir ${dir}` });
+    if (r.code !== 0) throw new Error(`Could not create ${dir} on the Mac: ${r.err.trim()}`);
+    log(`Created the empty folder ${dir} on the Mac (it was not there).`);
+    return dir;
+  }
+  log(`Cloning ${origin} into ${dir} on the Mac…`);
+  const r = await execOnMac(person, { script: `mkdir -p ${sq(path.posix.dirname(dir))} && GIT_TERMINAL_PROMPT=0 git clone -q -- ${sq(origin)} ${sq(dir)}`, cwd: '~', taskId, label: `git clone ${origin}`, timeoutMs: 300_000 });
+  if (r.code !== 0) throw new Error(`Could not clone ${origin} on the Mac: ${r.err.trim().slice(0, 300)}`);
+  return dir;
+}
+
+/** Of the SDK's environment for the session, only what Claude Code needs (never the server's PATH, HOME or keys). */
+const FORWARD = /^(ANTHROPIC_MODEL|CLAUDE_CODE_(?!OAUTH_TOKEN$)[A-Z_]+|CLAUDE_AGENT_SDK_VERSION|CLAUDE_AUTOCOMPACT_PCT_OVERRIDE|MAX_THINKING_TOKENS|TASKDESK_SESSION|TASKDESK_TASK)$/;
+
+/** spawnClaudeCodeProcess for the SDK: the session runs on the Mac, its stdin/stdout come over the channel. */
+export function macSpawner(person: string | null, taskId: string, cwd: string, token: string | null, apiKey: string | null = null) {
+  return (o: SpawnOptions): SpawnedProcess => {
+    const env: Record<string, string> = {};
+    for (const [k, v] of Object.entries(o.env)) if (v != null && FORWARD.test(k)) env[k] = String(v);
+    if (token) env.CLAUDE_CODE_OAUTH_TOKEN = token;
+    // Another provider's key (OpenRouter, …; providers.ts portableSession): like the Claude token, only for this session.
+    if (apiKey) env.ANTHROPIC_API_KEY = apiKey;
+    const p = spawnOnMac(person, { argv: ['claude', ...o.args], cwd, env, taskId, label: 'Claude Code session' });
+    // The SDK reads stdout only: stderr must be read too (else it piles up here).
+    p.stderr.on('data', (d: Buffer) => {
+      const t = d.toString();
+      if (/error/i.test(t)) console.error(`[${taskId}@my-mac] ${t.trim().slice(0, 500)}`);
+    });
+    if (o.signal) {
+      if (o.signal.aborted) p.kill('SIGTERM');
+      else o.signal.addEventListener('abort', () => p.kill('SIGTERM'), { once: true });
+    }
+    return p as unknown as SpawnedProcess;
+  };
+}
+
+/** Files the agent named for a card, copied from the Mac so the app can show them. A file that fails keeps its path. */
+export async function fetchMacFiles(person: string | null, files: string[], taskId: string): Promise<string[]> {
+  const dir = path.join(DATA_DIR, 'uploads', 'places', taskId);
+  fs.mkdirSync(dir, { recursive: true });
+  return Promise.all(
+    files.map(async (f) => {
+      if (!f.startsWith('/')) return f;
+      const r = await execOnMac(person, { script: `cat -- ${sq(f)}`, cwd: '~', taskId, label: `copy ${f} for a card`, timeoutMs: 120_000, maxBytes: 300 << 20 });
+      if (r.code !== 0) return f;
+      const to = path.join(dir, `${Date.now().toString(36)}-${path.basename(f)}`);
+      fs.writeFileSync(to, r.out);
+      return to;
+    }),
+  );
+}
+
+setMacPlaces({ id: MAC_PLACE, place: macPlace, status: macPlaceStatus, fetch: fetchMacFiles });

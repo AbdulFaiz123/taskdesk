@@ -1,0 +1,384 @@
+// This machine: the setup check, folders, disk/memory/CPU and "Let an agent fix it", keep awake, the build, terminals, dictation.
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import os from 'node:os';
+import path from 'node:path';
+import type { Router } from './router.ts';
+import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, DIST, ROOT, expandHome, json, readBody, route } from './router.ts';
+import { modelFor } from './accounts.ts';
+import { claudeBin } from '../runner.ts';
+import { getProvider, listProviders } from '../providers.ts';
+import { binInstalled, modelsReady } from '../modelready.ts';
+import { activeAccount, chromeProfiles, cliLogin, connections, hasKit } from '../accounts.ts';
+import { createTask, getEvents, getTask, listTasks } from '../store.ts';
+import { readRoutes, routeOutcomes } from '../routelog.ts';
+import { cleanup, dictationStatus, transcribe } from '../dictate.ts';
+import { saveVoice } from '../voice.ts';
+import { openTerminal } from '../terminal.ts';
+import { getSettings, userName } from '../settings.ts';
+import { systemFixPrompt } from '../prompts.ts';
+import { awakeStatus, sudoersReady } from '../awake.ts';
+import { systemStatus, type SystemStatus } from '../system.ts';
+import { MODE, caps, hubName, isServer } from '../mode.ts';
+import { linkedServer, privateMode } from '../private.ts';
+import { uiCaps } from '../caps.ts';
+import { botsOn } from '../bots.ts';
+import { mobileListening } from '../mobile.ts';
+import { pushConfigured } from '../push.ts';
+import { providers as vaultProviders } from '../vault.ts';
+import { hasVaults } from '../sitelogins.ts';
+import { incognitoAvailable } from '../incognito.ts';
+import { whatsappAvailable } from '../whatsapp.ts';
+import type { Ctx } from '../ctx.ts';
+import { ctxPerson, insideHome, isAdmin, personHome, trackTerminal } from '../authz.ts';
+import { isMultiplayer, listPeople, publicPeople, type Person } from '../people.ts';
+import { runAs } from '../runas.ts';
+import { origin, sendAs } from './tasks.ts';
+import { retroEpisodes } from '../retro.ts';
+
+/** The home folder for a request: the person's in multiplayer, this user's otherwise. */
+const homeOf = (ctx: Ctx) => {
+  const p = ctxPerson(ctx);
+  return p ? personHome(p) : os.homedir();
+};
+
+/** Folders for the new-task picker: folders of recent tasks first, then git repos under ~/Github and ~/Source, most recently used first. */
+export function folders(ctx: Ctx): { path: string; recent: boolean }[] {
+  // Multiplayer: the person's own tasks and their home folder.
+  const mine = ctx.person === null ? listTasks() : listTasks().filter((t) => t.owner === ctx.person);
+  const recent = [...new Set([...mine].sort((a, b) => b.updatedAt - a.updatedAt).map((t) => t.cwd))];
+  const found: { path: string; used: number }[] = [];
+  const home = homeOf(ctx);
+  const lastUsed = (dir: string) => {
+    for (const f of ['.git/index', '.git/HEAD', '.git']) {
+      try {
+        return fs.statSync(path.join(dir, f)).mtimeMs;
+      } catch {
+        // try the next one
+      }
+    }
+    return 0;
+  };
+  const scan = (dir: string, depth: number) => {
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (!e.isDirectory() || e.name.startsWith('.') || e.name === 'node_modules') continue;
+      const full = path.join(dir, e.name);
+      if (fs.existsSync(path.join(full, '.git'))) found.push({ path: full, used: lastUsed(full) });
+      else if (depth > 0) scan(full, depth - 1);
+    }
+  };
+  scan(path.join(home, 'Github'), 2);
+  scan(path.join(home, 'GitHub'), 2);
+  for (const dir of ['Source', 'Projects', 'Developer', 'Code', 'code', 'dev', 'repos', 'src', 'Documents/GitHub']) scan(path.join(home, dir), 1);
+  found.sort((a, b) => b.used - a.used);
+  const seen = new Set(recent);
+  // On macOS ~/Github and ~/GitHub are the same folder: keep each repo once.
+  const real = new Set<string>();
+  for (let i = found.length - 1; i >= 0; i--) {
+    let r = found[i].path;
+    try {
+      r = fs.realpathSync.native(r).toLowerCase();
+    } catch {
+      // keep the path as it is
+    }
+    if (real.has(r)) found.splice(i, 1);
+    else real.add(r);
+  }
+  return [...recent.map((p) => ({ path: p, recent: true })), ...found.filter((f) => !seen.has(f.path)).map((f) => ({ path: f.path, recent: false }))];
+}
+
+const GB = 1024 ** 3;
+// TASKDESK_DEMO_WARN=1: the demo Mac is near its limits (disk and memory), to show the warning.
+const DEMO_SYSTEM: SystemStatus = process.env.TASKDESK_DEMO_WARN === '1'
+  ? { free: 19 * GB, total: 460 * GB, low: true, saveError: null, cpu: 34, cpuAvg: 41, cpuHigh: false, memUsed: 22.6 * GB, memTotal: 24 * GB, memLow: true }
+  : { free: 210 * GB, total: 460 * GB, low: false, saveError: null, cpu: 18, cpuAvg: 21, cpuHigh: false, memUsed: 11.4 * GB, memTotal: 24 * GB, memLow: false };
+/** The task "Let an agent fix it" started last (one at a time). */
+let fixTaskId: string | null = null;
+const gbText = (b: number) => `${(b / GB).toFixed(1)} GB`;
+/** What is near its limit, in words for the fix prompt. */
+function systemProblems(s: SystemStatus): string[] {
+  const out: string[] = [];
+  if (s.saveError) out.push(`the disk is full and Taskdesk cannot save (${s.saveError})`);
+  else if (s.low) out.push(`the disk is almost full (${gbText(s.free)} free of ${gbText(s.total)})`);
+  if (s.memLow) out.push(`memory is almost full (${gbText(s.memUsed)} of ${gbText(s.memTotal)} used)`);
+  if (s.cpuHigh) out.push(`the CPU is at ${s.cpuAvg}% on average over the last minute`);
+  return out;
+}
+const problemNames = (s: SystemStatus) =>
+  [s.low || s.saveError ? 'disk' : '', s.memLow ? 'memory' : '', s.cpuHigh ? 'CPU' : ''].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
+
+/** What is set up here, for the UI to show only what works (caps.ts). */
+export function capsFor(ctx: Ctx) {
+  const p = ctxPerson(ctx);
+  const mp = isMultiplayer();
+  return uiCaps({
+    mode: MODE,
+    multiplayer: mp,
+    person: p ? { admin: !!p.admin } : null,
+    linkedServer: isServer() ? null : linkedServer(),
+    mobileListening: mobileListening(),
+    pushConfigured: pushConfigured(),
+    dictationInstalled: dictationStatus().installed,
+    loginVaults: isServer() && hasVaults(mp ? (p?.id ?? '') : ''),
+    vaultProviders: isServer() ? vaultProviders().length : 0,
+    sudoersReady,
+    incognito: incognitoAvailable(),
+    bots: botsOn(mp ? (p?.id ?? null) : null),
+  });
+}
+
+/** What the welcome tour checks on this Mac: Claude Code, its login, Chrome with Claude in Chrome, folders, connectors,
+ * and `models`: whether at least one provider can run (Claude, Codex, OpenRouter, local models, …; modelready.ts). */
+async function setupCheck(ctx: Ctx) {
+  return { ...setupBase(ctx), models: DEMO ? { ready: true, which: ['Claude'] } : await modelsReady(ctx.person, claudeBin()) };
+}
+
+export function setupBase(ctx: Ctx) {
+  if (DEMO)
+    return {
+      name: userName(), claude: true, login: DEMO_LOGIN, chrome: caps.chromeLocal, extension: caps.chromeLocal,
+      profiles: caps.chromeLocal ? [{ name: 'Work', email: 'alex@example.com', extension: true }] : [],
+      folders: 12, connections: DEMO_CONNECTIONS, kit: false, walkthrough: true, root: ROOT, mode: MODE, hub: hubName(), private: privateMode(), incognito: false, whatsapp: false, caps: capsFor(ctx),
+    };
+  const claude = binInstalled(claudeBin());
+  const profiles = chromeProfiles();
+  return {
+    name: ctxPerson(ctx)?.name ?? userName(),
+    claude,
+    login: cliLogin() ?? activeAccount(),
+    chrome: caps.chromeLocal && (fs.existsSync('/Applications/Google Chrome.app') || fs.existsSync(path.join(os.homedir(), 'Applications/Google Chrome.app'))),
+    extension: profiles.some((p) => p.extension),
+    profiles: profiles.map((p) => ({ name: p.name, email: p.email, extension: p.extension })),
+    folders: folders(ctx).length,
+    connections: connections(),
+    kit: hasKit(),
+    walkthrough: walkthroughReady(),
+    root: ROOT,
+    /** 'mac' or 'server' (TASKDESK_MODE): the app hides what only works on a Mac. */
+    mode: MODE,
+    /** The machine's name: "This Mac", or the server's hostname. */
+    hub: hubName(),
+    /** The Mac's own Taskdesk while a server is set up: private sessions, cut off from the server (private.ts). */
+    private: privateMode(),
+    /** This server can run incognito tasks (incognito.ts): New task shows the switch. */
+    incognito: incognitoAvailable(),
+    /** This server runs the WhatsApp chat (whatsapp.ts; TASKDESK_WHATSAPP=off turns it off): the app shows WhatsApp. */
+    whatsapp: whatsappAvailable(),
+    /** What is set up here (caps.ts): the UI hides what would not work. */
+    caps: capsFor(ctx),
+  };
+}
+
+/** The ui-walkthrough skill (UI videos for the agents' reports) with its browser and ffmpeg. */
+function walkthroughReady(): boolean {
+  const dir = path.join(os.homedir(), '.claude/skills/ui-walkthrough');
+  if (!fs.existsSync(path.join(dir, 'SKILL.md')) || !fs.existsSync(path.join(dir, 'node_modules/playwright'))) return false;
+  try {
+    execFileSync('/bin/sh', ['-c', 'command -v ffmpeg'], { stdio: 'ignore', env: { ...process.env, PATH: `/opt/homebrew/bin:/usr/local/bin:${process.env.PATH ?? ''}` } });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Branch and uncommitted changes of the task folder, for the header and the side panel. */
+export function gitInfo(cwd: string): { branch: string | null; changed: number; ahead: number } {
+  const git = (...args: string[]) => {
+    try {
+      return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    } catch {
+      return null;
+    }
+  };
+  const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
+  const status = git('status', '--porcelain');
+  const ahead = git('rev-list', '--count', '@{u}..HEAD');
+  return { branch, changed: status ? status.split('\n').filter(Boolean).length : 0, ahead: Number(ahead ?? 0) || 0 };
+}
+
+/** `git status --porcelain=v2 --branch` in the gitInfo shape (branch "HEAD" when detached, as rev-parse says). */
+export function parseGitStatus(out: string | null): { branch: string | null; changed: number; ahead: number } {
+  if (out === null) return { branch: null, changed: 0, ahead: 0 };
+  let branch: string | null = null;
+  let ahead = 0;
+  let changed = 0;
+  for (const line of out.split('\n')) {
+    if (line.startsWith('# branch.head ')) {
+      const b = line.slice(14).trim();
+      branch = b === '(detached)' ? 'HEAD' : b;
+    } else if (line.startsWith('# branch.ab ')) ahead = Number(/\+(\d+)/.exec(line)?.[1] ?? 0) || 0;
+    else if (line && !line.startsWith('#')) changed++;
+  }
+  return { branch, changed, ahead };
+}
+
+/**
+ * gitInfo for a person's folder (multiplayer): git runs as them through the run-as wrapper, since the service may
+ * not read another user's repository as its own (and never marks it safe for itself). One call, 5 s at most.
+ * Without a person: gitInfo as before.
+ */
+export async function gitInfoAs(person: Person | undefined, cwd: string): Promise<{ branch: string | null; changed: number; ahead: number }> {
+  if (!person || !isMultiplayer()) return gitInfo(cwd);
+  const out = await new Promise<string | null>((resolve) => {
+    let child: ReturnType<typeof runAs>;
+    try {
+      child = runAs(person, 'git', ['status', '--porcelain=v2', '--branch'], { cwd });
+    } catch {
+      return resolve(null);
+    }
+    let text = '';
+    child.stdout?.setEncoding('utf8').on('data', (d: string) => (text += d));
+    child.stderr?.resume();
+    const timer = setTimeout(() => child.kill(), 5000);
+    child.once('error', () => {
+      clearTimeout(timer);
+      resolve(null);
+    });
+    // close, not exit: all of stdout has arrived by then.
+    child.once('close', (code) => {
+      clearTimeout(timer);
+      resolve(code === 0 ? text : null);
+    });
+  });
+  return parseGitStatus(out);
+}
+
+export function register(router: Router) {
+  router.add(async (ctx, req, res, url) => {
+    const { parts, method } = route(req, url);
+    if (parts[1] === 'dictate' && parts[2] === 'cleanup' && method === 'POST') {
+      const text = String((await readBody(req)).text ?? '').slice(0, 20000);
+      try {
+        return json(res, 200, { text: await cleanup(text) });
+      } catch (e) {
+        return json(res, 503, { error: (e as Error).message, text });
+      }
+    }
+    // A voice message (voice.ts): saved and transcribed in the background; the reply or new task carries its id.
+    if (parts[1] === 'voice' && !parts[2] && method === 'POST') {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const chunk of req) {
+        size += (chunk as Buffer).length;
+        if (size > 30 * 1024 * 1024) return json(res, 413, { error: 'The recording is too long.' });
+        chunks.push(chunk as Buffer);
+      }
+      if (!dictationStatus().installed) return json(res, 503, { error: 'Speech to text is not set up on this Taskdesk.' });
+      try {
+        return json(res, 200, saveVoice(Buffer.concat(chunks), ctx.person, url.searchParams.get('lang') ?? 'auto'));
+      } catch (e) {
+        return json(res, 400, { error: (e as Error).message });
+      }
+    }
+    if (parts[1] === 'dictate' && !parts[2]) {
+      if (method === 'GET') return json(res, 200, dictationStatus());
+      if (method === 'POST') {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        for await (const chunk of req) {
+          size += (chunk as Buffer).length;
+          if (size > 30 * 1024 * 1024) return json(res, 413, { error: 'Too long' });
+          chunks.push(chunk as Buffer);
+        }
+        const lang = url.searchParams.get('lang') ?? 'auto';
+        try {
+          return json(res, 200, { text: await transcribe(Buffer.concat(chunks), /^(auto|de|en)$/.test(lang) ? lang : 'auto') });
+        } catch (e) {
+          return json(res, 503, { error: (e as Error).message });
+        }
+      }
+    }
+    if (parts[1] === 'me' && method === 'GET') {
+      const p = ctxPerson(ctx);
+      if (!p) return json(res, 200, { person: null, multiplayer: false, workingChip: getSettings().workingChip, caps: capsFor(ctx) });
+      return json(res, 200, { person: p.id, name: p.name, admin: p.admin, multiplayer: true, people: publicPeople(), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, caps: capsFor(ctx) });
+    }
+    // Multiplayer: who is on this Taskdesk (names and colors for owners and authors); single-user: nobody.
+    if (parts[1] === 'people' && parts.length === 2 && method === 'GET') {
+      return json(res, 200, isMultiplayer() ? listPeople().map((p) => ({ id: p.id, name: p.name, ...(p.color ? { color: p.color } : {}) })) : []);
+    }
+    if (parts[1] === 'folders') return json(res, 200, folders(ctx));
+    if (parts[1] === 'folder-info') {
+      const dir = expandHome(url.searchParams.get('cwd') ?? '', homeOf(ctx));
+      const me = ctxPerson(ctx);
+      if (!dir || !fs.existsSync(dir) || (me && !insideHome(me, dir))) return json(res, 200, { exists: false, branch: null, changed: 0, ahead: 0 });
+      return json(res, 200, { exists: true, ...(await gitInfoAs(me, dir)) });
+    }
+    if (parts[1] === 'awake' && method === 'GET') return json(res, 200, awakeStatus());
+    if (parts[1] === 'system' && method === 'GET' && parts.length === 2) return json(res, 200, DEMO ? DEMO_SYSTEM : await systemStatus());
+    if (parts[1] === 'system' && parts[2] === 'fix' && method === 'POST') {
+      // "Let an agent fix it": one task on this Mac, in the home folder. A second click while it works opens it again.
+      // Multiplayer: the server's admin only, as their task in their home folder.
+      if (!isAdmin(ctx)) return json(res, 403, { error: 'Only an admin can do this.' });
+      const open = fixTaskId ? getTask(fixTaskId) : undefined;
+      if (open && open.status === 'working') return json(res, 200, open);
+      const s = DEMO ? DEMO_SYSTEM : await systemStatus();
+      const problems = systemProblems(s);
+      if (!problems.length) return json(res, 400, { error: 'Disk, memory and CPU are fine right now.' });
+      const use = getSettings().use;
+      const provider = use && listProviders().some((p) => p.id === use.provider) ? use.provider : 'claude';
+      const model = await modelFor(getProvider(provider), provider === use?.provider ? use.model : undefined);
+      if (model === null) return json(res, 400, { error: `Pick a model for ${getProvider(provider).name} first.` });
+      const task = createTask({
+        prompt: systemFixPrompt(ctxPerson(ctx)?.name ?? userName(), problems), cwd: homeOf(ctx), provider, model, place: 'mac',
+        title: `Free up ${problemNames(s)} on ${isServer() ? 'this server' : 'this Mac'}`, ...origin(ctx),
+      });
+      fixTaskId = task.id;
+      void sendAs(ctx, task.id, task.prompt, 'continue');
+      return json(res, 200, task);
+    }
+    if (parts[1] === 'retro' && parts[2] === 'episodes' && method === 'GET') {
+      // The nightly retro's input: the interruptions of the caller's own tasks (server/retro.ts, kit/retro).
+      const since = Date.parse(url.searchParams.get('since') ?? '') || Date.now() - 864e5;
+      const until = Date.parse(url.searchParams.get('until') ?? '') || Date.now();
+      return json(res, 200, retroEpisodes(ctx.person, since, until));
+    }
+    if (parts[1] === 'retro' && parts[2] === 'routes' && method === 'GET') {
+      // The nightly retro's router calibration: Automatic's picks and moves up of the caller's own tasks (routelog.ts).
+      const since = Date.parse(url.searchParams.get('since') ?? '') || Date.now() - 864e5;
+      const until = Date.parse(url.searchParams.get('until') ?? '') || Date.now();
+      const rows = readRoutes(since, until, ctx.person);
+      const outcomes = routeOutcomes(rows, (id) => (getTask(id) ? getEvents(id).filter((e) => e.kind === 'user').length : undefined));
+      const count = (v: string) => outcomes.filter((o) => o.verdict === v).length;
+      return json(res, 200, { summary: { tasks: outcomes.length, sonnet: outcomes.filter((o) => o.start === 'sonnet').length, opus: outcomes.filter((o) => o.start === 'opus').length, underPicks: count('under-pick'), check: count('check') }, outcomes, rows });
+    }
+    if (parts[1] === 'setup' && method === 'GET') return json(res, 200, await setupCheck(ctx));
+    if (parts[1] === 'build') {
+      // The UI loads a new version when this changes. It is the content of index.html (its asset names carry content
+      // hashes), not its time: a deploy that rebuilds the same UI is no new version.
+      return json(res, 200, { build: uiBuild() });
+    }
+    if (parts[1] === 'terminal' && method === 'POST') {
+      const body = await readBody(req);
+      // Multiplayer: the terminal runs as the person (terminal.ts, through the run-as wrapper), in their home.
+      const me = ctxPerson(ctx);
+      if (ctx.person !== null && !me) return json(res, 403, { error: 'You are not a person of this server.' });
+      const cwd = expandHome(String(body.cwd || homeOf(ctx)), homeOf(ctx));
+      if (me && !insideHome(me, cwd)) return json(res, 400, { error: 'Pick a folder in your home folder.' });
+      // claude: Claude Code itself (for /mcp sign-ins of connectors), else a shell.
+      const id = openTerminal({ cwd, ...(body.claude === true ? { command: 'claude' } : {}) });
+      trackTerminal(id, ctx.person);
+      return json(res, 200, { terminalId: id });
+    }
+    return false;
+  });
+}
+
+let buildCache: { mtimeMs: number; build: string } | null = null;
+function uiBuild(): string {
+  try {
+    const file = path.join(DIST, 'index.html');
+    const { mtimeMs } = fs.statSync(file);
+    if (buildCache?.mtimeMs !== mtimeMs) buildCache = { mtimeMs, build: createHash('sha256').update(fs.readFileSync(file)).digest('hex').slice(0, 16) };
+    return buildCache.build;
+  } catch {
+    return '0'; // not built
+  }
+}

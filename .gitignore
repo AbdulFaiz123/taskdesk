@@ -1,0 +1,8 @@
+node_modules
+dist
+scratch
+*.iconset
+ios/build
+ios/Taskdesk.xcodeproj
+ios-shots/
+ios/OnePasswordSDK

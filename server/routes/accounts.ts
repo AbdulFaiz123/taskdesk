@@ -1,0 +1,235 @@
+// Claude accounts, other providers and their models, the default for new tasks.
+import { isAdmin } from '../authz.ts';
+import { openModel, openState, refreshOpenModels } from '../openmodels.ts';
+import { AUTO_MODEL, AUTO_PROVIDER, isAuto } from '../modelroute.ts';
+import os from 'node:os';
+import type { Router } from './router.ts';
+import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, json, readBody, route } from './router.ts';
+import { resumeLimited, resumeOnServerAccount } from '../runner.ts';
+import { type Provider, addProvider, allModels, getProvider, providerModels, keyCommand, listProviders, providerStatus, removeProvider, updateProvider } from '../providers.ts';
+import {
+  reloginNow,
+  Forbidden,
+  accountOf,
+  accountLoginCommand,
+  addAccountCancel,
+  addAccountCode,
+  addAccountStatus,
+  checkAccountAgain,
+  confirmEnvRemoved,
+  listAccountsFor,
+  removeAccountMp,
+  setAccountOrder,
+  setAccountSharing,
+  startAddAccount,
+  useAccountFirst,
+  listAccounts,
+  switchAccount,
+  activeAccount,
+  chromeAccount,
+  connections,
+  hasKit,
+} from '../accounts.ts';
+import type { Ctx } from '../ctx.ts';
+import type http from 'node:http';
+import { isMultiplayer } from '../people.ts';
+import { deleteProviderKey, writeProviderKey } from '../tokenstore.ts';
+import { openTerminal } from '../terminal.ts';
+import { asPerson, getSettings, saveSettings } from '../settings.ts';
+import { caps, isServer } from '../mode.ts';
+
+const mp = () => isServer() && isMultiplayer();
+
+/** Multiplayer account routes (people.json): owners, sharing, a person's order, adding an account with setup-token.
+ * Never a token in a response. */
+async function multiplayer(ctx: Ctx, req: http.IncomingMessage, res: http.ServerResponse, parts: string[], method: string, url: URL): Promise<boolean> {
+  try {
+    if (parts[1] === 'account' && method === 'GET') return json(res, 200, { code: accountOf(ctx), chrome: null, connections: connections(), kit: false });
+    if (parts[1] !== 'accounts') return false;
+    // ?refresh=1 checks every account now (pull to refresh); otherwise only those whose numbers are old.
+    if (parts.length === 2 && method === 'GET') return json(res, 200, await listAccountsFor(ctx, { refresh: url.searchParams.get('refresh') === '1' }));
+    if (method !== 'POST') return false;
+    const body = await readBody(req);
+    if (parts[2] === 'switch' && parts.length === 3) {
+      const r = useAccountFirst(ctx, String(body.email ?? body.account ?? ''));
+      const resumed = resumeLimited({ provider: 'claude', model: 'opus' });
+      return json(res, 200, { ...r, resumed });
+    }
+    if (parts[2] === 'order' && parts.length === 3) return json(res, 200, { ok: true, order: setAccountOrder(ctx, body.order) });
+    if (parts[2] === 'add' && parts.length === 3) return json(res, 200, await startAddAccount(ctx, body));
+    if (parts[2] === 'add' && parts[3] && parts.length === 4) return json(res, 200, addAccountStatus(ctx, parts[3]));
+    if (parts[2] === 'add' && parts[3] && parts[4] === 'code') return json(res, 200, addAccountCode(ctx, parts[3], String(body.code ?? '')));
+    if (parts[2] === 'add' && parts[3] && parts[4] === 'cancel') return json(res, 200, addAccountCancel(ctx, parts[3]) ?? { ok: true });
+    if (parts[2] && parts[3] === 'sharing') return json(res, 200, { ok: true, sharedWith: setAccountSharing(ctx, parts[2], body) });
+    if (parts[2] && parts[3] === 'env-removed') {
+      confirmEnvRemoved(ctx, parts[2]);
+      return json(res, 200, { ok: true });
+    }
+    if (parts[2] && parts[3] === 'check') {
+      // The account is tried again: tasks that wait for an account go on (the next turn shows whether it works).
+      checkAccountAgain(ctx, parts[2]);
+      return json(res, 200, { ok: true, resumed: resumeOnServerAccount() });
+    }
+    if (parts[2] && parts[3] === 'relogin') {
+      // Sign the account in again by itself (relogin.ts), now: the same run Taskdesk starts when Claude rejects a login.
+      return json(res, 200, { ok: true, taskId: reloginNow(ctx, parts[2]) });
+    }
+    if (parts[2] && parts[3] === 'delete') {
+      removeAccountMp(ctx, parts[2]);
+      return json(res, 200, { ok: true });
+    }
+    return false;
+  } catch (e) {
+    return json(res, e instanceof Forbidden ? 403 : 400, { error: (e as Error).message });
+  }
+}
+
+/** The model to use on a provider: the one given, else its first model. Null when a provider has no model to run (pick one first). */
+/** The default for new tasks as the apps see it: Automatic when none is saved. */
+export const shownUse = (use: { provider: string; model: string } | null) => use ?? { provider: AUTO_PROVIDER, model: AUTO_MODEL };
+
+export async function modelFor(p: Provider, given: unknown): Promise<string | null> {
+  if (typeof given === 'string' && given.trim()) return given.trim();
+  if (p.kind === 'claude') return 'opus';
+  // OpenRouter: the best open coding model of the router's current list (openmodels.ts), not a fixed old id.
+  if (p.kind === 'openrouter') return openModel('best');
+  if (p.kind === 'codex') return p.models[0] ?? '';
+  return p.models.find(Boolean) ?? (await providerModels(p))[0]?.id ?? null;
+}
+
+export function register(router: Router) {
+  router.add(async (ctx, req, res, url) => {
+    const { parts, method } = route(req, url);
+    if (mp() && !DEMO && (parts[1] === 'account' || parts[1] === 'accounts') && (await multiplayer(ctx, req, res, parts, method, url))) return true;
+    if (parts[1] === 'account' && method === 'GET' && DEMO)
+      return json(res, 200, { code: DEMO_LOGIN, chrome: caps.chromeLocal ? { email: 'alex@example.com', profile: 'Work', extension: true } : null, connections: DEMO_CONNECTIONS, kit: false });
+    if (parts[1] === 'account' && method === 'GET')
+      return json(res, 200, { code: activeAccount(), chrome: await chromeAccount(), connections: connections(), kit: hasKit() });
+    if (parts[1] === 'accounts' && parts.length === 2 && method === 'GET' && DEMO) {
+      const w = (pct: number, h: number) => ({ pct, resetsAt: Date.now() + h * 3600_000 });
+      await new Promise((r) => setTimeout(r, 1500)); // like a real usage check, so the loading state shows
+      return json(res, 200, [
+        { n: 1, email: 'alex@example.com', org: 'Example Inc.', plan: 'Max', active: true, expired: false, usage: { fiveHour: w(97, 2), sevenDay: w(71, 60), at: Date.now() }, source: 'live' },
+        { n: 2, email: 'alex.private@example.com', org: 'Personal', plan: 'Pro', active: false, expired: false, usage: { fiveHour: w(12, 4), sevenDay: w(40, 90), at: Date.now() - 6 * 60_000 }, source: 'cached' },
+        { n: 3, email: 'alex.studio@example.com', org: 'Studio', plan: 'Ultra', active: false, expired: false, usage: { fiveHour: null, sevenDay: w(25, 100), at: Date.now(), noFiveHour: true }, source: 'live' },
+        { n: 4, email: 'alex.side@example.com', org: 'Side project', plan: 'Max', active: false, expired: false, usage: { fiveHour: null, sevenDay: w(100, 30), at: Date.now() }, source: 'live', state: 'limited', limitedUntil: Date.now() + 30 * 3600_000 },
+        { n: 5, email: 'alex.client@example.com', org: 'Client', plan: 'Team', active: false, expired: false, usage: null, source: 'none', state: 'problem', problem: 'Your organization has disabled Claude subscription access for Claude Code', checkedAt: Date.now() - 20 * 60_000 },
+      ]);
+    }
+    if (parts[1] === 'accounts' && parts.length === 2 && method === 'GET') return json(res, 200, await listAccounts());
+    if (parts[1] === 'accounts' && parts[2] === 'login' && method === 'POST') {
+      if (DEMO) return json(res, 400, { error: 'Account sign-in is not available in demo mode.' });
+      const body = await readBody(req);
+      try {
+        return json(res, 200, { terminalId: openTerminal({ cwd: os.homedir(), command: accountLoginCommand(String(body.email ?? '')) }) });
+      } catch (e) {
+        return json(res, 400, { error: (e as Error).message });
+      }
+    }
+    if (parts[1] === 'accounts' && parts[2] === 'switch' && method === 'POST') {
+      const body = await readBody(req);
+      const r = await switchAccount(String(body.email ?? ''), body.chrome !== false);
+      if (!r.ok) return json(res, 400, { error: r.message });
+      // A Claude account switch only changes the Claude account: the default provider stays (an agent that switches the
+      // account near a limit must not move new tasks off OpenRouter & co.). Only tasks on Claude go on.
+      const resumed = resumeLimited({ provider: 'claude', model: 'opus' });
+      const use = getSettings().use;
+      const message = use && use.provider !== 'claude' ? `${r.message} New tasks still run on ${getProvider(use.provider).name}; pick Claude in ⇧A to change that.` : r.message;
+      return json(res, 200, { ok: true, message, resumed });
+    }
+    if (parts[1] === 'models') return json(res, 200, await allModels());
+    if (parts[1] === 'providers' && parts.length === 2) {
+      if (method === 'GET') return json(res, 200, { providers: await Promise.all(listProviders().map((p) => providerStatus(p, ctx.person))), use: shownUse(getSettings().use) });
+      if (method === 'POST') {
+        const body = await readBody(req);
+        try {
+          const p = addProvider({
+            kind: String(body.kind ?? ''),
+            name: typeof body.name === 'string' ? body.name : undefined,
+            baseUrl: typeof body.baseUrl === 'string' ? body.baseUrl : undefined,
+            key: typeof body.key === 'string' ? body.key : undefined,
+            models: Array.isArray(body.models) ? body.models.map(String) : undefined,
+          });
+          return json(res, 200, await providerStatus(p, ctx.person));
+        } catch (e) {
+          return json(res, 400, { error: (e as Error).message });
+        }
+      }
+    }
+    // The open-model list now (openmodels.ts; it also runs weekly by itself). It changes the shared favourites: admins only.
+    if (parts[1] === 'providers' && parts[3] === 'refresh' && method === 'POST' && getProvider(parts[2]).kind === 'openrouter' && getProvider(parts[2]).id === parts[2]) {
+      if (!isAdmin(ctx)) return json(res, 403, { error: 'Only an admin can do this.' });
+      return json(res, 200, await refreshOpenModels());
+    }
+    if (parts[1] === 'providers' && parts[3] === 'open-models' && method === 'GET') return json(res, 200, openState());
+    if (parts[1] === 'providers' && parts[2] && method === 'POST') {
+      const p = listProviders().find((x) => x.id === parts[2]);
+      if (!p || p.id === 'claude') return json(res, 404, { error: 'No such provider' });
+      // Multiplayer: each person's own key, typed in the app and kept in the token store; never sent back.
+      if (parts[3] === 'key' && mp()) {
+        if (!p.key) return json(res, 400, { error: 'This provider has no key name.' });
+        if (ctx.actor.kind !== 'person' || !ctx.person) return json(res, 403, { error: 'Only a signed-in person can set a key.' });
+        const body = await readBody(req);
+        const value = typeof body.value === 'string' ? body.value : '';
+        try {
+          if (value.trim()) writeProviderKey(ctx.person, p.key, value);
+          else deleteProviderKey(ctx.person, p.key);
+        } catch (e) {
+          return json(res, 400, { error: (e as Error).message });
+        }
+        return json(res, 200, await providerStatus(p, ctx.person));
+      }
+      const st = await providerStatus(p, ctx.person);
+      try {
+        if (parts[3] === 'delete') {
+          removeProvider(p.id);
+          if (getSettings().use?.provider === p.id) saveSettings({ use: null });
+          return json(res, 200, { ok: true });
+        }
+        // Keys and sign-in: a terminal where the person types the key (hidden) or signs in. Never through this API.
+        // Multiplayer: not in a terminal (keys go to the token store above; a sign-in would be the service's).
+        if ((parts[3] === 'key' || parts[3] === 'login') && isMultiplayer()) return json(res, 501, { error: 'Not available on a shared server.' });
+        if (parts[3] === 'key') {
+          if (!p.key) return json(res, 400, { error: 'This provider has no key name.' });
+          return json(res, 200, { terminalId: openTerminal({ cwd: os.homedir(), command: keyCommand(p.key) }) });
+        }
+        if (parts[3] === 'login') {
+          if (!st.loginCommand) return json(res, 400, { error: 'This provider has no sign-in.' });
+          return json(res, 200, { terminalId: openTerminal({ cwd: os.homedir(), command: st.loginCommand }) });
+        }
+        const body = await readBody(req);
+        const next = updateProvider(p.id, {
+          ...(typeof body.name === 'string' ? { name: body.name } : {}),
+          ...(typeof body.baseUrl === 'string' ? { baseUrl: body.baseUrl } : {}),
+          ...(typeof body.key === 'string' ? { key: body.key } : {}),
+          ...(Array.isArray(body.models) ? { models: body.models.map(String) } : {}),
+        });
+        return json(res, 200, await providerStatus(next, ctx.person));
+      } catch (e) {
+        return json(res, 400, { error: (e as Error).message });
+      }
+    }
+    if (parts[1] === 'use' && method === 'POST') {
+      // The default for new tasks; tasks stopped by a usage limit move to it.
+      const body = await readBody(req);
+      if (isMultiplayer() && !ctx.person) return json(res, 403, { error: 'Only a signed-in person can change this.' });
+      // Automatic (modelroute.ts): the saved default is empty again; limited tasks go on on Claude.
+      if (isAuto(body)) {
+        saveSettings({ use: null }, ctx.person);
+        return json(res, 200, { ok: true, use: shownUse(null), resumed: asPerson(ctx.person, () => resumeLimited({ provider: 'claude', model: 'opus' }, body.move !== false)) });
+      }
+      const want = String(body.provider ?? 'claude');
+      if (!listProviders().some((x) => x.id === want)) return json(res, 400, { error: `No provider "${want}".` });
+      const p = getProvider(want);
+      const model = await modelFor(p, body.model);
+      if (model === null) return json(res, 400, { error: `Pick a model for ${p.name} first.` });
+      // Multiplayer: the caller's own default (their settings), never the server's.
+      if (isMultiplayer() && !ctx.person) return json(res, 403, { error: 'Only a signed-in person can change this.' });
+      // A Claude model picked here is kept as such (an empty default means Automatic).
+      saveSettings({ use: { provider: p.id, model } }, ctx.person);
+      // The person picked it in ⇧A: limited tasks of other providers move to it too. Agents (use_provider) send move: false.
+      return json(res, 200, { ok: true, use: shownUse(getSettings(ctx.person).use), resumed: asPerson(ctx.person, () => resumeLimited({ provider: p.id, model }, body.move !== false)) });
+    }
+    return false;
+  });
+}

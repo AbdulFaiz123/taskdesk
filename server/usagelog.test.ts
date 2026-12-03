@@ -1,0 +1,124 @@
+// The usage ledger: one row per API response (the biggest output of a message id wins), the list-price cost, the
+// summary per person, kind and category, and the classifier's answer.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-usagelog-'));
+process.env.TASKDESK_DATA = dir;
+process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+
+const u = await import('./usagelog.ts');
+
+const msg = (id: string, o: number, extra: Record<string, unknown> = {}) => ({
+  type: 'assistant',
+  parent_tool_use_id: null,
+  message: { id, model: 'claude-opus-5-5', usage: { input_tokens: 10, output_tokens: o, cache_read_input_tokens: 1_000_000, cache_creation_input_tokens: 100_000, cache_creation: { ephemeral_1h_input_tokens: 0 } } },
+  ...extra,
+});
+
+test('one row per message id, the largest output wins; subagents get their own kind', () => {
+  u.observeUsage({ task: 'aaaaaaaa', person: 'bob', kind: 'task' }, msg('m1', 5));
+  u.observeUsage({ task: 'aaaaaaaa', person: 'bob', kind: 'task' }, msg('m1', 50));
+  u.observeUsage({ task: 'aaaaaaaa', person: 'bob', kind: 'task' }, msg('m1', 20));
+  u.observeUsage({ task: 'aaaaaaaa', person: 'bob', kind: 'workflow' }, msg('m2', 1, { parent_tool_use_id: 'tool1' }));
+  u.observeUsage({ task: 'aaaaaaaa', kind: 'task' }, { type: 'result' });
+  u.observeUsage({ task: 'aaaaaaaa', kind: 'task' }, { type: 'assistant', message: { id: 'x', model: '<synthetic>', usage: {} } });
+  const rows = u.loadRows(Date.now() - 60_000);
+  assert.equal(rows.length, 2);
+  assert.equal(rows.find((r) => r.k === 'task')?.o, 50);
+  assert.equal(rows.find((r) => r.k === 'subagent')?.p, 'bob');
+});
+
+test('list-price cost: Opus 5.5 cache read + write + output; other providers cost nothing', () => {
+  const r = { m: 'claude-opus-5-5', i: 0, o: 1e6, cr: 1e6, cw: 1e6, c1: 0 };
+  assert.equal(Math.round(u.costOf(r) * 100) / 100, 20 + 0.2 + 5);
+  assert.equal(u.costOf({ ...r, c1: 1e6 }), 20 + 0.2 + 8);
+  assert.equal(u.costOf({ ...r, m: 'moonshotai/kimi-k3.1-pro' }), 0);
+  assert.equal(u.family('claude-sonnet-5-5'), 'Sonnet');
+});
+
+test('summary: shares per person, kind and category, top items with a reason, big-context share', () => {
+  const t = Date.parse('2026-12-01T10:00:00Z');
+  const big = { m: 'claude-opus-5-5', i: 0, o: 1000, cr: 500_000, cw: 0 };
+  const rows: import('./usagelog.ts').UsageRow[] = [
+    { t, p: 'bob', task: 'aaaaaaaa', k: 'task', ...big },
+    { t, p: 'bob', task: 'aaaaaaaa', k: 'subagent', m: 'claude-sonnet-5-5', i: 0, o: 100, cr: 20_000, cw: 0 },
+    { t, p: 'alice', task: 'bbbbbbbb', k: 'workflow', m: 'claude-sonnet-5-5', i: 0, o: 100, cr: 30_000, cw: 0 },
+    { t, p: 'alice', s: 'sess1', k: 'outside', ...big },
+  ];
+  const s = u.summarize(rows, { from: t - 86_400_000, to: t + 1000, now: t + 1000, category: (id) => (id === 'aaaaaaaa' ? 'coding' : undefined), title: (id) => ({ aaaaaaaa: 'Build it' })[id] });
+  assert.equal(s.total.calls, 4);
+  assert.deepEqual(s.people.map((p) => p.id).sort(), ['alice', 'bob']);
+  assert.ok(Math.abs(s.people.reduce((a, p) => a + p.share, 0) - 1) < 1e-9);
+  assert.equal(s.kinds.find((k) => k.id === 'outside')?.label, 'Outside Taskdesk');
+  assert.ok(s.categories.find((c) => c.id === 'coding')!.share > 0.4);
+  assert.ok(s.categories.some((c) => c.id === 'unsorted'));
+  assert.equal(s.top[0].title, 'Build it');
+  assert.match(s.top[0].why, /big context|Opus/);
+  assert.equal(s.stats.over400kCalls, 0.5);
+  assert.ok(s.stats.opusShare > 0.9);
+  assert.equal(s.change, null);
+});
+
+test('what the cost paid for (parts) and the night share (00:00–07:00 local)', () => {
+  // Local times, so the night window means the same wherever the test runs.
+  const at = (h: number) => new Date(2026, 11, 1, h, 0, 0).getTime();
+  const rows: import('./usagelog.ts').UsageRow[] = [
+    { t: at(11), p: 'bob', task: 'aaaaaaaa', k: 'task', m: 'claude-opus-5-5', i: 1e6, o: 0, cr: 0, cw: 0 },
+    { t: at(3), p: 'bob', task: 'aaaaaaaa', k: 'workflow', m: 'claude-opus-5-5', i: 0, o: 1e6, cr: 1e6, cw: 0 },
+  ];
+  const s = u.summarize(rows, { from: at(0) - 86_400_000, to: at(23) + 1000, now: at(23) + 1000 });
+  assert.equal(s.stats.parts.input, 4); // 1M input at $4/M (Opus 5.5)
+  assert.equal(s.stats.parts.output, 20); // 1M output at $20/M
+  assert.equal(s.stats.parts.cacheRead, 0.2); // 1M cache read at $0.2/M
+  assert.equal(s.stats.parts.cacheWrite, 0);
+  const parts = s.stats.parts;
+  assert.ok(Math.abs(parts.input + parts.output + parts.cacheRead + parts.cacheWrite - s.total.cost) < 1e-9, 'the parts add up to the total');
+  assert.ok(Math.abs(s.stats.night - 20.2 / 24.2) < 1e-9, 'the 03:00 call is the night share');
+  assert.deepEqual(u.costPartsOf({ m: 'moonshotai/kimi-k3.1-pro', i: 1e6, o: 1e6, cr: 1e6, cw: 1e6 }), { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+});
+
+test('the classifier answer: only known ids and categories count', () => {
+  const got = u.parseCategories('Sure: {"aaaaaaaa": "coding", "bbbbbbbb": "Watch", "cccccccc": "dancing", "zzz": "ops"}', ['aaaaaaaa', 'bbbbbbbb', 'cccccccc']);
+  assert.deepEqual(got, { aaaaaaaa: 'coding', bbbbbbbb: 'watch' });
+  assert.deepEqual(u.parseCategories('no json', ['a']), {});
+});
+
+test('classifier: answered tasks are saved; a task the model leaves out stays unsorted until its third miss', async () => {
+  const store = await import('./store.ts');
+  const t = store.createTask({ prompt: 'Fix the login button', cwd: dir, model: 'opus', title: 'Fix login' });
+  const t2 = store.createTask({ prompt: 'Watch my inbox', cwd: dir, model: 'opus', title: 'Inbox watch' });
+  let calls = 0;
+  const fake = (async () => {
+    calls++;
+    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ [t.id]: 'coding' }) } }] }));
+  }) as typeof fetch;
+  await u.classifyMissing([t.id, t2.id], 'key', fake);
+  assert.equal(u.categoryOf(t.id), 'coding');
+  assert.equal(u.categoryOf(t2.id), undefined);
+  assert.equal(calls, 2);
+  await u.classifyMissing([t2.id], 'key', fake);
+  await u.classifyMissing([t2.id], 'key', fake);
+  assert.equal(u.categoryOf(t2.id), 'other');
+  // A seed written by another process (the import script) is read again.
+  fs.writeFileSync(path.join(u.usageDir(), 'categories.json'), JSON.stringify({ ...u.categories(), 'x1': { c: 'ops', at: 1 } }));
+  fs.utimesSync(path.join(u.usageDir(), 'categories.json'), new Date(), new Date(Date.now() + 5000));
+  assert.equal(u.categoryOf('x1'), 'ops');
+});
+
+test('summary category: a deleted task counts as "other", an existing task without a category stays "unsorted"', async () => {
+  const store = await import('./store.ts');
+  const t = store.createTask({ prompt: 'Ping', cwd: dir, model: 'opus', title: 'Ping' });
+  const now = Date.now();
+  const row = (task: string): import('./usagelog.ts').UsageRow => ({ t: now, p: 'tim', task, k: 'task', m: 'claude-opus-5-5', i: 0, o: 1000, cr: 500_000, cw: 0 });
+  const s = u.summarize([row(t.id), row('gone1234')], { from: now - 1000, to: now + 1000, now: now + 1000, category: u.categoryFor });
+  assert.equal(s.categories.find((c) => c.id === 'other')?.calls, 1, 'the deleted task counts as other');
+  assert.equal(s.categories.find((c) => c.id === 'unsorted')?.calls, 1, 'the existing, not-yet-classified task stays unsorted');
+  assert.equal(s.top.find((x) => x.id === t.id)?.category, 'unsorted');
+  assert.equal(u.categoryFor(t.id), undefined);
+  assert.equal(u.categoryFor('gone1234'), 'other');
+  assert.equal(u.categoryFor('k:orchestrator'), 'other');
+});

@@ -1,0 +1,68 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { callbackUrl, finishCallback } from './oauthcallback.ts';
+
+test('only http://localhost callbacks on a free port are opened', () => {
+  assert.ok('url' in callbackUrl('http://localhost:54123/callback?code=abc&state=x'));
+  assert.ok('url' in callbackUrl(' http://127.0.0.1:33418/oauth/callback?code=1 '));
+  for (const bad of [
+    'https://localhost:54123/callback',
+    'http://example.com:54123/callback',
+    'http://10.0.0.5:54123/callback',
+    'http://localhost/callback',
+    'http://localhost:22/x',
+    'http://localhost:5270/api/tasks',
+    'http://localhost:5272/x',
+    'http://user:pw@localhost:54123/callback',
+    'file:///etc/passwd',
+    'not a url',
+  ])
+    assert.ok('error' in callbackUrl(bad), bad);
+});
+
+test('finishCallback opens the address here and says how it went, without the page', async () => {
+  let got = '';
+  const srv = http.createServer((req, res) => {
+    got = req.url ?? '';
+    res.writeHead(req.url?.includes('bad') ? 400 : 200, { 'content-type': 'text/plain' });
+    res.end('secret page body');
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const port = (srv.address() as { port: number }).port;
+  try {
+    const ok = await finishCallback(`http://localhost:${port}/callback?code=abc`);
+    assert.equal(ok.ok, true);
+    assert.equal(got, '/callback?code=abc');
+    assert.doesNotMatch(ok.message, /secret/);
+    const bad = await finishCallback(`http://127.0.0.1:${port}/bad`);
+    assert.equal(bad.ok, false);
+    assert.match(bad.message, /400/);
+  } finally {
+    srv.close();
+  }
+  const gone = await finishCallback(`http://127.0.0.1:${port}/callback`);
+  assert.equal(gone.ok, false);
+});
+
+test('gateway sign-in: the redirect and the callback address the kit gets', async () => {
+  const { gatewayRedirect, gatewayCallback } = await import('./oauthcallback.ts');
+  assert.equal(gatewayRedirect('TD.example.com', 'alice', 'notion'), 'https://td.example.com/oauth/cb/alice/notion');
+  for (const [h, p, c] of [
+    ['td.example.com/x', 'alice', 'notion'],
+    ['td.example.com', '../bob', 'notion'],
+    ['td.example.com', 'alice', 'no/tion'],
+    ['', 'alice', 'notion'],
+  ])
+    assert.equal(gatewayRedirect(h, p, c), null, `${h} ${p} ${c}`);
+  assert.deepEqual(gatewayCallback('td.example.com', '/oauth/cb/alice/notion', '?code=abc&state=xyz'), {
+    person: 'alice',
+    connector: 'notion',
+    url: 'https://td.example.com/oauth/cb/alice/notion?code=abc&state=xyz',
+  });
+  assert.ok(gatewayCallback('td.example.com', '/oauth/cb/alice/notion', '?error=access_denied&state=xyz'));
+  assert.equal(gatewayCallback('td.example.com', '/oauth/cb/alice/notion', '?code=abc'), null);
+  assert.equal(gatewayCallback('td.example.com', '/oauth/cb/alice', '?code=abc&state=x'), null);
+  assert.equal(gatewayCallback('td.example.com', '/oauth/cb/alice/notion/extra', '?code=abc&state=x'), null);
+  assert.equal(gatewayCallback('td.example.com', '/oauth/cb/%E0%A4%A/notion', '?code=abc&state=x'), null);
+});

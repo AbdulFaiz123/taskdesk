@@ -1,0 +1,96 @@
+name: TestFlight
+
+# Builds the iPhone/iPad app (ios/) in the cloud and uploads it to TestFlight, so nobody needs a Mac, a cable or Xcode
+# to update it: the TestFlight app on the iPhone installs each new build. Runs when ios/ changes on master, or by hand
+# (Actions › TestFlight › Run workflow, or `gh workflow run testflight.yml`).
+# Secrets: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_B64 (an App Store Connect API key with the Admin role, base64 of the
+# .p8). Xcode signs with it in the cloud (no certificates in the repo or the secrets).
+# Since 24.11.2026 Xcode Cloud builds every ios/ change on master (workflow "TestFlight", ios/ci_scripts/ci_post_clone.sh),
+# so this only runs by hand, as a fallback. Its build numbers (1000 + run number) are below Xcode Cloud's (1100+):
+# raise them before using it again.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+
+env:
+  # Repository variables (Settings › Secrets and variables › Actions › Variables).
+  TEAM: ${{ vars.APPLE_TEAM_ID }}
+  BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}
+
+jobs:
+  testflight:
+    # Needs the maintainers' App Store Connect secrets: only in their repository, never in forks or the public copy.
+    if: github.repository == 'linedesk/taskdesk'
+    name: Build and upload
+    runs-on: depot-macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Newest Xcode
+        run: |
+          XCODE="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+      - name: API key
+        env:
+          ASC_KEY_P8_B64: ${{ secrets.ASC_KEY_P8_B64 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/asc"
+          printf '%s' "$ASC_KEY_P8_B64" | base64 --decode > "$RUNNER_TEMP/asc/key.p8"
+          echo "ASC_KEY_FILE=$RUNNER_TEMP/asc/key.p8" >> "$GITHUB_ENV"
+      - name: Project
+        working-directory: ios
+        run: |
+          brew install xcodegen >/dev/null
+          "$(git rev-parse --show-toplevel)/scripts/onepassword-sdk-ios.sh"  # the 1Password SDK the app bundles
+          TASKDESK_TEAM="$TEAM" TASKDESK_BUNDLE_ID="$BUNDLE_ID" TASKDESK_ENTITLEMENTS=Taskdesk/Taskdesk.entitlements xcodegen generate --quiet
+      - name: Archive
+        working-directory: ios
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          # Build numbers only go up: 1000 + this workflow's run number (the Mac's own builds use 1).
+          BUILD=$((1000 + GITHUB_RUN_NUMBER))
+          echo "BUILD=$BUILD" >> "$GITHUB_ENV"
+          set -o pipefail
+          xcodebuild -project Taskdesk.xcodeproj -scheme Taskdesk -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Taskdesk.xcarchive" -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_FILE" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            CURRENT_PROJECT_VERSION="$BUILD" archive | tail -40
+      - name: Upload to TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          cat > "$RUNNER_TEMP/export.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>testFlightInternalTestingOnly</key><true/>
+          </dict></plist>
+          PLIST
+          set -o pipefail
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Taskdesk.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
+            -exportPath "$RUNNER_TEMP/export" -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_FILE" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -40
+          echo "Uploaded build $BUILD. It shows in TestFlight after Apple has processed it (about 5 to 15 minutes)." >> "$GITHUB_STEP_SUMMARY"
+      - name: Testers
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: node scripts/testflight-testers.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Remove the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"

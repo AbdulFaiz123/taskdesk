@@ -1,0 +1,10 @@
+# Installed by scripts/server/auto-reboot.sh.
+[Unit]
+Description=Check every 10 min whether the server may reboot for updates
+
+[Timer]
+OnCalendar=*-*-* *:00/10:00
+AccuracySec=1m
+
+[Install]
+WantedBy=timers.target

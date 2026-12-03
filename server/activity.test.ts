@@ -1,0 +1,116 @@
+// Activity rows: what changes a task without a chat message leaves one quiet row there (activity.ts). Another task's
+// agent is named with a link to its task, also in single-user mode. No Claude Code runs.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-activity-'));
+process.env.TASKDESK_DATA = path.join(dir, 'data');
+process.env.HOME = dir;
+process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
+fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
+
+const store = await import('./store.ts');
+const { taskdeskTools, closeQuestionTool } = await import('./tools.ts');
+const { register } = await import('./routes/tasks.ts');
+const { Router } = await import('./routes/router.ts');
+register(new Router());
+
+const out = () => ({ ask: null, done: null });
+const tools = (id: string) => Object.fromEntries([...taskdeskTools(id, out), closeQuestionTool(id, 'Bob', out)].map((t) => [t.name, t.handler]));
+const acts = (id: string) => store.getEvents(id).flatMap((e) => (e.kind === 'activity' ? [[e.act, e.text, e.ref?.id ?? null] as const] : []));
+const task = (title: string) => {
+  const t = store.createTask({ prompt: title, cwd: dir, model: 'opus', title });
+  store.updateTask(t.id, { status: 'input', pending: 'reply' });
+  return t;
+};
+
+test("another task's agent: rename, remind, unschedule, archive and unarchive name it with a link", async () => {
+  const a = task('Landing page');
+  const b = task('Cart bug');
+  const ta = tools(a.id);
+  store.updateTask(b.id, { workflow: { jobs: [{ id: 'j1', cron: '0 9 * * 1', prompt: 'x', nextRunAt: Date.now() + 1e6 }] } });
+  for (const args of [
+    { action: 'rename', title: 'Coupon bug' },
+    { action: 'remind', until: Date.now() + 3600_000 },
+    { action: 'unremind' },
+    { action: 'unschedule' },
+    { action: 'archive' },
+    { action: 'unarchive' },
+  ]) {
+    const r = await ta.task_action({ taskId: b.id, ...args });
+    assert.ok(!r.isError, `${args.action}: ${r.content[0].text}`);
+  }
+  const rows = acts(b.id);
+  assert.deepEqual(rows.map((r) => r[0]), ['rename', 'remind', 'unremind', 'unschedule', 'archive', 'unarchive']);
+  for (const r of rows) {
+    assert.match(r[1], / by the agent of$/, `"${r[1]}" names the other agent`);
+    assert.equal(r[2], a.id, 'with a link to its task');
+  }
+  assert.equal(rows[0][1], 'Renamed to “Coupon bug” by the agent of');
+  assert.deepEqual(acts(a.id), [], 'nothing in the acting task');
+});
+
+test("the task's own agent: schedule and close_question leave a row without a link", async () => {
+  const t = task('Digest');
+  const own = tools(t.id);
+  await own.schedule({ cron: '0 8 * * 1', prompt: 'Send the digest.' });
+  store.addEvent(t.id, { kind: 'ask', question: 'Which image?', options: [], links: [], commands: [] });
+  const r = await own.close_question({ questions: ['Which image'], reason: 'Bob picked one' });
+  assert.ok(!r.isError, r.content[0].text);
+  await own.unschedule({});
+  const rows = acts(t.id);
+  assert.deepEqual(rows.map((x) => x[0]), ['schedule', 'closed', 'unschedule']);
+  assert.match(rows[0][1], /^Scheduled 0 8 \* \* 1 \(fresh sessions, no connectors\), next run /);
+  assert.equal(rows[1][1], 'Closed “Which image?”: Bob picked one');
+  assert.ok(rows.every((x) => x[2] === null));
+});
+
+test("a message from another task's agent gets a row right before it", async () => {
+  const a = task('Sender');
+  const b = task('Receiver');
+  await tools(a.id).task_action({ taskId: b.id, action: 'reply', text: 'Use the brand tone.', mode: 'wait' });
+  const evs = store.getEvents(b.id);
+  const i = evs.findIndex((e) => e.kind === 'activity');
+  assert.ok(i >= 0 && evs[i].kind === 'activity' && evs[i].text === 'Message from the agent of' && evs[i].ref?.id === a.id);
+  const msg = evs.slice(i).find((e) => e.kind === 'user');
+  assert.ok(msg && msg.kind === 'user' && msg.text.endsWith('\nUse the brand tone.') && msg.text.startsWith('[A note from the agent of the task "Sender"'), 'the message follows');
+  assert.equal(msg.kind === 'user' && msg.by, 'system', 'a note of another agent is not the person\'s message');
+});
+
+test("a note from another task's agent answers none of the person's open cards", async () => {
+  const a = task('Sender 2');
+  const b = task('Receiver 2');
+  const card = store.addEvent(b.id, { kind: 'ask', question: 'Unlock your Mac?', options: [{ label: 'Unlocked' }], links: [], commands: [] });
+  await tools(a.id).task_action({ taskId: b.id, action: 'reply', text: 'FYI: PR #1 is merged.', mode: 'continue' });
+  const ask = store.getEvents(b.id).find((e) => e.id === card.id);
+  assert.ok(ask && ask.kind === 'ask' && !ask.answered, 'the card stays open');
+});
+
+test('schedule: fresh with no connectors by default, a gate for more than hourly, the same cron keeps its job id', async () => {
+  const t = store.createTask({ prompt: 'w', cwd: dir, model: 'opus' });
+  const own = tools(t.id);
+  const no = (await own.schedule({ cron: '*/10 * * * *', prompt: 'Check.' })) as { isError?: boolean; content: { text: string }[] };
+  assert.equal(no.isError, true);
+  assert.match(no.content[0].text, /more than once an hour/);
+  await own.schedule({ cron: '*/10 * * * *', prompt: 'Check.', gate: 'exit 1' });
+  let job = store.getTask(t.id)!.workflow!.jobs[0];
+  assert.equal(job.fresh, true);
+  assert.deepEqual(job.connectors, []);
+  const id = job.id;
+  store.updateTask(t.id, { workflow: { jobs: [{ ...job, paused: Date.now(), failures: 3 }] } });
+  await own.schedule({ cron: '*/10 * * * *', prompt: 'Check again.', gate: 'exit 1', connectors: ['slack-acme'] });
+  job = store.getTask(t.id)!.workflow!.jobs[0];
+  assert.equal(job.id, id);
+  assert.equal(job.paused ?? null, null);
+  assert.deepEqual(job.connectors, ['slack-acme']);
+  await own.schedule({ cron: '0 9 * * *', prompt: 'Daily.', fresh: false });
+  const daily = store.getTask(t.id)!.workflow!.jobs.find((j) => j.cron === '0 9 * * *')!;
+  assert.equal(daily.fresh, undefined);
+  assert.equal(daily.connectors, undefined);
+  await own.unschedule({ cron: '0 9 * * *' });
+  assert.deepEqual(store.getTask(t.id)!.workflow!.jobs.map((j) => j.cron), ['*/10 * * * *']);
+  assert.match(((await own.run_input({})) as { content: { text: string }[] }).content[0].text, /No scheduled run/);
+});

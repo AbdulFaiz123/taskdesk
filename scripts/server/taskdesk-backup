@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# taskdesk-backup: restic backups of a Taskdesk server to any restic repository (an S3-compatible bucket, SFTP, a
+# local disk). Installed by scripts/server/backup.sh to /usr/local/sbin/taskdesk-backup; taskdesk-backup.timer runs
+# `taskdesk-backup run` daily.
+# Settings: /etc/taskdesk/backup.env (root 0600). Password: /etc/taskdesk/restic.pass (root 0600; keep a copy outside
+# the server, the backups are useless without it).
+#
+#   taskdesk-backup run         back up, forget old snapshots (prune on Sundays)
+#   taskdesk-backup init        create the repository if there is none
+#   taskdesk-backup snapshots   list the snapshots
+#   taskdesk-backup check       restic check (reads a 5% sample of the data)
+#   taskdesk-backup restore <snapshot|latest> <target-dir> [restic restore options, e.g. --include /etc/taskdesk]
+#   taskdesk-backup restic ...  any restic command with the repository set
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Run as root: sudo taskdesk-backup $*" >&2; exit 2; }
+ENV="${TASKDESK_BACKUP_ENV:-/etc/taskdesk/backup.env}"
+[ -r "$ENV" ] || { echo "No $ENV (run scripts/server/backup.sh)" >&2; exit 78; }
+set -a
+# shellcheck disable=SC1090
+. "$ENV"
+set +a
+: "${RESTIC_PASSWORD_FILE:=/etc/taskdesk/restic.pass}"
+export RESTIC_PASSWORD_FILE RESTIC_CACHE_DIR="${RESTIC_CACHE_DIR:-/var/cache/restic}"
+EXCLUDES="${BACKUP_EXCLUDES:-/etc/taskdesk/backup-excludes}"
+TAG="${BACKUP_TAG:-taskdesk}"
+[ -n "${RESTIC_REPOSITORY:-}" ] || { echo "RESTIC_REPOSITORY is empty in $ENV" >&2; exit 78; }
+repo_exists() { restic cat config >/dev/null 2>&1; }
+
+cmd="${1:-run}"
+[ $# -gt 0 ] && shift
+case "$cmd" in
+  init) if repo_exists; then echo "repository exists"; else restic init; fi ;;
+  run)
+    repo_exists || { echo "No repository yet: taskdesk-backup init" >&2; exit 1; }
+    # shellcheck disable=SC2086  # a list of paths
+    restic backup --one-file-system --exclude-caches --exclude-file "$EXCLUDES" --tag "$TAG" \
+      ${BACKUP_PATHS:-/srv/taskdesk/data /etc/taskdesk /home}
+    date -Is >/var/lib/taskdesk-backup.last-ok
+    # With an object lock on the bucket (BACKUP_LOCK_DAYS): keep every snapshot younger than the lock (forget never
+    # touches a locked one) and prune only whole unused packs, no repack. The backup counts as done even if cleaning
+    # up fails.
+    keep=${BACKUP_KEEP:---keep-daily 7 --keep-weekly 4 --keep-monthly 6}
+    prune_args=${BACKUP_PRUNE_ARGS:-}
+    if [ -n "${BACKUP_LOCK_DAYS:-}" ]; then
+      keep="--keep-within $((BACKUP_LOCK_DAYS + 1))d $keep"
+      prune_args="--max-unused unlimited $prune_args"
+    fi
+    # shellcheck disable=SC2086
+    restic forget --tag "$TAG" $keep || echo "taskdesk-backup: forget failed (the backup itself is fine)" >&2
+    if [ "$(date +%u)" = 7 ]; then
+      # shellcheck disable=SC2086
+      restic prune $prune_args || echo "taskdesk-backup: prune failed (the backup itself is fine)" >&2
+    fi
+    ;;
+  snapshots) restic snapshots "$@" ;;
+  check) restic check --read-data-subset=5% "$@" ;;
+  restore)
+    snap="${1:?snapshot id or latest}"
+    target="${2:?target folder}"
+    shift 2
+    restic restore "$snap" --target "$target" "$@"
+    ;;
+  restic) restic "$@" ;;
+  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

@@ -1,0 +1,284 @@
+// The Mac guard end to end in one process: the Mac's end (macagent.ts with its guard) connects to the server's end
+// (macchannel.ts + macguard.ts). The phone (a plain P-256 key here) signs grants as the iPhone app does: for a while
+// for every task (one Face ID, then any number of jobs), or for one job only ("every time").
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { generateKeyPairSync, sign } from 'node:crypto';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-guardflow-'));
+const data = path.join(dir, 'data');
+fs.mkdirSync(path.join(data, 'events'), { recursive: true });
+process.env.TASKDESK_DATA = data;
+process.env.HOME = dir;
+process.env.TASKDESK_MODE = 'server';
+process.env.TASKDESK_MOBILE = '0';
+process.env.SHELL = '/bin/sh';
+process.env.TASKDESK_MAC_GUARD_FILE = path.join(dir, 'mac-guard.json');
+fs.writeFileSync(
+  path.join(data, 'people.json'),
+  JSON.stringify({ people: [{ id: 'ann', name: 'Ann', logins: ['ann@example.com'], linuxUser: 'td-ann', admin: true, git: { name: 'ann', email: 'ann@example.com' }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' }] }),
+);
+const sock = path.join(dir, 'serve.sock');
+process.env.TASKDESK_MAC_CHANNEL_URL = `ws+unix://${sock}:`;
+
+const mc = await import('./macchannel.ts');
+const agent = await import('./macagent.ts');
+const store = await import('./store.ts');
+const guard = await import('./macguard.ts');
+const mac = await import('./macguardmac.ts');
+const sig = await import('./macguardsig.ts');
+
+mc.setWhois(async () => ({ node: { id: 'nMac', name: 'anns-mac' }, os: 'macOS', login: 'ann@example.com' }));
+const { markSocketConn } = await import('./routes/router.ts');
+const server = http.createServer((_q, r) => r.end());
+server.on('connection', markSocketConn);
+server.on('upgrade', (req, socket, head) => {
+  req.headers['x-forwarded-for'] = '100.64.0.201';
+  void mc.handleMacUpgrade(req, socket, head, { person: 'ann', actor: { kind: 'person', person: 'ann' } });
+});
+await new Promise<void>((r) => server.listen(sock, r));
+mc.setMacNotify(() => {});
+after(() => {
+  agent.stopMacAgent();
+  server.close();
+});
+
+const until = async (fn: () => boolean, what: string, ms = 8_000) => {
+  const end = Date.now() + ms;
+  while (!fn()) {
+    if (Date.now() > end) throw new Error(`timed out: ${what}`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+};
+
+// The phone.
+const phone = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+const jwk = phone.publicKey.export({ format: 'jwk' }) as { x: string; y: string };
+const pub = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]).toString('base64');
+const signText = (text: string) => sign('sha256', Buffer.from(text), { key: phone.privateKey, dsaEncoding: 'der' }).toString('base64');
+/** What the iPhone app signs for a request with its setting: minutes > 0 → every task, all scopes; 0 → this job only. */
+const phoneSigns = (g: import('./macguard.ts').MacGrant, minutes: number) =>
+  JSON.stringify(
+    minutes > 0
+      ? { v: 1, kind: 'grant', id: g.id, mac: g.mac, task: '*', scopes: ['shell', 'session', 'tools'], notAfter: Date.now() + minutes * 60_000, reason: g.reason }
+      : { v: 1, kind: 'grant', id: g.id, mac: g.mac, task: g.taskId, scopes: g.scopes, notAfter: Date.now() + 10 * 60_000, reason: g.reason, once: true },
+  );
+const pendingOf = () => guard.macGrantsOf('ann').filter((g) => g.state === 'pending');
+
+const t1 = store.createTask({ prompt: 'one', cwd: dir, model: 'opus', owner: 'ann', createdBy: { kind: 'person', person: 'ann' } } as never);
+const t2 = store.createTask({ prompt: 'two', cwd: dir, model: 'opus', owner: 'ann', createdBy: { kind: 'person', person: 'ann' } } as never);
+const run = (taskId: string, command: string) => mc.runOnMac('ann', taskId, { command }, 'test');
+
+test('setup: the Mac connects with a paired iPhone', async () => {
+  const nonce = Buffer.alloc(16, 1).toString('base64');
+  mac.pairBegin(sig.pairCommit(pub, nonce), null);
+  assert.equal((await mac.pair(pub, async () => true, nonce)).ok, true);
+  agent.startMacAgent();
+  await until(() => agent.macAgentStatus().state === 'waiting-for-ok', 'pending');
+  mc.answerPairing('ann', true);
+  await until(() => mc.macConnected('ann'), 'connected');
+  assert.equal(mc.macGuardOf('ann')?.on, true);
+});
+
+test('one approval for 2 hours covers every task and every kind of job, and the other open requests', async () => {
+  // Two tasks ask at the same time; the phone approves the first with its 2-hour setting.
+  const a = run(t1.id, 'echo one');
+  await until(() => pendingOf().length === 1, 'first request');
+  const b = run(t2.id, 'echo two');
+  await until(() => pendingOf().length === 2, 'second request');
+  const first = pendingOf().find((g) => g.taskId === t1.id)!;
+  const text = phoneSigns(first, 120);
+  const g = await guard.approveMacGrant('ann', first.id, text, signText(text));
+  assert.equal(g.state, 'active');
+  assert.equal(g.allTasks, true);
+  assert.ok(g.until! > Date.now() + 119 * 60_000, 'lasts two hours');
+  assert.equal((await a).exitCode, 0);
+  assert.equal((await b).exitCode, 0, 'the other task went on under the same grant');
+  assert.equal(guard.macGrantsOf('ann').find((x) => x.taskId === t2.id)?.state, 'covered');
+  // Later steps of any task and kind ask nothing.
+  for (let i = 0; i < 3; i++) assert.equal((await run(i % 2 ? t1.id : t2.id, `echo again ${i}`)).exitCode, 0);
+  assert.equal(await guard.grantForJob('ann', t2.id, 'session', 'a session'), g.id);
+  assert.equal(await guard.grantForJob('ann', t1.id, 'tools', 'cua'), g.id);
+  assert.equal(pendingOf().length, 0, 'no new request');
+  // End now on the phone: the next step asks again.
+  const r = JSON.stringify({ v: 1, kind: 'revoke', id: g.id, mac: g.mac });
+  await guard.endMacGrant('ann', g.id, r, signText(r));
+  assert.equal(mac.guardInfo().grants.length, 0, 'the Mac dropped it too');
+  void run(t1.id, 'echo after end').catch(() => {});
+  await until(() => pendingOf().length === 1, 'asks again');
+  guard.denyMacGrant('ann', pendingOf()[0].id);
+});
+
+test('"every time": a grant covers exactly one job', async () => {
+  const a = run(t1.id, 'echo once');
+  await until(() => pendingOf().length === 1, 'request');
+  const p = pendingOf()[0];
+  const text = phoneSigns(p, 0);
+  await guard.approveMacGrant('ann', p.id, text, signText(text));
+  assert.equal((await a).exitCode, 0);
+  assert.equal(guard.getMacGrant(p.id)?.state, 'ended');
+  assert.equal(mac.guardInfo().grants.includes(p.id), false, 'spent on the Mac');
+  // The next step asks again.
+  void run(t1.id, 'echo twice').catch(() => {});
+  await until(() => pendingOf().length === 1, 'asks again');
+  guard.denyMacGrant('ann', pendingOf()[0].id);
+});
+
+test('the Mac refuses what the phone did not sign: a reused one-job grant, a grant longer than a day', async () => {
+  const p = guard.requestMacGrant('ann', t2.id, 'shell', 'x');
+  const long = JSON.stringify({ v: 1, kind: 'grant', id: p.id, mac: p.mac, task: '*', scopes: ['shell'], notAfter: Date.now() + 25 * 3600_000, reason: 'x' });
+  await assert.rejects(guard.approveMacGrant('ann', p.id, long, signText(long)));
+  const day = JSON.stringify({ v: 1, kind: 'grant', id: p.id, mac: p.mac, task: '*', scopes: ['shell'], notAfter: Date.now() + 24 * 3600_000, reason: 'x' });
+  assert.equal((await guard.approveMacGrant('ann', p.id, day, signText(day))).state, 'active', 'a day is the longest setting');
+});
+
+test('the Mac keeps its grants across a restart of its service, and its hello ends the ones it no longer has', async () => {
+  const live = mac.guardInfo().grants;
+  assert.equal(live.length, 1);
+  const saved = JSON.parse(fs.readFileSync(process.env.TASKDESK_MAC_GUARD_FILE!, 'utf8')) as { grants: { id: string }[] };
+  assert.deepEqual(
+    saved.grants.map((g) => g.id),
+    live,
+  );
+  guard.syncMacGrants('ann', mc.macGuardOf('ann')!.mac, []);
+  assert.equal(guard.getMacGrant(live[0])?.state, 'ended');
+});
+
+test('a grant the server holds but the Mac lost (a new pairing): the job asks again at once and runs after the approval', async () => {
+  const p = guard.requestMacGrant('ann', t1.id, 'shell', 'x');
+  const text = phoneSigns(p, 120);
+  const g = await guard.approveMacGrant('ann', p.id, text, signText(text));
+  assert.equal(g.state, 'active');
+  // The Mac drops it (as a new pairing does) without a new hello: the server still thinks it is live.
+  mac._grants().delete(g.id);
+  const job = run(t1.id, 'echo after re-pair');
+  await until(() => pendingOf().length === 1, 'asks again instead of failing');
+  assert.equal(guard.getMacGrant(g.id)?.state, 'ended', 'the stale grant ended on the server');
+  const q = pendingOf()[0];
+  const t = phoneSigns(q, 120);
+  await guard.approveMacGrant('ann', q.id, t, signText(t));
+  const r = await job;
+  assert.equal(r.exitCode, 0, r.error ?? '');
+});
+
+// ---------- approval on the Mac itself (Touch ID) and signed Taskdesk updates ----------
+
+const helper = path.join(dir, 'taskdesk-guard');
+fs.writeFileSync(helper, '#!/bin/sh\n', { mode: 0o755 });
+process.env.TASKDESK_GUARD_HELPER = helper;
+/** The person at the Mac: what the dialog shows, and their answer (null: they never answer). */
+const shown: { title: string; info: string; window?: number; update?: boolean }[] = [];
+let answer: { ok: boolean; minutes?: number } | null = null;
+mac._setAsk(async (o) => {
+  shown.push(o);
+  if (answer) return answer;
+  return new Promise(() => {}); // stays open until closed
+});
+
+test('approve on the Mac with Touch ID: the dialog shows the exact command and the window (2 h at first)', async () => {
+  mac.endAll();
+  shown.length = 0;
+  answer = { ok: true, minutes: 120 };
+  const r = await run(t1.id, 'echo approved on the mac');
+  assert.equal(r.exitCode, 0, JSON.stringify(r) + JSON.stringify(shown));
+  assert.match(shown[0].info, /echo approved on the mac/, 'the exact command');
+  assert.equal(shown[0].window, 120, '2 hours preselected');
+  const g = guard.macGrantsOf('ann').find((x) => x.state === 'active')!;
+  assert.equal(g.by, 'mac');
+  assert.equal(g.allTasks, true);
+  assert.ok(g.until! > Date.now() + 119 * 60_000);
+  // Other tasks go on under it without asking.
+  assert.equal((await run(t2.id, 'echo two')).exitCode, 0);
+  assert.equal(shown.length, 1);
+});
+
+test('the Mac remembers the chosen window; "only this step" covers one job', async () => {
+  mac.endAll();
+  guard.syncMacGrants('ann', mc.macGuardOf('ann')!.mac, []);
+  shown.length = 0;
+  answer = { ok: true, minutes: 0 };
+  assert.equal((await run(t1.id, 'echo once')).exitCode, 0);
+  assert.equal(mac.macWindow(), 0, 'remembered');
+  answer = { ok: false };
+  const second = await run(t1.id, 'echo again');
+  assert.match(second.error ?? '', /denied/, 'asked again and denied');
+  assert.equal(shown.length, 2);
+  assert.equal(shown[1].window, 0, 'the last choice is preselected');
+});
+
+test('answered on the iPhone first: the dialog on the Mac closes and decides nothing', async () => {
+  shown.length = 0;
+  answer = null;
+  const r = run(t2.id, 'echo phone first');
+  await until(() => pendingOf().length === 1 && shown.length === 1, 'asked on both');
+  const p = pendingOf()[0];
+  const text = phoneSigns(p, 60);
+  await guard.approveMacGrant('ann', p.id, text, signText(text));
+  assert.equal((await r).exitCode, 0);
+  assert.equal(guard.getMacGrant(p.id)?.by, 'phone');
+});
+
+// ---------- the guard as a setting of the Mac (Touch ID there), the iPhone optional ----------
+
+test('the server cannot turn the guard off: a forged unpair is refused, and "off" waits for Touch ID on the Mac', async () => {
+  const other = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const t = JSON.stringify({ v: 1, kind: 'unpair', mac: mc.macGuardOf('ann')!.mac, at: Date.now() });
+  const forged = await mc.guardCall('ann', { t: 'guard-unpair', text: t, signature: sign('sha256', Buffer.from(t), { key: other.privateKey, dsaEncoding: 'der' }).toString('base64') });
+  assert.equal(forged.ok, false);
+  shown.length = 0;
+  answer = { ok: false };
+  assert.equal((await guard.setMacGuard('ann', false)).ok, false);
+  assert.match(shown[0].title, /turn the Mac guard OFF/, 'the Mac’s own text');
+  assert.equal(mc.macGuardOf('ann')?.on, true);
+  assert.equal(mac.guardInfo().on, true);
+});
+
+test('forget the iPhone on the Mac: the guard stays on and asks only there (Touch ID)', async () => {
+  answer = { ok: true };
+  assert.equal((await guard.forgetMacPhone('ann')).ok, true);
+  assert.deepEqual({ on: mc.macGuardOf('ann')?.on, paired: mc.macGuardOf('ann')?.paired }, { on: true, paired: false });
+  assert.equal(guard.macGrantsOf('ann').filter((g) => g.state === 'active').length, 0, 'its grants ended');
+  shown.length = 0;
+  answer = { ok: true, minutes: 15 };
+  assert.equal((await run(t1.id, 'echo touch id only')).exitCode, 0);
+  assert.match(shown[0].info, /echo touch id only/);
+  mac.endAll();
+  guard.syncMacGrants('ann', mc.macGuardOf('ann')!.mac, []);
+  answer = { ok: false };
+  const r = await run(t1.id, 'echo denied here');
+  assert.match(r.error ?? '', /denied/);
+  assert.doesNotMatch(r.error ?? '', /iPhone/, 'no iPhone to name');
+});
+
+test('turned off and on again from the app: each step confirmed on the Mac', async () => {
+  answer = { ok: true };
+  assert.equal((await guard.setMacGuard('ann', false)).ok, true);
+  assert.equal(mc.macGuardOf('ann')?.on, false);
+  shown.length = 0;
+  assert.equal((await run(t1.id, 'echo free')).exitCode, 0);
+  assert.equal(shown.length, 0, 'nothing asked while off');
+  assert.equal((await guard.setMacGuard('ann', true)).ok, true);
+  assert.match(shown[0].title, /turn the Mac guard on/);
+  assert.equal(mc.macGuardOf('ann')?.on, true);
+});
+
+test('"Unpair this iPhone" while the Mac is away: it waits on the server and goes over when the Mac is back', async () => {
+  const nonce = Buffer.alloc(16, 2).toString('base64');
+  mac.pairBegin(sig.pairCommit(pub, nonce), null);
+  assert.equal((await mac.pair(pub, async () => true, nonce)).ok, true);
+  agent.stopMacAgent();
+  await until(() => !mc.macConnected('ann'), 'offline');
+  const t = JSON.stringify({ v: 1, kind: 'unpair', mac: mac.guardInfo().mac, keep: true, at: Date.now() });
+  assert.equal((await guard.unpairMac('ann', t, signText(t))).ok, false, 'not without asking to queue');
+  assert.deepEqual(await guard.unpairMac('ann', t, signText(t), true), { ok: true, queued: true });
+  assert.equal(guard.unpairQueued('ann'), true);
+  assert.equal(mac.guardInfo().paired, true, 'the Mac did not hear it yet');
+  agent.startMacAgent();
+  await until(() => mc.macConnected('ann'), 'back');
+  await until(() => !guard.unpairQueued('ann'), 'handed over');
+  assert.deepEqual({ on: mac.guardInfo().on, paired: mac.guardInfo().paired }, { on: true, paired: false });
+});

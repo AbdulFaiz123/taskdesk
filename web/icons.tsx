@@ -1,0 +1,379 @@
+// Small line icons (lucide-style, 16px).
+import type { ReactNode } from 'react';
+
+function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {children}
+    </svg>
+  );
+}
+
+export const I = {
+  // The ⋯ of row and header menus: drawn, so it sits in the middle of its button (a text glyph sits on the baseline).
+  more: () => (
+    <svg width={16} height={16} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <circle cx="5" cy="12" r="1.9" />
+      <circle cx="12" cy="12" r="1.9" />
+      <circle cx="19" cy="12" r="1.9" />
+    </svg>
+  ),
+  refresh: () => (
+    <Svg size={14}>
+      <path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6" />
+    </Svg>
+  ),
+  // Approval buttons (Mac.tsx SiteLoginRequests): 14px.
+  fingerprint: () => (
+    <Svg size={14}>
+      <path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4M14 13.12c0 2.38 0 6.38-1 8.88M17.29 21.02c.12-.6.43-2.3.5-3.02M2 12a10 10 0 0 1 18-6M2 16h.01M21.8 16c.2-2 .131-5.354 0-6M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2M8.65 22c.21-.66.45-1.32.57-2M9 6.8a6 6 0 0 1 9 5.2v2" />
+    </Svg>
+  ),
+  phone: () => (
+    <Svg size={14}>
+      <rect x="6" y="2" width="12" height="20" rx="2.5" />
+      <path d="M11 18h2" />
+    </Svg>
+  ),
+  // Activity rows (Chat.tsx ActivityRow): 13px.
+  split: () => (
+    <Svg size={13}>
+      <path d="M6 3v6a6 6 0 0 0 6 6h0a6 6 0 0 1 6 6M6 3v18M15 18l3 3 3-3" />
+    </Svg>
+  ),
+  merge: () => (
+    <Svg size={13}>
+      <path d="M6 3v18M18 3a6 6 0 0 1-6 6h0a6 6 0 0 0-6 6M15 6l3-3 3 3" />
+    </Svg>
+  ),
+  keep: () => (
+    <Svg size={13}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8 12h8" />
+    </Svg>
+  ),
+  closeCard: () => (
+    <Svg size={13}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9.5 9.5l5 5M14.5 9.5l-5 5" />
+    </Svg>
+  ),
+  account: () => (
+    <Svg size={13}>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21a8 8 0 0 1 16 0" />
+    </Svg>
+  ),
+  cpu: () => (
+    <Svg size={13}>
+      <rect x="6" y="6" width="12" height="12" rx="2" />
+      <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" />
+    </Svg>
+  ),
+  bell: () => (
+    <Svg size={13}>
+      <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+    </Svg>
+  ),
+  bellOff: () => (
+    <Svg size={13}>
+      <path d="M6 8a6 6 0 0 1 9.3-5M18 8c0 7 3 9 3 9H9M10.3 21a1.94 1.94 0 0 0 3.4 0M3 3l18 18" />
+    </Svg>
+  ),
+  pencil: () => (
+    <Svg size={13}>
+      <path d="M17 3l4 4L8 20H4v-4L17 3z" />
+    </Svg>
+  ),
+  message: () => (
+    <Svg size={13}>
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+    </Svg>
+  ),
+  unarchive: () => (
+    <Svg size={13}>
+      <rect x="3" y="4" width="18" height="5" rx="1" />
+      <path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M12 18v-6M9.5 14.5L12 12l2.5 2.5" />
+    </Svg>
+  ),
+  artifact: () => (
+    <Svg>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M3 9h18M9 13l-2 2 2 2M15 13l2 2-2 2" />
+    </Svg>
+  ),
+  back: () => (
+    <Svg size={15}>
+      <path d="M15 18l-6-6 6-6" />
+    </Svg>
+  ),
+  reload: () => (
+    <Svg size={15}>
+      <path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" />
+    </Svg>
+  ),
+  expand: () => (
+    <Svg size={15}>
+      <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+    </Svg>
+  ),
+  dock: () => (
+    <Svg size={15}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M14 4v16" />
+    </Svg>
+  ),
+  // Compact the session (Chat.tsx): arrows pointing inward, the way back from an expanded context.
+  shrink: () => (
+    <Svg size={15}>
+      <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" />
+    </Svg>
+  ),
+  minimize: () => (
+    <Svg size={15}>
+      <path d="M6 12h12" />
+    </Svg>
+  ),
+  close: () => (
+    <Svg size={15}>
+      <path d="M6 6l12 12M18 6L6 18" />
+    </Svg>
+  ),
+  clip: () => (
+    <Svg>
+      <path d="m21 11-8.6 8.6a5 5 0 0 1-7-7l8.5-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l8-8" />
+    </Svg>
+  ),
+  mic: () => (
+    <Svg>
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+    </Svg>
+  ),
+  trash: () => (
+    <Svg>
+      <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+    </Svg>
+  ),
+  plus: () => (
+    <Svg>
+      <path d="M12 5v14M5 12h14" />
+    </Svg>
+  ),
+  search: () => (
+    <Svg>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+    </Svg>
+  ),
+  terminal: () => (
+    <Svg>
+      <path d="m5 7 5 5-5 5M13 17h6" />
+    </Svg>
+  ),
+  tray: () => (
+    <Svg>
+      <path d="M22 12h-6l-2 3h-4l-2-3H2" />
+      <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
+    </Svg>
+  ),
+  archive: () => (
+    <Svg>
+      <rect x="3" y="4" width="18" height="5" rx="1" />
+      <path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4" />
+    </Svg>
+  ),
+  panel: () => (
+    <Svg>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M15 4v16" />
+    </Svg>
+  ),
+  branch: () => (
+    <Svg size={14}>
+      <circle cx="6" cy="5" r="2" />
+      <circle cx="6" cy="19" r="2" />
+      <circle cx="18" cy="8" r="2" />
+      <path d="M6 7v10M18 10c0 4-6 3-11 7" />
+    </Svg>
+  ),
+  folder: () => (
+    <Svg size={14}>
+      <path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" />
+    </Svg>
+  ),
+  chevron: () => (
+    <Svg size={14}>
+      <path d="m9 6 6 6-6 6" />
+    </Svg>
+  ),
+  check: () => (
+    <Svg size={14}>
+      <path d="m5 12 5 5 9-10" />
+    </Svg>
+  ),
+  arrowUp: () => (
+    <Svg>
+      <path d="M12 19V5M6 11l6-6 6 6" />
+    </Svg>
+  ),
+  stop: () => (
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+      <rect x="1" y="1" width="10" height="10" rx="2" fill="currentColor" />
+    </svg>
+  ),
+  download: () => (
+    <Svg size={15}>
+      <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
+    </Svg>
+  ),
+  external: () => (
+    <Svg size={13}>
+      <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+    </Svg>
+  ),
+  code: () => (
+    <Svg size={14}>
+      <path d="m8 7-5 5 5 5M16 7l5 5-5 5" />
+    </Svg>
+  ),
+  orchestrator: () => (
+    <Svg size={14}>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" />
+    </Svg>
+  ),
+  user: () => (
+    <Svg size={14}>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21a8 8 0 0 1 16 0" />
+    </Svg>
+  ),
+  server: () => (
+    <Svg size={14}>
+      <rect x="3" y="4" width="18" height="7" rx="2" />
+      <rect x="3" y="13" width="18" height="7" rx="2" />
+      <path d="M7 7.5h.01M7 16.5h.01" />
+    </Svg>
+  ),
+  globe: () => (
+    <Svg size={14}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+    </Svg>
+  ),
+  copy: () => (
+    <Svg size={13}>
+      <rect x="9" y="9" width="11" height="11" rx="2" />
+      <path d="M5 15V5a1 1 0 0 1 1-1h10" />
+    </Svg>
+  ),
+  rewind: () => (
+    <Svg size={13}>
+      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+      <path d="M3 3v5h5" />
+    </Svg>
+  ),
+  fork: () => (
+    <Svg size={13}>
+      <circle cx="6" cy="5" r="2" />
+      <circle cx="18" cy="5" r="2" />
+      <circle cx="12" cy="19" r="2" />
+      <path d="M6 7v2a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V7M12 12v5" />
+    </Svg>
+  ),
+  laptop: () => (
+    <Svg size={12}>
+      <rect x="4" y="5" width="16" height="11" rx="1.5" />
+      <path d="M2 19h20" />
+    </Svg>
+  ),
+  play: () => (
+    <Svg size={13}>
+      <path d="M7 5v14l11-7z" />
+    </Svg>
+  ),
+  pause: () => (
+    <Svg size={13}>
+      <path d="M8 5v14M16 5v14" />
+    </Svg>
+  ),
+  /** Incognito: hat and glasses. */
+  incognito: () => (
+    <Svg size={14}>
+      <path d="M3 11h18M6.5 11l1.6-5.2a1 1 0 0 1 1.3-.7L12 6l2.6-.9a1 1 0 0 1 1.3.7L17.5 11" />
+      <circle cx="7.5" cy="16.5" r="2.5" />
+      <circle cx="16.5" cy="16.5" r="2.5" />
+      <path d="M10 16.5c.6-.7 3.4-.7 4 0" />
+    </Svg>
+  ),
+  eyeOff: () => (
+    <Svg size={14}>
+      <path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-2.6 3.5M6.6 6.6C3.9 8.4 2.5 12 2.5 12S6 19 12 19a9.8 9.8 0 0 0 5.4-1.6" />
+      <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18" />
+    </Svg>
+  ),
+  lock: () => (
+    <Svg size={12}>
+      <rect x="5" y="11" width="14" height="10" rx="2" />
+      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </Svg>
+  ),
+  clock: () => (
+    <Svg size={14}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </Svg>
+  ),
+  repeat: () => (
+    <Svg size={14}>
+      <path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3" />
+    </Svg>
+  ),
+  gear: () => (
+    <Svg size={15}>
+      <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+      <circle cx="12" cy="12" r="3" />
+    </Svg>
+  ),
+  info: () => (
+    <Svg size={14}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5M12 8h.01" />
+    </Svg>
+  ),
+  question: () => (
+    <Svg size={14}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.3M12 17h.01" />
+    </Svg>
+  ),
+};
+
+/** Status mark for a task row: spinner (working), filled dot (needs you), check (done), cross (error). */
+export function TaskMark({ busy, pending, status, view }: { busy: boolean; pending: string | null; status: string; view?: string }) {
+  if (busy) return <span className="spin" aria-label="Working" />;
+  if (status === 'archived' && view !== 'workflows') return <span className="mark ring" aria-label="Archived" />;
+  if (view === 'reminders')
+    return (
+      <span className="mark icon" aria-label="Reminder">
+        <I.clock />
+      </span>
+    );
+  if (view === 'workflows')
+    return (
+      <span className="mark icon" aria-label="Workflow">
+        <I.repeat />
+      </span>
+    );
+  if (status === 'working') return <span className="mark ring" aria-label="Queued" />;
+  if (pending === 'done')
+    return (
+      <span className="mark done" aria-label="Done">
+        <I.check />
+      </span>
+    );
+  if (pending === 'error') return <span className="mark bad" aria-label="Error" />;
+  if (pending === 'limit') return <span className="mark limit" aria-label="Usage limit" />;
+  return <span className="mark needs" aria-label="Needs you" />;
+}

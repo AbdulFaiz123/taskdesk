@@ -1,0 +1,526 @@
+// Right-hand details panel: the task's summary (when it says more than the title), running subagents, everything the
+// session made (artifacts, links, media, files), then the details (folder, branch, connectors, model, place).
+import { type ReactElement, useEffect, useMemo, useState } from 'react';
+import { api, type ChatEvent, type GitInfo, type LinearIssue, type Link, type Subagent, type Task } from './api.ts';
+import { I } from './icons.tsx';
+import { ModelLabel } from './Models.tsx';
+import { placeName, usePlaces } from './Places.tsx';
+import { isArtifact, viewArtifact } from './Artifact.tsx';
+import { duration, kTok, tildify } from './md.tsx';
+import { isServerMode } from './mode.ts';
+import { isMine } from './team.ts';
+
+const URL_RE = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)<>"'`\]]+)/g;
+const MEDIA_RE = /\.(mp4|webm|mov|png|jpe?g|gif|webp)$/i;
+const PR_RE = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/;
+const LOCAL_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/;
+
+const safeDecode = (s: string) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
+
+function linkLabel(l: Link) {
+  if (l.label) return l.label;
+  const pr = l.url.match(PR_RE);
+  if (pr) return `${pr[1].split('/')[1]} #${pr[2]}`;
+  return l.url.replace(/^https?:\/\//, '').replace(/\/$/, '');
+}
+
+/** Ticks once a second while something runs, so elapsed times stay current. */
+function useNow(active: boolean) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [active]);
+  return now;
+}
+
+function SubagentRow({ a, now }: { a: Subagent; now: number }) {
+  const running = a.status === 'running';
+  const time = duration((a.endedAt ?? now) - a.startedAt);
+  const facts = [a.type && a.type !== 'general-purpose' ? a.type : null, time, a.toolUses ? `${a.toolUses} tools` : null].filter(Boolean).join(' · ');
+  const line = running ? a.summary || (a.lastTool ? `Using ${a.lastTool}` : 'Starting…') : a.summary;
+  return (
+    <div className={`subagent ${a.status}`} title={a.summary ?? a.description}>
+      <span className="subagent-mark">
+        {running ? <span className="spin sm" /> : a.status === 'completed' ? <I.check /> : <I.stop />}
+      </span>
+      <div className="subagent-body">
+        <div className="subagent-title">{a.description}</div>
+        <div className="subagent-facts">
+          {facts}
+          {a.status === 'failed' && <span className="del"> · failed</span>}
+          {a.status === 'stopped' && <span> · stopped</span>}
+        </div>
+        {line && <div className="subagent-line">{line}</div>}
+      </div>
+    </div>
+  );
+}
+
+const LIMIT = 5;
+
+/** Shows the first `limit` items; a "Show N more" button opens the rest. */
+function useMore<T>(items: T[], limit = LIMIT) {
+  const [open, setOpen] = useState(false);
+  const shown = open ? items : items.slice(0, limit);
+  const more =
+    items.length > limit ? (
+      <button type="button" className="link-btn pmore" onClick={() => setOpen((v) => !v)}>
+        {open ? 'Show less' : `Show ${items.length - limit} more`}
+      </button>
+    ) : null;
+  return [shown, more] as const;
+}
+
+/** Linear issues the session names, with their live status. Reloads when the chat grows and once a minute. */
+function useLinear(taskId: string, eventCount: number) {
+  const [issues, setIssues] = useState<LinearIssue[]>([]);
+  useEffect(() => setIssues([]), [taskId]);
+  useEffect(() => {
+    let live = true;
+    const load = () =>
+      api
+        .linear(taskId)
+        .then((r) => live && setIssues(r.issues))
+        .catch(() => {});
+    const t = setTimeout(load, 300);
+    const id = setInterval(load, 60_000);
+    return () => {
+      live = false;
+      clearTimeout(t);
+      clearInterval(id);
+    };
+  }, [taskId, eventCount]);
+  return issues;
+}
+
+function LinearRows({ issues }: { issues: LinearIssue[] }) {
+  const [shown, more] = useMore(issues);
+  if (!issues.length) return null;
+  return (
+    <section className="plinear">
+      <h3>
+        Linear <span className="pcount">{issues.length}</span>
+      </h3>
+      {shown.map((i) => (
+        <a key={i.identifier} className="lin-row" href={i.url} target="_blank" rel="noreferrer" title={`${i.identifier} ${i.title}${i.assignee ? ` · ${i.assignee}` : ''}`}>
+          <span className="lin-dot" style={{ background: i.state.color }} />
+          <span className="lin-id">{i.identifier}</span>
+          <span className="lin-title">{i.title}</span>
+          <span className={`lin-state ${i.state.type}`} style={{ color: i.state.color, borderColor: i.state.color }}>
+            {i.state.name}
+          </span>
+        </a>
+      ))}
+      {more}
+    </section>
+  );
+}
+
+/** The connectors (MCP servers) the session has: their count (a click opens ⇧M, the tip says which folder rule chose
+ *  them) and, below, only the ones that failed. */
+function Connectors({ task, onEdit }: { task: Task; onEdit: () => void }) {
+  const mcp = task.mcp;
+  if (mcp === undefined) return null;
+  const list = (mcp?.servers ?? []).filter((s) => s.name !== 'claude-in-chrome');
+  const broken = list.filter((s) => s.status !== 'connected' && s.status !== 'pending');
+  const why = !mcp
+    ? 'Codex: its own connector list'
+    : mcp.rule
+      ? `Rule: ${tildify(mcp.rule)}`
+      : mcp.limited
+        ? 'Rule: every other folder'
+        : 'Rule: every other folder (all connectors)';
+  return (
+    <>
+      <dt>Connectors</dt>
+      <dd>
+        <button type="button" className="link-btn model-btn" data-tip={`${list.map((s) => s.name).join(', ') || 'None'} · ${why} · ⇧M`} onClick={onEdit}>
+          {mcp ? list.length : 'Codex'}
+        </button>
+        {broken.length > 0 && (
+          <span className="pconn">
+            {broken.map((s) => (
+              <span key={s.name} className="chip tiny failed" title={`${s.name}: ${s.status}`}>
+                {s.name} · {s.status}
+              </span>
+            ))}
+          </span>
+        )}
+      </dd>
+    </>
+  );
+}
+
+/** Until the one-sentence summary exists: the first sentence of the task text, cut short. */
+function firstSentence(text: string) {
+  const s = text.trim().split(/(?<=[.!?])\s/)[0] ?? '';
+  return s.length > 160 ? `${s.slice(0, 157)}…` : s;
+}
+
+type PanelProps = { task: Task; events: ChatEvent[] | undefined; info: GitInfo | null; onConnectors: () => void };
+
+type OutKind = 'artifact' | 'pr' | 'local' | 'link' | 'media' | 'doc' | 'file';
+/** One thing the session made or showed, at the time it first came up. */
+type Output = { key: string; kind: OutKind; label: string; url?: string; path?: string; at: number; added?: number; removed?: number };
+
+const EDIT_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'];
+
+/** Every artifact, link, media file and changed file of the session, in the order they first came up. */
+function collectOutputs(events: ChatEvent[]): Output[] {
+  const out = new Map<string, Output>();
+  const put = (o: Output, label?: string) => {
+    const old = out.get(o.key);
+    if (!old) out.set(o.key, o);
+    else if (label && !old.label) old.label = label;
+  };
+  const addUrl = (url: string, label: string, at: number) => {
+    let clean = url.replace(/[.,;:]+$/, '');
+    const pr = clean.match(PR_RE);
+    if (pr) clean = pr[0];
+    if (clean.startsWith('file://')) {
+      const path = safeDecode(clean.slice(7));
+      const name = path.split('/').pop() ?? path;
+      put({ key: `f:${path}`, kind: MEDIA_RE.test(path) ? 'media' : 'doc', label: label || name, path, at }, label);
+      return;
+    }
+    if (LOCAL_RE.test(clean) && clean.includes('/media?path=')) return;
+    const kind: OutKind = isArtifact(clean) ? 'artifact' : PR_RE.test(clean) ? 'pr' : LOCAL_RE.test(clean) ? 'local' : 'link';
+    put({ key: clean, kind, label, url: clean, at }, label);
+  };
+  const scan = (text: string | undefined, at: number) => {
+    for (const m of (text ?? '').matchAll(URL_RE)) addUrl(m[2] ?? m[3], m[1] ?? '', at);
+  };
+  for (const ev of events) {
+    if (ev.kind === 'ask' || ev.kind === 'done') {
+      for (const l of ev.links) addUrl(l.url, l.label, ev.at);
+      for (const path of ev.media ?? []) put({ key: `f:${path}`, kind: 'media', label: path.split('/').pop() ?? path, path, at: ev.at });
+      scan(ev.kind === 'ask' ? `${ev.question}\n${ev.context ?? ''}` : ev.summary, ev.at);
+    } else if (ev.kind === 'assistant' || ev.kind === 'user') scan(ev.text, ev.at);
+    else if (ev.kind === 'tool' && ev.file && EDIT_TOOLS.includes(ev.name)) {
+      const key = `e:${ev.file}`;
+      const f = out.get(key) ?? { key, kind: 'file' as const, label: ev.file.split('/').pop() ?? ev.file, path: ev.file, at: ev.at, added: 0, removed: 0 };
+      f.added = (f.added ?? 0) + (ev.added ?? 0);
+      f.removed = (f.removed ?? 0) + (ev.removed ?? 0);
+      out.set(key, f);
+    }
+  }
+  return [...out.values()].sort((a, b) => a.at - b.at);
+}
+
+const KIND_ICON: Record<OutKind, () => ReactElement> = {
+  artifact: I.artifact,
+  pr: I.branch,
+  local: I.globe,
+  link: I.external,
+  media: I.play,
+  doc: I.copy,
+  file: I.code,
+};
+const KIND_NAME: Record<OutKind, string> = { artifact: 'Artifact', pr: 'Pull request', local: 'Local page', link: 'Link', media: 'Media', doc: 'File', file: 'Changed file' };
+
+const clock = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+function OutputRow({ o }: { o: Output }) {
+  const Icon = KIND_ICON[o.kind];
+  const label = o.url ? linkLabel({ label: o.label, url: o.url }) : o.label;
+  const meta =
+    o.kind === 'file' ? (
+      <span className="diffstat">
+        {(o.added ?? 0) > 0 && <span className="add">+{o.added}</span>}
+        {(o.removed ?? 0) > 0 && <span className="del">−{o.removed}</span>}
+      </span>
+    ) : (
+      <span className="out-time">{clock(o.at)}</span>
+    );
+  const body = (
+    <>
+      <span className={`out-icon k-${o.kind}`}>
+        <Icon />
+      </span>
+      <span className={`out-label ${o.kind === 'file' ? 'mono' : ''}`}>{label}</span>
+      {meta}
+    </>
+  );
+  const media = o.kind === 'media' && o.path ? `/media?path=${encodeURIComponent(o.path)}` : null;
+  if (o.kind === 'artifact' && o.url)
+    return (
+      <button type="button" className="out-row" onClick={() => viewArtifact({ label: o.label, url: o.url ?? '' })} title={`${KIND_NAME[o.kind]} · ${o.url}`}>
+        {body}
+      </button>
+    );
+  if (o.url || media)
+    return (
+      <a className="out-row" href={o.url ?? `${location.origin}${media}`} target="_blank" rel="noreferrer" title={`${KIND_NAME[o.kind]} · ${o.url ?? o.path}`}>
+        {body}
+      </a>
+    );
+  return (
+    <div className="out-row" title={`${KIND_NAME[o.kind]} · ${o.path}`}>
+      {body}
+    </div>
+  );
+}
+
+/** Folder, branch, connectors, Chrome, model and place: one list of facts. */
+function Env({ task, info, onConnectors }: Omit<PanelProps, 'events'>) {
+  return (
+    <section>
+      <h3>Details</h3>
+      <dl className="facts">
+        <dt>Folder</dt>
+        <dd>
+          {task.incognito ? (
+            <span title="The agent runs in an empty box: none of your files, memory, connectors or settings, and no Taskdesk tools.">Incognito box</span>
+          ) : (
+            <span className="pval" title={task.cwd}>
+              {tildify(task.cwd)}
+            </span>
+          )}
+        </dd>
+        {info?.branch && !task.incognito && (
+          <>
+            <dt>Branch</dt>
+            <dd>
+              {info.branch}
+              {(info.changed > 0 || info.ahead > 0) && (
+                <span className="muted">
+                  {info.changed > 0 ? ` · ${info.changed} changed` : ''}
+                  {info.ahead > 0 ? ` · ${info.ahead} to push` : ''}
+                </span>
+              )}
+            </dd>
+          </>
+        )}
+        {!task.incognito && <Connectors task={task} onEdit={onConnectors} />}
+        {!isServerMode() && (
+          <>
+            <dt>Chrome</dt>
+            <dd>{task.chrome ? 'Claude in Chrome on' : 'Off'}</dd>
+          </>
+        )}
+        <dt>Model</dt>
+        <dd>
+          <ModelLabel task={task} button />
+        </dd>
+        {!task.incognito && (task.provider ?? 'claude') === 'claude' && (
+          <>
+            <dt>Context</dt>
+            <dd>
+              <button
+                type="button"
+                className="link-btn model-btn"
+                data-tip={
+                  `${task.contextWindow ? 'Compacts only near 1M' : 'Compacts at 400k'}${task.contextUsed ? `; the session's last request used ${task.contextUsed.toLocaleString('en-US')} tokens` : ''} · ⇧K ${task.contextWindow ? 'back to 400k' : 'for 1M'}`
+                }
+                onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'context' }))}
+              >
+                {task.contextUsed ? `${kTok(task.contextUsed)} of ` : ''}
+                {task.contextWindow ? '1M' : '400k (default)'}
+              </button>
+            </dd>
+          </>
+        )}
+        <dt>Runs on</dt>
+        <dd>{task.incognito ? 'Its own box on this server' : <PlaceLabel task={task} />}</dd>
+      </dl>
+    </section>
+  );
+}
+
+function TaskBrief({ task }: { task: Task }) {
+  useEffect(() => {
+    if (!task.brief && task.prompt) api.brief(task.id).catch(() => {});
+  }, [task.id, task.brief, task.prompt]);
+  const text = task.brief ?? firstSentence(task.prompt);
+  // The header shows the title already: no second copy of it.
+  if (!text || text.trim().replace(/[.!?]$/, '') === task.title.trim()) return null;
+  return (
+    <section>
+      <div className="ptask">{text}</div>
+    </section>
+  );
+}
+
+/** The running subagents as a raised card; finished ones behind a toggle. */
+function RunningCard({ list }: { list: Subagent[] }) {
+  const [showDone, setShowDone] = useState(false);
+  const live = list.filter((a) => a.status === 'running');
+  const done = list.filter((a) => a.status !== 'running').reverse();
+  const now = useNow(live.length > 0);
+  if (!list.length) return null;
+  return (
+    <section className={`run-card ${live.length ? 'live' : ''}`}>
+      <h3>
+        {live.length ? (
+          <>
+            <span className="live-dot" /> {live.length} subagent{live.length === 1 ? '' : 's'} running
+          </>
+        ) : (
+          'No subagent running'
+        )}
+      </h3>
+      {live.map((a) => (
+        <SubagentRow key={a.id} a={a} now={now} />
+      ))}
+      {done.length > 0 && (
+        <button type="button" className="link-btn psub-toggle" onClick={() => setShowDone((v) => !v)}>
+          {showDone ? 'Hide' : 'Show'} {done.length} finished
+        </button>
+      )}
+      {showDone && done.map((a) => <SubagentRow key={a.id} a={a} now={now} />)}
+    </section>
+  );
+}
+
+const FILTERS: { id: string; label: string; kinds: OutKind[] }[] = [
+  { id: 'all', label: 'All', kinds: ['artifact', 'pr', 'local', 'link', 'media', 'doc', 'file'] },
+  { id: 'links', label: 'Links', kinds: ['artifact', 'pr', 'local', 'link'] },
+  { id: 'media', label: 'Media', kinds: ['media'] },
+  { id: 'files', label: 'Files', kinds: ['doc', 'file'] },
+];
+
+/** Running subagents on top in a raised card, then one list of everything the session made, newest first, with filter chips. */
+export function Panel({ task, events, info, onConnectors }: PanelProps) {
+  const outputs = useMemo(() => collectOutputs(events ?? []).reverse(), [events]);
+  const linear = useLinear(task.id, events?.length ?? 0);
+  const [filter, setFilter] = useState('all');
+  const kinds = FILTERS.find((f) => f.id === filter)?.kinds ?? [];
+  const list = outputs.filter((o) => kinds.includes(o.kind));
+  const [shown, more] = useMore(list, 12);
+  return (
+    <aside className="panel">
+      <TaskBrief task={task} />
+      <RunningCard key={`r${task.id}`} list={task.subagents ?? []} />
+      <Scheduled task={task} />
+      <LinearRows key={`i${task.id}`} issues={linear} />
+      <section>
+        <h3>
+          Outputs <span className="pcount">{outputs.length}</span>
+        </h3>
+        {/* Filters only when they can split the list: two or more kinds have something. */}
+        {FILTERS.slice(1).filter((f) => outputs.some((o) => f.kinds.includes(o.kind))).length > 1 && <div className="out-filters" role="tablist">
+          {FILTERS.map((f) => {
+            const n = outputs.filter((o) => f.kinds.includes(o.kind)).length;
+            if (!n) return null;
+            return (
+              <button key={f.id} type="button" role="tab" aria-selected={filter === f.id} className={filter === f.id ? 'on' : ''} onClick={() => setFilter(f.id)} disabled={!n}>
+                {f.label}
+                <span className="out-n">{n}</span>
+              </button>
+            );
+          })}
+        </div>}
+        {shown.map((o) => (
+          <OutputRow key={o.key} o={o} />
+        ))}
+        {!list.length && <div className="muted small">Nothing yet</div>}
+        {more}
+      </section>
+      <Env task={task} info={info} onConnectors={onConnectors} />
+    </aside>
+  );
+}
+
+/** "in 5 min", "in 3h", "tomorrow 09:00": the next run of a scheduled job. */
+function nextRunText(at: number, now = Date.now()) {
+  const left = at - now;
+  if (left <= 60_000) return 'now';
+  if (left < 3600_000) return `in ${Math.round(left / 60_000)} min`;
+  const d = new Date(at);
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (left < 12 * 3600_000) return `at ${time}`;
+  return `${d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} ${time}`;
+}
+
+/** The scheduled runs of this task's workflow, each with its own delete button (the whole workflow: ⌘K "End this workflow"). */
+function Scheduled({ task }: { task: Task }) {
+  const jobs = task.workflow?.jobs ?? [];
+  const [gone, setGone] = useState<string[]>([]);
+  const shown = jobs.filter((j) => !gone.includes(j.id));
+  if (!shown.length) return null;
+  return (
+    <section>
+      <h3>
+        Scheduled <span className="pcount">{shown.length}</span>
+      </h3>
+      {shown.map((j) => (
+        <div key={j.id} className="sched-row">
+          <I.clock />
+          <div className="sched-main">
+            <div className="sched-prompt" title={j.prompt}>
+              {j.prompt}
+            </div>
+            <div className="sched-meta">
+              <code>{j.cron}</code> · next {nextRunText(j.nextRunAt)}
+              {j.gate ? (
+                <span data-tip={`Gate (runs first; exit 1 skips the run): ${j.gate}`}>
+                  {' '}
+                  · gate{j.skips ? `, ${j.skips} skipped` : ''}
+                </span>
+              ) : null}
+              {j.fresh ? <span data-tip="Each run starts a short session of its own, without this chat"> · fresh</span> : null}
+              {j.model ? <span data-tip="The model of these runs"> · {j.model}</span> : null}
+              {j.fresh && j.connectors ? (
+                <span data-tip={j.connectors.length ? `The runs get only these connectors: ${j.connectors.join(', ')}` : 'The runs get no connectors, only the Taskdesk tools'}>
+                  {' '}
+                  · {j.connectors.length ? j.connectors.join(', ') : 'no connectors'}
+                </span>
+              ) : null}
+              {j.paused ? (
+                <span className="sched-paused" data-tip={`Paused after ${j.failures ?? 3} failed runs in a row`}>
+                  {' '}
+                  · paused{' '}
+                  <button
+                    type="button"
+                    className="link-btn"
+                    disabled={!isMine(task)}
+                    onClick={() => api.resumeJob(task.id, j.id).catch((e: Error) => window.dispatchEvent(new CustomEvent('taskdesk:flash', { detail: e.message })))}
+                  >
+                    Resume
+                  </button>
+                </span>
+              ) : j.failures ? (
+                <span data-tip="Runs in a row that ended with Failed:; at 3 the job pauses"> · {j.failures} failed</span>
+              ) : null}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="icon-btn sm"
+            data-tip="Delete this scheduled run"
+            aria-label="Delete this scheduled run"
+            disabled={!isMine(task)}
+            onClick={() => {
+              setGone((g) => [...g, j.id]);
+              api.unscheduleJob(task.id, j.id).catch((e: Error) => {
+                setGone((g) => g.filter((x) => x !== j.id));
+                window.dispatchEvent(new CustomEvent('taskdesk:flash', { detail: e.message }));
+              });
+            }}
+          >
+            <I.close />
+          </button>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** Where the task's agent runs; a click opens ⇧P. */
+function PlaceLabel({ task }: { task: Task }) {
+  const { places } = usePlaces();
+  return (
+    <button type="button" className="link-btn model-btn" data-tip="Where the agent runs · ⇧P" onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'place' }))}>
+      {placeName(places, task.place)}
+    </button>
+  );
+}
