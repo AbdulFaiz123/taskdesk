@@ -8,8 +8,8 @@ const empty: Stored = { skipped: {}, done: {} };
 test('items only show where they can exist', () => {
   const mac = itemsFor('mac').map((i) => i.id);
   const server = itemsFor('server').map((i) => i.id);
-  assert.ok(mac.includes('cua') && mac.includes('awake') && !mac.includes('mac') && !mac.includes('logins'));
-  assert.ok(server.includes('mac') && server.includes('logins') && !server.includes('cua') && !server.includes('awake'));
+  assert.ok(mac.includes('cua') && mac.includes('chrome') && mac.includes('dictation') && mac.includes('awake') && !mac.includes('mac') && !mac.includes('logins'));
+  assert.ok(server.includes('mac') && server.includes('logins') && !server.includes('cua') && !server.includes('chrome') && !server.includes('dictation') && !server.includes('awake'));
   for (const id of ['model', 'place', 'desktop', 'folders', 'connectors', 'mail', 'iphone', 'whatsapp', 'notify']) assert.ok(mac.includes(id as never) && server.includes(id as never), id);
 });
 
@@ -47,7 +47,7 @@ test('applyAction keeps the setup task', () => {
 });
 
 test('the order: model and place first, the desktop app before the rest, notifications last', () => {
-  assert.deepEqual(SETUP_ITEMS.map((i) => i.id), ['model', 'place', 'desktop', 'folders', 'connectors', 'logins', 'mail', 'cua', 'mac', 'iphone', 'whatsapp', 'awake', 'notify']);
+  assert.deepEqual(SETUP_ITEMS.map((i) => i.id), ['model', 'place', 'desktop', 'folders', 'connectors', 'chrome', 'logins', 'mail', 'cua', 'dictation', 'mac', 'iphone', 'whatsapp', 'awake', 'notify']);
   assert.ok(SETUP_ITEMS.find((i) => i.id === 'mail')?.optional);
   assert.ok(!SETUP_ITEMS.find((i) => i.id === 'desktop')?.optional);
 });

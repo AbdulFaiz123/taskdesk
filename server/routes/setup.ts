@@ -29,6 +29,7 @@ import { setupAgentPrompt } from '../setupPrompt.ts';
 import { origin } from './tasks.ts';
 import { send } from '../runner.ts';
 import { setupBase } from './system.ts';
+import { dictationStatus } from '../dictate.ts';
 import { cuaPermissions, startCuaGrant } from '../macperms.ts';
 import { ACTIONS, applyAction, isItemId, isMailConnector, itemsFor, loadStored, openItems, resolve, saveStored, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
 
@@ -90,6 +91,8 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
     out.logins = hasVaults(isMultiplayer() ? (person ?? '') : '') ? { ok: true, detail: '1Password connected' } : { ok: false };
     out.mac = macConnected(person) ? { ok: true, detail: 'Online' } : macGuardShown(person) ? { ok: true, detail: 'Paired, offline now' } : { ok: false };
   } else {
+    out.chrome = s.chrome ? (s.connections.some((c) => /chrome-devtools/i.test(c)) ? { ok: true, detail: 'Chrome and its connector' } : { ok: false, detail: 'Connector not added (taskdesk add chrome-devtools)' }) : { ok: false, detail: 'Google Chrome is not installed' };
+    out.dictation = dictationStatus().installed ? { ok: true, detail: 'Installed' } : { ok: false, detail: 'Not installed (run install.sh again)' };
     out.cua = await cuaState(s.connections.some((c) => /cua/i.test(c)));
     out.awake = getSettings().keepAwake ? { ok: true, detail: 'On' } : { ok: false };
   }

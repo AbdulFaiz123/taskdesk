@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 
-export type ItemId = 'model' | 'place' | 'desktop' | 'folders' | 'connectors' | 'logins' | 'mail' | 'cua' | 'mac' | 'iphone' | 'whatsapp' | 'awake' | 'notify';
+export type ItemId = 'model' | 'place' | 'desktop' | 'folders' | 'connectors' | 'chrome' | 'logins' | 'mail' | 'cua' | 'dictation' | 'mac' | 'iphone' | 'whatsapp' | 'awake' | 'notify';
 export type ItemState = 'done' | 'todo' | 'skipped' | 'declined' | 'na';
 export type DoneBy = 'agent' | 'person' | 'detected';
 export type Platform = 'mac' | 'server';
@@ -93,6 +93,18 @@ export const SETUP_ITEMS: SetupItem[] = [
     },
   },
   {
+    id: 'chrome',
+    title: 'Chrome for agents',
+    about: 'Agents check their work in your real Chrome, with your tabs and sign-ins.',
+    only: 'mac',
+    manual: { label: 'Show steps', steps: ['Install Google Chrome (google.com/chrome).', 'In Chrome open chrome://inspect/#remote-debugging and turn it on (Chrome 144 or newer).', 'In a terminal: taskdesk add chrome-devtools. Click Allow in Chrome when the first agent connects.'] },
+    agent: {
+      how: 'Check that Google Chrome is installed (the person installs it when not). Add the connector: `taskdesk add chrome-devtools`. The person opens chrome://inspect/#remote-debugging once and switches it on; open that page for them in Chrome. Then make one `chrome-devtools` call (list the pages): the person clicks Allow in Chrome once. Fallback only when this fails: the Claude in Chrome extension (SETUP.md section 4).',
+      you: 'Switch on remote debugging in Chrome once and click Allow when Chrome asks',
+      check: '`GET /api/setup-items`: chrome done (Chrome installed and the connector added); one `chrome-devtools` list_pages call works',
+    },
+  },
+  {
     id: 'logins',
     title: 'Passwords and payments',
     about: 'A password manager (1Password recommended) holds the logins and payment cards agents may use. Agents never see them; you approve with Face ID or Touch ID.',
@@ -141,6 +153,19 @@ export const SETUP_ITEMS: SetupItem[] = [
       how: 'Cua Driver is installed by Taskdesk\'s install.sh (CuaDriver.app in /Applications). If `cua-driver` is missing, run install.sh again, or the official installer (`/bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)" -- --no-connect --no-test`). Add its connector (`taskdesk add cua-driver`). Read the two permissions with `cua-driver permissions status --json`; when one is off, run `cua-driver permissions grant` (opens a guide window).',
       you: 'Switch on Accessibility and Screen Recording for Cua Driver once in System Settings',
       check: '`GET /api/mac-permissions`: accessibility and screenRecording are true; `GET /api/setup-items`: cua done',
+    },
+  },
+  {
+    id: 'dictation',
+    title: 'Dictation',
+    about: 'Hold fn and speak: the text is typed where your cursor is, in any app. It runs on this Mac.',
+    only: 'mac',
+    optional: true,
+    manual: { label: 'Show steps', steps: ['Dictation comes with Taskdesk\'s install (whisper.cpp and a clean-up model, about 3 GB). If it is missing, run ./scripts/install.sh again.', 'System Settings › Keyboard: "Press 🌐 key to" → Do Nothing.', 'Allow Accessibility, Input Monitoring and Microphone for Taskdesk (the welcome tour has a screen for it).'] },
+    agent: {
+      how: 'Check `GET /api/dictate` (installed). When it is not, run `./scripts/install.sh` again in the Taskdesk checkout (it downloads the models; wait for it). Then tell the person to set System Settings › Keyboard › "Press 🌐 key to" to Do Nothing, hold fn once and speak. The permissions are the welcome tour\'s screen; point to it when one is off.',
+      you: 'Set the 🌐 key to Do Nothing; hold fn and say a sentence',
+      check: '`GET /api/dictate`: installed true; the person says the test sentence appeared',
     },
   },
   {
