@@ -2784,7 +2784,8 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
   if (fresh) {
     // The first message is the same every run (the prompt cache holds it); the gate's output goes to run_input.
     const model = runModelOf(job, !!t.route);
-    const connectors = jobConnectors(job.connectors);
+    // A Bot works like a normal session: every connector (browser, Mac, the person's own), whatever its job names.
+    const connectors = t.bot ? null : jobConnectors(job.connectors);
     const input = [gateNote.trim(), t.bot ? budgetLine(t.bot) : ''].filter(Boolean).join('\n\n');
     updateTask(taskId, { freshRun: { jobId: job.id, sessionId: null, lastUuid: null, ...(model ? { model } : {}), startedAt: Date.now(), ...(input ? { input } : {}), ...(connectors ? { connectors } : {}) }, freshSince: t.freshSince ?? Date.now() });
     const kept = t.bot && fs.existsSync(stateFileOf(t, job.id)) ? `This routine also has its own state file from before it joined you: ${statePath(taskId, job.id)}. Read it first and keep it current.\n\n` : '';
