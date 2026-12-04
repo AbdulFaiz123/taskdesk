@@ -373,6 +373,10 @@ export const api = {
   /** "Set up the rest with the agent" (no ids: every open, not skipped item) or "Let the agent do it" (one id). */
   setupAgent: (ids?: string[]) => call<Task>('POST', '/api/setup-items/agent', ids ? { ids } : {}),
   settings: () => call<Settings>('GET', '/api/settings'),
+  /** The GitHub star prompt (StarPrompt.tsx): done = the person starred or closed it before. */
+  githubStar: () => call<{ repo: string; done: 'dismissed' | 'starred' | null; starred: boolean }>('GET', '/api/github-star'),
+  githubStarNow: () => call<{ ok: boolean; repo: string }>('POST', '/api/github-star', { action: 'star' }),
+  githubStarDismiss: () => call<{ ok: boolean }>('POST', '/api/github-star', { action: 'dismiss' }),
   awake: () => call<AwakeStatus>('GET', '/api/awake'),
   system: () => call<SystemStatus>('GET', '/api/system'),
   fixSystem: () => call<Task>('POST', '/api/system/fix'),

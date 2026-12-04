@@ -1,3 +1,5 @@
+import { StarPrompt } from "./StarPrompt.tsx";
+import { noteSent } from "./star.ts";
 import { cloneElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { runNextNow, runJobNow, toggleAllJobs, toggleJob } from "./jobs.tsx";
 import {
@@ -727,6 +729,7 @@ export function App() {
       setEvents((all) => (all[t.id] ? all : { ...all, [t.id]: [] }));
       setTab("working");
       setSelected(t.id);
+      noteSent();
       sendNow(t.id, text, "continue", undefined, () => addNow(t, create), voice).catch((e: Error) => {
         // Failed: the task goes, the draft comes back in the composer with the error.
         try {
@@ -1666,6 +1669,7 @@ export function App() {
       const p = mutate(task.id, patches.reply(mode), () =>
         sendNow(task.id, text, mode, askId, async () => api.reply(task.id, full ? await full() : text, mode, askId)),
       );
+      noteSent();
       if (mode === "continue" && task.status === "input") decided(task, "Sent", false);
       await p.catch((e) => {
         keepDraft(task.id, text);
@@ -1692,6 +1696,7 @@ export function App() {
           { id: "local", seconds: rec.seconds, state: "pending" },
         ),
       );
+      noteSent();
       if (mode === "continue" && task.status === "input") decided(task, "Sent", false);
       void p.catch((e) => {
         if (text) keepDraft(task.id, text);
@@ -3632,6 +3637,7 @@ export function App() {
         />
       )}
       {reconnect && <ReconnectBanner state={reconnect} onRetry={() => retryNowRef.current()} />}
+      <StarPrompt />
       {toast && (
         <div className="toast" role="status">
           {toast.text}

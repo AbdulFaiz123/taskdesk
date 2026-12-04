@@ -5,6 +5,9 @@ import { getSettings, saveSettings } from '../settings.ts';
 import { awakeSettingChanged } from '../awake.ts';
 import { isAdmin } from '../authz.ts';
 import { ROUTE_MODES, type RouteMode } from '../modelroute.ts';
+import { actingPerson } from '../authz.ts';
+import { isMultiplayer } from '../people.ts';
+import { STAR_REPO, isStarred, starRepo } from '../githubstar.ts';
 
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
@@ -14,6 +17,32 @@ export function register(router: Router) {
       const body = await readBody(req);
       if (typeof body.on !== 'boolean') return json(res, 400, { error: 'on must be true or false' });
       return json(res, 200, { on: saveSettings({ workingChip: body.on }).workingChip });
+    }
+    // The GitHub star prompt (web/StarPrompt.tsx). Only the person's own click: an agent never stars or dismisses.
+    if (parts[1] === 'github-star' && parts.length === 2) {
+      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person can do this.' });
+      const me = actingPerson(ctx);
+      if (isMultiplayer() && !me) return json(res, 403, { error: 'Only the person can do this.' });
+      if (method === 'GET') {
+        const done = getSettings().githubStar;
+        if (done) return json(res, 200, { repo: STAR_REPO, done, starred: done === 'starred' });
+        const starred = await isStarred(me);
+        if (starred) saveSettings({ githubStar: 'starred' });
+        return json(res, 200, { repo: STAR_REPO, done: starred ? 'starred' : null, starred });
+      }
+      if (method === 'POST') {
+        const body = await readBody(req);
+        if (body.action === 'dismiss') {
+          if (!getSettings().githubStar) saveSettings({ githubStar: 'dismissed' });
+          return json(res, 200, { ok: true });
+        }
+        if (body.action === 'star') {
+          const ok = await starRepo(me);
+          if (ok) saveSettings({ githubStar: 'starred' });
+          return json(res, 200, { ok, repo: STAR_REPO });
+        }
+        return json(res, 400, { error: 'action must be star or dismiss' });
+      }
     }
     if (parts[1] === 'settings') {
       if (method === 'GET') return json(res, 200, getSettings());

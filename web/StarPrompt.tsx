@@ -1,0 +1,187 @@
+// The GitHub star prompt (star.ts has the rules; server/githubstar.ts checks and stars with the person's `gh` login).
+// A card top right like T3 Code's: "Enjoying Taskdesk?", Star on GitHub, Dismiss. Star stars in place through the
+// service; when it cannot (no gh login, no permission) it opens the repository on GitHub instead.
+import { useEffect, useRef, useState } from 'react';
+import { api } from './api.ts';
+import { I } from './icons.tsx';
+import { IDLE_MS, STAR_CHECK, markDismissed } from './star.ts';
+
+const ACTIVITY = ['pointerdown', 'keydown', 'wheel', 'focus'] as const;
+
+/** Resolves after IDLE_MS without input while this window has focus. */
+function waitForIdle(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      clearTimeout(timer);
+      for (const t of ACTIVITY) window.removeEventListener(t, restart, true);
+    };
+    const restart = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        // Input in another app never reaches us: the next focus restarts the wait.
+        if (!document.hasFocus()) return;
+        stop();
+        resolve();
+      }, IDLE_MS);
+    };
+    signal.addEventListener('abort', stop);
+    for (const t of ACTIVITY) window.addEventListener(t, restart, { capture: true, passive: true });
+    restart();
+  });
+}
+
+/** One burst of confetti from the card; a canvas of its own that goes when done. */
+function celebrate(from: DOMRect | undefined) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const c = document.createElement('canvas');
+  c.className = 'star-confetti';
+  const dpr = window.devicePixelRatio || 1;
+  c.width = innerWidth * dpr;
+  c.height = innerHeight * dpr;
+  document.body.appendChild(c);
+  const g = c.getContext('2d');
+  if (!g) return c.remove();
+  g.scale(dpr, dpr);
+  const x0 = from ? from.left + from.width / 2 : innerWidth * 0.83;
+  const y0 = from ? from.top + from.height / 2 : innerHeight * 0.15;
+  const colors = ['#f59e0b', '#ef4444', '#3b82f6', '#10b981', '#a855f7', '#ec4899'];
+  const parts = Array.from({ length: 160 }, () => {
+    const a = Math.random() * Math.PI * 2;
+    const v = 4 + Math.random() * 9;
+    return { x: x0, y: y0, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 3, r: Math.random() * Math.PI, w: 5 + Math.random() * 5, color: colors[Math.floor(Math.random() * colors.length)] };
+  });
+  let frame = 0;
+  const tick = () => {
+    frame++;
+    g.clearRect(0, 0, innerWidth, innerHeight);
+    for (const p of parts) {
+      p.vx *= 0.97;
+      p.vy = p.vy * 0.97 + 0.45;
+      p.x += p.vx;
+      p.y += p.vy;
+      p.r += 0.15;
+      g.save();
+      g.globalAlpha = Math.max(0, 1 - frame / 140);
+      g.translate(p.x, p.y);
+      g.rotate(p.r);
+      g.fillStyle = p.color;
+      g.fillRect(-p.w / 2, -p.w / 4, p.w, p.w / 2);
+      g.restore();
+    }
+    if (frame < 140) requestAnimationFrame(tick);
+    else c.remove();
+  };
+  requestAnimationFrame(tick);
+}
+
+type State = { phase: 'ask' | 'starring' | 'open' | 'thanks'; repo: string };
+
+export function StarPrompt() {
+  const [state, setState] = useState<State | null>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const shown = useRef(false);
+  const busy = useRef(false);
+
+  useEffect(() => {
+    const ctl = new AbortController();
+    const check = async () => {
+      if (shown.current || busy.current) return;
+      busy.current = true;
+      try {
+        // Only when this GitHub login has not starred yet and the person never closed it (on any device).
+        const s = await api.githubStar();
+        if (s.done) {
+          markDismissed(localStorage);
+          return;
+        }
+        await waitForIdle(ctl.signal);
+        if (ctl.signal.aborted || shown.current) return;
+        shown.current = true;
+        setState({ phase: 'ask', repo: s.repo });
+      } catch {
+        // offline or an older service: ask another time
+      } finally {
+        busy.current = false;
+      }
+    };
+    window.addEventListener(STAR_CHECK, check);
+    return () => {
+      ctl.abort();
+      window.removeEventListener(STAR_CHECK, check);
+    };
+  }, []);
+
+  if (!state) return null;
+  const url = `https://github.com/${state.repo}`;
+  const close = () => {
+    if (state.phase !== 'thanks') {
+      markDismissed(localStorage);
+      void api.githubStarDismiss().catch(() => {});
+    }
+    setState(null);
+  };
+  const openGitHub = () => {
+    window.open(url, '_blank', 'noreferrer');
+    close();
+  };
+  const star = async () => {
+    setState({ ...state, phase: 'starring' });
+    const ok = await api.githubStarNow().then((r) => r.ok, () => false);
+    if (ok) {
+      markDismissed(localStorage);
+      setState({ ...state, phase: 'thanks' });
+      celebrate(card.current?.getBoundingClientRect());
+      setTimeout(() => setState((s) => (s?.phase === 'thanks' ? null : s)), 5000);
+      return;
+    }
+    // No gh login here: star on the page. Browsers block a new tab once the click is too long ago.
+    if (navigator.userActivation?.isActive !== false) return openGitHub();
+    setState({ ...state, phase: 'open' });
+  };
+
+  if (state.phase === 'thanks') {
+    return (
+      <div ref={card} className="star-card thanks" role="status">
+        <span className="star-icon">
+          <I.star />
+        </span>
+        <div className="star-text">
+          <strong>Thanks for the star!</strong>
+          <span>It really helps Taskdesk grow.</span>
+        </div>
+        <button type="button" className="star-x" onClick={close} aria-label="Close" data-tip="Close">
+          <I.close />
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div ref={card} className="star-card" role="dialog" aria-label="Star Taskdesk on GitHub">
+      <span className="star-icon">
+        <I.star />
+      </span>
+      <div className="star-text">
+        <strong>Enjoying Taskdesk?</strong>
+        <span>Give us a star on GitHub to let us know!</span>
+        <div className="star-actions">
+          <button type="button" className="star-ghost" onClick={close}>
+            Dismiss
+          </button>
+          {state.phase === 'open' ? (
+            <button type="button" className="star-main" onClick={openGitHub}>
+              Open GitHub
+            </button>
+          ) : (
+            <button type="button" className="star-main" disabled={state.phase === 'starring'} onClick={() => void star()} data-tip="Stars it with the GitHub login of this Taskdesk (gh)">
+              {state.phase === 'starring' ? 'Starring…' : 'Star on GitHub'}
+            </button>
+          )}
+        </div>
+      </div>
+      <button type="button" className="star-x" onClick={close} aria-label="Close" data-tip="Close">
+        <I.close />
+      </button>
+    </div>
+  );
+}

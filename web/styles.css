@@ -2330,3 +2330,21 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .chat-find-down { transform: rotate(90deg); }
 ::highlight(taskdesk-find) { background-color: rgb(250 204 21 / 0.45); color: inherit; }
 ::highlight(taskdesk-find-now) { background-color: rgb(249 115 22 / 0.75); color: inherit; }
+
+/* GitHub star prompt (StarPrompt.tsx), a card top right like T3 Code's. */
+.star-card { position: fixed; top: 54px; right: 14px; z-index: 85; box-sizing: border-box; width: 340px; display: flex; align-items: flex-start; gap: 10px; padding: 12px 10px 12px 14px; border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgba(0, 0, 0, 0.16); font-size: 13px; line-height: 18px; animation: update-in 0.25s ease-out; -webkit-app-region: no-drag; }
+.star-icon { flex: none; display: inline-flex; margin-top: 1px; color: #d97706; }
+.star-icon svg { fill: #fbbf24; }
+.star-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.star-text strong { font-weight: 600; }
+.star-text > span { color: var(--ink-2, var(--muted)); }
+.star-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
+.star-actions button { all: unset; cursor: pointer; height: 28px; padding: 0 12px; border-radius: 7px; font-size: 12.5px; font-weight: 600; }
+.star-actions .star-ghost { color: var(--ink); }
+.star-actions .star-ghost:hover { background: var(--surface-hover); }
+.star-actions .star-main { background: var(--ink); color: var(--surface); }
+.star-actions .star-main:hover { opacity: 0.88; }
+.star-actions .star-main[disabled] { opacity: 0.6; cursor: default; }
+.star-x { all: unset; cursor: pointer; flex: none; display: inline-flex; padding: 3px; border-radius: 6px; color: var(--ink-2, var(--muted)); }
+.star-x:hover { background: var(--surface-hover); color: var(--ink); }
+.star-confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 120; }
