@@ -8,10 +8,29 @@ import { I } from './icons.tsx';
 type Kind = 'accessibility' | 'inputMonitoring' | 'microphone';
 type Own = Record<Kind, boolean | null>;
 type App = { permissions?: () => Promise<Own | null>; askPermission?: (kind: string) => Promise<boolean> };
-const app = () => (window as Window & { taskdeskApp?: App }).taskdeskApp;
 
-/** True where this screen has something to show: the Mac app (its own permissions) on a Mac. */
-export const canAllowMac = () => navigator.userAgent.includes('Electron') && navigator.userAgent.includes('Mac') && !!app()?.permissions;
+// Preview (`?preview=mac` in the address): the screen in any browser tab with sample Mac data, to see and click
+// through it without the Mac app. Nothing real is asked or read; without the switch nothing changes.
+const preview = typeof location !== 'undefined' && new URLSearchParams(location.search).get('preview') === 'mac';
+const sample: Own = { accessibility: true, inputMonitoring: null, microphone: false };
+let sampleCua: CuaPermissions = { installed: true, accessibility: true, screenRecording: false };
+const previewApp: App = {
+  permissions: async () => ({ ...sample }),
+  askPermission: async (kind) => {
+    if (kind in sample) sample[kind as Kind] = true;
+    return true;
+  },
+};
+const app = (): App | undefined => (preview ? previewApp : (window as Window & { taskdeskApp?: App }).taskdeskApp);
+const cuaState = (): Promise<CuaPermissions> => (preview ? Promise.resolve({ ...sampleCua }) : api.macPermissions());
+const cuaGrant = (): Promise<CuaPermissions> => {
+  if (!preview) return api.cuaGrant();
+  sampleCua = { installed: true, accessibility: true, screenRecording: true };
+  return Promise.resolve({ ...sampleCua });
+};
+
+/** True where this screen has something to show: the Mac app (its own permissions) on a Mac, or the preview. */
+export const canAllowMac = () => preview || (navigator.userAgent.includes('Electron') && navigator.userAgent.includes('Mac') && !!app()?.permissions);
 
 type Row = { key: string; label: string; why: string; on: boolean | null; act?: () => void; actLabel?: string; note?: string };
 
@@ -22,7 +41,7 @@ export function AllowMac() {
 
   const load = useCallback(() => {
     void app()?.permissions?.().then((o) => setOwn(o)).catch(() => {});
-    api.macPermissions().then(setCua).catch(() => setCua('none')); // a Mac app on a server: no Cua Driver here
+    cuaState().then(setCua).catch(() => setCua('none')); // a Mac app on a server: no Cua Driver here
     if (typeof Notification !== 'undefined') setNotify(Notification.permission);
   }, []);
   useEffect(() => {
@@ -52,7 +71,7 @@ export function AllowMac() {
       label: 'Computer use (Cua Driver)',
       why: 'Agents use Mac apps in the background, without your mouse. Needs Accessibility and Screen Recording for Cua Driver.',
       on: !cua.installed ? false : both,
-      act: cua.installed ? () => void api.cuaGrant().then(setCua).catch(() => {}) : undefined,
+      act: cua.installed ? () => void cuaGrant().then(setCua).catch(() => {}) : undefined,
       actLabel: 'Allow…',
       note: !cua.installed ? 'Not installed yet: run ./scripts/install.sh again.' : both ? undefined : `Still off: ${[cua.accessibility ? '' : 'Accessibility', cua.screenRecording ? '' : 'Screen Recording'].filter(Boolean).join(' and ')}. The Allow window shows each switch.`,
     });
