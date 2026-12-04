@@ -769,8 +769,13 @@ export function startWhatsApp(people: (string | null)[]) {
     // The person wrote in the app (the chat opens like a Bot there): into the chat log, and to WhatsApp so the chat
     // there stays whole. A message that came from WhatsApp is not sent back.
     if (m.event.kind === 'user') {
-      if (m.event.by !== 'person' || inbound.has(task.id)) return;
+      if (m.event.by !== 'person') return;
+      // Remembered as handled at once: a WhatsApp message comes back patched later (a voice message's transcript,
+      // attachments), when `inbound` is already cleared, and must not be mirrored then.
+      const fromWhatsApp = inbound.has(task.id);
       sentEvents.add(m.event.id);
+      if (sentEvents.size > 2000) sentEvents.delete(sentEvents.values().next().value!);
+      if (fromWhatsApp) return;
       const text = m.event.text.trim();
       if (!text) return;
       appendChat(task.owner ?? null, { at: m.event.at, from: 'person', text });
