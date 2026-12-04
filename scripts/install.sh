@@ -210,9 +210,31 @@ if [ -n "${TASKDESK_URL:-}" ]; then
   SERVER_FILE="$HOME/Library/Application Support/Taskdesk/server.json" node -e 'require("./electron/server.cjs").write(process.env.SERVER_FILE, process.env.TASKDESK_URL)'
   ok "App server: $TASKDESK_URL"
 fi
-# Sign with a stable identity when there is one: macOS then keeps the Input Monitoring and Accessibility
-# permissions (fn key, paste) over updates. An ad-hoc signature changes with each build, so they are lost.
+# Sign with a stable identity: macOS then keeps the Accessibility and Input Monitoring permissions (window
+# tiling, fn key, paste) over updates. An ad-hoc signature is tied to the exact build, so after each app rebuild
+# the old entry in System Settings stays on but no longer matches, and macOS asks again. Without an Apple
+# certificate, a self-signed local one ("Taskdesk Local Signing" in the login keychain, made once) does the same:
+# the permission then follows the identifier and that certificate. Untrusted is fine for codesign by its hash.
+LOCAL_SIGN="Taskdesk Local Signing"
+local_sign_id() { security find-identity -p codesigning 2>/dev/null | awk -v n="\"$LOCAL_SIGN\"" 'index($0, n) {print $2; exit}'; }
 SIGN_ID=$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development|Developer ID Application/ {print $2; exit}' || true)
+if [ -z "$SIGN_ID" ] && [ "${TASKDESK_ADHOC_SIGN:-0}" != 1 ]; then
+  SIGN_ID=$(local_sign_id || true)
+  if [ -z "$SIGN_ID" ]; then
+    # The system's LibreSSL: a .p12 from OpenSSL 3+ (Homebrew) is refused by `security import`.
+    T=$(mktemp -d)
+    printf '[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=%s\n[ext]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n' "$LOCAL_SIGN" > "$T/c.cnf"
+    P12PASS=$(/usr/bin/openssl rand -hex 16)
+    if /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -keyout "$T/k.pem" -out "$T/c.pem" -days 7300 -config "$T/c.cnf" >/dev/null 2>&1 \
+      && /usr/bin/openssl pkcs12 -export -inkey "$T/k.pem" -in "$T/c.pem" -out "$T/id.p12" -passout "pass:$P12PASS" -name "$LOCAL_SIGN" >/dev/null 2>&1 \
+      && security import "$T/id.p12" -k "$HOME/Library/Keychains/login.keychain-db" -P "$P12PASS" -T /usr/bin/codesign >/dev/null 2>&1; then
+      SIGN_ID=$(local_sign_id || true)
+      [ -n "$SIGN_ID" ] && ok "App signing: made the local certificate \"$LOCAL_SIGN\" (login keychain). Allow Taskdesk once more in Accessibility; it then stays over updates."
+    fi
+    rm -rf "$T"
+    [ -n "$SIGN_ID" ] || warn "App signing: no local certificate; ad hoc (macOS asks for Accessibility again after each app update)"
+  fi
+fi
 # Every file of electron/ except tests: a new module is in the app without a change here (a fixed list once left
 # connect.cjs out, and the app stopped at start with "Cannot find module './connect.cjs'").
 APP_FILES=()
@@ -220,7 +242,7 @@ for f in electron/*.cjs electron/*.html; do
   case "$f" in *.test.cjs) ;; *) APP_FILES+=("$f") ;; esac
 done
 # What the app is made of; the recipe number goes up when this section builds the app differently.
-APP_STAMP="recipe 2 | ${SIGN_ID:-adhoc} | $(cat "${APP_FILES[@]}" native/fnkey.swift assets/Taskdesk.icns node_modules/electron/package.json | shasum | cut -c1-40)"
+APP_STAMP="recipe 3 | ${SIGN_ID:-adhoc} | $(cat "${APP_FILES[@]}" native/fnkey.swift assets/Taskdesk.icns node_modules/electron/package.json | shasum | cut -c1-40)"
 STAMP_FILE="$APP/Contents/Resources/app/.build"
 if [ -d "$APP" ] && [ "${FORCE_APP:-0}" != 1 ] && [ "$(cat "$STAMP_FILE" 2>/dev/null)" = "$APP_STAMP" ]; then
   ok "App: unchanged, stays open ($APP)"
@@ -241,6 +263,12 @@ else
   /usr/libexec/PlistBuddy -c "Set :CFBundleName Taskdesk" -c "Set :CFBundleDisplayName Taskdesk" -c "Set :CFBundleIdentifier dev.taskdesk.app" "$P"
   [ -n "$SIGN_ID" ] && codesign --force --sign "$SIGN_ID" -i dev.taskdesk.fn "$STAGE/Contents/Resources/app/taskdesk-fn" 2>/dev/null || true
   codesign --force --deep --sign "${SIGN_ID:--}" "$STAGE" 2>/dev/null || codesign --force --deep --sign - "$STAGE" 2>/dev/null || true
+  # From ad hoc to a stable signature: the old permission entries match no build any more but still show as on, so
+  # they go once; the app then asks, and the person allows it one last time.
+  if [ -n "$SIGN_ID" ] && grep -q '| adhoc |' "$STAMP_FILE" 2>/dev/null; then
+    for svc in Accessibility ListenEvent; do tccutil reset "$svc" dev.taskdesk.app >/dev/null 2>&1 || true; tccutil reset "$svc" dev.taskdesk.fn >/dev/null 2>&1 || true; done
+    ok "App permissions: reset once for the new signature; allow Taskdesk in Accessibility when macOS asks"
+  fi
 
   # Swap: the open app closes only now, for the moment of the move, and opens again right after.
   WAS_OPEN=0
