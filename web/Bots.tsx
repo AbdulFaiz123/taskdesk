@@ -139,37 +139,52 @@ export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, 
   );
 }
 
-/** The personal assistant on All Bots: a card like every Bot's. A click opens its chat (it is a Bot whose chat is
+/** The personal assistant on All Bots: a row like every Bot's. A click opens its chat (it is a Bot whose chat is
  *  also in WhatsApp); the gear opens WhatsApp's settings (⇧H). */
 function AssistantCard({ b, now, onOpen, onSettings }: { b: BotStats; now: number; onOpen: () => void; onSettings: () => void }) {
   const wa = b.wa;
   return (
-    <div role="button" tabIndex={0} className="bot-card" onClick={onOpen} onKeyDown={(e) => e.key === "Enter" && onOpen()}>
-      <span className="bot-card-top">
-        <span className="bot-face big">{b.bot.face}</span>
-        <span className="bot-card-title">
-          <b>{b.bot.name}</b>
-          <span className="bot-sub">In WhatsApp · {wa?.linked ? (wa.state === "connected" ? "connected" : wa.state) : "not linked"}</span>
-        </span>
-        {b.stuck ? <span className="bot-pill bad">Not linked</span> : b.working ? <span className="bot-pill live">Working</span> : null}
-        <button
-          type="button"
-          className="link-btn bot-gear"
-          aria-label="WhatsApp settings"
-          data-tip="WhatsApp settings · ⇧H"
-          onClick={(e) => {
-            e.stopPropagation();
-            onSettings();
-          }}
-        >
-          <I.gear />
-        </button>
+    <BotLine
+      b={b}
+      sub={`In WhatsApp · ${wa?.linked ? (wa.state === "connected" ? "connected" : wa.state) : "not linked"}`}
+      pill={b.stuck ? <span className="bot-pill bad">Not linked</span> : b.working ? <span className="bot-pill live">Working</span> : null}
+      when={wa?.lastAt ? `last message ${ago(wa.lastAt, now)}` : "no messages yet"}
+      money={<span title="Claude use this week">{money(b.aiCost)} this week</span>}
+      gear="WhatsApp settings · ⇧H"
+      onOpen={onOpen}
+      onSettings={onSettings}
+    />
+  );
+}
+
+/** One row of All Bots (shadcn-like list): face, name and level, its status line, a pill, spend, gear. */
+function BotLine({ b, sub, pill, when, money: spend, gear, onOpen, onSettings }: { b: BotStats; sub: string; pill: ReactNode; when: string; money: ReactNode; gear: string; onOpen: () => void; onSettings: () => void }) {
+  return (
+    <div role="button" tabIndex={0} className={`bot-line${b.needsYou ? " needs" : ""}`} onClick={onOpen} onKeyDown={(e) => e.key === "Enter" && onOpen()}>
+      <span className="bot-face">{b.bot.face}</span>
+      <span className="bot-line-name">
+        <b>{b.bot.name}</b>
+        <span className="bot-sub">{sub}</span>
       </span>
-      <span className={`bot-metric ${b.stuck ? "bad" : ""}`}>{statusLine(b)}</span>
-      <span className="bot-foot">
-        <span>{wa?.lastAt ? `Last message ${ago(wa.lastAt, now)}` : "No messages yet"}</span>
-        <span title="Claude use this week">{money(b.aiCost)} this week</span>
+      <span className={`bot-line-metric${b.stuck ? " bad" : ""}`} title={statusLine(b)}>{statusLine(b)}</span>
+      <span className="bot-line-pill">{pill}</span>
+      <span className="bot-line-num">
+        <span>{spend}</span>
+        <span className="bot-sub">{when}</span>
+        <Bar b={b} />
       </span>
+      <button
+        type="button"
+        className="link-btn bot-gear"
+        aria-label={gear}
+        data-tip={gear}
+        onClick={(e) => {
+          e.stopPropagation();
+          onSettings();
+        }}
+      >
+        <I.gear />
+      </button>
     </div>
   );
 }
@@ -182,55 +197,28 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
   const budget = bots.reduce((n, b) => n + b.budget, 0);
   const shipped = bots.reduce((n, b) => n + b.shipped, 0);
   const card = (b: BotStats) => (
-    <div
+    <BotLine
       key={b.id}
-      role="button"
-      tabIndex={0}
-      className={`bot-card ${b.needsYou ? "needs" : ""}`}
-      onClick={() => onOpen(b.id)}
-      onKeyDown={(e) => e.key === "Enter" && onOpen(b.id)}
-    >
-      <span className="bot-card-top">
-        <span className="bot-face big">{b.bot.face}</span>
-        <span className="bot-card-title">
-          <b>{b.bot.name}</b>
-          <span className="bot-sub">
-            {LEVELS[b.bot.level]} · {b.working ? "working now" : b.nextWake ? `wakes ${whenText(b.nextWake, now)}` : "no wake-ups"}
-          </span>
-        </span>
-        {b.stuck ? <span className="bot-pill bad">Stuck</span> : b.needsYou ? <span className="bot-pill">Needs you</span> : b.working ? <span className="bot-pill live">Working</span> : null}
-        <button
-          type="button"
-          className="link-btn bot-gear"
-          aria-label={`Settings of ${b.bot.name}`}
-          data-tip="Bot settings"
-          onClick={(e) => {
-            e.stopPropagation();
-            onSettings(b.id);
-          }}
-        >
-          <I.gear />
-        </button>
-      </span>
-      <span className={`bot-metric ${b.stuck ? "bad" : ""}`}>{statusLine(b)}</span>
-      <span className="bot-foot">
-        <span>Shipped {b.shipped} PR{b.shipped === 1 ? "" : "s"} · {b.lastWake ? `last ${ago(b.lastWake, now)}` : "not awake yet"}</span>
-        <span title={`Claude use this week: ${money(b.aiCost)}`}>{b.budget > 0 ? `${money(b.spent)} / ${money(b.budget)} a month` : b.spent > 0 ? `${money(b.spent)} this month` : "no budget"}</span>
-      </span>
-      <Bar b={b} big />
-    </div>
+      b={b}
+      sub={`${LEVELS[b.bot.level]} · ${b.working ? "working now" : b.nextWake ? `wakes ${whenText(b.nextWake, now)}` : "no wake-ups"}`}
+      pill={b.stuck ? <span className="bot-pill bad">Stuck</span> : b.needsYou ? <span className="bot-pill">Needs you</span> : b.working ? <span className="bot-pill live">Working</span> : null}
+      when={`${b.shipped} PR${b.shipped === 1 ? "" : "s"} · ${b.lastWake ? `last ${ago(b.lastWake, now)}` : "not awake yet"}`}
+      money={<span title={`Claude use this week: ${money(b.aiCost)}`}>{b.budget > 0 ? `${money(b.spent)} / ${money(b.budget)}` : b.spent > 0 ? `${money(b.spent)} this month` : "no budget"}</span>}
+      gear={`Settings of ${b.bot.name}`}
+      onOpen={() => onOpen(b.id)}
+      onSettings={() => onSettings(b.id)}
+    />
   );
   // Grouped by company (bot.company) when any Bot has one: companies A-Z, then the rest; the assistant in "Personal".
   const companies = companiesOf(bots);
   const personal = bots.filter((b) => isPersonal(b.bot.company));
-  const groups: { name: string; bots: BotStats[]; pa?: BotStats; last?: boolean }[] = companies.length || personal.length
+  const groups: { name: string; bots: BotStats[]; pa?: BotStats }[] = companies.length || personal.length
     ? [
         ...(pa || personal.length ? [{ name: "Personal", bots: personal, pa }] : []),
         ...companies.map((c) => ({ name: c, bots: bots.filter((b) => b.bot.company?.trim() === c) })),
         ...(bots.some((b) => !b.bot.company?.trim()) ? [{ name: "Other", bots: bots.filter((b) => !b.bot.company?.trim()) }] : []),
       ]
     : [{ name: "", bots, pa }];
-  groups[groups.length - 1].last = true;
   return (
     <section className="bots-board" data-testid="bots-board">
       <header className="bots-board-head">
@@ -246,7 +234,7 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
       </header>
       {bots.length === 0 ? (
         <>
-          {pa && <div className="bots-grid"><AssistantCard b={pa} now={now} onOpen={() => onOpen(pa.id)} onSettings={onAssistant} /></div>}
+          {pa && <div className="bots-list"><AssistantCard b={pa} now={now} onOpen={() => onOpen(pa.id)} onSettings={onAssistant} /></div>}
           <p className="bots-intro">
             A Bot is a teammate with a job, not a task with an end. It wakes up on its own, does the work, keeps its own notes, and asks you only
             when it must. Each one has a level of trust and, when its job costs money, a monthly budget for company spend. Start with one of these:
@@ -270,16 +258,14 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
         <>
           {groups.map((g) => (
             <div key={g.name} className="bots-group">
-              {groups.length > 1 && <h2 className="bots-group-head">{g.name}</h2>}
-              <div className="bots-grid">
+              {groups.length > 1 && (
+                <h2 className="bots-group-head">
+                  {g.name} <span>{g.bots.length + (g.pa ? 1 : 0)}</span>
+                </h2>
+              )}
+              <div className="bots-list">
                 {g.pa && <AssistantCard b={g.pa} now={now} onOpen={() => onOpen(g.pa!.id)} onSettings={onAssistant} />}
                 {g.bots.map(card)}
-                {g.last && (
-                  <button type="button" className="bot-card add" onClick={() => onHire()}>
-                    <I.plus />
-                    <span>Hire a Bot</span>
-                  </button>
-                )}
               </div>
             </div>
           ))}
