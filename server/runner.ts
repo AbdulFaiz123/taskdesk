@@ -1080,7 +1080,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
       allowDangerouslySkipPermissions: true,
       // Incognito: Claude Code's own prompt and nothing else (no CLAUDE.md, settings, memory, skills, hooks).
       settingSources: incog ? [] : ['user', 'project', 'local'],
-      // Per mode (modelroute.ts): effort, Explore on Haiku (Economy: also general-purpose on Sonnet), Sonnet fallback.
+      // Per mode (modelroute.ts): effort, Economy: Explore on Haiku and general-purpose on Sonnet, Sonnet fallback.
       ...(!incog ? sessionOpts : {}),
       systemPrompt: incog ? { type: 'preset', preset: 'claude_code' } : { type: 'preset', preset: 'claude_code', append: agentAppend(ownerName(task)) + (remote || onMac ? placeNote(place, task.cwd, cwd, ownerName(task)) : '') + (priv ? privateNote(ownerName(task)) : '') + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task))) : '') },
       mcpServers: incog ? {} : { ...servers, ...(remote || onMac ? {} : limitServers(vaultServers(task), only)), taskdesk: taskdeskServer(task.id, run.outcome) },

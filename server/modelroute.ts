@@ -111,8 +111,9 @@ Use Glob for file patterns, Grep for contents, Read for known paths. Run several
 End with a clear report as a plain message: the files (with paths and line numbers) and what they show. Do not write files.`,
 };
 
-/** Explore on Haiku for Claude sessions, except in Quality mode (there it keeps the main model). */
-export const exploreOnHaiku = (providerKind: string, mode: RouteMode) => providerKind === 'claude' && mode !== 'quality';
+/** Explore on Haiku only in Economy mode; Balanced and Quality keep Claude Code's own Explore agent, as in a terminal
+ *  session (a weak search summary can mislead the main agent without any sign). */
+export const exploreOnHaiku = (providerKind: string, mode: RouteMode) => providerKind === 'claude' && mode === 'economy';
 
 /** Economy only: general-purpose subagents on Sonnet (they ran on the task's Opus before). Balanced and Quality keep
  *  Claude Code's own general-purpose agent on the main model: quality first. */
@@ -124,7 +125,7 @@ export const ECONOMY_GENERAL_AGENT = {
 
 /** The session options per mode for a Claude task (main session):
  *  - effort: Quality runs at "high" (more checking of its own work); the other modes keep Claude Code's default.
- *  - agents: Explore on Haiku (not in Quality); in Economy also general-purpose on Sonnet.
+ *  - agents: Economy only: Explore on Haiku and general-purpose on Sonnet.
  *  - fallbackModel: an Opus turn that gets "overloaded" goes on with Sonnet for that turn instead of failing.
  *  - advisorModel (setting): a routed Sonnet task in Balanced gets Opus as its advisor (Claude Code's advisor tool,
  *    experimental, Claude Code 2.1.333+): Sonnet asks Opus before it commits to an approach, on a repeating error and

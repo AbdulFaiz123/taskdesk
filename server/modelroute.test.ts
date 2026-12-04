@@ -96,7 +96,7 @@ test('Explore on Haiku: Claude sessions, not in Quality mode; read-only', async 
   const m = await import('./modelroute.ts');
   assert.equal(m.EXPLORE_AGENT.model, 'haiku');
   assert.ok(m.EXPLORE_AGENT.disallowedTools.includes('Edit') && m.EXPLORE_AGENT.disallowedTools.includes('Write'));
-  assert.equal(m.exploreOnHaiku('claude', 'balanced'), true);
+  assert.equal(m.exploreOnHaiku('claude', 'balanced'), false, "Balanced keeps Claude Code's own Explore");
   assert.equal(m.exploreOnHaiku('claude', 'economy'), true);
   assert.equal(m.exploreOnHaiku('claude', 'quality'), false);
   assert.equal(m.exploreOnHaiku('openrouter', 'balanced'), false, 'no Haiku on other providers');
@@ -106,7 +106,7 @@ test('sessionOptions: effort, agents and fallback per mode', async () => {
   const m = await import('./modelroute.ts');
   const b = m.sessionOptions('claude', 'balanced', 'opus');
   assert.equal(b.effort, undefined, 'Balanced keeps the default effort');
-  assert.deepEqual(Object.keys(b.agents ?? {}), ['Explore']);
+  assert.equal(b.agents, undefined, "Balanced: Claude Code's own subagents");
   assert.equal(b.fallbackModel, 'sonnet');
   assert.equal(m.sessionOptions('claude', 'balanced', 'sonnet').fallbackModel, undefined, 'no fallback to itself');
   const q = m.sessionOptions('claude', 'quality', 'opus');
