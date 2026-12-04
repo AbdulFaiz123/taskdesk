@@ -15,7 +15,7 @@ import type { SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 
 /** What runAs needs of a person (people.ts `Person` fits). */
 export type RunAsPerson = { linuxUser: string };
-export type RunAsMode = 'claude' | 'pty' | 'kit' | 'git' | 'incognito' | 'incognito-put';
+export type RunAsMode = 'claude' | 'agy' | 'pty' | 'kit' | 'git' | 'incognito' | 'incognito-put';
 /** `box`: the incognito box (incognito.ts), only with the incognito modes; `cwd` is then a path inside the box. */
 export type RunAsOpts = { cwd: string; env?: Record<string, string>; secrets?: Record<string, string>; unit?: string; box?: string };
 /** The sudo process; `unit` is the systemd unit the command runs in (generated when opts.unit was not given). */
@@ -24,7 +24,7 @@ export type RunAsChild = ChildProcess & { unit: string };
 const sudoPath = () => process.env.TASKDESK_RUNAS_SUDO || '/usr/bin/sudo';
 const wrapperPath = () => process.env.TASKDESK_RUNAS_WRAPPER || '/usr/local/libexec/taskdesk-as';
 
-const MODES = new Set<RunAsMode>(['claude', 'pty', 'kit', 'git', 'incognito', 'incognito-put']);
+const MODES = new Set<RunAsMode>(['claude', 'agy', 'pty', 'kit', 'git', 'incognito', 'incognito-put']);
 const BOX = /^[a-z0-9][a-z0-9-]{0,59}$/;
 const UNIT = /^td-[a-z0-9-]{1,60}$/;
 const USER = /^td-[a-z0-9-]{1,30}$/;

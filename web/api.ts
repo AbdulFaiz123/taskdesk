@@ -129,7 +129,7 @@ export type Account = {
   limitedUntil?: number | null;
 };
 export type Model = { provider: string; id: string; label: string };
-export type ProviderKind = 'claude' | 'openrouter' | 'codex' | 'ollama' | 'lmstudio' | 'anthropic';
+export type ProviderKind = 'claude' | 'openrouter' | 'codex' | 'antigravity' | 'ollama' | 'lmstudio' | 'anthropic';
 export type ProviderStatus = {
   id: string;
   kind: ProviderKind;
@@ -137,7 +137,7 @@ export type ProviderStatus = {
   baseUrl?: string;
   key?: string;
   models: string[];
-  engine: 'claude' | 'codex';
+  engine: 'claude' | 'codex' | 'antigravity';
   ready: boolean;
   status: string;
   keyCommand?: string;

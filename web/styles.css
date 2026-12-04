@@ -992,6 +992,7 @@ kbd.keycap { min-width: 48px; height: 48px; padding: 0 12px; font-size: 18px; fo
 .logo { flex: none; color: var(--ink); }
 .logo-claude { color: #d97757; }
 .logo-openrouter { color: #8b8ef5; }
+.logo-antigravity { color: #4285f4; }
 .pick-section { display: flex; align-items: center; gap: 6px; }
 .pick-section .logo { color: var(--ink-faint); }
 .pick-section .logo-claude { color: #d97757; }

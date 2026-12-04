@@ -1,0 +1,268 @@
+// Google Antigravity engine: the Antigravity CLI (`agy`) as a task's agent, driven over the Agent Client Protocol
+// (`agy acp`, JSON-RPC 2.0 on stdio, one line per message). One `agy acp` per turn; the conversation lives in agy's own
+// store and is resumed by its session id (`session/resume`), like Codex threads. Sign-in is agy's own (a Google account
+// with its Gemini plan, kept in the person's ~/.gemini), so on a shared server every turn runs as the task's owner
+// through the run-as wrapper (mode `agy`): one person's subscription is never used for another's tasks.
+//
+// The taskdesk tools reach agy as an MCP server. ACP hands agy only stdio MCP servers, so a tiny bridge (BRIDGE, run
+// with `node -e`) forwards each JSON-RPC line to Taskdesk's /mcp/<task> endpoint (handleMcp in runner.ts).
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { ChildProcess } from 'node:child_process';
+
+/** Where install-agy.sh puts the pinned CLI: root-owned, so agy's own updater cannot replace it. */
+export const AGY_SYSTEM = '/usr/local/bin/agy';
+
+/** The agy binary on this machine: the pinned system one first, then a person's own install. */
+export function agyBin(): string | null {
+  for (const p of [AGY_SYSTEM, path.join(os.homedir(), '.local/bin/agy'), '/opt/homebrew/bin/agy']) if (fs.existsSync(p)) return p;
+  return null;
+}
+
+/** The sign-in: a one-shot run asks for the Google sign-in (a link, then a code to paste) and answers once signed in. */
+export const agyLoginArgs = ['-p', 'Reply with exactly: Signed in to Antigravity.'];
+
+/** `agy models` output → model ids ("id<TAB>label" lines; the first line is "Fetching available models..."). */
+export function parseModels(out: string): { id: string; label: string }[] {
+  return out
+    .split('\n')
+    .map((l) => l.split('\t'))
+    .filter((c) => c.length >= 2 && /^[a-z0-9][a-z0-9.-]*$/.test(c[0].trim()))
+    .map((c) => ({ id: c[0].trim(), label: c[1].trim() }));
+}
+
+/** agy says it has no sign-in. */
+export const NOT_SIGNED_IN = /sign in|authentication required|not (logged|signed) in|log in to/i;
+
+/**
+ * stdio → HTTP bridge for the taskdesk MCP server: argv[1] is the endpoint, the task token comes in the env
+ * (TASKDESK_MCP_TOKEN). node:http, not fetch: fetch gives up on a response after 5 minutes, and a tool (run_on_mac,
+ * a login approval) may take longer.
+ */
+export const BRIDGE = `const http=require('node:http');const u=new URL(process.argv[1]);const t=process.env.TASKDESK_MCP_TOKEN||'';let b='',n=0,end=false;
+const out=(o)=>process.stdout.write((typeof o==='string'?o:JSON.stringify(o)).replace(/\\n/g,' ')+'\\n');
+const done=()=>{if(end&&!n)process.exit(0)};
+function post(s){n++;const r=http.request(u,{method:'POST',headers:{'content-type':'application/json',accept:'application/json','x-taskdesk':'1',...(t?{'x-taskdesk-token':t}:{})}},(res)=>{let d='';res.setEncoding('utf8');res.on('data',(c)=>{d+=c});res.on('end',()=>{n--;const x=d.trim();if(x&&res.statusCode===200)out(x);else if(res.statusCode!==202)fail(s,'HTTP '+res.statusCode+' '+x.slice(0,200));done()})});r.on('error',(e)=>{n--;fail(s,e.message);done()});r.end(s)}
+function fail(s,m){try{const j=JSON.parse(s);if(j.id!==undefined&&j.id!==null)out({jsonrpc:'2.0',id:j.id,error:{code:-32000,message:'Taskdesk: '+m}})}catch{}}
+process.stdin.setEncoding('utf8');process.stdin.on('data',(c)=>{b+=c;let i;while((i=b.indexOf('\\n'))>=0){const l=b.slice(0,i).trim();b=b.slice(i+1);if(l)post(l)}});process.stdin.on('end',()=>{end=true;done()});`;
+
+/** The taskdesk MCP server for one task, as ACP describes a stdio server. */
+export function bridgeServer(node: string, url: string, token: string | null) {
+  return { name: 'taskdesk', command: node, args: ['-e', BRIDGE, url], env: token ? [{ name: 'TASKDESK_MCP_TOKEN', value: token }] : [] };
+}
+
+// ---- ACP client ----
+
+type Msg = { jsonrpc?: string; id?: number | string | null; method?: string; params?: Record<string, unknown>; result?: unknown; error?: { code?: number; message?: string; data?: unknown } };
+
+/** A minimal ACP client over a child's stdio. Requests from the agent go to `onRequest` (its result is the answer). */
+export class Acp {
+  private buf = '';
+  private next = 0;
+  private pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+  private exited: Error | null = null;
+  stderr = '';
+  private child: ChildProcess;
+  private onUpdate: (update: Record<string, unknown>) => void;
+  private onRequest: (method: string, params: Record<string, unknown>) => unknown;
+
+  constructor(child: ChildProcess, onUpdate: (update: Record<string, unknown>) => void, onRequest: (method: string, params: Record<string, unknown>) => unknown = () => null) {
+    this.child = child;
+    this.onUpdate = onUpdate;
+    this.onRequest = onRequest;
+    child.stdout!.setEncoding('utf8');
+    child.stdout!.on('data', (d: string) => this.read(d));
+    child.stderr?.on('data', (d: Buffer | string) => {
+      this.stderr = (this.stderr + d.toString()).slice(-4000);
+    });
+    child.on('exit', (code, signal) => this.fail(new Error(this.why(code, signal))));
+    child.on('error', (e) => this.fail(e));
+    child.stdin!.on('error', () => {}); // EPIPE after the agent ended: the exit above says why
+  }
+
+  private why(code: number | null, signal: NodeJS.Signals | null): string {
+    const tail = this.stderr.trim().split('\n').filter(Boolean).slice(-3).join(' ').slice(0, 500);
+    return `Antigravity ended (${signal ?? `exit ${code}`})${tail ? `: ${tail}` : ''}`;
+  }
+
+  private fail(e: Error) {
+    if (this.exited) return;
+    this.exited = e;
+    for (const p of this.pending.values()) p.reject(e);
+    this.pending.clear();
+  }
+
+  private read(d: string) {
+    this.buf += d;
+    for (let i = this.buf.indexOf('\n'); i >= 0; i = this.buf.indexOf('\n')) {
+      const line = this.buf.slice(0, i).trim();
+      this.buf = this.buf.slice(i + 1);
+      if (!line.startsWith('{')) continue; // a log line on stdout is not ours
+      let m: Msg;
+      try {
+        m = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      this.handle(m);
+    }
+  }
+
+  private handle(m: Msg) {
+    if (m.method) {
+      if (m.method === 'session/update') {
+        const u = (m.params as { update?: Record<string, unknown> } | undefined)?.update;
+        if (u) this.onUpdate(u);
+        return;
+      }
+      if (m.id === undefined || m.id === null) return;
+      Promise.resolve()
+        .then(() => this.onRequest(m.method!, m.params ?? {}))
+        .then(
+          (result) => this.send({ jsonrpc: '2.0', id: m.id, result: result ?? null }),
+          (e: Error) => this.send({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: e.message } }),
+        );
+      return;
+    }
+    if (typeof m.id !== 'number') return;
+    const p = this.pending.get(m.id);
+    if (!p) return;
+    this.pending.delete(m.id);
+    if (m.error) p.reject(Object.assign(new Error(m.error.message || 'ACP error'), { code: m.error.code, data: m.error.data }));
+    else p.resolve(m.result);
+  }
+
+  private send(m: Msg) {
+    if (!this.exited) this.child.stdin!.write(`${JSON.stringify(m)}\n`);
+  }
+
+  request<T = Record<string, unknown>>(method: string, params: Record<string, unknown>): Promise<T> {
+    if (this.exited) return Promise.reject(this.exited);
+    const id = ++this.next;
+    return new Promise<T>((resolve, reject) => {
+      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
+      this.send({ jsonrpc: '2.0', id, method, params });
+    });
+  }
+
+  notify(method: string, params: Record<string, unknown>) {
+    this.send({ jsonrpc: '2.0', method, params });
+  }
+}
+
+/** The answer to a permission request: allow (Taskdesk tasks run without asking, like Codex with approvalPolicy never). */
+export function allowPermission(params: Record<string, unknown>) {
+  const options = (Array.isArray(params.options) ? params.options : []) as { optionId?: string; kind?: string }[];
+  const pick = options.find((o) => o.kind === 'allow_always') ?? options.find((o) => o.kind === 'allow_once') ?? options[0];
+  return pick?.optionId ? { outcome: { outcome: 'selected', optionId: pick.optionId } } : { outcome: { outcome: 'cancelled' } };
+}
+
+// ---- Updates → chat events ----
+
+/** What the runner does with an update (pure, tested): events to add or patch, the text so far, the context size. */
+export type ToolEv = { kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string };
+export type Sink = {
+  text: (text: string) => void;
+  tool: (callId: string, ev: ToolEv, done: boolean) => void;
+  context: (used: number) => void;
+  title?: (title: string) => void;
+};
+
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
+const oneLine = (s: string) => s.split('\n')[0].slice(0, 160);
+const lines = (t?: string) => (t ? t.replace(/\n$/, '').split('\n').length : 0);
+
+/** The steps of agy's update_steps tool as Taskdesk's TodoWrite (the plan checklist). */
+function todos(input: Record<string, unknown>) {
+  const steps = (Array.isArray(input.steps) ? input.steps : []) as { title?: string; status?: string }[];
+  const status = (s?: string) => (s === 'done' || s === 'completed' ? 'completed' : s === 'in_progress' ? 'in_progress' : 'pending');
+  return steps.map((s) => ({ content: str(s.title), status: status(s.status), activeForm: str(s.title) }));
+}
+
+/** The text of a tool's result (content blocks, or rawOutput.output). */
+function resultText(u: Record<string, unknown>): string {
+  const raw = u.rawOutput as { output?: unknown } | undefined;
+  if (raw && typeof raw.output === 'string') return raw.output;
+  const content = (Array.isArray(u.content) ? u.content : []) as { type?: string; content?: { text?: string }; path?: string; newText?: string; oldText?: string }[];
+  return content
+    .map((c) => (c.type === 'content' ? str(c.content?.text) : c.type === 'diff' ? `${c.path ?? ''}: ${lines(c.oldText)} → ${lines(c.newText)} lines` : ''))
+    .filter(Boolean)
+    .join('\n');
+}
+
+/** One tool call as a Taskdesk tool event; null for the taskdesk tools themselves (they show as their own cards). */
+export function toolEvent(u: Record<string, unknown>): ToolEv | null {
+  const name = str(u.name);
+  const input = ((u.rawInput ?? u.args ?? {}) as Record<string, unknown>) || {};
+  const kind = str(u.kind);
+  const status = str(u.status);
+  const done = status === 'completed' || status === 'failed';
+  const exit = (u.rawOutput as { exit_code?: unknown } | undefined)?.exit_code;
+  const failed = status === 'failed' || (typeof exit === 'number' && exit !== 0);
+  const json = (v: unknown, max = 4000) => JSON.stringify(v, null, 2).slice(0, max);
+  const finish = (ev: ToolEv): ToolEv => (done ? { ...ev, result: resultText(u).slice(-4000), isError: failed } : ev);
+  if (/^mcp_taskdesk_/.test(name)) return null;
+  if (name === 'update_steps') return { kind: 'tool', name: 'TodoWrite', summary: `${todos(input).filter((t) => t.status === 'completed').length}/${todos(input).length} done`, input: json({ todos: todos(input) }, 20000) };
+  if (kind === 'execute' || name === 'run_command') {
+    const command = str(input.CommandLine) || str(input.command) || str(u.title);
+    return finish({ kind: 'tool', name: 'Bash', summary: oneLine(command), input: json({ command }) });
+  }
+  if (kind === 'edit' || name === 'write_file' || name === 'edit_file') {
+    const loc = (Array.isArray(u.locations) ? u.locations : []) as { path?: string }[];
+    const file = str(input.Path) || str(input.path) || str(loc[0]?.path);
+    return finish({ kind: 'tool', name: name === 'write_file' ? 'Write' : 'Edit', summary: file, input: json(input), ...(file ? { file } : {}) });
+  }
+  const mcp = /^mcp_([^_]+)_(.+)$/.exec(name);
+  if (mcp) return finish({ kind: 'tool', name: `mcp__${mcp[1]}__${mcp[2]}`, summary: oneLine(str(input.toolSummary) || JSON.stringify(input).slice(0, 160)), input: json(input) });
+  const label = name || str(u.title) || 'tool';
+  return finish({ kind: 'tool', name: label, summary: oneLine(str(input.toolSummary) || str(u.title) || ''), input: json(input) });
+}
+
+/**
+ * Feeds ACP session updates into the sink. Text chunks collect until a tool call (or the end) and then become one
+ * message, so the chat shows what the agent said between its steps.
+ */
+export class Updates {
+  private text = '';
+  last = '';
+  private sink: Sink;
+  constructor(sink: Sink) {
+    this.sink = sink;
+  }
+
+  flush() {
+    const t = this.text.trim();
+    this.text = '';
+    if (!t) return;
+    this.last = t;
+    this.sink.text(t);
+  }
+
+  on(u: Record<string, unknown>) {
+    switch (u.sessionUpdate) {
+      case 'agent_message_chunk': {
+        const c = u.content as { type?: string; text?: string } | undefined;
+        if (c?.type === 'text' && c.text) this.text += c.text;
+        return;
+      }
+      case 'tool_call':
+      case 'tool_call_update': {
+        const ev = toolEvent(u);
+        if (!ev) return;
+        this.flush();
+        const status = str(u.status);
+        this.sink.tool(str(u.toolCallId), ev, status === 'completed' || status === 'failed');
+        return;
+      }
+      case 'usage_update':
+        if (typeof u.used === 'number' && u.used > 0) this.sink.context(u.used);
+        return;
+      case 'session_info_update':
+        if (typeof u.title === 'string' && u.title) this.sink.title?.(u.title);
+        return;
+      default:
+        return;
+    }
+  }
+}

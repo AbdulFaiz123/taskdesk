@@ -113,6 +113,12 @@ test('runAs: exit code of the command; generated unit names', async () => {
   assert.equal((await done(child)).code, 7);
 });
 
+test('runAs: mode agy goes to the wrapper (the pinned Antigravity CLI there)', async () => {
+  const child = runAs(person, 'agy', ['exit', '0'], { cwd: '/tmp', unit: 'td-task-agy1' });
+  assert.equal((await done(child)).code, 0);
+  assert.deepEqual(fs.readFileSync(path.join(log, 'td-task-agy1.args'), 'utf8').split('\n').slice(0, 3), ['td-alice', 'agy', 'td-task-agy1']);
+});
+
 test('runAs refuses bad input before anything runs', () => {
   const ok = { cwd: '/tmp' };
   assert.throws(() => runAs({ linuxUser: 'root' }, 'git', [], ok), /agent user/);

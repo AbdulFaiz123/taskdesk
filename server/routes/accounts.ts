@@ -1,5 +1,5 @@
 // Claude accounts, other providers and their models, the default for new tasks.
-import { isAdmin } from '../authz.ts';
+import { isAdmin, personHome } from '../authz.ts';
 import { openModel, openState, refreshOpenModels } from '../openmodels.ts';
 import { AUTO_MODEL, AUTO_PROVIDER, isAuto } from '../modelroute.ts';
 import os from 'node:os';
@@ -32,7 +32,7 @@ import {
 } from '../accounts.ts';
 import type { Ctx } from '../ctx.ts';
 import type http from 'node:http';
-import { isMultiplayer } from '../people.ts';
+import { getPerson, isMultiplayer } from '../people.ts';
 import { deleteProviderKey, writeProviderKey } from '../tokenstore.ts';
 import { openTerminal } from '../terminal.ts';
 import { asPerson, getSettings, saveSettings } from '../settings.ts';
@@ -93,7 +93,7 @@ export async function modelFor(p: Provider, given: unknown): Promise<string | nu
   if (p.kind === 'claude') return 'opus';
   // OpenRouter: the best open coding model of the router's current list (openmodels.ts), not a fixed old id.
   if (p.kind === 'openrouter') return openModel('best');
-  if (p.kind === 'codex') return p.models[0] ?? '';
+  if (p.kind === 'codex' || p.kind === 'antigravity') return p.models[0] ?? '';
   return p.models.find(Boolean) ?? (await providerModels(p))[0]?.id ?? null;
 }
 
@@ -188,14 +188,17 @@ export function register(router: Router) {
         }
         // Keys and sign-in: a terminal where the person types the key (hidden) or signs in. Never through this API.
         // Multiplayer: not in a terminal (keys go to the token store above; a sign-in would be the service's).
-        if ((parts[3] === 'key' || parts[3] === 'login') && isMultiplayer()) return json(res, 501, { error: 'Not available on a shared server.' });
+        // Antigravity's sign-in is the person's own (their ~/.gemini): its terminal runs as them, so it works here too.
+        if ((parts[3] === 'key' || (parts[3] === 'login' && p.kind !== 'antigravity')) && isMultiplayer()) return json(res, 501, { error: 'Not available on a shared server.' });
         if (parts[3] === 'key') {
           if (!p.key) return json(res, 400, { error: 'This provider has no key name.' });
           return json(res, 200, { terminalId: openTerminal({ cwd: os.homedir(), command: keyCommand(p.key) }) });
         }
         if (parts[3] === 'login') {
           if (!st.loginCommand) return json(res, 400, { error: 'This provider has no sign-in.' });
-          return json(res, 200, { terminalId: openTerminal({ cwd: os.homedir(), command: st.loginCommand }) });
+          // Multiplayer: the terminal runs as the person, in their home.
+          const who = isMultiplayer() && ctx.person ? getPerson(ctx.person) : undefined;
+          return json(res, 200, { terminalId: openTerminal({ cwd: who ? personHome(who) : os.homedir(), command: st.loginCommand }) });
         }
         const body = await readBody(req);
         const next = updateProvider(p.id, {

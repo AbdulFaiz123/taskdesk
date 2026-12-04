@@ -152,7 +152,7 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
     api
       .updateProvider(edit.id, {
         name: edit.name.trim() || undefined,
-        ...(p && p.kind !== 'openrouter' && p.kind !== 'codex' ? { baseUrl: edit.baseUrl.trim() } : {}),
+        ...(p && p.kind !== 'openrouter' && p.kind !== 'codex' && p.kind !== 'antigravity' ? { baseUrl: edit.baseUrl.trim() } : {}),
         models: edit.models.split(/[\s,]+/).filter(Boolean),
       })
       .then(() => (setEdit(null), providersChanged()))
@@ -251,7 +251,7 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
               Name
               <input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} spellCheck={false} />
             </label>
-            {p.kind !== 'openrouter' && p.kind !== 'codex' && (
+            {p.kind !== 'openrouter' && p.kind !== 'codex' && p.kind !== 'antigravity' && (
               <label>
                 Address
                 <input value={edit.baseUrl} onChange={(e) => setEdit({ ...edit, baseUrl: e.target.value })} placeholder="https://…" spellCheck={false} />

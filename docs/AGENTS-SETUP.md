@@ -134,7 +134,7 @@ Recommend all of these. Each line: what it gives, then what to do.
 
 | Item | What it gives | How |
 | --- | --- | --- |
-| **Model account** | The account the agents think with. | ⇧A: a Claude account (several to switch at a usage limit), or OpenRouter, Codex, Ollama, LM Studio. Keys: `taskdesk secret set <NAME>` (person types). |
+| **Model account** | The account the agents think with. | ⇧A: a Claude account (several to switch at a usage limit), or OpenRouter, Codex, Google Antigravity, Ollama, LM Studio. Keys: `taskdesk secret set <NAME>` (person types). |
 | **Desktop app** | The Mac app: its own window, keys, dictation, Chrome next to it. Recommended over the browser tab. | Done in section 2 or 3e. Ticks itself the first time the app talks to Taskdesk. |
 | **Folders and repos** | Where tasks start. | Ask which repos; `gh auth login` (person, once), then `gh repo clone <owner>/<repo> ~/Source/<repo>`. |
 | **Connectors** | GitHub, Linear, Slack, Notion, … for every agent. | `taskdesk search <service>`, `taskdesk add <name>`; keys with `taskdesk secret set`; browser sign-ins in ⇧M. Never `claude mcp add`, never claude.ai account connectors. |

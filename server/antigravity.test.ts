@@ -1,0 +1,157 @@
+// antigravity.ts: the ACP client against a fake `agy acp` (a node script), the update → chat event mapping with the
+// message shapes agy 1.5 sends, the permission answer, `agy models` parsing, and the stdio → HTTP bridge for the
+// taskdesk MCP server against a fake Taskdesk endpoint.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+import { Acp, BRIDGE, Updates, allowPermission, bridgeServer, parseModels, toolEvent, type ToolEv } from './antigravity.ts';
+
+test('parseModels reads the id and label lines of agy models', () => {
+  const out = 'Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n';
+  assert.deepEqual(parseModels(out), [
+    { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
+    { id: 'gemini-4-hydrogen-low', label: 'Gemini 4 Hydrogen (Low)' },
+  ]);
+  assert.deepEqual(parseModels('Error: Please sign in to view available models.'), []);
+});
+
+test('allowPermission picks allow_always, then allow_once, and cancels without options', () => {
+  assert.deepEqual(allowPermission({ options: [{ optionId: 'no', kind: 'reject_once' }, { optionId: 'once', kind: 'allow_once' }, { optionId: 'always', kind: 'allow_always' }] }), { outcome: { outcome: 'selected', optionId: 'always' } });
+  assert.deepEqual(allowPermission({ options: [{ optionId: 'once', kind: 'allow_once' }] }), { outcome: { outcome: 'selected', optionId: 'once' } });
+  assert.deepEqual(allowPermission({}), { outcome: { outcome: 'cancelled' } });
+});
+
+test('toolEvent maps shell, edits, the plan and MCP tools; the taskdesk tools are skipped', () => {
+  const shell = toolEvent({ sessionUpdate: 'tool_call_update', toolCallId: 'a', name: 'run_command', kind: 'execute', status: 'completed', title: 'echo hi', rawInput: { CommandLine: 'echo hi', toolSummary: 'Echo' }, rawOutput: { output: 'hi\n', exit_code: 0 } });
+  assert.equal(shell?.name, 'Bash');
+  assert.equal(shell?.summary, 'echo hi');
+  assert.equal(shell?.result, 'hi\n');
+  assert.equal(shell?.isError, false);
+  const failed = toolEvent({ name: 'run_command', kind: 'execute', status: 'completed', rawInput: { CommandLine: 'false' }, rawOutput: { output: '', exit_code: 1 } });
+  assert.equal(failed?.isError, true);
+  const running = toolEvent({ name: 'run_command', kind: 'execute', status: 'in_progress', rawInput: { CommandLine: 'sleep 1' } });
+  assert.equal(running?.result, undefined);
+
+  const write = toolEvent({ name: 'write_file', kind: 'edit', status: 'completed', rawInput: { Path: '/w/notes.md', Content: 'x\n' }, content: [{ type: 'diff', path: '/w/notes.md', newText: 'x\n' }] });
+  assert.equal(write?.name, 'Write');
+  assert.equal(write?.file, '/w/notes.md');
+  const edit = toolEvent({ name: 'edit_file', kind: 'edit', status: 'in_progress', locations: [{ path: '/w/a.ts' }], rawInput: { Target: 'x', Replacement: 'y' } });
+  assert.equal(edit?.name, 'Edit');
+  assert.equal(edit?.file, '/w/a.ts');
+
+  const plan = toolEvent({ name: 'update_steps', kind: 'other', status: 'in_progress', rawInput: { steps: [{ status: 'done', title: 'A' }, { status: 'in_progress', title: 'B' }, { status: 'pending', title: 'C' }] } });
+  assert.equal(plan?.name, 'TodoWrite');
+  assert.equal(plan?.summary, '1/3 done');
+  assert.deepEqual(JSON.parse(plan!.input).todos.map((t: { status: string }) => t.status), ['completed', 'in_progress', 'pending']);
+
+  assert.equal(toolEvent({ name: 'mcp_taskdesk_ask_user', status: 'in_progress', rawInput: { question: '?' } }), null);
+  assert.equal(toolEvent({ name: 'mcp_linear_list_issues', status: 'in_progress', rawInput: { query: 'x' } })?.name, 'mcp__linear__list_issues');
+});
+
+test('Updates: text collects into one message per step, tools and context go to the sink', () => {
+  const seen: string[] = [];
+  const tools: [string, ToolEv, boolean][] = [];
+  let ctx = 0;
+  const u = new Updates({ text: (t) => seen.push(t), tool: (id, ev, done) => tools.push([id, ev, done]), context: (n) => (ctx = n) });
+  u.on({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Looking ' } });
+  u.on({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'now.' } });
+  u.on({ sessionUpdate: 'tool_call', toolCallId: 't1', name: 'run_command', kind: 'execute', status: 'in_progress', rawInput: { CommandLine: 'ls' } });
+  u.on({ sessionUpdate: 'tool_call_update', toolCallId: 't1', name: 'run_command', kind: 'execute', status: 'completed', rawInput: { CommandLine: 'ls' }, rawOutput: { output: 'a', exit_code: 0 } });
+  u.on({ sessionUpdate: 'tool_call', toolCallId: 't2', name: 'mcp_taskdesk_report_done', status: 'in_progress', rawInput: {} });
+  u.on({ sessionUpdate: 'usage_update', used: 1234, size: 1048576 });
+  u.on({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Done.' } });
+  u.flush();
+  assert.deepEqual(seen, ['Looking now.', 'Done.']);
+  assert.equal(u.last, 'Done.');
+  assert.deepEqual(tools.map(([id, , done]) => [id, done]), [['t1', false], ['t1', true]]);
+  assert.equal(ctx, 1234);
+});
+
+/** A fake `agy acp`: answers initialize, session/new, session/prompt (with updates and a permission request first). */
+const FAKE_AGENT = `
+const rl=require('node:readline').createInterface({input:process.stdin});
+const out=(o)=>process.stdout.write(JSON.stringify(o)+'\\n');
+let promptId=null;
+console.log('a log line that is not JSON');
+rl.on('line',(l)=>{const m=JSON.parse(l);
+  if(m.method==='initialize')out({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}});
+  else if(m.method==='session/new')out({jsonrpc:'2.0',id:m.id,result:{sessionId:'s1',mcp:m.params.mcpServers.length}});
+  else if(m.method==='session/prompt'){promptId=m.id;
+    out({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s1',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'echo:'+m.params.prompt[0].text}}}});
+    out({jsonrpc:'2.0',id:900,method:'session/request_permission',params:{options:[{optionId:'ok',kind:'allow_once'}]}});}
+  else if(m.id===900){out({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s1',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:' perm='+m.result.outcome.optionId}}}});
+    out({jsonrpc:'2.0',id:promptId,result:{stopReason:'end_turn'}});}
+  else if(m.method==='session/cancel'){out({jsonrpc:'2.0',id:promptId,result:{stopReason:'cancelled'}});}
+  else if(m.method==='boom')out({jsonrpc:'2.0',id:m.id,error:{code:-32000,message:'no such thing'}});
+  else if(m.method==='die')process.exit(3);
+});`;
+
+test('Acp: requests, updates, agent requests, errors and the exit of the agent', async () => {
+  const child = spawn(process.execPath, ['-e', FAKE_AGENT], { stdio: ['pipe', 'pipe', 'pipe'] });
+  let text = '';
+  const acp = new Acp(
+    child,
+    (u) => {
+      if (u.sessionUpdate === 'agent_message_chunk') text += (u.content as { text: string }).text;
+    },
+    (method, params) => (method === 'session/request_permission' ? allowPermission(params) : null),
+  );
+  assert.deepEqual(await acp.request('initialize', { protocolVersion: 1 }), { protocolVersion: 1 });
+  const s = await acp.request<{ sessionId: string; mcp: number }>('session/new', { cwd: '/', mcpServers: [bridgeServer(process.execPath, 'http://127.0.0.1:1/mcp/x', null)] });
+  assert.equal(s.sessionId, 's1');
+  assert.equal(s.mcp, 1);
+  const r = await acp.request<{ stopReason: string }>('session/prompt', { sessionId: 's1', prompt: [{ type: 'text', text: 'hi' }] });
+  assert.equal(r.stopReason, 'end_turn');
+  assert.equal(text, 'echo:hi perm=ok');
+  await assert.rejects(acp.request('boom', {}), /no such thing/);
+  await assert.rejects(acp.request('die', {}), /Antigravity ended \(exit 3\)/);
+  await assert.rejects(acp.request('initialize', {}), /Antigravity ended/);
+});
+
+test('the bridge forwards MCP lines to the Taskdesk endpoint with the token, and answers errors itself', async () => {
+  const seen: { headers: http.IncomingHttpHeaders; body: string }[] = [];
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      seen.push({ headers: req.headers, body });
+      const m = JSON.parse(body);
+      if (m.id === undefined) return void res.writeHead(202).end();
+      if (m.method === 'fail') return void res.writeHead(403).end('{"error":"Forbidden"}');
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'ask_user' }], echo: m.method } }, null, 2));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+  const port = (server.address() as { port: number }).port;
+  const def = bridgeServer(process.execPath, `http://127.0.0.1:${port}/mcp/task1`, 'tok-1');
+  assert.deepEqual(def.env, [{ name: 'TASKDESK_MCP_TOKEN', value: 'tok-1' }]);
+  assert.equal(def.args[1], BRIDGE);
+  const child = spawn(def.command, def.args, { env: { ...process.env, TASKDESK_MCP_TOKEN: 'tok-1' }, stdio: ['pipe', 'pipe', 'inherit'] });
+  const lines: Record<string, unknown>[] = [];
+  let buf = '';
+  child.stdout!.on('data', (d) => {
+    buf += d;
+    for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) {
+      lines.push(JSON.parse(buf.slice(0, i)));
+      buf = buf.slice(i + 1);
+    }
+  });
+  child.stdin!.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })}\n`);
+  child.stdin!.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
+  child.stdin!.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'fail' })}\n`);
+  child.stdin!.end();
+  const code = await new Promise((r) => child.on('exit', r));
+  server.close();
+  assert.equal(code, 0);
+  assert.equal(seen.length, 3);
+  for (const s of seen) {
+    assert.equal(s.headers['x-taskdesk'], '1');
+    assert.equal(s.headers['x-taskdesk-token'], 'tok-1');
+    assert.equal(s.headers.host, `127.0.0.1:${port}`);
+  }
+  const byId = Object.fromEntries(lines.map((l) => [String(l.id), l]));
+  assert.equal((byId['1'].result as { echo: string }).echo, 'tools/list');
+  assert.match((byId['2'].error as { message: string }).message, /Taskdesk: HTTP 403/);
+  assert.equal(lines.length, 2);
+});

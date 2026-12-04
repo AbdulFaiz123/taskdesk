@@ -1,6 +1,7 @@
 // Providers: where a task's agent runs. "claude" is the Claude account (claude-kit switches it). The others are
 // added in the app: OpenRouter, Ollama, LM Studio and any Anthropic-compatible endpoint run on Claude Code with
-// another base URL (same tools, same loop); OpenAI Codex runs on the Codex SDK. A new provider is one entry in KINDS.
+// another base URL (same tools, same loop); OpenAI Codex runs on the Codex SDK, Google Antigravity on its CLI over ACP
+// (antigravity.ts). A new provider is one entry in KINDS.
 // Keys are never stored here: only the name of the Keychain item (claude-kit service), read at turn start.
 // Server mode has no Keychain: the key NAME comes from the environment as TASKDESK_SECRET_<NAME> (root-only env file).
 // Multiplayer: keys are per person, in the token store (secrets/providers/<person>/<NAME>, tokenstore.ts); the person
@@ -13,12 +14,14 @@ import { fileURLToPath } from 'node:url';
 import { DATA_DIR } from './store.ts';
 import { cleanEnv } from './env.ts';
 import { caps, isServer } from './mode.ts';
-import { isMultiplayer } from './people.ts';
+import { getPerson, isMultiplayer } from './people.ts';
+import { runAs } from './runas.ts';
+import { AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, parseModels } from './antigravity.ts';
 import { readProviderKey } from './tokenstore.ts';
 import { claudeConfigured } from './accounts.ts';
 
-export type Engine = 'claude' | 'codex';
-export type Kind = 'claude' | 'openrouter' | 'codex' | 'ollama' | 'lmstudio' | 'anthropic';
+export type Engine = 'claude' | 'codex' | 'antigravity';
+export type Kind = 'claude' | 'openrouter' | 'codex' | 'antigravity' | 'ollama' | 'lmstudio' | 'anthropic';
 export type Provider = {
   id: string;
   kind: Kind;
@@ -61,6 +64,13 @@ export const KINDS: Record<Kind, KindInfo> = {
     keyOptional: true,
     models: [''],
     hint: 'OpenAI Codex agent: sign in with your ChatGPT plan, or use an OpenAI API key.',
+  },
+  antigravity: {
+    label: 'Google Antigravity',
+    engine: 'antigravity',
+    keyOptional: true,
+    models: [''],
+    hint: 'Google Antigravity agent (Gemini): sign in with your Google account and its Google AI plan (Pro or Ultra for Gemini 4 Neon).',
   },
   ollama: { label: 'Ollama', engine: 'claude', baseUrl: 'http://127.0.0.1:11434', keyOptional: true, models: [], hint: 'Local models in Ollama (0.14 or newer). Runs on Claude Code with all Taskdesk tools.' },
   lmstudio: { label: 'LM Studio', engine: 'claude', baseUrl: 'http://127.0.0.1:1234', keyOptional: true, models: [], hint: 'Local models in LM Studio (0.4.1 or newer, server on). Runs on Claude Code.' },
@@ -146,7 +156,7 @@ export function updateProvider(id: string, patch: Partial<Pick<Provider, 'name' 
     next.baseUrl = c.baseUrl || undefined;
     next.key = c.key || undefined;
   }
-  if (patch.models) next.models = patch.models.map((m) => m.trim()).filter((m, j, a) => (m || next.kind === 'codex') && a.indexOf(m) === j);
+  if (patch.models) next.models = patch.models.map((m) => m.trim()).filter((m, j, a) => (m || next.kind === 'codex' || next.kind === 'antigravity') && a.indexOf(m) === j);
   list[i] = next;
   save(list);
   return next;
@@ -227,6 +237,42 @@ function run(bin: string, args: string[], timeout = 10_000): Promise<{ ok: boole
   });
 }
 
+// ---- Antigravity CLI (antigravity.ts) ----
+
+/** The models each person's agy offered at the last status check (their Google plan decides: Neon or not). */
+export const agyModels = new Map<string, { id: string; label: string }[]>();
+
+/** Runs a short agy command as the person (multiplayer: through the run-as wrapper, mode agy; else this user). */
+export function agyRun(args: string[], person: string | null | undefined, timeout = 20_000): Promise<{ ok: boolean; out: string }> {
+  if (!perPerson()) {
+    const bin = agyBin();
+    return bin ? run(bin, args, timeout) : Promise.resolve({ ok: false, out: 'agy is not installed' });
+  }
+  const who = person ? getPerson(person) : undefined;
+  if (!who) return Promise.resolve({ ok: false, out: 'No person to run as.' });
+  return new Promise((resolve) => {
+    let out = '';
+    let child: ReturnType<typeof runAs>;
+    try {
+      child = runAs(who, 'agy', args, { cwd: path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', who.linuxUser) });
+    } catch (e) {
+      return resolve({ ok: false, out: (e as Error).message });
+    }
+    child.stdin!.end();
+    child.stdout!.on('data', (d: Buffer) => (out += d.toString()));
+    child.stderr!.on('data', (d: Buffer) => (out += d.toString()));
+    const timer = setTimeout(() => child.kill('SIGTERM'), timeout);
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      resolve({ ok: code === 0, out: out.trim() });
+    });
+    child.on('error', (e) => {
+      clearTimeout(timer);
+      resolve({ ok: false, out: e.message });
+    });
+  });
+}
+
 // ---- Environment for the Claude Code engine ----
 
 /**
@@ -303,12 +349,12 @@ export const isLocalAddress = (p: Provider) => p.kind !== 'claude' && LOCAL.test
 
 /**
  * Why a task on this provider cannot run on another place (an SSH machine or the person's Mac), or null when it can.
- * Claude and the Claude Code providers with an address on the internet run there (portableSession); Codex runs only
- * here (its SDK starts the CLI on this machine), a local server only where it listens.
+ * Claude and the Claude Code providers with an address on the internet run there (portableSession); Codex and
+ * Antigravity run only here (their CLI on this machine), a local server only where it listens.
  */
 export function elsewhereProblem(p: Provider, placeName: string, here: string): string | null {
   if (p.kind === 'claude') return null;
-  if (engineOf(p) === 'codex') return `${p.name} runs only on ${here}, not on ${placeName}. Move this task to ${here} (⌘K → Run this task on…), or pick another model.`;
+  if (engineOf(p) !== 'claude') return `${p.name} runs only on ${here}, not on ${placeName}. Move this task to ${here} (⌘K → Run this task on…), or pick another model.`;
   if (isLocalAddress(p)) return `${p.name} listens at ${p.baseUrl ?? KINDS[p.kind].baseUrl} on ${here}, which ${placeName} cannot reach. Move this task to ${here} (⌘K → Run this task on…), or pick another model.`;
   return null;
 }
@@ -336,7 +382,10 @@ export async function providerModels(p: Provider): Promise<Model[]> {
   const ids = [...p.models];
   if (DEMO && p.kind === 'ollama' && !ids.length) ids.push('qwen3-coder:30b', 'gpt-oss:20b', 'llama3.2:3b');
   try {
-    if (p.kind === 'ollama') {
+    if (p.kind === 'antigravity') {
+      // What the people's own agy listed at their last status check (the ids are the same for everyone; a plan adds some).
+      for (const list of agyModels.values()) ids.push(...list.map((m) => m.id));
+    } else if (p.kind === 'ollama') {
       const j = (await getJson(`${p.baseUrl}/api/tags`)) as { models?: { name: string }[] };
       ids.push(...(j.models ?? []).map((m) => m.name));
     } else if (p.kind === 'lmstudio') {
@@ -349,7 +398,8 @@ export async function providerModels(p: Provider): Promise<Model[]> {
   } catch {
     // offline or not running: only the favourites
   }
-  const models = [...new Set(ids)].map((id) => ({ provider: p.id, id, label: LABELS[id] ?? (p.kind === 'openrouter' ? id : short(id)) }));
+  const agyLabel = (id: string) => [...agyModels.values()].flat().find((m) => m.id === id)?.label;
+  const models = [...new Set(ids)].map((id) => ({ provider: p.id, id, label: LABELS[id] ?? (p.kind === 'antigravity' ? agyLabel(id) : undefined) ?? (p.kind === 'openrouter' ? id : short(id)) }));
   modelCache.set(p.id, { at: Date.now(), models });
   return models;
 }
@@ -363,7 +413,7 @@ export async function allModels(): Promise<Model[]> {
 export async function providerStatus(p: Provider, person?: string | null): Promise<ProviderStatus> {
   const info = KINDS[p.kind];
   const base = { ...p, engine: info.engine, ...(p.key && KEY_NAME.test(p.key) ? { keyCommand: keyCommand(p.key) } : {}) };
-  if (DEMO && p.kind !== 'claude') return { ...base, ready: true, status: p.kind === 'codex' ? 'Signed in with ChatGPT' : p.kind === 'ollama' ? 'Running · 3 local models' : 'Key in Keychain · $18.40 credits left' };
+  if (DEMO && p.kind !== 'claude') return { ...base, ready: true, status: p.kind === 'codex' ? 'Signed in with ChatGPT' : p.kind === 'antigravity' ? 'Signed in · Gemini 4 Neon' : p.kind === 'ollama' ? 'Running · 3 local models' : 'Key in Keychain · $18.40 credits left' };
   // Taskdesk works without a Claude account too (modelready.ts): then Claude is not ready, the other providers are.
   if (p.kind === 'claude') return claudeConfigured(person ?? null) ? { ...base, ready: true, status: 'Claude account' } : { ...base, ready: false, status: caps.keychain ? 'Not signed in: run claude in a terminal and sign in, or add an account (⇧A)' : 'No Claude account: add one (⇧A), or use another provider' };
   const key = readKeyFor(p.key, person);
@@ -386,6 +436,20 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
     const r = await run(bin, ['login', 'status']);
     const ok = r.ok && !/not logged in/i.test(r.out);
     return { ...base, ready: ok, status: ok ? r.out.split('\n')[0] : 'Not signed in: sign in with ChatGPT, or enter an API key', loginCommand: login };
+  }
+  if (p.kind === 'antigravity') {
+    const bin = agyBin();
+    // Multiplayer: the sign-in is the person's own (their ~/.gemini): the terminal and the check run as them.
+    const login = `"${perPerson() ? AGY_SYSTEM : bin}" ${agyLoginArgs.map((a) => `'${a}'`).join(' ')}`;
+    if (!bin) return { ...base, ready: false, status: 'Antigravity is not installed (scripts/install-agy.sh)' };
+    const r = await agyRun(['models'], person, 30_000);
+    const models = parseModels(r.out);
+    if (r.ok && models.length) {
+      agyModels.set(person ?? '', models);
+      modelCache.delete(p.id);
+      return { ...base, ready: true, status: `Signed in · ${models.length} model${models.length === 1 ? '' : 's'}${models.some((m) => /neon/i.test(m.id)) ? ' · Gemini 4 Neon' : ''}`, loginCommand: login };
+    }
+    return { ...base, ready: false, status: NOT_SIGNED_IN.test(r.out) || !r.ok ? 'Not signed in: sign in with your Google account' : r.out.split('\n')[0].slice(0, 160), loginCommand: login };
   }
   // Local servers and custom endpoints: is the server up?
   const url = p.baseUrl ?? info.baseUrl ?? '';

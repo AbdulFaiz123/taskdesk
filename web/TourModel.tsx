@@ -1,5 +1,5 @@
 // The tour's agent connection: pick a model account and connect it right here, without leaving the tour.
-// Claude (sign in in the browser), Codex (sign in), OpenRouter (an API key) or a local model (Ollama, LM Studio).
+// Claude (sign in in the browser), Codex or Google Antigravity (sign in), OpenRouter (an API key) or a local model (Ollama, LM Studio).
 // Sign-ins and keys run in a terminal inside the card (keys go into the Keychain with a hidden prompt; on a shared
 // server into the person's own key store). The tour checks again every few seconds and goes on when a model is ready.
 import { useEffect, useState } from 'react';
@@ -8,10 +8,11 @@ import { KIND_INFO } from './dialogs.tsx';
 import { Logo } from './Logo.tsx';
 import { TerminalPane, type TermSpec } from './Terminal.tsx';
 
-type Pick = 'claude' | 'codex' | 'openrouter' | 'local';
+type Pick = 'claude' | 'codex' | 'antigravity' | 'openrouter' | 'local';
 const CHOICES: { id: Pick; label: string; note: string; kind: ProviderKind }[] = [
   { id: 'claude', label: 'Claude', note: 'Your Claude plan (Pro or Max): sign in in the browser.', kind: 'claude' },
   { id: 'codex', label: 'OpenAI Codex', note: 'Your ChatGPT plan: sign in in the browser.', kind: 'codex' },
+  { id: 'antigravity', label: 'Google Antigravity', note: 'Your Google AI plan (Gemini): sign in with Google.', kind: 'antigravity' },
   { id: 'openrouter', label: 'OpenRouter', note: 'Any model, pay per token: paste an API key.', kind: 'openrouter' },
   { id: 'local', label: 'Local model', note: 'Ollama or LM Studio on this computer. No account.', kind: 'ollama' },
 ];
@@ -58,6 +59,8 @@ export function ConnectModel({ server, shared, onKeys }: { server: boolean; shar
       if (shared) return setNote('On this shared server Codex cannot sign in here. Pick OpenRouter, or ask the admin.');
       run('Codex: sign in', async () => api.providerLogin((await ensure('codex')).id));
     }
+    // Antigravity's sign-in is each person's own, also on a shared server (its terminal runs as them).
+    if (c === 'antigravity') run('Antigravity: sign in', async () => api.providerLogin((await ensure('antigravity')).id));
     if (c === 'local') {
       setBusy(true);
       ensure('ollama')

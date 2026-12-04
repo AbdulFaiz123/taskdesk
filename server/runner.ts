@@ -39,6 +39,8 @@ import { limitIsAccountWide, noteRateLimit } from './accounts.ts';
 import { MAC, type Place, type PlaceSecrets, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteSpawner, syncMemory, syncMirror } from './places.ts';
 import { MAC_PLACE, macCwd, macSpawner, prepareMacFolder } from './macplace.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { Acp, Updates, agyBin, allowPermission, bridgeServer } from './antigravity.ts';
 import { type Provider, claudeEnv, claudeSettings, codexBin, elsewhereProblem, engineOf, getProvider, ownerSession, portableSession, readKey } from './providers.ts';
 import {
   type ChatEvent,
@@ -799,9 +801,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   const removed = !!task.provider && provider.id !== task.provider;
   // Fresh scheduled runs (WorkflowJob.fresh): the run and its own follow-ups go on in the run's session. The person
   // (or an answer to a card) goes to the task's own session, which first hears what the fresh runs did.
-  if (resumeCard && engineOf(provider) !== 'codex') updateTask(task.id, { freshRun: cards, freshCards: null });
+  if (resumeCard && engineOf(provider) === 'claude') updateTask(task.id, { freshRun: cards, freshCards: null });
   const fr = getTask(task.id)?.freshRun ?? null;
-  const fresh = !!fr && ((by !== 'person' && !askId) || resumeCard) && engineOf(provider) !== 'codex';
+  const fresh = !!fr && ((by !== 'person' && !askId) || resumeCard) && engineOf(provider) === 'claude';
   if (fr && !fresh) updateTask(task.id, { freshRun: null });
   const runModel = runModels.get(task.id);
   runModels.delete(task.id);
@@ -870,6 +872,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     if (engineOf(provider) === 'codex') {
       for (const id of evIds) patchEvent(task.id, id, { queued: false });
       await runCodex(task, run, provider, message);
+    } else if (engineOf(provider) === 'antigravity') {
+      for (const id of evIds) patchEvent(task.id, id, { queued: false });
+      await runAntigravity(task, run, provider, message);
     }
     else await runClaude(task, run, provider, message, evIds);
   } catch (err) {
@@ -877,7 +882,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     else run.outcome.error = err instanceof Error ? err.message : String(err);
   } finally {
     // Also after a stop or an error (no result came): the next message's parent is the session's last entry.
-    if (run.lastUuid && engineOf(provider) !== 'codex' && (run.fresh ? getTask(task.id)?.freshRun?.sessionId : getTask(task.id)?.sessionId)) saveSession(task.id, { lastUuid: run.lastUuid });
+    if (run.lastUuid && engineOf(provider) === 'claude' && (run.fresh ? getTask(task.id)?.freshRun?.sessionId : getTask(task.id)?.sessionId)) saveSession(task.id, { lastUuid: run.lastUuid });
     running.delete(task.id);
     clearTimeout(run.idleTimer);
     run.inbox.close();
@@ -1277,6 +1282,130 @@ function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, ou
       return;
     default:
       return;
+  }
+}
+
+const AGY_NOTE = `
+## In this session (Google Antigravity)
+The Taskdesk tools above are the tools of the MCP server \`taskdesk\` (ask_user, report_done, schedule, set_title, …). Call them as MCP tools. Skills, subagents, TaskCreate and the browser tools (chrome-devtools, Claude in Chrome) may not exist here: skip what you do not have and say so in your summary.
+`;
+
+/** agy acp for this task: as the owner through the run-as wrapper (their own Google sign-in), else as this user. */
+function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): ChildProcess {
+  const args = ['acp', '--dangerously-skip-permissions'];
+  if (isMultiplayer()) {
+    const owner = taskOwner(task);
+    if (run) run.unit = unit;
+    return runAs(owner, 'agy', args, { cwd: task.cwd, unit });
+  }
+  const bin = agyBin();
+  if (!bin) throw new Error('Google Antigravity is not installed on this machine (scripts/install-agy.sh, or Antigravity\'s own install).');
+  const env = Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH/.test(k))) as NodeJS.ProcessEnv;
+  return spawn(bin, args, { cwd: task.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+}
+
+/**
+ * Antigravity engine: one `agy acp` per turn, the session resumed by id (agy keeps it). Like Codex, messages that come
+ * while it works start the next turn. The taskdesk tools come in through the stdio bridge (antigravity.ts).
+ */
+async function runAntigravity(task: Task, run: Run, provider: Provider, message: string) {
+  run.inbox.close();
+  updateTask(task.id, { mcp: null });
+  const child = agyProcess(task, run);
+  const toolEvents = new Map<string, string>();
+  const updates = new Updates({
+    text: (text) => addEvent(task.id, { kind: 'assistant', text }),
+    tool: (id, ev) => {
+      const known = toolEvents.get(id);
+      if (known) patchEvent(task.id, known, ev);
+      else toolEvents.set(id, addEvent(task.id, ev).id);
+    },
+    context: (used) => updateTask(task.id, { contextUsed: used, contextUsedAt: Date.now() }),
+  });
+  const acp = new Acp(child, (u) => updates.on(u), (method, params) => (method === 'session/request_permission' ? allowPermission(params) : null));
+  let sessionId: string | null = null;
+  const stop = () => {
+    if (sessionId) acp.notify('session/cancel', { sessionId });
+    // A turn that does not end on cancel within a few seconds: the process goes (the session is saved as it goes).
+    setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+    }, 5000).unref();
+  };
+  run.abort.signal.addEventListener('abort', stop, { once: true });
+  try {
+    await acp.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } });
+    const mcpServers = [bridgeServer(process.execPath, `http://127.0.0.1:${PORT}/mcp/${task.id}`, isMultiplayer() ? mcpTokenFor(task.id) : null)];
+    const append = agentAppend(ownerName(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task))) : '') + AGY_NOTE;
+    const meta = { antigravity: { systemPrompt: { append } } };
+    let resumed = false;
+    if (task.sessionId && (task.sessionProvider ?? '') === provider.id) {
+      try {
+        await acp.request('session/resume', { sessionId: task.sessionId, cwd: task.cwd, mcpServers, _meta: meta });
+        sessionId = task.sessionId;
+        resumed = true;
+      } catch (e) {
+        // Gone from agy's store (another machine, cleaned up): a new session that hears the conversation so far.
+        console.error(`antigravity resume ${task.id}: ${(e as Error).message}`);
+        message = `[Taskdesk: the earlier Antigravity session of this task could not be resumed. This is a new session; the conversation so far (oldest first, long parts cut):\n${transcript(task.id, 12000)}\n]\n\n${message}`;
+      }
+    }
+    if (!resumed) {
+      const s = await acp.request<{ sessionId: string }>('session/new', { cwd: task.cwd, mcpServers, _meta: meta });
+      sessionId = s.sessionId;
+      updateTask(task.id, { sessionId, sessionProvider: provider.id });
+    }
+    if (task.model) {
+      try {
+        await acp.request('session/set_model', { sessionId, modelId: task.model });
+      } catch (e) {
+        throw new Error(`${provider.name} has no model "${task.model}" for this Google account (${(e as Error).message}). Pick another one: ⌘K → Change the model of this task.`);
+      }
+    }
+    if (run.abort.signal.aborted) throw new Error('stopped');
+    const r = await acp.request<{ stopReason?: string }>('session/prompt', { sessionId, prompt: [{ type: 'text', text: message }] });
+    updates.flush();
+    run.outcome.lastText = updates.last;
+    if (r.stopReason === 'cancelled' || run.abort.signal.aborted) run.outcome.aborted = true;
+    else if (r.stopReason === 'refusal') run.outcome.error = 'Antigravity refused to go on with this request.';
+  } catch (e) {
+    updates.flush();
+    run.outcome.lastText = updates.last;
+    if (run.abort.signal.aborted) {
+      run.outcome.aborted = true;
+      return;
+    }
+    const text = `${(e as Error).message}${acp.stderr ? ` ${acp.stderr.slice(-300)}` : ''}`;
+    if (/authentication required|sign in|not signed in|log in/i.test(text)) run.outcome.error = `${provider.name} is not signed in for you: ⇧A → ${provider.name} → Sign in.`;
+    else if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || /quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED/i.test(text)) run.outcome.limit = { text: text.slice(0, 300), resetsAt: null };
+    else run.outcome.error = (e as Error).message;
+  } finally {
+    run.abort.signal.removeEventListener('abort', stop);
+    child.stdin?.end();
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+  }
+}
+
+/** One question to Antigravity without tools or a kept session (the orchestrator, summaries): a session of its own. */
+async function agyOneShot(task: Task, prompt: string, signal?: AbortSignal): Promise<string> {
+  const child = agyProcess(task, null, `td-judge-${randomUUID().replace(/-/g, '').slice(0, 16)}`);
+  let text = '';
+  const acp = new Acp(child, (u) => {
+    const c = u.sessionUpdate === 'agent_message_chunk' ? (u.content as { type?: string; text?: string } | undefined) : undefined;
+    if (c?.type === 'text' && c.text) text += c.text;
+  });
+  const kill = () => child.exitCode === null && child.signalCode === null && child.kill('SIGTERM');
+  signal?.addEventListener('abort', kill, { once: true });
+  try {
+    await acp.request('initialize', { protocolVersion: 1, clientCapabilities: {} });
+    const s = await acp.request<{ sessionId: string }>('session/new', { cwd: task.cwd, mcpServers: [] });
+    if (task.model) await acp.request('session/set_model', { sessionId: s.sessionId, modelId: task.model }).catch(() => null);
+    await acp.request('session/prompt', { sessionId: s.sessionId, prompt: [{ type: 'text', text: prompt }] });
+    await acp.request('session/close', { sessionId: s.sessionId }).catch(() => null);
+    return text.trim();
+  } finally {
+    signal?.removeEventListener('abort', kill);
+    child.stdin?.end();
+    kill();
   }
 }
 
@@ -1809,6 +1938,7 @@ export async function orchestrate(taskId: string, situation: 'ask' | 'done' | 's
 /** One question to the task's provider, no session kept: the orchestrator and the one-line summary use it. */
 async function oneShot(task: Task, o: { system: string; prompt: string; readFiles?: boolean; small?: boolean; maxTurns: number; abort?: AbortController; model?: string }): Promise<string> {
   const p = providerOf(task);
+  if (engineOf(p) === 'antigravity') return agyOneShot(task, `${o.system}\n\n${o.prompt}`, o.abort?.signal);
   if (engineOf(p) === 'codex') {
     const thread = codexClient(p).startThread({ model: task.model || undefined, workingDirectory: task.cwd, skipGitRepoCheck: true, sandboxMode: 'read-only', approvalPolicy: 'never' });
     const r = await thread.run(`${o.system}\n\n${o.prompt}`, { signal: o.abort?.signal });
@@ -2135,7 +2265,7 @@ function rewindable(task: Task, eventId: string): UserEv {
 async function withSession<T>(task: Task, fn: (q: ReturnType<typeof query>) => Promise<T>): Promise<T> {
   if (!task.sessionId) throw new Error('The session has not started yet.');
   const provider = providerOf(task);
-  if (engineOf(provider) === 'codex') throw new Error(`${provider.name} sessions keep no checkpoints of the code.`);
+  if (engineOf(provider) !== 'claude') throw new Error(`${provider.name} sessions keep no checkpoints of the code.`);
   // On another place the session and its checkpoints are in the mirror there: Claude Code runs there, as for a turn.
   const place = placeOf(task);
   const remote = isRemote(place);
@@ -2288,7 +2418,7 @@ export async function forkAt(taskId: string, eventId: string): Promise<{ session
   if (!task) throw new Error('No such task.');
   const ev = getEvents(taskId).find((e) => e.id === eventId);
   if (!ev || ev.kind !== 'user') throw new Error('No such message.');
-  if (!ev.uuid || !task.sessionId || (ev.sessionId && ev.sessionId !== task.sessionId) || isMultiplayer() || isRemote(getPlace(task.place)) || isMacPlace(getPlace(task.place)) || engineOf(getProvider(task.provider)) === 'codex') return { sessionId: null, lastUuid: null };
+  if (!ev.uuid || !task.sessionId || (ev.sessionId && ev.sessionId !== task.sessionId) || isMultiplayer() || isRemote(getPlace(task.place)) || isMacPlace(getPlace(task.place)) || engineOf(getProvider(task.provider)) !== 'claude') return { sessionId: null, lastUuid: null };
   const parent = await parentOf(task, ev);
   if (!parent) return { sessionId: null, lastUuid: null };
   try {
@@ -2779,7 +2909,7 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
   scheduledRuns.add(taskId);
   runJobs.set(taskId, job.id);
   // A Bot's wake-ups are always fresh (bots.ts): its memory is its folder, not the chat.
-  const fresh = (!!job.fresh || !!t.bot) && engineOf(getProvider(t.provider)) !== 'codex' && !t.incognito;
+  const fresh = (!!job.fresh || !!t.bot) && engineOf(getProvider(t.provider)) === 'claude' && !t.incognito;
   let prompt = job.prompt + gateNote + quietNote(ownerName(t));
   if (fresh) {
     // The first message is the same every run (the prompt cache holds it); the gate's output goes to run_input.

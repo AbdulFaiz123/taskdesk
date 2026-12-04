@@ -27,3 +27,12 @@ test('an unknown or missing model keeps the default provider', () => {
 test('a model offered by several providers keeps the default provider', () => {
   assert.equal(inferProvider('shared/model', 'claude', providers), 'claude');
 });
+
+test('Antigravity runs only here, like Codex, and keeps an empty "default model" entry', async () => {
+  const { elsewhereProblem, KINDS, engineOf } = await import('./providers.ts');
+  const agy: Provider = { id: 'antigravity', kind: 'antigravity', name: 'Google Antigravity', models: [''] };
+  assert.equal(engineOf(agy), 'antigravity');
+  assert.match(elsewhereProblem(agy, 'Build box', 'This Mac') ?? '', /runs only on This Mac/);
+  assert.deepEqual(KINDS.antigravity.models, ['']);
+  assert.equal(KINDS.antigravity.keyOptional, true);
+});

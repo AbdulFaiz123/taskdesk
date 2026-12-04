@@ -220,6 +220,7 @@ const minutesAgo = (at: number) => {
 export const KIND_INFO: { kind: ProviderKind; label: string; hint: string; baseUrl?: string; key?: string; keyOptional?: boolean }[] = [
   { kind: 'openrouter', label: 'OpenRouter', hint: 'Any model on OpenRouter, also open-source models (Qwen, Kimi, GLM, DeepSeek). Pay per token with an API key.', key: 'OPENROUTER_API_KEY' },
   { kind: 'codex', label: 'OpenAI Codex', hint: 'The Codex agent: sign in with your ChatGPT plan, or use an OpenAI API key.', key: 'OPENAI_API_KEY', keyOptional: true },
+  { kind: 'antigravity', label: 'Google Antigravity', hint: 'The Antigravity agent (Gemini): sign in with your Google account. Google AI Pro or Ultra gives Gemini 4 Neon.', keyOptional: true },
   { kind: 'ollama', label: 'Ollama', hint: 'Models on this machine. Ollama 0.14 or newer must run (ollama serve).', baseUrl: 'http://127.0.0.1:11434', keyOptional: true },
   { kind: 'lmstudio', label: 'LM Studio', hint: 'Models on this machine. LM Studio 0.4.1 or newer with the server on.', baseUrl: 'http://127.0.0.1:1234', keyOptional: true },
   { kind: 'anthropic', label: 'Custom endpoint', hint: 'Any Anthropic-compatible API: a LiteLLM proxy, a gateway, the Anthropic API.', baseUrl: '', keyOptional: true },
@@ -373,7 +374,7 @@ export function AccountSwitch({
     if (busy) return;
     if (!p.ready) {
       // Not ready: the one step that fixes it.
-      if (p.kind === 'codex' && p.loginCommand) return terminal(p, 'login');
+      if ((p.kind === 'codex' || p.kind === 'antigravity') && p.loginCommand) return terminal(p, 'login');
       if (p.key && /key/i.test(p.status)) return terminal(p, 'key');
       setError(`${p.name}: ${p.status}`);
       return;
@@ -450,7 +451,7 @@ export function AccountSwitch({
           loadProviders();
           setActive((accounts?.length ?? 0) + (server ? 0 : 1) + others.length);
           // The next step right away: the key or the ChatGPT sign-in.
-          if (!p.ready && p.kind === 'codex' && p.loginCommand) terminal(p, 'login');
+          if (!p.ready && (p.kind === 'codex' || p.kind === 'antigravity') && p.loginCommand) terminal(p, 'login');
           else if (!p.ready && p.key) terminal(p, 'key');
         }}
       />
@@ -643,7 +644,7 @@ export function AccountSwitch({
                   {i < 9 ? <kbd>{i + 1}</kbd> : <span className="kbd-space" />}
                   <span className="acct-head">
                     <span className="acct-email">Add a provider</span>
-                    <span className="acct-sub">OpenRouter, OpenAI Codex, Ollama, LM Studio, any endpoint</span>
+                    <span className="acct-sub">OpenRouter, OpenAI Codex, Google Antigravity, Ollama, LM Studio, any endpoint</span>
                   </span>
                 </button>
               );
@@ -734,7 +735,7 @@ export function AddProvider({ onClose, onAdded, initialKind = 'openrouter' }: { 
       .addProvider({
         kind,
         name: name.trim() || undefined,
-        baseUrl: kind === 'openrouter' || kind === 'codex' ? undefined : baseUrl.trim(),
+        baseUrl: kind === 'openrouter' || kind === 'codex' || kind === 'antigravity' ? undefined : baseUrl.trim(),
         key: key.trim() || undefined,
         models: models.split(/[\s,]+/).filter(Boolean),
       })
@@ -750,7 +751,7 @@ export function AddProvider({ onClose, onAdded, initialKind = 'openrouter' }: { 
       const inField = (e.target as HTMLElement)?.tagName === 'INPUT';
       if (e.key === 'Escape') onClose();
       else if (e.key === 'Enter' && !e.shiftKey) submit();
-      else if (!inField && !e.metaKey && !e.ctrlKey && /^[1-5]$/.test(e.key)) setKind(KIND_INFO[Number(e.key) - 1].kind);
+      else if (!inField && !e.metaKey && !e.ctrlKey && /^[1-6]$/.test(e.key)) setKind(KIND_INFO[Number(e.key) - 1].kind);
       else return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -795,7 +796,7 @@ export function AddProvider({ onClose, onAdded, initialKind = 'openrouter' }: { 
             </label>
           </div>
         )}
-        {kind !== 'codex' && (
+        {kind !== 'codex' && kind !== 'antigravity' && (
           <div className="fields">
             <label>
               Favourite models (optional, space-separated; {kind === 'ollama' || kind === 'lmstudio' ? 'installed models show by themselves' : 'you can also type any id in the model picker'})
@@ -809,7 +810,7 @@ export function AddProvider({ onClose, onAdded, initialKind = 'openrouter' }: { 
             Back <kbd>esc</kbd>
           </button>
           <button type="button" className="btn primary" disabled={busy} onClick={submit}>
-            {kind === 'codex' ? 'Add, then sign in' : info.key && !info.keyOptional ? 'Add, then enter the key' : 'Add'} <kbd>↵</kbd>
+            {kind === 'codex' || kind === 'antigravity' ? 'Add, then sign in' : info.key && !info.keyOptional ? 'Add, then enter the key' : 'Add'} <kbd>↵</kbd>
           </button>
         </div>
       </div>

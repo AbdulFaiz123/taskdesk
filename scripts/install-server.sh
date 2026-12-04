@@ -188,6 +188,9 @@ ok "$(gh --version | head -1)"
 step "1Password CLI (website logins)"
 "$ROOT/scripts/install-op.sh" | sed 's/^/  /' || warn "1Password CLI not installed: website logins from 1Password stay off"
 
+step "Antigravity CLI (Google Antigravity engine)"
+"$ROOT/scripts/install-agy.sh" | sed 's/^/  /' || warn "Antigravity CLI not installed: the Google Antigravity provider stays off"
+
 step "Docker CE"
 if [ "${SKIP_DOCKER:-0}" = 1 ]; then
   warn "skipped (SKIP_DOCKER=1)"
