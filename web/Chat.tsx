@@ -1886,6 +1886,7 @@ export function Chat(props: {
               className="chip chip-link preview-chip"
               onClick={props.onReopenPreview}
               data-tip="Open the preview again · V"
+              aria-label="Open the preview again"
             >
               <I.artifact />
               <span className="chip-text">{props.closedPreview.label || "Preview"}</span>

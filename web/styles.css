@@ -469,6 +469,9 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
   .chat-foot { padding: 0 16px 12px; }
   .chat-foot .composer-hint { display: none; }
   .chip { display: none; }
+  /* The closed preview stays one click away: icon only. */
+  .chip.preview-chip { display: inline-flex; padding: 0 6px; }
+  .preview-chip .chip-text { display: none; }
   .seg { margin: 4px 6px 6px; gap: 0; }
   .seg button { padding: 0 3px; gap: 3px; font-size: 11.5px; }
   .seg .count { min-width: 14px; height: 14px; padding: 0 3px; font-size: 10px; }
