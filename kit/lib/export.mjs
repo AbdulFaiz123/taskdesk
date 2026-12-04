@@ -28,6 +28,10 @@ export const SKIP_SKILLS = ['synced', 'ui-walkthrough']
 /** CLAUDE.md on the server: the Mac's, then this import of the server's kit (assets/server-claude.md). */
 export const SERVER_ADDENDUM = '@~/Source/claude-kit/assets/server-claude.md\n' // on a Taskdesk server ~/Source/claude-kit links to /opt/taskdesk/kit
 
+/** The Mac's imports of the kit's profile rules (`@/Users/…/kit/profiles/<p>/CLAUDE.md`) point to a Mac path the
+ *  server does not have; on a Taskdesk server the kit is at ~/Source/claude-kit, so they point there (pure). */
+export const serverImports = md => md.replace(/^@\S*\/profiles\/([A-Za-z0-9_-]+)\/CLAUDE\.md[ \t]*$/gm, '@~/Source/claude-kit/profiles/$1/CLAUDE.md')
+
 /** A path inside this kit (a skill linked by setup): its path relative to the kit, else null. */
 export function kitPath(p, kit = KIT) {
   try {
@@ -84,7 +88,7 @@ export function collect({ connectors, claudeJson = {}, secret, google = {}, logi
   out.settings.autoMemoryDirectory = SERVER_MEMORY
   // Marketplaces added with `claude plugin marketplace add` live outside settings; the plugins need them too.
   out.marketplaces = { ...Object.fromEntries(Object.entries(marketplaces).map(([k, v]) => [k, { source: v.source }])), ...(settings.extraKnownMarketplaces ?? {}) }
-  if (claudeMd != null) out.claudeMd = `${claudeMd.replace(/\s*$/, '')}\n\n${addendum}`.replace(/\s*$/, '\n')
+  if (claudeMd != null) out.claudeMd = `${serverImports(claudeMd).replace(/\s*$/, '')}\n\n${addendum}`.replace(/\s*$/, '\n')
   report.signIn.sort()
   return { bundle: out, report }
 }

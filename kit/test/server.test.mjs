@@ -289,3 +289,13 @@ test("the server's kit is Taskdesk's (a link, never copied); kit skills become l
   assert.equal(kitPath(path.join(home, 'own'), kit), null)
   assert.equal(SERVER_ADDENDUM, '@~/Source/claude-kit/assets/server-claude.md\n')
 })
+
+test("the Mac's imports of the kit's profile rules point to the server's kit", async () => {
+  const { serverImports, collect } = await import('../lib/export.mjs')
+  const mac = '# Mine\n\n<!-- claude-kit:start -->\n@/Users/alice/.taskdesk/app/kit/profiles/team/CLAUDE.md\n@/Users/alice/Source/claude-kit/profiles/acme/CLAUDE.md\n<!-- claude-kit:end -->\n@/Users/alice/notes.md\n'
+  const out = serverImports(mac)
+  assert.match(out, /^@~\/Source\/claude-kit\/profiles\/team\/CLAUDE\.md$/m)
+  assert.match(out, /^@~\/Source\/claude-kit\/profiles\/acme\/CLAUDE\.md$/m)
+  assert.match(out, /^@\/Users\/alice\/notes\.md$/m, 'other imports stay')
+  assert.match(collect({ connectors: {}, secret: () => null, claudeMd: mac, addendum: '@x\n' }).bundle.claudeMd, /^@~\/Source\/claude-kit\/profiles\/team\/CLAUDE\.md$/m)
+})
