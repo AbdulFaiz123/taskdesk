@@ -66,6 +66,8 @@ export function register(router: Router) {
         if (typeof body.bots === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ bots: body.bots }));
         // "Bots as their own tab" (Mine / Bots / Everyone) is each person's own too.
         if (typeof body.botsTab === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ botsTab: body.botsTab }));
+        // Closing the apps box is each person's own too.
+        if (typeof body.appsBoxClosed === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ appsBoxClosed: body.appsBoxClosed }));
         if (typeof body.workingChip === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ workingChip: body.workingChip }));
         if (!isAdmin(ctx)) {
           if (typeof body.onboarded === 'boolean') return json(res, 200, saveSettings({ onboardedAt: body.onboarded ? Date.now() : null }));

@@ -52,6 +52,7 @@ import { UsagePage } from "./Usage.tsx";
 import { Logins } from "./Logins.tsx";
 import { MAC_EVENT, MacDialog, SITE_LOGINS_EVENT, SiteLoginRequests, refreshMac, useMac } from "./Mac.tsx";
 import { PairPhone } from "./PairPhone.tsx";
+import { AppsBox, appsToShow } from "./AppsBox.tsx";
 import { WhatsAppPage, waStateText } from "./WhatsApp.tsx";
 import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
 import { SETUP_ITEMS_EVENT, progress, showSetup } from "./setupItems.ts";
@@ -322,6 +323,11 @@ export function App() {
   const setTour = useCallback((v: boolean) => (v ? go({ page: "welcome" }) : closePage("welcome")), [go, closePage]);
   // The setup checklist: on the right of the setup session (SetupRail); the sidebar entry, ⇧S and ⌘K open the session.
   const [setupList] = useSetupChecklist(60_000);
+  // The apps box (AppsBox.tsx): hidden for good once the person closes it (their settings).
+  const [appsClosed, setAppsClosed] = useState(true);
+  useEffect(() => {
+    api.settings().then((s) => setAppsClosed(s.appsBoxClosed === true), () => {});
+  }, []);
   const firstStart = useRef(false);
   // Keep awake (⇧W): the Mac does not sleep, lid closed too, while a task is in Working.
   const [keepAwake, setKeepAwake] = useState(true);
@@ -1297,6 +1303,18 @@ export function App() {
       })
       .catch((e: Error) => flash(`Could not start the setup session: ${e.message}`));
   };
+  // The apps box's Install (and ⌘K): a setup session for the Mac app alone; its agent installs and opens the app.
+  const installMacApp = () => {
+    api
+      .setupAgent(["desktop"])
+      .then((t) => {
+        window.dispatchEvent(new Event(SETUP_ITEMS_EVENT));
+        setTab(viewOf(t, Date.now()));
+        setSelected(t.id);
+        setPhoneChat(true);
+      })
+      .catch((e: Error) => flash(`Could not start the setup session: ${e.message}`));
+  };
   const panelOn = panel || setupTaskOpen;
   tourRef.current = tour;
   useEffect(() => {
@@ -2252,6 +2270,15 @@ export function App() {
             setNotifyOn(p === "granted");
             flash(p === "granted" ? "Notifications on: you hear from Taskdesk when a task needs you." : "Notifications are blocked in this browser's site settings.");
           }),
+      },
+      {
+        id: "install-mac-app",
+        label: "Install the Mac app",
+        group: "Taskdesk",
+        keys: undefined,
+        when: !(window as Window & { taskdeskApp?: unknown }).taskdeskApp && appsToShow(setupList, false).includes("desktop"),
+        hint: "An agent installs and opens it",
+        run: installMacApp,
       },
       {
         id: "pair-iphone",
@@ -3266,6 +3293,17 @@ export function App() {
             {setupList.agentTask ? "The setup agent is working" : `Set up Taskdesk: ${progress(setupList.items).open} open`}
             <kbd>⇧S</kbd>
           </button>
+        )}
+        {!appsClosed && (
+          <AppsBox
+            rows={appsToShow(setupList, !!(window as Window & { taskdeskApp?: unknown }).taskdeskApp)}
+            onPair={() => setPairOpen(true)}
+            onInstall={installMacApp}
+            onClose={() => {
+              setAppsClosed(true);
+              void api.saveSettings({ appsBoxClosed: true }).catch(() => {});
+            }}
+          />
         )}
         {server && <SiteLoginRequests />}
         {server && macPage?.side === "server" && macPage.pending && (

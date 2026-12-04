@@ -2348,3 +2348,22 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .star-x { all: unset; cursor: pointer; flex: none; display: inline-flex; padding: 3px; border-radius: 6px; color: var(--ink-2, var(--muted)); }
 .star-x:hover { background: var(--surface-hover); color: var(--ink); }
 .star-confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 120; }
+
+/* Apps box, bottom left of the sidebar (AppsBox.tsx): one folded line, opens in place. */
+.apps-box { margin: 0 12px 8px; padding: 6px 8px 6px 10px; border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-size: 12px; color: var(--ink); }
+.apps-box.open { display: flex; flex-direction: column; gap: 8px; padding-bottom: 9px; }
+.apps-box .apps-icon { display: inline-flex; color: var(--muted, #888); flex: none; }
+.apps-head { display: flex; align-items: center; gap: 8px; }
+.apps-toggle { all: unset; cursor: pointer; display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+.apps-toggle strong { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.apps-count { font-size: 10.5px; font-weight: 600; min-width: 16px; height: 16px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; background: var(--action); color: var(--on-action); flex: none; }
+.apps-x { all: unset; cursor: pointer; display: inline-flex; padding: 2px; border-radius: 5px; color: var(--muted, #888); flex: none; }
+.apps-x svg { width: 13px; height: 13px; }
+.apps-x:hover { background: var(--surface-hover); color: var(--ink); }
+.apps-row { display: flex; align-items: center; gap: 8px; }
+.apps-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.apps-name { font-weight: 500; white-space: nowrap; }
+.apps-sub { color: var(--muted, #888); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.apps-act { all: unset; cursor: pointer; flex: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 6px; background: var(--surface-strong); font-size: 11.5px; font-weight: 600; }
+.apps-act:hover { background: var(--surface-hover); box-shadow: inset 0 0 0 1px var(--line); }
+.apps-act kbd { font-size: 10px; opacity: 0.6; }
