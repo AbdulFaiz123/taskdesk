@@ -516,10 +516,15 @@ export function App() {
   useEffect(() => {
     store.set("previews", JSON.stringify(previews));
   }, [previews]);
+  // Tasks whose open preview did not load: closing it forgets it (a chip to a dead page helps nobody).
+  const deadPreviews = useRef(new Set<string>());
   const setPreviewFor = useCallback((taskId: string, link: Link | null) => {
+    const dead = !link && deadPreviews.current.has(taskId);
+    deadPreviews.current.delete(taskId);
     setPreviews((p) => {
       const n = { ...p };
       if (link) n[taskId] = { label: link.label, url: link.url };
+      else if (dead) delete n[taskId];
       else if (n[taskId]) n[taskId] = { ...n[taskId], closed: true };
       return n;
     });
@@ -3515,6 +3520,7 @@ export function App() {
           hidden={!(showPreview && task?.id === id)}
           preview={link}
           onClose={() => setPreviewFor(id, null)}
+          onFail={(failed) => (failed ? deadPreviews.current.add(id) : deadPreviews.current.delete(id))}
         />
       ))}
       {/* Server mode: mounted from the start (connected, hidden: parked), so ⇧B shows it at once; closing parks it. */}

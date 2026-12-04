@@ -166,7 +166,8 @@ type WebviewEl = HTMLElement & {
   goBack: () => void;
 };
 
-export function ArtifactPane({ preview, onClose, hidden }: { preview: Preview; onClose: () => void; hidden?: boolean }) {
+/** `onFail`: whether the page failed to load (App forgets such a preview on close, so no chip points to a dead page). */
+export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Preview; onClose: () => void; hidden?: boolean; onFail?: (failed: boolean) => void }) {
   const ref = useRef<WebviewEl | null>(null);
   const [title, setTitle] = useState(preview.label || "Claude artifact");
   const shown = canPreview(preview.url);
@@ -176,6 +177,7 @@ export function ArtifactPane({ preview, onClose, hidden }: { preview: Preview; o
   const [done, setDone] = useState("");
   // The page did not load (its server is down, a wrong port): say so instead of a blank pane.
   const [failed, setFailed] = useState("");
+  useEffect(() => onFail?.(!!failed), [failed, onFail]);
 
   useEffect(() => {
     setTitle(preview.label || "Claude artifact");
