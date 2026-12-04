@@ -14,7 +14,7 @@ const inElectron = navigator.userAgent.includes('Electron');
 type Screen = 'hello' | 'model' | 'access' | 'how' | 'practice' | 'ready';
 // The permissions screen only where the Mac app can show them (Mac, Electron).
 const FIRST_RUN: Screen[] = canAllowMac() ? ['hello', 'model', 'access', 'practice'] : ['hello', 'model', 'practice'];
-const TOUR: Screen[] = ['how', 'practice', 'ready'];
+const TOUR: Screen[] = canAllowMac() ? ['how', 'access', 'practice', 'ready'] : ['how', 'practice', 'ready'];
 /** What comes after the tour: the setup task (first start), a new task, or the app as it is. */
 export type TourEnd = 'agent' | 'task' | 'none';
 

@@ -38,6 +38,7 @@ For each item, as its own small step:
    - your recommendation first, with "(Recommended)" in the label and a one-line description of what happens;
    - the other real ways to do it, if there are any (for example this Mac or a server, Google or Microsoft), one option each;
    - "Later" (description: "Skip for now; it stays on the list") and "No, I don't need it" as the last two.
+   Exception: the model account (id \`model\`) is mandatory. For it offer neither "Later" nor "No": only the ways to connect a model, and never mark it skipped or declined.
    Single choice, unless the item itself says to pick several (for example which services to connect: then \`multi: true\`, the most useful pick first). When an item has only one way, the options are just your recommendation, "Later" and "No, I don't need it". Recommend the full setup, the optional items included, but keep it ${who}'s choice.
 2. **Do it together.** Do every part you can yourself. When ${who} must act (a sign-in, a scan, an approval), ask for exactly that one step, explain it in one line, and wait. When something fails, say so plainly and offer to try another way, Later or No.
 3. **Check and tick.** Run the item's check; tick it (below). Tell ${who} in one short line that it is done, then go to the next item with its own card.

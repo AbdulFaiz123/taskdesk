@@ -2,11 +2,12 @@
 // without a Claude account too: Codex, OpenRouter, local models (Ollama, LM Studio) or any Anthropic-compatible
 // endpoint each count, and Google Antigravity. All but Codex and Antigravity run on the Claude Code binary, which must be installed (no Claude login needed).
 import fs from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { claudeConfigured } from './accounts.ts';
 import { agyBin } from './antigravity.ts';
 import { KINDS, codexBin, engineOf, listProviders, providerStatus, readKeyFor, type Provider } from './providers.ts';
 import { getSettings } from './settings.ts';
+import { isServer } from './mode.ts';
 
 /** Is the Claude Code binary there (`bin`: an absolute path, or a name on the PATH)? */
 export function binInstalled(bin: string): boolean {
@@ -17,6 +18,34 @@ export function binInstalled(bin: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** `claude auth status` (JSON): true or false when the Claude Code CLI says whether its login works, null when it says nothing usable. Pure. */
+export function parseAuthStatus(out: string): boolean | null {
+  try {
+    const j = JSON.parse(out) as { loggedIn?: unknown };
+    return typeof j.loggedIn === 'boolean' ? j.loggedIn : null;
+  } catch {
+    return null;
+  }
+}
+
+let authCache: { bin: string; at: number; value: boolean | null } | null = null;
+
+/**
+ * Does Claude Code's own login work right now (Mac mode)? An account name in ~/.claude.json stays after the token has
+ * expired or was revoked, so "configured" is not enough: ask the CLI. Null when it cannot say (an old CLI, no answer):
+ * the caller then goes by "configured". Cached for 10 s (the first-start screen asks every 3 s).
+ */
+export function claudeLoginWorks(bin: string): Promise<boolean | null> {
+  if (authCache && authCache.bin === bin && Date.now() - authCache.at < 10_000) return Promise.resolve(authCache.value);
+  return new Promise((resolve) =>
+    execFile(bin, ['auth', 'status'], { timeout: 8000 }, (_e, stdout) => {
+      const value = parseAuthStatus(String(stdout ?? ''));
+      authCache = { bin, at: Date.now(), value };
+      resolve(value);
+    }),
+  );
 }
 
 /** Without a network call: has the provider what it needs to start (its key, or no key needed)? For the default only. */
@@ -47,7 +76,12 @@ export async function modelsReady(person: string | null, claudeBin: string): Pro
     listProviders().map(async (p) => {
       // Every provider but Codex and Antigravity runs on Claude Code.
       if (engineOf(p) === 'claude' && !installed) return null;
-      if (p.kind === 'claude') return claudeConfigured(person) ? p.name : null;
+      if (p.kind === 'claude') {
+        if (!claudeConfigured(person)) return null;
+        // A name without a working login does not count (Mac mode; a server judges its tokens itself: rejected ones drop out).
+        if (!isServer() && (await claudeLoginWorks(claudeBin)) === false) return null;
+        return p.name;
+      }
       const s = await providerStatus(p, person).catch(() => null);
       return s?.ready ? p.name : null;
     }),

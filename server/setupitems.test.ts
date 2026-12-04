@@ -88,6 +88,7 @@ test('setup prompt: one item per card, then more accounts', async () => {
     assert.match(p, /"action": "decline"/);
     assert.match(p, /No, I don't need it/);
     assert.match(p, /more model accounts/);
+    assert.match(p, /model account \(id `model`\) is mandatory\. For it offer neither "Later" nor "No"/);
   }
 });
 
