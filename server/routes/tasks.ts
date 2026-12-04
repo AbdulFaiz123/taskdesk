@@ -30,7 +30,7 @@ import { AUTO_FOLDER, aboutFolder, facts, makeRepo, projectsRoot, readChoice, ru
 import os from 'node:os';
 import { CHAT_WINDOW, FULL_WINDOW, compactWindow } from '../env.ts';
 import { activity, byOf, refOf } from '../activity.ts';
-import { botFrom, LEVELS } from '../bots.ts';
+import { botFrom, LEVELS, raisesBot } from '../bots.ts';
 import { remindAtOf } from '../../web/when.ts';
 import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask } from '../voice.ts';
 
@@ -779,16 +779,9 @@ export function register(router: Router) {
         }
         if (action === 'bot') {
           // Make the task a Bot, change it (only the fields given) or end it (`off: true`); docs/bots.md.
-          // An agent (also through the api tool) may only set its own Bot's status line and spend, and make a new Bot
-          // at level 0 or 1 with no budget and no team: a text it reads during a wake-up can never raise a Bot.
-          if (ctx.actor.kind === 'agent' || ctx.via) {
-            const self = ctx.via === task.id || (ctx.actor.kind === 'agent' && ctx.actor.taskId === task.id);
-            const keys = Object.keys(body);
-            const raise = body.off === true || keys.some((k) => !['metric', 'spend'].includes(k)) || !self;
-            const fresh = !task.bot && body.off !== true && Number(body.level ?? 1) <= 1 && !Number(body.budget ?? 0) && !body.team && !body.manager && !body.notify;
-            if (task.bot ? raise : !fresh)
-              return json(res, 403, { error: `Only a person changes a Bot's job, level, budget or team (Bot settings, ⇧G). Ask ${ownerName(task)} on a card with your recommendation.` });
-          }
+          // An agent (also a Bot on itself, through the api tool) may do all a person does in Bot settings, except raise
+          // its level or budget: a text a Bot reads during a wake-up can never give it more rights or money.
+          const byAgent = ctx.actor.kind === 'agent' || !!ctx.via;
           if (body.off === true) {
             if (task.bot) activity(task.id, 'schedule', `No longer a Bot (was ${task.bot.name})`, { by: byOf(ctx, task.id) });
             updateTask(task.id, { bot: null });
@@ -798,6 +791,8 @@ export function register(router: Router) {
           if (!task.bot && !botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Behavior › Show Bots, or TASKDESK_BOTS on the server).' });
           const bot = botFrom(body, task.bot, task.id);
           if ('error' in bot) return json(res, 400, { error: bot.error });
+          const raised = byAgent ? raisesBot(task.bot, bot) : null;
+          if (raised) return json(res, 403, { error: `Only a person raises a Bot's ${raised} (Bot settings, ⇧G). Ask ${ownerName(task)} on a card with your recommendation.` });
           // Team and manager: people of this Taskdesk; the manager is the owner or on the team.
           const stranger = [...(bot.team ?? []), ...(bot.manager ? [bot.manager] : [])].find((p) => !getPerson(p));
           if (stranger) return json(res, 400, { error: `No person "${stranger}" on this Taskdesk.` });
@@ -818,6 +813,8 @@ export function register(router: Router) {
           } else {
             const changed = [was.name !== bot.name && `name ${bot.name}`, was.budget !== bot.budget && `budget $${bot.budget}/month`, was.level !== bot.level && `level ${bot.level} (${LEVELS[bot.level]})`, was.job !== bot.job && 'job', (was.team ?? []).join() !== (bot.team ?? []).join() && `team ${(bot.team ?? []).map((p) => getPerson(p)?.name ?? p).join(', ') || 'none'}`, (was.manager ?? null) !== (bot.manager ?? null) && `manager ${bot.manager ? (getPerson(bot.manager)?.name ?? bot.manager) : 'the owner'}`, (was.notify ?? 'manager') !== (bot.notify ?? 'manager') && (bot.notify === 'team' ? 'asks everyone on the team' : 'asks only the manager')].filter(Boolean);
             if (changed.length) activity(task.id, 'schedule', `Bot changed: ${changed.join(', ')}`, { by: byOf(ctx, task.id) });
+            // The title follows a new name or face while it is still the Bot's own ("<face> <name>").
+            if ((was.name !== bot.name || was.face !== bot.face) && task.title === `${was.face} ${was.name}`) updateTask(task.id, { title: `${bot.face} ${bot.name}` });
           }
           return json(res, 200, { ok: true, bot });
         }

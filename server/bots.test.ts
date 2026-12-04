@@ -209,3 +209,15 @@ test('statsOf: a routine paused by hand is not stuck; one paused after failed ru
   store.updateTask(t.id, { workflow: { jobs: [{ ...job, failures: 3 }] } });
   assert.equal(bots.statsOf(store.getTask(t.id)!, [], 0).stuck?.why, 'paused after failed runs');
 });
+
+test('raisesBot: agents change everything but raising level or budget', () => {
+  const prev = { level: 1 as const, budget: 20 };
+  assert.equal(bots.raisesBot(prev, { level: 1, budget: 20 }), null);
+  assert.equal(bots.raisesBot(prev, { level: 0, budget: 5 }), null);
+  assert.equal(bots.raisesBot(prev, { level: 2, budget: 20 }), 'level');
+  assert.equal(bots.raisesBot(prev, { level: 1, budget: 21 }), 'budget');
+  assert.equal(bots.raisesBot(prev, { level: 3, budget: 50 }), 'level and budget');
+  assert.equal(bots.raisesBot(null, { level: 1, budget: 0 }), null);
+  assert.equal(bots.raisesBot(null, { level: 2, budget: 0 }), 'level');
+  assert.equal(bots.raisesBot(null, { level: 0, budget: 10 }), 'budget');
+});

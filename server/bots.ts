@@ -46,6 +46,13 @@ export const slugOf = (name: string) =>
     .replace(/^-+|-+$/g, '')
     .slice(0, 40) || 'bot';
 
+/** What an agent's change would raise ("level", "budget" or both), or null. Agents may change every other field of a
+ *  Bot (also their own), and lower these two; a new Bot starts from level 1 and no budget. */
+export function raisesBot(prev: Pick<Bot, 'level' | 'budget'> | null | undefined, next: Pick<Bot, 'level' | 'budget'>): string | null {
+  const up = [next.level > (prev?.level ?? 1) && 'level', next.budget > (prev?.budget ?? 0) && 'budget'].filter(Boolean);
+  return up.length ? up.join(' and ') : null;
+}
+
 /**
  * A Bot from a request body: new (`prev` absent: name and job are needed) or changed (only the fields given). Returns
  * an error text for bad input. `metric` is the agent's status line; `off: true` is handled by the caller.

@@ -17,20 +17,42 @@ const LEVEL_HINT = [
   "Merges its own PRs when CI is green. Deploys stay yours.",
   "Merges and deploys by itself. Messages to people stay cards.",
 ];
-const FACES = ["🤖", "🧭", "🟢", "🩺", "🌱", "📚", "🧪", "📥", "🛡️", "🚀", "🔭", "🦉", "🐝", "🧹", "📈", "🎯"];
+const FACES = ["🤖", "🧭", "🟢", "🩺", "🌱", "📚", "🧪", "📥", "🛡️", "🚀", "🔭", "🦉", "🐝", "🧹", "📈", "🎯", "🔎", "📣", "🛟", "💚", "🗂️", "🧾", "💸", "📊", "⚖️"];
 const WAKES = ["every 3 hours", "every morning at 9:00", "weekdays at 9:00", "3 times a day (8:00, 13:00, 18:00)", "Mondays at 9:00"];
 
-export type BotTemplate = { id: string; face: string; name: string; job: string; wake: string; budget: number; level: 0 | 1 | 2 | 3 };
+export type BotTemplate = { id: string; area: string; face: string; name: string; job: string; wake: string; budget: number; level: 0 | 1 | 2 | 3 };
+/** The blueprint set: one or more Bots for every business function, grouped by `area` in Hire a Bot. */
 export const TEMPLATES: BotTemplate[] = [
-  { id: "oss", face: "🧭", name: "OSS Manager", job: "Run our public open-source repo like a great full-time maintainer: every outside person answered within 24 h, the repo best in class (docs, community files, CI, security, releases), steady growth, and nothing that breaks trust.", wake: WAKES[0], budget: 0, level: 1 },
-  { id: "ci", face: "🟢", name: "CI Keeper", job: "Keep the trunk green: when CI fails, find the cause and open a fix PR; quarantine a flaky test with an issue; keep CI fast.", wake: WAKES[0], budget: 0, level: 2 },
-  { id: "sentry", face: "🩺", name: "Sentry Medic", job: "Watch Sentry for new and rising errors, find the root cause, and open a fix PR with a test. Tell me at once when users are hit hard.", wake: WAKES[1], budget: 0, level: 1 },
-  { id: "deps", face: "🌱", name: "Deps Gardener", job: "Keep dependencies fresh and safe: group the update PRs, fix what breaks, keep the 3-day rule, close security alerts.", wake: WAKES[4], budget: 0, level: 2 },
-  { id: "docs", face: "📚", name: "Docs Writer", job: "Keep the docs true to the code: after merges update the README and docs, and fill the gaps people ask about.", wake: WAKES[1], budget: 0, level: 1 },
-  { id: "qa", face: "🧪", name: "QA Tester", job: "Use the app like a real user every morning: the main flows on staging. File clear issues with screenshots for what breaks.", wake: WAKES[2], budget: 0, level: 0 },
-  { id: "inbox", face: "📥", name: "Inbox Triage", job: "Sort my new mail: label it, draft replies for my OK, and list what needs a decision from me.", wake: WAKES[3], budget: 0, level: 0 },
-  { id: "outbound", face: "📈", name: "Outbound Manager", job: "Run our outbound: find the right customers, set up and keep healthy the sending (domains, mailboxes, warm-up), write and test sequences, and book meetings. Best practice, nothing that hurts our domains or name.", wake: WAKES[3], budget: 150, level: 1 },
+  // Engineering
+  { id: "ci", area: "Engineering", face: "🟢", name: "CI Keeper", job: "Keep the trunk green: when CI fails, find the cause and open a fix PR; quarantine a flaky test with an issue; keep CI fast.", wake: WAKES[0], budget: 0, level: 2 },
+  { id: "sentry", area: "Engineering", face: "🩺", name: "Sentry Medic", job: "Watch Sentry for new and rising errors, find the root cause, and open a fix PR with a test. Tell me at once when users are hit hard.", wake: WAKES[1], budget: 0, level: 1 },
+  { id: "deps", area: "Engineering", face: "🌱", name: "Deps Gardener", job: "Keep dependencies fresh and safe: group the update PRs, fix what breaks, keep the 3-day rule, close security alerts.", wake: WAKES[4], budget: 0, level: 2 },
+  { id: "security", area: "Engineering", face: "🛡️", name: "Security Watch", job: "Keep us safe: security alerts and advisories for our stack, leaked secrets, risky auth and permission changes in new PRs, open ports and expiring certificates. Fix the small things with a PR; tell me at once about anything serious.", wake: WAKES[1], budget: 0, level: 1 },
+  { id: "docs", area: "Engineering", face: "📚", name: "Docs Writer", job: "Keep the docs true to the code: after merges update the README and docs, and fill the gaps people ask about.", wake: WAKES[1], budget: 0, level: 1 },
+  { id: "qa", area: "Engineering", face: "🧪", name: "QA Tester", job: "Use the app like a real user every morning: the main flows on staging. File clear issues with screenshots for what breaks.", wake: WAKES[2], budget: 0, level: 0 },
+  { id: "oss", area: "Engineering", face: "🧭", name: "OSS Manager", job: "Run our public open-source repo like a great full-time maintainer: every outside person answered within 24 h, the repo best in class (docs, community files, CI, security, releases), steady growth, and nothing that breaks trust.", wake: WAKES[0], budget: 0, level: 1 },
+  // Sales
+  { id: "outbound", area: "Sales", face: "📈", name: "Outbound Manager", job: "Run our outbound: find the right customers, set up and keep healthy the sending (domains, mailboxes, warm-up), write and test sequences, and book meetings. Best practice, nothing that hurts our domains or name.", wake: WAKES[3], budget: 150, level: 1 },
+  { id: "pipeline", area: "Sales", face: "🎯", name: "Pipeline Keeper", job: "Keep the sales pipeline true and moving: the CRM up to date after every call and mail, follow-ups drafted on time so no deal goes quiet, and a short brief before each sales call (who, company, what they need, what to ask).", wake: WAKES[3], budget: 0, level: 1 },
+  // Marketing
+  { id: "seo", area: "Marketing", face: "🔎", name: "SEO & Content", job: "Make us easy to find for people and AI assistants: keyword and question research, one useful article or page a week as a draft, fixes for technical SEO, and a monthly report on rankings and AI-search mentions.", wake: WAKES[4], budget: 0, level: 1 },
+  { id: "social", area: "Marketing", face: "📣", name: "Social & Launches", job: "Keep our voice out there: draft posts for what we shipped, find and draft replies to mentions and questions about us or our space, and prepare launch posts and listings for each release.", wake: WAKES[2], budget: 0, level: 0 },
+  { id: "competitors", area: "Marketing", face: "🔭", name: "Competitor Watch", job: "Watch our competitors: pricing, features, launches, hiring and reviews. A short weekly note on what changed and what it means for us; at once when something big happens.", wake: WAKES[4], budget: 0, level: 0 },
+  // Customers
+  { id: "support", area: "Customers", face: "🛟", name: "Support Desk", job: "Answer customers fast and well: triage the support inbox, draft answers for my OK (send the clear ones when allowed), turn repeated questions into help docs, and file real bugs as issues.", wake: WAKES[3], budget: 0, level: 0 },
+  { id: "health", area: "Customers", face: "💚", name: "Customer Health", job: "Keep customers successful: watch usage, failed flows and churn signals, find accounts that need help, and propose a concrete next step for each (fix, mail, call).", wake: WAKES[1], budget: 0, level: 1 },
+  // Product
+  { id: "feedback", area: "Product", face: "🗂️", name: "Feedback Synthesizer", job: "Turn what customers say into product decisions: read calls, tickets, issues and mails, group them into themes with counts and quotes, and keep a ranked list of the top problems with issues for the clear ones.", wake: WAKES[4], budget: 0, level: 1 },
+  // Finance
+  { id: "bookkeeper", area: "Finance", face: "🧾", name: "Bookkeeper", job: "Keep the books clean: match receipts and invoices to bank transactions, chase the missing ones, set the categories, and prepare the month-end close for the accountant.", wake: WAKES[2], budget: 0, level: 0 },
+  { id: "spend", area: "Finance", face: "💸", name: "Spend Watch", job: "Keep costs under control: track SaaS subscriptions and cloud bills, flag price changes, unused seats and tools nobody uses, and propose what to cancel or downgrade.", wake: WAKES[4], budget: 0, level: 0 },
+  // Operations
+  { id: "inbox", area: "Operations", face: "📥", name: "Inbox Triage", job: "Sort my new mail: label it, draft replies for my OK, and list what needs a decision from me.", wake: WAKES[3], budget: 0, level: 0 },
+  { id: "metrics", area: "Operations", face: "📊", name: "Metrics Reporter", job: "One page with the numbers that matter every Monday: revenue, signups, activation, usage, churn and costs, with the change to last week and a short note on what moved and why.", wake: WAKES[4], budget: 0, level: 0 },
+  // Legal
+  { id: "compliance", area: "Legal", face: "⚖️", name: "Compliance Watch", job: "Keep us compliant: privacy (GDPR) and data processing agreements, terms and policies up to date, contract renewal and cancellation dates on time, and new rules that affect us.", wake: WAKES[4], budget: 0, level: 0 },
 ];
+const AREAS = [...new Set(TEMPLATES.map((t) => t.area))];
 
 const money = (n: number) => `$${n < 10 && n % 1 ? n.toFixed(2) : Math.round(n)}`;
 const pct = (b: BotStats) => (b.budget > 0 ? Math.min(100, Math.round((b.spent / b.budget) * 100)) : 0);
@@ -413,6 +435,8 @@ export function HireBot({ start, onClose, onHire }: { start?: BotTemplate; onClo
     setWake(t?.wake ?? WAKES[1]);
     setBudget(t?.budget ?? 0);
     setLevel(t?.level ?? 1);
+    // The list gets shorter once a template is picked: keep the picked one in view.
+    setTimeout(() => document.querySelector(".bot-tpls .on")?.scrollIntoView({ block: "nearest" }), 0);
   };
   const ok = name.trim() && job.trim() && !busy;
   const go = async () => {
@@ -431,17 +455,29 @@ export function HireBot({ start, onClose, onHire }: { start?: BotTemplate; onClo
       <div className="dialog bot-dialog" role="dialog" aria-label="Hire a Bot" onMouseDown={(e) => e.stopPropagation()}>
         <h2>Hire a Bot</h2>
         <p className="dialog-lede">A teammate with a job. It wakes up on its own and asks you only when it must.</p>
-        <div className="bot-tpls">
-          {TEMPLATES.map((t) => (
-            <button type="button" key={t.id} className={tpl === t.id ? "on" : ""} onClick={() => pick(t)} title={t.job}>
-              <span>{t.face}</span>
-              {t.name}
-            </button>
+        <div className={`bot-tpls${tpl ? " picked" : ""}`}>
+          {AREAS.map((area) => (
+            <div key={area} className="bot-tpl-area">
+              <small>{area}</small>
+              <span className="bot-tpl-chips">
+                {TEMPLATES.filter((t) => t.area === area).map((t) => (
+                  <button type="button" key={t.id} className={tpl === t.id ? "on" : ""} onClick={() => pick(t)} title={t.job}>
+                    <span>{t.face}</span>
+                    {t.name}
+                  </button>
+                ))}
+              </span>
+            </div>
           ))}
-          <button type="button" className={tpl === "custom" ? "on" : ""} onClick={() => pick(null)}>
-            <span>✨</span>
-            From scratch
-          </button>
+          <div className="bot-tpl-area">
+            <small>Your own</small>
+            <span className="bot-tpl-chips">
+              <button type="button" className={tpl === "custom" ? "on" : ""} onClick={() => pick(null)}>
+                <span>✨</span>
+                From scratch
+              </button>
+            </span>
+          </div>
         </div>
         {tpl && (
           <form
