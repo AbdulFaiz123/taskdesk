@@ -35,6 +35,8 @@ export type Task = {
   incognito?: boolean;
   /** The person's chat from a messenger (whatsapp.ts): what the agent writes in this task goes there too. */
   channel?: 'whatsapp';
+  /** The task "Fix it" on the disk/memory/CPU notice started (routes/system.ts): the notice opens it instead of starting another. */
+  systemFix?: boolean;
   /** Where the agent runs (places.ts); missing = this Mac. */
   place?: string;
   /** The person's own context window for this task (tokens, e.g. 1M): the session compacts only near it. Missing = the
@@ -326,7 +328,7 @@ export const isTaskId = (id: unknown): id is string => typeof id === 'string' &&
 
 type TaskOrigin = Pick<Task, 'owner' | 'createdBy' | 'account' | 'accountPin' | 'parentTaskId' | 'mailHop'>;
 
-export function createTask(input: { id?: string; prompt: string; cwd: string; model: string; provider?: string; place?: string; title?: string; incognito?: boolean; channel?: 'whatsapp'; route?: Route } & TaskOrigin): Task {
+export function createTask(input: { id?: string; prompt: string; cwd: string; model: string; provider?: string; place?: string; title?: string; incognito?: boolean; channel?: 'whatsapp'; route?: Route; systemFix?: boolean } & TaskOrigin): Task {
   const now = Date.now();
   const firstLine = input.prompt.trim().split('\n')[0] ?? '';
   const task: Task = {
@@ -353,6 +355,7 @@ export function createTask(input: { id?: string; prompt: string; cwd: string; mo
   if (input.incognito) task.incognito = true;
   if (input.route) task.route = input.route;
   if (input.channel) task.channel = input.channel;
+  if (input.systemFix) task.systemFix = true;
   // Multiplayer fields only when given: a single-user task stays exactly as before.
   for (const key of ['owner', 'createdBy', 'account', 'accountPin', 'parentTaskId', 'mailHop'] as const) {
     if (input[key] !== undefined) Object.assign(task, { [key]: input[key] });

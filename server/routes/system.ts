@@ -99,8 +99,6 @@ const GB = 1024 ** 3;
 const DEMO_SYSTEM: SystemStatus = process.env.TASKDESK_DEMO_WARN === '1'
   ? { free: 19 * GB, total: 460 * GB, low: true, saveError: null, cpu: 34, cpuAvg: 41, cpuHigh: false, memUsed: 22.6 * GB, memTotal: 24 * GB, memLow: true }
   : { free: 210 * GB, total: 460 * GB, low: false, saveError: null, cpu: 18, cpuAvg: 21, cpuHigh: false, memUsed: 11.4 * GB, memTotal: 24 * GB, memLow: false };
-/** The task "Let an agent fix it" started last (one at a time). */
-let fixTaskId: string | null = null;
 const gbText = (b: number) => `${(b / GB).toFixed(1)} GB`;
 /** What is near its limit, in words for the fix prompt. */
 function systemProblems(s: SystemStatus): string[] {
@@ -314,11 +312,12 @@ export function register(router: Router) {
     if (parts[1] === 'awake' && method === 'GET') return json(res, 200, awakeStatus());
     if (parts[1] === 'system' && method === 'GET' && parts.length === 2) return json(res, 200, DEMO ? DEMO_SYSTEM : await systemStatus());
     if (parts[1] === 'system' && parts[2] === 'fix' && method === 'POST') {
-      // "Let an agent fix it": one task on this Mac, in the home folder. A second click while it works opens it again.
+      // "Let an agent fix it": one task on this Mac, in the home folder. A click while that task is not archived opens it again.
       // Multiplayer: the server's admin only, as their task in their home folder.
       if (!isAdmin(ctx)) return json(res, 403, { error: 'Only an admin can do this.' });
-      const open = fixTaskId ? getTask(fixTaskId) : undefined;
-      if (open && open.status === 'working') return json(res, 200, open);
+      const me = ctxPerson(ctx)?.id;
+      const open = listTasks().find((t) => t.systemFix && t.status !== 'archived' && (!me || t.owner === me));
+      if (open) return json(res, 200, open);
       const s = DEMO ? DEMO_SYSTEM : await systemStatus();
       const problems = systemProblems(s);
       if (!problems.length) return json(res, 400, { error: 'Disk, memory and CPU are fine right now.' });
@@ -328,9 +327,8 @@ export function register(router: Router) {
       if (model === null) return json(res, 400, { error: `Pick a model for ${getProvider(provider).name} first.` });
       const task = createTask({
         prompt: systemFixPrompt(ctxPerson(ctx)?.name ?? userName(), problems), cwd: homeOf(ctx), provider, model, place: 'mac',
-        title: `Free up ${problemNames(s)} on ${isServer() ? 'this server' : 'this Mac'}`, ...origin(ctx),
+        title: `Free up ${problemNames(s)} on ${isServer() ? 'this server' : 'this Mac'}`, systemFix: true, ...origin(ctx),
       });
-      fixTaskId = task.id;
       void sendAs(ctx, task.id, task.prompt, 'continue');
       return json(res, 200, task);
     }

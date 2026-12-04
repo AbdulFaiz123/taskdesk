@@ -14,6 +14,8 @@ export type Task = {
   provider?: string;
   /** An incognito task: its agent runs in an empty box and knows nothing of the person or the server. */
   incognito?: boolean;
+  /** The task "Fix it" on the disk/memory/CPU notice started: the notice opens it while it is not archived. */
+  systemFix?: boolean;
   /** Where the agent runs (place id); missing = this Mac. */
   place?: string;
   /** The task's own context window (tokens); missing = the default 400k (server/env.ts). */

@@ -625,7 +625,7 @@ export function App() {
     },
     [flash],
   );
-  // "Let an agent fix it": starts (or opens, while it still works) the task that frees up disk, memory or CPU.
+  // "Let an agent fix it": starts (or opens, until it is archived) the task that frees up disk, memory or CPU.
   const [fixing, setFixing] = useState(false);
   const fixSystem = useCallback(() => {
     setFixing(true);
@@ -634,7 +634,7 @@ export function App() {
       .then((t) => {
         setCreating(false);
         setTasks((l) => (l.some((x) => x.id === t.id) ? l : [t, ...l]));
-        setTab("working");
+        setTab(viewOf(t, Date.now()));
         setSelected(t.id);
       })
       .catch((e) => flash((e as Error).message))
@@ -3049,7 +3049,7 @@ export function App() {
           )}
         </div>
         {connected && sys && (
-          <SystemLine sys={sys} hosts={hosts} fixing={fixing} onFix={fixSystem} server={server} />
+          <SystemLine sys={sys} hosts={hosts} fixing={fixing} onFix={fixSystem} server={server} fixTask={tasks.find((t) => t.systemFix && t.status !== "archived")} />
         )}
         {showSetup(setupList) && setupList && !setupTaskOpen && (
           <button type="button" className="logins-warn setup-warn" onClick={openSetupTask} data-tip="Open the setup session (the checklist: ⇧S)">
@@ -3529,7 +3529,7 @@ function HostLine({ host }: { host: Place }) {
 
 /** This Mac's CPU, memory and disk in one small line above the sidebar footer. When one is near its limit,
  *  a red notice says which, with a button that starts an agent to free it up (⌘K → "Let an agent free up this Mac"). */
-function SystemLine({ sys, hosts, fixing, onFix, server = false }: { sys: SystemStatus; hosts: Place[]; fixing: boolean; onFix: () => void; server?: boolean }) {
+function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask }: { sys: SystemStatus; hosts: Place[]; fixing: boolean; onFix: () => void; server?: boolean; fixTask?: Task }) {
   const diskBad = sys.low || !!sys.saveError;
   const problems = [
     sys.saveError ? "Disk full: cannot save" : sys.low ? "Disk almost full" : "",
@@ -3555,13 +3555,20 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false }: { sys: System
               diskBad ? `${gb(sys.free)} free of ${gb(sys.total)}` : "",
               sys.memLow ? `${gb(sys.memUsed)} of ${gb(sys.memTotal)} used` : "",
               sys.cpuHigh ? `CPU ${sys.cpuAvg}% over the last minute` : "",
+              fixTask ? (fixTask.status === "working" ? "An agent is on it" : "An agent waits for you") : "",
             ]
               .filter(Boolean)
               .join(" · ")}
           </span>
-          <button type="button" className="disk-warn-fix" onClick={onFix} disabled={fixing} data-tip="Let an agent find the cause and fix it">
-            {fixing ? "Starting…" : "Fix it"}
-          </button>
+          {fixTask ? (
+            <button type="button" className="disk-warn-fix" onClick={onFix} disabled={fixing} data-tip={`Open the task “${fixTask.title}”`}>
+              Open
+            </button>
+          ) : (
+            <button type="button" className="disk-warn-fix" onClick={onFix} disabled={fixing} data-tip="Let an agent find the cause and fix it">
+              {fixing ? "Starting…" : "Fix it"}
+            </button>
+          )}
         </div>
       )}
       <div className={`sys-hosts ${hosts.length ? "multi" : ""}`}>
