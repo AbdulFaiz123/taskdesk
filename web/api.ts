@@ -244,7 +244,7 @@ export type SetupItemView = {
 };
 /** A Bot's settings (server/bots.ts). `level`: 0 watch and tell, 1 propose, 2 merge on green, 3 deploy. */
 /** `budget`: USD a month of real company spend (domains, mailboxes, tools), not Claude use; `spends`: what it paid. */
-export type Bot = { name: string; face: string; job: string; budget: number; level: 0 | 1 | 2 | 3; dir: string; since: number; metric?: { text: string; at: number } | null; spends?: { at: number; usd: number; what: string }[]; /** Multiplayer: the other people on its team, who it asks (default the owner), and whether it asks everyone on the team. */ team?: string[]; manager?: string | null; notify?: 'manager' | 'team' };
+export type Bot = { name: string; face: string; job: string; budget: number; level: 0 | 1 | 2 | 3; dir: string; /** The company it works for; All Bots and the sidebar group by it. */ company?: string; since: number; metric?: { text: string; at: number } | null; spends?: { at: number; usd: number; what: string }[]; /** Multiplayer: the other people on its team, who it asks (default the owner), and whether it asks everyone on the team. */ team?: string[]; manager?: string | null; notify?: 'manager' | 'team' };
 /** One row of GET /api/bots. */
 export type BotStats = { id: string; title: string; bot: Bot; spent: number; budget: number; budgetState: 'ok' | 'near' | 'over'; /** Claude use this week, information only */ aiCost: number; shipped: number; tally?: { checks: number; runs: number; quiet: number }; lastWake: number | null; nextWake: number | null; needsYou: boolean; stuck: { why: string; since: number } | null; working: boolean; status: Status; /** The personal assistant (the WhatsApp chat): shown like a Bot, run from WhatsApp. */ channel?: 'whatsapp'; wa?: AssistantInfo };
 export type AssistantInfo = { linked: boolean; state: string; number: string | null; allowed: number; guests: number; fromYou: number; fromAssistant: number; lastAt: number | null; routines: { cron: string; what: string; nextRunAt: number | null; paused: boolean }[] };
@@ -311,7 +311,7 @@ export const api = {
   bots: () => call<BotStats[]>('GET', '/api/bots'),
   /** Make a task a Bot or change it (only the fields given): name, face (emoji), job, budget (USD a month of company spend, 0 = every payment is a card),
    *  level (0 watch and tell, 1 propose, 2 merge on green, 3 deploy), metric (the Bot's own status line). */
-  setBot: (id: string, bot: { name?: string; face?: string; job?: string; budget?: number; level?: number; metric?: string; team?: string[]; manager?: string | null; notify?: 'manager' | 'team' }) => call<{ ok: boolean; bot: Bot }>('POST', `/api/tasks/${id}/bot`, bot),
+  setBot: (id: string, bot: { name?: string; face?: string; job?: string; company?: string; budget?: number; level?: number; metric?: string; team?: string[]; manager?: string | null; notify?: 'manager' | 'team' }) => call<{ ok: boolean; bot: Bot }>('POST', `/api/tasks/${id}/bot`, bot),
   /** The task is no longer a Bot (its workflow stays). */
   endBot: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/bot`, { off: true }),
   unscheduleJob: (id: string, jobId: string) => call('POST', `/api/tasks/${id}/unschedule`, { jobId }),

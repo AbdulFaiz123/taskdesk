@@ -1,4 +1,4 @@
-// Agents may do in Bot settings what a person does (also a Bot on itself), except raise its level or budget.
+// Agents may do in Bot settings what a person does (also a Bot on itself), except raise its budget.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -16,7 +16,7 @@ const store = await import('./store.ts');
 const { callApi } = await import('./tools.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
 
-test('an agent renames its own Bot and changes its job; raising level or budget is refused', async () => {
+test('an agent renames its own Bot and changes its job; raising the budget is refused', async () => {
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
   const person = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/bot`, { name: 'OSS Bot', face: '🤖', job: 'Keep the OSS repo healthy.', level: 1, budget: 10 });
   assert.equal(person.status, 200);
@@ -27,11 +27,12 @@ test('an agent renames its own Bot and changes its job; raising level or budget 
   assert.equal(store.getTask(t.id)!.bot!.name, 'Linedesk OSS Manager');
   assert.equal(store.getTask(t.id)!.title, '🤖 Linedesk OSS Manager');
   assert.equal((await callApi(agent, 'POST', `/api/tasks/${t.id}/bot`, { level: 0, budget: 5 })).status, 200);
-  const up = await callApi(agent, 'POST', `/api/tasks/${t.id}/bot`, { level: 3 });
+  assert.equal((await callApi(agent, 'POST', `/api/tasks/${t.id}/bot`, { level: 3 })).status, 200);
+  assert.equal(store.getTask(t.id)!.bot!.level, 3);
+  const up = await callApi(agent, 'POST', `/api/tasks/${t.id}/bot`, { budget: 50 });
   assert.equal(up.status, 403);
-  assert.match(JSON.stringify(up.body), /level/);
-  assert.equal((await callApi(agent, 'POST', `/api/tasks/${t.id}/bot`, { budget: 50 })).status, 403);
-  assert.equal(store.getTask(t.id)!.bot!.level, 0);
+  assert.match(JSON.stringify(up.body), /budget/);
+  assert.equal(store.getTask(t.id)!.bot!.budget, 5);
   assert.equal((await callApi(agent, 'POST', `/api/tasks/${t.id}/bot`, { off: true })).status, 200);
   assert.equal(store.getTask(t.id)!.bot, null);
 });

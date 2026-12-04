@@ -55,7 +55,7 @@ import { SETUP_ITEMS_EVENT, progress, showSetup } from "./setupItems.ts";
 import { connectPrompt } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
 import { withFace } from "./botface.ts";
-import { BotSettings, BotsBoard, BotsSide, BotTiles, HireBot, hirePrompt, type BotTemplate, type Hire } from "./Bots.tsx";
+import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, HireBot, hirePrompt, type BotTemplate, type Hire } from "./Bots.tsx";
 import { BrowserNotify, LinkWhere, NameField, Settings, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
 import { patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { upNext } from "./inbox.ts";
@@ -1184,7 +1184,7 @@ export function App() {
   const hireBot = async (h: Hire) => {
     const id = newTaskId();
     const t = await api.create({ id, prompt: hirePrompt(id, h.name, h.job, h.wake), cwd: h.cwd || "~", model: "auto", provider: "auto" });
-    await api.setBot(t.id, { name: h.name, face: h.face, job: h.job, budget: h.budget, level: h.level });
+    await api.setBot(t.id, { name: h.name, face: h.face, job: h.job, ...(h.company ? { company: h.company } : {}), budget: h.budget, level: h.level });
     setHire(null);
     flash(`${h.face} ${h.name} is setting itself up.`);
     openBot(t.id);
@@ -3458,9 +3458,9 @@ export function App() {
         />
       )}
       {settings && settingsScreen}
-      {hire && <HireBot start={hire.start} onClose={() => setHire(null)} onHire={hireBot} />}
+      {hire && <HireBot start={hire.start} companies={companiesOf(myBots)} onClose={() => setHire(null)} onHire={hireBot} />}
       {botEdit && tasks.find((t) => t.id === botEdit)?.bot && (
-        <BotSettings task={tasks.find((t) => t.id === botEdit)!} onClose={() => setBotEdit(null)} flash={flash} />
+        <BotSettings task={tasks.find((t) => t.id === botEdit)!} companies={companiesOf(myBots)} onClose={() => setBotEdit(null)} flash={flash} />
       )}
       {setupOpen && (
         <SetupChecklist

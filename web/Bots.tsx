@@ -3,7 +3,7 @@
 // - BotsBoard: All Bots, one card per Bot in the main pane (G B), with the templates when there is none yet.
 // - BotTiles: the stat tiles on top of a Bot's chat (outcome, shipped, budget, wake-ups).
 // - HireBot (⇧N): a new Bot from a template or from scratch. BotSettings (⇧G on a Bot): name, face, job, budget, level, end.
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { api, type BotStats, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
 import { whenText } from "./when.ts";
@@ -72,6 +72,18 @@ function Bar({ b, big = false }: { b: BotStats; big?: boolean }) {
   );
 }
 
+/** The sidebar's Bots by company (none when no Bot has one): the assistant in "Personal", companies A-Z, then "Other". */
+function sideGroups(bots: BotStats[]): { name: string; bots: BotStats[] }[] {
+  const companies = companiesOf(bots.filter((b) => !b.channel));
+  if (!companies.length) return [{ name: "", bots }];
+  const plain = bots.filter((b) => !b.channel);
+  return [
+    { name: "Personal", bots: bots.filter((b) => !!b.channel) },
+    ...companies.map((c) => ({ name: c, bots: plain.filter((b) => b.bot.company?.trim() === c) })),
+    { name: "Other", bots: plain.filter((b) => !b.bot.company?.trim()) },
+  ].filter((g) => g.bots.length);
+}
+
 /** The sidebar section: "Bots" (opens All Bots), + (Hire), then one compact row per Bot. */
 export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, needMe }: { bots: BotStats[]; selected: string | null; board: boolean; onBoard: () => void; onOpen: (id: string) => void; onHire: () => void; needMe: (b: BotStats) => boolean }) {
   // A short list: face and name only, to open a Bot. What a Bot needs is in Needs you; the details are on All Bots.
@@ -111,12 +123,17 @@ export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, 
         </button>
       </div>
       {open &&
-        bots.map((b) => (
-          <button type="button" key={b.id} className={`bot-row slim ${b.id === selected && !board ? "sel" : ""}`} onClick={() => onOpen(b.id)}>
-            <span className="bot-face">{b.bot.face}</span>
-            <span className="bot-row-name">{b.bot.name}</span>
-            {(b.stuck || needMe(b)) && <span className={`bot-dot${b.stuck ? " bad" : ""}`} title={b.stuck ? `Stuck: ${b.stuck.why}` : "Needs you"} />}
-          </button>
+        sideGroups(bots).map((g) => (
+          <Fragment key={g.name || "all"}>
+            {g.name && <span className="bots-side-group">{g.name}</span>}
+            {g.bots.map((b) => (
+              <button type="button" key={b.id} className={`bot-row slim ${b.id === selected && !board ? "sel" : ""}`} onClick={() => onOpen(b.id)}>
+                <span className="bot-face">{b.bot.face}</span>
+                <span className="bot-row-name">{b.bot.name}</span>
+                {(b.stuck || needMe(b)) && <span className={`bot-dot${b.stuck ? " bad" : ""}`} title={b.stuck ? `Stuck: ${b.stuck.why}` : "Needs you"} />}
+              </button>
+            ))}
+          </Fragment>
         ))}
     </div>
   );
@@ -164,6 +181,55 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
   const spent = bots.reduce((n, b) => n + b.spent, 0);
   const budget = bots.reduce((n, b) => n + b.budget, 0);
   const shipped = bots.reduce((n, b) => n + b.shipped, 0);
+  const card = (b: BotStats) => (
+    <div
+      key={b.id}
+      role="button"
+      tabIndex={0}
+      className={`bot-card ${b.needsYou ? "needs" : ""}`}
+      onClick={() => onOpen(b.id)}
+      onKeyDown={(e) => e.key === "Enter" && onOpen(b.id)}
+    >
+      <span className="bot-card-top">
+        <span className="bot-face big">{b.bot.face}</span>
+        <span className="bot-card-title">
+          <b>{b.bot.name}</b>
+          <span className="bot-sub">
+            {LEVELS[b.bot.level]} · {b.working ? "working now" : b.nextWake ? `wakes ${whenText(b.nextWake, now)}` : "no wake-ups"}
+          </span>
+        </span>
+        {b.stuck ? <span className="bot-pill bad">Stuck</span> : b.needsYou ? <span className="bot-pill">Needs you</span> : b.working ? <span className="bot-pill live">Working</span> : null}
+        <button
+          type="button"
+          className="link-btn bot-gear"
+          aria-label={`Settings of ${b.bot.name}`}
+          data-tip="Bot settings"
+          onClick={(e) => {
+            e.stopPropagation();
+            onSettings(b.id);
+          }}
+        >
+          <I.gear />
+        </button>
+      </span>
+      <span className={`bot-metric ${b.stuck ? "bad" : ""}`}>{statusLine(b)}</span>
+      <span className="bot-foot">
+        <span>Shipped {b.shipped} PR{b.shipped === 1 ? "" : "s"} · {b.lastWake ? `last ${ago(b.lastWake, now)}` : "not awake yet"}</span>
+        <span title={`Claude use this week: ${money(b.aiCost)}`}>{b.budget > 0 ? `${money(b.spent)} / ${money(b.budget)} a month` : b.spent > 0 ? `${money(b.spent)} this month` : "no budget"}</span>
+      </span>
+      <Bar b={b} big />
+    </div>
+  );
+  // Grouped by company (bot.company) when any Bot has one: companies A-Z, then the rest; the assistant in "Personal".
+  const companies = companiesOf(bots);
+  const groups: { name: string; bots: BotStats[]; pa?: BotStats; last?: boolean }[] = companies.length
+    ? [
+        ...(pa ? [{ name: "Personal", bots: [], pa }] : []),
+        ...companies.map((c) => ({ name: c, bots: bots.filter((b) => b.bot.company?.trim() === c) })),
+        ...(bots.some((b) => !b.bot.company?.trim()) ? [{ name: "Other", bots: bots.filter((b) => !b.bot.company?.trim()) }] : []),
+      ]
+    : [{ name: "", bots, pa }];
+  groups[groups.length - 1].last = true;
   return (
     <section className="bots-board" data-testid="bots-board">
       <header className="bots-board-head">
@@ -200,52 +266,23 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
           </div>
         </>
       ) : (
-        <div className="bots-grid">
-          {pa && <AssistantCard b={pa} now={now} onOpen={() => onOpen(pa.id)} onSettings={onAssistant} />}
-          {bots.map((b) => (
-            <div
-              key={b.id}
-              role="button"
-              tabIndex={0}
-              className={`bot-card ${b.needsYou ? "needs" : ""}`}
-              onClick={() => onOpen(b.id)}
-              onKeyDown={(e) => e.key === "Enter" && onOpen(b.id)}
-            >
-              <span className="bot-card-top">
-                <span className="bot-face big">{b.bot.face}</span>
-                <span className="bot-card-title">
-                  <b>{b.bot.name}</b>
-                  <span className="bot-sub">
-                    {LEVELS[b.bot.level]} · {b.working ? "working now" : b.nextWake ? `wakes ${whenText(b.nextWake, now)}` : "no wake-ups"}
-                  </span>
-                </span>
-                {b.stuck ? <span className="bot-pill bad">Stuck</span> : b.needsYou ? <span className="bot-pill">Needs you</span> : b.working ? <span className="bot-pill live">Working</span> : null}
-                <button
-                  type="button"
-                  className="link-btn bot-gear"
-                  aria-label={`Settings of ${b.bot.name}`}
-                  data-tip="Bot settings"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSettings(b.id);
-                  }}
-                >
-                  <I.gear />
-                </button>
-              </span>
-              <span className={`bot-metric ${b.stuck ? "bad" : ""}`}>{statusLine(b)}</span>
-              <span className="bot-foot">
-                <span>Shipped {b.shipped} PR{b.shipped === 1 ? "" : "s"} · {b.lastWake ? `last ${ago(b.lastWake, now)}` : "not awake yet"}</span>
-                <span title={`Claude use this week: ${money(b.aiCost)}`}>{b.budget > 0 ? `${money(b.spent)} / ${money(b.budget)} a month` : b.spent > 0 ? `${money(b.spent)} this month` : "no budget"}</span>
-              </span>
-              <Bar b={b} big />
+        <>
+          {groups.map((g) => (
+            <div key={g.name} className="bots-group">
+              {groups.length > 1 && <h2 className="bots-group-head">{g.name}</h2>}
+              <div className="bots-grid">
+                {g.pa && <AssistantCard b={g.pa} now={now} onOpen={() => onOpen(g.pa!.id)} onSettings={onAssistant} />}
+                {g.bots.map(card)}
+                {g.last && (
+                  <button type="button" className="bot-card add" onClick={() => onHire()}>
+                    <I.plus />
+                    <span>Hire a Bot</span>
+                  </button>
+                )}
+              </div>
             </div>
           ))}
-          <button type="button" className="bot-card add" onClick={() => onHire()}>
-            <I.plus />
-            <span>Hire a Bot</span>
-          </button>
-        </div>
+        </>
       )}
     </section>
   );
@@ -408,15 +445,33 @@ export function hirePrompt(id: string, name: string, job: string, wake: string):
   ].join("\n");
 }
 
-export type Hire = { name: string; face: string; job: string; cwd: string; wake: string; budget: number; level: 0 | 1 | 2 | 3 };
+/** The company a Bot works for: free text with the names already in use as suggestions. */
+function Company({ value, set, companies }: { value: string; set: (v: string) => void; companies: string[] }) {
+  return (
+    <label className="company" title="Group Bots by company or area on All Bots and in the sidebar">
+      Company
+      <input list="bot-companies" value={value} onChange={(e) => set(e.target.value)} placeholder="e.g. Acme" />
+      <datalist id="bot-companies">
+        {companies.map((c) => (
+          <option key={c} value={c} />
+        ))}
+      </datalist>
+    </label>
+  );
+}
+/** The companies in use, A-Z. */
+export const companiesOf = (bots: { bot: { company?: string } }[]) => [...new Set(bots.map((b) => b.bot.company?.trim()).filter((c): c is string => !!c))].sort((a, b) => a.localeCompare(b));
+
+export type Hire = { name: string; face: string; job: string; company: string; cwd: string; wake: string; budget: number; level: 0 | 1 | 2 | 3 };
 
 /** Hire a Bot: a template (or Custom), then name, face, job, folder, wake-ups, budget and level. */
-export function HireBot({ start, onClose, onHire }: { start?: BotTemplate; onClose: () => void; onHire: (h: Hire) => Promise<void> }) {
+export function HireBot({ start, companies, onClose, onHire }: { start?: BotTemplate; companies: string[]; onClose: () => void; onHire: (h: Hire) => Promise<void> }) {
   useEsc(onClose);
   const [tpl, setTpl] = useState<string>(start?.id ?? "");
   const [face, setFace] = useState(start?.face ?? "🤖");
   const [name, setName] = useState(start?.name ?? "");
   const [job, setJob] = useState(start?.job ?? "");
+  const [company, setCompany] = useState("");
   const [cwd, setCwd] = useState("");
   const [wake, setWake] = useState(start?.wake ?? WAKES[1]);
   const [budget, setBudget] = useState(start?.budget ?? 0);
@@ -444,7 +499,7 @@ export function HireBot({ start, onClose, onHire }: { start?: BotTemplate; onClo
     setBusy(true);
     setError(null);
     try {
-      await onHire({ name: name.trim(), face, job: job.trim(), cwd: cwd.trim(), wake, budget, level });
+      await onHire({ name: name.trim(), face, job: job.trim(), company: company.trim(), cwd: cwd.trim(), wake, budget, level });
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -488,10 +543,13 @@ export function HireBot({ start, onClose, onHire }: { start?: BotTemplate; onClo
             }}
           >
             <Faces face={face} setFace={setFace} />
-            <label>
-              Name
-              <input autoFocus={!start} value={name} onChange={(e) => setName(e.target.value)} placeholder="CI Keeper" />
-            </label>
+            <div className="bot-form-row">
+              <label>
+                Name
+                <input autoFocus={!start} value={name} onChange={(e) => setName(e.target.value)} placeholder="CI Keeper" />
+              </label>
+              <Company value={company} set={setCompany} companies={companies} />
+            </div>
             <label>
               Job: the outcome it owns
               <textarea rows={3} value={job} onChange={(e) => setJob(e.target.value)} placeholder="Keep master green: …" />
@@ -539,12 +597,13 @@ export function HireBot({ start, onClose, onHire }: { start?: BotTemplate; onClo
 }
 
 /** A Bot's settings: name, face, job, budget, level; End Bot keeps the task and its workflow. */
-export function BotSettings({ task, onClose, flash }: { task: Task; onClose: () => void; flash: (m: string) => void }) {
+export function BotSettings({ task, companies, onClose, flash }: { task: Task; companies: string[]; onClose: () => void; flash: (m: string) => void }) {
   useEsc(onClose);
   const bot = task.bot!;
   const [face, setFace] = useState(bot.face);
   const [name, setName] = useState(bot.name);
   const [job, setJob] = useState(bot.job);
+  const [company, setCompany] = useState(bot.company ?? "");
   const [budget, setBudget] = useState(bot.budget);
   const [level, setLevel] = useState<0 | 1 | 2 | 3>(bot.level);
   const [team, setTeam] = useState<string[]>(bot.team ?? []);
@@ -555,7 +614,7 @@ export function BotSettings({ task, onClose, flash }: { task: Task; onClose: () 
   const save = async () => {
     setBusy(true);
     try {
-      await api.setBot(task.id, { face, name: name.trim(), job: job.trim(), budget, level, ...(isMultiplayer() ? { team, manager: manager && manager !== task.owner && team.includes(manager) ? manager : null, notify } : {}) });
+      await api.setBot(task.id, { face, name: name.trim(), job: job.trim(), company: company.trim(), budget, level, ...(isMultiplayer() ? { team, manager: manager && manager !== task.owner && team.includes(manager) ? manager : null, notify } : {}) });
       flash(`${face} ${name.trim()} saved.`);
       onClose();
     } catch (e) {
@@ -589,10 +648,13 @@ export function BotSettings({ task, onClose, flash }: { task: Task; onClose: () 
           }}
         >
           <Faces face={face} setFace={setFace} />
-          <label>
-            Name
-            <input value={name} onChange={(e) => setName(e.target.value)} />
-          </label>
+          <div className="bot-form-row">
+            <label>
+              Name
+              <input value={name} onChange={(e) => setName(e.target.value)} />
+            </label>
+            <Company value={company} set={setCompany} companies={companies} />
+          </div>
           <label>
             Job
             <textarea rows={4} value={job} onChange={(e) => setJob(e.target.value)} />

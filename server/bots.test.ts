@@ -34,6 +34,19 @@ test('botFrom: name and job needed for a new Bot; defaults; a change keeps the r
   assert.ok('error' in bots.botFrom({ budget: -1 }, b, 'abcdef12'));
 });
 
+test('company: set, kept on other changes, cleared with ""', () => {
+  const b = bots.botFrom({ name: 'Seo', job: 'Rank.', company: '  Acme  ' }, null, 'abcdef12', 1000);
+  if ('error' in b) throw new Error(b.error);
+  assert.equal(b.company, 'Acme');
+  const c = bots.botFrom({ level: 2 }, b, 'abcdef12');
+  if ('error' in c) throw new Error(c.error);
+  assert.equal(c.company, 'Acme');
+  const d = bots.botFrom({ company: '' }, c, 'abcdef12');
+  if ('error' in d) throw new Error(d.error);
+  assert.equal(d.company, undefined);
+  assert.ok('error' in bots.botFrom({ company: 7 }, c, 'abcdef12'));
+});
+
 test('spend: the Bot records company payments; budget is per month; bad input refused', () => {
   const b = bots.botFrom({ name: 'Outbound', job: 'j', budget: 150 }, null, 't1', 1000);
   if ('error' in b) throw new Error(b.error);
@@ -210,14 +223,10 @@ test('statsOf: a routine paused by hand is not stuck; one paused after failed ru
   assert.equal(bots.statsOf(store.getTask(t.id)!, [], 0).stuck?.why, 'paused after failed runs');
 });
 
-test('raisesBot: agents change everything but raising level or budget', () => {
-  const prev = { level: 1 as const, budget: 20 };
-  assert.equal(bots.raisesBot(prev, { level: 1, budget: 20 }), null);
-  assert.equal(bots.raisesBot(prev, { level: 0, budget: 5 }), null);
-  assert.equal(bots.raisesBot(prev, { level: 2, budget: 20 }), 'level');
-  assert.equal(bots.raisesBot(prev, { level: 1, budget: 21 }), 'budget');
-  assert.equal(bots.raisesBot(prev, { level: 3, budget: 50 }), 'level and budget');
-  assert.equal(bots.raisesBot(null, { level: 1, budget: 0 }), null);
-  assert.equal(bots.raisesBot(null, { level: 2, budget: 0 }), 'level');
-  assert.equal(bots.raisesBot(null, { level: 0, budget: 10 }), 'budget');
+test('raisesBudget: agents change everything but raising the budget', () => {
+  assert.equal(bots.raisesBudget({ budget: 20 }, { budget: 20 }), false);
+  assert.equal(bots.raisesBudget({ budget: 20 }, { budget: 5 }), false);
+  assert.equal(bots.raisesBudget({ budget: 20 }, { budget: 21 }), true);
+  assert.equal(bots.raisesBudget(null, { budget: 0 }), false);
+  assert.equal(bots.raisesBudget(null, { budget: 10 }), true);
 });

@@ -23,6 +23,8 @@ export type Bot = {
   level: Level;
   /** Its folder (a path under the person's home, "~/..."). */
   dir: string;
+  /** The company or area it works for (e.g. one of several companies of the person); All Bots and the sidebar group by it. */
+  company?: string;
   since: number;
   /** Its own one-line state, set by the agent at the end of a wake-up (e.g. "master green, 2 flaky tests"). */
   metric?: { text: string; at: number } | null;
@@ -46,11 +48,10 @@ export const slugOf = (name: string) =>
     .replace(/^-+|-+$/g, '')
     .slice(0, 40) || 'bot';
 
-/** What an agent's change would raise ("level", "budget" or both), or null. Agents may change every other field of a
- *  Bot (also their own), and lower these two; a new Bot starts from level 1 and no budget. */
-export function raisesBot(prev: Pick<Bot, 'level' | 'budget'> | null | undefined, next: Pick<Bot, 'level' | 'budget'>): string | null {
-  const up = [next.level > (prev?.level ?? 1) && 'level', next.budget > (prev?.budget ?? 0) && 'budget'].filter(Boolean);
-  return up.length ? up.join(' and ') : null;
+/** Whether an agent's change would raise a Bot's budget. Agents may change every other field of a Bot (also their
+ *  own), also its level; a new Bot starts with no budget. */
+export function raisesBudget(prev: Pick<Bot, 'budget'> | null | undefined, next: Pick<Bot, 'budget'>): boolean {
+  return next.budget > (prev?.budget ?? 0);
 }
 
 /**
@@ -98,12 +99,17 @@ export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefi
     if (body.manager !== null && body.manager !== '' && !id(body.manager)) return { error: 'The manager is a person id, or null for the owner.' };
     manager = body.manager ? id(body.manager) : null;
   }
+  let company = prev?.company ?? '';
+  if (body.company !== undefined) {
+    if (body.company !== null && typeof body.company !== 'string') return { error: 'The company is a short name (e.g. "Acme"), or "" for none.' };
+    company = (body.company ?? '').trim().slice(0, 40);
+  }
   let notify = prev?.notify ?? 'manager';
   if (body.notify !== undefined) {
     if (body.notify !== 'manager' && body.notify !== 'team') return { error: 'notify is "manager" (only the manager is asked) or "team" (everyone on the team).' };
     notify = body.notify;
   }
-  return { name, face, job, budget, level, dir, since: prev?.since ?? now, metric, spends, ...(team.length ? { team } : {}), ...(manager ? { manager } : {}), ...(notify === 'team' ? { notify } : {}) };
+  return { name, face, job, budget, level, dir, since: prev?.since ?? now, metric, spends, ...(company ? { company } : {}), ...(team.length ? { team } : {}), ...(manager ? { manager } : {}), ...(notify === 'team' ? { notify } : {}) };
 }
 
 /** Monday 00:00 local time of the week `now` is in. */

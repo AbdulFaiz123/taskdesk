@@ -70,13 +70,14 @@ So a Bot is mostly **a workflow task with a face, a folder, a budget and the rig
 - **Fresh wake-ups keep Claude use low.** Claude use is shown per Bot, not capped; the budget is for money the Bot spends.
 - **Quiet by default.** The Taskdesk promise is "you hear only when it matters". A Bot that reports every wake-up fails it.
 - **Owner = the person who made it**, plus a team (below): the owner or the manager answers its cards.
-- **Only a person raises a Bot.** Agents can do everything Bot settings (⇧G) can, also a Bot on itself through the `api` tool: name, face, job, team, manager, who it asks, its status line (`metric`), spend (`spend`), lowering its level or budget, ending it. Only raising the level or the budget is refused (403); a new Bot made by an agent starts at level 0 or 1 with no budget. So a text the Bot reads during a wake-up (a mail, an issue) can never raise its rights or its money.
+- **Only a person raises a Bot's budget.** Agents can do everything Bot settings (⇧G) can, also a Bot on itself through the `api` tool: name, face, job, level, team, manager, who it asks, its status line (`metric`), spend (`spend`), lowering its budget, ending it. Only raising the budget is refused (403); a new Bot made by an agent starts with no budget. So a text the Bot reads during a wake-up (a mail, an issue) can never give it more money.
 - **One run at a time.** Two routines due at the same time run one after the other (the second within 2 h), never side by side and never skipped silently.
 
 ## UI
 
 - A **Bots** section at the top of the sidebar, folded by default: one short row per Bot (face and name) to open it. An archived Bot whose wake-ups go on stays there (Archive only clears it from Needs you); End workflow fires it. What a Bot needs from you is in Needs you; its stats are on All Bots.
 - The Bot page: job, level, stats tiles (metric, shipped, budget, stuck), the feed (wake-ups that did something), open threads, workers, and the open card. "Talk" opens its desk chat.
+- Company: a Bot can belong to a company or area (Hire a Bot, Bot settings); All Bots and the sidebar then group by it.
 - "Hire a Bot": templates, one or more for every business function (Engineering, Sales, Marketing, Customers, Product, Finance, Operations, Legal; `TEMPLATES` in `web/Bots.tsx`) or "Turn this workflow into a Bot" in a workflow task's panel.
 - iPhone: the same list as a segment next to Active · Later · Archive · Flows (Bots replaces Flows in the end).
 

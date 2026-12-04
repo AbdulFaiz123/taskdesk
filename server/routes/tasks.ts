@@ -30,7 +30,7 @@ import { AUTO_FOLDER, aboutFolder, facts, makeRepo, projectsRoot, readChoice, ru
 import os from 'node:os';
 import { CHAT_WINDOW, FULL_WINDOW, compactWindow } from '../env.ts';
 import { activity, byOf, refOf } from '../activity.ts';
-import { botFrom, LEVELS, raisesBot } from '../bots.ts';
+import { botFrom, LEVELS, raisesBudget } from '../bots.ts';
 import { remindAtOf } from '../../web/when.ts';
 import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask } from '../voice.ts';
 
@@ -780,7 +780,7 @@ export function register(router: Router) {
         if (action === 'bot') {
           // Make the task a Bot, change it (only the fields given) or end it (`off: true`); docs/bots.md.
           // An agent (also a Bot on itself, through the api tool) may do all a person does in Bot settings, except raise
-          // its level or budget: a text a Bot reads during a wake-up can never give it more rights or money.
+          // its budget: a text a Bot reads during a wake-up can never give it more money.
           const byAgent = ctx.actor.kind === 'agent' || !!ctx.via;
           if (body.off === true) {
             if (task.bot) activity(task.id, 'schedule', `No longer a Bot (was ${task.bot.name})`, { by: byOf(ctx, task.id) });
@@ -791,8 +791,7 @@ export function register(router: Router) {
           if (!task.bot && !botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Behavior › Show Bots, or TASKDESK_BOTS on the server).' });
           const bot = botFrom(body, task.bot, task.id);
           if ('error' in bot) return json(res, 400, { error: bot.error });
-          const raised = byAgent ? raisesBot(task.bot, bot) : null;
-          if (raised) return json(res, 403, { error: `Only a person raises a Bot's ${raised} (Bot settings, ⇧G). Ask ${ownerName(task)} on a card with your recommendation.` });
+          if (byAgent && raisesBudget(task.bot, bot)) return json(res, 403, { error: `Only a person raises a Bot's budget (Bot settings, ⇧G). Ask ${ownerName(task)} on a card with your recommendation.` });
           // Team and manager: people of this Taskdesk; the manager is the owner or on the team.
           const stranger = [...(bot.team ?? []), ...(bot.manager ? [bot.manager] : [])].find((p) => !getPerson(p));
           if (stranger) return json(res, 400, { error: `No person "${stranger}" on this Taskdesk.` });
