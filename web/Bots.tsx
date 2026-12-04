@@ -74,11 +74,11 @@ function Bar({ b, big = false }: { b: BotStats; big?: boolean }) {
 
 /** The sidebar's Bots by company (none when no Bot has one): the assistant in "Personal", companies A-Z, then "Other". */
 function sideGroups(bots: BotStats[]): { name: string; bots: BotStats[] }[] {
-  const companies = companiesOf(bots.filter((b) => !b.channel));
-  if (!companies.length) return [{ name: "", bots }];
   const plain = bots.filter((b) => !b.channel);
+  const companies = companiesOf(plain);
+  if (!companies.length && !plain.some((b) => isPersonal(b.bot.company))) return [{ name: "", bots }];
   return [
-    { name: "Personal", bots: bots.filter((b) => !!b.channel) },
+    { name: "Personal", bots: [...bots.filter((b) => !!b.channel), ...plain.filter((b) => isPersonal(b.bot.company))] },
     ...companies.map((c) => ({ name: c, bots: plain.filter((b) => b.bot.company?.trim() === c) })),
     { name: "Other", bots: plain.filter((b) => !b.bot.company?.trim()) },
   ].filter((g) => g.bots.length);
@@ -222,9 +222,10 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
   );
   // Grouped by company (bot.company) when any Bot has one: companies A-Z, then the rest; the assistant in "Personal".
   const companies = companiesOf(bots);
-  const groups: { name: string; bots: BotStats[]; pa?: BotStats; last?: boolean }[] = companies.length
+  const personal = bots.filter((b) => isPersonal(b.bot.company));
+  const groups: { name: string; bots: BotStats[]; pa?: BotStats; last?: boolean }[] = companies.length || personal.length
     ? [
-        ...(pa ? [{ name: "Personal", bots: [], pa }] : []),
+        ...(pa || personal.length ? [{ name: "Personal", bots: personal, pa }] : []),
         ...companies.map((c) => ({ name: c, bots: bots.filter((b) => b.bot.company?.trim() === c) })),
         ...(bots.some((b) => !b.bot.company?.trim()) ? [{ name: "Other", bots: bots.filter((b) => !b.bot.company?.trim()) }] : []),
       ]
@@ -452,15 +453,17 @@ function Company({ value, set, companies }: { value: string; set: (v: string) =>
       Company
       <input list="bot-companies" value={value} onChange={(e) => set(e.target.value)} placeholder="e.g. Acme" />
       <datalist id="bot-companies">
-        {companies.map((c) => (
+        {[...companies, "Personal"].map((c) => (
           <option key={c} value={c} />
         ))}
       </datalist>
     </label>
   );
 }
-/** The companies in use, A-Z. */
-export const companiesOf = (bots: { bot: { company?: string } }[]) => [...new Set(bots.map((b) => b.bot.company?.trim()).filter((c): c is string => !!c))].sort((a, b) => a.localeCompare(b));
+/** "Personal": the person's own matters; these Bots group with the assistant. */
+const isPersonal = (c?: string) => c?.trim().toLowerCase() === "personal";
+/** The companies in use, A-Z ("Personal" not counted: it has its own group). */
+export const companiesOf = (bots: { bot: { company?: string } }[]) => [...new Set(bots.map((b) => b.bot.company?.trim()).filter((c): c is string => !!c && !isPersonal(c)))].sort((a, b) => a.localeCompare(b));
 
 export type Hire = { name: string; face: string; job: string; company: string; cwd: string; wake: string; budget: number; level: 0 | 1 | 2 | 3 };
 

@@ -47,6 +47,12 @@ test('company: set, kept on other changes, cleared with ""', () => {
   assert.ok('error' in bots.botFrom({ company: 7 }, c, 'abcdef12'));
 });
 
+test('companyLine: the wake-up note says where the Bot works', () => {
+  assert.equal(bots.companyLine(undefined), '');
+  assert.match(bots.companyLine('Acme'), /You work for: Acme\./);
+  assert.match(bots.companyLine('Personal'), /personally/);
+});
+
 test('spend: the Bot records company payments; budget is per month; bad input refused', () => {
   const b = bots.botFrom({ name: 'Outbound', job: 'j', budget: 150 }, null, 't1', 1000);
   if ('error' in b) throw new Error(b.error);

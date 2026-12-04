@@ -342,6 +342,8 @@ struct BotStats: Codable, Identifiable, Equatable {
         var budget: Double
         var level: Int
         var metric: Metric?
+        /// The company it works for (`bot.company`); the Bots list groups by it like the web.
+        var company: String?
         struct Metric: Codable, Equatable { var text: String; var at: Double }
     }
     struct Stuck: Codable, Equatable { var why: String; var since: Double }

@@ -351,9 +351,10 @@ struct TaskListView: View {
     /// A Bot that needs the person is also in Needs you, like every task. Tap opens its chat.
     @ViewBuilder private var botRows: some View {
         let bots = store.me?.caps?.bots == true ? store.bots : []
-        if !bots.isEmpty {
+        let groups = Self.botGroups(bots)
+        ForEach(Array(groups.enumerated()), id: \.element.name) { i, g in
             Section {
-                ForEach(bots) { b in
+                ForEach(g.bots) { b in
                     Group {
                         // The Personal Assistant lives in WhatsApp: its row only shows how it is doing.
                         if b.isAssistant { BotRow(b: b) } else if split { BotRow(b: b).tag(b.id) } else { NavigationLink(value: b.id) { BotRow(b: b) } }
@@ -361,9 +362,32 @@ struct TaskListView: View {
                     .listRowBackground(rowCard(b.id))
                     .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 14))
                 }
-            } header: { listHead("Bots", bots.count) }
-            .id("bots")
+            } header: { listHead(g.name.isEmpty ? "Bots" : "Bots: \(g.name)", g.bots.count) }
+            .id(i == 0 ? "bots" : "bots-\(g.name)")
         }
+    }
+
+    /// The Bots by company (`bot.company`, the web's sideGroups): one group without names while no Bot has a company,
+    /// else Personal (the assistant), the companies A-Z, then Other.
+    static func botGroups(_ bots: [BotStats]) -> [(name: String, bots: [BotStats])] {
+        guard !bots.isEmpty else { return [] }
+        let company = { (b: BotStats) in (b.bot.company ?? "").trimmingCharacters(in: .whitespaces) }
+        // "Personal": the person's own matters; these Bots group with the assistant.
+        let personal = { (b: BotStats) in company(b).lowercased() == "personal" }
+        let plain = bots.filter { !$0.isAssistant }
+        let named: [String] = plain.filter { !personal($0) }.map(company).filter { !$0.isEmpty }
+        let names: [String] = Set(named).sorted { $0.localizedCompare($1) == .orderedAscending }
+        if names.isEmpty && !plain.contains(where: personal) { return [("", bots)] }
+        var groups: [(name: String, bots: [BotStats])] = []
+        let mine: [BotStats] = bots.filter { $0.isAssistant } + plain.filter(personal)
+        groups.append(("Personal", mine))
+        for n in names {
+            let inCompany: [BotStats] = plain.filter { company($0) == n }
+            groups.append((n, inCompany))
+        }
+        let other: [BotStats] = plain.filter { company($0).isEmpty }
+        groups.append(("Other", other))
+        return groups.filter { !$0.bots.isEmpty }
     }
 
     /// The row's cell in its group; on two columns the task open in the detail column is shaded.

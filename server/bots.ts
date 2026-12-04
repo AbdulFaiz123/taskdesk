@@ -288,7 +288,7 @@ export function botNote(t: Pick<Task, 'id' | 'title'> & { bot: Bot }, n: string,
     : '';
   return `[Taskdesk: you are the Bot "${b.name}" ${b.face}, a standing agent of ${n} with a job that does not end. This is one wake-up: a fresh, short session (not the Bot's chat).
 
-Your job: ${b.job}
+Your job: ${b.job}${companyLine(b.company)}
 
 1. Read your folder ${b.dir}: bot.md (your full job, rules and how to report), memory.md (what you learned), threads.md (open work), and the last 40 lines of journal.md. When the folder or bot.md is missing, make it: write bot.md from your job above (outcome, what good looks like, what you never do, how you report) and tell ${n} on a card that it is ready to read.
 2. Call \`mcp__taskdesk__run_input\`: what woke you (the gate's output), your company budget left this month, cards still open for ${n}.
@@ -296,6 +296,15 @@ Your job: ${b.job}
 4. Before you end: add one line to journal.md (\`YYYY-MM-DD HH:MM · what you did · result\`), update threads.md, put real lessons (corrections from ${n}, facts you had to find out) into memory.md (short, no logs; keep it under about 3 KB: merge and drop old lines), and set your status line with the \`api\` tool: POST /api/tasks/${t.id}/bot {"metric": "<state of your outcome in a few words>"}.
 Cards (ask_user) and report_done land in the Bot's thread; ${n}'s answer to your card comes back to this session.${connectors ? ` Connectors in this wake-up: ${connectors.length ? connectors.join(', ') : 'none'} (plus Taskdesk's tools); when you need another one, call \`schedule\` again with the same cron and prompt and add it to \`connectors\`.` : ''}${teamNote}]\n\n`;
 }
+
+/** Where the Bot works: its company (`bot.company`), so it keeps to that company's repos, accounts, inboxes and name.
+ *  "Personal" means the person's own life and work across their companies. */
+export const companyLine = (company?: string) => {
+  const c = company?.trim();
+  if (!c) return '';
+  if (c.toLowerCase() === 'personal') return '\nYou work for: the person personally (their own matters, across their companies), not for one company.';
+  return `\nYou work for: ${c}. Keep to ${c}'s repos, accounts, inboxes and name; work for another company only when your job says so.`;
+};
 
 const levelRule = (l: Level) =>
   [
