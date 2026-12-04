@@ -62,7 +62,7 @@ struct TaskItem: Codable, Identifiable, Equatable {
     struct Workflow: Codable, Equatable {
         var jobs: [Job]
         /// One scheduled run (a Bot's routine). `paused`: since when (by hand, or after failed runs); nil = it runs.
-        struct Job: Codable, Equatable { var cron: String; var id: String?; var nextRunAt: Double?; var lastRunAt: Double?; var paused: Double?; var prompt: String? }
+        struct Job: Codable, Equatable { var cron: String; var id: String?; var nextRunAt: Double?; var lastRunAt: Double?; var paused: Double?; var prompt: String?; var title: String? }
     }
 
     /// An incognito task has no folder: the list says so instead.
@@ -195,6 +195,9 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var sendingNow: Bool?
     /// An "Explain" click (asks.ts explainText): answers no card, so the open done card stays at the bottom.
     var explain: Bool?
+    /// A question the agent only answered (server runner.ts stamps it when the turn ends): like an Explain, the done
+    /// card the task went back to stays open.
+    var asks: Bool?
     /// A merge or split card ("merge" / "split"): only its buttons answer it.
     var proposal: Proposal?
     /// An activity row (kind "activity"): what happened (its icon), the other task it names, who did it.

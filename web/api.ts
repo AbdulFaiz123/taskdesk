@@ -2,6 +2,8 @@
 export type Status = 'working' | 'input' | 'archived';
 export type Pending = 'ask' | 'done' | 'reply' | 'stopped' | 'error' | 'limit' | null;
 export type Task = {
+  /** "whatsapp": the person's WhatsApp chat (the Personal Assistant): its own chat, never in the task lists. */
+  channel?: 'whatsapp';
   /** Automatic model routing (server/modelroute.ts): on while set. */
   route?: { pick: 'pending' | 'opus' | 'sonnet'; reason?: string; up?: boolean } | null;
   id: string;
@@ -90,7 +92,7 @@ export type Subagent = {
   lastTool?: string;
   summary?: string;
 };
-export type WorkflowJob = { id: string; cron: string; prompt: string; nextRunAt: number; lastRunAt?: number | null; gate?: string; fresh?: boolean; model?: string; connectors?: string[]; lastCheckAt?: number | null; skips?: number; failures?: number; paused?: number | null };
+export type WorkflowJob = { id: string; cron: string; prompt: string; title?: string; tally?: { checks: number; runs: number; quiet: number; since: number }; nextRunAt: number; lastRunAt?: number | null; gate?: string; fresh?: boolean; model?: string; connectors?: string[]; lastCheckAt?: number | null; skips?: number; failures?: number; paused?: number | null };
 export type GitInfo = { branch: string | null; changed: number; ahead: number };
 export type Link = { label: string; url: string };
 export type SiteLoginRequest = { id: string; taskId: string; taskTitle: string; reason: string; sites: string[]; items: string[]; createdAt: number; kind?: 'card' | 'change'; amount?: string; onMac?: boolean; /** Why the Mac could not show its Touch ID dialog (a 1Password rate limit, most often). */ macError?: string };
@@ -160,7 +162,7 @@ export type MailDelivery = 'live' | 'woke' | 'queued' | 'refused';
 export type SessionRef = { uuid?: string; parentUuid?: string | null; sessionId?: string; queued?: boolean; /** Send now was pressed: the agent's step is stopping, it reads this at once */ sendingNow?: boolean; /** web only: shown at once, the service does not have it yet */ local?: true };
 export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access';
 export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled' } & (
-  | ({ kind: 'user'; text: string; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; explain?: boolean; /** a voice message (server/voice.ts): text is the typed part plus the transcript once ready */ voice?: VoiceMeta } & SessionRef)
+  | ({ kind: 'user'; text: string; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; explain?: boolean; /** the turn it started only answered a question (server runner.ts): the done card stays open */ asks?: boolean; /** a voice message (server/voice.ts): text is the typed part plus the transcript once ready */ voice?: VoiceMeta } & SessionRef)
   | { kind: 'assistant'; text: string }
   | { kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string; added?: number; removed?: number }
   | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options (else one choice) */ multi?: boolean; /** the card asks for a written answer: a text field first, options below */ input?: { placeholder?: string }; links: Link[]; commands: Command[]; media?: string[]; answered?: boolean; /** server mode: a sign-in page for the server browser */ browser?: string; /** a passkey OK on a page of another site (server/approval.ts): opens in-app, closes by itself */ approval?: { url: string; label?: string; check?: string; done?: number }; /** a merge or split card: only its buttons answer it */ proposal?: { kind: 'merge' | 'split' | 'move' | 'mac' }; /** the agent closed it (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done yet (by index) */ mac?: Record<number, { state: 'queued' | 'running'; by: string }> }
@@ -242,9 +244,9 @@ export type SetupItemView = {
 };
 /** A Bot's settings (server/bots.ts). `level`: 0 watch and tell, 1 propose, 2 merge on green, 3 deploy. */
 /** `budget`: USD a month of real company spend (domains, mailboxes, tools), not Claude use; `spends`: what it paid. */
-export type Bot = { name: string; face: string; job: string; budget: number; level: 0 | 1 | 2 | 3; dir: string; since: number; metric?: { text: string; at: number } | null; spends?: { at: number; usd: number; what: string }[] };
+export type Bot = { name: string; face: string; job: string; budget: number; level: 0 | 1 | 2 | 3; dir: string; since: number; metric?: { text: string; at: number } | null; spends?: { at: number; usd: number; what: string }[]; /** Multiplayer: the other people on its team, who it asks (default the owner), and whether it asks everyone on the team. */ team?: string[]; manager?: string | null; notify?: 'manager' | 'team' };
 /** One row of GET /api/bots. */
-export type BotStats = { id: string; title: string; bot: Bot; spent: number; budget: number; budgetState: 'ok' | 'near' | 'over'; /** Claude use this week, information only */ aiCost: number; shipped: number; lastWake: number | null; nextWake: number | null; needsYou: boolean; stuck: { why: string; since: number } | null; working: boolean; status: Status; /** The personal assistant (the WhatsApp chat): shown like a Bot, run from WhatsApp. */ channel?: 'whatsapp'; wa?: AssistantInfo };
+export type BotStats = { id: string; title: string; bot: Bot; spent: number; budget: number; budgetState: 'ok' | 'near' | 'over'; /** Claude use this week, information only */ aiCost: number; shipped: number; tally?: { checks: number; runs: number; quiet: number }; lastWake: number | null; nextWake: number | null; needsYou: boolean; stuck: { why: string; since: number } | null; working: boolean; status: Status; /** The personal assistant (the WhatsApp chat): shown like a Bot, run from WhatsApp. */ channel?: 'whatsapp'; wa?: AssistantInfo };
 export type AssistantInfo = { linked: boolean; state: string; number: string | null; allowed: number; guests: number; fromYou: number; fromAssistant: number; lastAt: number | null; routines: { cron: string; what: string; nextRunAt: number | null; paused: boolean }[] };
 export type SetupChecklist = { platform: 'mac' | 'server'; items: SetupItemView[]; open: number; agentTask: string | null; setupTask?: string | null };
 
@@ -309,13 +311,15 @@ export const api = {
   bots: () => call<BotStats[]>('GET', '/api/bots'),
   /** Make a task a Bot or change it (only the fields given): name, face (emoji), job, budget (USD a month of company spend, 0 = every payment is a card),
    *  level (0 watch and tell, 1 propose, 2 merge on green, 3 deploy), metric (the Bot's own status line). */
-  setBot: (id: string, bot: { name?: string; face?: string; job?: string; budget?: number; level?: number; metric?: string }) => call<{ ok: boolean; bot: Bot }>('POST', `/api/tasks/${id}/bot`, bot),
+  setBot: (id: string, bot: { name?: string; face?: string; job?: string; budget?: number; level?: number; metric?: string; team?: string[]; manager?: string | null; notify?: 'manager' | 'team' }) => call<{ ok: boolean; bot: Bot }>('POST', `/api/tasks/${id}/bot`, bot),
   /** The task is no longer a Bot (its workflow stays). */
   endBot: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/bot`, { off: true }),
   unscheduleJob: (id: string, jobId: string) => call('POST', `/api/tasks/${id}/unschedule`, { jobId }),
   resumeJob: (id: string, jobId: string) => call('POST', `/api/tasks/${id}/resume-job`, { jobId }),
   pauseJob: (id: string, jobId: string) => call('POST', `/api/tasks/${id}/pause-job`, { jobId }),
   runJob: (id: string, jobId: string) => call('POST', `/api/tasks/${id}/run-job`, { jobId }),
+  moveJob: (id: string, jobId: string, to: string) => call('POST', `/api/tasks/${id}/move-job`, { jobId, to }),
+  nameJob: (id: string, jobId: string, title: string) => call('POST', `/api/tasks/${id}/name-job`, { jobId, title }),
   next: (id: string, index: number, note?: string) => call<{ ok: boolean; newTaskId?: string }>('POST', `/api/tasks/${id}/next`, { index, ...(note?.trim() ? { note } : {}) }),
   /** Several next steps at once: the "here" ones go to this task as one message, each "new" one starts its own task. */
   nextMany: (id: string, indices: number[], note?: string) => call<{ ok: boolean; newTaskIds?: string[]; archived?: boolean }>('POST', `/api/tasks/${id}/next`, { indices, ...(note?.trim() ? { note } : {}) }),

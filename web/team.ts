@@ -2,6 +2,7 @@
 // teammate may do. App sets it once /api/me answers; components read it while they render (like mode.ts).
 // Single-user (the Mac, or a server without people.json): nothing changes, every helper says "mine" and "allowed".
 import type { ChatEvent, KitConnector, Task } from './api.ts';
+import { inBotTeam, needsPerson, viewOf, type PeopleTask, type ViewTask } from './view.ts';
 
 export type PersonInfo = { id: string; name: string; color?: string; admin: boolean };
 export type Me = { person: string | null; name?: string; admin?: boolean; multiplayer: boolean; people?: PersonInfo[] };
@@ -63,7 +64,11 @@ export const onlyText = (t: Pick<Task, 'owner'>, action: OwnerAction) => `Only $
 
 export type Who = 'all' | 'mine';
 /** The task list for the filter: mine (default) or everyone's. Single-user: all. */
-export const filterTasks = <T extends Pick<Task, 'owner'>>(tasks: T[], who: Who): T[] => (!me.multiplayer || who === 'all' ? tasks : tasks.filter(isMine));
+/** "Mine": my tasks; a Bot when I am on its team, and in Needs you only when it asks me (view.ts `needsPerson`). */
+export const filterTasks = <T extends Pick<Task, 'owner'> & PeopleTask & ViewTask>(tasks: T[], who: Who): T[] =>
+  !me.multiplayer || who === 'all' ? tasks : tasks.filter((t) => (t.bot && me.person ? (viewOf(t) === 'input' ? needsPerson(t, me.person) : inBotTeam(t, me.person)) : isMine(t)));
+/** A Bot I see in my Bots: mine or one I am on the team of. */
+export const myBot = (t: PeopleTask) => !me.multiplayer || !me.person || inBotTeam(t, me.person) || (!t.owner && me.admin === true);
 
 type UserEv = Extract<ChatEvent, { kind: 'user' }>;
 const isPersonEv = (e: ChatEvent): e is ChatEvent & UserEv => e.kind === 'user' && e.by === 'person';

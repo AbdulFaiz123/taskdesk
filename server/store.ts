@@ -158,7 +158,10 @@ export type Subagent = {
  * `lastCheckAt`, `skips`: when the gate last ran, how many runs it skipped in a row.
  * `failures`: runs in a row that ended with "Failed:" or an error; at FAIL_PAUSE the job pauses (`paused`: since when).
  */
-export type WorkflowJob = { id: string; cron: string; prompt: string; nextRunAt: number; lastRunAt?: number | null; gate?: string; fresh?: boolean; model?: string; connectors?: string[]; lastCheckAt?: number | null; skips?: number; failures?: number; paused?: number | null };
+/** `title`: a short name for the job (2-5 words), shown in the app instead of the prompt (`nameJobs` in runner.ts). */
+export type JobTally = { checks: number; runs: number; quiet: number; since: number };
+/** `tally`: checks (gate asked or a due run), runs started and runs that ended quiet, since `since` (bumpTally). */
+export type WorkflowJob = { id: string; cron: string; prompt: string; title?: string; tally?: JobTally; nextRunAt: number; lastRunAt?: number | null; gate?: string; fresh?: boolean; model?: string; connectors?: string[]; lastCheckAt?: number | null; skips?: number; failures?: number; paused?: number | null };
 /** A fresh scheduled run in progress (WorkflowJob.fresh): its own session; follow-ups of the run (orchestrator, a
  *  crash retry, a restart) go on in it. The person's next message goes to the task's own session with a handover.
  *  `input`: what changes from run to run (the gate's output, cards still open). It is not in the run's first message,
@@ -206,7 +209,7 @@ export type SessionRef = { uuid?: string; parentUuid?: string | null; sessionId?
  *  stay in the file but getEvents leaves them out. */
 export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled' } & (
   /** Events written before multiplayer say `by: 'tim'` for 'person'; getEvents reads them through normalizeEvent. */
-  | ({ kind: 'user'; text: string; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; /** an "Explain this option" click (asks.ts explainText): answers no card */ explain?: boolean; /** a voice message (voice.ts): text is the typed part plus the transcript once it is ready */ voice?: VoiceMeta } & SessionRef)
+  | ({ kind: 'user'; text: string; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; /** an "Explain this option" click (asks.ts explainText): answers no card */ explain?: boolean; /** the turn it started only answered a question (runner.ts: asked): the open done card stays, as after an Explain */ asks?: boolean; /** a voice message (voice.ts): text is the typed part plus the transcript once it is ready */ voice?: VoiceMeta } & SessionRef)
   | { kind: 'assistant'; text: string }
   | { kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string; added?: number; removed?: number }
   | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options and send them together (else one choice) */ multi?: boolean; /** the card asks for a written answer: a text field first, options below as suggestions */ input?: { placeholder?: string }; links: Link[]; commands: Command[]; media?: string[]; answered?: boolean; /** server mode: a sign-in page for the live view */ browser?: string; /** a passkey OK on a page of another site, opened in-app (approval.ts) */ approval?: Approval; proposal?: Proposal; /** ask_user: the orchestrator still decides whether it answers in the person's place; not shown as waiting yet */ deciding?: boolean; /** The agent closed it because it no longer applies (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done: index → queued (waits for the Mac) or running */ mac?: Record<number, { state: 'queued' | 'running'; by: string }>; /** Put up by a fresh scheduled run (WorkflowJob.fresh): its session; an answer goes on there (Task.freshCards) */ freshSession?: string }
@@ -321,6 +324,8 @@ export const listTasks = () => tasks;
 /** Tasks the apps show: not the WhatsApp chat (whatsapp.ts), which the person sees only in WhatsApp. Agents still see all. */
 export const isHiddenTask = (t: Pick<Task, 'channel'> | undefined) => t?.channel === 'whatsapp';
 export const shownTasks = () => tasks.filter((t) => !isHiddenTask(t));
+/** The tasks a person's app gets: all but someone else's WhatsApp chat (its owner opens it from Bots). */
+export const tasksFor = (person: string | null) => tasks.filter((t) => !isHiddenTask(t) || person === null || t.owner === person);
 export const getTask = (id: string) => tasks.find((t) => t.id === id);
 
 /** A task id as the service makes them: 8 hex digits. */

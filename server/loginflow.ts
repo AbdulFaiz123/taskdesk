@@ -25,6 +25,7 @@ import {
   secretsOf,
   siteOf,
   vaultsOf,
+  pausedNote,
   waitForLogin,
 } from './sitelogins.ts';
 
@@ -206,6 +207,9 @@ export async function loginFill(ctx: FlowCtx, args: { reason?: string; url?: str
 
 async function ask(ctx: FlowCtx, reason: string | undefined, what: { site: string; host: string; vaults: string[]; item?: { vault: string; id: string; title: string } }, tab: TaskTab, kind: 'login' | 'otp', submit: boolean, deps: FlowDeps): Promise<FlowOut> {
   if (!reason || reason.trim().length < 3) return { text: `The login for ${what.host} needs ${ctx.name}'s approval (iPhone or Mac). Call again with a reason: one short sentence for ${ctx.name}'s lock screen (what you sign in for).`, isError: true };
+  // A vault 1Password limits right now: asking a device would only fail (and keep the limit going).
+  const paused = pausedNote(ctx.person, what.vaults);
+  if (paused) return { text: `${paused} Nobody was asked. Call login_fill again after that time, or ask ${ctx.name} to sign in another way (ask_user with browser).`, isError: true };
   let g: LoginGrant;
   try {
     g = requestLogin({ person: ctx.person, taskId: ctx.taskId, taskTitle: ctx.taskTitle, reason, site: what.site, host: what.host, vaults: what.vaults, ...(what.item ? { item: what.item } : {}) }).grant;
@@ -234,8 +238,18 @@ async function ask(ctx: FlowCtx, reason: string | undefined, what: { site: strin
     return doFill(ctx, now, { tier: 'request', vault: hit.vault, vaultName: vaults.find((v) => v.slug === hit.vault)?.name ?? hit.vault, meta: hit.meta, score: 2, grant: g.id }, s, kind, submit, deps);
   }
   if (after?.state === 'denied') return { text: `${ctx.name} denied the login for ${what.host}. Accept it; do not try another way to sign in there.` };
-  if (after && after.state !== 'pending') return { text: `The request ended without a login${after.error ? ` (${after.error})` : ''}.`, isError: true };
+  if (after && after.state !== 'pending') return { text: endedText(ctx, after, kind === 'otp' ? 'login_otp' : 'login_fill'), isError: true };
   return { text: `Waiting for ${ctx.name}'s approval on the iPhone or the Mac (login for ${what.site}). End your turn now with one short line saying so; Taskdesk sends you a message when ${ctx.name} decides, then call ${kind === 'otp' ? 'login_otp' : 'login_fill'} again.`, waiting: g.id };
+}
+
+/** What the agent learns when a request ended without a decision: a failed approval is not a denial. */
+export function endedText(ctx: { name: string }, g: LoginGrant, tool: string): string {
+  const what = g.kind === 'card' ? 'card' : 'login';
+  if (g.failedOn) {
+    const where = g.failedOn === 'phone' ? 'iPhone' : 'Mac';
+    return `${ctx.name} approved on the ${where}, but the ${where} could not fetch the ${what}: ${(g.error ?? 'unknown error').replace(/\.$/, '')}. This is not a denial.${g.retry === false ? ` Do not ask again before the time it names (or the fix it names); tell ${ctx.name} if you are stuck.` : ` You may call ${tool} again (Taskdesk asks ${ctx.name} again).`}`;
+  }
+  return `The request ended without a ${what}${g.error ? ` (${g.error})` : ''}.`;
 }
 
 // ---------- credit cards (card_list, card_fill) ----------
@@ -249,7 +263,7 @@ function allCards(person: string) {
 export function cardList(ctx: FlowCtx): FlowOut {
   const all = allCards(ctx.person);
   if (!all.length) return { text: `No credit cards in ${ctx.name}'s vaults for Taskdesk (or their list is not known yet: ${ctx.name} runs the logins setup again with --reindex on the Mac).` };
-  const rows = all.map(({ vault, card }) => `- ${card.title} •••• ${card.last4}${card.exp ? `, expires ${card.exp}` : ', no expiry date in 1Password'} · ${vault.name}${vault.tier === 'free' ? ' (free vault: cards fill only from on-request vaults)' : ''} · item_id ${card.id}`);
+  const rows = all.map(({ vault, card }) => `- ${card.title} •••• ${card.last4}${card.exp ? `, expires ${card.exp}` : `, no expiry date in 1Password${card.expHint ? ` (fields that could hold it: ${card.expHint}${/\(Unsupported\)/.test(card.expHint) ? `; "Unsupported": 1Password's SDK cannot read that field of this item, so ${ctx.name} types the expiry into it again in 1Password, or adds a text field "Gültig bis" with MM/YYYY` : ''})` : ''}`} · ${vault.name}${vault.tier === 'free' ? ' (free vault: cards fill only from on-request vaults)' : ''} · item_id ${card.id}`);
   return { text: `Cards (${rows.length}):\n${rows.join('\n')}\nEvery card fill needs ${ctx.name}'s approval (iPhone or Mac) for one payment on one site.` };
 }
 
@@ -279,6 +293,8 @@ export async function cardFill(ctx: FlowCtx, args: { reason?: string; item_id?: 
   const ready = activeCard(ctx.taskId, site, card.id, submit);
   if (ready) return doCard(ctx, tab, ready, site, submit, deps);
   if (!args.reason || args.reason.trim().length < 3) return { text: `A card fill needs ${ctx.name}'s approval. Call again with a reason: one short sentence for ${ctx.name}'s lock screen (what you pay for), and the amount if you know it.`, isError: true };
+  const paused = pausedNote(ctx.person, [card.vault]);
+  if (paused) return { text: `${paused} Nobody was asked. Call card_fill again after that time.`, isError: true };
   let g: LoginGrant;
   try {
     g = requestCard({ person: ctx.person, taskId: ctx.taskId, taskTitle: ctx.taskTitle, reason: args.reason, site, host, card, ...(args.amount ? { amount: args.amount } : {}), submit });
@@ -297,7 +313,7 @@ export async function cardFill(ctx: FlowCtx, args: { reason?: string; item_id?: 
     return doCard(ctx, now, after, site, submit, deps);
   }
   if (after?.state === 'denied') return { text: `${ctx.name} denied this payment. Accept it; do not try another way to pay.` };
-  if (after && after.state !== 'pending') return { text: `The request ended without a card${after.error ? ` (${after.error})` : ''}.`, isError: true };
+  if (after && after.state !== 'pending') return { text: endedText(ctx, after, 'card_fill'), isError: true };
   return { text: `Waiting for ${ctx.name}'s approval on the iPhone or the Mac (card for ${site}). End your turn now with one short line saying so; Taskdesk sends you a message when ${ctx.name} decides, then call card_fill again (same card, same submit) within ${10} minutes.`, waiting: g.id };
 }
 
@@ -318,7 +334,8 @@ async function doCard(ctx: FlowCtx, tab: TaskTab, g: LoginGrant, site: string, s
   }
   let r: CardResult;
   try {
-    r = await deps.fillCard!(tab.profile, tab.targetId, { values: s, site, submit: submit && g.submit === true });
+    const { changedAt: _c, ...values } = s;
+    r = await deps.fillCard!(tab.profile, tab.targetId, { values, site, submit: submit && g.submit === true });
   } catch (e) {
     log('error', (e as Error).message);
     return { text: `The fill failed: ${(e as Error).message}`, isError: true };
@@ -336,7 +353,7 @@ async function doCard(ctx: FlowCtx, tab: TaskTab, g: LoginGrant, site: string, s
   log(r.error === 'incomplete' ? 'error' : 'ok', `${r.filled.join(', ')}${r.frames.length ? ` in ${r.frames.join(', ')}` : ''}`);
   deps.onFill?.(ctx.taskId, `Filled the card ${title} on ${r.host} (${r.filled.join(', ')})${r.submitted ? ' and pressed pay' : ''}`);
   const parts = `Filled ${[...new Set(r.filled.map(kindWord))].join(', ')}${r.frames.length ? ` (fields in ${r.frames.join(', ')})` : ''}.`;
-  const lacking = cardLackingText(r.lacking ?? [], ctx.name);
+  const lacking = cardLackingText(r.lacking ?? [], ctx.name, readNote(g, ctx));
   const other = (r.missing ?? []).filter((k) => !(r.lacking ?? []).some((l) => kindWord(l) === kindWord(k)));
   const missing = other.length ? ` Not filled: ${[...new Set(other.map(kindWord))].join(', ')}; check the form (screenshot) and tell ${ctx.name} if something is missing; this approval is used up.` : '';
   const unfilled = r.unfilled?.length ? ` The form did not keep the ${[...new Set(r.unfilled.map(kindWord))].join(', ')} Taskdesk typed (a field with suggestions, e.g. an address search): click into that field itself and type it, then pick the suggestion.` : '';
@@ -347,12 +364,24 @@ async function doCard(ctx: FlowCtx, tab: TaskTab, g: LoginGrant, site: string, s
 const KIND_WORDS: Record<string, string> = { name: 'cardholder name', number: 'card number', exp: 'expiry date', expMonth: 'expiry date', expYear: 'expiry date', cvc: 'security code', zip: 'billing ZIP / postal code', address: 'billing address', city: 'billing city', country: 'billing country' };
 const kindWord = (k: string) => KIND_WORDS[k] ?? k;
 
-/** What the form asks for but the 1Password item does not have, said plainly (empty when nothing lacks). */
-export function cardLackingText(lacking: string[], name: string): string {
+const utc = (t: number) => `${new Date(t).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+/** Which device read the card and when, and when the item was last changed in 1Password: a fill that lacks a value
+ *  after the person edited the card shows whether that edit is in this item (or went to a copy elsewhere). */
+export function readNote(g: Pick<LoginGrant, 'by' | 'decidedAt' | 'cardChangedAt' | 'card' | 'vaults'>, ctx: Pick<FlowCtx, 'name' | 'person'>): string {
+  if (!g.decidedAt) return '';
+  const vault = vaultsOf(ctx.person).find((v) => v.slug === g.card?.vault)?.name ?? g.card?.vault ?? '';
+  const who = g.by === 'mac' ? `${ctx.name}'s Mac` : g.by === 'phone' ? `${ctx.name}'s iPhone` : 'Taskdesk';
+  const changed = g.cardChangedAt && !isNaN(Date.parse(g.cardChangedAt)) ? Date.parse(g.cardChangedAt) : 0;
+  return `${who} read the card live from 1Password at ${utc(g.decidedAt)} (vault ${vault}, item_id ${g.card?.id ?? '?'}${changed ? `, item last changed in 1Password ${utc(changed)}` : ''}).${changed ? ` An edit made after ${utc(changed)} is not in this item: it went to another copy of the card (another vault or item) or was not saved; ${ctx.name} should edit exactly this item.` : ''}`;
+}
+
+/** What the form asks for but the 1Password item does not have, said plainly (empty when nothing lacks). `read`: which
+ *  device read the item and when (readNote). */
+export function cardLackingText(lacking: string[], name: string, read = ''): string {
   const words = [...new Set(lacking.map(kindWord))];
   if (!words.length) return '';
   const list = words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
-  return ` The form asks for the ${list}, but the card item in 1Password has no ${list}: ask ${name} to add it to the item in 1Password (then card_fill again with a new approval), or type it yourself if ${name} gave it to you (click into the field first, so the focus is in it).`;
+  return ` The form asks for the ${list}, but the card item in 1Password has no ${list}: ask ${name} to add it to the item in 1Password (then card_fill again with a new approval), or type it yourself if ${name} gave it to you (click into the field first, so the focus is in it).${read ? ` ${read}` : ''}`;
 }
 
 /** `login_change`: proposes one change of an item vault (create, edit, delete, move); the Mac makes it after an

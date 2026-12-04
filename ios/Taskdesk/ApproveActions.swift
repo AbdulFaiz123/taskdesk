@@ -14,7 +14,7 @@ enum ApproveActions {
     /// Face ID reads the sign-in; it mints an access token at the provider (read only, or with writing), which goes to Taskdesk.
     static func connector(api: API, _ g: VaultGrant, _ page: VaultPage) async -> Note? {
         guard let acc = page.accounts.first(where: { $0.id == g.account }), let p = page.providers.first(where: { $0.id == acc.provider }) else {
-            return (false, "This account is not set up on this iPhone.")
+            return await failed(api: api, path: "/api/vault/grants/\(g.id)", APIError.http(0, "This account is not set up on this iPhone."))
         }
         do {
             let write = g.mode == "write"
@@ -35,7 +35,7 @@ enum ApproveActions {
             return (true, "Approved until \(Date().addingTimeInterval(Double(g.minutes * 60)).formatted(date: .omitted, time: .shortened)).")
         } catch VaultKeychain.Failure.cancelled {
             return nil
-        } catch { return (false, error.localizedDescription) }
+        } catch { return await failed(api: api, path: "/api/vault/grants/\(g.id)", error) }
     }
 
     // MARK: Website logins, cards and 1Password changes (server/sitelogins.ts, server/itemlogins.ts)
@@ -120,7 +120,7 @@ enum ApproveActions {
                 return state == "approving" || state == "ended" ? (true, "Approved. Your Mac makes the change.") : (false, "The change could not be handed to the Mac.")
             }
             return state == "active" ? (true, g.kind == "card" ? "Approved for one payment." : "Approved for \(g.minutes / 60) hours.") : (false, g.kind == "card" ? "Approved, but the card could not be read." : "Approved, but no login could be fetched.")
-        } catch { return (false, error.localizedDescription) }
+        } catch { return await failed(api: api, path: "/api/vault/logins/\(g.id)", error) }
     }
 
     /// Makes a signed change here, when this phone has the token of every vault it touches: the change as the text
@@ -200,6 +200,37 @@ enum ApproveActions {
         } catch MacGuardKey.Failure.cancelled {
             return nil
         } catch { return (false, error.localizedDescription) }
+    }
+
+    // MARK: Failed (Face ID passed, the rest did not)
+
+    /// Requests whose failure Taskdesk says can be tried again (not after a rate limit or a broken sign-in), by path.
+    private(set) static var retryable: Set<String> = []
+
+    /// Face ID passed but this phone could not do it (1Password, the network, the provider): Taskdesk ends the request
+    /// with why (never a denial; the agent is told it may ask again) and returns the text to show, readable
+    /// (server/vaulterrors.ts). Offline, the phone's own error.
+    static func failed(api: API, path: String, _ error: Error) async -> Note {
+        let raw = error.localizedDescription
+        retryable.remove(path)
+        guard let data = try? await api.send("\(path)/fail", method: "POST", body: ["error": raw], timeout: 20),
+              let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return (false, raw) }
+        if o["retry"] as? Bool != false { retryable.insert(path) }
+        let text = ((o["grant"] as? [String: Any])?["error"] as? String) ?? raw
+        return (false, text)
+    }
+
+    /// The person's "Try again" after a failure: Taskdesk opens the same request once more. Returns the new request's
+    /// id, or the error to show.
+    static func retry(api: API, path: String) async -> Result<String, Error> {
+        do {
+            let data = try await api.send("\(path)/retry", method: "POST", body: [:], timeout: 20)
+            guard let id = ((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["grant"] as? [String: Any])?["id"] as? String else {
+                throw APIError.http(0, "Taskdesk did not open the request again.")
+            }
+            retryable.remove(path)
+            return .success(id)
+        } catch { return .failure(error) }
     }
 
     // MARK: Deny

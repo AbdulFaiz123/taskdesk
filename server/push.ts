@@ -7,7 +7,7 @@
 //   TASKDESK_APNS_KEY_ID    the key's id (10 characters)
 //   TASKDESK_APNS_TEAM_ID   the Apple developer team id
 //   TASKDESK_APNS_TOPIC     optional, the app's bundle id (default dev.taskdesk.mobile)
-import { viewOf, type View } from '../web/view.ts';
+import { viewOf, type View, needsPerson, type PeopleTask } from '../web/view.ts';
 import fs from 'node:fs';
 import http2 from 'node:http2';
 import path from 'node:path';
@@ -64,8 +64,8 @@ export function removeDevice(token: string) {
 }
 
 /** The phones of the person a task belongs to. Single-user: every phone. */
-export function devicesFor(task: Pick<Task, 'owner'>, list: Device[] = liveDevices()): Device[] {
-  return list.filter((d) => !d.muted && (d.person === null || !task.owner || d.person === task.owner));
+export function devicesFor(task: Pick<Task, 'owner'> & PeopleTask, list: Device[] = liveDevices()): Device[] {
+  return list.filter((d) => !d.muted && (d.person === null || needsPerson(task, d.person)));
 }
 
 // ---------- when to notify ----------
@@ -272,7 +272,7 @@ async function sendTo(c: Config, d: Device, payload: object, collapseId: string,
 /** The badge: the tasks in Needs input of this person (single-user: all). */
 function badgeFor(person: string | null): number {
   const now = Date.now();
-  return listTasks().filter((t) => viewOf(t, now) === 'input' && (person === null || !t.owner || t.owner === person)).length;
+  return listTasks().filter((t) => viewOf(t, now) === 'input' && (person === null || needsPerson(t, person))).length;
 }
 
 export async function notifyTask(task: Task): Promise<number> {

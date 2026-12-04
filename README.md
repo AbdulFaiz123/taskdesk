@@ -1,20 +1,22 @@
 # Taskdesk
 
-**A Mac app for background Claude Code agents.** Each task is one Claude Code session that works on its own until it is done or really needs you. You get a card when it needs a decision, a key or an approval, and a done card with a summary, links and a video when it is finished. Everything else, it does by itself.
+**Your desk for AI agents.** Hand over a task, close the laptop, and hear back only when it is done or truly needs you. Taskdesk runs many Claude Code (and other) agents in the background, on your Mac or on a server, and turns everything they need from you into one calm inbox: on the Mac, in the browser, on the iPhone and in WhatsApp.
 
 > **Status: alpha.** Taskdesk is used every day by its makers, but it changes fast and expects a developer setup. A Mac, or a Linux server reached over Tailscale ([SETUP.md](SETUP.md), "Server").
 
-## Why
+## Why Taskdesk
 
-Coding agents are good at long tasks, but they stop all the time to ask "should I continue?". Taskdesk lets you run many of them at once and only hear from them when it matters:
+Agents are good at long tasks, but in a terminal they stop all the time ("should I continue?"), they need you to watch them, and they end when you close the lid. Taskdesk fixes that:
 
-- **One task, one session.** A task is a normal Claude Code session (`claude --resume <id>` works). It runs in the background, survives restarts and keeps your CLAUDE.md files, skills, hooks and MCP servers.
-- **An orchestrator reads every stop.** After each turn a second model decides: continue, answer the agent itself, or escalate to you. You only see real questions.
-- **Cards instead of chat scrolling.** Agents stop only through `ask_user` (question, option buttons, links, commands to run) and `report_done` (summary, links, media, next-step buttons).
-- **Keyboard first.** `C` new task, `J/K` move, `↵` reply, `1–9` pick an option, `E` archive, `⌘K` for everything.
-- **Your real browser.** Agents check their work in your Chrome with your sign-ins (Chrome DevTools MCP), next to the app.
-- **More than Claude.** Tasks can also run on OpenRouter, OpenAI Codex, Ollama, LM Studio or any Anthropic-compatible endpoint. A Claude account is optional: one ready provider is enough (the welcome tour checks it).
-- **Extras:** recurring tasks (cron), reminders, an embedded terminal, local dictation (whisper.cpp), keep-awake while agents work, remote places (run agents on another machine over SSH), and an optional iPhone app over Tailscale.
+- **Delegate, don't babysit.** Each task is a real Claude Code session that works until it is done. After every stop an orchestrator decides: go on, answer the agent itself, or bring it to you. You see real decisions only, not "continue?".
+- **One inbox for all your agents.** Needs you, Working, Workflows, Later, Archive. A question arrives as a card with buttons, links and the commands to run; a finished task as a done card with a summary, screenshots or a video, and one-click next steps. Pick an option with `1–9`, archive with `E`, jump to the next task with `→`.
+- **Works while you are away.** On a server, agents keep working while your Mac sleeps, and resume after restarts. Push notifications reach your phone; the iPhone and iPad app (and WhatsApp) let you answer from anywhere.
+- **Agents that can finish real work.** A browser of their own with your saved sign-ins, logins and payment cards from 1Password that you approve with Face ID or Touch ID (they never see the password), SMS codes from your phone, mail and calendar that stay locked on your iPhone, computer use and commands on your Mac, and a terminal in every task.
+- **Recurring work without waste.** Workflows run on a schedule with a cheap gate in front (a script that says "nothing new"), so a quiet check costs no model call. Bots are long-running agents with a job, a budget and a team.
+- **Any model.** Claude through Claude Code, OpenAI Codex, OpenRouter, Ollama, LM Studio or any Anthropic-compatible endpoint. Per task, switchable at any time. A Claude account is optional.
+- **Your setup, your data.** Your CLAUDE.md files, skills, hooks and MCP servers keep working (`claude --resume <id>` opens any task). No telemetry, no service in between: Taskdesk talks only to the providers and tools you turn on. Open source under MIT.
+- **Built for teams.** One server for several people, each with their own Linux user, accounts and keys; shared Bots, a manager who gets their questions, and a usage page that shows where the limits go.
+- **Fast to use.** Keyboard first (`C` new task, `J/K` move, `↵` reply, `⌘K` for everything), voice messages with local dictation, rewind and fork like in Claude Code.
 
 ## What it runs on
 

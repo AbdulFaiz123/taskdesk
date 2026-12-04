@@ -1,4 +1,5 @@
 import { cloneElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { runNextNow, runJobNow, toggleAllJobs, toggleJob } from "./jobs.tsx";
 import {
   api,
   wsUrl,
@@ -33,14 +34,15 @@ import { PlacesDialog } from "./Places.tsx";
 import { MacBrowserDialog, ServerBrowser } from "./Browser.tsx";
 import { LINK_EVENT, linksInServerBrowser, plainClick, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
 import { ArtifactPane, isArtifact, viewArtifact } from "./Artifact.tsx";
-import type { BotStats, Link, Place, RemindFrom, SystemStatus, WhatsAppSummary } from "./api.ts";
+import type { Account, BotStats, Link, Place, RemindFrom, SystemStatus, WhatsAppSummary } from "./api.ts";
 import { setViewOnly } from "./api.ts";
 import { remindAtOf } from "./when.ts";
 import { archiveLabel, needsYou, viewOf, type View } from "./view.ts";
 import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
 import { TerminalPane, type TermSpec } from "./Terminal.tsx";
 import { refreshModels, useModels } from "./Models.tsx";
-import { amAdmin, canDo, filterTasks, isMine, isMultiplayer, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
+import { needsPerson } from "./view.ts";
+import { amAdmin, canDo, filterTasks, isMine, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
 import { Avatar } from "./Team.tsx";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { UsagePage } from "./Usage.tsx";
@@ -175,7 +177,9 @@ const store = {
 export function App() {
   const [serverTasks, setTasks] = useState<Task[]>([]);
   // Every action shows at once; the service gets it in the background (web/optimistic.ts).
-  const { tasks, mutate, add: addNow } = useOptimisticTasks(serverTasks);
+  const { tasks: tasksAll, mutate, add: addNow } = useOptimisticTasks(serverTasks);
+  // The WhatsApp chat (the Personal Assistant) opens from Bots only: never in the lists, Needs you or counts.
+  const tasks = useMemo(() => tasksAll.filter((t) => !t.channel), [tasksAll]);
   const [loaded, setLoaded] = useState(false);
   // Tab and open task survive a reload (a new UI build reloads the page): the person stays where they were.
   const [tab, setTab] = useState<View>(() => {
@@ -423,10 +427,31 @@ export function App() {
   const toastRef = useRef(toast);
   toastRef.current = toast;
   const [connected, setConnected] = useState(true);
+  useEffect(() => {
+    if (!connected) return;
+    let stop = false;
+    const load = () =>
+      api
+        .accounts()
+        .then((l) => {
+          if (stop) return;
+          const ranked = l as (Account & { rank?: number | null })[];
+          setClaudeUse(ranked.find((a) => a.active) ?? ranked.find((a) => a.rank === 0) ?? null);
+        })
+        .catch(() => {});
+    load();
+    const t = setInterval(load, 120_000);
+    return () => {
+      stop = true;
+      clearInterval(t);
+    };
+  }, [connected]);
   // Lost the service: since when, the next try and its number (the banner); null while connected.
   const [reconnect, setReconnect] = useState<{ since: number; nextAt: number | null; attempt: number } | null>(null);
   const retryNowRef = useRef<() => void>(() => {});
   const [sys, setSys] = useState<SystemStatus | null>(null);
+  // The Claude account new tasks use, with its usage (current 5-hour session and week) for the sidebar's system line.
+  const [claudeUse, setClaudeUse] = useState<Account | null>(null);
   // Other hosts (places over SSH, and the person's paired Mac while it is connected): their CPU, memory and disk
   // under this machine's line. Checked every minute.
   const [hosts, setHosts] = useState<Place[]>([]);
@@ -1106,29 +1131,32 @@ export function App() {
     out.workflows.sort((a, b) => (nextRun(a) ?? 0) - (nextRun(b) ?? 0));
     return out;
   }, [tasks, query, now, who, mp]); // eslint-disable-line react-hooks/exhaustive-deps
-  const task = tasks.find((t) => t.id === selected) ?? null;
+  const task = tasksAll.find((t) => t.id === selected) ?? null;
   // Bots (web/Bots.tsx): their stats from GET /api/bots, the All Bots board (G B), Hire (⇧N) and a Bot's settings (⇧G).
   const [bots, setBots] = useState<BotStats[]>([]);
   const [botsBoard, setBotsBoard] = useState(false);
   const [hire, setHire] = useState<{ start?: BotTemplate } | null>(null);
   const [botEdit, setBotEdit] = useState<string | null>(null);
   const botsShown = srvCaps.bots;
-  const botKey = !botsShown ? "" : tasks.filter((t) => t.bot).map((t) => `${t.id}:${t.updatedAt}:${t.busy ? 1 : 0}`).join(",");
+  // Read again when a Bot's state changes (not on every update of a working turn), a few seconds later; the WhatsApp
+  // chat counts too (a person with only the Personal Assistant).
+  const botKey = !botsShown ? "" : tasksAll.filter((t) => t.bot || t.channel).map((t) => `${t.id}:${t.status}:${t.pending ?? ""}:${t.asking ? 1 : 0}:${t.busy ? 1 : 0}:${t.bot?.metric?.at ?? 0}`).join(",");
   useEffect(() => {
     if (!botKey) return setBots([]);
     let live = true;
     const load = () => api.bots().then((b) => live && setBots(b), () => {});
-    void load();
+    const soon = window.setTimeout(load, 1500);
     const iv = window.setInterval(load, 60_000);
     return () => {
       live = false;
+      window.clearTimeout(soon);
       window.clearInterval(iv);
     };
   }, [botKey]);
   useEffect(() => {
     if (creating) setBotsBoard(false);
   }, [creating, selected]);
-  const myBots = mp ? bots.filter((b) => b.channel || isMine(tasks.find((t) => t.id === b.id) ?? ({} as Task))) : bots;
+  const myBots = mp ? bots.filter((b) => b.channel || myBot(tasks.find((t) => t.id === b.id) ?? b)) : bots;
   const showBoard = () => {
     (document.activeElement as HTMLElement | null)?.blur?.();
     setCreating(false);
@@ -1184,7 +1212,8 @@ export function App() {
     const base = byTab[tab];
     // A search shows only its matches: the open task does not keep a row there.
     // A task the person just decided on (now in Working, Archive or Later) stays open in the chat, without a row here.
-    if (!task || query.trim() || base.some((t) => t.id === task.id) || task.id === leftId) return base;
+    // The WhatsApp chat opens from Bots only: it never gets a row.
+    if (!task || task.channel || query.trim() || base.some((t) => t.id === task.id) || task.id === leftId) return base;
     const at = Math.min(lastIndex.current, base.length);
     return [...base.slice(0, at), task, ...base.slice(at)];
   }, [byTab, tab, task, query, leftId]);
@@ -1196,10 +1225,10 @@ export function App() {
       lastIndex.current = i;
       return;
     }
-    if (selected && tasks.some((t) => t.id === selected)) return;
+    if (selected && tasksAll.some((t) => t.id === selected)) return;
     const next = list[Math.min(lastIndex.current, list.length - 1)];
     setSelected(next?.id ?? null);
-  }, [list, selected, tasks, loaded]);
+  }, [list, selected, tasksAll, loaded]);
 
   // Keep the selected row in view: after a reload (it may be far down the list) and when j/k or the arrow keys
   // move the selection past the visible part of the list.
@@ -1740,6 +1769,30 @@ export function App() {
         when: !!task && !task.incognito && (task.provider ?? "claude") === "claude",
         run: () => task && void compactTask(task),
       },
+      {
+        id: "run-now",
+        label: "Run the workflow now",
+        group: "This task",
+        keys: "⇧ F",
+        hint: task?.busy ? "The agent is working: run it when this turn has ended" : "The next scheduled run starts at once, without its gate; the schedule stays",
+        when: !!task?.workflow?.jobs.length && isMine(task),
+        run: () => task && runNextNow(task),
+      },
+      {
+        id: "pause-runs",
+        label: task?.workflow?.jobs.every((j) => j.paused) ? "Resume the scheduled runs" : "Pause the scheduled runs",
+        group: "This task",
+        keys: "⇧ Z",
+        hint: task?.workflow?.jobs.every((j) => j.paused) ? "They run on their schedule again" : "No runs until you resume them; the workflow stays",
+        when: !!task?.workflow?.jobs.length && isMine(task),
+        run: () => task && toggleAllJobs(task),
+      },
+      ...(task && isMine(task) && (task.workflow?.jobs.length ?? 0) > 1
+        ? task.workflow!.jobs.flatMap((j) => [
+            { id: `run-job-${j.id}`, label: `Run now: ${j.cron}`, group: "This task", hint: j.prompt.slice(0, 80), run: () => runJobNow(task, j) },
+            { id: `pause-job-${j.id}`, label: `${j.paused ? "Resume" : "Pause"}: ${j.cron}`, group: "This task", hint: j.prompt.slice(0, 80), run: () => toggleJob(task, j) },
+          ])
+        : []),
       {
         id: "unschedule",
         label: "End this workflow",
@@ -2403,13 +2456,14 @@ export function App() {
         fn();
       };
       // ⇧1–9 ticks an option or next step of the newest card, ⇧↵ sends the ticked ones together (Chat.tsx usePicks).
-      // By key position (e.code), so keyboard layouts where ⇧7 is "/" do not open the search.
+      // By key position (e.code). Where ⇧7 types "/" (German and other layouts), "/" opens the search first: option 7 is a click there.
       // ⌥1–9 asks the agent to explain an option or next step of the newest card, without picking it (Chat.tsx ExplainBtn).
       if (e.altKey) {
         if (task) act(() => window.dispatchEvent(new CustomEvent(EXPLAIN, { detail: Number(e.code.slice(5)) - 1 })));
         return;
       }
-      if (e.shiftKey && /^Digit[1-9]$/.test(e.code) && task) act(() => window.dispatchEvent(new CustomEvent(PICK_TOGGLE, { detail: Number(e.code.slice(5)) - 1 })));
+      if (e.key === "/") act(() => searchRef.current?.focus());
+      else if (e.shiftKey && /^Digit[1-9]$/.test(e.code) && task) act(() => window.dispatchEvent(new CustomEvent(PICK_TOGGLE, { detail: Number(e.code.slice(5)) - 1 })));
       else if (e.shiftKey && e.key === "Enter" && task) act(() => window.dispatchEvent(new Event(PICK_SEND)));
       else if (e.key === "T") act(() => window.dispatchEvent(new Event(NEW_TODO)));
       else if (e.key === "A") act(() => setAccounts(true));
@@ -2427,6 +2481,8 @@ export function App() {
       else if (e.key === "R" && task) act(() => window.dispatchEvent(new Event("taskdesk:rewind")));
       else if (e.key === "K" && task) act(() => void toggleContext(task));
       else if (e.key === "C" && task) act(() => void compactTask(task));
+      else if (e.key === "F" && task?.workflow?.jobs.length && isMine(task)) act(() => runNextNow(task));
+      else if (e.key === "Z" && task?.workflow?.jobs.length && isMine(task)) act(() => toggleAllJobs(task));
       // ⇧B closes the browser when open, else opens it.
       else if (e.key === "B" && browserOpen) act(() => setBrowserOpen(null));
       else if (e.key === "B" && has("browser", caps)) act(() => setBrowserOpen({ url: task && isMine(task) ? openBrowserAsk(task, events) : undefined }));
@@ -2785,18 +2841,6 @@ export function App() {
               Private · this Mac only
             </span>
           )}
-          {waOn && wa?.linked && (
-            <button
-              type="button"
-              className={`wa-pill ${wa.state === "connected" ? "ok" : wa.state === "connecting" ? "" : "bad"}`}
-              onClick={() => setSettings("whatsapp")}
-              data-tip={`WhatsApp ${wa.number ?? ""}: ${waStateText(wa).text} · ⇧H`}
-              data-testid="wa-pill"
-            >
-              <I.message />
-              WhatsApp · {waStateText(wa).text}
-            </button>
-          )}
         </div>
         {phone && (
           <div className="phone-head">
@@ -2813,7 +2857,7 @@ export function App() {
             ))}
           </nav>
         )}
-        <div className="side-actions">
+        <div className={`side-actions${phone ? "" : " compact"}`}>
           <button
             type="button"
             className={`side-item ${creating ? "sel" : ""}`}
@@ -2907,7 +2951,12 @@ export function App() {
             onBoard={showBoard}
             onOpen={openBot}
             onHire={() => setHire({})}
-            onAssistant={() => setSettings("whatsapp")}
+            needMe={(b) => {
+              if (!(b.needsYou || b.stuck)) return false;
+              const t = tasks.find((x) => x.id === b.id);
+              const me = myId();
+              return !mp || !t || !me || needsPerson(t, me);
+            }}
           />
         )}
         <nav className="seg" aria-label="Views">
@@ -3049,7 +3098,7 @@ export function App() {
           )}
         </div>
         {connected && sys && (
-          <SystemLine sys={sys} hosts={hosts} fixing={fixing} onFix={fixSystem} server={server} fixTask={tasks.find((t) => t.systemFix && t.status !== "archived")} />
+          <SystemLine sys={sys} hosts={hosts} fixing={fixing} onFix={fixSystem} server={server} fixTask={tasks.find((t) => t.systemFix && t.status !== "archived")} claude={claudeUse} onClaude={() => setAccounts(true)} />
         )}
         {showSetup(setupList) && setupList && !setupTaskOpen && (
           <button type="button" className="logins-warn setup-warn" onClick={openSetupTask} data-tip="Open the setup session (the checklist: ⇧S)">
@@ -3249,8 +3298,8 @@ export function App() {
             }
             onSwitchAccount={() => setAccounts(true)}
             top={(() => {
-              const b = task.bot ? bots.find((x) => x.id === task.id) : undefined;
-              return b ? <BotTiles b={b} now={now} onSettings={() => setBotEdit(task.id)} /> : undefined;
+              const b = task.bot || task.channel ? bots.find((x) => x.id === task.id) : undefined;
+              return b ? <BotTiles b={b} now={now} onSettings={() => (b.channel ? setSettings("whatsapp") : setBotEdit(task.id))} /> : undefined;
             })()}
             parent={(() => {
               const by = task.createdBy;
@@ -3529,7 +3578,7 @@ function HostLine({ host }: { host: Place }) {
 
 /** This Mac's CPU, memory and disk in one small line above the sidebar footer. When one is near its limit,
  *  a red notice says which, with a button that starts an agent to free it up (⌘K → "Let an agent free up this Mac"). */
-function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask }: { sys: SystemStatus; hosts: Place[]; fixing: boolean; onFix: () => void; server?: boolean; fixTask?: Task }) {
+function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask, claude, onClaude }: { sys: SystemStatus; hosts: Place[]; fixing: boolean; onFix: () => void; server?: boolean; fixTask?: Task; claude?: Account | null; onClaude?: () => void }) {
   const diskBad = sys.low || !!sys.saveError;
   const problems = [
     sys.saveError ? "Disk full: cannot save" : sys.low ? "Disk almost full" : "",
@@ -3581,6 +3630,25 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask }: { sy
           <span className={sys.memLow ? "bad" : ""}>RAM {memPct}%</span>
           <span className={diskBad ? "bad" : ""}>{hosts.length ? "" : "Disk "}{gb(sys.free)} free</span>
         </div>
+        {claude?.usage && (claude.usage.fiveHour || claude.usage.sevenDay) && (
+          <button
+            type="button"
+            className="sys-line sys-claude"
+            onClick={onClaude}
+            data-tip={`Claude ${claude.email}: ${[
+              claude.usage.fiveHour ? `current session ${claude.usage.fiveHour.pct}% used${claude.usage.fiveHour.resetsAt ? `, resets ${new Date(claude.usage.fiveHour.resetsAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}` : "",
+              claude.usage.sevenDay ? `week ${claude.usage.sevenDay.pct}%` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")} · ⇧A`}
+          >
+            <span className="sys-host">Claude</span>
+            {claude.usage.fiveHour && !claude.usage.noFiveHour && (
+              <span className={claude.usage.fiveHour.pct >= 90 ? "bad" : ""}>Session {claude.usage.fiveHour.pct}%</span>
+            )}
+            {claude.usage.sevenDay && <span className={claude.usage.sevenDay.pct >= 90 ? "bad" : ""}>Week {claude.usage.sevenDay.pct}%</span>}
+          </button>
+        )}
         {hosts.map((h) => (
           <HostLine key={h.id} host={h} />
         ))}

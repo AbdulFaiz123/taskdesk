@@ -13,7 +13,7 @@ import { botNote, budgetLine, familyOf, spentOf, weekStart } from './bots.ts';
 import { agentAppend, freshRunNote, orchestratorSystem, privateNote, whatsappNote } from './prompts.ts';
 import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routeModeOf, routePrompt, routeSystemFor, runModelOf, sessionOptions, upgradeReason, upText } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
-import { afterRun, gateDecision, isFailedEnd, jobConnectors, limitServers, quietNote, runGate, statePath, workflowEnd } from './schedgate.ts';
+import { afterRun, gateDecision, isFailedEnd, isQuietEnd, jobConnectors, limitServers, quietNote, runGate, statePath, workflowEnd } from './schedgate.ts';
 import { uploadPaths } from './uploadpaths.ts';
 import { type AskEv, answerNote, closedNote, asksSomething, leftNote, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, userName } from './settings.ts';
@@ -345,6 +345,8 @@ type Run = {
   before?: { status: Task['status']; pending: Task['pending'] };
   /** The person's message that started this turn asked something (or was an Explain click). */
   asked?: boolean;
+  /** The chat events of the person's message that started this turn: marked `asks` when the turn only answered it. */
+  askedIds?: string[];
   /** A scheduled run: the task's state before it (a quiet run keeps a reply or done card that still waits). */
   prior?: { status: Task['status']; pending: Task['pending'] };
   /** Question cards the person's composer messages of this turn marked answered: open again when they only asked questions. */
@@ -483,6 +485,8 @@ function toolResultText(content: unknown): string {
 
 // TASKDESK_SESSION: claude-kit's awake hooks skip these sessions; Taskdesk's own keep awake (awake.ts, ⇧W) decides.
 // CLAUDE_CODE_AUTO_COMPACT_WINDOW: sessions compact at this context size (compactWindow in env.ts), not near 1M tokens.
+/** A Bot's session knows its autonomy level, so the kit's merge guard can hold a merge (below 2) or a deploy (below 3). */
+const botLevelEnv = (t: { bot?: { level?: number } | null }): Record<string, string> => (t.bot ? { TASKDESK_BOT_LEVEL: String(t.bot.level ?? 1) } : {});
 const sdkEnv = (extra: Record<string, string> = {}) => cleanEnv({ TASKDESK_SESSION: '1', ...compactEnv(), ...extra });
 
 /** Environment of a Claude Code session on this provider: no Anthropic key or token from the service (the key comes through apiKeyHelper).
@@ -545,6 +549,14 @@ export async function placeMedia(taskId: string, media: string[]): Promise<strin
   const t = getTask(taskId);
   // The place of the running session: the task may have moved during the turn.
   return t ? fetchFiles(getPlace(t.sessionPlace ?? t.place, t.owner ?? null), media, taskId, t.owner ?? null) : media;
+}
+
+/** A Bot's team by name, for its wake-up note (bots.ts botNote): owner, team, manager. Undefined without a team. */
+function botNames(t: Task): { owner: string; team: string[]; manager: string } | undefined {
+  const team = (t.bot?.team ?? []).filter((p) => p !== t.owner);
+  if (!t.bot || !team.length) return undefined;
+  const nm = (id: string) => getPerson(id)?.name ?? id;
+  return { owner: ownerName(t), team: team.map(nm), manager: t.bot.manager && t.bot.manager !== t.owner ? nm(t.bot.manager) : ownerName(t) };
 }
 
 /** The name of a person (multiplayer), for the agent and the orchestrator. */
@@ -745,7 +757,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     tools: new Set(),
     idle: false,
     reopen: [],
-    ...(by === 'person' && !redelivered ? { before: { status: task0.status, pending: task0.pending }, asked: explain || asksSomething(text) } : {}),
+    ...(by === 'person' && !redelivered ? { before: { status: task0.status, pending: task0.pending }, asked: explain || asksSomething(text), askedIds: evIds } : {}),
     ...(by === 'system' && scheduledRuns.has(task0.id) ? { prior: { status: task0.status, pending: task0.pending } } : {}),
   };
   running.set(task.id, run);
@@ -970,7 +982,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   if (owner) updateTask(task.id, { account: login.account });
   // Multiplayer: the token goes to the session as a secret (stdin of the run-as wrapper), never in its env.
   // TASKDESK_TASK: everything the session starts carries it, so Taskdesk can end what the task leaves behind (cleanup.ts).
-  const env = { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id };
+  const env = { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, ...botLevelEnv(task) };
   // Multiplayer on another provider: endpoint and models through the session's settings, the person's key as a secret.
   // On another place (an SSH machine, the person's Mac) the same, with a guard against that machine's own Claude login.
   const place = placeOf(task);
@@ -1716,8 +1728,14 @@ async function settleTurn(taskId: string, run: Run) {
   // The person asked something and the agent answered in plain text. The answer is the person's to read, with no
   // orchestrator: the task goes back to where it was (its open question or done card stays), else a reply.
   // Cards the agent closed in this turn stay closed (closeAsk takes them off reopen).
+  // The person's message is marked `asks`: every client then reads it like an Explain click (web/dock.ts movesOn, the
+  // iPhone's dockDone), so the done card the task goes back to shows again under the answer, not only in the list.
   if (run.before && run.asked) {
     for (const id of run.reopen) patchEvent(taskId, id, { answered: false });
+    for (const id of run.askedIds ?? []) {
+      const ev = getEvents(taskId).find((e) => e.id === id);
+      if (ev?.kind === 'user' && !ev.explain) patchEvent(taskId, id, { asks: true });
+    }
     const back = stateBefore(run.before);
     updateTask(taskId, back.status !== 'input' || !back.pending || (back.pending === 'ask' && !openAsks(taskId).length) ? { status: 'input', pending: 'reply' } : back);
     return;
@@ -1732,6 +1750,7 @@ async function settleTurn(taskId: string, run: Run) {
   // An open card of the agent (from this run or before) still waits under Needs you.
   const nowJobs = getTask(taskId)?.workflow?.jobs.length ?? 0;
   if (nowJobs && (scheduled || !task.workflow?.jobs.length)) {
+    if (scheduled && jobId && isQuietEnd(outcome.lastText)) bumpTally(taskId, jobId, 'quiet');
     const paused = scheduled && jobId ? countFailure(taskId, jobId, outcome.lastText) : false;
     updateTask(taskId, { status: 'input', pending: paused ? 'ask' : workflowEnd(outcome.lastText, openAsks(taskId).length, run.prior) });
     return;
@@ -2145,7 +2164,7 @@ async function withSession<T>(task: Task, fn: (q: ReturnType<typeof query>) => P
       settingSources: [],
       strictMcpConfig: true,
       mcpServers: {},
-      env: { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id },
+      env: { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, ...botLevelEnv(task) },
       ...(settings ? { settings } : {}),
       ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(place, cwd, secrets, (d) => /error/i.test(d) && console.error(`[${task.id}@${place.id}] ${d.trim()}`)) } : {}),
       ...(onMac ? { spawnClaudeCodeProcess: macSpawner(owner?.id ?? null, task.id, cwd, provider.kind === 'claude' ? (login.env.CLAUDE_CODE_OAUTH_TOKEN ?? null) : null, login.env.ANTHROPIC_API_KEY ?? null) } : {}),
@@ -2652,11 +2671,15 @@ export function tick() {
     // Busy, or stopped on something only the person can fix (limit, error, stop, a reminder): skip this run, plan the
     // next one. A question card does not stop it: the run goes on in the background and the card stays (waitsWhileRun).
     const free = freeForRun(t) && !gating.has(t.id);
-    const next = jobs.map((j) => (j.nextRunAt <= now && !j.paused ? { ...j, nextRunAt: nextCron(j.cron, Math.max(now, now + MIN_GAP - 60_000)) ?? now + 3_600_000, lastRunAt: free && !j.gate ? now : j.lastRunAt } : j));
+    // One run at a time: the first due job runs now. Other jobs due at the same time wait for the next free tick
+    // (up to 2 h) while this task's own scheduled run is going; busy for another reason, they are skipped.
+    const job = due[0];
+    const waits = (j: (typeof jobs)[number]) => (free ? j.id !== job.id : scheduledRuns.has(t.id)) && now - j.nextRunAt < 2 * 3_600_000;
+    const next = jobs.map((j) => (j.nextRunAt <= now && !j.paused && !waits(j) ? { ...j, nextRunAt: nextCron(j.cron, Math.max(now, now + MIN_GAP - 60_000)) ?? now + 3_600_000, lastRunAt: free && !j.gate ? now : j.lastRunAt } : j));
     updateTask(t.id, { workflow: { jobs: next } });
     if (!free) continue;
-    const job = due[0];
     if (!job.gate) {
+      bumpTally(t.id, job.id, 'checks');
       startRun(t.id, job, '');
       continue;
     }
@@ -2688,8 +2711,9 @@ const freeForRun = (t: Task) => !running.has(t.id) && !t.busy && !t.remindAt && 
 async function gated(t: Task, job: WorkflowJob) {
   const owner = isMultiplayer() && t.owner ? (getPerson(t.owner) ?? null) : null;
   if (isMultiplayer() && !owner) return;
-  const result = await runGate(job.gate!, t.cwd, owner, t.id);
+  const result = await runGate(job.gate!, t.cwd, owner, t.id, undefined, job.id);
   const d = gateDecision(result);
+  bumpTally(t.id, job.id, 'checks');
   const now = getTask(t.id);
   if (!now?.workflow) return;
   const at = Date.now();
@@ -2741,9 +2765,17 @@ export function botSpent(taskId: string, now = Date.now()): number {
 }
 
 /** Starts a scheduled run: in the task's own session, or (fresh) in a new short one of its own. */
+/** Counts a check, a run or a quiet end of a job (WorkflowJob.tally): how often its gate saves a run. */
+function bumpTally(taskId: string, jobId: string, key: 'checks' | 'runs' | 'quiet') {
+  const wf = getTask(taskId)?.workflow;
+  if (!wf?.jobs.some((j) => j.id === jobId)) return;
+  updateTask(taskId, { workflow: { jobs: wf.jobs.map((j) => (j.id === jobId ? { ...j, tally: { ...(j.tally ?? { checks: 0, runs: 0, quiet: 0, since: Date.now() }), [key]: (j.tally?.[key] ?? 0) + 1 } } : j)) } });
+}
+
 function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
   const t = getTask(taskId);
   if (!t) return;
+  bumpTally(taskId, job.id, 'runs');
   scheduledRuns.add(taskId);
   runJobs.set(taskId, job.id);
   // A Bot's wake-ups are always fresh (bots.ts): its memory is its folder, not the chat.
@@ -2755,7 +2787,8 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
     const connectors = jobConnectors(job.connectors);
     const input = [gateNote.trim(), t.bot ? budgetLine(t.bot) : ''].filter(Boolean).join('\n\n');
     updateTask(taskId, { freshRun: { jobId: job.id, sessionId: null, lastUuid: null, ...(model ? { model } : {}), startedAt: Date.now(), ...(input ? { input } : {}), ...(connectors ? { connectors } : {}) }, freshSince: t.freshSince ?? Date.now() });
-    prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors) : freshRunNote(t.title, statePath(taskId, job.id), ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t));
+    const kept = t.bot && fs.existsSync(stateFileOf(t, job.id)) ? `This routine also has its own state file from before it joined you: ${statePath(taskId, job.id)}. Read it first and keep it current.\n\n` : '';
+    prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t)) + kept : freshRunNote(t.title, statePath(taskId, job.id), ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t));
   } else if (runModelOf(job, !!t.route)) runModels.set(taskId, runModelOf(job, !!t.route)!);
   void send(taskId, prompt, 'continue', 'system');
 }
@@ -2777,6 +2810,30 @@ export const approvalDeps: ApprovalDeps = {
     void send(taskId, approvedNote(ask, ownerName(getTask(taskId))), 'continue', 'system', ask.id);
   },
 };
+
+const JOB_TITLE_SYSTEM = 'You name scheduled jobs. Answer with only a short name for the job: 2 to 5 words, title case not needed, no quotes, no emoji, no period. Say what the job does, e.g. "Slack watch", "Weekly outbound report", "Morning summary", "Travel watch". Leave out the bot or assistant name.';
+
+/** A short title for each scheduled job that has none (shown in the app instead of the prompt). One small-model
+ *  call per job; a job that fails keeps no title and the app shows the prompt's start. */
+/** The absolute path of a job's state file (statePath) in the task owner's home. */
+export function stateFileOf(t: Pick<Task, 'id' | 'owner'>, jobId: string): string {
+  const p = t.owner ? getPerson(t.owner) : null;
+  return statePath(t.id, jobId).replace(/^~/, p ? personHome(p) : os.homedir());
+}
+
+export async function nameJobs(taskId?: string): Promise<void> {
+  for (const t of taskId ? [getTask(taskId)].filter((x): x is Task => !!x) : listTasks()) {
+    for (const j of t.workflow?.jobs ?? []) {
+      if (j.title) continue;
+      const out = await askSmall(JOB_TITLE_SYSTEM, `The job runs on the cron "${j.cron}". Its instruction:\n${j.prompt.slice(0, 3000)}`, t).catch(() => '');
+      // No answer (no small model, a failure): the prompt's first words, so a restart does not ask again.
+      const title = out.replace(/["'`*.]/g, '').split('\n')[0].trim().slice(0, 48) || j.prompt.replace(/\s+/g, ' ').trim().split(/(?<=[.!?:])\s/)[0].slice(0, 48);
+      const now = getTask(t.id);
+      if (!now?.workflow) continue;
+      updateTask(t.id, { workflow: { jobs: now.workflow.jobs.map((x) => (x.id === j.id && !x.title ? { ...x, title } : x)) } });
+    }
+  }
+}
 
 /**
  * One short answer from a small Claude model (Taskdesk's own decisions). Single-user: on this machine with its login.

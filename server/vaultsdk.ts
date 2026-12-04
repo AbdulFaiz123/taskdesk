@@ -10,7 +10,7 @@ import type { ItemChange } from './itemlogins.ts';
 export type Overview = { id: string; title: string; kind: 'login' | 'card'; hosts: string[]; version: number };
 export type Read = { kind: 'login'; meta: ItemMeta; secrets: ItemSecrets } | { kind: 'card'; meta: CardMeta; secrets: CardSecrets };
 /** What a device keeps of an item between list syncs (no secrets): its version and what the list shows. */
-export type Known = { version: number; meta: ItemMeta | CardMeta; kind: 'login' | 'card' };
+export type Known = { version: number; meta: ItemMeta | CardMeta; kind: 'login' | 'card'; reader?: number };
 export type Listing = { index: ItemMeta[]; cards: CardMeta[]; known: Record<string, Known>; failed: string; changed: number };
 type Client = { vaults: { list(): Promise<{ id: string; title: string }[]> }; items: unknown };
 export type Ops = {

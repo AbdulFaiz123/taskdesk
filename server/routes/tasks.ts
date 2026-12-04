@@ -6,13 +6,14 @@ import type { Router } from './router.ts';
 import { expandHome, json, jsonGz, readBody, route } from './router.ts';
 import { modelFor } from './accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
-import { askSmall, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, send, stop, isRunning, summarize } from '../runner.ts';
+import { GATE_MIN_GAP, minGap } from '../schedgate.ts';
+import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, send, stop, isRunning, summarize } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { getProvider, runsElsewhere, inferProvider, listProviders, label as modelLabel } from '../providers.ts';
 import { defaultProvider } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
 import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify } from '../macchannel.ts';
-import { addEvent, copyEvents, createTask, getEvents, getTask, listTasks, shownTasks, patchEvent, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
+import { addEvent, copyEvents, createTask, getEvents, getTask, listTasks, tasksFor, patchEvent, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
 import { issueKeys, linearIssues } from '../linear.ts';
 import { openTerminal, plainTail } from '../terminal.ts';
 import { currentPerson, getSettings, userName } from '../settings.ts';
@@ -73,12 +74,45 @@ export function resolveRemind(task: Task, body: Record<string, unknown>, now = D
 /**
  * Hides the task until `until` (Reminders), then it comes back; `then`: the agent goes on with its reply. The title
  * becomes why the task waits (the reminder's `title`, else laterTitle writes one), so Later reads as a list of reasons.
+ * A workflow task stays clean: a reminder with follow-up work goes into a task of its own (splitReminder).
  */
-function remindTask(ctx: Ctx, task: Task, until: number, then: Task['remindThen'], title?: string) {
+async function remindTask(ctx: Ctx, task: Task, until: number, then: Task['remindThen'], title?: string): Promise<{ newTaskId?: string; error?: string }> {
+  if (task.workflow?.jobs?.length && then?.reply) return splitReminder(ctx, task, until, then, title);
   updateTask(task.id, { remindAt: until, remindThen: then ?? null, status: task.status === 'archived' ? 'input' : task.status });
   activity(task.id, 'remind', `Reminder set for ${remindLabel(until)}${then ? ', then the agent goes on' : ''}`, { by: byOf(ctx, task.id) });
   if (title) renameForLater(task.id, title);
   else void laterTitle(task.id, then?.reply);
+  return {};
+}
+
+/** The first message of a task split off for a reminder: the follow-up, where it comes from, and its due time. */
+export function reminderPrompt(from: Pick<Task, 'id' | 'title' | 'brief'>, reply: string, until: number): string {
+  return `${reply}
+
+(A reminder for ${remindLabel(until)}, split off from the Taskdesk workflow task “${from.title}” (${from.id}) so that the workflow keeps only its recurring runs.${from.brief ? ` That task's goal: ${from.brief}` : ''} Its chat has the background: read it with the Taskdesk API (api GET /api/tasks/${from.id}/events) when this message is not enough.)`;
+}
+
+/**
+ * A reminder with follow-up work on a workflow task: the work goes into a task of its own, in the same folder for the
+ * same person, that waits in Later until `until` and then starts with the follow-up as its first message. The
+ * workflow task goes on with its runs and is not hidden; a remind option of one of its cards counts as answered.
+ */
+async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNullable<Task['remindThen']>, title?: string): Promise<{ newTaskId?: string; error?: string }> {
+  if (!fs.existsSync(task.cwd)) return { error: 'The folder of this task does not exist any more.' };
+  const want = listProviders().some((x) => x.id === (task.provider ?? 'claude')) ? (task.provider ?? 'claude') : defaultProvider(task.owner ?? currentPerson()).provider;
+  const routed = !!task.route && want === 'claude';
+  const model = routed ? ROUTE_START : await modelFor(getProvider(want), want === (task.provider ?? 'claude') ? task.model : undefined);
+  if (model === null) return { error: `Pick a model for ${getProvider(want).name} first.` };
+  const prompt = reminderPrompt(task, then.reply, until);
+  const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: title || then.reply.split('\n')[0].slice(0, 80), place: task.place, parentTaskId: task.id, ...(routed ? { route: { pick: 'pending' } as const } : {}), ...origin(ctx, task.owner) });
+  // No turn now: it waits in Later, and when it is due its first message starts the session (fireReminders).
+  updateTask(next.id, { status: 'input', pending: null, remindAt: until, remindThen: { reply: prompt } });
+  if (then.askId) patchEvent(task.id, then.askId, { answered: true });
+  activity(next.id, 'remind', `Reminder set for ${remindLabel(until)}, then the agent starts`, { by: byOf(ctx, task.id) });
+  activity(task.id, 'split', `Reminder for ${remindLabel(until)} split off`, { ref: refOf(next.id) });
+  activity(next.id, 'split', 'Split off from', { ref: refOf(task.id) });
+  if (!title) void laterTitle(next.id, then.reply);
+  return { newTaskId: next.id };
 }
 
 function actionOf(method: string, action: string | undefined, body: Record<string, unknown>): Action | null {
@@ -123,6 +157,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'resume-job':
     case 'pause-job':
     case 'run-job':
+    case 'name-job':
+    case 'move-job':
     case 'bot': // a Bot's settings: like its schedule
       return 'schedule';
     default:
@@ -358,7 +394,7 @@ export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
     if (parts[1] === 'tasks' && parts.length === 2) {
-      if (method === 'GET') return json(res, 200, ctx.actor.kind === 'agent' ? listTasks() : shownTasks());
+      if (method === 'GET') return json(res, 200, ctx.actor.kind === 'agent' ? listTasks() : tasksFor(ctx.person));
       if (method === 'POST') {
         const body = await readBody(req);
         const prompt = String(body.prompt ?? '').trim();
@@ -571,8 +607,9 @@ export function register(router: Router) {
             if (!can(ctx, task, 'remind')) return json(res, 403, { error: deniedMessage(task, 'remind') });
             const r = resolveRemind(task, { step: index });
             if ('error' in r) return json(res, 400, { error: r.error });
-            remindTask(ctx, task, r.until, r.then, r.title);
-            return json(res, 200, { ok: true, until: r.until });
+            const done2 = await remindTask(ctx, task, r.until, r.then, r.title);
+            if (done2.error) return json(res, 400, { error: done2.error });
+            return json(res, 200, { ok: true, until: r.until, ...(done2.newTaskId ? { newTaskId: done2.newTaskId } : {}) });
           }
           if (step.kind === 'here') {
             patchEvent(task.id, done.id, { chosen: index });
@@ -706,8 +743,9 @@ export function register(router: Router) {
         if (action === 'remind') {
           const r = resolveRemind(task, body);
           if ('error' in r) return json(res, 400, { error: r.error });
-          remindTask(ctx, task, r.until, r.then, r.title);
-          return json(res, 200, { ok: true, until: r.until });
+          const done2 = await remindTask(ctx, task, r.until, r.then, r.title);
+          if (done2.error) return json(res, 400, { error: done2.error });
+          return json(res, 200, { ok: true, until: r.until, ...(done2.newTaskId ? { newTaskId: done2.newTaskId } : {}) });
         }
         if (action === 'restore') {
           // Undo (Z): put back the status, pending and reminder from before an action; a task that was stopped by it goes on.
@@ -741,6 +779,16 @@ export function register(router: Router) {
         }
         if (action === 'bot') {
           // Make the task a Bot, change it (only the fields given) or end it (`off: true`); docs/bots.md.
+          // An agent (also through the api tool) may only set its own Bot's status line and spend, and make a new Bot
+          // at level 0 or 1 with no budget and no team: a text it reads during a wake-up can never raise a Bot.
+          if (ctx.actor.kind === 'agent' || ctx.via) {
+            const self = ctx.via === task.id || (ctx.actor.kind === 'agent' && ctx.actor.taskId === task.id);
+            const keys = Object.keys(body);
+            const raise = body.off === true || keys.some((k) => !['metric', 'spend'].includes(k)) || !self;
+            const fresh = !task.bot && body.off !== true && Number(body.level ?? 1) <= 1 && !Number(body.budget ?? 0) && !body.team && !body.manager && !body.notify;
+            if (task.bot ? raise : !fresh)
+              return json(res, 403, { error: `Only a person changes a Bot's job, level, budget or team (Bot settings, ⇧G). Ask ${ownerName(task)} on a card with your recommendation.` });
+          }
           if (body.off === true) {
             if (task.bot) activity(task.id, 'schedule', `No longer a Bot (was ${task.bot.name})`, { by: byOf(ctx, task.id) });
             updateTask(task.id, { bot: null });
@@ -750,15 +798,25 @@ export function register(router: Router) {
           if (!task.bot && !botsOn(ctx.person)) return json(res, 403, { error: 'Bots are not turned on for you yet (TASKDESK_BOTS).' });
           const bot = botFrom(body, task.bot, task.id);
           if ('error' in bot) return json(res, 400, { error: bot.error });
+          // Team and manager: people of this Taskdesk; the manager is the owner or on the team.
+          const stranger = [...(bot.team ?? []), ...(bot.manager ? [bot.manager] : [])].find((p) => !getPerson(p));
+          if (stranger) return json(res, 400, { error: `No person "${stranger}" on this Taskdesk.` });
+          if (bot.team?.length) bot.team = bot.team.filter((p) => p !== task.owner);
+          if (bot.manager && bot.manager !== task.owner && !bot.team?.includes(bot.manager)) return json(res, 400, { error: 'The manager is the owner or someone on the team.' });
+          if (bot.manager === task.owner) delete bot.manager;
+          if (!bot.team?.length) {
+            delete bot.team;
+            delete bot.notify;
+          }
           const was = task.bot;
           // Its wake-ups are fresh runs: the jobs it has become fresh (bots.ts).
           const jobs = task.workflow?.jobs;
           updateTask(task.id, { bot, ...(jobs?.some((j) => !j.fresh) ? { workflow: { jobs: jobs.map((j) => ({ ...j, fresh: true })) } } : {}), ...(!was && task.status === 'archived' ? { status: 'input' as const, pending: 'reply' as const } : {}) });
           if (!was) {
             updateTask(task.id, { title: `${bot.face} ${bot.name}` });
-            activity(task.id, 'schedule', `Now the Bot ${bot.face} ${bot.name}: $${bot.budget}/week, level ${bot.level} (${LEVELS[bot.level]})`, { by: byOf(ctx, task.id) });
+            activity(task.id, 'schedule', `Now the Bot ${bot.face} ${bot.name}: $${bot.budget}/month, level ${bot.level} (${LEVELS[bot.level]})`, { by: byOf(ctx, task.id) });
           } else {
-            const changed = [was.name !== bot.name && `name ${bot.name}`, was.budget !== bot.budget && `budget $${bot.budget}/week`, was.level !== bot.level && `level ${bot.level} (${LEVELS[bot.level]})`, was.job !== bot.job && 'job'].filter(Boolean);
+            const changed = [was.name !== bot.name && `name ${bot.name}`, was.budget !== bot.budget && `budget $${bot.budget}/month`, was.level !== bot.level && `level ${bot.level} (${LEVELS[bot.level]})`, was.job !== bot.job && 'job', (was.team ?? []).join() !== (bot.team ?? []).join() && `team ${(bot.team ?? []).map((p) => getPerson(p)?.name ?? p).join(', ') || 'none'}`, (was.manager ?? null) !== (bot.manager ?? null) && `manager ${bot.manager ? (getPerson(bot.manager)?.name ?? bot.manager) : 'the owner'}`, (was.notify ?? 'manager') !== (bot.notify ?? 'manager') && (bot.notify === 'team' ? 'asks everyone on the team' : 'asks only the manager')].filter(Boolean);
             if (changed.length) activity(task.id, 'schedule', `Bot changed: ${changed.join(', ')}`, { by: byOf(ctx, task.id) });
           }
           return json(res, 200, { ok: true, bot });
@@ -772,6 +830,67 @@ export function register(router: Router) {
             updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, paused: Date.now() } : j)) } });
             activity(task.id, 'schedule', `Paused the job ${job.cron}`, { by: byOf(ctx, task.id) });
           }
+          return json(res, 200, { ok: true });
+        }
+        if (action === 'move-job') {
+          // One scheduled job moves to another task (a workflow merged into a Bot): it leaves this task, so it never
+          // runs twice. Same prompt, gate, model and state; its next run stays.
+          const jobs = task.workflow?.jobs ?? [];
+          const job = jobs.find((j) => j.id === body.jobId);
+          if (!job) return json(res, 404, { error: 'No such scheduled run.' });
+          const into = typeof body.to === 'string' ? getTask(body.to) : undefined;
+          if (!into || into.id === task.id) return json(res, 404, { error: 'No such task to move the job to.' });
+          if (!can(ctx, into, 'schedule')) return json(res, 403, { error: deniedMessage(into, 'schedule') });
+          const there = into.workflow?.jobs ?? [];
+          if (there.some((j) => j.cron === job.cron)) return json(res, 409, { error: `${into.bot?.name ?? into.title} already has a job at ${job.cron}. Change one of the times first.` });
+          // Its state file (statePath) moves with it, so the routine goes on where it was.
+          // Multiplayer: the file is in the owner's home, so the move runs as the owner (this service may not write there).
+          const from = stateFileOf(task, job.id);
+          const to = stateFileOf(into, job.id);
+          const owner = isMultiplayer() && task.owner ? getPerson(task.owner) : null;
+          try {
+            if (owner) {
+              const q = (x: string) => `'${x.replace(/'/g, `'\\''`)}'`;
+              runAs(owner, 'pty', ['-c', `test -f ${q(from)} && mv -n -- ${q(from)} ${q(to)}; true`], { cwd: personHome(owner) }).stdin?.end();
+            } else if (fs.existsSync(from)) fs.renameSync(from, to);
+          } catch (e) {
+            console.error(`[move-job] state file: ${(e as Error).message}`);
+          }
+          updateTask(into.id, { workflow: { jobs: [...there, { ...job, paused: null, failures: 0 }] } });
+          const left = jobs.filter((j) => j.id !== job.id);
+          updateTask(task.id, { workflow: left.length ? { jobs: left } : null });
+          const name = job.title || job.cron;
+          activity(task.id, 'unschedule', `Moved the job "${name}" to ${into.bot?.name ?? into.title}`, { by: byOf(ctx, task.id) });
+          activity(into.id, 'schedule', `Took over the job "${name}" from "${task.title}"`, { by: byOf(ctx, into.id) });
+          return json(res, 200, { ok: true });
+        }
+        if (action === 'name-job') {
+          // The person names a scheduled job (shown instead of its prompt). With `gate` (a shell command, or '' to remove
+          // it) the same call sets the job's gate, so an existing job gets cheap skips without a new schedule; with `cron` a new time.
+          const jobs = task.workflow?.jobs ?? [];
+          const job = jobs.find((j) => j.id === body.jobId);
+          if (!job) return json(res, 404, { error: 'No such scheduled run.' });
+          const patch: Partial<typeof job> = {};
+          if (body.title !== undefined) patch.title = typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 48) : undefined;
+          if (body.gate !== undefined) {
+            const gate = typeof body.gate === 'string' ? body.gate.trim() : '';
+            if (gate.length > 2000 || /[\0\n]/.test(gate)) return json(res, 400, { error: 'The gate is one shell command line.' });
+            patch.gate = gate || undefined;
+          }
+          if (body.cron !== undefined) {
+            // A new time for the job: the same checks as the schedule tool (valid, recurring, a gate when more than hourly).
+            const cron = typeof body.cron === 'string' ? body.cron.trim().replace(/\s+/g, ' ') : '';
+            const next = cron ? nextCron(cron, Date.now()) : null;
+            if (next === null) return json(res, 400, { error: 'Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.' });
+            if (jobs.some((j) => j.id !== job.id && j.cron === cron)) return json(res, 409, { error: `This task already has a job at ${cron}.` });
+            const gap = minGap(cron, nextCron);
+            if (!(patch.gate ?? job.gate) && gap !== null && gap < GATE_MIN_GAP) return json(res, 400, { error: 'This cron runs more than once an hour: give the job a gate first.' });
+            patch.cron = cron;
+            patch.nextRunAt = next;
+          }
+          updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, ...patch } : j)) } });
+          if (patch.cron) activity(task.id, 'schedule', `New time for ${job.title ?? job.cron}: ${patch.cron}`, { by: byOf(ctx, task.id) });
+          if (body.gate !== undefined) activity(task.id, 'schedule', patch.gate ? `Gate set for ${job.title ?? job.cron}` : `Gate removed for ${job.title ?? job.cron}`, { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }
         if (action === 'run-job') {

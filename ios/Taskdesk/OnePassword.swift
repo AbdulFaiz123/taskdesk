@@ -12,20 +12,30 @@ import WebKit
 ///   leaves this phone only to 1Password. The page keeps a signed-in client for a few minutes (a sign-in costs about
 ///   eight requests; family accounts allow 1,000 a day), then forgets it.
 @MainActor
-final class OnePassword: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply {
+final class OnePassword: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
     static let shared = OnePassword()
     private var web: WKWebView?
     private var loading: Task<Void, Error>?
     private let dir = Bundle.main.url(forResource: "OnePasswordSDK", withExtension: nil)
 
     enum Failure: LocalizedError {
-        case missing, js(String)
+        case missing, gone, js(String)
         var errorDescription: String? {
             switch self {
             case .missing: return "This build has no 1Password SDK. Update Taskdesk (TestFlight)."
+            case .gone: return "The 1Password reader's web view process was ended by iOS."
             case .js(let m): return m
             }
         }
+    }
+    private static let goneMark = "__taskdesk_page_gone__"
+
+    /// Forgets the page: the next call loads it again (also after iOS ended its process).
+    private func reset() {
+        loading?.cancel()
+        loading = nil
+        web?.navigationDelegate = nil
+        web = nil
     }
 
     /// One item with its secrets: ["kind": "login"|"card", "meta": [...], "secrets": [...]] (vaultops.cjs read).
@@ -56,11 +66,33 @@ final class OnePassword: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWit
     }
 
     private func call(_ fn: String, _ args: [String: Any]) async throws -> Any? {
+        do {
+            return try await callOnce(fn, args)
+        } catch Failure.gone {
+            // iOS ended the hidden page's process (it does that to a background app's web views): the page is empty
+            // now, so load it again once and repeat the call.
+            reset()
+            return try await callOnce(fn, args)
+        }
+    }
+
+    private func callOnce(_ fn: String, _ args: [String: Any]) async throws -> Any? {
         try await start()
         guard let web else { throw Failure.missing }
         // The result comes back as JSON text: WebKit refuses some values (an SDK Date, undefined in an object, a Map)
-        // with "JavaScript execution returned a result of an unsupported type".
-        let raw = try await web.callAsyncJavaScript("return JSON.stringify((await window.td.\(fn)(args)) ?? null)", arguments: ["args": args], contentWorld: .page)
+        // with "JavaScript execution returned a result of an unsupported type". No `window.td` means the page is not
+        // the one this app loaded any more (its process was ended and WebKit started an empty one).
+        let raw: Any?
+        do {
+            raw = try await web.callAsyncJavaScript("if (!window.td) return '\(Self.goneMark)'; return JSON.stringify((await window.td.\(fn)(args)) ?? null)", arguments: ["args": args], contentWorld: .page)
+        } catch {
+            let ns = error as NSError
+            if ns.domain == WKError.errorDomain, ns.code == WKError.webContentProcessTerminated.rawValue || ns.code == WKError.webViewInvalidated.rawValue { throw Failure.gone }
+            // WebKit's own text is only "A JavaScript exception occurred": add what the page said.
+            if let m = ns.userInfo["WKJavaScriptExceptionMessage"] as? String { throw Failure.js("A JavaScript exception occurred: \(m)") }
+            throw error
+        }
+        if raw as? String == Self.goneMark { throw Failure.gone }
         guard let text = raw as? String, let data = text.data(using: .utf8) else { return nil }
         let r = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
         if r is NSNull { return nil }
@@ -86,6 +118,7 @@ final class OnePassword: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWit
             cfg.setURLSchemeHandler(self, forURLScheme: "tdop")
             cfg.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "net")
             let w = WKWebView(frame: .zero, configuration: cfg)
+            w.navigationDelegate = self
             self.web = w
             w.loadHTMLString("<html><body></body></html>", baseURL: URL(string: "tdop://app/")!)
             // Wait for the empty page, then run the loader with the files.
@@ -108,6 +141,12 @@ final class OnePassword: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWit
         task.didFinish()
     }
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+
+    /// iOS ends a hidden web view's process when the app is in the background (memory): the page with the SDK is gone,
+    /// and every later call would fail with "A JavaScript exception occurred". Load it again on the next call.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if webView === web { reset() }
+    }
 
     /// The SDK's fetch: only https to 1Password's own hosts.
     static func allowed(_ url: URL) -> Bool {

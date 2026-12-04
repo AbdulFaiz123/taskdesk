@@ -20,9 +20,11 @@ export type Dock = {
 export const isOpenAsk = (e: ChatEvent): e is AskEv => e.kind === 'ask' && askIsOpen(e);
 export const askIsOpen = (e: AskEv): boolean => !e.answered && !e.closed && !e.hidden && !(e as { deciding?: boolean }).deciding;
 
-/** A person's message that moves the work on (the done card is then no longer open): not a question only (wait) and not an Explain. */
+/** A person's message that moves the work on (the done card is then no longer open): not a question only (wait), not
+ *  an Explain, and not a question the agent only answered (`asks`, stamped by the service when the turn ends: the task
+ *  went back to its done card, server runner.ts). */
 export const movesOn = (e: ChatEvent): boolean =>
-  e.kind === 'user' && !e.hidden && (e.by === 'person' || e.by === 'coordinator') && !e.explain && e.mode !== 'wait';
+  e.kind === 'user' && !e.hidden && (e.by === 'person' || e.by === 'coordinator') && !e.explain && !e.asks && e.mode !== 'wait';
 
 /** The newest done card when no person message moved on after it and none of its next steps was chosen. */
 export function openDoneOf(events: ChatEvent[]): DoneEv | null {
@@ -58,6 +60,17 @@ export function dockOf(events: ChatEvent[], live: boolean): Dock {
   const proposal = open.findLast((a) => !!a.proposal) ?? null;
   if (proposal) return { asks: [], proposal, done: null };
   return { asks: [], proposal: null, done: openDoneOf(events) };
+}
+
+/** Where the small Archive goes under the agent's last text, or null. It shows when the turn ended with plain text and
+ *  nothing waits (a reply), and also whenever the task waits for the person (a done card or a question) but no card is
+ *  on the screen: a task under Needs you must never be a dead end. `unanswered`: question cards not answered yet
+ *  (also ones still with the orchestrator, which come back as cards). Same rule on the iPhone (`replyArchive`). */
+export function replyArchiveOf(events: ChatEvent[], dock: Dock, task: { busy?: boolean; status: string; pending?: string | null }, unanswered: number): string | null {
+  if (task.busy || task.status !== 'input' || !['reply', 'done', 'ask'].includes(task.pending ?? '')) return null;
+  if (unanswered || openCardOf(dock)) return null;
+  const last = events.findLast((e) => !e.hidden && (e.kind === 'user' || e.kind === 'ask' || e.kind === 'done' || e.kind === 'assistant'));
+  return last?.kind === 'assistant' ? last.id : null;
 }
 
 /** The open card of a dock (the one `OpenCards` draws), or null. */

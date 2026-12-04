@@ -1,6 +1,6 @@
-# Bots: tasks that never end (concept)
+# Bots: tasks that never end
 
-Status: concept, nothing built. The picture version is [bots.html](bots.html) (open it in a browser).
+Status: built behind `TASKDESK_BOTS` (step 1 of the rollout below, plus teams, the Personal Assistant and moving workflows in). The first picture is [bots.html](bots.html) (open it in a browser).
 
 ## The idea in one paragraph
 
@@ -52,7 +52,7 @@ So a Bot is mostly **a workflow task with a face, a folder, a budget and the rig
 - **Folder:** `<data>/bots/<id>/` with `bot.md`, `memory/`, `journal.md` (one line per wake-up), `threads.md` (open work), `metric.jsonl`.
 - **Workers:** normal tasks that the Bot starts, with `parent: <bot>`. They run in their own worktree, report back to the Bot (not to you), and their cost counts to the Bot. You can open any of them.
 - **Budget:** $ per month of real company spend (domains, mailboxes, tools), not Claude use. The Bot records each payment (`{"spend": {usd, what}}`); within what is left it may start a payment (card_fill still asks the person), above it a card first. Claude use shows on the Bot page as information and is never capped.
-- **Autonomy level:** 0 watch and tell, 1 propose (PR, draft), 2 merge on green, 3 deploy. Everything above the level becomes a card. You raise it when the Bot has earned it.
+- **Autonomy level:** 0 watch and tell, 1 propose (PR, draft), 2 merge on green, 3 deploy. Everything above the level becomes a card. You raise it when the Bot has earned it. The level is enforced too: a Bot's session gets `TASKDESK_BOT_LEVEL`, and the kit's merge-needs-green hook refuses a PR merge below level 2 and a deploy or publish command (update-server.sh, public-publish.sh, wrangler/fly/kamal deploy, vercel --prod, a deploy script or workflow) below level 3. A level change applies from the Bot's next session.
 - **Stats line:** metric · shipped (PRs, fixes) · spent/budget · stuck since · next wake-up.
 
 ## The loop
@@ -63,24 +63,26 @@ So a Bot is mostly **a workflow task with a face, a folder, a budget and the rig
 4. **Report:** nothing new: no message at all (the `Quiet:` end of today's workflows). News: one line in the Bot's feed. Needs you: one card. A daily digest only when something happened.
 5. **Remember:** one journal line per wake-up; at night the Bot reads its runs and your corrections and makes its memory better.
 
-## Design decisions (proposed)
+## Design decisions
 
 - **Fresh session per wake-up, not one endless session.** Same as Devin's Recycle and our cheap workflow runs: a long session costs the whole context at every turn (see `kit/docs/token-budget.md`). The continuity lives in files (journal, threads, memory), not in the context.
 - **Workers are tasks, not subagents.** They survive restarts, have their own worktree, can run on another place, and you can open them. The Bot judges their result like the orchestrator judges a turn.
 - **Fresh wake-ups keep Claude use low.** Claude use is shown per Bot, not capped; the budget is for money the Bot spends.
 - **Quiet by default.** The Taskdesk promise is "you hear only when it matters". A Bot that reports every wake-up fails it.
-- **Owner = the person who made it.** Team-owned Bots only later, on a shared server.
+- **Owner = the person who made it**, plus a team (below): the owner or the manager answers its cards.
+- **Only a person raises a Bot.** Its own agent (also through the `api` tool) may set only its status line (`metric`) and record spend (`spend`); job, level, budget and team change in Bot settings (⇧G). An agent may make a new Bot at level 0 or 1, with no budget and no team. So a text the Bot reads during a wake-up (a mail, an issue) can never raise its rights.
+- **One run at a time.** Two routines due at the same time run one after the other (the second within 2 h), never side by side and never skipped silently.
 
 ## UI
 
-- A **Bots** section at the top of the sidebar: one row per Bot with its face, name and stats line; a dot when it needs you.
+- A **Bots** section at the top of the sidebar, folded by default: one short row per Bot (face and name) to open it. An archived Bot whose wake-ups go on stays there (Archive only clears it from Needs you); End workflow fires it. What a Bot needs from you is in Needs you; its stats are on All Bots.
 - The Bot page: job, level, stats tiles (metric, shipped, budget, stuck), the feed (wake-ups that did something), open threads, workers, and the open card. "Talk" opens its desk chat.
 - "Hire a Bot": templates (CI Keeper, Sentry Medic, Deps Gardener, Docs Writer, QA Tester) or "Turn this workflow into a Bot" in a workflow task's panel.
 - iPhone: the same list as a segment next to Active · Later · Archive · Flows (Bots replaces Flows in the end).
 
 ## Rollout
 
-1. **Bot = upgraded workflow.** Bot flag on a task (name, face, folder, `bot.md`); fresh wake-ups read the folder instead of the 2 KB state file; a monthly budget for company spend; stats line and the Bots section; "Turn into Bot" for the existing workflows.
+1. **Bot = upgraded workflow (built).** Bot flag on a task (name, face, folder, `bot.md`); fresh wake-ups read the folder instead of the 2 KB state file; a monthly budget for company spend; stats line and the Bots section; "Turn into Bot" for the existing workflows.
 2. **Bots that delegate.** Worker tasks with `parent`; autonomy levels; metric history; nightly memory refinement; templates.
 3. **Bots in your channels.** Webhook triggers (GitHub, Linear, Sentry, Slack); talk to a Bot by name on WhatsApp and the iPhone; Bot-to-Bot messages; shared Bots on a team server.
 
@@ -91,6 +93,16 @@ So a Bot is mostly **a workflow task with a face, a folder, a budget and the rig
 - Where may workers run: always on this server, or Auto places? Proposal: same rules as tasks.
 - Do Bots replace workflows fully? Proposal: yes in the end; a workflow is a Bot without workers at level 0.
 
+## Moving a workflow into a Bot
+
+A workflow that a Bot takes over moves with its job, so it never runs twice: `POST /api/tasks/<old task>/move-job {"jobId": "...", "to": "<bot task>"}`. The job (prompt, gate, model, connectors, title, next run) leaves the old task (its workflow ends when it was the last job) and joins the Bot's routines; both tasks get an activity line. A job at a cron the Bot already uses is refused: change one time first. Its state file moves too (as the owner). A gate gets `TASKDESK_JOB` (the job id, the same after a move) next to `TASKDESK_TASK`, for its own cursor file. Each job counts its checks, runs and quiet runs (`tally`), shown on the Bot's wake-ups tile and in the panel's tooltip: a high share of quiet runs means its gate should be stricter. To give an existing job a gate (or change or remove it), `POST /api/tasks/<task>/name-job {"jobId": "...", "gate": "<command>"}` (`""` removes it); the task gets an activity line. `"cron": "<5 fields>"` in the same call gives the job a new time (same checks as the schedule tool).
+
+Each scheduled job has a short `title` (2-5 words) that the panel, the Bot's routines and the iPhone show instead of the prompt. The schedule tool takes one; jobs without one get a name from the small model once. Double-click a job in the panel to rename it (`name-job`).
+
 ## The Personal Assistant (WhatsApp)
 
-The WhatsApp chat (docs/whatsapp.md) is a Bot too: one that lives in WhatsApp. `GET /api/bots` lists it last with `channel: "whatsapp"` (`assistantStats` in `server/bots.ts`): messages this week, the last message, who can write, its routines and its Claude use. The Bots views show it read only, with its own row and card; a click opens WhatsApp's settings (⇧H). Its chat stays hidden in the task lists, and its cards are answered in WhatsApp, so it never counts as Needs you here.
+The WhatsApp chat (docs/whatsapp.md) is a Bot too: one that lives in WhatsApp. `GET /api/bots` lists it last with `channel: "whatsapp"` (`assistantStats` in `server/bots.ts`): messages this week, the last message, who can write, its routines and its Claude use. It has a row in the sidebar's Bots list and a card on All Bots; a click opens its chat like any Bot's, with WhatsApp tiles on top (the gear opens WhatsApp's settings, ⇧H). You can read and write there: a message typed in Taskdesk goes into the chat log and to WhatsApp too. The chat never shows in the task lists or Needs you (its cards are answered in WhatsApp), and only its owner sees it.
+
+## Teams (multiplayer)
+
+A Bot can work for several people. Bot settings (⇧G) has its **team** (the owner plus the people picked), its **manager** (default: the owner) and who it asks when it needs someone: **the manager** (default) or **everyone on the team**. Everyone on the team sees the Bot in Bots and writes in its thread like in a WhatsApp group; each message shows who wrote it, and the agent is told so too (`[Janik wrote this, not Tim: …]`). Its cards land in the Needs you (and push) of the manager only, or of everyone on the team (`needsPerson` in `web/view.ts`; the first answer counts). API: `POST /api/tasks/:id/bot {"team": ["janik"], "manager": "janik", "notify": "manager" | "team"}`.

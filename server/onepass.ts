@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHmac } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 
 /** One login item, no secrets: what the agent and the approval card see. */
 export type ItemMeta = { id: string; title: string; hosts: string[]; user?: string };
@@ -190,9 +191,9 @@ export async function getItem(run: OpRunner, token: string, vault: string, id: s
 // ---------- credit cards (cardfill.ts) ----------
 
 /** A card item without its secrets: what the agent, the index and the approval card see. */
-export type CardMeta = { id: string; title: string; last4: string; exp?: string };
+export type CardMeta = { id: string; title: string; last4: string; exp?: string; /** no expiry found: the candidate fields' labels, types and value shapes (no secrets) */ expHint?: string };
 /** A card's secrets: memory only, for one fill. */
-export type CardSecrets = { name?: string; number: string; expMonth?: string; expYear?: string; cvc?: string; zip?: string; address?: string; city?: string; country?: string };
+export type CardSecrets = { name?: string; number: string; expMonth?: string; expYear?: string; cvc?: string; zip?: string; address?: string; city?: string; country?: string; changedAt?: string };
 
 const last4Of = (s: unknown) => (typeof s === 'string' ? (/(\d{4})\D*$/.exec(s)?.[1] ?? '') : '');
 
@@ -213,14 +214,14 @@ export function parseCardList(json: string): CardMeta[] {
   return out;
 }
 
-/** An expiry as 1Password gives it ("202712", "12/2027", "12/27") → month "12", year "2027". */
+// The card readers of the SDK path (server/vaultops.cjs, also on the iPhone): one way to find a card's expiry.
+const vaultops = createRequire(import.meta.url)('./vaultops.cjs') as {
+  expiryOfFields(fields: { id: string; title: string; fieldType: string; value: string }[]): { month: string; year: string } | null;
+};
+
+/** An expiry as 1Password gives it ("202712", "12/2027", "12/27", "2027/12") → month "12", year "2027". */
 export function parseExpiry(v: unknown): { month: string; year: string } | null {
-  const s = String(v ?? '').trim();
-  let m = /^(\d{4})(\d{2})$/.exec(s);
-  if (m) return Number(m[2]) >= 1 && Number(m[2]) <= 12 ? { month: m[2], year: m[1] } : null;
-  m = /^(\d{1,2})\s*[/-]\s*(\d{2}|\d{4})$/.exec(s);
-  if (!m || Number(m[1]) < 1 || Number(m[1]) > 12) return null;
-  return { month: m[1].padStart(2, '0'), year: m[2].length === 2 ? `20${m[2]}` : m[2] };
+  return vaultops.expiryOfFields([{ id: 'expiry', title: '', fieldType: 'MonthYear', value: String(v ?? '') }]);
 }
 
 /** `op item get --format json --reveal` of a credit card → its meta (no secrets) and its secrets. */
@@ -237,7 +238,9 @@ export function parseCard(json: string): { meta: CardMeta | null; secrets: CardS
   const by = (type: string, label: RegExp) => fields.find((f) => f.type === type) ?? fields.find((f) => label.test(`${f.id ?? ''} ${f.label ?? ''}`));
   const number = str(by('CREDIT_CARD_NUMBER', /\b(ccnum|card ?number|number)\b/i))?.replace(/[\s-]/g, '');
   if (!number || !/^\d{12,19}$/.test(number)) return { meta: null, secrets: null };
-  const exp = parseExpiry(str(by('MONTH_YEAR', /\b(expiry|expiration|exp)\b/i)));
+  // The op CLI's field shape in the SDK's, for the one expiry reader (vaultops.cjs expiryOfFields).
+  const kind: Record<string, string> = { MONTH_YEAR: 'MonthYear', DATE: 'Date', STRING: 'Text', CONCEALED: 'Concealed' };
+  const exp = vaultops.expiryOfFields(fields.map((f) => ({ id: String(f.id ?? ''), title: String(f.label ?? ''), fieldType: kind[String(f.type)] ?? String(f.type ?? ''), value: typeof f.value === 'string' ? f.value : '' })));
   const cvc = str(fields.find((f) => /\b(cvv|cvc|ccv|csc|verification|security code)\b/i.test(`${f.id ?? ''} ${f.label ?? ''}`)))?.replace(/\s/g, '');
   const name = str(fields.find((f) => /\b(cardholder|name on card|holder)\b/i.test(`${f.id ?? ''} ${f.label ?? ''}`)));
   // A billing address: an ADDRESS field (an object), or plain fields named like one.
@@ -258,6 +261,7 @@ export function parseCard(json: string): { meta: CardMeta | null; secrets: CardS
     ...(address ? { address } : {}),
     ...(city ? { city } : {}),
     ...(country ? { country } : {}),
+    ...(typeof it.updated_at === 'string' && !isNaN(Date.parse(it.updated_at)) ? { changedAt: new Date(it.updated_at).toISOString() } : {}),
   };
   return { meta, secrets };
 }

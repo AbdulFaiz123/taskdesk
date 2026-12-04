@@ -168,9 +168,11 @@ Answer cards are gone):
   own: the text waits as a reply;
 - Q on the web opens the reply box as a question field that sends `wait` (the agent only answers, the task stays where
   it was); the reply box sends `continue`;
-- a turn that ends with plain text and leaves nothing open (no question, done card or proposal; the task waits as
-  a reply) shows a small Archive under that text (web `replyArchiveId` in `Chat.tsx`, iPhone `replyArchive`): such
-  chats often just end there. E archives too.
+- a turn that ends with plain text and shows no card (no question, done card or proposal on the screen; the task waits
+  as a reply, or for a card that is not shown) gets a small Archive under that text (web `replyArchiveOf` in `dock.ts`,
+  iPhone `replyArchive`): such chats often just end there, and a task under Needs you is never a dead end. E archives too.
+- a question in the reply box (`continue`, with a "?") that the agent only answers: the task goes back to its done card
+  and the service stamps the message `asks`, so every client keeps the done card open under the answer (like Explain).
 
 ## 3. Inbox flow
 
@@ -214,8 +216,10 @@ alert (iPhone) or a toast (web).
 - Two columns (regular width: the open iPhone Duo, an iPad): a standard `NavigationSplitView`, the list in the first
   column, the open task's chat in the second; while the Duo is partly folded the system keeps the columns clear of the
   fold. The server browser opens in the second column and the chat moves to the first; Done brings the list and the
-  chat back. The closed Duo and an iPhone are one page: the chat is pushed over the list, the tab bar stays (on iOS 26
-  it shrinks while the chat scrolls).
+  chat back. The closed Duo and an iPhone are one page: the chat is pushed over the list, the tab bar stays (it does
+  not shrink on scroll: on the closed Duo that left empty glass capsules under the reply box). Folding or unfolding
+  the Duo builds the task pages again shortly after the pose change (`poseGen`): otherwise the chat's bar buttons
+  (back, menu) stayed as empty glass circles under the reply box instead of moving to the side strip.
 - A row in Needs you: title; one preview line (the open question, "Recommended: …", or the done summary); kind and age.
 
 ## 7. Limit row

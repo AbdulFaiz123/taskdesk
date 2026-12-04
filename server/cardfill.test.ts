@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createECDH } from 'node:crypto';
 
 process.env.TASKDESK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'td-cards-'));
@@ -20,7 +20,7 @@ const op = await import('./onepass.ts');
 const flow = await import('./loginflow.ts');
 const cf = await import('./cardfill.ts');
 const macEnd = await import('./loginsmac.ts');
-const { CdpMux, PipeTransport } = await import('./cdpmux.ts');
+const { chromeBin, withChrome } = await import('./testchrome.ts');
 
 const keep = setInterval(() => {}, 1000);
 after(() => clearInterval(keep));
@@ -69,11 +69,30 @@ function setup() {
 const phoneApprove = (id: string) => sl.approveLogin('alice', id, { [SLUG]: sealed.open(phone.priv, phone.pub, sl.vaultsOf('alice')[0].sealed!, aad) }, 1, fakeOp);
 const ctx = { person: 'alice', taskId: 't1', taskTitle: 'Upgrade', name: 'Ann' };
 
+test('payment processor hosts: exact hosts only (Zuora too), never a whole parent domain', () => {
+  assert.ok(cf.isProcessor('www.zuora.com'));
+  assert.ok(cf.frameAllowed('https://www.zuora.com/apps/PublicHostedPageLite.do?method=requestPage', 'github.com'));
+  assert.ok(!cf.isProcessor('evil.zuora.com'));
+  assert.ok(!cf.frameAllowed('http://www.zuora.com/apps/PublicHostedPageLite.do', 'github.com'));
+  assert.ok(cf.isProcessor('js.stripe.com'));
+});
+
 test('1Password card items: the meta has only title, last 4 and expiry; the secrets parse (MM/YY, spaces)', () => {
   const { meta, secrets } = op.parseCard(cardJson());
   assert.deepEqual(meta, { id: CARD, title: 'Company card', last4: '4242', exp: '12/2027' });
   assert.deepEqual(secrets, { number: NUMBER, name: 'Ann Example', expMonth: '12', expYear: '2027', cvc: CVC, zip: '10115' });
   assert.deepEqual(op.parseExpiry('3/28'), { month: '03', year: '2028' });
+  assert.deepEqual(op.parseExpiry('2031/10'), { month: '10', year: '2031' });
+  // The op CLI path finds the expiry like the SDK path: an empty or filled "valid from" first is not the expiry, a
+  // field a person added ("Gültig bis", text) is; the item's change time comes along (not secret).
+  const de = op.parseCard(JSON.stringify({ id: CARD, title: 'Company card', category: 'CREDIT_CARD', updated_at: '2026-11-28T20:22:22Z', fields: [
+    { id: 'ccnum', type: 'CREDIT_CARD_NUMBER', label: 'Nummer', value: NUMBER },
+    { id: 'validFrom', type: 'MONTH_YEAR', label: 'Gültig ab', value: '202110' },
+    { id: 'expiry', type: 'MONTH_YEAR', label: 'Ablaufdatum', value: '' },
+    { id: 'x1', type: 'STRING', label: 'Gültig bis', value: '10/31' },
+  ] }));
+  assert.equal(de.meta?.exp, '10/2031');
+  assert.equal(de.secrets?.changedAt, '2026-11-28T20:22:22.000Z');
   assert.equal(op.parseExpiry('13/28'), null);
   assert.equal(op.parseCard(JSON.stringify({ id: CARD, category: 'LOGIN' })).meta, null);
   const list = op.parseCardList(JSON.stringify([{ id: CARD, title: 'Company card', category: 'CREDIT_CARD', additional_information: '•••• 4242' }, { id: 'x', category: 'LOGIN' }]));
@@ -169,6 +188,14 @@ test('card_fill says plainly what the item lacks (no expiry date) and never pres
   setup();
   sl.putVault('alice', { ...sl.vaultsOf('alice')[0], cards: [{ id: CARD, title: 'Company card', last4: '4242' }] });
   assert.match(flow.cardList(ctx).text, /Company card •••• 4242, no expiry date in 1Password/);
+  // A hint about the fields (shapes only) shows; one with a real digit is dropped by the server.
+  sl.setIndex('alice', { name: VAULT, cards: [{ id: CARD, title: 'Company card', last4: '4242', expHint: 'Ablaufdatum (MonthYear): 999999' }] });
+  assert.match(flow.cardList(ctx).text, /no expiry date in 1Password \(fields that could hold it: Ablaufdatum \(MonthYear\): 999999\)/);
+  sl.setIndex('alice', { name: VAULT, cards: [{ id: CARD, title: 'Company card', last4: '4242', expHint: 'Gültigkeitsdatum (Unsupported): empty' }] });
+  assert.match(flow.cardList(ctx).text, /1Password's SDK cannot read that field of this item, so Ann types the expiry into it again/);
+  sl.setIndex('alice', { name: VAULT, cards: [{ id: CARD, title: 'Company card', last4: '4242', expHint: 'Notes (Text): 4242' }] });
+  assert.equal(sl.vaultsOf('alice')[0].cards?.[0].expHint, undefined);
+  sl.putVault('alice', { ...sl.vaultsOf('alice')[0], cards: [{ id: CARD, title: 'Company card', last4: '4242' }] });
   const deps: import('./loginflow.ts').FlowDeps = {
     tab: async () => ({ profile: 'alice', targetId: 'T1', url: 'https://checkout.example.com/pay', title: '' }),
     fill: async () => ({}) as never,
@@ -185,15 +212,42 @@ test('card_fill says plainly what the item lacks (no expiry date) and never pres
   assert.match(r.text, /type it yourself if Ann gave it to you/);
   assert.match(r.text, /pay button was not pressed because the form is not complete/);
   assert.doesNotMatch(r.text, /Not filled: expiry/, 'said once, not twice');
+  // Which device read the card and when: a stale read or an edit of another copy of the card shows.
+  assert.match(r.text, /Ann's iPhone read the card live from 1Password at \d{4}-\d\d-\d\d \d\d:\d\d UTC \(vault [^,]+, item_id /);
+  const g = { by: 'mac' as const, decidedAt: Date.parse('2026-12-04T12:52:45Z'), cardChangedAt: '2026-11-28T20:22:22.000Z', card: { vault: SLUG, id: CARD, title: 'Company card', last4: '4242' }, vaults: [SLUG] };
+  const note = flow.readNote(g, ctx);
+  assert.match(note, /^Ann's Mac read the card live from 1Password at 2026-12-04 12:52 UTC \(vault .+, item_id .+, item last changed in 1Password 2026-11-28 20:22 UTC\)\./);
+  assert.match(note, /An edit made after 2026-11-28 20:22 UTC is not in this item/);
+  assert.match(flow.cardLackingText(['exp'], 'Ann', note), /has no expiry date: .* Ann's Mac read the card/);
   assert.equal(flow.cardLackingText([], 'Ann'), '');
   assert.match(flow.cardLackingText(['zip', 'country', 'exp'], 'Ann'), /billing ZIP \/ postal code, billing country and expiry date/);
 });
 
 // ---------- the fill in a real Chrome ----------
 
-const chrome = ['/usr/bin/google-chrome-stable', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((b) => fs.existsSync(b));
+/** Waits until this tab's page and its own card iframe have loaded (on a busy machine that takes seconds; another
+ * tab's iframe never counts). */
+async function formReady(cdp: import('./cdpmux.ts').CdpCaller, tab: string) {
+  const loaded = async (targetId: string) => {
+    const { sessionId } = await cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
+    try {
+      const v = await cdp.call<{ result: { value: boolean } }>('Runtime.evaluate', { expression: `document.readyState === 'complete' && document.querySelectorAll('input').length > 0`, returnByValue: true }, sessionId);
+      return v.result.value === true;
+    } finally {
+      await cdp.call('Target.detachFromTarget', { sessionId }).catch(() => {});
+    }
+  };
+  for (let i = 0; i < 150; i++) {
+    const { targetInfos } = await cdp.call<{ targetInfos: { targetId: string; type: string; url: string; parentId?: string }[] }>('Target.getTargets');
+    const frame = targetInfos.find((t) => t.type === 'iframe' && t.parentId === tab && t.url.includes('/elements'));
+    if (frame && (await loaded(tab).catch(() => false)) && (await loaded(frame.targetId).catch(() => false))) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error('the payment form did not load in 15 s');
+}
 
-test('a payment form with its fields in a cross-origin iframe: filled, masked, scrubbed; a lookalike page gets nothing', { skip: !chrome && 'needs Chrome' }, async () => {
+
+test('a payment form with its fields in a cross-origin iframe: filled, masked, scrubbed; a lookalike page gets nothing', { skip: !chromeBin && 'needs Chrome' }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-cardchrome-'));
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', path.join(dir, 'k.pem'), '-out', path.join(dir, 'c.pem'), '-days', '1', '-subj', '/CN=test'], { stdio: 'ignore' });
   let paid = 0;
@@ -226,74 +280,66 @@ test('a payment form with its fields in a cross-origin iframe: filled, masked, s
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
   const port = (srv.address() as { port: number }).port;
-  const proc = spawn(chrome!, ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${path.join(dir, 'p')}`, '--no-first-run', '--no-sandbox', '--ignore-certificate-errors', '--site-per-process', '--host-resolver-rules=MAP portal.example.com 127.0.0.1, MAP js.stripe.com 127.0.0.1, MAP portal.example.org 127.0.0.1', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
-  const mux = new CdpMux(new PipeTransport(proc.stdio[3] as NodeJS.WritableStream, proc.stdio[4] as NodeJS.ReadableStream));
   try {
-    const { cdp } = await mux.caller('internal');
-    const open = async (url: string) => {
-      const { targetId } = await cdp.call<{ targetId: string }>('Target.createTarget', { url });
-      for (let i = 0; i < 50; i++) {
-        const { targetInfos } = await cdp.call<{ targetInfos: { targetId: string; type: string; url: string }[] }>('Target.getTargets');
-        if (targetInfos.some((t) => t.type === 'iframe' && t.url.includes('/elements'))) break;
-        await new Promise((r) => setTimeout(r, 100));
-      }
-      await new Promise((r) => setTimeout(r, 300));
-      return targetId;
-    };
-    const values = { number: NUMBER, name: 'Ann Example', expMonth: '12', expYear: '2027', cvc: CVC, zip: '10115' };
-    // A lookalike top page (portal.example.org) for the site example.com: nothing.
-    const evil = await open(`https://portal.example.org:${port}/`);
-    const bad = await cf.fillCardTab(cdp, evil, { values, site: 'example.com', submit: true });
-    assert.equal(bad.error, 'host');
-    assert.equal(paid, 0);
+    await withChrome(['--ignore-certificate-errors', '--site-per-process', '--host-resolver-rules=MAP portal.example.com 127.0.0.1, MAP js.stripe.com 127.0.0.1, MAP portal.example.org 127.0.0.1'], async ({ cdp, mux }) => {
+      paid = 0;
+      const open = async (url: string) => {
+        const { targetId } = await cdp.call<{ targetId: string }>('Target.createTarget', { url });
+        await formReady(cdp, targetId);
+        return targetId;
+      };
+      const values = { number: NUMBER, name: 'Ann Example', expMonth: '12', expYear: '2027', cvc: CVC, zip: '10115' };
+      // A lookalike top page (portal.example.org) for the site example.com: nothing.
+      const evil = await open(`https://portal.example.org:${port}/`);
+      const bad = await cf.fillCardTab(cdp, evil, { values, site: 'example.com', submit: true });
+      assert.equal(bad.error, 'host');
+      assert.equal(paid, 0);
 
-    const tab = await open(`https://portal.example.com:${port}/`);
-    mux.redact([NUMBER, NUMBER.replace(/(\d{4})(?=\d)/g, '$1 ')], 60_000);
-    mux.redactShort([CVC], 60_000);
-    const r = await cf.fillCardTab(cdp, tab, { values, site: 'example.com', submit: false });
-    assert.equal(r.ok, true, JSON.stringify(r));
-    assert.deepEqual(new Set(r.filled), new Set(['name', 'number', 'exp', 'cvc', 'zip']));
-    assert.deepEqual(r.frames.sort(), ['js.stripe.com', 'portal.example.com'].sort());
-    assert.equal(r.submitted, false);
-    assert.equal(r.error, undefined, JSON.stringify(r.missing));
-    assert.ok(!JSON.stringify(r).includes(NUMBER) && !JSON.stringify(r).includes(`"${CVC}"`));
-    // What the page has now (read by Taskdesk itself, inside the iframe's own target).
-    const { targetInfos } = await cdp.call<{ targetInfos: { targetId: string; type: string; url: string }[] }>('Target.getTargets');
-    const iframe = (targetInfos as { targetId: string; type: string; url: string; parentId?: string }[]).find((t) => t.type === 'iframe' && t.parentId === tab)!;
-    assert.ok(iframe, 'the card fields are in an out-of-process iframe');
-    const read = async (c: typeof cdp, expr: string) => {
-      const { sessionId } = await c.call<{ sessionId: string }>('Target.attachToTarget', { targetId: iframe.targetId, flatten: true });
-      const v = await c.call<{ result: { value: string } }>('Runtime.evaluate', { expression: expr, returnByValue: true }, sessionId);
-      await c.call('Target.detachFromTarget', { sessionId }).catch(() => {});
-      return v.result.value;
-    };
-    assert.equal(await read(cdp, `JSON.stringify([...document.querySelectorAll('input')].map((e) => e.value))`), JSON.stringify(['4242 4242 4242 4242', '12 / 27', CVC, '10115']));
-    assert.equal(await read(cdp, `getComputedStyle(document.querySelector('[name=cardnumber]')).webkitTextSecurity`), 'disc', 'shown as dots');
-    // An agent reading the same fields gets the number and the code scrubbed.
-    const { cdp: agent } = await mux.caller('agent');
-    const seen = await read(agent, `JSON.stringify({ n: document.querySelector('[name=cardnumber]').value, c: document.getElementById('cvc').value })`);
-    assert.ok(!seen.includes('4242 4242') && !seen.includes(`"${CVC}"`) && !seen.includes(`\\"${CVC}\\"`), seen);
-    // Other number fields of the merchant's page get nothing.
-    const { sessionId: ts } = await cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: tab, flatten: true });
-    const others = await cdp.call<{ result: { value: string } }>('Runtime.evaluate', { expression: `document.getElementById('phone').value + '|' + document.getElementById('vat').value`, returnByValue: true }, ts);
-    assert.equal(others.result.value, '|');
-    // The scrub itself: any separators (Amex 4-6-5 too), and request bodies while a card was filled.
-    const scrub = (t: string) => (mux as unknown as { scrub: (x: string) => string }).scrub(t);
-    mux.redactDigits('378282246310005', 60_000);
-    assert.ok(!scrub('{"v":"3782 822463 10005"}').includes('822463'));
-    assert.ok(!scrub('{"v":"3782-8224-6310-005"}').includes('8224'));
-    assert.ok(!scrub(JSON.stringify({ params: { request: { postData: `card[number]=x&card[cvc]=${CVC}` } } })).includes(`cvc]=${CVC}`));
-    assert.equal(JSON.parse(scrub('{"a":"order 123456"}')).a, 'order 123456', 'other text stays');
-    // With submit: the pay button.
-    const tab2 = await open(`https://portal.example.com:${port}/`);
-    const r2 = await cf.fillCardTab(cdp, tab2, { values, site: 'example.com', submit: true });
-    assert.equal(r2.submitted, true);
-    await new Promise((res) => setTimeout(res, 300));
-    assert.equal(paid, 1);
+      const tab = await open(`https://portal.example.com:${port}/`);
+      mux.redact([NUMBER, NUMBER.replace(/(\d{4})(?=\d)/g, '$1 ')], 60_000);
+      mux.redactShort([CVC], 60_000);
+      const r = await cf.fillCardTab(cdp, tab, { values, site: 'example.com', submit: false });
+      assert.equal(r.ok, true, JSON.stringify(r));
+      assert.deepEqual(new Set(r.filled), new Set(['name', 'number', 'exp', 'cvc', 'zip']));
+      assert.deepEqual(r.frames.sort(), ['js.stripe.com', 'portal.example.com'].sort());
+      assert.equal(r.submitted, false);
+      assert.equal(r.error, undefined, JSON.stringify(r.missing));
+      assert.ok(!JSON.stringify(r).includes(NUMBER) && !JSON.stringify(r).includes(`"${CVC}"`));
+      // What the page has now (read by Taskdesk itself, inside the iframe's own target).
+      const { targetInfos } = await cdp.call<{ targetInfos: { targetId: string; type: string; url: string }[] }>('Target.getTargets');
+      const iframe = (targetInfos as { targetId: string; type: string; url: string; parentId?: string }[]).find((t) => t.type === 'iframe' && t.parentId === tab)!;
+      assert.ok(iframe, 'the card fields are in an out-of-process iframe');
+      const read = async (c: typeof cdp, expr: string) => {
+        const { sessionId } = await c.call<{ sessionId: string }>('Target.attachToTarget', { targetId: iframe.targetId, flatten: true });
+        const v = await c.call<{ result: { value: string } }>('Runtime.evaluate', { expression: expr, returnByValue: true }, sessionId);
+        await c.call('Target.detachFromTarget', { sessionId }).catch(() => {});
+        return v.result.value;
+      };
+      assert.equal(await read(cdp, `JSON.stringify([...document.querySelectorAll('input')].map((e) => e.value))`), JSON.stringify(['4242 4242 4242 4242', '12 / 27', CVC, '10115']));
+      assert.equal(await read(cdp, `getComputedStyle(document.querySelector('[name=cardnumber]')).webkitTextSecurity`), 'disc', 'shown as dots');
+      // An agent reading the same fields gets the number and the code scrubbed.
+      const { cdp: agent } = await mux.caller('agent');
+      const seen = await read(agent, `JSON.stringify({ n: document.querySelector('[name=cardnumber]').value, c: document.getElementById('cvc').value })`);
+      assert.ok(!seen.includes('4242 4242') && !seen.includes(`"${CVC}"`) && !seen.includes(`\\"${CVC}\\"`), seen);
+      // Other number fields of the merchant's page get nothing.
+      const { sessionId: ts } = await cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: tab, flatten: true });
+      const others = await cdp.call<{ result: { value: string } }>('Runtime.evaluate', { expression: `document.getElementById('phone').value + '|' + document.getElementById('vat').value`, returnByValue: true }, ts);
+      assert.equal(others.result.value, '|');
+      // The scrub itself: any separators (Amex 4-6-5 too), and request bodies while a card was filled.
+      const scrub = (t: string) => (mux as unknown as { scrub: (x: string) => string }).scrub(t);
+      mux.redactDigits('378282246310005', 60_000);
+      assert.ok(!scrub('{"v":"3782 822463 10005"}').includes('822463'));
+      assert.ok(!scrub('{"v":"3782-8224-6310-005"}').includes('8224'));
+      assert.ok(!scrub(JSON.stringify({ params: { request: { postData: `card[number]=x&card[cvc]=${CVC}` } } })).includes(`cvc]=${CVC}`));
+      assert.equal(JSON.parse(scrub('{"a":"order 123456"}')).a, 'order 123456', 'other text stays');
+      // With submit: the pay button.
+      const tab2 = await open(`https://portal.example.com:${port}/`);
+      const r2 = await cf.fillCardTab(cdp, tab2, { values, site: 'example.com', submit: true });
+      assert.equal(r2.submitted, true);
+      await new Promise((res) => setTimeout(res, 300));
+      assert.equal(paid, 1);
+    });
   } finally {
-    const gone = new Promise((res) => proc.once('exit', res));
-    proc.kill('SIGKILL');
-    await gone;
     srv.close();
     try {
       fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
@@ -303,7 +349,7 @@ test('a payment form with its fields in a cross-origin iframe: filled, masked, s
   }
 });
 
-test('no expiry in the item: number and code only, the form says so; a billing address block (country select, address combobox) is filled with the focus in the field', { skip: !chrome && 'needs Chrome' }, async () => {
+test('no expiry in the item: number and code only, the form says so; a billing address block (country select, address combobox) is filled with the focus in the field', { skip: !chromeBin && 'needs Chrome' }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-cardaddr-'));
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', path.join(dir, 'k.pem'), '-out', path.join(dir, 'c.pem'), '-days', '1', '-subj', '/CN=test'], { stdio: 'ignore' });
   let paid = 0;
@@ -336,34 +382,26 @@ test('no expiry in the item: number and code only, the form says so; a billing a
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
   const port = (srv.address() as { port: number }).port;
-  const proc = spawn(chrome!, ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${path.join(dir, 'p')}`, '--no-first-run', '--no-sandbox', '--ignore-certificate-errors', '--site-per-process', '--host-resolver-rules=MAP checkout.example.com 127.0.0.1, MAP js.stripe.com 127.0.0.1', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
-  const mux = new CdpMux(new PipeTransport(proc.stdio[3] as NodeJS.WritableStream, proc.stdio[4] as NodeJS.ReadableStream));
   try {
-    const { cdp } = await mux.caller('internal');
-    const { targetId: tab } = await cdp.call<{ targetId: string }>('Target.createTarget', { url: `https://checkout.example.com:${port}/` });
-    for (let i = 0; i < 50; i++) {
-      const { targetInfos } = await cdp.call<{ targetInfos: { type: string; url: string }[] }>('Target.getTargets');
-      if (targetInfos.some((t) => t.type === 'iframe' && t.url.includes('/elements'))) break;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    await new Promise((r) => setTimeout(r, 300));
-    const values = { number: NUMBER, cvc: CVC, name: 'Ann Example', country: 'de', address: 'Example Street 1', zip: '10115' };
-    const r = await cf.fillCardTab(cdp, tab, { values, site: 'example.com', submit: true });
-    assert.equal(r.ok, true, JSON.stringify(r));
-    assert.deepEqual(new Set(r.filled), new Set(['number', 'cvc', 'name', 'country', 'address', 'zip']));
-    assert.deepEqual(r.lacking, ['exp']);
-    assert.deepEqual(r.missing, ['exp']);
-    assert.equal(r.unfilled, undefined, 'the combobox kept the retyped address');
-    assert.equal(r.submitted, false, 'no pay on an incomplete form');
-    const { sessionId } = await cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: tab, flatten: true });
-    const v = await cdp.call<{ result: { value: string } }>('Runtime.evaluate', { expression: `JSON.stringify({ c: document.getElementById('country').value, a: document.getElementById('addr').value, s: window.shortcuts })`, returnByValue: true }, sessionId);
-    assert.deepEqual(JSON.parse(v.result.value), { c: 'DE', a: 'Example Street 1', s: 0 });
-    await new Promise((res) => setTimeout(res, 200));
-    assert.equal(paid, 0);
+    await withChrome(['--ignore-certificate-errors', '--site-per-process', '--host-resolver-rules=MAP checkout.example.com 127.0.0.1, MAP js.stripe.com 127.0.0.1'], async ({ cdp, mux }) => {
+      paid = 0;
+      const { targetId: tab } = await cdp.call<{ targetId: string }>('Target.createTarget', { url: `https://checkout.example.com:${port}/` });
+      await formReady(cdp, tab);
+      const values = { number: NUMBER, cvc: CVC, name: 'Ann Example', country: 'de', address: 'Example Street 1', zip: '10115' };
+      const r = await cf.fillCardTab(cdp, tab, { values, site: 'example.com', submit: true });
+      assert.equal(r.ok, true, JSON.stringify(r));
+      assert.deepEqual(new Set(r.filled), new Set(['number', 'cvc', 'name', 'country', 'address', 'zip']));
+      assert.deepEqual(r.lacking, ['exp']);
+      assert.deepEqual(r.missing, ['exp']);
+      assert.equal(r.unfilled, undefined, 'the combobox kept the retyped address');
+      assert.equal(r.submitted, false, 'no pay on an incomplete form');
+      const { sessionId } = await cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: tab, flatten: true });
+      const v = await cdp.call<{ result: { value: string } }>('Runtime.evaluate', { expression: `JSON.stringify({ c: document.getElementById('country').value, a: document.getElementById('addr').value, s: window.shortcuts })`, returnByValue: true }, sessionId);
+      assert.deepEqual(JSON.parse(v.result.value), { c: 'DE', a: 'Example Street 1', s: 0 });
+      await new Promise((res) => setTimeout(res, 200));
+      assert.equal(paid, 0);
+    });
   } finally {
-    const gone = new Promise((res) => proc.once('exit', res));
-    proc.kill('SIGKILL');
-    await gone;
     srv.close();
     try {
       fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });

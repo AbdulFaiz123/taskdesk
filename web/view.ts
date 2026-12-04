@@ -41,5 +41,22 @@ export function viewOf(t: ViewTask, now = Date.now()): View {
   return 'input';
 }
 
+/** The people side of a task (multiplayer): its owner, and for a Bot its team, manager and who it asks. */
+export type PeopleTask = { owner?: string; bot?: { team?: string[]; manager?: string | null; notify?: 'manager' | 'team' } | null };
+
+/** Whose Bot this is: the owner and the people on its team (they see it in their Bots and talk to it like a group). */
+export const inBotTeam = (t: PeopleTask, person: string) => !t.owner || t.owner === person || !!t.bot?.team?.includes(person);
+
+/**
+ * Whom the task's Needs you is for: the owner; a Bot's manager (default the owner), or with `notify: "team"` everyone
+ * on its team. Also the list a person's push and badge count.
+ */
+export function needsPerson(t: PeopleTask, person: string): boolean {
+  const b = t.bot;
+  if (!b || !t.owner) return !t.owner || t.owner === person;
+  if (b.notify === 'team') return inBotTeam(t, person);
+  return (b.manager || t.owner) === person;
+}
+
 /** Archive on a task with a schedule sends it back to Workflows (its runs go on): the buttons say so. */
 export const archiveLabel = (t: ViewTask) => (t.workflow?.jobs.length ? 'Back to Workflows' : 'Archive');

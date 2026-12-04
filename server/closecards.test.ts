@@ -84,3 +84,16 @@ test('ask_user: a new card replaces the earlier open card (only one card is open
   assert.match(again.content[0].text, /replaced your earlier open card/);
   assert.equal(openAsks(t.id).length, 1);
 });
+
+test('report_done: open to-dos take a group by name and a due date; an unknown group is refused with the list', async () => {
+  const todos = await import('./todos.ts');
+  const g = todos.addGroup(null, 'Examplecorp');
+  const t = newTask();
+  const { tool } = tools(t.id);
+  assert.match(String((tool('report_done').shape.open_todos as { description?: string }).description), /groups: Examplecorp/);
+  let r = await tool('report_done').handler({ summary: 'Done.', open_todos: [{ text: 'Pay', group: 'Nope' }] });
+  assert.match(r.content[0].text, /No group "Nope"\. Groups: Examplecorp/);
+  r = await tool('report_done').handler({ summary: 'Done.', open_todos: ['Sign', { text: 'Pay', group: 'examplecorp', due: '2026-12-24' }] });
+  assert.match(r.content[0].text, /Reported/);
+  assert.deepEqual(store.getTask(t.id)!.openTodos, [{ i: 0, text: 'Sign' }, { i: 1, text: 'Pay', due: '2026-12-24', group: g.id }]);
+});

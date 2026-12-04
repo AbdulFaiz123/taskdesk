@@ -11,6 +11,11 @@ VERSION="$(sed -n 's/.*"@1password\/sdk": *"\([0-9.]*\)".*/\1/p' "$ROOT/package.
 integrity() { # the sha512 of a package in pnpm-lock.yaml (hex)
   awk -v k="  '$1@$VERSION':" '$0 == k { getline; if (match($0, /sha512-[^}]*/)) print substr($0, RSTART + 7, RLENGTH - 7); exit }' "$ROOT/pnpm-lock.yaml" | base64 -d | od -An -v -tx1 | tr -d ' \n'
 }
+# server/vaultops.cjs runs on the iPhone too, but Xcode Cloud starts a TestFlight build only for changes under ios/:
+# its hash in ios/vaultops.cjs.sha256 makes every change of it touch ios/ (server/itemlogins.test.ts checks it).
+want_ops="$(tr -d ' \n' < "$ROOT/ios/vaultops.cjs.sha256")"
+if command -v shasum >/dev/null 2>&1; then got_ops="$(shasum -a 256 "$ROOT/server/vaultops.cjs" | cut -d' ' -f1)"; else got_ops="$(sha256sum "$ROOT/server/vaultops.cjs" | cut -d' ' -f1)"; fi
+[ "$want_ops" = "$got_ops" ] || { echo "server/vaultops.cjs changed: write its sha256 to ios/vaultops.cjs.sha256 (so the iPhone gets it)." >&2; exit 1; }
 if [ -f "$OUT/.version" ] && [ "$(cat "$OUT/.version")" = "$VERSION" ]; then
   cp "$ROOT/server/vaultops.cjs" "$OUT/vaultops.cjs"
   echo "1Password SDK $VERSION for iOS: up to date."

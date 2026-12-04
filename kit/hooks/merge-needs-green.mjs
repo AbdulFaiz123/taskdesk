@@ -9,6 +9,8 @@
 // on the person's Mac, it sets a commit status `mac-build/<check name>` = success on that commit (`MAC_BUILD` below).
 // A check in "pending" with such a passing status no longer blocks; a failed check always blocks, and a new push needs
 // a new Mac build (the status belongs to one commit).
+// Bot levels: a Taskdesk Bot's session has TASKDESK_BOT_LEVEL (0 watch, 1 propose, 2 merge on green, 3 deploy). Below 2
+// every PR merge is refused, below 3 every deploy or publish command (DEPLOY below). The Bot then asks on a card.
 // Turned on by a profile that lists "merge-needs-green" under "hooks" (profiles/team).
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -43,6 +45,19 @@ export function mergeTarget(call) {
   return { target, repo }
 }
 
+/** Commands that ship to production or publish: deploy scripts and the usual deploy CLIs. */
+export const DEPLOY = new RegExp(String.raw`(?:^|[\s;&|("'/])(?:update-server\.sh|public-publish\.sh|wrangler\s+(?:pages\s+)?deploy|vercel\b[^;&|\n]*--prod|fly\s+deploy|kamal\s+deploy|(?:pnpm|npm|yarn)\s+(?:run\s+)?deploy\b|gh\s+workflow\s+run\s+\S*deploy|git\s+push\s+(?:\S+\s+)*(?:heroku|production)\b)`)
+
+/** Why a Bot at this level may not run this call, or null. level: TASKDESK_BOT_LEVEL ('' = not a Bot). */
+export function levelBlock(call, level) {
+  if (level === undefined || level === null || level === '') return null
+  const l = Number(level)
+  if (!Number.isFinite(l)) return null
+  if (l < 2 && mergeTarget(call)) return `this Bot is at level ${l}: merging needs level 2. Put the ready merge on a card (or ask the person to raise the level in Bot settings).`
+  if (l < 3 && call?.tool_name === 'Bash' && DEPLOY.test(String(call?.tool_input?.command ?? ''))) return `this Bot is at level ${l}: deploying or publishing needs level 3. Put it on a card (or ask the person to raise the level in Bot settings).`
+  return null
+}
+
 /** The commit status context a Mac build sets for the CI check it stands in for. */
 export const MAC_BUILD = 'mac-build/'
 
@@ -60,6 +75,11 @@ const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPat
 if (isMain) {
   let call = {}
   try { call = JSON.parse(fs.readFileSync(0, 'utf8') || '{}') } catch { process.exit(0) }
+  const lv = levelBlock(call, process.env.TASKDESK_BOT_LEVEL)
+  if (lv) {
+    process.stderr.write(`Blocked by claude-kit (merge-needs-green): ${lv}\n`)
+    process.exit(2)
+  }
   const t = mergeTarget(call)
   if (!t) process.exit(0)
   const args = ['pr', 'checks', ...(t.target ? [t.target] : []), ...(t.repo ? ['--repo', t.repo] : []), '--json', 'name,bucket']

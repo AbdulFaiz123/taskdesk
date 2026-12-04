@@ -65,6 +65,13 @@ call.
   secrets (username, password, TOTP secret) stay in the service's memory, for 2 hours (`minutes` per person,
   default 120), for that task and those sites. A new site or another task asks again.
 - End now on the phone, the end of the time, or a restart forget them. Deny is final for that request.
+- A failed approval is not a denial. When Face ID passed but the phone could not do it (1Password's SDK, the network,
+  a rate limit, a provider that refused the sign-in), the phone reports it (`POST /api/vault/logins/<id>/fail` or
+  `/api/vault/grants/<id>/fail`, `{error}`): the request ends (`ended`, `endedBy: error`, `failedOn: phone`) with a
+  readable reason (`server/vaulterrors.ts`, one mapping for the iPhone and the Mac) and the agent is told it may ask
+  again. The popup shows the reason with Try again (`…/retry`: the same request once more, a new id) and Later.
+- A 1Password rate limit (on the iPhone, or the Mac's `items-cannot … limited`) pauses that vault for an hour on the
+  server too (`paused` per person): `login_fill` and `card_fill` then say until when at once and ask no device.
 - Approve, deny and end exist only on the phone listener, not in the app's API (so neither the web app nor an agent's
   `api` tool can approve).
 
@@ -246,7 +253,13 @@ and a cross-origin payment iframe).
   name, an address search combobox) is filled the same way; address, ZIP, city and name that a combobox threw away are
   typed with the focus in the field itself, so a page's keyboard shortcuts (x.com) never see the keys.
   A field the form asks for that the item has no value for (no expiry date, no ZIP) is said plainly in the result
-  (`lacking`: ask the person to add it in 1Password, or type it if they gave it), and pay is then never pressed.
+  (`lacking`: ask the person to add it in 1Password, or type it if they gave it), and pay is then never pressed. The
+  result also says which device read the card live and when, and when the item was last changed in 1Password
+  (`readNote`; the read carries the item's `updatedAt` as `changedAt`, not secret, also on the grant as
+  `cardChangedAt`): an edit made later went to another copy of the card or was not saved. The expiry is found by its
+  label first, in English and German (`expiryOfFields` in `vaultops.cjs`, the one reader for the SDK and the `op` path:
+  expiry, valid until/thru, Ablaufdatum, gültig bis, Gültigkeitsdatum, verfällt; a text or date field a person added
+  counts when its value reads as a month), then any other filled month-year field; never "valid from"/"gültig ab".
   The pay button only with `submit: true` on the approval; otherwise the agent checks the form and presses pay.
 - Scrubbing, for 6 hours after a fill: the number's digits with any separators between them (4-4-4-4, Amex 4-6-5, …;
   `redactDigits`) in everything the browser sends agents, the security code wherever it is a whole JSON string

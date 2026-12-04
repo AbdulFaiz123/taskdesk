@@ -88,15 +88,11 @@ struct TaskDetailView: View {
         guard let last = events.lastIndex(where: { $0.kind == "user" && $0.explain != true && $0.by != "system" && $0.by != "orchestrator" && $0.voice?.state == "pending" }) else { return [] }
         return Set(events[..<last].filter { $0.kind == "ask" && $0.answered != true && $0.closed == nil && $0.proposal == nil }.map(\.id))
     }
-    /// The task's open done card, wherever it shows (web/Chat.tsx `openDone`).
-    private var liveDone: ChatEvent? {
-        guard task?.pending == "done", task?.status == "input", let d = events.last(where: { $0.kind == "done" }) else { return nil }
-        return d
-    }
-    /// A turn that ended with plain text (a reply) and nothing else waits: a small Archive under it, since
-    /// the chat often just ends there (web: `replyArchiveId` in Chat.tsx).
+    /// A turn that ended with plain text and no card shows: a small Archive under it, since the chat often just ends
+    /// there. Also when the task waits for a done card or a question that is not on the screen: never a dead end
+    /// (web/dock.ts `replyArchiveOf`).
     private var replyArchive: Bool {
-        guard own, !isWorking, task?.status == "input", task?.pending == "reply", openAsks.isEmpty, outbox.isEmpty, myVoice.isEmpty, liveDone == nil else { return false }
+        guard own, !isWorking, task?.status == "input", ["reply", "done", "ask"].contains(task?.pending ?? ""), openAsks.isEmpty, dockIds.isEmpty, outbox.isEmpty, myVoice.isEmpty else { return false }
         return events.last(where: { ["user", "ask", "done", "assistant"].contains($0.kind) })?.kind == "assistant"
     }
 
@@ -111,13 +107,14 @@ struct TaskDetailView: View {
     /// An open merge, split, move or Mac card: the "Taskdesk suggests" bar.
     private var dockProposal: ChatEvent? { openAsks.last { $0.proposal != nil && $0.closed == nil && $0.deciding != true } }
     /// The open done card: the newest done card that no person message came after (other than a question only, mode
-    /// "wait", or an Explain) and whose next step was not chosen (web/dock.ts `openDoneOf`).
+    /// "wait", an Explain, or a question the agent only answered: `asks`) and whose next step was not chosen
+    /// (web/dock.ts `openDoneOf`).
     private var dockDone: ChatEvent? {
         guard let i = events.lastIndex(where: { $0.kind == "done" }) else { return nil }
         let d = events[i]
         guard d.chosen == nil, !repliedCards.contains(d.id) else { return nil }
         let after = events[(i + 1)...].contains { e in
-            e.kind == "user" && e.by != "system" && e.by != "orchestrator" && e.explain != true && e.mode != "wait"
+            e.kind == "user" && e.by != "system" && e.by != "orchestrator" && e.explain != true && e.asks != true && e.mode != "wait"
         }
         return after ? nil : d
     }

@@ -551,3 +551,63 @@ test("the app's approval card lists every kind of a task's approval: logins and 
   sms.denySms('alice', code.id);
   assert.equal(_openRequests('alice').some((r) => r.id === login.id) || _phoneOnly('alice').some((r) => r.taskId === 'card-t'), false, 'decided: gone from the card');
 });
+
+test('a failed approval on the phone is not a denial: the agent learns why and may ask again; Try again makes a new request', async () => {
+  await setup();
+  const b = browser('https://admin.example.com/');
+  const p = flow.loginFill(ctx, { reason: 'Check prod' }, 'login', { ...b.deps, waitMs: 5_000 });
+  await new Promise((r) => setTimeout(r, 50));
+  const g = sl.loginGrantsOf('alice')[0];
+  const failed = sl.failLogin('alice', g.id, 'A JavaScript exception occurred');
+  assert.equal(failed.state, 'ended');
+  assert.equal(failed.endedBy, 'error');
+  assert.equal(failed.failedOn, 'phone');
+  assert.equal(failed.retry, true);
+  const r = await p;
+  assert.ok(r.isError);
+  assert.doesNotMatch(r.text, /denied the login|do not try another way/i);
+  assert.match(r.text, /not a denial/);
+  assert.match(r.text, /call login_fill again/);
+  assert.match(r.text, /1Password reader stopped/);
+  // A second fail or a deny after the failure changes nothing.
+  assert.equal(sl.denyLogin('alice', g.id).state, 'ended');
+  // Try again: the same request once more, a new id, pending; twice gives the same one.
+  const again = sl.retryLogin('alice', g.id);
+  assert.notEqual(again.id, g.id);
+  assert.equal(again.state, 'pending');
+  assert.deepEqual(again.items, g.items);
+  assert.equal(again.retryOf, g.id);
+  assert.equal(sl.retryLogin('alice', g.id).id, again.id);
+  // Only a failed request can be tried again, and only by its person.
+  assert.throws(() => sl.retryLogin('bob', g.id));
+  sl.denyLogin('alice', again.id);
+  assert.throws(() => sl.retryLogin('alice', again.id), /cannot be tried again/);
+  assert.equal(b.state.fills.length, 0);
+});
+
+test('a 1Password rate limit pauses the vault: login_fill and card_fill say so at once and ask nobody', async () => {
+  await setup();
+  const b = browser('https://admin.example.com/');
+  const p = flow.loginFill(ctx, { reason: 'Check prod' }, 'login', { ...b.deps, waitMs: 5_000 });
+  await new Promise((r) => setTimeout(r, 50));
+  const g = sl.loginGrantsOf('alice')[0];
+  const failed = sl.failLogin('alice', g.id, 'error: Too many requests');
+  assert.equal(failed.retry, false);
+  assert.match(failed.error ?? '', /1Password limits reads of “Server Prod \(Freigabe\)” right now; try again after \d\d:\d\d/);
+  const r = await p;
+  assert.match(r.text, /not a denial/);
+  assert.match(r.text, /Do not ask again before the time/);
+  assert.ok(sl.pausedUntil('alice', 'server-prod-freigabe') > Date.now() + 50 * 60_000);
+  // Asked again while paused: refused at once, no new request, no push.
+  const before = sl.loginGrantsOf('alice').length;
+  const again = await flow.loginFill({ ...ctx, taskId: 't9' }, { reason: 'Check prod again' }, 'login', { ...b.deps, waitMs: 5_000 });
+  assert.ok(again.isError);
+  assert.match(again.text, /limits reads of “Server Prod \(Freigabe\)”.*Nobody was asked/);
+  assert.equal(sl.loginGrantsOf('alice').length, before);
+  assert.throws(() => sl.retryLogin('alice', g.id), /limits reads/);
+  // Another vault is not paused.
+  assert.equal(sl.pausedUntil('alice', 'privat-auf-anfrage'), 0);
+  assert.equal(sl.pausedNote('alice', ['privat-auf-anfrage']), null);
+  // The pause ends after an hour.
+  assert.equal(sl.pausedNote('alice', ['server-prod-freigabe'], Date.now() + 61 * 60_000), null);
+});

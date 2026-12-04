@@ -2,7 +2,7 @@
 // Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mergeTarget, verdict } from '../hooks/merge-needs-green.mjs'
+import { mergeTarget, verdict, levelBlock } from '../hooks/merge-needs-green.mjs'
 
 const bash = (command) => ({ tool_name: 'Bash', tool_input: { command } })
 
@@ -37,4 +37,21 @@ test('a passing Mac build stands in for its pending CI check, never for a failed
   assert.match(verdict([{ ...ios, bucket: 'fail' }, mac]), /failed: Build and screenshots/)
   assert.match(verdict([ios, { ...mac, bucket: 'pending' }]), /still run: Build and screenshots/)
   assert.match(verdict([ios, { name: 'mac-build/Other', bucket: 'pass' }]), /still run: Build and screenshots/)
+})
+
+test('levelBlock: a Bot below level 2 may not merge, below 3 may not deploy', () => {
+  const bash = (command) => ({ tool_name: 'Bash', tool_input: { command } })
+  assert.equal(levelBlock(bash('gh pr merge 5 --squash'), undefined), null)
+  assert.equal(levelBlock(bash('gh pr merge 5 --squash'), ''), null)
+  assert.match(levelBlock(bash('gh pr merge 5 --squash'), '1'), /level 2/)
+  assert.match(levelBlock({ tool_name: 'mcp__github-x__merge_pull_request', tool_input: { owner: 'a', repo: 'b', pullNumber: 3 } }, '0'), /level 2/)
+  assert.equal(levelBlock(bash('gh pr merge 5 --squash'), '2'), null)
+  assert.match(levelBlock(bash('sudo -n systemd-run --unit=x bash -c "/opt/taskdesk-deploy/scripts/update-server.sh > /tmp/l"'), '2'), /level 3/)
+  assert.match(levelBlock(bash('cd web && npx wrangler deploy'), '2'), /level 3/)
+  assert.match(levelBlock(bash('vercel deploy --prod'), '1'), /level 3/)
+  assert.match(levelBlock(bash('pnpm run deploy'), '2'), /level 3/)
+  assert.equal(levelBlock(bash('pnpm deploy'), '3'), null)
+  assert.equal(levelBlock(bash('git push origin my-branch'), '1'), null)
+  assert.equal(levelBlock(bash('grep -n deploy docs/bots.md'), '1'), null)
+  assert.equal(levelBlock(bash('vercel deploy'), '1'), null)
 })

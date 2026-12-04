@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { keepTabs, keepable, MAX_KEPT_TABS, openerTask, readKept, TabActivity, TAB_IDLE_MS, tabsToClose, tabsToKeep, watchTabs } from './browsertabs.ts';
-import { spawn } from 'node:child_process';
+import { chromeBin, withChrome } from './testchrome.ts';
 
 test('only real web pages are kept', () => {
   assert.equal(keepable('https://intranet.example.com/prompt-map'), true);
@@ -153,36 +153,17 @@ test('a tab a task\'s page opened belongs to that task (opener chain), also two 
   assert.equal(of('stray'), undefined);
 });
 
-const chromeBin = ['/usr/bin/google-chrome-stable', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((b) => fs.existsSync(b));
-
 test('watchTabs: a window.open popup in a real Chrome reports its opener', { skip: !chromeBin && 'needs Chrome' }, async () => {
-  const { CdpMux, PipeTransport } = await import('./cdpmux.ts');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-popup-'));
-  const proc = spawn(chromeBin!, ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${path.join(dir, 'p')}`, '--no-first-run', '--no-sandbox', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
-  const mux = new CdpMux(new PipeTransport(proc.stdio[3] as NodeJS.WritableStream, proc.stdio[4] as NodeJS.ReadableStream));
-  try {
-    const { cdp } = await mux.caller('internal');
+  await withChrome([], async ({ cdp, dir }) => {
     const opened: [string, string | undefined][] = [];
     await watchTabs({ cdp, activity: new TabActivity(path.join(dir, 'act.json')), taskOf: () => undefined, onOpened: (id, op) => opened.push([id, op]), taskDone: () => false, keep: () => [] });
     const { targetId: studio } = await cdp.call<{ targetId: string }>('Target.createTarget', { url: 'data:text/html,<title>studio</title>' });
     const { sessionId } = await cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: studio, flatten: true });
     await cdp.call('Runtime.evaluate', { expression: `window.open('data:text/html,<title>verify</title>', 'verify', 'popup'); 1`, userGesture: true }, sessionId);
-    for (let i = 0; i < 50 && !opened.some(([, o]) => o === studio); i++) await new Promise((r) => setTimeout(r, 100));
+    for (let i = 0; i < 100 && !opened.some(([, o]) => o === studio); i++) await new Promise((r) => setTimeout(r, 100));
     const popup = opened.find(([, o]) => o === studio);
     assert.ok(popup, JSON.stringify(opened));
     assert.equal(openerTask(popup![0], (x) => (x === popup![0] ? studio : undefined), (x) => (x === studio ? 't1' : undefined)), 't1');
-  } finally {
-    // Chrome may have died already (then 'exit' never fires again, and awaiting it left the test pending).
-    if (proc.exitCode === null && proc.signalCode === null) {
-      const gone = new Promise((res) => proc.once('exit', res));
-      proc.kill('SIGKILL');
-      await gone;
-    }
-    try {
-      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
-    } catch {
-      // Chrome's helpers may still write for a moment
-    }
-  }
+  });
 });
 

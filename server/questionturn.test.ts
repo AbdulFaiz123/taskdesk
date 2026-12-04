@@ -1,0 +1,127 @@
+// A question after a done card: the person asks something in the reply box ("continue", with a "?") and the agent only
+// answers in plain text. The task goes back to its done card, and the message is stamped `asks`, so every client keeps
+// the done card open under the answer (web/dock.ts openDoneOf, the iPhone's dockDone) instead of a dead end.
+// Runs against a fake sudo, a fake run-as wrapper and a fake Claude Code speaking the SDK's stream-json.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-qturn-'));
+const data = path.join(dir, 'data');
+const log = path.join(dir, 'log');
+const work = path.join(dir, 'work');
+for (const d of [data, log, work]) fs.mkdirSync(d);
+process.env.TASKDESK_DATA = data;
+process.env.HOME = dir;
+process.env.TASKDESK_PEOPLE_HOME = log;
+process.env.TASKDESK_MODE = 'server';
+process.env.TASKDESK_ACCOUNT_USAGE = 'off';
+process.env.TASKDESK_ACCOUNT_TEST_TOKEN = 'tok-test-123';
+process.env.TASKDESK_ACCOUNT_TEST_EMAIL = 'team@example.com';
+process.env.TASKDESK_ACCOUNT_TEST_SHARED = '*';
+process.env.TASKDESK_JUDGE_TIMEOUT_MS = '1500';
+fs.writeFileSync(path.join(dir, 'sudo'), `#!/bin/bash\n[ "$1" = -n ] || exit 1\nshift\nexec "$@"\n`, { mode: 0o755 });
+
+// Fake Claude Code: every turn answers with one line of text and ends (the orchestrator's unit only notes it ran).
+const fake = path.join(dir, 'fake-claude.mjs');
+fs.writeFileSync(
+  fake,
+  `import fs from 'node:fs';
+import readline from 'node:readline';
+import { createHash } from 'node:crypto';
+const unit = process.env.FAKE_UNIT, L = process.env.FAKE_LOG;
+const judge = unit.startsWith('td-judge-');
+const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+const h = createHash('sha256').update(unit + Date.now()).digest('hex');
+const sid = [h.slice(0, 8), h.slice(8, 12), '4' + h.slice(13, 16), '8' + h.slice(17, 20), h.slice(20, 32)].join('-');
+let started = false;
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
+  const m = JSON.parse(line);
+  if (m.type === 'control_request') {
+    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
+    return;
+  }
+  if (m.type !== 'user' || started) return;
+  started = true;
+  fs.appendFileSync(L + '/' + unit + '.events', (judge ? 'judge' : 'turn') + '\\n');
+  out({ type: 'system', subtype: 'init', session_id: sid, mcp_servers: [], tools: [], model: 'x', cwd: process.cwd(), permissionMode: 'bypassPermissions', apiKeySource: 'none', slash_commands: [], output_style: 'default', uuid: 'i-' + unit });
+  if (judge) return;
+  out({ ...m, session_id: sid, isReplay: true });
+  out({ type: 'assistant', message: { id: 'm1', type: 'message', role: 'assistant', model: 'x', content: [{ type: 'text', text: 'Because the cache was cold.' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 } }, parent_tool_use_id: null, session_id: sid, uuid: 'a1' });
+  out({ type: 'result', subtype: 'success', is_error: false, result: 'Because the cache was cold.', session_id: sid, total_cost_usd: 0, duration_ms: 1, duration_api_ms: 1, num_turns: 1, usage: {}, modelUsage: {}, permission_denials: [], uuid: 'r1' });
+  process.exit(0);
+});
+setInterval(() => {}, 1 << 30);
+`,
+);
+fs.writeFileSync(
+  path.join(dir, 'taskdesk-as'),
+  `#!/bin/bash
+L='${log}'
+cmd=$1; shift
+if [ "$cmd" = stop ]; then
+  echo "$1" >> "$L/stop"
+  [ -f "$L/$1.pid" ] && kill -TERM "$(cat "$L/$1.pid")" 2>/dev/null
+  exit 0
+fi
+user=$1 mode=$2 unit=$3; shift 3
+n=0
+while [ $# -gt 0 ] && [ "$1" != -- ]; do [ "$1" = --secrets ] && n=$2; shift; done
+for ((i = 0; i < n; i++)); do IFS= read -r line; done
+[ "$1" = -- ] && shift
+# The real wrapper sets HOME for the child (systemd-run -E HOME=…); sudo's environment has none.
+export HOME='${dir}'
+# A read the runner does as the person (the compaction summary from the session file): a plain shell command.
+if [ "$1" = -c ] || [ "$1" = bash ]; then exec /bin/bash "$@"; fi
+echo $$ > "$L/$unit.pid"
+FAKE_UNIT=$unit FAKE_LOG=$L exec '${process.execPath}' '${fake}'
+`,
+  { mode: 0o755 },
+);
+process.env.TASKDESK_RUNAS_SUDO = path.join(dir, 'sudo');
+process.env.TASKDESK_RUNAS_WRAPPER = path.join(dir, 'taskdesk-as');
+process.env.TASKDESK_CLAUDE = path.join(dir, 'taskdesk-as');
+
+const person = { id: 'sam', name: 'Sam', logins: ['sam@example.com'], linuxUser: 'td-sam', admin: true, git: { name: 'sam', email: 'sam@example.com' }, gateway: { port: 1 }, accountOrder: [], allowAgentWake: 'notify' };
+fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person] }));
+fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Server' }));
+
+const store = await import('./store.ts');
+const { send, isRunning } = await import('./runner.ts');
+const { openDoneOf } = await import('../web/dock.ts');
+process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const until = async (what: string, ok: () => boolean, ms = 10_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await wait(50)) if (ok()) return;
+  const dump = store.listTasks().map((t) => [t.id, t.status, t.pending, store.getEvents(t.id).map((e) => e.kind)]);
+  assert.fail(`timed out: ${what} ${JSON.stringify(dump)} ${fs.readdirSync(log)}`);
+};
+const newTask = () => store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+
+test('a question after a done card: the answer shows with the done card, the message is stamped asks', async () => {
+  const task = newTask();
+  const d = store.addEvent(task.id, { kind: 'done', summary: 'Shipped.', links: [], nextSteps: [{ label: 'Deploy', description: 'Ship it', kind: 'here' }] });
+  store.updateTask(task.id, { status: 'input', pending: 'done' });
+  await send(task.id, 'Why was the first run slow?', 'continue', 'person', undefined, { person: 'sam' });
+  await until('the turn ended', () => !isRunning(task.id) && store.getEvents(task.id).some((e) => e.kind === 'assistant'));
+  await until('back to the done card', () => store.getTask(task.id)?.pending === 'done');
+  const t = store.getTask(task.id)!;
+  assert.equal(t.status, 'input');
+  const msg = store.getEvents(task.id).find((e) => e.kind === 'user');
+  assert.ok(msg?.kind === 'user' && msg.asks === true, JSON.stringify(msg));
+  assert.equal(openDoneOf(store.getEvents(task.id) as never)?.id, d.id, 'the clients show the done card again');
+});
+
+test('a message without a question is not stamped', async () => {
+  const task = newTask();
+  store.addEvent(task.id, { kind: 'done', summary: 'Shipped.', links: [], nextSteps: [] });
+  store.updateTask(task.id, { status: 'input', pending: 'done' });
+  await send(task.id, 'Now also update the docs.', 'continue', 'person', undefined, { person: 'sam' });
+  await until('the turn ended', () => !isRunning(task.id) && store.getEvents(task.id).some((e) => e.kind === 'assistant'));
+  const msg = store.getEvents(task.id).find((e) => e.kind === 'user');
+  assert.ok(msg?.kind === 'user' && !msg.asks);
+  assert.equal(openDoneOf(store.getEvents(task.id) as never), null, 'the work moved on');
+});

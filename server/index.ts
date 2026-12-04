@@ -18,7 +18,7 @@ import type net from 'node:net';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { WebSocketServer } from 'ws';
-import { recover, startTimers, handleMcp, drain } from './runner.ts';
+import { recover, startTimers, handleMcp, drain, nameJobs } from './runner.ts';
 import { handleVaultMcp } from './vaultmcp.ts';
 import { runMigrations } from './migrate.ts';
 import { broadcast, getTask, isHiddenTask, onChange } from './store.ts';
@@ -265,11 +265,12 @@ const ownerOf = (taskId: string) => getTask(taskId)?.owner;
 // Hook for live messages: a message with a `person` field goes to that person only; `ui` to the task's owner
 // (authz.ts visibleTo). Terminals and the browser live view have their own sockets, checked below.
 onChange((msg) => {
-  // The WhatsApp chat's task and events stay out of the apps (whatsapp.ts: the person sees it in WhatsApp only).
+  // The WhatsApp chat's task and events reach only its owner's app (it opens from Bots there).
   const m = msg as { taskId?: string; task?: { id?: string }; id?: string };
-  if (isHiddenTask(getTask(m.taskId ?? m.task?.id ?? m.id ?? ''))) return;
+  const hidden = getTask(m.taskId ?? m.task?.id ?? m.id ?? '');
+  const privateTo = isHiddenTask(hidden) ? (hidden?.owner ?? null) : undefined;
   const data = JSON.stringify(msg);
-  for (const [c, ctx] of clients) if (visibleTo(ctx, msg, ownerOf)) c.send(data);
+  for (const [c, ctx] of clients) if (visibleTo(ctx, msg, ownerOf) && (privateTo === undefined || privateTo === null || ctx.person === null || ctx.person === privateTo)) c.send(data);
 });
 
 const onUpgrade = (req: http.IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
@@ -389,6 +390,8 @@ server.listen(PORT, '127.0.0.1', () => {
   if (!DEMO) startPush();
   // WhatsApp chats (whatsapp.ts): the links saved before connect again. Off with TASKDESK_WHATSAPP=off.
   if (!DEMO && process.env.TASKDESK_WHATSAPP !== 'off') startWhatsApp(isMultiplayer() ? listPeople().map((p) => p.id) : [null]);
+  // Scheduled jobs without a title get one (a small-model call each, once).
+  if (!DEMO) setTimeout(() => void nameJobs().catch(() => {}), 30_000).unref();
   // To-do reminders (todos.ts): a push to the person's phones and a note in the open apps.
   if (!DEMO)
     startTodoReminders((n) => {

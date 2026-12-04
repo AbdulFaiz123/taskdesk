@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { DATA_DIR } from './store.ts';
+import { readableConnectorError } from './vaulterrors.ts';
 
 export type ProviderId = 'microsoft' | 'google';
 export type Mode = 'read' | 'write';
@@ -140,7 +141,12 @@ export type Grant = {
   decidedAt?: number;
   /** End of the access (the shorter of the requested minutes and the token's lifetime). */
   until?: number;
-  endedBy?: 'phone' | 'time' | 'restart';
+  endedBy?: 'phone' | 'time' | 'restart' | 'error';
+  /** The phone could not make the access after Face ID (the provider refused the sign-in, no network): ended, not
+   *  denied; the agent may ask again. */
+  error?: string;
+  /** The failed request this one asks again for (the person's "Try again" on the phone). */
+  retryOf?: string;
   calls: Call[];
 };
 
@@ -374,6 +380,33 @@ export function end(person: string, grantId: string): Grant {
     save();
   }
   return g;
+}
+
+/** The phone could not make the access after Face ID: the request ends with why, it is not denied. */
+export function fail(person: string, grantId: string, error: unknown): Grant {
+  const g = getGrant(grantId);
+  if (!g || g.person !== person) throw new Error('No such request.');
+  if (g.state === 'pending') {
+    g.error = readableConnectorError(error).text.slice(0, 300);
+    finish(g, 'ended', 'error');
+    save();
+  }
+  return g;
+}
+
+/** The person's "Try again" after a failed approval: the same request once more, as a new one. */
+export function retry(person: string, grantId: string, now = Date.now()): Grant {
+  const g = getGrant(grantId);
+  if (!g || g.person !== person) throw new Error('No such request.');
+  if (g.state !== 'ended' || g.endedBy !== 'error' || now - g.createdAt > PENDING_MS) throw new Error('This request cannot be tried again: the agent asks again if it still needs it.');
+  const open = load().grants.find((x) => x.retryOf === g.id && x.state === 'pending');
+  if (open) return open;
+  const account = accountsOf(person).find((a) => a.id === g.account);
+  if (!account) throw new Error('This account is no longer set up.');
+  const copy = request({ person, taskId: g.taskId, taskTitle: g.taskTitle, account, mode: g.mode, reason: g.reason, minutes: g.minutes });
+  copy.retryOf = g.id;
+  save();
+  return copy;
 }
 
 function wake(grantId: string) {

@@ -15,8 +15,9 @@ final class ApprovalCenter: ObservableObject {
     /// The open requests, oldest kind first; the popup shows the first one not put off with Later.
     @Published private(set) var items: [PendingApproval] = []
     @Published private(set) var later: Set<String> = []
-    /// The last decision, shown in the popup for a moment (then the next request, or the popup closes).
-    @Published var result: (id: String, note: ApproveActions.Note, denied: Bool)?
+    /// The last decision, shown in the popup for a moment (then the next request, or the popup closes). A failure stays
+    /// until the person picks Try again or Later.
+    @Published var result: (id: String, note: ApproveActions.Note, denied: Bool, failed: PendingApproval?)?
     private var window: UIWindow?
     private var poll: AnyCancellable?
     private var loading = false
@@ -78,10 +79,16 @@ final class ApprovalCenter: ObservableObject {
         update()
     }
 
-    func finished(_ id: String, _ note: ApproveActions.Note?, denied: Bool = false) {
+    func finished(_ id: String, _ note: ApproveActions.Note?, denied: Bool = false, failed: PendingApproval? = nil) {
         items.removeAll { $0.id == id }
         if let note {
-            result = (id, note, denied)
+            result = (id, note, denied, failed)
+            // A failure waits for the person (Try again or Later); it never turns into a request whose only way out is Deny.
+            if failed != nil {
+                update()
+                Task { await refresh() }
+                return
+            }
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(note.ok ? 1.4 : 3.5))
                 guard let self, self.result?.id == id else { return }
@@ -91,6 +98,39 @@ final class ApprovalCenter: ObservableObject {
         }
         update()
         Task { await refresh() }
+    }
+
+    /// After a failure: Later closes it (a request that is still open on Taskdesk, an SMS code or the Mac, waits under
+    /// Later; a login or an account request ended with the failure, and the agent was told it may ask again).
+    func dismissFailure() {
+        guard let r = result else { return }
+        if let a = r.failed { later.insert(a.id) }
+        result = nil
+        update()
+    }
+
+    /// Try again after a failure. A login, card, change or account request ended with the failure, so Taskdesk opens
+    /// the same request once more and the popup shows it; an SMS code or a Mac request is still open and shows again.
+    func tryAgain() async {
+        guard let r = result, let a = r.failed else { return }
+        switch a {
+        case .login, .connector:
+            guard let pairing = Pairing.load() else { return }
+            switch await ApproveActions.retry(api: API(pairing: pairing), path: a.path) {
+            case .success(let id):
+                result = nil
+                await refresh(force: true)
+                await show(a.isConnector ? "c:\(id)" : "l:\(id)")
+            case .failure(let e):
+                result = (r.id, (false, e.localizedDescription), false, nil)
+                update()
+            }
+        case .sms, .mac:
+            later.remove(a.id)
+            result = nil
+            await refresh(force: true)
+            await show(a.id)
+        }
     }
 
     /// The popup lives in a window of its own above the app, so it shows over any sheet or full-screen view.
@@ -266,7 +306,7 @@ struct ApprovalPrompt: View {
         VStack(spacing: 0) {
             Capsule().fill(Palette.line).frame(width: 36, height: 5).padding(.top, 8)
             if let r = center.result {
-                resultView(r.note, denied: r.denied)
+                resultView(r.note, denied: r.denied, failed: r.failed)
             } else if let a = center.shown.first {
                 request(a, of: center.shown.count)
                     .id(a.id)
@@ -281,16 +321,46 @@ struct ApprovalPrompt: View {
         }
     }
 
-    private func resultView(_ n: ApproveActions.Note, denied: Bool) -> some View {
+    private func resultView(_ n: ApproveActions.Note, denied: Bool, failed: PendingApproval?) -> some View {
         VStack(spacing: 14) {
             Image(systemName: !n.ok ? "xmark.octagon.fill" : denied ? "hand.raised.fill" : "checkmark.circle.fill")
                 .font(.system(size: 64)).foregroundStyle(!n.ok ? Palette.danger : denied ? Palette.inkMuted : Palette.live)
                 .symbolEffect(.bounce, value: n.text)
-            Text(!n.ok ? "Not done" : denied ? "Denied" : "Approved").font(.title2.weight(.bold))
+            Text(failed != nil ? "Approval failed" : !n.ok ? "Not done" : denied ? "Denied" : "Approved").font(.title2.weight(.bold))
             Text(n.text).font(.callout).foregroundStyle(Palette.inkMuted).multilineTextAlignment(.center)
+            if let a = failed {
+                // Not a denial: the agent is told what failed and may ask again.
+                Text(a.endsOnFailure ? "Nothing was denied. The agent is told why and may ask again." : "The request is still open.")
+                    .font(.footnote).foregroundStyle(Palette.inkFaint).multilineTextAlignment(.center)
+                VStack(spacing: 10) {
+                    if canRetry(a) {
+                        Button { Task { busy = true; await center.tryAgain(); busy = false } } label: {
+                            HStack {
+                                if busy { ProgressView().tint(Palette.onInk) } else { Image(systemName: "arrow.clockwise") }
+                                Text("Try again")
+                            }
+                            .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
+                            .foregroundStyle(Palette.onInk)
+                            .background(Palette.ink, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .disabled(busy)
+                    }
+                    Button { center.dismissFailure() } label: {
+                        Text("Later").font(.headline).frame(maxWidth: .infinity, minHeight: 48)
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Palette.line, lineWidth: 1))
+                    }
+                    .disabled(busy)
+                }
+                .padding(.top, 8)
+            }
         }
-        .padding(.horizontal, 24).padding(.top, 36).padding(.bottom, 36)
+        .padding(.horizontal, 24).padding(.top, 36).padding(.bottom, failed != nil ? 16 : 36)
         .frame(maxWidth: .infinity)
+    }
+
+    /// Try again helps unless Taskdesk said it cannot (a rate limit until a time, a sign-in to redo).
+    private func canRetry(_ a: PendingApproval) -> Bool {
+        a.endsOnFailure ? ApproveActions.retryable.contains(a.path) : true
     }
 
     private func request(_ a: PendingApproval, of count: Int) -> some View {
@@ -408,7 +478,7 @@ struct ApprovalPrompt: View {
         }
         // Face ID cancelled: the request stays, nothing happened.
         guard let note else { return }
-        center.finished(a.id, note)
+        center.finished(a.id, note, failed: note.ok ? nil : a)
     }
 
     private func deny(_ a: PendingApproval) async {
@@ -422,5 +492,14 @@ struct ApprovalPrompt: View {
 
 extension PendingApproval {
     var isSMS: Bool { if case .sms = self { return true } else { return false } }
+    var isConnector: Bool { if case .connector = self { return true } else { return false } }
+    /// A failed approval ends a login, card, change or account request on Taskdesk (ApproveActions.failed); an SMS
+    /// code or a Mac request stays open.
+    var endsOnFailure: Bool {
+        switch self {
+        case .login, .connector: return true
+        case .sms, .mac: return false
+        }
+    }
     var isMac: Bool { if case .mac = self { return true } else { return false } }
 }

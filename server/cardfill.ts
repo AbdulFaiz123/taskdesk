@@ -3,7 +3,7 @@
 // call with the values as its argument, and only the kinds of fields filled come back, never a value.
 //
 // Payment forms keep their fields in cross-origin iframes (Stripe Elements, Braintree hosted fields, Adyen, Recurly,
-// Checkout.com, Square, …). Chrome runs those as their own targets (out-of-process frames, target id = frame id), so
+// Checkout.com, Square, Zuora, …). Chrome runs those as their own targets (out-of-process frames, target id = frame id), so
 // each frame of the tab's frame tree is tried in the tab's session first and, when it lives in another process, in
 // its own session. A frame takes part only when it is https and either on the requested site itself or on a known
 // payment processor's host; and every frame checks again, inside the page, its own address and the top page's
@@ -44,6 +44,8 @@ export const PROCESSORS = [
   'accept.authorize.net',
   'flex.cybersource.com',
   'www.paypal.com',
+  // Zuora's hosted payment page (GitHub's billing: PublicHostedPageLite.do).
+  'www.zuora.com',
 ];
 const ADYEN = /^checkoutshopper-[a-z0-9-]+\.adyen\.com$/;
 export const isProcessor = (host: string) => {

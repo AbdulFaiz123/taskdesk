@@ -93,7 +93,7 @@ struct BotSheet: View {
                 Spacer()
                 Text(paused ? "Paused" : j.nextRunAt.map { "Next \(BotStats.when($0))" } ?? "").font(.caption).foregroundStyle(paused ? Palette.danger : Palette.inkMuted)
             }
-            if let p = j.prompt, !p.isEmpty { Text(p).font(.caption).foregroundStyle(Palette.inkMuted).lineLimit(2) }
+            if let n = j.title, !n.isEmpty { Text(n).font(.caption).foregroundStyle(Palette.inkMuted).lineLimit(1) } else if let p = j.prompt, !p.isEmpty { Text(p).font(.caption).foregroundStyle(Palette.inkMuted).lineLimit(2) }
             HStack(spacing: 10) {
                 Button { Task { await act("run-job", id) } } label: { Label("Run now", systemImage: "play.fill") }
                     .disabled(b?.working == true || busy != nil)

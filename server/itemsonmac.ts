@@ -8,7 +8,7 @@
 // - items-ask (here → Mac): the request shown on the Mac too; Touch ID there, then the Mac reads or changes itself and
 //   answers with items-local. First answer wins (phone or Mac), deny wins, the other side's dialog closes
 //   (logins-dismiss, the same as loginsonmac.ts).
-import { type LoginGrant, approveLogin, approvingChange, changeDone, changesWaiting, denyLogin, getLoginGrant, markSent, failChange, onLoginGrantChange, unmarkSent, phoneKeyOf, setMacVaults, syncItemVaults, vaultsOf, phoneNeeds, setPhoneToken } from './sitelogins.ts';
+import { type LoginGrant, approveLogin, approvingChange, changeDone, changesWaiting, denyLogin, getLoginGrant, markSent, failChange, pauseVaults, onLoginGrantChange, unmarkSent, phoneKeyOf, setMacVaults, syncItemVaults, vaultsOf, phoneNeeds, setPhoneToken } from './sitelogins.ts';
 import { guardNotify, itemsCall, macDoesItems, macGuardOf, setItemsEvent } from './macchannel.ts';
 import { changeLines, changeSecretsOf } from './itemlogins.ts';
 
@@ -210,6 +210,9 @@ export async function onItemsEvent(person: string | null, m: Record<string, unkn
     // so the app's card says it instead of "the Touch ID dialog is open".
     if (m.gone !== true) {
       const error = String(m.error ?? '').slice(0, 300);
+      // The vault is paused for everyone (the iPhone reads it with the same service account): new requests for it
+      // are refused at once with the time, instead of asking a device that would only fail.
+      if (m.limited === true) pauseVaults(p, g.kind === 'change' && g.change ? [g.change.vault] : g.vaults);
       macNotes.set(g.id, m.limited === true ? `1Password limits reads of this vault for about an hour, so your Mac could not show the Touch ID dialog. Try again later, or use an item from another vault. (${error.slice(0, 160)})` : `Your Mac could not read it from 1Password, so it showed no Touch ID dialog: ${error}`);
       for (const fn of noteListeners) fn(p);
       console.log(`[logins] ${g.id}: the Mac could not show it (${error.slice(0, 160)})`);

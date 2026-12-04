@@ -23,11 +23,11 @@ import { linkChoice, openLinkAs } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
 import { ModelLabel } from "./Models.tsx";
-import { Md, duration, folderName, kTok, tildify } from "./md.tsx";
+import { Md, duration, kTok, tildify } from "./md.tsx";
 import { MacCmd, SiteLoginRequests } from "./Mac.tsx";
 import { answeredBy, authorOf, canDo, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
 import { Avatar } from "./Team.tsx";
-import { askIsOpen, belowCardFrom, cardAnswers, dockOf, doneAnswers, voiceAnswered, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
+import { askIsOpen, belowCardFrom, cardAnswers, dockOf, doneAnswers, replyArchiveOf, voiceAnswered, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
 import { archiveLabel } from "./view.ts";
 import { OpenCards } from "./Dock.tsx";
 import { closeAnswered } from "./approval.ts";
@@ -326,11 +326,13 @@ function UserMsg({ text, author, label, voice, children }: { text: string; autho
   const { body, files } = splitAttachments(text);
   const media = files.filter((f) => /\.(png|jpe?g|gif|webp|mp4|webm|mov)$/i.test(f));
   const other = files.filter((f) => !media.includes(f));
+  // A teammate's message reads like the agent's (no bubble, a small name above); only my own keeps the bubble.
+  const fromOther = !!author && author !== myId();
   return (
-    <div className={`msg-user${voice ? ` voice ${voice.state}` : ""}`}>
-      {author && !label && (
+    <div className={`msg-user${voice ? ` voice ${voice.state}` : ""}${fromOther ? " other" : ""}`}>
+      {fromOther && !label && (
         <div className="msg-author">
-          <Avatar person={author} size={16} /> {personName(author)}
+          <Avatar person={author} size={14} /> {personName(author)}
         </div>
       )}
       {label && (
@@ -1576,11 +1578,9 @@ export function Chat(props: {
 
   // The open cards (docs/cards.md §1) at the end of the chat, and the reply box that answers the focused one.
   const dock = useMemo(() => dockOf(events ?? [], live), [events, live]);
-  // A turn that ended with plain text (a reply) and nothing else waits: a small Archive under that text,
-  // since the chat often just ends there.
-  const lastSaid = [...(events ?? [])].reverse().find((e) => !e.hidden && (e.kind === "user" || e.kind === "ask" || e.kind === "done" || e.kind === "assistant"));
-  const replyArchiveId =
-    live && !task.busy && task.status === "input" && task.pending === "reply" && openAsks.length === 0 && !dock.done && !dock.proposal && lastSaid?.kind === "assistant" && canDo(task, "archive") ? lastSaid.id : null;
+  // A turn that ended with plain text and no card shows: a small Archive under that text, since the chat often just
+  // ends there (also when the task waits for a card that is not on the screen: never a dead end; dock.ts).
+  const replyArchiveId = live && canDo(task, "archive") ? replyArchiveOf(events ?? [], dock, task, openAsks.length) : null;
   const focused = dock.asks[0] ?? null;
   // An Explain click and its answer show below the open card, not above it (dock.ts belowCardFrom).
   const belowId = useMemo(() => belowCardFrom(events ?? [], dock), [events, dock]);
@@ -1804,7 +1804,7 @@ export function Chat(props: {
               onClick={() => (props.onBack ? setTitleOpen((v) => !v) : canDo(task, "rename") && setRenaming(true))}
               data-tip={tipFor(task, "rename", "Rename")}
             >
-              {task.title}
+              {task.channel === "whatsapp" ? "💬 Personal Assistant" : task.title}
             </button>
           )}
           {task.busy && task.now && (
@@ -1833,42 +1833,15 @@ export function Chat(props: {
               <span className="chip-text">started by {props.parent.title}</span>
             </button>
           )}
-          {task.incognito ? (
+          {task.incognito && (
             <span className="chip incognito" data-tip="Incognito: the agent runs in an empty box. It knows nothing of you, your files, your memory or this server; it has no connectors and no Taskdesk tools.">
               <I.incognito />
               <span className="chip-text">Incognito</span>
             </span>
-          ) : (
-            <span className="chip quiet" title={task.cwd}>
-              <I.folder />
-              <span className="chip-text">{folderName(task.cwd)}</span>
-            </span>
           )}
-          {/* The model the session runs on, always (also with Automatic: "Sonnet 5.5 · Auto"); a click changes it. */}
-          <span className="chip quiet">
-            <ModelLabel task={task} button />
-          </span>
-          {props.info?.branch && (
-            <span className="chip quiet" title={`Git branch of the task folder: ${props.info.branch}`}>
-              <I.branch />
-              <span className="chip-text">{props.info.branch}</span>
-              {props.info.changed > 0 && (
-                <span className="muted chip-tail">· {props.info.changed} changed</span>
-              )}
-            </span>
-          )}
+          <StatusBadge task={task} />
         </div>
         <div className="chat-actions">
-          {props.next && (
-            <button
-              type="button"
-              className="next-btn"
-              onClick={props.next.run}
-              data-tip={`Next task · ${props.next.left} more need you · ${props.next.keys}`}
-            >
-              Next <kbd>{props.next.keys}</kbd>
-            </button>
-          )}
           {(() => {
             const n = (task.subagents ?? []).filter((a) => a.status === "running").length;
             return n > 0 && !props.panelOpen ? (
@@ -1883,39 +1856,72 @@ export function Chat(props: {
               </button>
             ) : null;
           })()}
-          {task.status !== "archived" && (
-            <button
-              type="button"
-              className="icon-btn head-later"
-              onClick={props.onRemindCustom}
-              disabled={!canDo(task, "remind")}
-              data-tip={tipFor(task, "remind", "Later: hide until a time · H")}
-              aria-label="Later"
-            >
-              <I.clock />
-            </button>
-          )}
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={props.onArchive}
-            disabled={!canDo(task, "archive")}
-            data-tip={tipFor(
-              task,
-              task.status === "archived" ? "unarchive" : "archive",
-              task.status === "archived" ? "Unarchive · E" : `${archiveLabel(task)} · E`,
-            )}
-            aria-label={task.status === "archived" ? "Unarchive" : archiveLabel(task)}
-          >
-            <I.archive />
-          </button>
           {props.onServerBrowser && (
             <button type="button" className="icon-btn phone-only" onClick={props.onServerBrowser} aria-label="Server browser">
               <I.server />
             </button>
           )}
+          {/* Quick actions as buttons while the header has room (CSS container query); the menu has them too. */}
+          <div className="head-quick">
+            {props.next && (
+              <button type="button" className="next-btn" onClick={props.next.run} data-tip={`Next task · ${props.next.left} more need you · ${props.next.keys}`}>
+                Next <kbd>{props.next.keys}</kbd>
+              </button>
+            )}
+            {task.status !== "archived" && (
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={props.onRemindCustom}
+                disabled={!canDo(task, "remind")}
+                data-tip={tipFor(task, "remind", "Later: hide until a time · H")}
+                aria-label="Later"
+              >
+                <I.clock />
+              </button>
+            )}
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={props.onArchive}
+              disabled={!canDo(task, task.status === "archived" ? "unarchive" : "archive")}
+              data-tip={tipFor(task, task.status === "archived" ? "unarchive" : "archive", task.status === "archived" ? "Unarchive · E" : `${archiveLabel(task)} · E`)}
+              aria-label={task.status === "archived" ? "Unarchive" : archiveLabel(task)}
+            >
+              <I.archive />
+            </button>
+            {props.onServerBrowser && (
+              <button type="button" className="icon-btn" onClick={props.onServerBrowser} data-tip="Server browser · ⇧B" aria-label="Server browser">
+                <I.server />
+              </button>
+            )}
+            {props.onTile && (
+              <button type="button" className="icon-btn" onClick={props.onTile} data-tip="Taskdesk left, Chrome right · ⌥⌘L" aria-label="Taskdesk left, Chrome right">
+                <I.globe />
+              </button>
+            )}
+            <button
+              type="button"
+              className={`icon-btn ${props.panelOpen ? "on" : ""}`}
+              onClick={props.onTogglePanel}
+              data-tip="Details panel · ⌘\\"
+              aria-label="Details panel"
+              aria-pressed={props.panelOpen}
+            >
+              <I.panel />
+            </button>
+          </div>
           <HeadMenu
             items={[
+              ...(props.next ? [{ label: `Next task · ${props.next.left} more need you`, keys: props.next.keys, run: props.next.run }] : []),
+              ...(task.status !== "archived" ? [{ label: "Later…", keys: "H", run: props.onRemindCustom, off: !canDo(task, "remind") }] : []),
+              {
+                label: task.status === "archived" ? "Unarchive" : archiveLabel(task),
+                keys: "E",
+                run: props.onArchive,
+                off: !canDo(task, task.status === "archived" ? "unarchive" : "archive"),
+              },
+              { label: props.panelOpen ? "Hide details" : "Details: folder, model, files", keys: "⌘\\", run: props.onTogglePanel },
               // An incognito task has no folder on the server: no terminal, no Claude Code TUI (server/incognito.ts).
               ...(!task.incognito
                 ? [
@@ -1928,16 +1934,6 @@ export function Chat(props: {
               { label: "Rename", run: () => setRenaming(true), off: !canDo(task, "rename") },
             ]}
           />
-          <button
-            type="button"
-            className={`icon-btn ${props.panelOpen ? "on" : ""}`}
-            onClick={props.onTogglePanel}
-            data-tip="Details panel · ⌘\\"
-            aria-label="Details panel"
-            aria-pressed={props.panelOpen}
-          >
-            <I.panel />
-          </button>
         </div>
       </header>
       {props.top}
@@ -2155,6 +2151,32 @@ export function Chat(props: {
       </div>
       </div>
     </div>
+  );
+}
+
+/** The task's state as one small badge next to the title (the folder, model and branch are in the details panel). */
+function StatusBadge({ task }: { task: Task }) {
+  const [text, tone] =
+    task.status === "archived"
+      ? ["Archived", "muted"]
+      : task.busy || task.status === "working"
+        ? ["Working", "live"]
+        : task.pending === "ask"
+          ? ["Needs you", "strong"]
+          : task.pending === "done"
+            ? ["Done", "muted"]
+            : task.pending === "error" || task.pending === "limit"
+              ? [task.pending === "error" ? "Error" : "Usage limit", "bad"]
+              : task.pending === "stopped"
+                ? ["Stopped", "muted"]
+                : ["Your turn", "strong"];
+  // A Bot or the Personal Assistant is never "done": idle there is its normal state, so no badge.
+  if (text === "Your turn" && (task.bot || task.channel)) return null;
+  return (
+    <span className={`status-badge ${tone}`} title={task.incognito ? undefined : task.cwd}>
+      {tone === "live" && <i className="now-dot" />}
+      {text}
+    </span>
   );
 }
 

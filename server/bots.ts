@@ -26,6 +26,13 @@ export type Bot = {
   since: number;
   /** Its own one-line state, set by the agent at the end of a wake-up (e.g. "master green, 2 flaky tests"). */
   metric?: { text: string; at: number } | null;
+  /** Multiplayer: the other people who work with the Bot (besides its owner). They see it in their Bots and write in
+   *  its thread like in a group chat; the agent is told who wrote each message. */
+  team?: string[];
+  /** Who it asks when it needs someone (its cards land in their Needs you, with a push). Default: the owner. */
+  manager?: string | null;
+  /** "manager" (default): only the manager is asked. "team": everyone on the team. */
+  notify?: 'manager' | 'team';
 };
 
 export type Spend = { at: number; usd: number; what: string };
@@ -73,7 +80,23 @@ export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefi
     if (!sp || !Number.isFinite(usd) || usd <= 0 || usd > 100_000 || !what) return { error: 'A spend is {"usd": <dollars paid>, "what": "<what for, from whom>"}.' };
     spends = [...spends, { at: now, usd: Math.round(usd * 100) / 100, what }].slice(-500);
   }
-  return { name, face, job, budget, level, dir, since: prev?.since ?? now, metric, spends };
+  const id = (v: unknown) => (typeof v === 'string' && /^[a-z0-9_-]{1,40}$/i.test(v.trim()) ? v.trim().toLowerCase() : null);
+  let team = prev?.team ?? [];
+  if (body.team !== undefined) {
+    if (!Array.isArray(body.team) || body.team.length > 20 || body.team.some((x) => !id(x))) return { error: 'The team is a list of person ids, e.g. ["janik"].' };
+    team = [...new Set(body.team.map((x) => id(x)!))];
+  }
+  let manager = prev?.manager ?? null;
+  if (body.manager !== undefined) {
+    if (body.manager !== null && body.manager !== '' && !id(body.manager)) return { error: 'The manager is a person id, or null for the owner.' };
+    manager = body.manager ? id(body.manager) : null;
+  }
+  let notify = prev?.notify ?? 'manager';
+  if (body.notify !== undefined) {
+    if (body.notify !== 'manager' && body.notify !== 'team') return { error: 'notify is "manager" (only the manager is asked) or "team" (everyone on the team).' };
+    notify = body.notify;
+  }
+  return { name, face, job, budget, level, dir, since: prev?.since ?? now, metric, spends, ...(team.length ? { team } : {}), ...(manager ? { manager } : {}), ...(notify === 'team' ? { notify } : {}) };
 }
 
 /** Monday 00:00 local time of the week `now` is in. */
@@ -137,6 +160,8 @@ export type BotStats = {
   budgetState: BudgetState;
   /** Claude use of the Bot and its workers this week (list-price equivalent, Settings › Usage); information only. */
   aiCost: number;
+  /** All its routines: checks, runs started and runs that ended quiet (WorkflowJob.tally). */
+  tally?: { checks: number; runs: number; quiet: number };
   shipped: number;
   /** The last wake-up that ran (not skipped by its gate). */
   lastWake: number | null;
@@ -179,7 +204,7 @@ export function assistantStats(
   const since = weekStart(now);
   const week = chat.filter((e) => e.at >= since);
   const jobs = t.workflow?.jobs ?? [];
-  const routines = jobs.map((j) => ({ cron: j.cron, what: (j.prompt.split('\n')[0] ?? '').replace(/\s+/g, ' ').trim().slice(0, 90), nextRunAt: j.paused ? null : (j.nextRunAt ?? null), paused: !!j.paused }));
+  const routines = jobs.map((j) => ({ cron: j.cron, what: j.title || (j.prompt.split('\n')[0] ?? '').replace(/\s+/g, ' ').trim().slice(0, 90), nextRunAt: j.paused ? null : (j.nextRunAt ?? null), paused: !!j.paused }));
   const next = routines.map((r) => r.nextRunAt).filter((n): n is number => !!n);
   const fromYou = week.filter((e) => e.from === 'person').length;
   const fromAssistant = week.length - fromYou;
@@ -212,7 +237,8 @@ export function statsOf(t: Task, events: ChatEvent[], aiCost: number, now = Date
   const next = jobs.filter((j) => !j.paused).map((j) => j.nextRunAt);
   const spent = spentThisMonth(bot, now);
   const state = budgetState(bot.budget, spent);
-  const paused = jobs.find((j) => j.paused);
+  // Paused after failed runs (countFailure in runner.ts) is stuck; a routine the person paused by hand is not.
+  const paused = jobs.find((j) => j.paused && (j.failures ?? 0) >= 3);
   const stuck =
     t.pending === 'error' ? { why: 'error', since: t.updatedAt }
     : t.pending === 'limit' ? { why: 'usage limit', since: t.updatedAt }
@@ -227,8 +253,9 @@ export function statsOf(t: Task, events: ChatEvent[], aiCost: number, now = Date
     budgetState: state,
     aiCost,
     shipped: shippedOf(events, now - 7 * 86_400_000).length,
+    tally: jobs.reduce((a, j) => ({ checks: a.checks + (j.tally?.checks ?? 0), runs: a.runs + (j.tally?.runs ?? 0), quiet: a.quiet + (j.tally?.quiet ?? 0) }), { checks: 0, runs: 0, quiet: 0 }),
     lastWake: runs.length ? Math.max(...runs) : null,
-    nextWake: next.length && t.status !== 'archived' ? Math.min(...next) : null,
+    nextWake: next.length ? Math.min(...next) : null,
     needsYou: !!t.asking || t.pending === 'ask',
     stuck,
     working: t.busy,
@@ -240,8 +267,12 @@ export function statsOf(t: Task, events: ChatEvent[], aiCost: number, now = Date
  * The first message of a Bot's wake-up, in place of the fresh run note. The same every wake-up (the prompt cache holds
  * it): what changes (what woke it, the budget left) comes from run_input. `n`: the person's name.
  */
-export function botNote(t: Pick<Task, 'id' | 'title'> & { bot: Bot }, n: string, connectors: string[] | null = null): string {
+export function botNote(t: Pick<Task, 'id' | 'title'> & { bot: Bot }, n: string, connectors: string[] | null = null, names?: { owner: string; team: string[]; manager: string }): string {
   const b = t.bot;
+  const crew = names && names.team.length ? [names.owner, ...names.team] : null;
+  const teamNote = crew
+    ? `\n\nYour team: ${crew.join(', ')}. Your thread works like a group chat: each of them may write in it, and a message from anyone but ${names!.owner} starts with who wrote it. Answer the person who asked, by name, and keep the others in the loop when it concerns them; input of one is not a decision of the others when they disagree: say so and ask the manager. ${b.notify === 'team' ? `When you need someone, your card goes to everyone on the team: the first answer counts.` : `Your manager is ${names!.manager}: your cards go to ${names!.manager}'s Needs you, so address them to ${names!.manager}; ask the others only by name in your message.`}`
+    : '';
   return `[Taskdesk: you are the Bot "${b.name}" ${b.face}, a standing agent of ${n} with a job that does not end. This is one wake-up: a fresh, short session (not the Bot's chat).
 
 Your job: ${b.job}
@@ -249,8 +280,8 @@ Your job: ${b.job}
 1. Read your folder ${b.dir}: bot.md (your full job, rules and how to report), memory.md (what you learned), threads.md (open work), and the last 40 lines of journal.md. When the folder or bot.md is missing, make it: write bot.md from your job above (outcome, what good looks like, what you never do, how you report) and tell ${n} on a card that it is ready to read.
 2. Call \`mcp__taskdesk__run_input\`: what woke you (the gate's output), your company budget left this month, cards still open for ${n}.
 3. Work toward the outcome. Your level is ${b.level} (${LEVELS[b.level]}): ${levelRule(b.level)} Standing approvals of ${n} in bot.md (e.g. an email text ${n} approved once) count as approved; follow them exactly. Anything else above your level: one ask_user card with your recommendation first. Big or parallel work you may split over several wake-ups: keep it in threads.md. Money: your budget is for real company spend (domains, mailboxes, tools), not your Claude use. A payment within what is left this month you may start (card_fill still asks ${n} on the phone); above it, a card first. Record every payment at once: POST /api/tasks/${t.id}/bot {"spend": {"usd": <dollars>, "what": "<what, from whom>"}}.
-4. Before you end: add one line to journal.md (\`YYYY-MM-DD HH:MM · what you did · result\`), update threads.md, put real lessons (corrections from ${n}, facts you had to find out) into memory.md (short, no logs), and set your status line with the \`api\` tool: POST /api/tasks/${t.id}/bot {"metric": "<state of your outcome in a few words>"}.
-Cards (ask_user) and report_done land in the Bot's thread; ${n}'s answer to your card comes back to this session.${connectors ? ` Connectors in this wake-up: ${connectors.length ? connectors.join(', ') : 'none'} (plus Taskdesk's tools); when you need another one, call \`schedule\` again with the same cron and prompt and add it to \`connectors\`.` : ''}]\n\n`;
+4. Before you end: add one line to journal.md (\`YYYY-MM-DD HH:MM · what you did · result\`), update threads.md, put real lessons (corrections from ${n}, facts you had to find out) into memory.md (short, no logs; keep it under about 3 KB: merge and drop old lines), and set your status line with the \`api\` tool: POST /api/tasks/${t.id}/bot {"metric": "<state of your outcome in a few words>"}.
+Cards (ask_user) and report_done land in the Bot's thread; ${n}'s answer to your card comes back to this session.${connectors ? ` Connectors in this wake-up: ${connectors.length ? connectors.join(', ') : 'none'} (plus Taskdesk's tools); when you need another one, call \`schedule\` again with the same cron and prompt and add it to \`connectors\`.` : ''}${teamNote}]\n\n`;
 }
 
 const levelRule = (l: Level) =>

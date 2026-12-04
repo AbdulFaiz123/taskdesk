@@ -107,6 +107,7 @@ export async function handleVaultMcp(taskId: string, connector: string, msg: Msg
       const open = pendingGrant(taskId, account.id, mode) ?? request({ person: personId, taskId, taskTitle: task.title, account, mode, reason: callSummary(tool, msg.params?.arguments), minutes: 30 });
       const after = await waitFor(open.id, WAIT_MS);
       if (after?.state === 'denied') return toolError(msg.id, `The person denied access to ${connector} on the phone. Accept it; do not try another way to reach ${account.email}.`);
+      if (after?.state === 'ended' && after.endedBy === 'error') return toolError(msg.id, `The person approved, but the phone could not make the access to ${connector}: ${after.error ?? 'unknown error'} This is not a denial: call the tool again to ask again.`);
       if (after?.state !== 'active') return toolError(msg.id, `${connector} is protected: waiting for the person's approval on the phone (${mode === 'write' ? 'read and write' : 'read only'}). End your turn now with one short line saying so; Taskdesk sends you a message when they decide, then call the tool again.`);
       g = after;
     }

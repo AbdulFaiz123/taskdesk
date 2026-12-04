@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './api.ts';
-import { withNote, belowCardFrom, cardAnswers, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, voiceAnswered, wantsText, withNoteLabel } from './dock.ts';
+import { withNote, belowCardFrom, cardAnswers, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, voiceAnswered, wantsText, withNoteLabel } from './dock.ts';
 
 let n = 0;
 const ev = (e: Record<string, unknown>): ChatEvent => ({ id: `e${++n}`, at: n, ...e }) as ChatEvent;
@@ -40,6 +40,28 @@ test('the done card stays through side questions and Explain, and folds on a nor
   assert.equal(openDoneOf([user('a'), d, user('Now do Y', { hidden: 'rewound' })])?.id, d.id);
   // A system note (a restart) does not fold it.
   assert.equal(openDoneOf([user('a'), d, user('restarted', { by: 'system' })])?.id, d.id);
+  // A question in the reply box the agent only answered (the service stamps it `asks`): the done card stays.
+  assert.equal(openDoneOf([user('a'), d, user('Why X?', { asks: true }), ev({ kind: 'assistant', text: 'Because.' })])?.id, d.id);
+});
+
+test('Archive under the last text: after a reply, and whenever the task waits but no card shows', () => {
+  const d = done();
+  const said = ev({ kind: 'assistant', text: 'Because.' });
+  const events = [user('a'), d, user('Why X?'), said];
+  const dock = dockOf(events, true);
+  assert.equal(dock.done, null, 'an unstamped question moved on: no done card');
+  const t = (pending: string, busy = false) => ({ status: 'input', pending, busy });
+  assert.equal(replyArchiveOf(events, dock, t('reply'), 0), said.id);
+  // The task waits for its done card but none shows (old data, before `asks`): Archive instead of a dead end.
+  assert.equal(replyArchiveOf(events, dock, t('done'), 0), said.id);
+  assert.equal(replyArchiveOf(events, dock, t('ask'), 0), said.id);
+  // A card shows, the agent works, an error or a stop: no Archive under the text.
+  const stamped = [user('a'), d, user('Why X?', { asks: true }), said];
+  assert.equal(replyArchiveOf(stamped, dockOf(stamped, true), t('done'), 0), null);
+  assert.equal(replyArchiveOf(events, dock, t('reply', true), 0), null);
+  assert.equal(replyArchiveOf(events, dock, t('error'), 0), null);
+  assert.equal(replyArchiveOf(events, dock, t('ask'), 1), null);
+  assert.equal(replyArchiveOf([...events, user('more')], dock, t('reply'), 0), null, 'the last word is the person\'s');
 });
 
 test('a card wants text when it has input or nothing to click', () => {

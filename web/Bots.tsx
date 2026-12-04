@@ -1,5 +1,5 @@
 // Bots (docs/bots.md, server/bots.ts): tasks with a job instead of an end. The UI, like Devin's Bots:
-// - BotsSide: the sidebar's Bots section (one row per Bot: face, name, status line, needs-you dot, budget bar; G B, ⇧N).
+// - BotsSide: the sidebar's Bots section, folded by default (one short row per Bot: face, name, a dot when it needs you).
 // - BotsBoard: All Bots, one card per Bot in the main pane (G B), with the templates when there is none yet.
 // - BotTiles: the stat tiles on top of a Bot's chat (outcome, shipped, budget, wake-ups).
 // - HireBot (⇧N): a new Bot from a template or from scratch. BotSettings (⇧G on a Bot): name, face, job, budget, level, end.
@@ -7,6 +7,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api, type BotStats, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
 import { whenText } from "./when.ts";
+import { getMe, isMultiplayer, personName } from "./team.ts";
+import { JobButtons, pausedTip } from "./jobs.tsx";
 
 export const LEVELS = ["Watch and tell", "Propose", "Merge on green", "Deploy"] as const;
 const LEVEL_HINT = [
@@ -48,25 +50,17 @@ function Bar({ b, big = false }: { b: BotStats; big?: boolean }) {
   );
 }
 
-function Mark({ b }: { b: BotStats }) {
-  if (b.stuck) return <span className="bot-dot bad" title={`Stuck: ${b.stuck.why}`} />;
-  if (b.needsYou) return <span className="bot-dot" title="Needs you" />;
-  if (b.working) return <span className="bot-dot live" title="Working" />;
-  return null;
-}
-
 /** The sidebar section: "Bots" (opens All Bots), + (Hire), then one compact row per Bot. */
-export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, onAssistant }: { bots: BotStats[]; selected: string | null; board: boolean; onBoard: () => void; onOpen: (id: string) => void; onHire: () => void; onAssistant: () => void }) {
-  // The personal assistant (the WhatsApp chat) has its own row at the end; it lives in WhatsApp, not in a chat here.
-  const bots = all.filter((b) => !b.channel);
-  const pa = all.find((b) => b.channel === "whatsapp");
-  const need = bots.filter((b) => b.needsYou || b.stuck).length;
-  // Folded or open like the to-dos, remembered on this device (open at first).
+export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, needMe }: { bots: BotStats[]; selected: string | null; board: boolean; onBoard: () => void; onOpen: (id: string) => void; onHire: () => void; needMe: (b: BotStats) => boolean }) {
+  // A short list: face and name only, to open a Bot. What a Bot needs is in Needs you; the details are on All Bots.
+  const bots = all;
+  const needing = bots.filter(needMe).length;
+  // Folded by default, remembered on this device.
   const [open, setOpen] = useState(() => {
     try {
-      return localStorage.getItem("bots:open") !== "0";
+      return localStorage.getItem("bots:open") === "1";
     } catch {
-      return true;
+      return false;
     }
   });
   const fold = () => {
@@ -83,9 +77,9 @@ export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, 
         <button type="button" className="bots-head-btn" onClick={onBoard} data-tip="All Bots · G B">
           <I.orchestrator />
           <span>Bots</span>
-          {need > 0 ? <span className="count strong" title="Bots that need you">{need}</span> : bots.length > 0 && <span className="count">{bots.length}</span>}
+          {needing > 0 ? <span className="count strong" title="Bots that need you">{needing}</span> : bots.length > 0 && <span className="count">{bots.length}</span>}
         </button>
-        <button type="button" className="bots-fold" onClick={fold} aria-expanded={open} aria-label={open ? "Fold Bots" : "Show Bots"} data-tip={open ? "Fold" : "Show"}>
+        <button type="button" className="bots-fold" onClick={fold} aria-expanded={open} aria-label={open ? "Fold Bots" : "Show the Bots"} data-tip={open ? "Fold" : "Show the Bots"}>
           <span className={`chev${open ? " down" : ""}`}>
             <I.chevron />
           </span>
@@ -94,41 +88,24 @@ export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, 
           <I.plus />
         </button>
       </div>
-      {open && bots.map((b) => (
-        <button type="button" key={b.id} className={`bot-row ${b.id === selected && !board ? "sel" : ""}`} onClick={() => onOpen(b.id)}>
-          <span className="bot-face">{b.bot.face}</span>
-          <span className="bot-row-text">
-            <span className="bot-row-name">
-              <span>{b.bot.name}</span>
-              <Mark b={b} />
-            </span>
-            <span className={`bot-row-line ${b.stuck ? "bad" : ""}`} title={statusLine(b)}>{statusLine(b)}</span>
-            <Bar b={b} />
-          </span>
-        </button>
-      ))}
-      {open && pa && (
-        <button type="button" className="bot-row assistant" onClick={onAssistant} data-tip="Personal Assistant: you talk to it in WhatsApp · ⇧H">
-          <span className="bot-face">{pa.bot.face}</span>
-          <span className="bot-row-text">
-            <span className="bot-row-name">
-              <span>{pa.bot.name}</span>
-              <Mark b={pa} />
-            </span>
-            <span className={`bot-row-line ${pa.stuck ? "bad" : ""}`}>{pa.stuck ? pa.stuck.why : `WhatsApp · ${pa.bot.metric?.text ?? ""}`}</span>
-          </span>
-        </button>
-      )}
+      {open &&
+        bots.map((b) => (
+          <button type="button" key={b.id} className={`bot-row slim ${b.id === selected && !board ? "sel" : ""}`} onClick={() => onOpen(b.id)}>
+            <span className="bot-face">{b.bot.face}</span>
+            <span className="bot-row-name">{b.bot.name}</span>
+            {(b.stuck || needMe(b)) && <span className={`bot-dot${b.stuck ? " bad" : ""}`} title={b.stuck ? `Stuck: ${b.stuck.why}` : "Needs you"} />}
+          </button>
+        ))}
     </div>
   );
 }
 
-/** The personal assistant on All Bots: what it did this week and its routines. Read only: it is run from WhatsApp,
- *  its settings are WhatsApp's (⇧H). */
-function AssistantCard({ b, now, onOpen }: { b: BotStats; now: number; onOpen: () => void }) {
+/** The personal assistant on All Bots: what it did this week and its routines. A click opens its chat (it is a Bot
+ *  whose chat is also in WhatsApp); the gear opens WhatsApp's settings (⇧H). */
+function AssistantCard({ b, now, onOpen, onSettings }: { b: BotStats; now: number; onOpen: () => void; onSettings: () => void }) {
   const wa = b.wa;
   return (
-    <div role="button" tabIndex={0} className="bot-card assistant" onClick={onOpen} onKeyDown={(e) => e.key === "Enter" && onOpen()} data-tip="WhatsApp settings · ⇧H">
+    <div role="button" tabIndex={0} className="bot-card assistant" onClick={onOpen} onKeyDown={(e) => e.key === "Enter" && onOpen()}>
       <span className="bot-card-top">
         <span className="bot-face big">{b.bot.face}</span>
         <span className="bot-card-title">
@@ -138,6 +115,18 @@ function AssistantCard({ b, now, onOpen }: { b: BotStats; now: number; onOpen: (
           </span>
         </span>
         {b.stuck ? <span className="bot-pill bad">Not linked</span> : b.working ? <span className="bot-pill live">Working</span> : null}
+        <button
+          type="button"
+          className="link-btn bot-gear"
+          aria-label="WhatsApp settings"
+          data-tip="WhatsApp settings · ⇧H"
+          onClick={(e) => {
+            e.stopPropagation();
+            onSettings();
+          }}
+        >
+          <I.gear />
+        </button>
       </span>
       <span className="bot-job">{b.bot.job}</span>
       {wa && (
@@ -196,7 +185,7 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
       </header>
       {pa && (
         <div className="pa-wrap">
-          <AssistantCard b={pa} now={now} onOpen={onAssistant} />
+          <AssistantCard b={pa} now={now} onOpen={() => onOpen(pa.id)} onSettings={onAssistant} />
         </div>
       )}
       {bots.length === 0 ? (
@@ -281,6 +270,21 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
       {extra}
     </div>
   );
+  const wa = b.wa;
+  if (b.channel === "whatsapp" && wa) {
+    const next = wa.routines.filter((r) => r.nextRunAt).sort((x, y) => x.nextRunAt! - y.nextRunAt!)[0];
+    return (
+      <div className="bot-tiles" data-testid="bot-tiles">
+        {tile("WhatsApp", <span className={b.stuck ? "bad" : ""}>{wa.linked ? (wa.state === "connected" ? "Connected" : wa.state) : "Not linked"}</span>, `${wa.number ?? "no number"} · this chat is also in WhatsApp`)}
+        {tile("Messages · this week", `${wa.fromYou + wa.fromAssistant}`, `${wa.fromYou} from you · ${wa.fromAssistant} from it${wa.lastAt ? ` · last ${ago(wa.lastAt, now)}` : ""}`)}
+        {tile("Routines", `${wa.routines.length}`, next ? `next: ${next.what.slice(0, 40)} ${whenText(next.nextRunAt!, now)}` : "none scheduled")}
+        {tile("Claude use · this week", money(b.aiCost), "information only")}
+        <button type="button" className="link-btn bot-tiles-gear" onClick={onSettings} aria-label="WhatsApp settings" data-tip="WhatsApp settings · ⇧H">
+          <I.gear />
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="bot-tiles" data-testid="bot-tiles">
       {tile("Outcome", <span className={b.stuck ? "bad" : ""}>{statusLine(b)}</span>, b.bot.metric ? `updated ${ago(b.bot.metric.at, now)}` : "the Bot sets this line after each wake-up")}
@@ -299,7 +303,7 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
         "Wake-ups",
         b.working ? "Working now" : b.nextWake ? `next ${whenText(b.nextWake, now)}` : "none planned",
         <>
-          {b.lastWake ? `last ${ago(b.lastWake, now)} · ` : ""}level {b.bot.level} {LEVELS[b.bot.level]}
+          {b.tally?.checks ? `${b.tally.checks} checks · ${b.tally.runs} runs · ${b.tally.quiet} quiet · ` : b.lastWake ? `last ${ago(b.lastWake, now)} · ` : ""}level {b.bot.level} {LEVELS[b.bot.level]}
         </>,
       )}
       <button type="button" className="link-btn bot-tiles-gear" onClick={onSettings} data-tip="Bot settings · ⇧G" aria-label="Bot settings">
@@ -336,6 +340,57 @@ function Faces({ face, setFace }: { face: string; setFace: (f: string) => void }
   );
 }
 
+/** Multiplayer: who works with the Bot (they see it and write in its thread like a group chat), who it asks, and
+ *  whether it asks only the manager (default) or everyone on the team. */
+function Team({ owner, team, setTeam, manager, setManager, notify, setNotify }: { owner?: string; team: string[]; setTeam: (t: string[]) => void; manager: string; setManager: (m: string) => void; notify: "manager" | "team"; setNotify: (n: "manager" | "team") => void }) {
+  const others = (getMe().people ?? []).filter((p) => p.id !== owner);
+  const crew = [owner, ...team].filter((x): x is string => !!x);
+  const flip = (id: string) => {
+    const next = team.includes(id) ? team.filter((x) => x !== id) : [...team, id];
+    setTeam(next);
+    if (!next.includes(manager) && manager !== owner) setManager(owner ?? "");
+  };
+  return (
+    <div className="bot-team">
+      <span className="bot-team-label">Team</span>
+      <div className="bot-levels" role="group" aria-label="Team">
+        <button type="button" className="on" disabled title="The owner is always on the team">
+          {personName(owner)} · owner
+        </button>
+        {others.map((p) => (
+          <button type="button" key={p.id} role="checkbox" aria-checked={team.includes(p.id)} className={team.includes(p.id) ? "on" : ""} onClick={() => flip(p.id)}>
+            {p.name}
+          </button>
+        ))}
+      </div>
+      {team.length > 0 && (
+        <>
+          <span className="bot-team-label">When it needs someone</span>
+          <div className="bot-levels" role="radiogroup" aria-label="Who it asks">
+            <button type="button" role="radio" aria-checked={notify === "manager"} className={notify === "manager" ? "on" : ""} onClick={() => setNotify("manager")}>
+              Ask the manager
+            </button>
+            <select value={manager} onChange={(e) => setManager(e.target.value)} disabled={notify !== "manager"} aria-label="Manager">
+              {crew.map((id) => (
+                <option key={id} value={id}>
+                  {personName(id)}
+                </option>
+              ))}
+            </select>
+            <button type="button" role="radio" aria-checked={notify === "team"} className={notify === "team" ? "on" : ""} onClick={() => setNotify("team")}>
+              Ask everyone
+            </button>
+          </div>
+          <span className="bot-hint">
+            Everyone on the team sees the Bot and writes in its thread like in a group chat; it knows who wrote what.{" "}
+            {notify === "manager" ? `Its cards go to ${personName(manager || owner)}'s Needs you.` : "Its cards go to everyone's Needs you; the first answer counts."}
+          </span>
+        </>
+      )}
+    </div>
+  );
+}
+
 function Levels({ level, setLevel }: { level: number; setLevel: (l: 0 | 1 | 2 | 3) => void }) {
   return (
     <div className="bot-levels" role="radiogroup" aria-label="Level">
@@ -356,7 +411,7 @@ export function hirePrompt(id: string, name: string, job: string, wake: string):
     "",
     "Set yourself up now, then work:",
     "1. Write your bot.md in your Bot folder (the wake-up note names it): the outcome you own, how you measure it, your routines, what needs a card first, and your style. Start memory.md, threads.md and journal.md there.",
-    `2. Schedule your wake-ups with the schedule tool: ${wake}, fresh runs, a gate where a shell command can tell whether there is anything new, and only the connectors you need.`,
+    `2. Schedule your wake-ups with the schedule tool: ${wake}, fresh runs, a gate where a shell command can tell whether there is anything new (it remembers the last item it saw and prints only newer ones), a short title for each, model sonnet or haiku for routine checks, and only the connectors you need.`,
     "3. Look around once: the current state of what you own, the biggest gaps, quick wins.",
     `4. Set your status line (POST /api/tasks/${id}/bot with {"metric": "…"}) and end with one card: what you found, your plan for the first week, and questions only I can answer.`,
   ].join("\n");
@@ -487,12 +542,15 @@ export function BotSettings({ task, onClose, flash }: { task: Task; onClose: () 
   const [job, setJob] = useState(bot.job);
   const [budget, setBudget] = useState(bot.budget);
   const [level, setLevel] = useState<0 | 1 | 2 | 3>(bot.level);
+  const [team, setTeam] = useState<string[]>(bot.team ?? []);
+  const [manager, setManager] = useState<string>(bot.manager ?? task.owner ?? "");
+  const [notify, setNotify] = useState<"manager" | "team">(bot.notify ?? "manager");
   const [ending, setEnding] = useState(false);
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
     try {
-      await api.setBot(task.id, { face, name: name.trim(), job: job.trim(), budget, level });
+      await api.setBot(task.id, { face, name: name.trim(), job: job.trim(), budget, level, ...(isMultiplayer() ? { team, manager: manager && manager !== task.owner && team.includes(manager) ? manager : null, notify } : {}) });
       flash(`${face} ${name.trim()} saved.`);
       onClose();
     } catch (e) {
@@ -541,6 +599,8 @@ export function BotSettings({ task, onClose, flash }: { task: Task; onClose: () 
             </span>
           </label>
           <Levels level={level} setLevel={setLevel} />
+          {isMultiplayer() && <Team owner={task.owner} team={team} setTeam={setTeam} manager={manager} setManager={setManager} notify={notify} setNotify={setNotify} />}
+          <Routines task={task} />
           <div className="bot-actions">
             {ending ? (
               <span className="bot-end">
@@ -567,6 +627,35 @@ export function BotSettings({ task, onClose, flash }: { task: Task; onClose: () 
           </div>
         </form>
       </div>
+    </div>
+  );
+}
+
+/** A Bot's routines in its settings: when each runs, and Run now, Pause / Resume (jobs.tsx). */
+function Routines({ task }: { task: Task }) {
+  const jobs = task.workflow?.jobs ?? [];
+  return (
+    <div className="bot-routines">
+      <div className="bot-routines-head">Routines</div>
+      {!jobs.length && <div className="muted small">None: it wakes up only when you write to it.</div>}
+      {jobs.map((j) => (
+        <div key={j.id} className="bot-routine">
+          <div className="bot-routine-main">
+            <code>{j.cron}</code>{" "}
+            {j.paused ? (
+              <span className="sched-paused" data-tip={pausedTip(j)}>
+                paused
+              </span>
+            ) : (
+              <span className="muted">next {whenText(j.nextRunAt)}</span>
+            )}
+            <div className="muted small bot-routine-prompt" title={j.prompt}>
+              {j.title || j.prompt}
+            </div>
+          </div>
+          <JobButtons task={task} job={j} />
+        </div>
+      ))}
     </div>
   );
 }

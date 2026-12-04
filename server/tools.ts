@@ -22,9 +22,9 @@ import { asPerson, getSettings, userName } from './settings.ts';
 import { isServer } from './mode.ts';
 import { Router } from './routes/router.ts';
 import { type AskEv } from './asks.ts';
-import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, addEvent, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
+import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
 import { approvedOption, parseApproval } from './approval.ts';
-import { closableAsks, closeAsk, nextCron, openAsks, orchestrate, placeMedia, send } from './runner.ts';
+import { closableAsks, closeAsk, nameJobs, nextCron, openAsks, orchestrate, placeMedia, send } from './runner.ts';
 import { GATE_MIN_GAP, jobConnectors, minGap } from './schedgate.ts';
 import { can, deniedMessage, isAdmin } from './authz.ts';
 import { proposeSplit } from './streams.ts';
@@ -32,12 +32,13 @@ import { readChat, renderChat, searchChat } from './chatlog.ts';
 import { MAX_MS, approveCardCommand, askMacCard, autoBy, macAutoRuns, macConnected, resultText, runOnMac } from './macchannel.ts';
 import { ACTIONS, actionLabel, actionsHelp, checkAction } from './macactions.ts';
 import { remindAtOf } from '../web/when.ts';
+import { cardTodoFields, listTodos } from './todos.ts';
 import { type Grant, accountsOf, onGrantChange, waitFor } from './vault.ts';
 import { askAhead, protectedConnectors } from './vaultmcp.ts';
 import { type MacGrant, macGrantWaited, onMacGrantChange } from './macguard.ts';
 import { notifyVault } from './push.ts';
 import { type LoginGrant, getLoginGrant, hasVaults, onLoginGrantChange, vaultsOf } from './sitelogins.ts';
-import { cardFill, cardList, loginFill, loginChange, loginList, loginWaited } from './loginflow.ts';
+import { cardFill, cardList, loginFill, loginChange, loginList, loginWaited, endedText } from './loginflow.ts';
 import { getSms, onSmsChange } from './smscode.ts';
 import { smsCode, smsWaited } from './smsflow.ts';
 
@@ -55,6 +56,15 @@ const def = <S extends z.ZodRawShape>(name: string, description: string, shape: 
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError: true } : {}) });
 
 const linkSchema = z.object({ label: z.string(), url: z.string() });
+/** A workflow task gets no reminder of its own: later work is split off, and that needs the work in words. */
+const WORKFLOW_REMIND_NEEDS_TEXT = 'This is a workflow task: it keeps only its recurring runs and gets no reminder of its own. Give the reminder a `text` that stands on its own (what to do then, with the background it needs); Taskdesk then puts it into a task of its own that waits until then and starts with that text.';
+
+/** A cron that fires on one date only (a fixed day of the month in a fixed month): a one-off timer, not a recurring run. */
+export const isOneDateCron = (cron: string) => {
+  const f = cron.trim().split(/\s+/);
+  return f.length === 5 && /^\d+$/.test(f[2]) && /^\d+$/.test(f[3]);
+};
+
 /** How an agent writes the time of a "remind" step or option (remindAtOf in web/when.ts). */
 const AT_HELP = `Relative to the click ("+2h", "+30m", "+3d", "+1w"), an ISO 8601 time with offset ("2026-11-24T09:00:00+01:00"), or words in the server's time zone (${Intl.DateTimeFormat().resolvedOptions().timeZone}) such as "tomorrow 9:00", "mon 9am", "fri 14:00".`;
 const mediaSchema = z
@@ -177,6 +187,17 @@ export async function callApi(ctx: Ctx, method: ApiMethod, path: string, body?: 
 }
 
 /** The taskdesk tools of a task. `outcome` gives the running turn's outcome. */
+/** The person's to-do groups for the tools' help text: "groups: Work, Private" or that there are none yet. */
+export function todoGroupsHelp(task: Pick<Task, 'owner'> | undefined): string {
+  let names: string[] = [];
+  try {
+    names = listTodos(task?.owner ?? null).groups.map((g) => g.name);
+  } catch {
+    /* no to-do file readable: no groups */
+  }
+  return names.length ? `groups: ${names.join(', ')}` : 'no groups yet';
+}
+
 export function taskdeskTools(taskId: string, outcome: () => ToolOutcome): ToolDef[] {
   const task0 = getTask(taskId);
   const n = ownerName(task0);
@@ -337,11 +358,20 @@ export function taskdeskTools(taskId: string, outcome: () => ToolOutcome): ToolD
           .optional()
           .describe(`Buttons for follow-ups that came up (new problems, next steps). Recommended first. Archive stays as the last choice. ${n} can pick several at once: the "here" ones then reach you as one message with a numbered list (do all of them), each "new" one starts its own task.`),
         open_todos: z
-          .array(z.string())
+          .array(
+            z.union([
+              z.string(),
+              z.object({
+                text: z.string().describe('The to-do, one short line'),
+                group: z.string().optional().describe(`The name of one of ${n}'s to-do groups that fits (${todoGroupsHelp(task0)})`),
+                due: z.string().optional().describe('When it is due, local time: "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM" (a deadline only, no made-up dates)'),
+              }),
+            ]),
+          )
           .max(10)
           .optional()
           .describe(
-            `Everything left that only ${n} can do (a form in their account, a key, a decision, a check on a device), one short line each. They show as a checklist on the card and stay on ${n}'s to-do list (across tasks) until ticked, also after Archive. Never list what you can do yourself.`,
+            `Everything left that only ${n} can do (a form in their account, a key, a decision, a check on a device), one short line each. They show as a checklist on the card and stay on ${n}'s to-do list (across tasks) until ticked, also after Archive. Never list what you can do yourself. Give each the \`group\` that fits it (${todoGroupsHelp(task0)}); leave it out only when none fits.`,
           ),
       },
       async (args) => {
@@ -352,7 +382,20 @@ export function taskdeskTools(taskId: string, outcome: () => ToolOutcome): ToolD
           .map((s) => (same && s.kind === 'new' && s.prompt?.trim() ? { ...s, kind: 'here' as const, reply: s.prompt.trim(), prompt: undefined } : s))
           .map((s) => ({ label: s.label, description: s.description, kind: s.kind, reply: s.reply, prompt: s.prompt?.trim(), ...(s.kind === 'remind' ? { at: s.at?.trim(), ...(s.title?.trim() ? { title: s.title.trim().slice(0, 90) } : {}) } : {}) }))
           .filter((s) => s.kind === 'here' || (s.kind === 'new' && !!s.prompt) || (s.kind === 'remind' && !!s.at && remindAtOf(s.at) !== null));
-        const todos = (args.open_todos ?? []).map((t) => t.trim()).filter(Boolean);
+        // A to-do with a group or a due date gets the same fields as one edited in the to-do list (group by name).
+        const todos: Todo[] = [];
+        for (const item of args.open_todos ?? []) {
+          const t = typeof item === 'string' ? { text: item } : item;
+          if (!t.text.trim()) continue;
+          const extra: Record<string, unknown> = {};
+          if (t.group?.trim()) extra.group = t.group.trim();
+          if (t.due?.trim()) extra.due = t.due.trim();
+          try {
+            todos.push({ text: t.text.trim(), ...(Object.keys(extra).length ? (cardTodoFields(getTask(taskId)?.owner ?? null, {}, extra) as Partial<Todo>) : {}) });
+          } catch (e) {
+            return text(`To-do "${t.text.trim()}": ${(e as Error).message} Call report_done again.`, true);
+          }
+        }
         const bad = (args.next_steps ?? []).length - steps.length;
         if (bad) return text(`A next step of kind "new" needs a prompt that stands on its own, one of kind "remind" an \`at\` in the future (${AT_HELP}). Call report_done again.`, true);
         const media = await cardMedia(taskId, args.media ?? []);
@@ -363,7 +406,7 @@ export function taskdeskTools(taskId: string, outcome: () => ToolOutcome): ToolD
           links: (args.links ?? []) as Link[],
           media,
           ...(steps.length ? { nextSteps: steps } : {}),
-          ...(todos.length ? { todos: todos.map((t) => ({ text: t })) } : {}),
+          ...(todos.length ? { todos } : {}),
         }) as NonNullable<ToolOutcome['done']>;
         const more = await orchestrate(taskId, 'done');
         if (more) return text(`Not done yet. The orchestrator says:\n${more}\nContinue the task.`);
@@ -386,10 +429,12 @@ export function taskdeskTools(taskId: string, outcome: () => ToolOutcome): ToolD
         fresh: z.boolean().optional().describe('Default true: each run starts a new short session with only the prompt and a small state file (not this chat); its cards and done report still land in this task. false only when a run really needs this chat.'),
         connectors: z.array(z.string()).optional().describe(`Fresh runs: the connectors the run needs, e.g. ["slack-acme"] or ["google-personal", "browser"] ("browser" = the server browser, "cua_mac" = computer use on the Mac). Taskdesk's own tools are always there. Default: none (a lean session; every connector's tools cost tokens in every run).`),
         model: z.string().optional().describe('Optional Claude model for the runs, e.g. "haiku" or "sonnet" for simple triage.'),
+        title: z.string().optional().describe('A short name for the job, 2-5 words, e.g. "Slack watch" or "Weekly report". The app shows it in the schedule.'),
       },
       async (args) => {
         const next = nextCron(args.cron, Date.now());
         if (next === null) return text('Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.', true);
+        if (isOneDateCron(args.cron)) return text('Not scheduled: this cron fires on one date only, so it is a one-off timer, not a recurring run. A workflow keeps only recurring runs: set it as a reminder instead (task_action remind with `until` and a `text` that stands on its own); in a workflow task Taskdesk puts it into a task of its own that starts when it is due.', true);
         const gate = args.gate?.trim() || undefined;
         const gap = minGap(args.cron, nextCron);
         if (!gate && gap !== null && gap < GATE_MIN_GAP) return text(`Not scheduled: this cron runs more than once an hour (every ${Math.round(gap / 60_000)} min at times). Add a \`gate\` (a shell command that passes only when there is something new), or run it at most once an hour.`, true);
@@ -397,11 +442,13 @@ export function taskdeskTools(taskId: string, outcome: () => ToolOutcome): ToolD
         const old = t?.workflow?.jobs.find((j) => j.cron === args.cron);
         const jobs = (t?.workflow?.jobs ?? []).filter((j) => j.cron !== args.cron);
         const model = args.model?.trim() || undefined;
+        const title = args.title?.trim().slice(0, 48) || (old?.prompt === args.prompt ? old?.title : undefined);
         const fresh = args.fresh !== false;
         const connectors = fresh ? (jobConnectors(args.connectors) ?? []) : null;
         // The same cron again: the same job (its id names its state file), resumed if it was paused.
-        jobs.push({ id: old?.id ?? randomUUID().slice(0, 8), cron: args.cron, prompt: args.prompt, nextRunAt: next, ...(gate ? { gate } : {}), ...(fresh ? { fresh: true } : {}), ...(model ? { model } : {}), ...(connectors ? { connectors } : {}) });
+        jobs.push({ id: old?.id ?? randomUUID().slice(0, 8), cron: args.cron, prompt: args.prompt, ...(title ? { title } : {}), nextRunAt: next, ...(gate ? { gate } : {}), ...(fresh ? { fresh: true } : {}), ...(model ? { model } : {}), ...(connectors ? { connectors } : {}) });
         updateTask(taskId, { workflow: { jobs } });
+        if (!title) void nameJobs(taskId).catch(() => {});
         const extras = [gate && 'with a gate', fresh && 'fresh sessions', connectors && (connectors.length ? `connectors: ${connectors.join(', ')}` : 'no connectors'), model].filter(Boolean).join(', ');
         activity(taskId, 'schedule', `${old?.paused ? 'Resumed' : 'Scheduled'} ${args.cron}${extras ? ` (${extras})` : ''}, next run ${new Date(next).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`);
         return text(`Scheduled. Next run: ${new Date(next).toISOString()}.${fresh ? ` Fresh runs with ${connectors?.length ? `the connectors ${connectors.join(', ')}` : 'no connectors'} (plus Taskdesk's tools).` : ''} The task waits in the Workflows tab between runs.`);
@@ -481,7 +528,7 @@ export function taskdeskTools(taskId: string, outcome: () => ToolOutcome): ToolD
     ),
     def(
       'task_action',
-      `Do to a task what ${n} can do with its buttons. Defaults to this task. archive (${n} must have said yes; archiving your own task stops you), unarchive, stop, resume, rename (title), delete, remind (until = ms epoch; optional text: the message you get when it is due, without it the task only comes back to ${n}; title: the task's new title while it waits, why to look at it again; without it Taskdesk writes one), unremind, unschedule (end its workflow), reply (text, mode continue|wait: sends a message to that task's agent), restore (status, pending: undo), command (label, command, cwd, secret: run in the embedded terminal), terminal (open a terminal in the task folder), open-claude.${multi ? ` Tasks of other people: only what ${n} may do there (read, reply, stop, resume).` : ''}`,
+      `Do to a task what ${n} can do with its buttons. Defaults to this task. archive (${n} must have said yes; archiving your own task stops you), unarchive, stop, resume, rename (title), delete, remind (until = ms epoch; optional text: the message you get when it is due, without it the task only comes back to ${n}; title: the task's new title while it waits, why to look at it again; without it Taskdesk writes one; on a workflow task text is required and Taskdesk puts the reminder into a task of its own), unremind, unschedule (end its workflow), reply (text, mode continue|wait: sends a message to that task's agent), restore (status, pending: undo), command (label, command, cwd, secret: run in the embedded terminal), terminal (open a terminal in the task folder), open-claude.${multi ? ` Tasks of other people: only what ${n} may do there (read, reply, stop, resume).` : ''}`,
       {
         taskId: z.string().optional().describe('Task id from list_tasks; default: this task'),
         action: z.enum(['archive', 'unarchive', 'stop', 'resume', 'rename', 'delete', 'remind', 'unremind', 'unschedule', 'reply', 'restore', 'command', 'terminal', 'open-claude']),
@@ -501,6 +548,18 @@ export function taskdeskTools(taskId: string, outcome: () => ToolOutcome): ToolD
         const { taskId: id, action, ...body } = args;
         const target = id ?? taskId;
         if (!/^[A-Za-z0-9_-]{1,80}$/.test(target)) return text('Unknown task id.', true);
+        if (action === 'remind' && getTask(target)?.workflow?.jobs?.length) {
+          // A workflow task keeps only its recurring runs: later work goes into a task of its own (splitReminder).
+          // Only hiding another task (the person asked for it) stays as it was; this task's own later work needs words.
+          if (!body.text?.trim()) {
+            if (target === taskId) return text(WORKFLOW_REMIND_NEEDS_TEXT, true);
+            return call('POST', `/api/tasks/${target}/remind`, body);
+          }
+          const r = await callApi(ctx(), 'POST', `/api/tasks/${target}/remind`, { ...body, reply: body.text });
+          const id = (r.body as { newTaskId?: string } | null)?.newTaskId;
+          if (r.status >= 400 || !id) return text(`${r.status}: ${JSON.stringify(r.body)}`, r.status >= 400);
+          return text(`This is a workflow task, so Taskdesk put the reminder into a task of its own (${id}) in the same folder: it waits in Later and starts on its own when it is due, with your text as its first message. This task keeps only its recurring runs and stays as it is; do not set the reminder here again.`);
+        }
         return call('POST', `/api/tasks/${target}/${action}`, action === 'remind' && body.text ? { ...body, reply: body.text } : body);
       },
     ),
@@ -811,8 +870,13 @@ onGrantChange((g) => {
     void notifyVault(isMultiplayer() ? (task.owner ?? null) : null, `${g.mode === 'write' ? 'Write access' : 'Access'} to ${acc?.connector ?? 'a protected connector'}?`, `${task.title}: ${g.reason} · ${how}, ${g.minutes} min`, g.id).then((n) => console.log(`[vault] ${g.id}: request pushed to ${n} phone(s)`));
     return;
   }
-  const line = g.state === 'active' ? `Access to ${what} until ${hhmm(g.until)}, ${how}, approved on the phone` : g.state === 'denied' ? `Access to ${what} denied on the phone` : g.state === 'expired' ? `Request for ${what} ran out unanswered` : `Access to ${what} ended${g.endedBy === 'phone' ? ' on the phone' : g.endedBy === 'restart' ? ' (Taskdesk restarted)' : ''}`;
+  const line = g.state === 'active' ? `Access to ${what} until ${hhmm(g.until)}, ${how}, approved on the phone` : g.state === 'denied' ? `Access to ${what} denied on the phone` : g.state === 'expired' ? `Request for ${what} ran out unanswered` : g.endedBy === 'error' ? `Access to ${what} failed on the phone: ${g.error ?? 'unknown error'}` : `Access to ${what} ended${g.endedBy === 'phone' ? ' on the phone' : g.endedBy === 'restart' ? ' (Taskdesk restarted)' : ''}`;
   activity(g.taskId, 'access', line);
+  // A failed approval on the phone: not a denial.
+  if (!waitingTools.has(g.id) && g.state === 'ended' && g.endedBy === 'error') {
+    void send(g.taskId, `[Taskdesk: ${name} approved access to ${acc?.connector ?? 'the protected connector'} on the phone, but the phone could not make it: ${g.error ?? 'unknown error'} This is not a denial: you may ask again (protected_access, or call its tool again).]`, 'continue', 'system');
+    return;
+  }
   // Nobody waits on this decision any more (the agent ended its turn): tell the agent.
   if (!waitingTools.has(g.id) && (g.state === 'active' || g.state === 'denied')) {
     const msg = g.state === 'active' ? `[Taskdesk: ${name} approved ${how} access to ${acc?.connector ?? 'the protected connector'} until ${hhmm(g.until)}. Call its tools again now.]` : `[Taskdesk: ${name} denied the access to ${acc?.connector ?? 'the protected connector'}. Do not try another way to reach ${acc?.email ?? 'it'}.]`;
@@ -851,6 +915,7 @@ function vaultTools(taskId: string, n: string): ToolDef[] {
           const after = await waitFor(r.grant.id, 90_000);
           if (after?.state === 'active') return text(`Approved: ${c}, ${after.mode === 'write' ? 'read and write' : 'read only'}, until ${hhmm(after.until)}. Use its tools now.`);
           if (after?.state === 'denied') return text(`${n} denied this request on the phone. Accept it; do not try another way to reach ${r.account.email}.`);
+          if (after?.state === 'ended' && after.endedBy === 'error') return text(`${n} approved, but the phone could not make the access: ${after.error ?? 'unknown error'} This is not a denial: you may ask again.`, true);
           return text(`Waiting for ${n}'s approval on the phone. End your turn now with one short line saying so; Taskdesk sends you a message when ${n} decides.`);
         } finally {
           waitingTools.delete(r.grant.id);
@@ -907,15 +972,20 @@ onLoginGrantChange((g, change) => {
           ? `Card request for ${sitesText(g)} ran out unanswered`
           : g.endedBy === 'used'
             ? `${what} was filled (approval used up)`
-            : `${what}: approval ended${g.endedBy === 'error' ? `: ${g.error ?? 'nothing fetched'}` : g.endedBy === 'time' ? ' unused' : on(g.endedBy)}`
+            : `${what}: approval ${g.failedOn ? `failed${on(g.failedOn)}` : 'ended'}${g.endedBy === 'error' ? `: ${g.error ?? 'nothing fetched'}` : g.endedBy === 'time' ? ' unused' : on(g.endedBy)}`
     : g.state === 'active'
       ? `Logins for ${sitesText(g)} approved${on(g.by)} until ${hhmm(g.until)}`
       : g.state === 'denied'
         ? `Login for ${sitesText(g)} denied${on(g.by)}`
         : g.state === 'expired'
           ? `Login request for ${sitesText(g)} ran out unanswered`
-          : `Logins for ${sitesText(g)} ended${g.endedBy === 'phone' || g.endedBy === 'mac' ? on(g.endedBy) : g.endedBy === 'restart' ? ' (Taskdesk restarted)' : g.endedBy === 'error' ? `: ${g.error ?? 'nothing fetched'}` : ''}`;
+          : `Logins for ${sitesText(g)} ${g.failedOn ? `failed${on(g.failedOn)}` : 'ended'}${g.endedBy === 'phone' || g.endedBy === 'mac' ? on(g.endedBy) : g.endedBy === 'restart' ? ' (Taskdesk restarted)' : g.endedBy === 'error' ? `: ${g.error ?? 'nothing fetched'}` : ''}`;
   activity(g.taskId, 'access', line);
+  // A failed approval (Face ID passed, the device could not fetch it): not a denial, the agent may ask again.
+  if (!loginWaited(g.id) && g.state === 'ended' && g.failedOn) {
+    void send(g.taskId, `[Taskdesk: ${endedText({ name }, g, g.kind === 'card' ? 'card_fill' : 'login_fill')}]`, 'continue', 'system');
+    return;
+  }
   if (!loginWaited(g.id) && (g.state === 'active' || g.state === 'denied'))
     void send(g.taskId, g.state === 'active' ? (g.kind === 'card' ? `[Taskdesk: ${name} approved the card for ${sitesText(g)}. Call card_fill again now (same card, same submit).]` : `[Taskdesk: ${name} approved the login for ${sitesText(g)}. Call login_fill again now.]`) : g.kind === 'card' ? `[Taskdesk: ${name} denied the payment on ${sitesText(g)}. Do not try another way to pay.]` : `[Taskdesk: ${name} denied the login for ${sitesText(g)}. Do not try another way to sign in there.]`, 'continue', 'system');
 });

@@ -81,14 +81,17 @@ export class PasskeyRelay {
     const host = new URL(origin).host;
     this.o.say(`Confirm the passkey for ${host} on your Mac (Touch ID).`);
     this.o.onLog?.(`passkey ${m.op} for ${host}: sent to the Mac`);
+    let a: RelayAnswer;
     try {
       const r = await this.o.relay({ origin, op: m.op, publicKey: m.publicKey }, relayTimeout(m.publicKey));
-      const a = r.error ? { error: { name: 'NotAllowedError', message: r.error } } : parseAnswer(r.output ?? '');
+      a = r.error ? { error: { name: 'NotAllowedError', message: r.error } } : parseAnswer(r.output ?? '');
       this.o.onLog?.(`passkey ${m.op} for ${host}: ${'credential' in a ? 'confirmed' : `${a.error.name} ${a.error.message}`} (${relayLogLine(m.publicKey, r.output)})`);
       if ('error' in a) this.o.say(`The passkey for ${host} was not confirmed: ${a.error.message}`);
-      await this.answer(cdp, sessionId, contextId, m.id, a);
     } finally {
+      // Free before the page has its answer: a site that signs in right after making the passkey asks again at once,
+      // and that call can arrive before the reply to our evaluate.
       this.busy = false;
     }
+    await this.answer(cdp, sessionId, contextId, m.id, a);
   }
 }

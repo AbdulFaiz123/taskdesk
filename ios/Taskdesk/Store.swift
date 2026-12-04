@@ -254,6 +254,7 @@ final class Store: ObservableObject {
     /// The person's choice on this device (Settings › After a decision): on = the next task that needs them opens by
     /// itself after a decision; off (default) = the chat stays open and the note has a Next button.
     static let autoNextKey = "autoNext"
+    static let chatFullscreenKey = "chatFullscreen"
     var autoNext: Bool { UserDefaults.standard.bool(forKey: Store.autoNextKey) }
 
     func nextNeedsYou(after id: String) -> TaskItem? {

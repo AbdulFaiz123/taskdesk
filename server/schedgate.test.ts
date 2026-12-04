@@ -155,3 +155,19 @@ test("a task's own context window (⇧K) beats the default; none falls back to i
   assert.deepEqual(taskCompactEnv(FULL_WINDOW, 'off'), { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '1000000' });
   assert.deepEqual(taskCompactEnv(10, 'off'), {});
 });
+
+test('two jobs due at the same time both run: the second waits for the next free tick', async () => {
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', title: 'Two jobs' });
+  const due = Date.now() - 1000;
+  store.updateTask(t.id, { status: 'input', pending: null, workflow: { jobs: [{ id: 'a', cron: '0 9 * * *', prompt: 'daily', nextRunAt: due, gate: 'exit 1', fresh: true }, { id: 'b', cron: '0 9 * * 1', prompt: 'weekly', nextRunAt: due, gate: 'exit 1', fresh: true }] } });
+  tick();
+  let jobs = store.getTask(t.id)!.workflow!.jobs;
+  assert.ok(jobs.find((j) => j.id === 'a')!.nextRunAt > Date.now(), 'the first ran and moved on');
+  assert.equal(jobs.find((j) => j.id === 'b')!.nextRunAt, due, 'the second still waits');
+  await new Promise((r) => setTimeout(r, 1500));
+  tick();
+  jobs = store.getTask(t.id)!.workflow!.jobs;
+  assert.ok(jobs.find((j) => j.id === 'b')!.nextRunAt > Date.now(), 'then the second ran');
+  assert.equal(jobs.find((j) => j.id === 'a')!.tally?.checks, 1, 'each gate check counts');
+  assert.equal(jobs.find((j) => j.id === 'a')!.tally?.runs ?? 0, 0, 'a skipped check is no run');
+});

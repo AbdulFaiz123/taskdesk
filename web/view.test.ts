@@ -29,3 +29,23 @@ test('needsYou: not while the agent works, unless a card is open', () => {
   assert.equal(needsYou({ status: 'input', busy: false, pending: 'reply' }), false);
   assert.equal(needsYou({ status: 'archived', busy: false, pending: 'ask' }), true);
 });
+
+test('needsPerson: a Bot asks its manager (default the owner), or everyone on its team', async () => {
+  const { needsPerson, inBotTeam } = await import('./view.ts');
+  const plain = { owner: 'tim' };
+  assert.equal(needsPerson(plain, 'tim'), true);
+  assert.equal(needsPerson(plain, 'janik'), false);
+  const bot = { owner: 'tim', bot: { team: ['janik'] } };
+  assert.equal(needsPerson(bot, 'tim'), true, 'default manager: the owner');
+  assert.equal(needsPerson(bot, 'janik'), false);
+  assert.equal(inBotTeam(bot, 'janik'), true);
+  assert.equal(inBotTeam(bot, 'nina'), false);
+  const managed = { owner: 'tim', bot: { team: ['janik'], manager: 'janik' } };
+  assert.equal(needsPerson(managed, 'janik'), true);
+  assert.equal(needsPerson(managed, 'tim'), false, 'the owner is not asked when someone else manages it');
+  const all = { owner: 'tim', bot: { team: ['janik'], notify: 'team' as const } };
+  assert.equal(needsPerson(all, 'tim'), true);
+  assert.equal(needsPerson(all, 'janik'), true);
+  assert.equal(needsPerson(all, 'nina'), false);
+  assert.equal(needsPerson({ owner: undefined }, 'anyone'), true, 'a task without an owner is shared');
+});

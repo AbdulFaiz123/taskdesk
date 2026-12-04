@@ -33,6 +33,7 @@ import { type Sealed, isMacKeyText, isSealed, keyCode } from './sealed.ts';
 import { checkSigned } from './macguardsig.ts';
 import { type ItemChange, CHANGE_SIGNED_MS, SIGNED_MS, changeJson, changeLines, changeSecretsOf, changeText, cleanSecrets, releaseText, signedChangeOf } from './itemlogins.ts';
 export { isMacKeyText };
+import { PAUSE_MS, limited, readableVaultError } from './vaulterrors.ts';
 import { readLoginToken, writeLoginToken, deleteLoginToken } from './tokenstore.ts';
 
 export type Tier = 'free' | 'request' | 'item';
@@ -71,7 +72,9 @@ export type MacKey = { publicKey: string; host: string; requestedAt: number; at?
 export type MacVaults = { slugs: string[]; at: number };
 /** The last pairing of the Mac guard (v2): the phone's Mac guard key and the logins key the pairing's code covered. */
 export type MacPairing = { phoneKey: string; loginsKey: string | null; host: string; at: number };
-type PersonCfg = { key?: PhoneKey; mac?: MacKey; paired?: MacPairing; vaults: VaultCfg[]; minutes?: number; macVaults?: MacVaults };
+/** `paused`: vault slug → until when 1Password limits its reads (a rate limit the iPhone or the Mac hit): no device is
+ *  asked to read it before then, the agent is told at once (vaulterrors.ts). */
+type PersonCfg = { key?: PhoneKey; mac?: MacKey; paired?: MacPairing; vaults: VaultCfg[]; minutes?: number; macVaults?: MacVaults; paused?: Record<string, number> };
 
 export type Fill = { at: number; item: string; site: string; kind: 'login' | 'otp' | 'card'; status: 'ok' | 'refused' | 'error'; detail?: string };
 export type LoginGrant = {
@@ -108,6 +111,8 @@ export type LoginGrant = {
   /** A change handed to the connected Mac (it may be running): a deny can no longer stop it. */
   sentAt?: number;
   card?: { vault: string; id: string; title: string; last4: string };
+  /** When the card item was last changed in 1Password, as read for this approval (ISO; not secret). */
+  cardChangedAt?: string;
   /** What the agent says it pays (shown on the approval; not checked against the page). */
   amount?: string;
   /** The card request may press the form's pay button after the fill. */
@@ -115,6 +120,12 @@ export type LoginGrant = {
   /** Where it was approved or denied: the iPhone (Face ID) or the Mac (Touch ID). */
   by?: 'phone' | 'mac';
   error?: string;
+  /** The approval failed on that device (Face ID passed, the read did not): ended, never denied. */
+  failedOn?: 'phone' | 'mac';
+  /** Whether asking again can help (false after a rate limit or a revoked token). */
+  retry?: boolean;
+  /** The failed request this one asks again for (the person's "Try again"). */
+  retryOf?: string;
   fills: Fill[];
 };
 
@@ -374,7 +385,7 @@ function cleanCards(list: unknown[]): CardMeta[] {
   for (const raw of list.slice(0, 200)) {
     const c = raw as CardMeta;
     if (!c || typeof c.id !== 'string' || !/^[a-z0-9]{10,40}$/i.test(c.id) || typeof c.last4 !== 'string' || !/^\d{4}$/.test(c.last4)) continue;
-    out.push({ id: c.id, title: String(c.title ?? '').slice(0, 120), last4: c.last4, ...(typeof c.exp === 'string' && /^\d{2}\/\d{4}$/.test(c.exp) ? { exp: c.exp } : {}) });
+    out.push({ id: c.id, title: String(c.title ?? '').slice(0, 120), last4: c.last4, ...(typeof c.exp === 'string' && /^\d{2}\/\d{4}$/.test(c.exp) ? { exp: c.exp } : typeof c.expHint === 'string' && /^[^\d]*(9[^\d]*)*$/.test(c.expHint) ? { expHint: c.expHint.slice(0, 200) } : {}) });
   }
   return out;
 }
@@ -882,7 +893,7 @@ export async function approveLogin(person: string, grantId: string, tokens: unkn
       else if (raw.number.replace(/\D/g, '').slice(-4) !== c.last4) errors.push(`${v.name}: the card's number changed since the request`);
       else {
         const pick = (k: keyof CardSecrets) => (typeof raw[k] === 'string' ? { [k]: String(raw[k]).slice(0, 200) } : {});
-        cardGot = { meta, s: { number: raw.number.replace(/\s/g, ''), ...pick('name'), ...pick('expMonth'), ...pick('expYear'), ...pick('cvc'), ...pick('zip'), ...pick('address'), ...pick('city'), ...pick('country') } as CardSecrets };
+        cardGot = { meta, s: { number: raw.number.replace(/\s/g, ''), ...pick('name'), ...pick('expMonth'), ...pick('expYear'), ...pick('cvc'), ...pick('zip'), ...pick('address'), ...pick('city'), ...pick('country'), ...pick('changedAt') } as CardSecrets };
       }
       continue;
     }
@@ -964,6 +975,8 @@ export async function approveLogin(person: string, grantId: string, tokens: unkn
     }
     g.state = 'active';
     g.until = now + g.minutes * 60_000;
+    // When the card item was last changed in 1Password (not secret): shown when a fill lacks a value.
+    if (cardGot.s.changedAt) g.cardChangedAt = cardGot.s.changedAt;
     cardSecrets.set(g.id, cardGot);
     save();
     wake(g.id);
@@ -1002,6 +1015,88 @@ export function endLogin(person: string, grantId: string, by: 'phone' | 'mac' = 
   else if (g.kind === 'change' && g.state === 'approving' && g.sentAt) return g;
   else if (g.state === 'pending' || g.state === 'approving') ((g.by = by), finish(g, 'denied', by), save());
   return g;
+}
+
+// ---------- failed approvals, rate limits ----------
+
+/** Until when 1Password limits reads of this vault (0: not limited). */
+export function pausedUntil(person: string, slug: string, now = Date.now()): number {
+  const t = load().people[person]?.paused?.[slug] ?? 0;
+  return t > now ? t : 0;
+}
+/** A rate limit on these vaults: nobody reads them for PAUSE_MS (like the Mac's own pause, macitemlogins.ts). */
+export function pauseVaults(person: string, slugs: string[], now = Date.now()): number {
+  const c = cfgOf(person);
+  const until = now + PAUSE_MS;
+  c.paused = Object.fromEntries(Object.entries(c.paused ?? {}).filter(([, t]) => t > now));
+  for (const s of slugs) c.paused[s] = Math.max(c.paused[s] ?? 0, until);
+  save();
+  return until;
+}
+/** Why a request for these vaults would fail now (a vault 1Password limits), or null. */
+export function pausedNote(person: string, slugs: string[], now = Date.now()): string | null {
+  for (const s of slugs) {
+    const until = pausedUntil(person, s, now);
+    if (until) return readableVaultError('rate limit', { vault: vaultsOf(person).find((v) => v.slug === s)?.name ?? s, until }).text.replace(/ \(rate limit\)$/, '');
+  }
+  return null;
+}
+
+/** The device could not do what the person approved (Face ID passed; 1Password, the network or the app failed): the
+ *  request ends with the reason, it is not denied, and the agent may ask again. A rate limit pauses its vaults. */
+export function failLogin(person: string, grantId: string, error: unknown, by: 'phone' | 'mac' = 'phone', now = Date.now()): LoginGrant {
+  const g = getLoginGrant(grantId);
+  if (!g || g.person !== person) throw new Error('No such request.');
+  if (g.state !== 'pending') return g;
+  const slugs = g.kind === 'change' && g.change ? [g.change.vault] : g.vaults;
+  const raw = String(error ?? '').slice(0, 400);
+  const vault = slugs.length === 1 ? (vaultsOf(person).find((v) => v.slug === slugs[0])?.name ?? slugs[0]) : undefined;
+  const until = limited(raw) ? pauseVaults(person, slugs, now) : undefined;
+  const r = readableVaultError(raw, { ...(vault ? { vault } : {}), ...(until ? { until } : {}) });
+  g.failedOn = by;
+  g.retry = r.retry;
+  console.log(`[logins] ${g.id}: the approval failed on the ${by === 'phone' ? 'iPhone' : 'Mac'} (${raw.slice(0, 160)})`);
+  if (g.kind === 'change') return failChange(person, grantId, r.text) ?? g;
+  g.error = r.text.slice(0, 300);
+  finish(g, 'ended', 'error');
+  save();
+  return g;
+}
+
+/** The person's "Try again" after a failed approval: the same request once more (same task, items, reason), as a
+ *  new one the phone and the Mac show. Not for changes (their secrets are gone with the decision: the agent asks
+ *  again) and not while a vault of it is paused. */
+export function retryLogin(person: string, grantId: string, now = Date.now()): LoginGrant {
+  sweep(now);
+  const g = getLoginGrant(grantId);
+  if (!g || g.person !== person) throw new Error('No such request.');
+  if (g.kind === 'change') throw new Error('A change is asked for again by the agent: it was told that it failed.');
+  if (g.state !== 'ended' || g.endedBy !== 'error' || now - g.createdAt > PENDING_MS) throw new Error('This request cannot be tried again: the agent asks again if it still needs it.');
+  const paused = pausedNote(person, g.vaults, now);
+  if (paused) throw new Error(paused);
+  const open = load().grants.find((x) => x.retryOf === g.id && (x.state === 'pending' || x.state === 'approving'));
+  if (open) return open;
+  const copy: LoginGrant = {
+    id: gid(),
+    person,
+    taskId: g.taskId,
+    taskTitle: g.taskTitle,
+    reason: g.reason,
+    sites: [...g.sites],
+    items: g.items.map((i) => ({ ...i })),
+    vaults: [...g.vaults],
+    minutes: g.minutes,
+    createdAt: now,
+    state: 'pending',
+    rev: 1,
+    retryOf: g.id,
+    fills: [],
+    ...(g.kind === 'card' && g.card ? { kind: 'card' as const, card: { ...g.card }, submit: g.submit === true, ...(g.amount ? { amount: g.amount } : {}) } : {}),
+  };
+  load().grants.push(copy);
+  save();
+  tell(copy, 'requested');
+  return copy;
 }
 
 /** What the Mac needs to ask (loginsonmac.ts): the request as the phone shows it, with the Mac's sealed copies.

@@ -179,3 +179,32 @@ test('runJobNow: Run now wakes a Bot at once, skips the gate, keeps the schedule
   store.updateTask(t.id, { busy: true });
   assert.match(runJobNow(t.id, 'r1') ?? '', /busy/);
 });
+
+test('botFrom: team, manager and notify; botNote tells the agent its team and manager', () => {
+  const b = bots.botFrom({ name: 'T', job: 'j', team: ['Janik', 'janik'], manager: 'janik', notify: 'manager' }, null, 'tteam1');
+  if ('error' in b) throw new Error(b.error);
+  assert.deepEqual(b.team, ['janik']);
+  assert.equal(b.manager, 'janik');
+  assert.equal(b.notify, undefined, 'manager is the default, not stored');
+  const t2 = bots.botFrom({ notify: 'team' }, b, 'tteam1');
+  if ('error' in t2) throw new Error(t2.error);
+  assert.equal(t2.notify, 'team');
+  assert.ok('error' in bots.botFrom({ team: 'janik' }, b, 'tteam1'));
+  assert.ok('error' in bots.botFrom({ notify: 'all' }, b, 'tteam1'));
+  assert.ok('error' in bots.botFrom({ manager: 'no spaces allowed' }, b, 'tteam1'));
+  const note = bots.botNote({ id: 'tteam1', title: 'x', bot: b }, 'Tim', null, { owner: 'Tim', team: ['Janik'], manager: 'Janik' });
+  assert.match(note, /Your team: Tim, Janik/);
+  assert.match(note, /Your manager is Janik: your cards go to Janik's Needs you/);
+  assert.doesNotMatch(bots.botNote({ id: 'tteam1', title: 'x', bot: b }, 'Tim'), /Your team/, 'no team, no team note');
+});
+
+test('statsOf: a routine paused by hand is not stuck; one paused after failed runs is', () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet' });
+  const b = bots.botFrom({ name: 'P', job: 'j' }, null, t.id);
+  if ('error' in b) throw new Error(b.error);
+  const job = { id: 'p1', cron: '0 9 * * *', prompt: 'x', nextRunAt: Date.now() + 1000, fresh: true, paused: Date.now() };
+  store.updateTask(t.id, { status: 'input', pending: null, bot: b, workflow: { jobs: [job] } });
+  assert.equal(bots.statsOf(store.getTask(t.id)!, [], 0).stuck, null);
+  store.updateTask(t.id, { workflow: { jobs: [{ ...job, failures: 3 }] } });
+  assert.equal(bots.statsOf(store.getTask(t.id)!, [], 0).stuck?.why, 'paused after failed runs');
+});

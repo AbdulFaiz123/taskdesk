@@ -373,6 +373,7 @@ test('a family-account vault syncs at most hourly, and a rate limit pauses it', 
   assert.equal(lists, 1);
   await mac.syncNow(send);
   assert.equal(lists, 1, 'paused after the rate limit (and not due before an hour anyway)');
+  mac._resetSyncClock();
 });
 
 test('vault ids drop accents instead of splitting the word', async () => {
@@ -598,6 +599,14 @@ test('the phone token is only taken sealed to the phone key, and never for an on
   assert.ok(!fs.readFileSync(path.join(dir, 'site-logins.json'), 'utf8').includes(TOKEN));
 });
 
+test('vaultops.cjs runs on the iPhone too: its hash in ios/ makes every change start a TestFlight build', async () => {
+  const { createHash } = await import('node:crypto');
+  const root = path.join(path.dirname(new URL(import.meta.url).pathname), '..');
+  const want = fs.readFileSync(path.join(root, 'ios/vaultops.cjs.sha256'), 'utf8').trim();
+  const got = createHash('sha256').update(fs.readFileSync(path.join(root, 'server/vaultops.cjs'))).digest('hex');
+  assert.equal(want, got, 'server/vaultops.cjs changed: run `sha256sum server/vaultops.cjs | cut -d" " -f1 > ios/vaultops.cjs.sha256`');
+});
+
 test('vaultops: logins, cards, and changes in the SDK shapes', async () => {
   const require = (await import('node:module')).createRequire(import.meta.url);
   const ops = require('./vaultops.cjs');
@@ -612,6 +621,36 @@ test('vaultops: logins, cards, and changes in the SDK shapes', async () => {
   const de = ops.cardOf({ id: 'bbbbbbbbbb00000002', title: 'C24', fields: [{ id: 'ccnum', title: 'Nummer', fieldType: 'CreditCardNumber', value: '4111111111111111' }, { id: 'validFrom', title: 'Gültig ab', fieldType: 'MonthYear', value: '' }, { id: 'expiry', title: 'Gültigkeitsdatum', fieldType: 'MonthYear', value: '2029/05' }, { id: 'cvv', title: 'Kartenprüfnummer', fieldType: 'Concealed', value: '321' }] });
   assert.equal(de.meta.exp, '05/2029');
   assert.equal(de.secrets.cvc, '321');
+  // Expiry shapes a person makes when they add it later: German and English labels, a text or date field, other
+  // value formats; never a "valid from" date, never an unnamed date (it could be an issue date).
+  const exp = (fields: Record<string, string>[]) => ops.cardOf({ id: 'bbbbbbbbbb00000003', title: 'X', updatedAt: new Date('2026-11-28T20:22:22Z'), fields: [{ id: 'ccnum', fieldType: 'CreditCardNumber', value: '4111111111111111' }, ...fields] });
+  const shapes: [Record<string, string>, string | undefined][] = [
+    [{ id: 'expiry', title: 'Ablaufdatum', fieldType: 'MonthYear', value: '203110' }, '10/2031'],
+    [{ id: 'a1', title: 'Gültig bis', fieldType: 'Text', value: '10/31' }, '10/2031'],
+    [{ id: 'a2', title: 'Valid until', fieldType: 'Text', value: '10.2031' }, '10/2031'],
+    [{ id: 'a3', title: 'Verfallsdatum', fieldType: 'Date', value: '2031-10-31' }, '10/2031'],
+    [{ id: 'a4', title: 'Expires', fieldType: 'Text', value: '10 / 2031' }, '10/2031'],
+    [{ id: 'a5', title: 'Good thru', fieldType: 'Text', value: '2031-10' }, '10/2031'],
+    [{ id: 'a6', title: 'Ausgestellt', fieldType: 'Date', value: '2021-10-01' }, undefined],
+    [{ id: 'validFrom', title: 'Gültig ab', fieldType: 'MonthYear', value: '202110' }, undefined],
+    [{ id: 'a7', title: 'valid from', fieldType: 'Text', value: '10/21' }, undefined],
+    [{ id: 'a8', title: 'Ablaufdatum', fieldType: 'Text', value: 'bald' }, undefined],
+  ];
+  for (const [f, want] of shapes) assert.equal(exp([f]).meta.exp, want, `${f.title}: ${f.value}`);
+  // An empty 1Password expiry field and the value in a field added later: the later one counts.
+  assert.equal(exp([{ id: 'expiry', title: 'expiry date', fieldType: 'MonthYear', value: '' }, { id: 'a9', title: 'Gültig bis', fieldType: 'Text', value: '10/2031' }]).secrets.expMonth, '10');
+  // The item's change time comes along with the secrets (not secret itself): a fill that lacks a value names it.
+  assert.equal(exp([]).secrets.changedAt, '2026-11-28T20:22:22.000Z');
+  assert.equal(de.secrets.changedAt, undefined);
+  // No expiry found: a hint with the candidate fields' labels, types and value shapes, never a digit of a value.
+  const none = exp([{ id: 'expiry', title: 'Ablaufdatum', fieldType: 'MonthYear', value: '' }, { id: 'n1', title: 'Karte bis', fieldType: 'Unknown', value: 'Okt 2031' }, { id: 'cvv', title: 'CVV', fieldType: 'Concealed', value: '123' }]);
+  assert.equal(none.meta.exp, undefined);
+  assert.equal(none.meta.expHint, 'Ablaufdatum (MonthYear): empty; Karte bis (Unknown): xxx 9999');
+  // The lists read every card again after the card reader changed, logins only when they changed.
+  const listed: string[][] = [];
+  const lc = { items: { list: async () => [{ id: 'cccccccccc00000001', title: 'C', category: 'CreditCard', updatedAt: 5 }, { id: 'llllllllll00000001', title: 'L', category: 'Login', updatedAt: 5 }], getAll: async (_v: string, ids: string[]) => (listed.push(ids), { individualResponses: [] }) } };
+  await ops.listing(lc, 'v', { cccccccccc00000001: { version: 5, kind: 'card', meta: {} }, llllllllll00000001: { version: 5, kind: 'login', meta: {} } });
+  assert.deepEqual(listed, [['cccccccccc00000001']]);
   // A move: copy with the target vault's own client, then the old one goes.
   const log: string[] = [];
   const client = (name: string) => ({ items: { get: async () => ({ id: 'i', title: 'T', category: 'Login', fields: [], sections: [], notes: '', tags: [], websites: [] }), create: async (p: { vaultId: string }) => (log.push(`${name} create ${p.vaultId}`), { id: 'new' }), delete: async (v: string, id: string) => void log.push(`${name} delete ${v}/${id}`) } });
@@ -795,7 +834,16 @@ test('a 1Password rate limit on the Mac: no Touch ID dialog, and the app card sa
   assert.equal(told, PERSON);
   assert.match(String(onServer.macNoteOf(grant.id)), /limits reads of this vault/);
   assert.equal(sl.getLoginGrant(grant.id)!.state, 'pending', 'still open: it can be tried again');
+  // The vault is paused now: a second ask (a reconnect, a click on Touch ID) asks 1Password nothing, also after a restart.
+  const before = calls.length;
+  const again: Record<string, unknown>[] = [];
+  await mac.onAsk(onServer.itemsAskOf(grant) as Record<string, unknown>, (m) => again.push(m));
+  assert.equal(calls.length, before, 'no 1Password call while the vault is paused');
+  assert.deepEqual(again.map((m) => [m.t, m.limited]), [['items-cannot', true]]);
+  const record = JSON.parse(fs.readFileSync(mac.seenFile(), 'utf8')) as { paused?: Record<string, number> };
+  assert.ok((record.paused?.privat ?? 0) > Date.now(), 'the pause is kept across a restart');
   sl.denyLogin(PERSON, grant.id, 'phone');
   assert.equal(onServer.macNoteOf(grant.id), undefined, 'gone with the request');
+  mac._resetSyncClock();
   restoreMac();
 });

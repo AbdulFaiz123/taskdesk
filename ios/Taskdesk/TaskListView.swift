@@ -39,11 +39,19 @@ struct TaskListView: View {
     @State private var browserURL: String?
     /// The open task: the detail column of the split view (on one page it is pushed over the list).
     @State private var selected: String?
+    /// Two columns: list and chat, or the chat alone over the full width (the button in the chat's top bar).
+    @State private var columns: NavigationSplitViewVisibility = .all
+    /// Settings › Behavior: a task opens with the chat full width (the list hidden), e.g. for the Duo turned.
+    @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
     /// Two columns: the server browser in the detail column; the open task's chat then moves to the list column.
     @State private var beside: Beside?
     /// Two columns side by side (regular width: the open iPhone Duo, an iPad). The split view decides it itself;
     /// this follows the same size class for what changes with it (the browser next to the chat).
     private var split: Bool { sizeClass == .regular }
+    /// Bumped shortly after the iPhone Duo folds or unfolds: the task pages are built again for the new pose.
+    /// Without it the chat's bar buttons (back, menu) stayed empty glass circles under the reply box instead of
+    /// moving to the Duo's side strip.
+    @State private var poseGen = 0
 
     struct Beside: Equatable {
         var url: String?
@@ -84,9 +92,20 @@ struct TaskListView: View {
                 .tag(MainTab.settings)
         }
         .onChange(of: tab) { _, _ in UISelectionFeedbackGenerator().selectionChanged() }
-        // The tab bar stays under an open chat, as in Apple's apps; on iOS 26 it shrinks while the chat scrolls down.
-        .modifier(MinimizeTabBarOnScroll())
-        .onChange(of: split) { _, on in if !on { beside = nil } }
+        // The tab bar stays under an open chat, as in Apple's apps. It does not shrink on scroll
+        // (`tabBarMinimizeBehavior`): on the closed iPhone Duo the bar lives in the side strip, and the shrunk bar left
+        // two empty glass capsules under the reply box.
+        .onChange(of: split) { _, on in
+            if !on { beside = nil }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(400))
+                poseGen += 1
+            }
+        }
+        // Opening a task goes full width when that is the default; no open task shows the list again.
+        .onChange(of: selected) { old, new in
+            if new == nil { columns = .all } else if old == nil && chatFullscreen { columns = .detailOnly }
+        }
         .sheet(isPresented: $showNew) { NewTaskView { id in open(id) } }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .fullScreenCover(isPresented: $showQuickLink) { if let u = QuickLink.url(quickLink) { SafariView(url: u).ignoresSafeArea() } }
@@ -158,9 +177,9 @@ struct TaskListView: View {
     private var tasksPage: some View {
         Group {
             if split {
-                NavigationSplitView(columnVisibility: .constant(.all)) {
+                NavigationSplitView(columnVisibility: $columns) {
                     leftPage
-                        // Both columns always show: no button to hide the list.
+                        // The list is hidden and shown by our own button in the chat's top bar.
                         .toolbar(removing: .sidebarToggle)
                         // Room for two-line titles; partly folded, the system moves the columns clear of the fold.
                         .navigationSplitViewColumnWidth(min: 320, ideal: 400)
@@ -177,6 +196,7 @@ struct TaskListView: View {
                 }
             }
         }
+        .id(poseGen)
         .animation(.snappy, value: beside)
         // After a decision that left a task (archive, reminder, a sent answer), with Undo where it can be taken back.
         // In the list at the bottom; over an open task at the top, so the reply box stays free.
@@ -227,6 +247,18 @@ struct TaskListView: View {
             NavigationStack {
                 if let id = selected {
                     detail(id)
+                        .toolbar {
+                            if split {
+                                ToolbarItem(placement: .topBarLeading) {
+                                    Button {
+                                        withAnimation(.snappy) { columns = columns == .detailOnly ? .all : .detailOnly }
+                                    } label: {
+                                        Image(systemName: columns == .detailOnly ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                                    }
+                                    .accessibilityLabel(columns == .detailOnly ? "Show the list" : "Chat full width")
+                                }
+                            }
+                        }
                 } else {
                     ContentUnavailableView("No task open", systemImage: "rectangle.stack", description: Text("Pick a task on the left."))
                         .background(Palette.bg)
@@ -899,13 +931,6 @@ struct SafariView: UIViewControllerRepresentable {
         return c
     }
     func updateUIViewController(_ vc: SFSafariViewController, context: Context) {}
-}
-
-/// iOS 26 and later: the tab bar shrinks to a small capsule while a page scrolls down (the chat keeps the room).
-struct MinimizeTabBarOnScroll: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26, *) { content.tabBarMinimizeBehavior(.onScrollDown) } else { content }
-    }
 }
 
 /// One Bot in the list: face, name, status line (its metric, else its state), the state dot and the spend.

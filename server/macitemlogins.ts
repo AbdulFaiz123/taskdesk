@@ -17,6 +17,7 @@ import { type ItemChange, type ReleaseItem, changeLines, cleanChange, readChange
 import { hostMatch, siteOf } from './sitelogins.ts';
 import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, slugOf } from './onepass.ts';
 import * as vs from './vaultsdk.ts';
+import { PAUSE_MS, limited } from './vaulterrors.ts';
 import { trustedPhoneKey } from './macguardmac.ts';
 import { aadFor, seal } from './sealed.ts';
 import { checkSigned } from './macguardsig.ts';
@@ -34,7 +35,17 @@ export const FAMILY_SYNC_MS = 60 * 60_000;
 const isFamily = (account: string) => /(^|\.)my\.1password\.(com|eu|ca)$/i.test(account);
 const lastSync = new Map<string, number>();
 const pausedUntil = new Map<string, number>();
-const limited = (e: unknown) => /too many requests|rate.?limit/i.test((e as Error)?.message ?? '');
+/** A 1Password rate limit on a vault: no read of it (sync, a request's items) for an hour. Kept in the sync record, so
+ *  a restart of the service (every update) does not start reading again at once and keep the limit going. */
+function pause(slug: string) {
+  pausedUntil.set(slug, Date.now() + PAUSE_MS);
+  try {
+    saveSeen();
+  } catch {
+    // only the record
+  }
+}
+const pausedNote = (name: string, slug: string) => `${name}: 1Password rate limit: no reads until ${new Date(pausedUntil.get(slug) ?? 0).toTimeString().slice(0, 5)}`;
 
 // The file lists the vaults (name, 1Password account); each token is in the login Keychain, where only the logins
 // helper reads it without asking (native/loginskey.swift token-get). A command an agent runs on this Mac would get
@@ -221,6 +232,8 @@ function loadSeen() {
   try {
     const f = JSON.parse(fs.readFileSync(seenFile(), 'utf8')) as { person?: string; vaults?: Record<string, Record<string, unknown>> };
     if (!config || f.person !== config.person) return;
+    const now = Date.now();
+    for (const [slug, until] of Object.entries((f as { paused?: Record<string, unknown> }).paused ?? {})) if (typeof until === 'number' && until > now) pausedUntil.set(slug, Math.min(until, now + PAUSE_MS));
     for (const [slug, m] of Object.entries(f.vaults ?? {})) seen.set(slug, new Map(Object.entries(m).filter((e): e is [string, Seen] => okSeen(e[1]))));
   } catch {
     // none yet
@@ -231,7 +244,7 @@ function saveSeen() {
   const f = seenFile();
   fs.mkdirSync(path.dirname(f), { recursive: true });
   const tmp = `${f}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ person: config.person, vaults: Object.fromEntries([...seen].map(([slug, m]) => [slug, Object.fromEntries(m)])) }), { mode: 0o600 });
+  fs.writeFileSync(tmp, JSON.stringify({ person: config.person, vaults: Object.fromEntries([...seen].map(([slug, m]) => [slug, Object.fromEntries(m)])), paused: Object.fromEntries([...pausedUntil].filter(([, t]) => t > Date.now())) }), { mode: 0o600 });
   fs.renameSync(tmp, f);
 }
 type Send = (m: Record<string, unknown>) => void;
@@ -254,7 +267,7 @@ export async function syncNow(send: Send, only?: string): Promise<void> {
       try {
         const r = await vs.listing(v.token, v.name, Object.fromEntries(seen.get(slug) ?? new Map()));
         // A read that failed (a rate limit): those items are listed with what 1Password's list says, read next round.
-        if (r.failed && limited(new Error(r.failed))) pausedUntil.set(slug, Date.now() + 60 * 60_000);
+        if (r.failed && limited(new Error(r.failed))) pause(slug);
         send({ t: 'items-sync', vaults: [{ name: v.name, account: v.account, index: r.index, cards: r.cards, full: true }] });
         seen.set(slug, new Map(Object.entries(r.known)));
         try {
@@ -264,7 +277,7 @@ export async function syncNow(send: Send, only?: string): Promise<void> {
         }
         if (r.failed) console.log(`[items] ${v.name}: ${r.changed} new or changed item(s) not read, tried again next round (${r.failed.slice(0, 160)})`);
       } catch (e) {
-        if (limited(e)) pausedUntil.set(slug, Date.now() + 60 * 60_000);
+        if (limited(e)) pause(slug);
         console.log(`[items] sync of ${v.name} failed${limited(e) ? ' (1Password rate limit: paused for an hour)' : ''}: ${(e as Error).message}`);
       }
     }
@@ -348,6 +361,11 @@ async function readItems(items: Read[], labels?: Record<string, { name: string; 
       errors.push(error ?? `${i.vault}: this Mac has no token for it`);
       continue;
     }
+    // While 1Password limits this vault, ask it nothing: every call would only keep the limit going.
+    if ((pausedUntil.get(i.vault) ?? 0) > Date.now()) {
+      errors.push(pausedNote(v.name, i.vault));
+      continue;
+    }
     try {
       // The item must be the one that was signed or shown (id, title, site, a card's last 4), not only an id the server picked.
       const check = (meta: { id: string; title: string; hosts: string[] }) => i.title === undefined || sameItem({ id: i.id, title: i.title, host: i.host ?? '', ...(i.itemHost !== undefined ? { itemHost: i.itemHost } : {}) }, meta, hostMatch);
@@ -362,6 +380,7 @@ async function readItems(items: Read[], labels?: Record<string, { name: string; 
         else errors.push(`${v.name}: ${i.id} is not "${i.title}"${i.last4 ? ` •••• ${i.last4}` : ''}`);
       } else errors.push(`${v.name}: ${i.id} is neither a login nor a card`);
     } catch (e) {
+      if (limited(e)) pause(i.vault);
       errors.push(`${v.name}: ${(e as Error).message}`);
     }
   }

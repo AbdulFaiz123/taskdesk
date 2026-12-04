@@ -225,6 +225,7 @@ struct SettingsView: View {
     /// Claude usage (it lived in the list's toolbar; it is looked at rarely).
     @State private var showUsage = false
     @AppStorage(Store.autoNextKey) private var autoNext = false
+    @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
     @AppStorage(LinkOpening.key) private var linksInApp = false
     /// Settings › Behavior (every switch of how Taskdesk acts, on one page). `-demoBehavior 1` opens it (screenshots).
     @State private var showBehavior = UserDefaults.standard.bool(forKey: "demoBehavior")
@@ -378,6 +379,7 @@ struct SettingsView: View {
 struct BehaviorView: View {
     @EnvironmentObject var store: Store
     @AppStorage(Store.autoNextKey) private var autoNext = false
+    @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
     @AppStorage(LinkOpening.key) private var linksInApp = false
     @AppStorage(QuickLink.key) private var quickLink = QuickLink.fallback
     @State private var chipError: String?
@@ -389,6 +391,12 @@ struct BehaviorView: View {
                     .tint(Palette.live)
             } header: { Text("After a decision") } footer: {
                 Text("Off (default): after an answer, Archive or a reminder the chat stays open, and the note has a Next button. On: the next task that needs you opens by itself. This device only.")
+            }
+            Section {
+                Toggle("Chat full width by default", isOn: $chatFullscreen)
+                    .tint(Palette.live)
+            } header: { Text("Wide screen") } footer: {
+                Text("On a wide screen (the Duo opened or turned, an iPad) a task opens with the chat over the full width and the list hidden. The button at the top left of the chat shows the list again. Off (default): list and chat side by side. This device only.")
             }
             if store.me != nil {
                 Section {

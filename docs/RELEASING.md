@@ -1,6 +1,6 @@
 # Versions, releases and the public repository
 
-Taskdesk is developed in the maintainers' private repository (`linedesk/taskdesk`). The public repository is made from it with `scripts/export-public.sh`: one fresh commit per export, no private history. Publishing (creating the public repository, pushing to it, tagging a public release) needs the owner's OK every time.
+Taskdesk is developed in the maintainers' private repository (`linedesk/taskdesk`). The public repository is made from it with `scripts/export-public.sh`: one fresh commit per export, no private history. Every green commit on the private `master` reaches the public `master` by itself ("Automatic sync" below); a public release (a version tag) still needs the owner's OK.
 
 ## Versions
 
@@ -26,6 +26,19 @@ The channel is read from `TASKDESK_UPDATE_CHANNEL`, else the channel file (`~/.t
 2. Squash-merge it, then tag the merge commit on `master`: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 3. Export and publish (below).
 
+## Automatic sync
+
+`scripts/sync-public.sh` (private only, `.public-exclude`) runs every 15 minutes on the maintainers' server (a systemd user timer, `taskdesk-sync-public.timer`; no AI). It takes the newest private `master` commit whose private CI is green (tests, Server mode, Secret scan, Private data scan with the denylist; while the tip still runs, the last green commit before it) and:
+
+1. skips the run when that commit is already public;
+2. exports it with `REQUIRE_SCANS=1` (`.public-exclude`, `.taskdesk-private` folders, gitleaks, the private-data scanner with the hashed denylist) and stops on any hit;
+3. stops when a change merged on the public repository is not in the private repository yet (the sync would undo it: port it first, below). A port counts when a private commit message names it (`linedesk/taskdesk-oss#N`), else when the change is still found in the export;
+4. puts the export as one commit (`Private-commit: <sha>` trailer) on the branch `sync-from-private` and opens (or updates) one pull request that merges itself (squash) only when the public repository's required checks pass: "Typecheck, test, build", "Server mode (Linux)", "Secret scan" and "Private data scan" (the `PRIVATE_DENYLIST` secret is set there too), plus GitHub's push protection. A failed check is retried once, then the run stops and says so.
+
+The public `master` takes no direct push, also not from admins (branch protection). So a secret or a private name has to pass the hooks on the maintainer's machine, the private CI, the export's scans and the public CI before anyone can see it. Run it by hand with `scripts/sync-public.sh --dry-run` (shows what it would propose); its log: `journalctl --user -u taskdesk-sync-public`.
+
+Every maintainer's checkout needs the local guards too: `pnpm install` sets the git hooks (`.githooks/`), and the hashed denylist goes to `~/.config/taskdesk/private-denylist.txt`.
+
 ## Export to the public repository
 
 ```bash
@@ -40,11 +53,11 @@ Check the result before anything leaves the machine:
 2. In the exported folder: `pnpm install --frozen-lockfile && pnpm typecheck && pnpm test && pnpm licenses:check`.
 3. Search for personal data the scanners may miss: `git grep -n -i -E '@[a-z0-9-]+\.[a-z]{2,}|100\.[0-9]+\.[0-9]+\.[0-9]+|/Users/[a-z]+'`.
 
-Publishing (owner's OK needed):
+Publishing by hand (only for a release or when the automatic sync is off; owner's OK needed):
 
 - **The first time:** create the public repository on GitHub, push the exported commit to `master`, tag it `vX.Y.Z`, then run `./scripts/github-settings.sh` against it (private vulnerability reporting, secret scanning with push protection, Dependabot, branch protection with the required checks "Typecheck, test, build" and "Secret scan").
 - **Later releases:** the public repository gets one new commit per release on top of the last one. In a clone of the public repository, replace the tree with the new export (`rsync -a --delete --exclude .git <export>/ <public clone>/`), commit "Taskdesk X.Y.Z", tag `vX.Y.Z`, push both. Then create the GitHub release from the tag with the CHANGELOG section as its notes.
-- Pull requests to the public repository: merge them there, then apply the same change to the private repository (`git am` of the patch), so the next export keeps it.
+- Pull requests to the public repository: merge them there, then apply the same change to the private repository (`git am` of the patch), so the next export and the automatic sync keep it (the sync refuses to run while one is missing).
 
 ## Licenses
 

@@ -125,3 +125,48 @@ test('approve exists only on the phone listener, not in the app API allowlist', 
   assert.ok(!res.body.includes(TOKEN));
   assert.equal(v.getGrant(g.id)?.state, 'active');
 });
+
+/** One POST to the phone listener's vault route. */
+function phonePost(parts: string[], body: unknown): Promise<{ status: number; json: Record<string, unknown> }> {
+  return new Promise((resolve) => {
+    const srv = http.createServer((req, r) => vaultRoute({ person: null, actor: { kind: 'system' } }, req, r, 'POST', parts));
+    srv.listen(0, '127.0.0.1', () => {
+      const port = (srv.address() as { port: number }).port;
+      const req = http.request({ port, method: 'POST', host: '127.0.0.1', headers: { 'content-type': 'application/json' } }, (r) => {
+        let b = '';
+        r.on('data', (c) => (b += c));
+        r.on('end', () => {
+          srv.close();
+          resolve({ status: r.statusCode ?? 0, json: JSON.parse(b || '{}') });
+        });
+      });
+      req.end(JSON.stringify(body));
+    });
+  });
+}
+
+test('a failed approval on the phone ends the request with why (not denied); Try again asks once more', async () => {
+  assert.equal(allowed('POST', ['api', 'vault', 'grants', 'x', 'fail']), false);
+  assert.equal(allowed('POST', ['api', 'vault', 'logins', 'x', 'fail']), false);
+  v._reset();
+  const g = v.request({ person: '', taskId: 't1', taskTitle: 'x', account: v.addAccount('', 'microsoft', 'a@b.example'), reason: 'read one mail' });
+  const waiting = v.waitFor(g.id, 5000);
+  const res = await phonePost(['api', 'vault', 'grants', g.id, 'fail'], { error: 'invalid_grant: AADSTS70008 the refresh token has expired' });
+  assert.equal(res.status, 200);
+  assert.equal(res.json.retry, false);
+  const after = await waiting;
+  assert.equal(after?.state, 'ended');
+  assert.equal(after?.endedBy, 'error');
+  assert.match(after?.error ?? '', /sign in again on the iPhone/);
+  // A deny afterwards changes nothing.
+  assert.equal(v.deny('', g.id).state, 'ended');
+  const again = await phonePost(['api', 'vault', 'grants', g.id, 'retry'], {});
+  const id = (again.json.grant as { id: string }).id;
+  assert.notEqual(id, g.id);
+  assert.equal(v.getGrant(id)?.state, 'pending');
+  assert.equal(v.getGrant(id)?.retryOf, g.id);
+  assert.equal((await phonePost(['api', 'vault', 'grants', g.id, 'retry'], {})).json.grant && v.grantsOf('').filter((x) => x.retryOf === g.id).length, 1);
+  // A request that was denied cannot be "tried again" from the phone.
+  v.deny('', id);
+  assert.equal((await phonePost(['api', 'vault', 'grants', id, 'retry'], {})).status, 400);
+});

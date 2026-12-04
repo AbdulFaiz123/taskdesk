@@ -54,13 +54,44 @@
 
   function expiryOf(v) {
     const s = String(v || '').trim();
-    let m = /^(\d{4})(\d{2})$/.exec(s);
-    if (m) return Number(m[2]) >= 1 && Number(m[2]) <= 12 ? { month: m[2], year: m[1] } : null;
-    m = /^(\d{4})\s*[/-]\s*(\d{1,2})$/.exec(s);
+    // YYYYMM (the SDK's month-year value), YYYY/MM, YYYY-MM, YYYY-MM-DD (a date field: the card runs to that month).
+    let m = /^(\d{4})(\d{2})$/.exec(s) || /^(\d{4})\s*[/.-]\s*(\d{1,2})(?:\s*[/.-]\s*\d{1,2})?$/.exec(s);
     if (m) return Number(m[2]) >= 1 && Number(m[2]) <= 12 ? { month: m[2].padStart(2, '0'), year: m[1] } : null;
-    m = /^(\d{1,2})\s*[/-]\s*(\d{2}|\d{4})$/.exec(s);
+    // MM/YY, MM/YYYY, MM.YY, MM-YYYY, "10 / 31"; a date as DD.MM.YYYY.
+    m = /^(?:\d{1,2}\.)?(\d{1,2})\s*[/.-]\s*(\d{2}|\d{4})$/.exec(s);
     if (!m || Number(m[1]) < 1 || Number(m[1]) > 12) return null;
     return { month: m[1].padStart(2, '0'), year: m[2].length === 2 ? `20${m[2]}` : m[2] };
+  }
+  /** A card's expiry by its label, in English and German (1Password's own "expiry date"/"Ablaufdatum", or a field
+   *  a person added: "valid until", "gültig bis", "verfällt"); never "valid from"/"gültig ab". */
+  const EXP_LABEL = /\b(exp|expiry|expir\w*|valid\s*(until|thru|through|to)|good\s*thru|ablauf\w*|gültig\s*bis|gültigkeit\w*|verfall\w*|verfällt)\b/iu;
+  const FROM_LABEL = /valid\s*from|gültig\s*ab/i;
+  /** The card reader's version: bump it with every change of cardOf, so the lists read every card again. */
+  const CARD_READER = 2;
+  /** The expiry of a card's fields ({id, title, fieldType, value}, the SDK's shape): by its label first, as a card has
+   *  more month-year fields ("valid from") and their order differs between the CLI and the SDK; a month-year, date or
+   *  text field a person added counts too when its value reads as a month. Then any other filled month-year field that
+   *  is not "valid from" (an unnamed date could be an issue date). */
+  function expiryOfFields(fields) {
+    const filled = (fields || []).filter((f) => val(f) && !FROM_LABEL.test(label(f)));
+    return (
+      filled.filter((f) => EXP_LABEL.test(label(f))).map((f) => expiryOf(val(f))).find(Boolean) ||
+      filled.filter((f) => f.fieldType === 'MonthYear').map((f) => expiryOf(val(f))).find(Boolean) ||
+      null
+    );
+  }
+
+  /** Why no expiry was found, without secrets: the fields that could hold one, each with its label, type and the
+   *  value's shape only (digits as 9, letters as x: "Ablaufdatum (MonthYear): 999999"). Shown by card_list, so a new
+   *  shape can be added to the reader. */
+  function expiryHint(fields) {
+    const mask = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 16).replace(/\d/g, '9').replace(/\p{L}/gu, 'x') : 'empty');
+    const maybe = fields.filter((f) => f.fieldType === 'MonthYear' || f.fieldType === 'Date' || EXP_LABEL.test(label(f)) || FROM_LABEL.test(label(f)) || /dat(e|um)|bis|until|valid|gültig/i.test(label(f)));
+    return maybe
+      .slice(0, 5)
+      .map((f) => `${String(f.title || f.id || '?').slice(0, 30).replace(/\d/g, '9')} (${String(f.fieldType || '?').slice(0, 16)}): ${mask(f.value)}`)
+      .join('; ')
+      .slice(0, 200);
   }
 
   function cardOf(item) {
@@ -68,12 +99,7 @@
     const find = (type, re) => fields.find((f) => f.fieldType === type) || fields.find((f) => re.test(label(f)));
     const number = (val(find('CreditCardNumber', /\b(ccnum|card ?number|number)\b/i)) || '').replace(/[\s-]/g, '');
     if (!/^\d{12,19}$/.test(number)) return null;
-    // The expiry by its name first: a card has more month-year fields ("valid from"), and their order differs between
-    // the CLI and the SDK; then any other filled month-year field that is not "valid from".
-    const expField =
-      fields.find((f) => val(f) && /\b(expiry|expiration|exp)\b/i.test(label(f))) ||
-      fields.find((f) => val(f) && f.fieldType === 'MonthYear' && !/valid ?from|gültig ab/i.test(label(f)));
-    const exp = expiryOf(val(expField));
+    const exp = expiryOfFields(fields);
     const cvc = (val(fields.find((f) => /\b(cvv|cvc|ccv|csc|verification|security code)\b/i.test(label(f)))) || '').replace(/\s/g, '');
     const name = val(fields.find((f) => /\b(cardholder|name on card|holder)\b/i.test(label(f))));
     const addrField = fields.find((f) => f.fieldType === 'Address' && f.details && f.details.content);
@@ -86,6 +112,10 @@
     const country = pick(addr.country) || plain(/\b(country|land)\b/i);
     const meta = { id: item.id, title: String(item.title || '').slice(0, 120) || item.id, last4: number.slice(-4) };
     if (exp) meta.exp = `${exp.month}/${exp.year}`;
+    else {
+      const hint = expiryHint(fields);
+      if (hint) meta.expHint = hint;
+    }
     const secrets = { number };
     if (name) secrets.name = name.slice(0, 120);
     if (exp) Object.assign(secrets, { expMonth: exp.month, expYear: exp.year });
@@ -94,6 +124,10 @@
     if (address) secrets.address = address;
     if (city) secrets.city = city;
     if (country) secrets.country = country;
+    // When the item was last changed in 1Password (not secret): a fill that lacks a value says it, so an edit that
+    // went to another copy of the card (or is not synced yet) shows.
+    const changed = item.updatedAt ? new Date(item.updatedAt) : null;
+    if (changed && !isNaN(changed.getTime())) secrets.changedAt = changed.toISOString();
     return { kind: 'card', meta, secrets };
   }
 
@@ -122,14 +156,15 @@
     const changed = [];
     for (const o of list) {
       const had = known[o.id];
-      if (had && had.version === o.version) now[o.id] = had;
+      // A card is read again after the card reader changed (CARD_READER), even when the item did not change.
+      if (had && had.version === o.version && (had.kind !== 'card' || had.reader === CARD_READER)) now[o.id] = had;
       else changed.push(o.id);
     }
     let failed = '';
     try {
       for (const r of await readMany(client, vaultId, changed)) {
         const o = list.find((x) => x.id === r.meta.id);
-        if (o) now[o.id] = { version: o.version, meta: r.meta, kind: r.kind };
+        if (o) now[o.id] = { version: o.version, meta: r.meta, kind: r.kind, ...(r.kind === 'card' ? { reader: CARD_READER } : {}) };
       }
     } catch (e) {
       failed = String((e && e.message) || e).slice(0, 300);
@@ -223,7 +258,7 @@
     }
   }
 
-  const api = { hostOf, vaultOf, vaults, overview, listing, read, readMany, change, loginOf, cardOf };
+  const api = { hostOf, vaultOf, vaults, overview, listing, read, readMany, change, loginOf, cardOf, expiryOfFields };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.VaultOps = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -173,3 +173,46 @@ test('a reminder renames the task to why it waits: the step or option title, or 
   await new Promise((r) => setTimeout(r, 300));
   assert.equal(store.getTask(w.id)!.title, w.title);
 });
+
+test('a workflow task keeps only its runs: a reminder with follow-up work becomes a task of its own (04.12.)', async () => {
+  const w = newTask();
+  store.updateTask(w.id, { title: 'Slack watch', workflow: { jobs: [{ id: 'j1', cron: '7 * * * *', prompt: 'watch', nextRunAt: Date.now() + H }] } });
+  const until = Date.now() + 2 * H;
+  const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${w.id}/remind`, { until, reply: 'Check the porting and cancel the contract' });
+  assert.equal(r.status, 200);
+  const id = (r.body as { newTaskId?: string }).newTaskId!;
+  assert.ok(id, 'split off');
+  // The workflow task is not hidden and keeps its runs.
+  const after = store.getTask(w.id)!;
+  assert.equal(after.remindAt ?? null, null);
+  assert.equal(after.workflow?.jobs.length, 1);
+  // The new task waits in Later, same folder, and starts with the follow-up when due.
+  const next = store.getTask(id)!;
+  assert.equal(next.remindAt, until);
+  assert.equal(next.cwd, w.cwd);
+  assert.equal(next.parentTaskId, w.id);
+  assert.match(next.remindThen!.reply, /Check the porting/);
+  assert.match(next.remindThen!.reply, /Slack watch/);
+  const sent: [string, string][] = [];
+  fireReminders(until + 1, (async (taskId: string, text: string) => void sent.push([taskId, text])) as never);
+  assert.ok(sent.some(([t, text]) => t === id && /Check the porting/.test(text)));
+  assert.ok(!sent.some(([t]) => t === w.id));
+  // A plain quick pick (no follow-up) still only hides the workflow task.
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${w.id}/remind`, { until })).status, 200);
+  assert.equal(store.getTask(w.id)!.remindAt, until);
+});
+
+test('task_action remind on a workflow task needs text; schedule refuses a one-date cron', async () => {
+  const w = newTask();
+  store.updateTask(w.id, { workflow: { jobs: [{ id: 'j1', cron: '7 * * * *', prompt: 'watch', nextRunAt: Date.now() + H }] } });
+  const tool = tools(w.id);
+  const bare = await tool('task_action').handler({ action: 'remind', until: Date.now() + H });
+  assert.equal(bare.isError, true);
+  const ok = await tool('task_action').handler({ action: 'remind', until: Date.now() + H, text: 'Check the deploy window' });
+  assert.notEqual(ok.isError, true);
+  assert.match(JSON.stringify(ok), /task of its own/);
+  const once = await tool('schedule').handler({ cron: '0 10 4 12 *', prompt: 'switch day' });
+  assert.equal(once.isError, true);
+  const monthly = await tool('schedule').handler({ cron: '0 10 3 * *', prompt: 'monthly check' });
+  assert.notEqual(monthly.isError, true);
+});

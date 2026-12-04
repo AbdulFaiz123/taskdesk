@@ -627,6 +627,9 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage) {
 /** Commands the person can write instead of a message. */
 const COMMANDS: Record<string, string> = { '/new': 'new', '/neu': 'new', '/stop': 'stop', '/help': 'help' };
 
+/** Chats whose WhatsApp message is being delivered now: their person message is not mirrored back to WhatsApp. */
+const inbound = new Set<string>();
+
 /** The person's message into the chat task (starting it when there is none). */
 export async function deliver(person: string | null, text: string, voice?: string, ref?: number) {
   const { callApi } = await import('./tools.ts');
@@ -645,17 +648,22 @@ export async function deliver(person: string | null, text: string, voice?: strin
     return say(person, 'Stopped.');
   }
   if (live(task)) {
-    const r = routeReply(getEvents(task.id), text, voice);
-    if (ref && r.action === 'reply' && r.body.text === text) r.body.text = `[#${ref}] ${text}`.trim();
-    const res = await callApi(ctx, 'POST', `/api/tasks/${task.id}/${r.action}`, { ...r.body, mode: 'continue' });
-    if (res.status < 400) return;
-    // A next step that cannot be picked any more: send it as a plain message.
-    if (r.action === 'next') {
-      const again = await callApi(ctx, 'POST', `/api/tasks/${task.id}/reply`, { text, mode: 'continue' });
-      if (again.status < 400) return;
+    inbound.add(task.id);
+    try {
+      const r = routeReply(getEvents(task.id), text, voice);
+      if (ref && r.action === 'reply' && r.body.text === text) r.body.text = `[#${ref}] ${text}`.trim();
+      const res = await callApi(ctx, 'POST', `/api/tasks/${task.id}/${r.action}`, { ...r.body, mode: 'continue' });
+      if (res.status < 400) return;
+      // A next step that cannot be picked any more: send it as a plain message.
+      if (r.action === 'next') {
+        const again = await callApi(ctx, 'POST', `/api/tasks/${task.id}/reply`, { text, mode: 'continue' });
+        if (again.status < 400) return;
+      }
+      console.error(`[whatsapp] reply failed: ${JSON.stringify(res.body)}`);
+      return say(person, `⚠️ Taskdesk could not take this message (${(res.body as { error?: string })?.error ?? res.status}).`);
+    } finally {
+      inbound.delete(task.id);
     }
-    console.error(`[whatsapp] reply failed: ${JSON.stringify(res.body)}`);
-    return say(person, `⚠️ Taskdesk could not take this message (${(res.body as { error?: string })?.error ?? res.status}).`);
   }
   const res = await callApi(ctx, 'POST', '/api/tasks', { prompt: ref ? `[#${ref}] ${text}`.trim() : text, cwd: '~', channel: 'whatsapp', ...(voice ? { voice } : {}) });
   const id = (res.body as { id?: string })?.id;
@@ -671,14 +679,14 @@ export async function deliver(person: string | null, text: string, voice?: strin
 const queues = new Map<string, Promise<void>>();
 
 /** Sends text (and media) to the person's WhatsApp chat, in order. */
-function say(person: string | null, text: string, media: string[] = []): Promise<void> {
+function say(person: string | null, text: string, media: string[] = [], log = true): Promise<void> {
   const key = keyOf(person);
   const job = (queues.get(key) ?? Promise.resolve()).then(async () => {
     const cfg = readConfig(person);
     const c = conns.get(keyOf(cfg.line ?? person));
     const to = cfg.replyTo ?? (cfg.allow[0] ? `${cfg.allow[0]}@s.whatsapp.net` : null);
     if (!c?.sock || c.state !== 'connected' || !to) return;
-    appendChat(person, { ...agentEntry(Date.now(), text), ...(media.length ? { text: [text, ...media.map((f) => `[sent ${path.basename(f)}]`)].join('\n') } : {}) });
+    if (log) appendChat(person, { ...agentEntry(Date.now(), text), ...(media.length ? { text: [text, ...media.map((f) => `[sent ${path.basename(f)}]`)].join('\n') } : {}) });
     const re = replyRef(text);
     const quoted = re.ref ? inboxMsg(person, re.ref) : undefined;
     text = re.text;
@@ -760,6 +768,17 @@ export function startWhatsApp(people: (string | null)[]) {
     // An event goes out once: a card that is answered or closed later comes back here patched (store.ts patchEvent)
     // and must not reach WhatsApp a second time.
     if (sentEvents.has(m.event.id)) return;
+    // The person wrote in the app (the chat opens like a Bot there): into the chat log, and to WhatsApp so the chat
+    // there stays whole. A message that came from WhatsApp is not sent back.
+    if (m.event.kind === 'user') {
+      if (m.event.by !== 'person' || inbound.has(task.id)) return;
+      sentEvents.add(m.event.id);
+      const text = m.event.text.trim();
+      if (!text) return;
+      appendChat(task.owner ?? null, { at: m.event.at, from: 'person', text });
+      void say(task.owner ?? null, `💻 In Taskdesk: ${text}`, [], false);
+      return;
+    }
     // A scheduled run's own text (its notes, "nothing new") stays in the task: a run reaches WhatsApp only on purpose,
     // with POST /api/whatsapp/send (sendText). Its cards and errors still go out.
     if (m.event.kind === 'assistant' && task.freshRun) return;

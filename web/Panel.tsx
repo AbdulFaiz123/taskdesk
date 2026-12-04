@@ -9,6 +9,7 @@ import { isArtifact, viewArtifact } from './Artifact.tsx';
 import { duration, kTok, tildify } from './md.tsx';
 import { isServerMode } from './mode.ts';
 import { isMine } from './team.ts';
+import { JobButtons, pausedTip } from './jobs.tsx';
 
 const URL_RE = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)<>"'`\]]+)/g;
 const MEDIA_RE = /\.(mp4|webm|mov|png|jpe?g|gif|webp)$/i;
@@ -139,22 +140,14 @@ function Connectors({ task, onEdit }: { task: Task; onEdit: () => void }) {
       : mcp.limited
         ? 'Rule: every other folder'
         : 'Rule: every other folder (all connectors)';
+  if (!broken.length) return null;
   return (
     <>
       <dt>Connectors</dt>
       <dd>
-        <button type="button" className="link-btn model-btn" data-tip={`${list.map((s) => s.name).join(', ') || 'None'} · ${why} · ⇧M`} onClick={onEdit}>
-          {mcp ? list.length : 'Codex'}
+        <button type="button" className="link-btn model-btn warn-text" data-tip={`${broken.map((s) => `${s.name}: ${s.status}`).join(', ')} · ${why} · ⇧M`} onClick={onEdit}>
+          {broken.length} need{broken.length === 1 ? 's' : ''} attention
         </button>
-        {broken.length > 0 && (
-          <span className="pconn">
-            {broken.map((s) => (
-              <span key={s.name} className="chip tiny failed" title={`${s.name}: ${s.status}`}>
-                {s.name} · {s.status}
-              </span>
-            ))}
-          </span>
-        )}
       </dd>
     </>
   );
@@ -227,7 +220,7 @@ const KIND_ICON: Record<OutKind, () => ReactElement> = {
 };
 const KIND_NAME: Record<OutKind, string> = { artifact: 'Artifact', pr: 'Pull request', local: 'Local page', link: 'Link', media: 'Media', doc: 'File', file: 'Changed file' };
 
-const clock = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const clock = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 
 function OutputRow({ o }: { o: Output }) {
   const Icon = KIND_ICON[o.kind];
@@ -286,27 +279,7 @@ function Env({ task, info, onConnectors }: Omit<PanelProps, 'events'>) {
             </span>
           )}
         </dd>
-        {info?.branch && !task.incognito && (
-          <>
-            <dt>Branch</dt>
-            <dd>
-              {info.branch}
-              {(info.changed > 0 || info.ahead > 0) && (
-                <span className="muted">
-                  {info.changed > 0 ? ` · ${info.changed} changed` : ''}
-                  {info.ahead > 0 ? ` · ${info.ahead} to push` : ''}
-                </span>
-              )}
-            </dd>
-          </>
-        )}
         {!task.incognito && <Connectors task={task} onEdit={onConnectors} />}
-        {!isServerMode() && (
-          <>
-            <dt>Chrome</dt>
-            <dd>{task.chrome ? 'Claude in Chrome on' : 'Off'}</dd>
-          </>
-        )}
         <dt>Model</dt>
         <dd>
           <ModelLabel task={task} button />
@@ -402,7 +375,7 @@ export function Panel({ task, events, info, onConnectors }: PanelProps) {
       <RunningCard key={`r${task.id}`} list={task.subagents ?? []} />
       <Scheduled task={task} />
       <LinearRows key={`i${task.id}`} issues={linear} />
-      <section>
+      {outputs.length > 0 && <section>
         <h3>
           Outputs <span className="pcount">{outputs.length}</span>
         </h3>
@@ -419,12 +392,15 @@ export function Panel({ task, events, info, onConnectors }: PanelProps) {
             );
           })}
         </div>}
-        {shown.map((o) => (
-          <OutputRow key={o.key} o={o} />
-        ))}
-        {!list.length && <div className="muted small">Nothing yet</div>}
+        {shown.length > 0 && (
+          <div className="out-list">
+            {shown.map((o) => (
+              <OutputRow key={o.key} o={o} />
+            ))}
+          </div>
+        )}
         {more}
-      </section>
+      </section>}
       <Env task={task} info={info} onConnectors={onConnectors} />
     </aside>
   );
@@ -436,9 +412,33 @@ function nextRunText(at: number, now = Date.now()) {
   if (left <= 60_000) return 'now';
   if (left < 3600_000) return `in ${Math.round(left / 60_000)} min`;
   const d = new Date(at);
-  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
   if (left < 12 * 3600_000) return `at ${time}`;
   return `${d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} ${time}`;
+}
+
+/** A short name for a job: its prompt up to the first "run." or sentence end. */
+function schedTitle(prompt: string) {
+  const t = prompt.trim().split(/\s+run\b|(?<=[.!?])\s/)[0] ?? prompt;
+  return t.length > 60 ? `${t.slice(0, 57)}…` : t;
+}
+
+/** A cron line in plain words: "Daily at 08:00, 13:00", "Every 20 min", "Mon–Fri at 09:00". */
+function cronText(cron: string) {
+  const [mi, h, dom, mon, dow] = cron.trim().split(/\s+/);
+  if (!mi || dow === undefined) return cron;
+  const nums = (f: string) => (/^[\d,]+$/.test(f) ? f.split(',').map(Number) : null);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const days: Record<string, string> = { '*': 'Daily', '1-5': 'Mon–Fri', '0,6': 'Weekends', '6,0': 'Weekends', '1': 'Mondays', '2': 'Tuesdays', '3': 'Wednesdays', '4': 'Thursdays', '5': 'Fridays', '6': 'Saturdays', '0': 'Sundays', '7': 'Sundays' };
+  const day = dom === '*' && mon === '*' ? days[dow] : undefined;
+  if (!day) return cron;
+  const m = nums(mi);
+  if (h === '*' && mi.startsWith('*/') && dow === '*') return `Every ${mi.slice(2)} min`;
+  if (h === '*' && m && dow === '*') return m.length === 1 ? (m[0] === 0 ? 'Every hour' : `Hourly at :${pad(m[0])}`) : `Every ${Math.round(60 / m.length)} min`;
+  const hs = nums(h);
+  if (m?.length === 1 && hs) return `${day} at ${hs.map((x) => `${pad(x)}:${pad(m[0])}`).join(', ')}`;
+  if (h.startsWith('*/') && m?.length === 1) return `Every ${h.slice(2)} h`;
+  return cron;
 }
 
 /** The scheduled runs of this task's workflow, each with its own delete button (the whole workflow: ⌘K "End this workflow"). */
@@ -454,44 +454,31 @@ function Scheduled({ task }: { task: Task }) {
       </h3>
       {shown.map((j) => (
         <div key={j.id} className="sched-row">
-          <I.clock />
           <div className="sched-main">
-            <div className="sched-prompt" title={j.prompt}>
-              {j.prompt}
+            <div
+              className="sched-prompt"
+              onDoubleClick={() => {
+                if (!isMine(task)) return;
+                const t = window.prompt('Name of this scheduled job', j.title || schedTitle(j.prompt));
+                if (t !== null) void api.nameJob(task.id, j.id, t);
+              }}
+              title={[j.prompt, j.fresh ? 'Each run is a short session of its own' : '', j.model ? `Model: ${j.model}` : '', j.gate ? `Gate: ${j.gate}${j.skips ? ` (${j.skips} skipped)` : ''}` : '', j.connectors?.length ? `Connectors: ${j.connectors.join(', ')}` : '', j.tally ? `Since ${new Date(j.tally.since).toLocaleDateString()}: ${j.tally.checks} checks, ${j.tally.runs} runs, ${j.tally.quiet} quiet` : '', 'Double-click to rename'].filter(Boolean).join('\n')}
+            >
+              {j.title || schedTitle(j.prompt)}
             </div>
             <div className="sched-meta">
-              <code>{j.cron}</code> · next {nextRunText(j.nextRunAt)}
-              {j.gate ? (
-                <span data-tip={`Gate (runs first; exit 1 skips the run): ${j.gate}`}>
-                  {' '}
-                  · gate{j.skips ? `, ${j.skips} skipped` : ''}
-                </span>
-              ) : null}
-              {j.fresh ? <span data-tip="Each run starts a short session of its own, without this chat"> · fresh</span> : null}
-              {j.model ? <span data-tip="The model of these runs"> · {j.model}</span> : null}
-              {j.fresh && j.connectors ? (
-                <span data-tip={j.connectors.length ? `The runs get only these connectors: ${j.connectors.join(', ')}` : 'The runs get no connectors, only the Taskdesk tools'}>
-                  {' '}
-                  · {j.connectors.length ? j.connectors.join(', ') : 'no connectors'}
-                </span>
-              ) : null}
-              {j.paused ? (
-                <span className="sched-paused" data-tip={`Paused after ${j.failures ?? 3} failed runs in a row`}>
-                  {' '}
-                  · paused{' '}
-                  <button
-                    type="button"
-                    className="link-btn"
-                    disabled={!isMine(task)}
-                    onClick={() => api.resumeJob(task.id, j.id).catch((e: Error) => window.dispatchEvent(new CustomEvent('taskdesk:flash', { detail: e.message })))}
-                  >
-                    Resume
-                  </button>
-                </span>
-              ) : j.failures ? (
-                <span data-tip="Runs in a row that ended with Failed:; at 3 the job pauses"> · {j.failures} failed</span>
+              <span className="sched-when" data-tip={`Cron: ${j.cron}`}>
+                <I.clock />
+                {cronText(j.cron)}
+              </span>
+              <span className={`sched-next ${j.paused ? 'off' : ''}`} data-tip={j.paused ? pausedTip(j) : 'Next run'}>
+                {j.paused ? 'Paused' : `Next ${nextRunText(j.nextRunAt)}`}
+              </span>
+              {!j.paused && j.failures ? (
+                <span className="badge warn" data-tip="Runs in a row that ended with Failed:; at 3 the job pauses">{j.failures} failed</span>
               ) : null}
             </div>
+            <JobButtons task={task} job={j} />
           </div>
           <button
             type="button"

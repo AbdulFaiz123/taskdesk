@@ -19,10 +19,11 @@ import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts
 import { isServer } from './mode.ts';
 import { requestUrl } from './routes/router.ts';
 import { notifyTest, previewOf, pushConfigured, registerDevice, removeDevice } from './push.ts';
-import { accountsOf, addAccount, approve, deny, end, grantsOf, providers, removeAccount } from './vault.ts';
+import { accountsOf, addAccount, approve, deny, end, fail as failGrant, grantsOf, providers, removeAccount, retry as retryGrant } from './vault.ts';
+import { readableConnectorError } from './vaulterrors.ts';
 import { kitJson, kitText } from './kit.ts';
 import { isSealed } from './sealed.ts';
-import { approveLogin, checkFreeToken, checkOneVault, phoneKeyOf, slugOf, vaultsOf, denyLogin, endLogin, macKeyOf, notePairing, phoneView, putVault, removeMacKey, removeVault, setMacKey, setPhoneKey, setPhoneList, setPhoneToken, vaultInfo } from './sitelogins.ts';
+import { failLogin, retryLogin, approveLogin, checkFreeToken, checkOneVault, phoneKeyOf, slugOf, vaultsOf, denyLogin, endLogin, macKeyOf, notePairing, phoneView, putVault, removeMacKey, removeVault, setMacKey, setPhoneKey, setPhoneList, setPhoneToken, vaultInfo } from './sitelogins.ts';
 import { dismissAllOnMac } from './loginsonmac.ts';
 import { approveSms, denySms, smsView } from './smscode.ts';
 import { approveOnPhone } from './itemsonmac.ts';
@@ -391,6 +392,13 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
       if (parts.length === 4 && parts[3] === 'remove') return json(res, 200, { ok: removeVault(person, body.vault) });
       if (parts.length === 5 && parts[4] === 'approve') return json(res, 200, { grant: await approveOnPhone(person, parts[3], body as Record<string, unknown>) });
       if (parts.length === 5 && parts[4] === 'deny') return json(res, 200, { grant: denyLogin(person, parts[3]) });
+      // Face ID passed but the phone could not do it (1Password, the network, the app): ended with why, never denied.
+      if (parts.length === 5 && parts[4] === 'fail') {
+        const g = failLogin(person, parts[3], body.error, 'phone');
+        return json(res, 200, { grant: { id: g.id, state: g.state, error: g.error ?? g.result?.error ?? null }, retry: g.retry !== false && g.kind !== 'change' });
+      }
+      // The person's "Try again" after a failure: the same request once more (a new id the phone then shows).
+      if (parts.length === 5 && parts[4] === 'retry') return json(res, 200, { grant: { id: retryLogin(person, parts[3]).id } });
       if (parts.length === 5 && parts[4] === 'end') return json(res, 200, { grant: endLogin(person, parts[3]) });
       return json(res, 404, { error: 'Not found' });
     }
@@ -413,6 +421,11 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
       const id = parts[3];
       if (parts[4] === 'approve') return json(res, 200, { grant: approve(person, id, body.accessToken, body.expiresIn, body.scope) });
       if (parts[4] === 'deny') return json(res, 200, { grant: deny(person, id) });
+      if (parts[4] === 'fail') {
+        const g = failGrant(person, id, body.error);
+        return json(res, 200, { grant: { id: g.id, state: g.state, error: g.error ?? null }, retry: readableConnectorError(body.error).retry });
+      }
+      if (parts[4] === 'retry') return json(res, 200, { grant: { id: retryGrant(person, id).id } });
       if (parts[4] === 'end') return json(res, 200, { grant: end(person, id) });
     }
     return json(res, 404, { error: 'Not found' });
