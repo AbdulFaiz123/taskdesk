@@ -1808,6 +1808,11 @@ export function Chat(props: {
               {task.channel === "whatsapp" ? "💬 Personal Assistant" : withFace(task.title, task.bot)}
             </button>
           )}
+          {task.bot && task.channel !== "whatsapp" && !task.title.includes(task.bot.name) && (
+            <span className="chip bot-chip" title={`Bot: ${task.bot.name}`}>
+              <span className="chip-text">{task.bot.name}</span>
+            </span>
+          )}
           {task.busy && task.now && (
             <span className="now-chip" title={task.now.text}>
               <i className="now-dot" />

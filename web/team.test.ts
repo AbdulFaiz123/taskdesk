@@ -43,15 +43,6 @@ test('the Mine filter keeps my tasks; Everyone keeps all', () => {
   assert.deepEqual(filterTasks(list, 'all').map((t) => t.id), ['a', 'b', 'c']);
 });
 
-test('the Bots filter keeps Bots I own or am on the team of; Mine leaves a teammate’s Bot out', () => {
-  asBen();
-  const bot = (id: string, owner: string, team: string[]) => ({ ...task(id, owner), status: 'working', bot: { name: id, team } }) as unknown as Task;
-  const list = [{ ...task('a', 'ana'), status: 'working' } as Task, { ...task('b', 'ben'), status: 'working' } as Task, bot('x', 'ana', ['ben']), bot('y', 'ana', []), bot('z', 'ben', [])];
-  assert.deepEqual(filterTasks(list, 'mine').map((t) => t.id), ['b', 'z']);
-  assert.deepEqual(filterTasks(list, 'bots').map((t) => t.id), ['x', 'z']);
-  assert.deepEqual(filterTasks(list, 'all').map((t) => t.id), ['a', 'b', 'x', 'y', 'z']);
-});
-
 test('answered by: the first person message after the answered card', () => {
   asAna();
   const evs = [

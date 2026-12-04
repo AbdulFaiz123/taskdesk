@@ -42,7 +42,7 @@ import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
 import { TerminalPane, type TermSpec } from "./Terminal.tsx";
 import { refreshModels, useModels } from "./Models.tsx";
 import { needsPerson } from "./view.ts";
-import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
+import { amAdmin, canDo, filterTasks, isMine, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
 import { Avatar } from "./Team.tsx";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { UsagePage } from "./Usage.tsx";
@@ -2039,10 +2039,10 @@ export function App() {
               : [
                   {
                     id: "who",
-                    label: who === "mine" ? "Show Bots" : who === "bots" ? "Show everyone's tasks" : "Show only my tasks",
+                    label: who === "all" ? "Show only my tasks" : "Show everyone's tasks",
                     group: "View",
                     keys: "O",
-                    run: () => setWho(nextWho),
+                    run: () => setWho((w) => (w === "all" ? "mine" : "all")),
                   },
                 ]),
             {
@@ -2511,7 +2511,7 @@ export function App() {
       else if (k === "h" && task && task.status !== "archived")
         act(() => !denied(task, "remind") && setRemind(true));
       else if (e.key === "O" && mp) act(toggleOnlyMine);
-      else if (k === "o" && mp && !onlyMine) act(() => setWho(nextWho));
+      else if (k === "o" && mp && !onlyMine) act(() => setWho((w) => (w === "all" ? "mine" : "all")));
       else if (k === "x" && task?.busy)
         act(() => void stopTask(task));
       else if (k === "t") act(() => void openShell());
@@ -2707,7 +2707,7 @@ export function App() {
               {inElectron && <SetSwitch label="Bring Taskdesk to the front when a task needs you" tip="On a question, Done or an error; nothing happens while Taskdesk is in front" on={bringToFront} onChange={toggleBringToFront} />}
               <SetSwitch label="Open the next task after Archive or a reminder" tip="After Archive, a merge or a reminder the task in Needs you that waits longest opens; a task that goes on stays open; this device" on={autoNext} onChange={toggleAutoNext} />
               <SetSwitch label="Follow-ups in the same task" tip="Agents start no new task for a follow-up and propose no splits" on={sameTask} onChange={toggleSameTask} />
-              {mp && <SetSwitch label="Only my tasks" keys="⇧O" tip="Hides the Mine / Bots / Everyone switch; your own setting" on={onlyMine} onChange={toggleOnlyMine} />}
+              {mp && <SetSwitch label="Only my tasks" keys="⇧O" tip="Hides the Mine / Everyone switch; your own setting" on={onlyMine} onChange={toggleOnlyMine} />}
               {server && (
                 <SetRow label="Open links in" tip="Where a link on a card or in a message opens; ⌥-click asks again">
                   <LinkWhere />
@@ -3000,15 +3000,15 @@ export function App() {
             <span>{TABS.find((t) => t.id === tab)?.icon ? TAB_NAME[tab] : ""}</span>
             {mp && !onlyMine && (
               <nav className="who" aria-label="Whose tasks">
-                {(["mine", "bots", "all"] as const).map((w) => (
+                {(["mine", "all"] as const).map((w) => (
                   <button
                     type="button"
                     key={w}
                     className={who === w ? "on" : ""}
                     onClick={() => setWho(w)}
-                    data-tip={w === "all" ? "Tasks of everyone · O" : w === "bots" ? "Bots you own or are on the team of · O" : "Only your tasks · O"}
+                    data-tip={w === "all" ? "Tasks of everyone · O" : "Only your tasks · O"}
                   >
-                    {w === "all" ? "Everyone" : w === "bots" ? "Bots" : "Mine"}
+                    {w === "all" ? "Everyone" : "Mine"}
                   </button>
                 ))}
               </nav>
@@ -3100,6 +3100,7 @@ export function App() {
                     {t.busy && t.now && (
                       <span className="srow-now" title={t.now.text}>
                         <i className="now-dot" />
+                        {t.bot && <span className="srow-botname">{t.bot.name} · </span>}
                         {t.now.text}
                         {t.now.of ? ` · step ${t.now.step} of ${t.now.of}` : ""}
                       </span>

@@ -2288,10 +2288,12 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 
 /* Claude usage of the account new tasks use, under the CPU/RAM line; a click opens the accounts (⇧A). */
 
-:root { --bot-tint: #7c3aed; }
+:root { --bot-tint: #8a8f98; }
 /* A Bot's task in the lists: a light tint, its face in a small tile before the title, its name in the second line. */
 .srow.bot { background: color-mix(in srgb, var(--bot-tint) 6%, transparent); }
 .srow.bot:hover { background: color-mix(in srgb, var(--bot-tint) 10%, transparent); }
 .srow.bot.sel { background: color-mix(in srgb, var(--bot-tint) 13%, var(--surface)); }
 .srow-face { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 6px; border-radius: 5px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-size: 11px; line-height: 1; vertical-align: -3px; }
 .srow-botname { font-weight: 500; color: var(--ink-muted); }
+.srow-now .srow-botname { color: var(--ink-muted); }
+.chip.bot-chip { flex-shrink: 0; color: var(--ink-muted); background: color-mix(in srgb, var(--bot-tint) 9%, transparent); border-color: transparent; }

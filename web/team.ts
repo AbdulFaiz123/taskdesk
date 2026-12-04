@@ -62,20 +62,11 @@ const VERBS: Record<OwnerAction, string> = {
 /** "Only Alice can archive this task." */
 export const onlyText = (t: Pick<Task, 'owner'>, action: OwnerAction) => `Only ${personName(t.owner)} can ${VERBS[action]}.`;
 
-export type Who = 'all' | 'mine' | 'bots';
-/** Next filter on the O key: Mine, Bots, Everyone, Mine. */
-export const nextWho = (w: Who): Who => (w === 'mine' ? 'bots' : w === 'bots' ? 'all' : 'mine');
-/**
- * The task list for the filter. Single-user: all.
- * "Mine": tasks I own; a Bot (mine or a teammate's) only in Needs you and only when it asks me (view.ts `needsPerson`).
- * "Bots": the Bots I own or am on the team of (Needs you: only when it asks me). "Everyone": all.
- */
-export const filterTasks = <T extends Pick<Task, 'owner'> & PeopleTask & ViewTask>(tasks: T[], who: Who): T[] => {
-  if (!me.multiplayer || who === 'all') return tasks;
-  const p = me.person;
-  if (who === 'bots') return tasks.filter((t) => !!t.bot && (!p || (viewOf(t) === 'input' ? needsPerson(t, p) : inBotTeam(t, p))));
-  return tasks.filter((t) => (t.bot && p && viewOf(t) === 'input' ? needsPerson(t, p) : isMine(t)));
-};
+export type Who = 'all' | 'mine';
+/** The task list for the filter: mine (default) or everyone's. Single-user: all. */
+/** "Mine": my tasks; a Bot when I am on its team, and in Needs you only when it asks me (view.ts `needsPerson`). */
+export const filterTasks = <T extends Pick<Task, 'owner'> & PeopleTask & ViewTask>(tasks: T[], who: Who): T[] =>
+  !me.multiplayer || who === 'all' ? tasks : tasks.filter((t) => (t.bot && me.person ? (viewOf(t) === 'input' ? needsPerson(t, me.person) : inBotTeam(t, me.person)) : isMine(t)));
 /** A Bot I see in my Bots: mine or one I am on the team of. */
 export const myBot = (t: PeopleTask) => !me.multiplayer || !me.person || inBotTeam(t, me.person) || (!t.owner && me.admin === true);
 

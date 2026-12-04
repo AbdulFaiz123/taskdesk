@@ -39,7 +39,6 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var workflow: Workflow?
     var place: String? // nil: the default place
     var owner: String? // multiplayer: the person the task belongs to (nil in single-user Taskdesk)
-    var bot: BotRef? // a Bot task: its team and who it asks (web/view.ts PeopleTask)
     var asking: Bool? // a card waits for the person, also while the agent still works
     var approval: String? // the label of the open approval card (a passkey OK): the list shows "Passkey"
     var preview: String? // Needs input: the open question or the done summary in one line (server push.ts previewOf)
@@ -326,13 +325,6 @@ struct MeCaps: Codable, Equatable {
 }
 
 /// One Bot with its stats (`GET /api/bots`, server bots.ts `BotStats`): a task with a job, a level and wake-ups.
-/// What the list needs of a Bot task's `bot`: team, manager and who it asks (the rest is in BotStats).
-struct BotRef: Codable, Equatable {
-    var team: [String]?
-    var manager: String?
-    var notify: String?
-}
-
 struct BotStats: Codable, Identifiable, Equatable {
     struct Info: Codable, Equatable {
         var name: String
