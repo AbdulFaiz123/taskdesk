@@ -61,6 +61,8 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 
 /* Tooltip: dark pill with the action and its key, after ~550 ms. */
 [data-tip] { position: relative; }
+/* A hovered element with a tip sits above its siblings, so its tip is never covered by a later button. */
+[data-tip]:hover { z-index: 80; }
 [data-tip]:hover::after {
   content: attr(data-tip); position: absolute; top: calc(100% + 6px); right: 0; z-index: 80; white-space: nowrap;
   padding: 4px 8px; border-radius: var(--radius-xs); background: #1c1917; color: #fafaf8; font-size: 12px; font-weight: 400; line-height: 16px;
@@ -77,7 +79,7 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .btn:disabled { opacity: 0.4; }
 .btn.sm { height: var(--control-h-sm); padding: 0 10px; font-size: 13px; }
 .btn.primary { background: var(--action); color: var(--on-action); box-shadow: none; }
-.btn.primary:hover:not(:disabled) { background: var(--action); opacity: 0.88; }
+.btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--action) 88%, var(--surface)); }
 .btn.primary kbd { background: transparent; border-color: color-mix(in srgb, var(--on-action) 30%, transparent); color: inherit; opacity: 0.85; }
 .btn.ghost { box-shadow: none; background: transparent; color: var(--ink-muted); }
 .btn.ghost:hover:not(:disabled) { color: var(--ink); }
@@ -1504,7 +1506,7 @@ div.out-row { cursor: default; }
 .dock-opt kbd { margin-top: 1px; flex: none; }
 .dock-opt .opt-text { flex: 1; min-width: 0; }
 .dock-opt.first { background: var(--action); color: var(--on-action); box-shadow: none; }
-.dock-opt.first:hover { opacity: 0.92; background: var(--action); }
+.dock-opt.first:hover { background: color-mix(in srgb, var(--action) 92%, var(--surface)); }
 .dock-opt.first kbd { background: transparent; color: inherit; border-color: color-mix(in srgb, var(--on-action) 30%, transparent); }
 .dock-opt.first .step-kind { background: color-mix(in srgb, var(--on-action) 16%, transparent); color: inherit; }
 .dock-rec { flex: none; align-self: center; font-size: 11px; opacity: 0.75; }
