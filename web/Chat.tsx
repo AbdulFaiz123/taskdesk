@@ -1315,6 +1315,9 @@ export function Chat(props: {
   onSwitchAccount: () => void;
   /** Multiplayer: the task whose agent (or workflow) started this one. */
   parent?: { id: string; title: string };
+  /** The task's artifact preview the person closed: the header shows a chip that opens it again (same as V). */
+  closedPreview?: { label: string; url: string };
+  onReopenPreview?: () => void;
   onOpenTask?: (id: string) => boolean | void;
   /** Shown right under the header: a Bot's stat tiles (web/Bots.tsx). */
   top?: ReactNode;
@@ -1875,6 +1878,17 @@ export function Chat(props: {
           {props.onServerBrowser && (
             <button type="button" className="icon-btn phone-only" onClick={props.onServerBrowser} aria-label="Server browser">
               <I.server />
+            </button>
+          )}
+          {props.closedPreview && props.onReopenPreview && (
+            <button
+              type="button"
+              className="chip chip-link preview-chip"
+              onClick={props.onReopenPreview}
+              data-tip="Open the preview again · V"
+            >
+              <I.artifact />
+              <span className="chip-text">{props.closedPreview.label || "Preview"}</span>
             </button>
           )}
           {/* Quick actions as buttons while the header has room (CSS container query); the menu has them too. */}

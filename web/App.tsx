@@ -504,9 +504,11 @@ export function App() {
   const [panel, setPanel] = useState(() => store.get("panel") === "1");
   // Artifact previews next to the chat: one per task, kept when the person switches to another task and back,
   // and kept over a reload. Other tasks' panes stay mounted (hidden), so scroll and page state survive.
-  const [previews, setPreviews] = useState<Record<string, Link>>(() => {
+  // Closing one keeps its address (`closed`), so V, ⌘K "Artifact preview" or the header's Preview chip opens it again;
+  // only the agent's next open_artifact replaces it.
+  const [previews, setPreviews] = useState<Record<string, Link & { closed?: boolean }>>(() => {
     try {
-      return JSON.parse(store.get("previews") ?? "{}") as Record<string, Link>;
+      return JSON.parse(store.get("previews") ?? "{}") as Record<string, Link & { closed?: boolean }>;
     } catch {
       return {};
     }
@@ -517,8 +519,8 @@ export function App() {
   const setPreviewFor = useCallback((taskId: string, link: Link | null) => {
     setPreviews((p) => {
       const n = { ...p };
-      if (link) n[taskId] = link;
-      else delete n[taskId];
+      if (link) n[taskId] = { label: link.label, url: link.url };
+      else if (n[taskId]) n[taskId] = { ...n[taskId], closed: true };
       return n;
     });
   }, []);
@@ -1720,7 +1722,9 @@ export function App() {
     window.addEventListener("taskdesk:artifact", on);
     return () => window.removeEventListener("taskdesk:artifact", on);
   }, [task, setPreviewFor]);
-  const preview = task ? previews[task.id] : undefined;
+  const kept = task ? previews[task.id] : undefined;
+  const preview = kept && !kept.closed ? kept : undefined;
+  const closedPreview = kept?.closed ? kept : undefined;
   // Docked mode (wide screen with a mouse): the pane stays right of the chat on every task and on New task, also
   // where the task has no tab of its own (then it shows the active tab). Full screen (phone, Expand) handles the keys itself.
   const browserDockMode = !!browserOpen && server && browserDock && dockable;
@@ -1748,10 +1752,11 @@ export function App() {
     if (showPreview && task) return setPreviewFor(task.id, null);
     if (browserDocked && preview) return;
     if (!task) return;
+    if (closedPreview) return setPreviewFor(task.id, closedPreview);
     const a = taskLinks(events[task.id] ?? []).find((l) => isArtifact(l.url));
     if (a) viewArtifact(a);
     else flash("This task has no artifact.");
-  }, [showPreview, browserDocked, preview, task, events, flash, setPreviewFor]);
+  }, [showPreview, browserDocked, preview, closedPreview, task, events, flash, setPreviewFor]);
 
   const commands = useMemo(() => {
     const c: (PaletteCommand & { run: () => void; when?: boolean })[] = [
@@ -3432,6 +3437,8 @@ export function App() {
             }
             onShell={openShell}
             onTogglePanel={() => setPanel((p) => !p)}
+            closedPreview={closedPreview && !browserDocked ? closedPreview : undefined}
+            onReopenPreview={togglePreview}
             onTile={inElectron ? tileWindows : undefined}
             onServerBrowser={server ? () => setBrowserOpen({ url: task && isMine(task) ? openBrowserAsk(task, events) : undefined }) : undefined}
             next={
@@ -3502,7 +3509,7 @@ export function App() {
         )}
       </main>
 
-      {Object.entries(previews).map(([id, link]) => (
+      {Object.entries(previews).filter(([, link]) => !link.closed).map(([id, link]) => (
         <ArtifactPane
           key={id}
           hidden={!(showPreview && task?.id === id)}
