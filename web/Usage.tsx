@@ -19,7 +19,7 @@ function Bars({ rows, color, tip }: { rows: UsageShare[]; color?: (id: string) =
       {rows.map((r) => (
         <div key={r.id} className="mrow ubar-row" data-tip={tip ? tip(r) : `${r.calls.toLocaleString("en")} calls · ${money(r.cost)}`}>
           <span className="ubar-label">{r.label}</span>
-          <span className="ubar">
+          <span className="ubar-line">
             <span style={{ width: `${(r.cost / max) * 100}%`, background: color?.(r.id) }} />
           </span>
           <span className="ubar-val">
