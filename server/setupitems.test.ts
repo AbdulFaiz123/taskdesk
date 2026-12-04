@@ -1,7 +1,7 @@
 // The setup checklist's rules: which items show where, how a state is decided, and what the setup agent gets.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, openItems, resolve, resolveOne, type Stored } from './setupitems.ts';
+import { MANDATORY, SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, openItems, resolve, resolveOne, type Stored } from './setupitems.ts';
 
 const empty: Stored = { skipped: {}, done: {} };
 
@@ -49,7 +49,16 @@ test('applyAction keeps the setup task', () => {
 test('the order: model and place first, the desktop app before the rest, notifications last', () => {
   assert.deepEqual(SETUP_ITEMS.map((i) => i.id), ['model', 'place', 'desktop', 'folders', 'connectors', 'chrome', 'logins', 'mail', 'cua', 'dictation', 'mac', 'iphone', 'whatsapp', 'awake', 'notify']);
   assert.ok(SETUP_ITEMS.find((i) => i.id === 'mail')?.optional);
-  assert.ok(!SETUP_ITEMS.find((i) => i.id === 'desktop')?.optional);
+});
+
+test('the model account is the only mandatory item, and it cannot be put off', () => {
+  assert.deepEqual(SETUP_ITEMS.filter((i) => !i.optional).map((i) => i.id), ['model']);
+  assert.equal(MANDATORY, 'model');
+  const empty: Stored = { skipped: {}, done: {} };
+  assert.deepEqual(applyAction(empty, 'model', 'skip', 'person'), empty);
+  assert.deepEqual(applyAction(empty, 'model', 'decline', 'agent'), empty);
+  assert.equal(applyAction(empty, 'model', 'done', 'agent').done.model?.by, 'agent');
+  assert.equal(applyAction(empty, 'whatsapp', 'skip', 'person').skipped.whatsapp !== undefined, true);
 });
 
 test('the desktop app is told by its User-Agent', () => {

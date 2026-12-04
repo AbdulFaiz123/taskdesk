@@ -4,6 +4,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- Setup: connecting a model account is the only mandatory step. On first start the welcome tour cannot be skipped until a model is connected, and the model account has no "Later" or "No" in the checklist. Every other checklist item is optional.
 - Setup checklist (Mac): two new items, "Chrome for agents" (Chrome and the `chrome-devtools` connector; the person switches on remote debugging once) and "Dictation" (optional; ticks itself when the speech models are installed).
 - Computer use comes with the install: `install.sh` installs Cua Driver (and its connector) on every Mac. The welcome tour has a new screen, "Allow Taskdesk on this Mac": Accessibility, Input Monitoring, Microphone, Notifications and Cua Driver's Accessibility and Screen Recording, each with its state and one button. The setup checklist's "Computer use" item is no longer optional and ticks only when both Cua Driver permissions are on.
 - Mac app: the preview next to the chat also shows pages on your Mac (`http://localhost:<port>`) and on your tailnet (`*.ts.net`), not only claude.ai artifacts. Any other page shows an "Open in Chrome" note instead of a spinner that never stops.

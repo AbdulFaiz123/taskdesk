@@ -44,6 +44,7 @@ export const SETUP_ITEMS: SetupItem[] = [
   {
     id: 'place',
     title: 'Where agents run',
+    optional: true,
     about: 'This computer, or a server that keeps working while this computer sleeps.',
     manual: { open: 'places', label: 'Open places', steps: ['Settings › Places (⇧P)', 'Keep this computer, or add a server over SSH. For a server of its own, see docs/AGENTS-SETUP.md.'] },
     agent: {
@@ -55,6 +56,7 @@ export const SETUP_ITEMS: SetupItem[] = [
   {
     id: 'desktop',
     title: 'Desktop app',
+    optional: true,
     about: 'The Taskdesk Mac app: its own window, keys, dictation and Chrome next to it. Recommended over the browser tab.',
     manual: {
       label: 'Show steps',
@@ -73,6 +75,7 @@ export const SETUP_ITEMS: SetupItem[] = [
   {
     id: 'folders',
     title: 'Folders and repos',
+    optional: true,
     about: 'The folders tasks start in: your git repos under ~/Source.',
     manual: { label: 'Show steps', steps: ['Clone your repos into ~/Source (gh repo clone <owner>/<repo> ~/Source/<repo>).', 'New tasks pick the folder by themselves (Auto), or you pick one.'] },
     agent: {
@@ -84,6 +87,7 @@ export const SETUP_ITEMS: SetupItem[] = [
   {
     id: 'connectors',
     title: 'Connectors',
+    optional: true,
     about: 'GitHub, Linear, Google, Slack, Notion, … for every agent.',
     manual: { open: 'connectors', label: 'Open connectors', steps: ['Settings › Connectors', 'Click Connect next to a service; sign in, or paste its key into the hidden field.'] },
     agent: {
@@ -95,6 +99,7 @@ export const SETUP_ITEMS: SetupItem[] = [
   {
     id: 'chrome',
     title: 'Chrome for agents',
+    optional: true,
     about: 'Agents check their work in your real Chrome, with your tabs and sign-ins.',
     only: 'mac',
     manual: { label: 'Show steps', steps: ['Install Google Chrome (google.com/chrome).', 'In Chrome open chrome://inspect/#remote-debugging and turn it on (Chrome 144 or newer).', 'In a terminal: taskdesk add chrome-devtools. Click Allow in Chrome when the first agent connects.'] },
@@ -107,6 +112,7 @@ export const SETUP_ITEMS: SetupItem[] = [
   {
     id: 'logins',
     title: 'Passwords and payments',
+    optional: true,
     about: 'A password manager (1Password recommended) holds the logins and payment cards agents may use. Agents never see them; you approve with Face ID or Touch ID.',
     only: 'server',
     manual: {
@@ -146,6 +152,7 @@ export const SETUP_ITEMS: SetupItem[] = [
   {
     id: 'cua',
     title: 'Computer use (Cua Driver)',
+    optional: true,
     about: 'Agents use Mac apps in the background, without taking your mouse.',
     only: 'mac',
     manual: { label: 'Show steps', steps: ['Cua Driver comes with Taskdesk\'s install. If it is missing, run ./scripts/install.sh again.', 'In a terminal: cua-driver permissions grant. It walks you through Accessibility and Screen Recording for Cua Driver in System Settings › Privacy & Security.', 'Then: taskdesk add cua-driver.'] },
@@ -171,6 +178,7 @@ export const SETUP_ITEMS: SetupItem[] = [
   {
     id: 'mac',
     title: 'Pair your Mac',
+    optional: true,
     about: 'Agents on the server can run things on your Mac, after your OK.',
     only: 'server',
     manual: { open: 'mac', label: 'Open Mac', steps: ['On the Mac: TASKDESK_URL=<this server> ./scripts/install.sh', 'Settings › Mac (⇧D) here: trust the Mac.'] },
@@ -183,6 +191,7 @@ export const SETUP_ITEMS: SetupItem[] = [
   {
     id: 'iphone',
     title: 'iPhone app',
+    optional: true,
     about: 'Answer cards from your phone, approve sign-ins, payments and Mac jobs with Face ID, and get a push when a task needs you.',
     manual: {
       open: 'iphone',
@@ -227,6 +236,7 @@ export const SETUP_ITEMS: SetupItem[] = [
   {
     id: 'notify',
     title: 'Notifications',
+    optional: true,
     about: 'A notification when a task needs you.',
     manual: { open: 'notifications', label: 'Open notifications', steps: ['Settings › Notifications: allow notifications in this browser or the Mac app.', 'On the iPhone: allow them when the app asks.'] },
     agent: {
@@ -274,7 +284,11 @@ export const openItems = (items: SetupItem[], statuses: ItemStatus[]) => items.f
 export type Action = 'done' | 'undone' | 'skip' | 'decline' | 'unskip';
 export const ACTIONS: Action[] = ['done', 'undone', 'skip', 'decline', 'unskip'];
 /** A change to the stored part. `by` only for done. */
+/** The one item that cannot wait: without a model account no agent runs, so "later" and "no" do not apply to it. */
+export const MANDATORY: ItemId = 'model';
+
 export function applyAction(s: Stored, id: ItemId, action: Action, by: 'agent' | 'person', note?: string, now = Date.now()): Stored {
+  if (id === MANDATORY && (action === 'skip' || action === 'decline')) return s;
   const skipped = { ...s.skipped };
   const declined = { ...(s.declined ?? {}) };
   const done = { ...s.done };

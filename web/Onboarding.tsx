@@ -63,7 +63,11 @@ export function Onboarding({
     [name, setup, onFinish],
   );
   // First start: the end is the setup task, as soon as a model can run it.
-  const end = useCallback(() => finish(firstRun && ready ? 'agent' : 'none'), [finish, firstRun, ready]);
+  // The model connection is the one mandatory step: on first start the tour cannot end (skip, esc) before a model is connected.
+  const end = useCallback(() => {
+    if (firstRun && !ready) return;
+    finish(firstRun ? 'agent' : 'none');
+  }, [finish, firstRun, ready]);
 
   const next = useCallback(() => {
     const i = SCREENS.indexOf(screen);
@@ -126,9 +130,11 @@ export function Onboarding({
             <span key={s} className={`tour-dot ${s === screen ? 'on' : SCREENS.indexOf(s) < SCREENS.indexOf(screen) ? 'done' : ''}`} />
           ))}
         </span>
-        <button type="button" className="tour-skip" onClick={end} title="Skip the tour (esc)">
-          Skip <kbd>esc</kbd>
-        </button>
+        {(!firstRun || ready) && (
+          <button type="button" className="tour-skip" onClick={end} title="Skip the tour (esc)">
+            Skip <kbd>esc</kbd>
+          </button>
+        )}
       </div>
 
       <div className={`tour-body ${screen === 'practice' ? 'wide' : ''}`} key={screen}>
