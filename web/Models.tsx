@@ -2,25 +2,26 @@
 import { Logo } from './Logo.tsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, type Model, type ProviderStatus, type Task } from './api.ts';
+import {
+  AUTO_PICK,
+  formatModelName,
+  isAutoPick,
+  parseSavedDefault,
+  serializeSavedDefault,
+  type ModelPick,
+  type SavedDefault,
+} from './defaultModel.ts';
 import { I } from './icons.tsx';
 
-export type Pick = { provider: string; model: string };
+export type Pick = ModelPick;
+export { AUTO_PICK, isAutoPick };
 
 const key = (p: Pick) => `${p.provider}\u0000${p.model}`;
-
-/** "Automatic" (server/modelroute.ts): Taskdesk picks Opus or Sonnet per task. */
-export const AUTO_PICK: Pick = { provider: 'auto', model: 'auto' };
-export const isAutoPick = (p: Pick | null | undefined) => !!p && (p.provider === 'auto' || p.model === 'auto');
 const AUTO_ROW = { provider: 'auto', id: 'auto', label: 'Automatic', typed: false };
 
 /** "Opus 5.5", "qwen3-coder · OpenRouter": what a task runs on, short. */
 export function modelName(models: Model[], providers: ProviderStatus[], p: Pick) {
-  if (isAutoPick(p)) return 'Automatic';
-  const m = models.find((x) => x.provider === (p.provider || 'claude') && x.id === p.model);
-  const prov = providers.find((x) => x.id === (p.provider || 'claude'));
-  const raw = m?.label ?? (p.model || 'Default model');
-  const name = raw.includes('/') ? raw.split('/').slice(1).join('/') : raw;
-  return !p.provider || p.provider === 'claude' ? name : `${name} · ${prov?.name ?? p.provider}`;
+  return formatModelName(models, providers, p);
 }
 
 export function ModelPicker({
@@ -132,15 +133,102 @@ export function ModelPicker({
   );
 }
 
-// Models and providers, loaded once for the labels in the chat, the panel and the footer (refresh() after a change).
-let cache: { models: Model[]; providers: ProviderStatus[]; use: { provider: string; model: string } | null } = { models: [], providers: [], use: null };
+// Models and providers, loaded once for NewSession, the chat, the panel and the footer (refresh() after a change).
+const DEFAULT_KEY = 'default-model';
+const readSaved = (): SavedDefault | null => {
+  try {
+    return parseSavedDefault(localStorage.getItem(DEFAULT_KEY));
+  } catch {
+    return null;
+  }
+};
+const writeSaved = (s: SavedDefault) => {
+  try {
+    localStorage.setItem(DEFAULT_KEY, JSON.stringify(s));
+  } catch {
+    // storage blocked
+  }
+};
+
+let saved: SavedDefault | null = readSaved();
+let cache: { models: Model[]; providers: ProviderStatus[]; use: Pick | null; loaded: boolean } = {
+  models: [],
+  providers: [],
+  use: saved?.use ?? null,
+  loaded: false,
+};
+let useRev = 0;
 let loading: Promise<void> | null = null;
 const subs = new Set<() => void>();
+const notify = () => subs.forEach((f) => f());
+
+function persistUse(use: Pick) {
+  saved = serializeSavedDefault(use, cache.models, cache.providers, saved);
+  writeSaved(saved);
+}
+
+/** Update the cached default model immediately (when changed in ⇧A) so NewSession never flashes the old default. */
+export function setCachedUse(use: Pick) {
+  useRev++;
+  cache = { ...cache, use };
+  persistUse(use);
+  notify();
+}
+
+/** Current revision of the cached default (for callers that fetch providers directly and want to seed the cache). */
+export const modelsUseRev = () => useRev;
+
+/** Share freshly loaded models/providers (e.g. from ModelsPage) into the global cache. */
+export function seedModels(models: Model[], providers: ProviderStatus[], use?: Pick | null, rev?: number) {
+  const nextUse = rev !== undefined && rev !== useRev ? cache.use : (use ?? cache.use);
+  cache = { models, providers, use: nextUse, loaded: true };
+  if (nextUse) persistUse(nextUse);
+  notify();
+}
+
+/** Fast check of the person's default model via /api/settings (~2 ms, no live provider subprocesses). */
+export function syncDefaultModel() {
+  const rev = useRev;
+  return api
+    .settings()
+    .then((s) => {
+      if (rev !== useRev) return;
+      const next = s.use ?? AUTO_PICK;
+      const changed = !cache.use || cache.use.provider !== next.provider || cache.use.model !== next.model;
+      cache = { ...cache, use: next };
+      persistUse(next);
+      if (changed) notify();
+      if (!isAutoPick(next) && cache.providers.length > 0 && !cache.providers.some((p) => p.id === next.provider)) {
+        void refreshModels();
+      }
+    })
+    .catch(() => {});
+}
+
 export function refreshModels() {
+  const rev = useRev;
+  // Fast path on cold start: GET /api/settings returns `use` right away while GET /api/providers checks live status.
+  void api
+    .settings()
+    .then((s) => {
+      if (rev !== useRev) return;
+      const next = s.use ?? AUTO_PICK;
+      const changed = !cache.use || cache.use.provider !== next.provider || cache.use.model !== next.model;
+      cache = { ...cache, use: next };
+      persistUse(next);
+      if (changed) notify();
+    })
+    .catch(() => {});
   loading = Promise.all([api.models(), api.providers()])
-    .then(([models, r]) => {
-      cache = { models, providers: r.providers, use: r.use };
-      subs.forEach((f) => f());
+    .then(async ([models, r]) => {
+      // On a fresh server start, providerStatus() populates Antigravity's model list and invalidates modelCache,
+      // so the parallel api.models() call may have missed its model labels. Re-fetch once if needed.
+      const needAgyModels = r.providers.some((p) => p.kind === 'antigravity' && p.ready && !models.some((m) => m.provider === p.id && m.id));
+      const finalModels = needAgyModels ? await api.models().catch(() => models) : models;
+      const nextUse = rev === useRev ? (r.use ?? AUTO_PICK) : cache.use;
+      cache = { models: finalModels, providers: r.providers, use: nextUse, loaded: true };
+      if (nextUse) persistUse(nextUse);
+      notify();
     })
     .catch(() => {
       loading = null;
@@ -148,7 +236,7 @@ export function refreshModels() {
   return loading;
 }
 
-/** The label of what a task runs on, and the default for new tasks (null = Claude). */
+/** The cached models, providers, label helpers, and the default for new tasks (null only before first load). */
 export function useModels() {
   const [, tick] = useState(0);
   useEffect(() => {
@@ -158,10 +246,14 @@ export function useModels() {
     return () => void subs.delete(f);
   }, []);
   return {
+    models: cache.models,
+    providers: cache.providers,
     use: cache.use,
-    label: (p: Pick) => modelName(cache.models, cache.providers, p),
+    loaded: cache.loaded,
+    providerKind: (id?: string) => cache.providers.find((p) => p.id === (id || 'claude'))?.kind ?? (saved && saved.use.provider === (id || 'claude') ? saved.providerKind : undefined),
+    label: (p: Pick) => formatModelName(cache.models, cache.providers, p, saved),
     taskLabel: (t: { provider?: string; model: string; route?: { pick: string } | null }) => {
-      const name = modelName(cache.models, cache.providers, { provider: t.provider || 'claude', model: t.model });
+      const name = formatModelName(cache.models, cache.providers, { provider: t.provider || 'claude', model: t.model }, saved);
       // Automatic: the model it runs on now, always ("Sonnet 5.5 · Auto"); "Automatic · picking…" for the 2 s before.
       if (!t.route || (t.provider && t.provider !== 'claude')) return name;
       return t.route.pick === 'pending' ? 'Automatic · picking…' : `${name} · Auto`;

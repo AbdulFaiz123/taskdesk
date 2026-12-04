@@ -1,0 +1,93 @@
+// Pure helpers for the default model cache and NewSession's model resolution (tested in defaultModel.test.ts).
+import type { Model, ProviderKind, ProviderStatus } from './api.ts';
+
+export type ModelPick = { provider: string; model: string };
+
+/** "Automatic" (server/modelroute.ts): Taskdesk picks Opus or Sonnet per task. */
+export const AUTO_PICK: ModelPick = { provider: 'auto', model: 'auto' };
+export const isAutoPick = (p: ModelPick | null | undefined): boolean => !!p && (p.provider === 'auto' || p.model === 'auto');
+
+/** Tiny localStorage snapshot of the person's last known default model, so cold loads never flash "Automatic". */
+export type SavedDefault = {
+  use: ModelPick;
+  modelLabel?: string;
+  providerName?: string;
+  providerKind?: ProviderKind;
+};
+
+const KINDS: ReadonlySet<string> = new Set<ProviderKind>(['claude', 'openrouter', 'codex', 'antigravity', 'ollama', 'lmstudio', 'anthropic']);
+
+export function parseSavedDefault(raw: string | null): SavedDefault | null {
+  if (!raw) return null;
+  try {
+    const o = JSON.parse(raw) as Record<string, unknown>;
+    if (!o || typeof o !== 'object') return null;
+    const u = o.use as Record<string, unknown> | undefined;
+    if (!u || typeof u !== 'object' || typeof u.provider !== 'string' || typeof u.model !== 'string' || !u.provider) return null;
+    return {
+      use: { provider: u.provider, model: u.model },
+      ...(typeof o.modelLabel === 'string' && o.modelLabel ? { modelLabel: o.modelLabel } : {}),
+      ...(typeof o.providerName === 'string' && o.providerName ? { providerName: o.providerName } : {}),
+      ...(typeof o.providerKind === 'string' && KINDS.has(o.providerKind) ? { providerKind: o.providerKind as ProviderKind } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function serializeSavedDefault(
+  use: ModelPick,
+  models: Model[],
+  providers: Pick<ProviderStatus, 'id' | 'name' | 'kind'>[],
+  prev?: SavedDefault | null,
+): SavedDefault {
+  if (isAutoPick(use)) return { use: AUTO_PICK };
+  const pid = use.provider || 'claude';
+  const m = models.find((x) => x.provider === pid && x.id === use.model);
+  const prov = providers.find((x) => x.id === pid);
+  const sameModel = prev && prev.use.provider === use.provider && prev.use.model === use.model;
+  const sameProv = prev && prev.use.provider === use.provider;
+  const modelLabel = m?.label ?? (sameModel ? prev.modelLabel : undefined);
+  const providerName = prov?.name ?? (sameProv ? prev.providerName : undefined);
+  const providerKind = prov?.kind ?? (sameProv ? prev.providerKind : undefined);
+  return {
+    use: { provider: use.provider, model: use.model },
+    ...(modelLabel ? { modelLabel } : {}),
+    ...(providerName ? { providerName } : {}),
+    ...(providerKind ? { providerKind } : {}),
+  };
+}
+
+/** "Opus 5.5", "qwen3-coder · OpenRouter": what a task runs on, short. Falls back to `saved` before lists load. */
+export function formatModelName(
+  models: Model[],
+  providers: Pick<ProviderStatus, 'id' | 'name'>[],
+  p: ModelPick,
+  saved?: SavedDefault | null,
+): string {
+  if (isAutoPick(p)) return 'Automatic';
+  const pid = p.provider || 'claude';
+  const m = models.find((x) => x.provider === pid && x.id === p.model);
+  const prov = providers.find((x) => x.id === pid);
+  const savedLabel = !m && saved && saved.use.provider === pid && saved.use.model === p.model ? saved.modelLabel : undefined;
+  const savedProv = !prov && saved && saved.use.provider === pid ? saved.providerName : undefined;
+  const raw = m?.label ?? savedLabel ?? (p.model || 'Default model');
+  const name = raw.includes('/') ? raw.split('/').slice(1).join('/') : raw;
+  return !p.provider || p.provider === 'claude' ? name : `${name} · ${prov?.name ?? savedProv ?? p.provider}`;
+}
+
+/** Effective model for NewSession: explicit pick wins, else default; incognito constrains to Claude models. Null while unknown. */
+export function resolveSessionModel(picked: ModelPick | null, defaultModel: ModelPick | null, incognito: boolean): ModelPick | null {
+  const base = picked ?? defaultModel;
+  if (!base) return null;
+  if (incognito && base.provider !== 'claude' && !isAutoPick(base)) return { provider: 'claude', model: 'opus' };
+  return base;
+}
+
+/** Fields for POST /api/tasks: when neither picked nor loaded yet, omit provider/model so the server uses getSettings().use. */
+export function createModelFields(picked: ModelPick | null, defaultModel: ModelPick | null, incognito: boolean): { model: string; provider?: string } {
+  const m = resolveSessionModel(picked, defaultModel, incognito);
+  if (!m) return { model: '' };
+  if (incognito) return { model: m.model, provider: isAutoPick(m) ? 'auto' : 'claude' };
+  return { model: m.model, provider: m.provider };
+}

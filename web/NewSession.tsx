@@ -1,8 +1,9 @@
 // Start a task like a new session in Claude Code desktop: a big composer in the middle, folder and model in its bar.
 import { useAttachments } from './Attach.tsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, type GitInfo, type Model, type ProviderStatus, type Task, type VoiceMeta } from './api.ts';
-import { AUTO_PICK, isAutoPick, ModelPicker, modelName, type Pick } from './Models.tsx';
+import { api, type GitInfo, type Task, type VoiceMeta } from './api.ts';
+import { createModelFields, resolveSessionModel } from './defaultModel.ts';
+import { AUTO_PICK, isAutoPick, ModelPicker, syncDefaultModel, useModels, type Pick } from './Models.tsx';
 import { I } from './icons.tsx';
 import { useVoice, VoiceBar, VoiceMic, isVoiceKey } from './Voice.tsx';
 import type { Recording } from './voice.ts';
@@ -124,10 +125,9 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
   const [cwd, setCwd] = useState(AUTO_FOLDER);
   // The default for new tasks (⇧A, "New tasks use"; Automatic unless the person picked another). A model picked here is
   // for this task only: a pick of OpenRouter at a usage limit must not stay the default after the limit is over.
-  const [model, setModel] = useState<Pick>(AUTO_PICK);
-  const [providers, setProviders] = useState<ProviderStatus[]>([]);
+  const { models, providers, use: defaultModel, label: modelLabelOf } = useModels();
+  const [picked, setPicked] = useState<Pick | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
-  const [models, setModels] = useState<Model[]>([]);
   const [info, setInfo] = useState<(GitInfo & { exists: boolean }) | null>(null);
   const [picker, setPicker] = useState<'folder' | 'model' | 'place' | null>(null);
   const { places } = usePlaces();
@@ -147,15 +147,12 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
     api.folders().then((f) => {
       setFolders(f);
     });
-    api.models().then(setModels);
     api
       .setup()
       .then((s) => setCanIncognito(!!s.incognito))
       .catch(() => {});
-    api.providers().then((r) => {
-      setProviders(r.providers);
-      if (r.use) setModel(r.use);
-    });
+    // Confirm the person's default model (fast settings read, no slow provider checks).
+    void syncDefaultModel();
   }, []);
   useEffect(() => write('new-draft', prompt || null), [prompt]);
   useEffect(() => {
@@ -205,7 +202,8 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
       // Files are uploaded to the server; a private task must not take that way.
       if (files.items.length > 0) return setPrivateError('A private task cannot take attachments yet: remove them, or turn Private off.');
       // The Mac app starts it in the Mac's own Taskdesk (a folder of the same name under ~/Source there) and opens the private window.
-      window.open(`taskdesk://private-task?d=${encodeURIComponent(JSON.stringify({ prompt: text, cwd, model: model.provider === 'claude' || isAutoPick(model) ? model.model : 'opus' }))}`);
+      const pm = picked ?? defaultModel;
+      window.open(`taskdesk://private-task?d=${encodeURIComponent(JSON.stringify({ prompt: text, cwd, model: pm ? (pm.provider === 'claude' || isAutoPick(pm) ? pm.model : 'opus') : '' }))}`);
       write('new-draft', null);
       setPrompt('');
       onCancel();
@@ -213,7 +211,7 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
     }
     if ((!text && !rec) || (!incognito && cwd !== AUTO_FOLDER && !info?.exists)) return;
     // Incognito runs on a Claude model only.
-    const useModel = incognito && model.provider !== 'claude' && !isAutoPick(model) ? { provider: 'claude', model: 'opus' } : model;
+    const useModel = resolveSessionModel(picked, defaultModel, incognito);
     const id = newTaskId();
     const compose = files.settled();
     const now = Date.now();
@@ -223,8 +221,8 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
       title: (firstLine.length > 80 ? `${firstLine.slice(0, 77)}…` : firstLine) || (rec ? 'Voice message' : 'New task'),
       prompt: text,
       cwd: incognito || cwd === AUTO_FOLDER ? '~' : cwd,
-      model: useModel.model,
-      ...(useModel.provider !== 'claude' && !isAutoPick(useModel) ? { provider: useModel.provider } : {}),
+      model: useModel?.model ?? '',
+      ...(useModel && useModel.provider !== 'claude' && !isAutoPick(useModel) ? { provider: useModel.provider } : {}),
       ...(isAutoPick(useModel) ? { route: { pick: 'pending' } } : {}),
       ...(incognito ? { incognito: true } : placeId !== 'mac' ? { place: placeId } : {}),
       ...(myId() ? { owner: myId()! } : {}),
@@ -238,7 +236,8 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
       updatedAt: now,
       queue: [],
     };
-    const body = incognito ? { cwd: '', model: useModel.model, provider: isAutoPick(useModel) ? 'auto' : 'claude', incognito: true, id } : { cwd, model: model.model, provider: model.provider, place: placeId, id };
+    const modelFields = createModelFields(picked, defaultModel, incognito);
+    const body = incognito ? { cwd: '', ...modelFields, incognito: true, id } : { cwd, ...modelFields, place: placeId, id };
     files.clear();
     if (!incognito) {
       write('last-place', placeId);
@@ -260,7 +259,8 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
     onStart({ task, text, create: async () => api.create({ ...body, prompt: await compose(text) }) });
   };
 
-  const modelLabel = modelName(models, providers, incognito && model.provider !== 'claude' && !isAutoPick(model) ? { provider: 'claude', model: 'opus' } : model);
+  const shownModel = resolveSessionModel(picked, defaultModel, incognito);
+  const modelLabel = shownModel ? modelLabelOf(shownModel) : 'Model';
 
   return (
     <div
@@ -426,11 +426,11 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
               models={models}
               providers={providers}
               only={incognito ? 'claude' : undefined}
-              current={incognito && model.provider !== 'claude' && !isAutoPick(model) ? { provider: 'claude', model: 'opus' } : model}
+              current={shownModel ?? AUTO_PICK}
               auto
               onClose={closePicker}
               onPick={(p) => {
-                setModel(p);
+                setPicked(p);
                 closePicker();
               }}
             />

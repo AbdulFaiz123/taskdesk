@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Logo } from './Logo.tsx';
 import { I } from './icons.tsx';
 import { api, type Account, type Model, type ProviderKind, type ProviderStatus, type Task, type Use, type UsageWindow } from './api.ts';
-import { ModelPicker, modelName, AUTO_PICK } from './Models.tsx';
+import { AUTO_PICK, ModelPicker, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
 import { here, isServerMode, linkTarget } from './mode.ts';
 import { isMultiplayer } from './team.ts';
 import type { ReactNode } from 'react';
@@ -319,12 +319,13 @@ export function AccountSwitch({
     if (busy) return;
     if (a.expired && !server) return signIn(a.email, false);
     if (!acctUsable(a)) return;
+    if (a.active) setCachedUse(AUTO_PICK);
     const req = a.active ? api.use('auto', 'auto').then((r) => ({ message: `New tasks run on Claude again, Automatic (${a.email}).`, resumed: r.resumed })) : api.switchAccount(a.email, chrome && !server);
     onSwitched(a.active ? 'Switching new tasks back to Claude…' : `Switching to ${a.email}…`);
     onClose();
     req
-      .then((r) => onSwitched(r.resumed ? `${r.message} ${r.resumed} task${r.resumed > 1 ? 's go' : ' goes'} on.` : r.message))
-      .catch((e) => onSwitched(`Could not switch: ${(e as Error).message}`));
+      .then((r) => (void refreshModels(), onSwitched(r.resumed ? `${r.message} ${r.resumed} task${r.resumed > 1 ? 's go' : ' goes'} on.` : r.message)))
+      .catch((e) => (void refreshModels(), onSwitched(`Could not switch: ${(e as Error).message}`)));
   };
 
   /** A terminal for a key or a sign-in: opens at once where the app can (onStartTerminal), else when the call answers. */
@@ -387,13 +388,14 @@ export function AccountSwitch({
   // Instant: the dialog closes and says so at once; a failure is flashed.
   const pickModel = (p: ProviderStatus, model: string) => {
     setChoose(null);
+    setCachedUse({ provider: p.id, model });
     const message = `New tasks run on ${modelName(models, providers, { provider: p.id, model })}.`;
     onSwitched(message);
     onClose();
     api
       .use(p.id, model)
-      .then((r) => r.resumed && onSwitched(`${message} ${r.resumed} task${r.resumed > 1 ? 's go' : ' goes'} on.`))
-      .catch((e) => onSwitched(`Could not switch: ${(e as Error).message}`));
+      .then((r) => (void refreshModels(), r.resumed && onSwitched(`${message} ${r.resumed} task${r.resumed > 1 ? 's go' : ' goes'} on.`)))
+      .catch((e) => (void refreshModels(), onSwitched(`Could not switch: ${(e as Error).message}`)));
   };
 
   const pick = (r: Row | undefined) => {
@@ -833,15 +835,7 @@ export function AddProvider({ onClose, onAdded, initialKind = 'openrouter' }: { 
 
 /** ⌘K → "Change the model of this task": another model or provider for one task. */
 export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () => void; onDone: (message: string) => void }) {
-  const [models, setModels] = useState<Model[]>([]);
-  const [providers, setProviders] = useState<ProviderStatus[]>([]);
-  useEffect(() => {
-    api.models().then(setModels).catch(() => undefined);
-    api
-      .providers()
-      .then((r) => setProviders(r.providers))
-      .catch(() => undefined);
-  }, []);
+  const { models, providers } = useModels();
   return (
     <div className="scrim" onMouseDown={onClose}>
       <div className="dialog acct-dialog" onMouseDown={(e) => e.stopPropagation()}>

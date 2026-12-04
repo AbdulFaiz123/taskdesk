@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type Model, type ProviderKind, type ProviderStatus, type RouteMode, type TeamAccount, type Use } from './api.ts';
 import { AddProvider, KIND_INFO, resetText } from './dialogs.tsx';
 import { Logo } from './Logo.tsx';
-import { AUTO_PICK, ModelPicker, isAutoPick, modelName, refreshModels } from './Models.tsx';
+import { AUTO_PICK, ModelPicker, isAutoPick, modelName, modelsUseRev, refreshModels, seedModels, setCachedUse, useModels } from './Models.tsx';
 import { AddAccount, Sharing, typing, useKeys } from './Team.tsx';
 import { amAdmin, moveInOrder, myId, sortByRank } from './team.ts';
 import { CloseButton, Surface } from './surface.tsx';
@@ -56,10 +56,11 @@ function accountState(a: TeamAccount): { text: string; tone: '' | 'now' | 'bad' 
 }
 
 export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved: (message: string) => void }) {
+  const cached = useModels();
   const [accounts, setAccounts] = useState<TeamAccount[] | null>(null);
-  const [providers, setProviders] = useState<ProviderStatus[]>([]);
-  const [models, setModels] = useState<Model[]>([]);
-  const [use, setUse] = useState<Use>(null);
+  const [providers, setProviders] = useState<ProviderStatus[]>(() => cached.providers);
+  const [models, setModels] = useState<Model[]>(() => cached.models);
+  const [use, setUse] = useState<Use>(() => cached.use);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [sharing, setSharing] = useState<string | null>(null);
@@ -77,8 +78,14 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
   const addRef = useRef<HTMLSpanElement>(null);
 
   const loadProviders = useCallback(() => {
+    const rev = modelsUseRev();
     Promise.all([api.providers(), api.models()])
-      .then(([r, m]) => (setProviders(r.providers), setUse(r.use), setModels(m)))
+      .then(([r, m]) => {
+        setProviders(r.providers);
+        setModels(m);
+        if (rev === modelsUseRev()) setUse(r.use);
+        seedModels(m, r.providers, r.use, rev);
+      })
       .catch((e) => setError((e as Error).message));
   }, []);
   const load = useCallback(
@@ -113,7 +120,7 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
   const usable = sortByRank((accounts ?? []).filter((a) => a.mayUse));
   const notShared = (accounts ?? []).filter((a) => !a.mayUse);
   const others = providers.filter((p) => p.id !== 'claude');
-  const current = use ?? AUTO_PICK;
+  const current = use ?? cached.use;
   const fail = (e: unknown) => setError((e as Error).message);
   const providersChanged = () => (loadProviders(), void refreshModels());
 
@@ -139,10 +146,11 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
   const pickDefault = (p: { provider: string; model: string }) => {
     setPicker(false);
     setUse(p);
+    setCachedUse(p);
     api
       .use(p.provider, p.model)
       .then((r) => (void refreshModels(), onSaved(`New tasks run on ${modelName(models, providers, p)}.${r.resumed ? ` ${r.resumed} waiting task${r.resumed > 1 ? 's go' : ' goes'} on.` : ''}`)))
-      .catch(fail);
+      .catch((e) => (void refreshModels(), fail(e)));
   };
   const saveKey = (p: ProviderStatus) => {
     if (!keyValue.trim() || busy) return;
@@ -321,12 +329,12 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
           <span className="mrow-fill" />
           <span className="rowmenu">
             <button type="button" className="models-select" onClick={() => setPicker((o) => !o)} data-tip="The model new tasks start on · M" aria-haspopup="dialog">
-              <Logo kind={providers.find((p) => p.id === current.provider)?.kind ?? 'claude'} size={14} />
-              {modelName(models, providers, current)} <span className="muted">▾</span>
+              {current && <Logo kind={providers.find((p) => p.id === current.provider)?.kind ?? cached.providerKind(current.provider) ?? 'claude'} size={14} />}
+              {current ? (models.length || providers.length ? modelName(models, providers, current) : cached.label(current)) : 'Model'} <span className="muted">▾</span>
             </button>
             {picker && (
               <span className="mpicker">
-                <ModelPicker className="pick" auto models={models} providers={providers.filter((p) => p.ready || p.id === 'claude')} current={current} onClose={() => setPicker(false)} onPick={pickDefault} />
+                <ModelPicker className="pick" auto models={models} providers={providers.filter((p) => p.ready || p.id === 'claude')} current={current ?? AUTO_PICK} onClose={() => setPicker(false)} onPick={pickDefault} />
               </span>
             )}
           </span>
