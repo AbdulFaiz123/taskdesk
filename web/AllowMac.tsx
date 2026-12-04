@@ -1,0 +1,80 @@
+// First-start screen "Allow Taskdesk on this Mac": every macOS permission Taskdesk and Cua Driver use, in one place, each
+// with its state (checked again every 3 s) and one button that shows macOS' own prompt or the right System Settings pane.
+// Nothing blocks: the person may continue with some off; the setup checklist asks again for what is still open.
+import { useCallback, useEffect, useState } from 'react';
+import { api, type CuaPermissions } from './api.ts';
+import { I } from './icons.tsx';
+
+type Kind = 'accessibility' | 'inputMonitoring' | 'microphone';
+type Own = Record<Kind, boolean | null>;
+type App = { permissions?: () => Promise<Own | null>; askPermission?: (kind: string) => Promise<boolean> };
+const app = () => (window as Window & { taskdeskApp?: App }).taskdeskApp;
+
+/** True where this screen has something to show: the Mac app (its own permissions) on a Mac. */
+export const canAllowMac = () => navigator.userAgent.includes('Electron') && navigator.userAgent.includes('Mac') && !!app()?.permissions;
+
+type Row = { key: string; label: string; why: string; on: boolean | null; act?: () => void; actLabel?: string; note?: string };
+
+export function AllowMac() {
+  const [own, setOwn] = useState<Own | null>(null);
+  const [cua, setCua] = useState<CuaPermissions | null | 'none'>(null);
+  const [notify, setNotify] = useState(typeof Notification === 'undefined' ? null : Notification.permission);
+
+  const load = useCallback(() => {
+    void app()?.permissions?.().then((o) => setOwn(o)).catch(() => {});
+    api.macPermissions().then(setCua).catch(() => setCua('none')); // a Mac app on a server: no Cua Driver here
+    if (typeof Notification !== 'undefined') setNotify(Notification.permission);
+  }, []);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 3000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  const ask = (kind: string) => void app()?.askPermission?.(kind).then(load);
+  const rows: Row[] = [
+    { key: 'ax', label: 'Accessibility', why: 'Taskdesk pastes dictated text into other apps and puts Chrome next to its window.', on: own?.accessibility ?? null, act: () => ask('accessibility') },
+    { key: 'im', label: 'Input Monitoring', why: 'Taskdesk sees the fn key, so you can hold it and speak.', on: own?.inputMonitoring ?? null, act: () => ask('inputMonitoring') },
+    { key: 'mic', label: 'Microphone', why: 'Dictation: your voice becomes text on this Mac.', on: own?.microphone ?? null, act: () => ask('microphone') },
+    {
+      key: 'notify',
+      label: 'Notifications',
+      why: 'A note when a task needs you.',
+      on: notify === null ? null : notify === 'granted',
+      act: () => void Notification.requestPermission().then((p) => setNotify(p)),
+      note: notify === 'denied' ? 'Blocked: allow Taskdesk in System Settings › Notifications.' : undefined,
+    },
+  ];
+  if (cua && cua !== 'none') {
+    const both = cua.accessibility && cua.screenRecording;
+    rows.push({
+      key: 'cua',
+      label: 'Computer use (Cua Driver)',
+      why: 'Agents use Mac apps in the background, without your mouse. Needs Accessibility and Screen Recording for Cua Driver.',
+      on: !cua.installed ? false : both,
+      act: cua.installed ? () => void api.cuaGrant().then(setCua).catch(() => {}) : undefined,
+      actLabel: 'Allow…',
+      note: !cua.installed ? 'Not installed yet: run ./scripts/install.sh again.' : both ? undefined : `Still off: ${[cua.accessibility ? '' : 'Accessibility', cua.screenRecording ? '' : 'Screen Recording'].filter(Boolean).join(' and ')}. The Allow window shows each switch.`,
+    });
+  }
+
+  return (
+    <ul className="tour-checks">
+      {rows.map((r) => (
+        <li key={r.key} className={`tour-check ${r.on ? 'ok' : r.on === null ? 'warn' : 'bad'}`}>
+          <span className="tour-check-mark">{r.on ? <I.check /> : r.on === null ? '·' : '!'}</span>
+          <span className="tour-check-text">
+            <b>{r.label}</b>
+            <span>{r.why}</span>
+            {!r.on && r.note && <span className="tour-fix">{r.note}</span>}
+          </span>
+          {!r.on && r.act && (
+            <button type="button" className="btn tour-check-act" onClick={r.act}>
+              {r.actLabel ?? 'Allow'}
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}

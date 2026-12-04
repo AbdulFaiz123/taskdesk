@@ -308,6 +308,30 @@ if [ -L "$KIT_LINK" ] && [ "$(readlink "$KIT_LINK")" = "$ROOT/kit" ]; then
 elif [ -d "$KIT_LINK/.git" ]; then
   echo "Kit: this Mac still runs its own claude-kit clone. Move it into Taskdesk with: ./scripts/kit-adopt-mac.sh"
 fi
+# 4. Computer use: Cua Driver (MIT, github.com/trycua/cua) with its official installer, so agents can use Mac apps in the
+# background. Only when it is missing (this script runs every 5 minutes on the update job): CuaDriver.app goes to
+# /Applications, a `cua-driver` link to ~/.local/bin. Never the optional perception extension (AGPL). The two permissions
+# (Accessibility, Screen Recording) are the person's: the welcome tour and the setup checklist walk through them.
+# A failed download is tried again after a day, never makes the install fail. TASKDESK_CUA=0 turns it off.
+CUA_FAIL="$HOME/.taskdesk/cua-install-failed"
+if [ "${TASKDESK_CUA:-1}" = 0 ]; then :
+elif [ -d /Applications/CuaDriver.app ] && [ -x "$HOME/.local/bin/cua-driver" ]; then ok "Cua Driver: installed"
+elif [ -n "$(find "$CUA_FAIL" -mtime -1 2>/dev/null)" ]; then warn "Cua Driver: the last install failed; trying again tomorrow (or: rm $CUA_FAIL, then run this script)"
+else
+  echo "Installing Cua Driver (computer use)"
+  if /bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)" -- --no-connect --no-test --no-modify-path </dev/null >"$HOME/.taskdesk/cua-install.log" 2>&1 \
+    && [ -d /Applications/CuaDriver.app ]; then
+    rm -f "$CUA_FAIL"; ok "Cua Driver: installed (log ~/.taskdesk/cua-install.log). Allow it in the welcome tour or the setup checklist."
+  else
+    date > "$CUA_FAIL"; warn "Cua Driver: install failed, see ~/.taskdesk/cua-install.log. Computer use stays off; run this script again to retry."
+  fi
+fi
+# Its connector, for every agent session (only when not there yet; the kit may be missing on a Mac that is not moved to it yet).
+if [ -d /Applications/CuaDriver.app ] && [ -L "$KIT_LINK" ] && [ "$(readlink "$KIT_LINK")" = "$ROOT/kit" ]; then
+  if node "$ROOT/kit/bin/claude-kit" list 2>/dev/null | grep -Eq '^cua-driver +registered'; then ok "Cua Driver: connector there"
+  else node "$ROOT/kit/bin/claude-kit" add cua-driver >"$HOME/.taskdesk/cua-connector.log" 2>&1 && ok "Cua Driver: connector added" || warn "Cua Driver: connector not added, see ~/.taskdesk/cua-connector.log"
+  fi
+fi
 if [ "${RESTART_AT_END:-0}" = 1 ]; then "$ROOT/scripts/restart-service.sh" --detached; fi
 echo
 echo "Done. Open Taskdesk:  open \"$APP\""

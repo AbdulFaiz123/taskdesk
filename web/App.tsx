@@ -50,12 +50,13 @@ import { Logins } from "./Logins.tsx";
 import { MAC_EVENT, MacDialog, SITE_LOGINS_EVENT, SiteLoginRequests, refreshMac, useMac } from "./Mac.tsx";
 import { PairPhone } from "./PairPhone.tsx";
 import { WhatsAppPage, waStateText } from "./WhatsApp.tsx";
-import { SetupChecklist, SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
+import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
 import { SETUP_ITEMS_EVENT, progress, showSetup } from "./setupItems.ts";
 import { connectPrompt } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
 import { withFace } from "./botface.ts";
-import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, HireBot, hirePrompt, type BotTemplate, type Hire } from "./Bots.tsx";
+import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, HireBot, hirePrompt, TEMPLATES, type BotTemplate, type Hire } from "./Bots.tsx";
+import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
 import { BrowserNotify, LinkWhere, NameField, Settings, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
 import { patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { upNext } from "./inbox.ts";
@@ -264,16 +265,59 @@ export function App() {
   const [linkPicker, setLinkPicker] = useState(false);
   // Settings (⌘,): one screen with every setting. The old dialogs (⇧A, ⇧M, ⇧L, ⇧D, ⇧I) are its sections now:
   // their open flags say which section shows, and closing one closes Settings.
-  const [settings, setSettings] = useState<SettingsId | null>(null);
+  // The big screens are pages with an address (web/route.ts): #/settings/<id>, #/setup, #/welcome, #/bots,
+  // #/bots/new, #/bots/<id>. A reload keeps the page; Back and Esc go back. Opening one pushes it on the history,
+  // switching Settings sections replaces it (Back leaves Settings).
+  const [route, setRoute] = useState<Route>(() => parseRoute(location.hash));
+  const routeRef = useRef(route);
+  routeRef.current = route;
+  useEffect(() => {
+    // An old link (#settings=iphone) or an unknown one gets its own address.
+    const on = () => {
+      const r = parseRoute(location.hash);
+      if (location.hash && routeHash(r) !== location.hash) history.replaceState(history.state, "", location.pathname + location.search + routeHash(r));
+      setRoute(r);
+    };
+    on();
+    window.addEventListener("hashchange", on);
+    window.addEventListener("popstate", on);
+    return () => {
+      window.removeEventListener("hashchange", on);
+      window.removeEventListener("popstate", on);
+    };
+  }, []);
+  const go = useCallback((r: Route, replace = false) => {
+    if (sameRoute(r, routeRef.current)) return;
+    const url = location.pathname + location.search + routeHash(r);
+    const depth = (history.state as { tdDepth?: number } | null)?.tdDepth ?? 0;
+    if (replace) history.replaceState({ tdDepth: depth }, "", url);
+    else history.pushState({ tdDepth: depth + 1 }, "", url);
+    routeRef.current = r;
+    setRoute(r);
+  }, []);
+  /** Back from a page: the history's step when the app made it, else home (a page opened from its address). */
+  const back = useCallback(() => {
+    if (((history.state as { tdDepth?: number } | null)?.tdDepth ?? 0) > 0) history.back();
+    else go({ page: "home" }, true);
+  }, [go]);
+  /** Close one page: back, but only while that page is the one on screen. */
+  const closePage = useCallback((page: Route["page"]) => {
+    if (routeRef.current.page === page) back();
+  }, [back]);
+  const settings = route.page === "settings" ? (route.section as SettingsId) : null;
+  const setSettings = useCallback(
+    (id: SettingsId | null) => (id ? go({ page: "settings", section: id }, routeRef.current.page === "settings") : closePage("settings")),
+    [go, closePage],
+  );
   const opener = (id: SettingsId) => (v: boolean) => setSettings(v ? id : null);
   const accounts = settings === "accounts";
   const setAccounts = useMemo(() => opener("accounts"), []); // eslint-disable-line react-hooks/exhaustive-deps
   const connectors = settings === "connectors";
   const setConnectors = useMemo(() => opener("connectors"), []); // eslint-disable-line react-hooks/exhaustive-deps
   // The welcome tour: once on the first start, again from ⌘K.
-  const [tour, setTour] = useState(false);
-  // The setup checklist (⇧S, ⌘K, the sidebar entry while items are open; after the first start's tour).
-  const [setupOpen, setSetupOpen] = useState(false);
+  const tour = route.page === "welcome";
+  const setTour = useCallback((v: boolean) => (v ? go({ page: "welcome" }) : closePage("welcome")), [go, closePage]);
+  // The setup checklist: on the right of the setup session (SetupRail); the sidebar entry, ⇧S and ⌘K open the session.
   const [setupList] = useSetupChecklist(60_000);
   const firstStart = useRef(false);
   // Keep awake (⇧W): the Mac does not sleep, lid closed too, while a task is in Working.
@@ -383,13 +427,6 @@ export function App() {
     } else setConnectors(true);
     history.replaceState(null, "", location.pathname + location.hash);
   }, []);
-  // A link to one Settings section (#settings=iphone, e.g. from the Mac's own iPhone page): open it once.
-  useEffect(() => {
-    const m = /^#settings=([a-z]+)$/.exec(location.hash);
-    if (!m) return;
-    setSettings(m[1] as SettingsId);
-    history.replaceState(null, "", location.pathname + location.search);
-  }, []);
   useEffect(() => {
     if (!mp) return;
     api
@@ -401,7 +438,7 @@ export function App() {
     api
       .settings()
       .then((s) => {
-        setTour(!s.onboardedAt);
+        if (!s.onboardedAt) setTour(true);
         firstStart.current = !s.onboardedAt;
         setKeepAwake(s.keepAwake);
         setOnlyMine(!!s.onlyMine);
@@ -1179,9 +1216,13 @@ export function App() {
   const task = tasksAll.find((t) => t.id === selected) ?? null;
   // Bots (web/Bots.tsx): their stats from GET /api/bots, the All Bots board (G B), Hire (⇧N) and a Bot's settings (⇧G).
   const [bots, setBots] = useState<BotStats[]>([]);
-  const [botsBoard, setBotsBoard] = useState(false);
-  const [hire, setHire] = useState<{ start?: BotTemplate } | null>(null);
-  const [botEdit, setBotEdit] = useState<string | null>(null);
+  const botsBoard = route.page === "bots";
+  // Leaving the board (a task opens) is a step of its own: Back comes back to the board.
+  const setBotsBoard = useCallback((v: boolean) => (v ? go({ page: "bots" }) : routeRef.current.page === "bots" && go({ page: "home" })), [go]);
+  const hire = route.page === "hire" ? { start: TEMPLATES.find((t) => t.id === route.template) } : null;
+  const setHire = useCallback((h: { start?: BotTemplate } | null) => (h ? go({ page: "hire", ...(h.start ? { template: h.start.id } : {}) }) : closePage("hire")), [go, closePage]);
+  const botEdit = route.page === "bot" ? route.id : null;
+  const setBotEdit = useCallback((id: string | null) => (id ? go({ page: "bot", id }) : closePage("bot")), [go, closePage]);
   const botsShown = srvCaps.bots;
   // Read again when a Bot's state changes (not on every update of a working turn), a few seconds later; the WhatsApp
   // chat counts too (a person with only the Personal Assistant).
@@ -1219,14 +1260,14 @@ export function App() {
     const id = newTaskId();
     const t = await api.create({ id, prompt: hirePrompt(id, h.name, h.job, h.wake), cwd: h.cwd || "~", model: "auto", provider: "auto" });
     await api.setBot(t.id, { name: h.name, face: h.face, job: h.job, ...(h.company ? { company: h.company } : {}), budget: h.budget, level: h.level });
-    setHire(null);
+    go({ page: "home" }, true);
     flash(`${h.face} ${h.name} is setting itself up.`);
     openBot(t.id);
   };
   // The setup task shows the setup checklist in the details panel's column (SetupRail), whether or not details are on.
   const setupTaskOpen = !!task && !!setupList?.setupTask && task.id === setupList.setupTask;
   // The sidebar entry opens the setup session itself (its checklist is on the right there); without one (or archived)
-  // it starts it again. The full checklist stays on ⇧S.
+  // it starts it again. ⇧S and ⌘K do the same.
   const openSetupTask = () => {
     const show = (id: string) => {
       const p = tasks.find((x) => x.id === id);
@@ -1243,7 +1284,7 @@ export function App() {
         window.dispatchEvent(new Event(SETUP_ITEMS_EVENT));
         show(t.id);
       })
-      .catch(() => setSetupOpen(true));
+      .catch((e: Error) => flash(`Could not start the setup session: ${e.message}`));
   };
   const panelOn = panel || setupTaskOpen;
   tourRef.current = tour;
@@ -1912,7 +1953,7 @@ export function App() {
         hint: `${here()} or another machine`,
         // An incognito task stays in its box.
         when: !task?.incognito && placesShown,
-        run: () => !(task && !isMine(task) && denied(task, "place")) && setPlacesOpen(true),
+        run: () => (task ? !(!isMine(task) && denied(task, "place")) && setPlacesOpen(true) : setSettings("places")),
       },
       {
         id: "rename",
@@ -2240,11 +2281,11 @@ export function App() {
       },
       {
         id: "setup",
-        label: "Setup checklist",
+        label: "Setup session",
         group: "Taskdesk",
         keys: "⇧ S",
         hint: undefined,
-        run: () => setSetupOpen(true),
+        run: () => openSetupTask(),
       },
       {
         id: "bots",
@@ -2389,7 +2430,7 @@ export function App() {
       const id = (e as CustomEvent<string>).detail;
       if (id === "palette") setPalette((p) => !p);
       // ⌘, is the menu's accelerator now, so the page never sees the key: open or close, as the key does.
-      else if (id === "settings") (setPalette(false), setSettings((s) => (s ? null : "behavior")));
+      else if (id === "settings") (setPalette(false), setSettings(routeRef.current.page === "settings" ? null : "behavior"));
       else {
         setPalette(false);
         runCmd(id);
@@ -2444,7 +2485,7 @@ export function App() {
       // ⌘, (the Mac's own key for settings): Settings opens, or closes when it is open.
       if ((e.metaKey || e.ctrlKey) && e.key === ",") {
         e.preventDefault();
-        setSettings((s) => (s ? null : "behavior"));
+        setSettings(routeRef.current.page === "settings" ? null : "behavior");
         return;
       }
       if (e.metaKey && e.key.toLowerCase() === "n") {
@@ -2466,7 +2507,6 @@ export function App() {
         else if (loginsOpen) return; // Logins handles its own Escape
         else if (macOpen) return; // MacDialog handles its own Escape
         else if (pairOpen) return; // PairPhone handles its own Escape
-        else if (setupOpen) return; // SetupChecklist handles its own Escape
         else if (placesOpen) setPlacesOpen(false);
         else if (taskModel) setTaskModel(false);
         else if (document.activeElement === searchRef.current && query)
@@ -2492,7 +2532,6 @@ export function App() {
         pairOpen ||
         folderRules ||
         placesOpen ||
-        setupOpen ||
         hire ||
         botEdit ||
         taskModel ||
@@ -2547,11 +2586,11 @@ export function App() {
       else if (e.key === "D" && server) act(() => setMacOpen(true));
       else if (e.key === "I" && has("iphone", caps)) act(() => setPairOpen(true));
       else if (e.key === "H" && waOn) act(() => setSettings("whatsapp"));
-      else if (e.key === "S") act(() => setSetupOpen(true));
+      else if (e.key === "S") act(() => openSetupTask());
       else if (e.key === "N" && botsShown) act(() => setHire({}));
       else if (e.key === "G" && botsShown && task?.bot && !botsBoard) act(() => setBotEdit(task.id));
       else if (e.key === "W" && !server) act(toggleAwake);
-      else if (e.key === "P" && placesShown) act(() => (task?.incognito ? flash("An incognito task stays in its box on this server.") : !(task && !isMine(task) && denied(task, "place")) && setPlacesOpen(true)));
+      else if (e.key === "P" && placesShown) act(() => (task?.incognito ? flash("An incognito task stays in its box on this server.") : task ? !(!isMine(task) && denied(task, "place")) && setPlacesOpen(true) : setSettings("places")));
       else if (e.key === "R" && task) act(() => window.dispatchEvent(new Event("taskdesk:rewind")));
       else if (e.key === "K" && task) act(() => void toggleContext(task));
       else if (e.key === "C" && task) act(() => void compactTask(task));
@@ -2601,7 +2640,6 @@ export function App() {
     accounts,
     connectors,
     placesOpen,
-    setupOpen,
     browserOpen,
     browserDocked,
     browserDockMode,
@@ -2756,7 +2794,7 @@ export function App() {
                 </button>
               </SetRow>
               <SetRow label="Welcome tour">
-                <button type="button" className="btn sm" onClick={() => (closeSettings(), setTour(true))}>
+                <button type="button" className="btn sm" onClick={() => setTour(true)}>
                   Start
                 </button>
               </SetRow>
@@ -2893,6 +2931,13 @@ export function App() {
         );
     }
   })();
+  // A page with an address (#/bots/new, #/bots/<id>) takes the main column's place (web/Page.tsx).
+  const botEditTask = botEdit ? tasks.find((t) => t.id === botEdit && t.bot) : undefined;
+  const pageView = hire ? (
+    <HireBot key={hire.start?.id ?? "new"} start={hire.start} companies={companiesOf(myBots)} onClose={() => setHire(null)} onHire={hireBot} />
+  ) : botEditTask ? (
+    <BotSettings key={botEditTask.id} task={botEditTask} companies={companiesOf(myBots)} onClose={() => setBotEdit(null)} flash={flash} />
+  ) : null;
   const settingsScreen = (
     <Settings sections={settingsSections} section={settingsId} onSection={setSettings} onClose={closeSettings}>
       {settingsPane}
@@ -2905,7 +2950,7 @@ export function App() {
   return (
     <TaskActions.Provider value={taskActions}>
     <div
-      className={`${phone ? `phone ${phoneChat || creating ? "phone-chat" : `phone-list phone-${phoneTab}`} ` : ""}app ${browserDocked ? `with-preview with-browser${panelOn && task && !creating ? " with-panel" : ""}` : showPreview ? "with-preview" : panelOn && task && !creating ? "with-panel" : ""}`}
+      className={`${phone ? `phone ${phoneChat || creating || pageView ? "phone-chat" : `phone-list phone-${phoneTab}`} ` : ""}app ${browserDocked ? `with-preview with-browser${panelOn && task && !creating && !pageView ? " with-panel" : ""}` : showPreview ? "with-preview" : panelOn && task && !creating && !pageView ? "with-panel" : ""}`}
     >
       <aside className="side">
         <div className="side-top">
@@ -3185,7 +3230,7 @@ export function App() {
           <SystemLine sys={sys} hosts={hosts} fixing={fixing} onFix={fixSystem} server={server} fixTask={tasks.find((t) => t.systemFix && t.status !== "archived")} />
         )}
         {showSetup(setupList) && setupList && !setupTaskOpen && (
-          <button type="button" className="logins-warn setup-warn" onClick={openSetupTask} data-tip="Open the setup session (the checklist: ⇧S)">
+          <button type="button" className="logins-warn setup-warn" onClick={openSetupTask} data-tip="Open the setup session · ⇧S">
             <span className="team-state" />
             {setupList.agentTask ? "The setup agent is working" : `Set up Taskdesk: ${progress(setupList.items).open} open`}
             <kbd>⇧S</kbd>
@@ -3309,7 +3354,9 @@ export function App() {
       </aside>
 
       <main className="center">
-        {creating ? (
+        {pageView ? (
+          pageView
+        ) : creating ? (
           <>
           {phone && (
             <header className="phone-new-head">
@@ -3462,8 +3509,15 @@ export function App() {
         />
       )}
       {/* The details panel also next to the docked browser (chat · panel · browser). */}
-      {!showPreview && setupTaskOpen && !creating && <SetupRail onOpen={() => setSetupOpen(true)} flash={flash} />}
-      {!showPreview && panel && task && !setupTaskOpen && !creating && (
+      {!showPreview && setupTaskOpen && !creating && !pageView && <SetupRail
+          flash={flash}
+          onOpenSection={(id) => {
+            if (!settingsSections.some((x) => x.id === id) && !(id === "connectors" && mp)) return false;
+            setSettings(id as SettingsId);
+            return true;
+          }}
+        />}
+      {!showPreview && panel && task && !setupTaskOpen && !creating && !pageView && (
         <Panel
           task={task}
           events={events[task.id]}
@@ -3489,38 +3543,11 @@ export function App() {
                 setTab("working");
                 setSelected(t.id);
               })
-              .catch(() => {
-                if (showSetup(setupList)) setSetupOpen(true);
-              });
+              .catch((e: Error) => flash(`Could not start the setup session: ${e.message}`));
           }}
         />
       )}
       {settings && settingsScreen}
-      {hire && <HireBot start={hire.start} companies={companiesOf(myBots)} onClose={() => setHire(null)} onHire={hireBot} />}
-      {botEdit && tasks.find((t) => t.id === botEdit)?.bot && (
-        <BotSettings task={tasks.find((t) => t.id === botEdit)!} companies={companiesOf(myBots)} onClose={() => setBotEdit(null)} flash={flash} />
-      )}
-      {setupOpen && (
-        <SetupChecklist
-          onClose={() => setSetupOpen(false)}
-          flash={flash}
-          onOpenSection={(id) => {
-            if (!settingsSections.some((x) => x.id === id) && !(id === "connectors" && mp)) return false;
-            setSetupOpen(false);
-            setSettings(id as SettingsId);
-            return true;
-          }}
-          onStarted={(id) => {
-            setTab("working");
-            setSelected(id);
-          }}
-          onOpenTask={(id) => {
-            setSetupOpen(false);
-            setTab("working");
-            setSelected(id);
-          }}
-        />
-      )}
       {browserOpen && !server && (
         <MacBrowserDialog
           onClose={() => setBrowserOpen(null)}

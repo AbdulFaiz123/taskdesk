@@ -6,6 +6,7 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { api, type BotStats, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
+import { Page } from "./Page.tsx";
 import { whenText } from "./when.ts";
 import { getMe, isMultiplayer, personName } from "./team.ts";
 import { JobButtons, pausedTip } from "./jobs.tsx";
@@ -495,10 +496,8 @@ export function HireBot({ start, companies, onClose, onHire }: { start?: BotTemp
     }
   };
   return (
-    <div className="scrim" onMouseDown={onClose}>
-      <div className="dialog bot-dialog" role="dialog" aria-label="Hire a Bot" onMouseDown={(e) => e.stopPropagation()}>
-        <h2>Hire a Bot</h2>
-        <p className="dialog-lede">A teammate with a job. It wakes up on its own and asks you only when it must.</p>
+    <Page title="Hire a Bot" lede="A teammate with a job. It wakes up on its own and asks you only when it must." onBack={onClose} className="bot-page">
+      <div className="bot-dialog">
         <div className={`bot-tpls${tpl ? " picked" : ""}`}>
           {AREAS.map((area) => (
             <div key={area} className="bot-tpl-area">
@@ -581,7 +580,7 @@ export function HireBot({ start, companies, onClose, onHire }: { start?: BotTemp
           </form>
         )}
       </div>
-    </div>
+    </Page>
   );
 }
 
@@ -621,14 +620,18 @@ export function BotSettings({ task, companies, onClose, flash }: { task: Task; c
     }
   };
   return (
-    <div className="scrim" onMouseDown={onClose}>
-      <div className="dialog bot-dialog" role="dialog" aria-label="Bot settings" onMouseDown={(e) => e.stopPropagation()}>
-        <h2>
-          {face} {name || bot.name}
-        </h2>
-        <p className="dialog-lede">
+    <Page
+      title={`${face} ${name || bot.name}`}
+      lede={
+        <>
           Its notes: <code>{bot.dir}</code>
-        </p>
+        </>
+      }
+      onBack={onClose}
+      label="Bot settings"
+      className="bot-page"
+    >
+      <div className="bot-dialog">
         <form
           className="bot-form"
           onSubmit={(e) => {
@@ -683,7 +686,7 @@ export function BotSettings({ task, companies, onClose, flash }: { task: Task; c
           </div>
         </form>
       </div>
-    </div>
+    </Page>
   );
 }
 

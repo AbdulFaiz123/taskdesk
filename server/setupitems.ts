@@ -136,12 +136,11 @@ export const SETUP_ITEMS: SetupItem[] = [
     title: 'Computer use (Cua Driver)',
     about: 'Agents use Mac apps in the background, without taking your mouse.',
     only: 'mac',
-    optional: true,
-    manual: { label: 'Show steps', steps: ['In a terminal: taskdesk search cua, then taskdesk add <name>.', 'Allow Accessibility and Screen Recording for Cua Driver in System Settings › Privacy & Security.'] },
+    manual: { label: 'Show steps', steps: ['Cua Driver comes with Taskdesk\'s install. If it is missing, run ./scripts/install.sh again.', 'In a terminal: cua-driver permissions grant. It walks you through Accessibility and Screen Recording for Cua Driver in System Settings › Privacy & Security.', 'Then: taskdesk add cua-driver.'] },
     agent: {
-      how: 'Install Cua Driver and its connector through the kit (`taskdesk search cua`, `taskdesk add <name>`).',
-      you: 'Allow Accessibility and Screen Recording once in System Settings',
-      check: 'cua-driver `check_permissions` shows both on',
+      how: 'Cua Driver is installed by Taskdesk\'s install.sh (CuaDriver.app in /Applications). If `cua-driver` is missing, run install.sh again, or the official installer (`/bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)" -- --no-connect --no-test`). Add its connector (`taskdesk add cua-driver`). Read the two permissions with `cua-driver permissions status --json`; when one is off, run `cua-driver permissions grant` (opens a guide window).',
+      you: 'Switch on Accessibility and Screen Recording for Cua Driver once in System Settings',
+      check: '`GET /api/mac-permissions`: accessibility and screenRecording are true; `GET /api/setup-items`: cua done',
     },
   },
   {

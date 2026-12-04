@@ -12,6 +12,7 @@ const dictation = require('./dictation.cjs');
 const server = require('./server.cjs');
 const { mainWindowOptions } = require('./window.cjs');
 const approval = require('./approval.cjs');
+const perms = require('./permissions.cjs');
 
 app.setName('Taskdesk');
 const SERVER_FILE = path.join(app.getPath('userData'), 'server.json');
@@ -235,6 +236,29 @@ ipcMain.handle('approval:close', async (e, raw) => {
   const script = url && approval.closeScript(url);
   if (!script) return false;
   return (await osa(script)) !== null;
+});
+
+// The first-start screen "Allow Taskdesk on this Mac": the state of Taskdesk's own permissions, and a way to ask for one
+// (the macOS prompt where there is one, else the right pane of System Settings).
+ipcMain.handle('permissions:status', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (process.platform !== 'darwin') return null;
+  return perms.describe({
+    accessibility: systemPreferences.isTrustedAccessibilityClient(false),
+    microphone: systemPreferences.getMediaAccessStatus('microphone'),
+    helper: dict ? dict.status().helper : 'missing',
+  });
+});
+ipcMain.handle('permissions:ask', async (e, kind) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  const url = perms.paneUrl(String(kind));
+  if (process.platform !== 'darwin' || !url) return false;
+  if (kind === 'accessibility') systemPreferences.isTrustedAccessibilityClient(true); // macOS' own prompt, once
+  if (kind === 'microphone' && systemPreferences.getMediaAccessStatus('microphone') === 'not-determined') {
+    if (await systemPreferences.askForMediaAccess('microphone')) return true;
+  }
+  await shell.openExternal(url); // after a denial macOS asks no more: the person flips the switch in the pane
+  return true;
 });
 
 ipcMain.handle('update:now', () => new Promise((resolve) => updateNow(resolve)));

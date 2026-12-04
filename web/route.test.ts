@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { parseRoute, routeHash, type Route } from "./route.ts";
+
+test("every route survives a round trip through its address", () => {
+  const all: Route[] = [
+    { page: "home" },
+    { page: "settings", section: "iphone" },
+    { page: "welcome" },
+    { page: "bots" },
+    { page: "hire" },
+    { page: "hire", template: "inbox" },
+    { page: "bot", id: "t_abc123" },
+  ];
+  for (const r of all) assert.deepEqual(parseRoute(routeHash(r)), r);
+});
+
+test("old #settings= links open their section", () => {
+  assert.deepEqual(parseRoute("#settings=iphone"), { page: "settings", section: "iphone" });
+});
+
+test("Settings without a section opens General", () => {
+  assert.deepEqual(parseRoute("#/settings"), { page: "settings", section: "general" });
+});
+
+test("unknown or odd addresses are home", () => {
+  for (const h of ["", "#", "#foo", "#/nope", "#/setup/x", "#/bots/a/b", "#/bots/%3Cscript%3E", "#/bots/%E0%A4%A"]) assert.deepEqual(parseRoute(h), { page: "home" }, h);
+});

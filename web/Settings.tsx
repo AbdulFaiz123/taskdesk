@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api.ts";
 import { forgetLinkChoice, linkChoice, rememberLinkChoice, type LinkHow } from "./links.ts";
 import { canNotify } from "./notify.ts";
+import { I } from "./icons.tsx";
 import { Embedded } from "./surface.tsx";
 
 export type SettingsId =
@@ -75,10 +76,11 @@ export function Settings({
   return (
     <div className="settings" role="dialog" aria-label="Settings">
       <div className="settings-top">
-        <h1>Settings</h1>
-        <button type="button" className="btn ghost sm" onClick={onClose} data-tip="Close · esc">
-          Close <kbd>esc</kbd>
+        <button type="button" className="page-back" onClick={onClose} data-tip="Back · esc">
+          <I.back />
+          <span>Back</span>
         </button>
+        <h1>Settings</h1>
       </div>
       <div className="settings-body">
         <nav className="settings-nav" ref={navRef} aria-label="Sections">

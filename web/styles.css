@@ -843,6 +843,7 @@ body.dock-dragging .bp-stage { pointer-events: none; }
 .tour-check.ok .tour-check-mark { background: color-mix(in srgb, var(--live) 16%, transparent); color: var(--live); }
 .tour-check.warn .tour-check-mark { background: var(--surface-strong); color: var(--ink-muted); }
 .tour-check.bad .tour-check-mark { background: var(--danger-soft); color: var(--danger); }
+.tour-check-act { margin-left: auto; align-self: center; flex: none; }
 .tour-check-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13px; color: var(--ink-muted); }
 .tour-check-text b { color: var(--ink); font-weight: 600; font-size: 13.5px; }
 .tour-fix { color: var(--ink); font-size: 12.5px; }
@@ -1648,7 +1649,7 @@ body.view-only .composer, body.view-only .dock { opacity: 0.55; pointer-events: 
 /* Settings (⌘,, web/Settings.tsx): one screen over the whole window. Left the sections, right the open one,
    like the Mac's own settings windows. The heavy sections are the old dialogs, drawn flat (.dialog.embedded). */
 .settings { position: fixed; inset: 0; z-index: 45; display: flex; flex-direction: column; background: var(--bg); }
-.settings-top { flex: none; height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 12px 0 20px; border-bottom: 1px solid var(--line); }
+.settings-top { flex: none; height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 10px; border-bottom: 1px solid var(--line); }
 .settings-top h1 { margin: 0; flex: 1; font-size: 14px; font-weight: 600; }
 .settings-body { flex: 1; min-height: 0; display: flex; }
 .settings-nav { flex: none; width: 236px; overflow-y: auto; padding: 10px 8px 16px; background: var(--sidebar); border-right: 1px solid var(--line); }
@@ -1692,47 +1693,19 @@ input.switch:disabled { opacity: 0.5; }
   .settings-pane-inner { padding: 16px; }
 }
 
-/* Setup checklist (web/SetupChecklist.tsx, ⇧S) */
-.dialog.sc { width: min(680px, calc(100vw - 32px)); max-height: calc(86vh - 24px); gap: 12px; padding: 20px 20px 14px; }
-.sc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+/* Setup checklist marks and steps (web/SetupChecklist.tsx) */
 .sc-count { margin-top: 3px; font-size: 12.5px; color: var(--ink-muted); }
 .sc-bar { height: 4px; border-radius: 2px; background: var(--surface-strong); overflow: hidden; }
 .sc-bar span { display: block; height: 100%; background: var(--live); border-radius: 2px; transition: width 0.4s ease; }
-.sc-agent { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: 0; border-radius: var(--radius-md); background: var(--action); color: var(--on-action); font: inherit; text-align: left; cursor: pointer; }
-.sc-agent svg { width: 16px; height: 16px; flex: none; }
-.sc-agent:disabled { background: var(--surface-strong); color: var(--ink-muted); cursor: default; }
-.sc-agent.running { background: color-mix(in srgb, var(--live) 10%, var(--surface)); color: var(--ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--live) 35%, transparent); }
-.sc-agent-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; font-size: 12.5px; }
-.sc-agent-text b { font-size: 13.5px; font-weight: 600; }
-.sc-agent-text span { opacity: 0.8; }
-.sc-agent-go { display: flex; align-items: center; gap: 6px; font-size: 12.5px; flex: none; }
-.sc-agent kbd { background: color-mix(in srgb, currentColor 14%, transparent); color: inherit; }
-.sc-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 2px; }
-.sc-item { border-radius: var(--radius-sm); }
-.sc-item.sel { background: var(--surface-strong); }
-.sc-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; border-radius: var(--radius-sm); }
-.sc-item:not(.sel) .sc-row:hover { background: color-mix(in srgb, var(--surface-strong) 60%, transparent); }
-.sc-title { font-size: 13.5px; font-weight: 500; }
-.sc-item.st-done .sc-title, .sc-item.st-skipped .sc-title { color: var(--ink-muted); }
-.sc-item.st-skipped .sc-title { text-decoration: line-through; text-decoration-color: var(--ink-disabled); }
-.sc-tag { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: var(--surface-strong); color: var(--ink-muted); }
-.sc-item.sel .sc-tag { background: var(--surface); }
-.sc-state { margin-left: auto; font-size: 12px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
-.sc-state.agent { color: var(--live); }
 .sc-mark { display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none; border-radius: 50%; font-size: 12px; font-weight: 700; }
 .sc-mark.skip { background: var(--surface-strong); color: var(--ink-muted); }
 .sc-sm { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; }
 .sc-mark svg { width: 11px; height: 11px; }
 .sc-mark.ok { background: color-mix(in srgb, var(--live) 16%, transparent); color: var(--live); }
 .sc-mark.ok.agent { background: var(--live); color: var(--on-action); }
-.sc-body { padding: 0 12px 12px 36px; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; }
-.sc-about { margin: 0; color: var(--ink-muted); }
 .sc-steps { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
-.sc-checked { margin: 0; color: var(--ink-muted); font-style: italic; }
 .sc-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
 .sc-actions kbd { margin-left: 4px; }
-.sc-foot { font-size: 11.5px; color: var(--ink-muted); padding-top: 4px; border-top: 1px solid var(--line); }
-.sc-foot kbd { margin-right: 2px; }
 .logins-warn.setup-warn { background: var(--surface-strong); color: var(--ink); }
 .logins-warn.setup-warn .team-state { background: var(--live); }
 
@@ -1974,6 +1947,8 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .setup-rail { gap: 14px; }
 .setup-rail h3 { margin-bottom: 2px; }
 .setup-rail .sc-bar { margin: 8px 0 0; }
+.sr-more .sc-steps { font-size: 12px; color: var(--ink-muted); }
+.sr-more .sc-actions { margin: 2px 0 2px; }
 .setup-rail h3 { display: flex; align-items: center; gap: 6px; }
 .sr-info { display: inline-flex; color: var(--ink-faint); cursor: help; font-weight: 400; }
 .sr-info[data-tip]:hover::after { right: auto; left: 0; white-space: normal; width: 210px; }
@@ -2314,3 +2289,23 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
   .bot-line-metric { grid-column: 2 / -1; grid-row: 2; }
   .bot-line-num { display: none; }
 }
+
+/* Pages with an address (web/Page.tsx, web/route.ts): the big screens that were dialogs. They take the chat's
+   place (the sidebar stays): a back link, the title, the content in one card. */
+.page { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
+.page-top { flex: none; height: 40px; display: flex; align-items: center; padding: 8px 16px 0 10px; -webkit-app-region: drag; }
+.page-top > button { -webkit-app-region: no-drag; }
+.page-back { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px 0 6px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-muted); font: inherit; font-size: 13px; cursor: pointer; }
+.page-back:hover { background: var(--surface-hover); color: var(--ink); }
+.page-back svg { width: 16px; height: 16px; }
+.page-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.page-col { width: min(720px, 100%); margin: 0 auto; padding: 4px 24px 48px; display: flex; flex-direction: column; gap: 16px; }
+.page-head h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+.page-lede { margin: 6px 0 0; font-size: 13.5px; color: var(--ink-muted); }
+.page-card { background: var(--surface); border-radius: var(--radius-md); box-shadow: var(--shadow-card); padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+/* The old dialog frames inside a page: no size, no scroll of their own. */
+.page .bot-dialog { width: auto; max-height: none; overflow: visible; display: flex; flex-direction: column; gap: 12px; }
+.page .bot-tpls.picked { max-height: none; }
+.phone .page-top { padding-top: calc(env(safe-area-inset-top) + 6px); height: auto; }
+.phone .page-col { padding: 4px 14px 32px; }
+.phone .page-card { padding: 14px; }

@@ -102,7 +102,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ...(whatsapp ? ([['⇧H', 'WhatsApp: talk to your agent from WhatsApp']] as [string, string][]) : []),
     ['⇧B', server ? 'Server browser' : 'Taskdesk Chrome'],
     ...(server ? ([['⇧E', 'Server browser: docked / full screen']] as [string, string][]) : []),
-    ['⇧S', 'Setup checklist'],
+    ['⇧S', 'Setup session'],
     ['⇧U', 'Update Taskdesk'],
     ['⇧W', 'Keep awake'],
     ['⌥⌘L', 'Taskdesk left, Chrome right'],

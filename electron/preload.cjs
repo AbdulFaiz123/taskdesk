@@ -9,6 +9,9 @@ contextBridge.exposeInMainWorld('taskdeskApp', {
   useChromeSignIn: (dir) => ipcRenderer.invoke('claude-session:import', String(dir)),
   // Start or stop dictation (the mic button in the reply box); the text goes where the cursor is.
   dictate: () => ipcRenderer.invoke('dictation:toggle'),
+  // First-start permissions screen: the state of Taskdesk's own macOS permissions, and ask for one (prompt or System Settings pane).
+  permissions: () => ipcRenderer.invoke('permissions:status'),
+  askPermission: (kind) => ipcRenderer.invoke('permissions:ask', String(kind)),
   // Update Now (⇧U, ⌘K, Taskdesk › Update Now): the newest Taskdesk for this Mac.
   updateNow: () => ipcRenderer.invoke('update:now'),
   // A task newly needs the person: the window comes to the front (main.cjs 'window:front').

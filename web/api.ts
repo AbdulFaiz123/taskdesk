@@ -357,6 +357,9 @@ export const api = {
   macUnpair: () => call<MacPage>('POST', '/api/mac/unpair', {}),
   macAuto: (on: boolean) => call<MacAuto>('POST', '/api/mac/auto', { on }),
   /** The Mac guard on or off: the Mac asks for Touch ID and decides; this waits for the person there. */
+  /** Mac mode: Cua Driver's own macOS permissions (read-only), and its guide that walks through both switches. */
+  macPermissions: () => call<CuaPermissions>('GET', '/api/mac-permissions'),
+  cuaGrant: () => call<CuaPermissions>('POST', '/api/mac-permissions/cua', {}),
   macGuard: (on: boolean) => call<{ ok: boolean; guard: MacGuardState | null }>('POST', '/api/mac/guard', { on }),
   /** Forget the paired iPhone on the Mac (Touch ID there). */
   macGuardForget: () => call<{ ok: boolean; guard: MacGuardState | null }>('POST', '/api/mac/guard/forget', {}),
@@ -538,6 +541,7 @@ export type SystemStatus = {
   memUsed: number; memTotal: number; memLow: boolean;
 };
 export type AwakeStatus = { on: boolean; working: number; holding: boolean; ready: boolean; command: string | null };
+export type CuaPermissions = { installed: boolean; accessibility: boolean; screenRecording: boolean };
 export type SetupInfo = {
   name: string;
   claude: boolean;

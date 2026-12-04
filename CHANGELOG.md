@@ -4,6 +4,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- Computer use comes with the install: `install.sh` installs Cua Driver (and its connector) on every Mac. The welcome tour has a new screen, "Allow Taskdesk on this Mac": Accessibility, Input Monitoring, Microphone, Notifications and Cua Driver's Accessibility and Screen Recording, each with its state and one button. The setup checklist's "Computer use" item is no longer optional and ticks only when both Cua Driver permissions are on.
 - Mac app: the preview next to the chat also shows pages on your Mac (`http://localhost:<port>`) and on your tailnet (`*.ts.net`), not only claude.ai artifacts. Any other page shows an "Open in Chrome" note instead of a spinner that never stops.
 - Update channels: `stable` (the newest release, the default for new installs) and `trunk` (every merge). Set with `~/.taskdesk/update-channel` (server: `/etc/taskdesk/update-channel`) or `TASKDESK_UPDATE_CHANNEL`.
 - `pnpm licenses:check`: fails on dependencies with a copyleft or unknown license that are not a reviewed exception.

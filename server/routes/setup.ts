@@ -4,6 +4,8 @@
 //                                      calls it (the `api` tool), else "person"
 //   POST /api/setup-items/agent        { ids? }: starts the "Set up Taskdesk" task with the open, not skipped items
 //                                      (or only `ids`); a second click while it works opens it again
+//   GET  /api/mac-permissions          (Mac) { installed, accessibility, screenRecording }: Cua Driver's own permissions (read-only)
+//   POST /api/mac-permissions/cua      (Mac) opens Cua Driver's guide that walks through both switches
 import os from 'node:os';
 import type { Router } from './router.ts';
 import { DEMO, json, readBody, route } from './router.ts';
@@ -27,6 +29,7 @@ import { setupAgentPrompt } from '../setupPrompt.ts';
 import { origin } from './tasks.ts';
 import { send } from '../runner.ts';
 import { setupBase } from './system.ts';
+import { cuaPermissions, startCuaGrant } from '../macperms.ts';
 import { ACTIONS, applyAction, isItemId, isMailConnector, itemsFor, loadStored, openItems, resolve, saveStored, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
 
 /** WhatsApp: the cheap summary of `GET /api/whatsapp` (available, linked, state, masked number, allowed count). */
@@ -87,7 +90,7 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
     out.logins = hasVaults(isMultiplayer() ? (person ?? '') : '') ? { ok: true, detail: '1Password connected' } : { ok: false };
     out.mac = macConnected(person) ? { ok: true, detail: 'Online' } : macGuardShown(person) ? { ok: true, detail: 'Paired, offline now' } : { ok: false };
   } else {
-    out.cua = s.connections.some((c) => /cua/i.test(c)) ? { ok: true, detail: 'Connector added' } : { ok: false };
+    out.cua = await cuaState(s.connections.some((c) => /cua/i.test(c)));
     out.awake = getSettings().keepAwake ? { ok: true, detail: 'On' } : { ok: false };
   }
   return out;
@@ -117,7 +120,27 @@ const homeOf = (ctx: Ctx) => {
   return p ? personHome(p) : os.homedir();
 };
 
+/** Computer use is done when Cua Driver is installed, its connector is added and both permissions are on. */
+async function cuaState(connector: boolean): Promise<Detected> {
+  const p = await cuaPermissions();
+  if (!p.installed) return { ok: false, detail: 'Cua Driver is not installed' };
+  const missing = [p.accessibility ? '' : 'Accessibility', p.screenRecording ? '' : 'Screen Recording'].filter(Boolean);
+  if (missing.length) return { ok: false, detail: `Allow ${missing.join(' and ')}` };
+  return connector ? { ok: true, detail: 'Ready' } : { ok: false, detail: 'Connector not added (taskdesk add cua-driver)' };
+}
+
 export function register(router: Router) {
+  router.add(async (_ctx, req, res, url) => {
+    const { parts, method } = route(req, url);
+    if (parts[0] !== 'api' || parts[1] !== 'mac-permissions') return false;
+    if (platform !== 'mac') return json(res, 404, { error: 'Mac permissions exist only on a Mac.' });
+    if (parts.length === 2 && method === 'GET') return json(res, 200, await cuaPermissions());
+    if (parts.length === 3 && parts[2] === 'cua' && method === 'POST') {
+      if (!startCuaGrant()) return json(res, 400, { error: 'Cua Driver is not installed.' });
+      return json(res, 200, await cuaPermissions());
+    }
+    return false;
+  });
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
     if (parts[0] !== 'api' || parts[1] !== 'setup-items') return false;

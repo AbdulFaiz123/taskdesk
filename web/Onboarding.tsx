@@ -6,12 +6,14 @@ import { api, type SetupInfo } from './api.ts';
 import { I } from './icons.tsx';
 import { isMultiplayer } from './team.ts';
 import { ConnectModel } from './TourModel.tsx';
+import { AllowMac, canAllowMac } from './AllowMac.tsx';
 
 // The Mac app (Electron) puts Chrome next to Taskdesk (⌥⌘L); a plain browser tab does not.
 const inElectron = navigator.userAgent.includes('Electron');
 
-type Screen = 'hello' | 'model' | 'how' | 'practice' | 'ready';
-const FIRST_RUN: Screen[] = ['hello', 'model', 'practice'];
+type Screen = 'hello' | 'model' | 'access' | 'how' | 'practice' | 'ready';
+// The permissions screen only where the Mac app can show them (Mac, Electron).
+const FIRST_RUN: Screen[] = canAllowMac() ? ['hello', 'model', 'access', 'practice'] : ['hello', 'model', 'practice'];
 const TOUR: Screen[] = ['how', 'practice', 'ready'];
 /** What comes after the tour: the setup task (first start), a new task, or the app as it is. */
 export type TourEnd = 'agent' | 'task' | 'none';
@@ -144,6 +146,18 @@ export function Onboarding({
             </label>
             <p className="tour-note">They use it when they ask you something. Two minutes, then you are ready.</p>
             <Footer onNext={next} />
+          </section>
+        )}
+
+        {screen === 'access' && (
+          <section className="tour-card">
+            <p className="tour-eyebrow">This Mac</p>
+            <h1>Allow Taskdesk on this Mac.</h1>
+            <p className="tour-lede">
+              macOS asks for each of these once. Press Allow, switch it on in the window that opens, and the tick turns on by itself. You can skip any of them and come back later from the setup checklist.
+            </p>
+            <AllowMac />
+            <Footer onNext={next} onBack={back} />
           </section>
         )}
 
