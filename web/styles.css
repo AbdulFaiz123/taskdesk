@@ -67,6 +67,8 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
   pointer-events: none; opacity: 0; animation: tip 120ms ease-out 550ms forwards;
 }
 .side [data-tip]:hover::after { right: auto; left: 0; }
+/* The sidebar's footer sits at the window's bottom edge: its tips open upward, inside the sidebar. */
+.side-foot [data-tip]:hover::after { top: auto; bottom: calc(100% + 6px); left: auto; right: 0; }
 @keyframes tip { to { opacity: 1; } }
 
 /* Controls */
