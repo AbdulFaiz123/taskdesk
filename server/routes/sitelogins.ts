@@ -54,13 +54,12 @@ onVaultGrantChange((g) => changed(g.person));
 onSmsChange((r) => changed(r.person));
 import { fromThisMachine } from '../identity.ts';
 
-/** The person a request acts for, or null; `own`: only the person themself (no agent, no task's tool). */
-function personOf(ctx: Ctx, own: boolean): string | null {
-  if (own && (ctx.via || ctx.actor.kind === 'agent')) return null;
+/** The person a request acts for (the person, or their own agent), or null. */
+function personOf(ctx: Ctx, _own?: boolean): string | null {
   if (!isMultiplayer()) return '';
   if (!ctx.person) return null;
   if (ctx.actor.kind === 'person' && ctx.actor.person === ctx.person) return ctx.person;
-  return own ? null : ctx.actor.kind === 'agent' && ctx.actor.person === ctx.person ? ctx.person : null;
+  return ctx.actor.kind === 'agent' && ctx.actor.person === ctx.person ? ctx.person : null;
 }
 
 export function register(router: Router) {

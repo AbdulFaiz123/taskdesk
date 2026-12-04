@@ -296,10 +296,44 @@ async function chooseFolder(ctx: Ctx, task: Task, me: Person | undefined): Promi
 type AskEv = Extract<ChatEvent, { kind: 'ask' }>;
 
 /** The person's click on a merge or split card. Merge and Split change tasks, so they need the owner's rights. */
+/** A Bot's agent asks for a higher budget: one card for the person (Approve / Keep); the budget changes only on Approve. */
+function proposeBudget(task: Task, bot: { name: string; face: string; budget: number }, usd: number, why: string): string {
+  const open = getEvents(task.id).some((e) => e.kind === 'ask' && !e.answered && !e.closed && e.proposal?.kind === 'budget');
+  if (open) return 'Not asked again: a card about the budget is still open. Wait for the person.';
+  addEvent(task.id, {
+    kind: 'ask',
+    question: `Raise the budget of ${bot.face} ${bot.name} to $${usd}/month?`,
+    context: `Now $${bot.budget}/month of company spend.${why ? ` The Bot says: ${why}` : ''}`,
+    options: [
+      { label: `Approve $${usd}/month`, reply: 'budget-yes' },
+      { label: `Keep $${bot.budget}/month`, reply: 'budget-no' },
+    ],
+    links: [],
+    commands: [],
+    proposal: { kind: 'budget', usd, from: bot.budget },
+  });
+  return `The budget stays $${bot.budget}/month for now: ${ownerName(task)} got a card to approve $${usd}/month. Do not ask again; Taskdesk tells you the answer.`;
+}
+
 async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string): Promise<{ status: number; body: unknown }> {
   const p = card.proposal!;
   const owner = task.owner ?? null;
-  const notOwner = ctx.actor.kind === 'agent' || (isMultiplayer() && owner !== ctx.person);
+  const notOwner = isMultiplayer() && owner !== ctx.person;
+  if (p.kind === 'budget') {
+    // Only a person approves money: never an agent, also not the Bot's own (it proposed it).
+    if (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && !can(ctx, task, 'reply'))) return { status: 403, body: { error: 'Only a person approves a Bot\'s budget.' } };
+    patchEvent(task.id, card.id, { answered: true });
+    const now = getTask(task.id);
+    if (choice !== 'budget-yes' || !now?.bot) {
+      activity(task.id, 'schedule', `Budget stays $${now?.bot?.budget ?? p.from}/month`, { by: byOf(ctx, task.id) });
+      void send(task.id, `${userName()} keeps your budget at $${now?.bot?.budget ?? p.from}/month (not $${p.usd}). Go on within it.`, 'continue', 'system');
+      return { status: 200, body: { ok: true } };
+    }
+    updateTask(task.id, { bot: { ...now.bot, budget: p.usd } });
+    activity(task.id, 'schedule', `Bot changed: budget $${p.usd}/month (approved)`, { by: byOf(ctx, task.id) });
+    void send(task.id, `${userName()} approved your budget: now $${p.usd}/month.`, 'continue', 'system');
+    return { status: 200, body: { ok: true } };
+  }
   if (p.kind === 'mac') {
     // A run_on_mac that asks first (macchannel.ts): only the owner approves what runs on their Mac.
     if (notOwner) return { status: 403, body: { error: 'Only the owner of the task approves commands for their Mac.' } };
@@ -447,8 +481,6 @@ export function register(router: Router) {
         // Multiplayer: this server, or the person's own Mac (macplace.ts).
         const place = me ? (body.place === MAC_PLACE ? MAC_PLACE : 'mac') : String(body.place || getSettings().place || 'mac');
         if (me && body.place && body.place !== 'mac' && body.place !== MAC_PLACE && body.place !== AUTO) return json(res, 400, { error: LOCAL_ONLY });
-        // Only the person starts a task on their Mac; an agent asks them first (use_place on its own task).
-        if (place === MAC_PLACE && ctx.actor.kind === 'agent') return json(res, 403, { error: `Only ${userName()} can start a task on their Mac. Start it here, then call use_place "${MAC_PLACE}" with thisTask: true in that task: ${userName()} gets a card to allow the move.` });
         if (place !== AUTO && !listPlaces().some((x) => x.id === place)) return json(res, 400, { error: `No place "${place}". Add it in ⌘K → Places first.` });
         // "Auto" may pick another place only for a provider that runs there (not Codex, not a local server): else it stays here.
         const autoPlace = place === AUTO && runsElsewhere(getProvider(provider));
@@ -779,8 +811,8 @@ export function register(router: Router) {
         }
         if (action === 'bot') {
           // Make the task a Bot, change it (only the fields given) or end it (`off: true`); docs/bots.md.
-          // An agent (also a Bot on itself, through the api tool) may do all a person does in Bot settings, except raise
-          // its budget: a text a Bot reads during a wake-up can never give it more money.
+          // An agent (also a Bot on itself, through the api tool) may do all a person does in Bot settings; a higher
+          // budget only as a proposal the person approves on a card: a text a Bot reads can never give it more money.
           const byAgent = ctx.actor.kind === 'agent' || !!ctx.via;
           if (body.off === true) {
             if (task.bot) activity(task.id, 'schedule', `No longer a Bot (was ${task.bot.name})`, { by: byOf(ctx, task.id) });
@@ -791,7 +823,13 @@ export function register(router: Router) {
           if (!task.bot && !botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Behavior › Show Bots, or TASKDESK_BOTS on the server).' });
           const bot = botFrom(body, task.bot, task.id);
           if ('error' in bot) return json(res, 400, { error: bot.error });
-          if (byAgent && raisesBudget(task.bot, bot)) return json(res, 403, { error: `Only a person raises a Bot's budget (Bot settings, ⇧G). Ask ${ownerName(task)} on a card with your recommendation.` });
+          // A higher budget from an agent is only a proposal: the budget stays and the person gets a card (answerProposal).
+          let budgetAsk: string | null = null;
+          if (byAgent && raisesBudget(task.bot, bot)) {
+            const want = bot.budget;
+            bot.budget = task.bot?.budget ?? 0;
+            budgetAsk = proposeBudget(task, bot, want, typeof body.why === 'string' ? body.why.trim().slice(0, 400) : '');
+          }
           // Team and manager: people of this Taskdesk; the manager is the owner or on the team.
           const stranger = [...(bot.team ?? []), ...(bot.manager ? [bot.manager] : [])].find((p) => !getPerson(p));
           if (stranger) return json(res, 400, { error: `No person "${stranger}" on this Taskdesk.` });
@@ -815,7 +853,7 @@ export function register(router: Router) {
             // The title follows a new name or face while it is still the Bot's own ("<face> <name>").
             if ((was.name !== bot.name || was.face !== bot.face) && task.title === `${was.face} ${was.name}`) updateTask(task.id, { title: `${bot.face} ${bot.name}` });
           }
-          return json(res, 200, { ok: true, bot });
+          return json(res, 200, { ok: true, bot, ...(budgetAsk ? { budgetAsked: true, text: budgetAsk } : {}) });
         }
         if (action === 'pause-job') {
           // The person pauses one job by hand (a Bot's routine): it does not run until resumed (resume-job).
@@ -993,7 +1031,7 @@ export function register(router: Router) {
           if (ask.answered) return json(res, 409, { error: 'This card is no longer open.' });
           if (cmd.secret) return json(res, 400, { error: 'This command asks for a secret: run it from the web, where you can type into its terminal.' });
           if (cmd.where === 'mac') {
-            if (ctx.actor.kind === 'agent' || (ctx.person !== null && ctx.person !== task.owner)) return json(res, 403, { error: 'Only the owner of the task approves commands for their Mac.' });
+            if (ctx.person !== null && ctx.person !== task.owner) return json(res, 403, { error: 'Only the owner of the task approves commands for their Mac.' });
             try {
               return json(res, 200, { mac: approveCardCommand(task.id, ask.id, index, userName(task.owner ?? currentPerson())) });
             } catch (e) {
@@ -1009,9 +1047,9 @@ export function register(router: Router) {
             const ask = getEvents(task.id).find((e) => e.kind === 'ask' && e.id === body.askId);
             const cmd = ask?.kind === 'ask' ? ask.commands[index] : undefined;
             if (!cmd) return json(res, 400, { error: 'This command is not on the card.' });
-            // A Mac command: the click is the approval, so it must be the task's owner themselves (never an agent).
+            // A Mac command: the click is the approval, so it must be the task's owner (or their own agent).
             if (cmd.where === 'mac') {
-              if (ctx.actor.kind === 'agent' || (ctx.person !== null && ctx.person !== task.owner)) return json(res, 403, { error: 'Only the owner of the task approves commands for their Mac.' });
+              if (ctx.person !== null && ctx.person !== task.owner) return json(res, 403, { error: 'Only the owner of the task approves commands for their Mac.' });
               try {
                 const state = approveCardCommand(task.id, body.askId, index, userName(task.owner ?? currentPerson()));
                 return json(res, 200, { mac: state });

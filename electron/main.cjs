@@ -135,9 +135,11 @@ function openInChrome(url) {
 }
 
 // Artifact preview: the page shows claude.ai artifacts in a <webview> with its own persistent session.
-// Only claude.ai pages may load there, without Node and without a preload.
+// Only claude.ai pages, pages on this Mac (localhost, 127.0.0.1) and on the tailnet (*.ts.net) may load there,
+// without Node and without a preload. Keep in step with PREVIEW_OK in web/Artifact.tsx.
 const ARTIFACT_PARTITION = 'persist:claude';
-const WEBVIEW_OK = /^https:\/\/((?:[\w-]+\.)*claude\.ai|(?:[\w-]+\.)*claude\.site)(\/|$)/;
+const WEBVIEW_OK =
+  /^(https:\/\/((?:[\w-]+\.)*claude\.ai|(?:[\w-]+\.)*claude\.site|[\w-]+\.[\w-]+\.ts\.net)(:\d+)?|https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?)(\/|$)/;
 // Sign-in pages may open as a popup inside the preview session; all other links go to Chrome.
 const AUTH_OK = /^https:\/\/((?:[\w-]+\.)*claude\.ai|accounts\.google\.com|appleid\.apple\.com|(?:[\w-]+\.)*anthropic\.com)(\/|$)/;
 

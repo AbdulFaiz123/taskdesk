@@ -62,11 +62,23 @@ const VERBS: Record<OwnerAction, string> = {
 /** "Only Alice can archive this task." */
 export const onlyText = (t: Pick<Task, 'owner'>, action: OwnerAction) => `Only ${personName(t.owner)} can ${VERBS[action]}.`;
 
-export type Who = 'all' | 'mine';
-/** The task list for the filter: mine (default) or everyone's. Single-user: all. */
-/** "Mine": my tasks; a Bot when I am on its team, and in Needs you only when it asks me (view.ts `needsPerson`). */
-export const filterTasks = <T extends Pick<Task, 'owner'> & PeopleTask & ViewTask>(tasks: T[], who: Who): T[] =>
-  !me.multiplayer || who === 'all' ? tasks : tasks.filter((t) => (t.bot && me.person ? (viewOf(t) === 'input' ? needsPerson(t, me.person) : inBotTeam(t, me.person)) : isMine(t)));
+export type Who = 'all' | 'mine' | 'bots';
+/** Next filter on the O key: Mine, Bots (only with the person's "Bots as their own tab"), Everyone, Mine. */
+export const nextWho = (w: Who, botsTab = false): Who => (w === 'mine' ? (botsTab ? 'bots' : 'all') : w === 'bots' ? 'all' : 'mine');
+/**
+ * The task list for the filter. Single-user: all. "Everyone": all.
+ * Default "Mine": my tasks; a Bot when I am on its team, and in Needs you only when it asks me (view.ts `needsPerson`).
+ * With the person's setting `botsTab` (Settings › Behavior) Bots get their own tab:
+ * "Mine": tasks I own; a teammate's Bot only in Needs you and only when it asks me.
+ * "Bots": the Bots I own or am on the team of (Needs you: only when it asks me).
+ */
+export const filterTasks = <T extends Pick<Task, 'owner'> & PeopleTask & ViewTask>(tasks: T[], who: Who, botsTab = false): T[] => {
+  if (!me.multiplayer || who === 'all') return tasks;
+  const p = me.person;
+  if (!botsTab) return tasks.filter((t) => (t.bot && p ? (viewOf(t) === 'input' ? needsPerson(t, p) : inBotTeam(t, p)) : isMine(t)));
+  if (who === 'bots') return tasks.filter((t) => !!t.bot && (!p || (viewOf(t) === 'input' ? needsPerson(t, p) : inBotTeam(t, p))));
+  return tasks.filter((t) => (t.bot && p && viewOf(t) === 'input' ? needsPerson(t, p) : isMine(t)));
+};
 /** A Bot I see in my Bots: mine or one I am on the team of. */
 export const myBot = (t: PeopleTask) => !me.multiplayer || !me.person || inBotTeam(t, me.person) || (!t.owner && me.admin === true);
 

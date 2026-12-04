@@ -42,7 +42,7 @@ import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
 import { TerminalPane, type TermSpec } from "./Terminal.tsx";
 import { refreshModels, useModels } from "./Models.tsx";
 import { needsPerson } from "./view.ts";
-import { amAdmin, canDo, filterTasks, isMine, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
+import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
 import { Avatar } from "./Team.tsx";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { UsagePage } from "./Usage.tsx";
@@ -347,7 +347,10 @@ export function App() {
   // newly lands in Needs you.
   const [bringToFront, setBringToFront] = useState(true);
   const [showBots, setShowBots] = useState(true);
-  const who: Who = onlyMine ? "mine" : whoPick;
+  // "Bots as their own tab" (the person's own setting, off by default): Mine / Bots / Everyone instead of Mine / Everyone.
+  const [botsTab, setBotsTab] = useState(false);
+  const botsTabOn = botsTab && showBots;
+  const who: Who = onlyMine ? "mine" : whoPick === "bots" && !botsTabOn ? "mine" : whoPick;
   // ⇧A in multiplayer: the team's Claude accounts; "Other providers" opens the old dialog.
   const providers = settings === "providers";
   const setProviders = useMemo(() => opener("providers"), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -405,6 +408,7 @@ export function App() {
         setSameTask(!!s.sameTask);
         setBringToFront(s.bringToFront !== false);
         setShowBots(s.bots !== false);
+        setBotsTab(s.botsTab === true);
       })
       .catch(() => {});
   }, []);
@@ -780,6 +784,19 @@ export function App() {
       });
   }, [bringToFront, flash]);
 
+  const toggleBotsTab = useCallback(() => {
+    const on = !botsTab;
+    setBotsTab(on);
+    if (!on) setWho((w) => (w === "bots" ? "mine" : w));
+    api
+      .saveSettings({ botsTab: on })
+      .then(() => flash(on ? "Bots have their own tab: Mine / Bots / Everyone (O switches)." : "Bots are back in Mine: Mine / Everyone."))
+      .catch((e) => {
+        setBotsTab(!on);
+        flash((e as Error).message);
+      });
+  }, [botsTab, flash]);
+
   // "Show Bots": each person's own; the caps are read again so the Bots UI comes or goes at once.
   const toggleShowBots = useCallback(() => {
     const on = !showBots;
@@ -1128,7 +1145,7 @@ export function App() {
       reminders: [],
       archived: [],
     };
-    for (const t of filterTasks(tasks, who)) {
+    for (const t of filterTasks(tasks, who, botsTabOn)) {
       if (!match(t)) continue;
       const v = viewOf(t, now);
       // A Bot lives in the Bots section; between its wake-ups it leaves Workflows. Whenever it needs the person (a card,
@@ -1141,7 +1158,7 @@ export function App() {
     out.reminders.sort((a, b) => (a.remindAt ?? 0) - (b.remindAt ?? 0));
     out.workflows.sort((a, b) => (nextRun(a) ?? 0) - (nextRun(b) ?? 0));
     return out;
-  }, [tasks, query, now, who, mp]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tasks, query, now, who, botsTabOn, mp]); // eslint-disable-line react-hooks/exhaustive-deps
   const task = tasksAll.find((t) => t.id === selected) ?? null;
   // Bots (web/Bots.tsx): their stats from GET /api/bots, the All Bots board (G B), Hire (⇧N) and a Bot's settings (⇧G).
   const [bots, setBots] = useState<BotStats[]>([]);
@@ -1283,12 +1300,12 @@ export function App() {
     if (!connected || !loaded) return;
     const want: string[] = [];
     if (selected) want.push(selected);
-    for (const t of filterTasks(tasks, who)) if (viewOf(t, now) === "input") want.push(t.id);
+    for (const t of filterTasks(tasks, who, botsTabOn)) if (viewOf(t, now) === "input") want.push(t.id);
     const i = list.findIndex((t) => t.id === selected);
     if (i >= 0) for (const d of [1, -1, 2, -2]) if (list[i + d]) want.push(list[i + d].id);
     for (const t of list.slice(0, PREFETCH_TOP)) want.push(t.id);
     for (const id of want) if (!eventsRef.current[id]) loadEvents(id, id === selected);
-  }, [connected, loaded, selected, tasks, list, who]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [connected, loaded, selected, tasks, list, who, botsTabOn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Git info of the open task: on open, and each time its agent starts or stops.
   const busy = task?.busy;
@@ -1459,13 +1476,15 @@ export function App() {
   }, []);
   const whoRef = useRef(who);
   whoRef.current = who;
+  const botsTabRef = useRef(botsTabOn);
+  botsTabRef.current = botsTabOn;
   // After a decision (an option, a next step, a proposal, Archive, a reminder) the task stays open. A toast says what
   // happened, with Undo (Z) where it can be taken back and "Next task" (→) for the task in Needs you that waits longest.
   // Only a task that is put away (`away`: Archive, a merge, a reminder) moves on to that task at once, with autoNext on.
   const decided = useCallback((from: Task, what: string, undoable: boolean, away = false) => {
     setLeftId(from.id);
     const now = Date.now();
-    const next = upNext(filterTasks(tasksRef.current, whoRef.current).filter((t) => viewOf(t, now) === "input"), from.id);
+    const next = upNext(filterTasks(tasksRef.current, whoRef.current, botsTabRef.current).filter((t) => viewOf(t, now) === "input"), from.id);
     if (next && away && autoNextRef.current) {
       // Straight on to the next task; Undo (Z) brings the decided one back.
       setTab("input");
@@ -2057,10 +2076,10 @@ export function App() {
               : [
                   {
                     id: "who",
-                    label: who === "all" ? "Show only my tasks" : "Show everyone's tasks",
+                    label: who === "mine" && botsTabOn ? "Show Bots" : who === "bots" ? "Show everyone's tasks" : who === "all" ? "Show only my tasks" : "Show everyone's tasks",
                     group: "View",
                     keys: "O",
-                    run: () => setWho((w) => (w === "all" ? "mine" : "all")),
+                    run: () => setWho((w) => nextWho(w, botsTabOn)),
                   },
                 ]),
             {
@@ -2538,7 +2557,7 @@ export function App() {
       else if (k === "h" && task && task.status !== "archived")
         act(() => !denied(task, "remind") && setRemind(true));
       else if (e.key === "O" && mp) act(toggleOnlyMine);
-      else if (k === "o" && mp && !onlyMine) act(() => setWho((w) => (w === "all" ? "mine" : "all")));
+      else if (k === "o" && mp && !onlyMine) act(() => setWho((w) => nextWho(w, botsTabOn)));
       else if (k === "x" && task?.busy)
         act(() => void stopTask(task));
       else if (k === "t") act(() => void openShell());
@@ -2736,6 +2755,7 @@ export function App() {
               <SetSwitch label="Show Bots" tip="Bots: tasks with a job that wake up on their own (docs/bots.md); off hides them for you, your Bots keep waking up" on={showBots} onChange={toggleShowBots} />
               <SetSwitch label="Follow-ups in the same task" tip="Agents start no new task for a follow-up and propose no splits" on={sameTask} onChange={toggleSameTask} />
               {mp && <SetSwitch label="Only my tasks" keys="⇧O" tip="Hides the Mine / Everyone switch; your own setting" on={onlyMine} onChange={toggleOnlyMine} />}
+              {mp && showBots && !onlyMine && <SetSwitch label="Bots as their own tab" tip="Mine / Bots / Everyone: Mine keeps your own tasks (a teammate's Bot only when it asks you), Bots the Bots you own or are on the team of; your own setting" on={botsTab} onChange={toggleBotsTab} />}
               {server && (
                 <SetRow label="Open links in" tip="Where a link on a card or in a message opens; ⌥-click asks again">
                   <LinkWhere />
@@ -3028,15 +3048,15 @@ export function App() {
             <span>{TABS.find((t) => t.id === tab)?.icon ? TAB_NAME[tab] : ""}</span>
             {mp && !onlyMine && (
               <nav className="who" aria-label="Whose tasks">
-                {(["mine", "all"] as const).map((w) => (
+                {(botsTabOn ? (["mine", "bots", "all"] as const) : (["mine", "all"] as const)).map((w) => (
                   <button
                     type="button"
                     key={w}
                     className={who === w ? "on" : ""}
                     onClick={() => setWho(w)}
-                    data-tip={w === "all" ? "Tasks of everyone · O" : "Only your tasks · O"}
+                    data-tip={w === "all" ? "Tasks of everyone · O" : w === "bots" ? "Bots you own or are on the team of · O" : "Only your tasks · O"}
                   >
-                    {w === "all" ? "Everyone" : "Mine"}
+                    {w === "all" ? "Everyone" : w === "bots" ? "Bots" : "Mine"}
                   </button>
                 ))}
               </nav>
@@ -3356,7 +3376,7 @@ export function App() {
             onOpenTask={(id) => {
               const p = tasks.find((x) => x.id === id);
               if (!p) return false;
-              if (!filterTasks([p], who).length) {
+              if (!filterTasks([p], who, botsTabOn).length) {
                 if (onlyMine) return false;
                 setWho("all");
               }

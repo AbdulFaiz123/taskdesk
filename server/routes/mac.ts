@@ -31,8 +31,6 @@ export function register(router: Router) {
       return json(res, 200, { side: 'server', ...macStatus(ctx.person), guard: guardView(ctx.person), auto: macAuto(ctx.person), log: macLog(ctx.person), actions: Object.entries(ACTIONS).map(([name, d]) => ({ name, about: d.about, args: d.args, writes: d.writes })) });
     }
     if (method !== 'POST') return false;
-    // Only the person themselves: an agent never pairs a Mac or changes what runs there without a click.
-    if (ctx.actor.kind === 'agent') return json(res, 403, { error: 'Only the person can change the Mac channel.' });
     const body = await readBody(req);
     try {
       if (parts[2] === 'pairing') {

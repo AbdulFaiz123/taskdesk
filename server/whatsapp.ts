@@ -12,8 +12,8 @@
 // message reaches WhatsApp too).
 //
 // Data per person: <data>/whatsapp/<person>/config.json (allowlist, the chat task) and auth/ (the linked-device keys,
-// 0700). Only the person changes the allowlist, never an agent (the allowlist is the door to everything their agents
-// can do). Routes: routes/whatsapp.ts.
+// 0700). The person or their own agent changes the allowlist and invites (the allowlist is the door to everything
+// their agents can do). Routes: routes/whatsapp.ts.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -256,18 +256,16 @@ function writeConfig(person: string | null, patch: Partial<WaConfig>) {
   return next;
 }
 
-/** The person sets who may write to their agent. Only the person (never an agent): see the head of this file. */
+/** The person (or their agent) sets who may write to their agent. */
 export function setAllow(ctx: Ctx, numbers: unknown): WaConfig {
-  if (ctx.actor.kind === 'agent') throw new Error('Only the person changes who may write to the WhatsApp agent.');
   const list = (Array.isArray(numbers) ? numbers : [numbers]).map(normalizeNumber);
   if (list.some((x) => !x)) throw new Error('Write each number with its country code, e.g. +1 555 0100.');
   return writeConfig(ctx.person, { allow: [...new Set(list as string[])] });
 }
 
 /** A one-time code (24 h) that lets another person of this server join the owner's WhatsApp number: they send it from
- *  their own WhatsApp, and from then on their messages go to their own agent. Only the line's owner, never an agent. */
+ *  their own WhatsApp, and from then on their messages go to their own agent. The line's owner or their agent. */
 export function invite(ctx: Ctx, guest: unknown, valid = 24 * 3600_000): { code: string; until: number } {
-  if (ctx.actor.kind === 'agent') throw new Error('Only the person invites someone to the WhatsApp agent.');
   if (typeof guest !== 'string' || !/^[a-z0-9_-]+$/i.test(guest) || guest === ctx.person) throw new Error('Name the person to invite.');
   const code = `TD-${randomBytes(4).toString('hex').toUpperCase()}`;
   const until = Date.now() + valid;

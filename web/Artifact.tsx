@@ -79,6 +79,15 @@ const URL_RE =
 
 export const isArtifact = (url: string) => ARTIFACT_RE.test(url);
 
+/**
+ * The pages the Mac app's preview may load: claude.ai, pages on this Mac (localhost, 127.0.0.1) and on the tailnet
+ * (*.ts.net). The same rule as WEBVIEW_OK in electron/main.cjs, which blocks every other page (the pane then showed
+ * only a spinner). Outside the Mac app nothing loads in the pane.
+ */
+const PREVIEW_OK =
+  /^(https:\/\/((?:[\w-]+\.)*claude\.ai|(?:[\w-]+\.)*claude\.site|[\w-]+\.[\w-]+\.ts\.net)(:\d+)?|https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?)(\/|$)/;
+export const canPreview = (url: string) => inElectron && PREVIEW_OK.test(url);
+
 const shortId = (url: string) =>
   url.replace(/[?#].*$/, "").split("/").filter(Boolean).pop() ?? "";
 
@@ -160,14 +169,15 @@ type WebviewEl = HTMLElement & {
 export function ArtifactPane({ preview, onClose, hidden }: { preview: Preview; onClose: () => void; hidden?: boolean }) {
   const ref = useRef<WebviewEl | null>(null);
   const [title, setTitle] = useState(preview.label || "Claude artifact");
-  const [loading, setLoading] = useState(true);
+  const shown = canPreview(preview.url);
+  const [loading, setLoading] = useState(shown);
   const [signIn, setSignIn] = useState(false);
   const [account, setAccount] = useState(false);
   const [done, setDone] = useState("");
 
   useEffect(() => {
     setTitle(preview.label || "Claude artifact");
-    setLoading(true);
+    setLoading(canPreview(preview.url));
   }, [preview.url, preview.label]);
 
   useEffect(() => {
@@ -269,7 +279,15 @@ export function ArtifactPane({ preview, onClose, hidden }: { preview: Preview; o
           Signed in with Chrome profile “{done}”.
         </div>
       )}
-      {createElement("webview", {
+      {!shown && (
+        <div className="preview-note">
+          This page can't be shown here.{" "}
+          <button type="button" className="btn sm primary" onClick={() => window.open(preview.url, "_blank")}>
+            Open in Chrome
+          </button>
+        </div>
+      )}
+      {shown && createElement("webview", {
         ref,
         key: preview.url,
         src: preview.url,

@@ -446,10 +446,9 @@ test('a site without a known item: the approval lists the vault once and fetches
   assert.deepEqual(opCalls.map((c) => c.args.slice(0, 3).join(' ')), ['item list --vault', `item get ${ids.bank}`]);
 });
 
-test('setup routes: only the person themself, never an agent or a task tool', () => {
+test('setup routes: the person or their own agent (a task tool), never another person\'s agent', () => {
   assert.equal(_personOf({ person: null, actor: { kind: 'system' } }, true), '');
-  assert.equal(_personOf({ person: null, actor: { kind: 'system' }, via: 't1' }, true), null);
-  assert.equal(_personOf({ person: null, actor: { kind: 'system' }, via: 't1' }, false), '');
+  assert.equal(_personOf({ person: null, actor: { kind: 'system' }, via: 't1' }, true), '');
 });
 
 test('review fixes: the approval is the one the phone showed, a deny during the fetch wins, only the setup\'s token opens a vault', async () => {

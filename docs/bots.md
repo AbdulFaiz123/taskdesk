@@ -70,7 +70,7 @@ So a Bot is mostly **a workflow task with a face, a folder, a budget and the rig
 - **Fresh wake-ups keep Claude use low.** Claude use is shown per Bot, not capped; the budget is for money the Bot spends.
 - **Quiet by default.** The Taskdesk promise is "you hear only when it matters". A Bot that reports every wake-up fails it.
 - **Owner = the person who made it**, plus a team (below): the owner or the manager answers its cards.
-- **Only a person raises a Bot's budget.** Agents can do everything Bot settings (⇧G) can, also a Bot on itself through the `api` tool: name, face, job, level, team, manager, who it asks, its status line (`metric`), spend (`spend`), lowering its budget, ending it. Only raising the budget is refused (403); a new Bot made by an agent starts with no budget. So a text the Bot reads during a wake-up (a mail, an issue) can never give it more money.
+- **Only a person raises a Bot's budget.** Agents can do everything Bot settings (⇧G) can, also a Bot on itself through the `api` tool: name, face, job, level, team, manager, who it asks, its status line (`metric`), spend (`spend`), lowering its budget, ending it. A higher budget from an agent is a proposal: the budget stays, and the person gets a card "Raise the budget to $X/month?" (Approve / Keep; the agent may add `why`). Only a person's click applies it; the agent cannot answer that card. So a text the Bot reads during a wake-up (a mail, an issue) can never give it more money.
 - **One run at a time.** Two routines due at the same time run one after the other (the second within 2 h), never side by side and never skipped silently.
 
 ## UI
