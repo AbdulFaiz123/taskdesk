@@ -432,16 +432,19 @@ export function Logins({ onClose, notice, onFolders }: { onClose: () => void; no
                     const bad = c.state !== 'ok' || data.broken.some((b) => b.id === `connector:${c.name}`) || keys.some((k) => brokenSecrets.has(k));
                     const formFor = keys.find((k) => replacing === k);
                     const keyLabel = (k: string) => (keys.length > 1 ? `Replace ${keyName(k)}` : data.secrets.some((x) => keyOf(x) === k) ? 'Replace key' : 'Add key');
+                    // Never signed in on the server: "Sign in", not "again" (a Google sign-in that ran out was there before).
+                    const signInLabel = c.state === 'needs-login' && !(c.maxAgeDays && c.expiresAt) ? 'Sign in' : 'Sign in again';
+                    // The one fix, right in the row, only when it is broken; the menu then leaves it out (no second button).
+                    const loginFix = bad && c.canLogin;
                     const items: Item[] = [
                       ...(g.id !== 'protected' ? [{ label: 'Check', run: () => void checkConnector(c) }] : []),
                       ...(g.id === 'key' ? keys.map((k) => ({ label: keyLabel(k), run: () => (setReplacing(k), setValue('')) })) : []),
-                      ...(c.canLogin ? [{ label: 'Sign in again', run: () => void loginAgain(c.name) }] : []),
+                      ...(c.canLogin && !loginFix ? [{ label: signInLabel, run: () => void loginAgain(c.name) }] : []),
                       { label: 'Remove', danger: true, confirm: 'Click again to remove', run: () => remove(c.name) },
                     ];
-                    // The one fix, right in the row, only when it is broken.
-                    const fix = bad && (c.canLogin ? (
+                    const fix = bad && (loginFix ? (
                       <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => void loginAgain(c.name)} data-tip="Opens the provider's sign-in; it comes back here">
-                        {busy === `login:${c.name}` ? 'Opening…' : 'Sign in again'}
+                        {busy === `login:${c.name}` ? 'Opening…' : signInLabel}
                       </button>
                     ) : g.id === 'key' && keys[0] ? (
                       <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => (setReplacing(keys[0]), setValue(''))} data-tip="A new key from the service; it is checked right away">
