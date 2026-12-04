@@ -3520,7 +3520,10 @@ export function App() {
           hidden={!(showPreview && task?.id === id)}
           preview={link}
           onClose={() => setPreviewFor(id, null)}
-          onFail={(failed) => (failed ? deadPreviews.current.add(id) : deadPreviews.current.delete(id))}
+          onFail={(failed) => {
+            if (failed) deadPreviews.current.add(id);
+            else deadPreviews.current.delete(id);
+          }}
         />
       ))}
       {/* Server mode: mounted from the start (connected, hidden: parked), so ⇧B shows it at once; closing parks it. */}

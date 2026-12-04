@@ -177,7 +177,9 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
   const [done, setDone] = useState("");
   // The page did not load (its server is down, a wrong port): say so instead of a blank pane.
   const [failed, setFailed] = useState("");
-  useEffect(() => onFail?.(!!failed), [failed, onFail]);
+  useEffect(() => {
+    onFail?.(!!failed);
+  }, [failed, onFail]);
 
   useEffect(() => {
     setTitle(preview.label || "Claude artifact");
