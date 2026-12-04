@@ -30,7 +30,8 @@ jobs:
     if: github.repository == 'linedesk/taskdesk-oss'
     name: Build and upload
     environment: testflight
-    runs-on: macos-latest
+    # The Xcode 27 image: App Store uploads need the iOS 27 SDK from April 2027 (ITMS-90725).
+    runs-on: xcode-27
     env:
       TEAM: ${{ secrets.APPLE_TEAM_ID }}
       BUNDLE_ID: ${{ secrets.IOS_BUNDLE_ID }}
@@ -39,7 +40,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Newest Xcode
         run: |
-          XCODE="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          # The newest release (never a beta: App Store Connect refuses beta builds).
+          XCODE="$(ls -d /Applications/Xcode_*.app | grep -iv beta | sort -V | tail -1)"
           sudo xcode-select -s "$XCODE"
           xcodebuild -version
       - name: API key

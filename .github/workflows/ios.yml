@@ -16,8 +16,8 @@ concurrency:
 jobs:
   build:
     name: Build and screenshots
-    # Depot's macOS runners in the maintainers' repository, GitHub's own everywhere else (forks, the public repository).
-    runs-on: macos-latest
+    # GitHub's Xcode 27 image, the same SDK as the TestFlight upload (testflight.yml).
+    runs-on: xcode-27
     timeout-minutes: 40
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
