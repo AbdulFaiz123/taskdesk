@@ -516,11 +516,10 @@ struct TaskListView: View {
             }
     }
 
-    /// Shared server: only mine (default) or everyone's tasks.
+    /// Shared server: mine (default), my Bots or everyone's tasks.
     private var whoseFilter: some View {
-        Picker("Show", selection: $store.onlyMine) {
-            Text("Mine").tag(true)
-            Text("Everyone").tag(false)
+        Picker("Show", selection: $store.who) {
+            ForEach(Store.Who.allCases, id: \.self) { Text($0.rawValue).tag($0) }
         }
         .pickerStyle(.segmented)
         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 4, trailing: 0))
@@ -539,7 +538,7 @@ struct TaskListView: View {
         if d.bool(forKey: "demoNew") { showNew = true }
         if d.bool(forKey: "demoSettings") { tab = .settings }
         if let u = d.string(forKey: "demoBrowser") { browserURL = u.isEmpty ? nil : u; showBrowser = true }
-        if d.object(forKey: "demoMine") != nil { store.onlyMine = d.bool(forKey: "demoMine") }
+        if d.object(forKey: "demoMine") != nil { store.who = d.bool(forKey: "demoMine") ? .mine : .all }
         if let s = d.string(forKey: "demoInAppLink"), let u = URL(string: s), !Self.demoLinkShown {
             Self.demoLinkShown = true
             Task { try? await Task.sleep(for: .seconds(3)); LinkOpening.present(u) }

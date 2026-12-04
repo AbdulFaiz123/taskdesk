@@ -2205,6 +2205,23 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .bots-side:not(.folded) { border-bottom: 1px solid var(--line); margin-bottom: 4px; }
 .bot-row { padding: 5px 8px; }
 
+/* Sidebar rows (Later, Workflows, To-dos, Bots): one look, and the counts in one column at the right edge. A row's own
+   buttons (fold, new to-do, hire) take no room: they cover the count only while the row is hovered. */
+.side-actions.compact .todos-head, .bots-head-btn { height: 30px; font-size: 13px; color: var(--ink); gap: 10px; }
+.bots-head-btn svg { width: 14px; height: 14px; }
+.todos-head-row, .bots-head { position: relative; }
+.todos-head .chev { position: absolute; right: 30px; top: 50%; transform: translateY(-50%); }
+.todos-add { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); }
+.bots-fold { position: absolute; right: 30px; top: 50%; transform: translateY(-50%); opacity: 0; }
+.bots-hire { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); margin: 0; }
+.bots-side.folded .bots-fold { opacity: 0; }
+.bots-head:hover .bots-fold, .bots-fold:focus-visible { opacity: 1; }
+.todos-head-row:hover .count, .bots-head:hover .count { visibility: hidden; }
+/* Above the hovered row button (a hovered tooltip owner is lifted to z-index 80). */
+.bots-head .bots-fold, .bots-head .bots-hire, .todos-head-row .todos-add { z-index: 81; }
+/* Bots follow the rows above at the same 4 px step (the action block ends with 8 px). */
+.side-actions.compact + .bots-side { margin-top: -4px; }
+
 /* Inbox tabs: shadcn TabsList */
 .seg { margin: 2px 10px 4px; padding: 3px; border-radius: var(--radius-sm); background: var(--surface-hover); }
 .seg button { height: 26px; border-radius: 6px; font-size: 12.5px; }
@@ -2221,8 +2238,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .side-foot { align-items: center; padding: 8px 10px; }
 .acct-foot { align-items: center; padding: 4px 6px; margin-left: 0; }
 .acct-foot .svc { margin-top: 0; }
-.acct-foot-lines > :not(:first-child) { display: none; }
-.acct-foot-k, .acct-foot-me .acct-foot-k { display: none; }
 .acct-foot-me { font-weight: 500; }
 .side-foot > .keys-btn { display: none; }
 .side-foot > .settings-btn { width: 30px; height: 30px; justify-content: center; border-radius: var(--radius-sm); }
@@ -2272,6 +2287,11 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .phone .head-quick { display: none; }
 
 /* Claude usage of the account new tasks use, under the CPU/RAM line; a click opens the accounts (⇧A). */
-button.sys-claude { width: auto; max-width: calc(100% - 28px); background: none; border: 0; padding: 0; font: inherit; font-size: 10.5px; color: var(--ink-faint); cursor: pointer; text-align: left; }
-button.sys-claude:hover { color: var(--ink-muted); }
-button.sys-claude .sys-host { flex: none; }
+
+:root { --bot-tint: #7c3aed; }
+/* A Bot's task in the lists: a light tint, its face in a small tile before the title, its name in the second line. */
+.srow.bot { background: color-mix(in srgb, var(--bot-tint) 6%, transparent); }
+.srow.bot:hover { background: color-mix(in srgb, var(--bot-tint) 10%, transparent); }
+.srow.bot.sel { background: color-mix(in srgb, var(--bot-tint) 13%, var(--surface)); }
+.srow-face { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 6px; border-radius: 5px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-size: 11px; line-height: 1; vertical-align: -3px; }
+.srow-botname { font-weight: 500; color: var(--ink-muted); }

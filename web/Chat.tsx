@@ -1,4 +1,5 @@
 // The conversation of one task, laid out like Claude Code desktop.
+import { withFace } from "./botface.ts";
 import { deferSend, useAttachments } from "./Attach.tsx";
 import { useVoice, VoiceBar, VoiceHead, VoiceMic, isVoiceKey } from "./Voice.tsx";
 import type { Recording } from "./voice.ts";
@@ -1804,7 +1805,7 @@ export function Chat(props: {
               onClick={() => (props.onBack ? setTitleOpen((v) => !v) : canDo(task, "rename") && setRenaming(true))}
               data-tip={tipFor(task, "rename", "Rename")}
             >
-              {task.channel === "whatsapp" ? "💬 Personal Assistant" : task.title}
+              {task.channel === "whatsapp" ? "💬 Personal Assistant" : withFace(task.title, task.bot)}
             </button>
           )}
           {task.busy && task.now && (

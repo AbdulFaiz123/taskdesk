@@ -34,7 +34,7 @@ import { PlacesDialog } from "./Places.tsx";
 import { MacBrowserDialog, ServerBrowser } from "./Browser.tsx";
 import { LINK_EVENT, linksInServerBrowser, plainClick, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
 import { ArtifactPane, isArtifact, viewArtifact } from "./Artifact.tsx";
-import type { Account, BotStats, Link, Place, RemindFrom, SystemStatus, WhatsAppSummary } from "./api.ts";
+import type { BotStats, Link, Place, RemindFrom, SystemStatus, WhatsAppSummary } from "./api.ts";
 import { setViewOnly } from "./api.ts";
 import { remindAtOf } from "./when.ts";
 import { archiveLabel, needsYou, viewOf, type View } from "./view.ts";
@@ -42,7 +42,7 @@ import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
 import { TerminalPane, type TermSpec } from "./Terminal.tsx";
 import { refreshModels, useModels } from "./Models.tsx";
 import { needsPerson } from "./view.ts";
-import { amAdmin, canDo, filterTasks, isMine, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
+import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
 import { Avatar } from "./Team.tsx";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { UsagePage } from "./Usage.tsx";
@@ -54,6 +54,7 @@ import { SetupChecklist, SetupRail, useSetupChecklist } from "./SetupChecklist.t
 import { SETUP_ITEMS_EVENT, progress, showSetup } from "./setupItems.ts";
 import { connectPrompt } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
+import { withFace } from "./botface.ts";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, HireBot, hirePrompt, type BotTemplate, type Hire } from "./Bots.tsx";
 import { BrowserNotify, LinkWhere, NameField, Settings, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
 import { patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
@@ -433,31 +434,10 @@ export function App() {
   const toastRef = useRef(toast);
   toastRef.current = toast;
   const [connected, setConnected] = useState(true);
-  useEffect(() => {
-    if (!connected) return;
-    let stop = false;
-    const load = () =>
-      api
-        .accounts()
-        .then((l) => {
-          if (stop) return;
-          const ranked = l as (Account & { rank?: number | null })[];
-          setClaudeUse(ranked.find((a) => a.active) ?? ranked.find((a) => a.rank === 0) ?? null);
-        })
-        .catch(() => {});
-    load();
-    const t = setInterval(load, 120_000);
-    return () => {
-      stop = true;
-      clearInterval(t);
-    };
-  }, [connected]);
   // Lost the service: since when, the next try and its number (the banner); null while connected.
   const [reconnect, setReconnect] = useState<{ since: number; nextAt: number | null; attempt: number } | null>(null);
   const retryNowRef = useRef<() => void>(() => {});
   const [sys, setSys] = useState<SystemStatus | null>(null);
-  // The Claude account new tasks use, with its usage (current 5-hour session and week) for the sidebar's system line.
-  const [claudeUse, setClaudeUse] = useState<Account | null>(null);
   // Other hosts (places over SSH, and the person's paired Mac while it is connected): their CPU, memory and disk
   // under this machine's line. Checked every minute.
   const [hosts, setHosts] = useState<Place[]>([]);
@@ -2059,10 +2039,10 @@ export function App() {
               : [
                   {
                     id: "who",
-                    label: who === "all" ? "Show only my tasks" : "Show everyone's tasks",
+                    label: who === "mine" ? "Show Bots" : who === "bots" ? "Show everyone's tasks" : "Show only my tasks",
                     group: "View",
                     keys: "O",
-                    run: () => setWho((w) => (w === "all" ? "mine" : "all")),
+                    run: () => setWho(nextWho),
                   },
                 ]),
             {
@@ -2531,7 +2511,7 @@ export function App() {
       else if (k === "h" && task && task.status !== "archived")
         act(() => !denied(task, "remind") && setRemind(true));
       else if (e.key === "O" && mp) act(toggleOnlyMine);
-      else if (k === "o" && mp && !onlyMine) act(() => setWho((w) => (w === "all" ? "mine" : "all")));
+      else if (k === "o" && mp && !onlyMine) act(() => setWho(nextWho));
       else if (k === "x" && task?.busy)
         act(() => void stopTask(task));
       else if (k === "t") act(() => void openShell());
@@ -2727,7 +2707,7 @@ export function App() {
               {inElectron && <SetSwitch label="Bring Taskdesk to the front when a task needs you" tip="On a question, Done or an error; nothing happens while Taskdesk is in front" on={bringToFront} onChange={toggleBringToFront} />}
               <SetSwitch label="Open the next task after Archive or a reminder" tip="After Archive, a merge or a reminder the task in Needs you that waits longest opens; a task that goes on stays open; this device" on={autoNext} onChange={toggleAutoNext} />
               <SetSwitch label="Follow-ups in the same task" tip="Agents start no new task for a follow-up and propose no splits" on={sameTask} onChange={toggleSameTask} />
-              {mp && <SetSwitch label="Only my tasks" keys="⇧O" tip="Hides the Mine / Everyone switch; your own setting" on={onlyMine} onChange={toggleOnlyMine} />}
+              {mp && <SetSwitch label="Only my tasks" keys="⇧O" tip="Hides the Mine / Bots / Everyone switch; your own setting" on={onlyMine} onChange={toggleOnlyMine} />}
               {server && (
                 <SetRow label="Open links in" tip="Where a link on a card or in a message opens; ⌥-click asks again">
                   <LinkWhere />
@@ -3020,15 +3000,15 @@ export function App() {
             <span>{TABS.find((t) => t.id === tab)?.icon ? TAB_NAME[tab] : ""}</span>
             {mp && !onlyMine && (
               <nav className="who" aria-label="Whose tasks">
-                {(["mine", "all"] as const).map((w) => (
+                {(["mine", "bots", "all"] as const).map((w) => (
                   <button
                     type="button"
                     key={w}
                     className={who === w ? "on" : ""}
                     onClick={() => setWho(w)}
-                    data-tip={w === "all" ? "Tasks of everyone · O" : "Only your tasks · O"}
+                    data-tip={w === "all" ? "Tasks of everyone · O" : w === "bots" ? "Bots you own or are on the team of · O" : "Only your tasks · O"}
                   >
-                    {w === "all" ? "Everyone" : "Mine"}
+                    {w === "all" ? "Everyone" : w === "bots" ? "Bots" : "Mine"}
                   </button>
                 ))}
               </nav>
@@ -3052,11 +3032,14 @@ export function App() {
               const run = nextRun(t);
               const theirs = mp && !isMine(t);
               const shown = splitIssueKey(t.title);
+              // A Bot's task: its face in a tile instead of in the title, its name in the second line, a tinted row.
+              const face = t.bot?.face?.trim();
+              const title = face && shown.title.startsWith(face) ? shown.title.slice(face.length).trim() : shown.title;
               return (
                 <button
                   type="button"
                   key={t.id}
-                  className={`srow ${t.id === selected && !creating && !botsBoard ? "sel" : ""} ${v !== tab ? "moved" : ""}`}
+                  className={`srow ${t.bot ? "bot" : ""} ${t.id === selected && !creating && !botsBoard ? "sel" : ""} ${v !== tab ? "moved" : ""}`}
                   onClick={() => {
                     setCreating(false);
                     setBotsBoard(false);
@@ -3071,7 +3054,10 @@ export function App() {
                     view={v}
                   />
                   <span className="srow-text">
-                    <span className="srow-title">{shown.title}</span>
+                    <span className="srow-title">
+                      {t.bot && <span className="srow-face" aria-hidden="true">{face || "🤖"}</span>}
+                      {title}
+                    </span>
                     {/* A working task's second line is what it does right now (the Now line). */}
                     {t.busy && t.now ? null : <span className="srow-meta">
                       {v === "workflows" && needsYou(t) && (
@@ -3083,7 +3069,7 @@ export function App() {
                         </span>
                       )}
                       {theirs && <span className="srow-owner">{personName(t.owner)} · </span>}
-                      {t.incognito ? "Incognito" : folderName(t.cwd)}
+                      {t.bot ? <span className="srow-botname">{t.bot.name}</span> : t.incognito ? "Incognito" : folderName(t.cwd)}
                       {shown.key && <span className="srow-issue" title={`Linear issue ${shown.key}`}>{shown.key}</span>}
                       {v !== tab && <> · {TAB_NAME[v]}</>}
                       {v === "reminders" && t.remindAt && (
@@ -3129,7 +3115,7 @@ export function App() {
           )}
         </div>
         {connected && sys && (
-          <SystemLine sys={sys} hosts={hosts} fixing={fixing} onFix={fixSystem} server={server} fixTask={tasks.find((t) => t.systemFix && t.status !== "archived")} claude={claudeUse} onClaude={() => setAccounts(true)} />
+          <SystemLine sys={sys} hosts={hosts} fixing={fixing} onFix={fixSystem} server={server} fixTask={tasks.find((t) => t.systemFix && t.status !== "archived")} />
         )}
         {showSetup(setupList) && setupList && !setupTaskOpen && (
           <button type="button" className="logins-warn setup-warn" onClick={openSetupTask} data-tip="Open the setup session (the checklist: ⇧S)">
@@ -3609,7 +3595,7 @@ function HostLine({ host }: { host: Place }) {
 
 /** This Mac's CPU, memory and disk in one small line above the sidebar footer. When one is near its limit,
  *  a red notice says which, with a button that starts an agent to free it up (⌘K → "Let an agent free up this Mac"). */
-function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask, claude, onClaude }: { sys: SystemStatus; hosts: Place[]; fixing: boolean; onFix: () => void; server?: boolean; fixTask?: Task; claude?: Account | null; onClaude?: () => void }) {
+function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask }: { sys: SystemStatus; hosts: Place[]; fixing: boolean; onFix: () => void; server?: boolean; fixTask?: Task }) {
   const diskBad = sys.low || !!sys.saveError;
   const problems = [
     sys.saveError ? "Disk full: cannot save" : sys.low ? "Disk almost full" : "",
@@ -3661,25 +3647,6 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask, claude
           <span className={sys.memLow ? "bad" : ""}>RAM {memPct}%</span>
           <span className={diskBad ? "bad" : ""}>{hosts.length ? "" : "Disk "}{gb(sys.free)} free</span>
         </div>
-        {claude?.usage && (claude.usage.fiveHour || claude.usage.sevenDay) && (
-          <button
-            type="button"
-            className="sys-line sys-claude"
-            onClick={onClaude}
-            data-tip={`Claude ${claude.email}: ${[
-              claude.usage.fiveHour ? `current session ${claude.usage.fiveHour.pct}% used${claude.usage.fiveHour.resetsAt ? `, resets ${new Date(claude.usage.fiveHour.resetsAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}` : "",
-              claude.usage.sevenDay ? `week ${claude.usage.sevenDay.pct}%` : "",
-            ]
-              .filter(Boolean)
-              .join(" · ")} · ⇧A`}
-          >
-            <span className="sys-host">Claude</span>
-            {claude.usage.fiveHour && !claude.usage.noFiveHour && (
-              <span className={claude.usage.fiveHour.pct >= 90 ? "bad" : ""}>Session {claude.usage.fiveHour.pct}%</span>
-            )}
-            {claude.usage.sevenDay && <span className={claude.usage.sevenDay.pct >= 90 ? "bad" : ""}>Week {claude.usage.sevenDay.pct}%</span>}
-          </button>
-        )}
         {hosts.map((h) => (
           <HostLine key={h.id} host={h} />
         ))}
