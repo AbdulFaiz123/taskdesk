@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from './Logo.tsx';
 import { I } from './icons.tsx';
 import { api, type Account, type Model, type ProviderKind, type ProviderStatus, type Task, type Use, type UsageWindow } from './api.ts';
@@ -9,6 +9,7 @@ import type { ReactNode } from 'react';
 import { at, DAY, nextWeekday, suggestWhen, whenText } from './when.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { has, helpRowShown, serverCaps, type Caps } from './caps.ts';
+import { VENDORS, byVendor, providerWins, vendorOf } from './vendors.ts';
 
 // "Taskdesk left, Chrome right" (⌥⌘L) exists only in the Mac app.
 const inElectron = navigator.userAgent.includes('Electron');
@@ -269,7 +270,8 @@ export function AccountSwitch({
   // Mac only: the email of a Claude account to add (claude-kit signs it in, in a terminal). null = the form is closed.
   const [newEmail, setNewEmail] = useState<string | null>(null);
 
-  const others = providers.filter((p) => p.id !== 'claude');
+  // In vendor sections (Google, OpenAI, open source), the order the keys and the numbers follow too.
+  const others = byVendor(providers.filter((p) => p.id !== 'claude')).flatMap((s) => s.providers);
   const shownAccounts = providersOnly ? [] : (accounts ?? []);
   const rows: Row[] = [
     ...shownAccounts.map((a) => ({ type: 'acct' as const, a })),
@@ -480,7 +482,7 @@ export function AccountSwitch({
         <div className={`pick-list ${loading && accounts ? 'refreshing' : ''}`}>
           {!accounts && !error && !providersOnly && (
             <>
-              <div className="acct-section">Claude accounts</div>
+              <div className="acct-section">Claude</div>
               {[0, 1].map((k) => (
                 <div key={k} className="acct-row skel" aria-hidden>
                   <span className="kbd-space" />
@@ -495,7 +497,7 @@ export function AccountSwitch({
               ))}
             </>
           )}
-          {shownAccounts.length > 0 && <div className="acct-section">Claude accounts</div>}
+          {shownAccounts.length > 0 && <div className="acct-section">Claude</div>}
           {shownAccounts.map((a) => {
             const i = num() - 1;
             return (
@@ -589,15 +591,18 @@ export function AccountSwitch({
                 : 'To switch between several Claude accounts, add each one here (N); they then show here with their usage.'}
             </p>
           )}
-          {accounts && !providersOnly && <div className="acct-section">Other providers</div>}
+          {accounts && !providersOnly && !others.length && <div className="acct-section">Other providers</div>}
           {accounts &&
-            others.map((p) => {
+            others.map((p, j) => {
               const i = num() - 1;
               const isUse = use?.provider === p.id;
+              const section = j === 0 || vendorOf(others[j - 1].kind) !== vendorOf(p.kind) ? VENDORS.find((v) => v.id === vendorOf(p.kind))!.label : null;
+              const wins = p.ready ? providerWins(p.usage) : [];
               return (
+                <Fragment key={p.id}>
+                {section && <div className="acct-section">{section}</div>}
                 <button
                   type="button"
-                  key={p.id}
                   className={`acct-row ${i === active ? 'on' : ''}`}
                   disabled={!!busy}
                   onMouseEnter={() => setActive(i)}
@@ -615,6 +620,13 @@ export function AccountSwitch({
                   <span className={`acct-note ${p.ready ? '' : 'bad'}`}>
                     {removing === p.id ? `Press ⌫ again to remove this provider (the key stays in ${isServerMode() ? '/etc/taskdesk/env' : 'the Keychain'}).` : p.status}
                   </span>
+                  {wins.length > 0 && removing !== p.id && (
+                    <span className="acct-bars">
+                      {wins.map((w) => (
+                        <Bar key={w.name} label={w.name[0].toUpperCase() + w.name.slice(1)} w={{ pct: w.pct, resetsAt: w.resetsAt }} />
+                      ))}
+                    </span>
+                  )}
                   {i === active && (
                     <span className="acct-actions">
                       {p.ready ? <span>↵ choose a model</span> : null}
@@ -625,7 +637,7 @@ export function AccountSwitch({
                       )}
                       {p.loginCommand && (
                         <span className="link" onClick={(e) => (e.stopPropagation(), terminal(p, 'login'))}>
-                          <kbd>S</kbd> sign in with ChatGPT
+                          <kbd>S</kbd> sign in with {p.kind === 'antigravity' ? 'Google' : 'ChatGPT'}
                         </span>
                       )}
                       <span>
@@ -634,6 +646,7 @@ export function AccountSwitch({
                     </span>
                   )}
                 </button>
+                </Fragment>
               );
             })}
           {accounts &&
@@ -644,7 +657,7 @@ export function AccountSwitch({
                   {i < 9 ? <kbd>{i + 1}</kbd> : <span className="kbd-space" />}
                   <span className="acct-head">
                     <span className="acct-email">Add a provider</span>
-                    <span className="acct-sub">OpenRouter, OpenAI Codex, Google Antigravity, Ollama, LM Studio, any endpoint</span>
+                    <span className="acct-sub">Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio, any endpoint</span>
                   </span>
                 </button>
               );

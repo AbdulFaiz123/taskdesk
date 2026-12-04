@@ -1,5 +1,6 @@
-// ⇧A on a shared server: Models. One quiet list: what new tasks use, the Claude accounts, the other providers.
-// Each row shows only its name, a status and (for Claude) the one usage that limits it; everything else sits in the
+// ⇧A on a shared server: Models. One quiet list: what new tasks use, then one section per vendor (Claude accounts,
+// Google, OpenAI, open source; vendors.ts). Each row shows its name, a status and the one usage that limits it where
+// the plan reports one (Claude, Antigravity); everything else sits in the
 // row's ⋯ menu (order, sharing, key, edit, remove). One "Add" button adds a Claude account or a provider.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type Model, type ProviderKind, type ProviderStatus, type RouteMode, type TeamAccount, type Use } from './api.ts';
@@ -10,6 +11,7 @@ import { AddAccount, Sharing, typing, useKeys } from './Team.tsx';
 import { amAdmin, moveInOrder, myId, sortByRank } from './team.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, type Item } from './RowMenu.tsx';
+import { byVendor, fullest, providerWins, type Win } from './vendors.ts';
 
 /** Automatic's modes (server/modelroute.ts, RouteMode). */
 const ROUTE_MODE_INFO: Record<RouteMode, { label: string; tip: string }> = {
@@ -18,16 +20,14 @@ const ROUTE_MODE_INFO: Record<RouteMode, { label: string; tip: string }> = {
   quality: { label: 'Quality', tip: 'Every task on Opus; search subagents keep Opus too' },
 };
 
-/** The one number that limits a Claude account now: the fuller of its 5-hour and weekly windows. */
-function Usage({ a }: { a: TeamAccount }) {
-  const u = a.usage;
-  if (!u) return <span className="mrow-usage muted">{a.hasToken ? 'not checked yet' : ''}</span>;
-  const wins = [u.noFiveHour ? null : u.fiveHour ? { name: '5 h', ...u.fiveHour } : null, u.sevenDay ? { name: 'week', ...u.sevenDay } : null].filter(Boolean) as { name: string; pct: number; resetsAt: number | null }[];
-  const w = wins.sort((x, y) => y.pct - x.pct)[0];
+/** The one usage that limits now: the fullest window, as a bar; every window in the tooltip (`head` first). */
+function UsageBar({ wins, head }: { wins: Win[]; head?: string }) {
+  const w = fullest(wins);
   if (!w) return <span className="mrow-usage" />;
   const pct = Math.max(0, Math.min(100, Math.round(w.pct)));
+  const lines = wins.map((x) => `${x.name}: ${Math.round(x.pct)} % used${x.resetsAt ? `, ${resetText(x.resetsAt)}` : ''}`);
   return (
-    <span className="mrow-usage" title={wins.map((x) => `${x.name}: ${Math.round(x.pct)} % used${x.resetsAt ? `, ${resetText(x.resetsAt)}` : ''}`).join('\n')}>
+    <span className="mrow-usage" title={[head, ...lines].filter(Boolean).join('\n')}>
       <span className={`mbar ${pct >= 90 ? 'full' : ''}`}>
         <span style={{ width: `${pct}%` }} />
       </span>
@@ -36,6 +36,14 @@ function Usage({ a }: { a: TeamAccount }) {
       </span>
     </span>
   );
+}
+
+/** A Claude account's 5-hour and weekly windows (an account with only a weekly limit shows no 5-hour one). */
+function Usage({ a }: { a: TeamAccount }) {
+  const u = a.usage;
+  if (!u) return <span className="mrow-usage muted">{a.hasToken ? 'not checked yet' : ''}</span>;
+  const wins = [u.noFiveHour ? null : u.fiveHour ? { name: '5 h', ...u.fiveHour } : null, u.sevenDay ? { name: 'week', ...u.sevenDay } : null].filter(Boolean) as Win[];
+  return <UsageBar wins={wins} />;
 }
 
 function accountState(a: TeamAccount): { text: string; tone: '' | 'now' | 'bad' } | null {
@@ -218,7 +226,7 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
           {p.name !== kindLabel && <span className="muted small">{kindLabel}</span>}
           <span className={`badge ${p.ready ? 'ok' : 'bad'}`}>{p.ready ? 'Ready' : 'Not ready'}</span>
           <span className="mrow-fill" />
-          <span className="mrow-usage muted small">{p.status}</span>
+          {p.ready && p.usage?.length ? <UsageBar wins={providerWins(p.usage)} head={p.status} /> : <span className="mrow-usage muted small">{p.status}</span>}
           <RowMenu label={p.name} items={items} />
         </div>
         {keyFor === p.id && (
@@ -292,11 +300,15 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
               <button type="button" role="menuitem" onClick={() => (setAddOpen(false), setAdding({}))}>
                 <Logo kind="claude" size={14} /> Claude account
               </button>
-              <span className="rowmenu-sep" />
-              {KIND_INFO.map((k) => (
-                <button key={k.kind} type="button" role="menuitem" onClick={() => (setAddOpen(false), setAddKind(k.kind))}>
-                  <Logo kind={k.kind} size={14} /> {k.label}
-                </button>
+              {byVendor(KIND_INFO).map(({ vendor, providers: kinds }) => (
+                <span key={vendor.id} className="rowmenu-group">
+                  <span className="rowmenu-sep" />
+                  {kinds.map((k) => (
+                    <button key={k.kind} type="button" role="menuitem" onClick={() => (setAddOpen(false), setAddKind(k.kind))}>
+                      <Logo kind={k.kind} size={14} /> {k.label}
+                    </button>
+                  ))}
+                </span>
               ))}
             </span>
           )}
@@ -338,7 +350,7 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
 
       <div className="mgroup">
         <div className="mgroup-head">
-          Claude accounts <span className="muted">· tasks use the first one with room</span>
+          Claude <span className="muted">· tasks use the first account with room</span>
         </div>
         {!accounts && !error && <div className="mrow skel"><span className="skel-line w40" /></div>}
         {usable.map((a, i) => accountRow(a, i))}
@@ -357,12 +369,19 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
         />
       )}
 
-      <div className="mgroup">
-        <div className="mgroup-head">Other providers</div>
-        {others.map(providerRow)}
-        {!others.length && <div className="mrow muted">None yet. OpenRouter runs open models such as Kimi, GLM or DeepSeek: + Add.</div>}
-        {others.some((p) => p.kind === 'openrouter') && <p className="mgroup-note">Open models run outside Anthropic. Keep customer data out of tasks on them.</p>}
-      </div>
+      {byVendor(others).map(({ vendor, providers: list }) => (
+        <div key={vendor.id} className="mgroup">
+          <div className="mgroup-head">{vendor.label}</div>
+          {list.map(providerRow)}
+          {list.some((p) => p.kind === 'openrouter') && <p className="mgroup-note">Hosted open models run on other companies' servers. Keep customer data out of tasks on them.</p>}
+        </div>
+      ))}
+      {!others.length && (
+        <div className="mgroup">
+          <div className="mgroup-head">Other providers</div>
+          <div className="mrow muted">None yet. Google Antigravity, OpenAI Codex and open models (OpenRouter, Ollama, LM Studio): + Add.</div>
+        </div>
+      )}
 
       {addKind && (
         <AddProvider

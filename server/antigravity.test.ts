@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
-import { Acp, BRIDGE, Updates, allowPermission, bridgeServer, parseModels, toolEvent, type ToolEv } from './antigravity.ts';
+import { Acp, BRIDGE, Updates, allowPermission, bridgeServer, parseModels, parseUsage, toolEvent, type ToolEv } from './antigravity.ts';
 
 test('parseModels reads the id and label lines of agy models', () => {
   const out = 'Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n';
@@ -154,4 +154,14 @@ test('the bridge forwards MCP lines to the Taskdesk endpoint with the token, and
   assert.equal((byId['1'].result as { echo: string }).echo, 'tools/list');
   assert.match((byId['2'].error as { message: string }).message, /Taskdesk: HTTP 403/);
   assert.equal(lines.length, 2);
+});
+
+test('parseUsage turns agy /usage into used windows; a window that has not started has no reset time', () => {
+  const out = 'Gemini Models\tWeekly Limit Remaining\t99%\t2026-12-11T22:49:16Z\nGemini Models\tFive Hour Limit Remaining\t70%\t2026-12-05T03:49:16Z\nClaude and GPT models\tFive Hour Limit Remaining\t100%\t1970-01-01T00:00:00Z\nsomething else\n';
+  assert.deepEqual(parseUsage(out), [
+    { group: 'Gemini', window: 'week', pct: 1, resetsAt: Date.parse('2026-12-11T22:49:16Z') },
+    { group: 'Gemini', window: '5h', pct: 30, resetsAt: Date.parse('2026-12-05T03:49:16Z') },
+    { group: 'Claude and GPT', window: '5h', pct: 0, resetsAt: null },
+  ]);
+  assert.deepEqual(parseUsage('Please sign in'), []);
 });

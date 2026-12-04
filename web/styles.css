@@ -960,6 +960,7 @@ kbd.keycap { min-width: 48px; height: 48px; padding: 0 12px; font-size: 18px; fo
 .rowmenu-list { position: absolute; top: calc(100% + 4px); right: 0; z-index: 40; display: flex; flex-direction: column; min-width: 200px; padding: 4px; border-radius: var(--radius-sm); background: var(--surface); box-shadow: var(--shadow-dialog); }
 .rowmenu-list button { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: none; font-size: 13px; text-align: left; white-space: nowrap; }
 .rowmenu-list button:hover { background: var(--surface-hover); }
+.rowmenu-group { display: contents; }
 .rowmenu-list button.danger { color: var(--danger); }
 .rowmenu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
 .mpicker { position: absolute; top: calc(100% + 4px); right: 0; z-index: 40; width: 360px; }

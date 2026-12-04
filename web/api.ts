@@ -142,6 +142,8 @@ export type ProviderStatus = {
   status: string;
   keyCommand?: string;
   loginCommand?: string;
+  /** The plan's limits where the provider reports them (Antigravity): `pct` used, `resetsAt` ms or null. */
+  usage?: { group: string; window: '5h' | 'week'; pct: number; resetsAt: number | null }[];
 };
 export type Use = { provider: string; model: string } | null;
 /** `kind: 'remind'`: a reminder the agent suggests (`at`, see remindAtOf in when.ts); `reply` goes to the agent when it is due. */

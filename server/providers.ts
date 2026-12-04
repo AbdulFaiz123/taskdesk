@@ -16,7 +16,7 @@ import { cleanEnv } from './env.ts';
 import { caps, isServer } from './mode.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { runAs } from './runas.ts';
-import { AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, parseModels } from './antigravity.ts';
+import { AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, parseModels, parseUsage, type UsageWindow } from './antigravity.ts';
 import { readProviderKey } from './tokenstore.ts';
 import { claudeConfigured } from './accounts.ts';
 
@@ -34,7 +34,8 @@ export type Provider = {
   models: string[];
 };
 export type Model = { provider: string; id: string; label: string };
-export type ProviderStatus = Provider & { engine: Engine; ready: boolean; status: string; keyCommand?: string; loginCommand?: string };
+/** `usage`: the plan's limits where the provider reports them (Antigravity: 5-hour and weekly per model group). */
+export type ProviderStatus = Provider & { engine: Engine; ready: boolean; status: string; keyCommand?: string; loginCommand?: string; usage?: UsageWindow[] };
 
 type KindInfo = {
   label: string;
@@ -413,7 +414,11 @@ export async function allModels(): Promise<Model[]> {
 export async function providerStatus(p: Provider, person?: string | null): Promise<ProviderStatus> {
   const info = KINDS[p.kind];
   const base = { ...p, engine: info.engine, ...(p.key && KEY_NAME.test(p.key) ? { keyCommand: keyCommand(p.key) } : {}) };
-  if (DEMO && p.kind !== 'claude') return { ...base, ready: true, status: p.kind === 'codex' ? 'Signed in with ChatGPT' : p.kind === 'antigravity' ? 'Signed in · Gemini 4 Neon' : p.kind === 'ollama' ? 'Running · 3 local models' : 'Key in Keychain · $18.40 credits left' };
+  if (DEMO && p.kind !== 'claude') {
+    const h = 3_600_000;
+    const usage: UsageWindow[] | undefined = p.kind === 'antigravity' ? [{ group: 'Gemini', window: '5h', pct: 34, resetsAt: Date.now() + 3 * h }, { group: 'Gemini', window: 'week', pct: 12, resetsAt: Date.now() + 120 * h }] : undefined;
+    return { ...base, ready: true, status: p.kind === 'codex' ? 'Signed in with ChatGPT' : p.kind === 'antigravity' ? 'Signed in · Gemini 4 Neon' : p.kind === 'ollama' ? 'Running · 3 local models' : 'Key in Keychain · $18.40 credits left', ...(usage ? { usage } : {}) };
+  }
   // Taskdesk works without a Claude account too (modelready.ts): then Claude is not ready, the other providers are.
   if (p.kind === 'claude') return claudeConfigured(person ?? null) ? { ...base, ready: true, status: 'Claude account' } : { ...base, ready: false, status: caps.keychain ? 'Not signed in: run claude in a terminal and sign in, or add an account (⇧A)' : 'No Claude account: add one (⇧A), or use another provider' };
   const key = readKeyFor(p.key, person);
@@ -442,12 +447,14 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
     // Multiplayer: the sign-in is the person's own (their ~/.gemini): the terminal and the check run as them.
     const login = `"${perPerson() ? AGY_SYSTEM : bin}" ${agyLoginArgs.map((a) => `'${a}'`).join(' ')}`;
     if (!bin) return { ...base, ready: false, status: 'Antigravity is not installed (scripts/install-agy.sh)' };
-    const r = await agyRun(['models'], person, 30_000);
+    // The plan's limits: agy's own read-only /usage (no model call, about a second).
+    const [r, u] = await Promise.all([agyRun(['models'], person, 30_000), agyRun(['-p', '/usage'], person, 30_000)]);
     const models = parseModels(r.out);
     if (r.ok && models.length) {
       agyModels.set(person ?? '', models);
       modelCache.delete(p.id);
-      return { ...base, ready: true, status: `Signed in · ${models.length} model${models.length === 1 ? '' : 's'}${models.some((m) => /neon/i.test(m.id)) ? ' · Gemini 4 Neon' : ''}`, loginCommand: login };
+      const usage = u.ok ? parseUsage(u.out) : [];
+      return { ...base, ready: true, status: `Signed in · ${models.length} model${models.length === 1 ? '' : 's'}${models.some((m) => /neon/i.test(m.id)) ? ' · Gemini 4 Neon' : ''}`, loginCommand: login, ...(usage.length ? { usage } : {}) };
     }
     return { ...base, ready: false, status: NOT_SIGNED_IN.test(r.out) || !r.ok ? 'Not signed in: sign in with your Google account' : r.out.split('\n')[0].slice(0, 160), loginCommand: login };
   }

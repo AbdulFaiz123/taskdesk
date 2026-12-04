@@ -32,6 +32,28 @@ export function parseModels(out: string): { id: string; label: string }[] {
     .map((c) => ({ id: c[0].trim(), label: c[1].trim() }));
 }
 
+/** One usage window of a plan: `pct` used (0-100), when it starts again (ms; null when it has not started). */
+export type UsageWindow = { group: string; window: '5h' | 'week'; pct: number; resetsAt: number | null };
+
+/**
+ * `agy -p /usage`: one line per model group and window, tab-separated, e.g.
+ * `Gemini Models\tFive Hour Limit Remaining\t99%\t2026-12-05T03:49:16Z`. agy reports what is left; this returns what is used.
+ * A window that has not started has the reset time 1970 (null here).
+ */
+export function parseUsage(out: string): UsageWindow[] {
+  const res: UsageWindow[] = [];
+  for (const line of out.split('\n')) {
+    const c = line.split('\t').map((x) => x.trim());
+    if (c.length < 3) continue;
+    const window = /five.?hour/i.test(c[1]) ? '5h' : /week/i.test(c[1]) ? 'week' : null;
+    const left = /^(\d+(?:\.\d+)?)\s*%$/.exec(c[2]);
+    if (!window || !left) continue;
+    const at = c[3] ? Date.parse(c[3]) : NaN;
+    res.push({ group: c[0].replace(/\s+models$/i, ''), window, pct: Math.max(0, Math.min(100, 100 - Number(left[1]))), resetsAt: Number.isFinite(at) && at > 0 ? at : null });
+  }
+  return res;
+}
+
 /** agy says it has no sign-in. */
 export const NOT_SIGNED_IN = /sign in|authentication required|not (logged|signed) in|log in to/i;
 
