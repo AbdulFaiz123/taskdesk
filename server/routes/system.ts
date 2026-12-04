@@ -16,14 +16,13 @@ import { readRoutes, routeOutcomes } from '../routelog.ts';
 import { cleanup, dictationStatus, transcribe } from '../dictate.ts';
 import { saveVoice } from '../voice.ts';
 import { openTerminal } from '../terminal.ts';
-import { getSettings, userName } from '../settings.ts';
+import { botsShown, getSettings, userName } from '../settings.ts';
 import { systemFixPrompt } from '../prompts.ts';
 import { awakeStatus, sudoersReady } from '../awake.ts';
 import { systemStatus, type SystemStatus } from '../system.ts';
 import { MODE, caps, hubName, isServer } from '../mode.ts';
 import { linkedServer, privateMode } from '../private.ts';
 import { uiCaps } from '../caps.ts';
-import { botsOn } from '../bots.ts';
 import { mobileListening } from '../mobile.ts';
 import { pushConfigured } from '../push.ts';
 import { providers as vaultProviders } from '../vault.ts';
@@ -128,7 +127,7 @@ export function capsFor(ctx: Ctx) {
     vaultProviders: isServer() ? vaultProviders().length : 0,
     sudoersReady,
     incognito: incognitoAvailable(),
-    bots: botsOn(mp ? (p?.id ?? null) : null),
+    bots: botsShown(mp ? (p?.id ?? null) : null),
   });
 }
 

@@ -129,8 +129,9 @@ test('tick: Claude use never stops a Bot; it wakes up with its budget line', () 
   assert.equal(store.getEvents(t.id).filter((e) => e.kind === 'ask').length, 0, 'no budget card');
 });
 
-test('botsOn: off by default, on for everyone, or only the people named', () => {
-  assert.equal(bots.botsOn('alice', undefined), false);
+test('botsOn: on by default, off for everyone, or only the people named', () => {
+  assert.equal(bots.botsOn('alice', undefined), true);
+  assert.equal(bots.botsOn('alice', ''), true);
   assert.equal(bots.botsOn('alice', 'off'), false);
   assert.equal(bots.botsOn(null, 'on'), true);
   assert.equal(bots.botsOn('bob', 'all'), true);

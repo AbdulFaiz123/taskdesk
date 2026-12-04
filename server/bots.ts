@@ -300,11 +300,11 @@ export function budgetLine(b: Bot, now = Date.now()): string {
     : `Company budget: none; every payment is a card first ($${spent.toFixed(2)} spent this month after approval).`;
 }
 
-/** The feature flag while Bots are new: `TASKDESK_BOTS` is unset or "off" (nobody), "on"/"all" (everyone), or a comma
+/** Who sees Bots: on for everyone by default; `TASKDESK_BOTS` "off" (nobody), "on"/"all"/unset (everyone), or a comma
  *  list of person ids (multiplayer) who see them. Off hides the UI and refuses new Bots; existing Bots keep waking up. */
 export function botsOn(person: string | null, env = process.env.TASKDESK_BOTS): boolean {
   const v = (env ?? '').trim().toLowerCase();
-  if (!v || v === 'off' || v === '0') return false;
-  if (v === 'on' || v === 'all' || v === '1') return true;
+  if (v === 'off' || v === '0') return false;
+  if (!v || v === 'on' || v === 'all' || v === '1') return true;
   return !!person && v.split(',').map((x) => x.trim()).includes(person.toLowerCase());
 }

@@ -13,6 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { DATA_DIR } from './store.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { routeModeOf, type RouteMode } from './modelroute.ts';
+import { botsOn } from './bots.ts';
 
 /** A folder (and everything below it) and the connectors (MCP servers) its sessions get. */
 export type McpRule = { folder: string; servers: string[] };
@@ -31,7 +32,7 @@ export type McpSettings = { rules: McpRule[]; default: string[] | null };
 /** routeMode: how much Automatic leans to Opus: economy, balanced (default) or quality (modelroute.ts). Each person's own. */
 /** bringToFront: the Mac app comes to the front when a task newly lands in Needs you (a question, Done, an error).
  *  Each person's own, on by default; only the Mac app acts on it (web/App.tsx, electron/main.cjs 'window:front'). */
-export type Settings = { name: string; onboardedAt: number | null; use: { provider: string; model: string } | null; mcp: McpSettings; keepAwake: boolean; place: string | null; onlyMine: boolean; macAuto: boolean; sameTask: boolean; workingChip: boolean; bringToFront: boolean; routeMode: RouteMode };
+export type Settings = { name: string; onboardedAt: number | null; use: { provider: string; model: string } | null; mcp: McpSettings; keepAwake: boolean; place: string | null; onlyMine: boolean; macAuto: boolean; sameTask: boolean; workingChip: boolean; bringToFront: boolean; routeMode: RouteMode; bots: boolean };
 
 const FILE = path.join(DATA_DIR, 'settings.json');
 
@@ -97,7 +98,7 @@ export function getSettings(person: string | null = currentPerson()): Settings {
     // first start
   }
   const name = (person && getPerson(person)?.name) || saved.name?.trim() || guessName();
-  const s: Settings = { name, onboardedAt: saved.onboardedAt ?? null, use: saved.use ?? null, mcp: cleanMcp(saved.mcp), keepAwake: saved.keepAwake !== false, place: typeof saved.place === 'string' && saved.place !== 'mac' ? saved.place : null, onlyMine: saved.onlyMine === true, macAuto: saved.macAuto === true, sameTask: saved.sameTask === true, workingChip: saved.workingChip === true, bringToFront: saved.bringToFront !== false, routeMode: routeModeOf(saved.routeMode) };
+  const s: Settings = { name, onboardedAt: saved.onboardedAt ?? null, use: saved.use ?? null, mcp: cleanMcp(saved.mcp), keepAwake: saved.keepAwake !== false, place: typeof saved.place === 'string' && saved.place !== 'mac' ? saved.place : null, onlyMine: saved.onlyMine === true, macAuto: saved.macAuto === true, sameTask: saved.sameTask === true, workingChip: saved.workingChip === true, bringToFront: saved.bringToFront !== false, routeMode: routeModeOf(saved.routeMode), bots: saved.bots !== false };
   cache.set(key, s);
   return s;
 }
@@ -122,3 +123,6 @@ export function saveSettings(patch: Partial<Settings>, person: string | null = c
 
 /** The name the agents and the orchestrator use for the person (in multiplayer: the person in scope, or the one given). */
 export const userName = (person: string | null = currentPerson()) => getSettings(person).name;
+
+/** Bots for this person: the server's flag (`TASKDESK_BOTS`, botsOn) and their own "Show Bots" setting (on by default). */
+export const botsShown = (person: string | null): boolean => botsOn(person) && getSettings().bots !== false;

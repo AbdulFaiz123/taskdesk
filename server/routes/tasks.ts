@@ -16,7 +16,7 @@ import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacN
 import { addEvent, copyEvents, createTask, getEvents, getTask, listTasks, tasksFor, patchEvent, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
 import { issueKeys, linearIssues } from '../linear.ts';
 import { openTerminal, plainTail } from '../terminal.ts';
-import { currentPerson, getSettings, userName } from '../settings.ts';
+import { botsShown, currentPerson, getSettings, userName } from '../settings.ts';
 import { getPlace, listPlaces } from '../places.ts';
 import { AUTO, choosePlace } from '../auto.ts';
 import type { Ctx } from '../ctx.ts';
@@ -30,7 +30,7 @@ import { AUTO_FOLDER, aboutFolder, facts, makeRepo, projectsRoot, readChoice, ru
 import os from 'node:os';
 import { CHAT_WINDOW, FULL_WINDOW, compactWindow } from '../env.ts';
 import { activity, byOf, refOf } from '../activity.ts';
-import { botFrom, botsOn, LEVELS } from '../bots.ts';
+import { botFrom, LEVELS } from '../bots.ts';
 import { remindAtOf } from '../../web/when.ts';
 import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask } from '../voice.ts';
 
@@ -795,7 +795,7 @@ export function register(router: Router) {
             return json(res, 200, { ok: true, bot: null });
           }
           if (task.incognito || task.channel) return json(res, 400, { error: 'This task cannot be a Bot.' });
-          if (!task.bot && !botsOn(ctx.person)) return json(res, 403, { error: 'Bots are not turned on for you yet (TASKDESK_BOTS).' });
+          if (!task.bot && !botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Behavior › Show Bots, or TASKDESK_BOTS on the server).' });
           const bot = botFrom(body, task.bot, task.id);
           if ('error' in bot) return json(res, 400, { error: bot.error });
           // Team and manager: people of this Taskdesk; the manager is the owner or on the team.

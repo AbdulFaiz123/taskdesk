@@ -346,6 +346,7 @@ export function App() {
   // "Bring Taskdesk to the front" (the person's own setting, on by default): the Mac app comes forward when a task
   // newly lands in Needs you.
   const [bringToFront, setBringToFront] = useState(true);
+  const [showBots, setShowBots] = useState(true);
   const who: Who = onlyMine ? "mine" : whoPick;
   // ⇧A in multiplayer: the team's Claude accounts; "Other providers" opens the old dialog.
   const providers = settings === "providers";
@@ -403,6 +404,7 @@ export function App() {
         setOnlyMine(!!s.onlyMine);
         setSameTask(!!s.sameTask);
         setBringToFront(s.bringToFront !== false);
+        setShowBots(s.bots !== false);
       })
       .catch(() => {});
   }, []);
@@ -777,6 +779,22 @@ export function App() {
         flash((e as Error).message);
       });
   }, [bringToFront, flash]);
+
+  // "Show Bots": each person's own; the caps are read again so the Bots UI comes or goes at once.
+  const toggleShowBots = useCallback(() => {
+    const on = !showBots;
+    setShowBots(on);
+    api
+      .saveSettings({ bots: on })
+      .then(() => {
+        window.dispatchEvent(new Event("taskdesk:connected"));
+        flash(on ? "Bots are on." : "Bots are off for you. Your Bots keep waking up; turn them back on in Settings › Behavior.");
+      })
+      .catch((e) => {
+        setShowBots(!on);
+        flash((e as Error).message);
+      });
+  }, [showBots, flash]);
 
   const stopTask = useCallback(
     (t: Task) => mutate(t.id, patches.stop(), () => api.action(t.id, "stop")).catch((e) => flash((e as Error).message)),
@@ -2099,6 +2117,13 @@ export function App() {
         run: toggleSameTask,
       },
       {
+        id: "show-bots",
+        label: showBots ? "Bots: off" : "Bots: on",
+        group: "Taskdesk",
+        hint: "Show or hide Bots for you",
+        run: toggleShowBots,
+      },
+      {
         id: "bring-front",
         label: bringToFront ? "Bring to front when needed: off" : "Bring to front when needed: on",
         group: "Taskdesk",
@@ -2257,6 +2282,8 @@ export function App() {
     autoNext,
     toggleBringToFront,
     bringToFront,
+    toggleShowBots,
+    showBots,
     server,
     sys,
     fixSystem,
@@ -2706,6 +2733,7 @@ export function App() {
             <SetGroup>
               {inElectron && <SetSwitch label="Bring Taskdesk to the front when a task needs you" tip="On a question, Done or an error; nothing happens while Taskdesk is in front" on={bringToFront} onChange={toggleBringToFront} />}
               <SetSwitch label="Open the next task after Archive or a reminder" tip="After Archive, a merge or a reminder the task in Needs you that waits longest opens; a task that goes on stays open; this device" on={autoNext} onChange={toggleAutoNext} />
+              <SetSwitch label="Show Bots" tip="Bots: tasks with a job that wake up on their own (docs/bots.md); off hides them for you, your Bots keep waking up" on={showBots} onChange={toggleShowBots} />
               <SetSwitch label="Follow-ups in the same task" tip="Agents start no new task for a follow-up and propose no splits" on={sameTask} onChange={toggleSameTask} />
               {mp && <SetSwitch label="Only my tasks" keys="⇧O" tip="Hides the Mine / Everyone switch; your own setting" on={onlyMine} onChange={toggleOnlyMine} />}
               {server && (

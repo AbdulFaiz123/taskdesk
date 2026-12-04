@@ -1,6 +1,6 @@
 # Bots: tasks that never end
 
-Status: built behind `TASKDESK_BOTS` (step 1 of the rollout below, plus teams, the Personal Assistant and moving workflows in). The first picture is [bots.html](bots.html) (open it in a browser).
+Status: on for everyone by default; `TASKDESK_BOTS=off` turns them off, a comma list of person ids limits them to those people. The first picture is [bots.html](bots.html) (open it in a browser).
 
 ## The idea in one paragraph
 

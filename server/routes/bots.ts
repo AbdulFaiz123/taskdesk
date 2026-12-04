@@ -8,14 +8,15 @@ import { readConfig, summary, whatsappAvailable } from '../whatsapp.ts';
 import { readChat } from '../chatlog.ts';
 import { inBotTeam } from '../../web/view.ts';
 import { loadRows } from '../usagelog.ts';
-import { assistantStats, botsOn, familyOf, spentOf, statsOf, weekStart, type BotStats } from '../bots.ts';
+import { botsShown } from '../settings.ts';
+import { assistantStats, familyOf, spentOf, statsOf, weekStart, type BotStats } from '../bots.ts';
 
 export function register(router: Router) {
   router.add((ctx, req, res, url) => {
     const { parts, method } = route(req, url);
     if (parts[1] !== 'bots' || parts.length !== 2 || method !== 'GET') return false;
     // Behind the feature flag (botsOn): without it, no Bots.
-    if (!botsOn(ctx.person)) return json(res, 200, []);
+    if (!botsShown(ctx.person)) return json(res, 200, []);
     const all = listTasks();
     // An archived Bot whose wake-ups go on is still at work (Archive only clears it from Needs you): it stays here.
     const mine = all.filter((t) => t.bot && (t.status !== 'archived' || !!t.workflow?.jobs?.length) && (ctx.person === null || inBotTeam(t, ctx.person) || (isAdmin(ctx) && url.searchParams.get('all') === '1')));
