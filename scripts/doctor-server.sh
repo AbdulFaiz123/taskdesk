@@ -216,11 +216,18 @@ fi
 echo "Hardening (scripts/server/harden.sh)"
 if have ufw && ufw status 2>/dev/null | grep -q '^Status: active'; then
   ufw status verbose 2>/dev/null | grep -q 'deny (incoming)' && ok "ufw active, deny incoming" || bad "ufw does not deny incoming by default"
-  if ufw status 2>/dev/null | grep -Eq '^22(/tcp)?[[:space:]].*ALLOW'; then warn "public SSH (22) is open: harden.sh --lockdown once SSH over Tailscale works"; else ok "no public SSH rule"; fi
+  # Public = a rule from Anywhere. A rule limited to some addresses (an admin's fixed IP) is not public.
+  SSH_RULES="$(ufw status 2>/dev/null | grep -E '^22(/tcp)?( \(v6\))?[[:space:]]+ALLOW')"
+  SSH_FROM="$(echo "$SSH_RULES" | grep -v 'Anywhere' | sed 's/[[:space:]]*#.*//' | awk '{print $NF}' | sort -u | tr '\n' ' ')"
+  if echo "$SSH_RULES" | grep -q 'Anywhere'; then warn "public SSH (22) is open: harden.sh --lockdown once SSH over Tailscale works"
+  elif [ -n "${SSH_FROM// /}" ]; then ok "no public SSH rule (22 only from ${SSH_FROM% })"
+  else ok "no public SSH rule"; fi
 else
   warn "ufw is not active (harden.sh)"
 fi
 if have sshd; then
+  # Ubuntu 24.04 starts sshd per connection (ssh.socket): /run/sshd may be missing, and sshd -T fails without it.
+  [ -d /run/sshd ] || install -d -m 0755 /run/sshd 2>/dev/null || true
   eff="$(sshd -T 2>/dev/null | grep -E '^(permitrootlogin|passwordauthentication) ' | tr '\n' ' ')"
   case "$eff" in *"permitrootlogin no"*"passwordauthentication no"*) ok "sshd: keys only, no root" ;; *) warn "sshd allows ${eff:-?} (harden.sh)" ;; esac
 fi

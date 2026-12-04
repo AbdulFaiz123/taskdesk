@@ -267,6 +267,9 @@ ClientAliveCountMax 6
 MaxAuthTries 4
 EOF
   if changed && ! dry; then
+    # Ubuntu 24.04 starts sshd per connection (ssh.socket): after a reboot /run/sshd is missing until the first
+    # login, and sshd -t fails without it, which would drop this config.
+    [ -d /run/sshd ] || install -d -m 0755 /run/sshd
     sshd -t || { rm -f /etc/ssh/sshd_config.d/10-taskdesk.conf; die "sshd config test failed: not applied"; }
     systemd_up && { systemctl reload ssh 2>/dev/null || systemctl restart ssh; }
   fi
