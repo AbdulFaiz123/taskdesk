@@ -174,6 +174,8 @@ export function ArtifactPane({ preview, onClose, hidden }: { preview: Preview; o
   const [signIn, setSignIn] = useState(false);
   const [account, setAccount] = useState(false);
   const [done, setDone] = useState("");
+  // The page did not load (its server is down, a wrong port): say so instead of a blank pane.
+  const [failed, setFailed] = useState("");
 
   useEffect(() => {
     setTitle(preview.label || "Claude artifact");
@@ -189,15 +191,26 @@ export function ArtifactPane({ preview, onClose, hidden }: { preview: Preview; o
       setSignIn(login);
       if (t && !login && !/^claude( artifact)?$/i.test(t.trim())) setTitle(t.replace(/\s*[|–-]\s*Claude$/, ""));
     };
-    const onStart = () => setLoading(true);
+    const onStart = () => {
+      setLoading(true);
+      setFailed("");
+    };
     const onStop = () => setLoading(false);
+    // -3 is an aborted load (a redirect or a new navigation), not a failure.
+    const onFail = (e: Event) => {
+      const f = e as Event & { errorCode?: number; errorDescription?: string; isMainFrame?: boolean };
+      if (f.isMainFrame === false || f.errorCode === -3) return;
+      setFailed(f.errorDescription || "the page did not load");
+    };
     wv.addEventListener("page-title-updated", onTitle);
     wv.addEventListener("did-start-loading", onStart);
     wv.addEventListener("did-stop-loading", onStop);
+    wv.addEventListener("did-fail-load", onFail);
     return () => {
       wv.removeEventListener("page-title-updated", onTitle);
       wv.removeEventListener("did-start-loading", onStart);
       wv.removeEventListener("did-stop-loading", onStop);
+      wv.removeEventListener("did-fail-load", onFail);
     };
   }, [preview.url]);
 
@@ -277,6 +290,16 @@ export function ArtifactPane({ preview, onClose, hidden }: { preview: Preview; o
       {done && !signIn && !account && (
         <div className="preview-note ok" onAnimationEnd={() => setDone("")}>
           Signed in with Chrome profile “{done}”.
+        </div>
+      )}
+      {shown && failed && (
+        <div className="preview-note">
+          {/^https?:\/\/(localhost|127\.0\.0\.1)/.test(preview.url)
+            ? `This page on your Mac does not answer (${failed}). Is its server still running? `
+            : `This page did not load (${failed}). `}
+          <button type="button" className="btn sm" onClick={() => ref.current?.reload()}>
+            Reload
+          </button>
         </div>
       )}
       {!shown && (
