@@ -490,7 +490,24 @@ export function App() {
   const gPressed = useRef(0);
   // The reply box shows only after ↵ (or R) and closes on send or esc, like Superhuman. While it is open no single-key shortcut runs.
   const [composing, setComposing] = useState(false);
+  // The person clicked outside the open reply box: keys are shortcuts again (X stops, E archives), not text for the box.
+  const leftComposer = useRef(false);
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      leftComposer.current = !(e.target instanceof Element && e.target.closest(".composer"));
+    };
+    const onFocus = (e: FocusEvent) => {
+      if (e.target === composerRef.current) leftComposer.current = false;
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("focusin", onFocus);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("focusin", onFocus);
+    };
+  }, []);
   const openComposer = useCallback(() => {
+    leftComposer.current = false;
     setComposing(true);
     setTimeout(() => composerRef.current?.focus(), 0);
   }, []);
@@ -2487,8 +2504,9 @@ export function App() {
         (e.altKey && !(/^Digit[1-9]$/.test(e.code) && !e.shiftKey))
       )
         return;
-      // The reply box is open but lost focus (a click, a re-render): letters are text, never shortcuts. Put them into the box.
-      if (composing) {
+      // The reply box is open but lost focus without a click elsewhere (a re-render): letters are text, never shortcuts. Put them into the box.
+      // After a click outside the box they are shortcuts again.
+      if (composing && !leftComposer.current) {
         if (e.key.length === 1 || e.key === 'Enter') composerRef.current?.focus();
         return;
       }
