@@ -238,9 +238,8 @@ export function Onboarding({
                 <button type="button" className="btn ghost" onClick={back}>
                   Back
                 </button>
-                <button type="button" className="btn ghost" onClick={next} title="Go on without a model; the setup waits for one">
-                  Later
-                </button>
+                {/* No way on without a model: it is the one mandatory step. */}
+                <span className="tour-wait">Connect one to go on</span>
               </div>
             )}
           </section>

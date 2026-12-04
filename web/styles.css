@@ -846,6 +846,7 @@ body.dock-dragging .bp-stage { pointer-events: none; }
 .tour-check.ok .tour-check-mark { background: color-mix(in srgb, var(--live) 16%, transparent); color: var(--live); }
 .tour-check.warn .tour-check-mark { background: var(--surface-strong); color: var(--ink-muted); }
 .tour-check.bad .tour-check-mark { background: var(--danger-soft); color: var(--danger); }
+.tour-wait { align-self: center; color: var(--ink-muted); font-size: 13px; }
 .tour-check-act { margin-left: auto; align-self: center; flex: none; }
 .tour-check-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13px; color: var(--ink-muted); }
 .tour-check-text b { color: var(--ink); font-weight: 600; font-size: 13.5px; }
