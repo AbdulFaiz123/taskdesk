@@ -89,8 +89,12 @@ else
   MCP="$(cd "$ROOT" && timeout 90 node --input-type=module -e '
     import { Client } from "@modelcontextprotocol/sdk/client/index.js";
     import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+    import { readFileSync } from "node:fs";
     const c = new Client({ name: "smoke", version: "1" });
-    await c.connect(new StdioClientTransport({ command: process.execPath, args: ["node_modules/chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js", "--config", process.argv[1]], stderr: "ignore" }));
+    // The entry file from the package bin (it moved between versions), as server/browser.ts does.
+    const pkg = JSON.parse(readFileSync("node_modules/chrome-devtools-mcp/package.json", "utf8"));
+    const bin = typeof pkg.bin === "string" ? pkg.bin : pkg.bin["chrome-devtools-mcp"];
+    await c.connect(new StdioClientTransport({ command: process.execPath, args: ["node_modules/chrome-devtools-mcp/" + bin, "--config", process.argv[1]], stderr: "ignore" }));
     const r = await c.callTool({ name: "new_page", arguments: { url: "data:text/html,<title>smoke-page</title><h1>ok</h1>" } });
     console.log(/smoke-page|data:text\/html/.test(JSON.stringify(r)) ? "ok" : JSON.stringify(r).slice(0, 200));
     await c.close();
