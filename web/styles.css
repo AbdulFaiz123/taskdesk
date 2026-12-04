@@ -2122,18 +2122,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 
 /* The personal assistant (the WhatsApp chat) as a Bot: its own row and card. */
 .bot-row.assistant { margin-top: 4px; border-top: 1px dashed var(--line); border-radius: 0 0 var(--radius-sm) var(--radius-sm); padding-top: 8px; }
-.pa-wrap { margin: 0 0 18px; }
-.bot-card.assistant { max-width: 760px; }
-.pa-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.pa-stats > span { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg); min-width: 0; }
-.pa-stats small { color: var(--ink-faint); font-size: 11.5px; }
-.pa-stats b { font-size: 15px; }
-.pa-routines { display: flex; flex-direction: column; gap: 2px; }
-.pa-routines > span { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; padding: 3px 2px; border-top: 1px solid var(--line); }
-.pa-routines > span > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pa-routines small { color: var(--ink-faint); flex: none; }
-.pa-routines .paused { opacity: 0.6; }
-@media (max-width: 700px) { .pa-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* Bot settings: team, manager, who it asks (multiplayer). */
 .bot-team { display: flex; flex-direction: column; gap: 6px; }

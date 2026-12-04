@@ -100,19 +100,17 @@ export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, 
   );
 }
 
-/** The personal assistant on All Bots: what it did this week and its routines. A click opens its chat (it is a Bot
- *  whose chat is also in WhatsApp); the gear opens WhatsApp's settings (⇧H). */
+/** The personal assistant on All Bots: a card like every Bot's. A click opens its chat (it is a Bot whose chat is
+ *  also in WhatsApp); the gear opens WhatsApp's settings (⇧H). */
 function AssistantCard({ b, now, onOpen, onSettings }: { b: BotStats; now: number; onOpen: () => void; onSettings: () => void }) {
   const wa = b.wa;
   return (
-    <div role="button" tabIndex={0} className="bot-card assistant" onClick={onOpen} onKeyDown={(e) => e.key === "Enter" && onOpen()}>
+    <div role="button" tabIndex={0} className="bot-card" onClick={onOpen} onKeyDown={(e) => e.key === "Enter" && onOpen()}>
       <span className="bot-card-top">
         <span className="bot-face big">{b.bot.face}</span>
         <span className="bot-card-title">
           <b>{b.bot.name}</b>
-          <span className="bot-sub">
-            In WhatsApp{wa?.number ? ` · ${wa.number}` : ""} · {wa?.linked ? (wa.state === "connected" ? "connected" : wa.state) : "not linked"}
-          </span>
+          <span className="bot-sub">In WhatsApp · {wa?.linked ? (wa.state === "connected" ? "connected" : wa.state) : "not linked"}</span>
         </span>
         {b.stuck ? <span className="bot-pill bad">Not linked</span> : b.working ? <span className="bot-pill live">Working</span> : null}
         <button
@@ -128,37 +126,11 @@ function AssistantCard({ b, now, onOpen, onSettings }: { b: BotStats; now: numbe
           <I.gear />
         </button>
       </span>
-      <span className="bot-job">{b.bot.job}</span>
-      {wa && (
-        <span className="pa-stats">
-          <span>
-            <small>Messages · this week</small>
-            <b>{wa.fromYou + wa.fromAssistant}</b> <small>{wa.fromYou} from you · {wa.fromAssistant} from it</small>
-          </span>
-          <span>
-            <small>Last message</small>
-            <b>{wa.lastAt ? ago(wa.lastAt, now) : "none yet"}</b>
-          </span>
-          <span>
-            <small>Who can write</small>
-            <b>{wa.allowed}</b> <small>number{wa.allowed === 1 ? "" : "s"}{wa.guests ? ` · ${wa.guests} on your line` : ""}</small>
-          </span>
-          <span>
-            <small>Claude use · this week</small>
-            <b>{money(b.aiCost)}</b>
-          </span>
-        </span>
-      )}
-      {wa && wa.routines.length > 0 && (
-        <span className="pa-routines">
-          {wa.routines.map((r, i) => (
-            <span key={i} className={r.paused ? "paused" : ""}>
-              <span>{r.what || r.cron}</span>
-              <small>{r.paused ? "paused" : r.nextRunAt ? whenText(r.nextRunAt, now) : r.cron}</small>
-            </span>
-          ))}
-        </span>
-      )}
+      <span className={`bot-metric ${b.stuck ? "bad" : ""}`}>{statusLine(b)}</span>
+      <span className="bot-foot">
+        <span>{wa?.lastAt ? `Last message ${ago(wa.lastAt, now)}` : "No messages yet"}</span>
+        <span title="Claude use this week">{money(b.aiCost)} this week</span>
+      </span>
     </div>
   );
 }
@@ -183,13 +155,9 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
           <I.plus /> Hire a Bot <kbd>⇧N</kbd>
         </button>
       </header>
-      {pa && (
-        <div className="pa-wrap">
-          <AssistantCard b={pa} now={now} onOpen={() => onOpen(pa.id)} onSettings={onAssistant} />
-        </div>
-      )}
       {bots.length === 0 ? (
         <>
+          {pa && <div className="bots-grid"><AssistantCard b={pa} now={now} onOpen={() => onOpen(pa.id)} onSettings={onAssistant} /></div>}
           <p className="bots-intro">
             A Bot is a teammate with a job, not a task with an end. It wakes up on its own, does the work, keeps its own notes, and asks you only
             when it must. Each one has a level of trust and, when its job costs money, a monthly budget for company spend. Start with one of these:
@@ -211,6 +179,7 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
         </>
       ) : (
         <div className="bots-grid">
+          {pa && <AssistantCard b={pa} now={now} onOpen={() => onOpen(pa.id)} onSettings={onAssistant} />}
           {bots.map((b) => (
             <div
               key={b.id}
