@@ -64,6 +64,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⌥1 – ⌥9', 'Ask the agent to explain an option'],
     ['→  (Next task)', 'After a decision: open the next task that needs you'],
     ['#This task', ''],
+    ['⌘F', 'Find in this task: ↵ older match, ⇧↵ newer'],
     ['E', 'Archive / unarchive'],
     ['Z', 'Undo archive or reminder'],
     ['H', 'Remind: hide until a time'],

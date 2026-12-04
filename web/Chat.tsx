@@ -32,6 +32,8 @@ import { askIsOpen, belowCardFrom, cardAnswers, dockOf, doneAnswers, replyArchiv
 import { archiveLabel } from "./view.ts";
 import { OpenCards } from "./Dock.tsx";
 import { closeAnswered } from "./approval.ts";
+import { ChatFind } from "./ChatFind.tsx";
+import { OPEN_FIND } from "./find.ts";
 
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
 const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, action) ? tip : onlyText(task, action));
@@ -1409,6 +1411,14 @@ export function Chat(props: {
 
   // Rewind (⇧R, ⌘K or a message's button): null = closed, "" = pick a message, else that message's event id.
   const [rewindAt, setRewindAt] = useState<string | null>(null);
+  // ⌘F: the find bar over this chat (App sends OPEN_FIND; a second ⌘F focuses the open bar again).
+  const [finding, setFinding] = useState(false);
+  useEffect(() => {
+    const open = () => setFinding(true);
+    window.addEventListener(OPEN_FIND, open);
+    return () => window.removeEventListener(OPEN_FIND, open);
+  }, []);
+  useEffect(() => setFinding(false), [task.id]);
   useEffect(() => {
     const on = () => setRewindAt((r) => r ?? "");
     window.addEventListener("taskdesk:rewind", on);
@@ -1946,6 +1956,7 @@ export function Chat(props: {
 
       <div className="chat-row">
       <div className="chat-col">
+      {finding && <ChatFind scrollRef={scrollRef} version={`${events?.length ?? 0}:${full}:${props.stream.length > 0}`} onClose={() => setFinding(false)} />}
       <div
         className="chat-scroll"
         ref={scrollRef}

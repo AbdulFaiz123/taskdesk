@@ -10,6 +10,7 @@ import {
   type Task,
 } from "./api.ts";
 import { Chat, EXPLAIN, PICK_SEND, PICK_TOGGLE, type CardRef } from "./Chat.tsx";
+import { OPEN_FIND } from "./find.ts";
 import {
   AccountSwitch,
   TaskModel,
@@ -2256,6 +2257,15 @@ export function App() {
         run: () => setSettings("whatsapp"),
       },
       {
+        id: "find",
+        label: "Find in this task",
+        group: "This task",
+        keys: "⌘ F",
+        hint: "↵ older · ⇧↵ newer",
+        when: !!task,
+        run: () => window.dispatchEvent(new Event(OPEN_FIND)),
+      },
+      {
         id: "pick-send",
         label: "Send ticked options",
         group: "This task",
@@ -2472,6 +2482,12 @@ export function App() {
       if (e.metaKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPalette((p) => !p);
+        return;
+      }
+      // ⌘F (Ctrl+F): find in the open task's chat. Without an open task the key does nothing of ours.
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && selectedRef.current) {
+        e.preventDefault();
+        window.dispatchEvent(new Event(OPEN_FIND));
         return;
       }
       if (
