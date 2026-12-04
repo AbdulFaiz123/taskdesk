@@ -12,12 +12,12 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Runners: the maintainers' repository uses Depot's runners, every other copy (forks, the public repository) GitHub's
-# own. The job names are the required checks: keep them as they are.
+# Runners: GitHub's own (free for a public repository, also for forks). The job names are the required checks: keep
+# them as they are.
 jobs:
   check:
     name: Typecheck, test, build
-    runs-on: ${{ github.repository == 'linedesk/taskdesk' && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     # A hung step fails fast instead of holding the runner for GitHub's 6 hours.
     timeout-minutes: 20
     env:
@@ -37,7 +37,7 @@ jobs:
 
   server:
     name: Server mode (Linux)
-    runs-on: ${{ github.repository == 'linedesk/taskdesk' && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     # A hung step fails fast instead of holding the runner for GitHub's 6 hours.
     timeout-minutes: 20
     env:
@@ -61,7 +61,7 @@ jobs:
 
   secrets:
     name: Secret scan
-    runs-on: ${{ github.repository == 'linedesk/taskdesk' && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

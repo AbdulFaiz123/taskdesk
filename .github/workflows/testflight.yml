@@ -1,14 +1,20 @@
 name: TestFlight
 
-# Builds the iPhone/iPad app (ios/) in the cloud and uploads it to TestFlight, so nobody needs a Mac, a cable or Xcode
-# to update it: the TestFlight app on the iPhone installs each new build. Runs when ios/ changes on master, or by hand
-# (Actions › TestFlight › Run workflow, or `gh workflow run testflight.yml`).
-# Secrets: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_B64 (an App Store Connect API key with the Admin role, base64 of the
-# .p8). Xcode signs with it in the cloud (no certificates in the repo or the secrets).
-# Since 24.11.2026 Xcode Cloud builds every ios/ change on master (workflow "TestFlight", ios/ci_scripts/ci_post_clone.sh),
-# so this only runs by hand, as a fallback. Its build numbers (1000 + run number) are below Xcode Cloud's (1100+):
-# raise them before using it again.
+# Builds the iPhone/iPad app (ios/) and uploads it to TestFlight, so nobody needs a Mac, a cable or Xcode to update
+# it: the TestFlight app on the iPhone installs each new build. Runs when ios/ (or what the app bundles) changes on
+# master, and by hand (Actions › TestFlight › Run workflow, or `gh workflow run testflight.yml`).
+# Secrets of the environment "testflight" (Settings › Environments; deployments from master only, so forks and pull
+# requests never see them): ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_B64 (an App Store Connect API key with the Admin
+# role, base64 of the .p8), APPLE_TEAM_ID and IOS_BUNDLE_ID. Xcode signs with the key (no certificates anywhere).
+# Build numbers: 2000 + this workflow's run number (above every earlier build of the app).
 on:
+  push:
+    branches: [master]
+    paths:
+      - 'ios/**'
+      - 'server/vaultops.cjs'
+      - 'scripts/onepassword-sdk-ios.sh'
+      - '.github/workflows/testflight.yml'
   workflow_dispatch:
 
 permissions:
@@ -18,17 +24,16 @@ concurrency:
   group: ios-testflight
   cancel-in-progress: false
 
-env:
-  # Repository variables (Settings › Secrets and variables › Actions › Variables).
-  TEAM: ${{ vars.APPLE_TEAM_ID }}
-  BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}
-
 jobs:
   testflight:
-    # Needs the maintainers' App Store Connect secrets: only in their repository, never in forks or the public copy.
-    if: github.repository == 'linedesk/taskdesk'
+    # Needs the maintainers' App Store Connect key: only in their repository, never in forks.
+    if: github.repository == 'linedesk/taskdesk-oss'
     name: Build and upload
-    runs-on: depot-macos-latest
+    environment: testflight
+    runs-on: macos-latest
+    env:
+      TEAM: ${{ secrets.APPLE_TEAM_ID }}
+      BUNDLE_ID: ${{ secrets.IOS_BUNDLE_ID }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -56,8 +61,8 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
-          # Build numbers only go up: 1000 + this workflow's run number (the Mac's own builds use 1).
-          BUILD=$((1000 + GITHUB_RUN_NUMBER))
+          # Build numbers only go up: 2000 + this workflow's run number (Xcode Cloud's builds before stayed below 2000).
+          BUILD=$((2000 + GITHUB_RUN_NUMBER))
           echo "BUILD=$BUILD" >> "$GITHUB_ENV"
           set -o pipefail
           xcodebuild -project Taskdesk.xcodeproj -scheme Taskdesk -configuration Release -destination 'generic/platform=iOS' \

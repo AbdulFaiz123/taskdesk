@@ -8,7 +8,7 @@
 #   1. TASKDESK_UPDATE_CHANNEL=stable|trunk in the environment
 #   2. the channel file (Mac: ~/.taskdesk/update-channel, server: /etc/taskdesk/update-channel), one word
 #   3. an install that existed before channels did: trunk (it kept following the trunk, as before)
-#   4. scripts/update-channel.default in the checkout (only the maintainers' private repository has it: trunk)
+#   4. scripts/update-channel.default in the checkout (a local, untracked file of a maintainer: trunk)
 #   5. stable
 # Cases 3 to 5 write the result into the channel file, so a later change of the repository does not switch an install.
 # Switching: write the other word into the file. Neither channel ever goes back to an older commit: moving from trunk to

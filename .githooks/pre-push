@@ -1,7 +1,26 @@
 #!/bin/sh
-# private-scan of the branch names being pushed, then any earlier pre-push hook.
+# private-scan of the branch names being pushed, a check that the pushed history belongs to this repository, then
+# any earlier pre-push hook.
 d="$(dirname "$0")"
 input="$(cat)"
+# Unrelated history: every root commit of what is pushed must already be a root of the remote's trunk. This stops a
+# branch from another repository (an old private clone, a fork with its own history) from publishing that history.
+trunk="$(git symbolic-ref --quiet "refs/remotes/$1/HEAD" 2>/dev/null || echo "refs/remotes/$1/master")"
+if git rev-parse --quiet --verify "$trunk" >/dev/null 2>&1; then
+  known="$(git rev-list --max-parents=0 "$trunk")"
+  zero=0000000000000000000000000000000000000000
+  bad="$(printf '%s\n' "$input" | while read -r _lref lsha _rref _rsha; do
+    [ -n "$lsha" ] && [ "$lsha" != "$zero" ] || continue
+    for root in $(git rev-list --max-parents=0 "$lsha"); do
+      printf '%s\n' "$known" | grep -qx "$root" || echo "$root"
+    done
+  done)"
+  if [ -n "$bad" ]; then
+    echo "pre-push: refused. What you push has history that is not in $1's trunk (root commit(s): $(echo $bad | tr '\n' ' '))." >&2
+    echo "  It may come from another repository. Start the branch from $1's trunk and cherry-pick your commits." >&2
+    exit 1
+  fi
+fi
 names="$(printf '%s\n' "$input" | awk '$3 ~ /^refs\/heads\// { sub(/^refs\/heads\//, "", $3); print $3 }')"
 if [ -n "$names" ]; then
   # shellcheck disable=SC2086

@@ -54,7 +54,7 @@ test('channel: environment, file, existing install, the repository default, else
 
   fs.rmSync(file)
   fs.writeFileSync(path.join(checkout, 'scripts/update-channel.default'), 'trunk\n')
-  assert.equal(ch(0).out, 'trunk', 'the private repository says trunk')
+  assert.equal(ch(0).out, 'trunk', 'a local default file says trunk')
 
   fs.writeFileSync(file, 'nightly\n')
   const bad = ch(0)
@@ -147,7 +147,7 @@ test('update-mac.sh: a new install follows releases, never goes back, and an old
   assert.equal(fs.readFileSync(path.join(home, '.taskdesk/update-channel'), 'utf8'), 'trunk\n')
 })
 
-test('update-mac.sh: a fresh clone of the private repository (update-channel.default) follows the trunk', () => {
+test('update-mac.sh: a clone with an update-channel.default follows the trunk', () => {
   const { dir: origin, ids } = repo()
   fs.writeFileSync(path.join(origin, 'scripts/update-channel.default'), 'trunk\n')
   git(origin, 'add', '-A')

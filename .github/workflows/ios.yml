@@ -17,7 +17,7 @@ jobs:
   build:
     name: Build and screenshots
     # Depot's macOS runners in the maintainers' repository, GitHub's own everywhere else (forks, the public repository).
-    runs-on: ${{ github.repository == 'linedesk/taskdesk' && 'depot-macos-latest' || 'macos-latest' }}
+    runs-on: macos-latest
     timeout-minutes: 40
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
