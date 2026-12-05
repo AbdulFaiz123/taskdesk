@@ -7,6 +7,7 @@
 import { activity, refOf } from './activity.ts';
 import fs from 'node:fs';
 import path from 'node:path';
+import { EDIT_TOOLS, type GitPlace, gitOf } from './gitplace.ts';
 import { type ChatEvent, type Proposal, type Task, DATA_DIR, addEvent, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
 import { isMultiplayer, listPeople } from './people.ts';
 import { getSettings } from './settings.ts';
@@ -22,60 +23,15 @@ export function oneLine(text: string | undefined, max = 160): string {
 
 // ---- Where a task works (pure, tested) ----
 
-export type GitPlace = { root: string; repo: string; branch: string | null };
-
-/** The git checkout a folder is in: its top folder, the repository all its worktrees share, and the branch. Null
- *  when the folder is in no checkout or cannot be read (another person's home in multiplayer). */
-export function gitOf(dir: string): GitPlace | null {
-  let d = path.resolve(dir);
-  for (let i = 0; i < 64; i++) {
-    const dotgit = path.join(d, '.git');
-    let st: fs.Stats | null = null;
-    try {
-      st = fs.statSync(dotgit);
-    } catch {
-      // not here, go up
-    }
-    if (st) {
-      try {
-        let gitDir = dotgit;
-        let common = dotgit;
-        if (st.isFile()) {
-          const m = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(dotgit, 'utf8'));
-          if (!m) return null;
-          gitDir = path.resolve(d, m[1].trim());
-          try {
-            common = path.resolve(gitDir, fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim());
-          } catch {
-            common = gitDir;
-          }
-        }
-        let branch: string | null = null;
-        try {
-          branch = /^ref: refs\/heads\/(.+)$/.exec(fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8').trim())?.[1] ?? null;
-        } catch {
-          // no HEAD readable
-        }
-        return { root: d, repo: path.resolve(common), branch };
-      } catch {
-        return null;
-      }
-    }
-    const up = path.dirname(d);
-    if (up === d) return null;
-    d = up;
-  }
-  return null;
-}
+export { type GitPlace, gitOf } from './gitplace.ts';
 
 /** A file a task changed: its repository, the branch of the checkout it changed it in, and its path in the repository. */
 export type Edit = { repo: string; branch: string | null; file: string };
 export type WorkInfo = { id: string; title: string; edits: Edit[] };
 export type Conflict = { a: string; b: string; reason: string; files: string[] };
 
-const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
-
-/** The files a task changed (from its chat), each in its git checkout, so two worktrees of one repository match. */
+/** The files a task changed (from its chat), each in its git checkout, so two worktrees of one repository match. The
+ *  branch is the one of the edit, not the checkout's current one: a shared checkout switched later is no collision. */
 export function workInfo(t: Pick<Task, 'id' | 'title' | 'cwd'>, events: ChatEvent[] = getEvents(t.id), git: (dir: string) => GitPlace | null = gitOf): WorkInfo {
   const seen = new Set<string>();
   const edits: Edit[] = [];
@@ -88,10 +44,12 @@ export function workInfo(t: Pick<Task, 'id' | 'title' | 'cwd'>, events: ChatEven
     const g = places.get(dir);
     if (!g) continue;
     const file = path.relative(g.root, abs);
-    const key = `${g.repo}\0${g.branch}\0${file}`;
+    // The branch the checkout was on at the edit (store.ts stamps it); events from before that: the branch now.
+    const branch = e.branch !== undefined ? e.branch : g.branch;
+    const key = `${g.repo}\0${branch}\0${file}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    edits.push({ repo: g.repo, branch: g.branch, file });
+    edits.push({ repo: g.repo, branch, file });
   }
   return { id: t.id, title: t.title, edits };
 }

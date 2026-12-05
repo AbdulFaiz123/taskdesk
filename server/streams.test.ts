@@ -313,3 +313,20 @@ test('Move to the Mac: a card while the setting is off, at once (and logged) whi
 });
 
 const patchAnswered = (taskId: string, id: string) => store.patchEvent(taskId, id, { answered: true });
+
+test('an edit keeps the branch it was made on: a shared checkout switched later is no collision', () => {
+  const a = work('Stamp A');
+  edit(a.id, path.join(repo, 'src/one.ts'));
+  fs.writeFileSync(path.join(repo, '.git', 'HEAD'), 'ref: refs/heads/other\n');
+  try {
+    const b = work('Stamp B');
+    edit(b.id, path.join(repo, 'src/two.ts'));
+    const ia = s.workInfo(a);
+    const ib = s.workInfo(b);
+    assert.equal(ia.edits[0].branch, 'main');
+    assert.equal(ib.edits[0].branch, 'other');
+    assert.equal(s.findConflicts([ia, ib]).length, 0);
+  } finally {
+    fs.writeFileSync(path.join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+  }
+});

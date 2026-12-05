@@ -8,6 +8,7 @@ import type { Route } from './modelroute.ts';
 import { viewOf } from '../web/view.ts';
 import { openApproval, type Approval } from './approval.ts';
 import type { Bot } from './bots.ts';
+import { EDIT_TOOLS, gitOf } from './gitplace.ts';
 import { applyPlan, doneTodosOf, isPlanTool, nowOf, openTodosOf, type PlanItem } from './now.ts';
 
 export const DATA_DIR = process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk');
@@ -211,7 +212,7 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
   /** Events written before multiplayer say `by: 'tim'` for 'person'; getEvents reads them through normalizeEvent. */
   | ({ kind: 'user'; text: string; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; /** an "Explain this option" click (asks.ts explainText): answers no card */ explain?: boolean; /** the turn it started only answered a question (runner.ts: asked): the open done card stays, as after an Explain */ asks?: boolean; /** a voice message (voice.ts): text is the typed part plus the transcript once it is ready */ voice?: VoiceMeta } & SessionRef)
   | { kind: 'assistant'; text: string }
-  | { kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string; added?: number; removed?: number }
+  | { kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string; added?: number; removed?: number; /** edits: the branch the file's checkout was on at the edit (null: detached or unknown; streams.ts) */ branch?: string | null }
   | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options and send them together (else one choice) */ multi?: boolean; /** the card asks for a written answer: a text field first, options below as suggestions */ input?: { placeholder?: string }; links: Link[]; commands: Command[]; media?: string[]; answered?: boolean; /** server mode: a sign-in page for the live view */ browser?: string; /** a passkey OK on a page of another site, opened in-app (approval.ts) */ approval?: Approval; proposal?: Proposal; /** ask_user: the orchestrator still decides whether it answers in the person's place; not shown as waiting yet */ deciding?: boolean; /** The agent closed it because it no longer applies (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done: index → queued (waits for the Mac) or running */ mac?: Record<number, { state: 'queued' | 'running'; by: string }>; /** Put up by a fresh scheduled run (WorkflowJob.fresh): its session; an answer goes on there (Task.freshCards) */ freshSession?: string }
   | { kind: 'done'; summary: string; links: Link[]; media?: string[]; nextSteps?: NextStep[]; todos?: Todo[]; chosen?: number; /** Several next steps picked at once (chosen is the first of them). */ chosenMany?: number[]; newTaskIds?: string[]; newTaskId?: string }
   | { kind: 'orchestrator'; action: 'continue' | 'answer' | 'escalate'; text: string; reason?: string }
@@ -478,7 +479,25 @@ function storedEvents(taskId: string): ChatEvent[] {
   return list;
 }
 
+/** An edit's branch at the time of the edit, so the merge check (streams.ts) never reads a later switch of a shared
+ *  checkout as this task's branch. Only for files in a checkout on this machine. */
+function editBranch(taskId: string, ev: { name: string; file?: string; branch?: string | null }): string | null | undefined {
+  if (!ev.file || ev.branch !== undefined || !EDIT_TOOLS.has(ev.name)) return undefined;
+  const cwd = getTask(taskId)?.cwd;
+  if (!cwd) return undefined;
+  try {
+    const g = gitOf(path.dirname(path.resolve(cwd, ev.file)));
+    return g ? g.branch : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function addEvent(taskId: string, input: EventInput): ChatEvent {
+  if (input.kind === 'tool') {
+    const branch = editBranch(taskId, input);
+    if (branch !== undefined) input = { ...input, branch };
+  }
   const ev = { id: randomUUID().slice(0, 12), at: Date.now(), ...input } as ChatEvent;
   storedEvents(taskId).push(ev);
   appendEventLine(taskId, `${JSON.stringify(ev)}\n`);
@@ -492,6 +511,10 @@ export function addEvent(taskId: string, input: EventInput): ChatEvent {
 export function patchEvent(taskId: string, eventId: string, fields: Record<string, unknown>) {
   const ev = storedEvents(taskId).find((e) => e.id === eventId);
   if (!ev) return;
+  if (ev.kind === 'tool' && typeof fields.file === 'string') {
+    const branch = editBranch(taskId, { name: typeof fields.name === 'string' ? fields.name : ev.name, file: fields.file, branch: ev.branch });
+    if (branch !== undefined) fields = { ...fields, branch };
+  }
   Object.assign(ev, fields);
   appendEventLine(taskId, `${JSON.stringify({ patch: eventId, fields })}\n`);
   emit({ type: 'event', taskId, event: ev });

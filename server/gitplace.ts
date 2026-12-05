@@ -1,0 +1,53 @@
+// Where a file lives in git: its checkout, the repository all worktrees share, and the branch. Pure fs reads, no git
+// process. streams.ts uses it for the merge check; store.ts stamps each edit with the branch it was made on.
+import fs from 'node:fs';
+import path from 'node:path';
+
+/** The tools that change a file (their events carry `file`). */
+export const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+
+export type GitPlace = { root: string; repo: string; branch: string | null };
+
+/** The git checkout a folder is in: its top folder, the repository all its worktrees share, and the branch. Null
+ *  when the folder is in no checkout or cannot be read (another person's home in multiplayer). */
+export function gitOf(dir: string): GitPlace | null {
+  let d = path.resolve(dir);
+  for (let i = 0; i < 64; i++) {
+    const dotgit = path.join(d, '.git');
+    let st: fs.Stats | null = null;
+    try {
+      st = fs.statSync(dotgit);
+    } catch {
+      // not here, go up
+    }
+    if (st) {
+      try {
+        let gitDir = dotgit;
+        let common = dotgit;
+        if (st.isFile()) {
+          const m = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(dotgit, 'utf8'));
+          if (!m) return null;
+          gitDir = path.resolve(d, m[1].trim());
+          try {
+            common = path.resolve(gitDir, fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim());
+          } catch {
+            common = gitDir;
+          }
+        }
+        let branch: string | null = null;
+        try {
+          branch = /^ref: refs\/heads\/(.+)$/.exec(fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8').trim())?.[1] ?? null;
+        } catch {
+          // no HEAD readable
+        }
+        return { root: d, repo: path.resolve(common), branch };
+      } catch {
+        return null;
+      }
+    }
+    const up = path.dirname(d);
+    if (up === d) return null;
+    d = up;
+  }
+  return null;
+}
