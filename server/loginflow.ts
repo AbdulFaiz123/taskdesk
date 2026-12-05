@@ -263,7 +263,7 @@ function allCards(person: string) {
 export function cardList(ctx: FlowCtx): FlowOut {
   const all = allCards(ctx.person);
   if (!all.length) return { text: `No credit cards in ${ctx.name}'s vaults for Taskdesk (or their list is not known yet: ${ctx.name} runs the logins setup again with --reindex on the Mac).` };
-  const rows = all.map(({ vault, card }) => `- ${card.title} •••• ${card.last4}${card.exp ? `, expires ${card.exp}` : `, no expiry date in 1Password${card.expHint ? ` (fields that could hold it: ${card.expHint}${/\(Unsupported\)/.test(card.expHint) ? `; "Unsupported": 1Password's SDK cannot read that field of this item, so ${ctx.name} types the expiry into it again in 1Password, or adds a text field "Gültig bis" with MM/YYYY` : ''})` : ''}`} · ${vault.name}${vault.tier === 'free' ? ' (free vault: cards fill only from on-request vaults)' : ''} · item_id ${card.id}`);
+  const rows = all.map(({ vault, card }) => `- ${card.title} •••• ${card.last4}${card.exp ? `, expires ${card.exp}` : `, no expiry date in 1Password${card.expHint ? ` (fields that could hold it: ${card.expHint})` : ''}`} · ${vault.name}${vault.tier === 'free' ? ' (free vault: cards fill only from on-request vaults)' : ''} · item_id ${card.id}`);
   return { text: `Cards (${rows.length}):\n${rows.join('\n')}\nEvery card fill needs ${ctx.name}'s approval (iPhone or Mac) for one payment on one site.` };
 }
 

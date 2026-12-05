@@ -104,6 +104,64 @@ test('1Password card items: the meta has only title, last 4 and expiry; the secr
   assert.ok(!fs.readFileSync(sl._file, 'utf8').includes(NUMBER));
 });
 
+test('a card whose expiry the SDK gives as "Unsupported" with no value: read through a secret reference (Mac and iPhone)', async () => {
+  const require = (await import('node:module')).createRequire(import.meta.url);
+  const ops = require('./vaultops.cjs');
+  const VID = 'vvvvvvvvvvvvvvvvvvvvvvvvvv';
+  // The shape 1Password's SDK (0.5.0, 0.6.0) returns for a German card: expiry "Unsupported", no value, sectionId null.
+  const item = {
+    id: 'quoqeqwdu2g3gaggkd5etctrz4',
+    title: 'X Card',
+    category: 'CreditCard',
+    vaultId: VID,
+    updatedAt: '2026-11-28T20:22:22Z',
+    fields: [
+      { id: 'cardholder', title: 'Karteninhaber', fieldType: 'Text', value: 'Ann Example', sectionId: '' },
+      { id: 'type', title: 'Typ', fieldType: 'CreditCardType', value: 'mc', sectionId: '' },
+      { id: 'ccnum', title: 'Kartennummer', fieldType: 'CreditCardNumber', value: NUMBER, sectionId: '' },
+      { id: 'cvv', title: 'Kartenprüfnummer', fieldType: 'Concealed', value: CVC, sectionId: '' },
+      { id: 'expiry', title: 'Gültigkeitsdatum', fieldType: 'Unsupported', value: '', details: null, sectionId: null },
+      { id: 'validFrom', title: 'Gültig ab', fieldType: 'MonthYear', value: '', sectionId: '' },
+      { id: 'pin', title: 'PIN', fieldType: 'Concealed', value: '1234', sectionId: 'details' },
+    ],
+  };
+  // The parser alone finds nothing (and says why, shapes only).
+  const plain = ops.cardOf(item);
+  assert.equal(plain.meta.exp, undefined);
+  assert.match(plain.meta.expHint, /Gültigkeitsdatum \(Unsupported\): empty/);
+  const refs: string[] = [];
+  const client = {
+    secrets: { resolve: async (ref: string) => (refs.push(ref), ref === `op://${VID}/${item.id}/expiry` ? '10/2031' : Promise.reject(new Error('unable to read value from field'))) },
+    items: { get: async () => item, getAll: async (_v: string, ids: string[]) => ({ individualResponses: ids.map(() => ({ content: item })) }) },
+  };
+  const r = await ops.read(client, VID, item.id);
+  assert.equal(r.meta.exp, '10/2031');
+  assert.equal(r.meta.expHint, undefined);
+  assert.equal(r.secrets.expMonth, '10');
+  assert.equal(r.secrets.expYear, '2031');
+  assert.deepEqual(refs, [`op://${VID}/${item.id}/expiry`], 'only the expiry field, never "Gültig ab"');
+  assert.ok(!JSON.stringify(r.meta).includes(NUMBER) && !hasCvc(JSON.stringify(r.meta)), 'no secret in the meta');
+  // The list (Mac and iPhone sync) reads it the same way; the record carries the new reader version.
+  const list = await ops.listing({ ...client, items: { ...client.items, list: async () => [item] } }, VID, {});
+  assert.deepEqual(list.cards, [{ id: item.id, title: 'X Card', last4: '4242', exp: '10/2031' }]);
+  // A card the old reader saw (reader 2, no expiry) is read again although the item did not change.
+  const stale = { [item.id]: { version: new Date(item.updatedAt).getTime(), meta: plain.meta, kind: 'card', reader: 2 } };
+  assert.equal((await ops.listing({ ...client, items: { ...client.items, list: async () => [item] } }, VID, stale)).cards[0].exp, '10/2031');
+  // A resolve that fails too keeps the hint; a client without secrets (an old fake) changes nothing.
+  const failing = { ...client, secrets: { resolve: async () => Promise.reject(new Error('unable to read value from field')) } };
+  assert.match((await ops.read(failing, VID, item.id)).meta.expHint, /Unsupported/);
+  assert.equal((await ops.read({ items: client.items }, VID, item.id)).meta.exp, undefined);
+  // An expiry the parser finds asks nothing more.
+  refs.length = 0;
+  const good = { ...item, fields: item.fields.map((f) => (f.id === 'expiry' ? { ...f, fieldType: 'MonthYear', value: '203110' } : f)) };
+  assert.equal((await ops.read({ ...client, items: { ...client.items, get: async () => good } }, VID, item.id)).meta.exp, '10/2031');
+  assert.deepEqual(refs, []);
+  // And the server shows it.
+  setup();
+  sl.setIndex('alice', { name: VAULT, cards: list.cards });
+  assert.match(flow.cardList(ctx).text, /X Card •••• 4242, expires 10\/2031/);
+});
+
 test('card_fill: always asks, one approval = one fill, then it asks again; never from a free vault', async () => {
   setup();
   const fills: import('./cardfill.ts').CardRequest[] = [];
@@ -192,7 +250,8 @@ test('card_fill says plainly what the item lacks (no expiry date) and never pres
   sl.setIndex('alice', { name: VAULT, cards: [{ id: CARD, title: 'Company card', last4: '4242', expHint: 'Ablaufdatum (MonthYear): 999999' }] });
   assert.match(flow.cardList(ctx).text, /no expiry date in 1Password \(fields that could hold it: Ablaufdatum \(MonthYear\): 999999\)/);
   sl.setIndex('alice', { name: VAULT, cards: [{ id: CARD, title: 'Company card', last4: '4242', expHint: 'Gültigkeitsdatum (Unsupported): empty' }] });
-  assert.match(flow.cardList(ctx).text, /1Password's SDK cannot read that field of this item, so Ann types the expiry into it again/);
+  assert.match(flow.cardList(ctx).text, /fields that could hold it: Gültigkeitsdatum \(Unsupported\): empty\)/);
+  assert.doesNotMatch(flow.cardList(ctx).text, /types the expiry|Gültig bis/, 'no advice to retype the expiry: Taskdesk reads it itself');
   sl.setIndex('alice', { name: VAULT, cards: [{ id: CARD, title: 'Company card', last4: '4242', expHint: 'Notes (Text): 4242' }] });
   assert.equal(sl.vaultsOf('alice')[0].cards?.[0].expHint, undefined);
   sl.putVault('alice', { ...sl.vaultsOf('alice')[0], cards: [{ id: CARD, title: 'Company card', last4: '4242' }] });

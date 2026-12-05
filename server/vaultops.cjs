@@ -67,7 +67,7 @@
   const EXP_LABEL = /\b(exp|expiry|expir\w*|valid\s*(until|thru|through|to)|good\s*thru|ablauf\w*|gültig\s*bis|gültigkeit\w*|verfall\w*|verfällt)\b/iu;
   const FROM_LABEL = /valid\s*from|gültig\s*ab/i;
   /** The card reader's version: bump it with every change of cardOf, so the lists read every card again. */
-  const CARD_READER = 2;
+  const CARD_READER = 3;
   /** The expiry of a card's fields ({id, title, fieldType, value}, the SDK's shape): by its label first, as a card has
    *  more month-year fields ("valid from") and their order differs between the CLI and the SDK; a month-year, date or
    *  text field a person added counts too when its value reads as a month. Then any other filled month-year field that
@@ -131,6 +131,35 @@
     return { kind: 'card', meta, secrets };
   }
 
+  /** 1Password's SDK (0.5.0 and 0.6.0) gives the built-in expiry of some cards as fieldType "Unsupported" with no
+   *  value, although 1Password shows it; the same field reads through a secret reference (op://vault/item/field,
+   *  "MM/YYYY"). Only asked for such a field of a card without a found expiry: one request, no change to the item. */
+  async function resolveExpiry(client, vaultId, item) {
+    if (!client || !client.secrets || typeof client.secrets.resolve !== 'function' || !/^[a-z0-9]{10,40}$/i.test(String(item.id || ''))) return null;
+    const unread = (item.fields || []).filter((f) => f.fieldType === 'Unsupported' && !val(f) && !FROM_LABEL.test(label(f)) && (f.id === 'expiry' || EXP_LABEL.test(label(f))) && /^[A-Za-z0-9_-]{1,64}$/.test(f.id || ''));
+    for (const f of unread.slice(0, 2)) {
+      try {
+        const exp = expiryOf(await client.secrets.resolve(`op://${vaultId}/${item.id}/${f.id}`));
+        if (exp) return exp;
+      } catch {
+        // not readable this way either: the hint stays
+      }
+    }
+    return null;
+  }
+
+  /** cardOf, and the expiry through a secret reference when the SDK gave the field without its value. */
+  async function cardRead(client, vaultId, item) {
+    const card = cardOf(item);
+    if (!card || card.meta.exp) return card;
+    const exp = await resolveExpiry(client, vaultId, item);
+    if (!exp) return card;
+    card.meta.exp = `${exp.month}/${exp.year}`;
+    delete card.meta.expHint;
+    Object.assign(card.secrets, { expMonth: exp.month, expYear: exp.year });
+    return card;
+  }
+
   /** The vault's logins (with hosts) and cards, no secrets. `version` tells a changed item (its updatedAt). Usernames
    *  need each item read once; `users` (optional) are the ones known from before, by id and version. */
   async function overview(client, vaultId) {
@@ -184,7 +213,7 @@
     if (!/^[a-z0-9]{10,40}$/i.test(itemId)) throw new Error('Bad item id.');
     const item = await client.items.get(vaultId, itemId);
     if (item.category === 'Login') return loginOf(item);
-    if (item.category === 'CreditCard') return cardOf(item);
+    if (item.category === 'CreditCard') return cardRead(client, vaultId, item);
     return null;
   }
 
@@ -193,7 +222,7 @@
     const out = [];
     for (let i = 0; i < ids.length; i += 50) {
       const r = await client.items.getAll(vaultId, ids.slice(i, i + 50));
-      for (const x of r.individualResponses || []) if (x.content) out.push(x.content.category === 'Login' ? loginOf(x.content) : x.content.category === 'CreditCard' ? cardOf(x.content) : null);
+      for (const x of r.individualResponses || []) if (x.content) out.push(x.content.category === 'Login' ? loginOf(x.content) : x.content.category === 'CreditCard' ? await cardRead(client, vaultId, x.content) : null);
     }
     return out.filter(Boolean);
   }
@@ -258,7 +287,7 @@
     }
   }
 
-  const api = { hostOf, vaultOf, vaults, overview, listing, read, readMany, change, loginOf, cardOf, expiryOfFields };
+  const api = { hostOf, vaultOf, vaults, overview, listing, read, readMany, change, loginOf, cardOf, cardRead, expiryOfFields };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.VaultOps = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
