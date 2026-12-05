@@ -42,7 +42,10 @@ export function viewOf(t: ViewTask, now = Date.now()): View {
 }
 
 /** The people side of a task (multiplayer): its owner, and for a Bot its team, manager and who it asks. */
-export type PeopleTask = { owner?: string; bot?: { team?: string[]; manager?: string | null; notify?: 'manager' | 'team' } | null };
+export type PeopleTask = { owner?: string; followers?: string[]; bot?: { team?: string[]; manager?: string | null; notify?: 'manager' | 'team' } | null };
+
+/** A task a Bot started follows the Bot's manager and team (server store.ts `followersOf`): it is theirs to watch too. */
+export const follows = (t: PeopleTask, person: string) => !!t.followers?.includes(person);
 
 /** Whose Bot this is: the owner and the people on its team (they see it in their Bots and talk to it like a group). */
 export const inBotTeam = (t: PeopleTask, person: string) => !t.owner || t.owner === person || !!t.bot?.team?.includes(person);
@@ -53,7 +56,7 @@ export const inBotTeam = (t: PeopleTask, person: string) => !t.owner || t.owner 
  */
 export function needsPerson(t: PeopleTask, person: string): boolean {
   const b = t.bot;
-  if (!b || !t.owner) return !t.owner || t.owner === person;
+  if (!b || !t.owner) return !t.owner || t.owner === person || follows(t, person);
   if (b.notify === 'team') return inBotTeam(t, person);
   return (b.manager || t.owner) === person;
 }

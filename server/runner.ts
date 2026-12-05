@@ -25,8 +25,8 @@ import { proxyServer } from './mcpproxy.ts';
 import { macAuto, macAwayFor, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
 import { browserExpected, browserFor, browserReady, macOnline, profileFor, sensitiveAfterTurn, setCallingTask } from './browser.ts';
 import { MCP_TOKEN_HEADER, mcpTokenFor, personHome } from './authz.ts';
-import { protectedConnectors } from './vaultmcp.ts';
 import { afterTurnHandover } from './handover.ts';
+import { taskVaults } from './vaultmcp.ts';
 import { accountProblemHit, accountReadyFor, accountWorked, claudeConfigured, claudeLogin, loginFor, placeClaudeToken, sharedLogin, placeGhToken, serverAccountReady, serverLimitHit, serverTokenRejected } from './accounts.ts';
 import { AUTH_ERROR, accountProblem, autoSwitchOn } from './serveraccounts.ts';
 import { caps, hubName, isServer } from './mode.ts';
@@ -467,12 +467,13 @@ function saveSession(taskId: string, patch: { sessionId?: string; lastUuid?: str
   if (fr) updateTask(taskId, { freshRun: { ...fr, ...patch } });
 }
 
-/** The person's protected connectors (vault.ts) for a session on this server: through Taskdesk's own endpoint, which
- *  asks the person on the phone before any tool call (vaultmcp.ts); never their gateway directly. */
+/** The protected connectors (vault.ts) of the task's person, and for a Bot of its manager and team, for a session on
+ *  this server: through Taskdesk's own endpoint, which asks the account's person on their phone before any tool call
+ *  (vaultmcp.ts); never a gateway directly. */
 function vaultServers(task: Task): Record<string, McpServerConfig> {
   if (!isMultiplayer() || !task.owner) return {};
   const out: Record<string, McpServerConfig> = {};
-  for (const c of protectedConnectors(task.owner)) {
+  for (const c of taskVaults(task)) {
     out[c.name] = { type: 'http', url: `http://127.0.0.1:${PORT}/vaultmcp/${task.id}/${c.name}`, headers: { 'x-taskdesk': '1', [MCP_TOKEN_HEADER]: mcpTokenFor(task.id) } } as McpServerConfig;
   }
   return out;

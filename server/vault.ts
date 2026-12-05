@@ -141,7 +141,7 @@ export type Grant = {
   decidedAt?: number;
   /** End of the access (the shorter of the requested minutes and the token's lifetime). */
   until?: number;
-  endedBy?: 'phone' | 'time' | 'restart' | 'error';
+  endedBy?: 'phone' | 'time' | 'restart' | 'error' | 'team';
   /** The phone could not make the access after Face ID (the provider refused the sign-in, no network): ended, not
    *  denied; the agent may ask again. */
   error?: string;
@@ -367,6 +367,19 @@ export function deny(person: string, grantId: string): Grant {
     save();
   }
   return g;
+}
+
+/** Ends a task's open requests and accesses whose account it may no longer use (a person left a Bot's team, the Bot
+ *  ended): `keep` says which (person, account) pairs stay. */
+export function endForTask(taskId: string, keep: (person: string, accountId: string) => boolean): number {
+  let n = 0;
+  for (const g of load().grants) {
+    if (g.taskId !== taskId || (g.state !== 'active' && g.state !== 'pending') || keep(g.person, g.account)) continue;
+    finish(g, g.state === 'active' ? 'ended' : 'expired', 'team');
+    n++;
+  }
+  if (n) save();
+  return n;
 }
 
 export function end(person: string, grantId: string): Grant {

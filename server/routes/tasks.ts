@@ -1,5 +1,6 @@
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
 import { isAuto, ROUTE_START } from '../modelroute.ts';
+import { dropStaleGrants } from '../vaultmcp.ts';
 import { cardTodoFields } from '../todos.ts';
 import fs from 'node:fs';
 import type { Router } from './router.ts';
@@ -825,6 +826,7 @@ export function register(router: Router) {
           if (body.off === true) {
             if (task.bot) activity(task.id, 'schedule', `No longer a Bot (was ${task.bot.name})`, { by: byOf(ctx, task.id) });
             updateTask(task.id, { bot: null, ownerOffer: null });
+            dropStaleGrants({ ...task, bot: null });
             return json(res, 200, { ok: true, bot: null });
           }
           if (task.incognito || task.channel) return json(res, 400, { error: 'This task cannot be a Bot.' });
@@ -854,6 +856,8 @@ export function register(router: Router) {
           const was = task.bot;
           // Its wake-ups are fresh runs: the jobs it has become fresh (bots.ts).
           const jobs = task.workflow?.jobs;
+          // Someone who left the team: the Bot's access to their protected connectors ends now.
+          dropStaleGrants({ ...task, bot });
           updateTask(task.id, { bot, ...(jobs?.some((j) => !j.fresh) ? { workflow: { jobs: jobs.map((j) => ({ ...j, fresh: true })) } } : {}), ...(!was && task.status === 'archived' ? { status: 'input' as const, pending: 'reply' as const } : {}) });
           if (!was) {
             updateTask(task.id, { title: `${bot.face} ${bot.name}` });

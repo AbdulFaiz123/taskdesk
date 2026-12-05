@@ -41,6 +41,11 @@ test('the Mine filter keeps my tasks; Everyone keeps all', () => {
   const list = [task('a', 'ana'), task('b', 'ben'), task('c', 'ben')];
   assert.deepEqual(filterTasks(list, 'mine').map((t) => t.id), ['b', 'c']);
   assert.deepEqual(filterTasks(list, 'all').map((t) => t.id), ['a', 'b', 'c']);
+  // A task a Bot of Ana started, managed by Ben: Ben follows it.
+  const followed = { ...task('d', 'ana'), followers: ['ben'] } as Task;
+  assert.deepEqual(filterTasks([...list, followed], 'mine').map((t) => t.id), ['b', 'c', 'd']);
+  assert.deepEqual(filterTasks([...list, followed], 'mine', true).map((t) => t.id), ['b', 'c', 'd']);
+  assert.equal(isMine(followed), false, 'following gives no owner rights');
 });
 
 test('Bots as their own tab: Bots keeps Bots I own or am on the team of; Mine leaves a teammate’s Bot out', () => {

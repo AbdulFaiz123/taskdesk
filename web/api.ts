@@ -71,6 +71,8 @@ export type Task = {
   owner?: string;
   /** Multiplayer: a Bot its owner offered to someone on its team (server/handover.ts). */
   ownerOffer?: { to: string; from: string; at: number } | null;
+  /** Multiplayer: people who follow a task a Bot started (its manager and team; server store.ts). */
+  followers?: string[];
   /** Multiplayer: who started the task. */
   createdBy?: CreatedBy;
   /** The Claude account the session runs on (null = the default order). */

@@ -7,8 +7,9 @@
 // up to 45 s; then the call goes to the gateway with the approval's access token, and is logged for the phone.
 import { getPerson, isMultiplayer } from './people.ts';
 import { getTask } from './store.ts';
+import type { Task } from './store.ts';
 import { kitText } from './kit.ts';
-import { type Account, type Grant, type Mode, accessOf, accountOfConnector, accountsOf, activeGrant, logCall, pendingGrant, request, revokeGrant, waitFor } from './vault.ts';
+import { type Account, type Grant, type Mode, accessOf, accountOfConnector, accountsOf, activeGrant, endForTask, logCall, pendingGrant, request, revokeGrant, waitFor } from './vault.ts';
 
 type Msg = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
 type Tool = { name: string; annotations?: { readOnlyHint?: boolean } };
@@ -28,6 +29,54 @@ export function protectedConnectors(person: string): { name: string; account: Ac
   return accountsOf(person)
     .filter((a) => a.connector)
     .map((a) => ({ name: a.connector!, account: a }));
+}
+
+/** One protected connector a task may ask for: `name` is its MCP server name in the session (the connector itself
+ *  for the owner's, `<connector>_<person>` for a teammate's: connector names never hold `_`, so it cannot clash), `person` whose account it is (and whose phone approves). */
+export type TaskVault = { name: string; connector: string; person: string; account: Account };
+
+/** The people whose protected connectors a task may ask for: its owner, and for a Bot its manager and team. Each
+ *  approval still goes to the phone of the person whose account it is; nothing is copied to the owner. */
+export function vaultPeople(task: Pick<Task, 'owner' | 'bot'> | undefined): string[] {
+  if (!isMultiplayer() || !task?.owner) return [''];
+  const out = [task.owner, ...(task.bot?.manager ? [task.bot.manager] : []), ...(task.bot?.team ?? [])];
+  return [...new Set(out)].filter((p) => p === task.owner || getPerson(p));
+}
+
+/** Every protected connector a task's session gets, the owner's first. */
+export function taskVaults(task: Pick<Task, 'owner' | 'bot'> | undefined): TaskVault[] {
+  const owner = isMultiplayer() ? (task?.owner ?? '') : '';
+  const out: TaskVault[] = [];
+  const taken = new Set<string>();
+  for (const person of vaultPeople(task)) {
+    for (const c of protectedConnectors(person)) {
+      const name = person === owner ? c.name : `${c.name}_${person}`.slice(0, 60);
+      if (taken.has(name)) continue;
+      taken.add(name);
+      out.push({ name, connector: c.name, person, account: c.account });
+    }
+  }
+  return out;
+}
+
+/** The title a request shows on the phone and in the push. A teammate's account: the server says whose Bot asks (the
+ *  agent writes the task title and the reason, so it must not be able to pass for the account's own task). */
+export function requestTitle(task: Pick<Task, 'owner' | 'title'>, person: string): string {
+  if (!isMultiplayer() || !task.owner || person === task.owner) return task.title;
+  return `${getPerson(task.owner)?.name ?? task.owner}'s Bot · ${task.title}`;
+}
+
+/** Ends the task's requests and accesses for accounts it may no longer use (someone left the Bot's team). */
+export function dropStaleGrants(task: Pick<Task, 'id' | 'owner' | 'bot'>): number {
+  const ok = new Set(taskVaults(task).map((v) => `${v.person}/${v.account.id}`));
+  return endForTask(task.id, (person, account) => ok.has(`${person}/${account}`));
+}
+
+/** A task's protected connector by its server name, its connector name (the owner's first) or its email address. */
+export function findTaskVault(task: Pick<Task, 'owner' | 'bot'> | undefined, ref: string): TaskVault | undefined {
+  const r = ref.trim().toLowerCase();
+  const all = taskVaults(task);
+  return all.find((v) => v.name === r) ?? all.find((v) => v.connector === r) ?? all.find((v) => v.account.email === r);
 }
 
 async function gatewayKey(personId: string, connector: string): Promise<string> {
@@ -79,9 +128,11 @@ export async function handleVaultMcp(taskId: string, connector: string, msg: Msg
   if (msg.id === undefined || msg.id === null) return null;
   const task = getTask(taskId);
   if (!task) return { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'Unknown task' } };
-  const personId = vaultPersonOf(taskId);
-  const account = accountOfConnector(personId, connector);
-  if (!account) return { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: `${connector} is not a protected connector of this task's person` } };
+  const v = taskVaults(task).find((x) => x.name === connector);
+  const account = v && accountOfConnector(v.person, v.connector);
+  if (!v || !account) return { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: `${connector} is not a protected connector of this task` } };
+  const personId = v.person;
+  connector = v.connector;
   const listKey = `${personId}/${connector}`;
   try {
     if (msg.method !== 'tools/call') {
@@ -104,7 +155,7 @@ export async function handleVaultMcp(taskId: string, connector: string, msg: Msg
     let g: Grant | undefined = activeGrant(taskId, account.id, mode);
     if (!g) {
       // Ask (unless this task asked already), then wait for the phone.
-      const open = pendingGrant(taskId, account.id, mode) ?? request({ person: personId, taskId, taskTitle: task.title, account, mode, reason: callSummary(tool, msg.params?.arguments), minutes: 30 });
+      const open = pendingGrant(taskId, account.id, mode) ?? request({ person: personId, taskId, taskTitle: requestTitle(task, personId), account, mode, reason: callSummary(tool, msg.params?.arguments), minutes: 30 });
       const after = await waitFor(open.id, WAIT_MS);
       if (after?.state === 'denied') return toolError(msg.id, `The person denied access to ${connector} on the phone. Accept it; do not try another way to reach ${account.email}.`);
       if (after?.state === 'ended' && after.endedBy === 'error') return toolError(msg.id, `The person approved, but the phone could not make the access to ${connector}: ${after.error ?? 'unknown error'} This is not a denial: call the tool again to ask again.`);
@@ -130,12 +181,12 @@ export async function handleVaultMcp(taskId: string, connector: string, msg: Msg
 export function askAhead(taskId: string, connectorOrEmail: string, reason: string, opts: { write?: boolean; minutes?: number }) {
   const task = getTask(taskId);
   if (!task) throw new Error('No such task.');
-  const personId = vaultPersonOf(taskId);
-  const account = accountsOf(personId).find((a) => a.connector === connectorOrEmail || a.email === connectorOrEmail.trim().toLowerCase());
-  if (!account) throw new Error(`"${connectorOrEmail}" is not a protected connector. Protected: ${protectedConnectors(personId).map((c) => `${c.name} (${c.account.email})`).join(', ') || 'none'}.`);
+  const v = findTaskVault(task, connectorOrEmail);
+  if (!v) throw new Error(`"${connectorOrEmail}" is not a protected connector of this task. Protected: ${taskVaults(task).map((c) => `${c.name} (${c.account.email})`).join(', ') || 'none'}.`);
+  const { account, person: personId } = v;
   const mode: Mode = opts.write ? 'write' : 'read';
   const have = activeGrant(taskId, account.id, mode);
-  if (have) return { grant: have, account, already: true };
-  const g = pendingGrant(taskId, account.id, mode) ?? request({ person: personId, taskId, taskTitle: task.title, account, mode, reason, minutes: opts.minutes });
-  return { grant: g, account, already: false };
+  if (have) return { grant: have, account, vault: v, already: true };
+  const g = pendingGrant(taskId, account.id, mode) ?? request({ person: personId, taskId, taskTitle: requestTitle(task, personId), account, mode, reason, minutes: opts.minutes });
+  return { grant: g, account, vault: v, already: false };
 }

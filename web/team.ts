@@ -2,7 +2,7 @@
 // teammate may do. App sets it once /api/me answers; components read it while they render (like mode.ts).
 // Single-user (the Mac, or a server without people.json): nothing changes, every helper says "mine" and "allowed".
 import type { ChatEvent, KitConnector, Task } from './api.ts';
-import { inBotTeam, needsPerson, viewOf, type PeopleTask, type ViewTask } from './view.ts';
+import { follows, inBotTeam, needsPerson, viewOf, type PeopleTask, type ViewTask } from './view.ts';
 
 export type PersonInfo = { id: string; name: string; color?: string; admin: boolean };
 export type Me = { person: string | null; name?: string; admin?: boolean; multiplayer: boolean; people?: PersonInfo[] };
@@ -75,9 +75,11 @@ export const nextWho = (w: Who, botsTab = false): Who => (w === 'mine' ? (botsTa
 export const filterTasks = <T extends Pick<Task, 'owner'> & PeopleTask & ViewTask>(tasks: T[], who: Who, botsTab = false): T[] => {
   if (!me.multiplayer || who === 'all') return tasks;
   const p = me.person;
-  if (!botsTab) return tasks.filter((t) => (t.bot && p ? (viewOf(t) === 'input' ? needsPerson(t, p) : inBotTeam(t, p)) : isMine(t)));
+  // Mine also holds the tasks a Bot I manage or am on the team of started (`followers`).
+  const mine = (t: T) => isMine(t) || (!!p && follows(t, p));
+  if (!botsTab) return tasks.filter((t) => (t.bot && p ? (viewOf(t) === 'input' ? needsPerson(t, p) : inBotTeam(t, p)) : mine(t)));
   if (who === 'bots') return tasks.filter((t) => !!t.bot && (!p || (viewOf(t) === 'input' ? needsPerson(t, p) : inBotTeam(t, p))));
-  return tasks.filter((t) => (t.bot && p && viewOf(t) === 'input' ? needsPerson(t, p) : isMine(t)));
+  return tasks.filter((t) => (t.bot && p && viewOf(t) === 'input' ? needsPerson(t, p) : mine(t)));
 };
 /** A Bot I see in my Bots: mine or one I am on the team of. */
 export const myBot = (t: PeopleTask) => !me.multiplayer || !me.person || inBotTeam(t, me.person) || (!t.owner && me.admin === true);

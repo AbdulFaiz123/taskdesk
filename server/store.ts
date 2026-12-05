@@ -126,6 +126,9 @@ export type Task = {
   owner?: string;
   /** Multiplayer: who started the task: a person, or another task's agent or workflow. */
   createdBy?: CreatedBy;
+  /** Multiplayer: people besides the owner who follow a task a Bot started: the Bot's manager and team (and the
+   *  followers of a task such a task started). It shows in their Mine list and its cards reach them (web/view.ts). */
+  followers?: string[];
   /** The Claude account the session runs on (null = the default order). */
   account?: string | null;
   /** An account the person picked for this task; it stays on it (null = none). */
@@ -245,6 +248,21 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
 type EventInput = ChatEvent extends infer E ? (E extends ChatEvent ? Omit<E, 'id' | 'at'> : never) : never;
 
 let tasks: Task[] = load();
+
+/** The followers of a new task started by another task's agent or workflow: that Bot's manager and team, or the
+ *  followers of the task that started it; never the owner. Pure, for tests. */
+export function followersOf(owner: string | undefined, createdBy: CreatedBy | undefined, parent: Pick<Task, 'bot' | 'followers'> | undefined): string[] {
+  if (!owner || !createdBy || createdBy.kind === 'person' || !parent) return [];
+  const all = [...(parent.bot ? [parent.bot.manager ?? '', ...(parent.bot.team ?? [])] : []), ...(parent.followers ?? [])];
+  return [...new Set(all)].filter((p) => p && p !== owner);
+}
+
+// Tasks Bots started before followers existed: their followers from the Bot, once.
+for (const t of tasks) {
+  if (t.followers || t.createdBy?.kind !== 'agent' && t.createdBy?.kind !== 'workflow') continue;
+  const f = followersOf(t.owner, t.createdBy, tasks.find((x) => x.id === (t.createdBy as { taskId: string }).taskId));
+  if (f.length) t.followers = f;
+}
 const events = new Map<string, ChatEvent[]>();
 type Listener = (msg: unknown) => void;
 const listeners = new Set<Listener>();
@@ -377,6 +395,9 @@ export function createTask(input: { id?: string; prompt: string; cwd: string; mo
   for (const key of ['owner', 'createdBy', 'account', 'accountPin', 'parentTaskId', 'mailHop'] as const) {
     if (input[key] !== undefined) Object.assign(task, { [key]: input[key] });
   }
+  const by = input.createdBy;
+  const followers = by && by.kind !== 'person' ? followersOf(input.owner, by, tasks.find((x) => x.id === by.taskId)) : [];
+  if (followers.length) task.followers = followers;
   tasks.unshift(task);
   save();
   emit({ type: 'task', task });

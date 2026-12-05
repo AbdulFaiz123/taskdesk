@@ -48,4 +48,8 @@ test('needsPerson: a Bot asks its manager (default the owner), or everyone on it
   assert.equal(needsPerson(all, 'janik'), true);
   assert.equal(needsPerson(all, 'nina'), false);
   assert.equal(needsPerson({ owner: undefined }, 'anyone'), true, 'a task without an owner is shared');
+  const started = { owner: 'tim', followers: ['janik'] };
+  assert.equal(needsPerson(started, 'janik'), true, 'a task a Bot started asks its followers too');
+  assert.equal(needsPerson(started, 'tim'), true);
+  assert.equal(needsPerson(started, 'nina'), false);
 });

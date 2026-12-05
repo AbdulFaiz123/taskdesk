@@ -40,6 +40,7 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var place: String? // nil: the default place
     var owner: String? // multiplayer: the person the task belongs to (nil in single-user Taskdesk)
     var bot: BotRef? // a Bot task: its team and who it asks (web/view.ts PeopleTask)
+    var followers: [String]? // a task a Bot started: the Bot's manager and team follow it (web/view.ts follows)
     var asking: Bool? // a card waits for the person, also while the agent still works
     var approval: String? // the label of the open approval card (a passkey OK): the list shows "Passkey"
     var preview: String? // Needs input: the open question or the done summary in one line (server push.ts previewOf)
