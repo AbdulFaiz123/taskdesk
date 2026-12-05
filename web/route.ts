@@ -5,6 +5,8 @@
 //   #/settings/<section>     Settings, one section (⌘,)
 //   #/welcome                the welcome tour
 //   #/todos                  To-dos (G T)
+//   #/later                  Later: tasks put away until a time (G R)
+//   #/workflows              Workflows: tasks that run again and again (G F)
 //   #/bots                   All Bots (G B)
 //   #/bots/new[/<template>]  Hire a Bot (⇧N)
 //   #/bots/<task id>         a Bot's settings (⇧G)
@@ -16,6 +18,8 @@ export type Route =
   | { page: "settings"; section: string }
   | { page: "welcome" }
   | { page: "todos" }
+  | { page: "later" }
+  | { page: "workflows" }
   | { page: "bots" }
   | { page: "hire"; template?: string }
   | { page: "bot"; id: string };
@@ -39,6 +43,8 @@ export function parseRoute(hash: string): Route {
   if (a === "settings") return { page: "settings", section: b || "general" };
   if (a === "welcome" && !b) return { page: "welcome" };
   if (a === "todos" && !b) return { page: "todos" };
+  if (a === "later" && !b) return { page: "later" };
+  if (a === "workflows" && !b) return { page: "workflows" };
   if (a === "bots") {
     if (!b) return { page: "bots" };
     if (b === "new") return c ? { page: "hire", template: c } : { page: "hire" };
@@ -57,6 +63,10 @@ export function routeHash(r: Route): string {
       return "#/welcome";
     case "todos":
       return "#/todos";
+    case "later":
+      return "#/later";
+    case "workflows":
+      return "#/workflows";
     case "bots":
       return "#/bots";
     case "hire":
@@ -77,6 +87,10 @@ export function routeTitle(r: Route): string | null {
       return "Welcome";
     case "todos":
       return "To-dos";
+    case "later":
+      return "Later";
+    case "workflows":
+      return "Workflows";
     case "bots":
       return "All Bots";
     case "hire":

@@ -1615,6 +1615,30 @@ div.out-row { cursor: default; }
 .todos-page .todos-new { display: inline-flex; flex: none; height: 28px; font-size: 12.5px; }
 .todos-page .todos-new svg { width: 13px; height: 13px; }
 .todos-pg .page-card { padding: 12px 12px 16px; }
+/* Later and Workflows (#/later, #/workflows; web/TaskPages.tsx): one quiet row per task, the time on the right. */
+.tp-pg .page-card { padding: 8px; gap: 0; }
+.tp-list { display: flex; flex-direction: column; }
+.tp-row { display: flex; align-items: center; gap: 6px; border-radius: var(--radius-sm); padding-right: 8px; }
+.tp-row + .tp-row { box-shadow: 0 -0.5px 0 var(--line); }
+.tp-row:hover { background: var(--surface-hover); box-shadow: none; }
+.tp-row:hover + .tp-row { box-shadow: none; }
+.tp-main { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; border: 0; background: none; padding: 10px 6px 10px 10px; text-align: left; color: var(--ink); cursor: pointer; }
+.tp-main > :first-child { margin-top: 3px; flex: none; }
+.tp-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tp-title { font-size: 14px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tp-meta { display: flex; align-items: center; gap: 2px 8px; flex-wrap: wrap; font-size: 12px; color: var(--ink-faint); min-width: 0; }
+.tp-jobs { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.tp-when { flex: none; font-size: 12px; color: var(--ink-muted); padding-top: 2px; white-space: nowrap; }
+.tp-pill { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--action); color: var(--on-action); }
+.tp-pill.bad { background: var(--danger-soft); color: var(--danger); }
+.tp-pill.live { background: color-mix(in srgb, #2f9e5b 15%, transparent); color: #2f9e5b; }
+/* Later's "Back now" takes the time's place while the row is hovered or the button has focus. */
+.tp-row:has(.tp-act) { position: relative; }
+.tp-act { position: absolute; right: 10px; top: 10px; height: 26px; font-size: 12px; opacity: 0; pointer-events: none; transition: opacity .12s; }
+.tp-row:hover .tp-act, .tp-act:focus-visible { opacity: 1; pointer-events: auto; }
+.tp-row:has(.tp-act):hover .tp-when, .tp-row:has(.tp-act:focus-visible) .tp-when { visibility: hidden; }
+.phone .tp-act { position: static; opacity: 1; pointer-events: auto; }
+.tp-empty { margin: 0; padding: 12px; font-size: 13px; color: var(--ink-muted); }
 .todos-page .todos-list { max-height: none; overflow: visible; padding: 0; }
 .todos-page .todo-groups { padding: 2px 0 8px; }
 .todos-page .todo-row:hover { background: var(--surface-hover); }

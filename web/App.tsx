@@ -58,6 +58,7 @@ import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
 import { SETUP_ITEMS_EVENT, progress, showSetup } from "./setupItems.ts";
 import { connectPrompt } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, TodosPage, YourTodos } from "./Todos.tsx";
+import { LaterPage, WorkflowsPage } from "./TaskPages.tsx";
 import { withFace } from "./botface.ts";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, HireBot, hirePrompt, TEMPLATES, type BotTemplate, type Hire } from "./Bots.tsx";
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
@@ -97,6 +98,9 @@ const TABS: { id: View; label: string; key: string; icon?: keyof typeof I }[] =
     { id: "reminders", label: "Later", key: "R", icon: "clock" },
     { id: "workflows", label: "Workflows", key: "F", icon: "repeat" },
   ];
+/** Views with a page of their own on a wide screen (web/TaskPages.tsx), and the pages that list tasks or to-dos. */
+const VIEW_PAGE: Partial<Record<View, "later" | "workflows">> = { reminders: "later", workflows: "workflows" };
+const LIST_PAGES = new Set<string>(["todos", "later", "workflows"]);
 const TAB_NAME = Object.fromEntries(TABS.map((t) => [t.id, t.label])) as Record<
   View,
   string
@@ -222,6 +226,7 @@ export function App() {
   // What the chat shows: the service's events plus my messages and answers it does not have yet (instant UI).
   const { events, send: sendNow, patch: patchNow } = useOptimisticEvents(serverEvents);
   const selectedRef = useRef(selected);
+  const switchTabRef = useRef<(v: View) => void>(() => {});
   selectedRef.current = selected;
   // Loads of chat events: at most two at a time, the open task jumps the queue.
   const evLoads = useRef({ queue: [] as string[], busy: new Set<string>(), running: 0 });
@@ -310,6 +315,10 @@ export function App() {
   const closePage = useCallback((page: Route["page"]) => {
     if (routeRef.current.page === page) back();
   }, [back]);
+  /** Opening a task (or a board) from a list page (To-dos, Later, Workflows) leaves that page. */
+  const leaveListPage = useCallback((replace = false) => {
+    if (LIST_PAGES.has(routeRef.current.page)) go({ page: "home" }, replace);
+  }, [go]);
   const settings = route.page === "settings" ? (route.section as SettingsId) : null;
   const setSettings = useCallback(
     (id: SettingsId | null) => (id ? go({ page: "settings", section: id }, routeRef.current.page === "settings") : closePage("settings")),
@@ -324,6 +333,10 @@ export function App() {
   const tour = route.page === "welcome";
   // To-dos have a page of their own (#/todos, G T); the sidebar keeps one row that opens it.
   const todosPage = route.page === "todos";
+  // Later and Workflows too (#/later G R, #/workflows G F; web/TaskPages.tsx). The phone keeps them as segments.
+  const laterPage = route.page === "later";
+  const flowsPage = route.page === "workflows";
+  const listPage = todosPage || laterPage || flowsPage;
   const setTour = useCallback((v: boolean) => (v ? go({ page: "welcome" }) : closePage("welcome")), [go, closePage]);
   // The setup checklist: on the right of the setup session (SetupRail); the sidebar entry, ⇧S and ⌘K open the session.
   const [setupList] = useSetupChecklist(60_000);
@@ -1164,7 +1177,7 @@ export function App() {
             if (msg.taskId) setSelected(msg.taskId);
             setBrowserOpen({ url: typeof msg.url === "string" && msg.url ? msg.url : undefined });
           } else if (msg.action === "close_browser") setBrowserOpen(null);
-          else if (msg.action === "set_view" && msg.view) setTab(msg.view);
+          else if (msg.action === "set_view" && msg.view) switchTabRef.current(msg.view);
           else if (msg.action === "panel") setPanel(msg.show !== false);
         }
       };
@@ -1249,7 +1262,7 @@ export function App() {
   }, [botKey]);
   useEffect(() => {
     if (creating) setBotsBoard(false);
-    if (creating && routeRef.current.page === "todos") go({ page: "home" }, true);
+    if (creating) leaveListPage(true);
   }, [creating, selected]);
   const myBots = mp ? bots.filter((b) => b.channel || myBot(tasks.find((t) => t.id === b.id) ?? b)) : bots;
   const showBoard = () => {
@@ -1265,7 +1278,7 @@ export function App() {
   const openBot = (id: string) => {
     setCreating(false);
     setBotsBoard(false);
-    if (routeRef.current.page === "todos") go({ page: "home" });
+    leaveListPage();
     const t = tasks.find((x) => x.id === id);
     if (t) setTab(viewOf(t, Date.now()));
     setSelected(id);
@@ -1321,6 +1334,11 @@ export function App() {
   // The open task stays open when its status changes (a reply, an agent finishing): it keeps its row in this tab
   // until the person moves on with J/K or a click. Only a deleted task gives up the selection.
   const lastIndex = useRef(0);
+  // The Workflows page (wide screen): every task with a workflow, also while it runs or needs the person (no Bots).
+  const flowTasks = useMemo(
+    () => [...byTab.workflows, ...byTab.input, ...byTab.working].filter((t, i, all) => !!t.workflow?.jobs.length && !t.bot && all.indexOf(t) === i),
+    [byTab],
+  );
   const list = useMemo(() => {
     const base = byTab[tab];
     // A search shows only its matches: the open task does not keep a row there.
@@ -1459,12 +1477,29 @@ export function App() {
   }, [nextInput, tab]);
   const switchTab = useCallback(
     (id: View) => {
+      // On a wide screen Later and Workflows are pages (web/TaskPages.tsx); the sidebar's list stays where it is.
+      const page = phone ? undefined : VIEW_PAGE[id];
+      if (page) {
+        (document.activeElement as HTMLElement | null)?.blur?.();
+        setCreating(false);
+        go({ page }, LIST_PAGES.has(routeRef.current.page));
+        return;
+      }
       setTab(id);
       lastIndex.current = 0;
       setSelected(byTab[id][0]?.id ?? null);
     },
-    [byTab],
+    [byTab, phone, go],
   );
+  switchTabRef.current = switchTab;
+  // A task opened from Later or Workflows (or a view set elsewhere) leaves the wide screen's sidebar list on the view
+  // it showed before: those two views live on their pages there.
+  const mainTab = useRef<View>("input");
+  useEffect(() => {
+    if (phone) return;
+    if (VIEW_PAGE[tab]) setTab(mainTab.current);
+    else mainTab.current = tab;
+  }, [tab, phone]);
 
   const runCommand = useCallback(
     async (cmd: Command, card?: CardRef) => {
@@ -2610,7 +2645,7 @@ export function App() {
         else if (macOpen) return; // MacDialog handles its own Escape
         else if (pairOpen) return; // PairPhone handles its own Escape
         else if (placesOpen) setPlacesOpen(false);
-        else if (todosPage && !document.querySelector(".scrim")) closePage("todos");
+        else if (LIST_PAGES.has(routeRef.current.page) && !document.querySelector(".scrim")) closePage(routeRef.current.page);
         else if (taskModel) setTaskModel(false);
         else if (document.activeElement === searchRef.current && query)
           setQuery("");
@@ -3047,7 +3082,7 @@ export function App() {
       const full = tasks.find((x) => x.id === t.id);
       if (!full) return flash("That task is gone.");
       setCreating(false);
-      if (routeRef.current.page === "todos") go({ page: "home" });
+      leaveListPage();
       setTab(viewOf(full, Date.now()));
       setSelected(full.id);
       setPhoneChat(true);
@@ -3060,12 +3095,30 @@ export function App() {
     },
     onError: (m: string) => flash(m),
   };
+  // Later and Workflows (web/TaskPages.tsx): a row opens its task, the sidebar's list stays on its view.
+  const taskPageProps = {
+    now,
+    where: (t: Task) => (t.bot ? t.bot.name : t.incognito ? "Incognito" : folderName(t.cwd)),
+    owner: (t: Task) => (mp && !isMine(t) ? personName(t.owner) : null),
+    onOpen: (t: Task) => {
+      setCreating(false);
+      leaveListPage();
+      setSelected(t.id);
+      setPhoneChat(true);
+    },
+  };
   const pageView = hire ? (
     <HireBot key={hire.start?.id ?? "new"} start={hire.start} companies={companiesOf(myBots)} onClose={() => setHire(null)} onHire={hireBot} />
   ) : botEditTask ? (
     <BotSettings key={botEditTask.id} task={botEditTask} companies={companiesOf(myBots)} onClose={() => setBotEdit(null)} flash={flash} />
   ) : todosPage && !(phone && phoneTab === "todos") ? (
     <TodosPage {...todoProps} onBack={() => closePage("todos")} />
+  ) : laterPage ? (
+    <LaterPage {...taskPageProps} tasks={byTab.reminders} onBack={() => closePage("later")} onBackNow={(t) => {
+      mutate(t.id, patches.unremind(), () => api.action(t.id, "unremind")).then(() => flash(`Back in Needs you: ${t.title}`), (e) => flash((e as Error).message));
+    }} />
+  ) : flowsPage ? (
+    <WorkflowsPage {...taskPageProps} tasks={flowTasks} onBack={() => closePage("workflows")} />
   ) : null;
   const settingsScreen = (
     <Settings sections={settingsSections} section={settingsId} onSection={setSettings} onClose={closeSettings}>
@@ -3148,13 +3201,14 @@ export function App() {
           </label>
           {TABS.map((t, i) => {
             // Later and Workflows show only when they hold a task (or are open); G R / G F reach them always.
-            if (!t.icon || (byTab[t.id].length === 0 && tab !== t.id)) return null;
+            const rows = !phone && t.id === "workflows" ? flowTasks : byTab[t.id];
+            if (!t.icon || (rows.length === 0 && tab !== t.id && route.page !== VIEW_PAGE[t.id])) return null;
             const Icon = I[t.icon];
             return (
               <button
                 type="button"
                 key={t.id}
-                className={`side-item ${tab === t.id && !creating ? "sel" : ""}`}
+                className={`side-item ${(phone ? tab === t.id : route.page === VIEW_PAGE[t.id]) && !creating ? "sel" : ""}`}
                 onClick={() => {
                   setCreating(false);
                   switchTab(t.id);
@@ -3163,12 +3217,12 @@ export function App() {
               >
                 <Icon />
                 <span>{TAB_NAME[t.id]}</span>
-                {byTab[t.id].length > 0 && (
-                  <span className="count">{byTab[t.id].length}</span>
+                {rows.length > 0 && (
+                  <span className="count">{rows.length}</span>
                 )}
-                {t.id === "workflows" && byTab.workflows.some(needsYou) && (
+                {t.id === "workflows" && rows.some(needsYou) && (
                   <span className="count strong" title="Workflows that need you">
-                    {byTab.workflows.filter(needsYou).length}
+                    {rows.filter(needsYou).length}
                   </span>
                 )}
               </button>
@@ -3267,11 +3321,11 @@ export function App() {
                 <button
                   type="button"
                   key={t.id}
-                  className={`srow ${t.bot ? "bot" : ""} ${t.id === selected && !creating && !botsBoard && !todosPage ? "sel" : ""} ${v !== tab ? "moved" : ""}`}
+                  className={`srow ${t.bot ? "bot" : ""} ${t.id === selected && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab ? "moved" : ""}`}
                   onClick={() => {
                     setCreating(false);
                     setBotsBoard(false);
-                    if (routeRef.current.page === "todos") go({ page: "home" });
+                    leaveListPage();
                     setSelected(t.id);
                     setPhoneChat(true);
                   }}
