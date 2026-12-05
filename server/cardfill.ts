@@ -85,7 +85,8 @@ export const CARD_FN = `function (req) {
     for (const a of anc) if (!a.startsWith('https://')) return Object.assign(out, { error: 'host' });
   }
   const vis = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !e.disabled && !e.readOnly; };
-  const fields = [...document.querySelectorAll('input, select')].filter(vis).filter((e) => !['hidden', 'submit', 'button', 'checkbox', 'radio', 'password', 'email', 'file'].includes(e.type));
+  const fields = [...document.querySelectorAll('input, select')].filter(vis).filter((e) => !['hidden', 'submit', 'button', 'checkbox', 'radio', 'email', 'file'].includes(e.type));
+  // A password input is only ever a security code (AWS's "Security code" box), never a login password.
   const text = (e) => [e.name, e.id, e.getAttribute('aria-label'), e.placeholder, e.getAttribute('data-fieldtype'), e.getAttribute('data-elements-stable-field-name'), e.getAttribute('data-braintree-name'), e.getAttribute('data-recurly'), e.getAttribute('data-cy'), e.getAttribute('data-testid'), e.labels && e.labels[0] ? e.labels[0].textContent : ''].join(' ').toLowerCase();
   const ac = (e) => String(e.getAttribute('autocomplete') || '').toLowerCase();
   const kindOf = (e) => {
@@ -113,7 +114,9 @@ export const CARD_FN = `function (req) {
     return null;
   };
   const found = {};
-  for (const e of fields) { const k = kindOf(e); if (k && !found[k]) found[k] = e; }
+  // A password input that reads like a sign-in or 2FA code is never the card's code.
+  const pwOk = (e, k) => e.type !== 'password' || (k === 'cvc' && !/otp|authenticator|\\b2fa\\b|verification.?code|passcode|\\bpin\\b/.test(text(e)));
+  for (const e of fields) { const k = kindOf(e); if (k && pwOk(e, k) && !found[k]) found[k] = e; }
   const v = req.values || {};
   const digits = (s) => String(s || '').replace(/\\D/g, '');
   const yy = String(v.expYear || '').slice(-2);
