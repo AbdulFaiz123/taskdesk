@@ -10,6 +10,11 @@ settings:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+    # Defaults for a plain `xcodegen generate` without the TASKDESK_* variables: xcodegen leaves an unset ${VAR} as is and
+    # Xcode resolves it from these. Without a bundle id the app's Info.plist has no CFBundleIdentifier and Xcode's
+    # AppIntentsSSUTraining step fails ("Unable to parse Info.plist"). A set variable is written in by xcodegen and wins.
+    TASKDESK_BUNDLE_ID: dev.taskdesk.mobile
+    TASKDESK_ENTITLEMENTS: ""
 targets:
   Taskdesk:
     type: application
