@@ -30,7 +30,8 @@ export type McpSettings = { rules: McpRule[]; default: string[] | null };
  *  propose_split shows no card (tools.ts, streams.ts). Each person's own. */
 /** workingChip: the iPhone shows Working as its own chip, not below Needs you in Active. Each person's own, off by default. */
 /** routeMode: how much Automatic leans to Opus: economy, balanced (default) or quality (modelroute.ts). Each person's own. */
-/** bringToFront: the Mac app comes to the front when a task newly lands in Needs you (a question, Done, an error).
+/** bringToFront: the Mac app comes to the front and opens the task when one newly lands in Needs you (a question, Done, an error)
+ *  while another app is active.
  *  Each person's own, on by default; only the Mac app acts on it (web/App.tsx, electron/main.cjs 'window:front'). */
 /** githubStar: the GitHub star prompt (web/StarPrompt.tsx) is over for this person: they closed it or starred. Each person's own. */
 /** appsBoxClosed: the person closed the apps box (web/AppsBox.tsx) for good. Each person's own. */

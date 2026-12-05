@@ -14,8 +14,8 @@ contextBridge.exposeInMainWorld('taskdeskApp', {
   askPermission: (kind) => ipcRenderer.invoke('permissions:ask', String(kind)),
   // Update Now (⇧U, ⌘K, Taskdesk › Update Now): the newest Taskdesk for this Mac.
   updateNow: () => ipcRenderer.invoke('update:now'),
-  // A task newly needs the person: the window comes to the front (main.cjs 'window:front').
-  bringToFront: () => ipcRenderer.send('window:front'),
+  // A task newly needs the person: the window comes to the front (main.cjs 'window:front'); true when it did.
+  bringToFront: () => ipcRenderer.invoke('window:front'),
   // Approval cards: open the passkey page of another site in a small window, and close it after the approval.
   openApproval: (url) => ipcRenderer.invoke('approval:open', String(url)),
   closeApproval: (url) => ipcRenderer.invoke('approval:close', String(url)),

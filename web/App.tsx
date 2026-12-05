@@ -68,8 +68,10 @@ import { upNext } from "./inbox.ts";
 /** The Mac app's Update Now (electron/main.cjs `update:now`): brings the Mac's Taskdesk copy to the newest trunk. */
 // The Mac app's "come to the front" (electron/main.cjs 'window:front'): the main window's taskdeskApp, the private
 // window's taskdeskFront (activate-preload.cjs); a plain browser has neither.
+// It answers true when it brought the window forward (false while Taskdesk was already the active app); an app
+// build from before that answer gives undefined.
 const desktopFront = () => {
-  const w = window as Window & { taskdeskApp?: { bringToFront?: () => void }; taskdeskFront?: () => void };
+  const w = window as Window & { taskdeskApp?: { bringToFront?: () => Promise<boolean> | void }; taskdeskFront?: () => Promise<boolean> | void };
   return w.taskdeskApp?.bringToFront ?? w.taskdeskFront;
 };
 const macUpdater = () => (window as Window & { taskdeskApp?: { updateNow?: () => Promise<boolean> } }).taskdeskApp?.updateNow;
@@ -1363,17 +1365,32 @@ export function App() {
   // In a browser (server mode, or the web UI on the Mac): a system notification when a task newly needs the person
   // and the tab is in the background. The Mac app does not use it.
   const [notifyOn, setNotifyOn] = useState(() => canNotify() === "on");
+  // The task that needs the person, opened from outside (the window came to the front for it, or a click on its
+  // notification): Needs you, its chat, off any page.
+  const openNeedsYou = useRef((_id: string) => {});
+  openNeedsYou.current = (id: string) => {
+    if (!tasksRef.current.some((t) => t.id === id)) return;
+    if (routeRef.current.page !== "home") go({ page: "home" });
+    setTab("input");
+    setSelected(id);
+  };
   useEffect(() => {
-    if (loaded && !inElectron) notifyNew(needing);
+    if (loaded && !inElectron) notifyNew(needing, (id) => openNeedsYou.current(id));
   }, [byTab.input, loaded]);
   // In the Mac app: the window comes to the front when a task newly needs the person (a question, Done, an error),
-  // unless the person turned it off under Settings › Behavior. Nothing happens while Taskdesk is already in front.
+  // unless the person turned it off under Settings › Behavior, and opens that very task. Nothing happens while
+  // Taskdesk is already in front: the person goes on where they are and sees it in Needs you.
   const bringRef = useRef(bringToFront);
   bringRef.current = bringToFront;
   useEffect(() => {
     if (!loaded || !inElectron) return;
     const fresh = newInNeedsInput(needing);
-    if (fresh.length && bringRef.current) desktopFront()?.();
+    const front = desktopFront();
+    if (!fresh.length || !bringRef.current || !front) return;
+    const away = !document.hasFocus();
+    void Promise.resolve(front()).then((raised) => {
+      if (raised === true || (raised === undefined && away)) openNeedsYou.current(fresh[0].id);
+    }, () => {});
   }, [needing, loaded]);
 
   // Chats load before they are opened (like a mail client): the open task first, then every task in Needs you,
@@ -2897,7 +2914,7 @@ export function App() {
           <>
             <SetTitle title="Behavior" />
             <SetGroup>
-              {inElectron && <SetSwitch label="Bring Taskdesk to the front when a task needs you" tip="On a question, Done or an error; nothing happens while Taskdesk is in front" on={bringToFront} onChange={toggleBringToFront} />}
+              {inElectron && <SetSwitch label="Bring Taskdesk to the front when a task needs you" tip="On a question, Done or an error, and it opens that task; nothing happens while Taskdesk is in front" on={bringToFront} onChange={toggleBringToFront} />}
               <SetSwitch label="Open the next task after Archive or a reminder" tip="After Archive, a merge or a reminder the task in Needs you that waits longest opens; a task that goes on stays open; this device" on={autoNext} onChange={toggleAutoNext} />
               <SetSwitch label="Show Bots" tip="Bots: tasks with a job that wake up on their own (docs/bots.md); off hides them for you, your Bots keep waking up" on={showBots} onChange={toggleShowBots} />
               <SetSwitch label="Follow-ups in the same task" tip="Agents start no new task for a follow-up and propose no splits" on={sameTask} onChange={toggleSameTask} />

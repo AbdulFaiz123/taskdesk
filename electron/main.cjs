@@ -187,11 +187,12 @@ ipcMain.on('window:clicked', (e) => {
 
 // A task newly needs the person (web/App.tsx, Settings › Behavior › "Bring Taskdesk to the front", on by default):
 // the window that asked comes to the front. Only the top frame of the main or the private window may ask, and
-// nothing happens while Taskdesk is already the active app (no jumping while the person works in it).
-ipcMain.on('window:front', (e) => {
+// nothing happens while Taskdesk is already the active app (no jumping while the person works in it). Answers true
+// when it brought the window forward: the page then opens the task that needs the person, and only then.
+ipcMain.handle('window:front', (e) => {
   const w = BrowserWindow.fromWebContents(e.sender);
-  if (!w || w.isDestroyed() || (w !== win && w !== privateWin) || !e.senderFrame || e.senderFrame.parent) return;
-  if (app.isActive()) return;
+  if (!w || w.isDestroyed() || (w !== win && w !== privateWin) || !e.senderFrame || e.senderFrame.parent) return false;
+  if (app.isActive()) return false;
   if (w.isMinimized()) w.restore();
   // app.focus({ steal: true }) does nothing on current macOS (apps may no longer take the focus themselves), so the
   // app asks Launch Services, like a click on its Dock icon: `open -a` on its own bundle activates this running app.
@@ -202,11 +203,16 @@ ipcMain.on('window:front', (e) => {
     w.focus();
   };
   const bundle = app.getPath('exe').replace(/\/Contents\/MacOS\/[^/]+$/, '');
-  if (!bundle.endsWith('.app')) return app.focus({ steal: true }), front();
+  if (!bundle.endsWith('.app')) {
+    app.focus({ steal: true });
+    front();
+    return true;
+  }
   execFile('open', ['-a', bundle], (err) => {
     if (err) app.focus({ steal: true });
     front();
   });
+  return true;
 });
 
 // Approval cards: the passkey page opens as a small Chrome app window (approval.cjs has the why).

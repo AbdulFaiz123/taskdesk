@@ -26,7 +26,9 @@ export function newInNeedsInput(input: Task[]): Task[] {
   return fresh;
 }
 
-export function notifyNew(input: Task[]) {
+/** A system notification for a task that newly needs the person while the tab is in the background; a click brings
+ *  the tab forward and opens that task (`open`). */
+export function notifyNew(input: Task[], open?: (id: string) => void) {
   const fresh = newInNeedsInput(input);
   if (!fresh.length || canNotify() !== 'on' || !document.hidden) return;
   const t = fresh[0];
@@ -34,6 +36,7 @@ export function notifyNew(input: Task[]) {
   const n = new Notification(`${t.title}${more}`, { body: `Needs you: ${WHY[t.pending ?? ''] ?? 'needs you'}`, tag: `taskdesk-${t.id}` });
   n.onclick = () => {
     window.focus();
+    open?.(t.id);
     n.close();
   };
 }
