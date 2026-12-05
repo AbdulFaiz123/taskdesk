@@ -54,6 +54,14 @@ export function parseUsage(out: string): UsageWindow[] {
   return res;
 }
 
+/**
+ * Antigravity's plan also offers Claude and GPT models (and their own usage group). Taskdesk runs Claude through
+ * its own accounts, so the Antigravity provider shows and uses only Google's models and the Gemini limits.
+ */
+export const isGoogleModel = (id: string) => /^gemini-/i.test(id);
+export const googleModels = <T extends { id: string }>(list: T[]): T[] => list.filter((m) => isGoogleModel(m.id));
+export const googleUsage = (list: UsageWindow[]): UsageWindow[] => list.filter((u) => /gemini/i.test(u.group));
+
 /** agy says it has no sign-in. */
 export const NOT_SIGNED_IN = /sign in|authentication required|not (logged|signed) in|log in to/i;
 

@@ -16,7 +16,7 @@ import { cleanEnv } from './env.ts';
 import { caps, isServer } from './mode.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { runAs } from './runas.ts';
-import { AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, parseModels, parseUsage, type UsageWindow } from './antigravity.ts';
+import { AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, googleModels, googleUsage, isGoogleModel, parseModels, parseUsage, type UsageWindow } from './antigravity.ts';
 import { readProviderKey } from './tokenstore.ts';
 import { claudeConfigured } from './accounts.ts';
 
@@ -514,6 +514,7 @@ export async function providerModels(p: Provider): Promise<Model[]> {
   } catch {
     // offline or not running: only the favourites
   }
+  if (p.kind === 'antigravity') ids.splice(0, ids.length, ...ids.filter(isGoogleModel));
   const agyLabel = (id: string) => [...agyModels.values()].flat().find((m) => m.id === id)?.label;
   const models = [...new Set(ids)].map((id) => ({ provider: p.id, id, label: LABELS[id] ?? (p.kind === 'antigravity' ? agyLabel(id) : undefined) ?? (p.kind === 'openrouter' ? id : short(id)) }));
   modelCache.set(p.id, { at: Date.now(), models });
@@ -584,11 +585,12 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
     if (!bin) return { ...base, ready: false, status: 'Antigravity is not installed (scripts/install-agy.sh)' };
     // The plan's limits: agy's own read-only /usage (no model call, about a second).
     const [r, u] = await Promise.all([agyRun(['models'], person, 30_000), agyRun(['-p', '/usage'], person, 30_000)]);
-    const models = parseModels(r.out);
+    // Only Google's models: Claude runs through Taskdesk's own Claude accounts (googleModels).
+    const models = googleModels(parseModels(r.out));
     if (r.ok && models.length) {
       agyModels.set(person ?? '', models);
       modelCache.delete(p.id);
-      const usage = u.ok ? parseUsage(u.out) : [];
+      const usage = u.ok ? googleUsage(parseUsage(u.out)) : [];
       return { ...base, ready: true, status: `Signed in · ${models.length} model${models.length === 1 ? '' : 's'}${models.some((m) => /neon/i.test(m.id)) ? ' · Gemini 4 Neon' : ''}`, loginCommand: login, ...(usage.length ? { usage } : {}) };
     }
     return { ...base, ready: false, status: NOT_SIGNED_IN.test(r.out) || !r.ok ? 'Not signed in: sign in with your Google account' : r.out.split('\n')[0].slice(0, 160), loginCommand: login };

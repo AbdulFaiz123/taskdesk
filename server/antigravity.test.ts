@@ -165,3 +165,11 @@ test('parseUsage turns agy /usage into used windows; a window that has not start
   ]);
   assert.deepEqual(parseUsage('Please sign in'), []);
 });
+
+test('Antigravity shows only Google models and the Gemini limits', async () => {
+  const { googleModels, googleUsage, parseModels, parseUsage } = await import('./antigravity.ts');
+  const models = googleModels(parseModels('gemini-4-neon-high\tGemini 4 Neon (High)\nclaude-opus-5-5-high\tClaude Opus 5.5 (High)\ngemini-pro-orchestrator\tOrchestrator (Carbon)\n'));
+  assert.deepEqual(models.map((m) => m.id), ['gemini-4-neon-high', 'gemini-pro-orchestrator']);
+  const usage = googleUsage(parseUsage('Gemini Models\tFive Hour Limit Remaining\t35%\t2026-12-05T15:50:54Z\nClaude and GPT models\tFive Hour Limit Remaining\t0%\t2026-12-05T15:43:30Z\n'));
+  assert.deepEqual(usage.map((u) => [u.group, u.pct]), [['Gemini', 65]]);
+});
