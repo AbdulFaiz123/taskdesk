@@ -98,7 +98,7 @@ export function allServers(cwd: string): Record<string, McpServerConfig> {
 }
 
 /** Local connectors that keep state per client and so stay one process per session. */
-const PER_SESSION = new Set(['cua-driver']);
+export const PER_SESSION = new Set(['cua-driver']);
 
 /**
  * How a session gets each connector. shared(name, cfg, cwd) turns a connector into the shared one of this service.
@@ -177,6 +177,13 @@ async function personServerNames(person: KitPerson): Promise<string[] | null> {
     known.delete(person.id);
     return null;
   });
+}
+/** Every registered connector of the person's gateway (what their Claude Code reads from ~/.claude.json without a
+ *  folder rule), for engines that do not read that file (Codex, Antigravity). */
+export async function personAllServers(person: Pick<Person, 'id' | 'linuxUser' | 'gateway'>): Promise<Record<string, McpServerConfig>> {
+  const out: Record<string, McpServerConfig> = {};
+  for (const name of (await personServerNames(person)) ?? []) if (NAME.test(name)) out[name] = gatewayServer(person, name);
+  return out;
 }
 /** After an add or remove: ask the kit again next time. */
 export const forgetPersonServers = (person: string) => void known.delete(person);

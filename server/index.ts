@@ -20,6 +20,7 @@ import { pipeline } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import { recover, startTimers, handleMcp, drain, nameJobs } from './runner.ts';
 import { handleVaultMcp } from './vaultmcp.ts';
+import { handleEngineMcp } from './enginemcp.ts';
 import { runMigrations } from './migrate.ts';
 import { broadcast, getTask, isHiddenTask, onChange } from './store.ts';
 import { attachTerminal } from './terminal.ts';
@@ -233,7 +234,15 @@ const onRequest: http.RequestListener = (req, res) => {
 function handleMcpRequest(req: http.IncomingMessage, res: http.ServerResponse, url: URL, vault = false) {
   const host = requestHost(req);
   // /vaultmcp/<task>/<connector>: a protected connector of the task's person (vaultmcp.ts).
-  const [taskId, connector] = vault ? url.pathname.slice(10).split('/') : [url.pathname.slice(5), ''];
+  // /mcp/<task>/<connector>: one of the task's connectors for Codex and Antigravity (enginemcp.ts).
+  const [taskId, rawConnector] = (vault ? url.pathname.slice(10) : url.pathname.slice(5)).split('/');
+  let connector = '';
+  try {
+    connector = decodeURIComponent(rawConnector ?? '');
+  } catch {
+    json(res, 400, { error: 'Bad connector name' });
+    return;
+  }
   if (viaSocket(req) || viaUnixSocket(req) || !isLoopback(req) || !['127.0.0.1', 'localhost'].includes(host) || req.headers['x-taskdesk'] !== '1') {
     json(res, 403, { error: 'Forbidden' });
     return;
@@ -249,7 +258,7 @@ function handleMcpRequest(req: http.IncomingMessage, res: http.ServerResponse, u
   readBody(req)
     .then(async (body) => {
       const batch = Array.isArray(body) ? (body as Parameters<typeof handleMcp>[1][]) : [body as Parameters<typeof handleMcp>[1]];
-      const out = (await Promise.all(batch.map((m) => (vault ? handleVaultMcp(taskId, connector ?? '', m) : handleMcp(taskId, m))))).filter((r) => r !== null);
+      const out = (await Promise.all(batch.map((m) => (vault ? handleVaultMcp(taskId, connector, m) : connector ? handleEngineMcp(taskId, connector, m) : handleMcp(taskId, m))))).filter((r) => r !== null);
       if (!out.length) res.writeHead(202).end();
       else json(res, 200, Array.isArray(body) ? out : out[0]);
     })

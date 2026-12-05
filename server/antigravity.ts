@@ -69,10 +69,12 @@ function post(s){n++;const r=http.request(u,{method:'POST',headers:{'content-typ
 function fail(s,m){try{const j=JSON.parse(s);if(j.id!==undefined&&j.id!==null)out({jsonrpc:'2.0',id:j.id,error:{code:-32000,message:'Taskdesk: '+m}})}catch{}}
 process.stdin.setEncoding('utf8');process.stdin.on('data',(c)=>{b+=c;let i;while((i=b.indexOf('\\n'))>=0){const l=b.slice(0,i).trim();b=b.slice(i+1);if(l)post(l)}});process.stdin.on('end',()=>{end=true;done()});`;
 
-/** The taskdesk MCP server for one task, as ACP describes a stdio server. */
-export function bridgeServer(node: string, url: string, token: string | null) {
-  return { name: 'taskdesk', command: node, args: ['-e', BRIDGE, url], env: token ? [{ name: 'TASKDESK_MCP_TOKEN', value: token }] : [] };
+/** A Taskdesk MCP endpoint of one task (its tools, or one of its connectors), as ACP describes a stdio server. */
+export function bridgeServer(node: string, url: string, token: string | null, name = 'taskdesk') {
+  return { name, command: node, args: ['-e', BRIDGE, url], env: token ? [{ name: 'TASKDESK_MCP_TOKEN', value: token }] : [] };
 }
+
+import { splitMcpTool } from './enginemcp.ts';
 
 // ---- ACP client ----
 
@@ -214,7 +216,7 @@ function resultText(u: Record<string, unknown>): string {
 }
 
 /** One tool call as a Taskdesk tool event; null for the taskdesk tools themselves (they show as their own cards). */
-export function toolEvent(u: Record<string, unknown>): ToolEv | null {
+export function toolEvent(u: Record<string, unknown>, servers: string[] = []): ToolEv | null {
   const name = str(u.name);
   const input = ((u.rawInput ?? u.args ?? {}) as Record<string, unknown>) || {};
   const kind = str(u.kind);
@@ -235,8 +237,8 @@ export function toolEvent(u: Record<string, unknown>): ToolEv | null {
     const file = str(input.Path) || str(input.path) || str(loc[0]?.path);
     return finish({ kind: 'tool', name: name === 'write_file' ? 'Write' : 'Edit', summary: file, input: json(input), ...(file ? { file } : {}) });
   }
-  const mcp = /^mcp_([^_]+)_(.+)$/.exec(name);
-  if (mcp) return finish({ kind: 'tool', name: `mcp__${mcp[1]}__${mcp[2]}`, summary: oneLine(str(input.toolSummary) || JSON.stringify(input).slice(0, 160)), input: json(input) });
+  const mcp = splitMcpTool(name, servers);
+  if (mcp) return finish({ kind: 'tool', name: `mcp__${mcp.server}__${mcp.tool}`, summary: oneLine(str(input.toolSummary) || JSON.stringify(input).slice(0, 160)), input: json(input) });
   const label = name || str(u.title) || 'tool';
   return finish({ kind: 'tool', name: label, summary: oneLine(str(input.toolSummary) || str(u.title) || ''), input: json(input) });
 }
@@ -249,8 +251,11 @@ export class Updates {
   private text = '';
   last = '';
   private sink: Sink;
-  constructor(sink: Sink) {
+  /** The MCP servers of this session (names with "_" in them, like cua_mac, are read whole). */
+  servers: string[];
+  constructor(sink: Sink, servers: string[] = []) {
     this.sink = sink;
+    this.servers = servers;
   }
 
   flush() {
@@ -270,7 +275,7 @@ export class Updates {
       }
       case 'tool_call':
       case 'tool_call_update': {
-        const ev = toolEvent(u);
+        const ev = toolEvent(u, this.servers);
         if (!ev) return;
         this.flush();
         const status = str(u.status);
