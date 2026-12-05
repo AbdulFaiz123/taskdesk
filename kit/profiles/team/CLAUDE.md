@@ -19,6 +19,7 @@ Order of precedence: the user's instruction in the session, then the project's o
 - Changes to sign-in, permissions, secrets, payments, data deletion or deploys get one independent review before the merge.
 - No loose ends: after a round, list open PRs, PRs closed without merge, branches whose work is not on the trunk, and stray worktrees. Report each with a recommendation, clearly, at the top.
 - If the project keeps task documents (`TASKS.md`, a decisions log), update them yourself after the merge, in their own short PR, as the project's `CLAUDE.md` says. Do not only list them in the PR description.
+- If the project tracks work in an issue tracker (such as Linear or GitHub Issues), follow its issue rules for every change or deliverable in that project — also when a session starts outside the main repository (for example in a parent folder, a secondary repository, or for non-code ops and marketing work): link or create the issue, assign it, set all required labels, and mark it Done only after the implementation is merged or shipped (never after a plan-only PR).
 
 ## Working style
 
