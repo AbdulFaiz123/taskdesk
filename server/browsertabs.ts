@@ -3,6 +3,9 @@
 // again in the background and keep their task, so the live view shows the same pages as before (not one blank tab).
 import fs from 'node:fs';
 import type { CdpCaller } from './cdpmux.ts';
+import { blankTab } from '../web/tabpick.ts';
+
+export { blankTab };
 
 export type KeptTab = { url: string; task?: string; at?: number; /** When the tab was last used (watchTabs). */ active?: number };
 
@@ -20,9 +23,9 @@ export function keepable(url: string | undefined): boolean {
   }
 }
 
-/** The tabs to keep: real pages, the newest last, at most MAX_KEPT_TABS. */
+/** The tabs to keep: real pages (not empty ones), the newest last, at most MAX_KEPT_TABS. */
 export function tabsToKeep(tabs: KeptTab[]): KeptTab[] {
-  const real = tabs.filter((t) => keepable(t.url));
+  const real = tabs.filter((t) => keepable(t.url) && !blankTab(t.url));
   return real.sort((a, b) => (a.at ?? 0) - (b.at ?? 0)).slice(-MAX_KEPT_TABS);
 }
 
@@ -93,12 +96,17 @@ export async function keepTabs(opts: {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Closing tabs nobody needs any more (server browser): a task's tabs close when the task is archived or deleted, and
-// any tab nobody used for TAB_IDLE_MS (a tab the person opened, or one an agent left behind) closes by itself. Used
-// means: opened, moved to another address, touched by an agent, or shown in the live view while someone watches.
+// Closing tabs nobody needs any more (server browser): a task's tabs close when the task is archived or deleted; a
+// task's tab nobody used for TAB_IDLE_MS closes by itself; a tab no task owns closes after LOOSE_IDLE_MS, an empty
+// one no task owns after BLANK_IDLE_MS. Used means: opened, moved to another address, touched by an agent, or shown in
+// the live view while someone watches.
 
-/** A tab nobody used for this long closes by itself. */
+/** A task's tab nobody used for this long closes by itself. */
 export const TAB_IDLE_MS = 24 * 3600_000;
+/** A tab no task owns (a person's tab outside a task, a page left from an old run) closes after this. */
+export const LOOSE_IDLE_MS = 2 * 3600_000;
+/** An empty tab (blankTab) no task owns closes after this. */
+export const BLANK_IDLE_MS = 15 * 60_000;
 /** How often the open tabs are checked. */
 export const TAB_SWEEP_MS = 5 * 60_000;
 
@@ -111,7 +119,8 @@ export type SweepTab = { id: string; url: string; task?: string; active: number 
  */
 export function tabsToClose(tabs: SweepTab[], o: { now: number; idleMs?: number; taskDone: (task: string) => boolean; keep?: Set<string> }): { close: string[]; needBlank: boolean } {
   const idle = o.idleMs ?? TAB_IDLE_MS;
-  let close = tabs.filter((t) => !o.keep?.has(t.id) && ((t.task && o.taskDone(t.task)) || o.now - t.active >= idle)).map((t) => t.id);
+  const limit = (t: SweepTab) => (t.task ? idle : Math.min(idle, blankTab(t.url) ? BLANK_IDLE_MS : LOOSE_IDLE_MS));
+  const close = tabs.filter((t) => !o.keep?.has(t.id) && ((t.task && o.taskDone(t.task)) || o.now - t.active >= limit(t))).map((t) => t.id);
   if (!close.length || close.length < tabs.length) return { close, needBlank: false };
   const blank = tabs.find((t) => !keepable(t.url));
   if (blank) return { close: close.filter((id) => id !== blank.id), needBlank: false };
@@ -220,7 +229,7 @@ export async function watchTabs(opts: {
           n++;
         } catch {}
       }
-      if (n) opts.onLog?.(`closed ${n} tab${n === 1 ? '' : 's'} (task done or unused for ${Math.round((opts.idleMs ?? TAB_IDLE_MS) / 3600_000)} h)`);
+      if (n) opts.onLog?.(`closed ${n} tab${n === 1 ? '' : 's'} (task done, or unused)`);
       return n;
     })().finally(() => (running = null)));
   return { sweep };

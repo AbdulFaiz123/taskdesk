@@ -26,6 +26,7 @@ import type { Ctx } from './ctx.ts';
 import { cleanupProtonLive, cleanupProtonOnDisk } from './protoncleanup.ts';
 import { LiveVideo, liveVideoArgs } from './livevideo.ts';
 import { ChallengeWatcher, isCloudflareCookie } from './cfsolve.ts';
+import { blankTab, tabForUrl } from '../web/tabpick.ts';
 import { keepTabs, openerTask, TabActivity, TAB_SWEEP_MS, watchTabs } from './browsertabs.ts';
 import { getTask, onChange } from './store.ts';
 import { startDisplay, xvfbBin } from './xdisplay.ts';
@@ -956,12 +957,9 @@ export class LiveView {
     return this.viewers.size;
   }
 
-  /** Tabs not to close now: the one someone watches, and the ready tab for the next "+". */
+  /** Tabs not to close now: the one someone watches. */
   inUse(): string[] {
-    const ids: string[] = [];
-    if (this.viewers.size && this.target) ids.push(this.target);
-    if (this.spare) ids.push(this.spare);
-    return ids;
+    return this.viewers.size && this.target ? [this.target] : [];
   }
 
   /** A new Chrome: the old view is gone. */
@@ -1103,30 +1101,33 @@ export class LiveView {
   /** The newest tab (the one most likely just opened), else a new blank one. */
   private async pickTab() {
     // A real page before the blank tab Chrome opens at its start (the view looked empty after each restart).
-    const open = [...this.tabs.values()].filter((t) => !t.url.startsWith('devtools://') && t.id !== this.spare);
+    const open = [...this.tabs.values()].filter((t) => !t.url.startsWith('devtools://'));
     const last = open.filter((t) => t.url !== 'about:blank').pop() ?? open.pop();
     if (last) return this.view(last.id);
     const { targetId } = await this.cdp!.call<{ targetId: string }>('Target.createTarget', { url: NEW_TAB_URL });
     return this.view(targetId);
   }
 
-  /** A tab kept ready in the background for the next new tab (Google, loaded): never listed, never picked. */
-  private spare: string | null = null;
-  private spareMaking = false;
-  private takeSpare(): string | null {
-    const id = this.spare;
-    this.spare = null;
-    return id && this.tabs.has(id) ? id : null;
-  }
-  /** Loads the next ready tab in the background (while someone watches). */
-  private ensureSpare() {
-    if (this.spare || this.spareMaking || !this.cdp || !this.viewers.size) return;
-    this.spareMaking = true;
-    void this.cdp
-      .call<{ targetId: string }>('Target.createTarget', { url: NEW_TAB_URL, background: true })
-      .then((r) => (this.spare = r.targetId))
-      .catch(() => {})
-      .finally(() => (this.spareMaking = false));
+  /**
+   * The tab for an address (or for no address: a task's newest tab, else an empty one): an open tab when one fits
+   * (tabForUrl), else an empty tab nobody owns gets the address, else a new tab. Opening never piles up empty tabs.
+   */
+  private async tabFor(url: string | null, task: string | null): Promise<void> {
+    const list = [...this.tabs.values()].filter((t) => !t.url.startsWith('devtools://')).map((t) => ({ ...t, ...tabTask(this.profile, t.id) }));
+    const pick = tabForUrl(list, task, url, this.target);
+    if ('show' in pick) {
+      if (pick.claim) claimTab(this.profile, pick.show, task);
+      return this.view(pick.show);
+    }
+    if ('nav' in pick) {
+      if (pick.claim) claimTab(this.profile, pick.nav, task);
+      await this.view(pick.nav);
+      if (url && this.session) await this.cdp!.call('Page.navigate', { url }, this.session);
+      return;
+    }
+    const { targetId } = await this.cdp!.call<{ targetId: string }>('Target.createTarget', { url: url ?? NEW_TAB_URL });
+    claimTab(this.profile, targetId, task);
+    return this.view(targetId);
   }
 
   /** Show this tab: attach, start the screencast, send the current picture at once. */
@@ -1499,7 +1500,7 @@ export class LiveView {
       t: 'state',
       profile: this.profile,
       running: !!mux && !mux.dead,
-      tabs: [...this.tabs.values()].filter((t) => !t.url.startsWith('devtools://') && t.id !== this.spare).map((t) => ({ ...t, ...tabTask(this.profile, t.id), signin: this.signin.get(t.id) })),
+      tabs: [...this.tabs.values()].filter((t) => !t.url.startsWith('devtools://')).map((t) => ({ ...t, ...tabTask(this.profile, t.id), signin: this.signin.get(t.id) })),
       active: this.target,
       url: tab?.url ?? '',
       title: tab?.title ?? '',
@@ -1669,12 +1670,9 @@ export class LiveView {
     void this.queue(async () => {
       await this.ensure();
       const url = initialUrl ? navUrl(initialUrl) : null;
-      if (url && url !== 'about:blank') {
-        const { targetId } = await this.cdp!.call<{ targetId: string }>('Target.createTarget', { url });
-        await this.view(targetId);
-      } else if (!this.target || !this.tabs.has(this.target)) await this.pickTab();
+      if (url && url !== 'about:blank') await this.tabFor(url, null);
+      else if (!this.target || !this.tabs.has(this.target)) await this.pickTab();
       else await this.startCast();
-      this.ensureSpare();
       if (ws.readyState !== WebSocket.OPEN) return;
       ws.send(JSON.stringify(this.state()));
       if (this.pins.length) ws.send(JSON.stringify({ t: 'pins', list: this.pins }));
@@ -1972,17 +1970,24 @@ export class LiveView {
         return v.ws.send(JSON.stringify({ t: 'picked', info, shot: shot?.data ?? null }));
       }
       case 'tab':
-        if (typeof m.id === 'string' && this.tabs.has(m.id)) return this.view(m.id);
-        return;
+        if (typeof m.id !== 'string' || !this.tabs.has(m.id)) return;
+        // claim: the app showed a tab no task owns for the open task (tabForUrl); it becomes that task's.
+        if (m.claim === true && typeof m.task === 'string' && !tabTask(this.profile, m.id).task) claimTab(this.profile, m.id, m.task);
+        return this.view(m.id);
       case 'newtab': {
-        const url = typeof m.url === 'string' && m.url ? navUrl(m.url) ?? NEW_TAB_URL : NEW_TAB_URL;
-        // The ready tab (Google, loaded in the background) makes a new tab instant; the next one loads behind it.
-        const spare = url === NEW_TAB_URL ? this.takeSpare() : null;
-        const targetId = spare ?? (await this.cdp.call<{ targetId: string }>('Target.createTarget', { url })).targetId;
-        claimTab(this.profile, targetId, typeof m.task === 'string' ? m.task : null);
-        await this.view(targetId);
-        this.ensureSpare();
-        return;
+        const url = typeof m.url === 'string' && m.url ? navUrl(m.url) : null;
+        const task = typeof m.task === 'string' ? m.task : null;
+        // open: the app opens an address (or the task's tab) for a task: the tab that fits (tabForUrl). Else "+" or
+        // "Open in new tab": a tab of its own, but an empty tab nobody owns is reused (no pile of Google tabs).
+        if (m.open !== true) {
+          const empty = [...this.tabs.values()].find((t) => blankTab(t.url) && !tabTask(this.profile, t.id).task && t.id !== this.target);
+          const targetId = empty?.id ?? (await this.cdp.call<{ targetId: string }>('Target.createTarget', { url: url ?? NEW_TAB_URL })).targetId;
+          claimTab(this.profile, targetId, task);
+          await this.view(targetId);
+          if (empty && url && this.session) await this.cdp.call('Page.navigate', { url }, this.session);
+          return;
+        }
+        return this.tabFor(url, task);
       }
       case 'closetab':
         if (typeof m.id === 'string' && this.tabs.has(m.id)) await this.cdp.call('Target.closeTarget', { targetId: m.id });

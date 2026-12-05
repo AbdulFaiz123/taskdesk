@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
-import { keepTabs, keepable, MAX_KEPT_TABS, openerTask, readKept, TabActivity, TAB_IDLE_MS, tabsToClose, tabsToKeep, watchTabs } from './browsertabs.ts';
+import { BLANK_IDLE_MS, blankTab, keepTabs, keepable, LOOSE_IDLE_MS, MAX_KEPT_TABS, openerTask, readKept, TabActivity, TAB_IDLE_MS, tabsToClose, tabsToKeep, watchTabs } from './browsertabs.ts';
 import { chromeBin, withChrome } from './testchrome.ts';
 
 test('only real web pages are kept', () => {
@@ -15,7 +15,7 @@ test('only real web pages are kept', () => {
 
 test('newest last, at most MAX_KEPT_TABS', () => {
   const many = Array.from({ length: MAX_KEPT_TABS + 5 }, (_, i) => ({ url: `https://e.com/${i}`, at: i }));
-  const kept = tabsToKeep([{ url: 'about:blank' }, ...many]);
+  const kept = tabsToKeep([{ url: 'about:blank' }, { url: 'https://www.google.com/' }, ...many]);
   assert.equal(kept.length, MAX_KEPT_TABS);
   assert.equal(kept.at(-1)!.url, `https://e.com/${MAX_KEPT_TABS + 4}`);
   assert.equal(kept[0].url, 'https://e.com/5');
@@ -83,7 +83,7 @@ test('a Chrome that already shows pages is left alone; a frozen list is not over
   assert.deepEqual(readKept(file).map((t) => t.url), ['https://running.example/']);
 });
 
-test('tabs of a done task close; unused tabs close after a day; a watched tab and the last tab stay', () => {
+test("tabs of a done task close; a task's unused tabs close after a day, others sooner; a watched tab and the last tab stay", () => {
   const now = 10 * TAB_IDLE_MS;
   const done = (task: string) => task === 'old';
   const tabs = [
@@ -94,7 +94,17 @@ test('tabs of a done task close; unused tabs close after a day; a watched tab an
     { id: 'e', url: 'https://e.example/', task: 'live', active: now - 2 * TAB_IDLE_MS },
     { id: 'f', url: 'https://f.example/', active: now - 2 * TAB_IDLE_MS },
   ];
-  assert.deepEqual(tabsToClose(tabs, { now, taskDone: done, keep: new Set(['f']) }), { close: ['a', 'c', 'e'], needBlank: false });
+  assert.deepEqual(tabsToClose(tabs, { now, taskDone: done, keep: new Set(['f']) }), { close: ['a', 'c', 'd', 'e'], needBlank: false });
+  // No task: a page after LOOSE_IDLE_MS, an empty tab (Google's start page too) after BLANK_IDLE_MS.
+  const loose = [
+    { id: 'p', url: 'https://p.example/', active: now - LOOSE_IDLE_MS + 60_000 },
+    { id: 'q', url: 'https://q.example/', active: now - LOOSE_IDLE_MS },
+    { id: 'g', url: 'https://www.google.com/', active: now - BLANK_IDLE_MS },
+    { id: 'h', url: 'https://www.google.com/', active: now - BLANK_IDLE_MS + 60_000 },
+    { id: 's', url: 'https://www.google.com/search?q=x', active: now - BLANK_IDLE_MS },
+    { id: 't', url: 'https://www.google.com/', task: 'live', active: now - BLANK_IDLE_MS },
+  ];
+  assert.deepEqual(tabsToClose(loose, { now, taskDone: done }), { close: ['q', 'g'], needBlank: false });
   // Everything would close: a blank tab stays, else the caller opens one first.
   const all = [
     { id: 'x', url: 'https://x.example/', task: 'old', active: now },
@@ -167,3 +177,8 @@ test('watchTabs: a window.open popup in a real Chrome reports its opener', { ski
   });
 });
 
+
+test('blankTab: empty pages and Google\'s start page, not a search or another page', () => {
+  for (const u of ['about:blank', 'chrome://newtab/', 'https://www.google.com/', 'https://google.com/', 'https://www.google.com/webhp?hl=de', '', undefined]) assert.equal(blankTab(u), true, String(u));
+  for (const u of ['https://www.google.com/search?q=x', 'https://www.google.com/?q=x', 'https://accounts.google.com/', 'https://example.com/']) assert.equal(blankTab(u), false, u);
+});

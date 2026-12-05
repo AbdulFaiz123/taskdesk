@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { I } from './icons.tsx';
 import { api, wsUrl, type MacBrowserStatus, type SiteInfo } from './api.ts';
 import { CloseButton, Surface } from './surface.tsx';
+import { tabForUrl } from './tabpick.ts';
 
 /** task: the task this tab belongs to (its agent used it, or the person opened it there); at: when, last. */
 type Tab = { id: string; url: string; title: string; task?: string; at?: number; signin?: 'empty' | 'filled' };
@@ -205,11 +206,12 @@ export function ServerBrowser({
   }, [parked]);
 
   /** Switch tabs: its last picture at once (no empty or old picture while the live one connects), then the tab. */
-  const showTab = (id: string) => {
+  const showTab = (id: string, claimFor?: string | null) => {
     const pic = lastPics.current.get(id);
+    const msg = claimFor ? { t: 'tab', id, task: claimFor, claim: true } : { t: 'tab', id };
     // The video plays: it follows the new tab by itself, and no picture comes that would end a spinner (it stayed for good).
     if (videoOnRef.current) {
-      send({ t: 'tab', id });
+      send(msg);
       return;
     }
     if (pic && img.current) {
@@ -220,7 +222,7 @@ export function ServerBrowser({
       framedRef.current = false;
       setFramed(false);
     }
-    send({ t: 'tab', id });
+    send(msg);
   };
   const fitRef = useRef(fit);
   fitRef.current = fit;
@@ -424,19 +426,19 @@ export function ServerBrowser({
   const taskRef = useRef(taskId);
   taskRef.current = taskId;
   const tabsOf = (st: State | null, task: string | null) => (st?.tabs ?? []).filter((t) => !!task && t.task === task).sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
-  /** An address for this task: in its own tab (the active one when it is this task's or nobody's, else a new one). */
+  /** An address for this task (or none: its tab): the tab that fits (tabForUrl: its own tab on that site, a tab
+   *  already there, an empty tab), else a new one. The server picks again with the same rule. */
   const openedFor = useRef<string | null | undefined>(undefined);
   const openUrl = useCallback(
     (url: string | null) => {
       const st = stateRef.current;
       const task = taskRef.current;
-      const active = st?.tabs.find((t) => t.id === st.active);
-      const own = tabsOf(st, task)[0];
-      if (own && own.id !== st?.active) showTab(own.id);
       // The task has a tab for this address on its way: the "open on this task" step below must not add a blank one.
       if (url) openedFor.current = task;
-      if (url && (own || (active && !active.task) || !task)) send({ t: 'nav', url, task });
-      else if (!own) send({ t: 'newtab', url: url ?? '', task });
+      const pick = tabForUrl(st?.tabs ?? [], task, url, st?.active);
+      if ('show' in pick) {
+        if (pick.show !== st?.active || pick.claim) showTab(pick.show, pick.claim ? task : null);
+      } else send({ t: 'newtab', open: true, url: url ?? '', task });
     },
     [send],
   );

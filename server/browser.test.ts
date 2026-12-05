@@ -582,3 +582,29 @@ test('live view on a phone: the mobile site (phone user agent), a switch to the 
   probe.client.close();
   page.close();
 });
+
+test('live view: opening an address for a task twice shows its tab again; "+" reuses an empty tab', { skip }, async () => {
+  await start();
+  const view = new LiveView('default', () => browser!.mux);
+  const v = await viewer(view);
+  const tabs = () => (v.got.filter((x) => x.t === 'state').pop()?.tabs ?? []) as { id: string; url: string; task?: string }[];
+  assert.ok(await until(() => tabs().length > 0), 'no tab list');
+  const url = `${pageUrl}?open=1`;
+  v.send({ t: 'newtab', open: true, url, task: 'tk1' });
+  assert.ok(await until(() => tabs().some((t) => t.url === url && t.task === 'tk1')), 'the task got no tab on the address');
+  const count = tabs().length;
+  // The same address again (another card, ui open_browser): the same tab, no new one.
+  v.send({ t: 'newtab', open: true, url: `${pageUrl}?open=2`, task: 'tk1' });
+  await new Promise((r) => setTimeout(r, 1_000));
+  assert.equal(tabs().length, count, 'a second tab for the same site');
+  // "+" twice: the second reuses the first empty tab when it is not the shown one.
+  v.send({ t: 'newtab' });
+  assert.ok(await until(() => tabs().length === count + 1), '"+" opened no tab');
+  const shown = v.got.filter((x) => x.t === 'state').pop()?.active;
+  v.send({ t: 'tab', id: tabs().find((t) => t.task === 'tk1')!.id });
+  assert.ok(await until(() => v.got.filter((x) => x.t === 'state').pop()?.active !== shown));
+  v.send({ t: 'newtab' });
+  await new Promise((r) => setTimeout(r, 1_000));
+  assert.equal(tabs().length, count + 1, '"+" made another empty tab instead of reusing one');
+  v.close();
+});
