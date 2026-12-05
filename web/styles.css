@@ -2239,6 +2239,8 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .bots-side.folded .bots-fold { opacity: 0; }
 .bots-head:hover .bots-fold, .bots-fold:focus-visible { opacity: 1; }
 .todos-head-row:hover .count, .bots-head:hover .count { visibility: hidden; }
+/* Also while the button is shown by keyboard focus (⇧N, Tab), not only on hover: else the count shows through it. */
+.todos-head-row:has(.todos-add:focus-visible) .count, .bots-head:has(.bots-fold:focus-visible, .bots-hire:focus-visible) .count { visibility: hidden; }
 /* Above the hovered row button (a hovered tooltip owner is lifted to z-index 80). */
 .bots-head .bots-fold, .bots-head .bots-hire, .todos-head-row .todos-add { z-index: 81; }
 /* Bots follow the rows above at the same 4 px step (the action block ends with 8 px). */
