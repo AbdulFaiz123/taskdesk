@@ -35,7 +35,7 @@ import { CHAT_WINDOW, cleanEnv, compactEnv, taskCompactEnv } from './env.ts';
 import { chatContext, newDaySession } from './chatlog.ts';
 import { chatNotesDir, chatNotesShown } from './whatsapp.ts';
 import { kitHome, kitText } from './kit.ts';
-import { dropEngineServers, registerEngineServers, type SdkServer } from './enginemcp.ts';
+import { CALLER, dropEngineServers, registerEngineServers, type SdkServer } from './enginemcp.ts';
 import { limitIsAccountWide, noteRateLimit } from './accounts.ts';
 import { MAC, type Place, type PlaceSecrets, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteSpawner, syncMemory, syncMirror } from './places.ts';
 import { MAC_PLACE, macCwd, macSpawner, prepareMacFolder } from './macplace.ts';
@@ -1179,7 +1179,7 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
 const PORT = Number(process.env.TASKDESK_PORT ?? 5270);
 const CODEX_NOTE = `
 ## In this session (OpenAI Codex)
-The Taskdesk tools above are the tools of the MCP server \`taskdesk\` (ask_user, report_done, schedule, set_title, …). Call them as MCP tools. The task's connectors are MCP servers too, the same as in a Claude Code session: \`browser\` (the server browser), \`cua_mac\` (computer use on the person's Mac, when it is paired), \`browser_mac\` and the person's own connectors, when the task has them. Skills, subagents and TaskCreate may not exist here: skip what you do not have and say so in your summary.
+The Taskdesk tools above are the tools of the MCP server \`taskdesk\` (ask_user, report_done, schedule, set_title, …). Call them as MCP tools. The task's connectors are MCP servers too, the same as in a Claude Code session: \`browser\` (the server browser), \`cua_mac\` (computer use on the person's Mac, when it is paired), \`browser_mac\` and the person's own connectors, when the task has them. Your tool list may show only some tools of a connector: the MCP server \`connectors\` calls any of them: \`call_tool\` with \`server\`, \`tool\` and \`arguments\` (without \`tool\` it lists the server's tools; their schemas are also in your MCP schema files). Skills, subagents and TaskCreate may not exist here: skip what you do not have and say so in your summary.
 `;
 
 /** The gateway's headers of a person's connector (`claude-kit headers <name>`, run as them), kept for 10 minutes. */
@@ -1231,6 +1231,8 @@ async function engineServers(task: Task, run: Run): Promise<string[]> {
     }
   }
   const names = registerEngineServers(task.id, out);
+  // The caller for every tool of these connectors (enginemcp.ts), for engines that show only part of a server's tools.
+  if (names.length && !names.includes(CALLER)) names.push(CALLER);
   // Only Claude Code reports how its connectors started; here they are ready when registered.
   const shown = getTask(task.id)?.mcp;
   if (shown?.servers.length) updateTask(task.id, { mcp: { ...shown, servers: shown.servers.map((x) => ({ ...x, status: names.includes(x.name) ? 'connected' : 'failed' })) } });
@@ -1384,7 +1386,7 @@ function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, ou
 
 const AGY_NOTE = `
 ## In this session (Google Antigravity)
-The Taskdesk tools above are the tools of the MCP server \`taskdesk\` (ask_user, report_done, schedule, set_title, …). Call them as MCP tools. The task's connectors are MCP servers too, the same as in a Claude Code session: \`browser\` (the server browser), \`cua_mac\` (computer use on the person's Mac, when it is paired), \`browser_mac\` and the person's own connectors, when the task has them. Skills, subagents and TaskCreate may not exist here: skip what you do not have and say so in your summary.
+The Taskdesk tools above are the tools of the MCP server \`taskdesk\` (ask_user, report_done, schedule, set_title, …). Call them as MCP tools. The task's connectors are MCP servers too, the same as in a Claude Code session: \`browser\` (the server browser), \`cua_mac\` (computer use on the person's Mac, when it is paired), \`browser_mac\` and the person's own connectors, when the task has them. Your tool list may show only some tools of a connector: the MCP server \`connectors\` calls any of them: \`call_tool\` with \`server\`, \`tool\` and \`arguments\` (without \`tool\` it lists the server's tools; their schemas are also in your MCP schema files). Skills, subagents and TaskCreate may not exist here: skip what you do not have and say so in your summary.
 `;
 
 /** agy acp for this task: as the owner through the run-as wrapper (their own Google sign-in), else as this user. */

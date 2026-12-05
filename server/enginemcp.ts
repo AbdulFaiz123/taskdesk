@@ -71,9 +71,56 @@ export function engineServerNames(taskId: string): string[] {
   return [...(sets.get(taskId)?.keys() ?? [])];
 }
 
+/**
+ * `connectors`: two small tools that reach every tool of every connector of the task. An engine may show only part of
+ * a server's tools (agy loads a few per server and has no way to call the rest over ACP); with these the agent can
+ * still list and call all of them.
+ */
+export const CALLER = 'connectors';
+const CALLER_TOOLS = [
+  {
+    name: 'list_tools',
+    description: "List the tools of one of this task's connectors (MCP servers): name, description and input schema. Use it for a tool you do not see in your own tool list, then call it with call_tool.",
+    inputSchema: { type: 'object', properties: { server: { type: 'string', description: 'The connector, e.g. cua_mac or browser' }, query: { type: 'string', description: 'Only tools whose name or description contains this' } }, required: ['server'] },
+  },
+  {
+    name: 'call_tool',
+    description: "Call any tool of one of this task's connectors (MCP servers), also one that is not in your own tool list. Without `tool` it lists the server's tools with their input schemas.",
+    inputSchema: { type: 'object', properties: { server: { type: 'string', description: 'The connector, e.g. cua_mac or browser' }, tool: { type: 'string', description: 'Leave out to list the tools' }, arguments: { type: 'object' } }, required: ['server'] },
+  },
+];
+
+async function callerAnswer(taskId: string, msg: Rpc): Promise<Answer> {
+  const id = msg.id ?? null;
+  const ok = (result: unknown): Answer => ({ jsonrpc: '2.0', id, result });
+  const text = (t: string, isError = false) => ok({ content: [{ type: 'text', text: t }], ...(isError ? { isError: true } : {}) });
+  if (msg.method === 'initialize') return ok({ protocolVersion: (msg.params?.protocolVersion as string) ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: CALLER, version: '1' } });
+  if (msg.method === 'ping') return ok({});
+  if (msg.method === 'tools/list') return ok({ tools: CALLER_TOOLS });
+  if (msg.method !== 'tools/call') return { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${msg.method}` } };
+  const p = (msg.params ?? {}) as { name?: string; arguments?: { server?: string; tool?: string; query?: string; arguments?: Record<string, unknown> } };
+  const a = p.arguments ?? {};
+  const links = sets.get(taskId);
+  const link = a.server ? links?.get(a.server) : undefined;
+  if (!link) return text(`No connector "${a.server ?? ''}" here. This task's connectors: ${[...(links?.keys() ?? [])].join(', ') || 'none'}.`, true);
+  if (p.name === 'list_tools' || (p.name === 'call_tool' && !a.tool)) {
+    const r = await link.request({ id: 0, method: 'tools/list' });
+    if (r.error) return text(r.error.message, true);
+    const q = (a.query ?? '').toLowerCase();
+    const tools = ((r.result as { tools?: { name: string; description?: string }[] })?.tools ?? []).filter((t) => !q || t.name.toLowerCase().includes(q) || (t.description ?? '').toLowerCase().includes(q));
+    return text(JSON.stringify(tools));
+  }
+  if (p.name === 'call_tool') {
+    const r = await link.request({ id: 0, method: 'tools/call', params: { name: a.tool, arguments: a.arguments ?? {} } });
+    return r.error ? text(r.error.message, true) : ok(r.result);
+  }
+  return text(`Unknown tool ${p.name}.`, true);
+}
+
 /** One JSON-RPC message for /mcp/<task>/<server>; null for a notification (HTTP 202). */
 export async function handleEngineMcp(taskId: string, server: string, msg: Rpc): Promise<Answer | null> {
   if (msg.id === undefined || msg.id === null) return null;
+  if (server === CALLER && !sets.get(taskId)?.has(CALLER)) return callerAnswer(taskId, msg);
   const link = sets.get(taskId)?.get(server);
   if (!link) return { jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `Taskdesk: no connector "${server}" in this task's turn.` } };
   return link.request(msg);

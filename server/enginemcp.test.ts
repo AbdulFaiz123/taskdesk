@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { dropEngineServers, engineServerNames, handleEngineMcp, registerEngineServers, splitMcpTool, type SdkServer } from './enginemcp.ts';
+import { CALLER, dropEngineServers, engineServerNames, handleEngineMcp, registerEngineServers, splitMcpTool, type SdkServer } from './enginemcp.ts';
 
 /** A fake SDK server like proxyServer's: answers tools/list and tools/call, out of order. */
 function fake(name: string): SdkServer & { calls: string[] } {
@@ -56,4 +56,20 @@ test('splitMcpTool reads server names with "_" whole', () => {
   assert.deepEqual(splitMcpTool('mcp_browser_mac_new_page', ['browser', 'browser_mac']), { server: 'browser_mac', tool: 'new_page' });
   assert.deepEqual(splitMcpTool('mcp_linear_list_issues', []), { server: 'linear', tool: 'list_issues' });
   assert.equal(splitMcpTool('run_command', ['browser']), null);
+});
+
+test('connectors: lists and calls every tool of a task connector, also ones the engine does not show', async () => {
+  registerEngineServers('t3', { cua_mac: fake('cua_mac') });
+  const list = await handleEngineMcp('t3', CALLER, { id: 1, method: 'tools/list' });
+  assert.deepEqual((list!.result as { tools: { name: string }[] }).tools.map((t) => t.name), ['list_tools', 'call_tool']);
+  const tools = await handleEngineMcp('t3', CALLER, { id: 2, method: 'tools/call', params: { name: 'list_tools', arguments: { server: 'cua_mac' } } });
+  assert.deepEqual(JSON.parse((tools!.result as { content: { text: string }[] }).content[0].text), [{ name: 'click' }]);
+  const call = await handleEngineMcp('t3', CALLER, { id: 3, method: 'tools/call', params: { name: 'call_tool', arguments: { server: 'cua_mac', tool: 'list_apps', arguments: {} } } });
+  assert.equal(call!.id, 3);
+  assert.equal((call!.result as { content: { text: string }[] }).content[0].text, 'cua_mac:list_apps');
+  const listed = await handleEngineMcp('t3', CALLER, { id: 5, method: 'tools/call', params: { name: 'call_tool', arguments: { server: 'cua_mac' } } });
+  assert.deepEqual(JSON.parse((listed!.result as { content: { text: string }[] }).content[0].text), [{ name: 'click' }]);
+  const none = await handleEngineMcp('t3', CALLER, { id: 4, method: 'tools/call', params: { name: 'call_tool', arguments: { server: 'nope', tool: 'x' } } });
+  assert.match((none!.result as { content: { text: string }[] }).content[0].text, /This task's connectors: cua_mac/);
+  dropEngineServers('t3');
 });
