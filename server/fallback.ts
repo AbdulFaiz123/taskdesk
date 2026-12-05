@@ -19,6 +19,17 @@ export function pickFallback(from: string, candidates: Candidate[], limited: (id
   return ok[0]?.id ?? null;
 }
 
+/**
+ * Providers not paid per use: a plan (Antigravity, Codex signed in with a ChatGPT plan, no API key or own endpoint) or
+ * a local model. Only these take over when Claude itself is out of quota; a pay-per-use provider (OpenRouter, an API
+ * key, a custom endpoint) never runs up a bill by itself.
+ */
+export function flatRate(p: { kind: Kind; baseUrl?: string }, hasKey: boolean): boolean {
+  if (p.kind === 'antigravity' || p.kind === 'ollama' || p.kind === 'lmstudio') return true;
+  if (p.kind === 'codex') return !hasKey && !p.baseUrl;
+  return false;
+}
+
 /** "Resets in 4h55m16s" (Antigravity) → ms from now. Null when the text names no reset. */
 export function resetsIn(text: string): number | null {
   const m = text.match(/resets? in\s+((?:\d+\s*[dhms]\s*)+)/i);

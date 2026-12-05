@@ -75,7 +75,7 @@ export type Task = {
   limitResetsAt?: number | null;
   /** The Claude model this task ran on before it moved to another provider because of a usage limit: it goes back to
    * it as soon as a Claude account has room again (returnFromLimit in runner.ts). A model the person picks later clears it. */
-  limitFrom?: { provider: string; model: string } | null;
+  limitFrom?: { provider: string; model: string; until?: number } | null;
   /** Automatic model routing (modelroute.ts): on while set. A model the person picks by hand clears it. */
   route?: Route | null;
   /** The wait is for a Claude login that expired (pending 'limit'): sign in again, not a usage limit. */

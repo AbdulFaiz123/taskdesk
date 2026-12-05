@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LimitBook, pickFallback, quotaText, resetsIn } from './fallback.ts';
+import { LimitBook, flatRate, pickFallback, quotaText, resetsIn } from './fallback.ts';
 
 const c = (id: string, kind: any, ready = true) => ({ id, kind, ready });
 const none = () => false;
@@ -36,4 +36,15 @@ test('LimitBook: per person and provider, until the time', () => {
   assert.equal(b.limited('ann', 'agy', 999), true);
   assert.equal(b.limited('ann', 'agy', 1000), false);
   assert.equal(b.limited('bob', 'agy', 0), false);
+});
+
+test('flatRate: plans and local models, never pay per use', () => {
+  assert.equal(flatRate({ kind: 'antigravity' }, false), true);
+  assert.equal(flatRate({ kind: 'ollama' }, false), true);
+  assert.equal(flatRate({ kind: 'lmstudio' }, false), true);
+  assert.equal(flatRate({ kind: 'codex' }, false), true);
+  assert.equal(flatRate({ kind: 'codex' }, true), false);
+  assert.equal(flatRate({ kind: 'codex', baseUrl: 'https://example.com' }, false), false);
+  assert.equal(flatRate({ kind: 'openrouter' }, true), false);
+  assert.equal(flatRate({ kind: 'anthropic' }, false), false);
 });
