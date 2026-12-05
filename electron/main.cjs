@@ -98,12 +98,34 @@ function launchOwnChrome(args = []) {
   return new Promise((resolve) => execFile('open', ['-na', 'Google Chrome', ...(args.length ? ['--args', ...args] : [])], () => resolve()));
 }
 
-// Windows, Linux: a new Chrome window on the right half (no AppleScript to move one that is already open). Chrome
-// takes the position for a new window; when it is not installed, nothing happens.
-function placeChromeElsewhere() {
+// Windows: the open Chrome window goes to the right half (PowerShell + user32, platform.moveChromeScript); without one,
+// Chrome opens a new window there and it is placed once it shows. Linux: a new Chrome window on the right half (Chrome
+// takes the position for a new window). When Chrome is not installed, nothing happens.
+function powershell(script, timeout = 15_000) {
+  return new Promise((resolve) =>
+    execFile('powershell.exe', platform.powershellArgs(script), { windowsHide: true, timeout }, (err, out) => {
+      if (err) console.log('[powershell]', err.message.split('\n')[0]);
+      resolve(err ? null : String(out).trim());
+    }),
+  );
+}
+
+async function placeChromeElsewhere() {
+  const right = halves().right;
+  if (WIN) {
+    const rect = screen.dipToScreenRect(null, right);
+    if ((await powershell(platform.moveChromeScript(rect))) === 'moved') return;
+    const chrome = platform.findChrome();
+    if (!chrome || !spawnDetached(chrome, platform.chromeWindowArgs(right))) return;
+    for (let i = 0; i < 10; i++) {
+      await new Promise((r) => setTimeout(r, 700));
+      if ((await powershell(platform.moveChromeScript(rect))) === 'moved') return;
+    }
+    return;
+  }
   const chrome = platform.findChrome();
   if (!chrome) return;
-  spawnDetached(chrome, platform.chromeWindowArgs(halves().right));
+  spawnDetached(chrome, platform.chromeWindowArgs(right));
 }
 
 function spawnDetached(cmd, args) {
@@ -162,7 +184,12 @@ async function tile() {
   if (win) win.setBounds(halves().left);
   await placeChrome();
   app.focus({ steal: true });
-  win?.focus();
+  // Windows gives the focus back only to a window that is on top for a moment (Chrome was just brought forward).
+  if (WIN && win) {
+    win.setAlwaysOnTop(true);
+    win.focus();
+    win.setAlwaysOnTop(false);
+  } else win?.focus();
 }
 
 function openInChrome(url) {

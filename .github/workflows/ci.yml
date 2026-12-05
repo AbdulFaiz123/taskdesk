@@ -77,6 +77,8 @@ jobs:
         run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs
       - name: Build, start once, zip
         run: node scripts/build-windows.mjs --smoke --zip
+      - name: Taskdesk left, Chrome right (moves a real Chrome window)
+        run: node scripts/windows-chrome-check.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Taskdesk-win32-x64

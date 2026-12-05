@@ -37,3 +37,14 @@ test('--server=… from the command line', () => {
   assert.equal(p.serverArg(['Taskdesk.exe', '--server=https://taskdesk.example.com']), 'https://taskdesk.example.com');
   assert.equal(p.serverArg(['Taskdesk.exe']), null);
 });
+
+test('Windows: the Chrome window goes on the half without the invisible border, PowerShell runs it encoded', () => {
+  const s = p.moveChromeScript({ x: 960.4, y: 0, width: 960, height: 1040 });
+  assert.match(s, /SetProcessDPIAware/);
+  assert.match(s, /SetWindowPos\(\$h, \[IntPtr\]::Zero, 960, 0, 960, 1040, 0x0044\)/);
+  assert.match(s, /DwmGetWindowAttribute\(\$h, 9,/, 'DWMWA_EXTENDED_FRAME_BOUNDS');
+  assert.match(s, /'none'; exit 0/);
+  const args = p.powershellArgs(p.PASTE_SCRIPT);
+  assert.deepEqual(args.slice(0, 2), ['-NoProfile', '-NonInteractive']);
+  assert.equal(Buffer.from(args.at(-1), 'base64').toString('utf16le'), p.PASTE_SCRIPT);
+});

@@ -3,7 +3,9 @@
 // fn comes from a small Swift helper (taskdesk-fn); speech is turned into text by the Taskdesk service
 // (whisper.cpp on this Mac). In Taskdesk the live text streams straight into the text box at the cursor; for other
 // apps a small overlay at the bottom of the screen shows it, and the text is pasted at the end.
-const { BrowserWindow, clipboard, ipcMain, screen, shell, systemPreferences } = require('electron');
+const { BrowserWindow, clipboard, globalShortcut, ipcMain, screen, shell, systemPreferences } = require('electron');
+const { execFile } = require('node:child_process');
+const { PASTE_SCRIPT, powershellArgs } = require('./platform.cjs');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -406,8 +408,10 @@ function setup({ serviceUrl, getMainWindow, helperPath, log = () => {}, deliver,
       });
       return;
     }
-    // Another app without the Mac's helper (Windows, Linux): nothing can press paste, so the text stays on the clipboard.
-    if (!helper) {
+    // Another app without the Mac's helper: Windows presses Ctrl+V through PowerShell; Linux has nothing that can press
+    // paste, so the text stays on the clipboard.
+    const winPaste = !helper && process.platform === 'win32';
+    if (!helper && !winPaste) {
       clipboard.writeText(text);
       send('dict:state', { state: 'copied' });
       overlay?.showInactive();
@@ -417,8 +421,21 @@ function setup({ serviceUrl, getMainWindow, helperPath, log = () => {}, deliver,
     // Another app: put the text on the clipboard, press ⌘V, then give the old clipboard back.
     const saved = { text: clipboard.readText(), html: clipboard.readHTML(), image: clipboard.readImage(), rtf: clipboard.readRTF() };
     clipboard.writeText(text);
+    if (winPaste) {
+      // The old clipboard comes back only after the paste ran (PowerShell needs a moment to start).
+      execFile('powershell.exe', powershellArgs(PASTE_SCRIPT), { windowsHide: true, timeout: 10_000 }, (err) => {
+        if (!err) return void setTimeout(() => restore(), 400);
+        // Not pasted: the text stays on the clipboard, so nothing is lost.
+        log('paste failed:', err.message.split('\n')[0]);
+        send('dict:state', { state: 'copied' });
+        overlay?.showInactive();
+        setTimeout(() => !rec && overlay?.hide(), 2200);
+      });
+      return;
+    }
     helper?.stdin.write('paste\n');
-    setTimeout(() => {
+    setTimeout(() => restore(), 600);
+    function restore() {
       const data = {};
       if (saved.text) data.text = saved.text;
       if (saved.html) data.html = saved.html;
@@ -426,7 +443,7 @@ function setup({ serviceUrl, getMainWindow, helperPath, log = () => {}, deliver,
       if (!saved.image.isEmpty()) data.image = saved.image;
       if (Object.keys(data).length) clipboard.write(data);
       else clipboard.clear();
-    }, 600);
+    }
   }
 
   // Audio from the overlay: 16 kHz mono Int16 chunks with their peak level.
@@ -524,6 +541,15 @@ function setup({ serviceUrl, getMainWindow, helperPath, log = () => {}, deliver,
 
   if (process.platform === 'darwin') startHelper();
   else helperState = 'missing';
+  // Windows and Linux have no fn helper: Ctrl+Alt+D starts and stops dictation everywhere, also in another app (the
+  // text goes into the app in front), not only while Taskdesk has the focus.
+  if (process.platform !== 'darwin') {
+    try {
+      if (!globalShortcut.register('Control+Alt+D', () => (rec ? stop() : start('free')))) log('Ctrl+Alt+D is taken by another app');
+    } catch (err) {
+      log('global shortcut:', err.message);
+    }
+  }
   makeOverlay();
   void readVoice();
   setInterval(() => void readVoice(), 15_000).unref?.();
@@ -543,11 +569,14 @@ function setup({ serviceUrl, getMainWindow, helperPath, log = () => {}, deliver,
           ]
         : []),
       { label: 'Start / Stop Dictation', accelerator: 'Ctrl+Alt+D', click: () => (rec ? stop() : start('free')) },
-      // fn, the extra key and the paste into other apps come from the Mac's helper (taskdesk-fn); elsewhere only the
-      // shortcut above, and text for another app is left on the clipboard.
+      // fn and the extra key come from the Mac's helper (taskdesk-fn); elsewhere the shortcut above works in every app
+      // (Windows pastes the text there, Linux leaves it on the clipboard).
       ...(process.platform !== 'darwin' ? [{ type: 'separator' }, { label: 'AI Clean-up', type: 'checkbox', checked: !!config.cleanup, click: (item) => saveConfig({ cleanup: item.checked }) }] : macKeys()),
     ],
-    quit: () => helper?.kill(),
+    quit: () => {
+      helper?.kill();
+      if (process.platform !== 'darwin') globalShortcut.unregister('Control+Alt+D');
+    },
     capture: () => overlay?.webContents.capturePage(), // tests and screenshots
   };
 }
