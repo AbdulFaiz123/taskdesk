@@ -59,6 +59,22 @@ test('a new card on a task in Later brings it back to Needs input; one already o
   assert.equal(viewOf(store.getTask(t.id)!), 'reminders');
 });
 
+test('a result or an error while a task waits in Later brings it back; one already there keeps it in Later', () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  store.updateTask(t.id, { status: 'working', busy: true, pending: null, remindAt: Date.now() + 3_600_000 });
+  assert.equal(viewOf(store.getTask(t.id)!), 'reminders');
+  store.updateTask(t.id, { status: 'input', busy: false, pending: 'done' });
+  assert.equal(store.getTask(t.id)!.remindAt, null);
+  assert.equal(viewOf(store.getTask(t.id)!), 'input');
+  store.updateTask(t.id, { remindAt: Date.now() + 3_600_000 });
+  store.updateTask(t.id, { pending: 'done', costUsd: 2 });
+  assert.equal(viewOf(store.getTask(t.id)!), 'reminders', 'already done when put away');
+  store.updateTask(t.id, { pending: 'reply' });
+  assert.equal(viewOf(store.getTask(t.id)!), 'reminders', 'a plain reply stays in Later');
+  store.updateTask(t.id, { pending: 'error' });
+  assert.equal(viewOf(store.getTask(t.id)!), 'input');
+});
+
 test('viewAt: a task keeps its place while it stays in a list and moves to the top when it comes into another', async () => {
   const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
   store.updateTask(t.id, { status: 'working', busy: true, pending: null });

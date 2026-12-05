@@ -413,6 +413,10 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   const viewBefore = 'remindAt' in patch && task.remindAt && !patch.remindAt ? 'reminders' : viewOf(task, now);
   // A task from before viewAt keeps its place: its last update stands in for the time it came into its list.
   task.viewAt ??= task.updatedAt;
+  // A result or an error that comes while the task waits in Later (put away while its agent worked) ends the reminder:
+  // the task needs the person now. One that was already there when it was put away keeps it in Later.
+  const result = (p: Task['pending'] | undefined) => p === 'done' || p === 'error';
+  if ('pending' in patch && result(patch.pending) && !result(task.pending) && task.remindAt && task.remindAt > now && !('remindAt' in patch)) patch = { ...patch, remindAt: null };
   Object.assign(task, patch, { updatedAt: now });
   if (viewOf(task, now) !== viewBefore) task.viewAt = now;
   // The Now line belongs to a turn: gone when the agent stops.
