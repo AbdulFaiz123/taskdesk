@@ -41,18 +41,12 @@ test('the Mine filter keeps my tasks; Everyone keeps all', () => {
   const list = [task('a', 'ana'), task('b', 'ben'), task('c', 'ben')];
   assert.deepEqual(filterTasks(list, 'mine').map((t) => t.id), ['b', 'c']);
   assert.deepEqual(filterTasks(list, 'all').map((t) => t.id), ['a', 'b', 'c']);
-  // A task a Bot of Ana started, managed by Ben: Ben follows it. In his Mine only while it needs him (Needs you).
-  const followed = { ...task('d', 'ana'), followers: ['ben'], status: 'working', busy: true, pending: null } as unknown as Task;
+  // A task a Bot of Ana started, managed by Ben: Ben follows it, but it is not in his Mine (only in Everyone).
+  const followed = { ...task('d', 'ana'), followers: ['ben'] } as Task;
   assert.deepEqual(filterTasks([...list, followed], 'mine').map((t) => t.id), ['b', 'c']);
   assert.deepEqual(filterTasks([...list, followed], 'all').map((t) => t.id), ['a', 'b', 'c', 'd']);
   const asks = { ...followed, status: 'input', busy: false, pending: 'ask', asking: true } as unknown as Task;
-  assert.deepEqual(filterTasks([...list, asks], 'mine').map((t) => t.id), ['b', 'c', 'd'], 'a card for me shows in my Needs you');
-  const done = { ...followed, status: 'input', busy: false, pending: 'done' } as unknown as Task;
-  assert.deepEqual(filterTasks([...list, done], 'mine').map((t) => t.id), ['b', 'c', 'd'], 'a result for me too');
-  const reply = { ...followed, status: 'input', busy: false, pending: 'reply' } as unknown as Task;
-  assert.deepEqual(filterTasks([...list, reply], 'mine').map((t) => t.id), ['b', 'c'], 'a plain reply stays in Everyone');
-  const notMe = { ...asks, followers: ['cy'] } as unknown as Task;
-  assert.deepEqual(filterTasks([...list, notMe], 'mine').map((t) => t.id), ['b', 'c'], 'not a follower: not mine');
+  assert.deepEqual(filterTasks([...list, asks], 'mine').map((t) => t.id), ['b', 'c'], 'also when it asks: a teammate\'s task stays out of Mine');
   assert.equal(isMine(followed), false, 'following gives no owner rights');
 });
 

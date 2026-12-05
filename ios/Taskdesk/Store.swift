@@ -240,8 +240,7 @@ final class Store: ObservableObject {
 
     private func inView(_ v: Section4) -> [TaskItem] { tasks.filter { $0.view == v && shown($0) } }
 
-    /// The Mine / Everyone filter. Mine keeps my tasks; a teammate's Bot shows there only in Needs you, when it asks me;
-    /// a task a Bot started that I follow only while it needs me (web/team.ts `filterTasks`).
+    /// The Mine / Everyone filter. Mine keeps my tasks; a teammate's Bot shows there only in Needs you, when it asks me.
     func shown(_ t: TaskItem) -> Bool {
         guard multiplayer, who != .all else { return true }
         let person = me?.person
@@ -251,9 +250,7 @@ final class Store: ObservableObject {
             if b.notify == "team" { return inTeam }
             return (b.manager ?? o) == person
         }()
-        if t.bot != nil && t.view == .input { return asksMe }
-        if !isTeammates(t) { return true }
-        return (person.map { t.followers?.contains($0) } ?? false) == true && t.view == .input && t.needsYou
+        return t.bot != nil && t.view == .input ? asksMe : !isTeammates(t)
     }
 
     /// One open to-do in "Your to-dos": the task it belongs to and its index on the done card.
