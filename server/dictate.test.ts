@@ -55,6 +55,11 @@ test('looksCut: far too few words for the speech', () => {
 function fakeOpenAI(reply: Record<string, string>) {
   const calls: string[] = [];
   globalThis.fetch = (async (url: string, init: { body: FormData; headers: Record<string, string> }) => {
+    if (url.endsWith('/chat/completions')) {
+      calls.push('merge');
+      if (reply.merge === undefined || reply.merge === 'FAIL') return new Response('busy', { status: 503 });
+      return new Response(JSON.stringify({ choices: [{ message: { content: reply.merge } }] }), { status: 200 });
+    }
     const model = String(init.body.get('model'));
     calls.push(model);
     // Each engine gets its own key.
@@ -96,13 +101,29 @@ const VOX = 'mistralai/voxtral-small-transcribe-3-0';
 test('voice messages go to Voxtral on OpenRouter first; live dictation stays on gpt-transcribe', async () => {
   process.env.TASKDESK_SECRET_OPENROUTER_KEY = 'or-key';
   try {
-    // gpt-transcribe starts at once as the backup; Voxtral's text wins.
-    let calls = fakeOpenAI({ [VOX]: words(40), 'gpt-transcribe': words(38) });
-    assert.equal(await transcribe(wav(12), 'auto', { person: null, voice: true }), words(40));
-    assert.deepEqual([...calls].sort(), ['gpt-transcribe', VOX]);
+    // gpt-transcribe starts at once as the backup; both transcripts are merged into one.
+    let calls = fakeOpenAI({ [VOX]: words(40), 'gpt-transcribe': words(38), merge: `${words(39)} merged` });
+    assert.equal(await transcribe(wav(12), 'auto', { person: null, voice: true }), `${words(39)} merged`);
+    assert.deepEqual([...calls].sort(), ['gpt-transcribe', 'merge', VOX]);
     calls = fakeOpenAI({ 'gpt-transcribe': words(40) });
     assert.equal(await transcribe(wav(12), 'auto'), words(40));
     assert.deepEqual(calls, ['gpt-transcribe']);
+  } finally {
+    delete process.env.TASKDESK_SECRET_OPENROUTER_KEY;
+  }
+});
+
+test('merge: same text, a failed or far too short merge keep Voxtral\'s transcript', async () => {
+  process.env.TASKDESK_SECRET_OPENROUTER_KEY = 'or-key';
+  try {
+    let calls = fakeOpenAI({ [VOX]: words(40), 'gpt-transcribe': words(40).toUpperCase() + '.' });
+    assert.equal(await transcribe(wav(12), 'auto', { voice: true }), words(40));
+    assert.ok(!calls.includes('merge'));
+    calls = fakeOpenAI({ [VOX]: words(40), 'gpt-transcribe': words(38), merge: 'FAIL' });
+    assert.equal(await transcribe(wav(12), 'auto', { voice: true }), words(40));
+    assert.ok(calls.includes('merge'));
+    fakeOpenAI({ [VOX]: words(40), 'gpt-transcribe': words(38), merge: 'Kurz.' });
+    assert.equal(await transcribe(wav(12), 'auto', { voice: true }), words(40));
   } finally {
     delete process.env.TASKDESK_SECRET_OPENROUTER_KEY;
   }

@@ -6,11 +6,11 @@ How Taskdesk turns voice messages and dictation into text on a server, and the t
 
 | Use | First engine | Backup |
 | --- | --- | --- |
-| Voice message (sent at once, transcribed afterwards) | Mistral Voxtral Small Transcribe 3.0 through the person's own OpenRouter key (`OPENROUTER_API_KEY` provider key, or `TASKDESK_SECRET_OPENROUTER_KEY` for the whole server) | OpenAI `gpt-transcribe`, started at the same time; used when Voxtral fails, takes more than 20 s, or its text is far too short |
+| Voice message (sent at once, transcribed afterwards) | Mistral Voxtral Small Transcribe 3.0 through the person's own OpenRouter key (`OPENROUTER_API_KEY` provider key, or `TASKDESK_SECRET_OPENROUTER_KEY` for the whole server) | OpenAI `gpt-transcribe`, started at the same time; used alone when Voxtral fails, takes more than 20 s, or its text is far too short. When both answer, OpenAI `gpt-4.1-mini` merges the two transcripts into one (it waits at most 5 s for the backup) |
 | Live dictation (text into the reply box) | OpenAI `gpt-transcribe` (about 1 s); Voxtral when the server has no OpenAI key | `whisper-1` when the text is far too short |
 | Mac | whisper.cpp large-v3-turbo on the Mac itself; nothing leaves the machine (never OpenRouter; OpenAI only with `TASKDESK_SECRET_OPENAI_KEY`) | |
 
-Without an OpenRouter key, voice messages use `gpt-transcribe` like dictation. Settings: `TASKDESK_VOICE_STT_MODEL` (an OpenRouter speech model, or `off`), `TASKDESK_STT_MODEL`, `TASKDESK_STT_RETRY_MODEL`, `TASKDESK_VOICE_STT_WAIT_MS`.
+Without an OpenRouter key, voice messages use `gpt-transcribe` like dictation. Settings: `TASKDESK_VOICE_STT_MODEL` (an OpenRouter speech model, or `off`), `TASKDESK_STT_MODEL`, `TASKDESK_STT_RETRY_MODEL`, `TASKDESK_VOICE_STT_WAIT_MS`, `TASKDESK_VOICE_MERGE_WAIT_MS`.
 
 **Too-short check** (`looksCut` in `server/dictate.ts`): complete transcripts of real messages have 2.3 or more words per second of loud audio. Transcripts with skipped sentences had 0.3 to 0.9. Below 1.2 words per second (and at least 4 s of speech), the next engine transcribes the recording again, and the longer text wins.
 
@@ -18,7 +18,22 @@ Without an OpenRouter key, voice messages use `gpt-transcribe` like dictation. S
 
 A voice message of 8.7 s came through as one sentence ("Gib mir die Card gleich gern nochmal."). The stored recording has speech for the full 8.7 s, so the recorder and the upload were not the cause. The clean-up step keeps every sentence. The cause was the model: `gpt-4o-transcribe`, the default until then, skipped sentences. On this clip it skipped part of the speech in 5 of 5 runs. Over the stored messages about 1 in 10 had far too little text for their length.
 
-## The test
+## Second test: 150 messages, judged by listening
+
+150 real voice messages (German, English and mixed). The reference text of each comes from Google Gemini Pro listening to the audio, with the drafts of the first four systems as help (the audio decides). "Merge" is `gpt-4.1-mini` writing one transcript from the drafts. Messages >15 % wrong: messages with at least 5 words and more than 15 % word errors.
+
+| Setup | WER | CER | Mixed WER | Messages >15 % wrong | Extra cost per min |
+| --- | --- | --- | --- | --- | --- |
+| Merge of Voxtral + gpt-transcribe + AssemblyAI | **5.2** | 3.0 | **5.4** | **7** | + 0.005 |
+| **Merge of Voxtral + gpt-transcribe (runs now)** | 5.4 | 2.7 | 5.5 | 10 | about 0 (both run anyway) |
+| Voxtral alone | 5.7 | **2.6** | 5.8 | 12 (3 calls failed, not counted) | |
+| gpt-transcribe alone | 6.0 | 3.0 | 6.0 | 9 | |
+| AssemblyAI Universal-3.6 Pro | 6.6 | 3.7 | 6.7 | 10 | |
+| ElevenLabs Scribe v2 | 12.2 | 4.0 | 12.6 | 48 | |
+
+Per message, the merge of two was better than Voxtral alone on 46, worse on 31, equal on 73. The third transcript (AssemblyAI) gained only 0.2 points more for 0.005 USD per minute, so it is not used. The test spent USD 2.71, with a hard cap of USD 5 in the test script.
+
+## First test
 
 27 real voice messages (12.3 min; German, English and German with English words in one sentence), 10 of them picked because their stored transcript looked too short. The reference text of each clip is a word-by-word majority vote over the outputs of 12 models; fillers (um, äh) are not counted. That favors models that agree with the majority, so treat differences under about 1 point as noise.
 

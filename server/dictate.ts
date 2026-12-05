@@ -214,7 +214,13 @@ async function cloudTranscribe(wav: Buffer, language: string, list: Engine[], pa
       console.error(`[dictate] ${(err as Error).message}; using ${list[i + 1].name}`);
     }
   }
-  if (!list[i + 1] || !looksCut(text, speech)) return text;
+  if (!list[i + 1]) return text;
+  if (!looksCut(text, speech)) {
+    // Voice messages: the backup ran next to it. Merging both transcripts beat either one alone (docs/voice-transcription.md).
+    if (!parallel || i !== 0) return text;
+    const alt = await Promise.race([run(1).catch(() => ''), new Promise<string>((r) => setTimeout(() => r(''), MERGE_WAIT_MS).unref?.())]);
+    return alt ? merge(text, alt) : text;
+  }
   try {
     const again = await run(i + 1);
     console.error(`[dictate] ${list[i].name} gave ${wordCount(text)} words for ${speech} s of speech; ${list[i + 1].name} gave ${wordCount(again)}`);
@@ -222,6 +228,33 @@ async function cloudTranscribe(wav: Buffer, language: string, list: Engine[], pa
   } catch (err) {
     console.error(`[dictate] second try failed: ${(err as Error).message}`);
     return text;
+  }
+}
+
+const MERGE_WAIT_MS = Number(process.env.TASKDESK_VOICE_MERGE_WAIT_MS) || 5000;
+const MERGE_PROMPT = `You get two speech-recognition transcripts of the same short voice message. The speaker mixes German and English, often in one sentence (English tech words stay English). Write the one most likely exact transcript: where they differ, take the reading that makes sense in context; fix obviously misheard names using this list: ${VOCAB} Keep every sentence that either transcript has, unless it is clearly noise. Keep the speaker's words; do not summarize, translate or answer. Reply with the transcript only.`;
+const words = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').split(/\s+/).filter(Boolean).join(' ');
+
+/** One transcript from two of the same recording (OpenAI's small model). Falls back to the first one. */
+export async function merge(first: string, second: string): Promise<string> {
+  const a = first.trim();
+  const b = second.trim();
+  if (!b || words(a) === words(b) || !CLOUD_KEY()) return a;
+  try {
+    const out = (
+      await chat(
+        'https://api.openai.com/v1/chat/completions',
+        { authorization: `Bearer ${CLOUD_KEY()}` },
+        { model: CLOUD_LLM, temperature: 0, max_tokens: Math.min(2048, Math.round(Math.max(a.length, b.length) / 2) + 64), messages: [{ role: 'system', content: MERGE_PROMPT }, { role: 'user', content: `<t1>${a}</t1>\n<t2>${b}</t2>` }] },
+      )
+    ).replace(/<\/?t\d>/g, '').trim();
+    const longest = Math.max(a.length, b.length);
+    if (!out || out.length > longest * 1.3 + 20 || out.length < Math.min(a.length, b.length) * 0.8) return a;
+    if (germanShare(a) > 0.08 && germanShare(out) < germanShare(a) / 3) return a;
+    return out;
+  } catch (err) {
+    console.error(`[dictate] merge failed: ${(err as Error).message}`);
+    return a;
   }
 }
 
