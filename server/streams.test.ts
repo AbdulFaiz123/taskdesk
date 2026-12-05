@@ -78,11 +78,11 @@ const edit = (taskId: string, file: string) => store.addEvent(taskId, { kind: 't
 const work = (title: string, cwd = repo) => store.createTask({ prompt: `Do: ${title}`, cwd, model: 'opus', title, owner: 'ann' });
 
 test('workInfo and findConflicts: two worktrees of one repository match by file; a shared checkout alone is no collision', () => {
-  const ev = (file: string, name = 'Edit') => ({ id: file + name, at: 1, kind: 'tool' as const, name, summary: '', input: '', file });
-  const a = s.workInfo({ id: 'a', title: 'A', cwd: repo }, [ev(path.join(repo, 'src/x.ts')), ev(path.join(repo, 'src/r.ts'), 'Read')]);
-  const b = s.workInfo({ id: 'b', title: 'B', cwd: repo }, [ev(path.join(wt, 'src/x.ts'))]);
-  const c = s.workInfo({ id: 'c', title: 'C', cwd: repo }, [ev('src/y.ts')]);
-  const d = s.workInfo({ id: 'd', title: 'D', cwd: wt }, [ev('src/z.ts')]);
+  const ev = (file: string, branch: string, name = 'Edit') => ({ id: file + name, at: 1, kind: 'tool' as const, name, summary: '', input: '', file, branch });
+  const a = s.workInfo({ id: 'a', title: 'A', cwd: repo }, [ev(path.join(repo, 'src/x.ts'), 'main'), ev(path.join(repo, 'src/r.ts'), 'main', 'Read')]);
+  const b = s.workInfo({ id: 'b', title: 'B', cwd: repo }, [ev(path.join(wt, 'src/x.ts'), 'feature')]);
+  const c = s.workInfo({ id: 'c', title: 'C', cwd: repo }, [ev('src/y.ts', 'main')]);
+  const d = s.workInfo({ id: 'd', title: 'D', cwd: wt }, [ev('src/z.ts', 'feature')]);
   assert.deepEqual(a.edits, [{ repo: path.join(repo, '.git'), branch: 'main', file: 'src/x.ts' }]);
   assert.equal(b.edits[0].branch, 'feature');
   const conflicts = s.findConflicts([a, b, c, d]);
@@ -329,4 +329,27 @@ test('an edit keeps the branch it was made on: a shared checkout switched later 
   } finally {
     fs.writeFileSync(path.join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n');
   }
+});
+
+test('an edit from before the branch stamp has no branch: no collision through the checkout\'s branch now', () => {
+  const old = { id: 'old', at: 1, kind: 'tool' as const, name: 'Edit', summary: '', input: '', file: path.join(repo, 'src/w.ts') };
+  const now = { id: 'now', at: 2, kind: 'tool' as const, name: 'Edit', summary: '', input: '', file: path.join(repo, 'src/v.ts'), branch: 'main' };
+  const a = s.workInfo({ id: 'a', title: 'A', cwd: repo }, [old]);
+  const b = s.workInfo({ id: 'b', title: 'B', cwd: repo }, [now]);
+  assert.equal(a.edits[0].branch, null);
+  assert.equal(s.findConflicts([a, b]).length, 0);
+  // The same file still collides.
+  const c = s.workInfo({ id: 'c', title: 'C', cwd: repo }, [{ ...now, file: path.join(repo, 'src/w.ts') }]);
+  assert.deepEqual(s.findConflicts([a, c]).map((x) => x.reason), ['both changed src/w.ts']);
+});
+
+test('the WhatsApp chat never gets a merge card', () => {
+  const chat = work('Chat');
+  store.updateTask(chat.id, { channel: 'whatsapp', status: 'working' });
+  const other = work('Other');
+  store.updateTask(other.id, { status: 'working' });
+  edit(chat.id, path.join(repo, 'src/chat.ts'));
+  edit(other.id, path.join(repo, 'src/chat.ts'));
+  s.checkCollisions(Date.now() + 10 * 86_400_000);
+  for (const t of [chat, other]) assert.equal(store.getEvents(t.id).some((e) => e.kind === 'ask' && e.proposal?.kind === 'merge' && (e.proposal.other === chat.id || e.proposal.other === other.id)), false);
 });

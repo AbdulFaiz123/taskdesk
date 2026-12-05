@@ -8,7 +8,7 @@ import { activity, refOf } from './activity.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { EDIT_TOOLS, type GitPlace, gitOf } from './gitplace.ts';
-import { type ChatEvent, type Proposal, type Task, DATA_DIR, addEvent, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
+import { type ChatEvent, type Proposal, type Task, DATA_DIR, addEvent, getEvents, getTask, isHiddenTask, listTasks, patchEvent, updateTask } from './store.ts';
 import { isMultiplayer, listPeople } from './people.ts';
 import { getSettings } from './settings.ts';
 
@@ -44,8 +44,9 @@ export function workInfo(t: Pick<Task, 'id' | 'title' | 'cwd'>, events: ChatEven
     const g = places.get(dir);
     if (!g) continue;
     const file = path.relative(g.root, abs);
-    // The branch the checkout was on at the edit (store.ts stamps it); events from before that: the branch now.
-    const branch = e.branch !== undefined ? e.branch : g.branch;
+    // The branch the checkout was on at the edit (store.ts stamps it). An edit from before the stamp has no branch: the
+    // checkout's branch now may belong to another task that switched a shared checkout, so it matches by file only.
+    const branch = e.branch ?? null;
     const key = `${g.repo}\0${branch}\0${file}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -148,7 +149,8 @@ export function checkCollisions(now = Date.now()): number {
   let made = 0;
   for (const person of people) {
     if (now - (lastCard.get(person ?? '') ?? -Infinity) < PERSON_GAP) continue;
-    const mine = listTasks().filter((t) => t.status !== 'archived' && !t.incognito && (person ? t.owner === person : true));
+    // The WhatsApp chat is never merged: Merge would archive the chat.
+    const mine = listTasks().filter((t) => t.status !== 'archived' && !t.incognito && !isHiddenTask(t) && (person ? t.owner === person : true));
     if (mine.length < 2) continue;
     const byId = new Map(mine.map((t) => [t.id, t]));
     for (const c of findConflicts(mine.map((t) => workInfo(t)))) {
