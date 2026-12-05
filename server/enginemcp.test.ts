@@ -61,7 +61,7 @@ test('splitMcpTool reads server names with "_" whole', () => {
 test('connectors: lists and calls every tool of a task connector, also ones the engine does not show', async () => {
   registerEngineServers('t3', { cua_mac: fake('cua_mac') });
   const list = await handleEngineMcp('t3', CALLER, { id: 1, method: 'tools/list' });
-  assert.deepEqual((list!.result as { tools: { name: string }[] }).tools.map((t) => t.name), ['list_tools', 'call_tool']);
+  assert.deepEqual((list!.result as { tools: { name: string }[] }).tools.map((t) => t.name), ['call_tool']);
   const tools = await handleEngineMcp('t3', CALLER, { id: 2, method: 'tools/call', params: { name: 'list_tools', arguments: { server: 'cua_mac' } } });
   assert.deepEqual(JSON.parse((tools!.result as { content: { text: string }[] }).content[0].text), [{ name: 'click' }]);
   const call = await handleEngineMcp('t3', CALLER, { id: 3, method: 'tools/call', params: { name: 'call_tool', arguments: { server: 'cua_mac', tool: 'list_apps', arguments: {} } } });

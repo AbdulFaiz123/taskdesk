@@ -77,16 +77,12 @@ export function engineServerNames(taskId: string): string[] {
  * still list and call all of them.
  */
 export const CALLER = 'connectors';
+// One tool with a tiny schema: agy shows only MCP tools whose schema is small (about 450 bytes in a live session).
 const CALLER_TOOLS = [
   {
-    name: 'list_tools',
-    description: "List the tools of one of this task's connectors (MCP servers): name, description and input schema. Use it for a tool you do not see in your own tool list, then call it with call_tool.",
-    inputSchema: { type: 'object', properties: { server: { type: 'string', description: 'The connector, e.g. cua_mac or browser' }, query: { type: 'string', description: 'Only tools whose name or description contains this' } }, required: ['server'] },
-  },
-  {
     name: 'call_tool',
-    description: "Call any tool of one of this task's connectors (MCP servers), also one that is not in your own tool list. Without `tool` it lists the server's tools with their input schemas.",
-    inputSchema: { type: 'object', properties: { server: { type: 'string', description: 'The connector, e.g. cua_mac or browser' }, tool: { type: 'string', description: 'Leave out to list the tools' }, arguments: { type: 'object' } }, required: ['server'] },
+    description: 'Call any tool of a task connector. Without tool: list its tools.',
+    inputSchema: { type: 'object', properties: { server: { type: 'string' }, tool: { type: 'string' }, arguments: { type: 'object' } }, required: ['server'] },
   },
 ];
 
