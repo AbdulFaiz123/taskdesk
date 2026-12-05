@@ -323,9 +323,9 @@ export function App() {
   const closePage = useCallback((page: Route["page"]) => {
     if (routeRef.current.page === page) back();
   }, [back]);
-  /** Opening a task (or a board) from a list page (To-dos, Later, Workflows) leaves that page. */
+  /** Opening a task (or a board) from a list page (To-dos, Later, Workflows) or from Hire a Bot / Bot settings leaves that page. */
   const leaveListPage = useCallback((replace = false) => {
-    if (LIST_PAGES.has(routeRef.current.page)) go({ page: "home" }, replace);
+    if (LIST_PAGES.has(routeRef.current.page) || routeRef.current.page === "hire" || routeRef.current.page === "bot") go({ page: "home" }, replace);
   }, [go]);
   const settings = route.page === "settings" ? (route.section as SettingsId) : null;
   const setSettings = useCallback(
