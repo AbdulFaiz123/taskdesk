@@ -1,0 +1,89 @@
+# The Android app: plan
+
+A native Android app (Kotlin + Jetpack Compose) with the features and design of the iPhone app (`ios/`). It talks to
+the same phone listener (`server/mobile.ts`: Tailscale only, bearer token, the same allowlist) and gets push through
+Firebase Cloud Messaging (FCM) next to APNs in `server/push.ts`. Nothing new on the server's API: whatever the iPhone
+may call, Android may call, and nothing more.
+
+The app lives in `android/` (Gradle, its own build; no Node in it). Shared rules stay where they are and are tested on
+every platform: `web/view.cases.json` (which list a task is in) runs in `android/app/src/test` too, like
+`ios/TaskdeskTests/ViewTests.swift`.
+
+## iPhone app vs. Android: what maps to what
+
+| iPhone (`ios/Taskdesk`) | Android | Notes |
+| --- | --- | --- |
+| `API.swift` (models, `Pairing`, client) | `api/` (kotlinx.serialization models, OkHttp client) | Same JSON, unknown fields ignored. |
+| Keychain token (`Pairing.writeToken`) | Android Keystore AES key + an encrypted file | Token never in plain preferences or backups. |
+| `taskdesk://pair?host&port&token` (QR from ⇧I) | Same link: intent filter on `taskdesk://pair`, plus "Paste link" | The camera app opens it; an in-app scanner comes later. Only tailnet hosts (`isTailnet`). |
+| `Store.swift` (poll every 4 s, optimistic) | `Store` (ViewModel + StateFlow, poll every 4 s while in front) | Same rules, `Optimistic.swift` → `optimistic.kt`. |
+| `TaskListView.swift` (TabView, segments Active · Later · Archive · Flows) | `NavigationBar` Tasks · To-dos · Browser · Settings, segmented buttons | Material 3; two panes on wide screens (`ListDetailPaneScaffold`). |
+| `TaskDetailView.swift` (chat), `Markdown.swift` | `ChatScreen`, a small Markdown renderer | Same events as `slimEvents`. |
+| `Dock.swift` (question card, done card, "?", remind chips, commands) | `Dock.kt` | docs/cards.md is the spec for both. |
+| `Todos.swift` | `TodosScreen` | `/api/todos`. |
+| `VoiceNote.swift`, `VoiceOutbox.swift`, `Dictation.swift` | `AudioRecord` 16 kHz mono WAV → `/api/voice`, outbox in a Room table | Same server side (voice.ts). |
+| `Push.swift` (APNs, categories, actions, retract) | `FirebaseMessagingService`, notification channels per kind, actions | Data-only messages: the app builds the notification itself. |
+| `MediaViewer.swift`, `AttachmentDraft.swift`, `FilePaste.swift` | Coil + a zoomable pager; Photo Picker; share target | `/media`, `/api/upload`. |
+| `UsageView.swift`, `BotSheet.swift`, Behavior settings | Same screens | Read only, as on the iPhone. |
+| `LiveBrowserView.swift`, `LiveVideo.swift` | WebSocket `/browser/<profile>` with a ticket | Same listener upgrade (`mobileUpgrade`). |
+| Protected: `VaultView`, `ApprovalPrompt`, `ApproveActions`, `MacGuard`, `WebLogins`, `OnePassword`, `SMSCodes` | Keystore (StrongBox when there) P-256 keys bound to `BiometricPrompt` | ECDSA P-256 / SHA-256 DER and the ECIES of `sealed.ts` work with Keystore (ECDH from API 31). The 1Password SDK and the Mac guard pairing are the biggest pieces. |
+| TestFlight (`.github/workflows/testflight.yml`) | GitHub Actions: build + tests on every PR; signed APK as a release asset, later Play internal testing | |
+
+## Server: FCM next to APNs
+
+- `Device` gets `platform: 'apns' | 'fcm'` (old entries: `apns`). `POST /api/push` takes `platform: 'fcm'` with the FCM
+  registration token (its own format check; APNs tokens stay hex).
+- FCM HTTP v1: a Google service account (JSON) signs a JWT, which is swapped for an access token (one hour, cached);
+  `POST https://fcm.googleapis.com/v1/projects/<id>/messages:send`. The key comes from the environment like the APNs
+  key: `TASKDESK_SECRET_FCM_KEY` (the JSON, base64 in one line) or `TASKDESK_FCM_KEY_FILE`.
+- Every APNs send (`notifyTask`, `retractTask`, `notifyPerson`, `notifyVault`, `notifyTodo`, `notifyTest`) goes to FCM
+  devices as a high-priority data message with the same fields (`taskId`, `askId`, `answer`, `category`, `open`,
+  `clear`, `badge`, `kind`). `UNREGISTERED` / `INVALID_ARGUMENT` for the token forgets the device, like a 410 from Apple.
+- `pushConfigured()` is true with either key; the setup item "iPhone app" becomes "Phone app".
+
+## Phases
+
+Effort in agent days (one focused task), plus what only Janik can do.
+
+| Phase | What | Effort |
+| --- | --- | --- |
+| 1. Foundation (this PR) | Server: FCM in `push.ts` with tests. App: Gradle project, theme from `Theme.swift`, pairing (link + paste, Keystore), API client, task list with the four segments and the view rule (tests against `view.cases.json`), chat (messages, tool rows, markdown) with a plain reply, push registration and notifications that open the task. CI: build and unit tests on every PR, debug APK as an artifact. | 3–4 |
+| 2. Cards and actions | Dock: question card (single / multi, option + note, "?" Explain, remind chips, commands via `card-command`, approval link), done card (next steps, to-dos, Archive), folded past cards (`cardAnswers` rules); Later, Archive, Stop, Resume, rename; New task (folder, place, model); the toast with Undo / Next; notification actions (answer the recommended option, Archive a done card). | 3–4 |
+| 3. Daily use | To-dos page and editor, voice messages and dictation, attachments (Photo Picker, camera, share target), media viewer, usage, Bots section, Settings › Behavior, offline view-only, chat cache. | 3–4 |
+| 4. Protected | Keystore + BiometricPrompt keys; protected connectors (vault grants, Google/Microsoft sign-in), Mac guard pairing and grants, website logins (sealed tokens, 1Password SDK in a WebView), SMS codes (SMS User Consent API instead of the Shortcuts automation), card approvals. Needs a security review like the iOS ones. | 6–8 |
+| 5. Live browser and release | Server browser live view; signed release builds; Play Console internal testing from GitHub Actions; docs/android.md as the install guide. | 2–3 |
+
+What only Janik can do: create the Firebase project (FCM key into the server's env file, the app's Firebase values as
+CI secrets), a release signing key (CI secret), and a Google Play developer account (25 USD, once) for phase 5. Until
+then the app installs as an APK from the GitHub Actions run and works without push.
+
+## Decisions taken in phase 1
+
+- Min SDK 28 (Android 9), target the newest stable SDK. Kotlin, Compose, Material 3, no cross-platform layer.
+- Package `dev.taskdesk.mobile` (like the iPhone's default bundle id); forks change `applicationId`.
+- Firebase values come from Gradle properties (`taskdesk.fcm.*`), not a checked-in `google-services.json`: a build
+  without them runs without push, like an iPhone build without the push entitlement.
+- Polling every 4 s like the iPhone; no WebSocket to the phone listener (it has none).
+- Every dependency pinned to an exact version that is at least 3 days old (the repo's supply-chain rule), Gradle wrapper
+  with its checksum.
+- Cleartext HTTP is allowed in the network security config, because a Tailscale IP range cannot be listed there; the
+  app itself only ever talks to the paired host, and pairing refuses every host outside 100.64.0.0/10 and `*.ts.net`
+  (`Pairing.isTailnet`, tested).
+- Notifications open the task; the actions of the iPhone's notifications (answer, reply, remind, archive) come in
+  phase 2 with the cards.
+
+## Build and try it (phase 1)
+
+```bash
+cd android
+./gradlew assembleDebug testDebugUnitTest      # needs JDK 17 and the Android SDK (ANDROID_HOME or local.properties)
+adb install app/build/outputs/apk/debug/app-debug.apk
+```
+
+Or take the `taskdesk-android-debug` artifact of the "Android" workflow run of a pull request. On the computer press
+⇧I in Taskdesk and scan the QR code with the phone's camera (Tailscale on the phone); the link opens the app. With
+push: set the four `taskdesk.fcm.*` values (android/gradle.properties says where) and the server's
+`TASKDESK_SECRET_FCM_KEY`.
+
+Files: `Pairing.kt` (link, tailnet check, Keystore token), `api/` (models, client), `ViewRule.kt` (the list rule),
+`Store.kt` (polling, reply), `ui/` (theme, pairing, list, chat, markdown), `push/` (FCM token, notifications).

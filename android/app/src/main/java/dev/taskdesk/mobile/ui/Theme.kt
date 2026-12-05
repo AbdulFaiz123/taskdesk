@@ -1,0 +1,47 @@
+package dev.taskdesk.mobile.ui
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+
+/** The palette of ios/Taskdesk/Theme.swift (the Mac app's web/styles.css): warm neutrals, black primary, green only for live, red only for errors. */
+@Immutable
+data class Palette(
+    val bg: Color, val surface: Color, val surfaceStrong: Color, val line: Color, val ink: Color, val onInk: Color,
+    val inkMuted: Color, val inkFaint: Color, val bubble: Color, val live: Color, val danger: Color, val info: Color,
+)
+
+private val Light = Palette(
+    bg = Color(0xFFFAFAF8), surface = Color(0xFFFFFFFF), surfaceStrong = Color(0xFFEBE9E3), line = Color(0xFFE7E4DE),
+    ink = Color(0xFF1C1917), onInk = Color(0xFFFAFAF8), inkMuted = Color(0xFF645D57), inkFaint = Color(0xFF726A63),
+    bubble = Color(0xFFEFEDE8), live = Color(0xFF15803D), danger = Color(0xFFB42318), info = Color(0xFF4A5F7A),
+)
+private val Dark = Palette(
+    bg = Color(0xFF1A1816), surface = Color(0xFF23201D), surfaceStrong = Color(0xFF322E2A), line = Color(0xFF2F2B27),
+    ink = Color(0xFFECE9E4), onInk = Color(0xFF141210), inkMuted = Color(0xFFA39B93), inkFaint = Color(0xFF948C84),
+    bubble = Color(0xFF2C2925), live = Color(0xFF4ADE80), danger = Color(0xFFF07A6E), info = Color(0xFF9DB0C8),
+)
+
+val LocalPalette = staticCompositionLocalOf { Light }
+
+@Composable
+fun TaskdeskTheme(content: @Composable () -> Unit) {
+    val p = if (isSystemInDarkTheme()) Dark else Light
+    val scheme = if (isSystemInDarkTheme()) {
+        darkColorScheme(primary = p.ink, onPrimary = p.onInk, background = p.bg, onBackground = p.ink, surface = p.bg, onSurface = p.ink,
+            surfaceVariant = p.surfaceStrong, onSurfaceVariant = p.inkMuted, secondaryContainer = p.surfaceStrong, onSecondaryContainer = p.ink,
+            outline = p.line, outlineVariant = p.line, error = p.danger)
+    } else {
+        lightColorScheme(primary = p.ink, onPrimary = p.onInk, background = p.bg, onBackground = p.ink, surface = p.bg, onSurface = p.ink,
+            surfaceVariant = p.surfaceStrong, onSurfaceVariant = p.inkMuted, secondaryContainer = p.surfaceStrong, onSecondaryContainer = p.ink,
+            outline = p.line, outlineVariant = p.line, error = p.danger)
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides p) {
+        MaterialTheme(colorScheme = scheme, content = content)
+    }
+}

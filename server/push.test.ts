@@ -139,3 +139,36 @@ test('kindOf: a due reminder, a done card, a problem, a passkey card, else a que
   assert.equal(kindOf({ pending: 'ask' }, ask(), 'working'), 'question');
   assert.equal(kindOf({ pending: 'reply' }, [], 'working'), 'question');
 });
+
+test('Android phones: an FCM token keeps its case, is told apart from an iPhone token, and goes on removal', () => {
+  const fcmToken = `cAbC-12_x:APA91b${'Zz09_-'.repeat(25)}`;
+  const d = registerDevice({ token: fcmToken, platform: 'fcm', name: 'Pixel' }, 'alice');
+  assert.equal(d.token, fcmToken);
+  assert.equal(d.platform, 'fcm');
+  assert.throws(() => registerDevice({ token: 'not a token', platform: 'fcm' }, 'alice'));
+  assert.throws(() => registerDevice({ token: fcmToken }, 'alice'), 'an FCM token is no APNs token');
+  removeDevice(fcmToken);
+  assert.ok(!devicesFor({ owner: 'alice' } as never).some((x) => x.token === fcmToken));
+});
+
+test('fcmData: the APNs payload as flat string data for the Android app', async () => {
+  const { fcmData } = await import('./fcm.ts');
+  const data = fcmData({ aps: { alert: { title: 'Fix login', body: 'Merge it?', subtitle: 'Recommended: Yes' }, badge: 3, category: 'td-ask-option', 'thread-id': 't1', 'interruption-level': 'time-sensitive' }, taskId: 't1', askId: 'a1', answer: 'Yes', clear: ['t1', 't2'], todoIndex: null });
+  assert.deepEqual(data, { title: 'Fix login', body: 'Merge it?', subtitle: 'Recommended: Yes', badge: '3', category: 'td-ask-option', thread: 't1', urgent: '1', taskId: 't1', askId: 'a1', answer: 'Yes', clear: 't1,t2' });
+  assert.deepEqual(fcmData({ aps: { 'content-available': 1 }, clear: ['t1'], badge: 0 }), { clear: 't1', badge: '0' });
+});
+
+test('FCM: the service account JSON from the env, and an RS256 assertion Google can verify', async () => {
+  const { fcmConfig, assertion } = await import('./fcm.ts');
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const json = JSON.stringify({ project_id: 'demo', client_email: 'push@example.com', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) });
+  assert.equal(fcmConfig({}), null);
+  const c = fcmConfig({ TASKDESK_SECRET_FCM_KEY: Buffer.from(json).toString('base64') });
+  assert.equal(c?.projectId, 'demo');
+  const [h, p, s] = assertion(c!, 1_000_000).split('.');
+  const claims = JSON.parse(Buffer.from(p, 'base64url').toString());
+  assert.equal(claims.iss, 'push@example.com');
+  assert.equal(claims.scope, 'https://www.googleapis.com/auth/firebase.messaging');
+  assert.equal(claims.exp - claims.iat, 3600);
+  assert.ok(verify('sha256', Buffer.from(`${h}.${p}`), publicKey, Buffer.from(s, 'base64url')));
+});

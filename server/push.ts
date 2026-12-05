@@ -1,4 +1,5 @@
-// Push notifications for the iPhone and iPad app (Apple Push Notification service). When a task lands in Needs input
+// Push notifications for the iPhone and iPad app (Apple Push Notification service) and the Android app (Firebase
+// Cloud Messaging, fcm.ts: the same payload as a data message). When a task lands in Needs input
 // (a question, a done card, an error, a usage limit, a reminder that is due), every phone of the person it belongs to
 // gets a notification; a tap opens the task. Phones register their device token over the mobile listener
 // (POST /api/push, mobile.ts). The Apple key comes from the environment, never from the repo:
@@ -14,6 +15,7 @@ import path from 'node:path';
 import { createPrivateKey, sign, type KeyObject } from 'node:crypto';
 import { DATA_DIR, getEvents, getTask, listTasks, onChange, type Task } from './store.ts';
 import { whatsappLive } from './whatsapp.ts';
+import { FCM_TOKEN_RE, fcmConfig, fcmData, fcmSend, type FcmConfig } from './fcm.ts';
 
 export type ApnsEnv = 'development' | 'production';
 /** What a notification is about. Each phone can turn single kinds off (Settings › Notifications on the iPhone, `off`):
@@ -25,7 +27,11 @@ export type NotifyKind = (typeof NOTIFY_KINDS)[number];
 
 /** muted: the phone's own switch (Settings › Notifications) is off; nothing is sent to it, also no badge.
  *  off: the kinds this phone does not want (the rest still come). */
-export type Device = { token: string; env: ApnsEnv; person: string | null; name?: string; at: number; muted?: boolean; off?: NotifyKind[] };
+/** platform: where the token is from (no field: an iPhone, APNs; `fcm`: an Android phone). */
+export type Device = { token: string; env: ApnsEnv; person: string | null; name?: string; at: number; muted?: boolean; off?: NotifyKind[]; platform?: 'fcm' };
+
+/** A token of its platform: APNs tokens are hex (lower case), FCM tokens keep their case. */
+const validToken = (d: Pick<Device, 'token' | 'platform'>) => (d.platform === 'fcm' ? FCM_TOKEN_RE.test(d.token) : TOKEN_RE.test(d.token));
 
 /** Whether this phone wants a notification of this kind. */
 export const wants = (d: Pick<Device, 'muted' | 'off'>, kind: NotifyKind) => !d.muted && !d.off?.includes(kind);
@@ -39,7 +45,7 @@ const TOKEN_RE = /^[0-9a-f]{64,200}$/;
 function loadDevices(): Device[] {
   try {
     const list = JSON.parse(fs.readFileSync(DEVICES_FILE, 'utf8')) as Device[];
-    return Array.isArray(list) ? list.filter((d) => TOKEN_RE.test(d.token)) : [];
+    return Array.isArray(list) ? list.filter(validToken) : [];
   } catch {
     return [];
   }
@@ -57,13 +63,14 @@ function saveDevices(list: Device[]) {
 
 /** A phone tells us its device token (on every start: tokens can change) and whether its notifications are on (its
  *  own switch; `muted: true` = off). One entry per token. */
-export function registerDevice(input: { token?: unknown; env?: unknown; name?: unknown; muted?: unknown; off?: unknown }, person: string | null): Device {
-  const token = String(input.token ?? '').toLowerCase();
-  if (!TOKEN_RE.test(token)) throw new Error('Bad device token');
+export function registerDevice(input: { token?: unknown; env?: unknown; name?: unknown; muted?: unknown; off?: unknown; platform?: unknown }, person: string | null): Device {
+  const fcm = input.platform === 'fcm';
+  const token = fcm ? String(input.token ?? '') : String(input.token ?? '').toLowerCase();
+  if (!validToken({ token, platform: fcm ? 'fcm' : undefined })) throw new Error('Bad device token');
   const env: ApnsEnv = input.env === 'production' ? 'production' : 'development';
   const name = typeof input.name === 'string' ? input.name.slice(0, 80) : undefined;
   const off = Array.isArray(input.off) ? NOTIFY_KINDS.filter((k) => (input.off as unknown[]).includes(k)) : [];
-  const d: Device = { token, env, person, ...(name ? { name } : {}), at: Date.now(), ...(input.muted === true ? { muted: true } : {}), ...(off.length ? { off } : {}) };
+  const d: Device = { token, env, person, ...(name ? { name } : {}), at: Date.now(), ...(input.muted === true ? { muted: true } : {}), ...(off.length ? { off } : {}), ...(fcm ? { platform: 'fcm' as const } : {}) };
   saveDevices([...loadDevices().filter((x) => x.token !== token), d]);
   return d;
 }
@@ -71,7 +78,7 @@ export function registerDevice(input: { token?: unknown; env?: unknown; name?: u
 /** The phone was unpaired (or Apple says the token is gone). */
 export function removeDevice(token: string) {
   const list = loadDevices();
-  const rest = list.filter((d) => d.token !== token.toLowerCase());
+  const rest = list.filter((d) => d.token !== token && d.token !== token.toLowerCase());
   if (rest.length !== list.length) saveDevices(rest);
 }
 
@@ -196,7 +203,14 @@ function config(): Config | null {
   return cachedConfig;
 }
 
-export const pushConfigured = () => config() !== null;
+let cachedFcm: FcmConfig | null | undefined;
+function fcm(): FcmConfig | null {
+  if (cachedFcm === undefined) cachedFcm = fcmConfig();
+  return cachedFcm;
+}
+
+/** Either transport is set up (an iPhone build needs APNs, an Android build FCM). */
+export const pushConfigured = () => config() !== null || fcm() !== null;
 
 function readOrNull(file: string): string | null {
   try {
@@ -273,7 +287,20 @@ function post(c: Config, env: ApnsEnv, token: string, payload: object, collapseI
 }
 
 /** Sends to one phone. A token from the other environment (a development build vs. TestFlight) is tried there once. */
-async function sendTo(c: Config, d: Device, payload: object, collapseId: string, type: 'alert' | 'background' = 'alert'): Promise<boolean> {
+async function sendTo(d: Device, payload: object, collapseId: string, type: 'alert' | 'background' = 'alert'): Promise<boolean> {
+  if (d.platform === 'fcm') {
+    const f = fcm();
+    if (!f) return false;
+    // A badge-only push (retractTask's second send) is an APNs thing: the Android app sets its count from the first.
+    if (type === 'alert' && !(payload as { aps?: { alert?: unknown } }).aps?.alert) return true;
+    const r = await fcmSend(f, d.token, fcmData(payload as Record<string, unknown>), collapseId);
+    if (r.ok) return true;
+    if (r.gone) removeDevice(d.token);
+    console.error(`[push] ${d.name ?? d.token.slice(0, 8)}: FCM ${r.status} ${r.reason ?? ''}`.trim());
+    return false;
+  }
+  const c = config();
+  if (!c) return false;
   let r = await post(c, d.env, d.token, payload, collapseId, type);
   if (r.status === 400 && r.reason === 'BadDeviceToken') {
     const other: ApnsEnv = d.env === 'development' ? 'production' : 'development';
@@ -298,8 +325,7 @@ function badgeFor(person: string | null): number {
 }
 
 export async function notifyTask(task: Task, before?: View): Promise<number> {
-  const c = config();
-  if (!c) return 0;
+  if (!pushConfigured()) return 0;
   const events = getEvents(task.id);
   const kind = kindOf(task, events, before);
   const devices = devicesFor(task).filter((d) => wants(d, kind));
@@ -315,7 +341,7 @@ export async function notifyTask(task: Task, before?: View): Promise<number> {
       taskId: task.id,
       ...(card?.kind === 'ask' ? { askId: card.askId, ...(card.answer ? { answer: card.answer } : {}) } : {}),
     };
-    if (await sendTo(c, d, payload, task.id)) sent++;
+    if (await sendTo(d, payload, task.id)) sent++;
   }
   return sent;
 }
@@ -326,24 +352,22 @@ export async function notifyTask(task: Task, before?: View): Promise<number> {
  * task's notifications (ios Push.swift); iOS may delay or drop those, so a badge-only push sets the number in any case.
  */
 export async function retractTask(task: Task): Promise<number> {
-  const c = config();
-  if (!c) return 0;
+  if (!pushConfigured()) return 0;
   let sent = 0;
   for (const d of devicesFor(task)) {
     const badge = badgeFor(d.person);
-    if (await sendTo(c, d, { aps: { 'content-available': 1 }, clear: [task.id], badge }, `clear-${task.id}`, 'background')) sent++;
-    await sendTo(c, d, { aps: { badge } }, `badge-${task.id}`);
+    if (await sendTo(d, { aps: { 'content-available': 1 }, clear: [task.id], badge }, `clear-${task.id}`, 'background')) sent++;
+    await sendTo(d, { aps: { badge } }, `badge-${task.id}`);
   }
   return sent;
 }
 
 /** A notification about the person, not a task (a broken login): to their phones only; a tap opens Logins. */
 export async function notifyPerson(person: string, title: string, body: string): Promise<number> {
-  const c = config();
-  if (!c) return 0;
+  if (!pushConfigured()) return 0;
   let sent = 0;
   for (const d of liveDevices().filter((x) => x.person === person && wants(x, 'account'))) {
-    if (await sendTo(c, d, { aps: { alert: { title, body }, sound: 'default' }, open: 'logins' }, 'logins')) sent++;
+    if (await sendTo(d, { aps: { alert: { title, body }, sound: 'default' }, open: 'logins' }, 'logins')) sent++;
   }
   return sent;
 }
@@ -351,11 +375,10 @@ export async function notifyPerson(person: string, title: string, body: string):
 /** A protected-account request (vault.ts) or a Mac guard request (open "mac", macguard.ts): to the person's phones
  *  only (single-user: every phone); a tap opens the request on the phone (Protected or Your Mac), where Face ID decides. Time-sensitive, so a Focus mode lets it through when allowed. */
 export async function notifyVault(person: string | null, title: string, body: string, grantId: string, open: 'vault' | 'mac' = 'vault'): Promise<number> {
-  const c = config();
-  if (!c) return 0;
+  if (!pushConfigured()) return 0;
   let sent = 0;
   for (const d of liveDevices().filter((x) => (person === null || x.person === null || x.person === person) && wants(x, 'approval'))) {
-    if (await sendTo(c, d, { aps: { alert: { title, body }, sound: 'default', 'interruption-level': 'time-sensitive' }, open, grant: grantId }, `vault-${grantId}`)) sent++;
+    if (await sendTo(d, { aps: { alert: { title, body }, sound: 'default', 'interruption-level': 'time-sensitive' }, open, grant: grantId }, `vault-${grantId}`)) sent++;
   }
   return sent;
 }
@@ -363,25 +386,23 @@ export async function notifyVault(person: string | null, title: string, body: st
 /** A to-do reminder (todos.ts): to the person's phones (single-user: every phone); a tap opens the to-do list. The one at
  *  the due time is time-sensitive, so a Focus mode lets it through when allowed. */
 export async function notifyTodo(n: { person: string | null; key: string; title: string; body: string; ref: { todo?: string; taskId?: string; i?: number }; fire: { before: number } }): Promise<number> {
-  const c = config();
-  if (!c) return 0;
+  if (!pushConfigured()) return 0;
   let sent = 0;
   const aps: Record<string, unknown> = { alert: { title: n.title, body: n.body }, sound: 'default', 'thread-id': 'todos' };
   if (n.fire.before === 0) aps['interruption-level'] = 'time-sensitive';
   for (const d of liveDevices().filter((x) => (n.person === null || x.person === null || x.person === n.person) && wants(x, 'todo'))) {
-    if (await sendTo(c, d, { aps, open: 'todos', ...(n.ref.todo ? { todo: n.ref.todo } : {}), ...(n.ref.taskId ? { todoTask: n.ref.taskId, todoIndex: n.ref.i ?? null } : {}) }, `todo-${n.key}`.slice(0, 64))) sent++;
+    if (await sendTo(d, { aps, open: 'todos', ...(n.ref.todo ? { todo: n.ref.todo } : {}), ...(n.ref.taskId ? { todoTask: n.ref.taskId, todoIndex: n.ref.i ?? null } : {}) }, `todo-${n.key}`.slice(0, 64))) sent++;
   }
   return sent;
 }
 
 /** A test notification to the phones of one person (the "Send a test" button in the app). */
 export async function notifyTest(person: string | null): Promise<{ sent: number; devices: number; configured: boolean }> {
-  const c = config();
   const devices = liveDevices().filter((d) => person === null || d.person === null || d.person === person);
-  if (!c) return { sent: 0, devices: devices.length, configured: false };
+  if (!pushConfigured()) return { sent: 0, devices: devices.length, configured: false };
   let sent = 0;
   for (const d of devices) {
-    if (await sendTo(c, d, { aps: { alert: { title: 'Taskdesk', body: 'Notifications work.' }, sound: 'default' } }, 'test')) sent++;
+    if (await sendTo(d, { aps: { alert: { title: 'Taskdesk', body: 'Notifications work.' }, sound: 'default' } }, 'test')) sent++;
   }
   return { sent, devices: devices.length, configured: true };
 }

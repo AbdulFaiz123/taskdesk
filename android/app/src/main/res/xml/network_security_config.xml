@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The phone listener is plain HTTP on the tailnet (WireGuard encrypts it), like the iPhone's local-network access.
+     Its address is a Tailscale IP (100.64.0.0/10) or a *.ts.net name, which this file cannot list as a range: the app
+     itself refuses every other host (Pairing.isTailnet) and talks to no other server. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
