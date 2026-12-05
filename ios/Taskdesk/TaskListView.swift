@@ -240,7 +240,7 @@ struct TaskListView: View {
     /// The right page: the open task's chat, or the server browser.
     @ViewBuilder private var rightPage: some View {
         if let b = beside, let api = store.api {
-            LiveBrowserView(api: api, url: b.url, onClose: { beside = nil })
+            LiveBrowserView(api: api, url: b.url, onClose: { beside = nil }, inline: true)
                 .id(b.id)
                 .transition(.move(edge: .trailing))
         } else {

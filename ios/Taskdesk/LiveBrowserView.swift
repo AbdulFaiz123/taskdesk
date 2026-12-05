@@ -363,11 +363,15 @@ struct LiveBrowserView: View {
 
     /// Set when the browser shows next to the chat (the open iPhone Duo, an iPad): Done closes it there.
     private let onClose: (() -> Void)?
+    /// Next to the chat in the split view: no navigation bar of its own (the split view's detail column does not
+    /// reliably show one), so Done, the keyboard and the menu sit in the address bar.
+    private let inline: Bool
 
     /// `url`: the page to open in a new tab (an ask card's sign-in page); nil shows what is open.
-    init(api: API, url: String?, onClose: (() -> Void)? = nil) {
+    init(api: API, url: String?, onClose: (() -> Void)? = nil, inline: Bool = false) {
         _browser = StateObject(wrappedValue: LiveBrowser(api: api, url: url))
         self.onClose = onClose
+        self.inline = inline
     }
 
     private var tabs: [LiveTab] { browser.state?.tabs ?? [] }
@@ -395,6 +399,7 @@ struct LiveBrowserView: View {
         .background(Palette.bg)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
+        .toolbar(inline ? .hidden : .automatic, for: .navigationBar)
         .onChange(of: browser.state?.url, initial: true) { _, u in
             if !addressFocused { address = (u == "about:blank" ? "" : u) ?? "" }
         }
@@ -450,8 +455,17 @@ struct LiveBrowserView: View {
         ToolbarItem(placement: .cancellationAction) { Button("Done", action: close) }
         ToolbarItem(placement: .principal) { Text("Server browser").font(.headline) }
         ToolbarItemGroup(placement: .primaryAction) {
-            Button { autoKeyboard = false; keyboard.toggle() } label: { Image(systemName: keyboard ? "keyboard.chevron.compact.down" : "keyboard") }
-                .accessibilityLabel(keyboard ? "Hide the keyboard" : "Type into the page")
+            keyboardButton
+            moreMenu
+        }
+    }
+
+    private var keyboardButton: some View {
+        Button { autoKeyboard = false; keyboard.toggle() } label: { Image(systemName: keyboard ? "keyboard.chevron.compact.down" : "keyboard") }
+            .accessibilityLabel(keyboard ? "Hide the keyboard" : "Type into the page")
+    }
+
+    private var moreMenu: some View {
             Menu {
                 Button("Back", systemImage: "chevron.backward") { browser.send(["t": "back"]) }
                 Button("Forward", systemImage: "chevron.forward") { browser.send(["t": "forward"]) }
@@ -482,11 +496,14 @@ struct LiveBrowserView: View {
                     Button(s.manualPause ? "Let agents go on" : "Pause agents", systemImage: s.manualPause ? "play" : "pause") { browser.send(["t": "pause", "on": !s.manualPause]) }
                 }
             } label: { Image(systemName: "ellipsis.circle") }
-        }
+            .accessibilityLabel("More")
     }
 
     private var addressBar: some View {
         HStack(spacing: 8) {
+            if inline {
+                Button("Done", action: close).fontWeight(.semibold)
+            }
             Button { browser.send(["t": "back"]) } label: { Image(systemName: "chevron.backward").frame(width: 30, height: 34) }
                 .accessibilityLabel("Back")
             HStack(spacing: 6) {
@@ -514,6 +531,10 @@ struct LiveBrowserView: View {
             .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             Button { browser.send(["t": "reload"]) } label: { Image(systemName: "arrow.clockwise").frame(width: 30, height: 34) }
                 .accessibilityLabel("Reload")
+            if inline {
+                keyboardButton.frame(width: 30, height: 34)
+                moreMenu.frame(width: 30, height: 34)
+            }
         }
         .foregroundStyle(Palette.ink)
         .padding(.horizontal, 10).padding(.vertical, 6)
