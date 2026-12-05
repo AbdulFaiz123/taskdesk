@@ -629,6 +629,19 @@ export async function serveWhenReady({ port = gatewayPort() } = {}) {
 }
 
 /**
+ * This person's gateway key. A server set up without a Mac (connectors added in Taskdesk, no export-to) has none,
+ * and then the gateway answers every call with 403 and `gateway check` cannot ask it. So the server makes one here
+ * (only where this user has its own gateway); a later export-to from the Mac replaces it with the Mac's own.
+ */
+export function ensureToken({ get, set, person = ownPerson() }) {
+  const have = get()
+  if (have || !person) return have ?? null
+  const made = crypto.randomBytes(32).toString('base64url')
+  set(made)
+  return made
+}
+
+/**
  * `gateway check <name>`: one MCP initialize through this user's own gateway, so a renewal (if due) happens in the
  * one process that owns the login, never next to it. { name, ok, error? }; never a token.
  */

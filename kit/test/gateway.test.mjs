@@ -552,3 +552,15 @@ test('protect add writes a protected connector that is never registered for Clau
   assert.equal(e.env.WORKSPACE_MCP_CREDENTIALS_DIR, dir)
   assert.equal((fs.statSync(path.join(dir, 'me@example.com.json')).mode & 0o777).toString(8), '600')
 })
+
+test('ensureToken: a server set up without a Mac makes its own gateway key, once; never without a gateway of its own', () => {
+  let kept = null
+  const store = { get: () => kept, set: v => (kept = v) }
+  const made = gw.ensureToken({ ...store, person: 'alice' })
+  assert.match(made, /^[A-Za-z0-9_-]{43}$/)
+  assert.equal(gw.ensureToken({ ...store, person: 'alice' }), made, 'kept, not made again')
+  let set = false
+  assert.equal(gw.ensureToken({ get: () => null, set: () => (set = true), person: null }), null)
+  assert.equal(set, false, 'no key where no gateway of this user runs')
+  assert.equal(gw.ensureToken({ get: () => 'from-the-mac', set: () => assert.fail('kept'), person: 'alice' }), 'from-the-mac')
+})
