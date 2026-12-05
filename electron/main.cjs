@@ -280,6 +280,15 @@ app.on('web-contents-created', (_e, contents) => {
     if (params.partition !== ARTIFACT_PARTITION || !WEBVIEW_OK.test(params.src || '')) ev.preventDefault();
   });
   if (contents.getType() !== 'webview') return;
+  // Keys inside the preview's page never reach Taskdesk's page: ⌘[ / ⌘] go back and forward here, like Chrome.
+  contents.on('before-input-event', (ev, input) => {
+    if (input.type !== 'keyDown' || !(input.meta || input.control) || input.alt || input.shift) return;
+    const h = contents.navigationHistory;
+    if (input.key === '[' && h.canGoBack()) h.goBack();
+    else if (input.key === ']' && h.canGoForward()) h.goForward();
+    else return;
+    ev.preventDefault();
+  });
   contents.setWindowOpenHandler(({ url }) => {
     if (AUTH_OK.test(url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, webPreferences: { partition: ARTIFACT_PARTITION } } };
     openInChrome(url);

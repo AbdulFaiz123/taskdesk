@@ -55,3 +55,16 @@ test('localhostIsMac: server mode only on the place my-mac, Mac mode on this Mac
   assert.equal(localhostIsMac(false, { place: 'gpu-box' }), false);
   assert.equal(localhostIsMac(false, null), false);
 });
+
+test('previewNavKey: back, forward and the start page; plain or Alt keys do nothing', async () => {
+  const { previewNavKey } = await import('./links.ts');
+  const k = (key: string, o: Partial<KeyboardEvent> = {}) => previewNavKey({ key, metaKey: true, ctrlKey: false, shiftKey: false, altKey: false, ...o });
+  assert.equal(k('['), 'back');
+  assert.equal(k('ArrowLeft'), 'back');
+  assert.equal(k(']'), 'forward');
+  assert.equal(k('ArrowRight'), 'forward');
+  assert.equal(k('ArrowUp'), 'start');
+  assert.equal(k('[', { metaKey: false }), null);
+  assert.equal(k('[', { altKey: true }), null);
+  assert.equal(k('ArrowUp', { shiftKey: true }), null);
+});

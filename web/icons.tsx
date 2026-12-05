@@ -113,6 +113,16 @@ export const I = {
       <path d="M15 18l-6-6 6-6" />
     </Svg>
   ),
+  forward: () => (
+    <Svg size={15}>
+      <path d="M9 18l6-6-6-6" />
+    </Svg>
+  ),
+  home: () => (
+    <Svg size={15}>
+      <path d="M4 11l8-7 8 7M6 9.5V20h4v-5h4v5h4V9.5" />
+    </Svg>
+  ),
   reload: () => (
     <Svg size={15}>
       <path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" />

@@ -6,7 +6,7 @@ import { createElement, useEffect, useRef, useState } from "react";
 import type { Link } from "./api.ts";
 import { I } from "./icons.tsx";
 import { linkTarget } from "./mode.ts";
-import { openLink, PREVIEW_OK } from "./links.ts";
+import { openLink, PREVIEW_OK, previewNavKey } from "./links.ts";
 
 export const inElectron = navigator.userAgent.includes("Electron");
 
@@ -159,7 +159,11 @@ type WebviewEl = HTMLElement & {
   getURL: () => string;
   canGoBack: () => boolean;
   goBack: () => void;
+  canGoForward: () => boolean;
+  goForward: () => void;
+  loadURL: (url: string) => Promise<void>;
 };
+
 
 /** `onFail`: whether the page failed to load (App forgets such a preview on close, so no chip points to a dead page). */
 export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Preview; onClose: () => void; hidden?: boolean; onFail?: (failed: boolean) => void }) {
@@ -170,6 +174,8 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
   const [signIn, setSignIn] = useState(false);
   const [account, setAccount] = useState(false);
   const [done, setDone] = useState("");
+  // Where the page is: Back, Forward and Start page (the page the agent opened) are on only when they lead somewhere.
+  const [nav, setNav] = useState({ back: false, forward: false, away: false });
   // The page did not load (its server is down, a wrong port): say so instead of a blank pane.
   const [failed, setFailed] = useState("");
   useEffect(() => {
@@ -194,7 +200,18 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
       setLoading(true);
       setFailed("");
     };
-    const onStop = () => setLoading(false);
+    const sync = () => {
+      try {
+        const url = wv.getURL();
+        setNav({ back: wv.canGoBack(), forward: wv.canGoForward(), away: !!url && url !== preview.url });
+      } catch {
+        // not attached yet
+      }
+    };
+    const onStop = () => {
+      setLoading(false);
+      sync();
+    };
     // -3 is an aborted load (a redirect or a new navigation), not a failure.
     const onFail = (e: Event) => {
       const f = e as Event & { errorCode?: number; errorDescription?: string; isMainFrame?: boolean };
@@ -205,13 +222,44 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
     wv.addEventListener("did-start-loading", onStart);
     wv.addEventListener("did-stop-loading", onStop);
     wv.addEventListener("did-fail-load", onFail);
+    wv.addEventListener("did-navigate", sync);
+    wv.addEventListener("did-navigate-in-page", sync);
     return () => {
+      wv.removeEventListener("did-navigate", sync);
+      wv.removeEventListener("did-navigate-in-page", sync);
       wv.removeEventListener("page-title-updated", onTitle);
       wv.removeEventListener("did-start-loading", onStart);
       wv.removeEventListener("did-stop-loading", onStop);
       wv.removeEventListener("did-fail-load", onFail);
     };
   }, [preview.url]);
+
+  const go = (to: "back" | "forward" | "start") => {
+    const wv = ref.current;
+    if (!wv) return;
+    try {
+      if (to === "back" && wv.canGoBack()) wv.goBack();
+      else if (to === "forward" && wv.canGoForward()) wv.goForward();
+      else if (to === "start") void wv.loadURL(preview.url).catch(() => {});
+    } catch {
+      // not attached yet
+    }
+  };
+  const goRef = useRef(go);
+  goRef.current = go;
+  useEffect(() => {
+    if (hidden || !shown) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.("input, textarea, [contenteditable='true'], .xterm")) return;
+      const to = previewNavKey(e);
+      if (!to) return;
+      e.preventDefault();
+      goRef.current(to);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [hidden, shown]);
 
   const current = () => {
     try {
@@ -231,17 +279,21 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
           {title}
         </span>
         {loading && <span className="spin sm" />}
+        <button type="button" className="icon-btn" disabled={!nav.back} onClick={() => go("back")} data-tip="Back · ⌘[ or ⌘←" aria-label="Back">
+          <I.back />
+        </button>
+        <button type="button" className="icon-btn" disabled={!nav.forward} onClick={() => go("forward")} data-tip="Forward · ⌘] or ⌘→" aria-label="Forward">
+          <I.forward />
+        </button>
         <button
           type="button"
           className="icon-btn"
-          onClick={() => {
-            const wv = ref.current;
-            if (wv?.canGoBack()) wv.goBack();
-          }}
-          data-tip="Back"
-          aria-label="Back"
+          disabled={!nav.away}
+          onClick={() => go("start")}
+          data-tip="Back to the page the agent opened · ⌘↑"
+          aria-label="Back to the page the agent opened"
         >
-          <I.back />
+          <I.home />
         </button>
         {desktop && (
           <button
