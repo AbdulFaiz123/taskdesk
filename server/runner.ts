@@ -1428,6 +1428,9 @@ function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, ou
   }
 }
 
+/** systemd-run's refusal when a unit of that name still exists. */
+export const UNIT_BUSY = /already loaded or has a fragment file/i;
+
 const AGY_NOTE = `
 ## In this session (Google Antigravity)
 The Taskdesk tools above are the tools of the MCP server \`taskdesk\` (ask_user, report_done, schedule, set_title, …). Call them as MCP tools. The task's connectors are MCP servers too, the same as in a Claude Code session: \`browser\` (the server browser), \`cua_mac\` (computer use on the person's Mac, when it is paired), \`browser_mac\` and the person's own connectors, when the task has them. Your tool list may show only some tools of a connector: the MCP server \`connectors\` calls any of them: \`call_tool\` with \`server\`, \`tool\` and \`arguments\` (without \`tool\` it lists the server's tools; their schemas are also in your MCP schema files). That includes server \`taskdesk\`: when ask_user or report_done is not in your tool list, call it there. Skills, subagents and TaskCreate may not exist here: skip what you do not have and say so in your summary.
@@ -1455,7 +1458,7 @@ async function agyTurn(task: Task, run: Run, provider: Provider, message: string
   run.inbox.close();
   // The same connectors as a Claude Code session of this task, through Taskdesk's endpoint (stdio bridges).
   const names = await engineServers(task, run);
-  const child = agyProcess(task, run);
+  let child = agyProcess(task, run);
   const toolEvents = new Map<string, string>();
   const updates = new Updates({
     text: (text) => addEvent(task.id, { kind: 'assistant', text }),
@@ -1466,7 +1469,8 @@ async function agyTurn(task: Task, run: Run, provider: Provider, message: string
     },
     context: (used) => updateTask(task.id, { contextUsed: used, contextUsedAt: Date.now() }),
   }, ['taskdesk', ...names]);
-  const acp = new Acp(child, (u) => updates.on(u), (method, params) => (method === 'session/request_permission' ? allowPermission(params) : null));
+  const open = () => new Acp(child, (u) => updates.on(u), (method, params) => (method === 'session/request_permission' ? allowPermission(params) : null));
+  let acp = open();
   let sessionId: string | null = null;
   const stop = () => {
     if (sessionId) acp.notify('session/cancel', { sessionId });
@@ -1477,7 +1481,18 @@ async function agyTurn(task: Task, run: Run, provider: Provider, message: string
   };
   run.abort.signal.addEventListener('abort', stop, { once: true });
   try {
-    await acp.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } });
+    const init = () => acp.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } });
+    try {
+      await init();
+    } catch (e) {
+      // The task's unit from the turn before is still stopping (a queued message starts the next turn at once):
+      // stop it, wait, and start once more.
+      if (!(isMultiplayer() && run.unit && UNIT_BUSY.test((e as Error).message))) throw e;
+      await stopRunAs(run.unit).catch(() => {});
+      child = agyProcess(task, run);
+      acp = open();
+      await init();
+    }
     const token = isMultiplayer() ? mcpTokenFor(task.id) : null;
     // connectors first, then the taskdesk tools, then the task's connectors (agy shows only part of the tools, in order).
     const bridge = (n: string) => bridgeServer(process.execPath, engineUrl(task.id, n), token, n);
@@ -1531,6 +1546,8 @@ async function agyTurn(task: Task, run: Run, provider: Provider, message: string
     run.abort.signal.removeEventListener('abort', stop);
     child.stdin?.end();
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+    // Wait until the unit is gone: the next turn of this task starts in the same unit name.
+    if (isMultiplayer() && run.unit) await stopRunAs(run.unit).catch(() => {});
   }
 }
 
