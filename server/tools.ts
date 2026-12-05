@@ -22,7 +22,7 @@ import { asPerson, getSettings, userName } from './settings.ts';
 import { isServer } from './mode.ts';
 import { Router } from './routes/router.ts';
 import { type AskEv } from './asks.ts';
-import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
+import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addPreview, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
 import { approvedOption, parseApproval } from './approval.ts';
 import { closableAsks, closeAsk, nameJobs, nextCron, openAsks, orchestrate, placeMedia, send } from './runner.ts';
 import { GATE_MIN_GAP, jobConnectors, minGap } from './schedgate.ts';
@@ -646,6 +646,9 @@ export function taskdeskTools(taskId: string, outcome: () => ToolOutcome): ToolD
       async (args) => {
         // Multiplayer: only the owner's windows act on it (`person`).
         const owner = getTask(taskId)?.owner;
+        // Kept on the task (also the person's own other tasks), so a closed preview opens again from the details panel.
+        const target = getTask(args.taskId ?? taskId);
+        if (args.action === 'open_artifact' && args.url && target && (!multi || target.owner === owner)) updateTask(target.id, { previews: addPreview(target.previews, args.url, args.label ?? '') });
         broadcast({ type: 'ui', ...args, taskId: args.taskId ?? taskId, from: taskId, ...(multi && owner ? { person: owner } : {}) });
         return text(`Sent to the Taskdesk window. It acts only while ${n} has this task open; otherwise ${n} sees a short notice and nothing moves.`);
       },

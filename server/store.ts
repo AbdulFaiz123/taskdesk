@@ -20,12 +20,17 @@ export type Status = 'working' | 'input' | 'archived';
 // Why a task in "Needs input" waits: a question, finished work, a stop, an error or a plain reply.
 export type Pending = 'ask' | 'done' | 'reply' | 'stopped' | 'error' | 'limit' | null;
 
+export type TaskPreview = { url: string; label: string; at: number };
+
 export type Task = {
   id: string;
   title: string;
   prompt: string;
   /** One sentence on what the task is, for the details panel. */
   brief?: string;
+  /** Pages the agent opened in the preview next to the chat (`ui` open_artifact), newest first, at most 8: the
+   *  top of the details panel opens them again (web/Previews.tsx). */
+  previews?: TaskPreview[];
   cwd: string;
   model: string;
   /** Provider id (providers.ts); missing = Claude. */
@@ -607,4 +612,10 @@ export function addMail(taskId: string, mail: Omit<MailEvent, 'id' | 'at' | 'kin
 /** Updates how a recorded mail was delivered (a queued mail that went out later). */
 export function setMailDelivered(taskId: string, eventId: string, delivered: MailDelivery) {
   patchEvent(taskId, eventId, { delivered });
+}
+
+/** A page the agent showed in the preview: newest first, one entry per address, at most 8. */
+export function addPreview(list: TaskPreview[] | undefined, url: string, label: string, at = Date.now()): TaskPreview[] {
+  const old = (list ?? []).find((p) => p.url === url);
+  return [{ url, label: label || old?.label || '', at }, ...(list ?? []).filter((p) => p.url !== url)].slice(0, 8);
 }

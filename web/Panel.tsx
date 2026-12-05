@@ -10,6 +10,7 @@ import { duration, kTok, tildify } from './md.tsx';
 import { isServerMode } from './mode.ts';
 import { isMine } from './team.ts';
 import { JobButtons, pausedTip } from './jobs.tsx';
+import { PreviewsPanel } from './Previews.tsx';
 
 const URL_RE = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)<>"'`\]]+)/g;
 const MEDIA_RE = /\.(mp4|webm|mov|png|jpe?g|gif|webp)$/i;
@@ -159,7 +160,7 @@ function firstSentence(text: string) {
   return s.length > 160 ? `${s.slice(0, 157)}…` : s;
 }
 
-type PanelProps = { task: Task; events: ChatEvent[] | undefined; info: GitInfo | null; onConnectors: () => void };
+type PanelProps = { task: Task; events: ChatEvent[] | undefined; info: GitInfo | null; onConnectors: () => void; onPreview?: (l: Link) => void };
 
 type OutKind = 'artifact' | 'pr' | 'local' | 'link' | 'media' | 'doc' | 'file';
 /** One thing the session made or showed, at the time it first came up. */
@@ -362,7 +363,7 @@ const FILTERS: { id: string; label: string; kinds: OutKind[] }[] = [
 ];
 
 /** Running subagents on top in a raised card, then one list of everything the session made, newest first, with filter chips. */
-export function Panel({ task, events, info, onConnectors }: PanelProps) {
+export function Panel({ task, events, info, onConnectors, onPreview }: PanelProps) {
   const outputs = useMemo(() => collectOutputs(events ?? []).reverse(), [events]);
   const linear = useLinear(task.id, events?.length ?? 0);
   const [filter, setFilter] = useState('all');
@@ -371,6 +372,7 @@ export function Panel({ task, events, info, onConnectors }: PanelProps) {
   const [shown, more] = useMore(list, 12);
   return (
     <aside className="panel">
+      {onPreview && <PreviewsPanel task={task} onOpen={onPreview} />}
       <TaskBrief task={task} />
       <RunningCard key={`r${task.id}`} list={task.subagents ?? []} />
       <Scheduled task={task} />

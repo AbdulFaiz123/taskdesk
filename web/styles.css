@@ -2365,3 +2365,13 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .apps-act { all: unset; cursor: pointer; flex: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 6px; background: var(--surface-strong); font-size: 11.5px; font-weight: 600; }
 .apps-act:hover { background: var(--surface-hover); box-shadow: inset 0 0 0 1px var(--line); }
 .apps-act kbd { font-size: 10px; opacity: 0.6; }
+
+/* Previews (Previews.tsx): the pages agents opened in the preview, at the top of the details panel. */
+.pv-icon { display: inline-flex; color: var(--ink-muted); flex: none; }
+.pv-icon svg { width: 13px; height: 13px; }
+.pv-name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pv-ago { font-size: 11px; color: var(--ink-disabled, var(--ink-muted)); flex: none; font-variant-numeric: tabular-nums; }
+.pv-prow { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; background: none; color: var(--ink); text-align: left; border-radius: var(--radius-sm); cursor: pointer; }
+.pv-prow:hover { background: var(--surface-hover); }
+.pv-prow .pv-name { flex: 1; min-width: 0; }
+.pv-open { font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 6px; background: var(--surface-strong); flex: none; }

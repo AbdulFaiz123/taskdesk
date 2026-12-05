@@ -3626,6 +3626,10 @@ export function App() {
           events={events[task.id]}
           info={info[task.id] ?? null}
           onConnectors={() => setConnectors(true)}
+          onPreview={(l) => {
+            setBrowserOpen(null);
+            setPreviewFor(task.id, l);
+          }}
         />
       )}
 

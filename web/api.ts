@@ -10,6 +10,8 @@ export type Task = {
   title: string;
   prompt: string;
   brief?: string;
+  /** Pages the agent opened in the preview (server store.ts `previews`), newest first. */
+  previews?: { url: string; label: string; at: number }[];
   cwd: string;
   model: string;
   /** Provider id; missing = Claude. */
