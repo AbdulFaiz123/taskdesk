@@ -82,6 +82,8 @@ import { DOCK_KEY } from "./Dock.tsx";
 
 // A view is where a task shows. Status is the service's; a reminder or a workflow waiting for its next run hides a task from Needs you.
 const inElectron = navigator.userAgent.includes("Electron");
+// The desktop app on a Mac: only there is there a local service for private sessions (Windows and Linux show a server).
+const inMacApp = inElectron && navigator.userAgent.includes("Macintosh");
 const tileWindows = () => {
   window.open("taskdesk://tile");
 };
@@ -2084,7 +2086,7 @@ export function App() {
           ]
         : []),
       // The Mac app showing a server: private sessions run only on this Mac, never on or through the server.
-      ...(inElectron && server
+      ...(inMacApp && server
         ? [
             {
               id: "private",

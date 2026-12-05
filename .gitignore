@@ -7,3 +7,4 @@ ios/Taskdesk.xcodeproj
 ios-shots/
 ios/OnePasswordSDK
 scripts/update-channel.default
+dist-desktop

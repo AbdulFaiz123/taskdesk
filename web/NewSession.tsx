@@ -18,7 +18,7 @@ import { isServerMode } from './mode.ts';
  * Incognito (⇧⌘U, a server that has the box): the agent runs in an empty box and knows nothing of the person, their
  * files or the server (server/incognito.ts). No folder and no place to pick; a Claude model only.
  */
-const canPrivate = () => navigator.userAgent.includes('Electron') && isServerMode();
+const canPrivate = () => navigator.userAgent.includes('Electron') && navigator.userAgent.includes('Macintosh') && isServerMode();
 
 type Folder = { path: string; recent: boolean };
 

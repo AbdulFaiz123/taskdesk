@@ -1,0 +1,96 @@
+#!/usr/bin/env node
+// Builds the Taskdesk desktop app for Windows (also Linux) from the Electron of node_modules, the way install.sh builds
+// the Mac app: Electron's own files, its executable renamed to Taskdesk, our electron/ files as its app. No installer:
+// the folder runs as it is (unzip it anywhere, start Taskdesk.exe). The app is only a window on a Taskdesk server; the
+// address comes from the start page or `Taskdesk.exe --server=https://…`.
+//
+//   node scripts/build-windows.mjs [--out dist-desktop] [--zip] [--smoke]
+//
+// Run it on the platform it builds for (pnpm installs that platform's Electron). --zip packs the folder
+// (Taskdesk-<platform>-<arch>.zip, with the tar of Windows 10+ or zip on Linux). --smoke starts the built app once
+// (TASKDESK_SMOKE=1: it draws its first page and quits) and fails when it did not.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const require = createRequire(path.join(root, 'package.json'));
+const args = process.argv.slice(2);
+const opt = (name) => {
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : null;
+};
+const platform = process.platform;
+if (platform === 'darwin') {
+  console.error('On a Mac, ./scripts/install.sh builds and installs the app.');
+  process.exit(1);
+}
+const exeName = platform === 'win32' ? 'Taskdesk.exe' : 'taskdesk';
+const electronExe = platform === 'win32' ? 'electron.exe' : 'electron';
+const outRoot = path.resolve(root, opt('--out') || 'dist-desktop');
+const name = `Taskdesk-${platform}-${process.arch}`;
+const out = path.join(outRoot, name);
+
+const electronDir = path.dirname(require.resolve('electron/package.json'));
+const dist = path.join(electronDir, 'dist');
+if (!fs.existsSync(path.join(dist, electronExe))) {
+  // pnpm can skip Electron's download (its build script, from the store's cache): fetch it now.
+  const r = spawnSync(process.execPath, [path.join(electronDir, 'install.js')], { stdio: 'inherit' });
+  if (r.status !== 0 || !fs.existsSync(path.join(dist, electronExe))) {
+    console.error(`Electron for ${platform} is not in node_modules: node node_modules/electron/install.js`);
+    process.exit(1);
+  }
+}
+
+// 1. Electron itself, its executable renamed.
+fs.rmSync(out, { recursive: true, force: true });
+fs.mkdirSync(outRoot, { recursive: true });
+fs.cpSync(dist, out, { recursive: true, verbatimSymlinks: true });
+fs.renameSync(path.join(out, electronExe), path.join(out, exeName));
+fs.rmSync(path.join(out, 'resources', 'default_app.asar'), { force: true });
+
+// 2. Our app: every file of electron/ except tests (as in install.sh), the icons, and a package.json that names it.
+const app = path.join(out, 'resources', 'app');
+fs.mkdirSync(path.join(app, 'electron'), { recursive: true });
+for (const f of fs.readdirSync(path.join(root, 'electron'))) {
+  if (/\.test\.cjs$/.test(f) || !/\.(cjs|html)$/.test(f)) continue;
+  fs.copyFileSync(path.join(root, 'electron', f), path.join(app, 'electron', f));
+}
+fs.mkdirSync(path.join(app, 'assets'), { recursive: true });
+for (const f of ['Taskdesk.ico', 'Taskdesk.png']) fs.copyFileSync(path.join(root, 'assets', f), path.join(app, 'assets', f));
+const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const electronVersion = JSON.parse(fs.readFileSync(path.join(electronDir, 'package.json'), 'utf8')).version;
+fs.writeFileSync(
+  path.join(app, 'package.json'),
+  `${JSON.stringify({ name: 'taskdesk', productName: 'Taskdesk', version: pkg.version, description: 'Taskdesk', license: pkg.license, main: 'electron/main.cjs' }, null, 2)}\n`,
+);
+console.log(`Built ${path.relative(root, out)} (Electron ${electronVersion})`);
+
+// 3. Smoke test: the built app starts, draws its first page (the start page: no server here) and quits.
+if (args.includes('--smoke')) {
+  const env = { ...process.env, TASKDESK_SMOKE: '1', TASKDESK_URL: 'http://127.0.0.1:9' };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const extra = platform === 'linux' ? ['--no-sandbox'] : [];
+  const r = spawnSync(path.join(out, exeName), extra, { env, encoding: 'utf8', timeout: 90_000 });
+  process.stdout.write(r.stdout || '');
+  if (r.status !== 0 || !/\[smoke\] ok/.test(r.stdout || '')) {
+    process.stderr.write(r.stderr || '');
+    console.error(`Smoke test failed (exit ${r.status ?? r.signal}).`);
+    process.exit(1);
+  }
+}
+
+// 4. One file to hand on.
+if (args.includes('--zip')) {
+  const zip = path.join(outRoot, `${name}.zip`);
+  fs.rmSync(zip, { force: true });
+  // Windows' own tar (bsdtar) writes zip; on Linux zip(1).
+  const r = platform === 'win32' ? spawnSync('tar', ['-a', '-c', '-f', zip, name], { cwd: outRoot, stdio: 'inherit' }) : spawnSync('zip', ['-qry', zip, name], { cwd: outRoot, stdio: 'inherit' });
+  if (r.status !== 0) {
+    console.error('Could not zip the app.');
+    process.exit(1);
+  }
+  console.log(`Packed ${path.relative(root, zip)}`);
+}

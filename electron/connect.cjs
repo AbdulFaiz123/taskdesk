@@ -3,6 +3,8 @@
 
 /** The address the offline page navigates to when the person clicks Retry; main.cjs catches it. */
 const RETRY_URL = 'taskdesk-retry://now';
+/** The address the start page navigates to with a server address the person typed (?url=…); main.cjs catches it. */
+const SERVER_URL = 'taskdesk-server://set';
 
 /** Wait before try number `attempt` (0 = first retry): 1 s, 2 s, 4 s … up to 15 s, with ±20 % jitter. */
 function backoff(attempt, random = Math.random) {
@@ -33,6 +35,11 @@ function reasonOf({ url, online, status = null }) {
 const TEXT = {
   connecting: { title: 'Connecting to Taskdesk…', body: '' },
   starting: { title: 'Starting Taskdesk…', body: 'The Taskdesk service on this Mac is not up yet. This is normal right after you log in.' },
+  // Windows and Linux: no service of its own on this computer (it runs on a Mac or a server); the app needs the address.
+  noservice: {
+    title: 'Connect to your Taskdesk server',
+    body: 'Taskdesk runs on a server (or on a Mac). Enter its address, for example https://taskdesk.tailxxxx.ts.net.',
+  },
   offline: { title: 'You are offline', body: 'Taskdesk connects again by itself when your network is back. Your tasks keep running on the server.' },
   unreachable: {
     title: 'Can’t reach the Taskdesk server',
@@ -47,7 +54,9 @@ function textOf(state) {
 }
 
 /** The page state the offline page renders: everything it shows, as plain JSON. */
-function pageState({ url, reason, nextAt = null, attempt = 0 }) {
+function pageState({ url, reason, nextAt = null, attempt = 0, mac = true }) {
+  // Outside the Mac nothing starts a local service: ask for the server's address instead of waiting for one.
+  if (!mac && reason.kind === 'starting') reason = { kind: 'noservice' };
   const { title, body } = textOf(reason);
   let host = url;
   try {
@@ -59,6 +68,11 @@ function pageState({ url, reason, nextAt = null, attempt = 0 }) {
     body,
     host,
     local: isLocal(url),
+    mac,
+    // The field for the server's address: always outside the Mac (to change it later too), never on the Mac (its
+    // install script sets it).
+    ask: !mac,
+    server: url,
     nextAt,
     attempt,
   };
@@ -72,7 +86,7 @@ function offlinePage(state) {
   @media (prefers-color-scheme: dark) { :root { --bg:#1d1b1a; --ink:#ece8e3; --muted:#9a928b; --line:#36322f; --btn:#ece8e3; --btnink:#1d1b1a; } }
   * { box-sizing:border-box }
   html,body { height:100%; margin:0 }
-  body { font:14px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif; background:var(--bg); color:var(--ink);
+  body { font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",sans-serif; background:var(--bg); color:var(--ink);
     display:grid; place-items:center; -webkit-app-region:drag; user-select:none }
   .card { width:min(420px,86vw); text-align:center; opacity:0; animation:in .35s ease-out .25s forwards }
   @keyframes in { from { opacity:0; transform:translateY(6px) } to { opacity:1; transform:none } }
@@ -96,6 +110,11 @@ function offlinePage(state) {
   .host { margin-top:22px; font:11.5px ui-monospace,Menlo,monospace; color:var(--muted); opacity:.8 }
   details { -webkit-app-region:no-drag; margin-top:10px; font-size:12px; color:var(--muted) }
   summary { cursor:pointer } code { font:11.5px ui-monospace,Menlo,monospace; user-select:text; display:block; margin-top:6px; padding:6px 8px; border:1px solid var(--line); border-radius:6px }
+  form { -webkit-app-region:no-drag; margin-top:16px; display:flex; gap:8px; justify-content:center }
+  form input { flex:1; min-width:0; font:13px ui-monospace,Menlo,Consolas,monospace; padding:7px 10px; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--ink); user-select:text }
+  form button { margin-top:0 }
+  body[data-kind=noservice] #r, body[data-kind=noservice] .next { display:none }
+  body[data-kind=connecting] form,
   body[data-kind=connecting] button, body[data-kind=connecting] .host, body[data-kind=connecting] details { visibility:hidden }
   @media (prefers-reduced-motion: reduce) { .ring, .spin { animation:none !important } }
 </style></head><body>
@@ -104,6 +123,7 @@ function offlinePage(state) {
   <h1 id="t"></h1><p id="b"></p>
   <div class="next" id="n"></div>
   <button id="r" type="button">Retry now<kbd>↵</kbd></button>
+  <form id="f" hidden><input id="u" type="url" placeholder="https://taskdesk.example.com" spellcheck="false" autocomplete="url" aria-label="Taskdesk server address"><button type="submit">Connect</button></form>
   <div class="host" id="h"></div>
   <details id="d" hidden><summary>Still stuck?</summary>Restart the service in Terminal:<code>launchctl kickstart -k gui/$(id -u)/dev.taskdesk.service</code></details>
 </div>
@@ -115,7 +135,8 @@ function offlinePage(state) {
     document.body.dataset.kind = s.kind;
     $('t').textContent = s.title; $('b').textContent = s.body; $('b').hidden = !s.body;
     $('h').textContent = s.local ? '' : s.host;
-    $('d').hidden = !(s.local && s.attempt >= 4);
+    $('d').hidden = !(s.mac && s.local && s.attempt >= 4);
+    $('f').hidden = !s.ask;
     const left = s.nextAt ? Math.max(0, Math.ceil((s.nextAt - Date.now()) / 1000)) : 0;
     $('n').innerHTML = retrying || s.kind === 'connecting' || !s.nextAt || left === 0
       ? '<span class="spin"></span>Connecting…'
@@ -123,12 +144,15 @@ function offlinePage(state) {
   }
   window.tdState = (next) => { s = next; retrying = false; render(); };
   $('r').onclick = retry;
-  addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'r') retry(); });
+  $('f').onsubmit = (e) => { e.preventDefault(); const v = $('u').value.trim(); if (v) location.href = ${JSON.stringify(SERVER_URL)} + '?url=' + encodeURIComponent(v); };
+  addEventListener('keydown', (e) => { if (e.target === $('u')) return; if (e.key === 'Enter' || e.key === 'r') retry(); });
   addEventListener('online', retry);
   setInterval(render, 250);
   render();
+  if (s.ask && !s.local) $('u').value = s.server;
+  if (s.ask && s.kind === 'noservice') $('u').focus();
 </script></body></html>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
-module.exports = { RETRY_URL, backoff, isLocal, reasonOf, pageState, offlinePage };
+module.exports = { RETRY_URL, SERVER_URL, backoff, isLocal, reasonOf, pageState, offlinePage };

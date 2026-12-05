@@ -1769,7 +1769,8 @@ input.switch:disabled { opacity: 0.5; }
    list below: it leaves room for the buttons, it is the drag strip, and its controls take clicks (the drag
    areas under an overlay, chat head and sidebar top, would swallow them). Add every new one here. */
 :root { --mac-buttons: 0px; }
-.electron { --mac-buttons: 84px; }
+/* Only the Mac app has the window buttons in the page's corner; Windows and Linux keep the system's title bar. */
+.electron.mac-app { --mac-buttons: 84px; }
 .electron .lightbox-bar,
 .electron .settings-top,
 .electron .browser-pane .bp-bar { padding-left: var(--mac-buttons); -webkit-app-region: drag; }

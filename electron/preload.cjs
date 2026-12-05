@@ -9,11 +9,16 @@ contextBridge.exposeInMainWorld('taskdeskApp', {
   useChromeSignIn: (dir) => ipcRenderer.invoke('claude-session:import', String(dir)),
   // Start or stop dictation (the mic button in the reply box); the text goes where the cursor is.
   dictate: () => ipcRenderer.invoke('dictation:toggle'),
-  // First-start permissions screen: the state of Taskdesk's own macOS permissions, and ask for one (prompt or System Settings pane).
-  permissions: () => ipcRenderer.invoke('permissions:status'),
-  askPermission: (kind) => ipcRenderer.invoke('permissions:ask', String(kind)),
-  // Update Now (⇧U, ⌘K, Taskdesk › Update Now): the newest Taskdesk for this Mac.
-  updateNow: () => ipcRenderer.invoke('update:now'),
+  // Mac only (the page checks for the calls): the first-start permissions screen (Taskdesk's own macOS permissions,
+  // and ask for one: prompt or System Settings pane) and Update Now (⇧U, ⌘K, Taskdesk › Update Now: the newest
+  // Taskdesk for this Mac). On Windows and Linux the app is only a window on a server, which updates itself.
+  ...(process.platform === 'darwin'
+    ? {
+        permissions: () => ipcRenderer.invoke('permissions:status'),
+        askPermission: (kind) => ipcRenderer.invoke('permissions:ask', String(kind)),
+        updateNow: () => ipcRenderer.invoke('update:now'),
+      }
+    : {}),
   // A task newly needs the person: the window comes to the front (main.cjs 'window:front'); true when it did.
   bringToFront: () => ipcRenderer.invoke('window:front'),
   // Approval cards: open the passkey page of another site in a small window, and close it after the approval.

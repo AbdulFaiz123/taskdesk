@@ -135,6 +135,24 @@ With a free Apple ID the app runs for 7 days; then run `pnpm mobile:install` aga
 
 Check: the app shows the same tasks as the Mac app.
 
+## 6b2. Windows desktop app (optional)
+
+The desktop app also runs on Windows (and Linux), as a window on a Taskdesk server: the service itself runs on a Mac or a
+Linux server, not on Windows. Build it on a Windows PC with Node 22 and pnpm:
+
+```powershell
+pnpm install --frozen-lockfile --ignore-scripts
+node node_modules/electron/install.js
+node scripts/build-windows.mjs --zip      # dist-desktop\Taskdesk-win32-x64\Taskdesk.exe (+ .zip)
+```
+
+Or take the `Taskdesk-win32-x64` artifact of the latest CI run ("Desktop app (Windows)"). Unzip it anywhere and start
+`Taskdesk.exe`: the first page asks for your server's address (or start it once with `--server=https://…`; File ›
+Change Server… changes it later). It starts at sign-in, links open in Chrome (else the default browser), Ctrl+Alt+L puts
+a Chrome window on the right half, and the menu keys use Ctrl instead of ⌘. Mac only: private sessions, Update Now,
+moving an already open Chrome window, the claude.ai sign-in copy for the preview, and fn dictation (Ctrl+Alt+D works;
+for another app the text is left on the clipboard). The .exe still has Electron's file icon (the window has Taskdesk's).
+
 ## 6c. Keep awake (on by default)
 
 While at least one task is in **Working**, the Mac does not sleep, also with the lid closed and on battery (`pmset disablesleep 1`). Needs input, Workflows and Reminders do not count. With no working task (or when the service stops) the Mac sleeps as usual again. `⇧W` (or `⌘K` → "Keep awake") turns it off and on; the setting is `keepAwake` in `~/.taskdesk/settings.json`.

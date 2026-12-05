@@ -1,8 +1,10 @@
-// Taskdesk Mac app: a window on the left half of the screen that shows the Taskdesk service.
-// Links open in Google Chrome; ⌥⌘L puts Chrome on the right half (also at start, unless turned off in the Window menu:
-// then Taskdesk opens on the whole screen).
+// Taskdesk desktop app (macOS, Windows, Linux): a window on the left half of the screen that shows the Taskdesk service.
+// Links open in Google Chrome; ⌥⌘L (Ctrl+Alt+L) puts Chrome on the right half (also at start, unless turned off in the
+// Window menu: then Taskdesk opens on the whole screen). On Windows and Linux there is no local service and no
+// AppleScript: the app shows a Taskdesk server (its address on the start page or `--server=…`), and Chrome opens as a
+// new window on the right half (platform.cjs).
 const { app, BrowserWindow, Menu, ipcMain, net, powerMonitor, screen, session, shell, systemPreferences } = require('electron');
-const { execFile } = require('node:child_process');
+const { execFile, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -13,12 +15,26 @@ const server = require('./server.cjs');
 const { mainWindowOptions } = require('./window.cjs');
 const approval = require('./approval.cjs');
 const perms = require('./permissions.cjs');
+const platform = require('./platform.cjs');
+
+const MAC = process.platform === 'darwin';
+const WIN = process.platform === 'win32';
 
 app.setName('Taskdesk');
 const SERVER_FILE = path.join(app.getPath('userData'), 'server.json');
+// `Taskdesk.exe --server=https://…` (Windows, Linux): save the address once, like install.sh does on the Mac.
+const SERVER_ARG = platform.serverArg(process.argv);
+if (SERVER_ARG) {
+  try {
+    server.write(SERVER_FILE, SERVER_ARG);
+  } catch (err) {
+    console.log('[server]', err.message);
+  }
+}
 const URL = server.resolve({ file: SERVER_FILE });
 // Private sessions: the Mac's own Taskdesk in a window of its own, while the main window shows a server (null: no server).
-const PRIVATE_URL = server.privateUrl(URL);
+// Only on the Mac: elsewhere there is no local service to be the private side.
+const PRIVATE_URL = MAC ? server.privateUrl(URL) : null;
 // App preferences of this Mac (Window menu). Chrome on the right at start is on unless the person turns it off.
 const PREFS_FILE = path.join(app.getPath('userData'), 'prefs.json');
 function readPrefs() {
@@ -55,6 +71,7 @@ function startBounds() {
 }
 
 function osa(script) {
+  if (!MAC) return Promise.resolve(null);
   return new Promise((resolve) => execFile('osascript', ['-e', script], (err, out) => resolve(err ? null : out.trim())));
 }
 
@@ -81,7 +98,28 @@ function launchOwnChrome(args = []) {
   return new Promise((resolve) => execFile('open', ['-na', 'Google Chrome', ...(args.length ? ['--args', ...args] : [])], () => resolve()));
 }
 
+// Windows, Linux: a new Chrome window on the right half (no AppleScript to move one that is already open). Chrome
+// takes the position for a new window; when it is not installed, nothing happens.
+function placeChromeElsewhere() {
+  const chrome = platform.findChrome();
+  if (!chrome) return;
+  spawnDetached(chrome, platform.chromeWindowArgs(halves().right));
+}
+
+function spawnDetached(cmd, args) {
+  try {
+    const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: false });
+    child.on('error', (err) => console.log('[spawn]', cmd, err.message));
+    child.unref();
+    return true;
+  } catch (err) {
+    console.log('[spawn]', cmd, err.message);
+    return false;
+  }
+}
+
 async function placeChrome() {
+  if (!MAC) return placeChromeElsewhere();
   const r = halves().right;
   let { own, all } = await chromePids();
   if (!own) {
@@ -129,6 +167,11 @@ async function tile() {
 
 function openInChrome(url) {
   if (!/^https?:\/\//.test(url)) return shell.openExternal(url);
+  if (!MAC) {
+    const chrome = platform.findChrome();
+    if (!chrome || !spawnDetached(chrome, [url])) shell.openExternal(url);
+    return;
+  }
   // Into the own Chrome (default profile), never the Taskdesk Chrome.
   execFile('open', ['-na', 'Google Chrome', '--args', url], (err) => {
     if (err) shell.openExternal(url);
@@ -202,6 +245,15 @@ ipcMain.handle('window:front', (e) => {
     w.show();
     w.focus();
   };
+  // Windows lets an app in the background only flash its taskbar button; a moment on top brings the window forward.
+  if (!MAC) {
+    if (WIN) {
+      w.setAlwaysOnTop(true);
+      front();
+      w.setAlwaysOnTop(false);
+    } else front();
+    return true;
+  }
   const bundle = app.getPath('exe').replace(/\/Contents\/MacOS\/[^/]+$/, '');
   if (!bundle.endsWith('.app')) {
     app.focus({ steal: true });
@@ -224,6 +276,11 @@ ipcMain.handle('approval:open', async (e, raw) => {
   const area = bounds ? screen.getDisplayMatching(bounds).workArea : null;
   const script = approval.frontScript(url);
   // A window of this request from an earlier click may be on another Space: close it, so the new one is the only one.
+  if (!MAC) {
+    const chrome = platform.findChrome();
+    if (!chrome || !spawnDetached(chrome, platform.chromeAppArgs(approval.openArgs(url, bounds, area)))) await shell.openExternal(url);
+    return true;
+  }
   const stale = approval.closeScript(url, { exact: true });
   if (stale) await osa(stale);
   execFile('open', approval.openArgs(url, bounds, area), async (err) => {
@@ -329,7 +386,7 @@ function scheduleRetry(reason) {
   clearTimeout(retryTimer);
   const wait = connect.backoff(attempt);
   attempt += 1;
-  showOffline(connect.pageState({ url: URL, reason, nextAt: Date.now() + wait, attempt }));
+  showOffline(connect.pageState({ url: URL, reason, nextAt: Date.now() + wait, attempt, mac: MAC }));
   retryTimer = setTimeout(load, wait);
   // The local service is not up after a few tries (a login where launchd started it before its files were there):
   // start it, at most once a minute. kickstart without -k only starts it when it is not running.
@@ -393,6 +450,22 @@ function watchNetwork() {
   }, 2000);
 }
 
+// The start page's "Connect" (Windows, Linux): save the address and start the app again on it.
+function setServer(url) {
+  let value = '';
+  try {
+    value = new globalThis.URL(url).searchParams.get('url') || '';
+    if (!/^https?:\/\//i.test(value)) value = `https://${value}`;
+    server.write(SERVER_FILE, value);
+  } catch (err) {
+    const state = connect.pageState({ url: URL, reason: { kind: 'starting' }, mac: MAC });
+    showOffline({ ...state, body: String(err?.message || err), server: value });
+    return;
+  }
+  app.relaunch({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=')) });
+  app.exit(0);
+}
+
 function createWindow() {
   win = new BrowserWindow(mainWindowOptions(startBounds(), path.join(__dirname, 'preload.cjs')));
   win.once('ready-to-show', () => {
@@ -410,6 +483,11 @@ function createWindow() {
     if (url.startsWith(connect.RETRY_URL)) {
       e.preventDefault();
       retryNow();
+      return;
+    }
+    if (url.startsWith(connect.SERVER_URL)) {
+      e.preventDefault();
+      setServer(url);
       return;
     }
     if (!sameOrigin(url) && !url.startsWith('data:')) {
@@ -449,7 +527,7 @@ function createWindow() {
     win = null;
   });
   // Show "Connecting…" at once (the window would stay hidden while a slow first try runs), then connect.
-  showOffline(connect.pageState({ url: URL, reason: { kind: 'connecting' } }));
+  showOffline(connect.pageState({ url: URL, reason: { kind: 'connecting' }, mac: MAC }));
   load();
 }
 
@@ -598,20 +676,39 @@ function cmd(id) {
 }
 // A single key (H, E, …) is handled by the page, so the menu only names it in the label. A real accelerator
 // would fire on macOS also while the person types in the reply box (registerAccelerator: false works only on Linux and Windows).
-const item = (label, id, accelerator, local = false) =>
-  local ? { label: `${label} (${accelerator})`, click: () => cmd(id) } : { label, accelerator, click: () => cmd(id) };
+const item = (label, id, accelerator, local = false) => {
+  const key = platform.accel(accelerator);
+  return local ? { label: `${label} (${key})`, click: () => cmd(id) } : { label, accelerator: key, click: () => cmd(id) };
+};
 
 function menu() {
+  // Windows, Linux: no app menu; its items go into File and Help (Exit, About), as Windows apps have them.
+  const appItems = [
+    item('Settings…', 'settings', 'Cmd+,'),
+    item('Switch Claude Account…', 'account', 'Shift+A', true),
+    item('WhatsApp…', 'whatsapp', 'Shift+H', true),
+  ];
   const template = [
-    {
+    ...(MAC ? [] : [{
+      label: 'File',
+      submenu: [
+        item('New Task', 'new', 'Cmd+N'),
+        item('Command Palette…', 'palette', 'Cmd+K'),
+        { type: 'separator' },
+        ...appItems,
+        { type: 'separator' },
+        { label: 'Change Server…', click: () => changeServer() },
+        { type: 'separator' },
+        { role: 'quit', label: WIN ? 'Exit' : 'Quit' },
+      ],
+    }]),
+    ...(!MAC ? [] : [{
       label: 'Taskdesk',
       submenu: [
         { role: 'about' },
         { label: 'Update Now (⇧U)', click: () => updateNow() },
         { type: 'separator' },
-        item('Settings…', 'settings', 'Cmd+,'),
-        item('Switch Claude Account…', 'account', 'Shift+A', true),
-        item('WhatsApp…', 'whatsapp', 'Shift+H', true),
+        ...appItems,
         item('Keyboard Shortcuts', 'help', '?', true),
         { type: 'separator' },
         { role: 'hide' },
@@ -627,7 +724,7 @@ function menu() {
         ...(PRIVATE_URL ? [{ label: 'New Private Task (Only This Mac)…', click: () => openPrivate() }] : []),
         item('Command Palette…', 'palette', 'Cmd+K'),
       ],
-    },
+    }]),
     { role: 'editMenu' },
     {
       label: 'Task',
@@ -677,7 +774,7 @@ function menu() {
     {
       label: 'Window',
       submenu: [
-        { label: 'Taskdesk Left, Chrome Right', accelerator: 'Alt+Cmd+L', click: () => tile() },
+        { label: 'Taskdesk Left, Chrome Right', accelerator: platform.accel('Alt+Cmd+L'), click: () => tile() },
         ...(PRIVATE_URL ? [{ label: 'Private Sessions (Only This Mac)', accelerator: 'Alt+Cmd+P', click: () => openPrivate() }] : []),
         {
           label: 'Open Chrome on the Right at Start',
@@ -695,6 +792,7 @@ function menu() {
         { role: 'close' },
       ],
     },
+    ...(MAC ? [] : [{ label: 'Help', submenu: [item('Keyboard Shortcuts', 'help', '?', true), { type: 'separator' }, { role: 'about' }] }]),
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -721,6 +819,34 @@ function keepServiceLoaded() {
   });
 }
 
+// File › Change Server… (Windows, Linux): the start page with the address field, the current address filled in.
+function changeServer() {
+  if (!win) return;
+  clearTimeout(retryTimer);
+  retryTimer = null;
+  showingOffline = false;
+  showOffline({ ...connect.pageState({ url: URL, reason: { kind: 'starting' }, mac: MAC }), body: 'Enter the address of your Taskdesk server. Taskdesk starts again on it.' });
+}
+
+// TASKDESK_SMOKE=1 (CI, scripts/build-windows.mjs): start, draw the first page, quit. Exit code 0 when the window drew.
+if (process.env.TASKDESK_SMOKE === '1') {
+  app.whenReady().then(() => {
+    const fail = setTimeout(() => {
+      console.log('[smoke] no page after 60 s');
+      app.exit(1);
+    }, 60_000);
+    const check = setInterval(async () => {
+      if (!win || win.webContents.isLoading()) return;
+      const drawn = await win.webContents.executeJavaScript('document.body ? document.body.innerText.length : 0').catch(() => 0);
+      if (!drawn) return;
+      clearInterval(check);
+      clearTimeout(fail);
+      console.log(`[smoke] ok: ${process.platform}, page drawn (${drawn} chars)`);
+      app.exit(0);
+    }, 500);
+  });
+}
+
 app.whenReady().then(() => {
   watchNetwork();
   keepServiceLoaded();
@@ -741,8 +867,10 @@ app.whenReady().then(() => {
     onChange: () => menu(),
   });
   menu();
-  if (app.getPath('exe').includes('/Applications/')) app.setLoginItemSettings({ openAtLogin: true });
-  if (readPrefs().chromeAtStart !== false) setTimeout(placeChrome, 800);
+  if (MAC && app.getPath('exe').includes('/Applications/')) app.setLoginItemSettings({ openAtLogin: true });
+  // Windows: the packaged app (scripts/build-windows.mjs) starts at sign-in, like the Mac app from /Applications.
+  if (WIN && app.isPackaged && process.env.TASKDESK_SMOKE !== '1') app.setLoginItemSettings({ openAtLogin: true });
+  if (readPrefs().chromeAtStart !== false && process.env.TASKDESK_SMOKE !== '1') setTimeout(placeChrome, 800);
 });
 app.on('before-quit', () => dict?.quit());
 // The GPU process restarted (sleep, display change): the window repaints, else it can stay white.

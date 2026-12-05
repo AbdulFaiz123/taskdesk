@@ -38,3 +38,19 @@ test('offline page state cannot break out of the script', () => {
   const page = decodeURIComponent(c.offlinePage({ kind: 'x', title: '</script><b>', body: '', host: '', local: false, nextAt: null, attempt: 0 }).split(',')[1]);
   assert.ok(!page.includes('</script><b>'));
 });
+
+test('outside the Mac: no local service to wait for, the page asks for the server address', () => {
+  const s = c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, mac: false });
+  assert.equal(s.kind, 'noservice');
+  assert.equal(s.ask, true);
+  assert.match(s.title, /server/);
+  const page = decodeURIComponent(c.offlinePage(s).split(',')[1]);
+  assert.ok(page.includes(JSON.stringify(c.SERVER_URL)));
+  // A remote server that does not answer keeps the field too (to fix a wrong address), with the address filled in.
+  const remote = c.pageState({ url: 'https://taskdesk.example.com', reason: { kind: 'unreachable' }, mac: false });
+  assert.equal(remote.kind, 'unreachable');
+  assert.equal(remote.ask, true);
+  assert.equal(remote.server, 'https://taskdesk.example.com');
+  // The Mac never asks (install.sh sets the address).
+  assert.equal(c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' } }).ask, false);
+});

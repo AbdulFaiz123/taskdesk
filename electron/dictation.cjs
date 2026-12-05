@@ -193,7 +193,7 @@ function setup({ serviceUrl, getMainWindow, helperPath, log = () => {}, deliver,
   async function start(mode, forceTarget) {
     if (rec || starting || voiceOff) return;
     if (!overlay) makeOverlay();
-    if (askMic && systemPreferences.getMediaAccessStatus('microphone') !== 'granted') {
+    if (askMic && process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('microphone') !== 'granted') {
       starting = true;
       const ok = await systemPreferences.askForMediaAccess('microphone').finally(() => (starting = false));
       if (!ok) return void log('dictation: no microphone access');
@@ -406,6 +406,14 @@ function setup({ serviceUrl, getMainWindow, helperPath, log = () => {}, deliver,
       });
       return;
     }
+    // Another app without the Mac's helper (Windows, Linux): nothing can press paste, so the text stays on the clipboard.
+    if (!helper) {
+      clipboard.writeText(text);
+      send('dict:state', { state: 'copied' });
+      overlay?.showInactive();
+      setTimeout(() => !rec && overlay?.hide(), 2200);
+      return;
+    }
     // Another app: put the text on the clipboard, press ⌘V, then give the old clipboard back.
     const saved = { text: clipboard.readText(), html: clipboard.readHTML(), image: clipboard.readImage(), rtf: clipboard.readRTF() };
     clipboard.writeText(text);
@@ -496,7 +504,26 @@ function setup({ serviceUrl, getMainWindow, helperPath, log = () => {}, deliver,
     });
   }
 
-  startHelper();
+  /** View › Dictation on the Mac: fn, the extra key and AI clean-up. */
+  const macKeys = () => [
+    { type: 'separator' },
+    { label: 'Hold fn / 🌐 to Dictate', type: 'checkbox', checked: !!config.fn, click: (item) => saveConfig({ fn: item.checked }) },
+    { type: 'separator' },
+    { label: 'Extra Dictation Key', enabled: false },
+    ...KEYS.map((k) => ({
+      label: k.label,
+      type: 'radio',
+      checked: config.key === k.spec,
+      click: () => saveConfig({ key: k.spec }),
+    })),
+    ...(KEYS.some((k) => k.spec === config.key) ? [] : [{ label: keyLabel(config.key), type: 'radio', checked: true }]),
+    { label: 'Set Key… (press it)', click: learn },
+    { type: 'separator' },
+    { label: 'AI Clean-up', type: 'checkbox', checked: !!config.cleanup, click: (item) => saveConfig({ cleanup: item.checked }) },
+  ];
+
+  if (process.platform === 'darwin') startHelper();
+  else helperState = 'missing';
   makeOverlay();
   void readVoice();
   setInterval(() => void readVoice(), 15_000).unref?.();
@@ -516,20 +543,9 @@ function setup({ serviceUrl, getMainWindow, helperPath, log = () => {}, deliver,
           ]
         : []),
       { label: 'Start / Stop Dictation', accelerator: 'Ctrl+Alt+D', click: () => (rec ? stop() : start('free')) },
-      { type: 'separator' },
-      { label: 'Hold fn / 🌐 to Dictate', type: 'checkbox', checked: !!config.fn, click: (item) => saveConfig({ fn: item.checked }) },
-      { type: 'separator' },
-      { label: 'Extra Dictation Key', enabled: false },
-      ...KEYS.map((k) => ({
-        label: k.label,
-        type: 'radio',
-        checked: config.key === k.spec,
-        click: () => saveConfig({ key: k.spec }),
-      })),
-      ...(KEYS.some((k) => k.spec === config.key) ? [] : [{ label: keyLabel(config.key), type: 'radio', checked: true }]),
-      { label: 'Set Key… (press it)', click: learn },
-      { type: 'separator' },
-      { label: 'AI Clean-up', type: 'checkbox', checked: !!config.cleanup, click: (item) => saveConfig({ cleanup: item.checked }) },
+      // fn, the extra key and the paste into other apps come from the Mac's helper (taskdesk-fn); elsewhere only the
+      // shortcut above, and text for another app is left on the clipboard.
+      ...(process.platform !== 'darwin' ? [{ type: 'separator' }, { label: 'AI Clean-up', type: 'checkbox', checked: !!config.cleanup, click: (item) => saveConfig({ cleanup: item.checked }) }] : macKeys()),
     ],
     quit: () => helper?.kill(),
     capture: () => overlay?.webContents.capturePage(), // tests and screenshots

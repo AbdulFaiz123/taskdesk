@@ -59,6 +59,30 @@ jobs:
       - name: Start the service in server mode and check its guards
         run: ./scripts/smoke-server.sh
 
+  windows:
+    name: Desktop app (Windows)
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      # Scripts off: the repo's own (git hooks, node-pty's chmod) are POSIX shell; the app needs only Electron's download.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: node node_modules/electron/install.js
+      - name: Desktop app tests
+        run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs
+      - name: Build, start once, zip
+        run: node scripts/build-windows.mjs --smoke --zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Taskdesk-win32-x64
+          path: dist-desktop/Taskdesk-win32-x64.zip
+          retention-days: 14
+
   secrets:
     name: Secret scan
     runs-on: ubuntu-24.04
