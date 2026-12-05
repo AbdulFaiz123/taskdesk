@@ -9,6 +9,7 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT=
 # SHOTS_ONLY=dark for only the dark mode shots.
 # SHOTS_ONLY=approval for only the approval popup shots.
 # SHOTS_ONLY=bots for the Bots section and a Bot's tiles.
+# SHOTS_ONLY=addbutton for New task / New to-do (bar or floating +).
 # SHOTS_ONLY=workingchip for the list with Working as its own chip (the person's setting `workingChip`).
 mkdir -p "$OUT" "$DATA/events"
 [ "${SHOTS_ONLY:-}" = workingchip ] && echo '{"workingChip":true}' > "$DATA/settings.json"
@@ -315,6 +316,14 @@ bot_shots() {
   shot 82-bot-sheet 12 -demoOpen demo-bot -demoBotSheet 1
 }
 if [ "${SHOTS_ONLY:-}" = bots ]; then bot_shots; kill %1 2>/dev/null || true; exit 0; fi
+# SHOTS_ONLY=addbutton: New task / New to-do in the bar (top right) and as a round + at the bottom right.
+if [ "${SHOTS_ONLY:-}" = addbutton ]; then
+  shot 90-add-bar-tasks 8
+  shot 91-add-bar-todos 8 -demoSection todos
+  shot 92-add-float-tasks 8 -demoAddStyle float
+  shot 93-add-float-todos 8 -demoSection todos -demoAddStyle float
+  kill %1 2>/dev/null || true; exit 0
+fi
 if [ "${SHOTS_ONLY:-}" = workingchip ]; then
   shot 50-chips-needs-you 8
   shot 51-chips-working 8 -demoSection working

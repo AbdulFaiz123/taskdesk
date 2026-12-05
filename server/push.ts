@@ -16,8 +16,19 @@ import { DATA_DIR, getEvents, getTask, listTasks, onChange, type Task } from './
 import { whatsappLive } from './whatsapp.ts';
 
 export type ApnsEnv = 'development' | 'production';
-/** muted: the phone's own switch (Settings › Notifications) is off; nothing is sent to it, also no badge. */
-export type Device = { token: string; env: ApnsEnv; person: string | null; name?: string; at: number; muted?: boolean };
+/** What a notification is about. Each phone can turn single kinds off (Settings › Notifications on the iPhone, `off`):
+ *  question: a task asks or waits for a reply; approval: a Face ID / Touch ID request (protected connector, Mac,
+ *  website login, card, SMS code) or a passkey card; done: a done card; problem: an error or a usage limit;
+ *  reminder: a task came back from Later; todo: a to-do reminder; account: a broken login or connector, a Bot handed over. */
+export const NOTIFY_KINDS = ['question', 'approval', 'done', 'problem', 'reminder', 'todo', 'account'] as const;
+export type NotifyKind = (typeof NOTIFY_KINDS)[number];
+
+/** muted: the phone's own switch (Settings › Notifications) is off; nothing is sent to it, also no badge.
+ *  off: the kinds this phone does not want (the rest still come). */
+export type Device = { token: string; env: ApnsEnv; person: string | null; name?: string; at: number; muted?: boolean; off?: NotifyKind[] };
+
+/** Whether this phone wants a notification of this kind. */
+export const wants = (d: Pick<Device, 'muted' | 'off'>, kind: NotifyKind) => !d.muted && !d.off?.includes(kind);
 
 const DEVICES_FILE = path.join(DATA_DIR, 'push-devices.json');
 const HOSTS: Record<ApnsEnv, string> = { production: 'https://api.push.apple.com', development: 'https://api.sandbox.push.apple.com' };
@@ -46,12 +57,13 @@ function saveDevices(list: Device[]) {
 
 /** A phone tells us its device token (on every start: tokens can change) and whether its notifications are on (its
  *  own switch; `muted: true` = off). One entry per token. */
-export function registerDevice(input: { token?: unknown; env?: unknown; name?: unknown; muted?: unknown }, person: string | null): Device {
+export function registerDevice(input: { token?: unknown; env?: unknown; name?: unknown; muted?: unknown; off?: unknown }, person: string | null): Device {
   const token = String(input.token ?? '').toLowerCase();
   if (!TOKEN_RE.test(token)) throw new Error('Bad device token');
   const env: ApnsEnv = input.env === 'production' ? 'production' : 'development';
   const name = typeof input.name === 'string' ? input.name.slice(0, 80) : undefined;
-  const d: Device = { token, env, person, ...(name ? { name } : {}), at: Date.now(), ...(input.muted === true ? { muted: true } : {}) };
+  const off = Array.isArray(input.off) ? NOTIFY_KINDS.filter((k) => (input.off as unknown[]).includes(k)) : [];
+  const d: Device = { token, env, person, ...(name ? { name } : {}), at: Date.now(), ...(input.muted === true ? { muted: true } : {}), ...(off.length ? { off } : {}) };
   saveDevices([...loadDevices().filter((x) => x.token !== token), d]);
   return d;
 }
@@ -110,6 +122,16 @@ export function message(task: Task, events = getEvents(task.id)): { title: strin
   }
   body = body.replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim();
   return { title: task.title || 'Taskdesk', body: body.length > 240 ? `${body.slice(0, 239)}…` : body };
+}
+
+/** What a task's notification is about: a reminder that came due, else by why the task waits. */
+export function kindOf(task: Pick<Task, 'pending'>, events: ReturnType<typeof getEvents>, before?: View): NotifyKind {
+  if (before === 'reminders') return 'reminder';
+  if (task.pending === 'done') return 'done';
+  if (task.pending === 'error' || task.pending === 'limit') return 'problem';
+  const open = [...events].reverse().find((e) => e.kind === 'ask' && !e.answered && !e.closed);
+  if (open?.kind === 'ask' && open.approval) return 'approval';
+  return 'question';
 }
 
 /**
@@ -257,7 +279,7 @@ async function sendTo(c: Config, d: Device, payload: object, collapseId: string,
     const other: ApnsEnv = d.env === 'development' ? 'production' : 'development';
     const again = await post(c, other, d.token, payload, collapseId, type);
     if (again.status === 200) {
-      registerDevice({ token: d.token, env: other, name: d.name }, d.person);
+      registerDevice({ token: d.token, env: other, name: d.name, muted: d.muted, off: d.off }, d.person);
       return true;
     }
     r = again;
@@ -275,12 +297,13 @@ function badgeFor(person: string | null): number {
   return listTasks().filter((t) => viewOf(t, now) === 'input' && (person === null || needsPerson(t, person))).length;
 }
 
-export async function notifyTask(task: Task): Promise<number> {
+export async function notifyTask(task: Task, before?: View): Promise<number> {
   const c = config();
   if (!c) return 0;
-  const devices = devicesFor(task);
-  if (!devices.length) return 0;
   const events = getEvents(task.id);
+  const kind = kindOf(task, events, before);
+  const devices = devicesFor(task).filter((d) => wants(d, kind));
+  if (!devices.length) return 0;
   const { title, body } = message(task, events);
   const card = cardOf(task, events);
   let sent = 0;
@@ -319,7 +342,7 @@ export async function notifyPerson(person: string, title: string, body: string):
   const c = config();
   if (!c) return 0;
   let sent = 0;
-  for (const d of liveDevices().filter((x) => x.person === person)) {
+  for (const d of liveDevices().filter((x) => x.person === person && wants(x, 'account'))) {
     if (await sendTo(c, d, { aps: { alert: { title, body }, sound: 'default' }, open: 'logins' }, 'logins')) sent++;
   }
   return sent;
@@ -331,7 +354,7 @@ export async function notifyVault(person: string | null, title: string, body: st
   const c = config();
   if (!c) return 0;
   let sent = 0;
-  for (const d of liveDevices().filter((x) => person === null || x.person === null || x.person === person)) {
+  for (const d of liveDevices().filter((x) => (person === null || x.person === null || x.person === person) && wants(x, 'approval'))) {
     if (await sendTo(c, d, { aps: { alert: { title, body }, sound: 'default', 'interruption-level': 'time-sensitive' }, open, grant: grantId }, `vault-${grantId}`)) sent++;
   }
   return sent;
@@ -345,7 +368,7 @@ export async function notifyTodo(n: { person: string | null; key: string; title:
   let sent = 0;
   const aps: Record<string, unknown> = { alert: { title: n.title, body: n.body }, sound: 'default', 'thread-id': 'todos' };
   if (n.fire.before === 0) aps['interruption-level'] = 'time-sensitive';
-  for (const d of liveDevices().filter((x) => n.person === null || x.person === null || x.person === n.person)) {
+  for (const d of liveDevices().filter((x) => (n.person === null || x.person === null || x.person === n.person) && wants(x, 'todo'))) {
     if (await sendTo(c, d, { aps, open: 'todos', ...(n.ref.todo ? { todo: n.ref.todo } : {}), ...(n.ref.taskId ? { todoTask: n.ref.taskId, todoIndex: n.ref.i ?? null } : {}) }, `todo-${n.key}`.slice(0, 64))) sent++;
   }
   return sent;
@@ -406,6 +429,7 @@ export function startPush() {
       return;
     }
     if (!shouldNotify(before, after, t.pending)) return;
+    const from = before;
     clearTimeout(gone.get(t.id));
     // Wait a moment: the turn may go on at once (a message that came in late). Then only if it still waits.
     clearTimeout(due.get(t.id));
@@ -417,7 +441,7 @@ export function startPush() {
         if (!now || viewOf(now) !== 'input') return;
         // The WhatsApp chat (whatsapp.ts) already reached the person in WhatsApp: no second notification.
         if (now.channel === 'whatsapp' && whatsappLive(now.owner ?? null)) return;
-        notifyTask(now).catch((e) => console.error(`[push] ${(e as Error).message}`));
+        notifyTask(now, from).catch((e) => console.error(`[push] ${(e as Error).message}`));
       }, 2000).unref(),
     );
   });

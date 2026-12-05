@@ -6,7 +6,7 @@ import path from 'node:path';
 import { generateKeyPairSync, verify } from 'node:crypto';
 
 process.env.TASKDESK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'td-push-'));
-const { apnsConfig, cardOf, categoryOf, devicesFor, message, providerToken, registerDevice, removeDevice, shouldNotify, shouldRetract, viewOf } = await import('./push.ts');
+const { apnsConfig, cardOf, categoryOf, devicesFor, kindOf, message, providerToken, registerDevice, removeDevice, shouldNotify, shouldRetract, viewOf, wants } = await import('./push.ts');
 
 const base = { status: 'input' as const, busy: false, pending: 'ask' as const, remindAt: null, workflow: null };
 
@@ -115,4 +115,27 @@ test('shouldRetract: only when a task leaves Needs input', () => {
   assert.equal(shouldRetract('input', 'reminders'), true);
   assert.equal(shouldRetract('working', 'input'), false);
   assert.equal(shouldRetract(undefined, 'archived'), false);
+});
+
+test('kinds: each phone turns single kinds off; unknown kinds are dropped, a phone without a list gets all', () => {
+  const tok = 'e'.repeat(64);
+  const d = registerDevice({ token: tok, off: ['done', 'todo', 'nonsense'] }, 'ann');
+  assert.deepEqual(d.off, ['done', 'todo']);
+  assert.equal(wants(d, 'done'), false);
+  assert.equal(wants(d, 'question'), true);
+  assert.equal(wants({ muted: true }, 'question'), false);
+  assert.equal(wants({}, 'approval'), true);
+  assert.equal(registerDevice({ token: tok }, 'ann').off, undefined);
+  removeDevice(tok);
+});
+
+test('kindOf: a due reminder, a done card, a problem, a passkey card, else a question', () => {
+  const ask = (approval?: object) => [{ id: 'e', at: 1, kind: 'ask', question: 'Q?', options: [], links: [], commands: [], ...(approval ? { approval } : {}) }] as never;
+  assert.equal(kindOf({ pending: 'done' }, [], 'reminders'), 'reminder');
+  assert.equal(kindOf({ pending: 'done' }, [], 'working'), 'done');
+  assert.equal(kindOf({ pending: 'error' }, [], 'working'), 'problem');
+  assert.equal(kindOf({ pending: 'limit' }, [], 'working'), 'problem');
+  assert.equal(kindOf({ pending: 'ask' }, ask({ url: 'https://example.com' }), 'working'), 'approval');
+  assert.equal(kindOf({ pending: 'ask' }, ask(), 'working'), 'question');
+  assert.equal(kindOf({ pending: 'reply' }, [], 'working'), 'question');
 });

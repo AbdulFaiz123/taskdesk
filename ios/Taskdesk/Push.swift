@@ -34,6 +34,21 @@ final class Push: NSObject, ObservableObject {
     @Published private(set) var enabled: Bool = UserDefaults.standard.object(forKey: Push.enabledKey) as? Bool ?? true
     private static let enabledKey = "pushEnabled"
 
+    /// The kinds of notifications, as server/push.ts `NOTIFY_KINDS` names them. Each can be turned off on its own.
+    struct Kind: Identifiable { let id: String; let title: String; let detail: String }
+    static let kinds: [Kind] = [
+        Kind(id: "question", title: "Questions", detail: "A task asks you something or waits for your reply"),
+        Kind(id: "approval", title: "Approvals", detail: "Face ID requests: protected accounts, your Mac, logins, cards, SMS codes, passkeys"),
+        Kind(id: "done", title: "Done", detail: "A task finished and shows its result"),
+        Kind(id: "problem", title: "Errors and limits", detail: "A task stopped with an error or hit a usage limit"),
+        Kind(id: "reminder", title: "Back from Later", detail: "A task you put away comes back"),
+        Kind(id: "todo", title: "To-do reminders", detail: "A reminder you set on a to-do"),
+        Kind(id: "account", title: "Logins and handovers", detail: "A login or connector broke, a Bot is handed over to you"),
+    ]
+    /// The kinds this iPhone does not want (server/push.ts `off`). Empty: every kind comes.
+    @Published private(set) var off: Set<String> = Set(UserDefaults.standard.stringArray(forKey: Push.offKey) ?? [])
+    private static let offKey = "pushOff"
+
     /// Each time the app opens: ask once, then register (the device token can change).
     func start() {
         let center = UNUserNotificationCenter.current()
@@ -70,9 +85,9 @@ final class Push: NSObject, ObservableObject {
     /// Tells the paired Taskdesk this device's token (again after a new pairing).
     func send(force: Bool = false) async {
         guard let token, let pairing = Pairing.load() else { return }
-        let key = "\(pairing.host):\(pairing.port):\(token):\(enabled)"
+        let key = "\(pairing.host):\(pairing.port):\(token):\(enabled):\(off.sorted().joined(separator: ","))"
         if sentFor == key && !force { return }
-        guard let r = API(pairing: pairing).request("/api/push", method: "POST", body: ["token": token, "env": Self.environment, "name": UIDevice.current.name, "muted": !enabled]) else { return }
+        guard let r = API(pairing: pairing).request("/api/push", method: "POST", body: ["token": token, "env": Self.environment, "name": UIDevice.current.name, "muted": !enabled, "off": off.sorted()]) else { return }
         do {
             let (data, resp) = try await URLSession.shared.data(for: r)
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return }
@@ -89,6 +104,13 @@ final class Push: NSObject, ObservableObject {
         enabled = on
         UserDefaults.standard.set(on, forKey: Self.enabledKey)
         if on && permission == .notDetermined { start() }
+        await send(force: true)
+    }
+
+    /// One kind on or off (Settings › Notifications). Kept when the server is not reachable now: the next start sends it.
+    func setKind(_ id: String, on: Bool) async {
+        if on { off.remove(id) } else { off.insert(id) }
+        UserDefaults.standard.set(off.sorted(), forKey: Self.offKey)
         await send(force: true)
     }
 
