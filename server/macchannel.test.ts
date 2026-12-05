@@ -416,7 +416,7 @@ test('every message the Mac\'s website-logins end sends by itself reaches the se
   for (const t of sent) assert.ok(ITEMS_EVENTS.includes(t), `${t} is sent by the Mac but not forwarded`);
 });
 
-test('a new Mac replaces the old one, and the old one does not ask again (no Allow ping-pong); Forget clears it', async () => {
+test('a second Mac pairs next to the first; both stay paired, the first stays the default; Refuse keeps one quiet; Forget per Mac', async () => {
   devices['100.64.0.204'] = { node: { id: 'nAir', name: 'anns-air' }, os: 'macOS', login: 'ann@example.com' };
   const reconnectFrom = async (ip: string) => {
     agent.stopMacAgent();
@@ -424,24 +424,41 @@ test('a new Mac replaces the old one, and the old one does not ask again (no All
     from = ip;
     agent.startMacAgent();
   };
-  // The old Mac is paired.
+  // The first Mac is paired.
   await reconnectFrom('100.64.0.201');
-  await until(() => agent.macAgentStatus().state === 'waiting-for-ok', 'old Mac asks');
+  await until(() => agent.macAgentStatus().state === 'waiting-for-ok', 'first Mac asks');
   mc.answerPairing('ann', true);
-  await until(() => mc.macConnected('ann'), 'old Mac paired');
-  // The new Mac asks, the person allows it.
+  await until(() => mc.macConnected('ann', 'nMac'), 'first Mac paired');
+  // The second Mac asks; the person allows it as another Mac.
   await reconnectFrom('100.64.0.204');
-  await until(() => mc.macStatus('ann').pending?.id === 'nAir', 'new Mac asks');
-  mc.answerPairing('ann', true);
-  await until(() => mc.macConnected('ann'), 'new Mac paired');
-  assert.equal(mc.macStatus('ann').paired?.id, 'nAir');
-  // The old Mac comes back: it is turned away without a question, and the new Mac stays paired.
+  await until(() => mc.macStatus('ann').pending?.id === 'nAir', 'second Mac asks');
+  mc.answerPairing('ann', true, 'nAir');
+  await until(() => mc.macConnected('ann', 'nAir'), 'second Mac paired');
+  const st = mc.macStatus('ann');
+  assert.deepEqual(st.macs.map((m) => m.id).sort(), ['nAir', 'nMac']);
+  assert.equal(st.paired?.id, 'nMac', 'the first Mac stays the default');
+  assert.equal(st.primaryId, 'nMac');
+  // A Mac is found by name; the default when none is named.
+  const air = mc.resolveMac('ann', 'anns-air');
+  assert.ok(air.ok && air.id === 'nAir');
+  const def = mc.resolveMac('ann');
+  assert.ok(def.ok && def.id === 'nMac');
+  assert.equal(mc.resolveMac('ann', 'nothing-like-it').ok, false);
+  // The first Mac comes back: it is still paired, without a question.
   await reconnectFrom('100.64.0.201');
-  await until(() => agent.macAgentStatus().state === 'offline', 'old Mac turned away');
-  assert.equal(agent.macAgentStatus().error, 'The server did not allow this Mac.');
+  await until(() => mc.macConnected('ann', 'nMac'), 'first Mac back');
   assert.equal(mc.macStatus('ann').pending, null, 'no new question');
-  assert.equal(mc.macStatus('ann').paired?.id, 'nAir');
-  // Forget starts over: the old Mac may ask again.
+  // Make the second one the default, then forget it alone: the first becomes the default again.
+  mc.setPrimaryMac('ann', 'nAir');
+  assert.equal(mc.macStatus('ann').primaryId, 'nAir');
+  mc.unpair('ann', 'nAir');
+  assert.deepEqual(mc.macStatus('ann').macs.map((m) => m.id), ['nMac']);
+  assert.equal(mc.macStatus('ann').primaryId, 'nMac');
+  // Forgetting the last Mac alone leaves none (it must not come back from the old single-Mac field).
+  mc.unpair('ann', 'nMac');
+  assert.deepEqual(mc.macStatus('ann').macs, []);
+  assert.equal(mc.macStatus('ann').paired, null);
+  // Forget all starts over: the Mac may ask again.
   agent.stopMacAgent();
   mc.unpair('ann');
   from = '100.64.0.201';

@@ -304,7 +304,7 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
   const [allLog, setAllLog] = useState(false);
   // Instant: a click shows its result at once (this overlay); the call and the refresh run in the background.
   // A failure drops the overlay (the old state shows again) and shows the error.
-  type Over = { auto?: boolean; pendingGone?: boolean; unpaired?: boolean };
+  type Over = { auto?: boolean; pendingGone?: string; unpaired?: string };
   const [over, setOver] = useState<Over>({});
   useEffect(() => void refreshMac(), []);
   const act = useCallback(async (p: () => Promise<unknown>, o: Over) => {
@@ -335,7 +335,10 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
   }, [onClose]);
 
   const real = mac?.side === "server" ? mac : null;
-  const s = real && { ...real, pending: over.pendingGone ? null : real.pending, paired: over.unpaired ? null : real.paired, online: over.unpaired ? false : real.online };
+  // Several Macs can be paired; an older server sends only `paired` (one row).
+  const rows = real ? (real.macs ?? (real.paired ? [{ ...real.paired, primary: true, online: real.online, host: real.host, since: real.since }] : [])).filter((m) => over.unpaired !== "*" && m.id !== over.unpaired) : [];
+  const waiting = real ? (real.pendingList ?? (real.pending ? [real.pending] : [])).filter((p) => p.id !== over.pendingGone) : [];
+  const s = real && { ...real, paired: rows[0] ?? null, online: rows.some((m) => m.online) };
   const auto = { ...(s?.auto ?? { on: false }), ...(over.auto !== undefined ? { on: over.auto } : {}) };
   const setAuto = useCallback((on: boolean) => void act(() => api.macAuto(on), { auto: on }), [act]);
   // A: run without asking (while no field has the focus).
@@ -368,30 +371,47 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
         )}
         {s && (
           <>
-            {s.pending && (
-              <div className="mac-pending">
+            {waiting.map((p) => (
+              <div className="mac-pending" key={p.id}>
                 <span>
-                  <b>{s.pending.name}</b> wants to connect as your Mac{s.paired ? ` (instead of ${s.paired.name})` : ""}.
+                  <b>{p.name}</b> wants to connect{rows.length ? " as another Mac" : " as your Mac"}.
                 </span>
-                <button type="button" className="btn sm primary" onClick={() => void act(() => api.macPairing(true), { pendingGone: true })}>
+                <button type="button" className="btn sm primary" onClick={() => void act(() => api.macPairing(true, p.id), { pendingGone: p.id })}>
                   Allow
                 </button>
-                <button type="button" className="btn sm" onClick={() => void act(() => api.macPairing(false), { pendingGone: true })}>
+                <button type="button" className="btn sm" onClick={() => void act(() => api.macPairing(false, p.id), { pendingGone: p.id })}>
                   Refuse
                 </button>
               </div>
-            )}
+            ))}
             <div className="mgroup">
-              <div className="mrow" data-tip="Agents run a command on your Mac only when it concerns that machine; the Mac connects by itself while Taskdesk runs on it">
-                <div className="mrow-main">
-                  <span className={`team-state ${s.online ? "ok" : s.paired ? "wait" : "bad"}`} />
-                  <span className="set-label">{s.paired ? (s.host ?? s.paired.name) : "No Mac paired"}</span>
-                  {s.paired && <span className={`badge ${s.online ? "ok" : ""}`}>{s.online ? "Connected" : "Offline"}</span>}
-                  {s.online && s.since && <span className="mrow-usage">since {ago(s.since)}</span>}
-                  <RowMenu label="Mac" items={s.paired ? [{ label: "Forget this Mac", danger: true, confirm: "Click again to forget", run: () => void act(() => api.macUnpair(), { unpaired: true }) }] : []} />
+              {rows.length === 0 && (
+                <div className="mrow">
+                  <div className="mrow-main">
+                    <span className="team-state bad" />
+                    <span className="set-label">No Mac paired</span>
+                  </div>
+                  <div className="mrow-note muted">Open Taskdesk on your Mac with this server set: it asks here once.</div>
                 </div>
-                {!s.paired && <div className="mrow-note muted">Open Taskdesk on your Mac with this server set: it asks here once.</div>}
-              </div>
+              )}
+              {rows.map((m) => (
+                <div className="mrow" key={m.id} data-tip={`Agents run a command on your Mac only when it concerns that machine; the Mac connects by itself while Taskdesk runs on it${rows.length > 1 ? (m.primary ? " · Default Mac: run_on_mac uses it when no Mac is named" : " · Agents use it when they name it") : ""}`}>
+                  <div className="mrow-main">
+                    <span className={`team-state ${m.online ? "ok" : "wait"}`} />
+                    <span className="set-label">{m.host ?? m.name}</span>
+                    <span className={`badge ${m.online ? "ok" : ""}`}>{m.online ? "Connected" : "Offline"}</span>
+                    {rows.length > 1 && m.primary && <span className="badge">Default</span>}
+                    {m.online && m.since && <span className="mrow-usage">since {ago(m.since)}</span>}
+                    <RowMenu
+                      label="Mac"
+                      items={[
+                        ...(rows.length > 1 && !m.primary ? [{ label: "Make default", run: () => void act(() => api.macPrimary(m.id), {}) }] : []),
+                        { label: "Forget this Mac", danger: true, confirm: "Click again to forget", run: () => void act(() => api.macUnpair(m.id), { unpaired: m.id }) },
+                      ]}
+                    />
+                  </div>
+                </div>
+              ))}
               <label className="mrow set-row" data-tip="Commands of your agents (shell syntax and file writes too), named actions and moves of a task to your Mac run at once, without a card. Offline, they wait for the Mac · A">
                 <span className="set-label">
                   Run on my Mac without asking <kbd>A</kbd>
@@ -406,7 +426,7 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
               <div className="mgroup-head">What ran</div>
               {s.log.length === 0 && <div className="mrow muted">Nothing yet.</div>}
               {(allLog ? s.log : s.log.slice(0, 15)).map((e, i) => (
-                <div className="mrow" key={e.at + ":" + i} data-tip={`${e.taskTitle ? `${e.taskTitle} · ` : ""}approved by ${e.approvedBy} · ${Math.round(e.ms / 100) / 10} s${e.secret ? " · output not kept" : ""}`}>
+                <div className="mrow" key={e.at + ":" + i} data-tip={`${e.mac ? `${e.mac} · ` : ""}${e.taskTitle ? `${e.taskTitle} · ` : ""}approved by ${e.approvedBy} · ${Math.round(e.ms / 100) / 10} s${e.secret ? " · output not kept" : ""}`}>
                   <div className="mrow-main">
                     <span className={`team-state ${e.exitCode === 0 ? "ok" : "bad"}`} />
                     <code className="mrow-name mono">{e.command}</code>

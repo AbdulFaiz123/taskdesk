@@ -11,7 +11,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { DATA_DIR, getTask } from './store.ts';
 import { type GuardScope, ALL_TASKS, GRANT_MAX_MS, GUARD_SCOPES, isPairCommit, isPairNonce } from './macguardsig.ts';
-import { guardCall, guardNotify, macGuardOf, setGrantProvider, setGrantRefused, setGrantSync, setGuardEvent, setGuardHello } from './macchannel.ts';
+import { guardCall, guardNotify, macGuardOf, macStatus, setGrantProvider, setGrantRefused, setGrantSync, setGuardEvent, setGuardHello } from './macchannel.ts';
 
 export type MacGrant = {
   id: string;
@@ -82,7 +82,7 @@ function fire(g: MacGrant) {
   for (const fn of waiters.get(g.id) ?? []) fn();
   waiters.delete(g.id);
   // Over (answered on the phone, covered, denied, expired): the Mac closes its dialog for it.
-  if (g.state !== 'pending') guardNotify(g.person || null, { t: 'guard-dismiss', id: g.id });
+  if (g.state !== 'pending') guardNotify(g.person || null, { t: 'guard-dismiss', id: g.id }, 'guard-ask', g.mac);
   listener?.(g);
 }
 
@@ -98,9 +98,9 @@ export const getMacGrant = (id: string) => load().find((g) => g.id === id);
 const SCOPE_TEXT: Record<GuardScope, string> = { shell: 'commands and files', session: 'a whole task session', tools: 'tools like Cua Driver' };
 
 /** Asks the person for a grant (or returns the open request of this task that covers the scope). */
-export function requestMacGrant(person: string | null, taskId: string, scope: GuardScope, reason: string, minutes = 30): MacGrant {
+export function requestMacGrant(person: string | null, taskId: string, scope: GuardScope, reason: string, minutes = 30, macId?: string | null): MacGrant {
   sweep();
-  const guard = macGuardOf(person);
+  const guard = macGuardOf(person, macId);
   if (!guard?.on) throw new Error('The Mac guard is off.');
   const open = load().find((g) => g.person === key(person) && g.taskId === taskId && g.mac === guard.mac && g.state === 'pending' && g.scopes.includes(scope));
   if (open) return open;
@@ -120,7 +120,7 @@ export function requestMacGrant(person: string | null, taskId: string, scope: Gu
   save();
   listener?.(g);
   // The Mac asks too (Touch ID there); whichever answers first decides.
-  guardNotify(person, { t: 'guard-ask', id: g.id, task: g.taskId, taskTitle: g.taskTitle, reason: g.reason, scopes: g.scopes });
+  guardNotify(person, { t: 'guard-ask', id: g.id, task: g.taskId, taskTitle: g.taskTitle, reason: g.reason, scopes: g.scopes }, 'guard-ask', g.mac);
   return g;
 }
 
@@ -156,12 +156,12 @@ function spend(g: MacGrant): string {
  * The grant id a job of this task needs on the Mac, or null when the Mac has no guard. Asks and waits up to `waitMs`
  * when there is none; throws with a message for the agent when it stays open or is denied.
  */
-export async function grantForJob(person: string | null, taskId: string, scope: GuardScope, reason: string, waitMs = 90_000): Promise<string | null> {
-  const guard = macGuardOf(person);
+export async function grantForJob(person: string | null, taskId: string, scope: GuardScope, reason: string, macId?: string, waitMs = 90_000): Promise<string | null> {
+  const guard = macGuardOf(person, macId);
   if (!guard?.on) return null;
   const have = covering(person, guard.mac, taskId, scope);
   if (have) return spend(have);
-  const g = requestMacGrant(person, taskId, scope, reason);
+  const g = requestMacGrant(person, taskId, scope, reason, 30, macId);
   waiting.add(g.id);
   const after = await waitFor(g.id, waitMs).finally(() => waiting.delete(g.id));
   if (after?.state === 'active') return spend(after);
@@ -173,9 +173,10 @@ export async function grantForJob(person: string | null, taskId: string, scope: 
 }
 setGrantProvider(grantForJob);
 /** The Mac refused this grant (it does not have it): over here too, so the next job asks again. */
-export function grantRefused(person: string | null, id: string) {
-  // '*': the Mac refused a job without saying which grant (a session or tool): all of the person's live grants.
-  const gs = load().filter((x) => (id === '*' || x.id === id) && x.person === key(person) && x.state === 'active');
+export function grantRefused(person: string | null, id: string, macId?: string) {
+  // '*': the Mac refused a job without saying which grant (a session or tool): all of the person's live grants on that Mac.
+  const guardMac = macId ? (macGuardOf(person, macId)?.mac ?? null) : undefined;
+  const gs = load().filter((x) => (id === '*' || x.id === id) && x.person === key(person) && x.state === 'active' && (guardMac === undefined || x.mac === guardMac));
   if (!gs.length) return;
   for (const g of gs) Object.assign(g, { state: 'ended', endedBy: 'mac' }), fire(g);
   save();
@@ -208,7 +209,7 @@ export async function approveMacGrant(person: string | null, id: string, text: u
   if (typeof text !== 'string' || typeof signature !== 'string') throw new Error('No signed grant.');
   const m = matches(g, text);
   if (!m) throw new Error('The signed grant does not match the request.');
-  const r = await guardCall(person, { t: 'guard-grant', text, signature });
+  const r = await guardCall(person, { t: 'guard-grant', text, signature }, 30_000, 'guard', g.mac);
   if (!r.ok) throw new Error(r.error ?? 'The Mac refused the grant.');
   activate(g, { ...m, by: 'phone' });
   return g;
@@ -226,13 +227,13 @@ function activate(g: MacGrant, m: { notAfter: number; allTasks: boolean; once: b
 }
 
 /** What the Mac says by itself: an answer given there with Touch ID. */
-export function onMacGuardEvent(person: string | null, m: Record<string, unknown>) {
+export function onMacGuardEvent(person: string | null, m: Record<string, unknown>, macId?: string) {
   sweep();
-  const guard = macGuardOf(person);
+  const guard = macGuardOf(person, macId);
   if (!guard?.on) return;
   if (m.t === 'guard-local') {
     const g = typeof m.id === 'string' ? getMacGrant(m.id) : undefined;
-    if (!g || g.person !== key(person) || g.state !== 'pending') return;
+    if (!g || g.person !== key(person) || g.state !== 'pending' || g.mac !== guard.mac) return;
     if (m.ok !== true) return void denyMacGrant(person, g.id);
     const until = typeof m.until === 'number' ? m.until : 0;
     const scopes = (Array.isArray(m.scopes) ? m.scopes : []).filter((x): x is GuardScope => GUARD_SCOPES.includes(x as GuardScope));
@@ -271,7 +272,7 @@ export async function endMacGrant(person: string | null, id: string, text: unkno
     Object.assign(g, { state: 'ended', endedBy: 'phone' });
     save();
     fire(g);
-    if (typeof text === 'string' && typeof signature === 'string') await guardCall(person, { t: 'guard-revoke', text, signature }).catch(() => null);
+    if (typeof text === 'string' && typeof signature === 'string') await guardCall(person, { t: 'guard-revoke', text, signature }, 30_000, 'guard', g.mac).catch(() => null);
   }
   return g;
 }
@@ -375,7 +376,8 @@ export async function deliverQueuedUnpair(person: string | null) {
   console.log(`[mac guard] the iPhone's unpair that waited ${r.ok ? 'is done on the Mac' : `was refused by the Mac: ${r.error}`}`);
   if (r.ok) endAllOf(person, 'phone', !keepsGuard(q.text));
 }
-setGuardHello((person) => void deliverQueuedUnpair(person).catch((e) => console.log(`[mac guard] queued unpair: ${(e as Error).message}`)));
+// The iPhone pairs with the default Mac: a queued unpair waits for that Mac's hello, never another one's.
+setGuardHello((person, macId) => (macId && macId !== macStatus(person).primaryId) ? undefined : void deliverQueuedUnpair(person).catch((e) => console.log(`[mac guard] queued unpair: ${(e as Error).message}`)));
 
 /**
  * The person turns the guard on or off on their Mac (the app's switch, ⌘K): the Mac shows its own dialog and asks for

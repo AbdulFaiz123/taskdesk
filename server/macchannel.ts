@@ -45,27 +45,47 @@ const OUTPUT_MAX = 20_000;
 const keyOf = (person: string | null) => person ?? '';
 
 export type MacNode = { id: string; name: string };
+export type PairedMac = MacNode & { pairedAt: number };
+export type PendingMac = MacNode & { at: number };
 type Saved = {
-  /** The paired Mac of each person. */
-  macs: Record<string, MacNode & { pairedAt: number }>;
-  /** A Mac that connected and waits for the person's OK. */
-  pending: Record<string, MacNode & { at: number }>;
+  /** Legacy single paired Mac per person (kept in sync with the primary Mac). */
+  macs: Record<string, PairedMac>;
+  /** All paired Macs of each person (several Macs can be connected at once). */
+  all?: Record<string, PairedMac[]>;
+  /** Default Mac node id per person (used when no Mac is specified). */
+  primary?: Record<string, string>;
+  /** Legacy single pending Mac per person (kept in sync with the newest entry in pendingAll). */
+  pending: Record<string, PendingMac>;
+  /** All Macs that connected and wait for the person's OK (person → node id → pending). */
+  pendingAll?: Record<string, Record<string, PendingMac>>;
   /** The guard as the Mac last said it (display only, for while it is offline; never used to decide anything). */
   lastGuard?: Record<string, LastGuard>;
-  /** Macs of each person that do not ask again: refused, or replaced by a newer Mac (node id → name, when). A Mac
-   *  the person moved away from keeps its Taskdesk running and would otherwise ask after every reconnect, and each
-   *  Allow would unpair the other Mac. "Forget" in ⇧D clears the list. */
+  /** Refused Macs of each person that do not ask again (node id → name, when). "Forget" in ⇧D clears it. */
   quiet?: Record<string, Record<string, { name: string; at: number }>>;
+  /** Set once several Macs could be paired: the quiet list from before also held Macs replaced by a newer one, which
+   *  may now pair next to it, so it was cleared once (a refused Mac asks one more time). */
+  multi?: boolean;
 };
 /** The Mac guard as the Mac last reported it, kept across disconnects and restarts so the apps can show it while the Mac is offline. */
 export type LastGuard = { on: boolean; paired: boolean; phone?: string; mac: string; at: number };
 
+const guardKey = (key: string, macId: string) => `${key}:${macId}`;
+
 function load(): Saved {
   try {
     const d = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Partial<Saved>;
-    return { macs: d.macs ?? {}, pending: d.pending ?? {}, lastGuard: d.lastGuard ?? {}, quiet: d.quiet ?? {} };
+    return {
+      multi: true,
+      macs: d.macs ?? {},
+      all: d.all ?? {},
+      primary: d.primary ?? {},
+      pending: d.pending ?? {},
+      pendingAll: d.pendingAll ?? {},
+      lastGuard: d.lastGuard ?? {},
+      quiet: d.multi ? (d.quiet ?? {}) : {},
+    };
   } catch {
-    return { macs: {}, pending: {}, lastGuard: {}, quiet: {} };
+    return { macs: {}, all: {}, primary: {}, pending: {}, pendingAll: {}, lastGuard: {}, quiet: {}, multi: true };
   }
 }
 function save(d: Saved) {
@@ -73,6 +93,52 @@ function save(d: Saved) {
   const tmp = `${FILE}.tmp-${process.pid}`;
   fs.writeFileSync(tmp, JSON.stringify(d, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, FILE);
+}
+
+/** All paired Macs of `key`, migrating a legacy single-Mac entry on read. */
+function pairedList(d: Saved, key: string): PairedMac[] {
+  const list = d.all?.[key];
+  // An empty list is "no Mac" (after Forget); only a file from before several Macs falls back to `macs`.
+  if (Array.isArray(list)) return list;
+  const legacy = d.macs[key];
+  return legacy ? [legacy] : [];
+}
+/** Default Mac id of `key` (the saved primary if still paired, else the first paired Mac). */
+function primaryIdOf(d: Saved, key: string): string | null {
+  const list = pairedList(d, key);
+  if (!list.length) return null;
+  const p = d.primary?.[key];
+  return p && list.some((m) => m.id === p) ? p : list[0].id;
+}
+/** Pending Macs of `key`, merging legacy `d.pending[key]` with `d.pendingAll[key]`. */
+function pendingMap(d: Saved, key: string): Record<string, PendingMac> {
+  const map: Record<string, PendingMac> = { ...(d.pendingAll?.[key] ?? {}) };
+  const legacy = d.pending[key];
+  if (legacy && !map[legacy.id]) map[legacy.id] = legacy;
+  return map;
+}
+/** Keeps legacy single-Mac fields (`macs[key]`, `pending[key]`) synced with the multi-Mac maps. */
+function syncLegacy(d: Saved, key: string) {
+  const list = pairedList(d, key);
+  if (list.length) {
+    const pid = primaryIdOf(d, key)!;
+    (d.all ??= {})[key] = list;
+    (d.primary ??= {})[key] = pid;
+    d.macs[key] = list.find((m) => m.id === pid) ?? list[0];
+  } else {
+    delete d.macs[key];
+    delete d.all?.[key];
+    delete d.primary?.[key];
+  }
+  const pmap = d.pendingAll?.[key] ?? {};
+  const entries = Object.values(pmap).sort((a, b) => b.at - a.at);
+  if (entries.length) {
+    (d.pendingAll ??= {})[key] = pmap;
+    d.pending[key] = entries[0];
+  } else {
+    delete d.pending[key];
+    delete d.pendingAll?.[key];
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -83,6 +149,8 @@ export type LogEntry = {
   person: string;
   taskId: string;
   command: string;
+  /** Which paired Mac ran it (host/name). */
+  mac?: string;
   /** Who approved: a person's name (a click), or "without asking (<name>'s setting)". */
   approvedBy: string;
   exitCode: number | null;
@@ -194,11 +262,13 @@ type Job = {
   /** The Mac agent instance (hello's "agent") it was sent to, null while not sent yet. */
   sentTo: string | null;
 };
-/** Jobs per person (keyOf). */
+/** Jobs per (person, macId) (`jobKey`). */
 const jobs = new Map<string, Map<string, Job>>();
-const jobsOf = (key: string) => {
-  let m = jobs.get(key);
-  if (!m) jobs.set(key, (m = new Map()));
+const jobKey = (key: string, macId: string) => `${key}:${macId}`;
+const jobsOf = (key: string, macId: string) => {
+  const k = jobKey(key, macId);
+  let m = jobs.get(k);
+  if (!m) jobs.set(k, (m = new Map()));
   return m;
 };
 /** How long a running command waits for its Mac to come back after the channel dropped. */
@@ -213,23 +283,100 @@ const SILENT_MS = 75_000;
 /** What the Mac told about itself (hello, then every minute): what it can do, its home folder, memory and load. */
 export type MacInfo = { caps: string[]; home: string | null; guard?: { on: boolean; paired: boolean; phone?: string; mac: string; grants?: string[] }; memTotalMb?: number; memAvailableMb?: number; cpus?: number; load?: number; cpuPct?: number; diskFree?: number; diskTotal?: number };
 type Conn = { ws: WebSocket; person: string | null; node: MacNode; host: string; version: string; agent: string | null; ready: boolean; procs: Map<string, MacProc>; since: number; info: MacInfo };
-const conns = new Map<string, Conn>();
+/** Live connections per person (person key → mac node id → Conn). */
+const conns = new Map<string, Map<string, Conn>>();
+const connsOf = (key: string) => {
+  let m = conns.get(key);
+  if (!m) conns.set(key, (m = new Map()));
+  return m;
+};
+/** Live ready connection for a specific Mac, else the primary Mac if ready, else the first ready Mac. */
+function connFor(person: string | null, macId?: string | null, fallbackAny = false): Conn | undefined {
+  const key = keyOf(person);
+  const map = conns.get(key);
+  if (!map?.size) return undefined;
+  if (macId) {
+    const exact = map.get(macId);
+    return exact?.ready ? exact : undefined;
+  }
+  const pid = primaryIdOf(load(), key);
+  const primary = pid ? map.get(pid) : undefined;
+  if (primary?.ready) return primary;
+  if (!fallbackAny) return undefined;
+  for (const c of map.values()) if (c.ready) return c;
+  return undefined;
+}
+/** Live ready connection matching a Mac guard id (`guard.mac`). */
+function connByGuard(person: string | null, guardMac: string): Conn | undefined {
+  const map = conns.get(keyOf(person));
+  if (!map) return undefined;
+  for (const c of map.values()) if (c.ready && c.info.guard?.mac === guardMac) return c;
+  return undefined;
+}
+
+export type ResolvedMac =
+  | { ok: true; id: string; name: string; primary: boolean; online: boolean; conn?: Conn }
+  | { ok: false; error: string };
+
+/**
+ * Resolves an optional target Mac (node id, place id `my-mac:<id>`, host or name — exact or unambiguous substring)
+ * against the person's paired Macs. Omitting `target` (or passing `my-mac`) picks the person's default/primary Mac.
+ */
+export function resolveMac(person: string | null, target?: string | null): ResolvedMac {
+  const d = load();
+  const key = keyOf(person);
+  const list = pairedList(d, key);
+  const pid = primaryIdOf(d, key);
+  const map = conns.get(key);
+  if (!list.length) return { ok: false, error: 'No Mac is paired.' };
+  const view = (m: PairedMac) => {
+    const c = map?.get(m.id);
+    const online = !!c?.ready;
+    return { ok: true as const, id: m.id, name: (online ? c?.host : undefined) ?? m.name, primary: m.id === pid, online, conn: online ? c : undefined };
+  };
+  const raw = target?.trim();
+  if (!raw || raw === 'my-mac') {
+    const m = list.find((x) => x.id === pid) ?? list[0];
+    return view(m);
+  }
+  const needle = raw.startsWith('my-mac:') ? raw.slice('my-mac:'.length) : raw;
+  const byId = list.find((m) => m.id === needle);
+  if (byId) return view(byId);
+  const low = needle.toLowerCase();
+  const label = (m: PairedMac) => (map?.get(m.id)?.host ?? m.name).toLowerCase();
+  const exact = list.filter((m) => label(m) === low || m.name.toLowerCase() === low);
+  if (exact.length === 1) return view(exact[0]);
+  const sub = list.filter((m) => label(m).includes(low) || m.name.toLowerCase().includes(low));
+  if (sub.length === 1) return view(sub[0]);
+  const names = list.map((m) => {
+    const v = view(m);
+    return `${v.name} (id: ${v.id}, ${v.online ? 'online' : 'offline'}${v.primary ? ', default' : ''})`;
+  });
+  if (sub.length > 1) return { ok: false, error: `"${target}" matches several Macs: ${sub.map((m) => `${view(m).name} (${m.id})`).join(', ')}. Pass a more specific name or id.` };
+  return { ok: false, error: `No paired Mac matches "${target}". Paired Macs: ${names.join(', ')}.` };
+}
+
 const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
 
-export type MacResult = { exitCode: number | null; output: string; ms: number; error?: string };
+export type MacResult = { exitCode: number | null; output: string; ms: number; error?: string; mac?: string; offline?: boolean };
 
 // ---------- Mac guard (macguard.ts on this side, macguardmac.ts on the Mac) ----------
 
 /** The Mac's guard as it said in its hello: on (the Mac's own setting), whether an iPhone is paired, its guard id. */
-export const macGuardOf = (person: string | null) => conns.get(keyOf(person))?.info.guard ?? null;
+export const macGuardOf = (person: string | null, macId?: string | null) => connFor(person, macId)?.info.guard ?? null;
 /**
  * For display only: the live guard, else what the Mac said last (it is offline). A paired iPhone stays paired while the
  * Mac sleeps, so the apps should say so. Checks and grants use `macGuardOf`, never this.
  */
-export function macGuardShown(person: string | null): (LastGuard & { live: boolean }) | null {
-  const g = macGuardOf(person);
+export function macGuardShown(person: string | null, macId?: string | null): (LastGuard & { live: boolean }) | null {
+  const d = load();
+  const key = keyOf(person);
+  const pid = primaryIdOf(d, key);
+  const targetId = macId ?? pid;
+  const g = macId ? macGuardOf(person, macId) : macGuardOf(person);
   if (g) return { on: g.on, paired: g.paired, ...(g.phone ? { phone: g.phone } : {}), mac: g.mac, at: Date.now(), live: true };
-  const last = load().lastGuard?.[keyOf(person)];
+  const isPrimary = !targetId || targetId === pid;
+  const last = isPrimary ? (d.lastGuard?.[key] ?? (targetId ? d.lastGuard?.[guardKey(key, targetId)] : undefined)) : (targetId ? d.lastGuard?.[guardKey(key, targetId)] : undefined);
   return last ? { ...last, live: false } : null;
 }
 /** Saves the ready Mac's guard when it changed (hello, a guard answer). */
@@ -237,16 +384,19 @@ function rememberGuard(key: string, conn: Conn) {
   const g = conn.ready ? conn.info.guard : undefined;
   if (!g) return;
   const d = load();
-  const old = d.lastGuard?.[key];
-  if (old && old.on === g.on && old.paired === g.paired && old.phone === g.phone && old.mac === g.mac) return;
-  d.lastGuard = { ...d.lastGuard, [key]: { on: g.on, paired: g.paired, ...(g.phone ? { phone: g.phone } : {}), mac: g.mac, at: Date.now() } };
+  const gk = guardKey(key, conn.node.id);
+  const isPrimary = primaryIdOf(d, key) === conn.node.id;
+  const old = d.lastGuard?.[gk] ?? (isPrimary ? d.lastGuard?.[key] : undefined);
+  if (old && old.on === g.on && old.paired === g.paired && old.phone === g.phone && old.mac === g.mac && (!isPrimary || d.lastGuard?.[key])) return;
+  const next: LastGuard = { on: g.on, paired: g.paired, ...(g.phone ? { phone: g.phone } : {}), mac: g.mac, at: Date.now() };
+  d.lastGuard = { ...d.lastGuard, [gk]: next, ...(isPrimary ? { [key]: next } : {}) };
   save(d);
 }
 type GuardAnswer = { ok: boolean; error?: string; code?: string; publicKey?: string; host?: string; loginsKey?: string | null; macNonce?: string };
 const guardWaits = new Map<string, (r: GuardAnswer) => void>();
 /** Sends a guard message (pair, grant, revoke) to the Mac and waits for its answer. */
-export function guardCall(person: string | null, msg: Record<string, unknown>, timeoutMs = 30_000, cap = 'guard'): Promise<GuardAnswer> {
-  const conn = conns.get(keyOf(person));
+export function guardCall(person: string | null, msg: Record<string, unknown>, timeoutMs = 30_000, cap = 'guard', macId?: string | null): Promise<GuardAnswer> {
+  const conn = (macId && connByGuard(person, macId)) || connFor(person, macId);
   if (!conn?.ready) return Promise.resolve({ ok: false, error: 'The Mac is not connected.' });
   if (!conn.info.caps.includes(cap)) return Promise.resolve({ ok: false, error: `Taskdesk on the Mac is too old for this (${cap}): update it there.` });
   const id = randomUUID();
@@ -263,18 +413,18 @@ export function guardCall(person: string | null, msg: Record<string, unknown>, t
   });
 }
 /** Gets the grant a task's job needs (macguard.ts sets it; null: no guard on that Mac). */
-type GrantProvider = (person: string | null, taskId: string, scope: GuardScope, reason: string) => Promise<string | null>;
+type GrantProvider = (person: string | null, taskId: string, scope: GuardScope, reason: string, macId?: string) => Promise<string | null>;
 let grantProvider: GrantProvider = async () => null;
 export const setGrantProvider = (fn: GrantProvider) => void (grantProvider = fn);
 /** A guard message to the Mac without an answer (guard-ask, guard-dismiss): only to a Mac that knows it. */
-export function guardNotify(person: string | null, msg: Record<string, unknown>, cap = 'guard-ask'): boolean {
-  const conn = conns.get(keyOf(person));
+export function guardNotify(person: string | null, msg: Record<string, unknown>, cap = 'guard-ask', macId?: string | null): boolean {
+  const conn = (macId && connByGuard(person, macId)) || connFor(person, macId);
   if (!conn?.ready || !conn.info.caps.includes(cap) || conn.ws.readyState !== conn.ws.OPEN) return false;
   conn.ws.send(JSON.stringify(msg));
   return true;
 }
 /** What the Mac says by itself about the guard: an answer given there (Touch ID). */
-type GuardEvent = (person: string | null, m: Record<string, unknown>) => void;
+type GuardEvent = (person: string | null, m: Record<string, unknown>, macId?: string) => void;
 let guardEvent: GuardEvent = () => {};
 export const setGuardEvent = (fn: GuardEvent) => void (guardEvent = fn);
 /** An answer to a website-login request given on the Mac with Touch ID (loginsonmac.ts). */
@@ -285,8 +435,8 @@ let itemsEvent: GuardEvent = () => {};
 export const setItemsEvent = (fn: GuardEvent) => void (itemsEvent = fn);
 const itemsWaits = new Map<string, (r: Record<string, unknown>) => void>();
 /** Asks the Mac for a live read or a change of an item vault and waits for its answer (`items-result`). */
-export function itemsCall(person: string | null, msg: Record<string, unknown>, timeoutMs = 20_000): Promise<Record<string, unknown>> {
-  const conn = conns.get(keyOf(person));
+export function itemsCall(person: string | null, msg: Record<string, unknown>, timeoutMs = 20_000, macId?: string | null): Promise<Record<string, unknown>> {
+  const conn = connFor(person, macId);
   if (!conn?.ready || conn.ws.readyState !== conn.ws.OPEN) return Promise.resolve({ ok: false, error: 'The Mac is not connected.', offline: true });
   const id = randomUUID();
   return new Promise((resolve) => {
@@ -303,23 +453,23 @@ export function itemsCall(person: string | null, msg: Record<string, unknown>, t
   });
 }
 /** Whether the person's Mac is connected and does item vaults. */
-export const macDoesItems = (person: string | null) => !!conns.get(keyOf(person))?.ready;
+export const macDoesItems = (person: string | null, macId?: string | null) => !!connFor(person, macId)?.ready;
 
 /** Whether the person's connected Mac knows this (e.g. "guard-pair2": the one pairing that also binds its logins key). */
-export const macHasCap = (person: string | null, cap: string) => {
-  const conn = conns.get(keyOf(person));
+export const macHasCap = (person: string | null, cap: string, macId?: string | null) => {
+  const conn = connFor(person, macId);
   return !!conn?.ready && conn.info.caps.includes(cap);
 };
 
 /** The Mac's hello lists the grants it still has (macguard.ts ends the others). */
 type GrantSync = (person: string | null, mac: string, live: string[]) => void;
 /** The Mac refused a grant the server holds as live: it ends here (macguard.ts). */
-let grantRefused: (person: string | null, id: string) => void = () => {};
+let grantRefused: (person: string | null, id: string, macId?: string) => void = () => {};
 export const setGrantRefused = (fn: typeof grantRefused) => void (grantRefused = fn);
 let grantSync: GrantSync = () => {};
 export const setGrantSync = (fn: GrantSync) => void (grantSync = fn);
 /** The Mac is connected (again): macguard.ts hands over an unpair the iPhone signed while it was away. */
-type GuardHello = (person: string | null) => void;
+type GuardHello = (person: string | null, macId?: string) => void;
 let guardHello: GuardHello = () => {};
 export const setGuardHello = (fn: GuardHello) => void (guardHello = fn);
 
@@ -336,6 +486,7 @@ export async function handleMacUpgrade(req: http.IncomingMessage, socket: Duplex
 
 function attach(ws: WebSocket, person: string | null, node: MacNode) {
   const key = keyOf(person);
+  const jk = jobKey(key, node.id);
   const conn: Conn = { ws, person, node, host: node.name, version: '', agent: null, ready: false, procs: new Map(), since: Date.now(), info: { caps: [], home: null } };
   const send = (m: unknown) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(m));
   // Heartbeat: a Mac that went to sleep or lost its network leaves this socket open with nobody behind it (no close
@@ -369,7 +520,7 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
       if (m.t === 'exit') {
         conn.procs.delete(p.id);
         // The Mac refused it for want of a grant the server thought it had: those grants are over here too.
-        if (typeof m.guard === 'string') grantRefused(conn.person, '*');
+        if (typeof m.guard === 'string') grantRefused(conn.person, '*', conn.node.id);
         p.finish(typeof m.code === 'number' ? m.code : null, typeof m.signal === 'string' ? (m.signal as NodeJS.Signals) : null, typeof m.error === 'string' ? m.error : undefined);
       } else if (typeof m.d === 'string') (m.t === 'out' ? p.stdout : p.stderr).write(Buffer.from(m.d, 'base64'));
       return;
@@ -379,29 +530,33 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
       conn.version = typeof m.version === 'string' ? m.version.slice(0, 40) : '';
       conn.agent = typeof m.agent === 'string' ? m.agent.slice(0, 80) : null;
       const d = load();
-      if (d.macs[key]?.id === node.id) {
-        // One channel per person: a new connection of the paired Mac replaces the old one.
-        const old = conns.get(key);
+      if (pairedList(d, key).some((x) => x.id === node.id)) {
+        // One channel per paired Mac: a new connection of this Mac replaces its old one, without disturbing other Macs.
+        const map = connsOf(key);
+        const old = map.get(node.id);
         if (old && old !== conn) old.ws.close(4000, 'replaced');
         conn.ready = true;
-        conns.set(key, conn);
+        map.set(node.id, conn);
         const g = conn.info.guard;
         rememberGuard(key, conn);
         if (g?.on && g.grants) grantSync(person, g.mac, g.grants);
         send({ t: 'ready', person });
-        guardHello(person);
+        guardHello(person, node.id);
         console.log(`[mac] ${conn.host} is connected${person ? ` (${person})` : ''}`);
-        macReady(person);
+        macReady(person, node.id);
         changed(person);
         resumeJobs(conn);
-        void runQueued(person);
+        void runQueued(person, node.id);
       } else if (d.quiet?.[key]?.[node.id]) {
-        // Refused or replaced by a newer Mac: no new question; the connection ends (the Mac retries slowly).
+        // Refused earlier: no new question; the connection ends (the Mac retries slowly).
         conn.ws.close(4403, 'not allowed');
       } else {
-        d.pending[key] = { ...node, at: Date.now() };
+        const pmap = pendingMap(d, key);
+        pmap[node.id] = { ...node, at: Date.now() };
+        (d.pendingAll ??= {})[key] = pmap;
+        syncLegacy(d, key);
         save(d);
-        pendingConns.set(key, conn);
+        pendingConnsOf(key).set(node.id, conn);
         send({ t: 'pending' });
         console.log(`[mac] ${node.name} asks to be paired${person ? ` (${person})` : ''}`);
         changed(person);
@@ -409,11 +564,15 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
       return;
     }
     if (m.t === 'guard-local' && conn.ready) {
-      guardEvent(conn.person, m as Record<string, unknown>);
+      guardEvent(conn.person, m as Record<string, unknown>, conn.node.id);
       return;
     }
+    // Website logins and item vaults answer only from the default Mac: its guard and logins key are the ones the
+    // server uses; another paired Mac (maybe without a guard) must not approve them.
+    const isDefault = () => primaryIdOf(load(), key) === node.id;
     if (typeof m.t === 'string' && ITEMS_EVENTS.includes(m.t) && conn.ready) {
-      itemsEvent(conn.person, m as Record<string, unknown>);
+      if (!isDefault()) return;
+      itemsEvent(conn.person, m as Record<string, unknown>, conn.node.id);
       return;
     }
     if (m.t === 'items-result' && typeof m.id === 'string') {
@@ -423,7 +582,8 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
       return;
     }
     if (m.t === 'logins-local' && conn.ready) {
-      loginsEvent(conn.person, m as Record<string, unknown>);
+      if (!isDefault()) return;
+      loginsEvent(conn.person, m as Record<string, unknown>, conn.node.id);
       return;
     }
     if (m.t === 'guard-result' && typeof m.id === 'string') {
@@ -445,12 +605,12 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
     if (m.t === 'result' && typeof m.id === 'string') {
       // The Mac keeps a result until it hears this (it sends it again after a reconnect).
       send({ t: 'ack', id: m.id });
-      const job = jobs.get(key)?.get(m.id);
+      const job = jobs.get(jk)?.get(m.id);
       if (!job) return;
-      jobs.get(key)!.delete(m.id);
+      jobs.get(jk)!.delete(m.id);
       clearTimeout(job.timer);
       if (job.away) clearTimeout(job.away);
-      job.resolve({ exitCode: typeof m.exitCode === 'number' ? m.exitCode : null, output: String(m.output ?? '').slice(-OUTPUT_MAX), ms: Number(m.ms) || 0, ...(m.error ? { error: String(m.error).slice(0, 500) } : {}) });
+      job.resolve({ exitCode: typeof m.exitCode === 'number' ? m.exitCode : null, output: String(m.output ?? '').slice(-OUTPUT_MAX), ms: Number(m.ms) || 0, mac: conn.host, ...(m.error ? { error: String(m.error).slice(0, 500) } : {}) });
     }
   });
   ws.on('close', () => {
@@ -458,13 +618,19 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
     if (conn.ready) macAway(key, conn);
     for (const p of conn.procs.values()) p.finish(null, null, 'The Mac went offline while it ran.');
     conn.procs.clear();
-    if (conns.get(key) === conn) {
-      conns.delete(key);
-      awaySince.set(key, Date.now());
+    const map = conns.get(key);
+    if (map?.get(node.id) === conn) {
+      map.delete(node.id);
+      if (!map.size) conns.delete(key);
+      awaySince.set(jk, Date.now());
       console.log(`[mac] ${conn.host} disconnected`);
       changed(person);
     }
-    if (pendingConns.get(key) === conn) pendingConns.delete(key);
+    const pm = pendingConns.get(key);
+    if (pm?.get(node.id) === conn) {
+      pm.delete(node.id);
+      if (!pm.size) pendingConns.delete(key);
+    }
   });
   ws.on('error', () => {});
 }
@@ -481,10 +647,10 @@ const RESTARTED =
   'The command restarted the Taskdesk service on the Mac, which carries this channel, so its result is lost (the command itself may have finished). ' +
   'A Mac on a current Taskdesk restarts only after the result is sent: pull its checkout once.';
 
-function endJob(key: string, id: string, r: MacResult) {
-  const j = jobs.get(key)?.get(id);
+function endJob(jk: string, id: string, r: MacResult) {
+  const j = jobs.get(jk)?.get(id);
   if (!j) return;
-  jobs.get(key)!.delete(id);
+  jobs.get(jk)!.delete(id);
   clearTimeout(j.timer);
   if (j.away) clearTimeout(j.away);
   j.resolve(r);
@@ -495,14 +661,16 @@ function endJob(key: string, id: string, r: MacResult) {
  * back: its jobs wait AWAY_MS for that.
  */
 function macAway(key: string, conn: Conn) {
-  if (conns.get(key) !== conn && conns.get(key)?.ready) return; // replaced by a newer connection: that one resumes
-  for (const [id, j] of jobs.get(key) ?? []) {
+  const cur = conns.get(key)?.get(conn.node.id);
+  if (cur && cur !== conn && cur.ready) return; // replaced by a newer connection: that one resumes
+  const jk = jobKey(key, conn.node.id);
+  for (const [id, j] of jobs.get(jk) ?? []) {
     if (j.sentTo !== null && j.sentTo !== conn.agent) continue;
     const min = Math.round(AWAY_MS / 60_000);
     j.away ??= setTimeout(
       () =>
         endJob(
-          key,
+          jk,
           id,
           offline(
             j,
@@ -523,10 +691,10 @@ function macAway(key: string, conn: Conn) {
  * (the Mac's service restarted) fails: it may have run, and is never run twice.
  */
 function resumeJobs(conn: Conn) {
-  const key = keyOf(conn.person);
-  for (const [id, j] of jobs.get(key) ?? []) {
+  const jk = jobKey(keyOf(conn.person), conn.node.id);
+  for (const [id, j] of jobs.get(jk) ?? []) {
     if (j.sentTo !== null && j.sentTo !== conn.agent) {
-      endJob(key, id, offline(j, restartsMacService(j.msg) ? RESTARTED : 'The Taskdesk service on the Mac restarted while it ran; its result is lost.'));
+      endJob(jk, id, offline(j, restartsMacService(j.msg) ? RESTARTED : 'The Taskdesk service on the Mac restarted while it ran; its result is lost.'));
       continue;
     }
     if (j.away) clearTimeout(j.away);
@@ -537,109 +705,234 @@ function resumeJobs(conn: Conn) {
   }
 }
 
-/** Connections of Macs that wait for the person's OK (their Allow makes them ready at once). */
-const pendingConns = new Map<string, Conn>();
+/** Connections of Macs that wait for the person's OK (their Allow makes them ready at once): person → macId → Conn. */
+const pendingConns = new Map<string, Map<string, Conn>>();
+const pendingConnsOf = (key: string) => {
+  let m = pendingConns.get(key);
+  if (!m) pendingConns.set(key, (m = new Map()));
+  return m;
+};
 
 function changed(person: string | null) {
   broadcast({ type: 'mac', ...(person ? { person } : {}) });
 }
 
 /** Called whenever a person's Mac is connected and ready (again): tasks that waited for it go on (runner.ts). */
-const readyHooks = new Set<(person: string | null) => void>();
-export function onMacReady(fn: (person: string | null) => void) {
+const readyHooks = new Set<(person: string | null, macId?: string) => void>();
+export function onMacReady(fn: (person: string | null, macId?: string) => void) {
   readyHooks.add(fn);
   return () => void readyHooks.delete(fn);
 }
-function macReady(person: string | null) {
+function macReady(person: string | null, macId?: string) {
   for (const fn of readyHooks) {
     try {
-      fn(person);
+      fn(person, macId);
     } catch (e) {
       console.error(`[mac] ready hook: ${String(e)}`);
     }
   }
 }
 
-/** Is the person's Mac connected? */
-export const macConnected = (person: string | null) => !!conns.get(keyOf(person))?.ready;
+/** Is the person's Mac connected (a specific one, else the default Mac, where tasks on "my-mac" run)? `macStatus().online`: any of them. */
+export const macConnected = (person: string | null, macId?: string | null) => !!connFor(person, macId, false)?.ready;
 
-/** When each person's Mac last went away; before its first connection the service's start counts (after a restart
- *  the Mac gets the same time to come back as after a drop). */
+/** When each paired Mac last went away (`key:macId`); before its first connection the service's start counts (after a
+ *  restart the Mac gets the same time to come back as after a drop). */
 const awaySince = new Map<string, number>();
 const startedAt = Date.now();
 /** How long the person's Mac has not been connected, in ms (0 while it is). runner.ts moves a task on it to the
  *  server after a grace (`macFailover`). */
-export function macAwayFor(person: string | null): number {
-  if (macConnected(person)) return 0;
-  return Date.now() - (awaySince.get(keyOf(person)) ?? startedAt);
+export function macAwayFor(person: string | null, macId?: string | null): number {
+  const key = keyOf(person);
+  const id = macId ?? primaryIdOf(load(), key);
+  if (!id) return macConnected(person) ? 0 : Date.now() - startedAt;
+  if (macConnected(person, id)) return 0;
+  return Date.now() - (awaySince.get(jobKey(key, id)) ?? startedAt);
 }
 
-/** Status for the app: the paired Mac, whether it is online, a Mac that waits for an OK. */
-export function macStatus(person: string | null) {
+export type PairedMacStatus = PairedMac & {
+  primary: boolean;
+  online: boolean;
+  host: string | null;
+  since: number | null;
+  info: MacInfo | null;
+};
+
+/** Status for one specific paired Mac (default: the person's primary Mac). */
+export function macStatusOf(person: string | null, macId?: string | null) {
   const d = load();
   const key = keyOf(person);
-  const c = conns.get(key);
+  const list = pairedList(d, key);
+  const pid = primaryIdOf(d, key);
+  const target = macId ? list.find((m) => m.id === macId) : list.find((m) => m.id === pid) ?? list[0];
+  if (!target) return { paired: null, online: false, host: null, since: null, info: null };
+  const c = conns.get(key)?.get(target.id);
+  const online = !!c?.ready;
   return {
-    paired: d.macs[key] ?? null,
-    online: !!c?.ready,
-    host: c?.host ?? null,
-    since: c?.since ?? null,
-    pending: d.pending[key] ?? null,
-    info: c?.ready ? c.info : null,
+    paired: target,
+    online,
+    host: online ? c!.host : null,
+    since: online ? c!.since : null,
+    info: online ? c!.info : null,
   };
 }
 
-/** The person allows (or refuses) the Mac that waits. Allow pairs it and makes it ready right away. */
-export function answerPairing(person: string | null, allow: boolean) {
+/** Status for the app: all paired Macs, the primary/default Mac (legacy fields), whether online, and pending Macs. */
+export function macStatus(person: string | null) {
   const d = load();
   const key = keyOf(person);
-  const p = d.pending[key];
+  const list = pairedList(d, key);
+  const pid = primaryIdOf(d, key);
+  const map = conns.get(key);
+  const macs: PairedMacStatus[] = list
+    .map((m) => {
+      const c = map?.get(m.id);
+      const online = !!c?.ready;
+      return {
+        ...m,
+        primary: m.id === pid,
+        online,
+        host: online ? c!.host : null,
+        since: online ? c!.since : null,
+        info: online ? c!.info : null,
+      };
+    })
+    .sort((a, b) => (a.primary === b.primary ? a.pairedAt - b.pairedAt : a.primary ? -1 : 1));
+  const primary = macs[0] ?? null;
+  const active = (primary?.online ? primary : macs.find((m) => m.online)) ?? primary;
+  const pendingList = Object.values(pendingMap(d, key)).sort((a, b) => b.at - a.at);
+  return {
+    paired: primary ? { id: primary.id, name: primary.name, pairedAt: primary.pairedAt } : null,
+    online: macs.some((m) => m.online),
+    host: active?.host ?? null,
+    since: active?.since ?? null,
+    pending: pendingList[0] ?? null,
+    info: active?.info ?? null,
+    primaryId: pid,
+    macs,
+    pendingList,
+  };
+}
+
+/** The person allows (or refuses) a Mac that waits. Allow pairs it alongside any existing Macs and makes it ready right away. */
+export function answerPairing(person: string | null, allow: boolean, macId?: string) {
+  const d = load();
+  const key = keyOf(person);
+  const pmap = pendingMap(d, key);
+  const entries = Object.values(pmap).sort((a, b) => b.at - a.at);
+  const p = macId ? pmap[macId] : entries[0];
   const who = person ?? 'the person';
   if (!p) {
     // A click that found nothing to answer (for example after a restart before the Mac asked again): visible in the log.
     console.log(`[mac] ${who} clicked ${allow ? 'Allow' : 'Refuse'}, but no Mac waits for an OK`);
     throw new Error('No Mac waits for an OK.');
   }
-  delete d.pending[key];
+  delete pmap[p.id];
+  (d.pendingAll ??= {})[key] = pmap;
   const quiet = (d.quiet ??= {})[key] ?? {};
+  const list = pairedList(d, key);
   if (allow) {
-    // The Mac it replaces asks no more (else both keep asking, and each Allow unpairs the other).
-    const before = d.macs[key];
-    if (before && before.id !== p.id) quiet[before.id] = { name: before.name, at: Date.now() };
     delete quiet[p.id];
-    d.macs[key] = { id: p.id, name: p.name, pairedAt: Date.now() };
-    delete d.lastGuard?.[key];
-  } else quiet[p.id] = { name: p.name, at: Date.now() };
+    const now = Date.now();
+    const existing = list.findIndex((m) => m.id === p.id);
+    if (existing >= 0) list[existing] = { id: p.id, name: p.name, pairedAt: now };
+    else list.push({ id: p.id, name: p.name, pairedAt: now });
+    (d.all ??= {})[key] = list;
+    if (!d.primary?.[key]) (d.primary ??= {})[key] = p.id;
+    delete d.lastGuard?.[guardKey(key, p.id)];
+    if (d.primary[key] === p.id) delete d.lastGuard?.[key];
+  } else {
+    quiet[p.id] = { name: p.name, at: Date.now() };
+  }
   d.quiet[key] = quiet;
+  syncLegacy(d, key);
   save(d);
-  const conn = pendingConns.get(key);
-  pendingConns.delete(key);
+  const conn = pendingConns.get(key)?.get(p.id);
+  pendingConns.get(key)?.delete(p.id);
+  if (pendingConns.get(key)?.size === 0) pendingConns.delete(key);
   const waiting = !conn ? 'no connection waiting (it pairs at its next connect)' : conn.node.id === p.id ? 'its connection was waiting' : `another device's connection was waiting (${conn.node.name})`;
   console.log(`[mac] ${who} ${allow ? 'allowed' : 'refused'} ${p.name} (${p.id}): ${waiting}`);
   if (conn && allow && conn.node.id === p.id) {
-    const old = conns.get(key);
+    const map = connsOf(key);
+    const old = map.get(p.id);
     if (old && old !== conn) old.ws.close(4000, 'replaced');
     conn.ready = true;
-    conns.set(key, conn);
+    map.set(p.id, conn);
+    const g = conn.info.guard;
+    rememberGuard(key, conn);
+    if (g?.on && g.grants) grantSync(person, g.mac, g.grants);
     conn.ws.send(JSON.stringify({ t: 'ready', person }));
+    guardHello(person, p.id);
     resumeJobs(conn);
-    void runQueued(person);
-    macReady(person);
+    void runQueued(person, p.id);
+    macReady(person, p.id);
   } else if (conn && !allow) conn.ws.close(4403, 'not allowed');
   changed(person);
 }
 
-/** Forget the paired Mac (its connection closes; the next one asks again). */
-export function unpair(person: string | null) {
+/** Sets which paired Mac is the person's default Mac. */
+export function setPrimaryMac(person: string | null, macId: string) {
   const d = load();
   const key = keyOf(person);
+  const list = pairedList(d, key);
+  if (!list.some((m) => m.id === macId)) throw new Error('That Mac is not paired.');
+  (d.primary ??= {})[key] = macId;
+  const g = d.lastGuard?.[guardKey(key, macId)];
+  if (g) (d.lastGuard ??= {})[key] = g;
+  else delete d.lastGuard?.[key];
+  syncLegacy(d, key);
+  save(d);
+  changed(person);
+}
+
+/** Forget one paired Mac (when `macId` is given) or all paired Macs of the person (its connection closes; it may ask again). */
+export function unpair(person: string | null, macId?: string) {
+  const d = load();
+  const key = keyOf(person);
+  if (macId) {
+    const next = pairedList(d, key).filter((m) => m.id !== macId);
+    (d.all ??= {})[key] = next;
+    const pmap = pendingMap(d, key);
+    delete pmap[macId];
+    (d.pendingAll ??= {})[key] = pmap;
+    delete d.lastGuard?.[guardKey(key, macId)];
+    if (d.quiet?.[key]) delete d.quiet[key][macId];
+    if (d.primary?.[key] === macId) {
+      delete d.primary[key];
+      delete d.lastGuard?.[key];
+      const newPrimary = next[0]?.id;
+      if (newPrimary) {
+        d.primary[key] = newPrimary;
+        const ng = d.lastGuard?.[guardKey(key, newPrimary)];
+        if (ng) (d.lastGuard ??= {})[key] = ng;
+      }
+    }
+    syncLegacy(d, key);
+    save(d);
+    const map = conns.get(key);
+    map?.get(macId)?.ws.close(4403, 'unpaired');
+    map?.delete(macId);
+    if (map?.size === 0) conns.delete(key);
+    pendingConns.get(key)?.get(macId)?.ws.close(4403, 'unpaired');
+    pendingConns.get(key)?.delete(macId);
+    if (pendingConns.get(key)?.size === 0) pendingConns.delete(key);
+    changed(person);
+    return;
+  }
+  const existing = pairedList(d, key);
   delete d.macs[key];
+  delete d.all?.[key];
+  delete d.primary?.[key];
   delete d.pending[key];
+  delete d.pendingAll?.[key];
   delete d.lastGuard?.[key];
+  for (const m of existing) delete d.lastGuard?.[guardKey(key, m.id)];
   delete d.quiet?.[key];
   save(d);
-  conns.get(key)?.ws.close(4403, 'unpaired');
+  for (const c of conns.get(key)?.values() ?? []) c.ws.close(4403, 'unpaired');
   conns.delete(key);
+  for (const c of pendingConns.get(key)?.values() ?? []) c.ws.close(4403, 'unpaired');
+  pendingConns.delete(key);
   changed(person);
 }
 
@@ -679,9 +972,12 @@ export function setMacAuto(person: string | null, on: boolean): { on: boolean } 
 
 /** The card for a Mac command that asks first: Run on my Mac / Always run on my Mac / Don't run (routes/tasks.ts). */
 export function askMacCard(taskId: string, why: string, cmd: Command, offline: boolean): AskEv {
+  const owner = getTask(taskId)?.owner ?? null;
+  const pinned = cmd.mac && macStatus(owner).macs.length > 1 ? resolveMac(owner, cmd.mac) : null;
+  const which = pinned?.ok ? ` (${pinned.name})` : '';
   return addEvent(taskId, {
     kind: 'ask',
-    question: `Run this on your Mac? ${why.trim()}`,
+    question: `Run this on your Mac${which}? ${why.trim()}`,
     context: `${offline ? 'Your Mac is offline now: approved, it runs when the Mac is back. ' : ''}**Always run on my Mac** runs it and lets your agents' Mac commands run without asking from now on. Switch it off in ⇧D.`,
     options: [
       { label: 'Run on my Mac', reply: 'mac-run' },
@@ -698,29 +994,34 @@ export function askMacCard(taskId: string, why: string, cmd: Command, offline: b
 // ---------------------------------------------------------------------------------------------------------------
 // Running
 
-export type MacCommand = { command: string; cwd?: string; action?: MacAction; secret?: boolean; timeoutMs?: number };
+export type MacCommand = { command: string; cwd?: string; action?: MacAction; secret?: boolean; timeoutMs?: number; mac?: string };
 
-/** Runs one command (or action) on the person's Mac and logs it. Never throws: errors come back in the result. */
+/** Runs one command (or action) on the person's Mac (a specific one via `cmd.mac`, else the default Mac) and logs it. Never throws: errors come back in the result. */
 export async function runOnMac(person: string | null, taskId: string, cmd: MacCommand, approvedBy: string): Promise<MacResult> {
-  const conn = conns.get(keyOf(person));
   const started = Date.now();
   const shown = cmd.action ? actionLabel(cmd.action) : cmd.command;
+  const resolved = cmd.mac ? resolveMac(person, cmd.mac) : null;
+  const conn = resolved ? (resolved.ok ? resolved.conn : undefined) : connFor(person, null, false);
   let r: MacResult;
-  if (!conn?.ready) r = { exitCode: null, output: '', ms: 0, error: 'The Mac is not connected.' };
-  else {
+  if (resolved && !resolved.ok) {
+    r = { exitCode: null, output: '', ms: 0, error: resolved.error };
+  } else if (!conn?.ready) {
+    r = { exitCode: null, output: '', ms: 0, error: 'The Mac is not connected.', offline: true, ...(resolved?.ok ? { mac: resolved.name } : {}) };
+  } else {
     const id = randomUUID();
     const timeoutMs = Math.min(Math.max(cmd.timeoutMs ?? MAX_MS, 1_000), MAX_MS);
     const key = keyOf(person);
+    const macId = conn.node.id;
     const base = cmd.action
       ? { t: 'action', id, name: cmd.action.name, args: cmd.action.args ?? {} }
       : { t: 'run', id, command: cmd.command, ...(cmd.cwd ? { cwd: cmd.cwd } : {}) };
-    // Mac guard: the grant of this task (asked on the iPhone when there is none).
+    // Mac guard: the grant of this task for this Mac (asked on the Mac / iPhone when there is none).
     const scope = scopeOf(base);
     let grant: string | null = null;
     let refused: string | null = null;
     if (scope) {
       try {
-        grant = await grantProvider(person, taskId, scope, `run_on_mac: ${shown}`.slice(0, 1200));
+        grant = await grantProvider(person, taskId, scope, `run_on_mac: ${shown}`.slice(0, 1200), macId);
       } catch (e) {
         refused = (e as Error).message;
       }
@@ -731,61 +1032,63 @@ export async function runOnMac(person: string | null, taskId: string, cmd: MacCo
       // The Mac stops the command at timeoutMs; a little longer here for the result to arrive (and for a Mac that was
       // away a moment). Past that, the job ends here.
       const timer = setTimeout(() => {
-        jobsOf(key).delete(id);
+        jobsOf(key, macId).delete(id);
         const j = job;
         if (j.away) clearTimeout(j.away);
-        resolve({ exitCode: null, output: '', ms: Date.now() - started, error: `No result after ${Math.round(timeoutMs / 1000)} s${j.away ? ' (the Mac was offline)' : ''}.` });
+        resolve({ exitCode: null, output: '', ms: Date.now() - started, mac: conn.host, error: `No result after ${Math.round(timeoutMs / 1000)} s${j.away ? ' (the Mac was offline)' : ''}.` });
       }, timeoutMs + 15_000);
       const job: Job = { resolve, timer, away: null, msg, started, timeoutMs, sentTo: conn.agent };
-      jobsOf(key).set(id, job);
+      jobsOf(key, macId).set(id, job);
       conn.ws.send(JSON.stringify({ ...msg, timeoutMs }));
     });
-    r = refused ? { exitCode: null, output: '', ms: 0, error: refused } : await send(grant);
+    r = refused ? { exitCode: null, output: '', ms: 0, mac: conn.host, error: refused } : await send(grant);
     // The Mac does not know the grant the server sent (it dropped its grants: a new pairing, a restart before it kept
     // them): that grant is over here too, and the person is asked again (push, the Mac's dialog), once.
     if (grant && scope && !refused && r.exitCode === null && /needs an approval for/.test(r.error ?? '')) {
-      grantRefused(person, grant);
+      grantRefused(person, grant, macId);
       try {
-        const again = await grantProvider(person, taskId, scope, `run_on_mac: ${shown}`.slice(0, 1200));
-        jobsOf(key).delete(id);
+        const again = await grantProvider(person, taskId, scope, `run_on_mac: ${shown}`.slice(0, 1200), macId);
+        jobsOf(key, macId).delete(id);
         r = await send(again, randomUUID());
       } catch (e) {
-        r = { exitCode: null, output: '', ms: 0, error: (e as Error).message };
+        r = { exitCode: null, output: '', ms: 0, mac: conn.host, error: (e as Error).message };
       }
     }
   }
-  log({ at: started, person: keyOf(person), taskId, command: shown, approvedBy, exitCode: r.exitCode, ms: r.ms || Date.now() - started, ...(cmd.secret ? { secret: true } : {}), ...(r.error ? { error: r.error } : {}) });
+  const macName = r.mac ?? conn?.host ?? (resolved?.ok ? resolved.name : undefined);
+  log({ at: started, person: keyOf(person), taskId, command: shown, ...(macName ? { mac: macName } : {}), approvedBy, exitCode: r.exitCode, ms: r.ms || Date.now() - started, ...(cmd.secret ? { secret: true } : {}), ...(r.error ? { error: r.error } : {}) });
   if (cmd.secret) r = { ...r, output: '' };
   return r;
 }
 
 /** The Mac can confirm passkeys for the server browser (its agent says so). */
-export const macPasskeys = (person: string | null) => !!conns.get(keyOf(person))?.ready;
+export const macPasskeys = (person: string | null, macId?: string | null) => !!connFor(person, macId)?.ready;
 
 /**
  * A passkey request of the server browser (passkeyrelay.ts), confirmed on the person's Mac in its Taskdesk Chrome.
  * The answer is JSON (passkey.ts parseAnswer). Logged with the site only, never the request or the answer.
  */
-export async function passkeyOnMac(person: string | null, req: RelayRequest, timeoutMs: number): Promise<MacResult> {
-  const conn = conns.get(keyOf(person));
+export async function passkeyOnMac(person: string | null, req: RelayRequest, timeoutMs: number, macId?: string | null): Promise<MacResult> {
+  const conn = connFor(person, macId);
   const started = Date.now();
   let r: MacResult;
-  if (!conn?.ready) r = { exitCode: null, output: '', ms: 0, error: 'The Mac is not connected.' };
+  if (!conn?.ready) r = { exitCode: null, output: '', ms: 0, error: 'The Mac is not connected.', offline: true };
   else {
     const id = randomUUID();
     const key = keyOf(person);
+    const cid = conn.node.id;
     const msg = { t: 'passkey', id, origin: req.origin, op: req.op, publicKey: req.publicKey };
     r = await new Promise<MacResult>((resolve) => {
       const timer = setTimeout(() => {
-        jobsOf(key).delete(id);
-        resolve({ exitCode: null, output: '', ms: Date.now() - started, error: `No answer from the Mac after ${Math.round(timeoutMs / 1000)} s.` });
+        jobsOf(key, cid).delete(id);
+        resolve({ exitCode: null, output: '', ms: Date.now() - started, mac: conn.host, error: `No answer from the Mac after ${Math.round(timeoutMs / 1000)} s.` });
       }, timeoutMs + 10_000);
       const job: Job = { resolve, timer, away: null, msg, started, timeoutMs, sentTo: conn.agent };
-      jobsOf(key).set(id, job);
+      jobsOf(key, cid).set(id, job);
       conn.ws.send(JSON.stringify({ ...msg, timeoutMs }));
     });
   }
-  log({ at: started, person: keyOf(person), taskId: 'browser', command: `passkey ${req.op === 'create' ? 'creation' : 'sign-in'} for ${req.origin} (server browser)`, approvedBy: 'the person, on the Mac', exitCode: r.exitCode, ms: r.ms || Date.now() - started, ...(r.error ? { error: r.error } : {}) });
+  log({ at: started, person: keyOf(person), taskId: 'browser', command: `passkey ${req.op === 'create' ? 'creation' : 'sign-in'} for ${req.origin} (server browser)`, ...(conn?.host ? { mac: conn.host } : {}), approvedBy: 'the person, on the Mac', exitCode: r.exitCode, ms: r.ms || Date.now() - started, ...(r.error ? { error: r.error } : {}) });
   return r;
 }
 
@@ -827,7 +1130,9 @@ export function approveCardCommand(taskId: string, askId: string, index: number,
   const now = (ask as { mac?: MacState }).mac?.[index];
   if (now) return now.state;
   const person = task.owner ?? null;
-  if (!macConnected(person)) {
+  const target = resolveMac(person, cmd.mac);
+  const ready = target.ok ? target.online : false;
+  if (!ready) {
     setState(taskId, ask, index, { state: 'queued', by: approver });
     return 'queued';
   }
@@ -843,8 +1148,9 @@ async function runCard(taskId: string, askId: string, index: number, approver: s
   setState(taskId, ask0, index, { state: 'running', by: approver });
   const r = await runOnMac(task.owner ?? null, taskId, cmd, approver);
   const ask = findAsk(taskId, askId);
-  if (ask) setState(taskId, ask, index, r.exitCode === null && r.error === 'The Mac is not connected.' ? { state: 'queued', by: approver } : null);
-  if (r.exitCode === null && r.error === 'The Mac is not connected.') return;
+  const isOffline = r.exitCode === null && (r.offline || r.error === 'The Mac is not connected.');
+  if (ask) setState(taskId, ask, index, isOffline ? { state: 'queued', by: approver } : null);
+  if (isOffline) return;
   cardDone(taskId, cmd, r, { askId, index }, approver);
 }
 
@@ -880,8 +1186,8 @@ function cardDone(taskId: string, cmd: Command, r: MacResult, card: { askId: str
 
 const tailOf = (r: MacResult) => (r.error ? `${r.output ? `${r.output.slice(-1500)}\n` : ''}${r.error}` : r.output.slice(-1500));
 
-/** After the person's Mac connects: run the commands they approved while it was away (oldest first). */
-async function runQueued(person: string | null) {
+/** After one of the person's Macs connects: run the commands approved for it while it was away (oldest first). */
+async function runQueued(person: string | null, macId?: string) {
   for (const t of listTasks()) {
     if ((t.owner ?? null) !== person || t.status === 'archived') continue;
     for (const e of getEvents(t.id)) {
@@ -889,19 +1195,26 @@ async function runQueued(person: string | null) {
       if (e.kind !== 'ask' || (e as { closed?: string }).closed) continue;
       const state = (e as { mac?: MacState }).mac ?? {};
       for (const [i, s] of Object.entries(state)) {
+        const idx = Number(i);
+        const cmd = e.commands[idx];
+        if (macId && cmd) {
+          const target = resolveMac(person, cmd.mac);
+          if (target.ok && target.id !== macId) continue;
+        }
         // Read again right before: a second runQueued (the Mac reconnected meanwhile) may have run it already.
-        const now = (findAsk(t.id, e.id) as { mac?: MacState } | undefined)?.mac?.[Number(i)];
-        if (s.state === 'queued' && now?.state === 'queued') await runCard(t.id, e.id, Number(i), s.by);
+        const now = (findAsk(t.id, e.id) as { mac?: MacState } | undefined)?.mac?.[idx];
+        if (s.state === 'queued' && now?.state === 'queued') await runCard(t.id, e.id, idx, s.by);
       }
     }
   }
 }
 
 /** For the agent's tool result and the log: the output (or error) of a run, cut to the end. */
-export function resultText(cmd: { command: string; secret?: boolean }, r: MacResult, why: string): string {
-  if (r.exitCode === null) return `It did not run on the Mac: ${r.error ?? 'unknown error'}.`;
+export function resultText(cmd: { command: string; secret?: boolean; mac?: string }, r: MacResult, why: string): string {
+  const on = cmd.mac && r.mac ? r.mac : 'the Mac';
+  if (r.exitCode === null) return `It did not run on ${on}: ${r.error ?? 'unknown error'}.`;
   const out = cmd.secret ? '(Output not shown: secret.)' : `Output:\n\`\`\`\n${(r.output || '').slice(-8000)}\n\`\`\``;
-  return `Ran on the Mac (${why}), exit code ${r.exitCode}.\n${out}`;
+  return `Ran on ${on} (${why}), exit code ${r.exitCode}.\n${out}`;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -923,8 +1236,8 @@ function macInfo(m: Partial<Record<keyof MacInfo, unknown>>): Partial<MacInfo> {
   return out;
 }
 
-/** Can the person's Mac run processes for a task (connected)? */
-export const macCanSpawn = (person: string | null) => !!conns.get(keyOf(person))?.ready;
+/** Can the person's Mac (a specific one, or any paired Mac) run processes for a task (connected)? */
+export const macCanSpawn = (person: string | null, macId?: string | null) => !!connFor(person, macId, false)?.ready;
 
 /** stdin goes out in pieces well below the channel's 4 MB message limit. */
 const CHUNK = 512 * 1024;
@@ -1003,11 +1316,13 @@ export type MacSpawn = {
   taskId: string;
   /** For the log: what runs ("Claude Code session", "git clone …"). */
   label: string;
+  /** Which paired Mac node id to run on (default: the person's default Mac). */
+  mac?: string;
 };
 
 /** Starts a process on the person's Mac. Never throws: when it cannot start, the process ends with an error. */
 export function spawnOnMac(person: string | null, o: MacSpawn): MacProc {
-  const conn = conns.get(keyOf(person));
+  const conn = o.mac ? connFor(person, o.mac, false) : connFor(person, null, false);
   const id = randomUUID();
   if (!conn?.ready) {
     const p = new MacProc(id, null);
@@ -1016,14 +1331,15 @@ export function spawnOnMac(person: string | null, o: MacSpawn): MacProc {
     setImmediate(() => p.finish(null, null, why));
     return p;
   }
+  const macId = conn.node.id;
   const p = new MacProc(id, conn.ws);
   conn.procs.set(id, p);
   const started = Date.now();
-  p.once('exit', (code: number | null) => log({ at: started, person: keyOf(person), taskId: o.taskId, command: o.label, approvedBy: 'task on the Mac', exitCode: code, ms: Date.now() - started }));
+  p.once('exit', (code: number | null) => log({ at: started, person: keyOf(person), taskId: o.taskId, command: o.label, mac: conn.host, approvedBy: 'task on the Mac', exitCode: code, ms: Date.now() - started }));
   const msg = { t: 'spawn', id, argv: o.argv, ...(o.script ? { script: o.script } : {}), cwd: o.cwd, env: o.env ?? {} };
-  // Mac guard: the grant of this task first (asked on the iPhone when there is none); stdin waits in the meantime.
+  // Mac guard: the grant of this task for this Mac first (asked on the Mac / iPhone when there is none); stdin waits in the meantime.
   // Without a guard on that Mac it starts at once, as before.
-  const scope = macGuardOf(person)?.on ? scopeOf(msg) : null;
+  const scope = macGuardOf(person, macId)?.on ? scopeOf(msg) : null;
   if (!scope) {
     conn.ws.send(JSON.stringify(msg));
     return p;
@@ -1033,7 +1349,7 @@ export function spawnOnMac(person: string | null, o: MacSpawn): MacProc {
     let grant: string | null = null;
     if (scope) {
       try {
-        grant = await grantProvider(person, o.taskId, scope, o.label);
+        grant = await grantProvider(person, o.taskId, scope, o.label, macId);
       } catch (e) {
         conn.procs.delete(id);
         return p.finish(null, null, (e as Error).message);

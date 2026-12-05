@@ -106,15 +106,17 @@ export type SiteLoginsPage =
 /** `where: 'mac'`: runs on the person's Mac over the Mac channel after their click (server mode). */
 export type Command = { label: string; command: string; cwd?: string; secret?: boolean; where?: 'mac'; action?: { name: string; args?: Record<string, string> } };
 export type MacNode = { id: string; name: string };
-export type MacLogEntry = { at: number; taskId: string; taskTitle?: string; command: string; approvedBy: string; exitCode: number | null; ms: number; secret?: boolean; error?: string };
+export type MacLogEntry = { at: number; taskId: string; taskTitle?: string; command: string; mac?: string; approvedBy: string; exitCode: number | null; ms: number; secret?: boolean; error?: string };
 /** The Mac guard as the connected Mac says (its own setting, switched there with Touch ID): on, an iPhone paired, and
  *  whether this Mac can switch it (its Touch ID helper); null while the Mac is offline. */
 /** `live: false`: the Mac is offline and this is what it said last. */
 export type MacGuardState = { on: boolean; paired: boolean; live?: boolean; setOnMac: boolean; unpairQueued: boolean };
 /** "Run on my Mac without asking" (commands, shell syntax, file writes, moves to the Mac). */
 export type MacAuto = { on: boolean };
+/** One of several paired Macs (server mode). */
+export type PairedMacRow = MacNode & { pairedAt: number; primary: boolean; online: boolean; host: string | null; since: number | null };
 export type MacPage =
-  | { side: 'server'; paired: (MacNode & { pairedAt: number }) | null; online: boolean; host: string | null; since: number | null; pending: (MacNode & { at: number }) | null; guard?: MacGuardState | null; auto: MacAuto; log: MacLogEntry[]; actions: { name: string; about: string; args: string[]; writes: boolean }[] }
+  | { side: 'server'; paired: (MacNode & { pairedAt: number }) | null; online: boolean; host: string | null; since: number | null; pending: (MacNode & { at: number }) | null; guard?: MacGuardState | null; auto: MacAuto; log: MacLogEntry[]; macs?: PairedMacRow[]; pendingList?: (MacNode & { at: number })[]; primaryId?: string | null; actions: { name: string; about: string; args: string[]; writes: boolean }[] }
   | { side: 'mac'; agent: { state: string; server: string | null; error: string | null; since: number | null; runs: number } };
 export type UsageWindow = { pct: number; resetsAt: number | null };
 export type Account = {
@@ -359,8 +361,9 @@ export const api = {
   siteLoginsAskMac: (id: string) => call<{ ok: boolean }>('POST', '/api/site-logins/ask-mac', { id }),
   siteLoginsDeny: (id: string) => call<{ ok: boolean }>('POST', '/api/site-logins/deny', { id }),
   siteLoginsAskPhone: (id: string) => call<{ ok: boolean; sent: number }>('POST', '/api/site-logins/ask-phone', { id }),
-  macPairing: (allow: boolean) => call<MacPage>('POST', '/api/mac/pairing', { allow }),
-  macUnpair: () => call<MacPage>('POST', '/api/mac/unpair', {}),
+  macPairing: (allow: boolean, mac?: string) => call<MacPage>('POST', '/api/mac/pairing', { allow, ...(mac ? { mac } : {}) }),
+  macUnpair: (mac?: string) => call<MacPage>('POST', '/api/mac/unpair', mac ? { mac } : {}),
+  macPrimary: (mac: string) => call<MacPage>('POST', '/api/mac/primary', { mac }),
   macAuto: (on: boolean) => call<MacAuto>('POST', '/api/mac/auto', { on }),
   /** The Mac guard on or off: the Mac asks for Touch ID and decides; this waits for the person there. */
   /** Mac mode: Cua Driver's own macOS permissions (read-only), and its guide that walks through both switches. */

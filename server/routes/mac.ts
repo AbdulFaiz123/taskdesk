@@ -3,7 +3,7 @@
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { isServer } from '../mode.ts';
-import { answerPairing, macAuto, macGuardShown, macLog, macStatus, setMacAuto, unpair } from '../macchannel.ts';
+import { answerPairing, macAuto, macGuardShown, macLog, macStatus, setMacAuto, setPrimaryMac, unpair } from '../macchannel.ts';
 import { macAgentStatus } from '../macagent.ts';
 import { ACTIONS } from '../macactions.ts';
 import { forgetMacPhone, setMacGuard, unpairQueued } from '../macguard.ts';
@@ -34,7 +34,7 @@ export function register(router: Router) {
     const body = await readBody(req);
     try {
       if (parts[2] === 'pairing') {
-        answerPairing(ctx.person, body.allow === true);
+        answerPairing(ctx.person, body.allow === true, typeof body.mac === 'string' ? body.mac : undefined);
         return json(res, 200, macStatus(ctx.person));
       }
       // "Run on my Mac without asking": the person's own setting.
@@ -58,8 +58,14 @@ export function register(router: Router) {
         }
         return json(res, r.ok ? 200 : 400, r.ok ? { ok: true, guard: guardView(ctx.person) } : { error: r.error ?? 'Not changed.' });
       }
+      // Several Macs: which one is the default (run_on_mac without `mac`, "my-mac").
+      if (parts[2] === 'primary') {
+        if (typeof body.mac !== 'string') return json(res, 400, { error: 'mac must be a Mac id' });
+        setPrimaryMac(ctx.person, body.mac);
+        return json(res, 200, macStatus(ctx.person));
+      }
       if (parts[2] === 'unpair') {
-        unpair(ctx.person);
+        unpair(ctx.person, typeof body.mac === 'string' ? body.mac : undefined);
         return json(res, 200, macStatus(ctx.person));
       }
     } catch (e) {

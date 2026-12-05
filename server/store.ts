@@ -179,7 +179,7 @@ export type Workflow = { jobs: WorkflowJob[] };
 export type Link = { label: string; url: string };
 /** A command on a question card. `where: 'mac'`: it runs on the person's Mac over the Mac channel (macchannel.ts),
  *  `action` then names a kit action the Mac runs without a shell (macactions.ts); `command` is what the card shows. */
-export type Command = { label: string; command: string; cwd?: string; secret?: boolean; where?: 'mac'; action?: { name: string; args?: Record<string, string> } };
+export type Command = { label: string; command: string; cwd?: string; secret?: boolean; where?: 'mac'; mac?: string; action?: { name: string; args?: Record<string, string> } };
 /** An option of a question card. `kind: 'remind'`: a reminder the agent suggests (`at`: when, see remindAtOf in
  *  web/when.ts); picking it hides the task until then, and `reply`, if set, goes to the agent when it is due. `title`:
  *  the task's new title while it waits in Later (why to look at it again; laterTitle in runner.ts writes one without). */

@@ -4,6 +4,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- Several Macs (server): pair more than one Mac with the server, for example a MacBook Air and a MacBook Pro. A new Mac no longer replaces the paired one: ⇧D lists every Mac with its state, "Make default" and "Forget this Mac". `run_on_mac` takes `mac` (a name or id) to pick one; without it the default Mac runs it. Cards, the queue for an offline Mac and the Mac guard work per Mac. Macs that an earlier version kept quiet after a replacement may ask once more.
 - Setup (Mac): a Claude account counts as connected only when Claude Code says its login works (`claude auth status`), not when an expired login still shows a name. So the first-start tour cannot be skipped with an expired login. The setup agent never offers "Later" or "No" for the model account. The "Allow Taskdesk on this Mac" screen is also in the welcome tour you can open again from ⌘K (Mac app).
 - Setup: connecting a model account is the only mandatory step. On first start the welcome tour cannot be skipped until a model is connected, and the model account has no "Later" or "No" in the checklist. Every other checklist item is optional.
 - Setup checklist (Mac): two new items, "Chrome for agents" (Chrome and the `chrome-devtools` connector; the person switches on remote debugging once) and "Dictation" (optional; ticks itself when the speech models are installed).

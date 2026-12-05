@@ -29,7 +29,7 @@ import { GATE_MIN_GAP, jobConnectors, minGap } from './schedgate.ts';
 import { can, deniedMessage, isAdmin } from './authz.ts';
 import { proposeSplit } from './streams.ts';
 import { readChat, renderChat, searchChat } from './chatlog.ts';
-import { MAX_MS, approveCardCommand, askMacCard, autoBy, macAutoRuns, macConnected, resultText, runOnMac } from './macchannel.ts';
+import { MAX_MS, approveCardCommand, askMacCard, autoBy, macAutoRuns, macStatus, resolveMac, resultText, runOnMac } from './macchannel.ts';
 import { ACTIONS, actionLabel, actionsHelp, checkAction } from './macactions.ts';
 import { remindAtOf } from '../web/when.ts';
 import { cardTodoFields, listTodos } from './todos.ts';
@@ -737,11 +737,14 @@ export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutco
       cwd: z.string().optional().describe('Folder on the Mac (absolute or ~/…); default: the home folder.'),
       secret: z.boolean().optional().describe('true when the output holds a secret: it is neither returned nor stored.'),
       timeout_sec: z.number().int().min(1).max(MAX_MS / 1000).optional().describe('Stop it after this many seconds (default and most: 600).'),
+      mac: z.string().max(120).optional().describe(`Which Mac, when ${n} has several paired (its name, e.g. "MacBook Pro", or its id); default: the default Mac. An unknown or unclear name returns the list.`),
     },
     async (args) => {
       const task = getTask(taskId);
       const person = task?.owner ?? null;
       if (!!args.command === !!args.action) return text('Give either command or action, not both and not neither.', true);
+      const target = resolveMac(person, args.mac);
+      if (!target.ok && args.mac) return text(target.error, true);
       let action: Command['action'];
       if (args.action) {
         const c = checkAction(args.action);
@@ -754,21 +757,24 @@ export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutco
         ...(args.cwd ? { cwd: args.cwd } : {}),
         ...(args.secret ? { secret: true } : {}),
         where: 'mac',
+        // Pin the Mac: the card and the queue wait for that one, also when the default changes meanwhile.
+        ...(target.ok ? { mac: target.id } : {}),
         ...(action ? { action } : {}),
       };
+      const on = target.ok && macStatus(person).macs.length > 1 ? ` (${target.name})` : '';
       // The owner's setting decides: without asking (macAuto), or a card with Run / Always / Don't run.
-      const online = macConnected(person);
+      const online = target.ok && target.online;
       if (!macAutoRuns(person, cmd)) {
         const ev = askMacCard(taskId, args.why, cmd, !online);
         outcome().ask = ev;
         updateTask(taskId, { status: 'input', pending: 'ask' });
-        return text(`${n} gets a card to run this on their Mac${online ? '' : ' (offline now: it runs when the Mac is back)'}. End your turn now. When it ran, the output and exit code come as the next message; when ${n} says no, that comes instead.`);
+        return text(`${n} gets a card to run this on their Mac${on}${online ? '' : ' (offline now: it runs when the Mac is back)'}. End your turn now. When it ran, the output and exit code come as the next message; when ${n} says no, that comes instead.`);
       }
       const by = autoBy(person);
       if (online) {
         const r = await runOnMac(person, taskId, { ...cmd, timeoutMs: args.timeout_sec ? args.timeout_sec * 1000 : undefined }, by);
         // The Mac went away just now: it waits on a card like an offline run.
-        if (!(r.exitCode === null && r.error === 'The Mac is not connected.')) {
+        if (!(r.exitCode === null && (r.offline || r.error === 'The Mac is not connected.'))) {
           addEvent(taskId, { kind: 'command', label: cmd.label, command: cmd.command, exitCode: r.exitCode, where: 'mac', approvedBy: by, ...(cmd.secret ? { secret: true } : { output: (r.error ? `${r.output}\n${r.error}` : r.output).slice(-1500) }) });
           // An older card of this task waits for the same command: it is done now, so it must not stay "Needs you".
           const dup = r.exitCode === 0 ? closableAsks(taskId).filter((a) => a.commands.some((c) => c.where === 'mac' && c.command === cmd.command)) : [];
@@ -778,7 +784,7 @@ export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutco
       }
       const ev = addEvent(taskId, {
         kind: 'ask',
-        question: `Waits for your Mac (offline now): ${args.why.trim()}`,
+        question: `Waits for your Mac${on} (offline now): ${args.why.trim()}`,
         // No options: when it ran, the card is answered and the agent goes on (a reply in the chat says no).
         options: [],
         links: [],
@@ -789,7 +795,7 @@ export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutco
       outcome().ask = ev;
       updateTask(taskId, { status: 'input', pending: 'ask' });
       approveCardCommand(taskId, ev.id, 0, by);
-      return text(`${n}'s Mac is offline now: the command waits and runs when the Mac is back. End your turn now. The output and exit code come as the next message.`);
+      return text(`${n}'s Mac${on} is offline now: the command waits and runs when the Mac is back. End your turn now. The output and exit code come as the next message.`);
     },
   );
 }
