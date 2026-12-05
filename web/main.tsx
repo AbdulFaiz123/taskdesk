@@ -1,3 +1,4 @@
+import { localizeKeys } from './keys.ts';
 import { Component, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource/geist/400.css';
@@ -12,6 +13,8 @@ import { reportError, watchErrors } from './errors.ts';
 watchErrors();
 
 if (navigator.userAgent.includes('Electron')) document.documentElement.classList.add('electron');
+// Windows and Linux: the key hints read Ctrl, Alt and Shift instead of ⌘, ⌥ and ⇧ (keys.ts).
+localizeKeys(document.body);
 // The Mac app draws its window buttons over the page (room for them: --mac-buttons); Windows and Linux have a title bar.
 if (navigator.userAgent.includes('Electron') && navigator.userAgent.includes('Macintosh')) document.documentElement.classList.add('mac-app');
 // A file dropped outside a drop zone must not open in the window.

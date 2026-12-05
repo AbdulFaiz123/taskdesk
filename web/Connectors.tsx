@@ -138,7 +138,7 @@ export function Connectors({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
-      if (e.key === 'Enter' && e.metaKey) save();
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

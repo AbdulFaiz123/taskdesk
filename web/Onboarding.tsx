@@ -1,6 +1,7 @@
 // The welcome tour. First start: name, the agent connection (one model account), the shortcuts (a practice inbox
 // where every step waits for the real key), then the app opens on the setup task: an agent sets up the rest with the
 // person, its checklist on the right (SetupRail). From ⌘K › Welcome tour: how it works, the practice, tips.
+import { keyText } from './keys.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type SetupInfo } from './api.ts';
 import { I } from './icons.tsx';
@@ -559,7 +560,7 @@ function Practice({ onDone }: { onDone: () => void }) {
               ))}
             </div>
             {miss > 0 && <div className="coach-miss">{miss > 2 ? `Press ${cur.keys.join(cur.id === 'goto' ? ', then ' : ' + ')} on your keyboard.` : 'Not that one. Try again.'}</div>}
-            {WHY[cur.id] && <p className="coach-why">{WHY[cur.id]}</p>}
+            {WHY[cur.id] && <p className="coach-why">{keyText(WHY[cur.id])}</p>}
           </div>
         ) : (
           <div className="coach-step">

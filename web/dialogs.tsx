@@ -1,3 +1,4 @@
+import { keyText, modKey } from './keys.ts';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from './Logo.tsx';
 import { I } from './icons.tsx';
@@ -15,15 +16,15 @@ import { VENDORS, byVendor, providerLimit, providerWins, vendorOf } from './vend
 const inElectron = navigator.userAgent.includes('Electron');
 
 /** A key column text ("⇧1 – ⇧9, then ⇧↵") with its keys as keycaps; words between them stay text. */
-const KEY = /^(?:[⌘⇧⌥⌃]*[A-Z0-9↵↑↓\\`?]|esc)$/;
+const KEY = /^(?:[⌘⇧⌥⌃]*[A-Z0-9↵↑↓\\`?]|[⌘⇧⌥⌃]+,|esc)$/;
 export function keycaps(text: string): ReactNode {
   if (text === '/') return <kbd>/</kbd>;
   return text.split(/\s+/).filter(Boolean).map((part, i) => {
-    const comma = part.endsWith(',') && part.length > 1;
+    const comma = part.endsWith(',') && part.length > 1 && !/^[⌘⇧⌥⌃]+,$/.test(part); // "⌘," is the settings key
     const word = comma ? part.slice(0, -1) : part;
     return (
       <span key={i} className="keys-part">
-        {KEY.test(word) ? <kbd>{word}</kbd> : word}
+        {KEY.test(word) ? <kbd>{word}</kbd> : keyText(word)}
         {comma ? ',' : ''}
       </span>
     );
@@ -116,7 +117,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
   ] as [string, string][]).filter(([k]) => helpRowShown(k, caps));
   const [q, setQ] = useState('');
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const hit = ([k, v]: [string, string]) => words.every((w) => `${k} ${v}`.toLowerCase().includes(w));
+  const hit = ([k, v]: [string, string]) => words.every((w) => `${k} ${keyText(k)} ${v}`.toLowerCase().includes(w)); // "ctrl" finds ⌘ keys outside the Mac
   // A group heading shows only when one of its rows matches.
   const shown = rows.filter((r, i) => {
     if (!r[0].startsWith('#')) return hit(r);
@@ -143,7 +144,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
                 ) : (
                   <tr key={`${k}-${i}`}>
                     <td className="keys">{keycaps(k)}</td>
-                    <td>{v}</td>
+                    <td>{keyText(v)}</td>
                   </tr>
                 ),
               )}
@@ -918,7 +919,7 @@ export function CommandPalette({ commands, onRun, onClose }: { commands: Palette
       if (down) setActive((i) => Math.min(shown.length - 1, i + 1));
       else if (up) setActive((i) => Math.max(0, i - 1));
       else if (e.key === 'Enter') run(shown[active]);
-      else if (e.key === 'Escape' || (e.metaKey && e.key.toLowerCase() === 'k')) onClose();
+      else if (e.key === 'Escape' || (modKey(e) && e.key.toLowerCase() === 'k')) onClose();
       else return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -942,7 +943,7 @@ export function CommandPalette({ commands, onRun, onClose }: { commands: Palette
                 {head && <div className="pal-group">{head}</div>}
                 <button type="button" className={`pal-row ${i === active ? 'on' : ''}`} onMouseMove={() => setActive(i)} onClick={() => run(c)}>
                   <span className="pal-label">{c.label}</span>
-                  {c.hint && i === active && <span className="pal-hint">{c.hint}</span>}
+                  {c.hint && i === active && <span className="pal-hint">{keyText(c.hint)}</span>}
                   {c.keys && (
                     <span className="pal-keys">
                       {c.keys.split(', ').map((group, g) => (
@@ -1010,7 +1011,8 @@ export function RemindDialog({ title, current, onPick, onClear, onClose }: { tit
   useEffect(() => inputRef.current?.focus(), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.altKey) return;
+      // ⌘ (Ctrl outside the Mac) keys belong to the app; Ctrl+N/P/J/K move the pick only on the Mac, where Ctrl is free.
+      if (modKey(e) || e.altKey) return;
       if (e.key === 'Escape') {
         if (custom) setCustom('');
         else onClose();
@@ -1053,7 +1055,7 @@ export function RemindDialog({ title, current, onPick, onClear, onClose }: { tit
           {rows.map((r, i) => (
             <button type="button" key={r.key} className={`pal-row ${i === sel ? 'on' : ''}`} onMouseMove={() => setActive(i)} onClick={r.run}>
               <span className="pal-label">{r.label}</span>
-              <span className="pal-hint">{r.hint}</span>
+              <span className="pal-hint">{keyText(r.hint)}</span>
             </button>
           ))}
         </div>

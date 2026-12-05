@@ -1,0 +1,98 @@
+// Keys on Windows and Linux. The app writes its key hints the Mac's way (⌘K, ⇧⌘I, ⌥⌘L, ⌃⌥R) in many places: keycaps
+// (<kbd>), tooltips (data-tip), the ⌘K palette and the ? help. Outside the Mac they read as Ctrl+K, Ctrl+Shift+I,
+// Ctrl+Alt+L, Ctrl+Alt+R: `keyText` translates one text, `localizeKeys` keeps every <kbd> and hint attribute of the
+// page translated (also what React draws later), so a new hint needs nothing extra. The handlers take Ctrl where the
+// Mac takes ⌘ through `modKey`. Tested in keys.test.ts.
+
+/** The Mac (and iPhone/iPad, whose keyboards have ⌘). Everything else uses Ctrl. */
+export const isMacLike = (ua: string = typeof navigator === 'undefined' ? '' : navigator.userAgent) => /Mac|iPhone|iPad|iPod/.test(ua);
+
+const IS_MAC = isMacLike();
+
+/** ⌘ on the Mac, Ctrl elsewhere: the key that holds an app shortcut (⌘K / Ctrl+K). */
+export const modKey = (e: { metaKey: boolean; ctrlKey: boolean }, mac = IS_MAC) => (mac ? e.metaKey : e.ctrlKey);
+
+const NAME: Record<string, string> = { '⌃': 'Ctrl', '⌘': 'Ctrl', '⌥': 'Alt', '⇧': 'Shift' };
+const ORDER = ['Ctrl', 'Alt', 'Shift'];
+
+/**
+ * A text with Mac key symbols the way Windows writes keys: "⇧⌘I" → "Ctrl+Shift+I", "⌘[ / ⌘]" → "Ctrl+[ / Ctrl+]",
+ * a lone "⌘" → "Ctrl". Modifiers in Windows' order (Ctrl, Alt, Shift), ⌃ and ⌘ both Ctrl. Other text stays as it is;
+ * on the Mac (mac = true) nothing changes.
+ */
+export function keyText(text: string, mac = IS_MAC): string {
+  if (mac || !/[⌃⌘⌥⇧]/.test(text)) return text;
+  // Modifiers may stand apart ("⌥ ⌘ L", the palette's way); "⌘-click" stays one word ("Ctrl-click"); "⌘," is the
+  // settings key when nothing follows the comma.
+  return text.replace(/((?:[⌃⌘⌥⇧] ?)+)(,(?=$|\)|\s·)|[^\s⌃⌘⌥⇧·,()]*)/g, (_m, mods: string, key: string) => {
+    const names = [...new Set([...mods.replace(/ /g, '')].map((c) => NAME[c]))].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
+    const head = names.join('+');
+    const tail = mods.endsWith(' ') && !key ? ' ' : '';
+    if (!key) return head + tail;
+    return key.startsWith('-') ? `${head}${key}` : `${head}+${key}`;
+  });
+}
+
+const ATTRS = ['data-tip', 'title', 'aria-label', 'placeholder'];
+
+function fixAttrs(el: Element) {
+  for (const a of ATTRS) {
+    const v = el.getAttribute(a);
+    if (v && /[⌃⌘⌥⇧]/.test(v)) {
+      const t = keyText(v);
+      if (t !== v) el.setAttribute(a, t);
+    }
+  }
+}
+
+function fixText(node: Text) {
+  const v = node.data;
+  if (!/[⌃⌘⌥⇧]/.test(v)) return;
+  const t = keyText(v);
+  if (t !== v) node.data = t;
+}
+
+const inKbd = (n: Node) => !!n.parentElement?.closest('kbd');
+
+function fixTree(root: Element) {
+  if (root.matches('kbd') || root.closest('kbd')) {
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) fixText(walk.currentNode as Text);
+  }
+  fixAttrs(root);
+  for (const el of root.querySelectorAll('kbd, [data-tip], [title], [aria-label], [placeholder]')) {
+    fixAttrs(el);
+    if (el.tagName === 'KBD') {
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) fixText(walk.currentNode as Text);
+    }
+  }
+}
+
+/**
+ * Outside the Mac: translate the key hints of the page now and whenever React draws or changes one. Translated text
+ * has no Mac symbols left, so the observer's own changes end there. Markdown (an agent's or a person's text) is
+ * left alone. Does nothing on the Mac.
+ */
+export function localizeKeys(root: Element = document.body, mac = IS_MAC): () => void {
+  if (mac || typeof MutationObserver === 'undefined') return () => {};
+  const skip = (n: Node) => !!(n instanceof Element ? n : n.parentElement)?.closest('.md, .markdown, pre, code, textarea, [contenteditable]');
+  fixTree(root);
+  const obs = new MutationObserver((list) => {
+    for (const m of list) {
+      if (skip(m.target)) continue;
+      if (m.type === 'attributes') fixAttrs(m.target as Element);
+      else if (m.type === 'characterData') {
+        if (inKbd(m.target)) fixText(m.target as Text);
+      } else {
+        for (const n of m.addedNodes) {
+          if (n instanceof Element) {
+            if (!skip(n)) fixTree(n);
+          } else if (n instanceof Text && inKbd(n)) fixText(n);
+        }
+      }
+    }
+  });
+  obs.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+  return () => obs.disconnect();
+}

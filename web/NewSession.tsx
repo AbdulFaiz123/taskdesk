@@ -1,4 +1,5 @@
 // Start a task like a new session in Claude Code desktop: a big composer in the middle, folder and model in its bar.
+import { modKey } from './keys.ts';
 import { useAttachments } from './Attach.tsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, type GitInfo, type Task, type VoiceMeta } from './api.ts';
@@ -271,26 +272,26 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
           e.stopPropagation();
           if (picker) closePicker();
           else onCancel();
-        } else if (e.metaKey && e.key.toLowerCase() === 'o') {
+        } else if (modKey(e) && e.key.toLowerCase() === 'o') {
           e.preventDefault();
           e.stopPropagation();
           setPicker('folder');
-        } else if (e.metaKey && e.shiftKey && e.key.toLowerCase() === 'm') {
+        } else if (modKey(e) && e.shiftKey && e.key.toLowerCase() === 'm') {
           e.preventDefault();
           e.stopPropagation();
           setPicker('model');
-        } else if (e.metaKey && e.shiftKey && e.key.toLowerCase() === 'i' && canPrivate()) {
+        } else if (modKey(e) && e.shiftKey && e.key.toLowerCase() === 'i' && canPrivate()) {
           e.preventDefault();
           e.stopPropagation();
           setPrivateOn((v) => !v);
           setIncognitoOn(false);
           setPrivateError(null);
-        } else if (e.metaKey && e.shiftKey && e.key.toLowerCase() === 'u' && canIncognito) {
+        } else if (modKey(e) && e.shiftKey && e.key.toLowerCase() === 'u' && canIncognito) {
           e.preventDefault();
           e.stopPropagation();
           setIncognitoOn((v) => !v);
           setPrivateOn(false);
-        } else if (e.metaKey && e.shiftKey && e.key.toLowerCase() === 'p') {
+        } else if (modKey(e) && e.shiftKey && e.key.toLowerCase() === 'p') {
           e.preventDefault();
           e.stopPropagation();
           if (places && places.length > 1) setPicker('place');

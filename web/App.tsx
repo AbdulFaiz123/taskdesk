@@ -1,3 +1,4 @@
+import { keyText, modKey } from "./keys.ts";
 import { StarPrompt } from "./StarPrompt.tsx";
 import { noteSent } from "./star.ts";
 import { cloneElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -695,7 +696,7 @@ export function App() {
 
   const flashRef = useRef<(t: string, o?: { undo?: boolean; next?: string }) => void>(() => {});
   const flash = useCallback((text: string, opts?: { undo?: boolean; next?: string }) => {
-    const note = { text, undo: opts?.undo, next: opts?.next };
+    const note = { text: keyText(text), undo: opts?.undo, next: opts?.next };
     setToast(note);
     setTimeout(() => setToast((t) => (t === note ? null : t)), opts?.undo || opts?.next ? 6000 : 2600);
   }, []);
@@ -2627,12 +2628,12 @@ export function App() {
         else void openShell();
         return;
       }
-      if (e.metaKey && e.key === "\\") {
+      if (modKey(e) && e.key === "\\") {
         e.preventDefault();
         setPanel((p) => !p);
         return;
       }
-      if (e.metaKey && e.key.toLowerCase() === "k") {
+      if (modKey(e) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPalette((p) => !p);
         return;
@@ -2657,7 +2658,7 @@ export function App() {
         setSettings(routeRef.current.page === "settings" ? null : "behavior");
         return;
       }
-      if (e.metaKey && e.key.toLowerCase() === "n") {
+      if (modKey(e) && e.key.toLowerCase() === "n") {
         e.preventDefault();
         setCreating(true);
         return;
