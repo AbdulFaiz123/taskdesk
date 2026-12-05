@@ -178,6 +178,16 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
   const [nav, setNav] = useState({ back: false, forward: false, away: false });
   // The page did not load (its server is down, a wrong port): say so instead of a blank pane.
   const [failed, setFailed] = useState("");
+  // Electron throws when reload() runs before the webview emitted dom-ready: wait for it then.
+  const reload = () => {
+    const wv = ref.current;
+    if (!wv) return;
+    try {
+      wv.reload();
+    } catch {
+      wv.addEventListener("dom-ready", () => wv.reload(), { once: true });
+    }
+  };
   useEffect(() => {
     onFail?.(!!failed);
   }, [failed, onFail]);
@@ -306,7 +316,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
             <I.user />
           </button>
         )}
-        <button type="button" className="icon-btn" onClick={() => ref.current?.reload()} data-tip="Reload" aria-label="Reload">
+        <button type="button" className="icon-btn" onClick={() => reload()} data-tip="Reload" aria-label="Reload">
           <I.reload />
         </button>
         <button
@@ -332,7 +342,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
               setDone(name);
               setAccount(false);
               setSignIn(false);
-              ref.current?.reload();
+              reload();
             }}
           />
           {signIn && desktop && <span className="muted"> Or sign in on the page below.</span>}
@@ -348,7 +358,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
           {/^https?:\/\/(localhost|127\.0\.0\.1)/.test(preview.url)
             ? `This page on your Mac does not answer (${failed}). Is its server still running? `
             : `This page did not load (${failed}). `}
-          <button type="button" className="btn sm" onClick={() => ref.current?.reload()}>
+          <button type="button" className="btn sm" onClick={() => reload()}>
             Reload
           </button>
         </div>
