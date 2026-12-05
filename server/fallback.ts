@@ -1,0 +1,51 @@
+// A provider other than Claude ran out of its quota or credits: the task moves to the next best provider that is ready
+// and goes on by itself, like Taskdesk switches between Claude accounts. Claude first, then the agent engines, then the
+// rest. A limited provider is skipped until its reset (or an hour). Pure, tested in fallback.test.ts.
+import type { Kind } from './providers.ts';
+
+/** Best first. Local models last: they are the weakest fallback. */
+export const FALLBACK_ORDER: Kind[] = ['claude', 'codex', 'antigravity', 'openrouter', 'anthropic', 'ollama', 'lmstudio'];
+
+export type Candidate = { id: string; kind: Kind; ready: boolean };
+
+/** The provider a limited task moves to: the best ready one that is not `from` and not limited. Null when none fits. */
+export function pickFallback(from: string, candidates: Candidate[], limited: (id: string) => boolean): string | null {
+  const rank = (k: Kind) => {
+    const i = FALLBACK_ORDER.indexOf(k);
+    return i < 0 ? FALLBACK_ORDER.length : i;
+  };
+  const ok = candidates.filter((c) => c.id !== from && c.ready && !limited(c.id));
+  ok.sort((a, b) => rank(a.kind) - rank(b.kind));
+  return ok[0]?.id ?? null;
+}
+
+/** "Resets in 4h55m16s" (Antigravity) → ms from now. Null when the text names no reset. */
+export function resetsIn(text: string): number | null {
+  const m = text.match(/resets? in\s+((?:\d+\s*[dhms]\s*)+)/i);
+  if (!m) return null;
+  let ms = 0;
+  for (const [, n, u] of m[1].matchAll(/(\d+)\s*([dhms])/gi)) ms += Number(n) * { d: 86_400_000, h: 3_600_000, m: 60_000, s: 1000 }[u.toLowerCase() as 'd' | 'h' | 'm' | 's'];
+  return ms || null;
+}
+
+/**
+ * An agent engine (Antigravity, Codex) that says its quota is gone as the turn's last text instead of an error
+ * ("⚠ Third-party quota reached. … Resets in 4h55m16s."). Only a short last text counts, not the agent's work.
+ */
+export function quotaText(text: string | undefined): boolean {
+  const t = (text ?? '').trim();
+  return t.length > 0 && t.length < 500 && /quota (reached|exceeded|exhausted)|out of (credits|quota)|upgrade your (subscription|plan) to increase|RESOURCE_EXHAUSTED/i.test(t);
+}
+
+/** Providers that hit their limit, per person, until when (ms). */
+export class LimitBook {
+  private until = new Map<string, number>();
+  private key = (person: string | null, provider: string) => `${person ?? ''}\u0000${provider}`;
+  mark(person: string | null, provider: string, until: number) {
+    this.until.set(this.key(person, provider), until);
+  }
+  limited(person: string | null, provider: string, now = Date.now()): boolean {
+    const u = this.until.get(this.key(person, provider));
+    return u !== undefined && u > now;
+  }
+}

@@ -42,7 +42,9 @@ import { MAC_PLACE, macCwd, macSpawner, prepareMacFolder } from './macplace.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, bridgeServer } from './antigravity.ts';
-import { type Provider, claudeEnv, claudeSettings, codexBin, elsewhereProblem, engineOf, getProvider, ownerSession, portableSession, readKey } from './providers.ts';
+import { type Provider, KINDS, claudeEnv, claudeSettings, codexBin, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey } from './providers.ts';
+import { LimitBook, pickFallback, quotaText, resetsIn } from './fallback.ts';
+import { looksReady } from './modelready.ts';
 import {
   type ChatEvent,
   type SessionRef,
@@ -104,6 +106,27 @@ export const TRANSIENT_LIMIT = /in-flight requests|retry after in-flight/i;
 const TRANSIENT_RETRIES = 6;
 /** Tries per task after a transient limit; cleared after a turn that worked. */
 const transientTries = new Map<string, number>();
+/** Providers other than Claude that hit their quota, per person: a limited task skips them (fallback.ts). */
+const providerLimits = new LimitBook();
+
+/**
+ * A task on a provider other than Claude hit its quota: the next best provider that is ready for its owner and can run
+ * where the task runs (Claude first). Null when none fits; the task then waits as before.
+ */
+function limitFallback(task: Task): Provider | null {
+  if (task.incognito) return null;
+  const person = task.owner ?? null;
+  const place = placeOf(task);
+  const away = isRemote(place) || isMacPlace(place);
+  const ready = (p: Provider) => {
+    if (away && elsewhereProblem(p, place.name, '')) return false;
+    if (isMultiplayer() && engineOf(p) === 'codex') return false;
+    if (p.kind === 'claude') return isServer() ? (isMultiplayer() ? !!person && accountReadyFor(person) : serverAccountReady()) : claudeConfigured(person);
+    return looksReady(p, person);
+  };
+  const id = pickFallback(task.provider || 'claude', listProviders().map((p) => ({ id: p.id, kind: p.kind, ready: ready(p) })), (id) => providerLimits.limited(person, id));
+  return id ? getProvider(id) : null;
+}
 /** The Claude Code process ended without a reason we know (a bare "exited with code 1": a crash, an OOM kill, a cut
  *  connection). The task tries again by itself a few times before it waits for the person. Errors that name a cause
  *  (stderr, a bad model, a full disk) are not retried: the same turn would fail the same way. */
@@ -1843,6 +1866,11 @@ async function settleTurn(taskId: string, run: Run) {
   // Only the API error Claude Code gives up with counts (it retries a 429 by itself before), not text of the work.
   const apiError = outcome.error ? [outcome.lastText, outcome.error].find((t) => t && /^API Error:/.test(t.trim()) && LIMIT_ERROR.test(t)) : undefined;
   if (!outcome.limit && apiError && getProvider(task.provider).kind !== 'claude') outcome.limit = { text: apiError.replace(/^API Error:\s*/, '').slice(0, 300), resetsAt: null };
+  // Antigravity and Codex may say it as the turn's last text ("⚠ Third-party quota reached. … Resets in 4h55m16s.").
+  if (!outcome.limit && !outcome.error && !outcome.ask && !outcome.done && engineOf(getProvider(task.provider)) !== 'claude' && quotaText(outcome.lastText)) {
+    const ms = resetsIn(outcome.lastText!);
+    outcome.limit = { text: outcome.lastText!.trim().replace(/^⚠\s*/, '').slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
+  }
   const onServerClaude = isServer() && getProvider(task.provider).kind === 'claude';
   // Multiplayer: the turn failed because of the account (its organization turned Claude Code off, the token is revoked,
   // billing, …), not because of the task. The account is skipped from now on and the task goes on with the owner's next
@@ -1909,6 +1937,23 @@ async function settleTurn(taskId: string, run: Run) {
   if (outcome.limit) {
     // Server mode: the session's account is limited until its reset (also when no rate_limit_event said so).
     if (onServerClaude && !outcome.limit.partial) serverLimitHit(run.account ?? null, outcome.limit.resetsAt, true);
+    // Another provider is out of quota: like a switch between Claude accounts, the task moves to the next best provider
+    // (Claude first) and goes on by itself. Its old provider is skipped until its reset (or an hour).
+    const from = getProvider(task.provider);
+    if (from.kind !== 'claude') {
+      providerLimits.mark(task.owner ?? null, from.id, outcome.limit.resetsAt ?? Date.now() + 3_600_000);
+      const to = limitFallback(task);
+      if (to) {
+        const cur = getTask(taskId) ?? task;
+        const model = to.kind === 'claude' ? (cur.limitFrom?.model ?? (cur.route?.pick === 'sonnet' ? 'sonnet' : 'opus')) : (to.models[0] ?? KINDS[to.kind].models[0] ?? '');
+        updateTask(taskId, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, ...(to.kind === 'claude' ? { limitFrom: null } : {}) });
+        activity(taskId, 'provider', `Moved from ${from.name} to ${to.name}${model ? ` (${model})` : ''}: ${from.name} is out of quota`);
+        const text = `${from.name} ran out of quota (${outcome.limit.text.replace(/\.?$/, '')}). Taskdesk moved this task to ${to.name}. Continue where you stopped.`;
+        addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+        await runTurn(getTask(taskId) ?? cur, text, 'continue', 'system');
+        return;
+      }
+    }
     addEvent(taskId, { kind: 'status', text: `${outcome.limit.text} Switch the account or provider (⇧A) to go on.` });
     updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: outcome.limit.resetsAt, limitLogin: loginFailed });
     run.keepFresh = true;

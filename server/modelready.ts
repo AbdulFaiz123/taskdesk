@@ -49,7 +49,7 @@ export function claudeLoginWorks(bin: string): Promise<boolean | null> {
 }
 
 /** Without a network call: has the provider what it needs to start (its key, or no key needed)? For the default only. */
-function looksReady(p: Provider, person: string | null): boolean {
+export function looksReady(p: Provider, person: string | null): boolean {
   if (p.kind === 'claude') return claudeConfigured(person);
   if (p.kind === 'codex') return !!codexBin();
   if (p.kind === 'antigravity') return !!agyBin();
