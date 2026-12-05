@@ -98,6 +98,13 @@ export function requestSms(input: { person: string; taskId: string; taskTitle: s
 export const getSms = (id: string) => requests.get(id);
 
 /** The task's approved request for this site whose code waits to be typed. */
+/** A task handed over to another person: its SMS code requests of the old owner end. */
+export function endTaskSms(taskId: string): number {
+  const open = [...requests.values()].filter((r) => r.taskId === taskId && (r.state === 'pending' || r.state === 'approved'));
+  for (const r of open) finish(r, 'expired');
+  return open.length;
+}
+
 export function approvedSms(taskId: string, site: string, now = Date.now()): SmsRequest | undefined {
   sweepSms(now);
   return [...requests.values()].find((r) => r.taskId === taskId && r.site === site && r.state === 'approved' && codes.has(r.id));

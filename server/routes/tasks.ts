@@ -31,6 +31,7 @@ import os from 'node:os';
 import { CHAT_WINDOW, FULL_WINDOW, compactWindow } from '../env.ts';
 import { activity, byOf, refOf } from '../activity.ts';
 import { botFrom, LEVELS, raisesBudget } from '../bots.ts';
+import { declineHandover, handoverOffer, takeHandover } from '../handover.ts';
 import { remindAtOf } from '../../web/when.ts';
 import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask } from '../voice.ts';
 
@@ -161,6 +162,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'move-job':
     case 'bot': // a Bot's settings: like its schedule
       return 'schedule';
+    case 'take-bot': // the person a Bot is offered to takes it over (or says no): checked in the handler
+      return 'reply';
     default:
       return null;
   }
@@ -809,6 +812,11 @@ export function register(router: Router) {
           if (gone.length) activity(task.id, 'unschedule', left.length ? `Scheduled run ${gone.map((j) => j.cron).join(', ')} removed` : 'Workflow ended', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }
+        if (action === 'take-bot') {
+          // The person a Bot was offered to (Bot settings › Owner) takes it over, or says no (`no: true`).
+          const r = body.no === true ? declineHandover(ctx, task) : takeHandover(ctx, task);
+          return 'error' in r ? json(res, r.status, { error: r.error }) : json(res, 200, { ok: true, ...r });
+        }
         if (action === 'bot') {
           // Make the task a Bot, change it (only the fields given) or end it (`off: true`); docs/bots.md.
           // An agent (also a Bot on itself, through the api tool) may do all a person does in Bot settings; a higher
@@ -816,11 +824,14 @@ export function register(router: Router) {
           const byAgent = ctx.actor.kind === 'agent' || !!ctx.via;
           if (body.off === true) {
             if (task.bot) activity(task.id, 'schedule', `No longer a Bot (was ${task.bot.name})`, { by: byOf(ctx, task.id) });
-            updateTask(task.id, { bot: null });
+            updateTask(task.id, { bot: null, ownerOffer: null });
             return json(res, 200, { ok: true, bot: null });
           }
           if (task.incognito || task.channel) return json(res, 400, { error: 'This task cannot be a Bot.' });
           if (!task.bot && !botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Behavior › Show Bots, or TASKDESK_BOTS on the server).' });
+          // Hand the Bot over (`owner`): an offer to someone on its team; it changes hands only when they take it
+          // (take-bot). Only the owner's own click: never an agent (a text an agent reads must not give a Bot away).
+          const wantOwner = typeof body.owner === 'string' && body.owner ? body.owner : null;
           const bot = botFrom(body, task.bot, task.id);
           if ('error' in bot) return json(res, 400, { error: bot.error });
           // A higher budget from an agent is only a proposal: the budget stays and the person gets a card (answerProposal).
@@ -852,6 +863,13 @@ export function register(router: Router) {
             if (changed.length) activity(task.id, 'schedule', `Bot changed: ${changed.join(', ')}`, { by: byOf(ctx, task.id) });
             // The title follows a new name or face while it is still the Bot's own ("<face> <name>").
             if ((was.name !== bot.name || was.face !== bot.face) && task.title === `${was.face} ${was.name}`) updateTask(task.id, { title: `${bot.face} ${bot.name}` });
+          }
+          // An offer that no longer fits (its person left the team) ends; a new one goes out after the save worked.
+          const offered = getTask(task.id)?.ownerOffer;
+          if (offered && !offered.taken && !bot.team?.includes(offered.to)) updateTask(task.id, { ownerOffer: null });
+          if (wantOwner) {
+            const offer = handoverOffer(ctx, getTask(task.id)!, wantOwner);
+            if ('error' in offer) return json(res, offer.status, { error: `Saved, but not handed over: ${offer.error}` });
           }
           return json(res, 200, { ok: true, bot, ...(budgetAsk ? { budgetAsked: true, text: budgetAsk } : {}) });
         }

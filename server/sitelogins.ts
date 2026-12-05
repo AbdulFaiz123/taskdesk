@@ -1008,6 +1008,13 @@ export function denyLogin(person: string, grantId: string, by: 'phone' | 'mac' =
   if (g.state === 'pending' || g.state === 'approving') ((g.by = by), finish(g, 'denied', by), save());
   return g;
 }
+/** A task handed over to another person (Bot settings › Owner): its logins, cards and changes of the old owner end. */
+export function endTaskLogins(taskId: string): number {
+  const open = load().grants.filter((g) => g.taskId === taskId && (g.state === 'active' || g.state === 'pending' || g.state === 'approving'));
+  for (const g of open) finish(g, g.state === 'active' ? 'ended' : 'expired', 'time');
+  if (open.length) save();
+  return open.length;
+}
 export function endLogin(person: string, grantId: string, by: 'phone' | 'mac' = 'phone'): LoginGrant {
   const g = getLoginGrant(grantId);
   if (!g || g.person !== person) throw new Error('No such access.');

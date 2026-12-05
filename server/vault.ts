@@ -449,6 +449,14 @@ export function logCall(grantId: string, call: Omit<Call, 'at'>) {
   listener(g);
 }
 
+/** A task handed over to another person: its protected-connector access of the old owner ends. */
+export function endTaskGrants(taskId: string): number {
+  const open = load().grants.filter((g) => g.taskId === taskId && (g.state === 'active' || g.state === 'pending'));
+  for (const g of open) finish(g, g.state === 'active' ? 'ended' : 'expired', 'time');
+  if (open.length) save();
+  return open.length;
+}
+
 /** The provider refused the token: the grant is over. */
 export function revokeGrant(grantId: string) {
   const g = getGrant(grantId);

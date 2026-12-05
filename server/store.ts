@@ -55,6 +55,12 @@ export type Task = {
   contextUsedAt?: number;
   /** The place the current session belongs to; another place starts a new session. */
   sessionPlace?: string | null;
+  /** Multiplayer: a Bot its owner offered to someone on its team (Bot settings › Owner); it changes hands only when
+   *  they take it (handover.ts). */
+  ownerOffer?: { to: string; from: string; at: number; /** taken with its Bot while it worked: moves when its turn ends */ taken?: boolean } | null;
+  /** Multiplayer: who handed this task over to its owner, and its folder then. Its next turn starts a new session as
+   *  the new owner's user, with the conversation so far (runner.ts); then it is cleared. */
+  ownerFrom?: { person: string; cwd: string } | null;
   status: Status;
   busy: boolean;
   pending: Pending;
