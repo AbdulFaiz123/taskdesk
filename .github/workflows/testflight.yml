@@ -57,6 +57,11 @@ jobs:
           brew install xcodegen >/dev/null
           "$(git rev-parse --show-toplevel)/scripts/onepassword-sdk-ios.sh"  # the 1Password SDK the app bundles
           TASKDESK_TEAM="$TEAM" TASKDESK_BUNDLE_ID="$BUNDLE_ID" TASKDESK_ENTITLEMENTS=Taskdesk/Taskdesk.entitlements xcodegen generate --quiet
+      - name: Old signing certificates
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: node scripts/asc-dev-certs.mjs  # each run's runner makes a new one; at Apple's limit every archive fails
       - name: Archive
         working-directory: ios
         env:
