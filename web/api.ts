@@ -269,7 +269,11 @@ export const api = {
   /** Whether this Taskdesk has speech to text (voice messages need it). */
   speech: () => call<{ installed: boolean }>('GET', '/api/dictate'),
   replyVoice: (id: string, text: string, mode: 'wait' | 'continue', askId: string | undefined, voice: string) => call('POST', `/api/tasks/${id}/reply`, { text, mode, askId, voice }),
-  tasks: () => call<Task[]>('GET', '/api/tasks'),
+  // A reply that is not a list (an empty or HTML body while the service restarts) must never replace the list.
+  tasks: () => call<Task[]>('GET', '/api/tasks').then((t) => {
+    if (!Array.isArray(t)) throw new Error('The service sent no task list');
+    return t;
+  }),
   usage: (days: number) => call<UsageSummary>('GET', `/api/usage?days=${days}`),
   events: (id: string) => call<ChatEvent[]>('GET', `/api/tasks/${id}/events`),
   retroEpisodes: (since: string) => call<{ metrics: Record<string, unknown>; episodes: Record<string, unknown>[] }>('GET', `/api/retro/episodes?since=${encodeURIComponent(since)}`),
