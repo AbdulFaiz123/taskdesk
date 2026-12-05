@@ -51,12 +51,15 @@ export function flatRate(p: { kind: Kind; baseUrl?: string }, hasKey: boolean): 
   return false;
 }
 
-/** "Resets in 4h55m16s" (Antigravity) → ms from now. Null when the text names no reset. */
+/** "Resets in 4h55m16s" (Antigravity) or "try again in 2 hours 15 minutes" (Codex / APIs) → ms from now. */
 export function resetsIn(text: string): number | null {
-  const m = text.match(/resets? in\s+((?:\d+\s*[dhms]\s*)+)/i);
+  const m = text.match(/(?:resets?|try again|retry|available(?: again)?)\s+in\s+((?:\d+\s*(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|[dhms])\s*)+)/i);
   if (!m) return null;
   let ms = 0;
-  for (const [, n, u] of m[1].matchAll(/(\d+)\s*([dhms])/gi)) ms += Number(n) * { d: 86_400_000, h: 3_600_000, m: 60_000, s: 1000 }[u.toLowerCase() as 'd' | 'h' | 'm' | 's'];
+  for (const [, n, u] of m[1].matchAll(/(\d+)\s*(days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|[dhms])/gi)) {
+    const unit = u[0].toLowerCase() as 'd' | 'h' | 'm' | 's';
+    ms += Number(n) * { d: 86_400_000, h: 3_600_000, m: 60_000, s: 1000 }[unit];
+  }
   return ms || null;
 }
 
@@ -71,13 +74,19 @@ export function quotaText(text: string | undefined): boolean {
 
 /** Providers that hit their limit, per person, until when (ms). */
 export class LimitBook {
-  private until = new Map<string, number>();
+  private map = new Map<string, number>();
   private key = (person: string | null, provider: string) => `${person ?? ''}\u0000${provider}`;
   mark(person: string | null, provider: string, until: number) {
-    this.until.set(this.key(person, provider), until);
+    this.map.set(this.key(person, provider), until);
+  }
+  clear(person: string | null, provider: string) {
+    this.map.delete(this.key(person, provider));
+  }
+  until(person: string | null, provider: string, now = Date.now()): number | null {
+    const u = this.map.get(this.key(person, provider));
+    return u !== undefined && u > now ? u : null;
   }
   limited(person: string | null, provider: string, now = Date.now()): boolean {
-    const u = this.until.get(this.key(person, provider));
-    return u !== undefined && u > now;
+    return this.until(person, provider, now) !== null;
   }
 }

@@ -9,7 +9,7 @@ import type { ReactNode } from 'react';
 import { at, DAY, nextWeekday, suggestWhen, whenText } from './when.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { has, helpRowShown, serverCaps, type Caps } from './caps.ts';
-import { VENDORS, byVendor, providerWins, vendorOf } from './vendors.ts';
+import { VENDORS, byVendor, providerLimit, providerWins, vendorOf } from './vendors.ts';
 
 // "Taskdesk left, Chrome right" (⌥⌘L) exists only in the Mac app.
 const inElectron = navigator.userAgent.includes('Electron');
@@ -602,6 +602,7 @@ export function AccountSwitch({
               const isUse = use?.provider === p.id;
               const section = j === 0 || vendorOf(others[j - 1].kind) !== vendorOf(p.kind) ? VENDORS.find((v) => v.id === vendorOf(p.kind))!.label : null;
               const wins = p.ready ? providerWins(p.usage) : [];
+              const limit = p.ready ? providerLimit(p) : null;
               return (
                 <Fragment key={p.id}>
                 {section && <div className="acct-section">{section}</div>}
@@ -618,6 +619,7 @@ export function AccountSwitch({
                     <span className="acct-email">{p.name}</span>
                     {isUse && <span className="badge now">New tasks · {modelName(models, providers, use!).split(' · ')[0]}</span>}
                     {!p.ready && <span className="badge bad">Not ready</span>}
+                    {p.ready && limit && <span className="badge bad">Limited{limit.resetsAt ? ` · ${resetText(limit.resetsAt)}` : ''}</span>}
                     {busy === p.id && <span className="badge">Switching…</span>}
                     {p.name !== KIND_INFO.find((k) => k.kind === p.kind)?.label && <span className="acct-sub">{KIND_INFO.find((k) => k.kind === p.kind)?.label}</span>}
                   </span>

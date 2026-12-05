@@ -33,7 +33,7 @@ export function parseModels(out: string): { id: string; label: string }[] {
 }
 
 /** One usage window of a plan: `pct` used (0-100), when it starts again (ms; null when it has not started). */
-export type UsageWindow = { group: string; window: '5h' | 'week'; pct: number; resetsAt: number | null };
+export type UsageWindow = { group: string; window: '5h' | 'day' | 'week' | 'month'; pct: number; resetsAt: number | null };
 
 /**
  * `agy -p /usage`: one line per model group and window, tab-separated, e.g.

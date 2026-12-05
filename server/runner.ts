@@ -108,6 +108,8 @@ const TRANSIENT_RETRIES = 6;
 const transientTries = new Map<string, number>();
 /** Providers other than Claude that hit their quota, per person: a limited task skips them (fallback.ts). */
 const providerLimits = new LimitBook();
+/** When a provider's runtime limit ends for this person (ms), or null when it is not limited. */
+export const providerLimitedUntil = (person: string | null | undefined, provider: string): number | null => providerLimits.until(person ?? null, provider);
 
 /**
  * A task hit its quota: the next best provider that is ready for its owner and can run where the task runs (Claude
@@ -1353,8 +1355,10 @@ function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, ou
   }
   if (e.type === 'turn.failed' || e.type === 'error') {
     const text = e.type === 'error' ? e.message : e.error.message;
-    if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text)) outcome.limit = { text: text.slice(0, 300), resetsAt: null };
-    else outcome.error = text;
+    if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text)) {
+      const ms = resetsIn(text);
+      outcome.limit = { text: text.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
+    } else outcome.error = text;
     return;
   }
   if (e.type !== 'item.started' && e.type !== 'item.updated' && e.type !== 'item.completed') return;
@@ -1519,8 +1523,10 @@ async function agyTurn(task: Task, run: Run, provider: Provider, message: string
     }
     const text = `${(e as Error).message}${acp.stderr ? ` ${acp.stderr.slice(-300)}` : ''}`;
     if (/authentication required|sign in|not signed in|log in/i.test(text)) run.outcome.error = `${provider.name} is not signed in for you: ⇧A → ${provider.name} → Sign in.`;
-    else if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || /quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED/i.test(text)) run.outcome.limit = { text: text.slice(0, 300), resetsAt: null };
-    else run.outcome.error = (e as Error).message;
+    else if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || /quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED/i.test(text)) {
+      const ms = resetsIn(text);
+      run.outcome.limit = { text: text.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
+    } else run.outcome.error = (e as Error).message;
   } finally {
     run.abort.signal.removeEventListener('abort', stop);
     child.stdin?.end();
@@ -1881,7 +1887,10 @@ async function settleTurn(taskId: string, run: Run) {
   // Claude Code shows the API error as the last text ("API Error: 402 …") and then exits with code 1.
   // Only the API error Claude Code gives up with counts (it retries a 429 by itself before), not text of the work.
   const apiError = outcome.error ? [outcome.lastText, outcome.error].find((t) => t && /^API Error:/.test(t.trim()) && LIMIT_ERROR.test(t)) : undefined;
-  if (!outcome.limit && apiError && getProvider(task.provider).kind !== 'claude') outcome.limit = { text: apiError.replace(/^API Error:\s*/, '').slice(0, 300), resetsAt: null };
+  if (!outcome.limit && apiError && getProvider(task.provider).kind !== 'claude') {
+    const ms = resetsIn(apiError);
+    outcome.limit = { text: apiError.replace(/^API Error:\s*/, '').slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
+  }
   // Antigravity and Codex may say it as the turn's last text ("⚠ Third-party quota reached. … Resets in 4h55m16s.").
   if (!outcome.limit && !outcome.error && !outcome.ask && !outcome.done && engineOf(getProvider(task.provider)) !== 'claude' && quotaText(outcome.lastText)) {
     const ms = resetsIn(outcome.lastText!);
@@ -1939,7 +1948,10 @@ async function settleTurn(taskId: string, run: Run) {
       return;
     }
     transientTries.delete(taskId);
-  } else if (!outcome.error && !outcome.limit) transientTries.delete(taskId);
+  } else if (!outcome.error && !outcome.limit) {
+    transientTries.delete(taskId);
+    providerLimits.clear(task.owner ?? null, task.provider || 'claude');
+  }
   if (!outcome.error) crashTries.delete(taskId);
   // Multiplayer: no account of the owner was usable when the turn started (all limited or broken). The task waits like
   // at a usage limit, so it goes on by itself as soon as one of their accounts works again (resumeOnServerAccount).

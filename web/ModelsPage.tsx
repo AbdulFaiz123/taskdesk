@@ -11,7 +11,7 @@ import { AddAccount, Sharing, typing, useKeys } from './Team.tsx';
 import { amAdmin, moveInOrder, myId, sortByRank } from './team.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, type Item } from './RowMenu.tsx';
-import { byVendor, fullest, providerWins, type Win } from './vendors.ts';
+import { byVendor, fullest, providerGroups, providerLimit, type Win } from './vendors.ts';
 
 /** Automatic's modes (server/modelroute.ts, RouteMode). */
 const ROUTE_MODE_INFO: Record<RouteMode, { label: string; tip: string }> = {
@@ -53,6 +53,12 @@ function accountState(a: TeamAccount): { text: string; tone: '' | 'now' | 'bad' 
   if (a.limitedUntil) return { text: `Limited · ${resetText(a.limitedUntil)}`, tone: 'bad' };
   if (a.active) return { text: 'In use', tone: 'now' };
   return null;
+}
+
+function providerState(p: ProviderStatus, limit: { resetsAt: number | null } | null): { text: string; tone: 'ok' | 'bad' } {
+  if (!p.ready) return { text: 'Not ready', tone: 'bad' };
+  if (limit) return { text: limit.resetsAt ? `Limited · ${resetText(limit.resetsAt)}` : 'Limited', tone: 'bad' };
+  return { text: 'Ready', tone: 'ok' };
 }
 
 export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved: (message: string) => void }) {
@@ -221,6 +227,9 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
   const providerRow = (p: ProviderStatus) => {
     const kindLabel = KIND_INFO.find((k) => k.kind === p.kind)?.label;
     const editing = edit?.id === p.id;
+    const groups = p.ready ? providerGroups(p.usage) : [];
+    const limit = p.ready ? providerLimit(p) : null;
+    const st = providerState(p, limit);
     const items: Item[] = [
       { label: 'Edit', run: () => setEdit({ id: p.id, name: p.name, baseUrl: p.baseUrl ?? '', models: p.models.join(' ') }) },
       ...(p.key ? [{ label: p.ready ? 'Replace key' : 'Enter key', run: () => (setKeyFor(p.id), setKeyValue('')) }] : []),
@@ -232,11 +241,23 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
           <Logo kind={p.kind} size={16} />
           <span className="mrow-name">{p.name}</span>
           {p.name !== kindLabel && <span className="muted small">{kindLabel}</span>}
-          <span className={`badge ${p.ready ? 'ok' : 'bad'}`}>{p.ready ? 'Ready' : 'Not ready'}</span>
+          <span className={`badge ${st.tone}`}>{st.text}</span>
           <span className="mrow-fill" />
-          {p.ready && p.usage?.length ? <UsageBar wins={providerWins(p.usage)} head={p.status} /> : <span className="mrow-usage muted small">{p.status}</span>}
+          {groups.length === 1 ? <UsageBar wins={groups[0].wins} head={p.status} /> : <span className="mrow-usage muted small">{p.status}</span>}
           <RowMenu label={p.name} items={items} />
         </div>
+        {groups.length > 1 && (
+          <div className="mrow-subs">
+            {groups.map((g) => (
+              <div key={g.group} className="mrow-sub">
+                <span className="mrow-sub-name">{g.group}</span>
+                {g.limited && <span className="badge bad">Limited{g.limitedUntil ? ` · ${resetText(g.limitedUntil)}` : ''}</span>}
+                <span className="mrow-fill" />
+                <UsageBar wins={g.wins} />
+              </div>
+            ))}
+          </div>
+        )}
         {keyFor === p.id && (
           <div className="mrow-form team-keyform">
             <input

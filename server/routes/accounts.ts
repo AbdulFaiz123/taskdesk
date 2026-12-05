@@ -5,8 +5,8 @@ import { AUTO_MODEL, AUTO_PROVIDER, isAuto } from '../modelroute.ts';
 import os from 'node:os';
 import type { Router } from './router.ts';
 import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, json, readBody, route } from './router.ts';
-import { resumeLimited, resumeOnServerAccount } from '../runner.ts';
-import { type Provider, addProvider, allModels, getProvider, providerModels, keyCommand, listProviders, providerStatus, removeProvider, updateProvider } from '../providers.ts';
+import { providerLimitedUntil, resumeLimited, resumeOnServerAccount } from '../runner.ts';
+import { type Provider, type ProviderStatus, addProvider, allModels, getProvider, providerModels, keyCommand, listProviders, providerStatus, removeProvider, updateProvider } from '../providers.ts';
 import {
   reloginNow,
   Forbidden,
@@ -39,6 +39,11 @@ import { asPerson, getSettings, saveSettings } from '../settings.ts';
 import { caps, isServer } from '../mode.ts';
 
 const mp = () => isServer() && isMultiplayer();
+
+const withLimit = (st: ProviderStatus, person: string | null | undefined): ProviderStatus => {
+  const limitedUntil = providerLimitedUntil(person, st.id);
+  return limitedUntil ? { ...st, limitedUntil } : st;
+};
 
 /** Multiplayer account routes (people.json): owners, sharing, a person's order, adding an account with setup-token.
  * Never a token in a response. */
@@ -139,7 +144,7 @@ export function register(router: Router) {
     }
     if (parts[1] === 'models') return json(res, 200, await allModels());
     if (parts[1] === 'providers' && parts.length === 2) {
-      if (method === 'GET') return json(res, 200, { providers: await Promise.all(listProviders().map((p) => providerStatus(p, ctx.person))), use: shownUse(getSettings().use) });
+      if (method === 'GET') return json(res, 200, { providers: await Promise.all(listProviders().map((p) => providerStatus(p, ctx.person).then((st) => withLimit(st, ctx.person)))), use: shownUse(getSettings().use) });
       if (method === 'POST') {
         const body = await readBody(req);
         try {
@@ -150,7 +155,7 @@ export function register(router: Router) {
             key: typeof body.key === 'string' ? body.key : undefined,
             models: Array.isArray(body.models) ? body.models.map(String) : undefined,
           });
-          return json(res, 200, await providerStatus(p, ctx.person));
+          return json(res, 200, withLimit(await providerStatus(p, ctx.person), ctx.person));
         } catch (e) {
           return json(res, 400, { error: (e as Error).message });
         }
@@ -177,7 +182,7 @@ export function register(router: Router) {
         } catch (e) {
           return json(res, 400, { error: (e as Error).message });
         }
-        return json(res, 200, await providerStatus(p, ctx.person));
+        return json(res, 200, withLimit(await providerStatus(p, ctx.person), ctx.person));
       }
       const st = await providerStatus(p, ctx.person);
       try {
@@ -207,7 +212,7 @@ export function register(router: Router) {
           ...(typeof body.key === 'string' ? { key: body.key } : {}),
           ...(Array.isArray(body.models) ? { models: body.models.map(String) } : {}),
         });
-        return json(res, 200, await providerStatus(next, ctx.person));
+        return json(res, 200, withLimit(await providerStatus(next, ctx.person), ctx.person));
       } catch (e) {
         return json(res, 400, { error: (e as Error).message });
       }

@@ -17,9 +17,12 @@ test('pickFallback: local models last, null when nothing is ready', () => {
   assert.equal(pickFallback('agy', [c('agy', 'antigravity'), c('claude', 'claude', false)], none), null);
 });
 
-test('resetsIn reads Antigravity reset times', () => {
+test('resetsIn reads Antigravity, Codex and general API reset durations', () => {
   assert.equal(resetsIn('Third-party quota reached. Resets in 4h55m16s.'), (4 * 3600 + 55 * 60 + 16) * 1000);
   assert.equal(resetsIn('resets in 30m'), 30 * 60_000);
+  assert.equal(resetsIn('Rate limit reached. Please try again in 2 hours 15 minutes.'), (2 * 3600 + 15 * 60) * 1000);
+  assert.equal(resetsIn('Too many requests, retry in 45s'), 45_000);
+  assert.equal(resetsIn('Available again in 1 day 3 hrs'), (24 + 3) * 3600_000);
   assert.equal(resetsIn('quota reached'), null);
 });
 
@@ -30,12 +33,17 @@ test('quotaText: the short quota note counts, the agent work does not', () => {
   assert.equal(quotaText(`${'x'.repeat(600)} quota reached`), false);
 });
 
-test('LimitBook: per person and provider, until the time', () => {
+test('LimitBook: per person and provider, until the time, and clearable', () => {
   const b = new LimitBook();
   b.mark('ann', 'agy', 1000);
   assert.equal(b.limited('ann', 'agy', 999), true);
+  assert.equal(b.until('ann', 'agy', 999), 1000);
   assert.equal(b.limited('ann', 'agy', 1000), false);
+  assert.equal(b.until('ann', 'agy', 1000), null);
   assert.equal(b.limited('bob', 'agy', 0), false);
+  assert.equal(b.until('bob', 'agy', 0), null);
+  b.clear('ann', 'agy');
+  assert.equal(b.until('ann', 'agy', 0), null);
 });
 
 test('flatRate: plans and local models, never pay per use', () => {

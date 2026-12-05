@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DATA_DIR } from './store.ts';
 import { cleanEnv } from './env.ts';
@@ -34,8 +34,17 @@ export type Provider = {
   models: string[];
 };
 export type Model = { provider: string; id: string; label: string };
-/** `usage`: the plan's limits where the provider reports them (Antigravity: 5-hour and weekly per model group). */
-export type ProviderStatus = Provider & { engine: Engine; ready: boolean; status: string; keyCommand?: string; loginCommand?: string; usage?: UsageWindow[] };
+/** `usage`: the plan's limits where the provider reports them (Antigravity, Codex, OpenRouter resetting key cap).
+ * `limitedUntil`: when the provider itself hit a runtime limit and is skipped until (ms; fallback.ts `LimitBook`). */
+export type ProviderStatus = Provider & {
+  engine: Engine;
+  ready: boolean;
+  status: string;
+  keyCommand?: string;
+  loginCommand?: string;
+  usage?: UsageWindow[];
+  limitedUntil?: number | null;
+};
 
 type KindInfo = {
   label: string;
@@ -238,6 +247,112 @@ function run(bin: string, args: string[], timeout = 10_000): Promise<{ ok: boole
   });
 }
 
+type CodexWindow = { usedPercent?: unknown; resetsAt?: unknown; windowDurationMins?: unknown };
+type CodexSnapshot = { limitId?: unknown; limitName?: unknown; primary?: CodexWindow | null; secondary?: CodexWindow | null };
+
+/** Codex `account/rateLimits/read` response → usage windows (5-hour, weekly, …). Pure, tested. */
+export function parseCodexRateLimits(raw: unknown): UsageWindow[] {
+  if (!raw || typeof raw !== 'object') return [];
+  const obj = raw as { rateLimits?: CodexSnapshot | null; rateLimitsByLimitId?: Record<string, CodexSnapshot> | null };
+  const byId = obj.rateLimitsByLimitId && typeof obj.rateLimitsByLimitId === 'object' ? Object.entries(obj.rateLimitsByLimitId) : [];
+  const entries: [string, CodexSnapshot][] = byId.length ? byId : obj.rateLimits ? [['codex', obj.rateLimits]] : [];
+  const winKind = (mins: unknown, fallback: UsageWindow['window']): UsageWindow['window'] => {
+    const m = typeof mins === 'number' && Number.isFinite(mins) && mins > 0 ? mins : null;
+    if (m === null) return fallback;
+    if (m <= 600) return '5h';
+    if (m <= 2880) return 'day';
+    if (m <= 20160) return 'week';
+    return 'month';
+  };
+  const toMs = (v: unknown): number | null => {
+    const n = typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
+    return n === null ? null : n < 1e12 ? n * 1000 : n;
+  };
+  const out: UsageWindow[] = [];
+  const seen = new Set<string>();
+  for (const [id, snap] of entries) {
+    if (!snap || typeof snap !== 'object') continue;
+    const rawName = typeof snap.limitName === 'string' && snap.limitName.trim() ? snap.limitName.trim() : '';
+    const group = rawName || (entries.length === 1 || id === 'codex' ? 'Codex' : id);
+    for (const [w, fallback] of [
+      [snap.primary, '5h'] as const,
+      [snap.secondary, 'week'] as const,
+    ]) {
+      if (!w || typeof w !== 'object' || typeof w.usedPercent !== 'number' || !Number.isFinite(w.usedPercent)) continue;
+      const window = winKind(w.windowDurationMins, fallback);
+      const k = `${group}\u0000${window}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push({ group, window, pct: Math.max(0, Math.min(100, Math.round(w.usedPercent))), resetsAt: toMs(w.resetsAt) });
+    }
+  }
+  return out;
+}
+
+/** Reads the signed-in ChatGPT plan's rate limits from Codex's own app-server over stdio (no model call, ~100 ms). */
+function readCodexUsage(bin: string, timeout = 6_000): Promise<UsageWindow[]> {
+  return new Promise((resolve) => {
+    let settled = false;
+    let buf = '';
+    const child = spawn(bin, ['app-server', '--listen', 'stdio://'], { env: cleanEnv(), stdio: ['pipe', 'pipe', 'ignore'] });
+    const done = (wins: UsageWindow[]) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.stdin?.end();
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+      resolve(wins);
+    };
+    const timer = setTimeout(() => done([]), timeout);
+    child.on('error', () => done([]));
+    child.on('exit', () => done([]));
+    child.stdin?.on('error', () => {});
+    child.stdout?.setEncoding('utf8');
+    child.stdout?.on('data', (chunk: string) => {
+      buf += chunk;
+      for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (!line.startsWith('{')) continue;
+        let msg: { id?: number; result?: unknown; error?: unknown };
+        try {
+          msg = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (msg.id === 1) {
+          if (msg.error) return done([]);
+          child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'initialized', params: {} })}\n`);
+          child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'account/rateLimits/read', params: {} })}\n`);
+        } else if (msg.id === 2) {
+          return done(msg.error ? [] : parseCodexRateLimits(msg.result));
+        }
+      }
+    });
+    child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'taskdesk', version: '0.1.0' }, capabilities: {} } })}\n`);
+  });
+}
+
+/** OpenRouter `/api/v1/key`: a key with a resetting spending cap (`daily`, `weekly`, `monthly`) as a usage window. */
+export function parseOpenRouterUsage(data: { limit?: number | null; limit_remaining?: number | null; limit_reset?: string | null } | undefined, now = Date.now()): UsageWindow[] {
+  if (!data || typeof data.limit !== 'number' || !(data.limit > 0) || typeof data.limit_remaining !== 'number') return [];
+  const reset = data.limit_reset;
+  if (reset !== 'daily' && reset !== 'weekly' && reset !== 'monthly') return [];
+  const d = new Date(now);
+  const y = d.getUTCFullYear();
+  const m = d.getUTCMonth();
+  const day = d.getUTCDate();
+  const resetsAt =
+    reset === 'daily'
+      ? Date.UTC(y, m, day + 1)
+      : reset === 'weekly'
+        ? Date.UTC(y, m, day + ((8 - d.getUTCDay()) % 7 || 7))
+        : Date.UTC(y, m + 1, 1);
+  const pct = Math.max(0, Math.min(100, Math.round(((data.limit - data.limit_remaining) / data.limit) * 100)));
+  const window: UsageWindow['window'] = reset === 'daily' ? 'day' : reset === 'weekly' ? 'week' : 'month';
+  return [{ group: 'OpenRouter', window, pct, resetsAt }];
+}
+
 // ---- Antigravity CLI (antigravity.ts) ----
 
 /** The models each person's agy offered at the last status check (their Google plan decides: Neon or not). */
@@ -416,7 +531,20 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
   const base = { ...p, engine: info.engine, ...(p.key && KEY_NAME.test(p.key) ? { keyCommand: keyCommand(p.key) } : {}) };
   if (DEMO && p.kind !== 'claude') {
     const h = 3_600_000;
-    const usage: UsageWindow[] | undefined = p.kind === 'antigravity' ? [{ group: 'Gemini', window: '5h', pct: 34, resetsAt: Date.now() + 3 * h }, { group: 'Gemini', window: 'week', pct: 12, resetsAt: Date.now() + 120 * h }] : undefined;
+    const usage: UsageWindow[] | undefined =
+      p.kind === 'antigravity'
+        ? [
+            { group: 'Gemini', window: '5h', pct: 34, resetsAt: Date.now() + 3 * h },
+            { group: 'Gemini', window: 'week', pct: 12, resetsAt: Date.now() + 120 * h },
+            { group: 'Claude and GPT', window: '5h', pct: 100, resetsAt: Date.now() + 2 * h },
+            { group: 'Claude and GPT', window: 'week', pct: 50, resetsAt: Date.now() + 140 * h },
+          ]
+        : p.kind === 'codex'
+          ? [
+              { group: 'Codex', window: '5h', pct: 100, resetsAt: Date.now() + 95 * 60_000 },
+              { group: 'Codex', window: 'week', pct: 41, resetsAt: Date.now() + 96 * h },
+            ]
+          : undefined;
     return { ...base, ready: true, status: p.kind === 'codex' ? 'Signed in with ChatGPT' : p.kind === 'antigravity' ? 'Signed in · Gemini 4 Neon' : p.kind === 'ollama' ? 'Running · 3 local models' : 'Key in Keychain · $18.40 credits left', ...(usage ? { usage } : {}) };
   }
   // Taskdesk works without a Claude account too (modelready.ts): then Claude is not ready, the other providers are.
@@ -425,9 +553,15 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
   if (p.kind === 'openrouter') {
     if (!key) return { ...base, ready: false, status: `Key missing: ${p.key}` };
     try {
-      const j = (await getJson('https://openrouter.ai/api/v1/key', { Authorization: `Bearer ${key}` })) as { data?: { limit_remaining?: number | null; usage?: number } };
+      const j = (await getJson('https://openrouter.ai/api/v1/key', { Authorization: `Bearer ${key}` })) as { data?: { limit?: number | null; limit_remaining?: number | null; limit_reset?: string | null; usage?: number } };
       const left = j.data?.limit_remaining;
-      return { ...base, ready: true, status: typeof left === 'number' ? `Key works · $${left.toFixed(2)} left` : `Key works · $${(j.data?.usage ?? 0).toFixed(2)} used` };
+      const usage = parseOpenRouterUsage(j.data);
+      return {
+        ...base,
+        ready: true,
+        status: typeof left === 'number' ? `Key works · $${left.toFixed(2)} left` : `Key works · $${(j.data?.usage ?? 0).toFixed(2)} used`,
+        ...(usage.length ? { usage } : {}),
+      };
     } catch (e) {
       return { ...base, ready: false, status: `Key does not work (${(e as Error).message})` };
     }
@@ -440,7 +574,8 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
     if (key) return { ...base, ready: true, status: `OpenAI API key (${p.key})`, loginCommand: login };
     const r = await run(bin, ['login', 'status']);
     const ok = r.ok && !/not logged in/i.test(r.out);
-    return { ...base, ready: ok, status: ok ? r.out.split('\n')[0] : 'Not signed in: sign in with ChatGPT, or enter an API key', loginCommand: login };
+    const usage = ok ? await readCodexUsage(bin) : [];
+    return { ...base, ready: ok, status: ok ? r.out.split('\n')[0] : 'Not signed in: sign in with ChatGPT, or enter an API key', loginCommand: login, ...(usage.length ? { usage } : {}) };
   }
   if (p.kind === 'antigravity') {
     const bin = agyBin();

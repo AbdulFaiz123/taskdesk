@@ -947,6 +947,9 @@ kbd.keycap { min-width: 48px; height: 48px; padding: 0 12px; font-size: 18px; fo
 .mbar.full > span { background: var(--danger); }
 .mrow-note { margin: 4px 0 0 24px; font-size: 12px; }
 .mrow-note.bad { color: var(--danger); }
+.mrow-subs { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 8px 0 0 24px; border-top: 1px solid var(--line); }
+.mrow-sub { display: flex; align-items: center; gap: 8px; min-height: 22px; }
+.mrow-sub-name { font-size: 12.5px; color: var(--ink-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mrow-form { margin: 10px 0 2px 24px; }
 .mrow-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .badge.ok { background: color-mix(in srgb, var(--live) 14%, transparent); color: var(--add); }
