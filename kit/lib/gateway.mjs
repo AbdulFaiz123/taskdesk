@@ -636,9 +636,9 @@ export async function serveWhenReady({ port = gatewayPort() } = {}) {
 export function ensureToken({ get, set, person = ownPerson() }) {
   const have = get()
   if (have || !person) return have ?? null
-  const made = crypto.randomBytes(32).toString('base64url')
-  set(made)
-  return made
+  set(crypto.randomBytes(32).toString('base64url'))
+  // What is stored now: when `gateway serve` and `gateway check` make one at the same moment, the last write wins.
+  return get() ?? null
 }
 
 /**

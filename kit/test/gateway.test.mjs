@@ -563,4 +563,7 @@ test('ensureToken: a server set up without a Mac makes its own gateway key, once
   assert.equal(gw.ensureToken({ get: () => null, set: () => (set = true), person: null }), null)
   assert.equal(set, false, 'no key where no gateway of this user runs')
   assert.equal(gw.ensureToken({ get: () => 'from-the-mac', set: () => assert.fail('kept'), person: 'alice' }), 'from-the-mac')
+  // Another writer made one at the same moment and won: the stored key comes back, not the one made here.
+  let stored = null
+  assert.equal(gw.ensureToken({ get: () => stored, set: () => (stored = 'the-other-writers'), person: 'alice' }), 'the-other-writers')
 })
