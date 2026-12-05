@@ -600,13 +600,16 @@ function syncNow(taskId: string, ev: Extract<ChatEvent, { kind: 'tool' }>) {
 export const hasOpenCard = (taskId: string) =>
   storedEvents(taskId).some((e) => e.kind === 'ask' && !e.answered && !e.closed && !e.deciding);
 
-/** Keeps Task.asking in step with the task's cards (the lists show a task with an open card under Needs input). */
+/** Keeps Task.asking in step with the task's cards (the lists show a task with an open card under Needs input). A card
+ *  that opens while the task waits in Later ends the reminder: the task needs the person now and comes back to Needs
+ *  you (a task put away with a card already open stays in Later). */
 export function syncAsking(taskId: string) {
   const task = getTask(taskId);
   if (!task) return;
   const asking = hasOpenCard(taskId);
   const approval = asking ? openApproval(storedEvents(taskId)) : null;
-  if (!!task.asking !== asking || (task.approval ?? null) !== approval) updateTask(taskId, { asking, approval });
+  const back = asking && !task.asking && !!task.remindAt && task.remindAt > Date.now();
+  if (!!task.asking !== asking || (task.approval ?? null) !== approval) updateTask(taskId, { asking, approval, ...(back ? { remindAt: null } : {}) });
 }
 
 /** An Answer card of the removed `answer` tool (events written before 01.12.2026). */

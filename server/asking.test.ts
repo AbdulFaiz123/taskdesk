@@ -46,6 +46,19 @@ test('a card the orchestrator still decides on, or a closed one, does not count'
   assert.equal(store.getTask(t.id)!.asking, true);
 });
 
+test('a new card on a task in Later brings it back to Needs input; one already open when it was put away does not', () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  store.updateTask(t.id, { status: 'input', pending: 'done', remindAt: Date.now() + 3_600_000 });
+  assert.equal(viewOf(store.getTask(t.id)!), 'reminders');
+  const ev = store.addEvent(t.id, card);
+  assert.equal(store.getTask(t.id)!.remindAt, null);
+  assert.equal(viewOf(store.getTask(t.id)!), 'input');
+  // Put away (H) with that card still open: it stays in Later.
+  store.updateTask(t.id, { remindAt: Date.now() + 3_600_000 });
+  store.patchEvent(t.id, ev.id, { mac: {} });
+  assert.equal(viewOf(store.getTask(t.id)!), 'reminders');
+});
+
 test('viewAt: a task keeps its place while it stays in a list and moves to the top when it comes into another', async () => {
   const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
   store.updateTask(t.id, { status: 'working', busy: true, pending: null });
