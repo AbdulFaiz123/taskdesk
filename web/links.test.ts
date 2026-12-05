@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Task } from './api.ts';
-import { linksInServerBrowser, plainClick, serverBrowserUrl } from './links.ts';
+import { linksInServerBrowser, localhostIsMac, plainClick, previewable, serverBrowserUrl } from './links.ts';
 
 const o = 'https://myserver.tailxxxx.ts.net';
 const t = (place?: string) => ({ id: 'a', place }) as Task;
@@ -32,4 +32,26 @@ test('a modified or middle click opens on this device', () => {
   assert.equal(plainClick({ ...c, metaKey: true }), false);
   assert.equal(plainClick({ ...c, ctrlKey: true }), false);
   assert.equal(plainClick({ ...c, button: 1 }), false);
+});
+
+test('previewable: tailnet and claude.ai pages, localhost only when it is the Mac', () => {
+  assert.equal(previewable('https://box.tailXXXX.ts.net:5701/', false), true);
+  assert.equal(previewable('https://box.tailXXXX.ts.net', false), true);
+  assert.equal(previewable('https://claude.ai/public/artifacts/abc', false), true);
+  assert.equal(previewable('http://localhost:5173/', true), true);
+  assert.equal(previewable('http://127.0.0.1:5173/x', true), true);
+  assert.equal(previewable('http://localhost:5173/', false), false);
+  assert.equal(previewable('https://github.com/x/pull/1', true), false);
+  assert.equal(previewable('https://example.com/', true), false);
+  assert.equal(previewable('http://box.tailXXXX.ts.net/', true), false);
+});
+
+test('localhostIsMac: server mode only on the place my-mac, Mac mode on this Mac', () => {
+  assert.equal(localhostIsMac(true, { place: 'my-mac' }), true);
+  assert.equal(localhostIsMac(true, { place: 'mac' }), false);
+  assert.equal(localhostIsMac(true, {}), false);
+  assert.equal(localhostIsMac(false, {}), true);
+  assert.equal(localhostIsMac(false, { place: 'mac' }), true);
+  assert.equal(localhostIsMac(false, { place: 'gpu-box' }), false);
+  assert.equal(localhostIsMac(false, null), false);
 });

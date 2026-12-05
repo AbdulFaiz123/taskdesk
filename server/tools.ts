@@ -56,6 +56,8 @@ const def = <S extends z.ZodRawShape>(name: string, description: string, shape: 
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError: true } : {}) });
 
 const linkSchema = z.object({ label: z.string(), url: z.string() });
+/** Card links that open in the preview next to the chat (web/links.ts `previewable`). */
+const PREVIEW_LINKS = (n: string) => `A tailnet page (https://….ts.net) or a page on ${n}'s Mac (http://localhost) opens in the preview next to the chat with one click.`;
 /** A workflow task gets no reminder of its own: later work is split off, and that needs the work in words. */
 const WORKFLOW_REMIND_NEEDS_TEXT = 'This is a workflow task: it keeps only its recurring runs and gets no reminder of its own. Give the reminder a `text` that stands on its own (what to do then, with the background it needs); Taskdesk then puts it into a task of its own that waits until then and starts with that text.';
 
@@ -235,7 +237,7 @@ export function taskdeskTools(taskId: string, outcome: () => ToolOutcome): ToolD
           .object({ placeholder: z.string().optional().describe('Hint in the empty field, e.g. "Paste the API error here"') })
           .optional()
           .describe(`Ask for a written answer: the card shows a text field as its main action (options, if any, show below it as suggestions). Use it for open questions: paste something, a name, a value, an explanation, or when you have no good options to offer. A card without options and commands always gets the field.`),
-        links: z.array(linkSchema).optional().describe(`Pages ${n} needs: localhost/staging/production, PR, docs, dashboards.`),
+        links: z.array(linkSchema).optional().describe(`Pages ${n} needs: localhost/staging/production, PR, docs, dashboards. ${PREVIEW_LINKS(n)}`),
         commands: z
           .array(
             z.object({
@@ -330,7 +332,7 @@ export function taskdeskTools(taskId: string, outcome: () => ToolOutcome): ToolD
       `Report that the task is finished and verified. End your turn right after this call. When new problems, follow-ups or obvious next steps came up, list them in next_steps: ${n} then acts on them with one click instead of only archiving. Anything left that only ${n} can do goes into open_todos (not only into the summary): they stay on ${n}'s to-do list, also after the task is archived.`,
       {
         summary: z.string().describe('What is now true, what you verified and how, what is not done. Markdown.'),
-        links: z.array(linkSchema).optional().describe('PR, pages, deploys to look at.'),
+        links: z.array(linkSchema).optional().describe(`PR, pages, deploys to look at. ${PREVIEW_LINKS(n)}`),
         media: mediaSchema,
         next_steps: z
           .array(
@@ -627,7 +629,7 @@ export function taskdeskTools(taskId: string, outcome: () => ToolOutcome): ToolD
     ),
     def(
       'ui',
-      `Drive the Taskdesk window like ${n} does. It acts only while ${n} has this task open (it never takes ${n} away from another task). action: "select_task" (taskId), "open_artifact" (taskId default this task, url, label: opens the artifact preview next to the chat in the Mac app; it shows claude.ai artifacts, pages on ${n}'s Mac (http://localhost:<port>) and tailnet pages (https://<host>.<tailnet>.ts.net); other pages get an "Open in Chrome" note; it stays when ${n} switches tasks; when ${n} closes it, a Preview chip in the task's header and V open the same page again until the next open_artifact), "close_artifact" (taskId), "open_browser" (url optional, taskId default this task: shows the server browser docked right of the chat, with this task's tab on that address; ${n} watches and uses it there), "close_browser", "set_view" (view: input|working|workflows|reminders|archived), "panel" (show: true|false, the details panel), "command" (id: any command of the ⌘K palette or Mac menu, e.g. new, search, reply, remind, unremind, undo, archive, stop, unschedule, links, artifact, terminal, rename, tile, panel, next, prev, account, help, palette).`,
+      `Drive the Taskdesk window like ${n} does. It acts only while ${n} has this task open (it never takes ${n} away from another task). action: "select_task" (taskId), "open_artifact" (taskId default this task, url, label: opens the artifact preview next to the chat in the Mac app, the way to show ${n} a page you built (before your card or report); it shows claude.ai artifacts, pages on ${n}'s Mac (http://localhost:<port>) and tailnet pages (https://<host>.<tailnet>.ts.net); other pages get an "Open in Chrome" note; it stays when ${n} switches tasks; when ${n} closes it, a Preview chip in the task's header and V open the same page again until the next open_artifact), "close_artifact" (taskId), "open_browser" (url optional, taskId default this task: shows the server browser docked right of the chat, with this task's tab on that address; ${n} watches and uses it there; only for pages the preview cannot show, like outside sites and sign-ins), "close_browser", "set_view" (view: input|working|workflows|reminders|archived), "panel" (show: true|false, the details panel), "command" (id: any command of the ⌘K palette or Mac menu, e.g. new, search, reply, remind, unremind, undo, archive, stop, unschedule, links, artifact, terminal, rename, tile, panel, next, prev, account, help, palette).`,
       {
         action: z.enum(['select_task', 'open_artifact', 'close_artifact', 'open_browser', 'close_browser', 'set_view', 'panel', 'command']),
         taskId: z.string().optional(),

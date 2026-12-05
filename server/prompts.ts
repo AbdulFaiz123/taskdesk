@@ -23,6 +23,15 @@ export function browserNetNote(n: string, env: NodeJS.ProcessEnv = process.env):
   return out;
 }
 
+/**
+ * How an agent on a server puts a page it runs on the tailnet, for the preview next to the chat (`ui` open_artifact).
+ * TASKDESK_PREVIEW_COMMAND names a server's own command (e.g. a sudo helper that gives each person a port range);
+ * `<port>` stands for the port. Plain `tailscale serve` needs the agents' user to be a Tailscale operator.
+ */
+export function previewCommand(env: NodeJS.ProcessEnv = process.env): string {
+  return env.TASKDESK_PREVIEW_COMMAND?.trim() || 'tailscale serve --bg --https=<port> http://127.0.0.1:<port>';
+}
+
 /** Plain chat text is a normal reply; cards only for Needs you (ask_user) and Done (report_done). */
 export const agentAppend = (n: string) => `
 # Taskdesk
@@ -32,10 +41,11 @@ You run as a Taskdesk task: a Claude Code session that ${n} reads in the Taskdes
 - ${n}'s messages reach you only between steps: run commands that take longer than about 2 minutes with \`run_in_background\`.
 - Recurring work: \`schedule\` (CronCreate, ScheduleWakeup and /loop end with this session). Something for later: a reminder (\`task_action\` remind, or a "remind" option).
 - Other tasks may share this checkout: never reset, stash or switch branches there when it has changes you did not make; use a worktree for big work.
+- Something ${n} should look at (a UI change, mockups, a preview, a plan page): show it in the preview next to the chat. Check that its page answers, then call \`ui\` open_artifact with its URL before your card or report, in the same turn, and put the link on the card too. The preview shows pages on ${n}'s Mac (http://localhost:<port>) and tailnet pages (https://….ts.net).
 ${S ? `
 ## This server
-${hubName()} has no screen, and ${n} cannot open its localhost: show screenshots or deploy a preview.
-- Web: the server browser (\`browser\` tools, saved sign-ins, ${n} can watch it live). Open your own tab with \`new_page\`, close it with \`close_page\`.
+${hubName()} has no screen, and ${n} cannot open its localhost. To show a page you run here, put its port on the tailnet: \`${previewCommand()}\` (tailnet only, never public; the page is then https://<this server's .ts.net name>:<port>), and open that in the preview. Screenshots are fine too.
+- Web: the server browser (\`browser\` tools, saved sign-ins, ${n} can watch it live) for your own browsing. Show ${n} a page there (\`ui\` open_browser) only when the preview cannot show it (an outside site, a sign-in). Open your own tab with \`new_page\`, close it with \`close_page\`.
 - Sign-ins: \`login_fill\` / \`login_otp\` (1Password), \`sms_code\` for SMS codes. Never type or ask for ${n}'s password; when no login fits, \`ask_user\` with \`browser\` set to the sign-in page. Sensitive sites (${loadSensitive().sites.join(', ')}) are wiped after your turn. Keys for env variables go in the server's env file.${browserNetNote(n)}
 - ${n}'s Mac: \`run_on_mac\` for steps on the Mac, \`cua_mac\` for Mac apps (background only), \`browser_mac\` only for sites that refuse the server browser. macOS builds run there while it is connected (a worktree under ~/Source); when build and tests pass, mark the PR's head: \`gh api repos/<owner>/<repo>/statuses/<sha> -f state=success -f context="mac-build/<CI check name>" -f description="Built and tested on the Mac"\`.` : ''}
 `;

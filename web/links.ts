@@ -29,6 +29,31 @@ export function serverBrowserUrl(href: string | null | undefined, origin: string
 export const plainClick = (e: Pick<MouseEvent, 'button' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>) =>
   e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 
+/**
+ * The pages the Mac app's preview next to the chat may load: claude.ai, pages on the Mac (localhost, 127.0.0.1) and on
+ * the tailnet (*.ts.net). The same rule as WEBVIEW_OK in electron/main.cjs, which blocks every other page.
+ */
+export const PREVIEW_OK =
+  /^(https:\/\/((?:[\w-]+\.)*claude\.ai|(?:[\w-]+\.)*claude\.site|[\w-]+\.[\w-]+\.ts\.net)(:\d+)?|https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?)(\/|$)/;
+const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/;
+
+/** Whether a task's localhost is the person's Mac: a task on the Mac (server mode: the place \`my-mac\`, Mac mode: this Mac). */
+export function localhostIsMac(server: boolean, task: Pick<Task, 'place'> | null | undefined): boolean {
+  if (!task) return false;
+  return server ? task.place === MAC_PLACE : !task.place || task.place === 'mac';
+}
+
+/** A link a click opens in the preview next to the chat: a tailnet or claude.ai page, or localhost when it is the Mac's. */
+export function previewable(url: string, macLocalhost: boolean): boolean {
+  return PREVIEW_OK.test(url) && (macLocalhost || !LOCAL.test(url));
+}
+
+/** Asks App to open a link in the preview (Mac app, a previewable page); false when App did not take it. */
+export const PREVIEW_LINK = 'taskdesk:preview-link';
+export function previewLink(l: { label: string; url: string }): boolean {
+  return !window.dispatchEvent(new CustomEvent(PREVIEW_LINK, { detail: l, cancelable: true }));
+}
+
 /** Opens a link the way a click would (the number keys, the link picker): App routes it. */
 export const LINK_EVENT = 'taskdesk:link';
 export function openLink(url: string) {

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChatEvent, Link } from './api.ts';
 import { I } from './icons.tsx';
 import { isServerMode, linkTarget } from './mode.ts';
-import { linkChoice, openLink, openLinkAs } from './links.ts';
+import { linkChoice, openLink, openLinkAs, previewLink } from './links.ts';
 import { LinkChoicePopup } from './LinkChoice.tsx';
 
 /** Links the agent offered (newest card first), then other web links from the agent's recent messages. */
@@ -32,6 +32,7 @@ export function LinkPicker({ links, onClose }: { links: Link[]; onClose: () => v
   const rows = useRef<(HTMLButtonElement | null)[]>([]);
   const open = (l: Link | undefined, ask = false) => {
     if (!l) return;
+    if (!ask && previewLink(l)) return onClose(); // Mac app: a tailnet or localhost page opens next to the chat
     if (server && (ask || !linkChoice())) {
       const i = links.indexOf(l);
       const el = rows.current[i];

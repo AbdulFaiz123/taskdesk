@@ -35,7 +35,7 @@ import { Panel } from "./Panel.tsx";
 import { Connectors } from "./Connectors.tsx";
 import { PlacesDialog } from "./Places.tsx";
 import { MacBrowserDialog, ServerBrowser } from "./Browser.tsx";
-import { LINK_EVENT, linksInServerBrowser, plainClick, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
+import { LINK_EVENT, PREVIEW_LINK, linksInServerBrowser, localhostIsMac, plainClick, previewable, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
 import { ArtifactPane, isArtifact, viewArtifact } from "./Artifact.tsx";
 import type { BotStats, Link, Place, RemindFrom, SystemStatus, WhatsAppSummary } from "./api.ts";
 import { setViewOnly } from "./api.ts";
@@ -1165,6 +1165,8 @@ export function App() {
             window.dispatchEvent(new CustomEvent("taskdesk:cmd", { detail: String(msg.id) }));
           else if (msg.action === "select_task" && msg.taskId) setSelected(msg.taskId);
           else if (msg.action === "open_artifact" && msg.taskId && msg.url) {
+            // The preview shows: the docked server browser would hide it.
+            setBrowserOpen(null);
             setPreviewFor(msg.taskId, { label: msg.label ?? "", url: msg.url });
             setSelected(msg.taskId);
           } else if (msg.action === "close_artifact" && msg.taskId) setPreviewFor(msg.taskId, null);
@@ -2450,6 +2452,23 @@ export function App() {
   const linksToServer = linksInServerBrowser(server, task, !!task && isMine(task));
   const linksToServerRef = useRef(linksToServer);
   linksToServerRef.current = linksToServer;
+  // Mac app: a tailnet or claude.ai page, or localhost when the task runs on the Mac, opens in the preview next to the
+  // chat (links.ts `previewable`), before the server browser or Chrome. Taskdesk's own pages and files never do.
+  const previewHere = (label: string, href: string | null | undefined) => {
+    if (!inElectron || !task || !href) return false;
+    let u: URL;
+    try {
+      u = new URL(href, location.origin);
+    } catch {
+      return false;
+    }
+    if (u.origin === location.origin || !previewable(u.href, localhostIsMac(server, task))) return false;
+    setBrowserOpen(null);
+    setPreviewFor(task.id, { label, url: u.href });
+    return true;
+  };
+  const previewHereRef = useRef(previewHere);
+  previewHereRef.current = previewHere;
   useEffect(() => {
     const inServer = (href: string | null | undefined) => (linksToServerRef.current ? serverBrowserUrl(href, location.origin) : null);
     const show = (url: string) => setBrowserOpen({ url, seq: Date.now() });
@@ -2457,6 +2476,7 @@ export function App() {
       if (e.defaultPrevented || !plainClick(e)) return;
       const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!a || a.hasAttribute("download") || a.hasAttribute("data-here") || a.closest(".browser-pane, .browser-dock")) return;
+      if (previewHereRef.current(a.textContent?.trim() ?? "", a.getAttribute("href"))) return e.preventDefault();
       const url = inServer(a.getAttribute("href"));
       if (!url) return;
       e.preventDefault();
@@ -2464,15 +2484,23 @@ export function App() {
     };
     const onLink = (e: Event) => {
       const url = (e as CustomEvent<string>).detail;
+      if (previewHereRef.current("", url)) return;
       const target = inServer(url);
       if (target) show(target);
       else window.open(url, "_blank");
     };
+    // A card's link chip or the link picker (links.ts `previewLink`): taken when it opens in the preview.
+    const onPreview = (e: Event) => {
+      const l = (e as CustomEvent<Link>).detail;
+      if (previewHereRef.current(l.label, l.url)) e.preventDefault();
+    };
     document.addEventListener("click", onClick);
     window.addEventListener(LINK_EVENT, onLink);
+    window.addEventListener(PREVIEW_LINK, onPreview);
     return () => {
       document.removeEventListener("click", onClick);
       window.removeEventListener(LINK_EVENT, onLink);
+      window.removeEventListener(PREVIEW_LINK, onPreview);
     };
   }, []);
   // The Mac app's menu sends its commands here.

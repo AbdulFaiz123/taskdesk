@@ -20,7 +20,7 @@ import { remindAtOf, whenText } from "./when.ts";
 import { ArtifactCards, artifactsIn, isArtifact } from "./Artifact.tsx";
 import { I } from "./icons.tsx";
 import { isServerMode } from "./mode.ts";
-import { linkChoice, openLinkAs } from "./links.ts";
+import { linkChoice, openLinkAs, previewLink } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
 import { ModelLabel } from "./Models.tsx";
@@ -496,6 +496,7 @@ function ChoiceChips({ links }: { links: Link[] }) {
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey) return; // opens on this device, as before
             e.preventDefault();
+            if (!e.altKey && previewLink(l)) return; // Mac app: a tailnet or localhost page opens next to the chat
             const how = linkChoice();
             if (how && !e.altKey) openLinkAs(l.url, how);
             else ask(l, e.currentTarget);

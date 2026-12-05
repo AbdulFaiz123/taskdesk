@@ -6,7 +6,7 @@ import { createElement, useEffect, useRef, useState } from "react";
 import type { Link } from "./api.ts";
 import { I } from "./icons.tsx";
 import { linkTarget } from "./mode.ts";
-import { openLink } from "./links.ts";
+import { openLink, PREVIEW_OK } from "./links.ts";
 
 export const inElectron = navigator.userAgent.includes("Electron");
 
@@ -79,13 +79,7 @@ const URL_RE =
 
 export const isArtifact = (url: string) => ARTIFACT_RE.test(url);
 
-/**
- * The pages the Mac app's preview may load: claude.ai, pages on this Mac (localhost, 127.0.0.1) and on the tailnet
- * (*.ts.net). The same rule as WEBVIEW_OK in electron/main.cjs, which blocks every other page (the pane then showed
- * only a spinner). Outside the Mac app nothing loads in the pane.
- */
-const PREVIEW_OK =
-  /^(https:\/\/((?:[\w-]+\.)*claude\.ai|(?:[\w-]+\.)*claude\.site|[\w-]+\.[\w-]+\.ts\.net)(:\d+)?|https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?)(\/|$)/;
+/** Outside the Mac app nothing loads in the pane (links.ts `PREVIEW_OK`). */
 export const canPreview = (url: string) => inElectron && PREVIEW_OK.test(url);
 
 const shortId = (url: string) =>
@@ -149,6 +143,7 @@ export function ArtifactCards({ items }: { items: Link[] }) {
             href={a.url}
             target="_blank"
             rel="noreferrer"
+            data-here=""
             data-tip={`Open in ${linkTarget()}`}
           >
             <I.external />
