@@ -847,3 +847,37 @@ test('a 1Password rate limit on the Mac: no Touch ID dialog, and the app card sa
   mac._resetSyncClock();
   restoreMac();
 });
+
+// Last: its good sync of an empty vault replaces the list the tests above use.
+test('1Password not reachable (Power Nap, offline): a family vault tries again next round, one log line per stretch', async () => {
+  mac._resetSyncClock();
+  let lists = 0;
+  let down = true;
+  setRun(async (_t, args) => {
+    if (args[1] === 'list') {
+      lists++;
+      if (down) throw new Error('1Password: authentication error: request library compatibility issue, check that the your environment uses compatible versions: reqwest library: error sending request');
+    }
+    return '[]';
+  });
+  const logs: string[] = [];
+  const log = console.log;
+  console.log = (...a: unknown[]) => void logs.push(a.join(' '));
+  try {
+    await mac.syncNow(send);
+    await mac.syncNow(send);
+    await mac.syncNow(send);
+    assert.equal(lists, 3, 'not held back for an hour: nothing was read');
+    assert.equal(logs.filter((l) => /not reachable/.test(l)).length, 1, 'one line for the stretch');
+    assert.equal(logs.filter((l) => /sync of .* failed/.test(l)).length, 0);
+    down = false;
+    await mac.syncNow(send);
+    assert.equal(lists, 4);
+    assert.ok(logs.some((l) => /reachable again/.test(l)));
+    await mac.syncNow(send);
+    assert.equal(lists, 4, 'after a good sync a family vault waits its hour again');
+  } finally {
+    console.log = log;
+    mac._resetSyncClock();
+  }
+});

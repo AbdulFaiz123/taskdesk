@@ -6,6 +6,12 @@
 /** A 1Password rate limit (service accounts: 1,000 reads a day on family accounts, more on business ones). */
 export const limited = (m: unknown) => /too many requests|rate.?limit|\b429\b/i.test(String((m as Error)?.message ?? m ?? ''));
 
+/** 1Password not reachable: no network (a Mac in Power Nap wakes for seconds, before Wi-Fi is back), DNS, a timeout.
+ *  The SDK wraps it as "request library compatibility issue ... reqwest library: error sending request", sometimes
+ *  inside "authentication error" (the sign-in is the first request). Not a token problem. */
+export const OFFLINE = /error sending request|reqwest|retrieving response contents|network connection|internet connection|offline|timed out|could not connect|dns/i;
+export const offline = (m: unknown) => OFFLINE.test(String((m as Error)?.message ?? m ?? ''));
+
 /** How long a vault is left alone after a rate limit: every read in that time would only keep the limit going. */
 export const PAUSE_MS = 60 * 60_000;
 
@@ -22,7 +28,7 @@ export function readableVaultError(raw: unknown, opts: { vault?: string; until?:
   if (limited(m)) return { text: `1Password limits reads of ${v} right now; try again after ${hhmm(opts.until ?? Date.now() + PAUSE_MS)}. (${short})`, limited: true, retry: false };
   // The page with the SDK on the iPhone was gone (iOS ends a hidden web view's process in the background).
   if (/javascript exception|web ?content process|webview|unsupported type|window\.td/i.test(m)) return { text: `The iPhone's 1Password reader stopped (iOS ended it in the background). Try again. (${short})`, limited: false, retry: true };
-  if (/error sending request|reqwest|retrieving response contents|network connection|internet connection|offline|timed out|could not connect|dns/i.test(m)) return { text: `1Password could not be reached (network). Try again in a moment. (${short})`, limited: false, retry: true };
+  if (OFFLINE.test(m)) return { text: `1Password could not be reached (network). Try again in a moment. (${short})`, limited: false, retry: true };
   if (/not in an active state|not found|does not exist|no such login or card/i.test(m)) return { text: `The item is archived or deleted in 1Password, or it moved to another vault. (${short})`, limited: false, retry: false };
   if (/authenticat|unauthori[sz]ed|invalid.*token|token.*(invalid|expired|revoked|deleted)|service account/i.test(m)) return { text: `1Password refused the token of ${v}: it may be revoked or expired. Run the logins setup for it again. (${short})`, limited: false, retry: false };
   return { text: m.slice(0, 300), limited: false, retry: true };

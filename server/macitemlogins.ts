@@ -17,7 +17,7 @@ import { type ItemChange, type ReleaseItem, changeLines, cleanChange, readChange
 import { hostMatch, siteOf } from './sitelogins.ts';
 import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, slugOf } from './onepass.ts';
 import * as vs from './vaultsdk.ts';
-import { PAUSE_MS, limited } from './vaulterrors.ts';
+import { PAUSE_MS, limited, offline } from './vaulterrors.ts';
 import { trustedPhoneKey } from './macguardmac.ts';
 import { aadFor, seal } from './sealed.ts';
 import { checkSigned } from './macguardsig.ts';
@@ -34,6 +34,8 @@ export const SYNC_MS = 3 * 60_000;
 export const FAMILY_SYNC_MS = 60 * 60_000;
 const isFamily = (account: string) => /(^|\.)my\.1password\.(com|eu|ca)$/i.test(account);
 const lastSync = new Map<string, number>();
+/** Since when 1Password has not been reachable (null: it was at the last try). One log line per such stretch. */
+let offlineSince: number | null = null;
 const pausedUntil = new Map<string, number>();
 /** A 1Password rate limit on a vault: no read of it (sync, a request's items) for an hour. Kept in the sync record, so
  *  a restart of the service (every update) does not start reading again at once and keep the limit going. */
@@ -156,7 +158,7 @@ async function allTokens(): Promise<VaultToken[]> {
   return out;
 }
 
-export const _resetSyncClock = () => (lastSync.clear(), pausedUntil.clear());
+export const _resetSyncClock = () => (lastSync.clear(), pausedUntil.clear(), (offlineSince = null));
 
 // ---------- the phone's key (from the server, checked here) ----------
 
@@ -263,6 +265,7 @@ export async function syncNow(send: Send, only?: string): Promise<void> {
       const t = Date.now();
       if ((pausedUntil.get(slug) ?? 0) > t) continue;
       if (!only && isFamily(v.account) && t - (lastSync.get(slug) ?? 0) < FAMILY_SYNC_MS) continue;
+      const prev = lastSync.get(slug);
       lastSync.set(slug, t);
       try {
         const r = await vs.listing(v.token, v.name, Object.fromEntries(seen.get(slug) ?? new Map()));
@@ -276,7 +279,18 @@ export async function syncNow(send: Send, only?: string): Promise<void> {
           console.log(`[items] could not keep the sync record: ${(e as Error).message}`);
         }
         if (r.failed) console.log(`[items] ${v.name}: ${r.changed} new or changed item(s) not read, tried again next round (${r.failed.slice(0, 160)})`);
+        if (offlineSince !== null) console.log(`[items] 1Password reachable again (unreachable since ${new Date(offlineSince).toTimeString().slice(0, 5)})`);
+        offlineSince = null;
       } catch (e) {
+        if (offline(e) && !limited(e)) {
+          // Nothing was read (the Mac in Power Nap, before its network is back; or offline): the vault is due again at
+          // the next round, also a family vault, instead of an hour later. One line per stretch, not one per round.
+          if (prev === undefined) lastSync.delete(slug);
+          else lastSync.set(slug, prev);
+          if (offlineSince === null) console.log(`[items] 1Password not reachable (the Mac sleeps or is offline): tried again every round (${(e as Error).message.slice(0, 160)})`);
+          offlineSince ??= t;
+          continue;
+        }
         if (limited(e)) pause(slug);
         console.log(`[items] sync of ${v.name} failed${limited(e) ? ' (1Password rate limit: paused for an hour)' : ''}: ${(e as Error).message}`);
       }
