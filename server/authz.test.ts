@@ -367,7 +367,7 @@ describe('service: multiplayer', () => {
   test('/api/me', async () => {
     // incognito: whether this server can run incognito tasks (the test wrapper has no box).
     const { people, caps: annCaps, ...ann } = (await as('ann@example.com', 'GET', '/api/me')).json();
-    assert.deepEqual(ann, { person: 'ann', name: 'Ann', admin: true, multiplayer: true, incognito: false, workingChip: false, botsTab: false });
+    assert.deepEqual(ann, { person: 'ann', name: 'Ann', admin: true, multiplayer: true, incognito: false, workingChip: false });
     // What is set up here (caps.ts), per person: the admin flag is theirs.
     assert.equal(annCaps.multiplayer, true);
     assert.equal(annCaps.admin, true);
@@ -375,7 +375,7 @@ describe('service: multiplayer', () => {
     assert.deepEqual(people.map((p: Record<string, unknown>) => Object.keys(p).filter((k) => k !== 'color').sort()), [['admin', 'id', 'name'], ['admin', 'id', 'name']]);
     assert.deepEqual(people.map((p: { id: string }) => p.id).sort(), ['ann', 'bob']);
     const { people: _p, caps: bobCaps, ...bob } = (await as('BOB@example.com', 'GET', '/api/me')).json();
-    assert.deepEqual(bob, { person: 'bob', name: 'Bob', admin: false, multiplayer: true, incognito: false, workingChip: false, botsTab: false });
+    assert.deepEqual(bob, { person: 'bob', name: 'Bob', admin: false, multiplayer: true, incognito: false, workingChip: false });
     assert.equal(bobCaps.admin, false);
   });
 
@@ -641,7 +641,7 @@ describe('service: single-user stays as before', () => {
   test('TCP works, /api/me says single-user, every action allowed', async () => {
     const h = { host: '127.0.0.1', 'x-taskdesk': '1' };
     const { caps, ...me } = (await req({ port: svc.port }, 'GET', '/api/me', h)).json();
-    assert.deepEqual(me, { person: null, multiplayer: false, workingChip: false, botsTab: false });
+    assert.deepEqual(me, { person: null, multiplayer: false, workingChip: false });
     assert.equal(caps.admin, true);
     assert.equal(caps.multiplayer, false);
     assert.deepEqual((await req({ port: svc.port }, 'GET', '/api/people', h)).json(), []);

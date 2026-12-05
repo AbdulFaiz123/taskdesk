@@ -543,7 +543,7 @@ struct TaskListView: View {
     /// Shared server: mine (default), my Bots or everyone's tasks.
     private var whoseFilter: some View {
         Picker("Show", selection: $store.who) {
-            ForEach(store.whoChoices, id: \.self) { Text($0.rawValue).tag($0) }
+            ForEach(Store.Who.allCases, id: \.self) { Text($0.rawValue).tag($0) }
         }
         .pickerStyle(.segmented)
         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 4, trailing: 0))

@@ -322,7 +322,6 @@ struct Me: Codable, Equatable {
     var multiplayer: Bool
     var incognito: Bool? // this server can run incognito tasks: New task shows the switch
     var workingChip: Bool // the person's "Working as its own chip" in the task list
-    var botsTab: Bool? // the person's "Bots as their own tab": Mine / Bots / Everyone (server settings.ts); nil from an older server
     var caps: MeCaps? // what the server has set up (server/caps.ts); nil from an older server
 }
 

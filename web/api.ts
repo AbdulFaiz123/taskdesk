@@ -393,7 +393,7 @@ export const api = {
   awake: () => call<AwakeStatus>('GET', '/api/awake'),
   system: () => call<SystemStatus>('GET', '/api/system'),
   fixSystem: () => call<Task>('POST', '/api/system/fix'),
-  saveSettings: (body: { name?: string; onboarded?: boolean; keepAwake?: boolean; onlyMine?: boolean; sameTask?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; botsTab?: boolean; appsBoxClosed?: boolean }) => call<Settings>('POST', '/api/settings', body),
+  saveSettings: (body: { name?: string; onboarded?: boolean; keepAwake?: boolean; onlyMine?: boolean; sameTask?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean }) => call<Settings>('POST', '/api/settings', body),
   connectors: () => call<ConnectorSettings>('GET', '/api/connectors'),
   saveConnectors: (body: { rules: McpRule[]; default: string[] | null }) => call<ConnectorSettings>('POST', '/api/connectors', body),
   /** A terminal on the machine the service runs on; claude: Claude Code in it (for /mcp sign-ins). */
@@ -548,7 +548,7 @@ export type McpRule = { folder: string; servers: string[] };
 /** rules: longest matching folder wins; default null = every connector. servers: all connectors (local = a process per session). */
 export type ConnectorSettings = { rules: McpRule[]; default: string[] | null; servers: { name: string; local: boolean }[] };
 
-export type Settings = { name: string; onboardedAt: number | null; use: Use; keepAwake: boolean; onlyMine?: boolean; sameTask?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; botsTab?: boolean; appsBoxClosed?: boolean };
+export type Settings = { name: string; onboardedAt: number | null; use: Use; keepAwake: boolean; onlyMine?: boolean; sameTask?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean };
 /** How Automatic picks (server/modelroute.ts). */
 export type RouteMode = 'economy' | 'balanced' | 'quality';
 /** Keep awake (⇧W): on = the Mac does not sleep while a task works; ready = the pmset sudoers rule exists, else command sets it up. */

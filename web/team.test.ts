@@ -44,21 +44,18 @@ test('the Mine filter keeps my tasks; Everyone keeps all', () => {
   // A task a Bot of Ana started, managed by Ben: Ben follows it.
   const followed = { ...task('d', 'ana'), followers: ['ben'] } as Task;
   assert.deepEqual(filterTasks([...list, followed], 'mine').map((t) => t.id), ['b', 'c', 'd']);
-  assert.deepEqual(filterTasks([...list, followed], 'mine', true).map((t) => t.id), ['b', 'c', 'd']);
+  assert.deepEqual(filterTasks([...list, followed], 'mine').map((t) => t.id), ['b', 'c', 'd']);
   assert.equal(isMine(followed), false, 'following gives no owner rights');
 });
 
-test('Bots as their own tab: Bots keeps Bots I own or am on the team of; Mine leaves a teammate’s Bot out', () => {
+test('Mine keeps only what I own or a Bot that asks me; Everyone keeps all', () => {
   asBen();
   const bot = (id: string, owner: string, team: string[]) => ({ ...task(id, owner), status: 'working', bot: { name: id, team } }) as unknown as Task;
   const list = [{ ...task('a', 'ana'), status: 'working' } as Task, { ...task('b', 'ben'), status: 'working' } as Task, bot('x', 'ana', ['ben']), bot('y', 'ana', []), bot('z', 'ben', [])];
-  assert.deepEqual(filterTasks(list, 'mine', true).map((t) => t.id), ['b', 'z']);
-  assert.deepEqual(filterTasks(list, 'bots', true).map((t) => t.id), ['x', 'z']);
-  assert.deepEqual(filterTasks(list, 'all', true).map((t) => t.id), ['a', 'b', 'x', 'y', 'z']);
-  // Without the setting Mine keeps the Bots I am on the team of.
-  assert.deepEqual(filterTasks(list, 'mine').map((t) => t.id), ['b', 'x', 'z']);
-  assert.equal(nextWho('mine', true), 'bots');
+  assert.deepEqual(filterTasks(list, 'mine').map((t) => t.id), ['b', 'z']);
+  assert.deepEqual(filterTasks(list, 'all').map((t) => t.id), ['a', 'b', 'x', 'y', 'z']);
   assert.equal(nextWho('mine'), 'all');
+  assert.equal(nextWho('all'), 'mine');
 });
 
 test('answered by: the first person message after the answered card', () => {

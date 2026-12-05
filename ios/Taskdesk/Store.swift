@@ -34,14 +34,10 @@ final class Store: ObservableObject {
     /// Multiplayer: everyone on the server by id (names and colors for owners and authors).
     @Published var people: [String: PersonItem] = [:]
     /// Multiplayer: the list shows only mine or everyone's tasks. Every app start opens on mine.
-    /// Mine, Bots (only with the person's setting `botsTab`) or Everyone; the same filter as web/team.ts `filterTasks`.
-    enum Who: String, CaseIterable { case mine = "Mine", bots = "Bots", all = "Everyone" }
+    /// Mine or Everyone; the same filter as web/team.ts `filterTasks`.
+    enum Who: String, CaseIterable { case mine = "Mine", all = "Everyone" }
     @Published var who: Who = .mine
     var onlyMine: Bool { who != .all }
-    /// The person's "Bots as their own tab" (Settings › Behavior on the web), and Bots are on for them.
-    var botsTab: Bool { me?.botsTab == true && me?.caps?.bots != false }
-    /// The filter's choices: Mine / Bots / Everyone with `botsTab`, else Mine / Everyone.
-    var whoChoices: [Who] { botsTab ? Who.allCases : [.mine, .all] }
     /// The refusal of an action (e.g. "Only Alice can archive this task."), shown once as an alert.
     @Published var notice: String?
     /// The to-do list's own to-dos and groups (server/todos.ts), loaded with the task list.
@@ -244,8 +240,7 @@ final class Store: ObservableObject {
 
     private func inView(_ v: Section4) -> [TaskItem] { tasks.filter { $0.view == v && shown($0) } }
 
-    /// The Mine / Bots / Everyone filter. Without `botsTab`: Mine keeps my tasks and the Bots I am on the team of
-    /// (in Needs you only when one asks me). With it: a teammate's Bot shows in Mine only in Needs you when it asks me.
+    /// The Mine / Everyone filter. Mine keeps my tasks; a teammate's Bot shows there only in Needs you, when it asks me.
     func shown(_ t: TaskItem) -> Bool {
         guard multiplayer, who != .all else { return true }
         let person = me?.person
@@ -257,8 +252,6 @@ final class Store: ObservableObject {
             if b.notify == "team" { return inTeam }
             return (b.manager ?? o) == person
         }()
-        if !botsTab { return t.bot != nil ? (t.view == .input ? asksMe : inTeam) : (!isTeammates(t) || follows) }
-        if who == .bots { return t.bot != nil && (t.view == .input ? asksMe : inTeam) }
         return t.bot != nil && t.view == .input ? asksMe : (!isTeammates(t) || follows)
     }
 
