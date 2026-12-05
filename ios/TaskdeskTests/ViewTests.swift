@@ -16,6 +16,7 @@ final class ViewTests: XCTestCase {
             var asking: Bool?
             var remindIn: Double?
             var workflow: Bool?
+            var bot: Bool?
         }
     }
 
@@ -29,8 +30,16 @@ final class ViewTests: XCTestCase {
                 id: "t", title: c.name, cwd: "/tmp", status: c.task.status, busy: c.task.busy, pending: c.task.pending,
                 updatedAt: now, remindAt: c.task.remindIn.map { now + $0 * 1000 },
                 workflow: c.task.workflow == true ? .init(jobs: [.init(cron: "0 9 5 12 *")]) : nil,
-                asking: c.task.asking)
-            XCTAssertEqual(t.view(now: now), Section4(view: c.view), c.name)
+                bot: c.task.bot == true ? BotRef() : nil, asking: c.task.asking)
+            // "bots": a Bot between its runs, in no list (only in the Bots section).
+            if c.view == "bots" {
+                XCTAssertTrue(t.botAway(now: now, botsOn: true), c.name)
+                XCTAssertEqual(t.view(now: now), .workflows, c.name)
+                XCTAssertFalse(t.botAway(now: now, botsOn: false), "\(c.name), Bots off")
+            } else {
+                XCTAssertFalse(t.botAway(now: now, botsOn: true), c.name)
+                XCTAssertEqual(t.view(now: now), Section4(view: c.view), c.name)
+            }
         }
     }
 }

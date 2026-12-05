@@ -1,5 +1,5 @@
 {
-  "about": "The list a task shows in. web/view.test.ts (web, Mac app, server push) and ios/TaskdeskTests/ViewTests.swift (iPhone) run every case. remindIn: seconds from now (negative: past). workflow: the task has a schedule.",
+  "about": "The list a task shows in. web/view.test.ts (web, Mac app, server push) and ios/TaskdeskTests/ViewTests.swift (iPhone) run every case. remindIn: seconds from now (negative: past). workflow: the task has a schedule. bot: a Bot task; view \"bots\": it is in no list, only in the Bots section (Bots on, no search; view.ts botAway).",
   "cases": [
     { "name": "a reply to read", "task": { "status": "input", "busy": false, "pending": "reply" }, "view": "input" },
     { "name": "a question card", "task": { "status": "input", "busy": false, "pending": "ask", "asking": true }, "view": "input" },
@@ -27,6 +27,15 @@
     { "name": "archived workflow: a run is at work", "task": { "status": "archived", "busy": true, "pending": null, "workflow": true }, "view": "working" },
     { "name": "archived workflow: a question", "task": { "status": "archived", "busy": false, "pending": "ask", "workflow": true }, "view": "input" },
     { "name": "archived workflow: an open card", "task": { "status": "archived", "busy": false, "pending": null, "asking": true, "workflow": true }, "view": "input" },
-    { "name": "archived workflow: a reply", "task": { "status": "archived", "busy": false, "pending": "reply", "workflow": true }, "view": "workflows" }
+    { "name": "archived workflow: a reply", "task": { "status": "archived", "busy": false, "pending": "reply", "workflow": true }, "view": "workflows" },
+
+    { "name": "Bot: idle with a schedule, between its runs", "task": { "status": "input", "busy": false, "pending": null, "workflow": true, "bot": true }, "view": "bots" },
+    { "name": "Bot: archived, idle with a schedule", "task": { "status": "archived", "busy": false, "pending": null, "workflow": true, "bot": true }, "view": "bots" },
+    { "name": "Bot: archived with a reply, between its runs", "task": { "status": "archived", "busy": false, "pending": "reply", "workflow": true, "bot": true }, "view": "bots" },
+    { "name": "Bot: a run is at work", "task": { "status": "working", "busy": true, "pending": null, "workflow": true, "bot": true }, "view": "working" },
+    { "name": "Bot: a question card", "task": { "status": "input", "busy": false, "pending": "ask", "asking": true, "workflow": true, "bot": true }, "view": "input" },
+    { "name": "Bot: a done card", "task": { "status": "input", "busy": false, "pending": "done", "workflow": true, "bot": true }, "view": "input" },
+    { "name": "Bot: a reply to read", "task": { "status": "input", "busy": false, "pending": "reply", "workflow": true, "bot": true }, "view": "input" },
+    { "name": "Bot: hidden until later", "task": { "status": "input", "busy": false, "pending": null, "workflow": true, "bot": true, "remindIn": 600 }, "view": "reminders" }
   ]
 }

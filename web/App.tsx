@@ -40,7 +40,7 @@ import { ArtifactPane, isArtifact, viewArtifact } from "./Artifact.tsx";
 import type { BotStats, Link, MacPage, Place, RemindFrom, SystemStatus, WhatsAppSummary } from "./api.ts";
 import { setViewOnly } from "./api.ts";
 import { remindAtOf } from "./when.ts";
-import { archiveLabel, needsYou, viewOf, type View } from "./view.ts";
+import { archiveLabel, botAway, needsYou, viewOf, type View } from "./view.ts";
 import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
 import { TerminalPane, type TermSpec } from "./Terminal.tsx";
 import { refreshModels, useModels } from "./Models.tsx";
@@ -1225,7 +1225,7 @@ export function App() {
       const v = viewOf(t, now);
       // A Bot lives in the Bots section; between its wake-ups it leaves Workflows. Whenever it needs the person (a card,
       // a result, a problem) it shows in Needs you like every task (web/Bots.tsx).
-      if (t.bot && getCaps().bots && !q && v === "workflows" && !needsYou(t)) continue;
+      if (!q && botAway(t, v, !!getCaps().bots)) continue;
       out[v].push(t);
     }
     for (const v of Object.keys(out) as View[]) out[v].sort(sort);

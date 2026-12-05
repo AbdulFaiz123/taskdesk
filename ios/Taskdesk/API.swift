@@ -95,6 +95,12 @@ struct TaskItem: Codable, Identifiable, Equatable {
         return .input
     }
 
+    /// A Bot between its runs is in no list: it lives in the Bots section and leaves Workflows; when it works or needs the
+    /// person it shows in Working or Needs you like every task (web/view.ts botAway). `botsOn`: Bots are on (`caps.bots`).
+    func botAway(now: Double, botsOn: Bool) -> Bool {
+        botsOn && bot != nil && view(now: now) == .workflows && !needsYou
+    }
+
     /// The task waits for the person: an open card, or a stop not yet put away (also the badge in Workflows). Not while
     /// its agent is at work (busy, or status working: between its own turns) unless a card is open.
     var needsYou: Bool {

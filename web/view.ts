@@ -41,6 +41,15 @@ export function viewOf(t: ViewTask, now = Date.now()): View {
   return 'input';
 }
 
+/**
+ * A Bot between its runs is not listed: it lives in the Bots section and leaves Workflows (the web, the Mac app and the
+ * iPhone, `TaskItem.botAway` in ios/Taskdesk/API.swift). Whenever it works or needs the person it shows in Working or
+ * Needs you like every task. `botsOn`: Bots are on for the person (`caps.bots`). The web lists it again while a search
+ * runs. Cases: view.cases.json (`bot: true`, view "bots").
+ */
+export const botAway = (t: ViewTask & { bot?: unknown }, view: View, botsOn: boolean) =>
+  botsOn && !!t.bot && view === 'workflows' && !needsYou(t);
+
 /** The people side of a task (multiplayer): its owner, and for a Bot its team, manager and who it asks. */
 export type PeopleTask = { owner?: string; followers?: string[]; bot?: { team?: string[]; manager?: string | null; notify?: 'manager' | 'team' } | null };
 

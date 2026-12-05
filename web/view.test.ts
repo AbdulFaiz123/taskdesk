@@ -1,19 +1,30 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { needsYou, viewOf, type ViewTask } from './view.ts';
+import { botAway, needsYou, viewOf, type View, type ViewTask } from './view.ts';
 
-type Case = { name: string; task: Omit<ViewTask, 'remindAt' | 'workflow'> & { remindIn?: number; workflow?: boolean }; view: string };
+type Case = { name: string; task: Omit<ViewTask, 'remindAt' | 'workflow'> & { remindIn?: number; workflow?: boolean; bot?: boolean }; view: string };
 const { cases } = JSON.parse(fs.readFileSync(new URL('./view.cases.json', import.meta.url), 'utf8')) as { cases: Case[] };
 
 const NOW = 1_800_000_000_000;
-const taskOf = ({ remindIn, workflow, ...t }: Case['task']): ViewTask => ({
+const taskOf = ({ remindIn, workflow, bot, ...t }: Case['task']): ViewTask & { bot?: object } => ({
   ...t,
+  ...(bot ? { bot: {} } : {}),
   remindAt: remindIn === undefined ? null : NOW + remindIn * 1000,
   workflow: workflow ? { jobs: [{ id: 'j', cron: '0 9 5 12 *', prompt: '', nextRunAt: NOW + 86_400_000 }] } : null,
 });
 
-for (const c of cases) test(`view: ${c.name}`, () => assert.equal(viewOf(taskOf(c.task), NOW), c.view));
+/** The list it shows in, "bots" for a Bot that lives only in the Bots section (Bots on, no search). */
+const listOf = (t: ViewTask & { bot?: object }): View | 'bots' => {
+  const v = viewOf(t, NOW);
+  return botAway(t, v, true) ? 'bots' : v;
+};
+for (const c of cases) test(`view: ${c.name}`, () => assert.equal(listOf(taskOf(c.task)), c.view));
+
+test('view: a Bot shows in Workflows when Bots are off for the person', () => {
+  const t = taskOf({ status: 'input', busy: false, pending: null, workflow: true, bot: true });
+  assert.equal(botAway(t, viewOf(t, NOW), false), false);
+});
 
 test('view: a schedule never hides an agent at work (the bug of 28.11.)', () => {
   const run = taskOf({ status: 'working', busy: true, pending: null, workflow: true });
