@@ -50,3 +50,16 @@ test('the phone manages a Bot: settings, End Bot, rename, its routines', () => {
   for (const a of ['bot', 'rename', 'pause-job', 'resume-job', 'run-job']) assert.equal(ok('POST', `/api/tasks/t1/${a}`), true, a);
   for (const a of ['unschedule', 'delete', 'command', 'terminal']) assert.equal(ok('POST', `/api/tasks/t1/${a}`), false, a);
 });
+
+test('the phone reads providers and their usage limits, nothing else of the providers API', () => {
+  assert.equal(ok('GET', '/api/providers'), true);
+  for (const [m, p] of [
+    ['POST', '/api/providers'],
+    ['POST', '/api/providers/openrouter'],
+    ['POST', '/api/providers/openrouter/key'],
+    ['POST', '/api/providers/openrouter/delete'],
+    ['POST', '/api/providers/antigravity/login'],
+    ['POST', '/api/providers/openrouter/refresh'],
+    ['GET', '/api/providers/openrouter/open-models'],
+  ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
+});

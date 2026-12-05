@@ -22,7 +22,7 @@ struct AccountUsage: Codable, Identifiable {
 
     /// `noFiveHour`: the account has only a weekly limit (e.g. Claude Ultra), so there is no 5-hour bar.
     struct UsageInfo: Codable { var fiveHour: Window?; var sevenDay: Window?; var at: Double?; var noFiveHour: Bool? }
-    struct Window: Codable { var pct: Double; var resetsAt: Double? }
+    struct Window: Codable, Equatable { var pct: Double; var resetsAt: Double? }
     struct TaskRef: Codable { var id: String; var title: String }
 
     enum CodingKeys: String, CodingKey {
@@ -42,16 +42,122 @@ struct AccountUsage: Codable, Identifiable {
     var checked: Date? { (checkedAt ?? usage?.at).map { Date(timeIntervalSince1970: $0 / 1000) } }
 }
 
-/// Every Claude account the person's tasks may use: where it stands at its 5-hour and weekly limits (only the weekly
-/// one for a plan without a 5-hour limit), when they reset, whether tasks can use it now, and how many tasks run on it.
+/// One non-Claude provider with its usage windows and optional runtime limit (GET /api/providers).
+/// Mirrors the web's vendor grouping and limit rules (web/vendors.ts), tested in ProviderUsageTests.swift.
+struct ProviderUsage: Codable, Identifiable {
+    var id: String
+    var kind: String
+    var name: String
+    var ready: Bool
+    var status: String
+    var usage: [UsageWindow]?
+    var limitedUntil: Double?
+
+    struct UsageWindow: Codable, Equatable {
+        var group: String
+        var window: String
+        var pct: Double
+        var resetsAt: Double?
+    }
+
+    struct NamedWindow: Identifiable, Equatable {
+        var id: String { label }
+        var label: String
+        var window: AccountUsage.Window
+    }
+
+    struct Group: Identifiable, Equatable {
+        var id: String { name }
+        var name: String
+        var windows: [NamedWindow]
+        var limited: Bool
+        var limitedUntil: Double?
+    }
+
+    struct VendorSection: Identifiable {
+        var id: String
+        var label: String
+        var providers: [ProviderUsage]
+    }
+
+    struct LimitState: Equatable {
+        var resetsAt: Double?
+    }
+
+    static func vendorId(for kind: String) -> String {
+        switch kind {
+        case "antigravity": return "google"
+        case "codex": return "openai"
+        default: return "open"
+        }
+    }
+
+    static func windowLabel(_ window: String) -> String {
+        switch window {
+        case "5h": return "5 hours"
+        case "day": return "Day"
+        case "week": return "Week"
+        case "month": return "Month"
+        default: return window
+        }
+    }
+
+    /// Groups non-Claude providers by vendor (Google, OpenAI, Open source), preserving order; empty sections omitted.
+    static func byVendor(_ list: [ProviderUsage]) -> [VendorSection] {
+        let others = list.filter { $0.id != "claude" && $0.kind != "claude" }
+        let vendors: [(String, String)] = [("google", "Google"), ("openai", "OpenAI"), ("open", "Open source")]
+        return vendors.compactMap { id, label in
+            let matches = others.filter { vendorId(for: $0.kind) == id }
+            return matches.isEmpty ? nil : VendorSection(id: id, label: label, providers: matches)
+        }
+    }
+
+    /// The provider's usage grouped by model group (e.g. Antigravity's Gemini vs Claude and GPT), preserving order.
+    func groups(now: Double = Date().timeIntervalSince1970 * 1000) -> [Group] {
+        guard let usage, !usage.isEmpty else { return [] }
+        var order: [String] = []
+        var byGroup: [String: [NamedWindow]] = [:]
+        for u in usage {
+            if byGroup[u.group] == nil {
+                order.append(u.group)
+                byGroup[u.group] = []
+            }
+            byGroup[u.group]?.append(NamedWindow(label: Self.windowLabel(u.window), window: AccountUsage.Window(pct: u.pct, resetsAt: u.resetsAt)))
+        }
+        return order.map { name in
+            let wins = byGroup[name] ?? []
+            let full = wins.filter { $0.window.pct >= 100 && ($0.window.resetsAt == nil || $0.window.resetsAt! > now) }
+            let resets = full.compactMap(\.window.resetsAt).filter { $0 > now }
+            return Group(name: name, windows: wins, limited: !full.isEmpty, limitedUntil: resets.max())
+        }
+    }
+
+    /// Provider-wide limit (runtime LimitBook, or every reported group at 100 %), and when it returns.
+    func limit(now: Double = Date().timeIntervalSince1970 * 1000) -> LimitState? {
+        if let until = limitedUntil, until > now { return LimitState(resetsAt: until) }
+        let g = groups(now: now)
+        guard !g.isEmpty, g.allSatisfy(\.limited) else { return nil }
+        let resets = g.compactMap(\.limitedUntil).filter { $0 > now }
+        return LimitState(resetsAt: resets.count == g.count ? resets.min() : nil)
+    }
+}
+
+/// Every Claude account the person's tasks may use plus the other configured providers (Google Antigravity, OpenAI Codex,
+/// OpenRouter, …): where each stands at its usage limits, when they reset, and whether tasks can use it now.
 struct UsageView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var accounts: [AccountUsage]?
+    @State private var providers: [ProviderUsage]?
+    @State private var loadingProviders = false
     @State private var error: String?
 
     private var shown: [AccountUsage] {
         (accounts ?? []).filter { $0.mayUse ?? true }.sorted { ($0.rank ?? Int.max) < ($1.rank ?? Int.max) }
+    }
+
+    private var vendorSections: [ProviderUsage.VendorSection] {
+        ProviderUsage.byVendor(providers ?? [])
     }
 
     var body: some View {
@@ -64,14 +170,33 @@ struct UsageView: View {
                     }
                     if accounts == nil && error == nil {
                         ProgressView().padding(.top, 40)
-                    } else if accounts != nil && shown.isEmpty {
-                        Text("No Claude account yet.").font(.subheadline).foregroundStyle(Palette.inkFaint).padding(.top, 40)
-                    }
-                    ForEach(shown) { a in UsageCard(account: a) }
-                    if !shown.isEmpty {
-                        Text("Your tasks use the first account in your order that has room. Pull down to check every account now.")
-                            .font(.caption).foregroundStyle(Palette.inkFaint)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4).padding(.top, 4)
+                    } else {
+                        if !shown.isEmpty || vendorSections.isEmpty {
+                            if !vendorSections.isEmpty {
+                                SectionHeading(title: "Claude")
+                            }
+                            if shown.isEmpty && vendorSections.isEmpty && !loadingProviders {
+                                Text("No Claude account yet.").font(.subheadline).foregroundStyle(Palette.inkFaint).padding(.top, 40)
+                            }
+                            ForEach(shown) { a in UsageCard(account: a) }
+                            if !shown.isEmpty {
+                                Text("Your tasks use the first account in your order that has room. Pull down to check every account now.")
+                                    .font(.caption).foregroundStyle(Palette.inkFaint)
+                                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4).padding(.top, 4)
+                            }
+                        }
+                        ForEach(vendorSections) { section in
+                            SectionHeading(title: section.label).padding(.top, 6)
+                            ForEach(section.providers) { p in ProviderUsageCard(provider: p) }
+                        }
+                        if loadingProviders && vendorSections.isEmpty && accounts != nil {
+                            HStack(spacing: 8) {
+                                ProgressView().controlSize(.small)
+                                Text("Checking other providers…").font(.caption).foregroundStyle(Palette.inkFaint)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 4).padding(.top, 6)
+                        }
                     }
                 }
                 .padding(16)
@@ -79,7 +204,7 @@ struct UsageView: View {
             .background(Palette.bg)
             .refreshable { await load(refresh: true) }
             .task { await load(refresh: false) }
-            .navigationTitle("Claude usage")
+            .navigationTitle("Usage")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
@@ -87,12 +212,121 @@ struct UsageView: View {
 
     private func load(refresh: Bool) async {
         guard let api = store.api else { return }
-        do {
-            let list = try await api.accounts(refresh: refresh)
-            withAnimation(.snappy) { accounts = list; error = nil }
-        } catch {
-            self.error = error.localizedDescription
+        loadingProviders = true
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                do {
+                    let list = try await api.accounts(refresh: refresh)
+                    await MainActor.run {
+                        withAnimation(.snappy) { accounts = list; error = nil }
+                    }
+                } catch {
+                    await MainActor.run { self.error = error.localizedDescription }
+                }
+            }
+            group.addTask {
+                do {
+                    let list = try await api.providers()
+                    await MainActor.run {
+                        withAnimation(.snappy) { providers = list; loadingProviders = false }
+                    }
+                } catch {
+                    // Older servers do not expose GET /api/providers to the phone: keep Claude accounts working cleanly.
+                    await MainActor.run {
+                        if providers == nil { providers = [] }
+                        loadingProviders = false
+                    }
+                }
+            }
         }
+    }
+}
+
+private struct SectionHeading: View {
+    let title: String
+    var body: some View {
+        Text(title)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Palette.inkMuted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4)
+    }
+}
+
+private struct ProviderUsageCard: View {
+    let provider: ProviderUsage
+
+    var body: some View {
+        let now = Date().timeIntervalSince1970 * 1000
+        let groups = provider.ready ? provider.groups(now: now) : []
+        let limit = provider.ready ? provider.limit(now: now) : nil
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(provider.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1).truncationMode(.middle)
+                    if !provider.status.isEmpty {
+                        Text(provider.status).font(.caption).foregroundStyle(provider.ready ? Palette.inkFaint : Palette.danger)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 4)
+                ProviderStateBadge(ready: provider.ready, limited: limit != nil)
+            }
+            if let until = limit?.resetsAt {
+                Text("Usable again \(resetText(until))").font(.footnote).foregroundStyle(Palette.inkMuted)
+            }
+            if groups.count == 1 {
+                VStack(spacing: 10) {
+                    ForEach(groups[0].windows) { w in
+                        UsageBar(label: w.label, window: w.window)
+                    }
+                }
+            } else if groups.count > 1 {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(Array(groups.enumerated()), id: \.element.id) { idx, g in
+                        if idx > 0 { Divider().overlay(Palette.line) }
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(g.name).font(.caption.weight(.semibold)).foregroundStyle(Palette.ink)
+                                Spacer(minLength: 4)
+                                if g.limited {
+                                    Text("Limited").font(.caption.weight(.semibold))
+                                        .padding(.horizontal, 8).frame(minHeight: 20)
+                                        .background(Palette.dangerSoft, in: Capsule())
+                                        .foregroundStyle(Palette.danger)
+                                        .fixedSize()
+                                }
+                            }
+                            if g.limited, let until = g.limitedUntil {
+                                Text("Usable again \(resetText(until))").font(.caption).foregroundStyle(Palette.inkMuted)
+                            }
+                            VStack(spacing: 10) {
+                                ForEach(g.windows) { w in
+                                    UsageBar(label: w.label, window: w.window)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .raisedCard()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ProviderStateBadge: View {
+    let ready: Bool
+    let limited: Bool
+
+    var body: some View {
+        let (text, bad): (String, Bool) = !ready ? ("Not ready", true) : limited ? ("Limited", true) : ("Ready", false)
+        Text(text).font(.caption.weight(.semibold))
+            .padding(.horizontal, 8).frame(minHeight: 20)
+            .background(bad ? Palette.dangerSoft : Palette.surfaceStrong, in: Capsule())
+            .foregroundStyle(bad ? Palette.danger : Palette.inkMuted)
+            .fixedSize()
     }
 }
 

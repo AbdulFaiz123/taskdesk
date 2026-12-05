@@ -232,8 +232,9 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'bots' && parts.length === 2) return method === 'GET';
   // Places: the list (for the new task and a move); adding, removing and the default stay on the Mac.
   if (parts[1] === 'places' && parts.length === 2) return method === 'GET';
-  // The Claude accounts and their usage (read only; never a token): the usage overview.
+  // The Claude accounts and other providers with their usage limits (read only; never a token or key): the usage overview.
   if (parts[1] === 'accounts' && parts.length === 2) return method === 'GET';
+  if (parts[1] === 'providers' && parts.length === 2) return method === 'GET';
   // The limit row of a task (pending 'limit'): put an account first ("Switch account") and, for a login Claude
   // rejected, start the automatic re-login (relogin.ts). The routes check who may use or manage the account.
   if (parts[1] === 'accounts' && parts.length === 3 && parts[2] === 'switch') return method === 'POST';

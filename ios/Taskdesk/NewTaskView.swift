@@ -222,7 +222,7 @@ struct SettingsView: View {
     @ObservedObject private var liveText = LiveText.shared
     @ObservedObject private var push = Push.shared
     @State private var testResult: String?
-    /// Claude usage (it lived in the list's toolbar; it is looked at rarely).
+    /// Usage limits across Claude accounts and other providers (it lived in the list's toolbar; it is looked at rarely).
     @State private var showUsage = false
     @AppStorage(Store.autoNextKey) private var autoNext = false
     @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
@@ -245,7 +245,7 @@ struct SettingsView: View {
                 Section {
                     Button { showUsage = true } label: {
                         HStack {
-                            Label("Claude usage", systemImage: "gauge.with.dots.needle.50percent")
+                            Label("Usage", systemImage: "gauge.with.dots.needle.50percent")
                             Spacer()
                             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
                         }

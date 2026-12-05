@@ -579,6 +579,11 @@ struct API {
     func accounts(refresh: Bool = false) async throws -> [AccountUsage] {
         try JSONDecoder().decode([AccountUsage].self, from: await send(refresh ? "/api/accounts?refresh=1" : "/api/accounts", timeout: refresh ? 30 : 20))
     }
+    /// Other providers (Google Antigravity, OpenAI Codex, OpenRouter, …) and their usage limits (read only).
+    func providers() async throws -> [ProviderUsage] {
+        struct Resp: Codable { var providers: [ProviderUsage] }
+        return try JSONDecoder().decode(Resp.self, from: await send("/api/providers", timeout: 35)).providers
+    }
     /// The limit row: put this account first for new tasks (tasks that wait on a limit go on), or let Taskdesk sign a
     /// rejected login in again by itself (a "Claude account re-login" task; shared server only).
     func switchAccount(_ a: AccountUsage) async throws {
