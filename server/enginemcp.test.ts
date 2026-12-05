@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { CALLER, dropEngineServers, engineServerNames, handleEngineMcp, registerEngineServers, splitMcpTool, type SdkServer } from './enginemcp.ts';
+import { CALLER, setTaskdeskHandler, dropEngineServers, engineServerNames, handleEngineMcp, registerEngineServers, splitMcpTool, type SdkServer } from './enginemcp.ts';
 
 /** A fake SDK server like proxyServer's: answers tools/list and tools/call, out of order. */
 function fake(name: string): SdkServer & { calls: string[] } {
@@ -70,6 +70,13 @@ test('connectors: lists and calls every tool of a task connector, also ones the 
   const listed = await handleEngineMcp('t3', CALLER, { id: 5, method: 'tools/call', params: { name: 'call_tool', arguments: { server: 'cua_mac' } } });
   assert.deepEqual(JSON.parse((listed!.result as { content: { text: string }[] }).content[0].text), [{ name: 'click' }]);
   const none = await handleEngineMcp('t3', CALLER, { id: 4, method: 'tools/call', params: { name: 'call_tool', arguments: { server: 'nope', tool: 'x' } } });
-  assert.match((none!.result as { content: { text: string }[] }).content[0].text, /This task's connectors: cua_mac/);
+  assert.match((none!.result as { content: { text: string }[] }).content[0].text, /This task's connectors: taskdesk, cua_mac/);
   dropEngineServers('t3');
+});
+
+test('connectors: call_tool reaches the taskdesk tools too', async () => {
+  setTaskdeskHandler(async (taskId, m) => ({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: `${taskId}:${(m.params as { name: string }).name}` }] } }));
+  const r = await handleEngineMcp('t4', CALLER, { id: 9, method: 'tools/call', params: { name: 'call_tool', arguments: { server: 'taskdesk', tool: 'report_done', arguments: { summary: 'x' } } } });
+  assert.equal(r!.id, 9);
+  assert.equal((r!.result as { content: { text: string }[] }).content[0].text, 't4:report_done');
 });
