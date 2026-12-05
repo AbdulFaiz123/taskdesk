@@ -2379,3 +2379,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .pv-prow:hover { background: var(--surface-hover); }
 .pv-prow .pv-name { flex: 1; min-width: 0; }
 .pv-open { font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 6px; background: var(--surface-strong); flex: none; }
+
+/* Sidebar Bots: no scrollbars from the head row's overlay buttons; the list scrolls only when it is open and long. */
+.bots-side { overflow-x: hidden; }
+.bots-side.folded { overflow: visible; }
