@@ -7,6 +7,9 @@ import '@fontsource/geist-mono/400.css';
 import '@fontsource/geist-mono/500.css';
 import './styles.css';
 import { App } from './App.tsx';
+import { reportError, watchErrors } from './errors.ts';
+
+watchErrors();
 
 if (navigator.userAgent.includes('Electron')) document.documentElement.classList.add('electron');
 // A file dropped outside a drop zone must not open in the window.
@@ -29,6 +32,7 @@ class Crashed extends Component<{ children: ReactNode }, { error: Error | null }
   }
   componentDidCatch(error: Error) {
     console.error('[taskdesk] render error', error);
+    reportError('render', error);
     let last = 0;
     try {
       last = Number(sessionStorage.getItem(RELOAD_KEY)) || 0;
