@@ -254,10 +254,14 @@ ipcMain.handle('claude-session:import', async (e, dir) => {
   }
 });
 
+// Whether Taskdesk is the app in front. app.isActive() exists only on macOS (elsewhere it is undefined and calling it
+// threw in the main process on Windows); there a focused window of ours means the same.
+const appActive = () => (MAC ? app.isActive() : BrowserWindow.getFocusedWindow() != null);
+
 // A click into a window of an inactive Taskdesk (activate-preload.cjs): bring the app forward with it.
 ipcMain.on('window:clicked', (e) => {
   const w = BrowserWindow.fromWebContents(e.sender);
-  if (!w || w.isDestroyed() || app.isActive()) return;
+  if (!w || w.isDestroyed() || appActive()) return;
   app.focus({ steal: true });
   w.focus();
 });
@@ -269,7 +273,7 @@ ipcMain.on('window:clicked', (e) => {
 ipcMain.handle('window:front', (e) => {
   const w = BrowserWindow.fromWebContents(e.sender);
   if (!w || w.isDestroyed() || (w !== win && w !== privateWin) || !e.senderFrame || e.senderFrame.parent) return false;
-  if (app.isActive()) return false;
+  if (appActive()) return false;
   if (w.isMinimized()) w.restore();
   // app.focus({ steal: true }) does nothing on current macOS (apps may no longer take the focus themselves), so the
   // app asks Launch Services, like a click on its Dock icon: `open -a` on its own bundle activates this running app.

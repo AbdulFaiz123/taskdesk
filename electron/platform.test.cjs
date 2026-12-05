@@ -48,3 +48,16 @@ test('Windows: the Chrome window goes on the half without the invisible border, 
   assert.deepEqual(args.slice(0, 2), ['-NoProfile', '-NonInteractive']);
   assert.equal(Buffer.from(args.at(-1), 'base64').toString('utf16le'), p.PASTE_SCRIPT);
 });
+
+test('macOS-only app calls stay behind a Mac check (app.isActive threw in the main process on Windows)', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const macOnly = /\bapp\.(isActive|isHidden|setActivationPolicy|dock)\b/;
+  const bad = [];
+  for (const f of fs.readdirSync(__dirname).filter((n) => n.endsWith('.cjs') && !n.endsWith('.test.cjs'))) {
+    fs.readFileSync(path.join(__dirname, f), 'utf8').split('\n').forEach((line, i) => {
+      if (macOnly.test(line) && !/^\s*\/\//.test(line) && !/\bMAC\b|darwin/.test(line)) bad.push(`${f}:${i + 1}: ${line.trim()}`);
+    });
+  }
+  assert.deepEqual(bad, []);
+});
