@@ -14,7 +14,8 @@ process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const store = await import('./store.ts');
-const { callApi } = await import('./tools.ts');
+const { callApi, resolveSelfPath, taskdeskTools } = await import('./tools.ts');
+const { agentAppend } = await import('./prompts.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
 
 test('an agent renames its own Bot and changes its job; a higher budget waits for the person’s card', async () => {
@@ -49,4 +50,31 @@ test('an agent renames its own Bot and changes its job; a higher budget waits fo
   assert.equal(store.getTask(t.id)!.bot!.budget, 50);
   assert.equal((await callApi(agent, 'POST', `/api/tasks/${t.id}/bot`, { off: true })).status, 200);
   assert.equal(store.getTask(t.id)!.bot, null);
+});
+
+test('a session can turn itself into a Bot through the api tool using /api/tasks/self/bot', async () => {
+  assert.equal(resolveSelfPath('/api/tasks/self/bot', 'abc123'), '/api/tasks/abc123/bot');
+  assert.equal(resolveSelfPath('/api/tasks/this/bot', 'abc123'), '/api/tasks/abc123/bot');
+  assert.equal(resolveSelfPath('/api/tasks/self', 'abc123'), '/api/tasks/abc123');
+  assert.equal(resolveSelfPath('/api/tasks/self?x=1', 'abc123'), '/api/tasks/abc123?x=1');
+  assert.equal(resolveSelfPath('/api/tasks/selfie/bot', 'abc123'), '/api/tasks/selfie/bot');
+  assert.equal(resolveSelfPath('/api/bots', 'abc123'), '/api/bots');
+
+  assert.match(agentAppend('Ann'), /\/api\/tasks\/self\/bot/);
+
+  const t = store.createTask({ prompt: 'make yourself a bot', cwd: dir, model: 'opus' });
+  const tools = taskdeskTools(t.id, () => ({ ask: null, done: null }));
+  const apiTool = tools.find((x) => x.name === 'api')!;
+  const res = await apiTool.handler({
+    method: 'POST',
+    path: '/api/tasks/self/bot',
+    body: { name: 'Growth Bot', face: '🚀', job: 'Own organic growth.', level: 3, company: 'Acme' },
+  });
+  assert.equal(res.isError, undefined, res.content[0]?.text);
+  const updated = store.getTask(t.id)!;
+  assert.equal(updated.bot?.name, 'Growth Bot');
+  assert.equal(updated.bot?.face, '🚀');
+  assert.equal(updated.bot?.level, 3);
+  assert.equal(updated.bot?.company, 'Acme');
+  assert.equal(updated.title, '🚀 Growth Bot');
 });

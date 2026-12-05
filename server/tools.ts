@@ -61,6 +61,10 @@ const PREVIEW_LINKS = (n: string) => `A tailnet page (https://….ts.net) or a p
 /** A workflow task gets no reminder of its own: later work is split off, and that needs the work in words. */
 const WORKFLOW_REMIND_NEEDS_TEXT = 'This is a workflow task: it keeps only its recurring runs and gets no reminder of its own. Give the reminder a `text` that stands on its own (what to do then, with the background it needs); Taskdesk then puts it into a task of its own that waits until then and starts with that text.';
 
+/** Rewrites `/api/tasks/self` or `/api/tasks/this` to the caller's own task id, so a session can act on itself without looking up its id first. */
+export const resolveSelfPath = (apiPath: string, taskId: string) =>
+  apiPath.replace(/^\/api\/tasks\/(?:self|this)(?=\/|\?|$)/, `/api/tasks/${taskId}`);
+
 /** A cron that fires on one date only (a fixed day of the month in a fixed month): a one-off timer, not a recurring run. */
 export const isOneDateCron = (cron: string) => {
   const f = cron.trim().split(/\s+/);
@@ -517,15 +521,15 @@ export function taskdeskTools(taskId: string, outcome: () => ToolOutcome): ToolD
     ),
     def(
       'api',
-      `Do anything ${n} can do in the Taskdesk app, without a click: one call of the app's own API (find it with \`api_list\`), in process and as ${n}${multi ? ' (the same rights as their own clicks)' : ''}. Fill \`\${…}\` in the path with the values, and pass the call's arguments as body. For a flow that needs ${n} in a browser (adding a Claude account, a connector sign-in), the result has the link: open it in ${n}'s browser yourself (computer use or the browser tools) and finish it there; ask ${n} only for what only they can do (2FA).`,
+      `Do anything ${n} can do in the Taskdesk app, without a click: one call of the app's own API (find it with \`api_list\`), in process and as ${n}${multi ? ' (the same rights as their own clicks)' : ''}. Fill \`\${…}\` in the path with the values (use \`self\` for this task, e.g. \`/api/tasks/self/bot\`), and pass the call's arguments as body. For a flow that needs ${n} in a browser (adding a Claude account, a connector sign-in), the result has the link: open it in ${n}'s browser yourself (computer use or the browser tools) and finish it there; ask ${n} only for what only they can do (2FA).`,
       {
         method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
-        path: z.string().describe('The API path, starting with /api/, e.g. /api/accounts/add'),
+        path: z.string().describe('The API path, starting with /api/, e.g. /api/accounts/add or /api/tasks/self/bot'),
         body: z.record(z.string(), z.unknown()).optional().describe('JSON body of a POST/PUT/PATCH/DELETE'),
       },
       async (args) => {
         if (!/^\/api\/[A-Za-z0-9_\-./%~?=&:@,+]*$/.test(args.path) || args.path.includes('..')) return text('The path must be an /api/ path of the Taskdesk app.', true);
-        return call(args.method, args.path, args.body);
+        return call(args.method, resolveSelfPath(args.path, taskId), args.body);
       },
     ),
     def(
