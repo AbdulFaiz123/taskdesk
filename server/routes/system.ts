@@ -123,6 +123,7 @@ export function capsFor(ctx: Ctx) {
     mobileListening: mobileListening(),
     pushConfigured: pushConfigured(),
     dictationInstalled: dictationStatus().installed,
+    voice: getSettings().voice,
     loginVaults: isServer() && hasVaults(mp ? (p?.id ?? '') : ''),
     vaultProviders: isServer() ? vaultProviders().length : 0,
     sudoersReady,
@@ -268,6 +269,7 @@ export function register(router: Router) {
         chunks.push(chunk as Buffer);
       }
       if (!dictationStatus().installed) return json(res, 503, { error: 'Speech to text is not set up on this Taskdesk.' });
+      if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Behavior).' });
       try {
         return json(res, 200, saveVoice(Buffer.concat(chunks), ctx.person, url.searchParams.get('lang') ?? 'auto'));
       } catch (e) {
@@ -275,8 +277,15 @@ export function register(router: Router) {
       }
     }
     if (parts[1] === 'dictate' && !parts[2]) {
-      if (method === 'GET') return json(res, 200, dictationStatus());
+      // `installed` is false while the person turned voice input off: every client then hides its mic and keys
+      // (web/Voice.tsx, the Mac app's hold-fn, the iPhone); `off` says why.
+      if (method === 'GET') {
+        const s = dictationStatus();
+        const off = !getSettings().voice;
+        return json(res, 200, { ...s, installed: s.installed && !off, off });
+      }
       if (method === 'POST') {
+        if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Behavior).' });
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const chunk of req) {
@@ -294,8 +303,8 @@ export function register(router: Router) {
     }
     if (parts[1] === 'me' && method === 'GET') {
       const p = ctxPerson(ctx);
-      if (!p) return json(res, 200, { person: null, multiplayer: false, workingChip: getSettings().workingChip, caps: capsFor(ctx) });
-      return json(res, 200, { person: p.id, name: p.name, admin: p.admin, multiplayer: true, people: publicPeople(), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, caps: capsFor(ctx) });
+      if (!p) return json(res, 200, { person: null, multiplayer: false, workingChip: getSettings().workingChip, voice: getSettings().voice, caps: capsFor(ctx) });
+      return json(res, 200, { person: p.id, name: p.name, admin: p.admin, multiplayer: true, people: publicPeople(), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, voice: getSettings().voice, caps: capsFor(ctx) });
     }
     // Multiplayer: who is on this Taskdesk (names and colors for owners and authors); single-user: nobody.
     if (parts[1] === 'people' && parts.length === 2 && method === 'GET') {

@@ -11,6 +11,8 @@ export type ServerCaps = {
   mobile: boolean;
   push: boolean;
   dictation: boolean;
+  /** The person's voice input switch (Settings › Behavior). An older server has none: on. */
+  voice: boolean;
   logins: boolean;
   vault: boolean;
   awakeReady: boolean;
@@ -35,6 +37,7 @@ const ALL: ServerCaps = {
   mobile: true,
   push: true,
   dictation: true,
+  voice: true,
   logins: true,
   vault: true,
   awakeReady: true,
@@ -81,7 +84,7 @@ export function has(f: Feature, c: Caps): boolean {
     case 'browser':
       return c.server || c.serverLinked;
     case 'voice':
-      return c.dictation;
+      return c.dictation && c.voice !== false;
     case 'update':
       return c.updater;
     case 'incognito':

@@ -42,7 +42,7 @@ struct NewTaskView: View {
                             }
                             if dictation.busy && voice.phase == .idle {
                                 ProgressView().frame(width: 34, height: 34)
-                            } else {
+                            } else if store.me?.voice != false {
                                 VoiceMicButton(voice: voice, dictation: dictation, prepare: { focused = false; dictation.prefix = prompt },
                                                send: sendVoice, stop: editVoice)
                                 .composerSlot()
@@ -298,11 +298,11 @@ struct SettingsView: View {
                         Text("Connection, Run on my Mac without asking, and the Mac guard: pairing this iPhone with your Mac and its approvals.")
                     }
                 }
-                Section {
+                if store.me?.voice != false { Section {
                     Picker("Live text", selection: $liveText.language) { ForEach(LiveText.languages, id: \.id) { Text($0.name).tag($0.id) } }
                 } header: { Text("Dictation") } footer: {
                     Text("What you say is transcribed and cleaned up \(Host.on). While you speak, this \(Device.name) shows a quick preview in this language; the final text replaces it.")
-                }
+                } }
                 Section {
                     Toggle("Notifications", isOn: Binding(get: { push.enabled && push.permission != .denied }, set: { on in
                         if on && push.permission == .denied {
@@ -356,6 +356,7 @@ struct SettingsView: View {
         var on: [String] = []
         if autoNext { on.append("Next task") }
         if store.me?.workingChip == true { on.append("Working chip") }
+        if store.me?.voice == false { on.append("Voice off") }
         if linksInApp { on.append("Links in app") }
         return on.isEmpty ? "Default" : on.joined(separator: " · ")
     }
@@ -383,6 +384,7 @@ struct BehaviorView: View {
     @AppStorage(LinkOpening.key) private var linksInApp = false
     @AppStorage(QuickLink.key) private var quickLink = QuickLink.fallback
     @State private var chipError: String?
+    @State private var voiceError: String?
 
     var body: some View {
         Form {
@@ -405,6 +407,12 @@ struct BehaviorView: View {
                 } header: { Text("List") } footer: {
                     Text(chipError ?? "On: the list has the chips Needs you and Working. Off (default): one chip, Active, with Working below Needs you. Your own setting, on all your devices.")
                 }
+                Section {
+                    Toggle("Voice input", isOn: Binding(get: { store.me?.voice != false }, set: { on in Task { await setVoice(on: on) } }))
+                        .tint(Palette.live)
+                } header: { Text("Voice") } footer: {
+                    Text(voiceError ?? "The mic in the reply box and in New task, ⌃⌥R and hold fn in the Mac app. Off when you dictate with another tool, e.g. Wispr Flow or the keyboard's own mic. Your own setting, on all your devices.")
+                }
             }
             Section {
                 Picker("Open links", selection: $linksInApp) {
@@ -422,6 +430,20 @@ struct BehaviorView: View {
         }
         .navigationTitle("Behavior")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// Instant like setWorkingChip.
+    private func setVoice(on: Bool) async {
+        guard let api = store.api, store.me != nil else { return }
+        let before = store.me?.voice
+        store.me?.voice = on
+        voiceError = nil
+        do {
+            store.me?.voice = try await api.setVoice(on: on)
+        } catch {
+            store.me?.voice = before
+            voiceError = error.localizedDescription
+        }
     }
 
     /// Instant: the switch moves at once; a failed call moves it back and shows the error.

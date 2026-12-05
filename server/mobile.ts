@@ -245,7 +245,7 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'dictate') return method === 'POST' && (parts.length === 2 || (parts.length === 3 && parts[2] === 'cleanup'));
   if (parts[1] === 'tasks' && parts.length === 2) return method === 'POST';
   // The person's own "Working as its own chip"; every other setting stays on the Mac.
-  if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'working-chip') return method === 'POST';
+  if (parts[1] === 'settings' && parts.length === 3 && (parts[2] === 'working-chip' || parts[2] === 'voice')) return method === 'POST';
   // The Mac channel: the paired Mac, the log, and "Run on my Mac without asking" (pairing and unpairing stay on the web).
   if (parts[1] === 'mac') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'auto' && method === 'POST');
   // Logins: the person's connector logins and keys (names only), log in again, replace or check a key.

@@ -35,8 +35,10 @@ export type McpSettings = { rules: McpRule[]; default: string[] | null };
  *  Each person's own, on by default; only the Mac app acts on it (web/App.tsx, electron/main.cjs 'window:front'). */
 /** githubStar: the GitHub star prompt (web/StarPrompt.tsx) is over for this person: they closed it or starred. Each person's own. */
 /** appsBoxClosed: the person closed the apps box (web/AppsBox.tsx) for good. Each person's own. */
+/** voice: voice input in the apps: the mic and ⌃⌥R (voice messages), hold fn in the Mac app (dictation), the iPhone's mic.
+ *  Off for a person who dictates with another tool (Wispr Flow, macOS dictation). Each person's own, on by default. */
 export type GithubStar = 'dismissed' | 'starred' | null;
-export type Settings = { name: string; onboardedAt: number | null; use: { provider: string; model: string } | null; mcp: McpSettings; keepAwake: boolean; place: string | null; onlyMine: boolean; macAuto: boolean; sameTask: boolean; workingChip: boolean; bringToFront: boolean; routeMode: RouteMode; bots: boolean; githubStar: GithubStar; appsBoxClosed: boolean };
+export type Settings = { name: string; onboardedAt: number | null; use: { provider: string; model: string } | null; mcp: McpSettings; keepAwake: boolean; place: string | null; onlyMine: boolean; macAuto: boolean; sameTask: boolean; workingChip: boolean; bringToFront: boolean; routeMode: RouteMode; bots: boolean; githubStar: GithubStar; appsBoxClosed: boolean; voice: boolean };
 
 const FILE = path.join(DATA_DIR, 'settings.json');
 
@@ -102,7 +104,7 @@ export function getSettings(person: string | null = currentPerson()): Settings {
     // first start
   }
   const name = (person && getPerson(person)?.name) || saved.name?.trim() || guessName();
-  const s: Settings = { name, onboardedAt: saved.onboardedAt ?? null, use: saved.use ?? null, mcp: cleanMcp(saved.mcp), keepAwake: saved.keepAwake !== false, place: typeof saved.place === 'string' && saved.place !== 'mac' ? saved.place : null, onlyMine: saved.onlyMine === true, macAuto: saved.macAuto === true, sameTask: saved.sameTask === true, workingChip: saved.workingChip === true, bringToFront: saved.bringToFront !== false, routeMode: routeModeOf(saved.routeMode), bots: saved.bots !== false, githubStar: saved.githubStar === 'dismissed' || saved.githubStar === 'starred' ? saved.githubStar : null, appsBoxClosed: saved.appsBoxClosed === true };
+  const s: Settings = { name, onboardedAt: saved.onboardedAt ?? null, use: saved.use ?? null, mcp: cleanMcp(saved.mcp), keepAwake: saved.keepAwake !== false, place: typeof saved.place === 'string' && saved.place !== 'mac' ? saved.place : null, onlyMine: saved.onlyMine === true, macAuto: saved.macAuto === true, sameTask: saved.sameTask === true, workingChip: saved.workingChip === true, bringToFront: saved.bringToFront !== false, routeMode: routeModeOf(saved.routeMode), bots: saved.bots !== false, githubStar: saved.githubStar === 'dismissed' || saved.githubStar === 'starred' ? saved.githubStar : null, appsBoxClosed: saved.appsBoxClosed === true, voice: saved.voice !== false };
   cache.set(key, s);
   return s;
 }

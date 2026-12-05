@@ -750,7 +750,8 @@ struct TaskDetailView: View {
                 // As in WhatsApp: the mic while no text is typed (attached files stay and go with the voice reply);
                 // the send button when there is something to send. Files alone: both, so they can go without a word.
                 let noText = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                let mic = voice.phase == .locked || (noText && !sending && !dictation.busy)
+                // Voice input off (Settings › Behavior, the person's own): no mic, only the send button.
+                let mic = store.me?.voice != false && (voice.phase == .locked || (noText && !sending && !dictation.busy))
                 if mic {
                     // While recording it is ↑: the voice message goes at once (sendVoice).
                     VoiceMicButton(voice: voice, dictation: dictation, prepare: { focused = false; dictation.prefix = draft }, send: sendVoice, stop: editVoice)

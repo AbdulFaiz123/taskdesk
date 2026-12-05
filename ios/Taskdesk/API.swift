@@ -322,6 +322,7 @@ struct Me: Codable, Equatable {
     var multiplayer: Bool
     var incognito: Bool? // this server can run incognito tasks: New task shows the switch
     var workingChip: Bool // the person's "Working as its own chip" in the task list
+    var voice: Bool? // the person's voice input switch (the mic); nil from an older server: on
     var caps: MeCaps? // what the server has set up (server/caps.ts); nil from an older server
 }
 
@@ -638,6 +639,11 @@ struct API {
     /// "Working as its own chip", the person's own setting on the server (settings.ts).
     func setWorkingChip(on: Bool) async throws -> Bool {
         let r = try JSONDecoder().decode(MacAuto.self, from: await send("/api/settings/working-chip", method: "POST", body: ["on": on], timeout: 15))
+        return r.on
+    }
+    /// Voice input (the mic here, ⌃⌥R and hold fn on the Mac), the person's own setting on the server (settings.ts).
+    func setVoice(on: Bool) async throws -> Bool {
+        let r = try JSONDecoder().decode(MacAuto.self, from: await send("/api/settings/voice", method: "POST", body: ["on": on], timeout: 15))
         return r.on
     }
     func places() async throws -> [PlaceItem] { try JSONDecoder().decode([PlaceItem].self, from: await send("/api/places", timeout: 15)) }

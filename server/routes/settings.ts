@@ -18,6 +18,12 @@ export function register(router: Router) {
       if (typeof body.on !== 'boolean') return json(res, 400, { error: 'on must be true or false' });
       return json(res, 200, { on: saveSettings({ workingChip: body.on }).workingChip });
     }
+    // The phone's switch for voice input (mobile.ts allows it): each person's own.
+    if (parts[1] === 'settings' && parts[2] === 'voice' && parts.length === 3 && method === 'POST') {
+      const body = await readBody(req);
+      if (typeof body.on !== 'boolean') return json(res, 400, { error: 'on must be true or false' });
+      return json(res, 200, { on: saveSettings({ voice: body.on }).voice });
+    }
     // The GitHub star prompt (web/StarPrompt.tsx). Only the person's own click: an agent never stars or dismisses.
     if (parts[1] === 'github-star' && parts.length === 2) {
       if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person can do this.' });
@@ -66,6 +72,8 @@ export function register(router: Router) {
         if (typeof body.bots === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ bots: body.bots }));
         // Closing the apps box is each person's own too.
         if (typeof body.appsBoxClosed === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ appsBoxClosed: body.appsBoxClosed }));
+        // Voice input (mic, ⌃⌥R, hold fn, the iPhone's mic) is each person's own too.
+        if (typeof body.voice === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ voice: body.voice }));
         if (typeof body.workingChip === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ workingChip: body.workingChip }));
         if (!isAdmin(ctx)) {
           if (typeof body.onboarded === 'boolean') return json(res, 200, saveSettings({ onboardedAt: body.onboarded ? Date.now() : null }));

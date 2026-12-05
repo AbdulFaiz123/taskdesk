@@ -23,6 +23,7 @@ import {
   type PaletteCommand,
 } from "./dialogs.tsx";
 import { here, setMode } from "./mode.ts";
+import { VOICE_SETTING } from "./Voice.tsx";
 import { getCaps, has, setCaps, type Caps, type ServerCaps } from "./caps.ts";
 import { canNotify, newInNeedsInput, notifyNew, notifyTeammate } from "./notify.ts";
 import { NewSession, newTaskId, type NewTask } from "./NewSession.tsx";
@@ -416,6 +417,7 @@ export function App() {
   // "Bring Taskdesk to the front" (the person's own setting, on by default): the Mac app comes forward when a task
   // newly lands in Needs you.
   const [bringToFront, setBringToFront] = useState(true);
+  const [voiceOn, setVoiceOn] = useState(true);
   const [showBots, setShowBots] = useState(true);
   const who: Who = onlyMine ? "mine" : whoPick;
   // ⇧A in multiplayer: the team's Claude accounts; "Other providers" opens the old dialog.
@@ -467,6 +469,7 @@ export function App() {
         setOnlyMine(!!s.onlyMine);
         setSameTask(!!s.sameTask);
         setBringToFront(s.bringToFront !== false);
+        setVoiceOn(s.voice !== false);
         setShowBots(s.bots !== false);
       })
       .catch(() => {});
@@ -869,6 +872,24 @@ export function App() {
         flash((e as Error).message);
       });
   }, [bringToFront, flash]);
+
+  // Voice input (the mic, ⌃⌥R, hold fn in the Mac app, the iPhone's mic): each person's own. Off for someone who
+  // dictates with another tool; the caps and the mic ask again at once, the Mac app within a few seconds.
+  const toggleVoice = useCallback(() => {
+    const on = !voiceOn;
+    setVoiceOn(on);
+    api
+      .saveSettings({ voice: on })
+      .then(() => {
+        window.dispatchEvent(new Event(VOICE_SETTING));
+        window.dispatchEvent(new Event("taskdesk:connected"));
+        flash(on ? "Voice input is on: the mic, ⌃⌥R and hold fn." : "Voice input is off on all your devices. Turn it back on in Settings › Behavior.");
+      })
+      .catch((e) => {
+        setVoiceOn(!on);
+        flash((e as Error).message);
+      });
+  }, [voiceOn, flash]);
 
   // "Show Bots": each person's own; the caps are read again so the Bots UI comes or goes at once.
   const toggleShowBots = useCallback(() => {
@@ -2288,6 +2309,13 @@ export function App() {
         run: toggleShowBots,
       },
       {
+        id: "voice-input",
+        label: voiceOn ? "Voice input: off" : "Voice input: on",
+        group: "Taskdesk",
+        hint: "The mic, ⌃⌥R, hold fn and the iPhone's mic, for you",
+        run: toggleVoice,
+      },
+      {
         id: "bring-front",
         label: bringToFront ? "Bring to front when needed: off" : "Bring to front when needed: on",
         group: "Taskdesk",
@@ -2463,6 +2491,8 @@ export function App() {
     toggleAutoNext,
     autoNext,
     toggleBringToFront,
+    toggleVoice,
+    voiceOn,
     bringToFront,
     toggleShowBots,
     showBots,
@@ -2951,6 +2981,7 @@ export function App() {
             <SetGroup>
               {inElectron && <SetSwitch label="Bring Taskdesk to the front when a task needs you" tip="On a question, Done or an error, and it opens that task; nothing happens while Taskdesk is in front" on={bringToFront} onChange={toggleBringToFront} />}
               <SetSwitch label="Open the next task after Archive or a reminder" tip="After Archive, a merge or a reminder the task in Needs you that waits longest opens; a task that goes on stays open; this device" on={autoNext} onChange={toggleAutoNext} />
+              <SetSwitch label="Voice input" tip="The mic and ⌃⌥R (voice messages), hold fn in the Mac app (dictation), the iPhone's mic; off when you dictate with another tool; all your devices" on={voiceOn} onChange={toggleVoice} />
               <SetSwitch label="Show Bots" tip="Bots: tasks with a job that wake up on their own (docs/bots.md); off hides them for you, your Bots keep waking up" on={showBots} onChange={toggleShowBots} />
               <SetSwitch label="Follow-ups in the same task" tip="Agents start no new task for a follow-up and propose no splits" on={sameTask} onChange={toggleSameTask} />
               {mp && <SetSwitch label="Only my tasks" keys="⇧O" tip="Hides the Mine / Everyone switch; your own setting" on={onlyMine} onChange={toggleOnlyMine} />}

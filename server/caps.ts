@@ -16,6 +16,8 @@ export type UiCaps = {
   push: boolean;
   /** Voice messages: whisper.cpp or a cloud key for transcripts. */
   dictation: boolean;
+  /** The person has voice input on (settings `voice`): the mic, ⌃⌥R, hold fn, the iPhone's mic. */
+  voice: boolean;
   /** Website logins from 1Password for the server browser are set up for this person. */
   logins: boolean;
   /** Protected connectors (TASKDESK_VAULT_*_CLIENT_ID) are configured on this server. */
@@ -38,6 +40,8 @@ export type CapsInput = {
   mobileListening: boolean;
   pushConfigured: boolean;
   dictationInstalled: boolean;
+  /** The person's voice input setting. */
+  voice: boolean;
   loginVaults: boolean;
   vaultProviders: number;
   /** Asked only in Mac mode (it runs `sudo -n -l`). */
@@ -56,6 +60,7 @@ export function uiCaps(i: CapsInput): UiCaps {
     mobile: i.mobileListening || serverLinked,
     push: i.pushConfigured || serverLinked,
     dictation: i.dictationInstalled,
+    voice: i.voice,
     logins: !mac && i.loginVaults,
     vault: !mac && i.vaultProviders > 0,
     awakeReady: mac && i.sudoersReady(),

@@ -73,8 +73,26 @@ function setup({ serviceUrl, getMainWindow, helperPath, log = () => {}, deliver,
     sendKeys();
     onChange();
   }
+  // The person's voice input switch (Settings › Behavior, `voice`): off, the keys are let go (another tool such as
+  // Wispr Flow can have fn) and nothing starts. Read from GET /api/dictate (`off`); an unreachable service keeps the last.
+  let voiceOff = false;
+  async function readVoice() {
+    try {
+      const res = await fetch(`${serviceUrl}/api/dictate`, { headers: { 'x-taskdesk': '1' }, signal: AbortSignal.timeout(5000) });
+      if (!res.ok) return;
+      const off = (await res.json()).off === true;
+      if (off === voiceOff) return;
+      voiceOff = off;
+      log(`voice input ${off ? 'off' : 'on'}`);
+      if (off && rec) cancel();
+      sendKeys();
+      onChange();
+    } catch {
+      // keep the last state
+    }
+  }
   function sendKeys() {
-    const keys = [config.fn ? 'fn' : '', config.key === 'fn' ? '' : config.key].filter(Boolean);
+    const keys = voiceOff ? [] : [config.fn ? 'fn' : '', config.key === 'fn' ? '' : config.key].filter(Boolean);
     helper?.stdin.write(`keys ${keys.join(',')}\n`);
   }
   let helper = null;
@@ -173,7 +191,7 @@ function setup({ serviceUrl, getMainWindow, helperPath, log = () => {}, deliver,
   }
 
   async function start(mode, forceTarget) {
-    if (rec || starting) return;
+    if (rec || starting || voiceOff) return;
     if (!overlay) makeOverlay();
     if (askMic && systemPreferences.getMediaAccessStatus('microphone') !== 'granted') {
       starting = true;
@@ -480,11 +498,14 @@ function setup({ serviceUrl, getMainWindow, helperPath, log = () => {}, deliver,
 
   startHelper();
   makeOverlay();
+  void readVoice();
+  setInterval(() => void readVoice(), 15_000).unref?.();
   return {
     status: () => ({ helper: helperState }),
     toggle: (target) => (rec ? stop() : start('free', target)),
     /** Menu items for View › Dictation. */
     menu: () => [
+      ...(voiceOff ? [{ label: 'Voice input is off (Settings › Behavior)', enabled: false }, { type: 'separator' }] : []),
       ...(helperState === 'noperm'
         ? [
             {
