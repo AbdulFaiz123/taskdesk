@@ -1,14 +1,20 @@
 #!/usr/bin/env node
 // Builds the Taskdesk desktop app for Windows (also Linux) from the Electron of node_modules, the way install.sh builds
-// the Mac app: Electron's own files, its executable renamed to Taskdesk, our electron/ files as its app. No installer:
-// the folder runs as it is (unzip it anywhere, start Taskdesk.exe). The app is only a window on a Taskdesk server; the
-// address comes from the start page or `Taskdesk.exe --server=https://…`.
+// the Mac app: Electron's own files, its executable renamed to Taskdesk (on Windows with our icon and version info,
+// rcedit), our electron/ files as its app. The folder runs as it is (unzip it anywhere, start Taskdesk.exe); the
+// installer (Windows) installs it per person and keeps it up to date (electron/updater.cjs). The app is only a window
+// on a Taskdesk server; the address comes from the start page or `Taskdesk.exe --server=https://…`.
 //
-//   node scripts/build-windows.mjs [--out dist-desktop] [--zip] [--smoke]
+//   node scripts/build-windows.mjs [--out dist-desktop] [--version X.Y.Z] [--smoke] [--zip] [--installer]
+//   node scripts/build-windows.mjs --fingerprint
 //
-// Run it on the platform it builds for (pnpm installs that platform's Electron). --zip packs the folder
-// (Taskdesk-<platform>-<arch>.zip, with the tar of Windows 10+ or zip on Linux). --smoke starts the built app once
-// (TASKDESK_SMOKE=1: it draws its first page and quits) and fails when it did not.
+// Run it on the platform it builds for (pnpm installs that platform's Electron). --version sets the app's version
+// (default: package.json's). --zip packs the folder (Taskdesk-<platform>-<arch>.zip, with the tar of Windows 10+ or
+// zip on Linux). --smoke starts the built app once (TASKDESK_SMOKE=1: it draws its first page and quits) and fails
+// when it did not. --installer (Windows) makes the Squirrel installer in <out>/installer: TaskdeskSetup.exe, and the
+// RELEASES file and full .nupkg the updates come from (.github/workflows/desktop-release.yml publishes them).
+// Code signing: with WINDOWS_CERT_FILE (a .pfx) and WINDOWS_CERT_PASSWORD set, the installer and every .exe in it are
+// signed (signtool, timestamped); without them it is unsigned and SmartScreen warns on the first start.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,6 +40,23 @@ const name = `Taskdesk-${platform}-${process.arch}`;
 const out = path.join(outRoot, name);
 
 const electronDir = path.dirname(require.resolve('electron/package.json'));
+
+// --fingerprint: one hash of what the app is made of (its electron/ files, icons, this script, Electron's version).
+// The release workflow publishes a new version only when it differs from the newest release's.
+if (args.includes('--fingerprint')) {
+  const { createHash } = await import('node:crypto');
+  const h = createHash('sha256');
+  const files = [
+    ...fs.readdirSync(path.join(root, 'electron')).filter((f) => !/\.test\.cjs$/.test(f) && /\.(cjs|html)$/.test(f)).sort().map((f) => `electron/${f}`),
+    'assets/Taskdesk.ico',
+    'assets/Taskdesk.png',
+    'scripts/build-windows.mjs',
+  ];
+  for (const f of files) h.update(`${f}\0`).update(fs.readFileSync(path.join(root, f))).update('\0');
+  h.update(`electron@${JSON.parse(fs.readFileSync(path.join(electronDir, 'package.json'), 'utf8')).version}`);
+  console.log(h.digest('hex').slice(0, 16));
+  process.exit(0);
+}
 const dist = path.join(electronDir, 'dist');
 if (!fs.existsSync(path.join(dist, electronExe))) {
   // pnpm can skip Electron's download (its build script, from the store's cache): fetch it now.
@@ -61,12 +84,35 @@ for (const f of fs.readdirSync(path.join(root, 'electron'))) {
 fs.mkdirSync(path.join(app, 'assets'), { recursive: true });
 for (const f of ['Taskdesk.ico', 'Taskdesk.png']) fs.copyFileSync(path.join(root, 'assets', f), path.join(app, 'assets', f));
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const version = opt('--version') || pkg.version;
+if (!/^\d+\.\d+\.\d+$/.test(version)) {
+  console.error(`--version must be X.Y.Z (got ${version}).`);
+  process.exit(1);
+}
 const electronVersion = JSON.parse(fs.readFileSync(path.join(electronDir, 'package.json'), 'utf8')).version;
 fs.writeFileSync(
   path.join(app, 'package.json'),
-  `${JSON.stringify({ name: 'taskdesk', productName: 'Taskdesk', version: pkg.version, description: 'Taskdesk', license: pkg.license, main: 'electron/main.cjs' }, null, 2)}\n`,
+  `${JSON.stringify({ name: 'taskdesk', productName: 'Taskdesk', version, description: 'Taskdesk', author: 'Taskdesk', license: pkg.license, main: 'electron/main.cjs' }, null, 2)}\n`,
 );
-console.log(`Built ${path.relative(root, out)} (Electron ${electronVersion})`);
+
+// 2b. Windows: our icon and name in the executable (Explorer, the taskbar, Task Manager), instead of Electron's.
+if (platform === 'win32') {
+  const { rcedit } = await import('rcedit');
+  await rcedit(path.join(out, exeName), {
+    icon: path.join(root, 'assets', 'Taskdesk.ico'),
+    'file-version': version,
+    'product-version': version,
+    'version-string': {
+      ProductName: 'Taskdesk',
+      FileDescription: 'Taskdesk',
+      CompanyName: 'Taskdesk',
+      LegalCopyright: `MIT License, Taskdesk contributors`,
+      OriginalFilename: exeName,
+      InternalFilename: 'Taskdesk',
+    },
+  });
+}
+console.log(`Built ${path.relative(root, out)} ${version} (Electron ${electronVersion})`);
 
 // 3. Smoke test: the built app starts, draws its first page (the start page: no server here) and quits.
 if (args.includes('--smoke')) {
@@ -93,4 +139,48 @@ if (args.includes('--zip')) {
     process.exit(1);
   }
   console.log(`Packed ${path.relative(root, zip)}`);
+}
+
+// 5. The installer (Windows): Squirrel's Setup.exe, plus RELEASES and the full .nupkg for the updates.
+if (args.includes('--installer')) {
+  if (platform !== 'win32') {
+    console.error('The installer is built on Windows.');
+    process.exit(1);
+  }
+  // electron-winstaller picks its 7-Zip for this machine in its install script, which `--ignore-scripts` skips.
+  const winstaller = path.dirname(require.resolve('electron-winstaller/package.json'));
+  if (!fs.existsSync(path.join(winstaller, 'vendor', '7z.exe'))) {
+    const r = spawnSync(process.execPath, [path.join(winstaller, 'script', 'select-7z-arch.js')], { cwd: winstaller, stdio: 'inherit' });
+    if (r.status !== 0) {
+      console.error('Could not set up 7-Zip for the installer.');
+      process.exit(1);
+    }
+  }
+  const { createWindowsInstaller } = await import('electron-winstaller');
+  const installer = path.join(outRoot, 'installer');
+  fs.rmSync(installer, { recursive: true, force: true });
+  const cert = process.env.WINDOWS_CERT_FILE;
+  if (cert && !fs.existsSync(cert)) {
+    console.error(`WINDOWS_CERT_FILE ${cert} is not there.`);
+    process.exit(1);
+  }
+  await createWindowsInstaller({
+    appDirectory: out,
+    outputDirectory: installer,
+    name: 'taskdesk',
+    title: 'Taskdesk',
+    exe: exeName,
+    version,
+    authors: 'Taskdesk',
+    description: 'Taskdesk: background Claude Code agents',
+    setupExe: 'TaskdeskSetup.exe',
+    setupIcon: path.join(root, 'assets', 'Taskdesk.ico'),
+    // Apps & features shows this icon; Squirrel fetches it at install time (an https address, no file).
+    iconUrl: 'https://raw.githubusercontent.com/linedesk/taskdesk-oss/master/assets/Taskdesk.ico',
+    noMsi: true,
+    noDelta: true, // every update is the full package: simpler, and no older package needed at build time
+    ...(cert ? { signWithParams: `/a /f "${cert}" /p "${process.env.WINDOWS_CERT_PASSWORD || ''}" /fd sha256 /tr http://timestamp.digicert.com /td sha256` } : {}),
+  });
+  for (const f of fs.readdirSync(installer)) console.log(`Installer: ${path.relative(root, path.join(installer, f))}`);
+  if (!cert) console.log('Not signed (no WINDOWS_CERT_FILE): SmartScreen warns on the first start.');
 }

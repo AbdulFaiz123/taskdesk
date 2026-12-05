@@ -68,7 +68,11 @@ import { BrowserNotify, LinkWhere, NameField, Settings, SetGroup, SetRow, SetSwi
 import { patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { upNext } from "./inbox.ts";
 
-/** The Mac app's Update Now (electron/main.cjs `update:now`): brings the Mac's Taskdesk copy to the newest trunk. */
+/**
+ * The desktop app's Update Now (electron/main.cjs `update:now`). Mac: brings the Mac's Taskdesk copy to the newest
+ * trunk (true/false). Windows: the installed app gets its newest release and restarts into it ('restarting',
+ * 'downloading', 'latest', 'error', 'off'; electron/updater.cjs).
+ */
 // The Mac app's "come to the front" (electron/main.cjs 'window:front'): the main window's taskdeskApp, the private
 // window's taskdeskFront (activate-preload.cjs); a plain browser has neither.
 // It answers true when it brought the window forward (false while Taskdesk was already the active app); an app
@@ -77,7 +81,7 @@ const desktopFront = () => {
   const w = window as Window & { taskdeskApp?: { bringToFront?: () => Promise<boolean> | void }; taskdeskFront?: () => Promise<boolean> | void };
   return w.taskdeskApp?.bringToFront ?? w.taskdeskFront;
 };
-const macUpdater = () => (window as Window & { taskdeskApp?: { updateNow?: () => Promise<boolean> } }).taskdeskApp?.updateNow;
+const macUpdater = () => (window as Window & { taskdeskApp?: { updateNow?: () => Promise<boolean | string> } }).taskdeskApp?.updateNow;
 import { withNote } from "./dock.ts";
 import { DOCK_KEY } from "./Dock.tsx";
 
@@ -716,7 +720,14 @@ export function App() {
     if (updateReadyRef.current) return location.reload();
     const run = macUpdater();
     if (!run) return flash("Taskdesk is up to date here");
-    void run().then((ok) => flash(ok ? "Updating Taskdesk on this Mac… the new version loads in a moment" : "Could not start the update"));
+    void run().then((ok) => {
+      if (ok === true) return flash("Updating Taskdesk on this Mac… the new version loads in a moment");
+      if (ok === "downloading") return flash("Downloading the new Taskdesk app… it restarts when it is ready");
+      if (ok === "restarting") return flash("Restarting into the new Taskdesk app…");
+      if (ok === "latest") return flash("The Taskdesk app is up to date");
+      if (ok === "off") return flash("This copy does not update itself: install Taskdesk with TaskdeskSetup.exe");
+      flash("Could not start the update");
+    });
   }, [flash]);
   // Components without the flash prop (copy, rewind, fork in the chat) send their short notes this way.
   useEffect(() => {
@@ -2938,7 +2949,7 @@ export function App() {
                 </SetRow>
               )}
               {!server && <SetSwitch label="Keep the Mac awake while tasks work" keys="⇧W" tip={caps.awakeReady ? "No sleep, lid closed too, while a task works" : "No sleep, lid closed too, while a task works. This Mac does not allow it yet: SETUP.md, “Keep awake”, has the one-time step"} on={keepAwake} onChange={toggleAwake} />}
-              <SetRow label="Version" tip={updateReady ? "It also loads by itself when you step away" : macUpdater() ? "This Mac updates by itself within 5 minutes of a change" : "Taskdesk loads a new version by itself"}>
+              <SetRow label="Version" tip={updateReady ? "It also loads by itself when you step away" : macUpdater() ? (inMacApp ? "This Mac updates by itself within 5 minutes of a change" : "The app updates itself; a new version starts with the app") : "Taskdesk loads a new version by itself"}>
                 {updateReady ? <span className="badge now">New version ready</span> : <span className="badge ok">Up to date</span>}
                 {(updateReady || macUpdater()) && (
                   <button type="button" className={`btn sm ${updateReady ? "primary" : ""}`} onClick={updateNow} data-tip="Update now · ⇧U">

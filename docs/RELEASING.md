@@ -26,6 +26,14 @@ The channel is read from `TASKDESK_UPDATE_CHANNEL`, else the channel file (`~/.t
 2. Squash-merge it, then tag the merge commit on `master`: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 3. Create the GitHub release from the tag with the CHANGELOG section as its notes.
 
+## The Windows app
+
+The Windows desktop app has releases of its own, made by CI without a person: `.github/workflows/desktop-release.yml`
+publishes `desktop-v<major.minor of package.json>.<run number>` whenever the app changed on `master` (electron/, the
+icons, the build script, the Electron version), never marked "Latest" (that stays the service's `vX.Y.Z`), and puts
+the newest installer on the release `desktop` too. The installed apps update from these releases (SETUP.md 6b2).
+The `desktop-v…` tags are not `v…` tags, so the update channels above never see them.
+
 ## Keeping private data out
 
 Everything pushed here is public at once, also branch names, commit messages and pull request texts, and a public history cannot be taken back. So private material never goes into git: the maintainers' own settings, hosts, keys and notes stay on their machines (the server's env file, `~/.config/taskdesk/`, the kit's key store). The guards, from the first to the last:

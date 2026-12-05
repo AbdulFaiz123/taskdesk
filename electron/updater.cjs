@@ -1,0 +1,167 @@
+// The Windows app's install and updates (Squirrel.Windows, the installer scripts/build-windows.mjs --installer makes).
+// Setup.exe installs Taskdesk per person into %LOCALAPPDATA%\taskdesk (no admin): Update.exe there and the app in
+// app-<version>\. New versions come from GitHub Releases: every release `desktop-v<version>` of the repository carries
+// RELEASES and the full .nupkg (.github/workflows/desktop-release.yml makes one when the app changed). The app asks
+// GitHub's API for the newest such release, points Electron's autoUpdater (Squirrel) at that release's download folder
+// and lets it download in the background; the new version starts at the next start of the app, or at once with
+// Update Now (File › Update Now, ⇧U, ⌘K). Pure parts are tested in updater.test.cjs.
+
+const path = require('node:path');
+const fs = require('node:fs');
+const { spawn } = require('node:child_process');
+
+const REPO = 'linedesk/taskdesk-oss';
+const TAG = /^desktop-v(\d+)\.(\d+)\.(\d+)$/;
+const EVERY = 4 * 60 * 60 * 1000; // a check every 4 h (GitHub allows 60 API calls an hour without a login)
+
+/** The Squirrel event this start is for (Setup.exe and Update.exe start the app with one), else null. */
+function squirrelEvent(argv) {
+  const a = (argv || []).find((x) => /^--squirrel-(install|updated|uninstall|obsolete)$/.test(String(x)));
+  return a ? String(a).slice('--squirrel-'.length) : null;
+}
+
+/** "1.2.3" → [1, 2, 3], else null. */
+function parse(v) {
+  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(v || ''));
+  return m ? m.slice(1).map(Number) : null;
+}
+
+function newer(a, b) {
+  const x = parse(a);
+  const y = parse(b);
+  if (!x || !y) return false;
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+}
+
+/**
+ * The newest desktop release of GitHub's release list that is newer than `current`, as {version, feed}, else null.
+ * Only published releases tagged desktop-vX.Y.Z that carry a RELEASES file count (a release still uploading does not).
+ */
+function pickRelease(releases, current, repo = REPO) {
+  let best = null;
+  for (const r of Array.isArray(releases) ? releases : []) {
+    const m = TAG.exec(String(r?.tag_name || ''));
+    if (!m || r.draft || r.prerelease) continue;
+    if (!(r.assets || []).some((a) => a?.name === 'RELEASES')) continue;
+    const version = `${m[1]}.${m[2]}.${m[3]}`;
+    if (!newer(version, current)) continue;
+    if (!best || newer(version, best.version)) best = { version, feed: `https://github.com/${repo}/releases/download/${r.tag_name}` };
+  }
+  return best;
+}
+
+/** Update.exe of a Squirrel install: one folder above the running app-<version>\ folder. */
+function updateExe(execPath = process.execPath) {
+  return path.resolve(path.dirname(execPath), '..', 'Update.exe');
+}
+
+/**
+ * A Squirrel event start: make or remove the shortcuts (Start menu, desktop) and quit. True when the app must not go
+ * on (the caller returns at once).
+ */
+function handleSquirrelEvent(app, argv = process.argv) {
+  const event = squirrelEvent(argv);
+  if (!event) return false;
+  const exe = path.basename(process.execPath);
+  const run = (args) => {
+    try {
+      spawn(updateExe(), args, { detached: true }).on('close', () => app.quit());
+    } catch {
+      app.quit();
+    }
+  };
+  if (event === 'install' || event === 'updated') run([`--createShortcut=${exe}`, '--shortcut-locations=StartMenu,Desktop']);
+  else if (event === 'uninstall') {
+    // Taskdesk no longer starts at sign-in, then the shortcuts go.
+    try {
+      app.setLoginItemSettings({ openAtLogin: false, path: updateExe(), args: ['--processStart', `"${exe}"`] });
+    } catch {}
+    run([`--removeShortcut=${exe}`, '--shortcut-locations=StartMenu,Desktop']);
+  } else app.quit(); // obsolete: an older version after an update
+  return true;
+}
+
+/**
+ * The updater of the installed Windows app. `state()`: idle | checking | downloading | ready | latest | error | off.
+ * `now()` checks at once and, once the new version is downloaded, restarts into it.
+ */
+function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, repo = REPO }) {
+  const installed = process.platform === 'win32' && app.isPackaged && fs.existsSync(updateExe());
+  let state = installed ? 'idle' : 'off';
+  let version = null;
+  let installWhenReady = false;
+  let busy = false;
+  const set = (s, v) => {
+    state = s;
+    if (v) version = v;
+    onChange(state, version);
+  };
+  if (!installed) return { state: () => state, version: () => version, now: async () => 'off' };
+
+  autoUpdater.on('error', (err) => {
+    busy = false;
+    log('error', err?.message || err);
+    set('error');
+  });
+  autoUpdater.on('update-not-available', () => {
+    busy = false;
+    set('latest');
+  });
+  autoUpdater.on('update-available', () => set('downloading'));
+  autoUpdater.on('update-downloaded', () => {
+    busy = false;
+    set('ready');
+    log('downloaded', version);
+    if (installWhenReady) autoUpdater.quitAndInstall();
+  });
+
+  async function check() {
+    if (busy || state === 'ready') return state === 'ready';
+    busy = true;
+    set('checking');
+    try {
+      const res = await net.fetch(`https://api.github.com/repos/${repo}/releases?per_page=30`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'Taskdesk' } });
+      if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+      const pick = pickRelease(await res.json(), app.getVersion(), repo);
+      if (!pick) {
+        busy = false;
+        set('latest');
+        return false;
+      }
+      log('new version', pick.version, 'from', pick.feed);
+      version = pick.version;
+      autoUpdater.setFeedURL({ url: pick.feed });
+      autoUpdater.checkForUpdates(); // Squirrel downloads it; 'update-downloaded' follows
+      return true;
+    } catch (err) {
+      busy = false;
+      log('check failed', err?.message || err);
+      set('error');
+      return false;
+    }
+  }
+
+  setTimeout(check, 60_000); // not at the first second: the window comes first
+  setInterval(check, EVERY);
+
+  return {
+    state: () => state,
+    version: () => version,
+    // Update Now: a downloaded version starts at once; else check, and restart when the download is done.
+    // Answers 'restarting', 'downloading', 'latest' or 'error'.
+    now: async () => {
+      if (state === 'ready') {
+        autoUpdater.quitAndInstall();
+        return 'restarting';
+      }
+      installWhenReady = true;
+      const found = await check();
+      if (found || busy) return 'downloading';
+      installWhenReady = false;
+      return state === 'latest' ? 'latest' : 'error';
+    },
+  };
+}
+
+module.exports = { squirrelEvent, pickRelease, newer, updateExe, handleSquirrelEvent, setup, REPO };

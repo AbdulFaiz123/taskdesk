@@ -1,0 +1,131 @@
+name: Desktop release (Windows)
+
+# Publishes the Windows app on GitHub Releases whenever the app changed on master: what it is made of (electron/, the
+# icons, scripts/build-windows.mjs, the Electron version; `build-windows.mjs --fingerprint`) differs from the newest
+# release. Each release `desktop-v<version>` carries TaskdeskSetup.exe, the portable zip, and RELEASES + the full
+# .nupkg the installed apps update from (electron/updater.cjs). The release `desktop` always has the newest
+# TaskdeskSetup.exe, so one link stays the download:
+# https://github.com/linedesk/taskdesk-oss/releases/download/desktop/TaskdeskSetup.exe
+# Versions: major.minor of package.json, then this workflow's run number (always higher than the one before).
+# Code signing (optional): the environment "desktop-release" (deployments from master only) with the secrets
+# WINDOWS_CERT_PFX_B64 (base64 of a .pfx code signing certificate) and WINDOWS_CERT_PASSWORD. Without them the app
+# is unsigned and SmartScreen warns on its first start.
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'electron/**'
+      - 'assets/Taskdesk.ico'
+      - 'assets/Taskdesk.png'
+      - 'scripts/build-windows.mjs'
+      - 'scripts/windows-install-check.ps1'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/desktop-release.yml'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Publish even when the app did not change'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # Publishes to the maintainers' repository only, never from a fork.
+    if: github.repository == 'linedesk/taskdesk-oss'
+    name: Build and publish
+    runs-on: windows-2025
+    environment: desktop-release
+    permissions:
+      contents: write
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: node node_modules/electron/install.js
+      - name: Changed since the newest release?
+        id: decide
+        shell: bash
+        run: |
+          fp="$(node scripts/build-windows.mjs --fingerprint)"
+          last="$(gh release list --limit 50 --json tagName,isDraft --jq '[.[] | select(.isDraft | not) | select(.tagName | test("^desktop-v[0-9]+\\.[0-9]+\\.[0-9]+$"))][0].tagName // ""')"
+          prev=""
+          if [ -n "$last" ]; then prev="$(gh release view "$last" --json body --jq '.body' | sed -n 's/^Fingerprint: `\([0-9a-f]*\)`.*/\1/p' | head -1)"; fi
+          echo "fingerprint $fp, newest release ${last:-none} ($prev)"
+          if [ "$fp" = "$prev" ] && [ "${{ inputs.force }}" != "true" ]; then echo "publish=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          version="$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')").${GITHUB_RUN_NUMBER}"
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+          echo "previous=$last" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
+      - name: Signing certificate
+        if: steps.decide.outputs.publish == 'true'
+        shell: bash
+        env:
+          PFX_B64: ${{ secrets.WINDOWS_CERT_PFX_B64 }}
+        run: |
+          if [ -z "$PFX_B64" ]; then echo "No certificate: the release is unsigned."; exit 0; fi
+          printf '%s' "$PFX_B64" | base64 --decode > "$RUNNER_TEMP/cert.pfx"
+          echo "WINDOWS_CERT_FILE=$RUNNER_TEMP/cert.pfx" >> "$GITHUB_ENV"
+      - name: Build, start once, zip, installer
+        if: steps.decide.outputs.publish == 'true'
+        env:
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: node scripts/build-windows.mjs --out dist-desktop --version ${{ steps.decide.outputs.version }} --smoke --zip --installer
+      - name: Install and start
+        if: steps.decide.outputs.publish == 'true'
+        shell: pwsh
+        run: ./scripts/windows-install-check.ps1 -A dist-desktop/installer -VersionA ${{ steps.decide.outputs.version }}
+      - name: Publish
+        if: steps.decide.outputs.publish == 'true'
+        shell: bash
+        run: |
+          v="${{ steps.decide.outputs.version }}"
+          tag="desktop-v$v"
+          signed="unsigned (Windows SmartScreen asks once: More info › Run anyway)"
+          [ -n "${WINDOWS_CERT_FILE:-}" ] && signed="signed"
+          notes="$(printf 'Taskdesk for Windows %s, %s.\n\nInstall: download **TaskdeskSetup.exe** and run it (per person, no admin). The app updates itself from these releases; File › Update Now gets a new version at once. Taskdesk-win32-x64.zip is the same app without installer and without updates.\n\nCommit: %s\nFingerprint: `%s`\n' "$v" "$signed" "$GITHUB_SHA" "${{ steps.decide.outputs.fingerprint }}")"
+          cd dist-desktop
+          # A draft first: the installed apps see the release only once every file is there.
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Taskdesk for Windows $v" --notes "$notes" \
+            installer/TaskdeskSetup.exe installer/RELEASES installer/*-full.nupkg Taskdesk-win32-x64.zip
+          gh release edit "$tag" --draft=false --latest=false
+          # The fixed download link: the release "desktop" always holds the newest installer and zip.
+          if ! gh release view desktop >/dev/null 2>&1; then
+            gh release create desktop --target "$GITHUB_SHA" --latest=false --title "Taskdesk for Windows (newest)" \
+              --notes "The newest Taskdesk for Windows. Download TaskdeskSetup.exe and run it; the app updates itself. Every version: the releases desktop-v…"
+          fi
+          gh release upload desktop installer/TaskdeskSetup.exe Taskdesk-win32-x64.zip --clobber
+          echo "Published $tag" >> "$GITHUB_STEP_SUMMARY"
+      # The real path of an update: the previous release, installed from GitHub, updates itself from this one's
+      # download address (the same RELEASES + .nupkg the app's updater fetches).
+      - name: Update from the previous release
+        if: steps.decide.outputs.publish == 'true' && steps.decide.outputs.previous != ''
+        shell: pwsh
+        run: |
+          $prev = '${{ steps.decide.outputs.previous }}'
+          gh release download $prev --pattern TaskdeskSetup.exe --dir previous
+          ./scripts/windows-install-check.ps1 -Clean -A previous -VersionA $prev.Substring('desktop-v'.Length) `
+            -B "https://github.com/${{ github.repository }}/releases/download/desktop-v${{ steps.decide.outputs.version }}" -VersionB ${{ steps.decide.outputs.version }}
+      - name: Download link answers
+        if: steps.decide.outputs.publish == 'true'
+        shell: bash
+        run: curl -fsSIL "https://github.com/${{ github.repository }}/releases/download/desktop/TaskdeskSetup.exe" | grep -i '^content-length' | tail -1
+      - name: Unchanged
+        if: steps.decide.outputs.publish != 'true'
+        shell: bash
+        run: echo "The app did not change since the newest release, nothing to publish." >> "$GITHUB_STEP_SUMMARY"

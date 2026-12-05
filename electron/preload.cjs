@@ -11,14 +11,18 @@ contextBridge.exposeInMainWorld('taskdeskApp', {
   dictate: () => ipcRenderer.invoke('dictation:toggle'),
   // Mac only (the page checks for the calls): the first-start permissions screen (Taskdesk's own macOS permissions,
   // and ask for one: prompt or System Settings pane) and Update Now (⇧U, ⌘K, Taskdesk › Update Now: the newest
-  // Taskdesk for this Mac). On Windows and Linux the app is only a window on a server, which updates itself.
+  // Taskdesk for this Mac). On Linux the app is only a window on a server, which updates itself.
   ...(process.platform === 'darwin'
     ? {
         permissions: () => ipcRenderer.invoke('permissions:status'),
         askPermission: (kind) => ipcRenderer.invoke('permissions:ask', String(kind)),
         updateNow: () => ipcRenderer.invoke('update:now'),
       }
-    : {}),
+    : process.platform === 'win32'
+      ? // The installed Windows app updates itself from GitHub Releases (updater.cjs); Update Now gets the newest
+        // at once and restarts into it. Answers 'restarting', 'downloading', 'latest', 'error' or 'off'.
+        { updateNow: () => ipcRenderer.invoke('update:now') }
+      : {}),
   // A task newly needs the person: the window comes to the front (main.cjs 'window:front'); true when it did.
   bringToFront: () => ipcRenderer.invoke('window:front'),
   // Approval cards: open the passkey page of another site in a small window, and close it after the approval.

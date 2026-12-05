@@ -3,7 +3,7 @@
 // Window menu: then Taskdesk opens on the whole screen). On Windows and Linux there is no local service and no
 // AppleScript: the app shows a Taskdesk server (its address on the start page or `--server=…`), and Chrome opens as a
 // new window on the right half (platform.cjs).
-const { app, BrowserWindow, Menu, ipcMain, net, powerMonitor, screen, session, shell, systemPreferences } = require('electron');
+const { app, autoUpdater, BrowserWindow, Menu, ipcMain, net, powerMonitor, screen, session, shell, systemPreferences } = require('electron');
 const { execFile, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -16,9 +16,16 @@ const { mainWindowOptions } = require('./window.cjs');
 const approval = require('./approval.cjs');
 const perms = require('./permissions.cjs');
 const platform = require('./platform.cjs');
+const updater = require('./updater.cjs');
 
 const MAC = process.platform === 'darwin';
 const WIN = process.platform === 'win32';
+
+// The Windows installer (Squirrel) starts the app with --squirrel-install / -updated / -uninstall: make or remove the
+// shortcuts and quit, before anything else (updater.cjs).
+if (WIN && updater.handleSquirrelEvent(app)) return;
+// Notifications and the taskbar group: the id Squirrel gives the installed app (com.squirrel.<name>.<exe>).
+if (WIN) app.setAppUserModelId('com.squirrel.taskdesk.Taskdesk');
 
 app.setName('Taskdesk');
 const SERVER_FILE = path.join(app.getPath('userData'), 'server.json');
@@ -687,6 +694,12 @@ async function checkDrawn() {
 // does not wait for running sessions). `--now` runs it as a one-shot launchd job of its own: a restart of the service
 // must not end it, and the update may swap this app. The open window then shows "New version ready".
 function updateNow(done = () => {}) {
+  // Windows: the installed app updates itself from GitHub Releases (updater.cjs).
+  if (WIN) {
+    if (!upd) return done('off');
+    void upd.now().then(done, () => done('error'));
+    return;
+  }
   const script = path.join(os.homedir(), '.taskdesk', 'app', 'scripts', 'update-mac.sh');
   if (!fs.existsSync(script)) return done(false);
   execFile('/bin/bash', [script, '--now'], (err) => {
@@ -708,6 +721,17 @@ const item = (label, id, accelerator, local = false) => {
   return local ? { label: `${label} (${key})`, click: () => cmd(id) } : { label, accelerator: key, click: () => cmd(id) };
 };
 
+// The Windows app's update item: what Update Now does right now.
+let upd = null;
+function updateLabel() {
+  const s = upd?.state();
+  const v = upd?.version();
+  if (s === 'ready') return `Restart to Update${v ? ` to ${v}` : ''} (⇧U)`;
+  if (s === 'checking') return 'Checking for Updates…';
+  if (s === 'downloading') return `Downloading${v ? ` ${v}` : ''}…`;
+  return 'Update Now (⇧U)';
+}
+
 function menu() {
   // Windows, Linux: no app menu; its items go into File and Help (Exit, About), as Windows apps have them.
   const appItems = [
@@ -725,6 +749,8 @@ function menu() {
         ...appItems,
         { type: 'separator' },
         { label: 'Change Server…', click: () => changeServer() },
+        { type: 'separator' },
+        ...(upd && upd.state() !== 'off' ? [{ type: 'separator' }, { label: updateLabel(), click: () => updateNow() }] : []),
         { type: 'separator' },
         { role: 'quit', label: WIN ? 'Exit' : 'Quit' },
       ],
@@ -895,8 +921,17 @@ app.whenReady().then(() => {
   });
   menu();
   if (MAC && app.getPath('exe').includes('/Applications/')) app.setLoginItemSettings({ openAtLogin: true });
-  // Windows: the packaged app (scripts/build-windows.mjs) starts at sign-in, like the Mac app from /Applications.
-  if (WIN && app.isPackaged && process.env.TASKDESK_SMOKE !== '1') app.setLoginItemSettings({ openAtLogin: true });
+  // Windows: the installed app starts at sign-in, like the Mac app from /Applications. Through Update.exe, whose path
+  // stays when an update moves the app to a new app-<version> folder; a portable copy (the zip) starts itself.
+  if (WIN && app.isPackaged && process.env.TASKDESK_SMOKE !== '1') {
+    const exe = path.basename(process.execPath);
+    const viaSquirrel = fs.existsSync(updater.updateExe());
+    app.setLoginItemSettings(viaSquirrel ? { openAtLogin: true, path: updater.updateExe(), args: ['--processStart', `"${exe}"`] } : { openAtLogin: true });
+  }
+  if (WIN && process.env.TASKDESK_SMOKE !== '1') {
+    upd = updater.setup({ app, autoUpdater, net, log: (...a) => console.log('[update]', ...a), onChange: () => menu() });
+    menu();
+  }
   if (readPrefs().chromeAtStart !== false && process.env.TASKDESK_SMOKE !== '1') setTimeout(placeChrome, 800);
 });
 app.on('before-quit', () => dict?.quit());

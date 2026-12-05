@@ -62,7 +62,7 @@ jobs:
   windows:
     name: Desktop app (Windows)
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
@@ -74,15 +74,22 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: node node_modules/electron/install.js
       - name: Desktop app tests
-        run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs
-      - name: Build, start once, zip
-        run: node scripts/build-windows.mjs --smoke --zip
+        run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs
+      - name: Build, start once, zip, installer
+        run: node scripts/build-windows.mjs --out dist-desktop/a --version 0.0.1 --smoke --zip --installer
+      - name: A second version for the update check
+        run: node scripts/build-windows.mjs --out dist-desktop/b --version 0.0.2 --installer
+      - name: Install, start, update
+        shell: pwsh
+        run: ./scripts/windows-install-check.ps1 -A dist-desktop/a/installer -VersionA 0.0.1 -B dist-desktop/b/installer -VersionB 0.0.2
       - name: Taskdesk left, Chrome right (moves a real Chrome window)
         run: node scripts/windows-chrome-check.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Taskdesk-win32-x64
-          path: dist-desktop/Taskdesk-win32-x64.zip
+          path: |
+            dist-desktop/a/Taskdesk-win32-x64.zip
+            dist-desktop/a/installer/TaskdeskSetup.exe
           retention-days: 14
 
   secrets:

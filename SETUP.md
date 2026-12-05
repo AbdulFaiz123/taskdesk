@@ -138,20 +138,36 @@ Check: the app shows the same tasks as the Mac app.
 ## 6b2. Windows desktop app (optional)
 
 The desktop app also runs on Windows (and Linux), as a window on a Taskdesk server: the service itself runs on a Mac or a
-Linux server, not on Windows. Build it on a Windows PC with Node 22 and pnpm:
+Linux server, not on Windows.
+
+**Install:** download [TaskdeskSetup.exe](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/TaskdeskSetup.exe)
+and run it. It installs Taskdesk for you alone (no admin) into `%LOCALAPPDATA%\taskdesk`, with a Start menu and a
+desktop shortcut; Apps & features uninstalls it. While the app is not code signed, SmartScreen asks once: More info ›
+Run anyway. The first page asks for your server's address (or start it once with `--server=https://…`; File › Change
+Server… changes it later).
+
+**Updates:** the installed app checks GitHub Releases a minute after it starts and every 4 hours, downloads a new
+version in the background and starts it the next time the app starts (it starts at sign-in). File › Update Now (⇧U, or
+⌘K "Update Taskdesk", Settings › General) gets it at once and restarts into it. A release is made by CI whenever the
+app changes on master (`.github/workflows/desktop-release.yml`, releases `desktop-v<version>`; `electron/updater.cjs`).
+
+The app starts at sign-in, links open in Chrome (else the default browser), Ctrl+Alt+L puts a Chrome window on the right
+half, and the menu keys use Ctrl instead of ⌘. Mac only: private sessions, moving an already open Chrome window, the
+claude.ai sign-in copy for the preview, and fn dictation (Ctrl+Alt+D works; for another app the text is left on the
+clipboard).
+
+**Build it yourself** on a Windows PC with Node 22 and pnpm:
 
 ```powershell
 pnpm install --frozen-lockfile --ignore-scripts
 node node_modules/electron/install.js
-node scripts/build-windows.mjs --zip      # dist-desktop\Taskdesk-win32-x64\Taskdesk.exe (+ .zip)
+node scripts/build-windows.mjs --zip --installer   # dist-desktop\Taskdesk-win32-x64\Taskdesk.exe, the .zip, dist-desktop\installer\TaskdeskSetup.exe
 ```
 
-Or take the `Taskdesk-win32-x64` artifact of the latest CI run ("Desktop app (Windows)"). Unzip it anywhere and start
-`Taskdesk.exe`: the first page asks for your server's address (or start it once with `--server=https://…`; File ›
-Change Server… changes it later). It starts at sign-in, links open in Chrome (else the default browser), Ctrl+Alt+L puts
-a Chrome window on the right half, and the menu keys use Ctrl instead of ⌘. Mac only: private sessions, Update Now,
-moving an already open Chrome window, the claude.ai sign-in copy for the preview, and fn dictation (Ctrl+Alt+D works;
-for another app the text is left on the clipboard). The .exe still has Electron's file icon (the window has Taskdesk's).
+The zip (also the `Taskdesk-win32-x64` artifact of every CI run, "Desktop app (Windows)") is the same app without an
+installer: unzip it anywhere and start `Taskdesk.exe`; it does not update itself. Code signing: set
+`WINDOWS_CERT_FILE` (a .pfx) and `WINDOWS_CERT_PASSWORD`, and `--installer` signs the installer and every .exe in it
+(the release workflow does this with the secrets of the environment `desktop-release`).
 
 ## 6c. Keep awake (on by default)
 
