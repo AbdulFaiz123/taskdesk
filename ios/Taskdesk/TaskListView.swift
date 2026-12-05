@@ -253,9 +253,9 @@ struct TaskListView: View {
                                     Button {
                                         withAnimation(.snappy) { columns = columns == .detailOnly ? .all : .detailOnly }
                                     } label: {
-                                        Image(systemName: columns == .detailOnly ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                                        Label(columns == .detailOnly ? "Show the list" : "Chat full width",
+                                              systemImage: columns == .detailOnly ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                                     }
-                                    .accessibilityLabel(columns == .detailOnly ? "Show the list" : "Chat full width")
                                 }
                             }
                         }

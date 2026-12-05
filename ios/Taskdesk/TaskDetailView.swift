@@ -396,18 +396,21 @@ struct TaskDetailView: View {
                 ToolbarItem(placement: .topBarTrailing) { laterButton(t) }
                 ToolbarItem(placement: .topBarTrailing) {
                     if t.status == "archived" {
-                        Button { Task { await store.run(taskId, "unarchive") } } label: { Image(systemName: "tray.and.arrow.up") }.accessibilityLabel("Unarchive")
+                        Button { Task { await store.run(taskId, "unarchive") } } label: { Label("Unarchive", systemImage: "tray.and.arrow.up") }
                     } else {
-                        Button { archive() } label: { Image(systemName: "archivebox") }.accessibilityLabel(t.archiveLabel)
+                        Button { archive() } label: { Label(t.archiveLabel, systemImage: "archivebox") }
                     }
                 }
             }
             if store.hasBrowser {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { if let browserBeside { browserBeside(nil) } else { showBrowser = true } } label: { Image(systemName: "globe") }.accessibilityLabel("Server browser")
+                    Button { if let browserBeside { browserBeside(nil) } else { showBrowser = true } } label: { Label("Server browser", systemImage: "globe") }
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) { menu }
+            // The ⋯ menu is the system's own overflow (secondaryAction), not a Menu of ours: where the bar has no room
+            // (the closed Duo's side strip) the other buttons join that same menu, so each action stays one tap away
+            // instead of sitting in a nested, folded "⋯" row.
+            ToolbarItemGroup(placement: .secondaryAction) { menuItems }
         }
         .sheet(isPresented: $showAccounts) { AccountSwitchView(login: task?.limitLogin == true) }
         .sheet(isPresented: $showBot) { BotSheet(taskId: taskId).environmentObject(store) }
@@ -787,9 +790,11 @@ struct TaskDetailView: View {
         return "Reply…"
     }
 
-    private var menu: some View {
-        Menu {
-            if let t = task {
+    /// The overflow menu's items. Labels with text everywhere in the bar: a button that moves into the overflow shows
+    /// its name there, not a bare icon.
+    @ViewBuilder private var menuItems: some View {
+        if let t = task {
+            Section {
                 if t.busy || t.status == "working" {
                     Button("Stop", systemImage: "stop.circle") { Task { await store.run(taskId, "stop") } }
                 } else {
@@ -799,26 +804,26 @@ struct TaskDetailView: View {
                 if (t.provider ?? "claude") == "claude", t.incognito != true, !t.busy, t.status != "working" {
                     Button("Compact session", systemImage: "arrow.down.right.and.arrow.up.left") { Task { await store.run(taskId, "compact") } }
                 }
-                if own { ownerActions(t) }
-                Divider()
+            }
+            if own { ownerActions(t) }
+            Section {
                 if let who = teammate { Text("\(who.name)'s task") }
                 Text(t.cwd)
             }
-        } label: { Image(systemName: "ellipsis.circle") }
+        }
     }
 
     /// The clock in the top bar: Later (remind) with its times, or Unremind.
     @ViewBuilder private func laterButton(_ t: TaskItem) -> some View {
         if t.isReminded {
-            Button { Task { await store.run(taskId, "unremind") } } label: { Image(systemName: "bell.slash") }.accessibilityLabel("Unremind")
+            Button { Task { await store.run(taskId, "unremind") } } label: { Label("Unremind", systemImage: "bell.slash") }
         } else {
             Menu {
                 Button("In 1 hour", systemImage: "clock") { setReminder(remindIn(hours: 1)) }
                 Button("In 3 hours", systemImage: "clock") { setReminder(remindIn(hours: 3)) }
                 Button("Tomorrow 9:00", systemImage: "sunrise") { setReminder(tomorrowMorning()) }
                 Button("At…", systemImage: "calendar.badge.clock") { showRemindPicker = true }
-            } label: { Image(systemName: "clock") }
-            .accessibilityLabel("Later")
+            } label: { Label("Later", systemImage: "clock") }
         }
     }
 
@@ -828,16 +833,15 @@ struct TaskDetailView: View {
         let places = store.places.filter { !$0.isAuto }
         // An incognito task stays in its box on the server: no other place to pick.
         if places.count > 1 && t.incognito != true {
-            Divider()
-            // Every place, the current one ticked; a move takes effect from the next message (server/routes/tasks.ts).
-            Menu {
+            // Every place right in the menu, the current one ticked (no submenu: one tap moves the task); a move takes
+            // effect from the next message (server/routes/tasks.ts).
+            Section {
                 ForEach(places) { p in
                     Button { move(to: p, t) } label: {
                         if p.id == (t.place ?? "mac") { Label(p.name, systemImage: "checkmark") } else { Text(p.name) }
                     }
                 }
-                Text("The agent goes on there with a new session from the next message.")
-            } label: { Label("Runs on \(store.placeName(t.place))…", systemImage: "server.rack") }
+            } header: { Text("Runs on") }
         }
     }
 

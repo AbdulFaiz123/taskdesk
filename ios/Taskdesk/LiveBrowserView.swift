@@ -454,38 +454,45 @@ struct LiveBrowserView: View {
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) { Button("Done", action: close) }
         ToolbarItem(placement: .principal) { Text("Server browser").font(.headline) }
-        ToolbarItemGroup(placement: .primaryAction) {
-            keyboardButton
-            moreMenu
-        }
+        ToolbarItem(placement: .primaryAction) { keyboardButton }
+        // The system's own overflow, not a Menu of ours: in a bar without room the buttons join it instead of
+        // folding our menu into theirs (one tap to every action).
+        ToolbarItemGroup(placement: .secondaryAction) { moreItems }
     }
 
     private var keyboardButton: some View {
-        Button { autoKeyboard = false; keyboard.toggle() } label: { Image(systemName: keyboard ? "keyboard.chevron.compact.down" : "keyboard") }
-            .accessibilityLabel(keyboard ? "Hide the keyboard" : "Type into the page")
+        Button { autoKeyboard = false; keyboard.toggle() } label: {
+            Label(keyboard ? "Hide the keyboard" : "Type into the page", systemImage: keyboard ? "keyboard.chevron.compact.down" : "keyboard")
+        }
     }
 
+    /// The ⋯ in the inline address bar (no navigation bar there).
     private var moreMenu: some View {
-            Menu {
+        Menu { moreItems } label: { Image(systemName: "ellipsis.circle") }
+            .accessibilityLabel("More")
+    }
+
+    /// Every browser action flat in one menu: tabs and zoom inline (a section, a row of three), no submenus.
+    @ViewBuilder private var moreItems: some View {
                 Button("Back", systemImage: "chevron.backward") { browser.send(["t": "back"]) }
                 Button("Forward", systemImage: "chevron.forward") { browser.send(["t": "forward"]) }
                 Button("Reload", systemImage: "arrow.clockwise") { browser.send(["t": "reload"]) }
                 Divider()
                 Button("New tab", systemImage: "plus.square.on.square") { browser.send(["t": "newtab"]) }
                 if tabs.count > 1 {
-                    Menu("Tabs") {
+                    Section {
                         ForEach(tabs) { t in
                             Button { browser.send(["t": "tab", "id": t.id]) } label: {
                                 if t.id == browser.state?.active { Label(tabTitle(t), systemImage: "checkmark") } else { Text(tabTitle(t)) }
                             }
                         }
-                    }
+                    } header: { Text("Tabs") }
                 }
                 Divider()
-                Menu("Zoom", systemImage: "plus.magnifyingglass") {
-                    Button("Zoom in", systemImage: "plus.magnifyingglass") { zoomBy(1.5) }.disabled(zoom >= maxZoom - 0.01)
+                ControlGroup {
                     Button("Zoom out", systemImage: "minus.magnifyingglass") { zoomBy(1 / 1.5) }.disabled(zoom <= 1.01)
                     Button("Whole page", systemImage: "arrow.down.right.and.arrow.up.left") { resetZoom() }.disabled(zoom <= 1.01)
+                    Button("Zoom in", systemImage: "plus.magnifyingglass") { zoomBy(1.5) }.disabled(zoom >= maxZoom - 0.01)
                 }
                 // Like Safari: the phone gets the mobile site; the desktop site is one tap away (and back).
                 Button(fitOn ? "Request Desktop Website" : "Request Mobile Website", systemImage: fitOn ? "desktopcomputer" : "iphone") {
@@ -495,8 +502,6 @@ struct LiveBrowserView: View {
                 if let s = browser.state {
                     Button(s.manualPause ? "Let agents go on" : "Pause agents", systemImage: s.manualPause ? "play" : "pause") { browser.send(["t": "pause", "on": !s.manualPause]) }
                 }
-            } label: { Image(systemName: "ellipsis.circle") }
-            .accessibilityLabel("More")
     }
 
     private var addressBar: some View {

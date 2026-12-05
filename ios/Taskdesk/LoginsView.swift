@@ -116,25 +116,36 @@ struct LoginsView: View {
             if busy == c.name {
                 ProgressView()
             } else if c.canLogin || (c.how == "key" && !keysOf(c, page).isEmpty) {
-                Menu {
-                    if c.canLogin { Button("Sign in again", systemImage: "person.badge.key") { Task { await loginAgain(c.name) } } }
-                    if c.how == "key" {
-                        ForEach(keysOf(c, page), id: \.self) { k in
-                            Button(keysOf(c, page).count > 1 ? "Replace \(keyName(k))" : "Replace key", systemImage: "key") {
-                                value = ""
-                                replacing = stored(k, page) ?? missingSecret(k)
-                            }
-                        }
+                let keys = c.how == "key" ? keysOf(c, page) : []
+                // One action: the button itself, no menu with one row. "Sign in again" on a broken connector signs in
+                // on the first tap; its other actions (keys) are a long press away.
+                if keys.isEmpty {
+                    Button("Sign in again") { Task { await loginAgain(c.name) } }
+                        .font(.caption.weight(.semibold)).buttonStyle(.borderless).tint(bad ? .accentColor : .secondary)
+                } else if !c.canLogin && keys.count == 1 {
+                    Button("Replace key") { value = ""; replacing = stored(keys[0], page) ?? missingSecret(keys[0]) }
+                        .font(.caption.weight(.semibold)).buttonStyle(.borderless).tint(bad ? .accentColor : .secondary)
+                } else if bad && c.canLogin {
+                    Menu { keyButtons(keys, page) } label: { Text("Sign in again").font(.caption.weight(.semibold)) } primaryAction: {
+                        Task { await loginAgain(c.name) }
                     }
-                } label: {
-                    if bad && c.canLogin {
-                        Text("Sign in again").font(.caption.weight(.semibold))
-                    } else {
-                        Image(systemName: "ellipsis.circle").font(.title3)
-                    }
+                    .buttonStyle(.borderless).tint(.accentColor)
+                } else {
+                    Menu {
+                        if c.canLogin { Button("Sign in again", systemImage: "person.badge.key") { Task { await loginAgain(c.name) } } }
+                        keyButtons(keys, page)
+                    } label: { Image(systemName: "ellipsis.circle").font(.title3) }
+                    .buttonStyle(.borderless).tint(.secondary)
                 }
-                .buttonStyle(.borderless)
-                .tint(bad ? .accentColor : .secondary)
+            }
+        }
+    }
+
+    @ViewBuilder private func keyButtons(_ keys: [String], _ page: LoginsPage) -> some View {
+        ForEach(keys, id: \.self) { k in
+            Button(keys.count > 1 ? "Replace \(keyName(k))" : "Replace key", systemImage: "key") {
+                value = ""
+                replacing = stored(k, page) ?? missingSecret(k)
             }
         }
     }
@@ -152,11 +163,10 @@ struct LoginsView: View {
             if busy == s.id {
                 ProgressView()
             } else if !gateway {
-                Menu {
-                    Button("Replace key", systemImage: "key") { value = ""; replacing = s }
-                } label: { Image(systemName: "ellipsis.circle").font(.title3) }
-                .buttonStyle(.borderless)
-                .tint(.secondary)
+                // One action: the button itself, not a menu with one row.
+                Button("Replace key") { value = ""; replacing = s }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.borderless)
             }
         }
     }
