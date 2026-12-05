@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { caps } from './mode.ts';
+import { listProviders, readKeyFor } from './providers.ts';
 
 const MODELS = path.join(os.homedir(), '.taskdesk', 'models');
 const MODEL = path.join(MODELS, 'ggml-large-v3-turbo-q5_0.bin');
@@ -54,29 +55,50 @@ function releaseModels() {
   llmReady = null;
 }
 
-// ---- Cloud speech to text (server mode with TASKDESK_SECRET_OPENAI_KEY): OpenAI gpt-4o-transcribe, about 1.5 s for 15 s of
-// speech and good German and mixed German/English. A server CPU needs 7-15 s for the same audio with whisper.cpp, so the
-// cloud goes first there; whisper.cpp stays the fallback. On the Mac (Metal) whisper.cpp is fast and stays first.
+// ---- Cloud speech to text (server mode with TASKDESK_SECRET_OPENAI_KEY): OpenAI gpt-transcribe, about 1 s for 15 s of
+// speech and good German, English and both mixed in one sentence. A server CPU needs 7-15 s for the same audio with
+// whisper.cpp, so the cloud goes first there; whisper.cpp stays the fallback. On the Mac (Metal) whisper.cpp stays first.
+// Voice messages (sent at once, transcribed afterwards) go first to Mistral's Voxtral through the person's own OpenRouter
+// key when they have one: the fewest errors on real mixed German/English messages, but about 3 s slower, so live
+// dictation stays on gpt-transcribe. gpt-4o-transcribe (the default until 2026-12) skipped whole sentences in about one
+// voice message in four. docs/voice-transcription.md has the comparison.
 const CLOUD_KEY = () => process.env.TASKDESK_SECRET_OPENAI_KEY?.trim() || '';
-const CLOUD_STT = process.env.TASKDESK_STT_MODEL || 'gpt-4o-transcribe';
+const CLOUD_STT = process.env.TASKDESK_STT_MODEL || 'gpt-transcribe';
+/** Second try when the first transcript is too short for the speech in it (`looksCut`) and no other engine is there. */
+const CLOUD_STT_RETRY = process.env.TASKDESK_STT_RETRY_MODEL || 'whisper-1';
+/** Voice messages on OpenRouter ("off": never). */
+const VOICE_STT = process.env.TASKDESK_VOICE_STT_MODEL || 'mistralai/voxtral-small-transcribe-3-0';
+/** The OpenRouter key for a person's transcriptions on a server: the server's own, else the key the person stored for
+ *  the OpenRouter provider (⇧A). Never on a Mac: its audio stays on the Mac (whisper.cpp) unless an OpenAI key is set. */
+function openRouterKey(person: string | null | undefined): string | null {
+  if (VOICE_STT === 'off' || caps.keychain) return null;
+  const own = process.env.TASKDESK_SECRET_OPENROUTER_KEY?.trim();
+  if (own) return own;
+  try {
+    const name = listProviders().find((p) => p.kind === 'openrouter' && p.key)?.key;
+    return name ? readKeyFor(name, person ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+const SERVER_OPENROUTER = () => !caps.keychain && VOICE_STT !== 'off' && !!process.env.TASKDESK_SECRET_OPENROUTER_KEY?.trim();
 const CLOUD_LLM = process.env.TASKDESK_CLEANUP_MODEL || 'gpt-4.1-mini';
-const cloudFirst = () => !!CLOUD_KEY() && !caps.keychain; // server mode (no Keychain): the CPU is slow
+const cloudFirst = () => (!!CLOUD_KEY() || SERVER_OPENROUTER()) && !caps.keychain; // server mode (no Keychain): the CPU is slow
 
 export function dictationStatus() {
   // Server mode: off unless TASKDESK_DICTATION=1 (no microphone and no fn key there) or a cloud key is set.
   const local = caps.dictation && !!BIN && fs.existsSync(MODEL);
-  const cloud = !!CLOUD_KEY();
+  const cloud = !!CLOUD_KEY() || SERVER_OPENROUTER();
   return {
-    engine: cloudFirst() ? `OpenAI ${CLOUD_STT}` : 'whisper.cpp large-v3-turbo',
+    engine: !cloudFirst() ? 'whisper.cpp large-v3-turbo' : CLOUD_KEY() ? `OpenAI ${CLOUD_STT}` : `OpenRouter ${VOICE_STT}`,
     installed: local || cloud,
     running: !!proc,
     cleanup: cleanupInstalled() || cloud,
   };
 }
 
-/** Whether a 16-bit PCM WAV holds speech: at least 0.3 s of 30 ms frames louder than -42 dBFS. Cloud models invent
- *  text for silence ("Dzień dobry."), so silence never goes there. Unknown formats count as speech. */
-export function hasSpeech(wav: Buffer): boolean {
+/** Seconds of speech in a 16-bit PCM WAV: its 30 ms frames louder than -42 dBFS. null: a format this cannot read. */
+export function speechSeconds(wav: Buffer): number | null {
   let i = 12;
   let rate = 16000;
   let bits = 16;
@@ -89,9 +111,10 @@ export function hasSpeech(wav: Buffer): boolean {
       rate = wav.readUInt32LE(i + 12);
       bits = wav.readUInt16LE(i + 22);
     } else if (id === 'data') {
-      if (bits !== 16) return true;
+      if (bits !== 16) return null;
       const start = i + 8;
-      const end = Math.min(wav.length, start + size);
+      // A header written before the end (size 0 or too big): the rest of the file is the audio.
+      const end = size > 0 && start + size <= wav.length ? start + size : wav.length;
       const frame = Math.max(1, Math.round(rate * 0.03)) * channels * 2;
       let loud = 0;
       for (let f = start; f + frame <= end; f += frame) {
@@ -103,31 +126,103 @@ export function hasSpeech(wav: Buffer): boolean {
         const db = 10 * Math.log10(sum / (frame / 2) + 1e-12);
         if (db > -42) loud++;
       }
-      return loud * 0.03 >= 0.3;
+      return Math.round(loud * 3) / 100;
     }
     i += 8 + size + (size % 2);
   }
-  return true;
+  return null;
 }
 
-async function cloudTranscribe(wav: Buffer, language: string): Promise<string> {
-  if (!hasSpeech(wav)) return '';
+/** Whether a 16-bit PCM WAV holds speech: at least 0.3 s of loud frames. Cloud models invent text for silence
+ *  ("Dzień dobry."), so silence never goes there. Unknown formats count as speech. */
+export function hasSpeech(wav: Buffer): boolean {
+  const s = speechSeconds(wav);
+  return s === null || s >= 0.3;
+}
+
+/** Whether a transcript is far too short for the speech in its recording: the model skipped part of it. Complete
+ *  transcripts of real voice messages (German, English, mixed) have 2.3 or more words per second of loud audio; the
+ *  ones with skipped sentences had 0.3 to 0.9. Short recordings are left alone (one long word can be a second). */
+export function looksCut(text: string, speech: number | null): boolean {
+  if (speech === null || speech < 4) return false;
+  const words = text.split(/\s+/).filter(Boolean).length;
+  return words < 1.2 * speech;
+}
+
+/** `ms`: how long to wait for it. Voxtral sometimes takes 10-50 s; after 20 s the next engine is faster. */
+type Engine = { name: string; url: string; key: string; model: string; ms: number };
+
+/** The cloud engines for one transcription, best first. `voice`: a voice message (quality over speed); live dictation
+ *  takes OpenRouter only when there is no OpenAI key. */
+function engines(person: string | null | undefined, voice: boolean): Engine[] {
+  const out: Engine[] = [];
+  const oa = CLOUD_KEY();
+  const or = voice || !oa ? openRouterKey(person) : null;
+  if (or) out.push({ name: `OpenRouter ${VOICE_STT}`, url: 'https://openrouter.ai/api/v1/audio/transcriptions', key: or, model: VOICE_STT, ms: Number(process.env.TASKDESK_VOICE_STT_WAIT_MS) || 20_000 });
+  const openai = (model: string): Engine => ({ name: `OpenAI ${model}`, url: 'https://api.openai.com/v1/audio/transcriptions', key: oa, model, ms: 60_000 });
+  if (oa) out.push(openai(CLOUD_STT));
+  if (oa && CLOUD_STT_RETRY !== CLOUD_STT && CLOUD_STT_RETRY !== 'off') out.push(openai(CLOUD_STT_RETRY));
+  return out;
+}
+
+async function cloudCall(wav: Buffer, language: string, e: Engine): Promise<string> {
   const form = new FormData();
   form.append('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'audio.wav');
-  form.append('model', CLOUD_STT);
+  form.append('model', e.model);
   form.append('response_format', 'json');
   // The prompt sets style and vocabulary; German and English are often mixed in one sentence.
   form.append('prompt', `Deutsch und Englisch, oft gemischt. ${VOCAB}`);
   if (language === 'de' || language === 'en') form.append('language', language);
-  const res = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+  const res = await fetch(e.url, {
     method: 'POST',
-    headers: { authorization: `Bearer ${CLOUD_KEY()}` },
+    headers: { authorization: `Bearer ${e.key}` },
     body: form,
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(e.ms),
   });
-  if (!res.ok) throw new Error(`transcription ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  if (!res.ok) throw new Error(`${e.name} ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const text = (((await res.json()) as { text?: string }).text ?? '').replace(/\s+/g, ' ').trim();
   return HALLUCINATIONS.test(text) || text.startsWith('Deutsch und Englisch, oft gemischt') ? '' : text;
+}
+
+const wordCount = (t: string) => t.split(/\s+/).filter(Boolean).length;
+
+/** Cloud transcript: the first engine that answers. A transcript far too short for the speech goes once more through
+ *  the next engine, and the longer one wins: a skipped sentence costs more than a second call. `parallel`: the next
+ *  engine starts at once as a backup (voice messages: Voxtral sometimes takes 20 s or more, then the backup is there). */
+async function cloudTranscribe(wav: Buffer, language: string, list: Engine[], parallel = false): Promise<string> {
+  const speech = speechSeconds(wav);
+  if (speech !== null && speech < 0.3) return '';
+  const started = new Map<number, Promise<string>>();
+  const run = (i: number) => {
+    let p = started.get(i);
+    if (!p) {
+      p = cloudCall(wav, language, list[i]);
+      p.catch(() => {}); // a backup nobody reads must not end the service
+      started.set(i, p);
+    }
+    return p;
+  };
+  if (parallel && list.length > 1) run(1);
+  let i = 0;
+  let text = '';
+  for (; ; i++) {
+    try {
+      text = await run(i);
+      break;
+    } catch (err) {
+      if (i === list.length - 1) throw err;
+      console.error(`[dictate] ${(err as Error).message}; using ${list[i + 1].name}`);
+    }
+  }
+  if (!list[i + 1] || !looksCut(text, speech)) return text;
+  try {
+    const again = await run(i + 1);
+    console.error(`[dictate] ${list[i].name} gave ${wordCount(text)} words for ${speech} s of speech; ${list[i + 1].name} gave ${wordCount(again)}`);
+    return wordCount(again) > wordCount(text) ? again : text;
+  } catch (err) {
+    console.error(`[dictate] second try failed: ${(err as Error).message}`);
+    return text;
+  }
 }
 
 async function up(): Promise<boolean> {
@@ -179,12 +274,14 @@ export function stopDictation() {
 // Whisper says these on silence or noise. Drop them when they are the whole result.
 const HALLUCINATIONS = /^(\[[^\]]*\]|\([^)]*\)|untertitel.*|vielen dank\.?|danke\.?|thank you\.?|thanks for watching.*|bye\.?|tschüss\.?|you|\.+|…)$/i;
 
-/** Transcribes a 16 kHz mono WAV. `language` is "auto", "de" or "en". */
-export async function transcribe(wav: Buffer, language = 'auto'): Promise<string> {
+/** Transcribes a 16 kHz mono WAV. `language` is "auto", "de" or "en". `voice`: a voice message of `person` (the
+ *  most accurate engine first; live dictation takes the fastest). */
+export async function transcribe(wav: Buffer, language = 'auto', opts: { person?: string | null; voice?: boolean } = {}): Promise<string> {
   const local = caps.dictation && !!BIN && fs.existsSync(MODEL);
-  if (cloudFirst() || (CLOUD_KEY() && !local)) {
+  const list = engines(opts.person, !!opts.voice);
+  if (list.length && (cloudFirst() || !local)) {
     try {
-      return await cloudTranscribe(wav, language);
+      return await cloudTranscribe(wav, language, list, !!opts.voice && list[0].url.includes('openrouter'));
     } catch (e) {
       if (!local) throw e;
       console.error(`[dictate] cloud failed, using whisper.cpp: ${(e as Error).message}`);

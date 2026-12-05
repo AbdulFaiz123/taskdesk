@@ -112,7 +112,7 @@ export function voiceResult(id: string): Promise<VoiceResult> {
     // A network hiccup or a busy model: try again a few times before giving up.
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const text = (await runner(wav, s?.lang ?? 'auto')).trim();
+        const text = (await runner(wav, s?.lang ?? 'auto', s?.person ?? null)).trim();
         r = text ? { state: 'done', text } : { state: 'empty', text: '' };
         break;
       } catch (e) {
@@ -128,8 +128,8 @@ export function voiceResult(id: string): Promise<VoiceResult> {
 }
 
 let runner = defaultRun;
-async function defaultRun(wav: Buffer, lang: string): Promise<string> {
-  const raw = await transcribe(wav, lang);
+async function defaultRun(wav: Buffer, lang: string, person: string | null): Promise<string> {
+  const raw = await transcribe(wav, lang, { person, voice: true });
   if (!raw) return '';
   return cleanup(raw).catch(() => raw);
 }
@@ -170,7 +170,7 @@ export function voiceGate(taskId: string, voiceId?: string): { before: Promise<v
 }
 
 /** Tests: forget what is in memory; `run` stands in for the transcription. */
-export function _resetVoice(run: (wav: Buffer, lang: string) => Promise<string> = defaultRun) {
+export function _resetVoice(run: (wav: Buffer, lang: string, person: string | null) => Promise<string> = defaultRun) {
   runner = run;
   results.clear();
   gates.clear();
