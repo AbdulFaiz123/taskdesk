@@ -1,5 +1,6 @@
 // Your to-dos (docs/todos.md): the person's own to-dos and the open to-dos of their done cards, in one list ordered by
-// due date (Overdue, Today, Next 7 days, Later, No date), filtered by group. A row ticks with its box; a click opens
+// due date (Overdue, Today, Next 7 days, Later, No date), filtered by group. The list has a page of its own (#/todos,
+// G T, `TodosPage`); the sidebar keeps one row with the counts that opens it (the phone's To-dos tab shows the list). A row ticks with its box; a click opens
 // the editor (text, notes, group, due date and time, reminders). New to-do: + or ⇧T. Groups: the chips above the
 // list, + adds one, ⋯ renames, recolours or removes them. Reminders fire on the server (server/todos.ts) as a push to
 // the phones; the open app shows a note (App.tsx `todo-due`).
@@ -9,6 +10,7 @@ import { I } from "./icons.tsx";
 import { getCaps } from "./caps.ts";
 import { BUCKETS, GROUP_COLORS, REMIND_STEPS, bucketOf, byDue, dueLabel, hasTime, remindLabel, type Bucket } from "./todos.ts";
 import { CloseButton, Surface } from "./surface.tsx";
+import { Page } from "./Page.tsx";
 
 const store = {
   get: (k: string) => {
@@ -59,10 +61,14 @@ const nextMonday = () => {
   return d;
 };
 
-export function YourTodos({ tasks, onOpen, onTick, onError, expanded }: { tasks: Task[]; onOpen: (t: Task) => void; onTick: (t: Task, i: number, done?: boolean) => Promise<unknown>; onError: (m: string) => void; expanded?: boolean }) {
-  const [openPicked, setOpen] = useState(() => store.get("todos:open") === "1");
-  // The phone's To-dos place shows the list unfolded, whatever the sidebar's fold says.
-  const open = openPicked || !!expanded;
+type TodosProps = { tasks: Task[]; onOpen: (t: Task) => void; onTick: (t: Task, i: number, done?: boolean) => Promise<unknown>; onError: (m: string) => void };
+
+/**
+ * `side`: the sidebar's row (counts, + new to-do), a click opens the page. `list`: the whole list (the page, the
+ * phone's To-dos tab). `listen`: this one opens the editor on ⇧T (only one mounted copy may).
+ */
+export function YourTodos({ tasks, onOpen, onTick, onError, mode, onPage, sel, listen = true }: TodosProps & { mode: "side" | "list"; onPage?: () => void; sel?: boolean; listen?: boolean }) {
+  const open = mode === "list";
   const [showDone, setShowDone] = useState(false);
   const [own, setOwn] = useState<OwnTodo[]>([]);
   const [groups, setGroups] = useState<TodoGroup[]>([]);
@@ -97,19 +103,16 @@ export function YourTodos({ tasks, onOpen, onTick, onError, expanded }: { tasks:
   useEffect(() => {
     load();
     const on = () => load();
-    const neu = () => {
-      setOpen(true);
-      setEditing("new");
-    };
+    const neu = () => setEditing("new");
     window.addEventListener(TODOS_EVENT, on);
-    window.addEventListener(NEW_TODO, neu);
+    if (listen) window.addEventListener(NEW_TODO, neu);
     const tick = setInterval(() => setNow(Date.now()), 60_000);
     return () => {
       window.removeEventListener(TODOS_EVENT, on);
       window.removeEventListener(NEW_TODO, neu);
       clearInterval(tick);
     };
-  }, [load]);
+  }, [load, listen]);
 
   const rows: Row[] = useMemo(() => {
     const out: Row[] = own.map((t) => ({ key: `own:${t.id}`, text: t.text, notes: t.notes, due: t.due, remind: t.remind, group: t.group, at: t.at, done: !!t.done, doneAt: t.doneAt, own: t }));
@@ -132,10 +135,6 @@ export function YourTodos({ tasks, onOpen, onTick, onError, expanded }: { tasks:
     byBucket.set(b, [...(byBucket.get(b) ?? []), r]);
   }
 
-  const fold = () => {
-    setOpen(!open);
-    store.set("todos:open", open ? "0" : "1");
-  };
   const pick = (g: string) => {
     setFilter(g);
     store.set("todos:group", g);
@@ -188,74 +187,70 @@ export function YourTodos({ tasks, onOpen, onTick, onError, expanded }: { tasks:
   };
 
   return (
-    <div className="todos-side">
-      <div className="todos-head-row">
-        <button type="button" className="side-item todos-head" onClick={fold} aria-expanded={open} data-tip="Your own to-dos and the open ones of your done cards, by due date">
-          <I.check />
-          <span>To-dos</span>
-          {overdue > 0 && (
-            <span className="count overdue" title="Overdue">
-              {overdue}
-            </span>
-          )}
-          {allOpen.length > 0 && <span className="count">{allOpen.length}</span>}
-          <span className={`chev${open ? " down" : ""}`}>
-            <I.chevron />
-          </span>
-        </button>
-        <button
-          type="button"
-          className="todos-add"
-          data-tip="New to-do · ⇧T"
-          onClick={() => {
-            setOpen(true);
-            setEditing("new");
-          }}
-        >
-          <I.plus />
-        </button>
-      </div>
+    <div className={mode === "side" ? "todos-side" : "todos-page"}>
+      {mode === "side" && (
+        <div className="todos-head-row">
+          <button type="button" className={`side-item todos-head${sel ? " sel" : ""}`} onClick={onPage} data-tip="To-dos · G T">
+            <I.check />
+            <span>To-dos</span>
+            {overdue > 0 && (
+              <span className="count overdue" title="Overdue">
+                {overdue}
+              </span>
+            )}
+            {allOpen.length > 0 && <span className="count">{allOpen.length}</span>}
+          </button>
+          <button type="button" className="todos-add" data-tip="New to-do · ⇧T" onClick={() => setEditing("new")}>
+            <I.plus />
+          </button>
+        </div>
+      )}
       {open && (
         <div className="todos-list">
-          {(groups.length > 0 || adding) && (
-            <div className="todo-groups">
-              <button type="button" className={`todo-chip${filter === "all" ? " on" : ""}`} onClick={() => pick("all")}>
-                All
+          <div className="todos-bar">
+            {(groups.length > 0 || adding) && (
+              <div className="todo-groups">
+                <button type="button" className={`todo-chip${filter === "all" ? " on" : ""}`} onClick={() => pick("all")}>
+                  All
+                </button>
+                {groups.map((g) => (
+                  <button type="button" key={g.id} className={`todo-chip${filter === g.id ? " on" : ""}`} onClick={() => pick(filter === g.id ? "all" : g.id)}>
+                    <i style={{ background: g.color }} />
+                    {g.name}
+                  </button>
+                ))}
+                {adding ? (
+                  <NewGroupInput
+                    onDone={(g) => {
+                      setAdding(false);
+                      if (g) {
+                        setGroups((l) => (l.some((x) => x.id === g.id) ? l : [...l, g]));
+                        pick(g.id);
+                      }
+                    }}
+                    onError={onError}
+                  />
+                ) : (
+                  <button type="button" className="todo-chip ghost" data-tip="New group" onClick={() => setAdding(true)}>
+                    <I.plus />
+                  </button>
+                )}
+                {groups.length > 0 && (
+                  <button type="button" className="todo-chip ghost" data-tip="Rename, recolour or remove groups" onClick={() => setManage(true)}>
+                    <I.more />
+                  </button>
+                )}
+              </div>
+            )}
+            {groups.length === 0 && !adding && (
+              <button type="button" className="todos-done-head" onClick={() => setAdding(true)} data-tip="Groups: Work, Private, …">
+                + Group
               </button>
-              {groups.map((g) => (
-                <button type="button" key={g.id} className={`todo-chip${filter === g.id ? " on" : ""}`} onClick={() => pick(filter === g.id ? "all" : g.id)}>
-                  <i style={{ background: g.color }} />
-                  {g.name}
-                </button>
-              ))}
-              {adding ? (
-                <NewGroupInput
-                  onDone={(g) => {
-                    setAdding(false);
-                    if (g) {
-                      setGroups((l) => (l.some((x) => x.id === g.id) ? l : [...l, g]));
-                      pick(g.id);
-                    }
-                  }}
-                  onError={onError}
-                />
-              ) : (
-                <button type="button" className="todo-chip ghost" data-tip="New group" onClick={() => setAdding(true)}>
-                  <I.plus />
-                </button>
-              )}
-              {groups.length > 0 && (
-                <button type="button" className="todo-chip ghost" data-tip="Rename, recolour or remove groups" onClick={() => setManage(true)}>
-                  <I.more />
-                </button>
-              )}
-            </div>
-          )}
-          {groups.length === 0 && !adding && (
-            <button type="button" className="todos-done-head" onClick={() => setAdding(true)} data-tip="Groups: Work, Private, …">
-              + Group
+            )}
+            <button type="button" className="btn primary todos-new" data-tip="New to-do · ⇧T" onClick={() => setEditing("new")}>
+              <I.plus /> New to-do
             </button>
-          )}
+          </div>
           {openRows.length === 0 && <div className="todos-empty">{filter === "all" ? "All done." : "Nothing open in this group."}</div>}
           {BUCKETS.filter((b) => byBucket.has(b)).map((b) => (
             <div key={b} className="todo-bucket">
@@ -315,6 +310,15 @@ export function YourTodos({ tasks, onOpen, onTick, onError, expanded }: { tasks:
         />
       )}
     </div>
+  );
+}
+
+/** The To-dos page (#/todos, G T): the whole list in the main column; the sidebar stays. */
+export function TodosPage({ onBack, ...props }: TodosProps & { onBack: () => void }) {
+  return (
+    <Page title="To-dos" lede="Your own to-dos and the open ones of your done cards, by due date." onBack={onBack} className="todos-pg">
+      <YourTodos {...props} mode="list" />
+    </Page>
   );
 }
 

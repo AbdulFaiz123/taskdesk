@@ -4,6 +4,7 @@
 //
 //   #/settings/<section>     Settings, one section (⌘,)
 //   #/welcome                the welcome tour
+//   #/todos                  To-dos (G T)
 //   #/bots                   All Bots (G B)
 //   #/bots/new[/<template>]  Hire a Bot (⇧N)
 //   #/bots/<task id>         a Bot's settings (⇧G)
@@ -14,6 +15,7 @@ export type Route =
   | { page: "home" }
   | { page: "settings"; section: string }
   | { page: "welcome" }
+  | { page: "todos" }
   | { page: "bots" }
   | { page: "hire"; template?: string }
   | { page: "bot"; id: string };
@@ -36,6 +38,7 @@ export function parseRoute(hash: string): Route {
   const [a, b, c] = parts;
   if (a === "settings") return { page: "settings", section: b || "general" };
   if (a === "welcome" && !b) return { page: "welcome" };
+  if (a === "todos" && !b) return { page: "todos" };
   if (a === "bots") {
     if (!b) return { page: "bots" };
     if (b === "new") return c ? { page: "hire", template: c } : { page: "hire" };
@@ -52,6 +55,8 @@ export function routeHash(r: Route): string {
       return `#/settings/${r.section}`;
     case "welcome":
       return "#/welcome";
+    case "todos":
+      return "#/todos";
     case "bots":
       return "#/bots";
     case "hire":
@@ -70,6 +75,8 @@ export function routeTitle(r: Route): string | null {
       return "Settings";
     case "welcome":
       return "Welcome";
+    case "todos":
+      return "To-dos";
     case "bots":
       return "All Bots";
     case "hire":

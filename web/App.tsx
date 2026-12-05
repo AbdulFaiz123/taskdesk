@@ -57,7 +57,7 @@ import { WhatsAppPage, waStateText } from "./WhatsApp.tsx";
 import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
 import { SETUP_ITEMS_EVENT, progress, showSetup } from "./setupItems.ts";
 import { connectPrompt } from "./connectorCatalog.ts";
-import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
+import { NEW_TODO, TODOS_EVENT, TodosPage, YourTodos } from "./Todos.tsx";
 import { withFace } from "./botface.ts";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, HireBot, hirePrompt, TEMPLATES, type BotTemplate, type Hire } from "./Bots.tsx";
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
@@ -320,6 +320,8 @@ export function App() {
   const setConnectors = useMemo(() => opener("connectors"), []); // eslint-disable-line react-hooks/exhaustive-deps
   // The welcome tour: once on the first start, again from ⌘K.
   const tour = route.page === "welcome";
+  // To-dos have a page of their own (#/todos, G T); the sidebar keeps one row that opens it.
+  const todosPage = route.page === "todos";
   const setTour = useCallback((v: boolean) => (v ? go({ page: "welcome" }) : closePage("welcome")), [go, closePage]);
   // The setup checklist: on the right of the setup session (SetupRail); the sidebar entry, ⇧S and ⌘K open the session.
   const [setupList] = useSetupChecklist(60_000);
@@ -1245,6 +1247,7 @@ export function App() {
   }, [botKey]);
   useEffect(() => {
     if (creating) setBotsBoard(false);
+    if (creating && routeRef.current.page === "todos") go({ page: "home" }, true);
   }, [creating, selected]);
   const myBots = mp ? bots.filter((b) => b.channel || myBot(tasks.find((t) => t.id === b.id) ?? b)) : bots;
   const showBoard = () => {
@@ -1252,9 +1255,15 @@ export function App() {
     setCreating(false);
     setBotsBoard(true);
   };
+  const showTodos = () => {
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    setCreating(false);
+    if (routeRef.current.page !== "todos") go({ page: "todos" });
+  };
   const openBot = (id: string) => {
     setCreating(false);
     setBotsBoard(false);
+    if (routeRef.current.page === "todos") go({ page: "home" });
     const t = tasks.find((x) => x.id === id);
     if (t) setTab(viewOf(t, Date.now()));
     setSelected(id);
@@ -1779,6 +1788,13 @@ export function App() {
         group: "Tasks",
         keys: "C",
         run: () => setCreating(true),
+      },
+      {
+        id: "todos",
+        label: "To-dos",
+        group: "Tasks",
+        keys: "G T",
+        run: () => showTodos(),
       },
       {
         id: "new-todo",
@@ -2577,6 +2593,7 @@ export function App() {
         else if (macOpen) return; // MacDialog handles its own Escape
         else if (pairOpen) return; // PairPhone handles its own Escape
         else if (placesOpen) setPlacesOpen(false);
+        else if (todosPage && !document.querySelector(".scrim")) closePage("todos");
         else if (taskModel) setTaskModel(false);
         else if (document.activeElement === searchRef.current && query)
           setQuery("");
@@ -2624,6 +2641,11 @@ export function App() {
         if (k === "b" && botsShown) {
           e.preventDefault();
           showBoard();
+          return;
+        }
+        if (k === "t") {
+          e.preventDefault();
+          showTodos();
           return;
         }
         const t = TABS.find((x) => x.key.toLowerCase() === k);
@@ -3001,10 +3023,32 @@ export function App() {
   })();
   // A page with an address (#/bots/new, #/bots/<id>) takes the main column's place (web/Page.tsx).
   const botEditTask = botEdit ? tasks.find((t) => t.id === botEdit && t.bot) : undefined;
+  // The to-dos (web/Todos.tsx): the sidebar's row and the page share these.
+  const todoProps = {
+    tasks: tasks.filter((t) => (t.openTodos?.length || t.doneTodos?.length) && (!mp || isMine(t))),
+    onOpen: (t: Task) => {
+      const full = tasks.find((x) => x.id === t.id);
+      if (!full) return flash("That task is gone.");
+      setCreating(false);
+      if (routeRef.current.page === "todos") go({ page: "home" });
+      setTab(viewOf(full, Date.now()));
+      setSelected(full.id);
+      setPhoneChat(true);
+    },
+    onTick: (t: Task, i: number, done = true) => {
+      const card = [...(events[t.id] ?? [])].reverse().find((e) => e.kind === "done");
+      const todos = card?.kind === "done" ? card.todos?.map((x, j) => (j === i ? { ...x, done } : x)) : undefined;
+      const call = () => api.todo(t.id, i, done);
+      return card && todos ? patchNow(t.id, card.id, { todos }, call) : call();
+    },
+    onError: (m: string) => flash(m),
+  };
   const pageView = hire ? (
     <HireBot key={hire.start?.id ?? "new"} start={hire.start} companies={companiesOf(myBots)} onClose={() => setHire(null)} onHire={hireBot} />
   ) : botEditTask ? (
     <BotSettings key={botEditTask.id} task={botEditTask} companies={companiesOf(myBots)} onClose={() => setBotEdit(null)} flash={flash} />
+  ) : todosPage && !(phone && phoneTab === "todos") ? (
+    <TodosPage {...todoProps} onBack={() => closePage("todos")} />
   ) : null;
   const settingsScreen = (
     <Settings sections={settingsSections} section={settingsId} onSection={setSettings} onClose={closeSettings}>
@@ -3114,23 +3158,11 @@ export function App() {
             );
           })}
           <YourTodos
-            tasks={tasks.filter((t) => (t.openTodos?.length || t.doneTodos?.length) && (!mp || isMine(t)))}
-            onOpen={(t) => {
-              const full = tasks.find((x) => x.id === t.id);
-              if (!full) return flash("That task is gone.");
-              setCreating(false);
-              setTab(viewOf(full, Date.now()));
-              setSelected(full.id);
-              setPhoneChat(true);
-            }}
-            expanded={phone && phoneTab === "todos"}
-            onTick={(t, i, done = true) => {
-              const card = [...(events[t.id] ?? [])].reverse().find((e) => e.kind === "done");
-              const todos = card?.kind === "done" ? card.todos?.map((x, j) => (j === i ? { ...x, done } : x)) : undefined;
-              const call = () => api.todo(t.id, i, done);
-              return card && todos ? patchNow(t.id, card.id, { todos }, call) : call();
-            }}
-            onError={(m) => flash(m)}
+            {...todoProps}
+            mode={phone && phoneTab === "todos" ? "list" : "side"}
+            onPage={showTodos}
+            sel={todosPage && !creating}
+            listen={!todosPage || (phone && phoneTab === "todos")}
           />
         </div>
         {!phone && botsShown && (
@@ -3218,10 +3250,11 @@ export function App() {
                 <button
                   type="button"
                   key={t.id}
-                  className={`srow ${t.bot ? "bot" : ""} ${t.id === selected && !creating && !botsBoard ? "sel" : ""} ${v !== tab ? "moved" : ""}`}
+                  className={`srow ${t.bot ? "bot" : ""} ${t.id === selected && !creating && !botsBoard && !todosPage ? "sel" : ""} ${v !== tab ? "moved" : ""}`}
                   onClick={() => {
                     setCreating(false);
                     setBotsBoard(false);
+                    if (routeRef.current.page === "todos") go({ page: "home" });
                     setSelected(t.id);
                     setPhoneChat(true);
                   }}

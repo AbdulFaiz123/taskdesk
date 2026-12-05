@@ -37,6 +37,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['#Tasks', ''],
     ['C   or   ⌘N', 'New task'],
     ['/', 'Search'],
+    ['G T', 'To-dos'],
     ['⇧T', 'New to-do'],
     ['⌘K', 'All commands'],
     ['G I   or   ⌘1', 'Needs you'],
