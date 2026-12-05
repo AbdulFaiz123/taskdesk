@@ -278,16 +278,13 @@ struct TaskListView: View {
             .listRowSpacing(8)
             .refreshable { await store.refresh() }
             .navigationTitle("To-dos")
+            // New to-do sits where New task sits on the Tasks page: top right in the bar (on the closed iPhone Duo
+            // the system moves it into the side strip), not as a row in the list.
             .toolbar {
-                if !floatingAdd {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { newTodo = true } label: { Label("New to-do", systemImage: "plus") }
-                            .keyboardShortcut("n")
-                    }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { newTodo = true } label: { Label("New to-do", systemImage: "plus") }
+                        .keyboardShortcut("n")
                 }
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if floatingAdd { AddButton(label: "New to-do") { newTodo = true }.keyboardShortcut("n") }
             }
     }
 
@@ -532,26 +529,11 @@ struct TaskListView: View {
                         Button { showQuickLink = true } label: { Label(u.host ?? "Quick link", systemImage: "building.2") }
                     }
                 }
-                if !floatingAdd {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { showNew = true } label: { Label("New task", systemImage: "square.and.pencil") }
-                            .keyboardShortcut("n")
-                    }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showNew = true } label: { Label("New task", systemImage: "square.and.pencil") }
+                        .keyboardShortcut("n")
                 }
             }
-            .overlay(alignment: .bottomTrailing) {
-                if floatingAdd { AddButton(label: "New task") { showNew = true }.keyboardShortcut("n") }
-            }
-    }
-
-    /// Where New task and New to-do sit: false = the page's bar, top right (on the closed Duo in its side strip);
-    /// true = a round + at the bottom right, in thumb reach. Debug builds: `-demoAddStyle float` for the shots.
-    private var floatingAdd: Bool {
-        #if DEBUG
-        UserDefaults.standard.string(forKey: "demoAddStyle") == "float"
-        #else
-        false
-        #endif
     }
 
     /// Shared server: mine (default), my Bots or everyone's tasks.
@@ -991,32 +973,3 @@ struct BotRow: View {
     }
 }
 
-/// The round + at the bottom right of a list (New task, New to-do): Liquid Glass on iOS 26, a filled circle before.
-struct AddButton: View {
-    let label: String
-    let action: () -> Void
-
-    var body: some View {
-        Group {
-            if #available(iOS 26, *) {
-                Button(action: action) {
-                    Image(systemName: "plus").font(.title2.weight(.semibold)).frame(width: 40, height: 40)
-                }
-                .buttonStyle(.glassProminent)
-                .buttonBorderShape(.circle)
-                .tint(Palette.ink)
-            } else {
-                Button(action: action) {
-                    Image(systemName: "plus").font(.title2.weight(.semibold)).foregroundStyle(Palette.bg)
-                        .frame(width: 56, height: 56)
-                        .background(Palette.ink, in: Circle())
-                        .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .accessibilityLabel(label)
-        .padding(.trailing, 20)
-        .padding(.bottom, 16)
-    }
-}
