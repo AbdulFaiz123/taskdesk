@@ -245,14 +245,12 @@ final class Store: ObservableObject {
         guard multiplayer, who != .all else { return true }
         let person = me?.person
         let inTeam = t.owner == nil || t.owner == person || (person.map { t.bot?.team?.contains($0) } ?? false) == true
-        // A task a Bot started: its manager and team follow it (web/view.ts `follows`).
-        let follows = (person.map { t.followers?.contains($0) } ?? false) == true
         let asksMe: Bool = {
-            guard let b = t.bot, let o = t.owner else { return t.owner == nil || t.owner == person || follows }
+            guard let b = t.bot, let o = t.owner else { return t.owner == nil || t.owner == person }
             if b.notify == "team" { return inTeam }
             return (b.manager ?? o) == person
         }()
-        return t.bot != nil && t.view == .input ? asksMe : (!isTeammates(t) || follows)
+        return t.bot != nil && t.view == .input ? asksMe : !isTeammates(t)
     }
 
     /// One open to-do in "Your to-dos": the task it belongs to and its index on the done card.
