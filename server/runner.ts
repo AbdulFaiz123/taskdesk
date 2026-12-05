@@ -42,8 +42,8 @@ import { MAC_PLACE, macCwd, macSpawner, prepareMacFolder } from './macplace.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, bridgeServer } from './antigravity.ts';
-import { type Provider, KINDS, claudeEnv, claudeSettings, codexBin, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
-import { LimitBook, flatRate, pickFallback, quotaText, resetsIn } from './fallback.ts';
+import { type Provider, KINDS, providerStatus, claudeEnv, claudeSettings, codexBin, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
+import { LimitBook, firstLive, flatRate, quotaText, rankFallbacks, resetsIn } from './fallback.ts';
 import { looksReady } from './modelready.ts';
 import {
   type ChatEvent,
@@ -120,7 +120,7 @@ function claudeReadyFor(person: string | null): boolean {
   return claudeConfigured(person) && !providerLimits.limited(person, 'claude');
 }
 
-function limitFallback(task: Task, flatOnly = false): Provider | null {
+async function limitFallback(task: Task, flatOnly = false): Promise<Provider | null> {
   if (task.incognito) return null;
   const person = task.owner ?? null;
   const place = placeOf(task);
@@ -135,7 +135,12 @@ function limitFallback(task: Task, flatOnly = false): Provider | null {
     if (p.kind === 'claude') return claudeReadyFor(person);
     return looksReady(p, person);
   };
-  const id = pickFallback(task.provider || 'claude', listProviders().map((p) => ({ id: p.id, kind: p.kind, ready: ready(p) })), (id) => providerLimits.limited(person, id));
+  const ids = rankFallbacks(task.provider || 'claude', listProviders().map((p) => ({ id: p.id, kind: p.kind, ready: ready(p) })), (id) => providerLimits.limited(person, id));
+  // Only a provider that really works now: signed in (Codex, Antigravity), its server running (local models).
+  const id = await firstLive(ids, async (id) => {
+    const p = getProvider(id);
+    return p.kind === 'claude' || (await providerStatus(p, person)).ready;
+  });
   return id ? getProvider(id) : null;
 }
 /** The Claude Code process ended without a reason we know (a bare "exited with code 1": a crash, an OOM kill, a cut
@@ -1961,7 +1966,7 @@ async function settleTurn(taskId: string, run: Run) {
     if (from.kind !== 'claude' || (claudeHit && !claudeReadyFor(owner))) {
       if (from.kind !== 'claude') providerLimits.mark(owner, from.id, until);
       // While Claude is out, only providers not paid per use (also on a second hop).
-      const to = limitFallback(task, !claudeReadyFor(owner));
+      const to = await limitFallback(task, !claudeReadyFor(owner));
       if (to) {
         const cur = getTask(taskId) ?? task;
         const model = to.kind === 'claude' ? (cur.limitFrom?.model ?? (cur.route?.pick === 'sonnet' ? 'sonnet' : 'opus')) : (to.models[0] ?? KINDS[to.kind].models[0] ?? '');

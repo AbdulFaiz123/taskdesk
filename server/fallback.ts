@@ -8,15 +8,36 @@ export const FALLBACK_ORDER: Kind[] = ['claude', 'codex', 'antigravity', 'openro
 
 export type Candidate = { id: string; kind: Kind; ready: boolean };
 
-/** The provider a limited task moves to: the best ready one that is not `from` and not limited. Null when none fits. */
-export function pickFallback(from: string, candidates: Candidate[], limited: (id: string) => boolean): string | null {
+/** The providers a limited task may move to, best first: ready, not `from`, not limited. */
+export function rankFallbacks(from: string, candidates: Candidate[], limited: (id: string) => boolean): string[] {
   const rank = (k: Kind) => {
     const i = FALLBACK_ORDER.indexOf(k);
     return i < 0 ? FALLBACK_ORDER.length : i;
   };
   const ok = candidates.filter((c) => c.id !== from && c.ready && !limited(c.id));
   ok.sort((a, b) => rank(a.kind) - rank(b.kind));
-  return ok[0]?.id ?? null;
+  return ok.map((c) => c.id);
+}
+
+/** The best of them. Null when none fits. */
+export const pickFallback = (from: string, candidates: Candidate[], limited: (id: string) => boolean): string | null =>
+  rankFallbacks(from, candidates, limited)[0] ?? null;
+
+/**
+ * The first of the ranked providers whose live check passes (signed in, server running): `check` is the provider's
+ * status (providerStatus); a check that throws or does not answer within `ms` counts as not ready.
+ */
+export async function firstLive(ids: string[], check: (id: string) => Promise<boolean> | boolean, ms = 40_000): Promise<string | null> {
+  for (const id of ids) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ok = await Promise.race([
+      Promise.resolve().then(() => check(id)).catch(() => false),
+      new Promise<boolean>((r) => (timer = setTimeout(() => r(false), ms))),
+    ]);
+    clearTimeout(timer);
+    if (ok) return id;
+  }
+  return null;
 }
 
 /**

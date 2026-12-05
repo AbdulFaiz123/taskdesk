@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LimitBook, flatRate, pickFallback, quotaText, resetsIn } from './fallback.ts';
+import { LimitBook, firstLive, flatRate, pickFallback, quotaText, rankFallbacks, resetsIn } from './fallback.ts';
 
 const c = (id: string, kind: any, ready = true) => ({ id, kind, ready });
 const none = () => false;
@@ -47,4 +47,27 @@ test('flatRate: plans and local models, never pay per use', () => {
   assert.equal(flatRate({ kind: 'codex', baseUrl: 'https://example.com' }, false), false);
   assert.equal(flatRate({ kind: 'openrouter' }, true), false);
   assert.equal(flatRate({ kind: 'anthropic' }, false), false);
+});
+
+test('rankFallbacks: best first, only ready and not limited', () => {
+  const all = [c('or', 'openrouter'), c('codex', 'codex'), c('agy', 'antigravity'), c('ol', 'ollama', false)];
+  assert.deepEqual(rankFallbacks('claude', all, (id) => id === 'agy'), ['codex', 'or']);
+});
+
+test('firstLive: skips a provider whose live check fails, throws or hangs', async () => {
+  const seen: string[] = [];
+  const pick = await firstLive(
+    ['codex', 'agy', 'hang', 'ol'],
+    (id) => {
+      seen.push(id);
+      if (id === 'codex') return false; // signed out
+      if (id === 'agy') throw new Error('no agy');
+      if (id === 'hang') return new Promise<boolean>(() => {});
+      return true;
+    },
+    50,
+  );
+  assert.equal(pick, 'ol');
+  assert.deepEqual(seen, ['codex', 'agy', 'hang', 'ol']);
+  assert.equal(await firstLive(['a'], () => false, 50), null);
 });
