@@ -114,7 +114,8 @@ export type MacGuardState = { on: boolean; paired: boolean; live?: boolean; setO
 /** "Run on my Mac without asking" (commands, shell syntax, file writes, moves to the Mac). */
 export type MacAuto = { on: boolean };
 /** One of several paired Macs (server mode). */
-export type PairedMacRow = MacNode & { pairedAt: number; primary: boolean; online: boolean; host: string | null; since: number | null };
+/** `info`: the Mac's own CPU, memory and disk (sent every minute while it is connected), null while offline. */
+export type PairedMacRow = MacNode & { pairedAt: number; primary: boolean; online: boolean; host: string | null; since: number | null; info?: { memTotalMb?: number; memAvailableMb?: number; cpus?: number; cpuPct?: number; diskFree?: number; diskTotal?: number } | null };
 export type MacPage =
   | { side: 'server'; paired: (MacNode & { pairedAt: number }) | null; online: boolean; host: string | null; since: number | null; pending: (MacNode & { at: number }) | null; guard?: MacGuardState | null; auto: MacAuto; log: MacLogEntry[]; macs?: PairedMacRow[]; pendingList?: (MacNode & { at: number })[]; primaryId?: string | null; actions: { name: string; about: string; args: string[]; writes: boolean }[] }
   | { side: 'mac'; agent: { state: string; server: string | null; error: string | null; since: number | null; runs: number } };

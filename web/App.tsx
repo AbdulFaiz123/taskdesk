@@ -37,7 +37,7 @@ import { PlacesDialog } from "./Places.tsx";
 import { MacBrowserDialog, ServerBrowser } from "./Browser.tsx";
 import { LINK_EVENT, PREVIEW_LINK, linksInServerBrowser, localhostIsMac, plainClick, previewable, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
 import { ArtifactPane, isArtifact, viewArtifact } from "./Artifact.tsx";
-import type { BotStats, Link, Place, RemindFrom, SystemStatus, WhatsAppSummary } from "./api.ts";
+import type { BotStats, Link, MacPage, Place, RemindFrom, SystemStatus, WhatsAppSummary } from "./api.ts";
 import { setViewOnly } from "./api.ts";
 import { remindAtOf } from "./when.ts";
 import { archiveLabel, needsYou, viewOf, type View } from "./view.ts";
@@ -502,6 +502,8 @@ export function App() {
         .places()
         .then((l) => {
           setHosts(l.filter((p) => !!p.ssh || (!!p.mac && p.status.ok)));
+          // Every paired Mac with its own numbers (server mode): asked again with the places.
+          void refreshMac();
           setOtherPlaces(l.filter((p) => !!p.ssh || !!p.mac).length);
         })
         .catch(() => {});
@@ -3313,7 +3315,7 @@ export function App() {
           )}
         </div>
         {connected && sys && (
-          <SystemLine sys={sys} hosts={hosts} fixing={fixing} onFix={fixSystem} server={server} fixTask={tasks.find((t) => t.systemFix && t.status !== "archived")} />
+          <SystemLine sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} server={server} fixTask={tasks.find((t) => t.systemFix && t.status !== "archived")} />
         )}
         {showSetup(setupList) && setupList && !setupTaskOpen && (
           <button type="button" className="logins-warn setup-warn" onClick={openSetupTask} data-tip="Open the setup session · ⇧S">
@@ -3762,7 +3764,32 @@ function gb(bytes: number) {
   return `${v < 10 ? v.toFixed(1) : Math.round(v)} GB`;
 }
 
-/** One other host (a place over SSH) in a small line above the sidebar footer. Red when it is not reachable. */
+/** The short form for the machine list, where every line must fit the sidebar: "632G". */
+function gbShort(bytes: number) {
+  return gb(bytes).replace(" GB", "G");
+}
+
+/** The hosts under this machine's line: the SSH places, and every paired Mac (server mode) from GET /api/mac,
+ *  online or not, each with its own numbers. Without that list (Mac mode, older server) the places' Mac as before. */
+function sidebarHosts(places: Place[], mac: MacPage | null): Place[] {
+  const macs = mac?.side === "server" ? mac.macs : undefined;
+  if (!macs?.length) return places;
+  const rows: Place[] = macs.map((m) => {
+    const i = m.online ? m.info ?? null : null;
+    return {
+      id: `mac:${m.id}`,
+      name: m.name,
+      mac: true,
+      default: m.primary,
+      tasks: 0,
+      status: { ok: m.online, ...(m.online ? {} : { error: "not connected" }), memTotalMb: i?.memTotalMb, memAvailableMb: i?.memAvailableMb, cpus: i?.cpus, cpuPct: i?.cpuPct, diskFree: i?.diskFree, diskTotal: i?.diskTotal, checkedAt: Date.now() },
+    };
+  });
+  return [...places.filter((p) => !p.mac), ...rows];
+}
+
+/** One other host (a place over SSH, a paired Mac) in a small line above the sidebar footer. A dot says whether it
+ *  is reachable now; red "offline" when it is not. */
 function HostLine({ host }: { host: Place }) {
   const s = host.status;
   const mb = 1024 ** 2;
@@ -3781,6 +3808,7 @@ function HostLine({ host }: { host: Place }) {
         .join(" · ");
   return (
     <div className="sys-line" data-tip={tip}>
+      <span className={`sys-dot ${unreachable ? "off" : "on"}`} aria-label={unreachable ? "offline" : "online"} />
       <span className="sys-host">{host.name}</span>
       {unreachable ? (
         <span className="bad">offline</span>
@@ -3788,7 +3816,7 @@ function HostLine({ host }: { host: Place }) {
         <>
           {s.cpuPct != null && <span className={s.cpuPct >= 90 ? "bad" : ""}>CPU {s.cpuPct}%</span>}
           {memPct != null && <span className={memPct >= 80 ? "bad" : ""}>RAM {memPct}%</span>}
-          {s.diskFree != null && <span className={s.diskTotal && s.diskFree < Math.min(20 * 1024 ** 3, s.diskTotal * 0.05) ? "bad" : ""}>{gb(s.diskFree)} free</span>}
+          {s.diskFree != null && <span className={s.diskTotal && s.diskFree < Math.min(20 * 1024 ** 3, s.diskTotal * 0.05) ? "bad" : ""}>{gbShort(s.diskFree)} free</span>}
         </>
       )}
     </div>
@@ -3844,10 +3872,11 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask }: { sy
           className="sys-line"
           data-tip={`${hosts.length ? (server ? "This server · " : "This Mac · ") : ""}CPU ${sys.cpu}% now, ${sys.cpuAvg}% over the last minute · Memory ${gb(sys.memUsed)} of ${gb(sys.memTotal)} used · Disk ${gb(sys.free)} free of ${gb(sys.total)}`}
         >
+          {hosts.length > 0 && <span className="sys-dot on" aria-label="online" />}
           {hosts.length > 0 && <span className="sys-host">{server ? "Server" : "Mac"}</span>}
           <span className={sys.cpuHigh ? "bad" : ""}>CPU {sys.cpu}%</span>
           <span className={sys.memLow ? "bad" : ""}>RAM {memPct}%</span>
-          <span className={diskBad ? "bad" : ""}>{hosts.length ? "" : "Disk "}{gb(sys.free)} free</span>
+          <span className={diskBad ? "bad" : ""}>{hosts.length ? `${gbShort(sys.free)} free` : `Disk ${gb(sys.free)} free`}</span>
         </div>
         {hosts.map((h) => (
           <HostLine key={h.id} host={h} />

@@ -1081,10 +1081,14 @@ div.out-row { cursor: default; }
    with a fix button when one is near its limit, red like the usage limit banner. */
 .sys-line { display: flex; gap: 10px; margin: 0 14px 6px; font-size: 10.5px; color: var(--ink-faint); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
 .sys-line .bad { color: var(--danger); font-weight: 600; }
-/* More than one host: one line each, the label in a fixed column; at most about four lines, then it scrolls. */
-.sys-hosts.multi { max-height: 76px; overflow-y: auto; margin-bottom: 6px; }
-.sys-hosts.multi .sys-line { margin-bottom: 2px; gap: 7px; }
-.sys-host { flex: 0 0 68px; overflow: hidden; text-overflow: ellipsis; color: var(--ink-muted); font-weight: 600; }
+/* More than one host: one line each, the label in a fixed column; at most about six lines, then it scrolls. */
+.sys-hosts.multi { max-height: 112px; overflow-y: auto; margin-bottom: 6px; }
+.sys-hosts.multi .sys-line { margin-bottom: 2px; gap: 6px; }
+.sys-host { flex: 0 0 72px; overflow: hidden; text-overflow: ellipsis; color: var(--ink-muted); font-weight: 600; }
+.sys-line { align-items: center; }
+.sys-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; margin-right: -3px; }
+.sys-dot.on { background: #22a559; }
+.sys-dot.off { background: var(--ink-faint); box-shadow: inset 0 0 0 1px var(--line); }
 .disk-warn { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; margin: 0 10px 6px; padding: 5px 6px 5px 9px; border-radius: var(--radius-sm); background: var(--danger-soft); color: var(--danger); font-size: 11.5px; line-height: 1.35; }
 .disk-warn-title { font-weight: 600; grid-column: 1; }
 .disk-warn-meta { opacity: 0.85; grid-column: 1; font-size: 11px; }
