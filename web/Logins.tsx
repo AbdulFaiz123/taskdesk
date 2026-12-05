@@ -105,7 +105,7 @@ export function Logins({ onClose, notice, onFolders }: { onClose: () => void; no
     try {
       await p();
     } catch (e) {
-      setError((e as Error).message);
+      if (!(e as { quiet?: boolean }).quiet) setError((e as Error).message);
     } finally {
       setBusy(null);
     }
@@ -191,9 +191,15 @@ export function Logins({ onClose, notice, onFolders }: { onClose: () => void; no
       setNote({ ok: true, text: `${name} saved. Connectors that waited for it are set up now.` });
     });
   };
+  // A failed sign-in shows in its row (the page's error line is far above a long list: the click looked dead).
+  const [rowError, setRowError] = useState<{ name: string; text: string } | null>(null);
   const loginAgain = (name: string) =>
     run(`login:${name}`, () =>
-      api.loginAgain(name).then((r) => {
+      api.loginAgain(name).catch((e: Error) => {
+        setRowError({ name, text: e.message.startsWith(`${name}: `) ? e.message.slice(name.length + 2) : e.message });
+        throw Object.assign(new Error(''), { quiet: true });
+      }).then((r) => {
+        setRowError(null);
         // The sign-in comes back to /?connectorLogin=<name>; App opens Logins again for it.
         try {
           localStorage.setItem('loginsReturn', name);
@@ -464,6 +470,7 @@ export function Logins({ onClose, notice, onFolders }: { onClose: () => void; no
                           {!formFor && fix}
                           <RowMenu label={c.name} items={items} />
                         </div>
+                        {rowError?.name === c.name && <div className="field-error">{rowError.text.charAt(0).toUpperCase() + rowError.text.slice(1)}</div>}
                         {formFor && keyForm(data.secrets.find((x) => keyOf(x) === formFor) ?? missingSecret(formFor))}
                       </div>
                     );

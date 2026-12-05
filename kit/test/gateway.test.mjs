@@ -478,6 +478,20 @@ test('gateway login, interactive: the pasted address still works (default localh
   await s.close()
 })
 
+test('gateway login: a bot check in front of the registration says so (Vercel firewall from a datacenter address)', async () => {
+  fs.mkdirSync(process.env.CLAUDE_KIT_HOME, { recursive: true })
+  fs.writeFileSync(path.join(process.env.CLAUDE_KIT_HOME, 'connectors.json'), JSON.stringify({ connectors: { bc: { type: 'http', url: 'https://bc.example.com/mcp' } } }))
+  const f = async (u) => {
+    const p = new URL(u).pathname
+    if (p.startsWith('/.well-known/oauth-authorization-server')) return Response.json({ issuer: 'https://bc.example.com', authorization_endpoint: 'https://bc.example.com/authorize', token_endpoint: 'https://bc.example.com/token', registration_endpoint: 'https://bc.example.com/register' })
+    if (p === '/register') return new Response('<html>Security Checkpoint</html>', { status: 403, headers: { 'x-vercel-mitigated': 'challenge' } })
+    return new Response('', { status: 404 })
+  }
+  await assert.rejects(gw.startLogin('bc', { redirect: 'https://x.example.com/cb', f }), /bc: the service's bot protection blocks this server's address \(403\)/)
+  assert.equal(gw.botCheck(new Response('', { status: 403 })), false)
+  assert.equal(gw.botCheck(new Response('', { status: 403, headers: { 'cf-mitigated': 'challenge' } })), true)
+})
+
 import { spawn as require_spawn } from 'node:child_process'
 
 // Protected connectors (lib/protected.mjs): only initialize and tools/list without an approval; with one, a server

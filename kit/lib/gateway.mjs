@@ -216,6 +216,14 @@ export const LOCAL_REDIRECT = 'http://localhost:53682/callback'
 export const PENDING = path.join(CONFIG_DIR, 'gateway-pending.json')
 const PENDING_MS = 15 * 60_000
 
+/** A bot check in front of the service (Vercel's firewall, Cloudflare) refused the request: a browser challenge,
+ * not an answer of the service itself. Datacenter addresses get these; a retry does not help. */
+export function botCheck(r) {
+  if (r.ok) return false
+  const h = (k) => r.headers?.get?.(k) ?? ''
+  return h('x-vercel-mitigated') === 'challenge' || h('cf-mitigated') === 'challenge'
+}
+
 /** A redirect URI the gateway accepts: https anywhere, http only on this machine. */
 export function validRedirect(u) {
   try {
@@ -245,6 +253,7 @@ export async function startLogin(name, { redirect = LOCAL_REDIRECT, f = fetch, n
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ client_name: 'Taskdesk', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }),
     })
+    if (botCheck(r)) throw new Error(`${name}: the service's bot protection blocks this server's address (${r.status}), so no sign-in from here`)
     const j = await r.json().catch(() => ({}))
     if (!r.ok || !j.client_id) throw new Error(`${name}: client registration failed (${r.status})`)
     clientId = j.client_id
