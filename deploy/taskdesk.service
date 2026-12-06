@@ -11,7 +11,7 @@
 
 [Unit]
 Description=Taskdesk (background Claude Code agents)
-Documentation=https://github.com/linedesk/taskdesk-oss/blob/master/SETUP.md
+Documentation=https://github.com/linedesk/taskdesk/blob/master/SETUP.md
 After=network-online.target docker.service tailscaled.service taskdesk-browser.service
 Wants=network-online.target taskdesk-browser.service
 

@@ -13,7 +13,7 @@ Mac" in section 1.
 ## The prompt (paste this into Claude Code or Codex on your Mac)
 
 ```text
-Set up Taskdesk for me: follow https://github.com/linedesk/taskdesk-oss/blob/master/docs/AGENTS-SETUP.md step by step.
+Set up Taskdesk for me: follow https://github.com/linedesk/taskdesk/blob/master/docs/AGENTS-SETUP.md step by step.
 Recommend a server over this Mac. Do every step yourself; stop only for my sign-ins, my keys (I type them into
 hidden prompts, never into this chat) and taps on my devices.
 ```
@@ -62,7 +62,7 @@ xcode-select -p >/dev/null 2>&1 || xcode-select --install          # Person: con
 command -v brew || echo "Homebrew missing: ask the person before installing it (https://brew.sh)"
 brew install node pnpm ffmpeg gh                                     # Node 22.18 or newer
 command -v claude || curl -fsSL https://claude.ai/install.sh | bash  # Claude Code runs the agents
-git clone https://github.com/linedesk/taskdesk-oss.git ~/Source/taskdesk
+git clone https://github.com/linedesk/taskdesk.git ~/Source/taskdesk
 cd ~/Source/taskdesk && ./scripts/install.sh
 ```
 
@@ -78,7 +78,7 @@ Check: `curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/setup` returns JSON
 
 ```bash
 ssh root@<server> 'grep -E "^(ID|VERSION_ID)=" /etc/os-release; uname -m; nproc; free -g | head -2; df -h / | tail -1'
-ssh -t root@<server> 'curl -fsSL https://linedesk.github.io/taskdesk-oss/install.sh | bash'
+ssh -t root@<server> 'curl -fsSL https://linedesk.github.io/taskdesk/install.sh | bash'
 ```
 
 Want: `ubuntu` `24.04`, `x86_64` or `aarch64`, 2+ CPU, 4+ GB RAM, 20+ GB free. The install takes 10–15 minutes.
@@ -119,7 +119,7 @@ Fix every `✗` and run it again; list the `!` lines for the person. Logs: `jour
 Tools as in section 2 (Node, pnpm, git), then:
 
 ```bash
-git clone https://github.com/linedesk/taskdesk-oss.git ~/Source/taskdesk
+git clone https://github.com/linedesk/taskdesk.git ~/Source/taskdesk
 cd ~/Source/taskdesk && TASKDESK_URL=https://<machine>.<tailnet>.ts.net ./scripts/install.sh
 ```
 

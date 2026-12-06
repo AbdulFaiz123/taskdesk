@@ -1080,7 +1080,7 @@ export function App() {
       .then((r) => {
         setBugOffers(r.offers);
         setBugRows(r.reports);
-        setBugGithub({ repo: r.repo ?? "linedesk/taskdesk-oss", login: r.github ?? null });
+        setBugGithub({ repo: r.repo ?? "linedesk/taskdesk", login: r.github ?? null });
       })
       .catch(() => setBugRows([]));
   }, []);
@@ -3323,7 +3323,7 @@ export function App() {
                   Report a bug <kbd>⇧Q</kbd>
                 </button>
               </SetRow>
-              <SetRow label="GitHub" tip={`The preferred way: issues and pull requests in ${bugGithub?.repo ?? "linedesk/taskdesk-oss"}, opened by your agents with your GitHub login`}>
+              <SetRow label="GitHub" tip={`The preferred way: issues and pull requests in ${bugGithub?.repo ?? "linedesk/taskdesk"}, opened by your agents with your GitHub login`}>
                 {bugGithub?.login ? (
                   <span className="muted">Signed in as {bugGithub.login}</span>
                 ) : (

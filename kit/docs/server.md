@@ -2,7 +2,7 @@
 
 # Server / Linux
 
-The same Claude setup on a Taskdesk server, for each person's own Linux user `td-<person>` (the agents of [Taskdesk](https://github.com/linedesk/taskdesk-oss) on your server), and the server as the **one owner of every connector**: its keys and logins live there, and the Mac reaches the connectors through the server's **connector gateway**. So only the server ever renews a login; no refresh token is used in two places.
+The same Claude setup on a Taskdesk server, for each person's own Linux user `td-<person>` (the agents of [Taskdesk](https://github.com/linedesk/taskdesk) on your server), and the server as the **one owner of every connector**: its keys and logins live there, and the Mac reaches the connectors through the server's **connector gateway**. So only the server ever renews a login; no refresh token is used in two places.
 
 ```bash
 taskdesk export-to myserver --use-server    # into td-<your login name>: copy everything once, start the gateway, switch this Mac to it

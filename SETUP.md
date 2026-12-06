@@ -141,7 +141,7 @@ Check: the app shows the same tasks as the desktop app.
 
 `android/` holds the native Android app (Kotlin + Jetpack Compose, Android 9 and newer) with everything the iPhone app has: the task lists, cards, replies, new tasks, to-dos, voice, attachments, Bots, protected connectors and approvals, website logins, SMS codes, and the server browser's live view (a Browser tab, and the card's "Open server browser" button). It talks to the same phone listener (Tailscale only, port 5272, the same token and allowlist) and gets push through Firebase Cloud Messaging.
 
-1. Install it from [Google Play](https://play.google.com/store/apps/details?id=dev.taskdesk.mobile) (`dev.taskdesk.mobile`), or without Play the APK on the [android-preview release](https://github.com/linedesk/taskdesk-oss/releases/tag/android-preview). Tailscale on the phone, same tailnet as the server or Mac.
+1. Install it from [Google Play](https://play.google.com/store/apps/details?id=dev.taskdesk.mobile) (`dev.taskdesk.mobile`), or without Play the APK on the [android-preview release](https://github.com/linedesk/taskdesk/releases/tag/android-preview). Tailscale on the phone, same tailnet as the server or Mac.
 2. Pair: in the web UI `⇧I` (or `⌘K` → "Pair the mobile app") shows your QR code; the app's pairing screen scans it (or paste the pairing link). Settings › Unpair this phone forgets it again.
 3. Push needs the server's `TASKDESK_SECRET_FCM_KEY` (docs/android.md, "Push"); without it the app works and says that notifications are off.
 
@@ -152,7 +152,7 @@ Check: the app shows the same tasks as the desktop app.
 The desktop app also runs on Windows (and Linux, 6b3), as a window on a Taskdesk server: the service itself runs on a
 Mac or a Linux server, not on Windows.
 
-**Install:** download [TaskdeskSetup.exe](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/TaskdeskSetup.exe)
+**Install:** download [TaskdeskSetup.exe](https://github.com/linedesk/taskdesk/releases/download/desktop/TaskdeskSetup.exe)
 and run it. It installs Taskdesk for you alone (no admin) into `%LOCALAPPDATA%\taskdesk`, with a Start menu and a
 desktop shortcut; Apps & features uninstalls it. While the app is not code signed, SmartScreen asks once: More info ›
 Run anyway. The first page asks for your server's address (or start it once with `--server=https://…`; File › Change
@@ -187,18 +187,18 @@ The same desktop app for a Linux desktop (x86_64 and arm64; GNOME, KDE and the o
 server. Three packages, all in every release `desktop-v<version>` and, under fixed names, on the release `desktop`:
 
 - **AppImage** (recommended, updates itself):
-  [Taskdesk-x86_64.AppImage](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/Taskdesk-x86_64.AppImage)
-  or [Taskdesk-aarch64.AppImage](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/Taskdesk-aarch64.AppImage).
+  [Taskdesk-x86_64.AppImage](https://github.com/linedesk/taskdesk/releases/download/desktop/Taskdesk-x86_64.AppImage)
+  or [Taskdesk-aarch64.AppImage](https://github.com/linedesk/taskdesk/releases/download/desktop/Taskdesk-aarch64.AppImage).
   Put it where it stays (for example `~/Applications`), `chmod +x` it and start it. On its first start it adds itself
   to the app menu (`~/.local/share/applications/taskdesk.desktop`, with the icon and the `taskdesk://` handler) and to
   the sign-in start (`~/.config/autostart/taskdesk.desktop`); both follow the file when you move it. It needs FUSE
   (`fuse3` or `libfuse2`, there on most desktops). Where the system forbids unprivileged user namespaces (Ubuntu 24.04+)
   it starts without Chromium's sandbox, since an AppImage cannot carry the setuid helper; the .deb/.rpm keep it.
-- **.deb** (Debian, Ubuntu): [taskdesk_amd64.deb](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/taskdesk_amd64.deb)
-  ([arm64](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/taskdesk_arm64.deb)):
+- **.deb** (Debian, Ubuntu): [taskdesk_amd64.deb](https://github.com/linedesk/taskdesk/releases/download/desktop/taskdesk_amd64.deb)
+  ([arm64](https://github.com/linedesk/taskdesk/releases/download/desktop/taskdesk_arm64.deb)):
   `sudo apt install ./taskdesk_amd64.deb`.
-- **.rpm** (Fedora, openSUSE, RHEL): [taskdesk-x86_64.rpm](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/taskdesk-x86_64.rpm)
-  ([aarch64](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/taskdesk-aarch64.rpm)):
+- **.rpm** (Fedora, openSUSE, RHEL): [taskdesk-x86_64.rpm](https://github.com/linedesk/taskdesk/releases/download/desktop/taskdesk-x86_64.rpm)
+  ([aarch64](https://github.com/linedesk/taskdesk/releases/download/desktop/taskdesk-aarch64.rpm)):
   `sudo dnf install ./taskdesk-x86_64.rpm`.
 
 The packages install to `/opt/Taskdesk` with the menu entry, the icon, the `taskdesk://` handler and the launcher
@@ -258,7 +258,7 @@ Tell the person:
 
 Taskdesk can also run around the clock on an Ubuntu 24.04 server, so tasks go on while your computer is closed. The person reaches the web UI (and the iPhone app) over Tailscale only.
 
-**The short way:** [docs/deploy.md](docs/deploy.md). One command on a fresh server (`curl -fsSL https://linedesk.github.io/taskdesk-oss/install.sh | sudo bash`), or a cloud-init file pasted when you create the machine ([deploy/cloud-init.yaml](deploy/cloud-init.yaml), with a Tailscale auth key): [scripts/bootstrap.sh](scripts/bootstrap.sh) clones to `/opt/taskdesk-deploy`, joins the tailnet, runs `install-server.sh` (several-people mode, hardening) and [scripts/server/tailnet.sh](scripts/server/tailnet.sh) (steps 1, 3 and 4 below, and the signed-in Tailscale user as the first person). Everything below is the same by hand, with every option. Everything server-only sits behind `TASKDESK_MODE=server`; on a Mac nothing changes.
+**The short way:** [docs/deploy.md](docs/deploy.md). One command on a fresh server (`curl -fsSL https://linedesk.github.io/taskdesk/install.sh | sudo bash`), or a cloud-init file pasted when you create the machine ([deploy/cloud-init.yaml](deploy/cloud-init.yaml), with a Tailscale auth key): [scripts/bootstrap.sh](scripts/bootstrap.sh) clones to `/opt/taskdesk-deploy`, joins the tailnet, runs `install-server.sh` (several-people mode, hardening) and [scripts/server/tailnet.sh](scripts/server/tailnet.sh) (steps 1, 3 and 4 below, and the signed-in Tailscale user as the first person). Everything below is the same by hand, with every option. Everything server-only sits behind `TASKDESK_MODE=server`; on a Mac nothing changes.
 
 What is different in server mode:
 - **Claude accounts as tokens.** No Keychain: each Claude account is one long-lived token from `claude setup-token` in `/etc/taskdesk/env` (root only; systemd reads it for the service), as `TASKDESK_ACCOUNT_<LABEL>_TOKEN=` with optional `TASKDESK_ACCOUNT_<LABEL>_EMAIL=` and `_PLAN=` for what `⇧A` shows (`TASKDESK_ACCOUNTS="WORK PERSONAL"` sets the order, commas or spaces, any case; else alphabetical by label). A single `CLAUDE_CODE_OAUTH_TOKEN=` still works as the one account. See "Several Claude accounts" below.
@@ -283,7 +283,7 @@ What is different in server mode:
 Install by hand (**Person:** has root on the server; the agent may run the steps over SSH when the person allows it):
 
 ```bash
-git clone https://github.com/linedesk/taskdesk-oss.git taskdesk && cd taskdesk
+git clone https://github.com/linedesk/taskdesk.git taskdesk && cd taskdesk
 sudo ./scripts/install-server.sh
 ```
 

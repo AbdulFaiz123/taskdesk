@@ -1,6 +1,6 @@
 # Versions, releases and the public repository
 
-Taskdesk is developed here, in the public repository (`linedesk/taskdesk-oss`): every change of the maintainers and of contributors is a pull request on this repository, and every commit is public the moment it is pushed. Until December 2026 the maintainers worked in a private repository and exported to this one; that repository is archived and read only. A release (a version tag) needs the owner's OK.
+Taskdesk is developed here, in the public repository (`linedesk/taskdesk`): every change of the maintainers and of contributors is a pull request on this repository, and every commit is public the moment it is pushed. Until December 2026 the maintainers worked in a private repository and exported to this one; that repository is archived and read only (`linedesk/taskdesk-archive`). This repository was called `taskdesk-oss` until then; GitHub sends the old name here. A release (a version tag) needs the owner's OK.
 
 ## Versions
 

@@ -36,7 +36,7 @@ write_files:
       TS_AUTHKEY=tskey-auth-REPLACE-ME
       TASKDESK_HOSTNAME=taskdesk
 runcmd:
-  - [bash, -c, 'set -a; . /root/.taskdesk-bootstrap.env; set +a; curl -fsSL https://linedesk.github.io/taskdesk-oss/install.sh | bash; rm -f /root/.taskdesk-bootstrap.env']
+  - [bash, -c, 'set -a; . /root/.taskdesk-bootstrap.env; set +a; curl -fsSL https://linedesk.github.io/taskdesk/install.sh | bash; rm -f /root/.taskdesk-bootstrap.env']
 ```
 
 | Provider | Where | Size (4 vCPU, 8 GB) | About |
@@ -68,11 +68,11 @@ login shows the address and the update command.
 On a fresh Ubuntu 24.04 machine, over SSH:
 
 ```bash
-curl -fsSL https://linedesk.github.io/taskdesk-oss/install.sh | sudo bash
+curl -fsSL https://linedesk.github.io/taskdesk/install.sh | sudo bash
 ```
 
 It asks you to sign in to Tailscale with a link, installs, and prints the address to open. With an auth key it asks
-nothing: `curl -fsSL https://linedesk.github.io/taskdesk-oss/install.sh | sudo TS_AUTHKEY=tskey-auth-… bash`.
+nothing: `curl -fsSL https://linedesk.github.io/taskdesk/install.sh | sudo TS_AUTHKEY=tskey-auth-… bash`.
 
 Before you run a script from the internet as root, read it:
 [scripts/bootstrap.sh](../scripts/bootstrap.sh) (it clones this repository to `/opt/taskdesk-deploy` and runs

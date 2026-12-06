@@ -8,7 +8,7 @@ name: Desktop release (Windows, Linux)
 #            taskdesk_arm64.deb, taskdesk-x86_64.rpm, taskdesk-aarch64.rpm;
 #   SHA256SUMS of every file (the AppImage's updater checks its download against it, electron/updater.cjs).
 # The release `desktop` always has the newest of these under the same names, so one link stays the download:
-# https://github.com/linedesk/taskdesk-oss/releases/download/desktop/<file>
+# https://github.com/linedesk/taskdesk/releases/download/desktop/<file>
 # Versions: major.minor of package.json, then this workflow's run number (always higher than the one before).
 # Code signing (optional, Windows): the environment "desktop-release" (deployments from master only) with the secrets
 # WINDOWS_CERT_PFX_B64 (base64 of a .pfx code signing certificate) and WINDOWS_CERT_PASSWORD. Without them the app
@@ -45,7 +45,7 @@ concurrency:
 jobs:
   decide:
     # Publishes to the maintainers' repository only, never from a fork.
-    if: github.repository == 'linedesk/taskdesk-oss'
+    if: contains(fromJSON('["linedesk/taskdesk", "linedesk/taskdesk-oss"]'), github.repository)
     name: Changed since the newest release?
     runs-on: ubuntu-24.04
     timeout-minutes: 10

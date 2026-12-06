@@ -28,7 +28,7 @@
       <a href="deploy.html">Your server</a>
     </nav>
     <div class="spacer"></div>
-    <a class="btn btn-sm btn-ghost" href="https://github.com/linedesk/taskdesk-oss">GitHub</a>
+    <a class="btn btn-sm btn-ghost" href="https://github.com/linedesk/taskdesk">GitHub</a>
     <a class="btn btn-sm btn-primary" href="#install">Get started</a>
   </div>
 </header>
@@ -44,7 +44,7 @@
           <p class="lede">Taskdesk gives your AI agents your tools, your logins and your connectors, so a task runs from start to finish. Bots take whole jobs off your plate, like coworkers. You hear back when it is done, or when only you can decide.</p>
           <div class="cta-row">
             <a class="btn btn-primary" href="#install">Get started</a>
-            <a class="btn btn-ghost" href="https://github.com/linedesk/taskdesk-oss">Read the code</a>
+            <a class="btn btn-ghost" href="https://github.com/linedesk/taskdesk">Read the code</a>
           </div>
           <p class="fine">Open source, MIT · Runs on your computer or your own server · Alpha, used daily by its makers</p>
         </div>
@@ -202,22 +202,22 @@
   <section class="band" id="install">
     <div class="wrap">
       <h2>Get started.</h2>
-      <p class="sec-lede">On your own server: run one line on a fresh Ubuntu 24.04 machine, or paste <a href="https://github.com/linedesk/taskdesk-oss/blob/master/deploy/cloud-init.yaml">the cloud-init file</a> into your host's "user data" field. You reach it over your Tailscale network only. <a href="https://github.com/linedesk/taskdesk-oss/blob/master/docs/deploy.md">Step by step per host</a>.</p>
+      <p class="sec-lede">On your own server: run one line on a fresh Ubuntu 24.04 machine, or paste <a href="https://github.com/linedesk/taskdesk/blob/master/deploy/cloud-init.yaml">the cloud-init file</a> into your host's "user data" field. You reach it over your Tailscale network only. <a href="https://github.com/linedesk/taskdesk/blob/master/docs/deploy.md">Step by step per host</a>.</p>
       <div class="agent-box" style="margin-top:28px;max-width:720px">
-        <code id="oneline">curl -fsSL https://linedesk.github.io/taskdesk-oss/install.sh | sudo bash</code>
+        <code id="oneline">curl -fsSL https://linedesk.github.io/taskdesk/install.sh | sudo bash</code>
         <button class="agent-copy" type="button" data-copy="#oneline">Copy</button>
       </div>
       <p class="fine" style="margin-top:20px;max-width:720px">Alpha software: expect bugs and breaking changes, and keep backups. Read <a href="security.html">the risks</a> before you give an agent access to anything that matters.</p>
       <p class="sec-lede" style="margin-top:28px">On your own computer (not recommended): we strongly advise against it. There are far more knobs to turn than you will want, agents stop when it sleeps, and passwords, payments and protected mail need a server. A server runs through the whole setup in one go; for the full experience, use a server. Still want to try it? Paste this into Claude Code or Codex. It asks you only for sign-ins, keys in hidden prompts and taps on your devices.</p>
       <div class="agent-box" style="margin-top:28px;max-width:720px">
-        <code id="prompt2">Set up Taskdesk for me: follow https://github.com/linedesk/taskdesk-oss/blob/master/docs/AGENTS-SETUP.md step by step. Recommend a server over this Mac. Do every step yourself; stop only for my sign-ins, my keys and taps on my devices.</code>
+        <code id="prompt2">Set up Taskdesk for me: follow https://github.com/linedesk/taskdesk/blob/master/docs/AGENTS-SETUP.md step by step. Recommend a server over this Mac. Do every step yourself; stop only for my sign-ins, my keys and taps on my devices.</code>
         <button class="agent-copy" type="button" data-copy="#prompt2">Copy</button>
       </div>
       <div class="cta-row">
-        <a class="btn btn-primary" href="https://github.com/linedesk/taskdesk-oss">View on GitHub</a>
-        <a class="btn btn-ghost" href="https://github.com/linedesk/taskdesk-oss/blob/master/SETUP.md">Manual setup</a>
+        <a class="btn btn-primary" href="https://github.com/linedesk/taskdesk">View on GitHub</a>
+        <a class="btn btn-ghost" href="https://github.com/linedesk/taskdesk/blob/master/SETUP.md">Manual setup</a>
       </div>
-      <p class="fine" style="margin-top:20px">Runs on a Linux server in your Tailscale network (recommended), or on a Mac. Apps for the web, Mac, Windows, Linux, iPhone and Android (desktop app: <a href="https://github.com/linedesk/taskdesk-oss/releases/download/desktop/TaskdeskSetup.exe">Windows</a>, <a href="https://github.com/linedesk/taskdesk-oss/releases/download/desktop/Taskdesk-x86_64.AppImage">Linux AppImage</a>, <a href="https://github.com/linedesk/taskdesk-oss/blob/master/SETUP.md#6b3-linux-desktop-app-optional">.deb, .rpm, arm64</a>). <a href="deploy.html">Your own server: DigitalOcean, Hetzner, Vultr, AWS</a></p>
+      <p class="fine" style="margin-top:20px">Runs on a Linux server in your Tailscale network (recommended), or on a Mac. Apps for the web, Mac, Windows, Linux, iPhone and Android (desktop app: <a href="https://github.com/linedesk/taskdesk/releases/download/desktop/TaskdeskSetup.exe">Windows</a>, <a href="https://github.com/linedesk/taskdesk/releases/download/desktop/Taskdesk-x86_64.AppImage">Linux AppImage</a>, <a href="https://github.com/linedesk/taskdesk/blob/master/SETUP.md#6b3-linux-desktop-app-optional">.deb, .rpm, arm64</a>). <a href="deploy.html">Your own server: DigitalOcean, Hetzner, Vultr, AWS</a></p>
     </div>
   </section>
 </main>
@@ -230,9 +230,9 @@
     <a href="mobile.html">Mobile</a>
     <a href="security.html">Security</a>
     <a href="deploy.html">Your server</a>
-    <a href="https://github.com/linedesk/taskdesk-oss">GitHub</a>
+    <a href="https://github.com/linedesk/taskdesk">GitHub</a>
     <a href="privacy.html">Privacy</a>
-    <a href="https://github.com/linedesk/taskdesk-oss/blob/master/LICENSE">MIT license</a>
+    <a href="https://github.com/linedesk/taskdesk/blob/master/LICENSE">MIT license</a>
   </div>
 </footer>
 

@@ -76,7 +76,7 @@ EXISTING=0
 [ -d "$APP_DIR/.git" ] && EXISTING=1
 if [ ! -d "$APP_DIR/.git" ]; then
   [ "$AUTO" = 1 ] && { say "no copy in $APP_DIR yet: run scripts/update-mac.sh once by hand"; exit 0; }
-  URL="${UPDATE_FROM:-$(git -C "$HERE" remote get-url origin 2>/dev/null || echo https://github.com/linedesk/taskdesk-oss.git)}"
+  URL="${UPDATE_FROM:-$(git -C "$HERE" remote get-url origin 2>/dev/null || echo https://github.com/linedesk/taskdesk.git)}"
   echo "Creating Taskdesk's own copy in $APP_DIR (from $URL)"
   mkdir -p "$(dirname "$APP_DIR")"
   git clone --quiet "$URL" "$APP_DIR"

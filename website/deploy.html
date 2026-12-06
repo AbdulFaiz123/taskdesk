@@ -23,7 +23,7 @@
       <a href="deploy.html" aria-current="page">Your server</a>
     </nav>
     <div class="spacer"></div>
-    <a class="btn btn-sm btn-ghost" href="https://github.com/linedesk/taskdesk-oss">GitHub</a>
+    <a class="btn btn-sm btn-ghost" href="https://github.com/linedesk/taskdesk">GitHub</a>
     <a class="btn btn-sm btn-primary" href="./#install">Get started</a>
   </div>
 </header>
@@ -46,7 +46,7 @@ write_files:
       TS_AUTHKEY=tskey-auth-REPLACE-ME
       TASKDESK_HOSTNAME=taskdesk
 runcmd:
-  - [bash, -c, 'set -a; . /root/.taskdesk-bootstrap.env; set +a; curl -fsSL https://linedesk.github.io/taskdesk-oss/install.sh | bash; rm -f /root/.taskdesk-bootstrap.env']</code>
+  - [bash, -c, 'set -a; . /root/.taskdesk-bootstrap.env; set +a; curl -fsSL https://linedesk.github.io/taskdesk/install.sh | bash; rm -f /root/.taskdesk-bootstrap.env']</code>
         <button class="agent-copy" type="button" data-copy="#cloudinit">Copy</button>
       </div>
       <ul>
@@ -63,12 +63,12 @@ runcmd:
       <h2>A server you already have</h2>
       <p>On a fresh Ubuntu 24.04 machine, over SSH. It shows a Tailscale sign-in link, installs, and prints the address to open:</p>
       <div class="agent-box" style="margin-top:16px">
-        <code id="oneliner">curl -fsSL https://linedesk.github.io/taskdesk-oss/install.sh | sudo bash</code>
+        <code id="oneliner">curl -fsSL https://linedesk.github.io/taskdesk/install.sh | sudo bash</code>
         <button class="agent-copy" type="button" data-copy="#oneliner">Copy</button>
       </div>
-      <p>Read it first if you like: <a href="https://github.com/linedesk/taskdesk-oss/blob/master/scripts/bootstrap.sh">scripts/bootstrap.sh</a>. It clones Taskdesk to <code>/opt/taskdesk-deploy</code>, joins your tailnet, installs Node, Claude Code, Chrome for the server browser and Docker, turns on automatic security updates and a firewall, and puts the web UI on your tailnet over HTTPS.</p>
+      <p>Read it first if you like: <a href="https://github.com/linedesk/taskdesk/blob/master/scripts/bootstrap.sh">scripts/bootstrap.sh</a>. It clones Taskdesk to <code>/opt/taskdesk-deploy</code>, joins your tailnet, installs Node, Claude Code, Chrome for the server browser and Docker, turns on automatic security updates and a firewall, and puts the web UI on your tailnet over HTTPS.</p>
 
-      <p><a href="https://github.com/linedesk/taskdesk-oss/blob/master/docs/deploy.md">The full guide</a> · <a href="https://github.com/linedesk/taskdesk-oss/blob/master/SETUP.md">Every step by hand</a> · <a href="security.html">Security</a></p>
+      <p><a href="https://github.com/linedesk/taskdesk/blob/master/docs/deploy.md">The full guide</a> · <a href="https://github.com/linedesk/taskdesk/blob/master/SETUP.md">Every step by hand</a> · <a href="security.html">Security</a></p>
     </div>
   </div>
 </main>
@@ -80,8 +80,8 @@ runcmd:
     <a href="mobile.html">Mobile</a>
     <a href="security.html">Security</a>
     <a href="deploy.html">Your server</a>
-    <a href="https://github.com/linedesk/taskdesk-oss">GitHub</a>
-    <a href="https://github.com/linedesk/taskdesk-oss/blob/master/LICENSE">MIT license</a>
+    <a href="https://github.com/linedesk/taskdesk">GitHub</a>
+    <a href="https://github.com/linedesk/taskdesk/blob/master/LICENSE">MIT license</a>
   </div>
 </footer>
 <script>

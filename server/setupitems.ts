@@ -63,13 +63,13 @@ export const SETUP_ITEMS: SetupItem[] = [
     manual: {
       label: 'Show steps',
       steps: [
-        'Windows: download and run TaskdeskSetup.exe (github.com/linedesk/taskdesk-oss/releases/download/desktop/TaskdeskSetup.exe), then enter your server\'s address. It updates itself.',
-        'Mac: git clone https://github.com/linedesk/taskdesk-oss.git ~/Source/taskdesk, then in that folder ./scripts/install.sh (agents on this computer) or TASKDESK_URL=https://<your server> ./scripts/install.sh (agents on a server). Open ~/Applications/Taskdesk.app.',
+        'Windows: download and run TaskdeskSetup.exe (github.com/linedesk/taskdesk/releases/download/desktop/TaskdeskSetup.exe), then enter your server\'s address. It updates itself.',
+        'Mac: git clone https://github.com/linedesk/taskdesk.git ~/Source/taskdesk, then in that folder ./scripts/install.sh (agents on this computer) or TASKDESK_URL=https://<your server> ./scripts/install.sh (agents on a server). Open ~/Applications/Taskdesk.app.',
         'The item ticks itself the first time the app opens Taskdesk.',
       ],
     },
     agent: {
-      how: 'Windows (only with a server): give the person the installer link (github.com/linedesk/taskdesk-oss/releases/download/desktop/TaskdeskSetup.exe); on the first start it asks for this server\'s https address. Mac: the app is ~/Applications/Taskdesk.app (install.sh makes it); if it is missing, run `./scripts/install.sh` in ~/.taskdesk/app, then `open ~/Applications/Taskdesk.app`. Server: while the Mac is paired, run the install on it with `run_on_mac` (clone to ~/Source/taskdesk if missing, then `TASKDESK_URL=<this server\'s https address> ./scripts/install.sh`); else give the person that one command for their Mac\'s terminal. Taskdesk records the first request from the app.',
+      how: 'Windows (only with a server): give the person the installer link (github.com/linedesk/taskdesk/releases/download/desktop/TaskdeskSetup.exe); on the first start it asks for this server\'s https address. Mac: the app is ~/Applications/Taskdesk.app (install.sh makes it); if it is missing, run `./scripts/install.sh` in ~/.taskdesk/app, then `open ~/Applications/Taskdesk.app`. Server: while the Mac is paired, run the install on it with `run_on_mac` (clone to ~/Source/taskdesk if missing, then `TASKDESK_URL=<this server\'s https address> ./scripts/install.sh`); else give the person that one command for their Mac\'s terminal. Taskdesk records the first request from the app.',
       you: 'Windows: run the installer and enter the server address. Mac: nothing when agents run on it; for a server, paste one command into the Terminal',
       check: '`GET /api/setup-items`: desktop is done (Taskdesk saw a request from the desktop app)',
     },
@@ -206,14 +206,14 @@ export const SETUP_ITEMS: SetupItem[] = [
       open: 'mac',
       label: 'Open Your computer',
       steps: [
-        'Windows: install the desktop app (TaskdeskSetup.exe from github.com/linedesk/taskdesk-oss/releases/download/desktop/TaskdeskSetup.exe) and enter this server\'s address. Tailscale on, signed in to your own login. The app pairs by itself while it is open.',
+        'Windows: install the desktop app (TaskdeskSetup.exe from github.com/linedesk/taskdesk/releases/download/desktop/TaskdeskSetup.exe) and enter this server\'s address. Tailscale on, signed in to your own login. The app pairs by itself while it is open.',
         'Linux: build the desktop app from a Taskdesk checkout (node scripts/build-windows.mjs --zip) and start it with --server=<this server>; Tailscale as on Windows.',
         'Mac: in the Taskdesk folder, TASKDESK_URL=<this server> ./scripts/install.sh',
         'Settings › Your computer (⇧D) here: trust it. On Windows and Linux the desktop app also asks once per task before an agent runs something there.',
       ],
     },
     agent: {
-      how: 'Windows or Linux: the desktop app is the computer\'s end (it pairs by itself while it is open and Tailscale is signed in to the person\'s login): give the installer link (Windows: github.com/linedesk/taskdesk-oss/releases/download/desktop/TaskdeskSetup.exe; Linux: `node scripts/build-windows.mjs --zip` in a Taskdesk checkout, then `Taskdesk --server=<address>`) and this server\'s https address. Mac: give the one install command (with this server\'s URL). Then wait for the computer in `GET /api/mac` and ask the person to trust it (⇧D); only they can (an agent cannot).',
+      how: 'Windows or Linux: the desktop app is the computer\'s end (it pairs by itself while it is open and Tailscale is signed in to the person\'s login): give the installer link (Windows: github.com/linedesk/taskdesk/releases/download/desktop/TaskdeskSetup.exe; Linux: `node scripts/build-windows.mjs --zip` in a Taskdesk checkout, then `Taskdesk --server=<address>`) and this server\'s https address. Mac: give the one install command (with this server\'s URL). Then wait for the computer in `GET /api/mac` and ask the person to trust it (⇧D); only they can (an agent cannot).',
       you: 'Install the desktop app (Windows, Linux) or run one command (Mac); one click to trust it',
       check: '`GET /api/mac`: online; one harmless `run_on_mac` works (Mac: kit.doctor; Windows, Linux: a file.read of a file in the home folder)',
     },
@@ -228,7 +228,7 @@ export const SETUP_ITEMS: SetupItem[] = [
       label: 'Show QR code',
       steps: [
         'iPhone: the app is not in the App Store yet. TestFlight, if your team offers it, or build it on a Mac with Xcode (SETUP.md, "iPhone and iPad app"): iPhone on the cable, then pnpm mobile:install in ~/Source/taskdesk.',
-        'Android: a preview APK on github.com/linedesk/taskdesk-oss/releases/tag/android-preview (docs/android.md). Allow installs from that source, then open it.',
+        'Android: a preview APK on github.com/linedesk/taskdesk/releases/tag/android-preview (docs/android.md). Allow installs from that source, then open it.',
         'Tailscale on the phone, in the same tailnet.',
         'Settings › Mobile app (⇧I): scan the QR code with the phone\'s camera.',
       ],

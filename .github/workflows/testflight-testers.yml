@@ -14,7 +14,7 @@ permissions:
 jobs:
   testers:
     # Needs the maintainers' App Store Connect key (environment "testflight", master only): never in forks.
-    if: github.repository == 'linedesk/taskdesk-oss'
+    if: contains(fromJSON('["linedesk/taskdesk", "linedesk/taskdesk-oss"]'), github.repository)
     environment: testflight
     runs-on: ubuntu-24.04
     timeout-minutes: 5

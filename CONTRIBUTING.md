@@ -2,7 +2,7 @@
 
 Thanks for your interest. Bug reports, ideas and pull requests are welcome.
 
-- **Questions and setup help:** [Discussions](https://github.com/linedesk/taskdesk-oss/discussions).
+- **Questions and setup help:** [Discussions](https://github.com/linedesk/taskdesk/discussions).
 - **Bugs and ideas:** open an issue with the templates.
 - **Security issues:** do not open a public issue. See [SECURITY.md](SECURITY.md).
 - **Bigger changes:** open an issue first, so we can agree on the approach before you spend time on it.

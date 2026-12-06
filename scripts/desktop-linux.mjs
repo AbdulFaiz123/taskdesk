@@ -159,7 +159,7 @@ Depends: ${DEB_DEPENDS}
 Recommends: google-chrome-stable | chromium | chromium-browser
 Section: devel
 Priority: optional
-Homepage: https://github.com/linedesk/taskdesk-oss
+Homepage: https://github.com/linedesk/taskdesk
 Description: Taskdesk desktop app
  The desktop app of Taskdesk: background Claude Code agents that work until
  they are done or need you. It shows your Taskdesk server in a window.
@@ -197,7 +197,7 @@ Version: ${version}
 Release: 1
 Summary: Taskdesk desktop app
 License: MIT
-URL: https://github.com/linedesk/taskdesk-oss
+URL: https://github.com/linedesk/taskdesk
 AutoReqProv: no
 Requires: ${RPM_REQUIRES}
 

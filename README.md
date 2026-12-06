@@ -11,19 +11,19 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/linedesk/taskdesk-oss/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/linedesk/taskdesk-oss/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/linedesk/taskdesk/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/linedesk/taskdesk/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
-  <a href="https://github.com/linedesk/taskdesk-oss/releases"><img alt="Release" src="https://img.shields.io/github/v/tag/linedesk/taskdesk-oss?filter=v*&label=release"></a>
+  <a href="https://github.com/linedesk/taskdesk/releases"><img alt="Release" src="https://img.shields.io/github/v/tag/linedesk/taskdesk?filter=v*&label=release"></a>
   <img alt="Runs on Linux, Windows, macOS, iOS and Android" src="https://img.shields.io/badge/runs%20on-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20iOS%20%7C%20Android-lightgrey">
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-orange">
 </p>
 
 <p align="center">
-  <a href="https://linedesk.github.io/taskdesk-oss/">Website</a> ·
+  <a href="https://linedesk.github.io/taskdesk/">Website</a> ·
   <a href="#get-started">Get started</a> ·
   <a href="docs/README.md">Docs</a> ·
   <a href="docs/security-model.md">Security model</a> ·
-  <a href="https://github.com/linedesk/taskdesk-oss/discussions">Discussions</a>
+  <a href="https://github.com/linedesk/taskdesk/discussions">Discussions</a>
 </p>
 
 <picture>
@@ -51,7 +51,7 @@ Agents keep working around the clock, also while your computer sleeps. You need 
 On a fresh server, as root:
 
 ```bash
-curl -fsSL https://linedesk.github.io/taskdesk-oss/install.sh | sudo bash
+curl -fsSL https://linedesk.github.io/taskdesk/install.sh | sudo bash
 ```
 
 Or paste [deploy/cloud-init.yaml](deploy/cloud-init.yaml) into the "user data" field when you create the server, and
@@ -70,12 +70,12 @@ walks you through the optional parts. It stops only for your sign-ins, keys type
 your devices.
 
 ```text
-Set up Taskdesk for me: follow https://github.com/linedesk/taskdesk-oss/blob/master/docs/AGENTS-SETUP.md step by step.
+Set up Taskdesk for me: follow https://github.com/linedesk/taskdesk/blob/master/docs/AGENTS-SETUP.md step by step.
 Recommend a server over this Mac. Do every step yourself; stop only for my sign-ins, my keys (I type them into
 hidden prompts, never into this chat) and taps on my devices.
 ```
 
-By hand: `git clone https://github.com/linedesk/taskdesk-oss.git && cd taskdesk-oss && ./scripts/install.sh`
+By hand: `git clone https://github.com/linedesk/taskdesk.git && cd taskdesk && ./scripts/install.sh`
 (macOS, Node 22.18+, pnpm, Claude Code). Every step and option: [SETUP.md](SETUP.md).
 
 ### Apps
@@ -84,10 +84,10 @@ By hand: `git clone https://github.com/linedesk/taskdesk-oss.git && cd taskdesk-
 | --- | --- |
 | Web | Every Taskdesk service (a Linux server or a Mac) serves the full app in the browser, so any device can use it, Windows included. Only the service itself needs Linux or macOS. |
 | macOS | Built and installed by `./scripts/install.sh`; it can also open your server instead of the local service. |
-| Windows | [TaskdeskSetup.exe](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/TaskdeskSetup.exe), updates itself. Connects to your server. |
-| Linux desktop | [Taskdesk-x86_64.AppImage](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/Taskdesk-x86_64.AppImage) (also [arm64](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/Taskdesk-aarch64.AppImage)), updates itself; or [.deb](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/taskdesk_amd64.deb) / [.rpm](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/taskdesk-x86_64.rpm). Connects to your server. |
+| Windows | [TaskdeskSetup.exe](https://github.com/linedesk/taskdesk/releases/download/desktop/TaskdeskSetup.exe), updates itself. Connects to your server. |
+| Linux desktop | [Taskdesk-x86_64.AppImage](https://github.com/linedesk/taskdesk/releases/download/desktop/Taskdesk-x86_64.AppImage) (also [arm64](https://github.com/linedesk/taskdesk/releases/download/desktop/Taskdesk-aarch64.AppImage)), updates itself; or [.deb](https://github.com/linedesk/taskdesk/releases/download/desktop/taskdesk_amd64.deb) / [.rpm](https://github.com/linedesk/taskdesk/releases/download/desktop/taskdesk-x86_64.rpm). Connects to your server. |
 | iPhone and iPad | Not in the App Store yet: build it with Xcode and your own Apple ID ([docs/iphone.md](docs/iphone.md)). |
-| Android | [Google Play](https://play.google.com/store/apps/details?id=dev.taskdesk.mobile): every feature of the iPhone app, the server browser's live view included; without Play the [APK](https://github.com/linedesk/taskdesk-oss/releases/tag/android-preview) ([SETUP.md](SETUP.md#6b1-android-app-optional), [docs/android.md](docs/android.md)). |
+| Android | [Google Play](https://play.google.com/store/apps/details?id=dev.taskdesk.mobile): every feature of the iPhone app, the server browser's live view included; without Play the [APK](https://github.com/linedesk/taskdesk/releases/tag/android-preview) ([SETUP.md](SETUP.md#6b1-android-app-optional), [docs/android.md](docs/android.md)). |
 
 ## What it does
 
@@ -155,7 +155,7 @@ the code, written for coding agents and useful for people too.
 
 `TASKDESK_INSTALL_HERE=1 ./scripts/install.sh` runs your checkout, `pnpm watch` rebuilds the UI on save,
 `pnpm typecheck && pnpm test` before you commit. See [CONTRIBUTING.md](CONTRIBUTING.md). Questions and ideas:
-[Discussions](https://github.com/linedesk/taskdesk-oss/discussions). Security issues: [SECURITY.md](SECURITY.md).
+[Discussions](https://github.com/linedesk/taskdesk/discussions). Security issues: [SECURITY.md](SECURITY.md).
 
 ## License
 
