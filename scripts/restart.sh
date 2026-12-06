@@ -6,7 +6,7 @@ if [ "$(uname)" = Linux ]; then
   # change, and only merged code goes live (CLAUDE.md). Test on a second instance, deploy with update-server.sh.
   cat >&2 <<'EOF2'
 On a server the service runs the deployed copy, not this checkout.
-  Try a change:  TASKDESK_DATA=/tmp/td-test TASKDESK_PORT=5271 node server/index.ts
+  Try a change:  env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_DATA=/tmp/td-test TASKDESK_PORT=5271 node server/index.ts
   Go live:       merge the PR, then sudo /opt/taskdesk-deploy/scripts/update-server.sh
 EOF2
   exit 1
@@ -17,7 +17,7 @@ if ! grep -qF "<string>$ROOT/server/index.ts</string>" "$HOME/Library/LaunchAgen
   # your change. Same as on a server.
   cat >&2 <<'EOF2'
 The service runs Taskdesk's own copy (~/.taskdesk/app), not this checkout.
-  Try a change:  TASKDESK_DATA=/tmp/td-test TASKDESK_PORT=5271 node server/index.ts
+  Try a change:  env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_DATA=/tmp/td-test TASKDESK_PORT=5271 node server/index.ts
   Go live:       merge the PR; the Mac updates within 5 minutes (now: ./scripts/update-mac.sh)
   Develop live:  TASKDESK_INSTALL_HERE=1 ./scripts/install.sh (the service then runs this checkout)
 EOF2

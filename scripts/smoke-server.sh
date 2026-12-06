@@ -14,7 +14,7 @@ URL="http://127.0.0.1:$PORT"
 # Two Claude accounts with fake tokens (never used: no task starts; no usage calls).
 # The server browser starts with a throwaway profile in $DATA. CI containers often have no user namespaces: no sandbox there.
 SANDBOX="${TASKDESK_BROWSER_SANDBOX:-$([ -n "${CI:-}" ] && echo 0 || echo 1)}"
-TASKDESK_MODE=server TASKDESK_DATA="$DATA" TASKDESK_PORT="$PORT" TASKDESK_PUBLIC_HOSTS="$HOST_NAME" TASKDESK_MOBILE=0 \
+env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_MODE=server TASKDESK_DATA="$DATA" TASKDESK_PORT="$PORT" TASKDESK_PUBLIC_HOSTS="$HOST_NAME" TASKDESK_MOBILE=0 \
   TASKDESK_ACCOUNT_WORK_TOKEN=fake-work TASKDESK_ACCOUNT_WORK_EMAIL=work@example.com TASKDESK_ACCOUNT_personal_TOKEN=fake-private \
   TASKDESK_ACCOUNTS="work PERSONAL" TASKDESK_ACCOUNT_USAGE=off TASKDESK_BROWSER_SANDBOX="$SANDBOX" \
   node "$ROOT/server/index.ts" >"$LOG" 2>&1 &

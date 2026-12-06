@@ -1,9 +1,11 @@
 // Environment for agent sessions and terminals: the user's PATH, without variables of a parent Claude session
 // and without the service's secrets (server mode: TASKDESK_SECRET_*, TASKDESK_ACCOUNT_*, CLAUDE_CODE_OAUTH_TOKEN).
+// Nor the service's own unix sockets (TASKDESK_SOCKET, TASKDESK_ADMIN_SOCKET): a test instance an agent starts must
+// never bind them (it once took the live sockets over, and `tailscale serve` answered 502 until a restart).
 import os from 'node:os';
 import { isServer } from './mode.ts';
 
-const DROP = /^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_AGENT_SDK_|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_AUTOCOMPACT|CLAUDE_PREVIEW|ANTHROPIC_BASE_URL|MCP_|USE_LOCAL_OAUTH|USE_STAGING_OAUTH|AI_AGENT|DISABLE_MICROCOMPACT|DISABLE_AUTOUPDATER|API_TIMEOUT_MS|BAGGAGE|TASKDESK_SECRET_|TASKDESK_ACCOUNT_)/i;
+const DROP = /^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_AGENT_SDK_|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_AUTOCOMPACT|CLAUDE_PREVIEW|ANTHROPIC_BASE_URL|MCP_|USE_LOCAL_OAUTH|USE_STAGING_OAUTH|AI_AGENT|DISABLE_MICROCOMPACT|DISABLE_AUTOUPDATER|API_TIMEOUT_MS|BAGGAGE|TASKDESK_SECRET_|TASKDESK_ACCOUNT_|TASKDESK_(?:ADMIN_)?SOCKET$)/i;
 
 export function cleanEnv(extra: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {};

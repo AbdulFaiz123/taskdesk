@@ -185,6 +185,16 @@ for name in TASKDESK_SOCKET TASKDESK_ADMIN_SOCKET; do
     [ "$(stat -c '%U %a' "$f")" = "$USER_NAME 600" ] && ok "$name $f ($USER_NAME 0600)" || bad "$f is $(stat -c '%U %a' "$f"), not $USER_NAME 0600"
   else bad "$name=$f but there is no socket (restart taskdesk; RuntimeDirectory in a drop-in?)"; fi
 done
+# A socket file nobody listens on (a test instance with the service's sockets replaced it and exited) still passes the
+# checks above, while tailscale serve gets "connection refused" (502). So: one real HTTP request over each socket.
+# Any HTTP answer counts (TASKDESK_SOCKET answers 403 to a request that does not come from serve); none is broken.
+for name in TASKDESK_SOCKET TASKDESK_ADMIN_SOCKET; do
+  f="$(envval "$name")"
+  [ -n "$f" ] && [ -S "$f" ] || continue
+  c="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --unix-socket "$f" -H 'x-taskdesk: 1' http://localhost/api/setup 2>/dev/null)"
+  if [ -n "$c" ] && [ "$c" != 000 ]; then ok "$name answers over HTTP ($c)"
+  else bad "$name $f does not answer (a stale socket file: sudo systemctl restart taskdesk; the service also binds it again within a minute)"; fi
+done
 
 # ---- Optional pieces: "!" when not set up, "✗" when set up but broken ------------------------------------------------
 UNITDIR=/etc/systemd/system

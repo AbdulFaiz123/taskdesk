@@ -20,8 +20,10 @@ You need Node 22.18 or newer and pnpm (`pnpm install`, then `pnpm typecheck` and
 Try things without touching your real tasks on a second instance:
 
 ```bash
-TASKDESK_DATA=/tmp/td-test TASKDESK_PORT=5271 node server/index.ts   # then open http://127.0.0.1:5271
+env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_DATA=/tmp/td-test TASKDESK_PORT=5271 node server/index.ts   # then open http://127.0.0.1:5271
 ```
+
+`env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET` keeps a second instance off the running service's unix sockets (on a server they are in the service's environment). A test instance must never use them; give it socket paths of its own under a fresh tmp dir when you test the sockets.
 
 [CLAUDE.md](CLAUDE.md) explains the files and the rules of the code base. It is written for coding agents, but it is the best map for people too.
 

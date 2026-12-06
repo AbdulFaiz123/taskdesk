@@ -107,7 +107,7 @@ fi
 # Only merged code goes live: the server is shared, and a deploy from a branch replaces what everyone else runs (the
 # next deploy from another branch takes it away again). Allowed: a clean checkout whose commit is on the trunk
 # (origin's default branch, as last fetched) and not older than the live one. Test a branch on a second instance:
-#   TASKDESK_DATA=/tmp/td-test TASKDESK_PORT=5271 node server/index.ts
+#   env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_DATA=/tmp/td-test TASKDESK_PORT=5271 node server/index.ts
 # DEPLOY_BRANCH=1 deploys anyway (for example a hotfix that cannot wait for its merge).
 DEPLOYED_FILE="$ETC/deployed-commit"
 DEPLOY_HEAD=""
@@ -134,7 +134,7 @@ if [ "$ROOT" != "$APP" ] && git -c safe.directory="$ROOT" -C "$ROOT" rev-parse -
     Only merged code goes live on this shared server. Merge the PR, then deploy the trunk:
       sudo /opt/taskdesk-deploy/scripts/update-server.sh
     Test a branch on a second instance instead (port 5271, own data, does not touch the live service):
-      TASKDESK_DATA=/tmp/td-test TASKDESK_PORT=5271 node server/index.ts
+      env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_DATA=/tmp/td-test TASKDESK_PORT=5271 node server/index.ts
     DEPLOY_BRANCH=1 deploys anyway (it replaces what everyone runs).
 HOW
       exit 3

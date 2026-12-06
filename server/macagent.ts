@@ -360,7 +360,10 @@ function cwdOf(cwd?: string): string {
 
 function run(bin: string, args: string[], cwd: string, timeoutMs: number, started: number): Promise<RunResult> {
   return new Promise((resolve) => {
-    const env = { ...process.env, PATH: [KIT_BIN, '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH ?? '/usr/bin:/bin'].join(':'), TASKDESK_MAC_CHANNEL_RUN: '1', TASKDESK_RESTART_MARK: restartMark() };
+    const env: NodeJS.ProcessEnv = { ...process.env, PATH: [KIT_BIN, '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH ?? '/usr/bin:/bin'].join(':'), TASKDESK_MAC_CHANNEL_RUN: '1', TASKDESK_RESTART_MARK: restartMark() };
+    // Never the service's own sockets: a test instance started here must not bind them (env.ts).
+    delete env.TASKDESK_SOCKET;
+    delete env.TASKDESK_ADMIN_SOCKET;
     // Its own process group: a command that restarts this service (install.sh unloads and loads the launchd job) is
     // not killed with it and can finish; a timeout stops the whole group.
     const p = spawn(bin, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });

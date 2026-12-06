@@ -68,6 +68,7 @@ import { requestRelogin } from './relogin.ts';
 import { onAccountRejected, setReloginStarter } from './accounts.ts';
 import { send as sendToTask } from './runner.ts';
 import { noteClient } from './setupitems.ts';
+import { claimSocketPath, probeSocket, socketFileState, socketIdOf, statOrNull, type SocketId } from './unixsocket.ts';
 
 // Many calls start work in the background (`void send(…)`, `void summarize(…)`). One that rejects must not end the
 // service with every running task in it: log it and go on (Node's default for an unhandled rejection is to exit).
@@ -76,6 +77,13 @@ process.on('unhandledRejection', (e) => console.error(`[unhandled] ${e instanceo
 const PORT = Number(process.env.TASKDESK_PORT ?? 5270);
 const SOCKET = process.env.TASKDESK_SOCKET?.trim() || '';
 const ADMIN_SOCKET = process.env.TASKDESK_ADMIN_SOCKET?.trim() || '';
+const SECOND_INSTANCE_HINT = 'A second (test) instance must never use the service\'s sockets: start it with env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET.';
+// Another process (the running service) still listens on our main socket: this is a second instance that inherited
+// the service's variables. Stop before anything starts (migrations, sessions, timers); listenSocket checks again below.
+if (SOCKET && (await probeSocket(SOCKET)) === 'live') {
+  console.error(`[socket] another process listens on ${SOCKET}; not starting. ${SECOND_INSTANCE_HINT}`);
+  process.exit(1);
+}
 
 const router = new Router();
 for (const m of [tasks, system, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, todosRoutes, whatsappRoutes, usageRoutes, botRoutes, setupRoutes, errorRoutes]) m.register(router);
@@ -447,30 +455,69 @@ if (isServer()) {
   process.on('SIGINT', onStop);
 }
 
+/** The unix sockets this process listens on: the server and the socket file it bound (device + inode). */
+const boundSockets = new Map<string, { admin: boolean; server: http.Server | null; id: SocketId | null }>();
+
 /** TASKDESK_SOCKET: the same service on a unix socket too (0600), for a proxy on this machine (tailscale serve).
- *  `admin`: TASKDESK_ADMIN_SOCKET (X-Taskdesk-Person instead of the Tailscale login; Host as on the TCP port). */
-function listenSocket(file: string, admin = false) {
+ *  `admin`: TASKDESK_ADMIN_SOCKET (X-Taskdesk-Person instead of the Tailscale login; Host as on the TCP port).
+ *  Never takes a socket over: a socket file someone still accepts on stays (false, logged); only a dead one goes
+ *  (unixsocket.ts). Processes started for agents and terminals get neither variable (env.ts). */
+async function listenSocket(file: string, admin = false): Promise<boolean> {
+  const entry = boundSockets.get(file) ?? { admin, server: null, id: null };
+  boundSockets.set(file, entry);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  // A socket file left from an earlier run: remove it. Anything else at that path stays (and listen fails).
-  try {
-    if (fs.lstatSync(file).isSocket()) fs.unlinkSync(file);
-  } catch {
-    // not there
+  const claim = await claimSocketPath(file);
+  if (!claim.ok) {
+    console.error(`[socket] NOT listening on ${file}${admin ? ' (admin)' : ''}: ${claim.reason}. ${SECOND_INSTANCE_HINT}`);
+    return false;
+  }
+  // An earlier server of ours on this path (its file is gone or stale): close it first. Node (libuv) removes the
+  // path when a unix socket server closes, so closing it after the new listen would delete the new file.
+  if (entry.server) {
+    entry.server.close();
+    entry.server = null;
+    entry.id = null;
   }
   const sock = http.createServer(onRequest);
   sock.on('connection', admin ? (c: net.Socket) => void adminConns.add(c) : markSocketConn);
   sock.on('upgrade', onUpgrade);
-  sock.on('error', (e) => console.error(`[socket] ${(e as Error).message}`));
-  // Created with 0600 right away (no moment where others could connect), then made sure with chmod.
-  const umask = process.umask(0o177);
-  try {
-    sock.listen(file, () => {
-      fs.chmodSync(file, 0o600);
-      console.log(`Taskdesk on ${file}${admin ? ' (admin)' : ''}`);
+  return new Promise((resolve) => {
+    sock.once('error', (e) => {
+      console.error(`[socket] cannot listen on ${file}: ${(e as Error).message}`);
+      resolve(false);
     });
-  } finally {
-    process.umask(umask);
+    // Created with 0600 right away (no moment where others could connect), then made sure with chmod.
+    const umask = process.umask(0o177);
+    try {
+      sock.listen(file, () => {
+        sock.on('error', (e) => console.error(`[socket] ${(e as Error).message}`));
+        fs.chmodSync(file, 0o600);
+        const st = statOrNull(file);
+        entry.server = sock;
+        entry.id = st ? socketIdOf(st) : null;
+        console.log(`Taskdesk on ${file}${admin ? ' (admin)' : ''}`);
+        resolve(true);
+      });
+    } finally {
+      process.umask(umask);
+    }
+  });
+}
+
+/** Once a minute: is the file at each socket path still the socket we bound? Removed or replaced (another process
+ *  took the path, or left a dead file there): bind it again the same safe way (a live listener there is only logged). */
+async function checkSockets() {
+  for (const [file, entry] of boundSockets) {
+    const state = entry.id ? socketFileState(statOrNull(file), entry.id) : 'missing';
+    if (state === 'ok') continue;
+    console.error(`[socket] ${file} is ${!entry.id ? 'not bound' : state === 'missing' ? 'gone' : 'no longer our socket'}: binding it again`);
+    if (await listenSocket(file, entry.admin)) console.log(`[socket] ${file} is ours again`);
   }
 }
-if (SOCKET) listenSocket(SOCKET);
-if (ADMIN_SOCKET) listenSocket(ADMIN_SOCKET, true);
+
+if (SOCKET && !(await listenSocket(SOCKET))) {
+  console.error(`[socket] exiting: ${SOCKET} belongs to another running process`);
+  process.exit(1);
+}
+if (ADMIN_SOCKET) await listenSocket(ADMIN_SOCKET, true);
+if (boundSockets.size) setInterval(() => void checkSockets().catch((e) => console.error(`[socket] ${(e as Error).message}`)), 60_000).unref();
