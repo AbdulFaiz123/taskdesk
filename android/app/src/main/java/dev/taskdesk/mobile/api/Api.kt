@@ -33,7 +33,16 @@ class Api(private val pairing: Pairing) {
         /** Uploads, recordings, dictation and the usage check take longer than a list. */
         private val slowClient = client.newBuilder().readTimeout(120, TimeUnit.SECONDS).writeTimeout(300, TimeUnit.SECONDS).build()
         val http: OkHttpClient get() = client
+        /** The Mac guard pairing waits for the person's click on the computer (up to 5 minutes). */
+        private val pairClient = client.newBuilder().readTimeout(340, TimeUnit.SECONDS).build()
     }
+
+    /**
+     * A call of the Protected pages (server/mobile.ts vaultRoute, /api/mac): the raw JSON text. `long`: waits for the
+     * computer (pairing, a grant it checks).
+     */
+    suspend fun call(path: String, method: String = "GET", body: Map<String, Any?>? = null, long: Boolean = false): String =
+        sendRaw(path, method, body?.let { encode(it).toString().toRequestBody(JSON_TYPE) } ?: if (method == "POST") "{}".toRequestBody(JSON_TYPE) else null, client = if (long) pairClient else null)
 
     /** The authorized request for a file the agent made or saved (`/media?path=`) or a voice recording (`/media?voice=`). */
     fun mediaRequest(query: String, value: String): Request =
@@ -43,14 +52,14 @@ class Api(private val pairing: Pairing) {
     private suspend fun send(path: String, method: String = "GET", body: Map<String, Any?>? = null): String =
         sendRaw(path, method, body?.let { encode(it).toString().toRequestBody(JSON_TYPE) })
 
-    private suspend fun sendRaw(path: String, method: String, body: okhttp3.RequestBody?, slow: Boolean = false): String = withContext(Dispatchers.IO) {
+    private suspend fun sendRaw(path: String, method: String, body: okhttp3.RequestBody?, slow: Boolean = false, client: OkHttpClient? = null): String = withContext(Dispatchers.IO) {
         if (pairing.isDemo) {
             val text = body?.takeIf { it.contentType()?.subtype == "json" }?.let { b -> okio.Buffer().also { b.writeTo(it) }.readUtf8() }
             return@withContext dev.taskdesk.mobile.Demo.handle(path, method, text)
         }
         val b = Request.Builder().url(pairing.baseUrl + path).header("Authorization", "Bearer ${pairing.token}").method(method, body)
         try {
-            (if (slow) slowClient else client).newCall(b.build()).execute().use { r ->
+            (client ?: if (slow) slowClient else Api.client).newCall(b.build()).execute().use { r ->
                 val text = r.body?.string().orEmpty()
                 if (!r.isSuccessful) {
                     val msg = runCatching { json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()
@@ -134,12 +143,13 @@ class Api(private val pairing: Pairing) {
 private val OCTET = "application/octet-stream".toMediaType()
 private val WAV = "audio/wav".toMediaType()
 
-private fun encode(v: Any?): JsonElement = when (v) {
+internal fun encode(v: Any?): JsonElement = when (v) {
     null -> kotlinx.serialization.json.JsonNull
     is String -> JsonPrimitive(v)
     is Number -> JsonPrimitive(v)
     is Boolean -> JsonPrimitive(v)
     is Map<*, *> -> JsonObject(v.entries.associate { (k, x) -> k.toString() to encode(x) })
     is List<*> -> kotlinx.serialization.json.JsonArray(v.map { encode(it) })
+    is JsonElement -> v
     else -> JsonPrimitive(v.toString())
 }

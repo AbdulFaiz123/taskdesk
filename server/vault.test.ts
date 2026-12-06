@@ -90,6 +90,18 @@ test('providers: sign-in scopes per mode, personal Microsoft accounts on the con
   assert.deepEqual(v.providers({}), []);
 });
 
+test('providers: the Android app gets its own redirects', () => {
+  const env = { TASKDESK_VAULT_MICROSOFT_CLIENT_ID: 'abc', TASKDESK_VAULT_GOOGLE_CLIENT_ID: '123-ios.apps.googleusercontent.com', TASKDESK_APNS_TOPIC: 'com.example.ios' };
+  const [ms, g] = v.providers(env, 'android');
+  assert.equal(ms.redirectUri, 'msauth.dev.taskdesk.mobile://auth');
+  assert.equal(g.redirectUri, 'com.googleusercontent.apps.123-ios:/oauthredirect');
+  const [ms2, g2] = v.providers({ ...env, TASKDESK_ANDROID_PACKAGE: 'com.example.android', TASKDESK_VAULT_GOOGLE_ANDROID_CLIENT_ID: '456-and.apps.googleusercontent.com' }, 'android');
+  assert.equal(ms2.redirectUri, 'msauth.com.example.android://auth');
+  assert.equal(g2.clientId, '456-and.apps.googleusercontent.com');
+  assert.equal(g2.redirectUri, 'com.googleusercontent.apps.456-and:/oauthredirect');
+  assert.equal(v.providers(env)[0].redirectUri, 'msauth.com.example.ios://auth');
+});
+
 test('call summary for the phone: tool and its first arguments, no account noise', () => {
   assert.equal(callSummary('search_drive_files', { user_google_email: 'x@y', query: 'Steuer 2025', page_size: 10 }), 'search_drive_files (query: Steuer 2025, page_size: 10)');
 });

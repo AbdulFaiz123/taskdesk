@@ -74,7 +74,10 @@ export type ProviderConfig = {
 };
 
 /** The providers this server is set up for (their client IDs in the environment). */
-export function providers(env: NodeJS.ProcessEnv = process.env): ProviderConfig[] {
+/** `platform`: the phone that signs in. The Android app has its own redirects (docs/android.md, "Protected"):
+ *  Microsoft msauth.<Android package>://auth, Google the reversed id of an iOS-type client (its own, else the iPhone's). */
+export function providers(env: NodeJS.ProcessEnv = process.env, platform: 'ios' | 'android' = 'ios'): ProviderConfig[] {
+  const android = platform === 'android';
   const list: ProviderConfig[] = [];
   const cfg = (id: ProviderId) => ({
     signIn: { read: `${IDENTITY[id]} ${SCOPES[id].read.join(' ')}`, write: `${IDENTITY[id]} ${[...new Set([...SCOPES[id].read, ...SCOPES[id].write])].join(' ')}` },
@@ -92,11 +95,13 @@ export function providers(env: NodeJS.ProcessEnv = process.env): ProviderConfig[
       authorizeUrl: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize',
       tokenUrl: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token',
       // The app's MSAL redirect: msauth.<bundle id>://auth (the bundle id is the push topic).
-      redirectUri: env.TASKDESK_VAULT_MICROSOFT_REDIRECT?.trim() || `msauth.${env.TASKDESK_APNS_TOPIC?.trim() || 'dev.taskdesk.mobile'}://auth`,
+      redirectUri: android
+        ? env.TASKDESK_VAULT_MICROSOFT_ANDROID_REDIRECT?.trim() || `msauth.${env.TASKDESK_ANDROID_PACKAGE?.trim() || 'dev.taskdesk.mobile'}://auth`
+        : env.TASKDESK_VAULT_MICROSOFT_REDIRECT?.trim() || `msauth.${env.TASKDESK_APNS_TOPIC?.trim() || 'dev.taskdesk.mobile'}://auth`,
       ...cfg('microsoft'),
       authorizeExtra: { prompt: 'select_account' },
     });
-  const g = env.TASKDESK_VAULT_GOOGLE_CLIENT_ID?.trim();
+  const g = (android && env.TASKDESK_VAULT_GOOGLE_ANDROID_CLIENT_ID?.trim()) || env.TASKDESK_VAULT_GOOGLE_CLIENT_ID?.trim();
   if (g) {
     // An iOS client: its redirect is the reversed client ID.
     const rev = g.replace(/\.apps\.googleusercontent\.com$/, '');

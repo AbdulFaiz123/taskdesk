@@ -3,9 +3,10 @@
 # version of package.json, fetched from the npm registry and checked against the sha512 in pnpm-lock.yaml, unpacked
 # into ios/OnePasswordSDK/ (not in the repo, ~14 MB), together with server/vaultops.cjs (the code the Mac runs too).
 # Run before xcodegen (ios/ci_scripts/ci_post_clone.sh, scripts/mobile-install.sh, the iOS workflows).
+# An argument puts it elsewhere (scripts/onepassword-sdk-android.sh: the Android app's assets).
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="$ROOT/ios/OnePasswordSDK"
+OUT="${1:-$ROOT/ios/OnePasswordSDK}"
 VERSION="$(sed -n 's/.*"@1password\/sdk": *"\([0-9.]*\)".*/\1/p' "$ROOT/package.json")"
 [ -n "$VERSION" ] || { echo "No @1password/sdk version in package.json." >&2; exit 1; }
 integrity() { # the sha512 of a package in pnpm-lock.yaml (hex)
@@ -18,7 +19,7 @@ if command -v shasum >/dev/null 2>&1; then got_ops="$(shasum -a 256 "$ROOT/serve
 [ "$want_ops" = "$got_ops" ] || { echo "server/vaultops.cjs changed: write its sha256 to ios/vaultops.cjs.sha256 (so the iPhone gets it)." >&2; exit 1; }
 if [ -f "$OUT/.version" ] && [ "$(cat "$OUT/.version")" = "$VERSION" ]; then
   cp "$ROOT/server/vaultops.cjs" "$OUT/vaultops.cjs"
-  echo "1Password SDK $VERSION for iOS: up to date."
+  echo "1Password SDK $VERSION in $OUT: up to date."
   exit 0
 fi
 TMP="$(mktemp -d)"
@@ -37,4 +38,4 @@ cp "$TMP/sdk/package/dist/"*.js "$OUT/sdk/"
 cp "$TMP/sdk-core/package/nodejs/core.js" "$TMP/sdk-core/package/nodejs/core_bg.wasm" "$OUT/core/"
 cp "$ROOT/server/vaultops.cjs" "$OUT/vaultops.cjs"
 echo "$VERSION" > "$OUT/.version"
-echo "1Password SDK $VERSION for iOS in ios/OnePasswordSDK."
+echo "1Password SDK $VERSION in $OUT."

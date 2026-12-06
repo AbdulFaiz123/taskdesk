@@ -1,5 +1,7 @@
 package dev.taskdesk.mobile.ui
 
+import androidx.compose.foundation.clickable
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +45,8 @@ class SettingsActions(
     val voice: (Boolean) -> Unit,
     val refreshUsage: () -> Unit,
     val unpair: () -> Unit,
+    val protected: (() -> Unit)? = null,
+    val computer: (() -> Unit)? = null,
 )
 
 /** Settings: Behavior (every switch of how Taskdesk acts, like the iPhone's Behavior page), Usage, and this phone. */
@@ -79,6 +83,10 @@ fun SettingsScreen(
             if (accounts.isEmpty() && providers.isEmpty()) item { Text("Loading…", color = p.inkFaint, modifier = Modifier.padding(horizontal = 16.dp)) }
             items(accounts, key = { "a-" + (it.id ?: it.email) }) { a -> AccountRow(a) }
             items(providers.filter { it.kind != "claude" }, key = { "p-" + it.id }) { pr -> ProviderRow(pr) }
+
+            if (actions.protected != null || actions.computer != null) item { Head("Access") }
+            actions.protected?.let { v -> item { NavRow("Protected", "Protected accounts, website logins and SMS codes: agents get them only with your approval here.", v) } }
+            actions.computer?.let { c -> item { NavRow("Your computer", "Run on your computer, and the Computer guard: approve its requests here.", c) } }
 
             item { Head("This phone") }
             item {
@@ -175,5 +183,14 @@ private fun UsageBar(label: String, pct: Double, resetsAt: Double?) {
     }
     resetsAt?.takeIf { it > System.currentTimeMillis() }?.let {
         Text("Resets ${RemindTimes.text(it.toLong())}", style = MaterialTheme.typography.labelSmall, color = p.inkFaint, modifier = Modifier.padding(start = 64.dp))
+    }
+}
+
+@Composable
+private fun NavRow(title: String, sub: String, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text(title, color = p.ink)
+        Text(sub, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
     }
 }

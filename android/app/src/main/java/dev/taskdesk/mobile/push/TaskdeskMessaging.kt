@@ -28,6 +28,7 @@ class TaskdeskMessaging : FirebaseMessagingService() {
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .putExtra(MainActivity.EXTRA_TASK, taskId)
             .putExtra(MainActivity.EXTRA_OPEN, d["open"])
+            .putExtra(MainActivity.EXTRA_GRANT, d["grant"])
         val tag = taskId ?: d["open"] ?: "taskdesk"
         val pi = PendingIntent.getActivity(this, tag.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val b = NotificationCompat.Builder(this, if (taskId != null) TaskdeskApp.CHANNEL_TASKS else TaskdeskApp.CHANNEL_OTHER)

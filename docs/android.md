@@ -50,7 +50,7 @@ Effort in agent days (one focused task), plus what only Janik can do.
 | 1. Foundation (done) | Server: FCM in `push.ts` with tests. App: Gradle project, theme from `Theme.swift`, pairing (link + paste, Keystore), API client, task list with the four segments and the view rule (tests against `view.cases.json`), chat (messages, tool rows, markdown) with a plain reply, push registration and notifications that open the task. CI: build and unit tests on every PR, debug APK as an artifact. | 3–4 |
 | 2. Cards and actions (done) | Dock: question card (single / multi, option + note, "?" Explain, remind chips, commands via `card-command`, approval link), done card (next steps, to-dos, Archive), folded past cards (`cardAnswers` rules); Later, Archive, Stop, Resume, rename; New task (folder, place; the model picker moved to phase 3); the toast with Undo / Next; notification actions (answer the recommended option, Archive a done card). | 3–4 |
 | 3. Daily use (done) | Model picker for New task and a task, to-dos page and editor, voice messages and dictation, attachments (Photo Picker, camera, share target), media viewer, usage, Bots section, Settings › Behavior, offline view-only, chat cache. | 3–4 |
-| 4. Protected | Keystore + BiometricPrompt keys; protected connectors (vault grants, Google/Microsoft sign-in), Mac guard pairing and grants, website logins (sealed tokens, 1Password SDK in a WebView), SMS codes (SMS User Consent API instead of the Shortcuts automation), card approvals. Needs a security review like the iOS ones. | 6–8 |
+| 4. Protected (done) | Keystore + BiometricPrompt keys; protected connectors (vault grants, Google/Microsoft sign-in), Mac guard pairing and grants, website logins (sealed tokens, 1Password SDK in a WebView), SMS codes (SMS User Consent API instead of the Shortcuts automation), card approvals. Needs a security review like the iOS ones. | 6–8 |
 | 5. Live browser and release (release done) | Server browser live view; signed release builds and Play Console internal testing from GitHub Actions (done, "Release (Google Play)" below); docs/android.md as the install guide. | 2–3 |
 
 What only Janik can do: create the Firebase project (FCM key into the server's env file, the app's Firebase values as
@@ -113,6 +113,78 @@ then the app installs as an APK from the GitHub Actions run and works without pu
 - Offline: when the Taskdesk does not answer, the app shows what it has and sends nothing ("Offline · view only").
   The task list and the last 30 chats (400 events each) are kept in the app's own files (`ChatCache.kt`, never backed
   up), so the app opens on them at once; Unpair deletes them.
+
+## Decisions taken in phase 4 (Protected)
+
+- One approval = the system prompt (`BiometricPrompt`: a strong fingerprint or face, or the screen lock; `secure/Keys.kt`,
+  `Auth.confirm`). The platform API, no new AndroidX library. The texts say "fingerprint or face".
+- Keys in the Android Keystore, StrongBox when the phone has one (else the TEE), never exportable, only while the phone
+  is unlocked. The computer guard key signs once per prompt (the signature is the prompt's `CryptoObject`); the
+  logins and accounts keys stay open for 10 s after a prompt (`Auth.VALID_SECONDS`), so one approval opens its few
+  sealed tokens, as one `LAContext` does on the iPhone. The app never touches a key without showing the prompt first. Three keys: the computer guard key (P-256,
+  signs grants, revokes, unpairs and the logins key texts: the same JSON texts as `server/macguardsig.ts`, sorted keys),
+  the logins key (P-256 key agreement for the ECIES of `server/sealed.ts`; Android 12+, older phones get free vaults
+  only), and an AES-GCM key for the protected accounts' refresh tokens (files in `noBackupFilesDir`, the account in the
+  AAD). Crypto vectors from node in `CryptoTest`.
+- Protected accounts: OAuth with PKCE in the default browser (`vault/OAuth.kt`), back to `OAuthRedirect`. Android has
+  fixed redirect schemes, so `GET /api/vault?platform=android` gives the app its own: Microsoft
+  `msauth.<package>://auth` (`TASKDESK_ANDROID_PACKAGE`, default `dev.taskdesk.mobile`, or
+  `TASKDESK_VAULT_MICROSOFT_ANDROID_REDIRECT`; add it to the Entra app as a mobile redirect), Google the reversed id of
+  an iOS-type client (`TASKDESK_VAULT_GOOGLE_ANDROID_CLIENT_ID`, default the iPhone's client; Google's Android client
+  type has no custom-scheme redirect), built in with the Gradle property `taskdesk.vault.googleClientId`. A build
+  without it says so instead of signing in. The refresh token never leaves the phone; each approval mints one access
+  token for that mode, as on the iPhone.
+- Computer guard (each signature its own prompt, see the review below): the same commit-then-reveal pairing (one code covers the guard key, the computer's logins key and
+  both nonces), the same "One approval lasts" choice (this phone's own setting), unpair (keep) and Turn off signed here.
+  Its requests show only on the paired phone (any other phone's signature would be refused anyway).
+- Website logins: tokens sealed to this phone's logins key, opened only after the prompt, used with the official
+  1Password SDK (the same pinned files as the iPhone, `scripts/onepassword-sdk-android.sh` → generated assets, not in
+  git) in a hidden WebView: an address that never reaches the network (`tdop.taskdesk.invalid`), assets only from the
+  app, every other request refused, no file or content access, and the SDK's requests through a small JS bridge that
+  OkHttp sends only to 1Password's hosts. What an approval signs is what the request shows (the signed text itself).
+- SMS codes: no Shortcuts automation on Android, but the SMS User Consent API of Google Play services: while a request
+  is open and the app is in front, Android asks once whether Taskdesk may read the next SMS; on Allow the code fills
+  the field (kept in memory 10 min, never on disk). No SMS permission. Without Play services the code is typed.
+- Approvals pop up over every screen (`ApprovalPopup`, one at a time, Later hides it here), a task's own requests show
+  as a card in its chat (`ApprovalsCard`), and Settings has Access › Protected and Your computer (the latter on a
+  server). A notification's `open: vault|mac` + `grant` opens the page with that request in front.
+
+### Security review (phase 4)
+
+A review of the phase 4 code from the threat model of docs/logins.md (a hacked server must not get the phone to sign,
+open or reveal what the person did not see). Fixed in this phase:
+
+- Item-vault tokens: the phone remembers every vault it has seen as an item vault (and its own write tokens of vaults
+  it added) and never hands such a token to Taskdesk, whatever a login request lists (`ItemVaults` in
+  `vault/Approve.kt`). Before, a hacked server could slip an item vault's sealed token into a request's `sealed` and
+  get it with one approval.
+- OAuth endpoints: Google's and Microsoft's authorize and token addresses are fixed in the app (`OAuth.ENDPOINTS`);
+  the server only names the provider, so it cannot have the refresh token posted elsewhere.
+- Read approvals: the read scopes are the app's own (`OAuth.readScopes`), there is no fallback to an unscoped refresh
+  for reading, and a token whose granted scopes include more than reading is not sent (`OAuth.onlyReads`, tested).
+- The computer guard key works for one signature per prompt (Android 11+: timeout 0 with the `Signature` as the
+  prompt's `CryptoObject`), so unlocking the phone opens nothing and no second operation can sign in someone else's
+  window. Android 9 and 10 keep the 10 s window (a per-use key there refuses the screen lock). The logins key and the
+  accounts' AES key stay time-bound (10 s; key agreement has no `CryptoObject` before API 33, and a rotated refresh
+  token is saved in the same approval).
+- The approval popup keeps the request it shows until it is decided or gone (a refresh never swaps it under the
+  finger) and arms its Approve button 0.9 s after a new one appears. A computer request shows its whole command, and
+  with an approval window says it opens every kind of access for all tasks (what the phone signs).
+- SMS codes fill only from an SMS that came after the request showed on this phone (its own clock), with the start of
+  the message shown, since the consent API gives no sender.
+- The sign-in redirect ends the wait only with this sign-in's `state` (any app can open the redirect activity).
+- FLAG_SECURE while Protected pages or a request are on screen; the read-only token field uses the password keyboard;
+  the 1Password page has a CSP (`connect-src` only its own address: no WebSocket or fetch past the bridge).
+
+Checked and fine: PKCE (S256) and state, the SMS consent intent (must resolve to Google Play services, no URI grants),
+the WebView (own made-up host, bundled files only, no file or content access, bridge only to 1Password's hosts), the
+signed texts as the only source of what a login or change card shows, commit-then-reveal pairing, on-curve checks,
+no backups, no logs or clipboard.
+
+Open, on all platforms (the iPhone has the first three too): the sealed box's AAD names person and vault but not the
+purpose (item vs. on request), so the phone's own memory is what keeps item tokens home; putting the purpose into the
+AAD needs the server, the computer and both apps together. The iPhone's connector approval still trusts the server's
+endpoints and read scopes.
 
 ## Build and try it
 

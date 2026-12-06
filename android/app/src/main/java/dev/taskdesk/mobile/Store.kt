@@ -33,6 +33,8 @@ class Store(app: Application) : AndroidViewModel(app) {
     private val ctx get() = getApplication<Application>()
 
     val pairing = MutableStateFlow(Pairing.load(app))
+    /** Protected: requests, accesses, the computer guard and website logins (phase 4). */
+    val vault = dev.taskdesk.mobile.vault.VaultModel(app, viewModelScope, pairing)
     private val cache = ChatCache(app)
     private val prefs = app.getSharedPreferences("behavior", 0)
     val tasks = MutableStateFlow(if (Pairing.load(app) != null) cache.tasks() else emptyList())
@@ -105,6 +107,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun unpair() {
         val p = pairing.value
         if (p != null && !p.isDemo) viewModelScope.launch { Push.unregister(ctx, p) }
+        vault.forgetAll()
         Pairing.clear(ctx)
         cache.clear()
         pairing.value = null
@@ -120,6 +123,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     /** Polls while the app is in front (MainActivity onStart / onStop). */
     fun start() {
+        if (pairing.value?.isDemo != true) vault.start()
         if (poller?.isActive == true) return
         poller = viewModelScope.launch {
             while (isActive) {
@@ -129,7 +133,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun stop() { poller?.cancel(); poller = null }
+    fun stop() { poller?.cancel(); poller = null; vault.stop() }
 
     fun refresh() { viewModelScope.launch { refreshNow() } }
 

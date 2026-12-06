@@ -319,7 +319,8 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
       // Live from the Mac, else what it said last (offline): a paired iPhone stays paired while the Mac sleeps. Display only.
       const g = macGuardShown(ctx.person);
       const queued = unpairQueued(ctx.person);
-      return json(res, 200, { providers: providers(), accounts: accountsOf(person), grants: grantsOf(person), logins: isServer() ? phoneView(person) : null, sms: isServer() ? smsView(person) : [], mac: { connected: macStatus(ctx.person).online, paired: (g?.paired ?? false) && !(queued && !g?.live), on: g?.on ?? false, phone: g?.phone ?? null, unpairQueued: queued, setOnMac: macHasCap(ctx.person, 'guard-set'), id: g?.mac ?? null, grants: macGrantsOf(ctx.person), pair2: macHasCap(ctx.person, 'guard-pair2'), loginsMac: isServer() ? (macKeyOf(person)?.publicKey ?? null) : null } });
+      const platform = new URL(req.url ?? '/', 'http://x').searchParams.get('platform') === 'android' ? 'android' : 'ios';
+      return json(res, 200, { providers: providers(process.env, platform), accounts: accountsOf(person), grants: grantsOf(person), logins: isServer() ? phoneView(person) : null, sms: isServer() ? smsView(person) : [], mac: { connected: macStatus(ctx.person).online, paired: (g?.paired ?? false) && !(queued && !g?.live), on: g?.on ?? false, phone: g?.phone ?? null, unpairQueued: queued, setOnMac: macHasCap(ctx.person, 'guard-set'), id: g?.mac ?? null, grants: macGrantsOf(ctx.person), pair2: macHasCap(ctx.person, 'guard-pair2'), loginsMac: isServer() ? (macKeyOf(person)?.publicKey ?? null) : null } });
     }
     if (method !== 'POST') return json(res, 404, { error: 'Not found' });
     const body = await readJson(req);

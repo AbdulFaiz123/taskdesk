@@ -1,0 +1,235 @@
+package dev.taskdesk.mobile.vault
+
+import dev.taskdesk.mobile.api.json
+import dev.taskdesk.mobile.secure.Sealed
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
+
+/** GET /api/vault on the phone listener (server/mobile.ts vaultRoute): everything the Protected pages show. */
+@Serializable
+data class VaultPage(
+    val providers: List<VaultProvider> = emptyList(),
+    val accounts: List<VaultAccount> = emptyList(),
+    val grants: List<VaultGrant> = emptyList(),
+    val mac: VaultMac? = null,
+    val sms: List<SmsRequest> = emptyList(),
+    val logins: LoginsPage? = null,
+) {
+    fun name(account: String) = accounts.firstOrNull { it.id == account }?.let { it.connector ?: it.email } ?: "Removed connector"
+}
+
+/** A provider to sign in with (server/vault.ts ProviderConfig): a public client with PKCE, no secret anywhere. */
+@Serializable
+data class VaultProvider(
+    val id: String,
+    val name: String,
+    val clientId: String,
+    val authorizeUrl: String,
+    val tokenUrl: String,
+    val redirectUri: String,
+    val signInScope: String = "",
+    val accessScope: Map<String, String> = emptyMap(),
+    val signIn: Map<String, String>? = null,
+    val access: Map<String, String>? = null,
+    val authorizeExtra: Map<String, String> = emptyMap(),
+)
+
+@Serializable
+data class VaultAccount(val id: String, val provider: String, val email: String, val connector: String? = null, val write: Boolean? = null) {
+    /** Where its refresh token is kept on this phone (the same key as the iPhone's Keychain item). */
+    val secretName: String get() = "$provider:$email"
+}
+
+@Serializable
+data class VaultCall(val at: Double = 0.0, val tool: String? = null, val path: String? = null, val status: JsonElement? = null) {
+    val name: String get() = tool ?: path ?: "?"
+    /** Lenient: an older server sends an HTTP status number. */
+    val state: String get() {
+        val s = status as? JsonPrimitive ?: return "ok"
+        if (s.isString) return s.content
+        val n = s.intOrNull ?: return "ok"
+        return if (n in 200..299) "ok" else "error"
+    }
+}
+
+@Serializable
+data class VaultGrant(
+    val id: String,
+    val taskId: String = "",
+    val taskTitle: String = "",
+    val account: String = "",
+    val reason: String = "",
+    val minutes: Int = 0,
+    val mode: String? = null,
+    val state: String = "",
+    val until: Double? = null,
+    val calls: List<VaultCall> = emptyList(),
+)
+
+@Serializable
+data class MacGrant(
+    val id: String,
+    val taskId: String = "",
+    val taskTitle: String = "",
+    val mac: String = "",
+    val scopes: List<String> = emptyList(),
+    val minutes: Int = 0,
+    val reason: String = "",
+    val state: String = "",
+    val until: Double? = null,
+    val allTasks: Boolean? = null,
+    val once: Boolean? = null,
+) {
+    val scopeText: String get() = scopes.joinToString(", ") { when (it) { "shell" -> "commands and files"; "session" -> "a whole task session"; "tools" -> "tools (Cua Driver)"; else -> it } }
+}
+
+/** The Mac part of /api/vault (ios VaultMac). */
+@Serializable
+data class VaultMac(
+    val connected: Boolean = false,
+    val paired: Boolean = false,
+    val on: Boolean? = null,
+    val phone: String? = null,
+    val unpairQueued: Boolean? = null,
+    val setOnMac: Boolean? = null,
+    val id: String? = null,
+    val grants: List<MacGrant> = emptyList(),
+    val pair2: Boolean? = null,
+    val loginsMac: String? = null,
+)
+
+/** GET /api/mac (the channel to the person's computer, ios MacPage). */
+@Serializable
+data class MacPage(val side: String = "", val paired: Node? = null, val online: Boolean? = null, val host: String? = null, val auto: Switch? = null) {
+    @Serializable data class Node(val name: String = "")
+    @Serializable data class Switch(val on: Boolean = false)
+}
+
+@Serializable
+data class SmsRequest(
+    val id: String,
+    val taskId: String = "",
+    val taskTitle: String = "",
+    val reason: String = "",
+    val site: String = "",
+    val host: String = "",
+    val from: String? = null,
+    val state: String = "",
+    val createdAt: Double = 0.0,
+    val decidedAt: Double? = null,
+    val sender: String? = null,
+    val until: Double = 0.0,
+)
+
+// Website logins (server/sitelogins.ts phoneView, ios WebLogins.swift).
+
+@Serializable data class SignedItem(val vault: String, val id: String, val title: String, val host: String = "", val itemHost: String? = null, val last4: String? = null) {
+    val label: String get() = if (last4 != null) "$title •••• $last4" else title
+}
+@Serializable data class ShownVault(val name: String, val account: String = "")
+@Serializable data class ShownCard(val amount: String = "", val submit: Boolean = false)
+@Serializable data class ShownBefore(val title: String, val url: String? = null, val username: String? = null)
+
+/** The text the phone signs (server/itemlogins.ts releaseText / changeText, v2): the card is drawn from it alone. */
+@Serializable
+data class Shown(
+    val v: Int,
+    val kind: String,
+    val id: String,
+    val rev: Int,
+    val person: String,
+    val task: String,
+    val reason: String,
+    val minutes: Int? = null,
+    val sites: List<String>? = null,
+    val vaults: Map<String, ShownVault> = emptyMap(),
+    val items: List<SignedItem>? = null,
+    val card: ShownCard? = null,
+    val change: String? = null,
+    val before: ShownBefore? = null,
+) {
+    fun vaultName(slug: String) = vaults[slug]?.name ?: slug
+}
+
+@Serializable data class LoginFill(val at: Double = 0.0, val item: String = "", val site: String = "", val kind: String = "", val status: String = "", val taskTitle: String? = null)
+@Serializable data class LoginItemRef(val vault: String = "", val id: String? = null, val title: String = "", val host: String = "")
+
+@Serializable
+data class LoginGrant(
+    val id: String,
+    val taskId: String? = null,
+    val taskTitle: String = "",
+    val reason: String = "",
+    val sites: List<String> = emptyList(),
+    val items: List<LoginItemRef> = emptyList(),
+    val vaults: List<String> = emptyList(),
+    val vaultNames: Map<String, String>? = null,
+    val minutes: Int = 0,
+    val state: String = "",
+    val rev: Int? = null,
+    val until: Double? = null,
+    val error: String? = null,
+    val fills: List<LoginFill> = emptyList(),
+    val sealed: Map<String, Sealed?>? = null,
+    val kind: String? = null,
+    val amount: String? = null,
+    val submit: Boolean? = null,
+    val itemTokens: Map<String, Sealed>? = null,
+    val changeSecrets: Map<String, String>? = null,
+    val signText: String? = null,
+    val lines: List<String>? = null,
+) {
+    /** The signed text, read here (v2, this request only): the only source of what the card shows for it. */
+    val shown: Shown? get() {
+        val t = signText ?: return null
+        val s = runCatching { json.decodeFromString(Shown.serializer(), t) }.getOrNull() ?: return null
+        return if (s.v == 2 && s.id == id && s.rev == (rev ?: 1)) s else null
+    }
+
+    /** The vaults whose whole token this approval opens, named only when the name fits the slug the box is bound to. */
+    val opens: List<String> get() = (sealed ?: emptyMap()).keys.sorted().map { slug ->
+        val n = vaultNames?.get(slug)
+        if (n != null && Slug.of(n) == slug) n else slug
+    }
+}
+
+@Serializable data class LoginVaultInfo(val slug: String, val name: String, val account: String? = null, val tier: String = "", val items: Int? = null, val indexedAt: Double? = null, val sealedTo: String? = null)
+@Serializable data class LoginKeyInfo(val publicKey: String, val code: String = "")
+@Serializable data class LoginMacInfo(val publicKey: String, val host: String = "", val code: String = "")
+@Serializable data class LoginMacToAdd(val host: String = "")
+
+@Serializable
+data class LoginsPage(
+    val person: String = "",
+    val minutes: Int = 120,
+    val key: LoginKeyInfo? = null,
+    val mac: LoginMacInfo? = null,
+    val macToAdd: LoginMacToAdd? = null,
+    val macSeal: Map<String, Sealed?>? = null,
+    val vaults: List<LoginVaultInfo> = emptyList(),
+    val grants: List<LoginGrant> = emptyList(),
+    val fills: List<LoginFill>? = null,
+    val listTokens: Map<String, Sealed>? = null,
+    val phoneVaults: List<String>? = null,
+    val paired: Boolean? = null,
+)
+
+/** A vault's slug from its name (server/onepass.ts slugOf, ios LoginsKey.slugOf): the sealed box's AAD names it. */
+object Slug {
+    fun of(name: String): String {
+        val n = java.text.Normalizer.normalize(name.lowercase(), java.text.Normalizer.Form.NFKD)
+        val out = StringBuilder()
+        for (ch in n) {
+            if (ch in '̀'..'ͯ') continue
+            if (ch in 'a'..'z' || ch in '0'..'9') out.append(ch) else if (!out.endsWith("-")) out.append('-')
+        }
+        val s = out.toString().trim('-').take(40)
+        return s.ifEmpty { "vault" }
+    }
+}
+
+/** A field of a JSON object as a boolean, lenient. */
+internal fun JsonElement?.bool(): Boolean? = (this as? JsonPrimitive)?.booleanOrNull

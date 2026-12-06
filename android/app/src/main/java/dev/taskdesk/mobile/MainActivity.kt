@@ -68,9 +68,16 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_TASK = "taskId"
         const val EXTRA_OPEN = "open"
+        const val EXTRA_GRANT = "grant"
     }
 
     private val store: Store by viewModels()
+    /** Settings › Protected or Your computer, opened from Settings or a request's notification. */
+    private val subpage = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    /** Android's "may Taskdesk read this one SMS?" screen (SMS User Consent). */
+    private val smsConsent = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        dev.taskdesk.mobile.vault.SmsConsent.result(r.resultCode, r.data)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -101,6 +108,19 @@ class MainActivity : ComponentActivity() {
                 val providers by store.providers.collectAsState()
                 val shared by store.shared.collectAsState()
                 val autoNext by store.autoNext.collectAsState()
+                val sub by subpage.collectAsState()
+                val vaultPage by store.vault.page.collectAsState()
+                val macPage by store.vault.mac.collectAsState()
+                // While a request for an SMS code is open and the app is in front, listen for the next SMS (Android asks first).
+                val smsOpen = vaultPage?.sms?.any { it.state == "pending" } == true
+                LaunchedEffect(smsOpen) { if (smsOpen) dev.taskdesk.mobile.vault.SmsConsent.listen(this@MainActivity, smsConsent) }
+                LaunchedEffect(sub) { store.vault.openPage(sub != null) }
+                // Codes, requests and keys stay out of screenshots and the recent-apps view.
+                val secret = sub != null || store.vault.pending(vaultPage).isNotEmpty()
+                LaunchedEffect(secret) {
+                    if (secret) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                    else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                }
                 var newTask by rememberSaveable { mutableStateOf(false) }
                 // Something shared from another app starts a new task with it.
                 LaunchedEffect(shared) { if (shared != null && pairing != null) { store.loadNewTask(); newTask = true } }
@@ -111,6 +131,11 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize()) {
                     when {
                         pairing == null -> PairScreen(onPair = store::pair, onDemo = store::tryDemo)
+                        sub != null -> {
+                            BackHandler { subpage.value = null }
+                            if (sub == "mac") dev.taskdesk.mobile.ui.ComputerScreen(store.vault) { subpage.value = null }
+                            else dev.taskdesk.mobile.ui.ProtectedScreen(store.vault) { subpage.value = null }
+                        }
                         newTask -> {
                             val close = { newTask = false; store.shared.value = null }
                             BackHandler { close() }
@@ -146,6 +171,10 @@ class MainActivity : ComponentActivity() {
                                 models = models,
                                 providerNames = names,
                                 onBack = { store.open(null) },
+                                approvals = {
+                                    val mine = store.vault.pending(vaultPage).filter { it.taskId == id }
+                                    dev.taskdesk.mobile.ui.ApprovalsCard(mine, onShow = store.vault::show)
+                                },
                             )
                         }
                         else -> Scaffold(
@@ -186,12 +215,15 @@ class MainActivity : ComponentActivity() {
                                             voice = store::setVoice,
                                             refreshUsage = store::loadUsage,
                                             unpair = store::unpair,
+                                            protected = if (pairing?.isDemo == true) null else ({ subpage.value = "vault" }),
+                                            computer = if (pairing?.isDemo != true && macPage?.side == "server" || vaultPage?.mac != null) ({ subpage.value = "mac" }) else null,
                                         ),
                                     )
                                 }
                             }
                         }
                     }
+                    if (pairing != null) dev.taskdesk.mobile.ui.ApprovalPopup(store.vault)
                     toast?.let { t -> ToastBar(t, Modifier.align(Alignment.BottomCenter), onNext = { n -> store.toast.value = null; store.open(n) }, onDone = { if (store.toast.value === t) store.toast.value = null }) }
                 }
                 }
@@ -219,6 +251,16 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         store.start()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        dev.taskdesk.mobile.secure.Auth.attach(this)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        dev.taskdesk.mobile.secure.Auth.detach(this)
     }
 
     override fun onStop() {
@@ -249,6 +291,14 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, if (ok) "Paired." else "Not a pairing link of a Taskdesk on your tailnet.", Toast.LENGTH_LONG).show()
         }
         intent?.getStringExtra(EXTRA_TASK)?.let { store.open(it) }
+        // A protected request's notification (push.ts `open: vault|mac`, `grant`): its page, the request in front.
+        when (intent?.getStringExtra(EXTRA_OPEN)) {
+            "vault", "mac" -> {
+                subpage.value = intent.getStringExtra(EXTRA_OPEN)
+                store.vault.refresh()
+                intent.getStringExtra(EXTRA_GRANT)?.let { g -> store.vault.showGrant(g) }
+            }
+        }
     }
 
     private fun askForNotifications() {

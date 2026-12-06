@@ -106,6 +106,7 @@ fun ChatScreen(
     models: List<Model>,
     providerNames: Map<String, String>,
     onBack: () -> Unit,
+    approvals: (@Composable () -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     val archived = task?.status == "archived"
@@ -203,6 +204,7 @@ fun ChatScreen(
                 }
                 if (e.id == archiveUnder) TextButton(onClick = actions.archive) { Text("Archive") }
             }
+            approvals?.let { a -> item(key = "approvals") { a() } }
             dock.card?.let { c ->
                 item(key = "open-" + c.id) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -8,6 +8,13 @@ plugins {
 /** A Gradle property or "" (Firebase values: optional, docs/android.md). */
 fun prop(name: String): String = (findProperty(name) as String?)?.trim().orEmpty()
 
+/**
+ * Protected accounts (docs/android.md, "Protected"): Google's sign-in comes back to the reversed client id of the
+ * iOS-type OAuth client the server names (TASKDESK_VAULT_GOOGLE_ANDROID_CLIENT_ID); Microsoft's to msauth.<applicationId>.
+ */
+val googleClientId = prop("taskdesk.vault.googleClientId")
+val googleRedirectScheme = if (googleClientId.isEmpty()) "" else "com.googleusercontent.apps." + googleClientId.removeSuffix(".apps.googleusercontent.com")
+
 /** The upload key (Google Play) from the environment; without it the release build stays unsigned (forks, CI). */
 fun env(name: String): String = System.getenv(name)?.trim().orEmpty()
 val uploadKeystore = env("TASKDESK_UPLOAD_KEYSTORE")
@@ -27,6 +34,9 @@ android {
         buildConfigField("String", "FCM_API_KEY", "\"${prop("taskdesk.fcm.apiKey")}\"")
         buildConfigField("String", "FCM_PROJECT_ID", "\"${prop("taskdesk.fcm.projectId")}\"")
         buildConfigField("String", "FCM_SENDER_ID", "\"${prop("taskdesk.fcm.senderId")}\"")
+        buildConfigField("String", "GOOGLE_REDIRECT_SCHEME", "\"$googleRedirectScheme\"")
+        // Without a Google client the filter takes a scheme nobody sends.
+        manifestPlaceholders["googleRedirectScheme"] = googleRedirectScheme.ifEmpty { "dev.taskdesk.none" }
     }
 
     signingConfigs {
@@ -58,6 +68,8 @@ android {
     }
     // The shared list rule's cases (web/view.cases.json) for ViewRuleTest.
     sourceSets["test"].resources.srcDir("../../web")
+    // The 1Password SDK for website logins (scripts/onepassword-sdk-android.sh fetches and checks it; not in git).
+    sourceSets["main"].assets.srcDir("build/onepassword")
     testOptions.unitTests.isReturnDefaultValues = true
 }
 
@@ -76,6 +88,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.firebase.messaging)
+    implementation(libs.auth.api.phone)
     debugImplementation(libs.compose.ui.tooling)
     testImplementation(libs.junit)
 }
