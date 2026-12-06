@@ -7,6 +7,7 @@
 // clicks, and settings, places and accounts are the owner's. In single-user mode the Ctx is LOCAL_CTX, as for the app.
 import os from 'node:os';
 import { activity } from './activity.ts';
+import { noteToolCall } from './toolcalls.ts';
 import { listPlaces } from './places.ts';
 import { getProvider } from './providers.ts';
 import type http from 'node:http';
@@ -205,6 +206,18 @@ export function todoGroupsHelp(task: Pick<Task, 'owner'> | undefined): string {
 }
 
 export function taskdeskTools(taskId: string, outcome: () => ToolOutcome): ToolDef[] {
+  // Every call is noted for the orchestrator, which does not see these tools in the chat (toolcalls.ts).
+  return taskdeskToolDefs(taskId, outcome).map((d) => ({
+    ...d,
+    handler: async (args: unknown) => {
+      const r = await d.handler(args);
+      noteToolCall(taskId, d.name, args, r.isError === true);
+      return r;
+    },
+  }));
+}
+
+function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[] {
   const task0 = getTask(taskId);
   const n = ownerName(task0);
   const ctx = (): Ctx => ({ ...agentCtx(getTask(taskId) ?? task0), via: taskId });

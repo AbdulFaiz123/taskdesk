@@ -22,6 +22,7 @@ import { asPerson, currentPerson, getSettings, userName } from './settings.ts';
 import { getPerson, isMultiplayer, type Person } from './people.ts';
 import { claudeSpawnerFor, runAs, stopRunAs, unitForTask } from './runas.ts';
 import { ownerName, taskdeskTools } from './tools.ts';
+import { toolCallsOf } from './toolcalls.ts';
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { proxyServer } from './mcpproxy.ts';
 import { macAuto, macAwayFor, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
@@ -2264,11 +2265,18 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
 
 type Decision = { action: 'continue' | 'answer' | 'escalate'; message: string; reason: string; stuck?: boolean };
 
-function transcript(taskId: string, maxChars = 14000, since = 0): string {
+export function transcript(taskId: string, maxChars = 14000, since = 0): string {
   const lines: string[] = [];
   const n = ownerName(getTask(taskId));
+  // The taskdesk tools the agent called (hidden in the chat), in their place by time.
+  const quiet = toolCallsOf(taskId, since);
+  let q = 0;
+  const quietUntil = (at: number) => {
+    for (; q < quiet.length && quiet[q].at <= at; q++) lines.push(`[agent tool] taskdesk ${quiet[q].name} ${quiet[q].args}${quiet[q].failed ? ' (failed)' : ''}`);
+  };
   for (const ev of getEvents(taskId)) {
     if (ev.at < since) continue;
+    quietUntil(ev.at);
     if (ev.kind === 'user') lines.push(`[${isPersonMessage(ev) ? (ev.person ? personName(ev.person) : n) : ev.by}] ${ev.text}`);
     else if (ev.kind === 'assistant') lines.push(`[agent] ${ev.text}`);
     else if (ev.kind === 'tool') lines.push(`[agent tool] ${ev.name}: ${ev.summary}${ev.isError ? ' (failed)' : ''}`);
@@ -2283,6 +2291,7 @@ function transcript(taskId: string, maxChars = 14000, since = 0): string {
     else if (ev.kind === 'orchestrator') lines.push(`[orchestrator ${ev.action}] ${ev.text || ev.reason || ''}`);
     else if (ev.kind === 'command') lines.push(`[${n} ran] ${ev.command} → exit ${ev.exitCode}`);
   }
+  quietUntil(Infinity);
   let out = lines.join('\n');
   if (out.length > maxChars) out = `…\n${out.slice(out.length - maxChars)}`;
   return out;
