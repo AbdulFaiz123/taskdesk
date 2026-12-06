@@ -17,7 +17,7 @@ export function TerminalPane({ spec, onClose }: { spec: TermSpec; onClose: () =>
     const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
     const term = new XTerm({
       fontFamily: '"Geist Mono", ui-monospace, "SF Mono", Menlo, monospace',
-      fontSize: 12.5,
+      fontSize: 12,
       lineHeight: 1.25,
       cursorBlink: true,
       theme: dark
