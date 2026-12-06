@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
                 val bots by store.bots.collectAsState()
                 val accounts by store.accounts.collectAsState()
                 val providers by store.providers.collectAsState()
+                val usageRefreshing by store.usageRefreshing.collectAsState()
                 val shared by store.shared.collectAsState()
                 val autoNext by store.autoNext.collectAsState()
                 val sub by subpage.collectAsState()
@@ -230,12 +231,12 @@ class MainActivity : ComponentActivity() {
                                         ),
                                     )
                                     Store.Tab.SETTINGS -> SettingsScreen(
-                                        me, autoNext, accounts, providers, pairing!!.baseUrl, offline,
+                                        me, autoNext, accounts, providers, pairing!!.baseUrl, offline, usageRefreshing,
                                         SettingsActions(
                                             autoNext = store::setAutoNext,
                                             workingChip = store::setWorkingChip,
                                             voice = store::setVoice,
-                                            refreshUsage = store::loadUsage,
+                                            refreshUsage = { store.loadUsage(refresh = true) },
                                             unpair = store::unpair,
                                             reportBug = { store.askBugReport(null) },
                                             bugOffers = store::setBugOffers,

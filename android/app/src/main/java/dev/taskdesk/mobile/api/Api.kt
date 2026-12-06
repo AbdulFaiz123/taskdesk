@@ -93,8 +93,11 @@ class Api(private val pairing: Pairing) {
         })
 
     suspend fun models(): List<Model> = json.decodeFromString(ListSerializer(Model.serializer()), send("/api/models"))
-    suspend fun providers(): List<ProviderUsage> = json.decodeFromString(ProvidersPage.serializer(), send("/api/providers")).providers
-    suspend fun accounts(): List<AccountUsage> = json.decodeFromString(ListSerializer(AccountUsage.serializer()), send("/api/accounts"))
+    /** Slow client: the server may ask each provider for its limits first (the iPhone waits 35 s too). */
+    suspend fun providers(): List<ProviderUsage> = json.decodeFromString(ProvidersPage.serializer(), sendRaw("/api/providers", "GET", null, slow = true)).providers
+    /** `refresh`: the server asks Claude for every account's numbers now instead of showing the last ones (Refresh). */
+    suspend fun accounts(refresh: Boolean = false): List<AccountUsage> =
+        json.decodeFromString(ListSerializer(AccountUsage.serializer()), sendRaw(if (refresh) "/api/accounts?refresh=1" else "/api/accounts", "GET", null, slow = refresh))
     suspend fun bots(): List<BotStats> = json.decodeFromString(ListSerializer(BotStats.serializer()), send("/api/bots"))
 
     suspend fun todos(): TodosPage = json.decodeFromString(TodosPage.serializer(), send("/api/todos"))

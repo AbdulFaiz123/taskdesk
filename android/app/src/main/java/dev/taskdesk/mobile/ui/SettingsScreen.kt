@@ -66,6 +66,7 @@ fun SettingsScreen(
     providers: List<ProviderUsage>,
     server: String,
     offline: Boolean,
+    usageRefreshing: Boolean,
     actions: SettingsActions,
     bugReports: BugReportsPage? = null,
 ) {
@@ -86,7 +87,7 @@ fun SettingsScreen(
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Head("Usage", Modifier.weight(1f))
-                    TextButton(onClick = actions.refreshUsage, enabled = !offline, modifier = Modifier.padding(top = 16.dp, end = 8.dp)) { Text("Refresh") }
+                    TextButton(onClick = actions.refreshUsage, enabled = !offline && !usageRefreshing, modifier = Modifier.padding(top = 16.dp, end = 8.dp)) { Text(if (usageRefreshing) "Checking…" else "Refresh") }
                 }
             }
             if (accounts.isEmpty() && providers.isEmpty()) item { Text("Loading…", color = p.inkFaint, modifier = Modifier.padding(horizontal = 16.dp)) }

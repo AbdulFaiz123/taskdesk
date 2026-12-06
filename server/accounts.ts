@@ -282,7 +282,7 @@ export function serverAccountReady(): boolean {
 const SRV_USAGE_EVERY = 5 * 60_000;
 /** Accounts whose usage the endpoint refused lately: not asked again for a while. */
 const srvUsageFailed = new Map<string, number>();
-async function listServerAccounts(): Promise<Account[]> {
+async function listServerAccounts(refresh = false): Promise<Account[]> {
   const { accounts, state } = srv();
   const active = activeOf(accounts, state);
   const cache = loadCache();
@@ -291,8 +291,7 @@ async function listServerAccounts(): Promise<Account[]> {
   const ask = (a: ServerAccount) =>
     !/^(0|off|false|no)$/i.test(process.env.TASKDESK_ACCOUNT_USAGE ?? '') &&
     !state.rejected[a.id] &&
-    !(cache[a.id] && Date.now() - cache[a.id].at < SRV_USAGE_EVERY) &&
-    Date.now() - (srvUsageFailed.get(a.id) ?? 0) > 30 * 60_000;
+    (refresh || (!(cache[a.id] && Date.now() - cache[a.id].at < SRV_USAGE_EVERY) && Date.now() - (srvUsageFailed.get(a.id) ?? 0) > 30 * 60_000));
   const live = await Promise.all(
     accounts.map(async (a) => {
       if (!ask(a)) return null;
@@ -301,6 +300,15 @@ async function listServerAccounts(): Promise<Account[]> {
       return u;
     }),
   );
+  // Fresh numbers with room left end a limit noted earlier (the plan was upgraded, or the limit was over sooner).
+  let freed = false;
+  accounts.forEach((a, i) => {
+    if (live[i] && isLimited(state, a.id) && hasRoom(live[i]!)) {
+      delete state.limited[a.id];
+      freed = true;
+    }
+  });
+  if (freed) srvSave();
   return accounts.map((a, i) => {
     const usage = live[i];
     if (usage) saveUsage(a.id, usage);
@@ -332,10 +340,14 @@ function switchServerAccount(key: string): { ok: boolean; message: string } {
   return { ok: true, message: `New tasks use ${a.email}.${note}` };
 }
 
-/** All saved accounts with their usage. One run at a time: two refreshes of one token would break the login. */
-export function listAccounts(): Promise<Account[]> {
+/** Claude reported usage numbers, all below 100 %. */
+const hasRoom = (u: Usage) => !!(u.fiveHour || u.sevenDay) && [u.fiveHour, u.sevenDay].every((w) => !w || w.pct < 100);
+
+/** All saved accounts with their usage (`refresh`: on a server, ask Claude now instead of numbers from the last
+ * minutes). One run at a time: two refreshes of one token would break the login. */
+export function listAccounts(refresh = false): Promise<Account[]> {
   if (isServer()) {
-    inflight ??= (srvAccounts().length ? listServerAccounts() : Promise.resolve([{ n: 1, email: 'server token', org: hubName(), plan: '', active: true, expired: true, usage: null, source: 'none' as const }])).finally(() => {
+    inflight ??= (srvAccounts().length ? listServerAccounts(refresh) : Promise.resolve([{ n: 1, email: 'server token', org: hubName(), plan: '', active: true, expired: true, usage: null, source: 'none' as const }])).finally(() => {
       inflight = null;
     });
     return inflight;

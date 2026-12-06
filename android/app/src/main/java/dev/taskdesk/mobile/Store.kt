@@ -244,11 +244,23 @@ class Store(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { runCatching { me.value = Api(p).me() } }
     }
 
-    fun loadUsage() {
+    /** True while Refresh asks the server for new numbers (the button shows it). */
+    val usageRefreshing = MutableStateFlow(false)
+
+    /** The usage overview. `refresh` (the Refresh button): every account is checked with Claude now, so a limit
+     * that is gone (an upgraded plan, a reset) disappears at once; a failure says so instead of keeping old numbers silently. */
+    fun loadUsage(refresh: Boolean = false) {
         val p = pairing.value ?: return
+        if (refresh && usageRefreshing.value) return
+        if (refresh) usageRefreshing.value = true
         viewModelScope.launch {
-            runCatching { accounts.value = Api(p).accounts() }
-            runCatching { providers.value = Api(p).providers() }
+            try {
+                val a = launch { runCatching { Api(p).accounts(refresh) }.onSuccess { accounts.value = it }.onFailure { if (refresh) toast.value = Toast("Could not check the accounts: ${it.message}") } }
+                runCatching { providers.value = Api(p).providers() }
+                a.join()
+            } finally {
+                if (refresh) usageRefreshing.value = false
+            }
         }
     }
 

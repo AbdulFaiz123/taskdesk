@@ -114,3 +114,22 @@ test('fresh numbers are not checked again; refresh checks all; a problem account
     globalThis.fetch = old;
   }
 });
+
+test('refresh ends a limit at once when Claude has room again (the plan was upgraded)', async () => {
+  assert.equal((await accounts.listAccountsFor(ctx)).find((a) => a.id === 'full')!.state, 'limited');
+  const old = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const token = String((init?.headers as Record<string, string>)?.Authorization ?? '');
+    if (token.endsWith('tok-full') && String(input).endsWith('/v1/messages'))
+      return new Response('{}', { status: 200, headers: { 'anthropic-ratelimit-unified-status': 'allowed', 'anthropic-ratelimit-unified-5h-utilization': '0.05', 'anthropic-ratelimit-unified-5h-reset': String(H5), 'anthropic-ratelimit-unified-7d-utilization': '0.2', 'anthropic-ratelimit-unified-7d-reset': String(D7) } });
+    return old(input, init);
+  }) as typeof fetch;
+  try {
+    const full = (await accounts.listAccountsFor(ctx, { refresh: true })).find((a) => a.id === 'full')!;
+    assert.equal(full.state, 'ok');
+    assert.equal(full.limitedUntil, null);
+    assert.equal(full.usage?.fiveHour?.pct, 5);
+  } finally {
+    globalThis.fetch = old;
+  }
+});

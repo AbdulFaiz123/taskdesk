@@ -121,7 +121,7 @@ export function register(router: Router) {
         { n: 5, email: 'alex.client@example.com', org: 'Client', plan: 'Team', active: false, expired: false, usage: null, source: 'none', state: 'problem', problem: 'Your organization has disabled Claude subscription access for Claude Code', checkedAt: Date.now() - 20 * 60_000 },
       ]);
     }
-    if (parts[1] === 'accounts' && parts.length === 2 && method === 'GET') return json(res, 200, await listAccounts());
+    if (parts[1] === 'accounts' && parts.length === 2 && method === 'GET') return json(res, 200, await listAccounts(url.searchParams.get('refresh') === '1'));
     if (parts[1] === 'accounts' && parts[2] === 'login' && method === 'POST') {
       if (DEMO) return json(res, 400, { error: 'Account sign-in is not available in demo mode.' });
       const body = await readBody(req);
