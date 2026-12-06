@@ -131,7 +131,7 @@ export function macScript(op: 'get' | 'create', publicKey: unknown): string {
   ${CODEC}
   // Who answers the call in this tab: Chrome itself (its own dialog: iCloud Keychain, Google Password Manager, a
   // phone) or a password manager's override (1Password replaces navigator.credentials in the page). For the log.
-  const diag = { origin: location.origin, native: (() => { try { return /\[native code\]/.test(Function.prototype.toString.call(navigator.credentials[${JSON.stringify(op)}])); } catch { return null; } })() };
+  const diag = { origin: location.origin, native: (() => { try { return /\\[native code\\]/.test(Function.prototype.toString.call(navigator.credentials[${JSON.stringify(op)}])); } catch { return null; } })() };
   try {
     const c = await navigator.credentials[${JSON.stringify(op)}]({ publicKey: dec(${JSON.stringify(publicKey)}) });
     if (!c) return { diag, error: { name: 'NotAllowedError', message: 'No passkey was chosen.' } };
@@ -195,12 +195,19 @@ export function relayTimeout(publicKey: Record<string, unknown>): number {
   return Math.min(Math.max(Number.isFinite(t) && t > 0 ? t : 120_000, 120_000), 180_000);
 }
 
-/** The answer from the Mac, checked before it reaches a page. */
-export function parseAnswer(text: string): RelayAnswer {
+/** The answer from the Mac, checked before it reaches a page. `host` (the site) lets a refusal say why. */
+export function parseAnswer(text: string, host?: string): RelayAnswer {
   try {
     const m = JSON.parse(text);
     if (m?.credential && typeof m.credential.id === 'string' && typeof m.credential.rawId === 'string' && m.credential.response && typeof m.credential.response.clientDataJSON === 'string') return { credential: m.credential };
-    if (m?.error && typeof m.error.name === 'string') return { error: { name: safeName(m.error.name), message: String(m.error.message ?? '').slice(0, 300) } };
+    if (m?.error && typeof m.error.name === 'string') {
+      const name = safeName(m.error.name);
+      // Chrome's own dialog answered and refused: on the Mac it only knows iCloud Keychain, Google Password Manager of
+      // that profile and phones. A passkey kept in a password manager (1Password) is invisible to it unless that
+      // manager's extension is in the Taskdesk Chrome; Chrome's own text ("timed out or was not allowed") hides that.
+      if (name === 'NotAllowedError' && m.diag?.native === true) return { error: { name, message: noPasskeyHere(host) } };
+      return { error: { name, message: String(m.error.message ?? '').slice(0, 300) } };
+    }
   } catch {
     // fall through
   }
@@ -225,6 +232,10 @@ export function relayLogLine(publicKey: Record<string, unknown>, output: string 
   const who = diag.native === true ? "Chrome's own dialog" : diag.native === false ? 'a password manager (override)' : 'unknown';
   return `rpId ${String(publicKey.rpId ?? '(origin)')}, allow ${allow.length ? allow.join(',') : 'any'}, Mac tab ${String(diag.origin ?? '?')} answered by ${who}${id ? `, credential ${id}…` : ''}`;
 }
+
+/** Why Chrome's own dialog on the computer found no passkey, and what fixes it. */
+export const noPasskeyHere = (host?: string) =>
+  `No passkey${host ? ` for ${host}` : ''} was confirmed in the Taskdesk Chrome on the computer. Its own dialog sees only iCloud Keychain and phones: a passkey kept in 1Password (or another password manager) needs that manager's extension in the Taskdesk Chrome, unlocked.`;
 
 const NAMES = new Set(['NotAllowedError', 'AbortError', 'InvalidStateError', 'NotSupportedError', 'SecurityError', 'ConstraintError', 'UnknownError', 'TimeoutError']);
 const safeName = (n: string) => (NAMES.has(n) ? n : 'NotAllowedError');

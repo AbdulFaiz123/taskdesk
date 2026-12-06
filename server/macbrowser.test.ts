@@ -164,3 +164,20 @@ test('passkeys in the person’s own Chrome: only a named profile, only the list
   mb.saveConf({ passkeyProfile: '', passkeySites: [] });
   assert.equal(mb.ownPasskeyProfile('login.acme.de'), null);
 });
+
+test('the Taskdesk Chrome gets the password managers\' native messaging hosts (1Password unlock and passkeys need them)', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-nmh-'));
+  const from = path.join(home, 'from');
+  const dir = path.join(home, 'profile');
+  fs.mkdirSync(from);
+  const op = { name: 'com.1password.1password', path: '/Applications/1Password.app/x', type: 'stdio', allowed_origins: ['chrome-extension://aeblfdkhhhdcdjpifhhbdiojplfjncoa/'] };
+  fs.writeFileSync(path.join(from, 'com.1password.1password.json'), JSON.stringify(op));
+  fs.writeFileSync(path.join(from, 'com.example.other.json'), JSON.stringify({ ...op, name: 'com.example.other' }));
+  fs.writeFileSync(path.join(from, 'com.8bit.bitwarden.json'), 'not json');
+  assert.deepEqual(mb.copyPasswordManagerHosts(dir, from), ['com.1password.1password.json']);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'NativeMessagingHosts')), ['com.1password.1password.json']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'NativeMessagingHosts', 'com.1password.1password.json'), 'utf8')), op);
+  // Nothing installed: nothing copied, no folder needed.
+  assert.deepEqual(mb.copyPasswordManagerHosts(path.join(home, 'p2'), path.join(home, 'missing')), []);
+  fs.rmSync(home, { recursive: true, force: true });
+});
