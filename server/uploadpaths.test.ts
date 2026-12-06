@@ -24,3 +24,8 @@ test('quoted path and unknown paths', () => {
   assert.deepEqual(uploadPaths(`open "${root}2026-11-20/ab12-plain.png" now`, root, isFile), [`${root}2026-11-20/ab12-plain.png`]);
   assert.deepEqual(uploadPaths(`${root}nope.png and more`, root, isFile), []);
 });
+
+test('an image number after the path is not part of it, also with spaces in the name', () => {
+  const msg = `Center [image #1].\n\nAttached files (open them with the Read tool):\n- ${root}2026-11-20/mwpc4yp5-Bildschirmfoto 2026-11-20 um 10.51.22.png (image #1)\n- ${root}2026-11-20/ab12-plain.png (image #2)`;
+  assert.deepEqual(uploadPaths(msg, root, isFile), [...files]);
+});

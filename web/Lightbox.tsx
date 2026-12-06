@@ -2,15 +2,18 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { I } from "./icons.tsx";
 
-export const mediaSrc = (p: string) => `/media?path=${encodeURIComponent(p)}`;
+/** A file on the server goes through /media; a local preview (blob:, data:) is used as it is. */
+export const mediaSrc = (p: string) => (/^(blob|data):/.test(p) ? p : `/media?path=${encodeURIComponent(p)}`);
 export const isVideo = (p: string) => /\.(mp4|webm|mov)$/i.test(p);
 
 const MAX = 5;
 
-/** Full-screen view of a message's images and videos: zoom (wheel, double-click, + / −), drag to pan while zoomed,
- *  ← → between them, Esc or a click on the backdrop closes. Its keys win over the app's while it is open. */
-/** `from`: where the clicked preview sits; the image grows out of it. */
-export function Lightbox({ paths, start, from, onClose }: { paths: string[]; start: number; from?: DOMRect | null; onClose: () => void }) {
+/** Full-screen view of a message's images and videos over the blurred chat: zoom (wheel, double-click, + / −), drag
+ *  to pan while zoomed, ← → or the strip of previews at the bottom between them, Esc or a click on the backdrop
+ *  closes. Its keys win over the app's while it is open.
+ *  `from`: where the clicked preview sits; the image grows out of it. `names`: shown names when `paths` are local
+ *  previews (blob: URLs, the composer's files before they are sent). */
+export function Lightbox({ paths, names, start, from, onClose }: { paths: string[]; names?: string[]; start: number; from?: DOMRect | null; onClose: () => void }) {
   const [index, setIndex] = useState(start);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -30,11 +33,12 @@ export function Lightbox({ paths, start, from, onClose }: { paths: string[]; sta
   };
   const many = paths.length > 1;
 
-  const go = (d: number) => {
-    setIndex((i) => (i + d + paths.length) % paths.length);
+  const show = (i: number) => {
+    setIndex(i);
     setZoom(1);
     setPan({ x: 0, y: 0 });
   };
+  const go = (d: number) => show((index + d + paths.length) % paths.length);
   const zoomTo = (z: number) => {
     const next = Math.min(MAX, Math.max(1, z));
     setZoom(next);
@@ -57,11 +61,12 @@ export function Lightbox({ paths, start, from, onClose }: { paths: string[]; sta
     return () => window.removeEventListener("keydown", onKey, true);
   });
 
-  const name = path.split("/").pop() ?? path;
+  const nameOf = (i: number) => names?.[i] ?? paths[i].split("/").pop() ?? paths[i];
+  const name = nameOf(index);
   return createPortal(
     <div className="lightbox" role="dialog" aria-label={name} onClick={onClose}>
       <div className="lightbox-bar" onClick={(e) => e.stopPropagation()}>
-        <span className="lightbox-name" title={path}>
+        <span className="lightbox-name" title={names?.[index] ?? path}>
           {name}
           {many && <span className="lightbox-count">{index + 1} / {paths.length}</span>}
         </span>
@@ -124,6 +129,22 @@ export function Lightbox({ paths, start, from, onClose }: { paths: string[]; sta
           />
         )}
       </div>
+      {many && (
+        <div className="lightbox-strip" onClick={(e) => e.stopPropagation()}>
+          {paths.map((p, i) => (
+            <button
+              type="button"
+              key={p}
+              className={`lightbox-strip-item${i === index ? " on" : ""}`}
+              onClick={() => show(i)}
+              aria-label={`Show ${nameOf(i)}`}
+              aria-current={i === index}
+            >
+              {isVideo(p) ? <video src={mediaSrc(p)} preload="metadata" muted playsInline /> : <img src={mediaSrc(p)} alt="" draggable={false} />}
+            </button>
+          ))}
+        </div>
+      )}
     </div>,
     document.body,
   );

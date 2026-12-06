@@ -1389,15 +1389,19 @@ struct EventView: View {
                     if event.by == "coordinator" { Label("from Coordinator", systemImage: "safari").font(.caption2.weight(.semibold)).foregroundStyle(Palette.info) }
                     if let author { Text(author).font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkMuted) }
                     let msg = Attachments.split(event.text ?? "")
+                    let media = Media.unique(msg.files.filter(Media.isMedia) + Media.inText(msg.body))
                     if let v = event.voice {
                         VoiceBubble(voice: v, text: msg.body, fill: userFill)
                     } else if !msg.body.isEmpty {
-                        Text(Markdown.inline(msg.body)).textSelection(.enabled)
+                        Group {
+                            if msg.refs.isEmpty { Text(Markdown.inline(msg.body)) } else { RefText(text: msg.body, refs: msg.refs, paths: media) }
+                        }
+                        .textSelection(.enabled)
                             .padding(.horizontal, 14).padding(.vertical, 9)
                             .foregroundStyle(userInk)
                             .background(userFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
-                    MediaList(paths: Media.unique(msg.files.filter(Media.isMedia) + Media.inText(msg.body)))
+                    MediaList(paths: media)
                     ForEach(msg.files.filter { !Media.isMedia($0) }, id: \.self) { f in
                         Label((f as NSString).lastPathComponent, systemImage: "doc").font(.caption).foregroundStyle(Palette.inkMuted)
                     }
@@ -1683,12 +1687,162 @@ extension ChatEvent {
 /// The file list the Mac composer appends to a message ("Attached files …").
 enum Attachments {
     static let marker = "Attached files (open them with the Read tool):"
-    static func split(_ text: String) -> (body: String, files: [String]) {
-        guard let r = text.range(of: marker) else { return (text, []) }
+    /// A file line's image number ("/x.png (image #2)", web/imagerefs.ts): not part of the path.
+    private static let numbered = #/^(.*\S)\s+\(image #(\d+)\)$/#
+    /// The typed text, the files, and which file each "[image #n]" in the text names.
+    static func split(_ text: String) -> (body: String, files: [String], refs: [Int: String]) {
+        guard let r = text.range(of: marker) else { return (text, [], [:]) }
+        var refs: [Int: String] = [:]
         let files = text[r.upperBound...].split(separator: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: #"^- "#, with: "", options: .regularExpression) }
+            .map { line -> String in
+                let l = line.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: #"^- "#, with: "", options: .regularExpression)
+                guard let m = l.wholeMatch(of: numbered), let n = Int(m.2) else { return l }
+                refs[n] = String(m.1)
+                return String(m.1)
+            }
             .filter { !$0.isEmpty }
-        return (String(text[..<r.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines), files)
+        return (String(text[..<r.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines), files, refs)
+    }
+
+    /// The scheme of an image label's link inside a message ("taskdesk-image://2").
+    static let refScheme = "taskdesk-image"
+    /// One piece of a message with image chips: a word with its spaces (keeps its Markdown styling), a line break, or a chip.
+    enum RefPiece: Equatable { case text(AttributedString), lineBreak, chip(Int) }
+
+    /// The rendered text cut into words, line breaks and the chips of the image links `refMarkdown` made.
+    static func refPieces(_ a: AttributedString) -> [RefPiece] {
+        var out: [RefPiece] = []
+        for run in a.runs {
+            if let url = run.link, url.scheme == refScheme, let n = Int(url.host() ?? "") { out.append(.chip(n)); continue }
+            let part = a[run.range]
+            var start = part.startIndex
+            var i = part.startIndex
+            var inSpaces = false
+            func flush(_ end: AttributedString.Index) { if start < end { out.append(.text(AttributedString(part[start..<end]))) }; start = end }
+            while i < part.endIndex {
+                let c = part.characters[i]
+                let next = part.characters.index(after: i)
+                if c == "\n" { flush(i); out.append(.lineBreak); start = next; inSpaces = false }
+                else if c == " " { inSpaces = true }
+                else if inSpaces { flush(i); inSpaces = false }
+                i = next
+            }
+            flush(part.endIndex)
+        }
+        return out
+    }
+
+    /// The text with each "[image #n]" of an attached image as a Markdown link, so it becomes one tappable run.
+    static func refMarkdown(_ body: String, numbers: Set<Int>) -> String {
+        body.replacing(#/\[image #(\d+)\]/#) { m in
+            guard let n = Int(m.1), numbers.contains(n) else { return String(m.0) }
+            return "[image #\(n)](\(refScheme)://\(n))"
+        }
+    }
+}
+
+/// A sent message's text with each "[image #n]" as a chip: the image's thumbnail and "image #n" on the card colour with
+/// a hairline, like the web and Conductor. A tap on a chip opens that image full screen among the message's media.
+/// Text cannot hold a view, so the words and chips flow in lines of their own (`WordFlow`).
+struct RefText: View {
+    let text: String
+    let refs: [Int: String]
+    /// The message's media, in the order the viewer swipes through them.
+    let paths: [String]
+    @EnvironmentObject var store: Store
+    @State private var thumbs: [Int: UIImage] = [:]
+    @State private var open: Int?
+
+    var body: some View {
+        WordFlow {
+            ForEach(Array(Attachments.refPieces(Markdown.inline(Attachments.refMarkdown(text, numbers: Set(refs.keys)))).enumerated()), id: \.offset) { _, piece in
+                switch piece {
+                case let .text(t): Text(t)
+                case .lineBreak: Color.clear.frame(width: 0, height: 0).layoutValue(key: LineBreakKey.self, value: true)
+                case let .chip(n): chip(n)
+                }
+            }
+        }
+        .environment(\.openURL, OpenURLAction { LinkOpening.handle($0) })
+        .fullScreenCover(item: Binding(get: { open.map(Opened.init) }, set: { open = $0?.id })) { o in
+            MediaViewer(paths: paths, index: o.id)
+        }
+        .task(id: refs) {
+            guard let api = store.api else { return }
+            for (n, p) in refs.sorted(by: { $0.key < $1.key }) where thumbs[n] == nil {
+                if let img = await MediaCache.image(p, api: api) { thumbs[n] = img }
+            }
+        }
+    }
+
+    private func chip(_ n: Int) -> some View {
+        Button {
+            if let p = refs[n], let i = paths.firstIndex(of: p) { open = i }
+        } label: {
+            HStack(spacing: 4) {
+                Group {
+                    if let img = thumbs[n] { Image(uiImage: img).resizable().scaledToFill() } else { Palette.surfaceStrong }
+                }
+                .frame(width: 18, height: 14)
+                .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+                Text("image #\(n)").font(.subheadline.weight(.medium))
+            }
+            .padding(.horizontal, 5).padding(.vertical, 2)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Palette.inkFaint.opacity(0.35), lineWidth: 1))
+            .padding(.horizontal, 1)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Image \(n)")
+        .accessibilityHint("Opens the image full screen")
+    }
+    private struct Opened: Identifiable { let id: Int }
+}
+
+/// Marks a forced line break in a `WordFlow`.
+struct LineBreakKey: LayoutValueKey { static let defaultValue = false }
+
+/// Words and chips in lines like text: each piece goes on the line while it fits, lines sit on their text baseline.
+struct WordFlow: Layout {
+    var lineSpacing: CGFloat = 2
+
+    private struct Row { var items: [(index: Int, size: CGSize, ascent: CGFloat)] = []; var width: CGFloat = 0; var ascent: CGFloat = 0; var descent: CGFloat = 0 }
+
+    private func rows(_ subviews: Subviews, width: CGFloat) -> [Row] {
+        var out: [Row] = [Row()]
+        for (i, v) in subviews.enumerated() {
+            if v[LineBreakKey.self] { out.append(Row()); continue }
+            var size = v.sizeThatFits(.unspecified)
+            if size.width > width { size = v.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
+            if out[out.count - 1].width + size.width > width, !out[out.count - 1].items.isEmpty { out.append(Row()) }
+            let d = v.dimensions(in: ProposedViewSize(size))
+            let ascent = d[VerticalAlignment.firstTextBaseline]
+            var r = out[out.count - 1]
+            r.items.append((i, size, ascent))
+            r.width += size.width
+            r.ascent = max(r.ascent, ascent)
+            r.descent = max(r.descent, size.height - ascent)
+            out[out.count - 1] = r
+        }
+        return out
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rs = rows(subviews, width: proposal.width ?? .infinity)
+        let h = rs.reduce(0) { $0 + $1.ascent + $1.descent } + lineSpacing * CGFloat(max(0, rs.count - 1))
+        return CGSize(width: rs.map(\.width).max() ?? 0, height: h)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for r in rows(subviews, width: bounds.width) {
+            var x = bounds.minX
+            for it in r.items {
+                subviews[it.index].place(at: CGPoint(x: x, y: y + r.ascent - it.ascent), proposal: ProposedViewSize(it.size))
+                x += it.size.width
+            }
+            y += r.ascent + r.descent + lineSpacing
+        }
     }
 }
 

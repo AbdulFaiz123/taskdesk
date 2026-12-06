@@ -8,6 +8,7 @@ import android.widget.VideoView
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -58,6 +59,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.unit.sp
+import dev.taskdesk.mobile.Attachments
 import androidx.compose.ui.window.DialogProperties
 import dev.taskdesk.mobile.Media
 import dev.taskdesk.mobile.api.Api
@@ -119,6 +127,44 @@ fun MediaList(paths: List<String>) {
         paths.forEachIndexed { i, path -> MediaThumb(path) { open = i } }
     }
     open?.let { MediaViewer(paths, it) { open = null } }
+}
+
+/**
+ * A sent message's text with each "[image #n]" as a chip with that image's thumbnail, like the web (Chat.tsx
+ * withRefChips) and Conductor; a tap opens the image full screen among the message's media. `refs`: number → path.
+ */
+@Composable
+fun RefText(body: String, refs: Map<Int, String>, paths: List<String>, color: Color) {
+    var open by remember { mutableStateOf<Int?>(null) }
+    val parts = remember(body) { Attachments.refParts(body) }
+    val text = buildAnnotatedString {
+        parts.forEach { (t, n) -> if (n != null && refs[n] != null) appendInlineContent("ref$n", t) else append(t) }
+    }
+    val inline = refs.mapNotNull { (n, path) ->
+        val i = paths.indexOf(path).takeIf { it >= 0 } ?: return@mapNotNull null
+        // The chip's room in the line: thumbnail, "image #n" and the padding.
+        "ref$n" to InlineTextContent(Placeholder((66 + 7 * n.toString().length).sp, 20.sp, PlaceholderVerticalAlign.Center)) { RefChip(path, n) { open = i } }
+    }.toMap()
+    Text(text, color = color, inlineContent = inline)
+    open?.let { MediaViewer(paths, it) { open = null } }
+}
+
+@Composable
+private fun RefChip(path: String, n: Int, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val loader = LocalMedia.current
+    val img by produceState<ImageBitmap?>(null, path) { value = loader.image(path, 1024) }
+    Row(
+        // The card colour with a hairline, so the chip stands out from the bubble.
+        Modifier.fillMaxSize().padding(horizontal = 1.dp).clip(RoundedCornerShape(6.dp)).background(p.surface)
+            .border(1.dp, p.inkFaint.copy(alpha = 0.35f), RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(width = 16.dp, height = 12.dp).clip(RoundedCornerShape(2.dp)).background(p.line)) {
+            img?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        }
+        Text("image #$n", color = p.ink, fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(start = 4.dp))
+    }
 }
 
 @Composable

@@ -242,6 +242,7 @@ private fun EventRow(e: ChatEvent) {
     when (e.kind) {
         "user" -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
             val (body, attached) = Attachments.split(e.text.orEmpty())
+            val refs = remember(e.text) { Attachments.imageRefs(e.text.orEmpty()) }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Column(Modifier.widthIn(max = 320.dp).background(p.bubble, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
                     e.voice?.let { v ->
@@ -249,7 +250,9 @@ private fun EventRow(e: ChatEvent) {
                         if (v.state == "pending") Text("Transcribing…", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
                     }
                     if (v0(e) == "failed") Text("Could not transcribe", style = MaterialTheme.typography.labelSmall, color = p.danger)
-                    if (body.isNotBlank()) Text(body, color = p.ink)
+                    if (body.isNotBlank()) {
+                        if (refs.isEmpty()) Text(body, color = p.ink) else RefText(body, refs, attached.filter(Media::isMedia), p.ink)
+                    }
                     attached.filterNot(Media::isMedia).forEach { Text("📎 " + it.substringAfterLast('/'), style = MaterialTheme.typography.labelMedium, color = p.inkMuted) }
                     if (e.queued == true) Text("Queued", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
                 }

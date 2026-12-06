@@ -1,6 +1,7 @@
 // The conversation of one task, laid out like Claude Code desktop.
 import { withFace } from "./botface.ts";
-import { deferSend, useAttachments } from "./Attach.tsx";
+import { deferSend, RefChips, useAttachments } from "./Attach.tsx";
+import { deleteRef, dropRef, insertRef, parseFileLine, refParts } from "./imagerefs.ts";
 import { useVoice, VoiceBar, VoiceHead, VoiceMic, isVoiceKey } from "./Voice.tsx";
 import type { Recording } from "./voice.ts";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -312,22 +313,44 @@ const mediaLoaded = () => window.dispatchEvent(new Event("taskdesk:media"));
 
 const ATTACHED = "Attached files (open them with the Read tool):";
 
-/** Splits the file list the composer appends ("Attached files ...") off a message. */
+/** Splits the file list the composer appends ("Attached files ...") off a message; `refs`: image number → its file. */
 function splitAttachments(text: string) {
   const i = text.indexOf(ATTACHED);
-  if (i < 0) return { body: text, files: [] as string[] };
-  const files = text
+  if (i < 0) return { body: text, files: [] as string[], refs: new Map<number, string>() };
+  const lines = text
     .slice(i + ATTACHED.length)
     .split("\n")
-    .map((l) => l.replace(/^- /, "").trim())
-    .filter(Boolean);
-  return { body: text.slice(0, i).trim(), files };
+    .map(parseFileLine)
+    .filter((l) => l.path);
+  const refs = new Map(lines.filter((l) => l.n).map((l) => [l.n!, l.path] as [number, string]));
+  return { body: text.slice(0, i).trim(), files: lines.map((l) => l.path), refs };
+}
+
+/** The body with each "[image #n]" of an attached image as a chip (its thumbnail and label; a click opens it). */
+function withRefChips(body: string, refs: Map<number, string>) {
+  if (!refs.size) return body;
+  return refParts(body)
+    .map((p) => {
+      if (typeof p === "string") return p;
+      const f = refs.get(p.n);
+      if (!f) return `[image #${p.n}]`;
+      return `<span class="img-ref" data-n="${p.n}" data-tip="Open image #${p.n}"><img src="${mediaSrc(f)}" alt="">image #${p.n}</span>`;
+    })
+    .join("");
 }
 
 /** The person's message: the text, then attached images and videos as previews, other files as names. */
 function UserMsg({ text, author, label, voice, children }: { text: string; author?: string; label?: string; voice?: VoiceMeta; children?: ReactNode }) {
-  const { body, files } = splitAttachments(text);
+  const { body, files, refs } = splitAttachments(text);
   const media = files.filter((f) => /\.(png|jpe?g|gif|webp|mp4|webm|mov)$/i.test(f));
+  // A click on a chip in the text opens its image like a click on its tile.
+  const openRef = (e: React.MouseEvent<HTMLDivElement>) => {
+    const chip = (e.target as HTMLElement).closest<HTMLElement>(".img-ref");
+    const f = chip && refs.get(Number(chip.dataset.n));
+    const i = f ? media.indexOf(f) : -1;
+    if (i < 0) return;
+    (e.currentTarget.parentElement?.querySelectorAll<HTMLElement>(".media-tiles > .media-tile")[i])?.click();
+  };
   const other = files.filter((f) => !media.includes(f));
   // A teammate's message reads like the agent's (no bubble, a small name above); only my own keeps the bubble.
   const fromOther = !!author && author !== myId();
@@ -342,14 +365,18 @@ function UserMsg({ text, author, label, voice, children }: { text: string; autho
         <div className="msg-author">{label}</div>
       )}
       {voice && <VoiceHead voice={voice} />}
-      {body && <Md text={body} />}
+      {body && (
+        <div className="msg-body" onClick={openRef}>
+          <Md text={withRefChips(body, refs)} />
+        </div>
+      )}
       {voice?.state === "pending" && (
         <div className="voice-skel" aria-hidden="true">
           <i style={{ width: `${Math.min(92, 40 + voice.seconds * 4)}%` }} />
           {voice.seconds > 6 && <i style={{ width: `${Math.min(70, 25 + voice.seconds * 2)}%` }} />}
         </div>
       )}
-      {media.length > 0 && <MediaList paths={media} />}
+      {media.length > 0 && <MediaList paths={media} tiles />}
       {other.map((f) => (
         <div key={f} className="msg-file" title={f}>
           {f.split("/").pop()}
@@ -414,10 +441,37 @@ function SharpImg({ src, alt, onOpen }: { src: string; alt: string; onOpen: (fro
   );
 }
 
-export function MediaList({ paths }: { paths: string[] }) {
+/** `tiles`: the person's own attachments, a row of small previews (like the composer's) instead of full-width ones. */
+export function MediaList({ paths, tiles }: { paths: string[]; tiles?: boolean }) {
   const [open, setOpen] = useState<number | null>(null);
   const [from, setFrom] = useState<DOMRect | null>(null);
   if (!paths.length) return null;
+  if (tiles)
+    return (
+      <div className="media-tiles">
+        {paths.map((p, i) => {
+          const name = p.split("/").pop() ?? p;
+          return isVideo(p) ? (
+            <video key={p} className="media-tile" src={mediaSrc(p)} controls preload="metadata" playsInline onLoadedMetadata={mediaLoaded} />
+          ) : (
+            <button
+              type="button"
+              key={p}
+              className="media-tile"
+              onClick={(e) => {
+                setFrom(e.currentTarget.getBoundingClientRect());
+                setOpen(i);
+              }}
+              data-tip={name}
+              aria-label={`Open ${name} full size`}
+            >
+              <img src={mediaSrc(p)} alt={name} onLoad={mediaLoaded} draggable={false} />
+            </button>
+          );
+        })}
+        {open !== null && <Lightbox paths={paths} start={open} from={from} onClose={() => setOpen(null)} />}
+      </div>
+    );
   return (
     <div className="media">
       {paths.map((p, i) => {
@@ -1474,7 +1528,24 @@ export function Chat(props: {
 
   const { composing, onOpenComposer } = props;
   const [titleOpen, setTitleOpen] = useState(false);
-  const files = useAttachments();
+  // An image added puts "[image #n]" in at the cursor (or at the end), a removed one takes it out (imagerefs.ts).
+  const files = useAttachments({
+    onImage: (n) => {
+      const ta = composerRef.current;
+      const at = ta && document.activeElement === ta ? ta.selectionStart : null;
+      let caret = -1;
+      setDraft((cur) => {
+        const r = insertRef(cur, at ?? cur.length, n);
+        caret = r.caret;
+        return r.text;
+      });
+      requestAnimationFrame(() => {
+        const el = composerRef.current;
+        if (el && caret >= 0 && document.activeElement === el) el.setSelectionRange(caret, caret);
+      });
+    },
+    onImageRemoved: (n) => setDraft((cur) => dropRef(cur, n)),
+  });
   // Dropped or pasted files need the reply box, so it opens for them.
   useEffect(() => {
     if (files.items.length && !composing) onOpenComposer();
@@ -2104,6 +2175,17 @@ export function Chat(props: {
               rows={Math.min(10, Math.max(1, draft.split("\n").length))}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
+                // An image label goes as a whole, like a chip (imagerefs.ts).
+                const ta = e.currentTarget;
+                if ((e.key === "Backspace" || e.key === "Delete") && ta.selectionStart === ta.selectionEnd && !e.altKey && !e.metaKey && !e.ctrlKey) {
+                  const r = deleteRef(ta.value, ta.selectionStart, e.key === "Backspace");
+                  if (r) {
+                    e.preventDefault();
+                    setDraft(r.text);
+                    requestAnimationFrame(() => composerRef.current?.setSelectionRange(r.caret, r.caret));
+                    return;
+                  }
+                }
                 if (
                   e.key === "Enter" &&
                   !e.shiftKey &&
@@ -2114,6 +2196,7 @@ export function Chat(props: {
                 }
               }}
             />
+            <RefChips target={composerRef} text={draft} images={files.previews} />
             {/* The typed text and the files stay in view while recording: they go with the voice message. */}
             {voice.recording && <VoiceBar voice={voice} />}
             {voice.error && !voice.recording && <div className="voice-error">{voice.error}</div>}

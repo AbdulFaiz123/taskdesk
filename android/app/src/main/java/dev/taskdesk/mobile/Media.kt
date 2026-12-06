@@ -23,6 +23,9 @@ object Media {
 object Attachments {
     const val MARKER = "Attached files (open them with the Read tool):"
 
+    /** An image's number after its path ("/x.png (image #2)", web/imagerefs.ts); not part of the path. */
+    private val IMAGE_NUMBER = Regex("""\s+\(image #\d+\)$""")
+
     /** The message with the saved files' paths after it. */
     fun compose(text: String, paths: List<String>): String =
         if (paths.isEmpty()) text.trim() else "$text\n\n$MARKER\n${paths.joinToString("\n") { "- $it" }}".trim()
@@ -31,7 +34,31 @@ object Attachments {
     fun split(text: String): Pair<String, List<String>> {
         val at = text.indexOf(MARKER)
         if (at < 0) return text to emptyList()
-        val files = text.substring(at + MARKER.length).lines().map { it.trim().removePrefix("- ").trim() }.filter { it.isNotEmpty() }
+        val files = text.substring(at + MARKER.length).lines().map { it.trim().removePrefix("- ").trim().replace(IMAGE_NUMBER, "") }.filter { it.isNotEmpty() }
         return text.substring(0, at).trim() to files
     }
+
+    /** Which file each image number names ("- /x.png (image #2)" → 2 to "/x.png"). */
+    fun imageRefs(text: String): Map<Int, String> {
+        val at = text.indexOf(MARKER)
+        if (at < 0) return emptyMap()
+        return text.substring(at + MARKER.length).lines().mapNotNull { line ->
+            NUMBERED.find(line.trim().removePrefix("- ").trim())?.let { m -> m.groupValues[2].toInt() to m.groupValues[1] }
+        }.toMap()
+    }
+    private val NUMBERED = Regex("""^(.*\S)\s+\(image #(\d+)\)$""")
+
+    /** The text split around "[image #n]" labels: each part is its text and, for a label, its number (web refParts). */
+    fun refParts(body: String): List<Pair<String, Int?>> {
+        val out = mutableListOf<Pair<String, Int?>>()
+        var last = 0
+        for (m in REF.findAll(body)) {
+            if (m.range.first > last) out += body.substring(last, m.range.first) to null
+            out += m.value to m.groupValues[1].toInt()
+            last = m.range.last + 1
+        }
+        if (last < body.length) out += body.substring(last) to null
+        return out
+    }
+    private val REF = Regex("""\[image #(\d+)\]""")
 }
