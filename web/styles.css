@@ -1607,6 +1607,13 @@ div.out-row { cursor: default; }
 .todo-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; border: 0; background: none; padding: 5px 8px 5px 2px; text-align: left; color: var(--ink); }
 .todo-row-title { font-size: var(--fs-xs); line-height: 17px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .todo-row-task { font-size: var(--fs-2xs); color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.todo-row-act { flex: none; align-self: center; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: none; color: var(--ink-faint); cursor: pointer; opacity: 0; transition: opacity .12s; }
+.todo-row-act svg { width: 12px; height: 12px; }
+.todo-row:hover .todo-row-act, .todo-row-act:focus-visible { opacity: 1; }
+.todo-row-act:hover { background: rgba(var(--ink-rgb), .07); color: var(--ink); }
+.todo-row-act:disabled { opacity: .4; cursor: default; }
+@media (hover: none) { .todo-row-act { opacity: 1; } }
+.todo-row-agent { font-size: var(--fs-2xs); color: var(--info); white-space: nowrap; }
 /* To-dos: due dates, groups, the editor (web/Todos.tsx). */
 .todos-head-row { display: flex; align-items: center; }
 .todos-head-row .todos-head { flex: 1; min-width: 0; }

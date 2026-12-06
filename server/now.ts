@@ -97,9 +97,9 @@ export function nowOf(plan: PlanItem[] | null, last: ToolEv | null): Now | null 
 }
 
 /** The open to-dos of the newest done card. */
-export function openTodosOf(events: ChatEvent[]): { i: number; text: string; due?: string; remind?: number[]; group?: string }[] {
+export function openTodosOf(events: ChatEvent[]): { i: number; text: string; due?: string; remind?: number[]; group?: string; agentTask?: string }[] {
   const done = events.findLast((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done' && !(e as { hidden?: boolean }).hidden);
-  return (done?.todos ?? []).flatMap((t, i) => (t.done ? [] : [{ i, text: t.text, ...(t.due ? { due: t.due } : {}), ...(t.remind?.length ? { remind: t.remind } : {}), ...(t.group ? { group: t.group } : {}) }]));
+  return (done?.todos ?? []).flatMap((t, i) => (t.done ? [] : [{ i, text: t.text, ...(t.due ? { due: t.due } : {}), ...(t.remind?.length ? { remind: t.remind } : {}), ...(t.group ? { group: t.group } : {}), ...(t.agentTask ? { agentTask: t.agentTask } : {}) }]));
 }
 
 /** The ticked to-dos of the newest done card, with when they were ticked (`at`, 0 when it is not known), so a

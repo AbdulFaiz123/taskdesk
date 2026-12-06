@@ -46,6 +46,8 @@ export type Row = {
   doneAt?: number;
   own?: OwnTodo;
   card?: { task: Task; i: number };
+  /** The task an agent does it in ("Let an agent do it"). */
+  agentTask?: string;
 };
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -61,13 +63,13 @@ const nextMonday = () => {
   return d;
 };
 
-type TodosProps = { tasks: Task[]; onOpen: (t: Task) => void; onTick: (t: Task, i: number, done?: boolean) => Promise<unknown>; onError: (m: string) => void };
+type TodosProps = { tasks: Task[]; /** every task shown, to find the one an agent does a to-do in */ all?: Task[]; onOpen: (t: Task) => void; onTick: (t: Task, i: number, done?: boolean) => Promise<unknown>; onError: (m: string) => void };
 
 /**
  * `side`: the sidebar's row (counts, + new to-do), a click opens the page. `list`: the whole list (the page, the
  * phone's To-dos tab). `listen`: this one opens the editor on ⇧T (only one mounted copy may).
  */
-export function YourTodos({ tasks, onOpen, onTick, onError, mode, onPage, sel, listen = true }: TodosProps & { mode: "side" | "list"; onPage?: () => void; sel?: boolean; listen?: boolean }) {
+export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, sel, listen = true }: TodosProps & { mode: "side" | "list"; onPage?: () => void; sel?: boolean; listen?: boolean }) {
   const open = mode === "list";
   const [showDone, setShowDone] = useState(false);
   const [own, setOwn] = useState<OwnTodo[]>([]);
@@ -115,9 +117,9 @@ export function YourTodos({ tasks, onOpen, onTick, onError, mode, onPage, sel, l
   }, [load, listen]);
 
   const rows: Row[] = useMemo(() => {
-    const out: Row[] = own.map((t) => ({ key: `own:${t.id}`, text: t.text, notes: t.notes, due: t.due, remind: t.remind, group: t.group, at: t.at, done: !!t.done, doneAt: t.doneAt, own: t }));
+    const out: Row[] = own.map((t) => ({ key: `own:${t.id}`, text: t.text, notes: t.notes, due: t.due, remind: t.remind, group: t.group, at: t.at, done: !!t.done, doneAt: t.doneAt, own: t, agentTask: t.agentTask }));
     for (const task of tasks) {
-      for (const td of task.openTodos ?? []) out.push({ key: `${task.id}:${td.i}`, text: td.text, due: td.due, remind: td.remind, group: td.group, at: task.updatedAt, done: false, card: { task, i: td.i } });
+      for (const td of task.openTodos ?? []) out.push({ key: `${task.id}:${td.i}`, text: td.text, due: td.due, remind: td.remind, group: td.group, at: task.updatedAt, done: false, card: { task, i: td.i }, agentTask: td.agentTask });
       for (const td of task.doneTodos ?? []) out.push({ key: `${task.id}:${td.i}`, text: td.text, at: task.updatedAt, done: true, doneAt: td.at, card: { task, i: td.i } });
     }
     return out.map((r) => (flipped.has(r.key) ? { ...r, done: flipped.get(r.key)!, doneAt: Date.now() } : r));
@@ -154,8 +156,26 @@ export function YourTodos({ tasks, onOpen, onTick, onError, mode, onPage, sel, l
       });
   };
 
+  // "Let an agent do it": a new task does the to-do and ticks it when done; its chat opens at once.
+  const [handing, setHanding] = useState<string | null>(null);
+  const handOff = (r: Row, note?: string) => {
+    if (handing) return;
+    setHanding(r.key);
+    api
+      .todoTask(r.own ? { id: r.own.id } : { task: r.card!.task.id, index: r.card!.i }, note)
+      .then((t) => {
+        setEditing(null);
+        load();
+        onOpen(t);
+      })
+      .catch((e: Error) => onError(e.message))
+      .finally(() => setHanding(null));
+  };
+  const agentOf = (r: Row) => (r.agentTask ? (all ?? tasks).find((t) => t.id === r.agentTask) : undefined);
+
   const row = (r: Row) => {
     const g = groupOf(r.group);
+    const agent = agentOf(r);
     const due = r.due ? dueLabel(r.due, now) : null;
     return (
       <div className={`todo-row${r.done ? " done" : ""}`} key={r.key}>
@@ -164,7 +184,7 @@ export function YourTodos({ tasks, onOpen, onTick, onError, mode, onPage, sel, l
         </button>
         <button type="button" className="todo-row-text" onClick={() => setEditing(r)} data-tip="Edit: due date, reminders, group">
           <span className="todo-row-title">{r.text}</span>
-          {(due || g || r.card || r.own?.taskId) && (
+          {(due || g || r.card || r.own?.taskId || agent) && (
             <span className="todo-row-meta">
               {due && !r.done && (
                 <span className={`todo-due ${due.tone}`}>
@@ -178,10 +198,21 @@ export function YourTodos({ tasks, onOpen, onTick, onError, mode, onPage, sel, l
                   {g.name}
                 </span>
               )}
+              {agent && !r.done && <span className="todo-row-agent">{agent.status === "archived" ? "Agent finished" : "Agent on it"}</span>}
               {r.card && <span className="todo-row-task">{r.card.task.title}</span>}
             </span>
           )}
         </button>
+        {!r.done &&
+          (agent ? (
+            <button type="button" className="todo-row-act" data-tip="Open the agent's task" onClick={() => onOpen(agent)}>
+              <I.forward />
+            </button>
+          ) : (
+            <button type="button" className="todo-row-act" disabled={handing === r.key} data-tip="Let an agent do it: a new task does this to-do and ticks it" onClick={() => handOff(r)}>
+              <I.play />
+            </button>
+          ))}
       </div>
     );
   };
@@ -291,6 +322,9 @@ export function YourTodos({ tasks, onOpen, onTick, onError, mode, onPage, sel, l
             setEditing(null);
             onOpen(t);
           }}
+          onAgent={editing !== "new" && !editing.done ? (note) => handOff(editing, note) : undefined}
+          agentTask={editing !== "new" ? agentOf(editing) : undefined}
+          handing={!!handing}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -352,14 +386,17 @@ function NewGroupInput({ onDone, onError }: { onDone: (g: TodoGroup | null) => v
 }
 
 /** Keys inside a dialog stay there: esc closes, ⌘↵ saves; the app's own keys never fire while typing. */
-function useDialogKeys(onClose: () => void, onSave?: () => void) {
-  const ref = useRef({ onClose, onSave });
-  ref.current = { onClose, onSave };
+function useDialogKeys(onClose: () => void, onSave?: () => void, onAgent?: () => void) {
+  const ref = useRef({ onClose, onSave, onAgent });
+  ref.current = { onClose, onSave, onAgent };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
         ref.current.onClose();
+      } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && e.shiftKey && ref.current.onAgent) {
+        e.preventDefault();
+        ref.current.onAgent();
       } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && ref.current.onSave) {
         e.preventDefault();
         ref.current.onSave();
@@ -371,7 +408,7 @@ function useDialogKeys(onClose: () => void, onSave?: () => void) {
   }, []);
 }
 
-function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, onClose, onSaved, onError }: { row: Row | null; groups: TodoGroup[]; defaultGroup?: string; onGroups: (g: TodoGroup[]) => void; onOpenTask: (t: Task) => void; onClose: () => void; onSaved: () => void; onError: (m: string) => void }) {
+function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, onAgent, agentTask, handing, onClose, onSaved, onError }: { row: Row | null; groups: TodoGroup[]; defaultGroup?: string; onGroups: (g: TodoGroup[]) => void; onOpenTask: (t: Task) => void; onAgent?: (note?: string) => void; agentTask?: Task; handing?: boolean; onClose: () => void; onSaved: () => void; onError: (m: string) => void }) {
   const [text, setText] = useState(row?.text ?? "");
   const [notes, setNotes] = useState(row?.notes ?? "");
   const [group, setGroup] = useState<string>(row ? (row.group ?? "") : (defaultGroup ?? ""));
@@ -412,7 +449,9 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, onClose, 
       onError((e as Error).message);
     }
   };
-  useDialogKeys(onClose, () => void save());
+  // ⌘⇧↵ hands it to an agent; the notes typed here go along (own to-dos save them too).
+  const agent = onAgent && !agentTask ? () => onAgent(isCard ? undefined : notes.trim() !== (row?.notes ?? "").trim() ? notes : undefined) : undefined;
+  useDialogKeys(onClose, () => void save(), agent);
   const quick: [string, () => string][] = [
     ["Today", () => dayOf(new Date())],
     ["Tomorrow", () => dayOf(plusDays(1))],
@@ -501,6 +540,17 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, onClose, 
           <button type="button" className="btn ghost danger" onClick={() => void remove()}>
             <I.trash /> Delete
           </button>
+        )}
+        {agentTask ? (
+          <button type="button" className="btn ghost" onClick={() => onOpenTask(agentTask)} data-tip="The task an agent does this to-do in">
+            Open the agent's task
+          </button>
+        ) : (
+          agent && (
+            <button type="button" className="btn ghost" disabled={handing} onClick={agent} data-tip="A new task does this to-do and ticks it when done · ⌘⇧↵">
+              <I.play /> Let an agent do it
+            </button>
+          )
         )}
         {(row?.card || row?.own?.taskId) && (
           <button type="button" className="btn ghost" onClick={() => onOpenTask(row.card?.task ?? ({ id: row.own!.taskId } as Task))}>

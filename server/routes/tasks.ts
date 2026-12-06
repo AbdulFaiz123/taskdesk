@@ -1,7 +1,8 @@
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
 import { isAuto, ROUTE_START } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
-import { cardTodoFields } from '../todos.ts';
+import { cardTodoFields, getTodo, updateTodo } from '../todos.ts';
+import { todoTaskPrompt } from '../prompts.ts';
 import fs from 'node:fs';
 import type { Router } from './router.ts';
 import { expandHome, json, jsonGz, readBody, route } from './router.ts';
@@ -427,6 +428,39 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string)
   return { status: 200, body: { ok: true, newTaskId: next.id } };
 }
 
+type TodoSource = { todo: { text: string; notes?: string; due?: string }; tick: { path: string; body: string }; from?: Task; link: (taskId: string) => void };
+
+/** The to-do a new task does (`todo` on `POST /api/tasks`): an own one (`{ id }`) or one of a done card
+ *  (`{ task, index }`, the task's newest done card). `link` marks it with the task that does it. */
+function todoSource(ctx: Ctx, raw: unknown): TodoSource | { error: string } {
+  const t = (raw ?? {}) as Record<string, unknown>;
+  if (typeof t.id === 'string') {
+    const own = getTodo(ctx.person, t.id);
+    if (!own) return { error: 'No such to-do.' };
+    if (own.done) return { error: 'This to-do is already done.' };
+    const from = own.taskId ? getTask(own.taskId) : undefined;
+    return {
+      todo: { text: own.text, notes: own.notes, due: own.due ?? undefined },
+      tick: { path: `/api/todos/${own.id}`, body: '{"done": true}' },
+      from: from && can(ctx, from, 'read') ? from : undefined,
+      link: (taskId) => void updateTodo(ctx.person, own.id, { agentTask: taskId }),
+    };
+  }
+  const from = typeof t.task === 'string' ? getTask(t.task) : undefined;
+  const index = Number(t.index);
+  if (!from || !can(ctx, from, 'todo')) return { error: 'No such to-do.' };
+  const done = [...getEvents(from.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done' && !e.hidden);
+  const td = done?.todos?.[index];
+  if (!done || !td) return { error: 'No such to-do.' };
+  if (td.done) return { error: 'This to-do is already done.' };
+  return {
+    todo: { text: td.text, due: td.due },
+    tick: { path: `/api/tasks/${from.id}/todo`, body: `{"index": ${index}, "done": true}` },
+    from,
+    link: (taskId) => patchEvent(from.id, done.id, { todos: done.todos!.map((x, i) => (i === index ? { ...x, agentTask: taskId } : x)) }),
+  };
+}
+
 export function register(router: Router) {
   // What the agent hears when a Mac command of a card finished (as for a terminal command).
   setMacNotify((taskId, text, mode, askId) => void send(taskId, text, mode, 'system', askId));
@@ -436,9 +470,18 @@ export function register(router: Router) {
       if (method === 'GET') return json(res, 200, ctx.actor.kind === 'agent' ? listTasks() : tasksFor(ctx.person));
       if (method === 'POST') {
         const body = await readBody(req);
-        const prompt = String(body.prompt ?? '').trim();
         const me = ctxPerson(ctx);
         if (ctx.person !== null && !me) return json(res, 403, { error: 'You are not a person of this server.' });
+        // A to-do handed to an agent (the to-do list's "Let an agent do it"): the prompt says what and how to tick it,
+        // the person's text (body.prompt) is a note; the folder is the one of the task it came from, else Auto.
+        const fromTodo = body.todo ? todoSource(ctx, body.todo) : null;
+        if (fromTodo && 'error' in fromTodo) return json(res, 400, { error: fromTodo.error });
+        if (fromTodo) {
+          if (body.incognito === true || body.voice !== undefined) return json(res, 400, { error: 'A to-do goes to a normal task.' });
+          body.prompt = todoTaskPrompt(userName(), fromTodo.todo, fromTodo.tick, fromTodo.from, String(body.prompt ?? '').trim() || undefined);
+          if (!body.cwd) body.cwd = fromTodo.from && fs.existsSync(fromTodo.from.cwd) ? fromTodo.from.cwd : AUTO_FOLDER;
+        }
+        const prompt = String(body.prompt ?? '').trim();
         // cwd "auto": Taskdesk picks the folder after the task exists (it starts in the home folder until then).
         const autoFolder = String(body.cwd ?? '').trim() === AUTO_FOLDER;
         const cwd = autoFolder ? (me ? personHome(me) : os.homedir()) : expandHome(String(body.cwd ?? '').trim(), me ? personHome(me) : undefined);
@@ -496,6 +539,10 @@ export function register(router: Router) {
         // The WhatsApp chat (whatsapp.ts) starts its task here too: it is marked, so the agent knows where it writes.
         const channel = body.channel === 'whatsapp' ? ({ channel: 'whatsapp', title: 'WhatsApp' } as const) : {};
         const task = createTask({ id: asked, prompt, cwd, provider, model, ...(auto ? { route: { pick: 'pending' } as const } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...channel, ...origin(ctx) });
+        if (fromTodo) {
+          fromTodo.link(task.id);
+          if (fromTodo.from) activity(task.id, 'split', 'To-do handed over from', { ref: refOf(fromTodo.from.id) });
+        }
         if (voice) claimVoice(voice.id, task.id);
         // With a voice message the summary, the folder and the place wait for its transcript (the task's text).
         const told = voice ? voicePrompt(task.id, prompt, voice.id) : Promise.resolve();

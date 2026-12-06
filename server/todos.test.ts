@@ -134,3 +134,20 @@ test('the API: list, add, edit, delete', async () => {
   r = await callApi(LOCAL_CTX, 'POST', `/api/todos/${id}`, { done: true });
   assert.equal(r.status, 400);
 });
+
+test('a to-do handed to an agent: marked with its task, the prompt says how to tick it', async () => {
+  const t = todos.addTodo(null, { text: 'Renew the domain', notes: 'at the registrar' });
+  const marked = todos.updateTodo(null, t.id, { agentTask: 'abcd1234' });
+  assert.equal(marked.agentTask, 'abcd1234');
+  assert.equal(todos.updateTodo(null, t.id, { agentTask: 'not an id' }).agentTask, undefined);
+  const { todoTaskPrompt } = await import('./prompts.ts');
+  const p = todoTaskPrompt('Alice', { text: 'Renew the domain', notes: 'at the registrar' }, { path: `/api/todos/${t.id}`, body: '{"done": true}' }, { id: 'feed0001', title: 'Domains' }, 'use the company card');
+  assert.match(p, /To-do: Renew the domain/);
+  assert.match(p, /Notes: at the registrar/);
+  assert.match(p, /Alice adds: use the company card/);
+  assert.match(p, /GET \/api\/tasks\/feed0001\/events/);
+  assert.match(p, new RegExp(`POST /api/todos/${t.id} with \\{"done": true\\}`));
+  const { openTodosOf } = await import('./now.ts');
+  const ev = { id: 'e1', at: 1, kind: 'done', summary: '', links: [], todos: [{ text: 'x', agentTask: 'abcd1234' }, { text: 'y', done: true }] } as unknown as import('./store.ts').ChatEvent;
+  assert.deepEqual(openTodosOf([ev]), [{ i: 0, text: 'x', agentTask: 'abcd1234' }]);
+});

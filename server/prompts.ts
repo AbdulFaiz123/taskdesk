@@ -133,3 +133,18 @@ This is a private session: it runs only on ${n}'s Mac, and nothing of it may rea
 // of the run. What changes per run comes from the run_input tool (FreshRun.input).
 export const freshRunNote = (title: string, state: string, n: string, connectors: string[] | null = null) =>
   `[Taskdesk: a scheduled run of the workflow of the task "${title}". This is a fresh, short session: you get only this run's prompt, not the task's chat. First call \`mcp__taskdesk__run_input\`: it gives this run's input (the gate's output, cards still open for ${n}). Your memory between runs is the file \`${state}\`: read it next (it may not exist yet), and before you end, rewrite it as a short summary under 2 KB (what you already reported to ${n}, what you watch, the last ids or times you saw, open points; no logs, no history), so the next run does not repeat itself. Cards (ask_user) and report_done land in the task's thread as usual; ${n}'s answer to your card comes back to this session, so finish the work it asks for here.${connectors ? ` Connectors in this run: ${connectors.length ? connectors.join(', ') : 'none'} (plus Taskdesk's tools). When the run needs another one, call \`schedule\` again with the same cron and prompt and add it to \`connectors\`.` : ''}]\n\n`;
+
+/** The first message of a task that does a to-do from the person's list (`POST /api/tasks` with `todo`): what it is,
+ *  where it came from and how to tick it when done. `tick`: the api call that ticks it. */
+export function todoTaskPrompt(n: string, todo: { text: string; notes?: string; due?: string }, tick: { path: string; body: string }, from?: { id: string; title: string }, note?: string): string {
+  const lines = [`${n} handed you this to-do from their to-do list: do it yourself, as far as an agent can.`, '', `To-do: ${todo.text}`];
+  if (todo.notes) lines.push(`Notes: ${todo.notes}`);
+  if (todo.due) lines.push(`Due: ${todo.due}`);
+  if (note) lines.push('', `${n} adds: ${note}`);
+  if (from) lines.push('', `It came from the Taskdesk task "${from.title}" (id ${from.id}). For its context, read that task's chat with the taskdesk \`api\` tool: GET /api/tasks/${from.id}/events.`);
+  lines.push(
+    '',
+    `When it is done, tick it on ${n}'s list with the taskdesk \`api\` tool: POST ${tick.path} with ${tick.body}, then report_done. A step only ${n} can do (a decision, a sign-in, a payment, a message to other people) goes on an ask_user card. If an agent cannot do it at all, say why on a card and leave the to-do open.`,
+  );
+  return lines.join('\n');
+}

@@ -24,6 +24,8 @@ export type OwnTodo = {
   doneAt?: number;
   /** The task it came from or belongs to (optional): the row opens it. */
   taskId?: string | null;
+  /** The task an agent does it in (handed over from the list, `POST /api/tasks` with `todo`). */
+  agentTask?: string | null;
   at: number;
   updatedAt: number;
 };
@@ -96,6 +98,7 @@ function fieldsOf(body: Record<string, unknown>, groups: Group[]): { error?: str
   }
   if ('remind' in body) set.remind = cleanRemind(body.remind);
   if ('taskId' in body) set.taskId = typeof body.taskId === 'string' && /^[0-9a-f]{8}$/.test(body.taskId) ? body.taskId : null;
+  if ('agentTask' in body) set.agentTask = typeof body.agentTask === 'string' && /^[0-9a-f]{8}$/.test(body.agentTask) ? body.agentTask : null;
   if ('done' in body) set.done = body.done === true;
   return { set };
 }
@@ -139,6 +142,11 @@ export function updateTodo(person: string | null, id: string, body: Record<strin
   t.updatedAt = Date.now();
   save(person, f);
   return t;
+}
+
+/** One own to-do (or undefined). */
+export function getTodo(person: string | null, id: string): OwnTodo | undefined {
+  return load(person).todos.find((x) => x.id === id);
 }
 
 export function removeTodo(person: string | null, id: string) {

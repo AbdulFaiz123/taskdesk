@@ -199,9 +199,9 @@ export type Option = { label: string; reply?: string; description?: string; kind
 export type NextStep = { label: string; description?: string; kind: 'here' | 'new' | 'remind'; reply?: string; prompt?: string; at?: string; title?: string };
 /** Something left that only the person can do. While any is open, the done card offers no Archive. */
 /** A to-do of a done card. `due`, `remind`, `group`, `fired`: the to-do list's fields (server/todos.ts, web/todos.ts). */
-export type Todo = { text: string; done?: boolean; doneAt?: number; due?: string; remind?: number[]; group?: string; fired?: string[] };
+export type Todo = { text: string; done?: boolean; doneAt?: number; due?: string; remind?: number[]; group?: string; fired?: string[]; /** the task an agent does it in */ agentTask?: string };
 /** An open to-do of a task's newest done card as the lists show it (Task.openTodos). */
-export type OpenTodo = { i: number; text: string; due?: string; remind?: number[]; group?: string };
+export type OpenTodo = { i: number; text: string; due?: string; remind?: number[]; group?: string; agentTask?: string };
 
 /** Who wrote a user message. A person typed it ('person', with `person` in multiplayer), the orchestrator,
  *  Taskdesk itself ('system') or another task's agent ('agent', with `fromTask`/`fromOwner`/`hop`). 'coordinator':

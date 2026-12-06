@@ -3150,6 +3150,7 @@ export function App() {
   // The to-dos (web/Todos.tsx): the sidebar's row and the page share these.
   const todoProps = {
     tasks: tasks.filter((t) => (t.openTodos?.length || t.doneTodos?.length) && (!mp || isMine(t))),
+    all: tasks,
     onOpen: (t: Task) => {
       const full = tasks.find((x) => x.id === t.id);
       if (!full) return flash("That task is gone.");
