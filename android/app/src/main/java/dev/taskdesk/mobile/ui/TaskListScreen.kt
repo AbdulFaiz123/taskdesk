@@ -2,6 +2,13 @@ package dev.taskdesk.mobile.ui
 
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -87,19 +94,25 @@ fun TaskListScreen(
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            val labels = segments.map { s ->
+                val count = if (s == Segment.ACTIVE) tasks.count { ViewRule.viewOf(it) == View.INPUT } else 0
+                val label = Segment.label(s, workingChip)
+                if (count > 0) "$label $count" else label
+            }
+            if (segments.size > 4) {
+                // Five segments (Working as its own chip): equal widths cut "Needs you", so each
+                // segment gets a width that follows its label.
+                FittedSegments(labels, segments.indexOf(segment), { onSegment(segments[it]) },
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+            } else SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 segments.forEachIndexed { i, s ->
-                    val count = if (s == Segment.ACTIVE) tasks.count { ViewRule.viewOf(it) == View.INPUT } else 0
-                    val label = Segment.label(s, workingChip)
                     SegmentedButton(
                         selected = segment == s,
                         onClick = { onSegment(s) },
                         shape = SegmentedButtonDefaults.itemShape(i, segments.size),
                         icon = {},
                     ) {
-                        // Five segments (Working as its own chip) need the small type to fit "Needs you".
-                        Text(if (count > 0) "$label $count" else label, maxLines = 1, softWrap = false,
-                            style = if (segments.size > 4) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium)
+                        Text(labels[i], maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
@@ -169,6 +182,28 @@ private fun TaskRow(t: TaskItem, v: View, onClick: () -> Unit) {
                     )
                 }
                 Text(t.folderName, style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+            }
+        }
+    }
+}
+
+/** A segmented control whose segments are as wide as their labels need (weight by length), for five segments on a phone. */
+@Composable
+fun FittedSegments(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val outline = MaterialTheme.colorScheme.outline
+    val shape = RoundedCornerShape(50)
+    Row(modifier.height(40.dp).clip(shape).border(1.dp, outline, shape)) {
+        labels.forEachIndexed { i, label ->
+            if (i > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(outline))
+            val on = i == selected
+            Box(
+                Modifier.weight(label.length + 2f).fillMaxHeight()
+                    .background(if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                    .selectable(selected = on, role = Role.Tab, onClick = { onSelect(i) }),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium,
+                    color = if (on) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface)
             }
         }
     }
