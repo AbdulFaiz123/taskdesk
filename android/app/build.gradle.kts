@@ -90,6 +90,10 @@ dependencies {
     implementation(libs.firebase.messaging)
     implementation(libs.auth.api.phone)
     implementation(libs.androidx.fragment)
+    implementation(libs.camerax.camera2)
+    implementation(libs.camerax.lifecycle)
+    implementation(libs.camerax.view)
+    implementation(libs.zxing.core)
     debugImplementation(libs.compose.ui.tooling)
     testImplementation(libs.junit)
 }

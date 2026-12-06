@@ -15,7 +15,7 @@ every platform: `web/view.cases.json` (which list a task is in) runs in `android
 | --- | --- | --- |
 | `API.swift` (models, `Pairing`, client) | `api/` (kotlinx.serialization models, OkHttp client) | Same JSON, unknown fields ignored. |
 | Keychain token (`Pairing.writeToken`) | Android Keystore AES key + an encrypted file | Token never in plain preferences or backups. |
-| `taskdesk://pair?host&port&token` (QR from ⇧I) | Same link: intent filter on `taskdesk://pair`, plus "Paste link" | The camera app opens it; an in-app scanner comes later. Only tailnet hosts (`isTailnet`). |
+| `taskdesk://pair?host&port&token` (QR from ⇧I) | Same link: the pairing screen scans it (CameraX + ZXing, `ui/QrScanner.kt`), intent filter on `taskdesk://pair`, "Enter the details instead" (fields or pasted link) | Scanned in the app first; the camera app can open it too. Only tailnet hosts (`isTailnet`). |
 | `Store.swift` (poll every 4 s, optimistic) | `Store` (ViewModel + StateFlow, poll every 4 s while in front) | Same rules, `Optimistic.swift` → `optimistic.kt`. |
 | `TaskListView.swift` (TabView, segments Active · Later · Archive · Flows) | `NavigationBar` Tasks · To-dos · Browser · Settings, segmented buttons | Material 3; two panes on wide screens (`ListDetailPaneScaffold`). |
 | `TaskDetailView.swift` (chat), `Markdown.swift` | `ChatScreen`, a small Markdown renderer | Same events as `slimEvents`. |
@@ -196,7 +196,7 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
 Or take the `taskdesk-android-debug` artifact of the "Android" workflow run of a pull request. On the computer press
-⇧I in Taskdesk and scan the QR code with the phone's camera (Tailscale on the phone); the link opens the app. With
+⇧I in Taskdesk and scan the QR code on the app's pairing screen (Tailscale on the phone). With
 push: set the four `taskdesk.fcm.*` values (android/gradle.properties says where) and the server's
 `TASKDESK_SECRET_FCM_KEY`.
 

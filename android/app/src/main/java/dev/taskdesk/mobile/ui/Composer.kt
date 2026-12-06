@@ -65,6 +65,9 @@ fun AttachButton(files: List<Uri>, onFiles: (List<Uri>) -> Unit, enabled: Boolea
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { if (it.isNotEmpty()) onFiles(files + it) }
     val docs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) onFiles(files + it) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> shot?.let { if (ok) onFiles(files + it) } }
+    fun takePhoto() { val u = cameraUri(ctx); shot = u; camera.launch(u) }
+    // The app declares CAMERA (the pairing scanner), so Android lets the camera app start only once it is granted.
+    val allowCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) takePhoto() }
     Box {
         IconButton(onClick = { menu = true }, enabled = enabled) { Icon(Glyphs.Attach, "Attach") }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -73,7 +76,7 @@ fun AttachButton(files: List<Uri>, onFiles: (List<Uri>) -> Unit, enabled: Boolea
             })
             DropdownMenuItem(text = { Text("Camera") }, onClick = {
                 menu = false
-                val u = cameraUri(ctx); shot = u; camera.launch(u)
+                if (cameraAllowed(ctx)) takePhoto() else allowCamera.launch(Manifest.permission.CAMERA)
             })
             DropdownMenuItem(text = { Text("File") }, onClick = { menu = false; docs.launch(arrayOf("*/*")) })
         }

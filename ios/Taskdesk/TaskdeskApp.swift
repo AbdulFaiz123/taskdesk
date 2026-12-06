@@ -53,9 +53,16 @@ struct TaskdeskApp: App {
     }
 }
 
-/// First start: pair with Taskdesk (a Mac or a shared server). `pnpm mobile:pair` there shows a QR code that opens taskdesk://pair?…
+/// First start: pair with Taskdesk (a computer or a shared server). ⇧I in Taskdesk there shows a QR code of a
+/// taskdesk://pair?… link; this screen scans it with the camera right away. Typing the values in is the fallback below
+/// (opened by itself when the camera is off or denied).
 struct PairView: View {
     @EnvironmentObject var store: Store
+    @Environment(\.scenePhase) private var phase
+    @State private var camera = CameraAccess.current
+    @State private var manual = false
+    @State private var notPairing = false
+    @State private var badLink = false
     @State private var host = ""
     @State private var port = "5272"
     @State private var token = ""
@@ -64,20 +71,89 @@ struct PairView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Run **pnpm mobile:pair** where Taskdesk runs (your computer, or your own name on a shared server) and scan the QR code with the camera. Or enter the values here.")
+                    Text("On your computer, open Taskdesk and press **⇧I** (or ⌘K › Pair the phone app), then point the camera at the QR code. Tailscale must be on, on this \(Device.name) too.")
                         .font(.callout)
+                    scanner
+                        .listRowInsets(EdgeInsets())
                 }
-                Section("Taskdesk (Tailscale)") {
-                    TextField("Address, e.g. 100.64.0.1", text: $host).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    TextField("Port", text: $port).keyboardType(.numberPad)
-                    SecureField("Token", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Section {
+                    DisclosureGroup("Enter the details instead", isExpanded: $manual) {
+                        TextField("Address, e.g. 100.64.0.1", text: $host).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        TextField("Port", text: $port).keyboardType(.numberPad)
+                        SecureField("Token", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Button("Pair") {
+                            store.pair(Pairing(host: host.trimmingCharacters(in: .whitespaces), port: Int(port) ?? 5272, token: token.trimmingCharacters(in: .whitespaces)))
+                        }
+                        .disabled(!Pairing.isTailnet(host.trimmingCharacters(in: .whitespaces)) || token.count < 32)
+                        Button("Paste the pairing link") { pasteLink() }
+                        if badLink {
+                            Text("The clipboard holds no pairing link of a Taskdesk on your tailnet.")
+                                .font(.footnote).foregroundStyle(Palette.danger)
+                        }
+                    }
                 }
-                Button("Pair") {
-                    store.pair(Pairing(host: host.trimmingCharacters(in: .whitespaces), port: Int(port) ?? 5272, token: token.trimmingCharacters(in: .whitespaces)))
-                }
-                .disabled(!Pairing.isTailnet(host.trimmingCharacters(in: .whitespaces)) || token.count < 32)
             }
-            .navigationTitle("Taskdesk")
+            .navigationTitle("Pair with Taskdesk")
+            .task {
+                camera = await CameraAccess.request()
+                if camera != .granted { manual = true }
+            }
+            // Back from Settings with the camera allowed: scan at once.
+            .onChange(of: phase) { _, p in if p == .active { camera = CameraAccess.current } }
+        }
+    }
+
+    @ViewBuilder private var scanner: some View {
+        switch camera {
+        case .granted:
+            QRScanner { code in scanned(code) }
+                .aspectRatio(1, contentMode: .fit)
+                .overlay(alignment: .bottom) {
+                    if notPairing {
+                        Text("Not a Taskdesk pairing code")
+                            .font(.footnote.weight(.semibold))
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(.regularMaterial, in: Capsule())
+                            .padding(12)
+                    }
+                }
+                .accessibilityLabel("Camera, scanning for the pairing QR code")
+        case .unknown:
+            Color.black.aspectRatio(1, contentMode: .fit)
+        case .denied:
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Taskdesk may not use the camera, so it cannot scan the code. Allow it in Settings, or enter the details below.")
+                    .font(.callout).foregroundStyle(Palette.inkMuted)
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+            }
+            .padding()
+        case .unavailable:
+            Text("This \(Device.name) has no camera to scan with. Enter the details below.")
+                .font(.callout).foregroundStyle(Palette.inkMuted)
+                .padding()
+        }
+    }
+
+    /// A code in the picture: a pairing link pairs at once (scanning it here is the person's own choice, unlike a link
+    /// opened from elsewhere, which asks first in `TaskdeskApp`); anything else shows a short note and scanning goes on.
+    private func scanned(_ code: String) {
+        guard let url = URL(string: code.trimmingCharacters(in: .whitespacesAndNewlines)), let p = Pairing.from(url: url) else {
+            notPairing = true
+            return
+        }
+        notPairing = false
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        store.pair(p)
+    }
+
+    private func pasteLink() {
+        if let s = UIPasteboard.general.string, let url = URL(string: s.trimmingCharacters(in: .whitespacesAndNewlines)), let p = Pairing.from(url: url) {
+            badLink = false
+            store.pair(p)
+        } else {
+            badLink = true
         }
     }
 }

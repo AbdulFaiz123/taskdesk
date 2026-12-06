@@ -8,8 +8,12 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Protected: every approval asks for fingerprint, face or the screen lock (secure/Keys.kt). -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Pairing: the QR code of ⇧I is scanned in the app (ui/QrScanner.kt), asked on the pairing screen; the attach menu's
+         Camera asks for it too (with CAMERA declared, Android refuses the camera app without it). -->
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <application
         android:name=".TaskdeskApp"
