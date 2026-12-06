@@ -81,3 +81,11 @@ test('parseOpenRouterUsage turns resetting spending caps into usage windows and 
   assert.deepEqual(parseOpenRouterUsage({ limit: 50, limit_remaining: 42.14, limit_reset: null }, now), []);
   assert.deepEqual(parseOpenRouterUsage({ limit: null, limit_remaining: null, limit_reset: null }, now), []);
 });
+
+test('codexPlanOf: the ChatGPT plan Codex reports with its rate limits; nothing else', async () => {
+  const { codexPlanOf } = await import('./providers.ts');
+  assert.equal(codexPlanOf({ rateLimits: { planType: 'plus', primary: { usedPercent: 3 } } }), 'plus');
+  assert.equal(codexPlanOf({ rateLimits: { planType: 'unknown' } }), null);
+  assert.equal(codexPlanOf({ rateLimits: {} }), null);
+  assert.equal(codexPlanOf(null), null);
+});

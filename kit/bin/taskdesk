@@ -31,6 +31,7 @@ import { update, versionLines } from '../lib/update.mjs'
 import { BIN, CONFIG_DIR, HOME, KIT, NODE, readJson, tryRun, writeJson } from '../lib/util.mjs'
 import { missingNote, profileDir, profileJson } from '../lib/profiles.mjs'
 import { budgetLines } from '../lib/budget.mjs'
+import { plansCommand } from '../lib/plans.mjs'
 import { doctorLine as leftoversLine, leftoversCommand } from '../lib/leftovers.mjs'
 import { doctorLine as partnerLine, partnerCommand } from '../lib/partner.mjs'
 import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net'
@@ -555,6 +556,9 @@ async function main() {
       for (const w of overThreshold(cur)) console.log(`${w.message}: refresh the handoff file, finish only the current step, then ask the user to click the switch dialog.`)
       return
     }
+    case 'plans':
+      // Taskdesk's Usage page: the plan this person's own sign-ins are on (Google for now), as JSON.
+      return plansCommand()
     case 'switch': {
       // Desktop app: run after logging in to the other account there, so it shows every session.
       restartApp()

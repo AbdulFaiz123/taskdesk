@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DAYS_A_MONTH, detectPlan, feeFor, feeRows, forgetDetected, loadPicks, parsePricingPage, planFromProfile, planPrices, refreshPlanPrices, resetPlanPrices, savePick } from './fees.ts';
+import { DAYS_A_MONTH, detectPlan, feeFor, feeRows, forgetDetected, googleFeedName, googlePlanOf, loadPicks, parseGoogleFeed, parseOpenAIPricing, parsePricingPage, planFromProfile, planPrices, refreshPlanPrices, resetPlanPrices, savePick } from './fees.ts';
 
 // The shape of claude.com/pricing: a plan heading, then its price marked with data-plan; Team has seats.
 const PAGE = `
@@ -42,11 +42,11 @@ test('rows: Anthropic wins over a pick, a pick is flagged manual, unknown counts
   const plans = parsePricingPage(PAGE);
   const accounts = [{ id: 'a', label: 'A', owner: 'alice' }, { id: 'b', label: 'B' }, { id: 'c', label: 'C' }];
   const picks = { a: { plan: 'pro', at: 1, by: 'bob' }, b: { plan: 'max_20x', at: 5, by: 'bob' } };
-  const rows = feeRows(accounts, { a: 'max_5x' }, picks, plans, DAYS_A_MONTH);
-  assert.deepEqual(rows[0], { id: 'a', label: 'A', owner: 'alice', plan: 'max_5x', planName: 'Max', source: 'api', monthly: 100, inPeriod: 100 });
-  assert.deepEqual(rows[1], { id: 'b', label: 'B', plan: 'max_20x', planName: 'Ultra', source: 'manual', setAt: 5, setBy: 'bob', monthly: 200, inPeriod: 200 });
-  assert.deepEqual(rows[2], { id: 'c', label: 'C', plan: null, planName: null, source: null, monthly: null, inPeriod: 0 });
-  assert.ok(feeRows(accounts, {}, picks, null, 7).every((r) => r.monthly === null && r.inPeriod === 0));
+  const rows = feeRows(accounts, { a: 'max_5x' }, picks, { claude: plans }, DAYS_A_MONTH);
+  assert.deepEqual(rows[0], { id: 'a', vendor: 'claude', label: 'A', owner: 'alice', plan: 'max_5x', planName: 'Max', source: 'api', monthly: 100, inPeriod: 100 });
+  assert.deepEqual(rows[1], { id: 'b', vendor: 'claude', label: 'B', plan: 'max_20x', planName: 'Ultra', source: 'manual', setAt: 5, setBy: 'bob', monthly: 200, inPeriod: 200 });
+  assert.deepEqual(rows[2], { id: 'c', vendor: 'claude', label: 'C', plan: null, planName: null, source: null, monthly: null, inPeriod: 0 });
+  assert.ok(feeRows(accounts, {}, picks, { claude: null }, 7).every((r) => r.monthly === null && r.inPeriod === 0));
   assert.ok(Math.abs(feeFor(200, 7) - (200 * 7 * 12) / 365) < 1e-9);
 });
 
@@ -64,12 +64,12 @@ test('prices: fetched and kept; a changed page or old list is broken with a reas
   assert.equal(planPrices().plans, null);
   const page = (body: string, status = 200) => (async () => new Response(body, { status })) as unknown as typeof fetch;
   assert.equal(await refreshPlanPrices(page(PAGE), 1000), true);
-  assert.equal(planPrices(2000).plans?.length, 5);
+  assert.equal(planPrices('claude', 2000).plans?.length, 5);
   resetPlanPrices(dir); // read back from the file
-  assert.equal(planPrices(2000).plans?.length, 5);
+  assert.equal(planPrices('claude', 2000).plans?.length, 5);
   assert.equal(await refreshPlanPrices(page('<html>new design</html>'), 3000), false);
-  assert.equal(planPrices(4000).plans?.length, 5, 'one failed refresh keeps the list');
-  const later = planPrices(1000 + 4 * 86_400_000);
+  assert.equal(planPrices('claude', 4000).plans?.length, 5, 'one failed refresh keeps the list');
+  const later = planPrices('claude', 1000 + 4 * 86_400_000);
   assert.equal(later.plans, null);
   assert.match(later.error ?? '', /no longer lists/);
   resetPlanPrices(null);
@@ -84,5 +84,60 @@ test('detectPlan: the profile when the token may read it, else null; cached per 
   assert.equal(calls, 1);
   assert.equal(await detectPlan('y', 'tok', f(403, { error: { type: 'permission_error' } }), 1), null);
   assert.equal(await detectPlan('z', null), null);
+  forgetDetected();
+});
+
+test('OpenAI: the monthly plans of its US pricing config, under the ids Codex reports', () => {
+  const cfg = { country_code: 'US', currency_config: { free: { month: { amount: 0 } }, plus: { month: { amount: 20 }, year: { amount: 16.67 } }, prolite: { month: { amount: 100 } }, pro: { month: { amount: 200 } }, promos: { x: { amount: 1 } }, symbol_code: 'USD', amount_per_credit: 0.04 } };
+  assert.deepEqual(parseOpenAIPricing(cfg), [
+    { id: 'free', name: 'ChatGPT Free', monthly: 0 },
+    { id: 'plus', name: 'ChatGPT Plus', monthly: 20 },
+    { id: 'prolite', name: 'ChatGPT Pro Lite', monthly: 100 },
+    { id: 'pro', name: 'ChatGPT Pro', monthly: 200 },
+  ]);
+  assert.deepEqual(parseOpenAIPricing({ currency_config: { symbol_code: 'EUR', plus: { month: { amount: 23 } } } }), []);
+  assert.deepEqual(parseOpenAIPricing(null), []);
+});
+
+test("Google: the AI plans of Google One's feed under Antigravity's tier ids; the feed's name from a script", () => {
+  const feed = { COUNTRY_CODE: 'US', CURRENCY_CODE: 'USD', PRICE_100_MONTHLY: 1.99, PRICE_GEN_AI_PRO_MONTHLY: 19.99, PRICE_GEN_AI_ULTRA_200_MONTHLY: 199.99, PRICE_FREE: 0, PRICE_GEN_AI_PLUS_MONTHLY: 4.99 };
+  assert.deepEqual(parseGoogleFeed(feed), [
+    { id: 'free-tier', name: 'Free', monthly: 0 },
+    { id: 'g1-plus-tier', name: 'Google AI Plus', monthly: 4.99 },
+    { id: 'g1-pro-tier', name: 'Google AI Pro', monthly: 19.99 },
+    { id: 'g1-ultra-tier', name: 'Google AI Ultra', monthly: 199.99 },
+  ]);
+  assert.deepEqual(parseGoogleFeed({ ...feed, CURRENCY_CODE: 'EUR' }), []);
+  assert.equal(googleFeedName('function s(e){let n=c()||`pricing_2026_11_16.json`,r=e'), 'pricing_2026_11_16.json');
+  assert.equal(googleFeedName('nothing here'), null);
+});
+
+test('rows of other vendors: the plan the vendor said, its own name, no picks; Google free is $0', () => {
+  const plans = { openai: parseOpenAIPricing({ currency_config: { plus: { month: { amount: 20 } } } }), google: parseGoogleFeed({ CURRENCY_CODE: 'USD', PRICE_FREE: 0, PRICE_GEN_AI_PRO_MONTHLY: 19.99 }) };
+  const rows = feeRows(
+    [
+      { id: 'openai:alice', vendor: 'openai', label: 'Alice · Codex', owner: 'alice', plan: 'plus' },
+      { id: 'google:alice', vendor: 'google', label: 'Alice · Antigravity', owner: 'alice', plan: 'free-tier', planName: 'Antigravity Starter Quota' },
+      { id: 'openai:bob', vendor: 'openai', label: 'Bob · Codex', plan: 'enterprise' },
+    ],
+    {},
+    { 'openai:bob': { plan: 'plus', at: 1, by: 'x' } },
+    plans,
+    DAYS_A_MONTH,
+  );
+  assert.deepEqual(rows.map((r) => [r.planName, r.source, r.monthly, r.inPeriod]), [
+    ['ChatGPT Plus', 'api', 20, 20],
+    ['Antigravity Starter Quota', 'api', 0, 0],
+    [null, 'api', null, 0],
+  ]);
+});
+
+test('googlePlanOf: cached per person; a failed read keeps the last answer', async () => {
+  forgetDetected();
+  let n = 0;
+  assert.deepEqual(await googlePlanOf('alice', async () => (n++, { id: 'g1-pro-tier', name: 'Google AI Pro' }), 1), { id: 'g1-pro-tier', name: 'Google AI Pro' });
+  assert.deepEqual(await googlePlanOf('alice', async () => (n++, null), 2), { id: 'g1-pro-tier', name: 'Google AI Pro' });
+  assert.equal(n, 1);
+  assert.deepEqual(await googlePlanOf('alice', async () => { throw new Error('kit too old'); }, 7 * 3_600_000), { id: 'g1-pro-tier', name: 'Google AI Pro' });
   forgetDetected();
 });

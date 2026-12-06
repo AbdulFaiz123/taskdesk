@@ -1,22 +1,27 @@
-// Subscription fees for Settings › Usage: what each Claude account costs a month, so "actually paid" counts the
-// subscriptions too, spread evenly over the days shown (a month = 365/12 days).
+// Subscription fees for Settings › Usage: what each subscription costs a month, so "actually paid" counts them too,
+// spread evenly over the days shown (a month = 365/12 days). Three vendors: Claude (the Claude accounts), OpenAI (a
+// ChatGPT plan behind Codex) and Google (a Google AI plan behind Antigravity).
 //
-// Two things make a fee, and Taskdesk keeps no price list of its own:
-// - The plan prices come from Anthropic's public pricing page (claude.com/pricing), fetched every 12 h. The page marks
-//   each price with `data-plan="<plan>_monthly"`; `parsePricingPage` reads those (the plan's name from the page too).
-//   When the page cannot be read (or no longer has those marks) the fees show as broken until an update fixes it.
-// - The plan of each account: automatic when Anthropic tells it (a token with the profile scope, e.g. a full Claude
-//   Code login: /api/oauth/profile's rate-limit tier and organization type). `claude setup-token` tokens (every shared
-//   server's accounts) are refused there, so their plan is unknown until someone picks it on the Usage page. A picked
-//   plan is kept with who and when (`<data>/usage/plans-set.json`) and the page says it was set by hand and may be out
-//   of date (an upgrade or downgrade since). An automatic plan always wins over a picked one. Discounts and vouchers
-//   are not known: the fee is the list price.
-// Pure parts tested in fees.test.ts.
+// Taskdesk keeps no price list of its own. Each vendor's prices come from the vendor's own public source, fetched
+// every 12 h (US prices in USD): Claude from claude.com/pricing (its `data-plan="<plan>_monthly"` marks,
+// `parsePricingPage`), OpenAI from the JSON ChatGPT's pricing page loads (`checkout_pricing_config/configs/US`,
+// `parseOpenAIPricing`), Google from the feed Google One's plans page loads (`about/feeds/pricing_<date>.json`, its
+// name read from the page's script, `parseGoogleFeed`). A source that cannot be read (or a list older than 3 days)
+// shows as broken and that vendor counts no subscription until an update fixes it.
+//
+// The plan of each subscription comes from the vendor where it says it: Claude from /api/oauth/profile (a token with
+// the profile scope; `claude setup-token` tokens are refused, so those stay unknown until someone picks the plan on
+// the Usage page: kept with who and when in `<data>/usage/plans-set.json`, shown as set by hand and maybe out of
+// date), OpenAI from Codex's own rate-limit answer (`planType`, `codexPlan` in providers.ts), Google from the
+// person's Antigravity sign-in (`taskdesk plans`, kit/lib/plans.mjs). Discounts and vouchers are not known: the fee
+// is the list price. Pure parts tested in fees.test.ts.
 import fs from 'node:fs';
 import path from 'node:path';
 
 export const DAYS_A_MONTH = 365 / 12;
 export const PRICING_URL = 'https://claude.com/pricing';
+export const OPENAI_PRICING_URL = 'https://chatgpt.com/backend-anon/checkout_pricing_config/configs/US';
+export const GOOGLE_PLANS_URL = 'https://one.google.com/about/google-ai-plans/';
 const REFRESH_MS = 12 * 3_600_000;
 /** A list older than this (every refresh failed) counts as broken. */
 const STALE_MS = 3 * 86_400_000;
@@ -24,6 +29,10 @@ const STALE_MS = 3 * 86_400_000;
 /** One plan as the pricing page lists it: `id` from its data-plan mark (`max_5x`, `team_premium`), USD a month. */
 export type Plan = { id: string; name: string; monthly: number };
 export type PlanList = { plans: Plan[]; fetched: number };
+export type Vendor = 'claude' | 'openai' | 'google';
+export const VENDORS: Vendor[] = ['claude', 'openai', 'google'];
+/** Where each vendor's prices come from, as the Usage page names it. */
+export const SOURCES: Record<Vendor, string> = { claude: 'claude.com/pricing', openai: 'chatgpt.com/pricing', google: 'one.google.com' };
 /** A plan picked by hand on the Usage page. */
 export type PlanPick = { plan: string; at: number; by: string };
 export type Picks = Record<string, PlanPick>;
@@ -32,6 +41,7 @@ export type Picks = Record<string, PlanPick>;
  *  hand); `monthly`: its list price (null: plan unknown or prices unavailable). */
 export type FeeRow = {
   id: string;
+  vendor: Vendor;
   label: string;
   owner?: string;
   plan: string | null;
@@ -92,27 +102,66 @@ export function planFromProfile(j: unknown): string | null {
   return null;
 }
 
-/** The rows of the Usage page: per account its plan (automatic, else picked), its price and the part in `days` days.
- *  `plans` null: the prices are unavailable, so no fee is counted. */
-export function feeRows(
-  accounts: { id: string; label: string; owner?: string }[],
-  detected: Record<string, string | null>,
-  picks: Picks,
-  plans: Plan[] | null,
-  days: number,
-): FeeRow[] {
-  return accounts.map((a) => {
-    const auto = detected[a.id] ?? null;
-    const pick = auto ? undefined : picks[a.id];
+/** OpenAI's pricing config (`checkout_pricing_config/configs/US`) → its monthly plans in USD (`plus`, `pro`,
+ *  `prolite`, …: the ids Codex's `planType` uses). Empty when it is not that shape. Pure, tested. */
+export function parseOpenAIPricing(j: unknown): Plan[] {
+  const c = (j as { currency_config?: Record<string, unknown> } | null)?.currency_config;
+  if (!c || (c.symbol_code !== undefined && c.symbol_code !== 'USD')) return [];
+  const names: Record<string, string> = { free: 'Free', go: 'Go', plus: 'Plus', pro: 'Pro', prolite: 'Pro Lite', promax: 'Pro Max', business: 'Business' };
+  const out: Plan[] = [];
+  for (const [id, v] of Object.entries(c)) {
+    const amount = (v as { month?: { amount?: unknown } } | null)?.month?.amount;
+    if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) continue;
+    const name = names[id] ?? id.replace(/_/g, ' ').replace(/\b\w/g, (x) => x.toUpperCase());
+    out.push({ id, name: `ChatGPT ${name}`, monthly: amount });
+  }
+  return out;
+}
+
+/** Google One's price feed → the Google AI plans as Antigravity's `paidTier` ids name them. Empty when it is not that
+ *  shape (or not in USD). Pure, tested. */
+export function parseGoogleFeed(j: unknown): Plan[] {
+  const f = j as Record<string, unknown> | null;
+  if (!f || f.CURRENCY_CODE !== 'USD') return [];
+  const tiers: [string, string, string][] = [
+    ['free-tier', 'PRICE_FREE', 'Free'],
+    ['g1-plus-tier', 'PRICE_GEN_AI_PLUS_MONTHLY', 'Google AI Plus'],
+    ['g1-pro-tier', 'PRICE_GEN_AI_PRO_MONTHLY', 'Google AI Pro'],
+    ['g1-ultra-lite-tier', 'PRICE_GEN_AI_ULTRA_100_MONTHLY', 'Google AI Ultra (lite)'],
+    ['g1-ultra-tier', 'PRICE_GEN_AI_ULTRA_200_MONTHLY', 'Google AI Ultra'],
+  ];
+  const out: Plan[] = [];
+  for (const [id, key, name] of tiers) {
+    const v = f[key];
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) out.push({ id, name, monthly: v });
+  }
+  return out.some((p) => p.monthly > 0) ? out : [];
+}
+
+/** The name of Google One's current price feed in one of its page's scripts (`pricing_2026_11_16.json`). */
+export const googleFeedName = (script: string): string | null => /\bpricing_\d{4}_\d{2}_\d{2}\.json\b/.exec(script)?.[0] ?? null;
+
+/** One subscription on the Usage page: a Claude account, or a person's ChatGPT or Google AI plan. `plan` set means
+ *  the vendor said it (`planName`: its own name for it); else a pick by hand counts (Claude only). */
+export type Sub = { id: string; vendor?: Vendor; label: string; owner?: string; plan?: string | null; planName?: string | null };
+
+/** The rows of the Usage page: per subscription its plan (automatic, else picked), its price and the part in `days`
+ *  days. A vendor whose prices are unavailable (null) counts nothing. */
+export function feeRows(subs: Sub[], detected: Record<string, string | null>, picks: Picks, plans: Partial<Record<Vendor, Plan[] | null>>, days: number): FeeRow[] {
+  return subs.map((a) => {
+    const vendor = a.vendor ?? 'claude';
+    const auto = a.plan ?? detected[a.id] ?? null;
+    const pick = auto || vendor !== 'claude' ? undefined : picks[a.id];
     const planId = auto ?? pick?.plan ?? null;
-    const p = planId ? plans?.find((x) => x.id === planId) : undefined;
+    const p = planId ? plans[vendor]?.find((x) => x.id === planId) : undefined;
     const monthly = p ? p.monthly : null;
     return {
       id: a.id,
+      vendor,
       label: a.label,
       ...(a.owner ? { owner: a.owner } : {}),
       plan: planId,
-      planName: p?.name ?? null,
+      planName: a.planName ?? p?.name ?? null,
       source: auto ? 'api' : pick ? 'manual' : null,
       ...(pick ? { setAt: pick.at, setBy: pick.by } : {}),
       monthly,
@@ -152,64 +201,107 @@ export function savePick(dataDir: string, id: string, plan: string | null, by: s
   return picks;
 }
 
-// ---- The price list: fetched, kept, broken ----
+// ---- The price lists: fetched, kept, broken ----
 
+const UA = { 'user-agent': 'Mozilla/5.0 (compatible; Taskdesk)', 'accept-language': 'en-US' };
 let dataDir: string | null = null;
-let list: PlanList | null | undefined;
-let lastError: string | null = null;
+let lists: Partial<Record<Vendor, PlanList>> | undefined;
+const lastError: Partial<Record<Vendor, string>> = {};
 
-function loadList(): PlanList | null {
-  if (list !== undefined) return list;
-  list = null;
-  if (!dataDir) return null;
+function loadLists(): Partial<Record<Vendor, PlanList>> {
+  if (lists) return lists;
+  lists = {};
+  if (!dataDir) return lists;
   try {
-    const raw = JSON.parse(fs.readFileSync(pricesFile(dataDir), 'utf8')) as PlanList;
-    if (Array.isArray(raw.plans) && raw.plans.length && typeof raw.fetched === 'number') list = raw;
+    const raw = JSON.parse(fs.readFileSync(pricesFile(dataDir), 'utf8')) as Record<string, PlanList> & PlanList;
+    const ok = (l: PlanList | undefined): l is PlanList => !!l && Array.isArray(l.plans) && l.plans.length > 0 && typeof l.fetched === 'number';
+    if (ok(raw)) lists.claude = raw; // the file before there were other vendors
+    for (const v of VENDORS) if (ok(raw[v])) lists[v] = raw[v];
   } catch {
     // none yet
   }
-  return list;
+  return lists;
 }
 
-/** The plan prices now: `plans` null when they are unavailable (never fetched, the page changed, or every refresh
- *  failed for days); `error` says why. */
-export function planPrices(now = Date.now()): { plans: Plan[] | null; fetched: number | null; error: string | null } {
-  const l = loadList();
-  if (!l) return { plans: null, fetched: null, error: lastError ?? 'Not fetched yet.' };
-  if (now - l.fetched > STALE_MS) return { plans: null, fetched: l.fetched, error: lastError ?? 'The prices are out of date.' };
+/** One vendor's plan prices now: `plans` null when they are unavailable (never fetched, the source changed, or every
+ *  refresh failed for days); `error` says why. */
+export function planPrices(vendor: Vendor = 'claude', now = Date.now()): { plans: Plan[] | null; fetched: number | null; error: string | null } {
+  const l = loadLists()[vendor];
+  if (!l) return { plans: null, fetched: null, error: lastError[vendor] ?? 'Not fetched yet.' };
+  if (now - l.fetched > STALE_MS) return { plans: null, fetched: l.fetched, error: lastError[vendor] ?? 'The prices are out of date.' };
   return { plans: l.plans, fetched: l.fetched, error: null };
 }
 
-/** Fetches the pricing page and keeps its plans; a page without plans is an error (the page changed). */
-export async function refreshPlanPrices(fetcher: typeof fetch = fetch, now = Date.now()): Promise<boolean> {
+async function getText(fetcher: typeof fetch, url: string): Promise<string> {
+  const r = await fetcher(url, { headers: UA, signal: AbortSignal.timeout(20_000) });
+  if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}.`);
+  return r.text();
+}
+
+/** Each vendor's own way to its price list. */
+const FETCHERS: Record<Vendor, (fetcher: typeof fetch) => Promise<Plan[]>> = {
+  claude: async (f) => parsePricingPage(await getText(f, PRICING_URL)),
+  openai: async (f) => parseOpenAIPricing(JSON.parse(await getText(f, OPENAI_PRICING_URL))),
+  google: async (f) => {
+    const page = await getText(f, GOOGLE_PLANS_URL);
+    let name = googleFeedName(page);
+    for (const src of name ? [] : [...page.matchAll(/src="(\/about\/assets\/[^"]+\.js)"/g)].map((m) => m[1]).slice(0, 20)) {
+      name = googleFeedName(await getText(f, new URL(src, GOOGLE_PLANS_URL).toString()).catch(() => ''));
+      if (name) break;
+    }
+    if (!name) throw new Error("Google One's plans page no longer names its price feed the way Taskdesk reads it.");
+    return parseGoogleFeed(JSON.parse(await getText(f, `https://one.google.com/intl/ALL_us/about/feeds/${name}`)));
+  },
+};
+
+/** Fetches one vendor's prices and keeps them; a source without plans is an error (it changed). */
+export async function refreshPlanPrices(fetcher: typeof fetch = fetch, now = Date.now(), vendor: Vendor = 'claude'): Promise<boolean> {
   try {
-    const r = await fetcher(PRICING_URL, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; Taskdesk)' }, signal: AbortSignal.timeout(20_000) });
-    if (!r.ok) throw new Error(`The pricing page answered ${r.status}.`);
-    const plans = parsePricingPage(await r.text());
-    if (!plans.length) throw new Error('The pricing page no longer lists its plans the way Taskdesk reads them.');
-    list = { plans, fetched: now };
-    lastError = null;
-    if (dataDir) writeJson(pricesFile(dataDir), list);
+    const plans = await FETCHERS[vendor](fetcher);
+    if (!plans.length) throw new Error(`${SOURCES[vendor]} no longer lists its plans the way Taskdesk reads them.`);
+    loadLists()[vendor] = { plans, fetched: now };
+    delete lastError[vendor];
+    if (dataDir) writeJson(pricesFile(dataDir), loadLists());
     return true;
   } catch (e) {
-    lastError = (e as Error).message;
+    lastError[vendor] = (e as Error).message;
     return false;
   }
 }
 
-/** For tests: forget the list and the error. */
+/** For tests: forget the lists and the errors. */
 export function resetPlanPrices(dir: string | null = null) {
   dataDir = dir;
-  list = undefined;
-  lastError = null;
+  lists = undefined;
+  for (const v of VENDORS) delete lastError[v];
 }
 
 export function startPlanPrices(dir: string): void {
   resetPlanPrices(dir);
   if (process.env.TASKDESK_PRICES === 'off') return;
-  const due = () => Date.now() - (loadList()?.fetched ?? 0) >= REFRESH_MS && void refreshPlanPrices();
+  const due = () => {
+    for (const v of VENDORS) if (Date.now() - (loadLists()[v]?.fetched ?? 0) >= REFRESH_MS) void refreshPlanPrices(fetch, Date.now(), v);
+  };
   setTimeout(due, 6_000).unref();
   setInterval(due, 3_600_000).unref();
+}
+
+// ---- Google's plan: the person's Antigravity sign-in (kit/lib/plans.mjs, run as them) ----
+
+const googleCache = new Map<string, { plan: { id: string; name: string } | null; at: number }>();
+
+/** The person's Google AI plan from their own Antigravity sign-in, through `taskdesk plans` (run as them on a shared
+ *  server; `read` does it). Cached 6 h; a failed read keeps the last answer. */
+export async function googlePlanOf(key: string, read: () => Promise<{ id: string; name: string } | null>, now = Date.now()): Promise<{ id: string; name: string } | null> {
+  const c = googleCache.get(key);
+  if (c && now - c.at < 6 * 3_600_000) return c.plan;
+  try {
+    const plan = await read();
+    googleCache.set(key, { plan, at: now });
+    return plan;
+  } catch {
+    return c?.plan ?? null;
+  }
 }
 
 // ---- Plans Anthropic tells: the profile of a token that may read it ----
@@ -234,4 +326,4 @@ export async function detectPlan(id: string, token: string | null, fetcher: type
   }
 }
 
-export const forgetDetected = () => detectedCache.clear();
+export const forgetDetected = () => (detectedCache.clear(), googleCache.clear());

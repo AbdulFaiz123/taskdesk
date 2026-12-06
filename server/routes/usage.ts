@@ -4,7 +4,10 @@
 // POST /api/usage/plan {account, plan} picks an account's plan (admins; the single person outside a shared server).
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { detectPlan, feeRows, loadPicks, planPrices, savePick, type FeeRow } from '../fees.ts';
+import { SOURCES, VENDORS, detectPlan, feeRows, googlePlanOf, loadPicks, planPrices, savePick, type FeeRow, type Sub } from '../fees.ts';
+import { codexPlan, listProviders } from '../providers.ts';
+import { kitJson } from '../kit.ts';
+import { googlePlan } from '../../kit/lib/plans.mjs';
 import { planTokenOf } from '../accounts.ts';
 import { DATA_DIR } from '../store.ts';
 import { accountName, loadRegistry } from '../serveraccounts.ts';
@@ -37,6 +40,32 @@ function feeAccounts(ctx: Ctx, all: boolean): { id: string; label: string; owner
     .map((a) => ({ id: a.id, label: accountName(a), owner: a.owner }));
 }
 
+/** The ChatGPT and Google AI plans behind Codex and Antigravity: each person's own sign-in (admins: everyone's), only
+ *  where the vendor says the plan. A person without such a sign-in has no row. */
+async function engineSubs(ctx: Ctx, all: boolean): Promise<Sub[]> {
+  const kinds = new Set(listProviders().map((p) => p.kind));
+  if (!kinds.has('codex') && !kinds.has('antigravity')) return [];
+  const people: (string | null)[] = !isMultiplayer() ? [null] : all ? listPeople().map((p) => p.id) : ctx.person ? [ctx.person] : [];
+  const nameOf = (p: string | null) => (p ? (getPerson(p)?.name ?? p) : null);
+  const jobs: Promise<Sub | null>[] = [];
+  for (const p of people) {
+    if (kinds.has('codex'))
+      jobs.push(
+        codexPlan(p).then((plan) => (plan ? { id: `openai:${p ?? 'me'}`, vendor: 'openai', label: p ? `${nameOf(p)} · Codex` : 'Codex', ...(p ? { owner: p } : {}), plan } : null)),
+      );
+    if (kinds.has('antigravity'))
+      jobs.push(
+        googlePlanOf(p ?? '', async () => {
+          if (!p) return googlePlan();
+          const who = getPerson(p);
+          return who ? ((await kitJson(who, ['plans'], { timeoutMs: 45_000 })) as { google?: { id: string; name: string } | null }).google ?? null : null;
+        }).then((g) => (g ? { id: `google:${p ?? 'me'}`, vendor: 'google', label: p ? `${nameOf(p)} · Antigravity` : 'Antigravity', ...(p ? { owner: p } : {}), plan: g.id, planName: g.name } : null)),
+      );
+  }
+  const done = Promise.all(jobs).then((r) => r.filter((x): x is Sub => !!x));
+  return Promise.race([done, new Promise<Sub[]>((r) => setTimeout(() => r([]), 15_000))]);
+}
+
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
@@ -47,7 +76,7 @@ export function register(router: Router) {
       const id = String(body.account ?? '');
       if (!feeAccounts(ctx, true).some((a) => a.id === id)) return json(res, 400, { error: `No account "${id}".` });
       const plan = body.plan === null || body.plan === '' ? null : String(body.plan ?? '');
-      const known = planPrices().plans;
+      const known = planPrices('claude').plans;
       if (plan !== null && known && !known.some((p) => p.id === plan)) return json(res, 400, { error: `No plan "${plan}".` });
       savePick(DATA_DIR, id, plan, ctx.person ?? userName());
       return json(res, 200, { ok: true });
@@ -67,9 +96,12 @@ export function register(router: Router) {
       category: categoryFor,
     });
     const accounts = feeAccounts(ctx, all);
-    const detected = Object.fromEntries(await Promise.all(accounts.map(async (a) => [a.id, await detectPlan(a.id, planTokenOf(a.id))] as const)));
-    const prices = planPrices();
-    const fees: FeeRow[] = feeRows(accounts, detected, loadPicks(DATA_DIR), prices.plans, days);
+    const [detected, engines] = await Promise.all([
+      Promise.all(accounts.map(async (a) => [a.id, await detectPlan(a.id, planTokenOf(a.id))] as const)).then(Object.fromEntries),
+      engineSubs(ctx, all),
+    ]);
+    const prices = Object.fromEntries(VENDORS.map((v) => [v, planPrices(v)])) as Record<(typeof VENDORS)[number], ReturnType<typeof planPrices>>;
+    const fees: FeeRow[] = feeRows([...accounts, ...engines], detected, loadPicks(DATA_DIR), Object.fromEntries(VENDORS.map((v) => [v, prices[v].plans])), days);
     const subs = fees.reduce((x, f) => x + f.inPeriod, 0);
     const perDay = subs / days;
     return json(res, 200, {
@@ -78,7 +110,7 @@ export function register(router: Router) {
       daily: summary.daily.map((d) => ({ ...d, paid: d.paid + perDay })),
       fees,
       feesEditable: !isMultiplayer() || all,
-      plans: { list: prices.plans ?? [], fetched: prices.fetched, error: prices.error, source: 'claude.com/pricing' },
+      plans: Object.fromEntries(VENDORS.map((v) => [v, { list: prices[v].plans ?? [], fetched: prices[v].fetched, error: prices[v].error, source: SOURCES[v] }])),
       scope: all ? 'all' : 'mine',
     });
   });

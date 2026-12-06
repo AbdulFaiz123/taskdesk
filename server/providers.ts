@@ -322,8 +322,40 @@ export function parseCodexRateLimits(raw: unknown): UsageWindow[] {
   return out;
 }
 
+/** The ChatGPT plan in a Codex `account/rateLimits/read` response (`plus`, `pro`, `prolite`, …); null without one. */
+export function codexPlanOf(raw: unknown): string | null {
+  const r = raw as { rateLimits?: { planType?: unknown } } | null;
+  const p = r?.rateLimits?.planType;
+  return typeof p === 'string' && /^[a-z0-9_]+$/.test(p) && p !== 'unknown' ? p : null;
+}
+
+/** The ChatGPT plan each person's Codex last reported (`codexPlan`; the Usage page's subscriptions). */
+const codexPlans = new Map<string, { plan: string | null; at: number }>();
+
+/** The person's ChatGPT plan, as their own Codex sign-in reports it; null without a ChatGPT sign-in. Cached 6 h. */
+export async function codexPlan(person: string | null | undefined): Promise<string | null> {
+  const key = person ?? '';
+  const c = codexPlans.get(key);
+  if (c && Date.now() - c.at < 6 * 3_600_000) return c.plan;
+  const bin = codexCli();
+  if (!bin) return null;
+  const raw = await readCodexLimits(bin, person);
+  if (raw === undefined) return c?.plan ?? null;
+  const plan = codexPlanOf(raw);
+  codexPlans.set(key, { plan, at: Date.now() });
+  return plan;
+}
+
 /** Reads the signed-in ChatGPT plan's rate limits from Codex's own app-server over stdio (no model call, ~100 ms). */
-function readCodexUsage(bin: string, person: string | null | undefined, timeout = 6_000): Promise<UsageWindow[]> {
+async function readCodexUsage(bin: string, person: string | null | undefined, timeout = 6_000): Promise<UsageWindow[]> {
+  const raw = await readCodexLimits(bin, person, timeout);
+  if (raw !== undefined) codexPlans.set(person ?? '', { plan: codexPlanOf(raw), at: Date.now() });
+  return raw ? parseCodexRateLimits(raw) : [];
+}
+
+/** Codex app-server's `account/rateLimits/read` result; null when it answered with an error (no ChatGPT sign-in),
+ *  undefined when it did not answer at all. */
+function readCodexLimits(bin: string, person: string | null | undefined, timeout = 6_000): Promise<unknown> {
   return new Promise((resolve) => {
     let settled = false;
     let buf = '';
@@ -331,19 +363,19 @@ function readCodexUsage(bin: string, person: string | null | undefined, timeout 
     try {
       child = codexSpawn(bin, ['app-server', '--listen', 'stdio://'], person);
     } catch {
-      return resolve([]);
+      return resolve(undefined);
     }
-    const done = (wins: UsageWindow[]) => {
+    const done = (raw: unknown) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       child.stdin?.end();
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
-      resolve(wins);
+      resolve(raw);
     };
-    const timer = setTimeout(() => done([]), timeout);
-    child.on('error', () => done([]));
-    child.on('exit', () => done([]));
+    const timer = setTimeout(() => done(undefined), timeout);
+    child.on('error', () => done(undefined));
+    child.on('exit', () => done(undefined));
     child.stdin?.on('error', () => {});
     child.stdout?.setEncoding('utf8');
     child.stdout?.on('data', (chunk: string) => {
@@ -359,11 +391,11 @@ function readCodexUsage(bin: string, person: string | null | undefined, timeout 
           continue;
         }
         if (msg.id === 1) {
-          if (msg.error) return done([]);
+          if (msg.error) return done(undefined);
           child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'initialized', params: {} })}\n`);
           child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'account/rateLimits/read', params: {} })}\n`);
         } else if (msg.id === 2) {
-          return done(msg.error ? [] : parseCodexRateLimits(msg.result));
+          return done(msg.error ? null : msg.result);
         }
       }
     });

@@ -561,6 +561,10 @@ export type VersionInfo = {
   behind?: { commits: number; days: number; latest: string; stale: boolean; checkedAt: number };
 };
 
+/** The vendors whose subscriptions the Usage page counts (server/fees.ts). */
+export type UsageVendor = 'claude' | 'openai' | 'google';
+export type UsagePlanList = { list: { id: string; name: string; monthly: number }[]; fetched: number | null; error: string | null; source: string };
+
 /** GET /api/usage (server/usagelog.ts `UsageSummary`). */
 export type UsageSummary = {
   from: number;
@@ -572,10 +576,11 @@ export type UsageSummary = {
   total: { cost: number; paid: number; perUse: number; subscriptions: number; calls: number; tokens: number };
   /** The Claude accounts: their plan (`api`: Anthropic said so; `manual`: picked by hand, maybe out of date), its list
    *  price a month (null: unknown) and the part in the days shown. */
-  fees: { id: string; label: string; owner?: string; plan: string | null; planName: string | null; source: 'api' | 'manual' | null; setAt?: number; setBy?: string; monthly: number | null; inPeriod: number }[];
+  fees: { id: string; vendor?: UsageVendor; label: string; owner?: string; plan: string | null; planName: string | null; source: 'api' | 'manual' | null; setAt?: number; setBy?: string; monthly: number | null; inPeriod: number }[];
   feesEditable: boolean;
-  /** The plan prices from Anthropic's pricing page; `error` when they can't be read (no subscription counts then). */
-  plans: { list: { id: string; name: string; monthly: number }[]; fetched: number | null; error: string | null; source: string };
+  /** Each vendor's plan prices from its own public source; `error` when they can't be read (its subscriptions count
+   *  nothing then). */
+  plans: Record<UsageVendor, UsagePlanList>;
   /** What was paid per use, per model. */
   paid: UsageShare[];
   /** The price list in use: fetched at (0: built-in Claude prices) and its source. */

@@ -237,6 +237,7 @@ Some things only exist in the account and stay there: claude.ai chats and projec
 | `taskdesk setup --coordinator [--ste] [--coordinator-port n] [--coordinator-dir d]` | Coordinator skill (`/subagents`), status page and handoff file; `--no-coordinator` turns it off ([details](docs/coordinator.md)) |
 | `taskdesk status [add\|done\|move\|clear\|set\|handoff]` | Read and change the status page without editing JSON |
 | `taskdesk usage [report <label> <percent> <resetsAt>]` | The known 5-hour and weekly usage; `report` stores the desktop app's (the coordinator passes it on), so the watcher warns there too |
+| `taskdesk plans --json` | The plan your own sign-ins are on, as their provider says it (Google, from the Antigravity sign-in); Taskdesk's Usage page counts its price |
 | `taskdesk agents` | The subagents of this session; flags those that stopped without a report |
 | `taskdesk partner [seen]` | The coordinator's partner check: whose Slack messages it reads every 30 minutes, the window since the last check, the session job ([details](docs/coordinator.md#partner-check)) |
 | `taskdesk update` | Says how the kit updates: with Taskdesk ([details](docs/same-setup.md)) |
