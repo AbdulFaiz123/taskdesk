@@ -134,8 +134,9 @@ then the app installs as an APK from the GitHub Actions run and works without pu
   `TASKDESK_VAULT_MICROSOFT_ANDROID_REDIRECT`; add it to the Entra app as a mobile redirect), Google the reversed id of
   an iOS-type client (`TASKDESK_VAULT_GOOGLE_ANDROID_CLIENT_ID`, default the iPhone's client; Google's Android client
   type has no custom-scheme redirect), built in with the Gradle property `taskdesk.vault.googleClientId`. A build
-  without it says so instead of signing in. The refresh token never leaves the phone; each approval mints one access
-  token for that mode, as on the iPhone.
+  without it says so instead of signing in; the release workflow passes it from the `play` environment's variable
+  `VAULT_GOOGLE_CLIENT_ID`. The refresh token never leaves the phone; each approval mints one access token for that
+  mode, as on the iPhone, so a connector's requests show only on the phone that holds its sign-in.
 - Computer guard (each signature its own prompt, see the review below): the same commit-then-reveal pairing (one code covers the guard key, the computer's logins key and
   both nonces), the same "One approval lasts" choice (this phone's own setting), unpair (keep) and Turn off signed here.
   Its requests show only on the paired phone (any other phone's signature would be refused anyway).
