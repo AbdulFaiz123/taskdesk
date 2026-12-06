@@ -423,12 +423,13 @@ export const api = {
   /** A free Bitwarden/Vaultwarden or KeePassXC vault: the credential's fields, made into the manager's token on the server. */
   siteLoginsAddFreeOther: (manager: 'bitwarden' | 'keepassxc', name: string, account: string, fields: Record<string, string>) => call<{ vault: { slug: string; name: string; tier: string; items: number | null } }>('POST', '/api/site-logins/vault', { name, account, tier: 'free', manager, fields }),
   siteLoginsRemove: (slug: string) => call<{ ok: boolean }>('POST', '/api/site-logins/remove', { slug }),
-  /** The GitHub sign-in (device code) in a terminal, as the person. */
-  githubLogin: () => {
+  /** The GitHub sign-in (device code) in a terminal, as the person; `star`: star Taskdesk with that login once it worked
+   *  (the tickbox next to the button, `StarTick`). */
+  githubLogin: (star = false) => {
     // The terminal may run on a server without a browser: open the code page in the person's own browser right here,
     // in the click (so no popup blocker), and the code itself is in the terminal.
     if (typeof window !== 'undefined') window.open('https://github.com/login/device', '_blank', 'noopener');
-    return call<{ terminalId: string }>('POST', '/api/github/login', {});
+    return call<{ terminalId: string }>('POST', '/api/github/login', { star });
   },
   siteLoginsRemoveMac: () => call<{ ok: boolean }>('POST', '/api/site-logins/mac/remove', {}),
   /** Shows an open login request in the Mac's Touch ID dialog again. */

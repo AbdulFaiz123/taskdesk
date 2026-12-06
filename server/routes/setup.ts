@@ -6,6 +6,7 @@
 //                                      (or only `ids`); a second click while it works opens it again
 //   GET  /api/mac-permissions          (Mac) { installed, accessibility, screenRecording }: Cua Driver's own permissions (read-only)
 //   POST /api/mac-permissions/cua      (Mac) opens Cua Driver's guide that walks through both switches
+//   POST /api/github/login             { star? }: the GitHub sign-in in a terminal; star: true stars Taskdesk after it worked
 import os from 'node:os';
 import type { Router } from './router.ts';
 import { DEMO, json, readBody, route } from './router.ts';
@@ -22,7 +23,8 @@ import { summary, whatsappAvailable } from '../whatsapp.ts';
 import { hasVaults } from '../sitelogins.ts';
 import { accountsOf } from '../vault.ts';
 import { isMultiplayer } from '../people.ts';
-import { getSettings, userName } from '../settings.ts';
+import { getSettings, saveSettings, userName } from '../settings.ts';
+import { starRepo } from '../githubstar.ts';
 import { modelFor } from './accounts.ts';
 import { claudeConfigured } from '../accounts.ts';
 import { broadcast, createTask, getTask } from '../store.ts';
@@ -161,8 +163,16 @@ export function register(router: Router) {
     if (isMultiplayer() && !me) return json(res, 403, { error: 'You are not a person of this server.' });
     if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'The GitHub sign-in is the person\'s own: put the command on a card instead.' });
     const who = isMultiplayer() ? (me ?? undefined) : undefined;
+    // `star`: the "Star Taskdesk on GitHub" tickbox next to the button (ticked by default, the person can untick it):
+    // once the sign-in worked, that new login stars the repository, like the star prompt's own button.
+    const star = (await readBody(req).catch(() => ({} as Record<string, unknown>))).star === true;
+    const person = ctx.person ?? null;
     forgetGithubLogin(who);
-    const id = openTerminal({ cwd: homeOf(ctx), command: GH_LOGIN_COMMAND, onExit: () => (forgetGithubLogin(who), broadcast({ type: 'setup-items', ...(ctx.person ? { person: ctx.person } : {}) })) });
+    const id = openTerminal({ cwd: homeOf(ctx), command: GH_LOGIN_COMMAND, onExit: (code) => {
+      forgetGithubLogin(who);
+      broadcast({ type: 'setup-items', ...(person ? { person } : {}) });
+      if (star && code === 0 && getSettings(person).githubStar !== 'starred') void starRepo(who).then((ok) => { if (ok) saveSettings({ githubStar: 'starred' }, person); });
+    } });
     trackTerminal(id, ctx.person);
     return json(res, 200, { terminalId: id });
   });

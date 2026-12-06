@@ -1,5 +1,5 @@
 import { keyText, modKey } from "./keys.ts";
-import { StarPrompt } from "./StarPrompt.tsx";
+import { StarPrompt, StarTick } from "./StarPrompt.tsx";
 import { noteSent } from "./star.ts";
 import { cloneElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { runNextNow, runJobNow, toggleAllJobs, toggleJob } from "./jobs.tsx";
@@ -311,6 +311,7 @@ export function App() {
   const [bugOffers, setBugOffers] = useState<boolean | null>(null);
   const [bugRows, setBugRows] = useState<BugReportRow[] | null>(null);
   const [bugGithub, setBugGithub] = useState<{ repo: string; login: string | null } | null>(null);
+  const [starOnSignIn, setStarOnSignIn] = useState(true);
   const [linkPicker, setLinkPicker] = useState(false);
   // Settings (⌘,): one screen with every setting. The old dialogs (⇧A, ⇧M, ⇧L, ⇧D, ⇧I) are its sections now:
   // their open flags say which section shows, and closing one closes Settings.
@@ -3358,9 +3359,12 @@ export function App() {
                 {bugGithub?.login ? (
                   <span className="muted">Signed in as {bugGithub.login}</span>
                 ) : (
-                  <button type="button" className="btn sm" onClick={() => void startTerm("GitHub: sign in", () => api.githubLogin(), true)}>
-                    Sign in to GitHub
-                  </button>
+                  <>
+                    <StarTick on={starOnSignIn} onChange={setStarOnSignIn} />
+                    <button type="button" className="btn sm" onClick={() => void startTerm("GitHub: sign in", () => api.githubLogin(starOnSignIn), true)}>
+                      Sign in to GitHub
+                    </button>
+                  </>
                 )}
               </SetRow>
               <SetSwitch label="Offer a report when Taskdesk hits an error" tip="A card in the task asks you; nothing is sent without your click; all your devices" on={bugOffers !== false} onChange={() => void toggleBugOffers()} />
@@ -4149,8 +4153,8 @@ export function App() {
       {/* The details panel also next to the docked browser (chat · panel · browser). */}
       {!showPreview && setupTaskOpen && !creating && !pageView && <SetupRail
           flash={flash}
-          onTerminal={(what) => {
-            if (what === "github") void startTerm("GitHub: sign in", () => api.githubLogin(), true);
+          onTerminal={(what, star) => {
+            if (what === "github") void startTerm("GitHub: sign in", () => api.githubLogin(star), true);
           }}
           onOpenSection={(id) => {
             if (!settingsSections.some((x) => x.id === id) && !(id === "connectors" && mp)) return false;

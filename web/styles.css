@@ -2592,3 +2592,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 /* Sidebar Bots: no scrollbars from the head row's overlay buttons; the list scrolls only when it is open and long. */
 .bots-side { overflow-x: hidden; }
 .bots-side.folded { overflow: visible; }
+
+/* "Star Taskdesk on GitHub" next to Sign in to GitHub (StarTick in StarPrompt.tsx). */
+.star-tick { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted, inherit); cursor: pointer; user-select: none; margin-right: 6px; }
+.star-tick input { margin: 0; }

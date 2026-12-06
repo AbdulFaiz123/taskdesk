@@ -4,6 +4,7 @@
 // in the session ticks items with the API, so the list updates live (WebSocket + a short poll).
 import { useCallback, useEffect, useState } from "react";
 import { api, type SetupAction, type SetupChecklist as Checklist, type SetupItemView } from "./api.ts";
+import { StarTick } from "./StarPrompt.tsx";
 import { I } from "./icons.tsx";
 import { SETUP_ITEMS_EVENT, forDevice, progress, progressLine, stateLine, withBrowser } from "./setupItems.ts";
 import { clientOs } from "./device.ts";
@@ -50,11 +51,12 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
   /** Opens a Settings section; false when this app has no such section (then the steps stay the manual path). */
   onOpenSection: (id: string) => boolean;
   /** Starts an item's sign-in in a terminal of the app (`manual.terminal`). */
-  onTerminal: (what: "github") => void;
+  onTerminal: (what: "github", star: boolean) => void;
   flash: (text: string) => void;
 }) {
   const [data, setData] = useSetupChecklist(4000);
   const [open, setOpen] = useState<string | null>(null);
+  const [star, setStar] = useState(true);
   const items = (data?.items ?? []).filter((i) => i.state !== "na");
   const p = progress(items);
   const act = (i: SetupItemView, action: SetupAction) =>
@@ -125,10 +127,11 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
                       </ol>
                       <div className="sc-actions">
                         {i.manual.terminal && (
-                          <button type="button" className="btn sm primary" onClick={() => onTerminal(i.manual.terminal as "github")}>
+                          <button type="button" className="btn sm primary" onClick={() => onTerminal(i.manual.terminal as "github", star)}>
                             {i.manual.label}
                           </button>
                         )}
+                        {i.manual.terminal === "github" && <StarTick on={star} onChange={setStar} />}
                         {i.manual.open && !i.manual.terminal && (
                           <button type="button" className="btn sm" onClick={() => !onOpenSection(i.manual.open!) && flash(`${i.title}: follow the steps above.`)}>
                             {i.manual.label}
