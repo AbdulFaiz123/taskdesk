@@ -59,6 +59,32 @@ request, set the secret, and publish. Installed packages know only the old key, 
 until people fetch the new `taskdesk.asc` (the key lines of SETUP.md 6b3): change the key only when it is lost or
 leaked, and say so in the release notes.
 
+**Code signing** with Azure Artifact Signing (Microsoft's signing service, about $10 a month, Basic tier). Once:
+
+1. Azure portal: a subscription, the resource provider `Microsoft.CodeSigning` registered, then an Artifact Signing
+   account (Basic; a region that takes new accounts, e.g. North Europe: West Europe refused new ones in 2026).
+2. On the account, give yourself the role "Artifact Signing Identity Verifier", then Identity validation › New ›
+   Public, Organization: the company's legal name and address exactly as in the register. Microsoft checks it (from a
+   few hours to some days; the person may get a Face Check in Microsoft Authenticator).
+3. When the validation is Completed: Certificate profiles › Create › Public Trust, with that validation. Note the
+   account name, the profile name and the region's endpoint (`https://neu.codesigning.azure.net` for North Europe, `https://weu.codesigning.azure.net` for West Europe).
+4. Microsoft Entra ID › App registrations › New (e.g. `taskdesk-desktop-release`), then its Certificates & secrets ›
+   Federated credentials › GitHub Actions: organization and repository of this repo, entity type Environment,
+   environment `desktop-release`. No client secret. The subject names the repository by its current name
+   (`repo:linedesk/taskdesk:environment:desktop-release`): after a rename add a credential for the new name.
+5. On the certificate profile (Access control): role "Artifact Signing Certificate Profile Signer" for that app.
+6. GitHub › Settings › Environments › `desktop-release` › variables (not secrets; none of them is a key):
+   `AZURE_CLIENT_ID` (the app's Application ID), `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_SIGNING_ENDPOINT`,
+   `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE`.
+
+From then on every release signs in to Azure with OIDC (`azure/login`), fetches the signing client at a pinned version
+(checked to be signed by Microsoft), signs (`scripts/windows-sign.mjs`), checks that Taskdesk.exe and
+TaskdeskSetup.exe carry a valid, timestamped signature, and says "signed" in its notes. To publish a signed release at
+once: `gh workflow run desktop-release.yml -f force=true`. Without `AZURE_CLIENT_ID` the workflow falls back to a .pfx
+(secrets `WINDOWS_CERT_PFX_B64`, `WINDOWS_CERT_PASSWORD`); with neither the release fails, nothing goes out unsigned. CI ("Desktop app (Windows)")
+signs every build's second version with a throwaway self-signed certificate, so the signing path is tested on each
+change.
+
 ## Keeping private data out
 
 Everything pushed here is public at once, also branch names, commit messages and pull request texts, and a public history cannot be taken back. So private material never goes into git: the maintainers' own settings, hosts, keys and notes stay on their machines (the server's env file, `~/.config/taskdesk/`, the kit's key store). The guards, from the first to the last:

@@ -154,8 +154,8 @@ Mac or a Linux server, not on Windows.
 
 **Install:** download [TaskdeskSetup.exe](https://github.com/linedesk/taskdesk/releases/download/desktop/TaskdeskSetup.exe)
 and run it. It installs Taskdesk for you alone (no admin) into `%LOCALAPPDATA%\taskdesk`, with a Start menu and a
-desktop shortcut; Apps & features uninstalls it. While the app is not code signed, SmartScreen asks once: More info ›
-Run anyway. The first page asks for your server's address (or start it once with `--server=https://…`; File › Change
+desktop shortcut; Apps & features uninstalls it. It is code-signed; while the certificate is still new to
+SmartScreen, it may ask once: More info › Run anyway. The first page asks for your server's address (or start it once with `--server=https://…`; File › Change
 Server… changes it later).
 
 **Updates:** the installed app checks GitHub Releases a minute after it starts and every 5 minutes (like the Windows app), downloads a new
@@ -177,9 +177,21 @@ node scripts/build-desktop.mjs --zip --installer   # dist-desktop\Taskdesk-win32
 ```
 
 The zip (also the `Taskdesk-win32-x64` artifact of every CI run, "Desktop app (Windows)") is the same app without an
-installer: unzip it anywhere and start `Taskdesk.exe`; it does not update itself. Code signing: set
-`WINDOWS_CERT_FILE` (a .pfx) and `WINDOWS_CERT_PASSWORD`, and `--installer` signs the installer and every .exe in it
-(the release workflow does this with the secrets of the environment `desktop-release`).
+installer: unzip it anywhere and start `Taskdesk.exe`; it does not update itself.
+
+**Code signing** (`scripts/windows-sign.mjs`, with the Windows SDK's signtool 10.0.22621 or newer): the build signs
+every .exe and .dll of the app that has no signature yet, and with `--installer` also Squirrel's Update.exe, its stubs
+and TaskdeskSetup.exe, all timestamped. Two ways:
+
+- Azure Artifact Signing: `AZURE_SIGNING_ENDPOINT` (the region's endpoint, e.g. `https://weu.codesigning.azure.net`
+  for West Europe), `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE` and `AZURE_SIGNING_DLIB` (the x64
+  `Azure.CodeSigning.Dlib.dll` of the NuGet package `Microsoft.ArtifactSigning.Client`), signed in to Azure as an identity
+  with the role "Artifact Signing Certificate Profile Signer" (`az login`; .NET 8 runtime needed). The release workflow
+  does this (docs/RELEASING.md, "The Windows app").
+- A .pfx certificate: `WINDOWS_CERT_FILE` and `WINDOWS_CERT_PASSWORD`.
+
+A signed app still starts with a SmartScreen question until the certificate has built up reputation (downloads over
+time); a signature makes it say who published the app and lets the reputation grow.
 
 ## 6b3. Linux desktop app (optional)
 

@@ -74,11 +74,42 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: node node_modules/electron/install.js
       - name: Desktop app tests
-        run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs electron/computeragent.test.cjs
+        run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs electron/computeragent.test.cjs scripts/windows-sign.test.mjs
       - name: Build, start once, zip, installer
         run: node scripts/build-desktop.mjs --out dist-desktop/a --version 0.0.1 --smoke --zip --installer
-      - name: A second version for the update check
-        run: node scripts/build-desktop.mjs --out dist-desktop/b --version 0.0.2 --installer
+      # The second version is signed with a throwaway self-signed certificate: the signing path (our files, Squirrel's
+      # Update.exe and stubs, Setup.exe through the SDK's signtool) runs on every change, and the update goes from an
+      # unsigned version to a signed one. Windows does not trust the certificate, so the check is "has a signature".
+      - name: A throwaway code signing certificate
+        shell: pwsh
+        run: |
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Taskdesk CI' -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(2)
+          $pw = [guid]::NewGuid().ToString()
+          Export-PfxCertificate -Cert $cert -FilePath "$env:RUNNER_TEMP\ci-sign.pfx" -Password (ConvertTo-SecureString $pw -AsPlainText -Force) | Out-Null
+          echo "::add-mask::$pw"
+          echo "CI_CERT_PASSWORD=$pw" >> $env:GITHUB_ENV
+      - name: A second version for the update check (signed)
+        shell: pwsh
+        run: |
+          $env:WINDOWS_CERT_FILE = "$env:RUNNER_TEMP\ci-sign.pfx"
+          $env:WINDOWS_CERT_PASSWORD = $env:CI_CERT_PASSWORD
+          node scripts/build-desktop.mjs --out dist-desktop/b --version 0.0.2 --installer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: The signed version carries signatures
+        shell: pwsh
+        run: |
+          $pkg = Get-ChildItem dist-desktop/b/installer -Filter *-full.nupkg | Select-Object -First 1
+          Expand-Archive -LiteralPath $pkg.FullName -DestinationPath "$env:RUNNER_TEMP\nupkg" -Force
+          $files = @('dist-desktop/b/Taskdesk-win32-x64/Taskdesk.exe', 'dist-desktop/b/installer/TaskdeskSetup.exe') + (Get-ChildItem "$env:RUNNER_TEMP\nupkg" -Recurse -Include Taskdesk.exe, Squirrel.exe).FullName
+          $bad = 0
+          foreach ($f in $files) {
+            $s = Get-AuthenticodeSignature -LiteralPath $f
+            Write-Host "$f : $($s.Status) $($s.SignerCertificate.Subject)"
+            if ($s.Status -eq 'NotSigned' -or $s.SignerCertificate.Subject -ne 'CN=Taskdesk CI') { $bad++ }
+          }
+          $a = Get-AuthenticodeSignature -LiteralPath dist-desktop/a/Taskdesk-win32-x64/Taskdesk.exe
+          if ($a.Status -ne 'NotSigned') { Write-Host "The unsigned build is signed: $($a.Status)"; $bad++ }
+          if ($bad) { exit 1 }
       - name: Install, start, update
         shell: pwsh
         run: ./scripts/windows-install-check.ps1 -A dist-desktop/a/installer -VersionA 0.0.1 -B dist-desktop/b/installer -VersionB 0.0.2
