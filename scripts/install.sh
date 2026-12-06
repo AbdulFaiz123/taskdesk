@@ -323,7 +323,7 @@ else
   fi
 fi
 # Its connector, for every agent session (only when not there yet; the kit may be missing on a Mac that is not moved to it yet).
-if [ -d /Applications/CuaDriver.app ] && [ -L "$KIT_LINK" ] && [ "$(readlink "$KIT_LINK")" = "$ROOT/kit" ]; then
+if [ -d /Applications/CuaDriver.app ] && [ -L "$TD_LINK" ] && [ "$(readlink "$TD_LINK")" = "$ROOT/kit/bin/taskdesk" ]; then
   if node "$ROOT/kit/bin/taskdesk" list 2>/dev/null | grep -Eq '^cua-driver +registered'; then ok "Cua Driver: connector there"
   else node "$ROOT/kit/bin/taskdesk" add cua-driver >"$HOME/.taskdesk/cua-connector.log" 2>&1 && ok "Cua Driver: connector added" || warn "Cua Driver: connector not added, see ~/.taskdesk/cua-connector.log"
   fi
