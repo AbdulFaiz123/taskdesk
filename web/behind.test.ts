@@ -25,8 +25,12 @@ test("behindNotice: an admin without the timer gets the root command", () => {
   assert.ok(n?.meta.includes(UPDATE_COMMAND));
 });
 
-test("behindNotice: everyone else is told to ask an admin", () => {
-  const n = behindNotice({ version: stale, server: true, admin: false, installed: true });
+test("behindNotice: with the update timer everyone can update the server now", () => {
+  assert.equal(behindNotice({ version: stale, server: true, admin: false, installed: true })?.action, "update");
+});
+
+test("behindNotice: without the timer everyone else is told to ask an admin", () => {
+  const n = behindNotice({ version: stale, server: true, admin: false, installed: false });
   assert.equal(n?.action, "none");
   assert.match(n!.meta, /ask an admin/);
 });

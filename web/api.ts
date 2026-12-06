@@ -542,6 +542,11 @@ export type ServerUpdate = {
   checkedAt?: number;
   updatedAt?: number;
   pending?: boolean;
+  /** While it waits: the working tasks, and when it updates anyway (ms). */
+  working?: number;
+  waitUntil?: number;
+  /** For everyone but an admin: who the admins are (they change channel and automatic updates). */
+  admins?: string[];
   version?: VersionInfo;
 };
 /** The running code and how far it is behind (server/serverversion.ts `VersionInfo`). */

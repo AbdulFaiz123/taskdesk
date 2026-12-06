@@ -23,6 +23,16 @@ test('parseStatus: no file = not set up; odd values are dropped', () => {
   assert.deepEqual(parseStatus(JSON.stringify({ running: '$(rm -rf /)', channel: 'beta', auto: 'yes', state: 'weird' })), { installed: true });
 });
 
+test('parseStatus: while it waits, the working tasks and when it updates anyway', () => {
+  const w = parseStatus(JSON.stringify({ state: 'waiting', working: 3, waitUntil: 1_800_000_600 }));
+  assert.equal(w.working, 3);
+  assert.equal(w.waitUntil, 1_800_000_600_000);
+  // Only while it waits, and only sane numbers.
+  assert.equal(parseStatus(JSON.stringify({ state: 'current', working: 3, waitUntil: 1_800_000_600 })).working, undefined);
+  assert.equal(parseStatus(JSON.stringify({ state: 'waiting', working: -1, waitUntil: 'soon' })).working, undefined);
+  assert.equal(parseStatus(JSON.stringify({ state: 'waiting', working: 1.5 })).working, undefined);
+});
+
 test('readRequest: only now, stable|trunk and a boolean auto', () => {
   assert.deepEqual(readRequest({ now: true }), { now: true });
   assert.deepEqual(readRequest({ channel: 'stable', auto: false }), { channel: 'stable', auto: false });

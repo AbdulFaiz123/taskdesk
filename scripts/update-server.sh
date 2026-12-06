@@ -23,7 +23,7 @@
 # minutes, and at once when an admin asks in the app (⇧U, Settings › General, POST /api/server-update; the service
 # leaves a request in /srv/taskdesk/data/update/, server/serverupdate.ts). It is quiet when nothing changed, applies the
 # channel and on/off switch asked for in the app, and an update that restarts the service waits up to 10 min
-# (TASKDESK_UPDATE_WAIT seconds) for a moment without a working task, unless the admin asked for it now. The result goes
+# (TASKDESK_UPDATE_WAIT seconds) for a moment without a working task, unless someone asked for it now (Update now). The result goes
 # to /var/lib/taskdesk-update/status.json (what the app shows) and the output of the last run that did something to
 # /var/lib/taskdesk-update/last.log.
 set -euo pipefail
@@ -56,6 +56,9 @@ AUTO_ON=1
 [ "$(cat "$STATE_DIR/auto" 2>/dev/null || true)" = off ] && AUTO_ON=0
 CHANNEL_NOW=""
 STATE_SET=0
+# While it waits: how many tasks work and when it updates anyway (epoch seconds); the app shows both.
+ST_WORKING=null
+ST_UNTIL=null
 status() {  # status <state> <message> [updated]
   STATE_SET=1
   [ -d "$STATE_DIR" ] || return 0
@@ -67,7 +70,9 @@ status() {  # status <state> <message> [updated]
   tmp="$(mktemp "$STATE_DIR/status.XXXXXX")"
   jq -n --arg running "$running" --arg channel "$CHANNEL_NOW" --argjson auto "$([ "$AUTO_ON" = 1 ] && echo true || echo false)" \
     --arg state "$1" --arg message "$2" --argjson checked "$(date +%s)" --argjson updated "${updated:-0}" \
-    '{running: $running, channel: $channel, auto: $auto, state: $state, message: $message, checkedAt: $checked, updatedAt: $updated}' >"$tmp"
+    --argjson working "$ST_WORKING" --argjson until "$ST_UNTIL" \
+    '{running: $running, channel: $channel, auto: $auto, state: $state, message: $message, checkedAt: $checked, updatedAt: $updated}
+     + (if $working != null then {working: $working, waitUntil: $until} else {} end)' >"$tmp"
   chmod 0644 "$tmp"
   mv -f "$tmp" "$STATUS_FILE"
 }
@@ -224,7 +229,7 @@ if [ "$(git_root rev-parse "$NEW")" = "$(git_root rev-parse HEAD)" ] && [ "${FOR
 fi
 
 # --auto: an update that restarts the service ends the agents' current step (they resume): wait for a moment without
-# a working task, at most TASKDESK_UPDATE_WAIT seconds since it first waited. An update the admin asked for runs now.
+# a working task, at most TASKDESK_UPDATE_WAIT seconds since it first waited. An update someone asked for runs now.
 if [ "$AUTO" = 1 ] && [ "$NOW" = 0 ] && git_root cat-file -e "$NEW^{commit}" 2>/dev/null \
   && ! git_root diff --quiet HEAD "$NEW" -- server native deploy/taskdesk.service package.json pnpm-lock.yaml; then
   WAIT_FILE="$STATE_DIR/waiting"
@@ -234,6 +239,8 @@ if [ "$AUTO" = 1 ] && [ "$NOW" = 0 ] && git_root cat-file -e "$NEW^{commit}" 2>/
     SINCE="$(cat "$WAIT_FILE" 2>/dev/null || true)"
     case "$SINCE" in '' | *[!0-9]*) SINCE="$(date +%s)"; [ -d "$STATE_DIR" ] && printf '%s\n' "$SINCE" >"$WAIT_FILE" ;; esac
     if [ $(( $(date +%s) - SINCE )) -lt "$WAIT_MAX" ]; then
+      ST_WORKING="$WORKING"
+      ST_UNTIL="$(( SINCE + WAIT_MAX ))"
       status waiting "A new version ($(git_root rev-parse --short "$NEW")) restarts the service: it waits for a moment without a working task ($WORKING working), at most $(( WAIT_MAX / 60 )) min."
       exit 0
     fi

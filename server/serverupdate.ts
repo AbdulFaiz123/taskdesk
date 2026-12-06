@@ -32,6 +32,9 @@ export type ServerUpdate = {
   checkedAt?: number;
   /** Last time a new version went live, ms. */
   updatedAt?: number;
+  /** While it waits: the tasks that work, and when it updates anyway (ms). */
+  working?: number;
+  waitUntil?: number;
   /** An update the person asked for waits to be picked up (the `now` file is still there). */
   pending?: boolean;
 };
@@ -61,6 +64,11 @@ export function parseStatus(text: string | null): ServerUpdate {
   if (checked) out.checkedAt = checked;
   const updated = num(raw.updatedAt);
   if (updated) out.updatedAt = updated;
+  if (out.state === 'waiting') {
+    if (typeof raw.working === 'number' && Number.isInteger(raw.working) && raw.working >= 0 && raw.working < 100_000) out.working = raw.working;
+    const until = num(raw.waitUntil);
+    if (until) out.waitUntil = until;
+  }
   return out;
 }
 

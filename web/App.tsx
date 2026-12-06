@@ -781,7 +781,8 @@ export function App() {
     },
     [flash, loadSrvUpdate],
   );
-  const srvUpdater = server && !!srvUpdate?.installed && !!srvUpdate.admin;
+  // Everyone of a server with the update timer can update it now; channel and automatic updates stay an admin's.
+  const srvUpdater = server && !!srvUpdate?.installed;
   // How far the code this service runs is behind the newest Taskdesk (server/serverversion.ts). On a server it comes
   // with srvUpdate; on a Mac from /api/version every 30 minutes.
   const [localVersion, setLocalVersion] = useState<VersionInfo | null>(null);
@@ -874,7 +875,7 @@ export function App() {
     if (updFeedRef.current && !ended(updFeedRef.current)) return setUpdHidden(false);
     const run = macUpdater();
     const su = srvUpdateRef.current;
-    if (!run && su?.installed && su.admin) {
+    if (!run && su?.installed) {
       const at = Date.now();
       sessionStorage.setItem(SRV_ASKED_KEY, String(at));
       showFeed({ where: "server", phase: "starting", at }, true);
@@ -3241,14 +3242,14 @@ export function App() {
               {!server && <SetSwitch label="Keep the computer awake while tasks work" keys="⇧W" tip={caps.awakeReady ? "No sleep, lid closed too, while a task works" : "No sleep, lid closed too, while a task works. This computer does not allow it yet: SETUP.md, “Keep awake”, has the one-time step"} on={keepAwake} onChange={toggleAwake} />}
               <SetRow label="Version" tip={updateReady ? "It also loads by itself when you step away" : macUpdater() ? (inMacApp ? "This computer updates by itself within 5 minutes of a change" : "The app updates itself; a new version starts with the app") : "Taskdesk loads a new version by itself"}>
                 {updateReady ? <span className="badge now">New version ready</span> : updBusy ? <span className="badge now">Updating…</span> : <span className="badge ok">Up to date</span>}
-                {(updateReady || macUpdater() || srvUpdater) && (
+                {(updateReady || macUpdater()) && (
                   <button type="button" className={`btn sm ${updateReady ? "primary" : ""}`} onClick={updateNow} data-tip={updBusy ? "Show the update's progress · ⇧U" : "Update now · ⇧U"}>
                     {updateReady ? "Load it now" : updBusy ? "Show progress" : "Update now"} <kbd>⇧U</kbd>
                   </button>
                 )}
               </SetRow>
             </SetGroup>
-            {server && srvUpdate && <ServerUpdates s={srvUpdate} onAsk={askSrvUpdate} />}
+            {server && srvUpdate && <ServerUpdates s={srvUpdate} onAsk={askSrvUpdate} onNow={updateNow} busy={updBusy} />}
             {inElectron && (
               <SetGroup title="Windows">
                 <SetRow label="Taskdesk left, Chrome right">
@@ -4335,7 +4336,12 @@ function HostLine({ host }: { host: Place }) {
 /** This Mac's CPU, memory and disk in one small line above the sidebar footer. When one is near its limit,
  *  a red notice says which, with a button that starts an agent to free it up (⌘K → "Let an agent free up this Mac"). */
 /** Settings › General on a server: how this server updates itself, and an admin's switches for it. */
-function ServerUpdates({ s, onAsk }: { s: ServerUpdate; onAsk: (r: { now?: true; channel?: "stable" | "trunk"; auto?: boolean }, done: string) => void }) {
+/** "3 tasks working" */
+const tasksWorking = (n: number) => `${n} ${n === 1 ? "task" : "tasks"} working`;
+/** A time within the next minutes, as 14:32. */
+const clockAt = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+function ServerUpdates({ s, onAsk, onNow, busy }: { s: ServerUpdate; onAsk: (r: { now?: true; channel?: "stable" | "trunk"; auto?: boolean }, done: string) => void; onNow: () => void; busy: boolean }) {
   if (!s.installed) {
     return (
       <SetGroup title="Server updates">
@@ -4348,7 +4354,7 @@ function ServerUpdates({ s, onAsk }: { s: ServerUpdate; onAsk: (r: { now?: true;
   const state =
     s.pending ? "Starting…"
     : s.state === "updating" ? "Updating…"
-    : s.state === "waiting" ? "Waits for a quiet moment"
+    : s.state === "waiting" ? "New version waits"
     : s.state === "failed" ? "Last update failed"
     : s.state === "off" ? "Paused"
     : "Up to date";
@@ -4359,7 +4365,21 @@ function ServerUpdates({ s, onAsk }: { s: ServerUpdate; onAsk: (r: { now?: true;
         {s.running && <code>{s.running.slice(0, 7)}</code>}
         {s.checkedAt && <span className="muted">checked {ago(s.checkedAt)} ago</span>}
       </SetRow>
+      {s.state === "waiting" && (
+        <SetRow label="Why it waits" tip="The new version restarts the service. It waits for a moment without a working task, at most 10 minutes; the tasks resume after the restart">
+          {s.working ? `${tasksWorking(s.working)}: it updates when they are done` : "It updates when no task works"}
+          {s.waitUntil ? `, by ${clockAt(s.waitUntil)} at the latest` : ""}
+        </SetRow>
+      )}
       {s.state === "failed" && s.message && <SetRow label="Why">{s.message}</SetRow>}
+      <SetRow
+        label="Update now"
+        tip={s.state === "waiting" ? "Updates at once instead of waiting: working tasks stop for a moment and resume after the restart" : "Looks for a new version at once and installs it; working tasks resume after a restart"}
+      >
+        <button type="button" className={`btn sm ${s.state === "waiting" ? "primary" : ""}`} onClick={onNow} data-tip={busy ? "Show the update's progress · ⇧U" : "Update now · ⇧U"}>
+          {busy ? "Show progress" : s.state === "waiting" ? "Update now, tasks resume" : "Update now"} <kbd>⇧U</kbd>
+        </button>
+      </SetRow>
       {s.version?.behind && s.version.behind.commits > 0 && (
         <SetRow label="Newest" tip="Compared with the newest Taskdesk on GitHub for this channel">
           <span className={`badge ${s.version.behind.stale ? "warn" : "ok"}`}>
@@ -4390,8 +4410,9 @@ function ServerUpdates({ s, onAsk }: { s: ServerUpdate; onAsk: (r: { now?: true;
           </SetRow>
         </>
       ) : (
-        <SetRow label="Updates" tip="An admin of this server can change this">
+        <SetRow label="Updates" tip={s.admins?.length ? `${s.admins.join(", ")} can change the channel and automatic updates` : "An admin of this server can change this"}>
           {s.auto === false ? "Paused" : "Automatic"} · {s.channel ?? "stable"}
+          {s.admins?.length ? <span className="muted">· set by {s.admins.join(", ")}</span> : null}
         </SetRow>
       )}
     </SetGroup>

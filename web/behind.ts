@@ -8,7 +8,7 @@ export const UPDATE_COMMAND = "sudo /opt/taskdesk-deploy/scripts/update-server.s
 export type BehindNotice = {
   title: string;
   meta: string;
-  /** update: ask for an update now (an admin on a server with the timer, or the Mac's own update); copy: copy the
+  /** update: ask for an update now (anyone on a server with the timer, or the Mac's own update); copy: copy the
    *  root command (an admin on a server without the timer); none: only tell (not an admin). */
   action: "update" | "copy" | "none";
   tip: string;
@@ -36,8 +36,9 @@ export function behindNotice(i: BehindInput): BehindNotice | null {
   const age = b.days > 0 ? `, ${plural(b.days, "day")} older` : "";
   const gap = `${plural(b.commits, "change")} behind${age}`;
   if (!i.server) return { title, meta: gap, action: "update", tip: "Its automatic update did not run. Update now (⇧U) fetches the newest Taskdesk." };
-  if (!i.admin) return { title, meta: `${gap} · ask an admin to update it`, action: "none", tip: "The apps show what the server runs: a new app on an old server still shows the old Taskdesk. An admin of this server can update it in Settings › General › Server updates." };
+  // With the update timer everyone of the server can update it now; without it only an admin, as root.
   if (i.installed) return { title, meta: gap, action: "update", tip: "Update now (⇧U). Settings › General › Server updates shows why it fell behind (automatic updates off, or a failed update)." };
+  if (!i.admin) return { title, meta: `${gap} · ask an admin to update it`, action: "none", tip: "The apps show what the server runs: a new app on an old server still shows the old Taskdesk. This server has no update timer yet: an admin sets it up once as root." };
   return {
     title,
     meta: `${gap} · run once as root: ${UPDATE_COMMAND}`,

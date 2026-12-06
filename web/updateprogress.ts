@@ -151,7 +151,7 @@ export function parseMacProgress(text: string | null, since = 0): UpdateFeed | n
 
 /** A server's update state (GET /api/server-update) since the admin asked at `askedAt`, as a feed. */
 export function serverFeed(
-  s: { state?: string; message?: string; pending?: boolean; checkedAt?: number; updatedAt?: number } | null,
+  s: { state?: string; message?: string; pending?: boolean; checkedAt?: number; updatedAt?: number; working?: number; waitUntil?: number } | null,
   askedAt: number,
   unreachable = false,
 ): UpdateFeed {
@@ -160,7 +160,13 @@ export function serverFeed(
   if (unreachable) return { ...base, phase: 'restarting' };
   if (!s || s.pending) return { ...base, phase: 'starting' };
   const fresh = (t?: number) => !!t && t >= askedAt - 2000;
-  if (s.state === 'waiting') return { ...base, phase: 'waiting', message: s.message };
+  if (s.state === 'waiting') {
+    // "2 tasks working · by 14:32 at the latest"
+    const parts: string[] = [];
+    if (s.working) parts.push(`${s.working} ${s.working === 1 ? 'task' : 'tasks'} working`);
+    if (s.waitUntil) parts.push(`by ${new Date(s.waitUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} at the latest`);
+    return { ...base, phase: 'waiting', message: parts.length ? parts.join(' · ') : s.message };
+  }
   if (s.state === 'updating') return { ...base, phase: 'installing', message: s.message };
   if (s.state === 'failed' && fresh(s.checkedAt)) return { ...base, phase: 'failed', message: s.message };
   if (s.state === 'updated' && fresh(s.updatedAt)) return { ...base, phase: 'ready', message: s.message };
