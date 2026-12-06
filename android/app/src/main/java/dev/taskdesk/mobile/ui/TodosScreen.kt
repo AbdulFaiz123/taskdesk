@@ -73,7 +73,7 @@ fun TodosScreen(entries: List<TodoRules.Entry>, groups: List<TodoGroup>, offline
     Scaffold(
         containerColor = p.bg,
         topBar = { TopAppBar(title = { Text("To-dos", fontWeight = FontWeight.SemiBold) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg)) },
-        floatingActionButton = { if (!offline) FloatingActionButton(onClick = { adding = true }) { Icon(Icons.Filled.Add, "New to-do") } },
+        floatingActionButton = { if (!offline) FloatingActionButton(onClick = { adding = true }, containerColor = p.ink, contentColor = p.onInk) { Icon(Icons.Filled.Add, "New to-do") } },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             if (groups.isNotEmpty()) {

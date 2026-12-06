@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.taskdesk.mobile.RemindTimes
 import dev.taskdesk.mobile.Segment
 import dev.taskdesk.mobile.View
 import dev.taskdesk.mobile.ViewRule
@@ -84,7 +85,8 @@ fun TaskListScreen(
     Scaffold(
         containerColor = p.bg,
         floatingActionButton = {
-            androidx.compose.material3.FloatingActionButton(onClick = onNew) { Icon(Icons.Filled.Add, "New task") }
+            androidx.compose.material3.ExtendedFloatingActionButton(onClick = onNew, containerColor = p.ink, contentColor = p.onInk,
+                icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New task", fontWeight = FontWeight.SemiBold) })
         },
         topBar = {
             TopAppBar(
@@ -164,13 +166,16 @@ private fun TaskRow(t: TaskItem, v: View, onClick: () -> Unit) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(t.title.ifBlank { "New task" }, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text(DateUtils.getRelativeTimeSpanString(t.listTime.toLong()).toString(), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+                // Later: when it comes back, the reason it is there; else how long ago it changed.
+                val back = t.remindAt?.takeIf { v == View.REMINDERS }
+                Text(
+                    back?.let { "Back " + RemindTimes.text(it.toLong()) } ?: ago(t.listTime.toLong()),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (back != null) p.inkMuted else p.inkFaint,
+                )
             }
-            val line = when {
-                v == View.WORKING -> t.now?.text?.let { "Now: $it" } ?: "Working"
-                v == View.INPUT -> t.preview ?: t.pendingLabel
-                else -> null
-            }
+            // Working: what the agent does now. Else what the task is about (the chip below already says Question or Done).
+            val line = if (v == View.WORKING) t.now?.text?.let { "Now: $it" } ?: "Working" else t.preview
             if (line != null) Text(line, style = MaterialTheme.typography.bodyMedium, color = p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (v == View.INPUT && t.pendingLabel != null) {
@@ -208,3 +213,7 @@ fun FittedSegments(labels: List<String>, selected: Int, onSelect: (Int) -> Unit,
         }
     }
 }
+
+/** "Just now" under a minute (Android's own text would say "0 minutes ago"), else "5 minutes ago", "Yesterday", … */
+internal fun ago(at: Long, now: Long = System.currentTimeMillis()): String =
+    if (now - at in 0 until 60_000) "Just now" else DateUtils.getRelativeTimeSpanString(at, now, DateUtils.MINUTE_IN_MILLIS).toString()

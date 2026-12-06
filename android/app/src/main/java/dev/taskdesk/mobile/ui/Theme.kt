@@ -7,7 +7,14 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.material3.Typography
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
+import dev.taskdesk.mobile.R
 
 /** The palette of ios/Taskdesk/Theme.swift (the Mac app's web/styles.css): warm neutrals, black primary, green only for live, red only for errors. */
 @Immutable
@@ -37,15 +44,43 @@ fun TaskdeskTheme(content: @Composable () -> Unit) {
             surfaceVariant = p.surfaceStrong, onSurfaceVariant = p.inkMuted, secondaryContainer = p.surfaceStrong, onSecondaryContainer = p.ink,
             outline = p.line, outlineVariant = p.line, error = p.danger,
             primaryContainer = p.ink, onPrimaryContainer = p.onInk, surfaceContainer = p.surface, surfaceContainerLow = p.surface,
-            surfaceContainerHigh = p.surface, surfaceContainerHighest = p.surfaceStrong, surfaceContainerLowest = p.surface, surfaceTint = p.ink)
+            surfaceContainerHigh = p.surface, surfaceContainerHighest = p.surfaceStrong, surfaceContainerLowest = p.surface, surfaceTint = p.ink,
+            secondary = p.ink, onSecondary = p.onInk, tertiary = p.live, onTertiary = p.onInk, tertiaryContainer = p.surfaceStrong,
+            onTertiaryContainer = p.ink, inverseSurface = p.ink, inverseOnSurface = p.onInk, inversePrimary = p.surfaceStrong, scrim = Color.Black)
     } else {
         lightColorScheme(primary = p.ink, onPrimary = p.onInk, background = p.bg, onBackground = p.ink, surface = p.bg, onSurface = p.ink,
             surfaceVariant = p.surfaceStrong, onSurfaceVariant = p.inkMuted, secondaryContainer = p.surfaceStrong, onSecondaryContainer = p.ink,
             outline = p.line, outlineVariant = p.line, error = p.danger,
             primaryContainer = p.ink, onPrimaryContainer = p.onInk, surfaceContainer = p.surface, surfaceContainerLow = p.surface,
-            surfaceContainerHigh = p.surface, surfaceContainerHighest = p.surfaceStrong, surfaceContainerLowest = p.surface, surfaceTint = p.ink)
+            surfaceContainerHigh = p.surface, surfaceContainerHighest = p.surfaceStrong, surfaceContainerLowest = p.surface, surfaceTint = p.ink,
+            secondary = p.ink, onSecondary = p.onInk, tertiary = p.live, onTertiary = p.onInk, tertiaryContainer = p.surfaceStrong,
+            onTertiaryContainer = p.ink, inverseSurface = p.ink, inverseOnSurface = p.onInk, inversePrimary = p.surfaceStrong, scrim = Color.Black)
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides p) {
-        MaterialTheme(colorScheme = scheme, content = content)
+        MaterialTheme(colorScheme = scheme, typography = TaskdeskType, content = content)
     }
+}
+
+/** Geist (Vercel, SIL OFL 1.1; the license ships in assets/licenses), the typeface of the website and the desktop app. */
+val Geist = FontFamily(
+    Font(R.font.geist_regular, FontWeight.Normal),
+    Font(R.font.geist_medium, FontWeight.Medium),
+    Font(R.font.geist_semibold, FontWeight.SemiBold),
+    Font(R.font.geist_bold, FontWeight.Bold),
+)
+val GeistMono = FontFamily(Font(R.font.geist_mono_regular, FontWeight.Normal))
+
+/** Material's type scale in Geist: tighter tracking than Roboto's defaults (body 0, titles a touch negative), so text
+ *  reads compact and calm like the desktop app. */
+private val TaskdeskType = Typography().let { t ->
+    fun TextStyle.g(track: Double = 0.0, weight: FontWeight? = null) = copy(fontFamily = Geist, letterSpacing = track.em, fontWeight = weight ?: fontWeight)
+    Typography(
+        displayLarge = t.displayLarge.g(-0.02), displayMedium = t.displayMedium.g(-0.02), displaySmall = t.displaySmall.g(-0.02),
+        headlineLarge = t.headlineLarge.g(-0.02, FontWeight.SemiBold), headlineMedium = t.headlineMedium.g(-0.02, FontWeight.SemiBold),
+        headlineSmall = t.headlineSmall.g(-0.015, FontWeight.SemiBold),
+        titleLarge = t.titleLarge.g(-0.01, FontWeight.SemiBold), titleMedium = t.titleMedium.g(-0.005, FontWeight.SemiBold),
+        titleSmall = t.titleSmall.g(0.0, FontWeight.SemiBold),
+        bodyLarge = t.bodyLarge.g(), bodyMedium = t.bodyMedium.g(), bodySmall = t.bodySmall.g(),
+        labelLarge = t.labelLarge.g(0.0), labelMedium = t.labelMedium.g(0.0), labelSmall = t.labelSmall.g(0.02),
+    )
 }

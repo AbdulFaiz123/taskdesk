@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -31,7 +30,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,9 +77,13 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
         Markdown(card.question.orEmpty())
         card.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true) }
         if (Cards.wantsText(card)) Text(card.input?.placeholder?.let { "Answer below: $it" } ?: "Answer in the reply box below.", color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
+        val choices = opts.filter { !it.isRemind }
+        val markFirst = card.approval == null && choices.size > 1 && choices.none { RECOMMEND.containsMatchIn(it.label + (it.description ?: "")) }
         opts.forEachIndexed { i, o ->
             if (o.isRemind) return@forEachIndexed
             val on = i in ticked
+            val (label, rec) = recommended(o.label)
+            val tag = rec || (markFirst && o === choices.first())
             Row(
                 Modifier.fillMaxWidth().border(1.dp, if (on) p.ink else p.line, RoundedCornerShape(10.dp))
                     .clickable { if (multi) ticked = if (on) ticked - i else (ticked + i).sorted() else a.pick(card, listOf(i)) }
@@ -90,10 +92,13 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
             ) {
                 if (multi) Checkbox(checked = on, onCheckedChange = { ticked = if (on) ticked - i else (ticked + i).sorted() })
                 Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                    Text(o.label, fontWeight = FontWeight.Medium, color = p.ink)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(label, fontWeight = FontWeight.Medium, color = p.ink, modifier = Modifier.weight(1f, fill = false))
+                        if (tag) RecommendedTag()
+                    }
                     o.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
                 }
-                if (!proposal) IconButton(onClick = { a.explain(card.id, i) }) { Icon(Icons.Filled.Info, "Explain", tint = p.inkFaint, modifier = Modifier.size(20.dp)) }
+                if (!proposal) IconButton(onClick = { a.explain(card.id, i) }) { Icon(Glyphs.Help, "Explain", tint = p.inkFaint.copy(alpha = 0.7f), modifier = Modifier.size(18.dp)) }
             }
         }
         if (multi && ticked.isNotEmpty()) Button(onClick = { a.pick(card, ticked); ticked = emptyList() }) { Text(if (ticked.size == 1) "Send" else "Send ${ticked.size}") }
@@ -102,11 +107,17 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
             reminds.forEach { i -> AssistChip(onClick = { a.remindOption(card, i) }, label = { Text(opts[i].label) }, leadingIcon = { Icon(Icons.Filled.Notifications, null, Modifier.size(16.dp)) }) }
         }
         card.commands.orEmpty().forEachIndexed { i, c ->
-            Column(Modifier.fillMaxWidth().background(p.surfaceStrong, RoundedCornerShape(8.dp)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(c.label, fontWeight = FontWeight.Medium, color = p.ink)
-                if (c.secret != true) Text(c.command, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                if (c.secret == true) Text("Asks for a secret: run it from the web.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-                else OutlinedButton(onClick = { a.run(card, i) }) { Text(if (c.where == "mac") "Run on computer" else "Run") }
+            Row(
+                Modifier.fillMaxWidth().background(p.bg, RoundedCornerShape(10.dp)).border(1.dp, p.line, RoundedCornerShape(10.dp))
+                    .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(c.label, fontWeight = FontWeight.Medium, color = p.ink, style = MaterialTheme.typography.bodyMedium)
+                    if (c.secret != true) Text(c.command, fontFamily = GeistMono, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    else Text("Asks for a secret: run it from the web.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                }
+                if (c.secret != true) TextButton(onClick = { a.run(card, i) }) { Text(if (c.where == "mac") "Run on computer" else "Run", fontWeight = FontWeight.SemiBold) }
             }
         }
         card.approval?.takeIf { it.done == null }?.let { ap -> Button(onClick = { a.openUrl(ap.url) }) { Text(ap.label?.let { "Approve: $it" } ?: "Open the approval page") } }
@@ -153,11 +164,14 @@ fun OpenDoneCard(card: ChatEvent, a: CardActions) {
             ) {
                 Checkbox(checked = on, onCheckedChange = { ticked = if (on) ticked - i else (ticked + i).sorted() })
                 Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                    Text(st.label + if (i == s.primary) "  · recommended" else "", fontWeight = FontWeight.Medium, color = p.ink)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(recommended(st.label).first, fontWeight = FontWeight.Medium, color = p.ink, modifier = Modifier.weight(1f, fill = false))
+                        if (i == s.primary && steps.size > 1) RecommendedTag()
+                    }
                     st.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
                     if (st.kind == "new") Text("New task", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
                 }
-                IconButton(onClick = { a.explain(card.id, i) }) { Icon(Icons.Filled.Info, "Explain", tint = p.inkFaint, modifier = Modifier.size(20.dp)) }
+                IconButton(onClick = { a.explain(card.id, i) }) { Icon(Glyphs.Help, "Explain", tint = p.inkFaint.copy(alpha = 0.7f), modifier = Modifier.size(18.dp)) }
             }
         }
         if (s.remind.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -219,4 +233,21 @@ fun PastDoneCard(e: ChatEvent, answer: Cards.DoneAnswer?) {
 private fun Section(label: String) {
     Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = LocalPalette.current.inkFaint, fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(top = 6.dp))
+}
+
+private val RECOMMEND = Regex("recommend", RegexOption.IGNORE_CASE)
+private val RECOMMEND_SUFFIX = Regex("\\s*[(\\[]\\s*recommended\\s*[)\\]]\\s*$|\\s*[·-]\\s*recommended\\s*$", RegexOption.IGNORE_CASE)
+
+/** An option label without its "(Recommended)" suffix, and whether it had one: the card shows a tag instead. */
+internal fun recommended(label: String): Pair<String, Boolean> {
+    val m = RECOMMEND_SUFFIX.find(label) ?: return label to false
+    return label.removeRange(m.range).trimEnd() to true
+}
+
+/** The small "Recommended" tag of the web's dock (dock-rec). */
+@Composable
+private fun RecommendedTag() {
+    val p = LocalPalette.current
+    Text("Recommended", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = p.inkMuted,
+        modifier = Modifier.background(p.surfaceStrong, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp))
 }

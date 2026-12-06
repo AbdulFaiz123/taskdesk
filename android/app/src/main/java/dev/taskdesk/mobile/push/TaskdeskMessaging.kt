@@ -3,6 +3,7 @@ package dev.taskdesk.mobile.push
 import android.app.PendingIntent
 import android.content.Intent
 import androidx.core.app.NotificationCompat
+import dev.taskdesk.mobile.ui.recommended
 import androidx.core.app.NotificationManagerCompat
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
@@ -47,7 +48,7 @@ class TaskdeskMessaging : FirebaseMessagingService() {
             )
             val answer = d["answer"]
             if (d["category"] == "td-ask-option" && answer != null) {
-                b.addAction(0, answer.take(40), action(NotificationActions.ANSWER) { putExtra(NotificationActions.ASK, d["askId"]); putExtra(NotificationActions.TEXT, answer) })
+                b.addAction(0, recommended(answer).first.take(40), action(NotificationActions.ANSWER) { putExtra(NotificationActions.ASK, d["askId"]); putExtra(NotificationActions.TEXT, answer) })
             }
             if (d["category"] == "td-done") b.addAction(0, "Archive", action(NotificationActions.ARCHIVE) {})
         }

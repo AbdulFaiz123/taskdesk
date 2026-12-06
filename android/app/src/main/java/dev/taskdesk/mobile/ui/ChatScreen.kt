@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.taskdesk.mobile.Attachments
 import dev.taskdesk.mobile.Cards
 import dev.taskdesk.mobile.Media
@@ -130,7 +131,7 @@ fun ChatScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text(task?.title ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                        Text(task?.title ?: "", maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium.copy(lineHeight = 20.sp))
                         if (task != null) {
                             val v = ViewRule.viewOf(task)
                             Text(
@@ -145,7 +146,7 @@ fun ChatScreen(
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
                     if (task != null) {
-                        if (archived) TextButton(onClick = actions.unarchive) { Text("Unarchive") } else TextButton(onClick = actions.archive) { Text("Archive") }
+                        if (archived) TextButton(onClick = actions.unarchive) { Text("Unarchive") } else IconButton(onClick = actions.archive) { Icon(Glyphs.Archive, "Archive") }
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
