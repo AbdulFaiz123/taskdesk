@@ -291,6 +291,10 @@ export const api = {
     return t;
   }),
   usage: (days: number) => call<UsageSummary>('GET', `/api/usage?days=${days}`),
+  /** How this server updates itself (server mode; server/serverupdate.ts). */
+  serverUpdate: () => call<ServerUpdate>('GET', '/api/server-update'),
+  /** An admin: update now, switch the channel or automatic updates (the server's timer does it within seconds). */
+  setServerUpdate: (r: { now?: true; channel?: 'stable' | 'trunk'; auto?: boolean }) => call<ServerUpdate>('POST', '/api/server-update', r),
   events: (id: string) => call<ChatEvent[]>('GET', `/api/tasks/${id}/events`),
   retroEpisodes: (since: string) => call<{ metrics: Record<string, unknown>; episodes: Record<string, unknown>[] }>('GET', `/api/retro/episodes?since=${encodeURIComponent(since)}`),
   info: (id: string) => call<GitInfo>('GET', `/api/tasks/${id}/info`),
@@ -517,6 +521,20 @@ export type LoginGroup = 'login' | 'key' | 'account' | 'protected' | 'server';
 export type LoginSecret = { service: string; name: string; updatedAt?: string; checkable?: boolean; check?: { ok: boolean | null; at: string; detail?: string } };
 export type LoginsPage = { available: boolean; connectors: LoginConnector[]; secrets: LoginSecret[]; broken: { kind: 'connector' | 'secret'; id: string; name: string; reason: string }[]; at?: string };
 export type UsageShare = { id: string; label: string; cost: number; share: number; calls: number };
+/** GET /api/server-update (server/serverupdate.ts). */
+export type ServerUpdate = {
+  installed: boolean;
+  admin?: boolean;
+  running?: string;
+  channel?: 'stable' | 'trunk';
+  auto?: boolean;
+  state?: 'current' | 'updated' | 'waiting' | 'updating' | 'failed' | 'off';
+  message?: string;
+  checkedAt?: number;
+  updatedAt?: number;
+  pending?: boolean;
+};
+
 /** GET /api/usage (server/usagelog.ts `UsageSummary`). */
 export type UsageSummary = {
   from: number;

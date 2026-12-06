@@ -91,10 +91,30 @@ Before you run a script from the internet as root, read it:
 
 Afterwards:
 
-- **Update:** `sudo /opt/taskdesk-deploy/scripts/update-server.sh` (working tasks resume after a restart).
+- **Updates come by themselves.** A timer checks every 5 minutes and installs the newest version of your channel
+  (stable: releases, trunk: every merge). A new version that restarts the service waits up to 10 minutes for a moment
+  without a working task; working tasks resume after the restart. An admin changes it in the app, no root shell:
+  Settings › General › Server updates (Update now, ⇧U; the channel; pause). Agents can do the same through
+  `POST /api/server-update`. By hand: `sudo /opt/taskdesk-deploy/scripts/update-server.sh`.
 - **Check:** `sudo /srv/taskdesk/app/scripts/doctor-server.sh`.
 - **Close public SSH** once `ssh root@taskdesk` over Tailscale works: `sudo /srv/taskdesk/app/scripts/server/harden.sh --lockdown`.
 - **Backups, memory limits, quiet reboots:** [SETUP.md](../SETUP.md), "Optional server scripts".
+
+## Updates: how it fits together
+
+The service runs as the unprivileged user `taskdesk` and never gets root, so it cannot update itself. Root does it:
+`install-server.sh` installs `taskdesk-update.timer` (every 5 minutes), `taskdesk-update.path` and
+`taskdesk-update.service`, which runs `scripts/update-server.sh --auto` in the root-owned deploy checkout
+(`/opt/taskdesk-deploy`; a server installed from a person's own clone gets a clone of its origin there). The app only
+leaves a request in `/srv/taskdesk/data/update/` (update now, channel, on/off); the path unit starts the update at once,
+and the script writes its result to `/var/lib/taskdesk-update/status.json` (shown in Settings) and the last run's output
+to `last.log` next to it. Nothing in the request can choose what gets installed: only merged code of the channel, never
+an older commit.
+
+A server set up before this existed has no timer yet: run `sudo /opt/taskdesk-deploy/scripts/update-server.sh` (or the
+`update-server.sh` of the checkout you installed from) once. It sets the timer up even when Taskdesk is already up to
+date; after that every update goes through Taskdesk. `TASKDESK_AUTO_UPDATE=0` when you run `install-server.sh` leaves
+the timer off.
 
 ## When something is off
 

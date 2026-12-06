@@ -62,6 +62,7 @@ import * as whatsappRoutes from './routes/whatsapp.ts';
 import * as usageRoutes from './routes/usage.ts';
 import * as botRoutes from './routes/bots.ts';
 import * as setupRoutes from './routes/setup.ts';
+import * as updateRoutes from './routes/update.ts';
 import { flushUsage } from './usagelog.ts';
 import { startTodoReminders } from './todos.ts';
 import { startStreams } from './streams.ts';
@@ -88,7 +89,7 @@ if (SOCKET && (await probeSocket(SOCKET)) === 'live') {
 }
 
 const router = new Router();
-for (const m of [tasks, system, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, todosRoutes, whatsappRoutes, usageRoutes, botRoutes, setupRoutes, errorRoutes, reportRoutes]) m.register(router);
+for (const m of [tasks, system, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, todosRoutes, whatsappRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, reportRoutes]) m.register(router);
 
 /** Server-wide changes that are the admin's in multiplayer (in route modules that do not check it themselves). */
 const adminOnly = (method: string, parts: string[]) => parts[1] === 'places' && method !== 'GET';

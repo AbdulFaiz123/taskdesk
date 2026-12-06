@@ -56,7 +56,7 @@ import { MAC_EVENT, MacDialog, SITE_LOGINS_EVENT, SiteLoginRequests, refreshMac,
 import { PairPhone } from "./PairPhone.tsx";
 import { BugReport, type ReportOpen } from "./BugReport.tsx";
 import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
-import type { BugReportRow } from "./api.ts";
+import type { BugReportRow, ServerUpdate } from "./api.ts";
 import { AppsBox, appsToShow } from "./AppsBox.tsx";
 import { WhatsAppPage, waStateText } from "./WhatsApp.tsx";
 import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
@@ -741,11 +741,44 @@ export function App() {
     setSelected(id);
   }, []);
   flashRef.current = flash;
+  // Server mode: how this server updates itself (server/serverupdate.ts: a root timer every 5 minutes; an admin can
+  // ask for an update now, switch the channel or pause automatic updates). Read again every minute.
+  const [srvUpdate, setSrvUpdate] = useState<ServerUpdate | null>(null);
+  const srvUpdateRef = useRef<ServerUpdate | null>(null);
+  srvUpdateRef.current = srvUpdate;
+  const loadSrvUpdate = useCallback(() => {
+    if (!server) return;
+    api.serverUpdate().then(setSrvUpdate).catch(() => setSrvUpdate(null));
+  }, [server]);
+  useEffect(() => {
+    if (!server) return;
+    loadSrvUpdate();
+    const t = setInterval(loadSrvUpdate, 60_000);
+    return () => clearInterval(t);
+  }, [server, loadSrvUpdate]);
+  /** An admin's change of the server's updates; the timer picks it up within seconds, so look again soon. */
+  const askSrvUpdate = useCallback(
+    (r: { now?: true; channel?: "stable" | "trunk"; auto?: boolean }, done: string) => {
+      api
+        .setServerUpdate(r)
+        .then((s) => {
+          setSrvUpdate(s);
+          flash(done);
+          for (const ms of [5_000, 30_000, 120_000]) setTimeout(loadSrvUpdate, ms);
+        })
+        .catch((e) => flash((e as Error).message));
+    },
+    [flash, loadSrvUpdate],
+  );
+  const srvUpdater = server && !!srvUpdate?.installed && !!srvUpdate.admin;
   // ⇧U / ⌘K "Update Taskdesk now": a waiting new version loads at once; else the Mac app fetches the newest Taskdesk
-  // for this Mac (the "New version ready" banner follows when it is built).
+  // for this Mac (the "New version ready" banner follows when it is built); on a server an admin asks the server's
+  // updater to run now.
   const updateNow = useCallback(() => {
     if (updateReadyRef.current) return location.reload();
     const run = macUpdater();
+    const su = srvUpdateRef.current;
+    if (!run && su?.installed && su.admin) return askSrvUpdate({ now: true }, "Updating this server… the new version loads by itself when it is ready");
     if (!run) return flash("Taskdesk is up to date here");
     void run().then((ok) => {
       if (ok === true) return flash("Updating Taskdesk on this computer… the new version loads in a moment");
@@ -755,7 +788,7 @@ export function App() {
       if (ok === "off") return flash("This copy does not update itself: install Taskdesk with TaskdeskSetup.exe");
       flash("Could not start the update");
     });
-  }, [flash]);
+  }, [flash, askSrvUpdate]);
   // Components without the flash prop (copy, rewind, fork in the chat) send their short notes this way.
   useEffect(() => {
     const on = (e: Event) => flashRef.current(String((e as CustomEvent).detail ?? ""));
@@ -1062,7 +1095,7 @@ export function App() {
   updateReadyRef.current = updateReady;
   // ⇧P Places: a person who cannot add places sees it only when there is another place to pick.
   const placesShown = amAdmin() || otherPlaces !== 0;
-  const caps: Caps = { ...srvCaps, multiplayer: mp, server, electron: inElectron, updater: updateReady || !!macUpdater() };
+  const caps: Caps = { ...srvCaps, multiplayer: mp, server, electron: inElectron, updater: updateReady || !!macUpdater() || srvUpdater };
   const [updateIn, setUpdateIn] = useState(UPDATE_IDLE_MS / 1000);
   const lastInput = useRef(Date.now());
   useEffect(() => {
@@ -2370,7 +2403,7 @@ export function App() {
         id: "update",
         label: updateReady ? "Load the new version" : "Update Taskdesk",
         group: "Taskdesk",
-        when: updateReady || !!macUpdater(),
+        when: updateReady || !!macUpdater() || srvUpdater,
         keys: "⇧ U",
         hint: updateReady ? "Ready to load" : undefined,
         run: updateNow,
@@ -2730,7 +2763,7 @@ export function App() {
   // ⇧U loads a waiting new version. Capture phase: the docked browser's picture and an open (unfocused) reply box take
   // letters for themselves, but this key must work wherever the banner shows, except in a real text field.
   useEffect(() => {
-    if (!updateReady && !macUpdater()) return;
+    if (!updateReady && !macUpdater() && !srvUpdater) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "U" || !e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || isTyping()) return;
       e.preventDefault();
@@ -2739,7 +2772,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [updateReady, updateNow]);
+  }, [updateReady, updateNow, srvUpdater]);
 
   // Keyboard.
   useEffect(() => {
@@ -3067,13 +3100,14 @@ export function App() {
               {!server && <SetSwitch label="Keep the computer awake while tasks work" keys="⇧W" tip={caps.awakeReady ? "No sleep, lid closed too, while a task works" : "No sleep, lid closed too, while a task works. This computer does not allow it yet: SETUP.md, “Keep awake”, has the one-time step"} on={keepAwake} onChange={toggleAwake} />}
               <SetRow label="Version" tip={updateReady ? "It also loads by itself when you step away" : macUpdater() ? (inMacApp ? "This computer updates by itself within 5 minutes of a change" : "The app updates itself; a new version starts with the app") : "Taskdesk loads a new version by itself"}>
                 {updateReady ? <span className="badge now">New version ready</span> : <span className="badge ok">Up to date</span>}
-                {(updateReady || macUpdater()) && (
+                {(updateReady || macUpdater() || srvUpdater) && (
                   <button type="button" className={`btn sm ${updateReady ? "primary" : ""}`} onClick={updateNow} data-tip="Update now · ⇧U">
                     {updateReady ? "Load it now" : "Update now"} <kbd>⇧U</kbd>
                   </button>
                 )}
               </SetRow>
             </SetGroup>
+            {server && srvUpdate && <ServerUpdates s={srvUpdate} onAsk={askSrvUpdate} />}
             {inElectron && (
               <SetGroup title="Windows">
                 <SetRow label="Taskdesk left, Chrome right">
@@ -4127,6 +4161,62 @@ function HostLine({ host }: { host: Place }) {
 
 /** This Mac's CPU, memory and disk in one small line above the sidebar footer. When one is near its limit,
  *  a red notice says which, with a button that starts an agent to free it up (⌘K → "Let an agent free up this Mac"). */
+/** Settings › General on a server: how this server updates itself, and an admin's switches for it. */
+function ServerUpdates({ s, onAsk }: { s: ServerUpdate; onAsk: (r: { now?: true; channel?: "stable" | "trunk"; auto?: boolean }, done: string) => void }) {
+  if (!s.installed) {
+    return (
+      <SetGroup title="Server updates">
+        <SetRow label="Not set up yet" tip="Once as root sets up the update timer; after that every update goes through Taskdesk">
+          <code>sudo /opt/taskdesk-deploy/scripts/update-server.sh</code>
+        </SetRow>
+      </SetGroup>
+    );
+  }
+  const state =
+    s.pending ? "Starting…"
+    : s.state === "updating" ? "Updating…"
+    : s.state === "waiting" ? "Waits for a quiet moment"
+    : s.state === "failed" ? "Last update failed"
+    : s.state === "off" ? "Paused"
+    : "Up to date";
+  return (
+    <SetGroup title="Server updates">
+      <SetRow label="This server" tip={s.message}>
+        <span className={`badge ${s.state === "failed" ? "warn" : s.state === "updating" || s.pending ? "now" : "ok"}`}>{state}</span>
+        {s.running && <code>{s.running.slice(0, 7)}</code>}
+        {s.checkedAt && <span className="muted">checked {ago(s.checkedAt)} ago</span>}
+      </SetRow>
+      {s.state === "failed" && s.message && <SetRow label="Why">{s.message}</SetRow>}
+      {s.admin ? (
+        <>
+          <SetSwitch
+            label="Update automatically"
+            tip="Checks every 5 minutes; a new version that restarts the service waits up to 10 min for a moment without a working task"
+            on={s.auto !== false}
+            onChange={(on) => onAsk({ auto: on }, on ? "Automatic updates on" : "Automatic updates paused (Update now still works)")}
+          />
+          <SetRow label="Channel" tip="Stable: the newest release. Trunk: every merged change within minutes">
+            {(["stable", "trunk"] as const).map((c) => (
+              <button
+                key={c}
+                type="button"
+                className={`btn sm ${s.channel === c ? "primary" : ""}`}
+                onClick={() => s.channel !== c && onAsk({ channel: c }, `Channel: ${c}. The server follows it from the next check (never back to an older version)`)}
+              >
+                {c === "stable" ? "Stable" : "Trunk"}
+              </button>
+            ))}
+          </SetRow>
+        </>
+      ) : (
+        <SetRow label="Updates" tip="An admin of this server can change this">
+          {s.auto === false ? "Paused" : "Automatic"} · {s.channel ?? "stable"}
+        </SetRow>
+      )}
+    </SetGroup>
+  );
+}
+
 function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask }: { sys: SystemStatus; hosts: Place[]; fixing: boolean; onFix: () => void; server?: boolean; fixTask?: Task }) {
   const diskBad = sys.low || !!sys.saveError;
   const problems = [

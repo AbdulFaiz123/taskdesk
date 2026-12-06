@@ -3,11 +3,11 @@
 #
 #   sudo ./scripts/install-server.sh
 #
-# Safe to run again at any time (also to update: git pull, then run it again). It installs the tools (git, ffmpeg,
-# Node 22, pnpm, Claude Code, gh, Docker CE, Playwright's system libraries, Google Chrome for the server browser,
-# Tailscale), creates the user `taskdesk`
-# and /srv/taskdesk, copies this checkout to /srv/taskdesk/app, builds it and installs the systemd unit
-# deploy/taskdesk.service. It never signs in anywhere: `tailscale up`, the Claude token, `gh auth login` and
+# Safe to run again at any time. Updates come by themselves afterwards: it sets up a timer that runs
+# scripts/update-server.sh --auto every 5 minutes, and admins update from the app (⇧U); TASKDESK_AUTO_UPDATE=0 keeps
+# it off. It installs the tools (git, ffmpeg, Node 22, pnpm, Claude Code, gh, Docker CE, Playwright's system
+# libraries, Google Chrome for the server browser, Tailscale), creates the user `taskdesk` and /srv/taskdesk, copies
+# this checkout to /srv/taskdesk/app, builds it and installs the systemd unit deploy/taskdesk.service. It never signs in anywhere: `tailscale up`, the Claude token, `gh auth login` and
 # `tailscale serve` are printed at the end as steps for you.
 #
 # Skip parts with SKIP_DOCKER=1, SKIP_TAILSCALE=1 or SKIP_SYSTEMD=1 (for example in a container without systemd).
@@ -552,6 +552,57 @@ if systemd_up; then
 else
   warn "No systemd here: unit installed to $UNIT but not started. Start by hand (as $USER_NAME):"
   echo "      cd $APP && TASKDESK_MODE=server TASKDESK_DATA=$DATA node server/index.ts"
+fi
+
+step "Automatic updates"
+# A timer runs scripts/update-server.sh --auto every 5 minutes as root, and at once when an admin asks in the app (the
+# service leaves $DATA/update/now; the path unit starts the update). So after this one install as root, every later
+# update goes through Taskdesk: nobody needs a root shell, and the service itself never gets root.
+# It updates a root-owned deploy checkout: this one when root owns it (bootstrap.sh: /opt/taskdesk-deploy), else a
+# clone of its origin in /opt/taskdesk-deploy (a person's own clone and its branches are never touched).
+# TASKDESK_AUTO_UPDATE=0 turns the timer off (the app's switch only pauses it; Update now still works then).
+UPD_UNIT=/etc/systemd/system/taskdesk-update.service
+UPD_STATE=/var/lib/taskdesk-update
+if ! systemd_up; then
+  warn "no systemd: no automatic updates (update by hand: sudo $ROOT/scripts/update-server.sh)"
+elif [ "${TASKDESK_AUTO_UPDATE:-1}" = 0 ]; then
+  systemctl disable --now taskdesk-update.timer taskdesk-update.path >/dev/null 2>&1 || true
+  ok "automatic updates off (TASKDESK_AUTO_UPDATE=0); update by hand: sudo $ROOT/scripts/update-server.sh"
+else
+  UPD_DIR=""
+  if [ "$ROOT" != "$APP" ] && git -c safe.directory="$ROOT" -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+    if [ "$(stat -c %U "$ROOT")" = root ]; then
+      UPD_DIR="$ROOT"
+    else
+      UPD_DIR=/opt/taskdesk-deploy
+      ORIGIN_URL="$(git -c safe.directory="$ROOT" -C "$ROOT" remote get-url origin 2>/dev/null || true)"
+      dg() { git -c safe.directory="$UPD_DIR" -C "$UPD_DIR" "$@"; }
+      if [ ! -d "$UPD_DIR/.git" ] && [ -n "$ORIGIN_URL" ]; then
+        GIT_TERMINAL_PROMPT=0 git clone --quiet "$ORIGIN_URL" "$UPD_DIR" 2>/dev/null || { rm -rf "$UPD_DIR"; UPD_DIR=""; }
+      fi
+      if [ -n "$UPD_DIR" ] && [ -n "$DEPLOY_HEAD" ]; then
+        # The deploy clone stands on what was just installed, so the next update starts from there.
+        if dg cat-file -e "$DEPLOY_HEAD^{commit}" 2>/dev/null || GIT_TERMINAL_PROMPT=0 dg fetch --quiet origin 2>/dev/null; then
+          dg checkout --quiet --detach "$DEPLOY_HEAD" 2>/dev/null || true
+        fi
+      fi
+      [ -n "$UPD_DIR" ] || warn "could not clone $ORIGIN_URL to /opt/taskdesk-deploy without a login (a private fork?): no automatic updates"
+    fi
+  else
+    warn "$ROOT is not a git checkout: no automatic updates (install from a clone, e.g. /opt/taskdesk-deploy)"
+  fi
+  if [ -n "$UPD_DIR" ]; then
+    install -d -m 0755 -o root -g root "$UPD_STATE"
+    install -d -m 0750 -o "$USER_NAME" -g "$USER_NAME" "$DATA/update"
+    sed "s#@CHECKOUT@#$UPD_DIR#g" "$APP/deploy/taskdesk-update.service" >"$UPD_UNIT"
+    sed "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-update.path" >/etc/systemd/system/taskdesk-update.path
+    install -m 0644 "$APP/deploy/taskdesk-update.timer" /etc/systemd/system/taskdesk-update.timer
+    chmod 0644 "$UPD_UNIT" /etc/systemd/system/taskdesk-update.path
+    systemctl daemon-reload
+    systemctl enable --now taskdesk-update.timer taskdesk-update.path >/dev/null 2>&1 \
+      && ok "automatic updates every 5 minutes from $UPD_DIR (channel $(cat "$ETC/update-channel" 2>/dev/null || echo stable)); Update now in the app (⇧U)" \
+      || warn "could not start taskdesk-update.timer: systemctl status taskdesk-update.timer"
+  fi
 fi
 
 if [ "${WITH_AUTO_REBOOT:-0}" = 1 ]; then

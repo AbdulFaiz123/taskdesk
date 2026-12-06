@@ -1,0 +1,117 @@
+// Updates of Taskdesk on a server (server mode), driven from the app instead of a root shell.
+//
+// The service runs as the unprivileged user `taskdesk` and never gets root. The root side is a systemd timer that
+// install-server.sh sets up (deploy/taskdesk-update.{service,timer,path}): every 5 minutes it runs
+// scripts/update-server.sh --auto, which follows the update channel (stable or trunk) and restarts the service only
+// when server code changed (waiting up to 10 min for a moment without a working task).
+//
+// The two sides talk through files only:
+// - requests, written here into <data>/update/ (the service's own folder): `now` (update at once; a path unit starts
+//   the update service when it appears), `channel` (stable | trunk), `auto` (on | off). The root script reads them as
+//   plain words, checks them against these lists, and deletes them.
+// - the state, written by the root script into /var/lib/taskdesk-update/status.json (root-owned, readable here): what
+//   runs, the channel, whether auto-updates are on, the last check and its result.
+import fs from 'node:fs';
+import path from 'node:path';
+import { DATA_DIR } from './store.ts';
+
+export const STATUS_FILE = process.env.TASKDESK_UPDATE_STATUS ?? '/var/lib/taskdesk-update/status.json';
+export const REQUEST_DIR = path.join(DATA_DIR, 'update');
+
+export type Channel = 'stable' | 'trunk';
+export type UpdateState = 'current' | 'updated' | 'waiting' | 'updating' | 'failed' | 'off';
+export type ServerUpdate = {
+  /** The timer is set up on this server (install-server.sh has run since it existed). */
+  installed: boolean;
+  running?: string; // the commit that runs (short)
+  channel?: Channel;
+  auto?: boolean;
+  state?: UpdateState;
+  message?: string;
+  /** Last check, ms. */
+  checkedAt?: number;
+  /** Last time a new version went live, ms. */
+  updatedAt?: number;
+  /** An update the person asked for waits to be picked up (the `now` file is still there). */
+  pending?: boolean;
+};
+
+const STATES: UpdateState[] = ['current', 'updated', 'waiting', 'updating', 'failed', 'off'];
+
+/** The status file as the root script writes it; anything odd in it is left out, never trusted as is. */
+export function parseStatus(text: string | null): ServerUpdate {
+  if (text === null) return { installed: false };
+  let raw: Record<string, unknown>;
+  try {
+    raw = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    return { installed: true };
+  }
+  const str = (v: unknown, max = 400) => (typeof v === 'string' && v ? v.slice(0, max) : undefined);
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v * (v < 1e12 ? 1000 : 1) : undefined);
+  const out: ServerUpdate = { installed: true };
+  const running = str(raw.running, 40);
+  if (running && /^[0-9a-f]{7,40}$/.test(running)) out.running = running.slice(0, 12);
+  if (raw.channel === 'stable' || raw.channel === 'trunk') out.channel = raw.channel;
+  if (typeof raw.auto === 'boolean') out.auto = raw.auto;
+  if (STATES.includes(raw.state as UpdateState)) out.state = raw.state as UpdateState;
+  const message = str(raw.message);
+  if (message) out.message = message;
+  const checked = num(raw.checkedAt);
+  if (checked) out.checkedAt = checked;
+  const updated = num(raw.updatedAt);
+  if (updated) out.updatedAt = updated;
+  return out;
+}
+
+function readText(file: string): string | null {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+export function serverUpdate(): ServerUpdate {
+  const s = parseStatus(readText(STATUS_FILE));
+  if (fs.existsSync(path.join(REQUEST_DIR, 'now'))) s.pending = true;
+  return s;
+}
+
+export type UpdateRequest = { now?: boolean; channel?: Channel; auto?: boolean };
+
+/** Checks a request body; returns the request or an error text. */
+export function readRequest(body: Record<string, unknown>): UpdateRequest | string {
+  const r: UpdateRequest = {};
+  if (body.now !== undefined) {
+    if (body.now !== true) return 'now must be true';
+    r.now = true;
+  }
+  if (body.channel !== undefined) {
+    if (body.channel !== 'stable' && body.channel !== 'trunk') return 'channel must be stable or trunk';
+    r.channel = body.channel;
+  }
+  if (body.auto !== undefined) {
+    if (typeof body.auto !== 'boolean') return 'auto must be true or false';
+    r.auto = body.auto;
+  }
+  if (!Object.keys(r).length) return 'Nothing to do: send now, channel or auto.';
+  return r;
+}
+
+/**
+ * Leaves the request for the root side. A changed channel or switch is picked up by the next run, so it also asks
+ * for a run now (the timer would come within 5 minutes anyway).
+ */
+export function requestUpdate(r: UpdateRequest, dir = REQUEST_DIR): void {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o750 });
+  const put = (name: string, value: string) => {
+    const tmp = path.join(dir, `.${name}.${process.pid}.tmp`);
+    fs.writeFileSync(tmp, `${value}\n`, { mode: 0o640 });
+    fs.renameSync(tmp, path.join(dir, name));
+  };
+  if (r.channel) put('channel', r.channel);
+  if (r.auto !== undefined) put('auto', r.auto ? 'on' : 'off');
+  // Last: the path unit starts the run as soon as `now` appears, and the run reads the other two first.
+  put('now', r.now ? 'now' : 'settings');
+}

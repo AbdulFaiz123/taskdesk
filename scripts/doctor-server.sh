@@ -244,11 +244,17 @@ fi
 systemctl is-enabled -q unattended-upgrades 2>/dev/null && ok "unattended-upgrades on" || warn "unattended-upgrades is off (harden.sh)"
 if [ "$(awk '/^SwapTotal:/ {print $2}' /proc/meminfo)" -gt 0 ]; then ok "swap $(awk '/^SwapTotal:/ {print int($2/1048576)}' /proc/meminfo) GB"; else warn "no swap (harden.sh)"; fi
 
-echo "Limits, reboots, backups"
+echo "Updates, limits, reboots, backups"
 mm="$(systemctl show taskdesk -p MemoryMax --value 2>/dev/null)"
 if [ -n "$mm" ] && [ "$mm" != infinity ]; then ok "taskdesk.service MemoryMax $((mm / 1024 / 1024 / 1024)) GB"; else warn "taskdesk.service has no memory ceiling (limits.sh)"; fi
 if [ -f "$DATA/people.json" ]; then
   if [ -f "$UNITDIR/taskdesk-agents.slice" ]; then ok "the agents' units go into taskdesk-agents.slice"; else warn "the agents' td-* units have no memory ceiling (limits.sh)"; fi
+fi
+if systemctl is-enabled -q taskdesk-update.timer 2>/dev/null; then
+  us="$(jq -r '"channel " + (.channel // "?") + ", " + (.state // "?") + (if .auto == false then " (paused in the app)" else "" end)' /var/lib/taskdesk-update/status.json 2>/dev/null || echo "no check yet")"
+  case "$us" in *failed*) warn "automatic updates: $us: /var/lib/taskdesk-update/last.log" ;; *) ok "automatic updates every 5 min: $us" ;; esac
+else
+  warn "no automatic updates: run update-server.sh once as root (it sets up taskdesk-update.timer)"
 fi
 if systemctl is-enabled -q taskdesk-reboot.timer 2>/dev/null; then
   ok "automatic reboots: $(taskdesk-reboot-if-needed --status 2>/dev/null | jq -r '"last decision " + .decision + " (" + .reason + ")"' 2>/dev/null || echo on)"

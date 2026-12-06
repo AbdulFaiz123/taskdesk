@@ -18,12 +18,90 @@
 # server set up before channels existed stays on trunk. It never goes back to an older commit.
 # A checkout on a branch is fast-forwarded; a detached checkout (a deploy copy) is moved to the new commit.
 # FORCE=1 installs again also when nothing changed.
+#
+# --auto: what the timer runs (deploy/taskdesk-update.{service,timer,path}, set up by install-server.sh): every 5
+# minutes, and at once when an admin asks in the app (⇧U, Settings › General, POST /api/server-update; the service
+# leaves a request in /srv/taskdesk/data/update/, server/serverupdate.ts). It is quiet when nothing changed, applies the
+# channel and on/off switch asked for in the app, and an update that restarts the service waits up to 10 min
+# (TASKDESK_UPDATE_WAIT seconds) for a moment without a working task, unless the admin asked for it now. The result goes
+# to /var/lib/taskdesk-update/status.json (what the app shows) and the output of the last run that did something to
+# /var/lib/taskdesk-update/last.log.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 [ "$(id -u)" = 0 ] || { echo "Run it as root: sudo $0" >&2; exit 2; }
 OWNER="$(stat -c %U "$ROOT")"
 CALLER="${SUDO_USER:-}"
 [ "$CALLER" = root ] && CALLER=""
+AUTO=0
+[ "${1:-}" = --auto ] && AUTO=1
+DATA_DIR="${TASKDESK_DATA:-/srv/taskdesk/data}"
+REQ="$DATA_DIR/update"
+STATE_DIR="${TASKDESK_UPDATE_STATE:-/var/lib/taskdesk-update}"   # (overridable for tests)
+CHANNEL_FILE="${TASKDESK_UPDATE_CHANNEL_FILE:-/etc/taskdesk/update-channel}"
+DEPLOYED_FILE="${TASKDESK_DEPLOYED_FILE:-/etc/taskdesk/deployed-commit}"
+STATUS_FILE="$STATE_DIR/status.json"
+
+# --auto keeps the output of a run that did something as last.log (readable for the service: the app shows it to admins).
+if [ "$AUTO" = 1 ] && [ -z "${TD_UPDATE_LOG:-}" ] && [ -d "$STATE_DIR" ]; then
+  LOG="$(mktemp "$STATE_DIR/run.XXXXXX")"
+  rc=0
+  TD_UPDATE_LOG="$LOG" "$0" "$@" >"$LOG" 2>&1 || rc=$?
+  cat "$LOG"
+  if [ -s "$LOG" ]; then chmod 0644 "$LOG" && mv -f "$LOG" "$STATE_DIR/last.log"; else rm -f "$LOG"; fi
+  exit "$rc"
+fi
+
+# The state for the app (server/serverupdate.ts reads it). Only once install-server.sh made the folder.
+AUTO_ON=1
+[ "$(cat "$STATE_DIR/auto" 2>/dev/null || true)" = off ] && AUTO_ON=0
+CHANNEL_NOW=""
+STATE_SET=0
+status() {  # status <state> <message> [updated]
+  STATE_SET=1
+  [ -d "$STATE_DIR" ] || return 0
+  local running prev_updated updated tmp
+  running="$(cat "$DEPLOYED_FILE" 2>/dev/null || true)"
+  prev_updated="$(jq -r '.updatedAt // 0' "$STATUS_FILE" 2>/dev/null || echo 0)"
+  updated="$prev_updated"
+  [ "${3:-}" = updated ] && updated="$(date +%s)"
+  tmp="$(mktemp "$STATE_DIR/status.XXXXXX")"
+  jq -n --arg running "$running" --arg channel "$CHANNEL_NOW" --argjson auto "$([ "$AUTO_ON" = 1 ] && echo true || echo false)" \
+    --arg state "$1" --arg message "$2" --argjson checked "$(date +%s)" --argjson updated "${updated:-0}" \
+    '{running: $running, channel: $channel, auto: $auto, state: $state, message: $message, checkedAt: $checked, updatedAt: $updated}' >"$tmp"
+  chmod 0644 "$tmp"
+  mv -f "$tmp" "$STATUS_FILE"
+}
+on_exit() {
+  local rc=$?
+  if [ "$rc" != 0 ] && [ "$STATE_SET" = 0 ]; then
+    status failed "The update stopped with an error (exit $rc). The output: /var/lib/taskdesk-update/last.log, or journalctl -u taskdesk-update."
+  elif [ "$rc" != 0 ] && [ "$(jq -r .state "$STATUS_FILE" 2>/dev/null)" = updating ]; then
+    status failed "The install stopped with an error (exit $rc). The output: /var/lib/taskdesk-update/last.log."
+  fi
+}
+trap on_exit EXIT
+
+# Requests from the app: plain words in the service's folder, read as text only (never followed as links), checked
+# against the allowed words, then removed.
+take() {  # take <name>: prints the word and removes the request
+  local f="$REQ/$1" v=""
+  # shellcheck disable=SC2018
+  if [ -f "$f" ] && [ ! -L "$f" ]; then v="$(timeout 5 head -c 32 "$f" | tr -cd 'a-z')"; fi
+  rm -f "$f"
+  printf '%s' "$v"
+}
+NOW=0
+if [ "$AUTO" = 1 ] && [ -d "$REQ" ]; then
+  [ "$(take now)" = now ] && NOW=1
+  case "$(take channel)" in
+    stable) printf 'stable\n' >"$CHANNEL_FILE"; echo "Channel set to stable (asked in the app)." ;;
+    trunk) printf 'trunk\n' >"$CHANNEL_FILE"; echo "Channel set to trunk (asked in the app)." ;;
+  esac
+  case "$(take auto)" in
+    on) AUTO_ON=1; [ -d "$STATE_DIR" ] && printf 'on\n' >"$STATE_DIR/auto"; echo "Automatic updates on (asked in the app)." ;;
+    off) AUTO_ON=0; [ -d "$STATE_DIR" ] && printf 'off\n' >"$STATE_DIR/auto"; echo "Automatic updates off (asked in the app)." ;;
+  esac
+fi
 
 # git as the checkout's owner (root needs safe.directory only for a checkout it does not own).
 git_root() { if [ "$OWNER" = root ]; then git -c safe.directory="$ROOT" -C "$ROOT" "$@"; else sudo -u "$OWNER" -H git -C "$ROOT" "$@"; fi; }
@@ -34,7 +112,12 @@ CHANNEL=""
 if [ -z "${UPDATE_REF:-}" ]; then
   EXISTING=0
   { [ -f /etc/taskdesk/deployed-commit ] || [ -d /srv/taskdesk/app ]; } && EXISTING=1
-  CHANNEL="$(td_update_channel /etc/taskdesk/update-channel "$EXISTING" "$ROOT")" || exit 2
+  CHANNEL="$(td_update_channel "$CHANNEL_FILE" "$EXISTING" "$ROOT")" || exit 2
+  CHANNEL_NOW="$CHANNEL"
+fi
+if [ "$AUTO" = 1 ] && [ "$AUTO_ON" = 0 ] && [ "$NOW" = 0 ]; then
+  status off "Automatic updates are off. Update now still works."
+  exit 0
 fi
 
 SRC="${UPDATE_FROM:-origin}"
@@ -98,10 +181,66 @@ if [ "$CHANNEL" = stable ]; then
   TARGET="$(td_update_target git_root stable "$(git_root rev-parse HEAD)" "$NEW")" || STATUS=$?
   case "$STATUS" in
     0) NEW="${TARGET%% *}"; WHAT="${TARGET#* }" ;;
-    4) echo "Channel stable: no release (vX.Y.Z tag) yet. Staying on $BEFORE."; exit 0 ;;
+    4) status current "Channel stable: no release (vX.Y.Z tag) yet."
+       [ "$AUTO" = 1 ] || echo "Channel stable: no release (vX.Y.Z tag) yet. Staying on $BEFORE."
+       exit 0 ;;
     *) exit 3 ;;
   esac
 fi
+
+# A failed install leaves the checkout on the new commit while the old one still runs: --auto installs it again, at
+# once when the admin asks, else at most once an hour (a broken release does not install every 5 minutes).
+RETRY=0
+LIVE="$(cat "$DEPLOYED_FILE" 2>/dev/null || true)"
+if [ "$AUTO" = 1 ] && [ -n "$LIVE" ] && [ "$LIVE" != "$(git_root rev-parse HEAD)" ]; then
+  FAILED_AT="$(cat "$STATE_DIR/failed-at" 2>/dev/null || echo 0)"
+  case "$FAILED_AT" in '' | *[!0-9]*) FAILED_AT=0 ;; esac
+  if [ "$NOW" = 1 ] || [ $(( $(date +%s) - FAILED_AT )) -ge 3600 ]; then RETRY=1; fi
+fi
+if [ "$(git_root rev-parse "$NEW")" = "$(git_root rev-parse HEAD)" ] && [ "$RETRY" = 1 ]; then
+  echo "$(date '+%F %T') Installing $BEFORE again (the last install did not finish)"
+  status updating "Installing $BEFORE again (the last install did not finish)."
+  date +%s >"$STATE_DIR/failed-at"
+  "$ROOT/scripts/install-server.sh"
+  rm -f "$STATE_DIR/failed-at"
+  status updated "Installed $BEFORE." updated
+  exit 0
+fi
+if [ "$(git_root rev-parse "$NEW")" = "$(git_root rev-parse HEAD)" ] && [ "${FORCE:-0}" != 1 ]; then
+  if [ "$AUTO" = 0 ] && [ ! -f /etc/systemd/system/taskdesk-update.timer ] && [ -d /run/systemd/system ]; then
+    # A server from before automatic updates: install once more, which sets them up (later updates go through the app).
+    echo "Up to date ($BEFORE), but automatic updates are not set up yet: installing once to set them up."
+    "$ROOT/scripts/install-server.sh"
+    status current "Up to date. Automatic updates are set up."
+    exit 0
+  fi
+  if [ "$AUTO" = 1 ] && [ -n "$LIVE" ] && [ "$LIVE" != "$(git_root rev-parse HEAD)" ]; then
+    status failed "The install of $BEFORE did not finish: it tries again within the hour, or now with Update now. The output: /var/lib/taskdesk-update/last.log."
+    exit 0
+  fi
+  status current "Up to date."
+  [ "$AUTO" = 1 ] || echo "Already up to date ($BEFORE). FORCE=1 installs again anyway."
+  exit 0
+fi
+
+# --auto: an update that restarts the service ends the agents' current step (they resume): wait for a moment without
+# a working task, at most TASKDESK_UPDATE_WAIT seconds since it first waited. An update the admin asked for runs now.
+if [ "$AUTO" = 1 ] && [ "$NOW" = 0 ] && git_root cat-file -e "$NEW^{commit}" 2>/dev/null \
+  && ! git_root diff --quiet HEAD "$NEW" -- server native deploy/taskdesk.service package.json pnpm-lock.yaml; then
+  WAIT_FILE="$STATE_DIR/waiting"
+  WAIT_MAX="${TASKDESK_UPDATE_WAIT:-600}"
+  WORKING="$(jq '[.[] | select(.status == "working")] | length' "$DATA_DIR/tasks.json" 2>/dev/null || echo 0)"
+  if [ "${WORKING:-0}" -gt 0 ]; then
+    SINCE="$(cat "$WAIT_FILE" 2>/dev/null || true)"
+    case "$SINCE" in '' | *[!0-9]*) SINCE="$(date +%s)"; [ -d "$STATE_DIR" ] && printf '%s\n' "$SINCE" >"$WAIT_FILE" ;; esac
+    if [ $(( $(date +%s) - SINCE )) -lt "$WAIT_MAX" ]; then
+      status waiting "A new version ($(git_root rev-parse --short "$NEW")) restarts the service: it waits for a moment without a working task ($WORKING working), at most $(( WAIT_MAX / 60 )) min."
+      exit 0
+    fi
+    echo "Waited $(( WAIT_MAX / 60 )) min for a moment without a working task: updating now (the tasks resume)."
+  fi
+fi
+rm -f "$STATE_DIR/waiting"
 
 if [ -n "$BRANCH" ]; then
   git_root merge --ff-only --quiet "$NEW"
@@ -109,6 +248,9 @@ else
   git_root checkout --quiet --detach "$NEW"
 fi
 AFTER="$(git_root rev-parse --short HEAD)"
-if [ "$BEFORE" = "$AFTER" ] && [ "${FORCE:-0}" != 1 ]; then echo "Already up to date ($AFTER). FORCE=1 installs again anyway."; exit 0; fi
-echo "Updating $BEFORE → $AFTER ($WHAT from $SRC${CHANNEL:+, channel $CHANNEL})"
+echo "$(date '+%F %T') Updating $BEFORE → $AFTER ($WHAT from $SRC${CHANNEL:+, channel $CHANNEL})"
+status updating "Installing $AFTER."
+[ -d "$STATE_DIR" ] && date +%s >"$STATE_DIR/failed-at"
 "$ROOT/scripts/install-server.sh"
+rm -f "$STATE_DIR/failed-at"
+status updated "Updated $BEFORE → $AFTER." updated
