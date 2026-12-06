@@ -26,9 +26,7 @@ contextBridge.exposeInMainWorld('taskdeskApp', {
     ? {
         permissions: () => ipcRenderer.invoke('permissions:status'),
         askPermission: (kind) => ipcRenderer.invoke('permissions:ask', String(kind)),
-        chromeAtStart: () => ipcRenderer.invoke('chrome-at-start:get'),
-  setChromeAtStart: (on) => ipcRenderer.invoke('chrome-at-start:set', !!on),
-  updateNow: () => ipcRenderer.invoke('update:now'),
+        updateNow: () => ipcRenderer.invoke('update:now'),
         ...updateProgress,
       }
     : process.platform === 'win32'
@@ -36,6 +34,13 @@ contextBridge.exposeInMainWorld('taskdeskApp', {
         // at once and restarts into it. Answers 'restarting', 'downloading', 'latest', 'error' or 'off'.
         { updateNow: () => ipcRenderer.invoke('update:now'), ...updateProgress }
       : {}),
+  // Settings › Behavior "Chrome on the right at start": on the Mac and on Windows, where Taskdesk puts Chrome next to itself.
+  ...(process.platform === 'darwin' || process.platform === 'win32'
+    ? {
+        chromeAtStart: () => ipcRenderer.invoke('chrome-at-start:get'),
+        setChromeAtStart: (on) => ipcRenderer.invoke('chrome-at-start:set', !!on),
+      }
+    : {}),
   // A task newly needs the person: the window comes to the front (main.cjs 'window:front'); true when it did.
   bringToFront: () => ipcRenderer.invoke('window:front'),
   // A picture of this window for a bug report (main.cjs 'window:capture'): a JPEG data URL, or null.
