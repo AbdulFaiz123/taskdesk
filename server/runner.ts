@@ -610,6 +610,18 @@ function botNames(t: Task): { owner: string; team: string[]; manager: string } |
   return { owner: ownerName(t), team: team.map(nm), manager: t.bot.manager && t.bot.manager !== t.owner ? nm(t.bot.manager) : ownerName(t) };
 }
 
+/** The other Bots on a Bot's team in the org (same company and unit, still at work), as "🤖 Name" for its note. */
+function botPeers(t: Task): string[] {
+  const b = t.bot;
+  if (!b?.unit) return [];
+  const unit = b.unit.toLowerCase();
+  const co = (b.company ?? '').trim().toLowerCase();
+  return listTasks()
+    .filter((o) => o.id !== t.id && o.bot && o.bot.unit?.toLowerCase() === unit && (o.bot.company ?? '').trim().toLowerCase() === co && (o.status !== 'archived' || !!o.workflow?.jobs?.length))
+    .map((o) => `${o.bot!.face} ${o.bot!.name}`)
+    .sort();
+}
+
 /** The name of a person (multiplayer), for the agent and the orchestrator. */
 const personName = (id: string) => getPerson(id)?.name ?? id;
 
@@ -3230,7 +3242,7 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
     const input = [gateNote.trim(), t.bot ? budgetLine(t.bot) : ''].filter(Boolean).join('\n\n');
     updateTask(taskId, { freshRun: { jobId: job.id, sessionId: null, lastUuid: null, ...(model ? { model } : {}), startedAt: Date.now(), ...(input ? { input } : {}), ...(connectors ? { connectors } : {}) }, freshSince: t.freshSince ?? Date.now() });
     const kept = t.bot && fs.existsSync(stateFileOf(t, job.id)) ? `This routine also has its own state file from before it joined you: ${statePath(taskId, job.id)}. Read it first and keep it current.\n\n` : '';
-    prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t)) + kept : freshRunNote(t.title, statePath(taskId, job.id), ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t));
+    prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, statePath(taskId, job.id), ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t));
   } else if (runModelOf(job, !!t.route)) runModels.set(taskId, runModelOf(job, !!t.route)!);
   void send(taskId, prompt, 'continue', 'system');
 }

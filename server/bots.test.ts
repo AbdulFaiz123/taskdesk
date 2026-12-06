@@ -47,6 +47,29 @@ test('company: set, kept on other changes, cleared with ""', () => {
   assert.ok('error' in bots.botFrom({ company: 7 }, c, 'abcdef12'));
 });
 
+test('unit: a team path of up to 3 levels, kept on other changes, cleared with ""', () => {
+  const b = bots.botFrom({ name: 'Seo', job: 'Rank.', unit: ' Marketing /  Growth  › SEO / extra ' }, null, 'abcdef12', 1000);
+  if ('error' in b) throw new Error(b.error);
+  assert.equal(b.unit, 'Marketing / Growth / SEO');
+  const c = bots.botFrom({ level: 2 }, b, 'abcdef12');
+  if ('error' in c) throw new Error(c.error);
+  assert.equal(c.unit, 'Marketing / Growth / SEO');
+  const d = bots.botFrom({ unit: ' / ' }, c, 'abcdef12');
+  if ('error' in d) throw new Error(d.error);
+  assert.equal(d.unit, undefined);
+  assert.ok('error' in bots.botFrom({ unit: 7 }, c, 'abcdef12'));
+});
+
+test('botNote: a Bot with a unit knows its team and the other Bots on it', () => {
+  const b = bots.botFrom({ name: 'Seo', job: 'Rank.', unit: 'Marketing / Growth' }, null, 'abcdef12', 1000);
+  if ('error' in b) throw new Error(b.error);
+  const note = bots.botNote({ id: 'abcdef12', title: 'Seo', bot: b }, 'Janik', null, undefined, ['📈 Ads Keeper']);
+  assert.match(note, /Your team in the org: Marketing › Growth\. Other Bots on it: 📈 Ads Keeper\./);
+  const plain = bots.botFrom({ name: 'Ci', job: 'Green.' }, null, 'abcdef13', 1000);
+  if ('error' in plain) throw new Error(plain.error);
+  assert.doesNotMatch(bots.botNote({ id: 'abcdef13', title: 'Ci', bot: plain }, 'Janik'), /team in the org/);
+});
+
 test('companyLine: the wake-up note says where the Bot works', () => {
   assert.equal(bots.companyLine(undefined), '');
   assert.match(bots.companyLine('Acme'), /You work for: Acme\./);
@@ -254,7 +277,7 @@ test('Hire a Bot in words: its agent drafts the Bot, makes the task a Bot at onc
   const { builderPrompt } = await import('../web/botdir.ts');
   const p = builderPrompt('abcdef12', 'Watch our Stripe payouts\nand tell me when one fails', ['Acme'], undefined);
   assert.match(p, /> Watch our Stripe payouts\n> and tell me when one fails/);
-  assert.match(p, /POST \/api\/tasks\/abcdef12\/bot with \{"name", "face", "job", "level", "budget", "company"\}/);
+  assert.match(p, /POST \/api\/tasks\/abcdef12\/bot with \{"name", "face", "job", "level", "budget", "company", "unit"\}/);
   assert.match(p, /mine: Acme/);
   assert.match(p, /at most 3 short questions/);
   assert.match(p, /Schedule your wake-ups with the schedule tool: the rhythm you chose/);

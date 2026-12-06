@@ -26,6 +26,9 @@ export type Bot = {
   dir: string;
   /** The company or area it works for (e.g. one of several companies of the person); All Bots and the sidebar group by it. */
   company?: string;
+  /** Its team in the org, as a path of up to 3 levels from the top ("Engineering / Platform": the subteam Platform
+   *  of Engineering). All Bots and the sidebar show the Bots of a company as a tree of teams and subteams. */
+  unit?: string;
   since: number;
   /** Its own one-line state, set by the agent at the end of a wake-up (e.g. "master green, 2 flaky tests"). */
   metric?: { text: string; at: number } | null;
@@ -99,12 +102,28 @@ export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefi
     if (body.company !== null && typeof body.company !== 'string') return { error: 'The company is a short name (e.g. "Acme"), or "" for none.' };
     company = (body.company ?? '').trim().slice(0, 40);
   }
+  let unit = prev?.unit ?? '';
+  if (body.unit !== undefined) {
+    if (body.unit !== null && typeof body.unit !== 'string') return { error: 'The unit is its team in the org, e.g. "Engineering" or "Engineering / Platform" for a subteam (up to 3 levels), or "" for none.' };
+    unit = unitOf(body.unit ?? '');
+  }
   let notify = prev?.notify ?? 'manager';
   if (body.notify !== undefined) {
     if (body.notify !== 'manager' && body.notify !== 'team') return { error: 'notify is "manager" (only the manager is asked) or "team" (everyone on the team).' };
     notify = body.notify;
   }
-  return { name, face, job, budget, level, dir, since: prev?.since ?? now, metric, spends, ...(company ? { company } : {}), ...(team.length ? { team } : {}), ...(manager ? { manager } : {}), ...(notify === 'team' ? { notify } : {}) };
+  return { name, face, job, budget, level, dir, since: prev?.since ?? now, metric, spends, ...(company ? { company } : {}), ...(unit ? { unit } : {}), ...(team.length ? { team } : {}), ...(manager ? { manager } : {}), ...(notify === 'team' ? { notify } : {}) };
+}
+
+/** A team path, cleaned: levels split at "/", "›" or ">", trimmed, empty ones dropped, at most 3 levels of 30
+ *  characters, joined with " / ". */
+export function unitOf(raw: string): string {
+  return raw
+    .split(/[/›>]/)
+    .map((x) => x.trim().replace(/\s+/g, ' ').slice(0, 30))
+    .filter(Boolean)
+    .slice(0, 3)
+    .join(' / ');
 }
 
 /** Monday 00:00 local time of the week `now` is in. */
@@ -275,15 +294,18 @@ export function statsOf(t: Task, events: ChatEvent[], aiCost: number, now = Date
  * The first message of a Bot's wake-up, in place of the fresh run note. The same every wake-up (the prompt cache holds
  * it): what changes (what woke it, the budget left) comes from run_input. `n`: the person's name.
  */
-export function botNote(t: Pick<Task, 'id' | 'title'> & { bot: Bot }, n: string, connectors: string[] | null = null, names?: { owner: string; team: string[]; manager: string }): string {
+export function botNote(t: Pick<Task, 'id' | 'title'> & { bot: Bot }, n: string, connectors: string[] | null = null, names?: { owner: string; team: string[]; manager: string }, peers: string[] = []): string {
   const b = t.bot;
+  const unitNote = b.unit
+    ? `\nYour team in the org: ${b.unit.split(' / ').join(' › ')}.${peers.length ? ` Other Bots on it: ${peers.join(', ')}. Work with them, not against them: stay out of what their jobs own, and when your work touches theirs, say so in your report.` : ''}`
+    : '';
   const crew = names && names.team.length ? [names.owner, ...names.team] : null;
   const teamNote = crew
     ? `\n\nYour team: ${crew.join(', ')}. Your thread works like a group chat: each of them may write in it, and a message from anyone but ${names!.owner} starts with who wrote it. Answer the person who asked, by name, and keep the others in the loop when it concerns them; input of one is not a decision of the others when they disagree: say so and ask the manager. ${b.notify === 'team' ? `When you need someone, your card goes to everyone on the team: the first answer counts.` : `Your manager is ${names!.manager}: your cards go to ${names!.manager}'s Needs you, so address them to ${names!.manager}; ask the others only by name in your message.`}`
     : '';
   return `[Taskdesk: you are the Bot "${b.name}" ${b.face}, a standing agent of ${n} with a job that does not end. This is one wake-up: a fresh, short session (not the Bot's chat).
 
-Your job: ${b.job}${companyLine(b.company)}
+Your job: ${b.job}${companyLine(b.company)}${unitNote}
 
 1. Read your folder ${b.dir}: bot.md (your full job, rules and how to report), memory.md (what you learned), threads.md (open work), and the last 40 lines of journal.md. When the folder or bot.md is missing, make it: write bot.md from your job above (outcome, what good looks like, what you never do, how you report) and tell ${n} on a card that it is ready to read.
 2. Call \`mcp__taskdesk__run_input\`: what woke you (the gate's output), your company budget left this month, cards still open for ${n}.

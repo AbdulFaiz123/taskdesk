@@ -2423,6 +2423,17 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .bots-group + .bots-group { margin-top: 22px; }
 .bots-group-head { margin: 0 0 10px; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-muted); letter-spacing: 0.02em; }
 .bots-side-group { display: block; padding: 8px 8px 2px 34px; font-size: var(--fs-2xs); color: var(--ink-faint); }
+/* Teams and subteams (bot.unit): in the sidebar a small heading, indented per level; on All Bots a foldable block. */
+.bots-side-unit { display: block; flex-shrink: 0; padding: 6px 8px 1px; font-size: var(--fs-2xs); color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bots-unit { margin-top: 12px; }
+.bots-unit.sub { margin-left: 18px; padding-left: 12px; border-left: 1px solid var(--line); }
+.bots-unit-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 2px; margin-bottom: 6px; background: none; border: 0; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.bots-unit-head:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.bots-unit-head .chev { place-items: center; color: var(--ink-faint); }
+.bots-unit-head b { font-weight: 600; }
+.bots-unit-n { color: var(--ink-faint); font-size: var(--fs-xs); }
+.bots-unit-head .bot-pill { font-size: var(--fs-2xs); padding: 1px 7px; }
+.bots-unit-money { margin-left: auto; color: var(--ink-muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 
 /* All Bots as a compact list per company (shadcn-like: one bordered box, rows with dividers). */
 .bots-list { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); overflow: hidden; container-type: inline-size; }

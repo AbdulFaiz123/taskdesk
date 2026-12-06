@@ -30,10 +30,10 @@ export function hirePrompt(id: string, name: string, job: string, wake: string):
 export type HireStart = { name: string; face: string; job: string; wake: string; budget: number; level: number };
 
 /** The first message of a Bot made by its agent (Hire a Bot's default, like a GPT builder): the person says in their
- *  own words what they want; the agent drafts name, face, job, company, level, budget and wake-ups itself, makes the
+ *  own words what they want; the agent drafts name, face, job, company, team, level, budget and wake-ups itself, makes the
  *  task a Bot at once (so it shows in Bots and Bot settings can change anything), asks only what it cannot decide,
  *  then sets itself up like a Bot made by hand. */
-export function builderPrompt(id: string, want: string, companies: string[], start?: HireStart): string {
+export function builderPrompt(id: string, want: string, companies: string[], start?: HireStart, units: string[] = []): string {
   return [
     `I want a new Bot: a standing teammate with a job that does not end, in this task. In my words:`,
     '',
@@ -41,7 +41,7 @@ export function builderPrompt(id: string, want: string, companies: string[], sta
     '',
     ...(start ? [`I started from the template "${start.face} ${start.name}" (job: ${start.job} · wakes up ${start.wake} · level ${start.level} · $${start.budget} a month). Keep what fits my words.`, ''] : []),
     'Build the Bot yourself, like a GPT builder; I should not have to fill in a form:',
-    `1. Draft it now from my words: a short name (2-3 words), one emoji as its face that fits the job, the job as the outcome it owns (1-3 sentences, concrete), a company only when clear${companies.length ? ` (mine: ${companies.join(', ')}, or "Personal" for my own matters)` : ' ("Personal" for my own matters)'}, a level (0 watch and tell, 1 propose: PRs and drafts I approve, 2 merge on green, 3 deploy; 1 unless my words say otherwise), a monthly budget for real company spend (0 unless the job clearly needs paid tools), and when it wakes up. Make this task the Bot at once: POST /api/tasks/${id}/bot with {"name", "face", "job", "level", "budget", "company"}. It then shows in my Bots; I can change anything later in its settings or by telling you here.`,
+    `1. Draft it now from my words: a short name (2-3 words), one emoji as its face that fits the job, the job as the outcome it owns (1-3 sentences, concrete), a company only when clear${companies.length ? ` (mine: ${companies.join(', ')}, or "Personal" for my own matters)` : ' ("Personal" for my own matters)'}, a team in my org only when clear${units.length ? ` (teams in use: ${units.join(', ')}; "Team / Subteam" for a subteam)` : ' ("Team / Subteam" for a subteam)'}, a level (0 watch and tell, 1 propose: PRs and drafts I approve, 2 merge on green, 3 deploy; 1 unless my words say otherwise), a monthly budget for real company spend (0 unless the job clearly needs paid tools), and when it wakes up. Make this task the Bot at once: POST /api/tasks/${id}/bot with {"name", "face", "job", "level", "budget", "company", "unit"} ("unit" is its team). It then shows in my Bots; I can change anything later in its settings or by telling you here.`,
     '2. Find out yourself what you can (repos, folders under ~/Source, connectors, accounts, memory). Only what you cannot decide well (which account or inbox, how much it may do alone, a missing login): one ask_user card with at most 3 short questions, each with a good default as the first option, then go on with my answers. Nothing essential open: no card here.',
     '3. Your folder is the `dir` of GET /api/tasks/self/bot (it comes from the name you gave it). Then set yourself up and work:',
     ...setupSteps(id, '(the `dir` above)', 'the rhythm you chose', 4),

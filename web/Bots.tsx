@@ -1,6 +1,7 @@
 // Bots (docs/bots.md, server/bots.ts): tasks with a job instead of an end. The UI, like Devin's Bots:
 // - BotsSide: the sidebar's Bots section, folded by default (one short row per Bot: face, name, a dot when it needs you).
-// - BotsBoard: All Bots, one card per Bot in the main pane (G B), with the templates when there is none yet.
+// - BotsBoard: All Bots, one card per Bot in the main pane (G B), with the templates when there is none yet. By company, and
+//   inside a company as a tree of teams and subteams (bot.unit), each with its count, what needs you and its spend.
 // - BotTiles: the stat tiles on top of a Bot's chat (outcome, shipped, budget, wake-ups).
 // - HireBot (⇧N): a new Bot in words (its agent drafts and sets it up), or by hand from a template or from scratch. BotSettings (⇧G on a Bot): name, face, job, budget, level, end.
 import { Fragment, useEffect, useState, type ReactNode } from "react";
@@ -73,6 +74,40 @@ function Bar({ b, big = false }: { b: BotStats; big?: boolean }) {
   );
 }
 
+/** The org tree of a list of Bots: the ones without a team first, then the teams A-Z, each with its subteams. */
+export type UnitNode = { name: string; path: string; bots: BotStats[]; kids: UnitNode[] };
+export function unitTree(bots: BotStats[]): { loose: BotStats[]; teams: UnitNode[] } {
+  const root: UnitNode = { name: "", path: "", bots: [], kids: [] };
+  for (const b of bots) {
+    let node = root;
+    for (const part of unitParts(b.bot.unit)) {
+      const path = node.path ? `${node.path} / ${part}` : part;
+      let kid = node.kids.find((k) => k.path.toLowerCase() === path.toLowerCase());
+      if (!kid) node.kids.push((kid = { name: part, path, bots: [], kids: [] }));
+      node = kid;
+    }
+    node.bots.push(b);
+  }
+  const sort = (n: UnitNode) => (n.kids.sort((a, b) => a.name.localeCompare(b.name)), n.kids.forEach(sort));
+  sort(root);
+  return { loose: root.bots, teams: root.kids };
+}
+const unitParts = (u?: string) => (u ?? "").split("/").map((x) => x.trim()).filter(Boolean);
+/** Every Bot in a team and its subteams. */
+const allIn = (n: UnitNode): BotStats[] => [...n.bots, ...n.kids.flatMap(allIn)];
+
+/** The sidebar's rows of one group: the Bots without a team, then each team's under a small heading (subteams indented). */
+function sideRows(bots: BotStats[]): { head?: { name: string; depth: number; path: string }; bot?: BotStats }[] {
+  const { loose, teams } = unitTree(bots);
+  const out: { head?: { name: string; depth: number; path: string }; bot?: BotStats }[] = loose.map((bot) => ({ bot }));
+  const walk = (n: UnitNode, depth: number) => {
+    out.push({ head: { name: n.name, depth, path: n.path } }, ...n.bots.map((bot) => ({ bot })));
+    n.kids.forEach((k) => walk(k, depth + 1));
+  };
+  teams.forEach((t) => walk(t, 0));
+  return out;
+}
+
 /** The sidebar's Bots by company (none when no Bot has one): the assistant in "Personal", companies A-Z, then "Other". */
 function sideGroups(bots: BotStats[]): { name: string; bots: BotStats[] }[] {
   const plain = bots.filter((b) => !b.channel);
@@ -127,13 +162,19 @@ export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, 
         sideGroups(bots).map((g) => (
           <Fragment key={g.name || "all"}>
             {g.name && <span className="bots-side-group">{g.name}</span>}
-            {g.bots.map((b) => (
-              <button type="button" key={b.id} className={`bot-row slim ${b.id === selected && !board ? "sel" : ""}`} onClick={() => onOpen(b.id)}>
-                <span className="bot-face">{b.bot.face}</span>
-                <span className="bot-row-name">{b.bot.name}</span>
-                {(b.stuck || needMe(b)) && <span className={`bot-dot${b.stuck ? " bad" : ""}`} title={b.stuck ? `Stuck: ${b.stuck.why}` : "Needs you"} />}
-              </button>
-            ))}
+            {sideRows(g.bots).map(({ head, bot: b }) =>
+              head ? (
+                <span key={`u:${head.path}`} className="bots-side-unit" style={{ paddingLeft: 34 + head.depth * 10 }} title={head.path.split(" / ").join(" › ")}>
+                  {head.name}
+                </span>
+              ) : (
+                <button type="button" key={b!.id} className={`bot-row slim ${b!.id === selected && !board ? "sel" : ""}`} onClick={() => onOpen(b!.id)}>
+                  <span className="bot-face">{b!.bot.face}</span>
+                  <span className="bot-row-name">{b!.bot.name}</span>
+                  {(b!.stuck || needMe(b!)) && <span className={`bot-dot${b!.stuck ? " bad" : ""}`} title={b!.stuck ? `Stuck: ${b!.stuck.why}` : "Needs you"} />}
+                </button>
+              ),
+            )}
           </Fragment>
         ))}
     </div>
@@ -264,15 +305,85 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
                   {g.name} <span>{g.bots.length + (g.pa ? 1 : 0)}</span>
                 </h2>
               )}
-              <div className="bots-list">
-                {g.pa && <AssistantCard b={g.pa} now={now} onOpen={() => onOpen(g.pa!.id)} onSettings={onAssistant} />}
-                {g.bots.map(card)}
-              </div>
+              <Org group={g.name} bots={g.bots} card={card} lead={g.pa && <AssistantCard b={g.pa} now={now} onOpen={() => onOpen(g.pa!.id)} onSettings={onAssistant} />} />
             </div>
           ))}
         </>
       )}
     </section>
+  );
+}
+
+/** The Bots of one company on All Bots: the ones without a team in one list, then a block per team (subteams inside,
+ *  indented), each with its heading: name, Bots, what needs you or is stuck, spend this month. A click on the heading
+ *  folds the team (remembered on this device). */
+function Org({ group, bots, card, lead }: { group: string; bots: BotStats[]; card: (b: BotStats) => ReactNode; lead?: ReactNode }) {
+  const { loose, teams } = unitTree(bots);
+  const key = (path: string) => `bots:fold:${group}:${path.toLowerCase()}`;
+  const [folded, setFolded] = useState<Record<string, boolean>>(() => {
+    const out: Record<string, boolean> = {};
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k?.startsWith(`bots:fold:${group}:`)) out[k] = localStorage.getItem(k) === "1";
+      }
+    } catch {
+      /* private mode */
+    }
+    return out;
+  });
+  const fold = (path: string) => {
+    const k = key(path);
+    const next = !folded[k];
+    setFolded({ ...folded, [k]: next });
+    try {
+      if (next) localStorage.setItem(k, "1");
+      else localStorage.removeItem(k);
+    } catch {
+      /* private mode: this session only */
+    }
+  };
+  const team = (n: UnitNode, depth: number): ReactNode => {
+    const all = allIn(n);
+    const needs = all.filter((b) => b.needsYou).length;
+    const stuck = all.filter((b) => b.stuck).length;
+    const spent = all.reduce((x, b) => x + b.spent, 0);
+    const budget = all.reduce((x, b) => x + b.budget, 0);
+    const shut = !!folded[key(n.path)];
+    return (
+      <div key={n.path} className={`bots-unit${depth ? " sub" : ""}`}>
+        <button type="button" className="bots-unit-head" onClick={() => fold(n.path)} aria-expanded={!shut} title={n.path.split(" / ").join(" › ")}>
+          <span className={`chev${shut ? "" : " down"}`}>
+            <I.chevron />
+          </span>
+          <b>{n.name}</b>
+          <span className="bots-unit-n">
+            {all.length} Bot{all.length === 1 ? "" : "s"}
+            {n.kids.length > 0 && ` · ${n.kids.length} subteam${n.kids.length === 1 ? "" : "s"}`}
+          </span>
+          {stuck > 0 && <span className="bot-pill bad">{stuck} stuck</span>}
+          {needs > 0 && <span className="bot-pill">{needs} need{needs === 1 ? "s" : ""} you</span>}
+          <span className="bots-unit-money">{budget > 0 ? `${money(spent)} / ${money(budget)}` : spent > 0 ? `${money(spent)} this month` : ""}</span>
+        </button>
+        {!shut && (
+          <>
+            {n.bots.length > 0 && <div className="bots-list">{n.bots.map(card)}</div>}
+            {n.kids.map((k) => team(k, depth + 1))}
+          </>
+        )}
+      </div>
+    );
+  };
+  return (
+    <>
+      {(lead || loose.length > 0) && (
+        <div className="bots-list">
+          {lead}
+          {loose.map(card)}
+        </div>
+      )}
+      {teams.map((t) => team(t, 0))}
+    </>
   );
 }
 
@@ -424,8 +535,8 @@ function Team({ owner, team, setTeam, manager, setManager, notify, setNotify }: 
   };
   return (
     <div className="bot-team">
-      <span className="bot-team-label">Team</span>
-      <div className="bot-levels" role="group" aria-label="Team">
+      <span className="bot-team-label">People</span>
+      <div className="bot-levels" role="group" aria-label="People">
         <button type="button" className="on" disabled title="The owner is always on the team">
           {personName(owner)} · owner
         </button>
@@ -490,20 +601,46 @@ function Company({ value, set, companies }: { value: string; set: (v: string) =>
     </label>
   );
 }
+/** Its team in the org: free text, "Engineering / Platform" for a subteam, the teams already in use as suggestions. */
+function Unit({ value, set, units }: { value: string; set: (v: string) => void; units: string[] }) {
+  return (
+    <label className="company" title="Its team in your org. Use / for a subteam, e.g. Engineering / Platform. All Bots shows each company as a tree of teams.">
+      Team
+      <input list="bot-units" value={value} onChange={(e) => set(e.target.value)} placeholder="e.g. Engineering / Platform" />
+      <datalist id="bot-units">
+        {units.map((u) => (
+          <option key={u} value={u} />
+        ))}
+      </datalist>
+    </label>
+  );
+}
+/** The teams in use with every level above them ("Engineering" and "Engineering / Platform"), A-Z. */
+export const unitsOf = (bots: { bot: { unit?: string } }[]) => {
+  const out = new Set<string>();
+  for (const b of bots) {
+    const parts = unitParts(b.bot.unit);
+    parts.forEach((_, i) => {
+      const u = parts.slice(0, i + 1).join(" / ");
+      if (![...out].some((x) => x.toLowerCase() === u.toLowerCase())) out.add(u);
+    });
+  }
+  return [...out].sort((a, b) => a.localeCompare(b));
+};
 /** "Personal": the person's own matters; these Bots group with the assistant. */
 const isPersonal = (c?: string) => c?.trim().toLowerCase() === "personal";
 /** The companies in use, A-Z ("Personal" not counted: it has its own group). */
 export const companiesOf = (bots: { bot: { company?: string } }[]) => [...new Set(bots.map((b) => b.bot.company?.trim()).filter((c): c is string => !!c && !isPersonal(c)))].sort((a, b) => a.localeCompare(b));
 
-export type Hire = { name: string; face: string; job: string; company: string; cwd: string; wake: string; budget: number; level: 0 | 1 | 2 | 3 };
+export type Hire = { name: string; face: string; job: string; company: string; unit: string; cwd: string; wake: string; budget: number; level: 0 | 1 | 2 | 3 };
 
 /** Hire a Bot. By default in words: the person says what it should own, and its agent drafts name, face, job,
  *  level, budget and wake-ups itself (botdir.ts builderPrompt), like a GPT builder; templates only fill in the words.
  *  "Set it up by hand" is the form: a template (or Custom), then name, face, job, folder, wake-ups, budget and level. */
-export function HireBot({ start, companies, onClose, onHire, onBuild }: { start?: BotTemplate; companies: string[]; onClose: () => void; onHire: (h: Hire) => Promise<void>; onBuild: (want: string, start?: BotTemplate) => Promise<void> }) {
+export function HireBot({ start, companies, units, onClose, onHire, onBuild }: { start?: BotTemplate; companies: string[]; units: string[]; onClose: () => void; onHire: (h: Hire) => Promise<void>; onBuild: (want: string, start?: BotTemplate) => Promise<void> }) {
   const [byHand, setByHand] = useState(false);
   if (!byHand) return <DescribeBot start={start} onClose={onClose} onBuild={onBuild} onByHand={() => setByHand(true)} />;
-  return <HireForm start={start} companies={companies} onClose={onClose} onHire={onHire} onDescribe={() => setByHand(false)} />;
+  return <HireForm start={start} companies={companies} units={units} onClose={onClose} onHire={onHire} onDescribe={() => setByHand(false)} />;
 }
 
 /** Hire a Bot in words (the default): one field, the templates as starting words, and the way to the form. */
@@ -593,13 +730,14 @@ function DescribeBot({ start, onClose, onBuild, onByHand }: { start?: BotTemplat
 }
 
 /** Hire a Bot by hand: a template (or Custom), then name, face, job, folder, wake-ups, budget and level. */
-function HireForm({ start, companies, onClose, onHire, onDescribe }: { start?: BotTemplate; companies: string[]; onClose: () => void; onHire: (h: Hire) => Promise<void>; onDescribe: () => void }) {
+function HireForm({ start, companies, units, onClose, onHire, onDescribe }: { start?: BotTemplate; companies: string[]; units: string[]; onClose: () => void; onHire: (h: Hire) => Promise<void>; onDescribe: () => void }) {
   useEsc(onClose);
   const [tpl, setTpl] = useState<string>(start?.id ?? "");
   const [face, setFace] = useState(start?.face ?? "🤖");
   const [name, setName] = useState(start?.name ?? "");
   const [job, setJob] = useState(start?.job ?? "");
   const [company, setCompany] = useState("");
+  const [unit, setUnit] = useState("");
   const [cwd, setCwd] = useState("");
   const [wake, setWake] = useState(start?.wake ?? WAKES[1]);
   const [budget, setBudget] = useState(start?.budget ?? 0);
@@ -627,7 +765,7 @@ function HireForm({ start, companies, onClose, onHire, onDescribe }: { start?: B
     setBusy(true);
     setError(null);
     try {
-      await onHire({ name: name.trim(), face, job: job.trim(), company: company.trim(), cwd: cwd.trim(), wake, budget, level });
+      await onHire({ name: name.trim(), face, job: job.trim(), company: company.trim(), unit: unit.trim(), cwd: cwd.trim(), wake, budget, level });
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -675,6 +813,7 @@ function HireForm({ start, companies, onClose, onHire, onDescribe }: { start?: B
                 <input autoFocus={!start} value={name} onChange={(e) => setName(e.target.value)} placeholder="CI Keeper" />
               </label>
               <Company value={company} set={setCompany} companies={companies} />
+              <Unit value={unit} set={setUnit} units={units} />
             </div>
             <label>
               Job: the outcome it owns
@@ -727,13 +866,14 @@ function HireForm({ start, companies, onClose, onHire, onDescribe }: { start?: B
 }
 
 /** A Bot's settings: name, face, job, budget, level; End Bot keeps the task and its workflow. */
-export function BotSettings({ task, companies, onClose, flash }: { task: Task; companies: string[]; onClose: () => void; flash: (m: string) => void }) {
+export function BotSettings({ task, companies, units, onClose, flash }: { task: Task; companies: string[]; units: string[]; onClose: () => void; flash: (m: string) => void }) {
   useEsc(onClose);
   const bot = task.bot!;
   const [face, setFace] = useState(bot.face);
   const [name, setName] = useState(bot.name);
   const [job, setJob] = useState(bot.job);
   const [company, setCompany] = useState(bot.company ?? "");
+  const [unit, setUnit] = useState(bot.unit ?? "");
   const [budget, setBudget] = useState(bot.budget);
   const [level, setLevel] = useState<0 | 1 | 2 | 3>(bot.level);
   const [team, setTeam] = useState<string[]>(bot.team ?? []);
@@ -747,7 +887,7 @@ export function BotSettings({ task, companies, onClose, flash }: { task: Task; c
     try {
       // Another owner: an offer, theirs once they take it over. Back to the owner: the offer is taken back.
       const offer = isMultiplayer() && !!owner && owner !== (task.ownerOffer?.to ?? task.owner);
-      await api.setBot(task.id, { face, name: name.trim(), job: job.trim(), company: company.trim(), budget, level, ...(isMultiplayer() ? { team, manager: manager && manager !== task.owner && team.includes(manager) ? manager : null, notify } : {}), ...(offer ? { owner } : {}) });
+      await api.setBot(task.id, { face, name: name.trim(), job: job.trim(), company: company.trim(), unit: unit.trim(), budget, level, ...(isMultiplayer() ? { team, manager: manager && manager !== task.owner && team.includes(manager) ? manager : null, notify } : {}), ...(offer ? { owner } : {}) });
       flash(offer && owner !== task.owner ? `${face} ${name.trim()} is offered to ${personName(owner)}: theirs once they take it over.` : `${face} ${name.trim()} saved.`);
       onClose();
     } catch (e) {
@@ -791,6 +931,7 @@ export function BotSettings({ task, companies, onClose, flash }: { task: Task; c
               <input value={name} onChange={(e) => setName(e.target.value)} />
             </label>
             <Company value={company} set={setCompany} companies={companies} />
+            <Unit value={unit} set={setUnit} units={units} />
           </div>
           <label>
             Job
