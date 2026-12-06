@@ -59,8 +59,19 @@
         </div>
       </div>
 
-      <figure class="shot">
-        <picture><source media="(prefers-color-scheme: dark)" srcset="shot-card-dark.webp"><img src="shot-card.webp" width="1600" height="711" alt="Taskdesk: an agent asks which branch its pull request should target, with three options to pick"></picture>
+      <figure class="ui" data-ui="ask" role="img" aria-label="Taskdesk: an agent asks which branch its pull request should target, with three options to pick">
+        <div class="ui-bar"><span class="dot live"></span><b>Fix the flaky checkout test</b><span class="ui-meta" data-state>Needs you</span></div>
+        <div class="ui-body">
+          <div class="ui-msg" data-s><span class="ui-who">Agent</span><p>The test was racing the payment webhook. I fixed it, and CI is green. The repository has two long-lived branches.</p></div>
+          <div class="ui-card" data-s>
+            <p class="ui-q">Which branch should the pull request target?</p>
+            <ul class="ui-opts">
+              <li class="pick" data-pick data-s><kbd>1</kbd><span>main<em>Recommended, it is where the last three fixes went</em></span></li>
+              <li data-s><kbd>2</kbd><span>release/2.4<em>Only if this must ship in the patch</em></span></li>
+              <li data-s><kbd>3</kbd><span>Open it as a draft<em>Decide later</em></span></li>
+            </ul>
+          </div>
+        </div>
       </figure>
     </div>
   </div>
@@ -91,8 +102,16 @@
           <div class="logo-strip flush"><span class="lg-item"><svg class="lg" style="color:#145FE4" role="img" aria-label="1Password"><use href="logos.svg#1password"/></svg><span>1Password</span></span><span class="lg-item"><svg class="lg" style="color:#175DDC" role="img" aria-label="Bitwarden"><use href="logos.svg#bitwarden"/></svg><span>Bitwarden <em class="lg-sub">or Vaultwarden</em></span></span><span class="lg-item"><svg class="lg" style="color:#6CAC4D" role="img" aria-label="KeePassXC"><use href="logos.svg#keepassxc"/></svg><span>KeePassXC</span></span></div>
           <p class="fine">Claude Code is where most people start. Any Anthropic-compatible endpoint works too.</p>
         </div>
-        <figure class="shot">
-          <picture><source media="(prefers-color-scheme: dark)" srcset="shot-engines-dark.webp"><img src="shot-engines.webp" width="1700" height="1780" loading="lazy" alt="Taskdesk settings: a Claude account, Google Antigravity, OpenAI Codex (limited, so tasks moved on), OpenRouter, Ollama and LM Studio, each with its usage"></picture>
+        <figure class="ui ui-engines" data-ui="engines" role="img" aria-label="Taskdesk settings: a Claude account, Google Antigravity, OpenAI Codex (limited, so tasks moved on), OpenRouter, Ollama and LM Studio, each with its usage">
+          <div class="ui-bar"><b>Models</b><span class="ui-meta">6 connected</span></div>
+          <ul class="ui-rows">
+            <li data-s><svg class="lg" style="color:#D97757" aria-hidden="true"><use href="logos.svg#claude"/></svg><span class="ui-name">Claude Code<em>Max account</em></span><span class="ui-use"><i style="width:38%"></i></span></li>
+            <li data-s><svg class="lg" style="color:#4285F4" aria-hidden="true"><use href="logos.svg#google"/></svg><span class="ui-name">Google Antigravity<em>Gemini</em></span><span class="ui-use"><i style="width:22%"></i></span></li>
+            <li class="lim" data-s><svg class="lg" aria-hidden="true"><use href="logos.svg#terminal"/></svg><span class="ui-name">OpenAI Codex<em>Limited, tasks moved on</em></span><span class="ui-badge">resets in 2 h</span></li>
+            <li data-s><svg class="lg" aria-hidden="true"><use href="logos.svg#openrouter"/></svg><span class="ui-name">OpenRouter<em>Any model</em></span><span class="ui-use"><i style="width:11%"></i></span></li>
+            <li data-s><svg class="lg" aria-hidden="true"><use href="logos.svg#ollama"/></svg><span class="ui-name">Ollama<em>Local</em></span><span class="ui-badge ok">Running</span></li>
+            <li data-s><svg class="lg" aria-hidden="true"><use href="logos.svg#lmstudio"/></svg><span class="ui-name">LM Studio<em>Local</em></span><span class="ui-badge ok">Running</span></li>
+          </ul>
         </figure>
       </div>
     </div>
@@ -138,9 +157,20 @@
         <div><h3>Wake-ups and follow-ups</h3><p>Bots and workflows wake on a schedule behind a cheap check, so a quiet day costs nothing.</p></div>
         <div><h3>It survives the night</h3><p>On a server agents keep working while your laptop sleeps, resume after restarts and switch models at a limit.</p></div>
       </div>
-      <figure class="shot flow-shot">
-        <picture><source media="(prefers-color-scheme: dark)" srcset="shot-done-dark.webp"><img src="shot-done.webp" width="1600" height="711" loading="lazy" alt="Taskdesk: a finished task with a summary, two next steps and an Archive button"></picture>
-      </figure>
+      <figure class="ui flow-shot" data-ui="done" role="img" aria-label="Taskdesk: a finished task with a summary, two next steps and an Archive button">
+          <div class="ui-bar"><span class="dot"></span><b>Renew the domain and update DNS</b><span class="ui-meta ok" data-s>Done</span></div>
+          <div class="ui-body">
+            <div class="ui-card">
+              <p class="ui-q" data-s>The domain is renewed for a year and mail still works.</p>
+              <p class="ui-sum" data-s>Paid $14.20 after your approval. MX and SPF check out from outside. The receipt is in Drive.</p>
+              <ul class="ui-opts">
+                <li data-s><kbd>1</kbd><span>Turn on auto-renew<em>So this does not come back</em></span></li>
+                <li data-s><kbd>2</kbd><span>Check the other four domains<em>Same registrar</em></span></li>
+              </ul>
+              <div class="ui-foot"><span class="ui-btn" data-press data-s>Archive <kbd>E</kbd></span></div>
+            </div>
+          </div>
+        </figure>
       <div class="feat">
         <div><h3>One inbox for every agent</h3><p>Pick with <kbd>1</kbd>–<kbd>9</kbd>, archive with <kbd>E</kbd>, next with <kbd>→</kbd>.</p></div>
         <div><h3>Your setup stays</h3><p>CLAUDE.md, skills, hooks and MCP servers keep working. <code>claude --resume</code> opens any task.</p></div>
@@ -191,6 +221,7 @@
 
 <script src="site.js"></script>
 <script src="hero-run.js" defer></script>
+<script src="ui-anim.js" defer></script>
 <script src="bots-stage.js" defer></script>
 </body>
 </html>
