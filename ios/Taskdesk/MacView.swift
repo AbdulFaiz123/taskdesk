@@ -36,11 +36,11 @@ struct MacView: View {
                 let open = g.grants.filter { $0.state == "pending" }
                 if !open.isEmpty { Section("Asks for your computer") { ForEach(open) { r in macRequestRow(r) } } }
                 let active = g.grants.filter { $0.state == "active" }
-                if !active.isEmpty { Section("Mac access now") { ForEach(active) { r in macActiveRow(r) } } }
+                if !active.isEmpty { Section("Computer access now") { ForEach(active) { r in macActiveRow(r) } } }
             }
             Section {
                 if let m = mac {
-                    LabeledContent("Mac", value: m.paired == nil ? "Not set up" : "\(m.host ?? m.paired?.name ?? "Mac") · \(m.online == true ? "Connected" : "Offline")")
+                    LabeledContent("Computer", value: m.paired == nil ? "Not set up" : "\(m.host ?? m.paired?.name ?? "Computer") · \(m.online == true ? "Connected" : "Offline")")
                 } else {
                     ProgressView()
                 }
@@ -73,7 +73,7 @@ struct MacView: View {
         Section {
             LabeledContent("Computer guard") {
                 // Offline: what the Mac said last (the server keeps it), so a paired iPhone still shows as paired.
-                Text(g.id == nil ? "Computer offline" : g.connected ? (on ? "On" : "Off") : "\(on ? "On" : "Off") · Mac offline").foregroundStyle(on ? Color.green : .secondary)
+                Text(g.id == nil ? "Computer offline" : g.connected ? (on ? "On" : "Off") : "\(on ? "On" : "Off") · Computer offline").foregroundStyle(on ? Color.green : .secondary)
             }
             LabeledContent("This phone", value: here ? "Paired" : g.unpairQueued == true ? "Unpaired (the computer hears it when back)" : g.paired ? "Not the paired one" : "Not paired")
             if here && on {

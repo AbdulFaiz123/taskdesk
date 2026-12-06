@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Taskdesk: a Mac app for background Claude Code agents. One task = one Claude Code session that works until it is done or needs the person. Read this before you change code here.
+Taskdesk: an app for background Claude Code agents. The service runs on a Mac or a Linux server; people use it from the desktop app (Mac, Windows), the browser and the mobile app (iPhone and Android). One task = one Claude Code session that works until it is done or needs the person. Read this before you change code here.
 
 **Setting Taskdesk up on a new Mac?** Follow [SETUP.md](SETUP.md) step by step.
 

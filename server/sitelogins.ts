@@ -304,10 +304,10 @@ export function notePairing(person: string, p: { phoneKey: string; loginsKey: st
 export function setMacKey(person: string, input: { publicKey: unknown; text: unknown; signature: unknown; sealed: unknown }, now = Date.now()): MacKey {
   const c = load().people[person];
   const p = c?.paired;
-  if (!c || !p?.loginsKey) throw new Error('Pair this iPhone with your Mac first (Settings → Your Mac → Pair): the pairing tells the iPhone which key is the Mac\'s.');
+  if (!c || !p?.loginsKey) throw new Error('Pair this phone with your computer first (Settings → Your computer → Pair): the pairing tells the phone which key is the computer\'s.');
   if (input.publicKey !== p.loginsKey) throw new Error('This is not the logins key of the paired Mac.');
   if (!isMacKeyText(input.text, p.loginsKey)) throw new Error('The signed text does not name this Mac key.');
-  if (typeof input.signature !== 'string' || input.signature.length < 40 || input.signature.length > 400 || !checkSigned(p.phoneKey, input.text, input.signature)) throw new Error('Not signed by the paired iPhone.');
+  if (typeof input.signature !== 'string' || input.signature.length < 40 || input.signature.length > 400 || !checkSigned(p.phoneKey, input.text, input.signature)) throw new Error('Not signed by the paired phone.');
   const given = (input.sealed && typeof input.sealed === 'object' ? input.sealed : {}) as Record<string, unknown>;
   const next = new Map<VaultCfg, Sealed | undefined>();
   for (const v of c.vaults.filter((x) => x.tier === 'request')) {
@@ -346,7 +346,7 @@ export function setPhoneKey(person: string, publicKey: unknown, signed: { text?:
   const raw = Buffer.from(publicKey, 'base64');
   if (raw.length !== 65 || raw[0] !== 4) throw new Error('Not a P-256 public key.');
   const c = cfgOf(person);
-  if (c.key && c.key.publicKey !== publicKey && !replace) throw new Error('This iPhone has another key than the one the vaults are sealed to. Replace it only if the old phone is gone: the on-request vaults then need the setup again.');
+  if (c.key && c.key.publicKey !== publicKey && !replace) throw new Error('This phone has another key than the one the vaults are sealed to. Replace it only if the old phone is gone: the on-request vaults then need the setup again.');
   const text = signed?.text;
   const signature = signed?.signature;
   const ok = typeof text === 'string' && text.length < 400 && typeof signature === 'string' && signature.length < 400;
@@ -375,8 +375,8 @@ export function putVault(person: string, input: { name: unknown; account: unknow
     if (typeof input.token !== 'string') throw new Error('A free vault needs its token.');
     writeLoginToken(person, slug, input.token);
   } else {
-    if (!c.key) throw new Error('No iPhone key yet: on the iPhone, Settings → Protected → Website logins → Set up.');
-    if (!isSealed(input.sealed, c.key.publicKey)) throw new Error('The sealed token does not fit the iPhone key the server has.');
+    if (!c.key) throw new Error('No phone key yet: on the phone, Settings → Protected → Website logins → Set up.');
+    if (!isSealed(input.sealed, c.key.publicKey)) throw new Error('The sealed token does not fit the phone key the server has.');
     if (input.token !== undefined) throw new Error('An on-request token is never sent in the clear.');
     v.sealed = input.sealed;
     // The Mac's copy of the same token (the setup checked the Mac key itself); without it only the iPhone approves.
@@ -473,8 +473,8 @@ export function setPhoneToken(person: string, input: { name: unknown; account: u
   const name = String(input.name ?? '').trim();
   const slug = slugOf(name);
   if (!name || name.length > 100 || !SLUG.test(slug)) throw new Error('A vault name is needed.');
-  if (!c.key) throw new Error('No iPhone key yet: on the iPhone, Settings → Protected → Website logins → Set up.');
-  if (!isSealed(input.sealed, c.key.publicKey)) throw new Error('The sealed token does not fit the iPhone key the server has.');
+  if (!c.key) throw new Error('No phone key yet: on the phone, Settings → Protected → Website logins → Set up.');
+  if (!isSealed(input.sealed, c.key.publicKey)) throw new Error('The sealed token does not fit the phone key the server has.');
   let v = c.vaults.find((x) => x.slug === slug);
   if (v && v.tier === 'request') throw new Error(`${v.name} is on request here: remove it first.`);
   if (!v) {
@@ -494,7 +494,7 @@ export function setPhoneList(person: string, input: { vault: unknown; index?: un
   const v = c?.vaults.find((x) => x.slug === input.vault);
   if (!c || !v) throw new Error('No such vault.');
   if (v.tier !== 'item') throw new Error(`${v.name} is ${v.tier === 'free' ? 'free (the server reads its list itself)' : 'on request'}.`);
-  if (!c.key || !isSealed(v.sealed, c.key.publicKey)) throw new Error(`This iPhone holds no token for ${v.name}.`);
+  if (!c.key || !isSealed(v.sealed, c.key.publicKey)) throw new Error(`This phone holds no token for ${v.name}.`);
   if (!Array.isArray(input.index)) throw new Error('No list.');
   v.index = cleanIndex(input.index, 'item');
   v.indexedAt = Date.now();

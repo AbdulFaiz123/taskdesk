@@ -292,7 +292,7 @@ export function request(input: { person: string; taskId: string; taskTitle: stri
   const reason = input.reason.trim().slice(0, 300);
   if (reason.length < 3) throw new Error('Say what you need the access for (reason).');
   const mode: Mode = input.mode === 'write' ? 'write' : 'read';
-  if (mode === 'write' && !input.account.write) throw new Error(`${input.account.email} may only be read: writing was not allowed when it was added on the phone. The person can add it again on the iPhone with writing on.`);
+  if (mode === 'write' && !input.account.write) throw new Error(`${input.account.email} may only be read: writing was not allowed when it was added on the phone. The person can add it again on the phone with writing on.`);
   const minutes = Math.max(5, Math.min(60, Math.round(input.minutes ?? 30)));
   const g: Grant = {
     id: id('grant'),

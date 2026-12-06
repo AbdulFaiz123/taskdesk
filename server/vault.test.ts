@@ -157,7 +157,7 @@ test('a failed approval on the phone ends the request with why (not denied); Try
   const after = await waiting;
   assert.equal(after?.state, 'ended');
   assert.equal(after?.endedBy, 'error');
-  assert.match(after?.error ?? '', /sign in again on the iPhone/);
+  assert.match(after?.error ?? '', /sign in again on the phone/);
   // A deny afterwards changes nothing.
   assert.equal(v.deny('', g.id).state, 'ended');
   const again = await phonePost(['api', 'vault', 'grants', g.id, 'retry'], {});

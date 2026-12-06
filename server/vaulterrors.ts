@@ -27,7 +27,7 @@ export function readableVaultError(raw: unknown, opts: { vault?: string; until?:
   const short = m.slice(0, 160);
   if (limited(m)) return { text: `1Password limits reads of ${v} right now; try again after ${hhmm(opts.until ?? Date.now() + PAUSE_MS)}. (${short})`, limited: true, retry: false };
   // The page with the SDK on the iPhone was gone (iOS ends a hidden web view's process in the background).
-  if (/javascript exception|web ?content process|webview|unsupported type|window\.td/i.test(m)) return { text: `The iPhone's 1Password reader stopped (iOS ended it in the background). Try again. (${short})`, limited: false, retry: true };
+  if (/javascript exception|web ?content process|webview|unsupported type|window\.td/i.test(m)) return { text: `The phone's 1Password reader stopped (iOS ended it in the background). Try again. (${short})`, limited: false, retry: true };
   if (OFFLINE.test(m)) return { text: `1Password could not be reached (network). Try again in a moment. (${short})`, limited: false, retry: true };
   if (/not in an active state|not found|does not exist|no such login or card/i.test(m)) return { text: `The item is archived or deleted in 1Password, or it moved to another vault. (${short})`, limited: false, retry: false };
   if (/authenticat|unauthori[sz]ed|invalid.*token|token.*(invalid|expired|revoked|deleted)|service account/i.test(m)) return { text: `1Password refused the token of ${v}: it may be revoked or expired. Run the logins setup for it again. (${short})`, limited: false, retry: false };
@@ -38,8 +38,8 @@ export function readableVaultError(raw: unknown, opts: { vault?: string; until?:
 export function readableConnectorError(raw: unknown): VaultError {
   const m = String((raw as Error)?.message ?? raw ?? '').trim() || 'unknown error';
   const short = m.slice(0, 160);
-  if (/invalid_grant|expired|revoked|consent|reauth|interaction_required/i.test(m)) return { text: `The account's sign-in on the iPhone no longer works: sign in again on the iPhone (Settings → Protected). (${short})`, limited: false, retry: false };
-  if (/keychain|not set up on this iphone/i.test(m)) return { text: `The account's sign-in is not on this iPhone: add it again in Settings → Protected. (${short})`, limited: false, retry: false };
+  if (/invalid_grant|expired|revoked|consent|reauth|interaction_required/i.test(m)) return { text: `The account's sign-in on the phone no longer works: sign in again on the phone (Settings → Protected). (${short})`, limited: false, retry: false };
+  if (/keychain|not set up on this iphone/i.test(m)) return { text: `The account's sign-in is not on this phone: add it again in Settings → Protected. (${short})`, limited: false, retry: false };
   if (/network|internet connection|offline|timed out|could not connect/i.test(m)) return { text: `The provider could not be reached (network). Try again in a moment. (${short})`, limited: false, retry: true };
   return { text: m.slice(0, 300), limited: false, retry: true };
 }

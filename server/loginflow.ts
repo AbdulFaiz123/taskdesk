@@ -101,7 +101,7 @@ export async function loginList(ctx: FlowCtx, site: string | undefined, deps: Fl
     for (const m of (want ? listMatch(v.index ?? [], want) : (v.index ?? [])).filter(hit)) rows.push(describe({ tier: 'request', vault: v.slug, vaultName: v.name, meta: m, score: 0 }));
   }
   const head = rows.length ? `Logins${want ? ` for ${want}` : ''}${q ? ` matching "${q}"` : ''} (${rows.length}):\n${rows.slice(0, 200).join('\n')}` : `No login${want ? ` for ${want}` : ''} in ${ctx.name}'s vaults.${want ? ` ${noItemHint(ctx.name, want)}` : ''}`;
-  return { text: `${head}${notes.length ? `\nNotes: ${notes.join('; ')}` : ''}\nFree ones fill at once; on-request ones need ${ctx.name}'s approval on the iPhone or the Mac (one approval covers this task and that site for a while; items of vaults ${ctx.name}'s Mac keeps are handed over one by one). Propose a new login, a change, a move or a delete with login_change.` };
+  return { text: `${head}${notes.length ? `\nNotes: ${notes.join('; ')}` : ''}\nFree ones fill at once; on-request ones need ${ctx.name}'s approval on the phone or the computer (one approval covers this task and that site for a while; items of vaults ${ctx.name}'s Mac keeps are handed over one by one). Propose a new login, a change, a move or a delete with login_change.` };
 }
 
 /** What to try when no item fits a site: the site may sign in through Google, Microsoft or Apple, whose account login
@@ -216,7 +216,7 @@ export async function loginFill(ctx: FlowCtx, args: { reason?: string; url?: str
 }
 
 async function ask(ctx: FlowCtx, reason: string | undefined, what: { site: string; host: string; vaults: string[]; item?: { vault: string; id: string; title: string } }, tab: TaskTab, kind: 'login' | 'otp', submit: boolean, deps: FlowDeps): Promise<FlowOut> {
-  if (!reason || reason.trim().length < 3) return { text: `The login for ${what.host} needs ${ctx.name}'s approval (iPhone or Mac). Call again with a reason: one short sentence for ${ctx.name}'s lock screen (what you sign in for).`, isError: true };
+  if (!reason || reason.trim().length < 3) return { text: `The login for ${what.host} needs ${ctx.name}'s approval (phone or computer). Call again with a reason: one short sentence for ${ctx.name}'s lock screen (what you sign in for).`, isError: true };
   // A vault 1Password limits right now: asking a device would only fail (and keep the limit going).
   const paused = pausedNote(ctx.person, what.vaults);
   if (paused) return { text: `${paused} Nobody was asked. Call login_fill again after that time, or ask ${ctx.name} to sign in another way (ask_user with browser).`, isError: true };
@@ -249,14 +249,14 @@ async function ask(ctx: FlowCtx, reason: string | undefined, what: { site: strin
   }
   if (after?.state === 'denied') return { text: `${ctx.name} denied the login for ${what.host}. Accept it; do not try another way to sign in there.` };
   if (after && after.state !== 'pending') return { text: endedText(ctx, after, kind === 'otp' ? 'login_otp' : 'login_fill'), isError: true };
-  return { text: `Waiting for ${ctx.name}'s approval on the iPhone or the Mac (login for ${what.site}). End your turn now with one short line saying so; Taskdesk sends you a message when ${ctx.name} decides, then call ${kind === 'otp' ? 'login_otp' : 'login_fill'} again.`, waiting: g.id };
+  return { text: `Waiting for ${ctx.name}'s approval on the phone or the Mac (login for ${what.site}). End your turn now with one short line saying so; Taskdesk sends you a message when ${ctx.name} decides, then call ${kind === 'otp' ? 'login_otp' : 'login_fill'} again.`, waiting: g.id };
 }
 
 /** What the agent learns when a request ended without a decision: a failed approval is not a denial. */
 export function endedText(ctx: { name: string }, g: LoginGrant, tool: string): string {
   const what = g.kind === 'card' ? 'card' : 'login';
   if (g.failedOn) {
-    const where = g.failedOn === 'phone' ? 'iPhone' : 'Mac';
+    const where = g.failedOn === 'phone' ? 'phone' : 'computer';
     return `${ctx.name} approved on the ${where}, but the ${where} could not fetch the ${what}: ${(g.error ?? 'unknown error').replace(/\.$/, '')}. This is not a denial.${g.retry === false ? ` Do not ask again before the time it names (or the fix it names); tell ${ctx.name} if you are stuck.` : ` You may call ${tool} again (Taskdesk asks ${ctx.name} again).`}`;
   }
   return `The request ended without a ${what}${g.error ? ` (${g.error})` : ''}.`;
@@ -274,7 +274,7 @@ export function cardList(ctx: FlowCtx): FlowOut {
   const all = allCards(ctx.person);
   if (!all.length) return { text: `No credit cards in ${ctx.name}'s vaults for Taskdesk (or their list is not known yet: ${ctx.name} runs the logins setup again with --reindex on the Mac).` };
   const rows = all.map(({ vault, card }) => `- ${card.title} •••• ${card.last4}${card.exp ? `, expires ${card.exp}` : `, no expiry date in 1Password${card.expHint ? ` (fields that could hold it: ${card.expHint})` : ''}`} · ${vault.name}${vault.tier === 'free' ? ' (free vault: cards fill only from on-request vaults)' : ''} · item_id ${card.id}`);
-  return { text: `Cards (${rows.length}):\n${rows.join('\n')}\nEvery card fill needs ${ctx.name}'s approval (iPhone or Mac) for one payment on one site.` };
+  return { text: `Cards (${rows.length}):\n${rows.join('\n')}\nEvery card fill needs ${ctx.name}'s approval (phone or computer) for one payment on one site.` };
 }
 
 /** `card_fill`: types a card into the payment form of the task's tab, after an approval for exactly this payment. */
@@ -324,7 +324,7 @@ export async function cardFill(ctx: FlowCtx, args: { reason?: string; item_id?: 
   }
   if (after?.state === 'denied') return { text: `${ctx.name} denied this payment. Accept it; do not try another way to pay.` };
   if (after && after.state !== 'pending') return { text: endedText(ctx, after, 'card_fill'), isError: true };
-  return { text: `Waiting for ${ctx.name}'s approval on the iPhone or the Mac (card for ${site}). End your turn now with one short line saying so; Taskdesk sends you a message when ${ctx.name} decides, then call card_fill again (same card, same submit) within ${10} minutes.`, waiting: g.id };
+  return { text: `Waiting for ${ctx.name}'s approval on the phone or the Mac (card for ${site}). End your turn now with one short line saying so; Taskdesk sends you a message when ${ctx.name} decides, then call card_fill again (same card, same submit) within ${10} minutes.`, waiting: g.id };
 }
 
 async function doCard(ctx: FlowCtx, tab: TaskTab, g: LoginGrant, site: string, submit: boolean, deps: FlowDeps): Promise<FlowOut> {
@@ -380,7 +380,7 @@ const utc = (t: number) => `${new Date(t).toISOString().slice(0, 16).replace('T'
 export function readNote(g: Pick<LoginGrant, 'by' | 'decidedAt' | 'cardChangedAt' | 'card' | 'vaults'>, ctx: Pick<FlowCtx, 'name' | 'person'>): string {
   if (!g.decidedAt) return '';
   const vault = vaultsOf(ctx.person).find((v) => v.slug === g.card?.vault)?.name ?? g.card?.vault ?? '';
-  const who = g.by === 'mac' ? `${ctx.name}'s Mac` : g.by === 'phone' ? `${ctx.name}'s iPhone` : 'Taskdesk';
+  const who = g.by === 'mac' ? `${ctx.name}'s computer` : g.by === 'phone' ? `${ctx.name}'s phone` : 'Taskdesk';
   const changed = g.cardChangedAt && !isNaN(Date.parse(g.cardChangedAt)) ? Date.parse(g.cardChangedAt) : 0;
   return `${who} read the card live from 1Password at ${utc(g.decidedAt)} (vault ${vault}, item_id ${g.card?.id ?? '?'}${changed ? `, item last changed in 1Password ${utc(changed)}` : ''}).${changed ? ` An edit made after ${utc(changed)} is not in this item: it went to another copy of the card (another vault or item) or was not saved; ${ctx.name} should edit exactly this item.` : ''}`;
 }
@@ -395,7 +395,7 @@ export function cardLackingText(lacking: string[], name: string, read = ''): str
 }
 
 /** `login_change`: proposes one change of an item vault (create, edit, delete, move); the Mac makes it after an
- *  approval of exactly that change (iPhone or Mac). Waits up to 90 s for the answer. */
+ *  approval of exactly that change (phone or computer). Waits up to 90 s for the answer. */
 export async function loginChange(ctx: FlowCtx, args: { reason?: string; op?: string; vault?: string; item_id?: string; to?: string; archive?: boolean; fields?: Record<string, unknown> }): Promise<FlowOut> {
   let change: ItemChange;
   try {
@@ -418,5 +418,5 @@ export async function loginChange(ctx: FlowCtx, args: { reason?: string; op?: st
   if (now?.state === 'ended') return { text: `${ctx.name} approved it, but the Mac could not make the change: ${now.result?.error ?? now.error ?? 'unknown error'}.`, isError: true };
   if (now?.state === 'denied') return { text: `${ctx.name} denied this change. Do not try it another way.`, isError: true };
   if (now?.state === 'approving') return { text: `${ctx.name} approved it; the change waits for the Mac (asleep or offline) and runs when it is back. End your turn; Taskdesk tells you the result.`, waiting: g.id };
-  return { text: `The change waits for ${ctx.name}'s approval (iPhone or Mac). End your turn with one short line; Taskdesk messages you when ${ctx.name} decides.`, waiting: g.id };
+  return { text: `The change waits for ${ctx.name}'s approval (phone or computer). End your turn with one short line; Taskdesk messages you when ${ctx.name} decides.`, waiting: g.id };
 }

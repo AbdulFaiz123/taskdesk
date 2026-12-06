@@ -272,12 +272,12 @@ test('card_fill says plainly what the item lacks (no expiry date) and never pres
   assert.match(r.text, /pay button was not pressed because the form is not complete/);
   assert.doesNotMatch(r.text, /Not filled: expiry/, 'said once, not twice');
   // Which device read the card and when: a stale read or an edit of another copy of the card shows.
-  assert.match(r.text, /Ann's iPhone read the card live from 1Password at \d{4}-\d\d-\d\d \d\d:\d\d UTC \(vault [^,]+, item_id /);
+  assert.match(r.text, /Ann's phone read the card live from 1Password at \d{4}-\d\d-\d\d \d\d:\d\d UTC \(vault [^,]+, item_id /);
   const g = { by: 'mac' as const, decidedAt: Date.parse('2026-12-04T12:52:45Z'), cardChangedAt: '2026-11-28T20:22:22.000Z', card: { vault: SLUG, id: CARD, title: 'Company card', last4: '4242' }, vaults: [SLUG] };
   const note = flow.readNote(g, ctx);
-  assert.match(note, /^Ann's Mac read the card live from 1Password at 2026-12-04 12:52 UTC \(vault .+, item_id .+, item last changed in 1Password 2026-11-28 20:22 UTC\)\./);
+  assert.match(note, /^Ann's computer read the card live from 1Password at 2026-12-04 12:52 UTC \(vault .+, item_id .+, item last changed in 1Password 2026-11-28 20:22 UTC\)\./);
   assert.match(note, /An edit made after 2026-11-28 20:22 UTC is not in this item/);
-  assert.match(flow.cardLackingText(['exp'], 'Ann', note), /has no expiry date: .* Ann's Mac read the card/);
+  assert.match(flow.cardLackingText(['exp'], 'Ann', note), /has no expiry date: .* Ann's computer read the card/);
   assert.equal(flow.cardLackingText([], 'Ann'), '');
   assert.match(flow.cardLackingText(['zip', 'country', 'exp'], 'Ann'), /billing ZIP \/ postal code, billing country and expiry date/);
 });

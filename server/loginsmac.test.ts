@@ -95,10 +95,10 @@ test('the pairing code binds the phone key, the Mac logins key and both nonces',
 test('adding the Mac: only the key the pairing covered, only signed by that pairing\'s iPhone, copies sealed to that key', () => {
   setup(false);
   const text = sl.macKeyText(macKey.pub);
-  assert.throws(() => sl.setMacKey('alice', { publicKey: macKey.pub, text, signature: phoneGuard.sign(text), sealed: {} }), /Pair this iPhone/);
+  assert.throws(() => sl.setMacKey('alice', { publicKey: macKey.pub, text, signature: phoneGuard.sign(text), sealed: {} }), /Pair this phone/);
   // A v1 pairing (an older iPhone or Mac) names no logins key: nothing to add.
   sl.notePairing('alice', { phoneKey: phoneGuard.pub, loginsKey: null, host: 'alices-mac' });
-  assert.throws(() => sl.setMacKey('alice', { publicKey: macKey.pub, text, signature: phoneGuard.sign(text), sealed: {} }), /Pair this iPhone/);
+  assert.throws(() => sl.setMacKey('alice', { publicKey: macKey.pub, text, signature: phoneGuard.sign(text), sealed: {} }), /Pair this phone/);
   sl.notePairing('alice', { phoneKey: phoneGuard.pub, loginsKey: macKey.pub, host: 'alices-mac' });
   assert.deepEqual(sl.overview('alice').macToAdd, { host: 'alices-mac' });
   const other = key();
@@ -135,7 +135,7 @@ test('adding the Mac: only the key the pairing covered, only signed by that pair
   assert.equal(sl.overview('alice').vaults[0].sealedMac, false);
   // Removed on purpose: the iPhone is not asked again, and only a new pairing adds it back.
   assert.equal(sl.overview('alice').macToAdd, null);
-  assert.throws(() => sl.setMacKey('alice', { publicKey: macKey.pub, text, signature: phoneGuard.sign(text), sealed: {} }), /Pair this iPhone/);
+  assert.throws(() => sl.setMacKey('alice', { publicKey: macKey.pub, text, signature: phoneGuard.sign(text), sealed: {} }), /Pair this phone/);
 });
 
 test('approved on the Mac: the Mac opens its copy, the grant is active, the iPhone cannot approve again', async () => {
@@ -283,7 +283,7 @@ test('review fixes: a Mac deny wins over an iPhone approval still fetching; a re
   assert.equal(sl.overview('alice').mac, null);
   assert.equal(sl.pairingOf('alice'), undefined);
   const text = sl.macKeyText(macKey.pub);
-  assert.throws(() => sl.setMacKey('alice', { publicKey: macKey.pub, text, signature: phoneGuard.sign(text), sealed: {} }), /Pair this iPhone/);
+  assert.throws(() => sl.setMacKey('alice', { publicKey: macKey.pub, text, signature: phoneGuard.sign(text), sealed: {} }), /Pair this phone/);
   setup();
   // The Mac's dialog must name every vault it would open.
   const ask2 = sl.macAskOf(ask('t4'))!;

@@ -98,7 +98,7 @@ export function register(router: Router) {
       // An item vault's token for the iPhone (the setup on the Mac): sealed to the phone's key, never in the clear.
       if (what === 'phone-token') {
         const v = setPhoneToken(p, { name: body.name, account: body.account, sealed: body.sealed });
-        console.log(`[logins] ${p || 'single'}: vault "${v.name}" can be read on the iPhone now`);
+        console.log(`[logins] ${p || 'single'}: vault "${v.name}" can be read on the phone now`);
         return json(res, 200, { vault: { slug: v.slug, name: v.name, tier: v.tier } });
       }
       if (what === 'index') {

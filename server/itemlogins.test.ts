@@ -592,7 +592,7 @@ test('a change the phone made itself: only its outcome comes to the server, no M
 test('the phone token is only taken sealed to the phone key, and never for an on-request vault', () => {
   const other = createECDH('prime256v1');
   const otherPub = other.generateKeys().toString('base64');
-  assert.throws(() => sl.setPhoneToken(PERSON, { name: 'Privat', account: 'my.1password.eu', sealed: sealed.seal(otherPub, TOKEN, sealed.aadFor(PERSON, 'privat')) }), /does not fit the iPhone key/);
+  assert.throws(() => sl.setPhoneToken(PERSON, { name: 'Privat', account: 'my.1password.eu', sealed: sealed.seal(otherPub, TOKEN, sealed.aadFor(PERSON, 'privat')) }), /does not fit the phone key/);
   assert.throws(() => sl.setPhoneToken(PERSON, { name: 'Privat', account: 'my.1password.eu', sealed: { v: 1, epk: 'x', box: 'y', kid: 'z' } }), /does not fit/);
   assert.throws(() => sl.setPhoneToken(PERSON, { name: 'Server Prod', account: 'company.1password.eu', sealed: sealed.seal(LOGINS_PUB, TOKEN, sealed.aadFor(PERSON, 'server-prod')) }), /on request here/);
   // The token never appears in the server's file in the clear.

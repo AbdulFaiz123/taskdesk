@@ -150,7 +150,7 @@ export async function handleVaultMcp(taskId: string, connector: string, msg: Msg
     }
     const mode: Mode = list.find((t) => t.name === tool)?.annotations?.readOnlyHint === true ? 'read' : 'write';
     if (mode === 'write' && !account.write) {
-      return toolError(msg.id, `${tool} changes data in ${account.email}, which may only be read (writing was not allowed when it was added on the phone). Use read-only tools, or ask the person to add the account again on the iPhone with writing on.`);
+      return toolError(msg.id, `${tool} changes data in ${account.email}, which may only be read (writing was not allowed when it was added on the phone). Use read-only tools, or ask the person to add the account again on the phone with writing on.`);
     }
     let g: Grant | undefined = activeGrant(taskId, account.id, mode);
     if (!g) {

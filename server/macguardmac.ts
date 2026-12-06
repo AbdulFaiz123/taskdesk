@@ -81,8 +81,8 @@ function keep() {
 export type Confirm = (code: string, withLogins?: boolean) => Promise<boolean>;
 export const dialogConfirm: Confirm = (code, withLogins) =>
   new Promise((resolve) => {
-    const what = withLogins ? 'From then on, this computer runs nothing for the Taskdesk server without an approval on that iPhone, and website logins on request can be approved here with Touch ID too.' : 'From then on, this computer runs nothing for the Taskdesk server without an approval on that iPhone.';
-    const text = `Taskdesk: trust your iPhone with the code\\n\\n${code}\\n\\nOnly click Trust when your iPhone shows exactly this code. ${what}`;
+    const what = withLogins ? 'From then on, this computer runs nothing for the Taskdesk server without an approval on that phone, and website logins on request can be approved here with Touch ID too.' : 'From then on, this computer runs nothing for the Taskdesk server without an approval on that phone.';
+    const text = `Taskdesk: trust your phone with the code\\n\\n${code}\\n\\nOnly click Trust when your phone shows exactly this code. ${what}`;
     const script = `display dialog "${text}" with title "Taskdesk Computer guard" buttons {"Cancel", "Trust"} default button "Cancel" cancel button "Cancel" with icon caution giving up after 300`;
     execFile('osascript', ['-e', script], { timeout: 310_000 }, (err, out) => resolve(!err && /button returned:Trust/.test(String(out)) && !/gave up:true/.test(String(out))));
   });
@@ -147,7 +147,7 @@ export function revokeGrant(text: unknown, signature: unknown): { ok: boolean; e
 /** An unpair signed before this long before the pairing it would end is refused (clocks of phone and Mac differ). */
 const UNPAIR_SKEW_MS = 2 * 60_000;
 /**
- * Forgets the paired iPhone: only with that iPhone's signature (the server alone cannot). It turns the guard off too,
+ * Forgets the paired iPhone: only with that phone's signature (the server alone cannot). It turns the guard off too,
  * unless the phone asked to keep it (its "Unpair this iPhone"): then the guard stays on and asks here with Touch ID.
  */
 export function unpair(text: unknown, signature: unknown): { ok: boolean; error?: string } {
@@ -211,7 +211,7 @@ export function forgetPhoneHere(): Promise<{ ok: boolean; error?: string }> {
   if (!load().key) return Promise.resolve({ ok: true });
   if (confirmHere === helperConfirm && !hasHelper()) return Promise.resolve({ ok: false, error: 'The Touch ID helper is missing on this computer: run Taskdesk\'s install.sh there.' });
   return once(async () => {
-    const yes = await confirmHere({ title: 'Taskdesk: forget the paired phone?', info: 'This computer then no longer takes approvals from that iPhone, and website logins are no longer approved here. The Computer guard stays as it is; pair again on the phone any time.', button: 'Forget with Touch ID' });
+    const yes = await confirmHere({ title: 'Taskdesk: forget the paired phone?', info: 'This computer then no longer takes approvals from that phone, and website logins are no longer approved here. The Computer guard stays as it is; pair again on the phone any time.', button: 'Forget with Touch ID' });
     if (!yes) return { ok: false, error: 'Not confirmed on the computer.' };
     const s = load();
     grants = new Map();

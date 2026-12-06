@@ -726,7 +726,7 @@ function chatTools(taskId: string, n: string): ToolDef[] {
 export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutcome): ToolDef {
   return def(
     'run_on_mac',
-    `Run one command on ${n}'s Mac, only when it really concerns that machine (its Keychain logins, the desktop app, its Chrome, launchd jobs, its local files). Everything else runs here on the server. When ${n} lets their Mac run commands without asking (their setting), it runs at once while the Mac is online and this call returns the output. Otherwise ${n} gets a card to run it (and while the Mac is offline it waits and runs when the Mac is back): then end your turn; the output and exit code come as the next message. When ${n} paired their iPhone with the Mac (Mac guard), the Mac also needs ${n}'s approval on the iPhone once per task: the call waits up to 90 s for it; if it is still open, end your turn and Taskdesk messages you when ${n} approves. Long commands (builds, installs, up to 10 min) are fine: the Mac stays awake while one runs, and a short network drop does not lose the result. Read a local file with the action file.read; write one with file.write. Named actions (prefer them over typing the kit command):\n${actionsHelp()}`,
+    `Run one command on ${n}'s Mac, only when it really concerns that machine (its Keychain logins, the desktop app, its Chrome, launchd jobs, its local files). Everything else runs here on the server. When ${n} lets their Mac run commands without asking (their setting), it runs at once while the Mac is online and this call returns the output. Otherwise ${n} gets a card to run it (and while the Mac is offline it waits and runs when the Mac is back): then end your turn; the output and exit code come as the next message. When ${n} paired their iPhone with the Mac (Mac guard), the Mac also needs ${n}'s approval on the phone once per task: the call waits up to 90 s for it; if it is still open, end your turn and Taskdesk messages you when ${n} approves. Long commands (builds, installs, up to 10 min) are fine: the Mac stays awake while one runs, and a short network drop does not lose the result. Read a local file with the action file.read; write one with file.write. Named actions (prefer them over typing the kit command):\n${actionsHelp()}`,
     {
       why: z.string().min(1).max(300).describe(`One sentence for ${n}: what it does and why it must run on the Mac.`),
       command: z.string().optional().describe('A shell command (zsh, login shell; the kit is on the PATH as claude-kit). Leave out when you use action.'),
@@ -846,7 +846,7 @@ onMacGrantChange((g) => {
   toldMac.set(g.id, g.state);
   const task = getTask(g.taskId);
   if (!task) return;
-  const what = `the Mac (${g.scopes.map((s) => SCOPE_WORD[s] ?? s).join(', ')})`;
+  const what = `the computer (${g.scopes.map((s) => SCOPE_WORD[s] ?? s).join(', ')})`;
   if (g.state === 'pending') {
     activity(g.taskId, 'access', `Asked for ${what}: ${g.reason}`);
     void notifyVault(isMultiplayer() ? (task.owner ?? null) : null, 'Use your Mac?', `${task.title}: ${g.reason}`, g.id, 'mac');
@@ -856,7 +856,7 @@ onMacGrantChange((g) => {
   if (g.state === 'ended' && g.endedBy === 'used') return;
   const open = g.state === 'active' || g.state === 'covered';
   const reach = g.once ? 'for this step' : g.allTasks || g.state === 'covered' ? `for all tasks until ${hhmm(g.until)}` : `until ${hhmm(g.until)}`;
-  activity(g.taskId, 'access', open ? `Access to ${what} ${reach}, signed on the iPhone` : g.state === 'denied' ? `Access to ${what} denied on the iPhone` : g.state === 'expired' ? `Request for ${what} ran out unanswered` : `Access to ${what} ended${g.endedBy === 'phone' ? ' on the iPhone' : ''}`);
+  activity(g.taskId, 'access', open ? `Access to ${what} ${reach}, signed on the phone` : g.state === 'denied' ? `Access to ${what} denied on the phone` : g.state === 'expired' ? `Request for ${what} ran out unanswered` : `Access to ${what} ended${g.endedBy === 'phone' ? ' on the phone' : ''}`);
   if (!macGrantWaited(g.id) && (open || g.state === 'denied')) {
     const n = ownerName(task);
     void send(g.taskId, open ? `[Taskdesk: ${n} approved ${what} ${reach}. Try the Mac step again now.]` : `[Taskdesk: ${n} denied the use of the Mac. Do not try another way.]`, 'continue', 'system');
@@ -915,7 +915,7 @@ function vaultTools(taskId: string, n: string): ToolDef[] {
   return [
     def(
       'protected_access',
-      `${others ? 'Protected connectors' : `${n}'s protected connectors`} (${names}) work like any other connector, but each task needs ${others ? "that person's" : `${n}'s`} approval on the iPhone (Face ID) first: their sign-in lives only on that phone.${others ? ` Each request goes to the phone of the person whose account it is, not to ${n}'s.` : ''} Calling one of their tools asks by itself (the phone shows the call). Use this tool to ask ahead with a clear reason, e.g. before a series of calls: one purpose, the least time, and "write" only if the task must change something. The call waits up to 90 s. Approved: use the connector's tools until the end. Still open: end your turn with one short line that you wait for the approval on the phone; Taskdesk sends you a message when ${who} decides. Denied: accept it. Never reach these accounts another way (the server browser, a password, IMAP, another connector). Keep what you read in this task: no memory notes, no files, no copies to other services.`,
+      `${others ? 'Protected connectors' : `${n}'s protected connectors`} (${names}) work like any other connector, but each task needs ${others ? "that person's" : `${n}'s`} approval on the phone (fingerprint or face) first: their sign-in lives only on that phone.${others ? ` Each request goes to the phone of the person whose account it is, not to ${n}'s.` : ''} Calling one of their tools asks by itself (the phone shows the call). Use this tool to ask ahead with a clear reason, e.g. before a series of calls: one purpose, the least time, and "write" only if the task must change something. The call waits up to 90 s. Approved: use the connector's tools until the end. Still open: end your turn with one short line that you wait for the approval on the phone; Taskdesk sends you a message when ${who} decides. Denied: accept it. Never reach these accounts another way (the server browser, a password, IMAP, another connector). Keep what you read in this task: no memory notes, no files, no copies to other services.`,
       {
         connector: z.string().describe('The protected connector (its name or email address)'),
         reason: z.string().describe(`What you will do and why, one or two short sentences for ${others ? "the person's" : `${n}'s`} lock screen`),
@@ -978,12 +978,12 @@ onLoginGrantChange((g, change) => {
   toldLogin.set(g.id, g.state);
   if (g.kind === 'change') {
     const head = g.lines?.[0] ?? 'Change';
-    const line = g.state === 'approving' ? `${head}: approved${g.by === 'mac' ? ' on the Mac' : ' on the iPhone'}, the Mac makes it` : g.state === 'denied' ? `${head}: denied` : g.state === 'expired' ? `${head}: ran out` : g.result?.ok ? `${head}: done` : `${head}: failed (${g.result?.error ?? g.error ?? 'unknown'})`;
+    const line = g.state === 'approving' ? `${head}: approved${g.by === 'mac' ? ' on the computer' : ' on the phone'}, the computer makes it` : g.state === 'denied' ? `${head}: denied` : g.state === 'expired' ? `${head}: ran out` : g.result?.ok ? `${head}: done` : `${head}: failed (${g.result?.error ?? g.error ?? 'unknown'})`;
     activity(g.taskId, 'access', line);
     if (!loginWaited(g.id) && g.state !== 'approving') void send(g.taskId, `[Taskdesk: 1Password change "${head}": ${g.state === 'denied' ? `${name} denied it. Do not try it another way.` : g.state === 'expired' ? 'it ran out (no answer, or the Mac stayed away).' : g.result?.ok ? `done${g.result.item ? ` (item_id ${g.result.item})` : ''}.` : `${g.by ? 'the Mac could not make it' : 'it could not be made'}: ${g.result?.error ?? g.error ?? 'unknown error'}.`}]`, 'continue', 'system');
     return;
   }
-  const on = (by: string | undefined) => (by === 'mac' ? ' on the Mac' : by === 'phone' ? ' on the iPhone' : '');
+  const on = (by: string | undefined) => (by === 'mac' ? ' on the computer' : by === 'phone' ? ' on the phone' : '');
   const what = g.kind === 'card' ? `The card for ${sitesText(g)}` : '';
   const line = what
     ? g.state === 'active'
@@ -1027,7 +1027,7 @@ function siteLoginTools(taskId: string, n: string): ToolDef[] {
   return [
     def(
       'login_fill',
-      `Sign in on the page of your server-browser tab with a login from ${n}'s 1Password: Taskdesk types the username and password (and a one-time code when the page asks for one) into the form and sends it; you never see them. Only into a tab on the item's own site. Some vaults fill at once, others need ${n}'s approval on the iPhone or the Mac: then the call waits up to 90 s; still open, end your turn with one short line, Taskdesk messages you when ${n} decides. One approval covers this task and that site for a while. Use it before asking ${n} to sign in. A site with "Sign in with Google" (or Microsoft, Apple): click that button and call it on the provider's page.`,
+      `Sign in on the page of your server-browser tab with a login from ${n}'s 1Password: Taskdesk types the username and password (and a one-time code when the page asks for one) into the form and sends it; you never see them. Only into a tab on the item's own site. Some vaults fill at once, others need ${n}'s approval on the phone or the computer: then the call waits up to 90 s; still open, end your turn with one short line, Taskdesk messages you when ${n} decides. One approval covers this task and that site for a while. Use it before asking ${n} to sign in. A site with "Sign in with Google" (or Microsoft, Apple): click that button and call it on the provider's page.`,
       {
         reason: z.string().describe(`One short sentence for ${n}'s lock screen: what you sign in for (needed when an approval is asked)`),
         url: z.string().optional().describe('Part of the address of the tab to fill, when this task has several tabs; default: the tab you used last'),
@@ -1051,7 +1051,7 @@ function siteLoginTools(taskId: string, n: string): ToolDef[] {
     ),
     def(
       'card_fill',
-      `Pay with a credit card from ${n}'s 1Password: Taskdesk types the card (name, number, expiry, security code, billing ZIP/address when asked) into the payment form of your server-browser tab, also inside payment iframes (Stripe, Braintree, Adyen, Recurly, …); you never see the number or the code. Every card fill needs ${n}'s approval on the iPhone or the Mac for exactly one payment on the tab's site: the call waits up to 90 s; still open, end your turn with one short line and call again (same card, same submit) after Taskdesk says ${n} approved. Open the payment form first (the card fields visible). submit=true lets Taskdesk press the pay button after the fill (shown on the approval); default: you check the form and press pay yourself.`,
+      `Pay with a credit card from ${n}'s 1Password: Taskdesk types the card (name, number, expiry, security code, billing ZIP/address when asked) into the payment form of your server-browser tab, also inside payment iframes (Stripe, Braintree, Adyen, Recurly, …); you never see the number or the code. Every card fill needs ${n}'s approval on the phone or the Mac for exactly one payment on the tab's site: the call waits up to 90 s; still open, end your turn with one short line and call again (same card, same submit) after Taskdesk says ${n} approved. Open the payment form first (the card fields visible). submit=true lets Taskdesk press the pay button after the fill (shown on the approval); default: you check the form and press pay yourself.`,
       {
         reason: z.string().describe(`One short sentence for ${n}'s approval: what you pay for`),
         item_id: z.string().optional().describe('The card (from card_list) when there are several'),
@@ -1075,7 +1075,7 @@ function siteLoginTools(taskId: string, n: string): ToolDef[] {
     ),
     def(
       'login_change',
-      `Propose one change to ${n}'s 1Password in a vault ${n}'s Mac keeps (one item per approval): create a login (e.g. after a sign-up), edit one (title, url, username, a new password, the one-time-code secret, notes), move it to another vault or delete it. ${n} sees exactly this change (old → new, never the password) and approves it on the iPhone or the Mac; then the Mac makes it. The call waits up to 90 s; still open, end your turn with one short line, Taskdesk tells you the result. For a new password prefer generate: true (the Mac makes a strong one; fill it with login_fill afterwards) over a password you typed yourself.`,
+      `Propose one change to ${n}'s 1Password in a vault ${n}'s Mac keeps (one item per approval): create a login (e.g. after a sign-up), edit one (title, url, username, a new password, the one-time-code secret, notes), move it to another vault or delete it. ${n} sees exactly this change (old → new, never the password) and approves it on the phone or the Mac; then the Mac makes it. The call waits up to 90 s; still open, end your turn with one short line, Taskdesk tells you the result. For a new password prefer generate: true (the Mac makes a strong one; fill it with login_fill afterwards) over a password you typed yourself.`,
       {
         reason: z.string().describe(`One short sentence for ${n}: why this change`),
         op: z.enum(['create', 'edit', 'delete', 'move']),
@@ -1110,7 +1110,7 @@ onSmsChange((r, change) => {
     return;
   }
   if (change === 'used') return;
-  activity(r.taskId, 'access', r.state === 'approved' ? `SMS code for ${r.site} sent from the iPhone${r.sender ? ` (SMS from ${r.sender})` : ''}` : r.state === 'denied' ? `SMS code for ${r.site} denied` : `SMS code request for ${r.site} ran out`);
+  activity(r.taskId, 'access', r.state === 'approved' ? `SMS code for ${r.site} sent from the phone${r.sender ? ` (SMS from ${r.sender})` : ''}` : r.state === 'denied' ? `SMS code for ${r.site} denied` : `SMS code request for ${r.site} ran out`);
   if (smsWaited(r.id)) return;
   if (r.state === 'approved') void send(r.taskId, `[Taskdesk: ${name} sent the SMS code for ${r.site}. Call sms_code again now (the code page open); it holds for 5 minutes.]`, 'continue', 'system');
   else if (r.state === 'denied') void send(r.taskId, `[Taskdesk: ${name} denied the SMS code for ${r.site}. Do not try another way to get it.]`, 'continue', 'system');
@@ -1125,7 +1125,7 @@ function smsTools(taskId: string, n: string): ToolDef[] {
   return [
     def(
       'sms_code',
-      `Get a confirmation code that ${n} receives by SMS on the iPhone (an smsTAN, a bank TAN, a sign-in code) and type it into the code field of your server-browser tab; you never see the code. First make the site send the SMS (and keep the code page open), then call this. ${n} approves on the iPhone with Face ID (sender and purpose shown); the call waits up to 90 s; still open, end your turn with one short line, Taskdesk messages you when ${n} decides. One approval, one fill; the code runs out after 5 minutes. For codes from an authenticator app use login_otp instead.`,
+      `Get a confirmation code that ${n} receives by SMS on the phone (an smsTAN, a bank TAN, a sign-in code) and type it into the code field of your server-browser tab; you never see the code. First make the site send the SMS (and keep the code page open), then call this. ${n} approves on the phone with fingerprint or face (sender and purpose shown); the call waits up to 90 s; still open, end your turn with one short line, Taskdesk messages you when ${n} decides. One approval, one fill; the code runs out after 5 minutes. For codes from an authenticator app use login_otp instead.`,
       {
         reason: z.string().describe(`One short sentence for ${n}: what the code is for, e.g. "Sign in to TK to download the tax certificate"`),
         from: z.string().optional().describe('Who sends the SMS, as the site names itself (e.g. "TK"), shown on the approval'),

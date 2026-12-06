@@ -65,7 +65,7 @@ export async function smsCode(ctx: SmsCtx, args: { reason?: string; url?: string
   const submit = args.submit !== false;
   const ready = approvedSms(ctx.taskId, site);
   if (ready) return doFill(ctx, ready, t.tab, submit, deps);
-  if (!args.reason || args.reason.trim().length < 3) return { text: `The SMS code needs ${ctx.name}'s approval on the iPhone. Call again with a reason: one short sentence (what the code is for).`, isError: true };
+  if (!args.reason || args.reason.trim().length < 3) return { text: `The SMS code needs ${ctx.name}'s approval on the phone. Call again with a reason: one short sentence (what the code is for).`, isError: true };
   const { req } = requestSms({ person: ctx.person, taskId: ctx.taskId, taskTitle: ctx.taskTitle, reason: args.reason, site, host: t.host, ...(args.from ? { from: args.from } : {}) });
   waiting.add(req.id);
   let after: SmsRequest | undefined;
@@ -80,5 +80,5 @@ export async function smsCode(ctx: SmsCtx, args: { reason?: string; url?: string
   }
   if (after?.state === 'denied') return { text: `${ctx.name} denied the SMS code for ${site}. Accept it; do not try another way to get it.` };
   if (after && after.state !== 'pending') return { text: `The request ended without a code (${after.state}).`, isError: true };
-  return { text: `Waiting for ${ctx.name} to send the SMS code from the iPhone (Face ID) for ${site}. End your turn now with one short line saying so; Taskdesk sends you a message when ${ctx.name} decides, then call sms_code again (keep the code page open).`, waiting: req.id };
+  return { text: `Waiting for ${ctx.name} to send the SMS code from the phone (fingerprint or face) for ${site}. End your turn now with one short line saying so; Taskdesk sends you a message when ${ctx.name} decides, then call sms_code again (keep the code page open).`, waiting: req.id };
 }

@@ -82,7 +82,7 @@ enum LoginsKey {
     /// The vault's access was made for another iPhone's key. The paired Mac hands it to this iPhone by itself within a
     /// few minutes while it is online (companion mode, server/itemsonmac.ts items-share).
     static func otherKey(_ vault: String) -> Error {
-        APIError.http(0, "“\(vault)” is not handed to this phone yet: it still opens only on the phone it was set up with. Keep your computer on with Taskdesk running for a few minutes; it hands the vault over by itself. Then approve again. (A vault without a Mac copy needs its setup again on this phone.)")
+        APIError.http(0, "“\(vault)” is not handed to this phone yet: it still opens only on the phone it was set up with. Keep your computer on with Taskdesk running for a few minutes; it hands the vault over by itself. Then approve again. (A vault without a computer copy needs its setup again on this phone.)")
     }
 
     /// Checks an item read from 1Password here against the signed item: the id, the title, and a login's own host
@@ -386,7 +386,7 @@ struct WebLoginsSections: View {
                     Button("Remove", role: .destructive) { if let v = removing { Task { await remove(v) } } }
                 } message: { Text("Agents can no longer use its logins. The vault and its entries stay in 1Password.") }
         } footer: {
-            Text("Agents in the server browser get logins from your 1Password without seeing them. Protected vaults open only with your approval: here with \(Biometry.name)\(page.paired == true ? ", or on your computer with Touch ID" : ""); one approval covers that task and site for \(page.minutes / 60) hours. \(page.paired == true ? "Your computer sets the vaults up and gives this phone its own access to them, so it works on its own while the computer is offline." : "Without a Mac, add the vaults here with a 1Password service-account token.")")
+            Text("Agents in the server browser get logins from your 1Password without seeing them. Protected vaults open only with your approval: here with \(Biometry.name)\(page.paired == true ? ", or on your computer (fingerprint or face)" : ""); one approval covers that task and site for \(page.minutes / 60) hours. \(page.paired == true ? "Your computer sets the vaults up and gives this phone its own access to them, so it works on its own while the computer is offline." : "Without a Mac, add the vaults here with a 1Password service-account token.")")
         }
     }
 
