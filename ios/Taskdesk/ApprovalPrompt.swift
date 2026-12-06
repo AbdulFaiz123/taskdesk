@@ -54,6 +54,7 @@ final class ApprovalCenter: ObservableObject {
         defer { loading = false }
         let page = try? JSONDecoder().decode(VaultPage.self, from: data)
         let logins = (try? JSONDecoder().decode(LoginsEnvelope.self, from: data))?.logins
+        if let logins { ItemVaults.learn(logins) }
         var list: [PendingApproval] = []
         for g in page?.mac?.grants ?? [] where g.state == "pending" { list.append(.mac(g)) }
         if let logins { for g in logins.grants where g.state == "pending" { list.append(.login(g, logins)) } }

@@ -19,16 +19,17 @@ enum ApproveActions {
         do {
             let write = g.mode == "write"
             let refresh = try await VaultKeychain.read(acc, reason: "\(write ? "Read and write" : "Read") access to \(acc.connector ?? acc.email) for \(g.minutes) min: \(g.reason)")
-            let scope = p.access?[write ? "write" : "read"] ?? p.accessScope["read"] ?? ""
-            // The token narrowed to the approval's mode; a provider that cannot narrow keeps the sign-in's scopes
-            // (Taskdesk then lets only read-only tools through a read approval).
+            // A read approval asks for this app's own read scopes, never the server's, and refuses a token with more.
+            let scope = try write ? (p.access?["write"] ?? p.accessScope["read"] ?? "") : VaultOAuth.readScopes(p.id).joined(separator: " ")
             var t: VaultOAuth.Token
             do {
                 t = try await VaultOAuth.token(p, ["grant_type": "refresh_token", "refresh_token": refresh, "scope": scope])
             } catch {
-                if p.id == "microsoft" { throw error }
+                // Writing may fall back to the sign-in's scopes (a provider that cannot narrow); reading never does.
+                if p.id == "microsoft" || !write { throw error }
                 t = try await VaultOAuth.token(p, ["grant_type": "refresh_token", "refresh_token": refresh])
             }
+            if !write && !VaultOAuth.onlyReads(p.id, t.scope) { throw APIError.http(0, "The provider gave more than read access. Nothing was sent.") }
             if let rotated = t.refresh_token, rotated != refresh { try? VaultKeychain.save(rotated, for: acc) }
             guard let access = t.access_token else { throw APIError.http(0, "The provider gave no access token.") }
             _ = try await api.send("/api/vault/grants/\(g.id)/approve", method: "POST", body: ["accessToken": access, "expiresIn": t.expires_in ?? 3600, "scope": t.scope ?? scope], timeout: 20)
@@ -57,6 +58,12 @@ enum ApproveActions {
 
     /// Face ID once, then each sealed token of the request opens here and goes to Taskdesk for this request only.
     static func login(api: API, _ g: LoginGrantItem, _ page: WebLoginsPage) async -> Note? {
+        // A token this phone knows as an item vault's (or its own token of a vault it added) never goes to Taskdesk,
+        // whatever the request says: only on-request tokens are handed over (docs/logins.md).
+        ItemVaults.learn(page)
+        if let slug = ItemVaults.refused(page.person, Array((g.sealed ?? [:]).keys)) {
+            return await failed(api: api, path: "/api/vault/logins/\(g.id)", APIError.http(0, "This request asks for the token of \(g.vaultNames?[slug] ?? slug), which never leaves this phone. Refused."))
+        }
         let ctx = LAContext()
         let shown = g.shown
         let reason = loginReason(g)

@@ -289,6 +289,38 @@ enum KnownLists {
     }
 }
 
+/// The vaults this iPhone has seen as item vaults (and its own tokens of vaults it added), per person. Their tokens
+/// stay on this phone: a website-login request that lists one in `sealed` is refused (ApproveActions.login), so a
+/// hacked server cannot get an item vault's token released with one approval. Only ever grows (a slug that was an
+/// item vault once stays refused here, also if a vault of that name comes back as on-request).
+enum ItemVaults {
+    private static var file: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("item-vaults.json")
+    }
+    private static func all() -> [String: [String]] {
+        guard let d = try? Data(contentsOf: file), let o = try? JSONSerialization.jsonObject(with: d) as? [String: [String]] else { return [:] }
+        return o
+    }
+    static func has(_ person: String, _ slug: String) -> Bool { all()[person]?.contains(slug) == true }
+    /// The first of `slugs` that must never leave this phone.
+    static func refused(_ person: String, _ slugs: [String]) -> String? { slugs.first { has(person, $0) } }
+    static func add(_ person: String, _ slugs: [String]) {
+        var a = all()
+        let had = a[person] ?? []
+        let more = slugs.filter { !had.contains($0) }
+        guard !more.isEmpty else { return }
+        a[person] = had + Array(Set(more)).sorted()
+        if let d = try? JSONSerialization.data(withJSONObject: a) { try? d.write(to: file, options: [.atomic, .completeFileProtection]) }
+    }
+    /// Remembers every item vault a page shows: the vaults of tier item, this phone's own list tokens and the item
+    /// tokens of its requests.
+    static func learn(_ page: WebLoginsPage) {
+        add(page.person, page.vaults.filter { $0.tier == "item" }.map(\.slug) + Array((page.listTokens ?? [:]).keys) + page.grants.flatMap { Array(($0.itemTokens ?? [:]).keys) })
+    }
+}
+
 extension SealedToken {
     var dict: [String: Any] { ["v": v, "epk": epk, "box": box, "kid": kid] }
 }
@@ -618,6 +650,8 @@ struct AddVaultSheet: View {
         let slug = LoginsKey.slugOf(pick)
         do {
             let sealed = try LoginsKey.seal(t, to: mine, person: page.person, vault: slug)
+            // Its token stays here for reading and changes: never handed to Taskdesk (the free tier sends a read-only one).
+            ItemVaults.add(page.person, [slug])
             var body: [String: Any] = ["name": pick, "account": account, "tier": free ? "free" : "item", "sealed": sealed.dict]
             if free { body["token"] = readOnly.trimmingCharacters(in: .whitespacesAndNewlines) }
             _ = try await api.send("/api/vault/logins/vault", method: "POST", body: body, timeout: 60)

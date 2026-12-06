@@ -163,6 +163,10 @@ in `ios/Taskdesk/WebLogins.swift` and `ios/Taskdesk/OnePassword.swift`, the help
 The problem it solves: an on-request vault hands the server the whole vault's token for the seconds of an approval, so
 one approval for Canva would let a server that is broken into at that moment read the bank logins of the same vault
 too. An item vault never gives the server a token.
+Both phone apps enforce it themselves: they remember every vault they have seen as an item vault (and their own tokens
+of vaults they added) and refuse a website-login request whose `sealed` names one (`ItemVaults`, iOS
+`WebLogins.swift`, Android `vault/Approve.kt`), so a broken-into server cannot get such a token released with one
+approval.
 
 - **The Mac and the iPhone each read and write 1Password themselves**, through the official 1Password SDK
   (`@1password/sdk`, pinned in package.json) and the same `vaultops.cjs`. `logins-setup.ts --item "<account>:<vault>"`

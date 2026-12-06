@@ -210,6 +210,7 @@ struct VaultView: View {
             let data = try await api.send("/api/vault", timeout: 20)
             page = try JSONDecoder().decode(VaultPage.self, from: data)
             logins = (try? JSONDecoder().decode(LoginsEnvelope.self, from: data))?.logins
+            if let logins { ItemVaults.learn(logins) }
             error = nil
             // A task's "Approve with Face ID" (ApprovalsCard): a protected-account request starts here at once.
             if let id = Push.shared.approveNow, let page, let g = page.grants.first(where: { $0.id == id && $0.state == "pending" }) {
@@ -228,7 +229,7 @@ struct VaultView: View {
         do {
             let verifier = VaultOAuth.verifier()
             let state = VaultOAuth.verifier()
-            var c = URLComponents(string: p.authorizeUrl)!
+            var c = URLComponents(string: try VaultOAuth.endpoints(p.id).authorize)!
             let scope = p.signIn?[write ? "write" : "read"] ?? p.signInScope
             c.queryItems = [
                 .init(name: "client_id", value: p.clientId),
@@ -293,8 +294,9 @@ struct VaultProvider: Codable, Identifiable {
     var id: String
     var name: String
     var clientId: String
-    var authorizeUrl: String
-    var tokenUrl: String
+    /// Sent by the server, never used: the app's own endpoints are in VaultOAuth.endpoints.
+    var authorizeUrl: String?
+    var tokenUrl: String?
     var redirectUri: String
     var signInScope: String
     var accessScope: [String: String]
@@ -382,6 +384,40 @@ enum VaultOAuth {
         }
     }
 
+    /// The providers' own endpoints, fixed in the app: the server only names the provider, never where the code or the
+    /// refresh token goes.
+    static let ENDPOINTS: [String: (authorize: String, token: String)] = [
+        "microsoft": ("https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize", "https://login.microsoftonline.com/consumers/oauth2/v2.0/token"),
+        "google": ("https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token"),
+    ]
+    static func endpoints(_ id: String) throws -> (authorize: String, token: String) {
+        guard let e = ENDPOINTS[id] else { throw APIError.http(0, "Unknown provider \(id).") }
+        return e
+    }
+
+    /// What a read approval may hold: the app's own read scopes (server/vault.ts SCOPES.read), plus the sign-in's
+    /// identity scopes in the provider's answer.
+    private static let READ: [String: [String]] = [
+        "google": ["gmail", "drive", "calendar", "documents", "spreadsheets", "presentations", "contacts", "tasks"].map { "https://www.googleapis.com/auth/\($0).readonly" },
+        "microsoft": ["Mail.Read", "Files.Read", "Calendars.Read", "Contacts.Read", "Tasks.Read", "Notes.Read", "User.Read"].map { "https://graph.microsoft.com/\($0)" },
+    ]
+    private static let IDENTITY: Set<String> = ["openid", "email", "profile", "offline_access", "https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/userinfo.profile"]
+    static func readScopes(_ id: String) throws -> [String] {
+        guard let r = READ[id] else { throw APIError.http(0, "Unknown provider \(id).") }
+        return r
+    }
+    private static func norm(_ s: String) -> String {
+        let l = s.lowercased()
+        return l.hasPrefix("https://graph.microsoft.com/") ? String(l.dropFirst("https://graph.microsoft.com/".count)) : l
+    }
+    /// The token's scopes (the provider's answer) are all read scopes; an answer without scopes counts as more.
+    static func onlyReads(_ id: String, _ granted: String?) -> Bool {
+        guard let read = READ[id], let granted else { return false }
+        let ok = Set((read + IDENTITY).map(norm))
+        let got = granted.split(separator: " ").map(String.init).filter { !$0.isEmpty }
+        return !got.isEmpty && got.allSatisfy { ok.contains(norm($0)) }
+    }
+
     static func verifier() -> String {
         var bytes = [UInt8](repeating: 0, count: 32)
         _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
@@ -396,7 +432,7 @@ enum VaultOAuth {
 
     /// One call to the provider's token endpoint (form encoded, no secret: a public client).
     static func token(_ p: VaultProvider, _ fields: [String: String]) async throws -> Token {
-        var r = URLRequest(url: URL(string: p.tokenUrl)!)
+        var r = URLRequest(url: URL(string: try endpoints(p.id).token)!)
         r.httpMethod = "POST"
         r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "content-type")
         var all = fields

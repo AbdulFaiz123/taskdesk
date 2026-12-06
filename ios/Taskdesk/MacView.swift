@@ -360,6 +360,7 @@ struct MacView: View {
             mac = page
             guardState = try JSONDecoder().decode(MacGuardPage.self, from: data).mac
             logins = (try? JSONDecoder().decode(LoginsEnvelope.self, from: data))?.logins
+            if let logins { ItemVaults.learn(logins) }
             error = nil
             // Paired, but the Mac's logins key is not added yet (Face ID was cancelled, or the app opened for it): ask
             // once per visit, with Face ID only.

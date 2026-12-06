@@ -88,6 +88,24 @@ The web UI and the Mac app can notify you too (⌘K → "Notifications in this b
 - **Website logins from 1Password** with Face ID approvals: docs/logins.md.
 - **SMS codes** an agent may fill: a Shortcuts automation on the iPhone, docs/logins.md "SMS codes".
 
+## Security review (protected connectors and website logins)
+
+From the threat model of docs/logins.md: a hacked server must not get the phone to hand over more than the person saw.
+The same fixes as the Android app (docs/android.md, "Security review (phase 4)"):
+
+- **Item-vault tokens:** the app remembers every vault it has seen as an item vault (tier `item`, its own list tokens,
+  the item tokens of requests) and every vault it added itself (`ItemVaults` in `WebLogins.swift`, a file in the app's
+  own storage). A website-login request whose `sealed` names one is refused before Face ID (`ApproveActions.login`);
+  only on-request tokens are ever handed to Taskdesk.
+- **OAuth endpoints:** Google's and Microsoft's authorize and token addresses are fixed in the app
+  (`VaultOAuth.ENDPOINTS` in `VaultView.swift`). The server's provider entry still carries `authorizeUrl` and
+  `tokenUrl` for older apps; this app ignores them, so the code and the refresh token never go anywhere else.
+- **Read approvals:** a read approval asks for the app's own read scopes (`VaultOAuth.readScopes`, the same list as
+  `SCOPES.read` in `server/vault.ts`), never falls back to an unscoped refresh, and sends no token whose granted scopes
+  hold more than reading (`VaultOAuth.onlyReads`). Write approvals keep the server's write scopes and the fallback.
+
+Tests: `ios/TaskdeskTests/VaultSecurityTests.swift`.
+
 ## When something goes wrong
 
 - **"No Apple Development certificate":** sign in with your Apple ID in Xcode › Settings › Accounts, then run again.
