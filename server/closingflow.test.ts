@@ -106,7 +106,8 @@ test('an idle task: its work left on the computer is pushed, it moves to the ser
   store.updateTask(t.id, { place: 'my-mac', sessionId: 's1', sessionPlace: 'my-mac', status: 'input', pending: 'reply' });
   const res = await runner.closeComputer('ann');
   assert.equal(res.length, 1);
-  const w = res[0].wip;
+  assert.equal(res[0].wip.length, 1, 'one checkout');
+  const w = res[0].wip[0].result;
   assert.equal(w.kind, 'pushed');
   assert.match(w.branch!, new RegExp(`^taskdesk/wip-${t.id}-\\d{8}-\\d{6}$`));
   assert.equal(w.untracked, 1);
@@ -122,8 +123,51 @@ test('an idle task: its work left on the computer is pushed, it moves to the ser
   fs.writeFileSync(path.join(onMac, 'a.txt'), 'more\n');
   await new Promise((r) => setTimeout(r, 1100));
   const again = await runner.closeComputer('ann');
-  assert.equal(again[0].wip.kind, 'pushed');
-  assert.notEqual(again[0].wip.branch, w.branch);
+  assert.equal(again[0].wip[0].result.kind, 'pushed');
+  assert.notEqual(again[0].wip[0].result.branch, w.branch);
+});
+
+test('two tasks in one folder each push only their own files; a worktree a task made next to it is pushed too', async () => {
+  const origin2 = path.join(dir, 'origin2.git');
+  const shared = path.join(dir, 'shared');
+  git(dir, 'init', '-q', '--bare', '-b', 'main', origin2);
+  git(dir, 'clone', '-q', origin2, shared);
+  git(shared, 'checkout', '-q', '-b', 'main');
+  for (const f of ['a.txt', 'b.txt']) fs.writeFileSync(path.join(shared, f), 'start\n');
+  git(shared, 'add', '-A');
+  git(shared, 'commit', '-q', '-m', 'start');
+  git(shared, 'push', '-q', '-u', 'origin', 'main');
+  const wt = path.join(dir, 'shared-slug');
+  git(shared, 'worktree', 'add', '-q', '-b', 'slug', wt);
+  fs.writeFileSync(path.join(shared, 'a.txt'), 'by A\n');
+  fs.writeFileSync(path.join(shared, 'b.txt'), 'by B\n');
+  fs.writeFileSync(path.join(wt, 'a.txt'), 'A in its worktree\n');
+  const sharedCwd = path.join(dir, 'homes', 'td-ann', 'shared');
+  fs.mkdirSync(sharedCwd, { recursive: true });
+  const mk = (prompt: string) => store.createTask({ prompt, cwd: sharedCwd, model: 'claude-sonnet-4-5', owner: 'ann', createdBy: { kind: 'person', person: 'ann' } } as Parameters<typeof store.createTask>[0]);
+  const a = mk('Task A');
+  const b = mk('Task B');
+  for (const [t, s] of [[a, 'sa'], [b, 'sb']] as const) store.updateTask(t.id, { place: 'my-mac', sessionId: s, sessionPlace: 'my-mac', status: 'input', pending: 'reply' });
+  const edit = (id: string, file: string) => store.addEvent(id, { kind: 'tool', name: 'Edit', summary: file, input: '{}', file });
+  edit(a.id, path.join(shared, 'a.txt'));
+  store.addEvent(a.id, { kind: 'tool', name: 'Bash', summary: 'worktree', input: JSON.stringify({ command: `cd ${shared} && git worktree add ../shared-slug -b slug` }) });
+  edit(a.id, path.join(wt, 'a.txt'));
+  edit(b.id, path.join(shared, 'b.txt'));
+  const res = await runner.closeComputer('ann');
+  const of = (id: string) => res.find((r) => r.taskId === id)!.wip;
+  const ra = of(a.id);
+  assert.deepEqual(ra.map((w) => w.dir), [fs.realpathSync(shared), fs.realpathSync(wt)]);
+  assert.ok(ra.every((w) => w.result.kind === 'pushed'));
+  assert.equal(git(origin2, 'show', `${ra[0].result.branch}:a.txt`), 'by A');
+  assert.equal(git(origin2, 'show', `${ra[0].result.branch}:b.txt`), 'start', "B's change is not in A's push");
+  assert.equal(ra[0].result.others, 1);
+  assert.equal(git(origin2, 'show', `${ra[1].result.branch}:a.txt`), 'A in its worktree');
+  const rb = of(b.id);
+  assert.equal(rb.length, 1);
+  assert.equal(git(origin2, 'show', `${rb[0].result.branch}:b.txt`), 'by B');
+  assert.equal(git(origin2, 'show', `${rb[0].result.branch}:a.txt`), 'start', "A's change is not in B's push");
+  assert.ok(texts(a.id).some((x) => /Another task works in this folder too/.test(x) && x.includes(`\`${ra[1].result.branch}\``)), 'the chat names both pushes and the shared folder');
+  assert.equal(git(shared, 'status', '--porcelain'), 'M a.txt\n M b.txt', 'the checkout is as it was (git() trims)');
 });
 
 test('only the person closes the computer, never an agent', async () => {

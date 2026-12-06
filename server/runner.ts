@@ -27,7 +27,7 @@ import { toolCallsOf } from './toolcalls.ts';
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { proxyServer } from './mcpproxy.ts';
 import { computerPlatform, execOnMac, liveComputerPlatform, macAuto, macAwayFor, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
-import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWip, wipLine, wipScript, type WipResult } from './closing.ts';
+import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
 import { browserExpected, browserFor, browserReady, macOnline, profileFor, sensitiveAfterTurn, setCallingTask } from './browser.ts';
 import { MCP_TOKEN_HEADER, mcpTokenFor, personHome } from './authz.ts';
 import { afterTurnHandover } from './handover.ts';
@@ -407,12 +407,12 @@ const closingTasks = new Set<string>();
 const closingHeld = new Map<string, Start[]>();
 /** One close at a time per person: a second request (a double click, the phone and the desktop app) joins it. */
 const closingRuns = new Map<string, Promise<Closed[]>>();
-export type Closed = { taskId: string; title: string; working: boolean; stopped: boolean; moved: boolean; wip: WipResult };
+export type Closed = { taskId: string; title: string; working: boolean; stopped: boolean; moved: boolean; wip: WipAt[] };
 
 /**
  * The person closes their computer: every task of theirs there moves to the server. A working agent is told to
  * finish its step, commit and push (`closingNote`) and gets CLOSE_WAIT_MS for it, else it is stopped; then Taskdesk
- * pushes what is left in the folder there (`wipScript`) and the task goes on on the server at once when it was working
+ * pushes what is left in every folder it worked in there (`wipAllScript`) and the task goes on on the server at once when it was working
  * (or when a message came meanwhile). A task whose session cannot be ended is not moved.
  */
 export function closeComputer(person: string | null): Promise<Closed[]> {
@@ -420,13 +420,18 @@ export function closeComputer(person: string | null): Promise<Closed[]> {
   const now = closingRuns.get(key);
   if (now) return now;
   markClosing(person);
-  const tasks = listTasks().filter((t) => t.place === MAC_PLACE && (t.owner ?? null) === person && t.status !== 'archived' && !t.incognito && !closingTasks.has(t.id));
-  const p = Promise.all(tasks.map((t) => closeOne(t.id, person))).finally(() => closingRuns.delete(key));
+  const onMac = listTasks().filter((t) => t.place === MAC_PLACE && (t.owner ?? null) === person && t.status !== 'archived');
+  const tasks = onMac.filter((t) => !t.incognito && !closingTasks.has(t.id));
+  // Read before any task moves: which folders on the computer each task there works in (a shared checkout).
+  const peers = onMac.map((t) => ({ id: t.id, cwd: t.cwd, events: getEvents(t.id) }));
+  const p = Promise.all(tasks.map((t) => closeOne(t.id, person, peers))).finally(() => closingRuns.delete(key));
   closingRuns.set(key, p);
   return p;
 }
 
-async function closeOne(taskId: string, person: string | null): Promise<Closed> {
+type Peer = { id: string; cwd: string; events: ChatEvent[] };
+
+async function closeOne(taskId: string, person: string | null, peers: Peer[]): Promise<Closed> {
   const t0 = getTask(taskId)!;
   const title = t0.title;
   // Read first: `t0` is the store's own object.
@@ -438,7 +443,7 @@ async function closeOne(taskId: string, person: string | null): Promise<Closed> 
   closingTasks.add(taskId);
   let stopped = false;
   let moved = false;
-  let wip: WipResult = { kind: 'clean' };
+  let wip: WipAt[] = [];
   // Until the turn's end is settled too (settleTurn clears `busy`), so it starts nothing on the computer.
   const live = () => running.has(taskId) || !!getTask(taskId)?.busy;
   try {
@@ -458,24 +463,31 @@ async function closeOne(taskId: string, person: string | null): Promise<Closed> 
       addEvent(taskId, { kind: 'status', text: `${name} is closing the computer, but this task's session there did not end, so it stays on the computer. Stop it (X) and move it with ⌘K › Run this task on….` });
       return { taskId, title, working, stopped, moved, wip };
     }
-    // The folder on the computer: what the agent did not push (or a task that was idle with work left there).
+    // The folders on the computer: what the agent did not push (or a task that was idle with work left there), in
+    // its folder and every other checkout it worked in (a worktree next to it); in a checkout another task there
+    // works in too, only the files this task edited.
     let dir = '';
     if (macConnected(person) && sessionId) {
       try {
         dir = macCwd(person, cwd);
-        const r = await execOnMac(person, { script: wipScript(dir, taskId, `WIP: ${title} (Taskdesk, closing the computer)`), cwd: macStatus(person).info?.home ?? dir, taskId, label: 'Push work in progress', timeoutMs: 45_000 });
-        wip = parseWip(r.out.toString(), r.code);
+        const own = touchedOf(dir, getEvents(taskId));
+        const others = peers.filter((p) => p.id !== taskId).flatMap((p) => {
+          const theirs = macCwd(person, p.cwd);
+          return [...touchedOf(theirs, p.events).dirs.keys()];
+        });
+        const r = await execOnMac(person, { script: wipAllScript(own, others, taskId, `WIP: ${title} (Taskdesk, closing the computer)`), cwd: macStatus(person).info?.home ?? dir, taskId, label: 'Push work in progress', timeoutMs: 90_000 });
+        wip = parseWips(r.out.toString(), r.code, dir);
       } catch (e) {
-        wip = { kind: 'failed', reason: (e as Error).message };
+        wip = [{ dir: dir || 'the folder', result: { kind: 'failed', reason: (e as Error).message } }];
       }
-    } else if (sessionId) wip = { kind: 'failed', reason: 'the computer is not connected' };
+    } else if (sessionId) wip = [{ dir: 'the folder', result: { kind: 'failed', reason: 'the computer is not connected' } }];
     macTries.delete(taskId);
     const timer = failoverTimers.get(taskId);
     if (timer) clearTimeout(timer);
     failoverTimers.delete(taskId);
     updateTask(taskId, { place: undefined, macWait: null });
     moved = true;
-    const line = wipLine(wip, dir || 'the folder');
+    const line = wipLines(wip);
     const goesOn = working || closingHeld.has(taskId);
     activity(taskId, 'place', `Moved to ${server}: ${name} is closing the computer`);
     addEvent(taskId, { kind: 'status', text: `${name} is closing the computer, so this task moved to ${server}.${stopped ? ' Its step there did not end within a minute and was stopped.' : ''}${line ? ` ${line}` : ''}${goesOn ? ' It goes on here now.' : ''}` });
@@ -487,7 +499,7 @@ async function closeOne(taskId: string, person: string | null): Promise<Closed> 
   closingHeld.delete(taskId);
   const now = getTask(taskId);
   if (now && now.status !== 'archived' && !running.has(taskId) && (working || held.length)) {
-    const note = working ? continueNote(name, server, wipLine(wip, 'the folder'), stopped) : '';
+    const note = working ? continueNote(name, server, wipLines(wip), stopped) : '';
     const noteEv = note ? addEvent(taskId, { kind: 'user', text: note, by: 'system', mode: 'continue' }) : null;
     const text = [note, ...held.map((h) => h.text)].filter(Boolean).join('\n\n');
     const last = held[held.length - 1];

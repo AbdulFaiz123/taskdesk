@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { clearClosing, closingNow, markClosing, parseWip, wipLine, wipPrefix, wipScript } from './closing.ts';
+import { clearClosing, closingNow, markClosing, parseWip, parseWips, touchedOf, wipAllScript, wipLine, wipLines, wipPrefix, wipScript, worktreeAdds } from './closing.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-closing-'));
 const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com', GIT_CONFIG_GLOBAL: '/dev/null' };
@@ -126,6 +126,120 @@ for (const sh of shells) {
     assert.equal(git(origin, 'rev-parse', r.branch!), git(dir, 'rev-parse', 'HEAD'));
   });
 }
+
+const runAll = (own: Map<string, string[]>, others: string[], id: string, shell: string) => {
+  const r = spawnSync(shell, ['-c', wipAllScript({ dirs: own }, others, id, 'WIP: all')], { env, encoding: 'utf8' });
+  return parseWips(r.stdout, r.status, [...own.keys()][0]);
+};
+const real = (p: string) => fs.realpathSync(p);
+
+for (const sh of [...shells, 'sh']) {
+  test(`${sh}: a worktree the task made next to its folder is pushed too, on a branch of its own`, () => {
+    const { dir, origin } = repo();
+    const wt = path.join(path.dirname(dir), 'work-slug');
+    git(dir, 'worktree', 'add', '-q', '-b', 'slug', wt);
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'in the folder\n');
+    fs.writeFileSync(path.join(wt, 'a.txt'), 'in the worktree\n');
+    const before = git(wt, 'status', '--porcelain');
+    const rs = runAll(new Map([[dir, []], [path.join(wt, 'sub'), [path.join(wt, 'sub', 'x.ts')]], [wt, []]]), [], 'wt', sh);
+    assert.deepEqual(rs.map((r) => r.dir), [real(dir), real(wt)], 'each checkout once; a folder that is gone is skipped');
+    assert.ok(rs.every((r) => r.result.kind === 'pushed'));
+    const [b1, b2] = rs.map((r) => r.result.branch!);
+    assert.match(b1, wipRe('wt'));
+    assert.match(b2, new RegExp(`^taskdesk/wip-wt-\\d{8}-\\d{6}-2$`));
+    assert.equal(git(origin, 'show', `${b1}:a.txt`), 'in the folder');
+    assert.equal(git(origin, 'show', `${b2}:a.txt`), 'in the worktree');
+    assert.equal(git(wt, 'status', '--porcelain'), before, 'the worktree stays as it was');
+  });
+
+  test(`${sh}: a folder another task shares: only this task's files go up, the other task's changes stay`, () => {
+    const { dir, origin } = repo();
+    for (const f of ['b.txt', 'c.txt']) fs.writeFileSync(path.join(dir, f), 'base\n');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'more');
+    git(dir, 'push', '-q');
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'mine\n');
+    fs.writeFileSync(path.join(dir, 'b.txt'), 'theirs\n');
+    fs.writeFileSync(path.join(dir, 'c.txt'), 'theirs, staged\n');
+    git(dir, 'add', 'c.txt');
+    fs.writeFileSync(path.join(dir, 'new.txt'), 'mine, new\n');
+    const status = git(dir, 'status', '--porcelain');
+    const mine = [path.join(dir, 'a.txt'), path.join(dir, 'new.txt'), path.join(dir, 'gone.txt')];
+    const [r] = runAll(new Map([[dir, mine]]), [path.join(dir, 'src')].concat(dir), 'sh1', sh);
+    assert.equal(r.result.kind, 'pushed');
+    assert.equal(r.result.others, 2, 'b.txt and c.txt stay');
+    assert.equal(r.result.untracked, 1);
+    assert.equal(git(origin, 'show', `${r.result.branch}:a.txt`), 'mine');
+    assert.equal(git(origin, 'show', `${r.result.branch}:b.txt`), 'base');
+    assert.equal(git(origin, 'show', `${r.result.branch}:c.txt`), 'base', "not the other task's staged change");
+    assert.equal(git(dir, 'status', '--porcelain'), status, 'the checkout stays as it was');
+    assert.match(wipLine(r.result, dir), /Another task works in this folder too.*2 other changed files stay there.*1 new file/);
+    // The other task's own run takes its file, not this one's.
+    const [o] = runAll(new Map([[dir, [path.join(dir, 'b.txt')]]]), [dir], 'sh2', sh);
+    assert.equal(git(origin, 'show', `${o.result.branch}:b.txt`), 'theirs');
+    assert.equal(git(origin, 'show', `${o.result.branch}:a.txt`), 'one');
+    // Nothing of its own: clean, and it says what stays.
+    const [n] = runAll(new Map([[dir, []]]), [dir], 'sh3', sh);
+    assert.deepEqual(n.result, { kind: 'clean', untracked: 1, others: 3 });
+  });
+
+  test(`${sh}: a shared folder's commits ahead go to a wip branch, never to the branch itself`, () => {
+    const { dir, origin } = repo();
+    git(dir, 'checkout', '-q', '-b', 'feat');
+    git(dir, 'push', '-q', '-u', 'origin', 'feat');
+    const feat0 = git(origin, 'rev-parse', 'feat');
+    fs.writeFileSync(path.join(dir, 'b.txt'), 'b\n');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'b');
+    const [r] = runAll(new Map([[dir, []]]), [dir], 'sh4', sh);
+    assert.match(r.result.branch!, wipRe('sh4'));
+    assert.equal(git(origin, 'rev-parse', 'feat'), feat0);
+  });
+
+  test(`${sh}: no git anywhere: no result`, () => {
+    const d = fs.mkdtempSync(path.join(root, 'plainall-'));
+    assert.deepEqual(runAll(new Map([[d, []], [path.join(root, 'nope'), []]]), [], 'x', sh), []);
+  });
+}
+
+test('worktrees a command adds', () => {
+  assert.deepEqual(worktreeAdds('git worktree add ../repo-slug -b slug origin/master', '/Users/a/Source/repo'), ['/Users/a/Source/repo-slug']);
+  assert.deepEqual(worktreeAdds('cd ~/Source/repo && git fetch && git worktree add -q -b x "../repo two" main', '/Users/a/x'), ['/Users/a/Source/repo two']);
+  assert.deepEqual(worktreeAdds('git -C /srv/r worktree add --detach wt; git worktree list', '/tmp'), ['/srv/r/wt']);
+  assert.deepEqual(worktreeAdds('git worktree add "$WT"', '/tmp'), [], 'a variable is not followed');
+  assert.deepEqual(worktreeAdds('git status', '/tmp'), []);
+});
+
+test('where a task worked: its folder, edited files, added worktrees; only since its last move', () => {
+  const tool = (name: string, extra: Record<string, unknown>) => ({ kind: 'tool', name, ...extra });
+  const t = touchedOf('/Users/a/Source/repo', [
+    tool('Edit', { file: '/home/td-a/old/x.ts' }),
+    { kind: 'activity', act: 'place', text: 'Moved to MacBook' },
+    tool('Edit', { file: 'src/a.ts' }),
+    tool('Write', { file: '/Users/a/Source/repo-slug/b.ts' }),
+    tool('Read', { file: '/Users/a/elsewhere/c.ts' }),
+    tool('Bash', { input: JSON.stringify({ command: 'git worktree add ../repo-wt -b wt' }) }),
+    tool('Bash', { input: JSON.stringify({ command: 'cd /Users/a/other && make' }) }),
+    tool('Edit', { file: 'src/a.ts' }),
+  ]);
+  assert.deepEqual(Object.fromEntries(t.dirs), {
+    '/Users/a/Source/repo': [],
+    '/Users/a/Source/repo/src': ['/Users/a/Source/repo/src/a.ts'],
+    '/Users/a/Source/repo-slug': ['/Users/a/Source/repo-slug/b.ts'],
+    '/Users/a/Source/repo-wt': [],
+  });
+});
+
+test('result lines of several checkouts', () => {
+  assert.deepEqual(parseWips('/r\tpushed taskdesk/wip-x-1 2 untracked 3 others\n/w\tclean\n', 0, '/r'), [
+    { dir: '/r', result: { kind: 'pushed', branch: 'taskdesk/wip-x-1', untracked: 2, others: 3 } },
+    { dir: '/w', result: { kind: 'clean' } },
+  ]);
+  assert.deepEqual(parseWips('nogit\n', 0, '/r'), []);
+  assert.deepEqual(parseWips('', null, '/r'), [{ dir: '/r', result: { kind: 'failed', reason: 'the computer did not answer' } }]);
+  assert.deepEqual(parseWips('failed mktemp\n', 0, '/r'), [{ dir: '/r', result: { kind: 'failed', reason: 'mktemp' } }]);
+  assert.match(wipLines([{ dir: '/r', result: { kind: 'pushed', branch: 'a' } }, { dir: '/w', result: { kind: 'clean' } }, { dir: '/v', result: { kind: 'pushed', branch: 'b' } }]), /in \/r .*`a`\. .*in \/v .*`b`\.$/);
+});
 
 test('a push that fails says why', () => {
   const { dir, origin } = repo();
