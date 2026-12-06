@@ -29,6 +29,36 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 [ "$(id -u)" = 0 ] || { echo "Run it as root: sudo $0" >&2; exit 2; }
+
+# Started from inside Taskdesk (an agent's task unit td-task-*, or the service itself): the service's restart ends that
+# cgroup, and with it this update halfway (after the restart, before /etc/taskdesk/deployed-commit is written: the app
+# then shows "The install of … did not finish"). So it runs in a systemd unit of its own and this shell only follows
+# its output; it finishes also when the caller is ended by the restart. TD_UPDATE_DETACHED=1 skips it.
+if [ -z "${TD_UPDATE_DETACHED:-}" ] && [ -d /run/systemd/system ] && command -v systemd-run >/dev/null \
+  && grep -qE '/(td-task-[^/]*|taskdesk)\.service' /proc/self/cgroup 2>/dev/null; then
+  DUNIT="taskdesk-update-manual-$(date +%s)"
+  DLOG="$(mktemp /run/taskdesk-update.XXXXXX)"
+  DRC="$DLOG.rc"
+  chmod 0644 "$DLOG"
+  DENV=(--setenv=TD_UPDATE_DETACHED=1)
+  while IFS= read -r -d '' kv; do
+    case "${kv%%=*}" in
+      TASKDESK_* | WITH_* | UPDATE_* | DEPLOY_* | SKIP_* | FORCE | RESTART | SUDO_USER | GH_UPDATE_TOKEN | TD_USERS) DENV+=("--setenv=$kv") ;;
+    esac
+  done < <(env -0)
+  systemd-run --quiet --collect --unit="$DUNIT" "${DENV[@]}" --setenv=TD_LOG="$DLOG" --setenv=TD_RC="$DRC" \
+    /bin/bash -c '"$@" >"$TD_LOG" 2>&1; echo $? >"$TD_RC"' _ "$(realpath "$0")" "$@"
+  echo "Runs in its own unit $DUNIT (a restart of Taskdesk cannot end it). Output: $DLOG"
+  tail -n +1 -f "$DLOG" &
+  TAILPID=$!
+  while [ ! -s "$DRC" ] && systemctl is-active --quiet "$DUNIT" 2>/dev/null; do sleep 1; done
+  sleep 1
+  kill "$TAILPID" 2>/dev/null || true
+  wait "$TAILPID" 2>/dev/null || true
+  rc="$(cat "$DRC" 2>/dev/null || echo 1)"
+  rm -f "$DRC"
+  exit "$rc"
+fi
 OWNER="$(stat -c %U "$ROOT")"
 CALLER="${SUDO_USER:-}"
 [ "$CALLER" = root ] && CALLER=""
