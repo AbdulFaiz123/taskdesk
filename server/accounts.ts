@@ -61,7 +61,8 @@ import {
 const LIVE = 'Claude Code-credentials';
 const SAVED = 'taskdesk-accounts';
 const INDEX = path.join(os.homedir(), '.config/taskdesk/accounts.json');
-const CACHE = path.join(os.homedir(), '.taskdesk/usage.json');
+/** Last known usage per account, in this instance's data folder (a test instance never shares the real one). */
+const usageFile = () => path.join(process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk'), 'usage.json');
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
 const TOKEN_URL = 'https://platform.claude.com/v1/oauth/token';
 const CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
@@ -136,13 +137,13 @@ function writeItem(service: string, account: string, value: Record<string, unkno
 }
 
 const loadIndex = (): Index => ({ active: null, accounts: [], ...readJson<Partial<Index>>(INDEX, {}) });
-const loadCache = () => readJson<Record<string, Usage>>(CACHE, {});
+const loadCache = () => readJson<Record<string, Usage>>(usageFile(), {});
 
 function saveUsage(email: string, u: Usage) {
   const all = loadCache();
   all[email] = u;
-  fs.mkdirSync(path.dirname(CACHE), { recursive: true });
-  fs.writeFileSync(CACHE, JSON.stringify(all, null, 2));
+  fs.mkdirSync(path.dirname(usageFile()), { recursive: true });
+  fs.writeFileSync(usageFile(), JSON.stringify(all, null, 2));
 }
 
 const toMs = (v: unknown): number | null => {
