@@ -86,7 +86,7 @@ jobs:
         run: node scripts/windows-chrome-check.mjs
       - name: Window, taskbar and shortcut show our icon
         shell: pwsh
-        run: ./scripts/windows-icon-check.ps1 -Out dist-desktop/icons
+        run: ./scripts/windows-icon-check.ps1 -Out dist-desktop/icons -Portable dist-desktop/a/Taskdesk-win32-x64/Taskdesk.exe
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

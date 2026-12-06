@@ -1,6 +1,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { squirrelEvent, pickRelease, newer, updateExe } = require('./updater.cjs');
+const fs = require('node:fs');
+const path = require('node:path');
+const { squirrelEvent, pickRelease, newer, updateExe, windowsIdentity, SQUIRREL_ID } = require('./updater.cjs');
 
 test('squirrelEvent reads the installer’s start arguments', () => {
   assert.equal(squirrelEvent(['Taskdesk.exe', '--squirrel-install', '0.1.5']), 'install');
@@ -40,4 +42,43 @@ test('pickRelease takes the newest desktop release with a RELEASES file', () => 
 test('updateExe sits one folder above app-<version>', () => {
   const p = updateExe('/x/taskdesk/app-0.1.5/Taskdesk.exe');
   assert.ok(p.replace(/\\/g, '/').endsWith('/x/taskdesk/Update.exe'), p);
+});
+
+test('the installed app claims the id Squirrel writes into its shortcuts', () => {
+  // Squirrel.Windows: com.squirrel.<nuspec id>.<exe without .exe>, from the installer options of build-windows.mjs.
+  const build = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'build-windows.mjs'), 'utf8');
+  const id = /createWindowsInstaller\(\{[\s\S]*?\n\s+name: '([^']+)'/.exec(build)?.[1];
+  const exe = /const exeName = platform === 'win32' \? '([^']+)'/.exec(build)?.[1];
+  assert.ok(id && exe, 'installer name and exe found in build-windows.mjs');
+  assert.equal(SQUIRREL_ID, `com.squirrel.${id.replace(/ /g, '')}.${exe.replace(/\.exe$/, '').replace(/ /g, '')}`);
+});
+
+test('windowsIdentity: installed by Squirrel, the shortcuts’ id and the install’s stable files', () => {
+  const exe = path.join('/x', 'taskdesk', 'app-0.2.7', 'Taskdesk.exe');
+  const id = windowsIdentity(exe, (p) => p === path.resolve('/x', 'taskdesk', 'Update.exe'));
+  assert.equal(id.installed, true);
+  assert.equal(id.appId, 'com.squirrel.taskdesk.Taskdesk');
+  assert.deepEqual(id.details, {
+    appId: 'com.squirrel.taskdesk.Taskdesk',
+    appIconPath: path.resolve('/x', 'taskdesk', 'Taskdesk.exe'), // the stub, not app-0.2.7\ (an update deletes it)
+    appIconIndex: 0,
+    relaunchCommand: `"${path.resolve('/x', 'taskdesk', 'Update.exe')}" --processStart "Taskdesk.exe"`,
+    relaunchDisplayName: 'Taskdesk',
+  });
+});
+
+test('windowsIdentity: the zip (no Update.exe) never claims the Squirrel id', () => {
+  const exe = path.join('/x', 'Downloads', 'Taskdesk-win32-x64', 'Taskdesk.exe');
+  const id = windowsIdentity(exe, () => false);
+  assert.equal(id.installed, false);
+  assert.notEqual(id.appId, SQUIRREL_ID);
+  assert.match(id.appId, /^Taskdesk\.Desktop\.Portable\.[0-9a-f]{10}$/);
+  assert.deepEqual(id.details, { appId: id.appId, appIconPath: exe, appIconIndex: 0, relaunchCommand: `"${exe}"`, relaunchDisplayName: 'Taskdesk' });
+  // The same folder keeps its id; another copy gets its own.
+  assert.equal(windowsIdentity(exe, () => false).appId, id.appId);
+  assert.notEqual(windowsIdentity(path.join('/y', 'Taskdesk-win32-x64', 'Taskdesk.exe'), () => false).appId, id.appId);
+  // An app-<version> folder without Update.exe next to it is not an install.
+  assert.equal(windowsIdentity(path.join('/x', 'app-0.2.7', 'Taskdesk.exe'), () => false).installed, false);
+  // Update.exe one folder up but not in app-<version>\ (the zip unpacked into another folder): not an install either.
+  assert.equal(windowsIdentity(path.join('/x', 'taskdesk', 'zip', 'Taskdesk.exe'), () => true).installed, false);
 });

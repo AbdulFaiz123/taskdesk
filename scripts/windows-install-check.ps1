@@ -13,6 +13,7 @@ param(
   [switch] $Clean
 )
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/windows-props.ps1"
 $env:TASKDESK_SMOKE = '1'
 $env:TASKDESK_URL = 'http://127.0.0.1:9'
 $root = Join-Path $env:LOCALAPPDATA 'taskdesk'
@@ -39,6 +40,20 @@ Wait-For 'Update.exe' { Test-Path (Join-Path $root 'Update.exe') }
 $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
 Wait-For 'Start menu shortcut' { Get-ChildItem -Path $programs -Recurse -Filter 'Taskdesk*.lnk' -ErrorAction SilentlyContinue }
 
+# The shortcut carries the id the app claims (electron/updater.cjs SQUIRREL_ID; the taskbar takes the button's icon
+# from the shortcut of that id) and an icon file that is there (the stub in the install folder, not app-<version>\).
+function Check-Shortcut([string] $when) {
+  $lnk = Get-ChildItem -Path $programs -Recurse -Filter 'Taskdesk*.lnk' | Select-Object -First 1
+  $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk.FullName)
+  $id = [AppModel]::OfFile($lnk.FullName, 5)
+  if ($id -cne 'com.squirrel.taskdesk.Taskdesk') { throw "Shortcut ($when) has AppUserModelID '$id', the app claims com.squirrel.taskdesk.Taskdesk" }
+  $icon = ($sc.IconLocation -split ',')[0]
+  if (-not $icon -or -not (Test-Path $icon)) { throw "Shortcut ($when) icon file '$icon' is not there" }
+  if ($icon -match '\\app-[0-9]') { throw "Shortcut ($when) icon '$icon' is in a version folder an update deletes" }
+  Write-Host "ok: shortcut ($when) id $id, icon $icon"
+}
+Check-Shortcut 'installed'
+
 # 2. The installed exe carries our icon and version (rcedit), not Electron's.
 $info = (Get-Item (Join-Path $root "app-$VersionA\Taskdesk.exe")).VersionInfo
 if ($info.ProductName -ne 'Taskdesk') { throw "ProductName is '$($info.ProductName)'" }
@@ -58,5 +73,6 @@ if ($B) {
   $p = Start-Process -FilePath (Join-Path $root "app-$VersionB\Taskdesk.exe") -PassThru -Wait
   if ($p.ExitCode -ne 0) { throw "The updated app exited with $($p.ExitCode)" }
   Write-Host 'ok: updated app starts'
+  Check-Shortcut 'updated'
 }
 Get-Process Taskdesk -ErrorAction SilentlyContinue | Stop-Process -Force

@@ -56,6 +56,46 @@ function updateExe(execPath = process.execPath) {
   return path.resolve(path.dirname(execPath), '..', 'Update.exe');
 }
 
+// The AppUserModelID Squirrel writes into the shortcuts it makes: com.squirrel.<nuspec id>.<exe without .exe>
+// (scripts/build-windows.mjs: name 'taskdesk', exe Taskdesk.exe). The installed app must claim exactly this id, so
+// the taskbar finds its shortcut (icon, name, how to start it again) and notifications work.
+const SQUIRREL_ID = 'com.squirrel.taskdesk.Taskdesk';
+
+/**
+ * Who this Windows start is on the taskbar: `appId` for the process and `details` for each window
+ * (BrowserWindow.setAppDetails: the window's own AppUserModelID plus the icon, command and name the taskbar uses for
+ * its button and a pin).
+ *
+ * Installed by Squirrel (Update.exe one folder above app-<version>\): the shortcuts' id, and the stable files of the
+ * install (the Taskdesk.exe stub in the install folder carries our icon, Update.exe --processStart starts the newest
+ * version), never the app-<version>\ folder an update deletes.
+ *
+ * Anything else (the zip unpacked somewhere, a dev run): no shortcut carries Squirrel's id there, so claiming it gave
+ * the taskbar an id without a shortcut and the button showed Windows' generic icon (and a pin of an earlier copy could
+ * take the id over). Such a start gets an id of its own per folder, and the window names this exe as its icon and
+ * command.
+ */
+function windowsIdentity(execPath = process.execPath, exists = fs.existsSync) {
+  const exe = path.basename(execPath);
+  const update = updateExe(execPath);
+  const name = 'Taskdesk';
+  if (/^app-\d/i.test(path.basename(path.dirname(execPath))) && exists(update)) {
+    const root = path.dirname(update);
+    return {
+      installed: true,
+      appId: SQUIRREL_ID,
+      details: { appId: SQUIRREL_ID, appIconPath: path.join(root, exe), appIconIndex: 0, relaunchCommand: `"${update}" --processStart "${exe}"`, relaunchDisplayName: name },
+    };
+  }
+  const folder = require('node:crypto').createHash('sha256').update(path.dirname(execPath).toLowerCase()).digest('hex').slice(0, 10);
+  const appId = `Taskdesk.Desktop.Portable.${folder}`;
+  return {
+    installed: false,
+    appId,
+    details: { appId, appIconPath: execPath, appIconIndex: 0, relaunchCommand: `"${execPath}"`, relaunchDisplayName: name },
+  };
+}
+
 /**
  * A Squirrel event start: make or remove the shortcuts (Start menu, desktop) and quit. True when the app must not go
  * on (the caller returns at once).
@@ -164,4 +204,4 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, rep
   };
 }
 
-module.exports = { squirrelEvent, pickRelease, newer, updateExe, handleSquirrelEvent, setup, REPO };
+module.exports = { squirrelEvent, pickRelease, newer, updateExe, windowsIdentity, handleSquirrelEvent, setup, REPO, SQUIRREL_ID };

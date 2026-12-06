@@ -1,9 +1,12 @@
 # Which icon Windows really shows for the installed Taskdesk: starts it from its Start menu shortcut (like a person),
 # reads the icons of its window (WM_GETICON, the window class) and of the shortcut, compares each with our
-# assets/Taskdesk.ico and with Electron's own icon, and saves them plus a screenshot of the taskbar to -Out.
+# assets/Taskdesk.ico, Electron's own icon and Windows' generic program icon, checks that the window claims the
+# shortcut's AppUserModelID (the taskbar takes the button's icon from the shortcut of that id) and names an icon file
+# that is there, and saves the icons plus a screenshot of the taskbar to -Out.
+# -Portable <Taskdesk.exe of the zip> checks the unzipped app too: its own id (never the installed app's) and its icon.
 #
 #   pwsh scripts/windows-icon-check.ps1 -Out dist-desktop/icons     (after windows-install-check.ps1)
-param([string] $Out = 'dist-desktop/icons', [string] $ElectronExe = 'node_modules/electron/dist/electron.exe')
+param([string] $Out = 'dist-desktop/icons', [string] $ElectronExe = 'node_modules/electron/dist/electron.exe', [string] $Portable)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
@@ -15,27 +18,28 @@ public static class W {
   [DllImport("user32.dll", EntryPoint="GetClassLongPtrW")] public static extern IntPtr GetClassLongPtr(IntPtr h, int i);
 }
 '@
+. "$PSScriptRoot/windows-props.ps1"
+$SquirrelId = 'com.squirrel.taskdesk.Taskdesk' # electron/updater.cjs SQUIRREL_ID
 $env:TASKDESK_SMOKE = $null
 $env:TASKDESK_URL = 'http://127.0.0.1:9'
 Get-Process Taskdesk -ErrorAction SilentlyContinue | Stop-Process -Force
 $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
 $lnk = Get-ChildItem -Path $programs -Recurse -Filter 'Taskdesk*.lnk' | Select-Object -First 1
 $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk.FullName)
+$lnkId = [AppModel]::OfFile($lnk.FullName, 5)
 Write-Host "shortcut: $($lnk.FullName)"
 Write-Host "  target: $($sc.TargetPath) $($sc.Arguments)"
 Write-Host "  icon:   $($sc.IconLocation)"
-$folder = (New-Object -ComObject Shell.Application).Namespace($lnk.DirectoryName)
-Write-Host "  AppUserModelID: $($folder.ParseName($lnk.Name).ExtendedProperty('System.AppUserModel.ID'))"
-Start-Process -FilePath $lnk.FullName
+Write-Host "  AppUserModelID: $lnkId"
 
-$win = [IntPtr]::Zero
-for ($i = 0; $i -lt 60 -and $win -eq [IntPtr]::Zero; $i++) {
-  Start-Sleep -Seconds 1
-  $p = Get-Process Taskdesk -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
-  if ($p) { $win = $p.MainWindowHandle; Write-Host "window: '$($p.MainWindowTitle)' of $($p.Path)" }
+function Find-Window {
+  for ($i = 0; $i -lt 60; $i++) {
+    Start-Sleep -Seconds 1
+    $p = Get-Process Taskdesk -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
+    if ($p) { Write-Host "window: '$($p.MainWindowTitle)' of $($p.Path)"; Start-Sleep -Seconds 4; return $p.MainWindowHandle }
+  }
+  throw 'No Taskdesk window'
 }
-if ($win -eq [IntPtr]::Zero) { throw 'No Taskdesk window' }
-Start-Sleep -Seconds 4
 
 function Bmp([System.Drawing.Icon] $icon) {
   $b = [System.Drawing.Bitmap]::new(32, 32)
@@ -55,34 +59,62 @@ function PixelDiff($a, $b) {
 }
 $ours = Bmp ([System.Drawing.Icon]::new((Resolve-Path 'assets/Taskdesk.ico').Path, 32, 32))
 $theirs = Bmp ([System.Drawing.Icon]::ExtractAssociatedIcon((Resolve-Path $ElectronExe).Path))
-$ours.Save("$Out/ours.png"); $theirs.Save("$Out/electron.png")
+$generic = Bmp ([System.Drawing.SystemIcons]::Application)
+$ours.Save("$Out/ours.png"); $theirs.Save("$Out/electron.png"); $generic.Save("$Out/generic.png")
 
 $found = @{}
-foreach ($k in @(@{ n = 'WM_GETICON big'; h = { [W]::SendMessage($win, 0x7F, [IntPtr]1, [IntPtr]::Zero) } },
-                 @{ n = 'WM_GETICON small'; h = { [W]::SendMessage($win, 0x7F, [IntPtr]0, [IntPtr]::Zero) } },
-                 @{ n = 'class icon'; h = { [W]::GetClassLongPtr($win, -14) } },
-                 @{ n = 'class small icon'; h = { [W]::GetClassLongPtr($win, -34) } })) {
-  $h = & $k.h
-  if ($h -eq [IntPtr]::Zero) { Write-Host "$($k.n): none"; continue }
-  $b = Bmp ([System.Drawing.Icon]::FromHandle($h))
-  $b.Save("$Out/$($k.n -replace ' ', '-').png")
-  $o = PixelDiff $b $ours; $e = PixelDiff $b $theirs
-  $found[$k.n] = $o -lt $e
-  Write-Host "$($k.n): $(if ($o -lt $e) { 'ours' } else { 'ELECTRON' }) (diff ours $o, electron $e)"
+# Ours only when it is closer to our icon than to Electron's and to Windows' generic one.
+function Judge([string] $name, $b) {
+  $b.Save("$Out/$($name -replace ' ', '-').png")
+  $o = PixelDiff $b $ours; $e = PixelDiff $b $theirs; $g = PixelDiff $b $generic
+  $ok = $o -lt $e -and $o -lt $g
+  $script:found[$name] = $ok
+  Write-Host "${name}: $(if ($ok) { 'ours' } elseif ($g -le $e) { 'GENERIC' } else { 'ELECTRON' }) (diff ours $o, electron $e, generic $g)"
 }
+function Check-Window([IntPtr] $win, [string] $label) {
+  foreach ($k in @(@{ n = 'WM_GETICON big'; h = { [W]::SendMessage($win, 0x7F, [IntPtr]1, [IntPtr]::Zero) } },
+                   @{ n = 'WM_GETICON small'; h = { [W]::SendMessage($win, 0x7F, [IntPtr]0, [IntPtr]::Zero) } },
+                   @{ n = 'class icon'; h = { [W]::GetClassLongPtr($win, -14) } },
+                   @{ n = 'class small icon'; h = { [W]::GetClassLongPtr($win, -34) } })) {
+    $h = & $k.h
+    if ($h -eq [IntPtr]::Zero) { Write-Host "$label $($k.n): none"; continue }
+    Judge "$label $($k.n)" (Bmp ([System.Drawing.Icon]::FromHandle($h)))
+  }
+  $id = [AppModel]::OfWindow($win, 5)
+  $relaunchIcon = [AppModel]::OfWindow($win, 3)
+  Write-Host "$label window AppUserModelID: $id"
+  Write-Host "$label window relaunch: $([AppModel]::OfWindow($win, 2)) | icon $relaunchIcon | name $([AppModel]::OfWindow($win, 4))"
+  $file = ($relaunchIcon -split ',')[0]
+  $script:found["$label relaunch icon file"] = [bool] ($file -and (Test-Path $file))
+  if ($file -and (Test-Path $file)) { Judge "$label relaunch icon" (Bmp ([System.Drawing.Icon]::ExtractAssociatedIcon($file))) }
+  return $id
+}
+
+Start-Process -FilePath $lnk.FullName
+$win = Find-Window
+$winId = Check-Window $win 'installed'
+$found['shortcut id'] = $lnkId -ceq $SquirrelId
+$found['window id = shortcut id'] = $winId -ceq $lnkId
 $iconFile = ($sc.IconLocation -split ',')[0]
-if ($iconFile -and (Test-Path $iconFile)) {
-  $b = Bmp ([System.Drawing.Icon]::ExtractAssociatedIcon($iconFile)); $b.Save("$Out/shortcut.png")
-  $o = PixelDiff $b $ours; $e = PixelDiff $b $theirs
-  $found['shortcut'] = $o -lt $e
-  Write-Host "shortcut icon: $(if ($o -lt $e) { 'ours' } else { 'ELECTRON' }) (diff ours $o, electron $e)"
-} else { Write-Host "shortcut icon file missing: '$iconFile'"; $found['shortcut'] = $false }
+if ($iconFile -and (Test-Path $iconFile)) { Judge 'shortcut icon' (Bmp ([System.Drawing.Icon]::ExtractAssociatedIcon($iconFile))) }
+else { Write-Host "shortcut icon file missing: '$iconFile'"; $found['shortcut icon'] = $false }
 
 $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $shot = New-Object System.Drawing.Bitmap $s.Width, $s.Height
 $g = [System.Drawing.Graphics]::FromImage($shot); $g.CopyFromScreen($s.Location, [System.Drawing.Point]::Empty, $s.Size); $g.Dispose()
 $shot.Save("$Out/screen.png")
 Get-Process Taskdesk -ErrorAction SilentlyContinue | Stop-Process -Force
+
+# The zip: no shortcut carries Squirrel's id there, so it must not claim it.
+if ($Portable) {
+  Start-Sleep -Seconds 2
+  Start-Process -FilePath (Resolve-Path $Portable).Path
+  $pwin = Find-Window
+  $pid5 = Check-Window $pwin 'portable'
+  $found['portable id is its own'] = [bool] ($pid5 -and $pid5 -cne $SquirrelId -and $pid5.StartsWith('Taskdesk.Desktop.Portable.'))
+  Get-Process Taskdesk -ErrorAction SilentlyContinue | Stop-Process -Force
+}
+
 $bad = @($found.Keys | Where-Object { -not $found[$_] })
-if ($bad.Count) { throw "Not our icon: $($bad -join ', ')" }
-Write-Host 'ok: window and shortcut show our icon'
+if ($bad.Count) { throw "Not right: $($bad -join ', ')" }
+Write-Host 'ok: window, shortcut and taskbar ids show our icon'

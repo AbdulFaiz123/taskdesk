@@ -19,6 +19,7 @@ on:
       - 'assets/Taskdesk.png'
       - 'scripts/build-windows.mjs'
       - 'scripts/windows-install-check.ps1'
+      - 'scripts/windows-props.ps1'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/desktop-release.yml'
