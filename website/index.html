@@ -122,6 +122,10 @@
     <div class="wrap">
       <h2>Hire Bots like you hire people.</h2>
       <p class="sec-lede">Give a Bot an outcome to own. It wakes up on its own, checks, does the work end to end, starts helpers when a job is big, and reports what changed. You manage it like a person: a job, a budget and how much it may decide alone.</p>
+      <div class="office" id="office" role="img" aria-label="Bots sit at their laptops, stand up when work comes in, walk to your tools and hand results to each other.">
+        <div class="office-stage" id="office-stage"></div>
+      </div>
+      <p class="fine" style="margin-top:12px">Bots at work: each one owns a job, uses your real tools and hands results to the next.</p>
       <div class="roster" role="table" aria-label="Example Bots">
         <div class="r-row r-head" role="row"><span role="columnheader">Bot</span><span role="columnheader">Tools</span><span role="columnheader">Owns</span><span role="columnheader">This week</span></div>
         <div class="r-row" role="row"><span role="cell"><b>Bookkeeper</b></span><span role="cell" class="r-tools"><svg class="lg sm" style="color:#2CA01C" role="img" aria-label="QuickBooks"><use href="logos.svg#quickbooks"/></svg><svg class="lg sm" style="color:#635BFF" role="img" aria-label="Stripe"><use href="logos.svg#stripe"/></svg><svg class="lg sm" role="img" aria-label="Brex"><use href="logos.svg#brex"/></svg><svg class="lg sm" style="color:#EA4335" role="img" aria-label="Gmail"><use href="logos.svg#gmail"/></svg></span><span role="cell">Books closed by the 5th, every receipt matched</span><span role="cell">Matched 142 transactions, chased 3 vendors for invoices, asked about 1 charge</span></div>
@@ -254,5 +258,6 @@ if (run && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
   tick();
 }
 </script>
+<script src="bots-office.js" defer></script>
 </body>
 </html>
