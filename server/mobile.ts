@@ -18,7 +18,7 @@ import { LOCAL_CTX, type Ctx } from './ctx.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
 import { isServer } from './mode.ts';
 import { requestUrl } from './routes/router.ts';
-import { notifyTest, previewOf, pushConfigured, registerDevice, removeDevice } from './push.ts';
+import { forgetPhoneSeen, notePhoneSeen, notifyTest, previewOf, pushConfigured, registerDevice, removeDevice } from './push.ts';
 import { accountsOf, addAccount, approve, deny, end, fail as failGrant, grantsOf, providers, removeAccount, retry as retryGrant } from './vault.ts';
 import { readableConnectorError } from './vaulterrors.ts';
 import { kitJson, kitText } from './kit.ts';
@@ -301,6 +301,7 @@ async function pushRoute(ctx: Ctx, req: http.IncomingMessage, res: http.ServerRe
   }
   if (action === 'remove') {
     if (typeof body.token === 'string') removeDevice(body.token);
+    forgetPhoneSeen(ctx.person);
     return json(res, 200, { ok: true });
   }
   if (action === 'test') return json(res, 200, await notifyTest(ctx.person));
@@ -451,6 +452,7 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
     mobileCtxFor(req, whois)
       .then((ctx) => {
         if (!ctx) return json(res, 401, { error: 'Unauthorized' });
+        if (!(url.pathname.startsWith('/api/push/remove'))) notePhoneSeen(ctx.person);
         const limit = url.pathname === '/api/dictate' || url.pathname === '/api/voice' ? AUDIO_LIMIT : url.pathname === '/api/upload' ? UPLOAD_LIMIT : BODY_LIMIT;
         if (Number(req.headers['content-length'] ?? 0) > limit) return json(res, 413, { error: 'Too large' });
         const method = req.method ?? 'GET';

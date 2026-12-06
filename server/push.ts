@@ -57,6 +57,42 @@ const liveDevices = () => loadDevices().filter((d) => !d.muted);
 /** The person's paired phones (muted ones too): the setup checklist's "iPhone app" item. */
 export const phonesOf = (person: string | null) => loadDevices().filter((d) => d.person === person);
 
+// A phone that paired but sent no push token (notifications off, a build without push) still talks to the phone
+// listener with its pairing token: that counts as paired for the checklist and the sidebar's apps box.
+const SEEN_FILE = path.join(DATA_DIR, 'phone-seen.json');
+const SEEN_FRESH = 30 * 24 * 3600_000;
+const seenKey = (person: string | null) => person ?? '';
+const loadSeen = (): Record<string, number> => {
+  try {
+    return JSON.parse(fs.readFileSync(SEEN_FILE, 'utf8')) as Record<string, number>;
+  } catch {
+    return {};
+  }
+};
+/** A phone made an authenticated request (written at most once an hour per person). */
+export function notePhoneSeen(person: string | null, now = Date.now()) {
+  const seen = loadSeen();
+  if (now - (seen[seenKey(person)] ?? 0) < 3600_000) return;
+  seen[seenKey(person)] = now;
+  try {
+    fs.writeFileSync(SEEN_FILE, JSON.stringify(seen), { mode: 0o600 });
+  } catch {
+    // a missing marker only shows the box again
+  }
+}
+/** The phone unpaired: forget the marker. */
+export function forgetPhoneSeen(person: string | null) {
+  const seen = loadSeen();
+  if (!(seenKey(person) in seen)) return;
+  delete seen[seenKey(person)];
+  try {
+    fs.writeFileSync(SEEN_FILE, JSON.stringify(seen), { mode: 0o600 });
+  } catch {
+    // ignore
+  }
+}
+export const phoneSeen = (person: string | null, now = Date.now()) => now - (loadSeen()[seenKey(person)] ?? 0) < SEEN_FRESH;
+
 function saveDevices(list: Device[]) {
   fs.writeFileSync(DEVICES_FILE, JSON.stringify(list, null, 2), { mode: 0o600 });
 }
