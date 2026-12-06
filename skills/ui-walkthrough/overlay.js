@@ -9,7 +9,7 @@
     #__uiw_root .uiw-ring{position:fixed;border:3px solid #ef4444;border-radius:10px;box-shadow:0 0 0 4px rgba(239,68,68,.25),0 0 0 9999px rgba(0,0,0,.28);transition:all .35s ease;animation:uiwPulse 1.4s ease-in-out infinite}
     #__uiw_root .uiw-ring.multi{box-shadow:0 0 0 4px rgba(239,68,68,.25)}
     #__uiw_root .uiw-label{position:fixed;background:#ef4444;color:#fff;font-size:15px;font-weight:600;padding:6px 10px;border-radius:8px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.25)}
-    #__uiw_root .uiw-cap{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);max-width:80%;background:rgba(17,17,19,.92);color:#fff;font-size:20px;line-height:1.4;padding:14px 22px;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.3);display:flex;gap:14px;align-items:center;transition:opacity .25s}
+    #__uiw_root .uiw-cap{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);max-width:80%;background:rgba(17,17,19,.92);color:#fff;font-size:20px;line-height:1.4;padding:14px 22px;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.3);display:flex;gap:14px;align-items:center;transition:opacity .25s}
     #__uiw_root .uiw-cap .n{flex:none;background:#fff;color:#111;font-weight:700;font-size:14px;border-radius:999px;padding:3px 10px}
     #__uiw_root .uiw-note{position:fixed;top:24px;right:24px;max-width:380px;background:#fffbeb;color:#111;border:2px solid #f59e0b;font-size:16px;line-height:1.45;padding:12px 16px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.2)}
     #__uiw_root .uiw-cursor{position:fixed;width:26px;height:26px;left:-40px;top:-40px;transition:left .6s cubic-bezier(.4,0,.2,1),top .6s cubic-bezier(.4,0,.2,1)}
