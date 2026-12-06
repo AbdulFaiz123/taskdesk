@@ -49,9 +49,10 @@ export type VaultCfg = {
   manager?: ManagerId;
   tier: Tier;
   addedAt: number;
-  /** request: the token, sealed to the phone's key. */
+  /** request: the token, sealed to the phone's key for the purpose "release"; item and free: the phone's own
+   *  read+write token, sealed to it for the purpose "keep" (sealed.ts). */
   sealed?: Sealed;
-  /** request: the same token, sealed to the Mac's key (the iPhone sealed it right after the pairing, or a setup run since). */
+  /** request: the same token, sealed to the Mac's key for "release" (the iPhone sealed it right after the pairing, or a setup run since). */
   sealedMac?: Sealed;
   /** request: SHA-256 of the token (from the setup), so an approval takes only that vault's own token. */
   tokenHash?: string;
@@ -474,8 +475,8 @@ export function syncItemVaults(person: string, input: unknown): { vaults: number
   return { vaults: list.length };
 }
 
-/** The iPhone's copy of a vault's read+write token: sealed to the phone's key (AAD person + vault), so only the phone
- *  opens it. It comes from the setup on the Mac (POST /api/site-logins/phone-token), from the paired Mac by itself
+/** The iPhone's copy of a vault's read+write token: sealed to the phone's key for the purpose "keep" (sealed.ts), so
+ *  only the phone opens it, and only to use it itself. It comes from the setup on the Mac (POST /api/site-logins/phone-token), from the paired Mac by itself
  *  (items-share: companion mode, the Mac seals its own tokens to the phone key the iPhone signed) or from the iPhone's
  *  own setup (no Mac). With it the iPhone reads, changes and lists the vault itself, also while the Mac is offline.
  *  An item vault is made if nobody listed it yet; a free vault must exist (its read-only token is the server's). */
@@ -1273,7 +1274,7 @@ export function phoneView(person: string) {
     ...o,
     person,
     // For adding the paired Mac's logins key: the phone's own sealed copies, which it opens and seals to that key.
-    macSeal: Object.fromEntries(vaults.filter((v) => v.tier === 'request').map((v) => [v.slug, v.sealed ?? null])),
+    macSeal: Object.fromEntries(vaults.filter((v) => v.tier === 'request').map((v) => [v.slug, current(v.sealed)])),
     // The phone's own token copies of item vaults (sealed to its key): it reads their lists itself with them (while
     // the Mac is offline, or without a Mac) and sends them (POST /api/vault/logins/list).
     listTokens: Object.fromEntries(vaults.filter((v) => v.tier === 'item' && v.sealed && phoneKeyOf(person) && isSealed(v.sealed, phoneKeyOf(person)!.publicKey)).map((v) => [v.slug, v.sealed])),
@@ -1288,7 +1289,7 @@ export function phoneView(person: string) {
       // token for every vault listed here and failed on a free vault with "not set up for this iPhone".
       ...(g.kind === 'change' ? { vaults: [] } : {}),
       vaultNames: Object.fromEntries([...g.vaults, ...(g.change?.op === 'move' ? [g.change.to] : [])].map((s) => [s, vaults.find((v) => v.slug === s)?.name ?? s])),
-      ...(g.state === 'pending' ? { sealed: Object.fromEntries(g.vaults.filter((s) => vaults.find((v) => v.slug === s)?.tier === 'request').map((s) => [s, vaults.find((v) => v.slug === s)?.sealed ?? null])) } : {}),
+      ...(g.state === 'pending' ? { sealed: Object.fromEntries(g.vaults.filter((s) => vaults.find((v) => v.slug === s)?.tier === 'request').map((s) => [s, current(vaults.find((v) => v.slug === s)?.sealed)])) } : {}),
       // One item per approval: the phone's sealed tokens of exactly this request's item vaults (it reads the items
       // itself with them), the text it shows and signs, and for a change the values it sets (a given password).
       ...(g.state === 'pending' ? { itemTokens: itemTokensOf(g), signText: signTextOf(g), ...(g.kind === 'change' && g.change ? { changeSecrets: changeSecretsOf(g.change) } : {}) } : {}),
@@ -1296,6 +1297,10 @@ export function phoneView(person: string) {
     })),
   };
 }
+
+/** A stored box the phones can still open (a box of before the purpose-bound AAD, v 1, counts as missing: the phone
+ *  then says the vault needs its setup again). */
+const current = (s: Sealed | undefined): Sealed | null => (s && isSealed(s) ? s : null);
 
 /** The phone's sealed tokens of a pending request's item vaults (a change: its vault and a move's target), by slug. */
 function itemTokensOf(g: LoginGrant): Record<string, Sealed> {
@@ -1305,7 +1310,7 @@ function itemTokensOf(g: LoginGrant): Record<string, Sealed> {
   for (const slug of slugs) {
     // Free vaults too: their phone copy can write (the server's own token only reads).
     const v = vs.find((x) => x.slug === slug && (x.tier === 'item' || (x.tier === 'free' && g.kind === 'change')));
-    if (v?.sealed) out[slug] = v.sealed;
+    if (v?.sealed && isSealed(v.sealed)) out[slug] = v.sealed;
   }
   return out;
 }

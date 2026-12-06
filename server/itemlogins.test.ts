@@ -146,14 +146,14 @@ test('a restart does not read the vault again (the record is in a file, no secre
 
 test('an approval on the phone hands over exactly the approved items it read itself, never the rest of the vault', async () => {
   // The setup sealed this vault's token to the phone (logins-setup.ts --item / --phone).
-  sl.setPhoneToken(PERSON, { name: 'Privat', account: 'my.1password.eu', sealed: sealed.seal(LOGINS_PUB, TOKEN, sealed.aadFor(PERSON, 'privat')) });
+  sl.setPhoneToken(PERSON, { name: 'Privat', account: 'my.1password.eu', sealed: sealed.seal(LOGINS_PUB, TOKEN, sealed.aadFor('keep', PERSON, 'privat')) });
   const { grant } = sl.requestLogin({ person: PERSON, taskId: 't1', taskTitle: 'Steuer', reason: 'Bescheinigung holen', site: 'tk.de', host: 'tk.de', vaults: ['privat'] });
   assert.deepEqual(grant.items.map((i) => i.id).sort(), [ids.other, ids.tk].sort(), 'the site matches name concrete items');
-  const view = sl.phoneView(PERSON).grants.find((g) => g.id === grant.id) as unknown as { itemTokens: Record<string, { v: 1; epk: string; box: string; kid: string }>; signText: string; snaps?: unknown };
+  const view = sl.phoneView(PERSON).grants.find((g) => g.id === grant.id) as unknown as { itemTokens: Record<string, { v: 2; epk: string; box: string; kid: string }>; signText: string; snaps?: unknown };
   assert.equal(view.snaps, undefined);
   // The phone gets its sealed token of exactly this request's vault and opens it itself.
   assert.deepEqual(Object.keys(view.itemTokens), ['privat']);
-  assert.equal(sealed.open(loginsKey.getPrivateKey(), LOGINS_PUB, view.itemTokens.privat, sealed.aadFor(PERSON, 'privat')), TOKEN);
+  assert.equal(sealed.open(loginsKey.getPrivateKey(), LOGINS_PUB, view.itemTokens.privat, sealed.aadFor('keep', PERSON, 'privat')), TOKEN);
   const release = JSON.parse(view.signText) as { kind: string; items: { title: string }[] };
   assert.equal(release.kind, 'logins-release');
   assert.ok(release.items.every((i) => i.title), 'the titles are signed too');
@@ -270,7 +270,7 @@ const setUpFree = () => {
   sl.putVault(PERSON, { name: 'Server', account: 'company.1password.eu', tier: 'free', token: FREE_RO, index: [freeItem] });
   // An on-request vault of the same account (sealed to the phone only): never a change target.
   const reqToken = `ops_${'Q'.repeat(60)}`;
-  sl.putVault(PERSON, { name: 'Server Prod', account: 'company.1password.eu', tier: 'request', sealed: sealed.seal(LOGINS_PUB, reqToken, sealed.aadFor(PERSON, 'server-prod')), tokenHash: 'a'.repeat(64), index: [] });
+  sl.putVault(PERSON, { name: 'Server Prod', account: 'company.1password.eu', tier: 'request', sealed: sealed.seal(LOGINS_PUB, reqToken, sealed.aadFor('release', PERSON, 'server-prod')), tokenHash: 'a'.repeat(64), index: [] });
   // The Mac's own read+write token for the free vault (logins-setup.ts --free since login_change).
   fs.writeFileSync(process.env.TASKDESK_LOGINS_TOKENS!, JSON.stringify({ vaults: [{ name: 'Privat', account: 'my.1password.eu', role: 'item' }, { name: 'Server', account: 'company.1password.eu', role: 'free' }] }));
   mac._setGetToken(async (slug) => (slug === 'privat' ? TOKEN : slug === 'server' ? FREE_RW : null));
@@ -521,7 +521,7 @@ test('two vaults of the same name in two 1Password accounts do not mix on the Ma
 
 test('the Mac\'s on-request dialog names only vaults whose name fits the box it opens', async () => {
   const lm = await import('./loginsmac.ts');
-  const box = { v: 1, epk: 'AAAA', box: 'BBBB', kid: 'x' };
+  const box = { v: 2, epk: 'AAAA', box: 'BBBB', kid: 'x' };
   const base = { id: 'login_0123456789ab', rev: 1, person: PERSON, taskTitle: 't', reason: 'r', sites: ['a.com'], items: [], minutes: 120, sealed: { 'privat-auf-anfrage': box } };
   assert.ok(lm.readAsk({ ...base, vaultNames: { 'privat-auf-anfrage': 'Privat (auf Anfrage)' } }));
   assert.equal(lm.readAsk({ ...base, vaultNames: { 'privat-auf-anfrage': 'Work' } }), null);
@@ -573,7 +573,7 @@ test('review fixes: a look-alike title, a duplicate key, a wrong old username, a
 
 test('a change the phone made itself: only its outcome comes to the server, no Mac involved', async () => {
   restoreMac();
-  sl.setPhoneToken(PERSON, { name: 'Privat', account: 'my.1password.eu', sealed: sealed.seal(LOGINS_PUB, TOKEN, sealed.aadFor(PERSON, 'privat')) });
+  sl.setPhoneToken(PERSON, { name: 'Privat', account: 'my.1password.eu', sealed: sealed.seal(LOGINS_PUB, TOKEN, sealed.aadFor('keep', PERSON, 'privat')) });
   const g = sl.requestChange({ person: PERSON, taskId: 'p1', taskTitle: 'Konto', reason: 'neues Konto', change: il.cleanChange({ op: 'create', vault: 'privat', fields: { title: 'Neu', url: 'https://example.org', username: 'x@example.org', password: NEW_PASSWORD } }) });
   const view = sl.phoneView(PERSON).grants.find((x) => x.id === g.id) as unknown as { itemTokens: Record<string, unknown>; changeSecrets: { password?: string }; signText: string };
   // The phone gets its token of the vault and the given password (it checks the password against the signed hash).
@@ -601,9 +601,9 @@ test('a change the phone made itself: only its outcome comes to the server, no M
 test('the phone token is only taken sealed to the phone key, and never for an on-request vault', () => {
   const other = createECDH('prime256v1');
   const otherPub = other.generateKeys().toString('base64');
-  assert.throws(() => sl.setPhoneToken(PERSON, { name: 'Privat', account: 'my.1password.eu', sealed: sealed.seal(otherPub, TOKEN, sealed.aadFor(PERSON, 'privat')) }), /does not fit the phone key/);
+  assert.throws(() => sl.setPhoneToken(PERSON, { name: 'Privat', account: 'my.1password.eu', sealed: sealed.seal(otherPub, TOKEN, sealed.aadFor('keep', PERSON, 'privat')) }), /does not fit the phone key/);
   assert.throws(() => sl.setPhoneToken(PERSON, { name: 'Privat', account: 'my.1password.eu', sealed: { v: 1, epk: 'x', box: 'y', kid: 'z' } }), /does not fit/);
-  assert.throws(() => sl.setPhoneToken(PERSON, { name: 'Server Prod', account: 'company.1password.eu', sealed: sealed.seal(LOGINS_PUB, TOKEN, sealed.aadFor(PERSON, 'server-prod')) }), /on request here/);
+  assert.throws(() => sl.setPhoneToken(PERSON, { name: 'Server Prod', account: 'company.1password.eu', sealed: sealed.seal(LOGINS_PUB, TOKEN, sealed.aadFor('keep', PERSON, 'server-prod')) }), /on request here/);
   // The token never appears in the server's file in the clear.
   assert.ok(!fs.readFileSync(path.join(dir, 'site-logins.json'), 'utf8').includes(TOKEN));
 });
@@ -696,8 +696,8 @@ test('companion mode: the Mac seals its tokens to the iPhone key the trusted iPh
   assert.ok(!sl.phoneNeeds(PERSON).some((x) => x === 'privat' || x === 'server'), 'both have their copy now (a vault this Mac has no token for stays asked)');
   const free = sl.vaultsOf(PERSON).find((v) => v.slug === 'server')!;
   assert.equal(free.tier, 'free', 'a free vault stays free');
-  assert.equal(sealed.open(loginsKey.getPrivateKey(), LOGINS_PUB, free.sealed!, sealed.aadFor(PERSON, 'server')), FREE_RW, 'the read+write token, not the server\'s read-only one');
-  assert.equal(sealed.open(loginsKey.getPrivateKey(), LOGINS_PUB, sl.vaultsOf(PERSON).find((v) => v.slug === 'privat')!.sealed!, sealed.aadFor(PERSON, 'privat')), TOKEN);
+  assert.equal(sealed.open(loginsKey.getPrivateKey(), LOGINS_PUB, free.sealed!, sealed.aadFor('keep', PERSON, 'server')), FREE_RW, 'the read+write token, not the server\'s read-only one');
+  assert.equal(sealed.open(loginsKey.getPrivateKey(), LOGINS_PUB, sl.vaultsOf(PERSON).find((v) => v.slug === 'privat')!.sealed!, sealed.aadFor('keep', PERSON, 'privat')), TOKEN);
   // Not again with every round.
   assert.equal(await mac.shareWithPhone({ key: { publicKey: LOGINS_PUB, text: keyText, signature: phoneSign(keyText) }, phoneNeeds: ['privat'] }, relay), 0);
 });
@@ -708,7 +708,7 @@ test('companion mode: with its copy the iPhone changes a free vault itself, also
   const g = createInFree('c1');
   const view = sl.phoneView(PERSON).grants.find((x) => x.id === g.id) as unknown as { itemTokens: Record<string, unknown> };
   assert.ok(view.itemTokens.server, 'the phone gets its copy of the free vault for the change');
-  assert.equal(sealed.open(loginsKey.getPrivateKey(), LOGINS_PUB, view.itemTokens.server as never, sealed.aadFor(PERSON, 'server')), FREE_RW);
+  assert.equal(sealed.open(loginsKey.getPrivateKey(), LOGINS_PUB, view.itemTokens.server as never, sealed.aadFor('keep', PERSON, 'server')), FREE_RW);
   sl.denyLogin(PERSON, g.id);
   // A login request in a free vault never hands the phone that token.
   const { grant } = sl.requestLogin({ person: PERSON, taskId: 'c2', taskTitle: 'x', reason: 'Login holen', site: 'canva.com', host: 'canva.com', vaults: ['server'] });

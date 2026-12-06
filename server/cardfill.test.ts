@@ -59,7 +59,7 @@ const phone = (() => {
   e.generateKeys();
   return { pub: e.getPublicKey().toString('base64'), priv: e.getPrivateKey() };
 })();
-const aad = sealed.aadFor('alice', SLUG);
+const aad = sealed.aadFor('release', 'alice', SLUG);
 function setup() {
   sl._reset();
   opCalls.length = 0;

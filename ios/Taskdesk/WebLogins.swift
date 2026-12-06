@@ -48,18 +48,13 @@ enum LoginsKey {
         return String(data: (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])) ?? Data(), encoding: .utf8) ?? ""
     }
 
-    /// Seals a token to another key (the Mac's logins key), the same ECIES as server/sealed.ts: an ephemeral P-256 key,
-    /// ECDH, HKDF-SHA256 (salt "taskdesk-logins/v1", info = ephemeral key ‖ recipient key), AES-256-GCM with the AAD.
-    static func seal(_ token: String, to recipient: String, person: String, vault: String) throws -> SealedToken {
+    /// Seals a token to a key (the Mac's logins key, or this phone's own), the ECIES of server/sealed.ts (`Sealing`),
+    /// for one purpose: `release` for an on-request token, `keep` for a token this phone keeps for itself.
+    static func seal(_ token: String, to recipient: String, _ purpose: SealPurpose, person: String, vault: String) throws -> SealedToken {
         guard let rData = Data(base64Encoded: recipient) else { throw APIError.http(0, "Not a key.") }
         let rpk = try P256.KeyAgreement.PublicKey(x963Representation: rData)
-        let eph = P256.KeyAgreement.PrivateKey()
-        let epkData = eph.publicKey.x963Representation
-        let shared = try eph.sharedSecretFromKeyAgreement(with: rpk)
-        let key = shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data("taskdesk-logins/v1".utf8), sharedInfo: epkData + rpk.x963Representation, outputByteCount: 32)
-        let box = try AES.GCM.seal(Data(token.utf8), using: key, authenticating: Data("taskdesk-logins/v1/\(person)/\(vault)".utf8))
-        guard let combined = box.combined else { throw APIError.http(0, "Could not seal.") }
-        return SealedToken(v: 1, epk: epkData.base64EncodedString(), box: combined.base64EncodedString(), kid: code(recipient))
+        let s = try Sealing.seal(Data(token.utf8), to: rpk, purpose, person: person, vault: vault)
+        return SealedToken(v: Sealing.version, epk: s.epk.base64EncodedString(), box: s.box.base64EncodedString(), kid: code(recipient))
     }
 
     /// What the Mac guard key signs to add the paired Mac's logins key: {"key":…,"kind":"logins-mac-key","v":1}
@@ -69,12 +64,13 @@ enum LoginsKey {
         return String(data: (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data(), encoding: .utf8) ?? ""
     }
 
-    /// Opens one sealed token (the context has passed Face ID already).
-    static func open(_ s: SealedToken, person: String, vault: String, context: LAContext) throws -> String {
+    /// Opens one sealed token for exactly this purpose (the context has passed Face ID already): an on-request token
+    /// only as `release`, this phone's own token only as `keep`. A box made for the other purpose does not open.
+    static func open(_ s: SealedToken, _ purpose: SealPurpose, person: String, vault: String, context: LAContext) throws -> String {
         // Sealed to another iPhone's key (a new iPhone, or "Use this iPhone" since): say so, not a CryptoKit error.
         if let mine = existing().map(code), s.kid != mine { throw otherKey(vault) }
         let data: Data
-        do { data = try openBox(s, aad: "taskdesk-logins/v1/\(person)/\(vault)", context: context) } catch is CryptoKitError { throw otherKey(vault) }
+        do { data = try openBox(s, purpose, person: person, vault: vault, context: context) } catch is CryptoKitError { throw otherKey(vault) }
         guard let token = String(data: data, encoding: .utf8) else { throw APIError.http(0, "A sealed token is damaged.") }
         return token
     }
@@ -113,15 +109,10 @@ enum LoginsKey {
         return s.isEmpty ? "vault" : s
     }
 
-    private static func openBox(_ s: SealedToken, aad: String, context: LAContext) throws -> Data {
+    private static func openBox(_ s: SealedToken, _ purpose: SealPurpose, person: String, vault: String, context: LAContext) throws -> Data {
         guard let b = blob() else { throw MacGuardKey.Failure.keychain(errSecItemNotFound) }
-        guard let epkData = Data(base64Encoded: s.epk), let boxData = Data(base64Encoded: s.box) else { throw APIError.http(0, "A sealed token is damaged.") }
         let priv = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: b, authenticationContext: context)
-        let epk = try P256.KeyAgreement.PublicKey(x963Representation: epkData)
-        let shared = try priv.sharedSecretFromKeyAgreement(with: epk)
-        let key = shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data("taskdesk-logins/v1".utf8), sharedInfo: epkData + priv.publicKey.x963Representation, outputByteCount: 32)
-        let box = try AES.GCM.SealedBox(combined: boxData)
-        return try AES.GCM.open(box, using: key, authenticating: Data(aad.utf8))
+        return try Sealing.open(v: s.v, epk: s.epk, box: s.box, recipient: priv.publicKey.x963Representation, purpose, person: person, vault: vault) { try priv.sharedSecretFromKeyAgreement(with: $0) }
     }
 }
 
@@ -649,7 +640,8 @@ struct AddVaultSheet: View {
         let t = token.trimmingCharacters(in: .whitespacesAndNewlines)
         let slug = LoginsKey.slugOf(pick)
         do {
-            let sealed = try LoginsKey.seal(t, to: mine, person: page.person, vault: slug)
+            // The phone keeps this one for itself (also for a free vault: the server gets the read-only token).
+            let sealed = try LoginsKey.seal(t, to: mine, .keep, person: page.person, vault: slug)
             // Its token stays here for reading and changes: never handed to Taskdesk (the free tier sends a read-only one).
             ItemVaults.add(page.person, [slug])
             var body: [String: Any] = ["name": pick, "account": account, "tier": free ? "free" : "item", "sealed": sealed.dict]

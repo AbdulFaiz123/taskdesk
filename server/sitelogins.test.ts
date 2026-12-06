@@ -121,7 +121,7 @@ async function setup() {
   for (const name of ['Server Prod (Freigabe)', 'Privat (auf Anfrage)']) {
     const slug = sl.slugOf(name);
     const index = op.parseList(await fakeOp(vaults[name].token, ['item', 'list', '--vault', name]));
-    sl.putVault('alice', { name, account: 'x', tier: 'request', sealed: sealed.seal(phone.pub, vaults[name].token, sealed.aadFor('alice', slug)), tokenHash: sl.tokenHashOf(vaults[name].token), index });
+    sl.putVault('alice', { name, account: 'x', tier: 'request', sealed: sealed.seal(phone.pub, vaults[name].token, sealed.aadFor('release', 'alice', slug)), tokenHash: sl.tokenHashOf(vaults[name].token), index });
   }
   opCalls.length = 0;
 }
@@ -130,7 +130,7 @@ async function setup() {
 function phoneApprove(grantId: string) {
   const view = sl.phoneView('alice').grants.find((g) => g.id === grantId)!;
   const tokens: Record<string, string> = {};
-  for (const [slug, box] of Object.entries((view as unknown as { sealed: Record<string, import('./sealed.ts').Sealed> }).sealed)) tokens[slug] = sealed.open(phone.priv, phone.pub, box, sealed.aadFor('alice', slug));
+  for (const [slug, box] of Object.entries((view as unknown as { sealed: Record<string, import('./sealed.ts').Sealed> }).sealed)) tokens[slug] = sealed.open(phone.priv, phone.pub, box, sealed.aadFor('release', 'alice', slug));
   return sl.approveLogin('alice', grantId, tokens, view.rev, fakeOp);
 }
 
@@ -141,16 +141,16 @@ after(() => clearInterval(keepAlive));
 // ---------- tests ----------
 
 test('ECIES: a token sealed to the phone key opens only with that key and that vault', () => {
-  const s = sealed.seal(phone.pub, PROD_TOKEN, sealed.aadFor('alice', 'server-prod'));
+  const s = sealed.seal(phone.pub, PROD_TOKEN, sealed.aadFor('release', 'alice', 'server-prod'));
   assert.equal(s.kid, sealed.keyCode(phone.pub));
   assert.ok(!JSON.stringify(s).includes(PROD_TOKEN));
-  assert.equal(sealed.open(phone.priv, phone.pub, s, sealed.aadFor('alice', 'server-prod')), PROD_TOKEN);
+  assert.equal(sealed.open(phone.priv, phone.pub, s, sealed.aadFor('release', 'alice', 'server-prod')), PROD_TOKEN);
   // Passed off as another vault's token, or another person's: refused.
-  assert.throws(() => sealed.open(phone.priv, phone.pub, s, sealed.aadFor('alice', 'privat')));
-  assert.throws(() => sealed.open(phone.priv, phone.pub, s, sealed.aadFor('bob', 'server-prod')));
+  assert.throws(() => sealed.open(phone.priv, phone.pub, s, sealed.aadFor('release', 'alice', 'privat')));
+  assert.throws(() => sealed.open(phone.priv, phone.pub, s, sealed.aadFor('release', 'bob', 'server-prod')));
   const other = createECDH('prime256v1');
   other.generateKeys();
-  assert.throws(() => sealed.open(other.getPrivateKey(), phone.pub, s, sealed.aadFor('alice', 'server-prod')));
+  assert.throws(() => sealed.open(other.getPrivateKey(), phone.pub, s, sealed.aadFor('release', 'alice', 'server-prod')));
   assert.ok(sealed.isSealed(s, phone.pub));
   assert.ok(!sealed.isSealed(s, other.getPublicKey().toString('base64')));
   assert.throws(() => sealed.seal('AAAA', 'x', Buffer.alloc(0)));
@@ -400,8 +400,8 @@ test('the free token lives only in the service-only secret store, 0600', async (
   assert.ok(!filesText().includes(FREE_TOKEN));
   assert.ok(!JSON.stringify(sl.overview('alice')).includes(FREE_TOKEN));
   // An on-request vault never takes a token in the clear.
-  assert.throws(() => sl.putVault('alice', { name: 'Server Prod (Freigabe)', account: 'x', tier: 'request', sealed: sealed.seal(phone.pub, PROD_TOKEN, sealed.aadFor('alice', 'server-prod-freigabe')) }), /tokenHash/);
-  assert.throws(() => sl.putVault('alice', { name: 'Privat (auf Anfrage)', account: 'x', tier: 'request', token: PRIV_TOKEN, sealed: sealed.seal(phone.pub, PRIV_TOKEN, sealed.aadFor('alice', 'privat-auf-anfrage')) }));
+  assert.throws(() => sl.putVault('alice', { name: 'Server Prod (Freigabe)', account: 'x', tier: 'request', sealed: sealed.seal(phone.pub, PROD_TOKEN, sealed.aadFor('release', 'alice', 'server-prod-freigabe')) }), /tokenHash/);
+  assert.throws(() => sl.putVault('alice', { name: 'Privat (auf Anfrage)', account: 'x', tier: 'request', token: PRIV_TOKEN, sealed: sealed.seal(phone.pub, PRIV_TOKEN, sealed.aadFor('release', 'alice', 'privat-auf-anfrage')) }));
 });
 
 test('grant expiry: an approval ends after its minutes and its secrets are gone', async () => {

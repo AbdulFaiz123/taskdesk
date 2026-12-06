@@ -93,7 +93,7 @@ enum ApproveActions {
                 // Only the vaults the card named (`opens` is drawn from these same boxes).
                 for (slug, s) in g.sealed ?? [:] {
                     guard let s else { throw APIError.http(0, "\(g.vaultNames?[slug] ?? slug) is not set up for this phone: run the setup on the computer again.") }
-                    tokens[slug] = try LoginsKey.open(s, person: page.person, vault: slug, context: ctx)
+                    tokens[slug] = try LoginsKey.open(s, .release, person: page.person, vault: slug, context: ctx)
                 }
                 // One item per approval: this phone reads exactly the signed items from 1Password itself (its own token
                 // of their vault) and checks each against what was shown.
@@ -102,7 +102,7 @@ enum ApproveActions {
                 var missing = false
                 for i in shown?.items ?? [] {
                     guard let st = g.itemTokens?[i.vault], let name = shown?.vaults[i.vault]?.name else { missing = true; continue }
-                    let token = try opened[i.vault] ?? LoginsKey.open(st, person: page.person, vault: i.vault, context: ctx)
+                    let token = try opened[i.vault] ?? LoginsKey.open(st, .keep, person: page.person, vault: i.vault, context: ctx)
                     opened[i.vault] = token
                     let got = try await OnePassword.shared.read(token: token, vault: name, id: i.id)
                     items["\(i.vault)/\(i.id)"] = try LoginsKey.checked(got, i, card: shown?.card != nil)
@@ -139,7 +139,7 @@ enum ApproveActions {
         var vaults: [String: [String: String]] = [:]
         for slug in slugs {
             guard let st = g.itemTokens?[slug], let name = s.vaults[slug]?.name else { return nil }
-            vaults[slug] = ["token": try LoginsKey.open(st, person: page.person, vault: slug, context: ctx), "name": name]
+            vaults[slug] = ["token": try LoginsKey.open(st, .keep, person: page.person, vault: slug, context: ctx), "name": name]
         }
         var secrets: [String: String] = [:]
         if var f = change["fields"] as? [String: Any] {
@@ -167,7 +167,7 @@ enum ApproveActions {
         for slug in tokens.keys.sorted() where only?.contains(slug) ?? true {
             guard let box = tokens[slug], let v = page.vaults.first(where: { $0.slug == slug }) else { continue }
             do {
-                let token = try LoginsKey.open(box, person: page.person, vault: slug, context: ctx)
+                let token = try LoginsKey.open(box, .keep, person: page.person, vault: slug, context: ctx)
                 let r = try await sendList(api: api, person: page.person, slug: slug, name: v.name, token: token)
                 if let f = r.failed { ok = false; lines.append("\(v.name): \(r.items) logins, some not read yet (\(f.prefix(80)))") } else { lines.append("\(v.name): \(r.items) logins") }
             } catch {

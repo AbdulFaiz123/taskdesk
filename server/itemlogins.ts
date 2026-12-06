@@ -4,14 +4,13 @@
 // A vault of the tier "item" has no token on the server at all. The person's Mac is its only reader and writer: it
 // keeps a read+write 1Password service-account token for the vault in a file only it can read
 // (~/.taskdesk/logins-tokens.json, macitemlogins.ts) and
-//   - syncs the vault every few minutes: the item list (title, URLs, username; no secrets) and, for every item, its
-//     secrets sealed to the iPhone's logins key ("snapshots", sealed.ts with the AAD `snapAad`);
+//   - syncs the vault every few minutes: the item list (title, URLs, username; no secrets);
 //   - reads an item live, or makes a change (create, edit, delete), only for a request the person approved: either
 //     with Touch ID on the Mac itself, or with Face ID on the iPhone, which signs the request's exact text with its Mac
 //     guard key (`releaseText` / `changeText`); the Mac checks that signature with the phone key it trusts
 //     (mac-guard.json) and its own clock.
-// The iPhone opens the snapshots of exactly the approved items and sends them along, so an approval works while the
-// Mac sleeps too (then with the state of the last sync). With the Mac online the live read replaces them.
+// An iPhone with its own token of the vault (sealed to it with the purpose "keep", sealed.ts) reads the approved items
+// live itself, so an approval works while the Mac sleeps too.
 // So the server never holds a token of such a vault, and an approval hands it exactly the approved items.
 import { createHash } from 'node:crypto';
 import { checkSigned } from './macguardsig.ts';
@@ -21,8 +20,6 @@ import type { ItemSecrets } from './onepass.ts';
 export const SIGNED_MS = 10 * 60_000;
 /** A signed change waits for a Mac that sleeps up to a day. */
 export const CHANGE_SIGNED_MS = 24 * 3600_000;
-
-export const snapAad = (person: string, vault: string, item: string) => Buffer.from(`taskdesk-logins/v1/${person}/${vault}/item/${item}`, 'utf8');
 
 /** `host`: the tab's host the request is for; `itemHost`: the item's own website host it matched (logins), checked
  *  exactly against the item; `last4`: a card's last 4 digits. */

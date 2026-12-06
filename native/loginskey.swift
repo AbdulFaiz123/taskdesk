@@ -8,8 +8,9 @@
 //                                      with the iPhone, whose one code covers this key: server/macguardsig.ts pairCode)
 //   taskdesk-logins open --file F      stdin {title, info, person, sealed: {vault: {v, epk, box, kid}}}: shows the
 //                                      request, asks for Touch ID, opens each sealed token (ECIES as server/sealed.ts:
-//                                      ECDH, HKDF-SHA256 salt "taskdesk-logins/v1", AES-256-GCM, AAD names person and
-//                                      vault) and prints {"ok":true,"tokens":{vault: token}}, else {"ok":false}
+//                                      ECDH, HKDF-SHA256 salt "taskdesk-logins/v1", AES-256-GCM, the AAD names the
+//                                      purpose "release", person and vault: the Mac only ever opens on-request tokens
+//                                      to hand them to Taskdesk) and prints {"ok":true,"tokens":{vault: token}}, else {"ok":false}
 //   taskdesk-logins confirm --file F   stdin {title, info}: shows it, asks for Touch ID, prints {"ok":true|false}
 //   taskdesk-logins token-put --file F stdin {name, token}: keeps an item vault's 1Password token in the login
 //                                      Keychain (service dev.taskdesk.logins); only this helper reads it without a
@@ -28,6 +29,12 @@ setvbuf(stdout, nil, _IOLBF, 0)
 signal(SIGTERM) { _ in
   print("{\"ok\":false}")
   exit(0)
+}
+
+/// The AAD of an on-request token sealed to this Mac (server/sealed.ts aadFor('release', …)). The Mac holds no other
+/// kind of box: a box sealed for another purpose (a phone's "keep" token) does not open here.
+func releaseAAD(person: String, vault: String) -> Data {
+  Data("taskdesk-seal/v2\nrelease\n\(person)\n\(vault)".utf8)
 }
 
 func emit(_ o: [String: Any]) {
@@ -110,13 +117,13 @@ case "open":
   guard let priv = try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob, authenticationContext: ctx) else { fail("The Secure Enclave key did not open.") }
   var tokens: [String: String] = [:]
   for (vault, s) in req.sealed {
-    guard s.v == 1, let epkData = Data(base64Encoded: s.epk), let boxData = Data(base64Encoded: s.box),
+    guard s.v == 2, !(req.person + vault).contains(where: \.isNewline), let epkData = Data(base64Encoded: s.epk), let boxData = Data(base64Encoded: s.box),
       let epk = try? P256.KeyAgreement.PublicKey(x963Representation: epkData),
       let shared = try? priv.sharedSecretFromKeyAgreement(with: epk)
     else { continue }
     let key = shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data("taskdesk-logins/v1".utf8), sharedInfo: epkData + priv.publicKey.x963Representation, outputByteCount: 32)
     guard let box = try? AES.GCM.SealedBox(combined: boxData),
-      let plain = try? AES.GCM.open(box, using: key, authenticating: Data("taskdesk-logins/v1/\(req.person)/\(vault)".utf8)),
+      let plain = try? AES.GCM.open(box, using: key, authenticating: releaseAAD(person: req.person, vault: vault)),
       let token = String(data: plain, encoding: .utf8)
     else { continue }
     tokens[vault] = token

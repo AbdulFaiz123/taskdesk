@@ -278,7 +278,7 @@ for (const w of wants.filter((x) => x.tier === 'item')) {
     console.log('  no iPhone yet: this Mac reads and writes it alone (a paired iPhone gets its copy from this Mac by itself)');
     continue;
   }
-  await api('POST', '/api/site-logins/phone-token', { name: w.vault, account: w.account, sealed: seal(phoneKey, token, aadFor(person, slugOf(w.vault))) });
+  await api('POST', '/api/site-logins/phone-token', { name: w.vault, account: w.account, sealed: seal(phoneKey, token, aadFor('keep', person, slugOf(w.vault))) });
   console.log('  the iPhone can read and change it now too (sealed to its key; only the iPhone opens it, after Face ID)');
 }
 for (const w of wants.filter((x) => x.tier !== 'item' && x.manager !== 'onepassword')) {
@@ -309,7 +309,7 @@ for (const w of wants.filter((x) => x.tier !== 'item' && x.manager !== 'onepassw
     console.log(`  on the server: ${r.vault?.name} (${r.vault?.items ?? '?'} logins, ${r.vault?.cards ?? 0} cards)`);
     continue;
   }
-  const aad = aadFor(person, slugOf(w.vault));
+  const aad = aadFor('release', person, slugOf(w.vault));
   const body = { name: w.vault, account: w.account, tier: 'request', manager: w.manager, sealed: seal(phoneKey!, token, aad), ...(macKey ? { sealedMac: seal(macKey, token, aad) } : {}), tokenHash: createHash('sha256').update(token, 'utf8').digest('hex'), index, cards };
   const r = await api('POST', '/api/site-logins/vault', body);
   console.log(`  on the server: ${r.vault?.name} (on request, ${labelOf(w.manager)}, sealed to the iPhone${macKey ? ' and this Mac' : ''}, ${r.vault?.items ?? '?'} logins)`);
@@ -337,7 +337,7 @@ for (const w of wants.filter((x) => x.tier !== 'item' && x.manager === 'onepassw
   const token = (await op(['service-account', 'create', name, '--vault', `${w.vault}:read_items`, '--raw', '--account', w.account, ...(expires ? ['--expires-in', expires] : [])])).trim();
   if (!token.startsWith('ops_')) fail('  op did not return a service-account token: nothing was sent.');
   console.log(`  service account "${name}" made (read only, this vault only${expires ? `, expires in ${expires}` : ''})`);
-  const body = w.tier === 'free' ? { name: w.vault, account: w.account, tier: 'free', token, index, cards } : { name: w.vault, account: w.account, tier: 'request', sealed: seal(phoneKey!, token, aadFor(person, slugOf(w.vault))), ...(macKey ? { sealedMac: seal(macKey, token, aadFor(person, slugOf(w.vault))) } : {}), tokenHash: createHash('sha256').update(token, 'utf8').digest('hex'), index, cards };
+  const body = w.tier === 'free' ? { name: w.vault, account: w.account, tier: 'free', token, index, cards } : { name: w.vault, account: w.account, tier: 'request', sealed: seal(phoneKey!, token, aadFor('release', person, slugOf(w.vault))), ...(macKey ? { sealedMac: seal(macKey, token, aadFor('release', person, slugOf(w.vault))) } : {}), tokenHash: createHash('sha256').update(token, 'utf8').digest('hex'), index, cards };
   const r = await api('POST', '/api/site-logins/vault', body);
   if (w.tier === 'free') {
     // Changes the person approves (login_change) run on this Mac with a token of its own.

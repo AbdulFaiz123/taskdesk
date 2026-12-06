@@ -190,13 +190,14 @@ object LoginsKey {
 
     fun code(publicKey: String) = Crypto.keyCode(publicKey)
 
-    /** Opens one sealed token for this person and vault. Call it right after [Auth.confirm]. */
-    fun open(s: Sealed, person: String, vault: String, vaultName: String = vault): String {
+    /** Opens one sealed token for this purpose, person and vault: an on-request token only as [SealPurpose.RELEASE],
+     *  this phone's own token only as [SealPurpose.KEEP]. Call it right after [Auth.confirm]. */
+    fun open(s: Sealed, purpose: SealPurpose, person: String, vault: String, vaultName: String = vault): String {
         val mine = existing() ?: throw IllegalStateException("Set up website logins on this phone first.")
         if (s.kid != Crypto.keyCode(mine)) throw IllegalStateException(otherKey(vaultName))
         val k = Store.ks.getKey(ALIAS, null) as? PrivateKey ?: throw IllegalStateException("This phone has no logins key.")
         val plain = try {
-            Crypto.open(s, mine, Crypto.aad(person, vault)) { epk -> KeyAgreement.getInstance("ECDH", "AndroidKeyStore").apply { init(k); doPhase(epk, true) }.generateSecret() }
+            Crypto.open(s, mine, purpose, person, vault) { epk -> KeyAgreement.getInstance("ECDH", "AndroidKeyStore").apply { init(k); doPhase(epk, true) }.generateSecret() }
         } catch (e: javax.crypto.AEADBadTagException) {
             throw IllegalStateException(otherKey(vaultName))
         }

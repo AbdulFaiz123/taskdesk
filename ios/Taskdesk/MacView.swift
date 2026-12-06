@@ -265,8 +265,8 @@ struct MacView: View {
             var sealed: [String: Any] = [:]
             for (slug, box) in page.macSeal ?? [:] {
                 guard let box, box.kid == LoginsKey.existing().map(LoginsKey.code) else { continue }
-                var token = try LoginsKey.open(box, person: page.person, vault: slug, context: ctx)
-                let s = try LoginsKey.seal(token, to: macKey, person: page.person, vault: slug)
+                var token = try LoginsKey.open(box, .release, person: page.person, vault: slug, context: ctx)
+                let s = try LoginsKey.seal(token, to: macKey, .release, person: page.person, vault: slug)
                 token = ""
                 sealed[slug] = ["v": s.v, "epk": s.epk, "box": s.box, "kid": s.kid]
             }

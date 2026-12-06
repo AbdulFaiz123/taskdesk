@@ -25,9 +25,21 @@ import javax.crypto.spec.SecretKeySpec
 
 /** A token sealed to a P-256 key (server/sealed.ts `Sealed`): the ephemeral key, nonce ‖ ciphertext ‖ tag, the key code. */
 @Serializable
-data class Sealed(val v: Int = 1, val epk: String, val box: String, val kid: String) {
+data class Sealed(val v: Int = Crypto.SEALED_V, val epk: String, val box: String, val kid: String) {
     fun toMap(): Map<String, Any?> = mapOf("v" to v, "epk" to epk, "box" to box, "kid" to kid)
 }
+
+/**
+ * What a sealed vault token is for (server/sealed.ts `SealPurpose`, docs/logins.md "Sealed tokens"). The purpose is part
+ * of the box's AAD, so a box opens only for the use it was sealed for.
+ * - [RELEASE]: an on-request vault's token, opened after the approval and handed to Taskdesk for that one request (the
+ *   server's `sealed` of a request vault; resealed to the paired computer's key for the same purpose).
+ * - [KEEP]: this phone's own read+write token of an item or free vault, opened only to read, list or change 1Password
+ *   here; it never leaves the phone.
+ * Without it a broken-into server could call an item vault "on request" and hand the phone its own keep box as the
+ * token to release.
+ */
+enum class SealPurpose(val wire: String) { RELEASE("release"), KEEP("keep") }
 
 /**
  * The cryptography both ends share, in plain JVM code (tested on the computer in `CryptoTest` against values made by
@@ -40,6 +52,8 @@ object Crypto {
     private val b64d = Base64.getDecoder()
     private val random = SecureRandom()
     private val SALT = "taskdesk-logins/v1".toByteArray()
+    /** The box version with the purpose-bound AAD; boxes of before (v 1) are refused. */
+    const val SEALED_V = 2
 
     fun b64(b: ByteArray): String = b64e.encodeToString(b)
     fun unb64(s: String): ByteArray = b64d.decode(s.trim())
@@ -108,11 +122,16 @@ object Crypto {
         return out.toByteArray().copyOf(length)
     }
 
-    /** The AAD of a sealed token (sealed.ts aadFor): it binds the box to the person and the vault. */
-    fun aad(person: String, vault: String): ByteArray = "taskdesk-logins/v1/$person/$vault".toByteArray()
+    /** The AAD of a sealed token (sealed.ts aadFor): it binds the box to its purpose, the person and the vault.
+     *  "taskdesk-seal/v2\n<purpose>\n<person>\n<vault>"; a field with a line break is refused (two different
+     *  triples could give the same text). */
+    fun aad(purpose: SealPurpose, person: String, vault: String): ByteArray {
+        require(person.none { it == '\n' || it == '\r' } && vault.none { it == '\n' || it == '\r' }) { "A sealed token's person or vault has a line break." }
+        return "taskdesk-seal/v2\n${purpose.wire}\n$person\n$vault".toByteArray()
+    }
 
-    /** Seals `plain` to a recipient's public key (x9.63, base64): the same ECIES as server/sealed.ts `seal`. */
-    fun seal(plain: String, recipientB64: String, person: String, vault: String): Sealed {
+    /** Seals `plain` to a recipient's public key (x9.63, base64) for one purpose: the same ECIES as server/sealed.ts. */
+    fun seal(plain: String, recipientB64: String, purpose: SealPurpose, person: String, vault: String): Sealed {
         val rpkBytes = unb64(recipientB64)
         val rpk = publicKey(rpkBytes)
         val gen = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1"), random) }
@@ -123,17 +142,20 @@ object Crypto {
         val nonce = ByteArray(12).also(random::nextBytes)
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
-        c.updateAAD(aad(person, vault))
+        c.updateAAD(aad(purpose, person, vault))
         val ct = c.doFinal(plain.toByteArray())
         key.fill(0)
-        return Sealed(1, b64(epk), b64(nonce + ct), keyCode(recipientB64))
+        return Sealed(SEALED_V, b64(epk), b64(nonce + ct), keyCode(recipientB64))
     }
 
     /**
-     * Opens a sealed box made for `recipientB64`. `agree` does the ECDH with the recipient's private key (in the
-     * Keystore on the phone, a software key in tests) and returns the shared secret.
+     * Opens a sealed box made for `recipientB64`, for exactly this purpose, person and vault (a box sealed for anything
+     * else fails its tag). `agree` does the ECDH with the recipient's private key (in the Keystore on the phone, a
+     * software key in tests) and returns the shared secret.
      */
-    fun open(s: Sealed, recipientB64: String, aad: ByteArray, agree: (ECPublicKey) -> ByteArray): ByteArray {
+    fun open(s: Sealed, recipientB64: String, purpose: SealPurpose, person: String, vault: String, agree: (ECPublicKey) -> ByteArray): ByteArray {
+        require(s.v == SEALED_V) { "A sealed token was made by an older Taskdesk. Set the vault up again." }
+        val aad = aad(purpose, person, vault)
         val rpk = unb64(recipientB64)
         val epkBytes = unb64(s.epk)
         val epk = publicKey(epkBytes)

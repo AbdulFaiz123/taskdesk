@@ -212,7 +212,7 @@ export async function shareWithPhone(m: Record<string, unknown>, send: Send, now
     const { v } = await vaultOf(slug);
     if (!v) continue;
     shared.set(k, now);
-    out.push({ name: v.name, account: v.account, sealed: seal(key, v.token, aadFor(config.person, slug)) });
+    out.push({ name: v.name, account: v.account, sealed: seal(key, v.token, aadFor('keep', config.person, slug)) });
   }
   if (out.length) send({ t: 'items-share', vaults: out });
   return out.length;

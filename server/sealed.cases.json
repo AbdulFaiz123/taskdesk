@@ -1,0 +1,68 @@
+{
+ "d": "38e4292b9ef4c48b713f4edd5fbbde43c9c92f0a73ea6626b677428e2905feca",
+ "publicKey": "BNcj3U64bDVBStvUpSX8tqMdZg/i8NwRLkAI49DfmvSoJE9pAD4ZvflvJKby0b/x+aofuVQhgZjpm+3GVKDnTO0=",
+ "boxes": [
+  {
+   "purpose": "release",
+   "person": "td-alice",
+   "vault": "privat",
+   "plain": "ops_example-token",
+   "aad": "taskdesk-seal/v2\nrelease\ntd-alice\nprivat",
+   "sealed": {
+    "v": 2,
+    "epk": "BJyDU+Ms8UJbj8vN3AoIWLgECtQenGSTc65CAuab9Xlb83FIkrjPgORt1FmEwWHCW9o04XFlP1Nz23xu6eYZ+Us=",
+    "box": "pTvUFJNne6/Qg24TAid88c5FwEE+GAixyngQWPdM4JZylhCrPfGYNHJzN7GC",
+    "kid": "C666-132F-A61C-6442"
+   }
+  },
+  {
+   "purpose": "keep",
+   "person": "td-alice",
+   "vault": "privat",
+   "plain": "ops_example-token",
+   "aad": "taskdesk-seal/v2\nkeep\ntd-alice\nprivat",
+   "sealed": {
+    "v": 2,
+    "epk": "BL/pcyVCxnf64lqImOysYmWxT6wP3iUKEHZEcpnlXWn+CI3UStkC0LlkmNM22WuKAf9W6yjhCE5jradlKgzkuuA=",
+    "box": "VSZIsby9jaaL9LfBLUslMj12UQDYsXm08y9CXWVYfDdUP9D2dy8Vt0tAAnv+",
+    "kid": "C666-132F-A61C-6442"
+   }
+  },
+  {
+   "purpose": "release",
+   "person": "td-alice",
+   "vault": "server-prod-freigabe",
+   "plain": "ops_another-token ü",
+   "aad": "taskdesk-seal/v2\nrelease\ntd-alice\nserver-prod-freigabe",
+   "sealed": {
+    "v": 2,
+    "epk": "BHXT8bPHPZykmTQFr+jMUI+jHFBwk7SDZDR8PTHtXWkbLbq8nEFTCnVtKBoAOMFLdYckFRM4uuNIz2qdCp9fQvA=",
+    "box": "gDqJXJC31eocByB6cwYZj/iaqeDVl9TzepgEJo86iNbMPvUmg5SCzmuoSMntvapj",
+    "kid": "C666-132F-A61C-6442"
+   }
+  },
+  {
+   "purpose": "keep",
+   "person": "td-alice",
+   "vault": "server-prod-freigabe",
+   "plain": "ops_another-token ü",
+   "aad": "taskdesk-seal/v2\nkeep\ntd-alice\nserver-prod-freigabe",
+   "sealed": {
+    "v": 2,
+    "epk": "BPD8Y//TeoC1+cCyOcdk3hZbDRbni84SI7QauMNCw2UOY0xFCvwapTFXOUJoYhis5qb62ikbXsqKaiEVNulfF9I=",
+    "box": "j37FVdWemxSDKAwTLZTgsdqkMLqucdBBKsyTMkC1lLIZ6ZK7IJcHSh9jEivNpPDt",
+    "kid": "C666-132F-A61C-6442"
+   }
+  }
+ ],
+ "legacy": {
+  "person": "td-alice",
+  "vault": "privat",
+  "sealed": {
+   "v": 1,
+   "epk": "BP4b/emGby089fyjEu2ChygsxNVVwml3xsMx3tHU1cRkp5Fuh2fQOwBuE/i/co/vE8U986n5CjJPaKILIcGxhFU=",
+   "box": "Fgbp9mo41L4CdoONmQcIZYanvowAQ13x7WY7fNMWxcjc2cc1mHwnfa6VfTn4",
+   "kid": "C666-132F-A61C-6442"
+  }
+ }
+}

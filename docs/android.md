@@ -125,7 +125,9 @@ then the app installs as an APK from the GitHub Actions run and works without pu
   signs grants, revokes, unpairs and the logins key texts: the same JSON texts as `server/macguardsig.ts`, sorted keys),
   the logins key (P-256 key agreement for the ECIES of `server/sealed.ts`; Android 12+, older phones get free vaults
   only), and an AES-GCM key for the protected accounts' refresh tokens (files in `noBackupFilesDir`, the account in the
-  AAD). Crypto vectors from node in `CryptoTest`.
+  AAD). Crypto vectors from node in `CryptoTest` (also every box of `server/sealed.cases.json`, each opened for its own
+  purpose only: `SealPurpose.RELEASE` for on-request tokens, `KEEP` for the phone's own; docs/logins.md "Sealed
+  tokens").
 - Protected accounts: OAuth with PKCE in the default browser (`vault/OAuth.kt`), back to `OAuthRedirect`. Android has
   fixed redirect schemes, so `GET /api/vault?platform=android` gives the app its own: Microsoft
   `msauth.<package>://auth` (`TASKDESK_ANDROID_PACKAGE`, default `dev.taskdesk.mobile`, or
@@ -181,10 +183,8 @@ the WebView (own made-up host, bundled files only, no file or content access, br
 signed texts as the only source of what a login or change card shows, commit-then-reveal pairing, on-curve checks,
 no backups, no logs or clipboard.
 
-Open, on all platforms (the iPhone has the first three too): the sealed box's AAD names person and vault but not the
-purpose (item vs. on request), so the phone's own memory is what keeps item tokens home; putting the purpose into the
-AAD needs the server, the computer and both apps together. The iPhone's connector approval still trusts the server's
-endpoints and read scopes.
+Open, on all platforms (the iPhone has it too): the connector approval still trusts the server's endpoints and read
+scopes. (The sealed box's AAD names its purpose since 06.12.2026, docs/logins.md "Sealed tokens".)
 
 ## Build and try it
 

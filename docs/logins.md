@@ -73,8 +73,8 @@ is then the provider's account, so it is the one to keep in a vault:
 
 ## On-request vaults
 
-- At setup the token is sealed to the iPhone's key (ECIES: ephemeral P-256 ECDH, HKDF-SHA256, AES-256-GCM, the AAD
-  names person and vault). The server stores only the ciphertext.
+- At setup the token is sealed to the iPhone's key for the purpose `release` ("Sealed tokens" below). The server
+  stores only the ciphertext.
 - A fill without an approval asks the phone: a push, and the request on Settings → Protected (site, item, vault, task,
   reason). Requests of one task within 2 minutes join the open request: one push, one card, one Face ID. The phone
   approves the revision it showed (`rev`): an item that joined since is refused until the person looks again; once
@@ -95,6 +95,39 @@ is then the provider's account, so it is the one to keep in a vault:
   server too (`paused` per person): `login_fill` and `card_fill` then say until when at once and ask no device.
 - Approve, deny and end exist only on the phone listener, not in the app's API (so neither the web app nor an agent's
   `api` tool can approve).
+
+## Sealed tokens
+
+Every vault token that is stored on the server for a device (never in the clear) is sealed with the same ECIES on
+every end: `server/sealed.ts` (server, Mac setup, the Mac's companion share), `ios/Taskdesk/Sealing.swift` (iPhone),
+`android/.../secure/Crypto.kt` (Android) and `native/loginskey.swift` (the Mac's Touch ID helper, opens only).
+
+- Ephemeral P-256 key → ECDH with the recipient's key (iPhone/Android Keystore or Secure Enclave, the Mac's Secure
+  Enclave) → HKDF-SHA256 (salt `taskdesk-logins/v1`, info = ephemeral key ‖ recipient key, 32 bytes) → AES-256-GCM
+  with a 12-byte nonce. Stored as `{v: 2, epk, box: nonce ‖ ciphertext ‖ tag, kid}` (base64; `kid` = the
+  recipient key's code).
+- The AAD binds the box to what it is for: `taskdesk-seal/v2\n<purpose>\n<person>\n<vault slug>`. A field with a
+  line break is refused on every end (two different triples could otherwise give the same text).
+- Two purposes, because the same vault token is sealed for two uses that must never mix:
+
+| Purpose | Which boxes | Who opens it, for what |
+| --- | --- | --- |
+| `release` | an on-request vault's `sealed` (to the phone) and `sealedMac` (to the Mac); the phone reseals its copy to the Mac's key with the same purpose when it adds the Mac | the phone or the Mac, after Face ID / Touch ID for one approval, and hands the token to Taskdesk for that request |
+| `keep` | the phone's own read+write token of an item or free vault (`sealed` of those tiers, sent as `listTokens` / `itemTokens`): from the setup (`--item`, `--phone`), the paired Mac's companion share, or the phone's own "Add a vault" | only the phone, to read, list or change 1Password itself; it never leaves the phone |
+
+- Why: the server decides which tier a vault has and which box goes into which field of an approval. Without the
+  purpose in the AAD a broken-into server could set an item vault to "on request" and put the phone's own `keep` box
+  into the approval's `sealed`: the phone would open it after Face ID and send the read+write token out. Now each
+  device opens an approval's boxes only as `release` and its own tokens only as `keep`; a box sealed for the other
+  purpose fails its GCM tag. This holds also for a vault the phone has never seen (a new phone, a reinstall), where
+  the phones' memory of item vaults (`ItemVaults`, "One item per approval") cannot help. The Mac opens only `release` boxes (it keeps its item tokens in its Keychain, unsealed).
+- Tests: `server/sealed.test.ts`, `ios/TaskdeskTests/SealingTests.swift` and `android/.../CryptoTest.kt` open the
+  same boxes, `server/sealed.cases.json` (made once by `scripts/sealed-cases.ts` with a throwaway key), each for its
+  own purpose only, and refuse a box of before.
+- Boxes of before (v 1, AAD `taskdesk-logins/v1/<person>/<vault>`, from builds before 06.12.2026) are not read any
+  more and there is no fallback: the server treats them as missing (`isSealed`). Item vaults the paired Mac holds come
+  back to the phone by themselves (companion share, `phoneNeeds`); on-request vaults and vaults added on the phone
+  alone need their setup again.
 
 ## On the Mac (Touch ID)
 
@@ -166,7 +199,8 @@ too. An item vault never gives the server a token.
 Both phone apps enforce it themselves: they remember every vault they have seen as an item vault (and their own tokens
 of vaults they added) and refuse a website-login request whose `sealed` names one (`ItemVaults`, iOS
 `WebLogins.swift`, Android `vault/Approve.kt`), so a broken-into server cannot get such a token released with one
-approval.
+approval. That rests on the phone's memory (a vault it has never seen); the box itself refuses too: the phone's own
+tokens are sealed for the purpose `keep` and open only as that, never as an on-request token ("Sealed tokens").
 
 - **The Mac and the iPhone each read and write 1Password themselves**, through the official 1Password SDK
   (`@1password/sdk`, pinned in package.json) and the same `vaultops.cjs`. `logins-setup.ts --item "<account>:<vault>"`
@@ -174,8 +208,8 @@ approval.
   (service `dev.taskdesk.logins`; only the logins helper reads it without the Keychain's own prompt;
   `~/.taskdesk/logins-tokens.json` lists the vaults, no token, refused for file.read/file.write), and the same token
   sealed to the iPhone's Secure Enclave key goes to the server (`POST /api/site-logins/phone-token`, `setPhoneToken`,
-  the vault's `sealed`; AAD person + vault). Only the phone opens it, after Face ID, for one approval; it never comes
-  back. `--phone` hands a token this Mac has already to the phone (vaults set up before). The Mac uses the SDK in Node
+  the vault's `sealed`, purpose `keep`, "Sealed tokens" below). Only the phone opens it, after Face ID, to use it
+  itself; it never comes back, and it never opens as an on-request token to hand out. `--phone` hands a token this Mac has already to the phone (vaults set up before). The Mac uses the SDK in Node
   (officially supported); the iPhone runs it in a hidden WKWebView (`OnePassword.swift`): the SDK targets Node, so a
   small loader gives it its modules and instantiates its WebAssembly core asynchronously, and its requests go through
   URLSession (1Password's servers allow browsers only from their own sites), only over https to 1Password's own hosts.
@@ -313,8 +347,9 @@ and a cross-origin payment iframe).
   (shown, signed, but nobody can check them), and for on-request vaults everything except which vaults open: the
   device hands the whole token of each vault it names to the server (see "during an approval" below), so the sites
   and items shown for those cannot bound what a broken-into server reads with it. Both devices name those vaults from
-  the sealed boxes themselves (a box opens only for its own person and vault slug, and a vault name must have that
-  slug), so an approval for "Server Prod" cannot open "Privat".
+  the sealed boxes themselves (a box opens only for its own purpose, person and vault slug, and a vault name must
+  have that slug), so an approval for "Server Prod" cannot open "Privat", and an approval cannot open a token the
+  phone keeps for itself ("Sealed tokens" below).
 - The agent never gets a password, a TOTP secret or code, or a token: not in tool results, events, logs or API
   responses. The page itself gets the values (that is what a login is), and the agent drives that page. So for 30
   minutes after a fill the browser's mux (`redact` in `cdpmux.ts`) replaces the password in everything it sends to

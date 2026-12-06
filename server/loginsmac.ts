@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { slugOf } from './onepass.ts';
+import { type Sealed, SEALED_V } from './sealed.ts';
 
 export const loginsHelperPath = () => process.env.TASKDESK_LOGINS_HELPER || path.join(os.homedir(), '.taskdesk', 'bin', 'taskdesk-logins');
 export const loginsKeyFile = () => process.env.TASKDESK_LOGINS_KEY_FILE || path.join(os.homedir(), '.taskdesk', 'logins-key.json');
@@ -68,7 +69,6 @@ export async function loginsKeyForPairing(): Promise<string | null> {
   return typeof r.publicKey === 'string' ? r.publicKey : null;
 }
 
-type Sealed = { v: 1; epk: string; box: string; kid: string };
 export type LoginsAsk = { id: string; rev: number; person: string; taskTitle: string; reason: string; sites: string[]; items: { title: string; host: string; vault: string }[]; minutes: number; sealed: Record<string, Sealed>; vaultNames: Record<string, string>; kind?: 'card'; amount?: string; submit?: boolean };
 export type LoginsAnswer = { id: string; rev: number; ok: boolean; tokens?: Record<string, string> };
 
@@ -82,8 +82,8 @@ export function readAsk(m: Record<string, unknown>): LoginsAsk | null {
   const sealed: Record<string, Sealed> = {};
   const given = m.sealed && typeof m.sealed === 'object' ? (m.sealed as Record<string, Sealed>) : {};
   for (const [slug, s] of Object.entries(given).slice(0, 10)) {
-    if (!SLUG.test(slug) || !s || typeof s.epk !== 'string' || typeof s.box !== 'string' || s.box.length > 8000 || s.epk.length > 200) return null;
-    sealed[slug] = { v: 1, epk: s.epk, box: s.box, kid: str(s.kid, 40) };
+    if (!SLUG.test(slug) || !s || s.v !== SEALED_V || typeof s.epk !== 'string' || typeof s.box !== 'string' || s.box.length > 8000 || s.epk.length > 200) return null;
+    sealed[slug] = { v: SEALED_V, epk: s.epk, box: s.box, kid: str(s.kid, 40) };
   }
   if (!Object.keys(sealed).length) return null;
   // The dialog names every vault Touch ID would open (not only what the items say).

@@ -54,7 +54,7 @@ const fakeOp: import('./onepass.ts').OpRunner = async (token, args) => {
 onMac._setRun(fakeOp);
 let guard = true;
 onMac._setGuardOn(() => guard);
-const aad = sealed.aadFor('alice', SLUG);
+const aad = sealed.aadFor('release', 'alice', SLUG);
 
 function setup(withMac = true) {
   sl._reset();
@@ -73,7 +73,7 @@ function setup(withMac = true) {
 const ask = (taskId = 't1') => sl.requestLogin({ person: 'alice', taskId, taskTitle: 'Statement', reason: 'Download the statement', site: 'mybank.de', host: 'banking.mybank.de', vaults: [SLUG], item: { vault: SLUG, id: ITEM, title: 'Bank' } }).grant;
 const macOpens = (g: import('./sitelogins.ts').LoginGrant) => {
   const a = sl.macAskOf(g)!;
-  return { a, tokens: Object.fromEntries(Object.entries(a.sealed).map(([s, box]) => [s, sealed.open(macKey.priv, macKey.pub, box, sealed.aadFor(a.person, s))])) };
+  return { a, tokens: Object.fromEntries(Object.entries(a.sealed).map(([s, box]) => [s, sealed.open(macKey.priv, macKey.pub, box, sealed.aadFor('release', a.person, s))])) };
 };
 const phoneOpens = (g: import('./sitelogins.ts').LoginGrant) => ({ [SLUG]: sealed.open(phone.priv, phone.pub, sl.vaultsOf('alice')[0].sealed!, aad) });
 
@@ -235,7 +235,7 @@ test("the Mac's end: one dialog at a time, a newer revision replaces it, dismiss
 
 test('login_list: a site filter lists its subdomains too (stripe.com → dashboard.stripe.com), never lookalikes', async () => {
   setup(false);
-  sl.putVault('alice', { name: 'Server Prod (Freigabe)', account: 'x', tier: 'request', sealed: sealed.seal(phone.pub, TOKEN, sealed.aadFor('alice', 'server-prod-freigabe')), tokenHash: sl.tokenHashOf(TOKEN), index: [
+  sl.putVault('alice', { name: 'Server Prod (Freigabe)', account: 'x', tier: 'request', sealed: sealed.seal(phone.pub, TOKEN, sealed.aadFor('release', 'alice', 'server-prod-freigabe')), tokenHash: sl.tokenHashOf(TOKEN), index: [
     { id: 'dddddddddddstripe1', title: 'Stripe', hosts: ['dashboard.stripe.com'] },
     { id: 'dddddddddddevil001', title: 'Evil', hosts: ['stripe.com.evil.io'] },
   ] });

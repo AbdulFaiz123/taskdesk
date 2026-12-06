@@ -220,13 +220,13 @@ test('website logins on a Bitwarden vault: free and on request go through the ma
     phone.generateKeys();
     sl.setPhoneKey(P, phone.getPublicKey('base64'), undefined);
     const tok = bwToken({ password: PASSWORD });
-    const r = sl.putVault(P, { name: 'Ops', account: 'vault.example.com', tier: 'request', manager: 'bitwarden', sealed: sealed.seal(phone.getPublicKey('base64'), tok, sealed.aadFor(P, 'ops')), tokenHash: createHash('sha256').update(tok).digest('hex'), index: [{ id: U(5), title: 'Grafana', hosts: ['grafana.example.com'] }] });
+    const r = sl.putVault(P, { name: 'Ops', account: 'vault.example.com', tier: 'request', manager: 'bitwarden', sealed: sealed.seal(phone.getPublicKey('base64'), tok, sealed.aadFor('release', P, 'ops')), tokenHash: createHash('sha256').update(tok).digest('hex'), index: [{ id: U(5), title: 'Grafana', hosts: ['grafana.example.com'] }] });
     assert.equal(r.manager, 'bitwarden');
     assert.deepEqual(r.index, [{ id: U(5), title: 'Grafana', hosts: ['grafana.example.com'] }]);
     const { grant } = sl.requestLogin({ person: P, taskId: 't1', taskTitle: 'Check dashboards', reason: 'Read Grafana', site: 'example.com', host: 'grafana.example.com', vaults: ['ops'], item: { vault: 'ops', id: U(5), title: 'Grafana' } });
     const view = sl.phoneView(P).grants.find((x) => x.id === grant.id)!;
     const box = (view as unknown as { sealed: Record<string, import('./sealed.ts').Sealed> }).sealed.ops;
-    const opened = sealed.open(phone.getPrivateKey(), phone.getPublicKey('base64'), box, sealed.aadFor(P, 'ops'));
+    const opened = sealed.open(phone.getPrivateKey(), phone.getPublicKey('base64'), box, sealed.aadFor('release', P, 'ops'));
     assert.equal(opened, tok);
     const done = await sl.approveLogin(P, grant.id, { ops: opened }, view.rev);
     assert.equal(done.state, 'active');

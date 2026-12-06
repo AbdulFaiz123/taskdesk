@@ -9,6 +9,7 @@ import dev.taskdesk.mobile.secure.Cancelled
 import dev.taskdesk.mobile.secure.Crypto
 import dev.taskdesk.mobile.secure.GuardKey
 import dev.taskdesk.mobile.secure.LoginsKey
+import dev.taskdesk.mobile.secure.SealPurpose
 import dev.taskdesk.mobile.secure.SecretStore
 import dev.taskdesk.mobile.secure.Signed
 import kotlinx.coroutines.CoroutineScope
@@ -322,8 +323,8 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
             val sealed = mutableMapOf<String, Any?>()
             for ((slug, box) in logins.macSeal.orEmpty()) {
                 if (box == null || box.kid != mine) continue
-                val token = LoginsKey.open(box, logins.person, slug)
-                sealed[slug] = Crypto.seal(token, macKey, logins.person, slug).toMap()
+                val token = LoginsKey.open(box, SealPurpose.RELEASE, logins.person, slug)
+                sealed[slug] = Crypto.seal(token, macKey, SealPurpose.RELEASE, logins.person, slug).toMap()
             }
             a.call("/api/vault/logins/mac/approve", "POST", mapOf("publicKey" to macKey, "text" to text, "signature" to signature, "sealed" to sealed))
             note.value = Note(true, "Website logins on request can now be approved on your computer too.")
@@ -428,7 +429,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         val mine = LoginsKey.existing() ?: throw IllegalStateException("Set up website logins on this phone first.")
         val t = token.trim()
         val slug = Slug.of(name)
-        val sealed = Crypto.seal(t, mine, logins.person, slug)
+        val sealed = Crypto.seal(t, mine, SealPurpose.KEEP, logins.person, slug)
         // Its token stays here for reading and changes: never handed to Taskdesk (the free tier sends a read-only one).
         ItemVaults.add(app, logins.person, listOf(slug))
         val body = mutableMapOf<String, Any?>("name" to name, "account" to accountOf(t), "tier" to if (free) "free" else "item", "sealed" to sealed.toMap())

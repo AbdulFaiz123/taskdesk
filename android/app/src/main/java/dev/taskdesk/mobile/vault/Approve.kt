@@ -8,6 +8,7 @@ import dev.taskdesk.mobile.secure.Cancelled
 import dev.taskdesk.mobile.secure.Crypto
 import dev.taskdesk.mobile.secure.GuardKey
 import dev.taskdesk.mobile.secure.LoginsKey
+import dev.taskdesk.mobile.secure.SealPurpose
 import dev.taskdesk.mobile.secure.SecretStore
 import dev.taskdesk.mobile.secure.Signed
 import kotlinx.serialization.json.JsonObject
@@ -171,7 +172,7 @@ object Approve {
                 val tokens = mutableMapOf<String, String>()
                 for ((slug, s) in g.sealed.orEmpty()) {
                     s ?: throw IllegalStateException("${g.vaultNames?.get(slug) ?: slug} is not set up for this phone: run the setup on the computer again.")
-                    tokens[slug] = LoginsKey.open(s, page.person, slug, g.vaultNames?.get(slug) ?: slug)
+                    tokens[slug] = LoginsKey.open(s, SealPurpose.RELEASE, page.person, slug, g.vaultNames?.get(slug) ?: slug)
                 }
                 // One item per approval: this phone reads exactly the signed items from 1Password itself.
                 val opened = mutableMapOf<String, String>()
@@ -179,7 +180,7 @@ object Approve {
                 for (i in shown?.items.orEmpty()) {
                     val st = g.itemTokens?.get(i.vault)
                     if (st == null || shown?.vaults?.get(i.vault) == null) { missing = true; continue }
-                    opened.getOrPut(i.vault) { LoginsKey.open(st, page.person, i.vault, shown.vaultName(i.vault)) }
+                    opened.getOrPut(i.vault) { LoginsKey.open(st, SealPurpose.KEEP, page.person, i.vault, shown.vaultName(i.vault)) }
                 }
                 if (missing && shown != null && g.signText != null) {
                     // Items of a vault this phone has no token for: the paired computer reads them (it checks the signature).
@@ -221,7 +222,7 @@ object Approve {
         val vault = change["vault"]?.jsonPrimitive?.contentOrNull ?: return null
         val slugs = listOf(vault) + if (change["op"]?.jsonPrimitive?.contentOrNull == "move") listOf(change["to"]?.jsonPrimitive?.contentOrNull.orEmpty()) else emptyList()
         if (slugs.any { g.itemTokens?.get(it) == null || s.vaults[it] == null }) return null
-        val vaults = slugs.associateWith { slug -> mapOf("token" to LoginsKey.open(g.itemTokens!![slug]!!, page.person, slug, s.vaultName(slug)), "name" to s.vaultName(slug)) }
+        val vaults = slugs.associateWith { slug -> mapOf("token" to LoginsKey.open(g.itemTokens!![slug]!!, SealPurpose.KEEP, page.person, slug, s.vaultName(slug)), "name" to s.vaultName(slug)) }
         val secrets = mutableMapOf<String, String>()
         var out = change
         (change["fields"] as? JsonObject)?.let { f0 ->
@@ -246,7 +247,7 @@ object Approve {
         // Open every token first (the approval lasts a few seconds), then read.
         val open = tokens.keys.sorted().filter { only?.contains(it) ?: true }.mapNotNull { slug ->
             val v = page.vaults.firstOrNull { it.slug == slug } ?: return@mapNotNull null
-            Triple(v, runCatching { LoginsKey.open(tokens[slug]!!, page.person, slug, v.name) }, slug)
+            Triple(v, runCatching { LoginsKey.open(tokens[slug]!!, SealPurpose.KEEP, page.person, slug, v.name) }, slug)
         }
         val lines = mutableListOf<String>()
         var ok = true
