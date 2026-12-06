@@ -137,6 +137,7 @@ class MainActivity : ComponentActivity() {
                     else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                 }
                 var newTask by rememberSaveable { mutableStateOf(false) }
+                var usageReport by rememberSaveable { mutableStateOf(false) }
                 // Something shared from another app starts a new task with it.
                 LaunchedEffect(shared) { if (shared != null && pairing != null) { store.loadNewTask(); newTask = true } }
                 val media = remember(pairing) { MediaLoader(pairing?.let { Api(it) }, cacheDir) }
@@ -157,6 +158,14 @@ class MainActivity : ComponentActivity() {
                                 onGithub = store::bugToGithub,
                                 repo = bugReports?.repo,
                                 github = bugReports?.github,
+                            )
+                        }
+                        usageReport && pairing != null -> {
+                            BackHandler { usageReport = false }
+                            dev.taskdesk.mobile.ui.UsageReportScreen(
+                                load = { d -> Api(pairing!!).usage(d) },
+                                onBack = { usageReport = false },
+                                onOpenTask = { tid -> usageReport = false; store.setTab(Store.Tab.TASKS); store.open(tid) },
                             )
                         }
                         sub != null -> {
@@ -256,6 +265,7 @@ class MainActivity : ComponentActivity() {
                                             bugOffers = store::setBugOffers,
                                             openTask = store::openNew,
                                             protected = if (pairing?.isDemo == true) null else ({ subpage.value = "vault" }),
+                                            usageReport = { usageReport = true },
                                             computer = if (pairing?.isDemo != true && macPage?.side == "server" && macPage?.paired != null || vaultPage?.mac != null) ({ subpage.value = "mac" }) else null,
                                         ),
                                         bugReports = bugReports,

@@ -168,6 +168,22 @@ struct UsageView: View {
                         Label(error, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(Palette.danger)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    // The web's Settings › Usage: what the work cost (list price, actually paid, subscriptions, breakdowns).
+                    NavigationLink { UsageReportView() } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "chart.bar.xaxis").foregroundStyle(Palette.inkMuted)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Cost").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                                Text("List price, actually paid, subscriptions, per day, kind and task")
+                                    .font(.caption).foregroundStyle(Palette.inkFaint).multilineTextAlignment(.leading)
+                            }
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                        }
+                        .padding(14)
+                        .raisedCard()
+                    }
+                    .buttonStyle(.plain)
                     if accounts == nil && error == nil {
                         ProgressView().padding(.top, 40)
                     } else {

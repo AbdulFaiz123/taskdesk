@@ -1,0 +1,69 @@
+package dev.taskdesk.mobile
+
+import dev.taskdesk.mobile.api.UsageSummary
+import java.util.Locale
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+
+/** The Usage page's words and numbers, the same rules as web/Usage.tsx (and the iPhone's UsageReport.swift). */
+object UsageRules {
+    val VENDOR_NAME = mapOf("claude" to "Anthropic", "openai" to "OpenAI", "google" to "Google")
+
+    fun money(x: Double): String = when {
+        x >= 100 -> "$" + String.format(Locale.US, "%,d", x.roundToLong())
+        x >= 10 -> "$" + x.roundToLong()
+        else -> "$" + String.format(Locale.US, "%.2f", x)
+    }
+    fun pct(x: Double): String = "${(x * 100).roundToInt()} %"
+    fun kTok(x: Double): String = "${(x / 1000).roundToInt()}k"
+    fun ago(t: Double, now: Double = System.currentTimeMillis().toDouble()): String {
+        val h = (now - t) / 3_600_000
+        return if (h < 1) "less than an hour ago" else if (h < 48) "${h.roundToInt()} h ago" else "${(h / 24).roundToInt()} days ago"
+    }
+
+    fun paidNote(s: UsageSummary): String = when {
+        s.fees.any { s.plans[it.vendor ?: "claude"]?.error != null } -> "actually paid · plan prices unavailable"
+        s.fees.any { it.plan == null } -> "actually paid · some plans unknown"
+        else -> "actually paid"
+    }
+
+    /** The Subscriptions group's note: price sources that can't be read, Claude plans nobody knows, else the total. */
+    fun subscriptionNotes(s: UsageSummary): String {
+        val used = s.fees.map { it.vendor ?: "claude" }.distinct()
+        val broken = used.filter { s.plans[it]?.error != null }
+        val unknown = s.fees.any { (it.vendor ?: "claude") == "claude" && it.plan == null && s.plans["claude"]?.error == null }
+        val notes = broken.map { v ->
+            "Plan prices can't be read from ${s.plans[v]?.source ?: v} right now (${s.plans[v]?.error}). ${VENDOR_NAME[v] ?: v} subscriptions don't count until an update fixes it."
+        }.toMutableList()
+        if (unknown) notes += if (s.feesEditable) "Anthropic doesn't tell Taskdesk the plan of some Claude accounts. Pick it in Settings › Usage on the web."
+        else "Anthropic doesn't tell Taskdesk the plan of some Claude accounts. An admin can pick it on the web."
+        if (broken.isEmpty() && !unknown) notes += "${money(s.fees.sumOf { it.monthly ?: 0.0 })} a month in total."
+        notes += "List prices: discounts and vouchers are not included."
+        return notes.joinToString(" ")
+    }
+
+    /** The cost split (the four add up to the total), in the order a reader expects. */
+    fun costParts(s: UsageSummary): List<UsageSummary.Share> {
+        val p = s.stats.parts ?: return emptyList()
+        val t = s.total.cost
+        return listOf(
+            Triple("cacheRead", "Reading the prompt cache", p.cacheRead),
+            Triple("cacheWrite", "Writing the prompt cache", p.cacheWrite),
+            Triple("output", "The answers", p.output),
+            Triple("input", "New input", p.input),
+        ).map { (id, label, cost) -> UsageSummary.Share(id, label, cost, if (t > 0) cost / t else 0.0, 0.0) }
+    }
+
+    /** The context sizes that had calls, as bars. */
+    fun contextRows(s: UsageSummary): List<UsageSummary.Share> = s.stats.contexts.filter { it.calls > 0 }.map { c ->
+        UsageSummary.Share(c.label, "${c.label} · ${money(c.perCall)}/call", c.cost, if (s.total.cost > 0) c.cost / s.total.cost else 0.0, c.calls)
+    }
+
+    /** The web's person colors (web/team.ts `personColor`, without a color the person picked), as 0xRRGGBB. */
+    fun personColor(id: String): Long {
+        val palette = longArrayOf(0x6366f1, 0x0ea5e9, 0x10b981, 0xf59e0b, 0xec4899, 0x8b5cf6, 0x14b8a6, 0xef4444)
+        var h = 0L
+        for (ch in id) h = (h * 31 + ch.code) and 0xffffffffL
+        return palette[(h % palette.size).toInt()]
+    }
+}

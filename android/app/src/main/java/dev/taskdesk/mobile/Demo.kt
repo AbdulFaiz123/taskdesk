@@ -133,6 +133,7 @@ object Demo {
                 url == "/api/accounts" -> encode(listOf(mapOf("id" to "a1", "email" to "alice@example.com", "plan" to "Max", "active" to true,
                     "usage" to mapOf("fiveHour" to mapOf("pct" to 42, "resetsAt" to now + 2 * 3_600_000), "sevenDay" to mapOf("pct" to 71, "resetsAt" to now + 3 * 86_400_000)))))
                 url == "/api/providers" -> encode(mapOf("providers" to listOf(mapOf("id" to "claude", "kind" to "claude", "name" to "Claude", "ready" to true, "status" to "ok"))))
+                url == "/api/usage" -> usage(now)
                 url == "/api/folders" -> encode(listOf("api", "web-app", "infra", "docs").mapIndexed { i, d -> mapOf("path" to S + d, "recent" to (i < 2)) })
                 url == "/api/places" -> encode(listOf(mapOf("id" to "auto", "name" to "Auto", "default" to true), mapOf("id" to "server", "name" to "This server", "default" to false)))
                 p.size == 4 && p[1] == "tasks" && p[3] == "events" -> encode(s.events[p[2]] ?: emptyList<Any>())
@@ -256,6 +257,34 @@ object Demo {
             ))
             t.putAll(mapOf("busy" to false, "status" to "input", "pending" to "done", "now" to null, "preview" to "Done.", "updatedAt" to now))
         }
+    }
+
+    /** Settings › Usage in the demo: a week of sample numbers (one person, one Claude account on Max). */
+    private fun usage(now: Long): String {
+        val days = (6 downTo 0).map { i -> java.time.LocalDate.now().minusDays(i.toLong()).toString() }
+        val costs = listOf(31.0, 44.5, 27.2, 52.8, 38.1, 61.4, 22.9)
+        fun share(id: String, label: String, cost: Double, calls: Int) = mapOf("id" to id, "label" to label, "cost" to cost, "share" to cost / 278.0, "calls" to calls)
+        return encode(mapOf(
+            "from" to now - 7 * 86_400_000L, "to" to now, "days" to 7, "scope" to "mine",
+            "total" to mapOf("cost" to 278.0, "paid" to 46.6, "perUse" to 0.0, "subscriptions" to 46.6, "calls" to 3120, "tokens" to 0),
+            "fees" to listOf(mapOf("id" to "a1", "vendor" to "claude", "label" to "Claude subscription", "plan" to "max_20x", "planName" to "Max 20x", "source" to "api", "monthly" to 200.0, "inPeriod" to 46.6)),
+            "feesEditable" to true,
+            "plans" to mapOf("claude" to mapOf("list" to listOf<Any>(), "fetched" to now, "error" to null, "source" to "claude.com/pricing")),
+            "paid" to listOf<Any>(), "prices" to mapOf("fetched" to now - 3 * 3_600_000L, "source" to "openrouter"),
+            "people" to listOf<Any>(),
+            "kinds" to listOf(share("task", "Task turns", 201.0, 2200), share("workflow", "Workflow runs", 52.0, 640), share("subagent", "Subagents", 25.0, 280)),
+            "categories" to listOf(share("coding", "Coding", 190.0, 2000), share("ops", "Ops, DevOps", 58.0, 700), share("research", "Research, planning", 30.0, 420)),
+            "models" to listOf<Any>(),
+            "daily" to days.mapIndexed { i, d -> mapOf("day" to d, "cost" to costs[i], "paid" to 6.66, "byPerson" to mapOf("demo" to costs[i])) },
+            "top" to listOf(
+                mapOf("id" to "demo:1", "title" to "Fix the login redirect", "category" to "coding", "cost" to 48.2, "calls" to 410, "avgContext" to 180_000, "cacheHit" to 0.93, "why" to "Opus, long context"),
+                mapOf("id" to "demo:2", "title" to "Nightly dependency check", "category" to "ops", "cost" to 19.7, "calls" to 220, "avgContext" to 60_000, "cacheHit" to 0.88, "why" to "Runs every hour"),
+            ),
+            "stats" to mapOf("cacheHit" to 0.91, "over400k" to 0.12, "over400kCalls" to 0.04, "opusShare" to 0.72, "avgContext" to 140_000,
+                "contexts" to listOf(mapOf("label" to "<50k", "calls" to 900, "cost" to 30.0, "perCall" to 0.03), mapOf("label" to "100–200k", "calls" to 1600, "cost" to 160.0, "perCall" to 0.1), mapOf("label" to "400–700k", "calls" to 120, "cost" to 34.0, "perCall" to 0.28)),
+                "parts" to mapOf("input" to 12.0, "output" to 41.0, "cacheRead" to 160.0, "cacheWrite" to 65.0), "night" to 0.14),
+            "change" to null, "unsorted" to 0, "classifying" to false,
+        ))
     }
 
     private const val OK = "{\"ok\":true}"

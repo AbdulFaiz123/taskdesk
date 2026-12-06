@@ -249,3 +249,37 @@ data class ChatEvent(
 @Serializable data class OfferedReport(val id: String = "", val status: String = "", val task: String? = null, val report: Summary? = null) {
     @Serializable data class Summary(val summary: String? = null)
 }
+
+/** Settings › Usage of the web (GET /api/usage?days=N, server/usagelog.ts `UsageSummary` + routes/usage.ts): list price,
+ *  actually paid, the subscriptions per vendor and the breakdowns. Read only; admins see everyone, others their own tasks. */
+@Serializable data class UsageSummary(
+    val days: Int = 7,
+    val scope: String = "mine",
+    val total: Total = Total(),
+    val fees: List<Fee> = emptyList(),
+    val feesEditable: Boolean = false,
+    val plans: Map<String, PlanList> = emptyMap(),
+    val paid: List<Share> = emptyList(),
+    val prices: Prices? = null,
+    val people: List<Share> = emptyList(),
+    val kinds: List<Share> = emptyList(),
+    val categories: List<Share> = emptyList(),
+    val daily: List<Day> = emptyList(),
+    val top: List<Top> = emptyList(),
+    val stats: Stats = Stats(),
+    val change: Change? = null,
+    val classifying: Boolean = false,
+) {
+    @Serializable data class Share(val id: String = "", val label: String = "", val cost: Double = 0.0, val share: Double = 0.0, val calls: Double = 0.0)
+    @Serializable data class Total(val cost: Double = 0.0, val paid: Double = 0.0, val perUse: Double = 0.0, val subscriptions: Double = 0.0, val calls: Double = 0.0)
+    /** `source`: api (the vendor says the plan) or manual (picked by hand, maybe out of date); `monthly` null: unknown. */
+    @Serializable data class Fee(val id: String = "", val vendor: String? = null, val label: String = "", val plan: String? = null, val planName: String? = null, val source: String? = null, val monthly: Double? = null, val inPeriod: Double = 0.0)
+    @Serializable data class PlanList(val source: String = "", val fetched: Double? = null, val error: String? = null)
+    @Serializable data class Prices(val fetched: Double = 0.0)
+    @Serializable data class Day(val day: String = "", val cost: Double = 0.0, val paid: Double = 0.0, val byPerson: Map<String, Double> = emptyMap())
+    @Serializable data class Top(val id: String = "", val title: String = "", val person: String? = null, val category: String = "", val cost: Double = 0.0, val calls: Double = 0.0, val avgContext: Double = 0.0, val cacheHit: Double = 0.0, val why: String = "")
+    @Serializable data class Context(val label: String = "", val calls: Double = 0.0, val cost: Double = 0.0, val perCall: Double = 0.0)
+    @Serializable data class Parts(val input: Double = 0.0, val output: Double = 0.0, val cacheRead: Double = 0.0, val cacheWrite: Double = 0.0)
+    @Serializable data class Stats(val cacheHit: Double = 0.0, val over400k: Double = 0.0, val over400kCalls: Double = 0.0, val opusShare: Double = 0.0, val avgContext: Double = 0.0, val contexts: List<Context> = emptyList(), val parts: Parts? = null, val night: Double? = null)
+    @Serializable data class Change(val at: Double = 0.0, val beforePerDay: Double = 0.0, val afterPerDay: Double = 0.0, val afterHours: Double = 0.0)
+}
