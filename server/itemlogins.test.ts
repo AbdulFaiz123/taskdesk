@@ -165,6 +165,15 @@ test('an approval on the phone hands over exactly the approved items it read its
   assert.equal(sl.secretsOf(grant.id, `privat/${ids.check}`), null, 'an item outside the request is not taken');
 });
 
+test('an item with nothing to type (passkey only) ends the request with that reason, not "not handed over"', async () => {
+  const { grant } = sl.requestLogin({ person: PERSON, taskId: 't-empty', taskTitle: 'Tailnet', reason: 'Sign in', site: 'tk.de', host: 'tk.de', vaults: ['privat'] });
+  const view = sl.phoneView(PERSON).grants.find((g) => g.id === grant.id) as unknown as { signText: string };
+  const opened = Object.fromEntries(grant.items.map((i) => [`privat/${i.id}`, {}]));
+  const after = await onServer.approveOnPhone(PERSON, grant.id, { rev: grant.rev, items: opened, text: view.signText, signature: shownSign(view.signText) });
+  assert.equal(after.state, 'ended');
+  assert.match(String(after.error), /has no username, password or one-time code/);
+});
+
 test('the Mac reads live only for a release the trusted iPhone signed, once, for its grant', async () => {
   const { grant } = sl.requestLogin({ person: PERSON, taskId: 't2', taskTitle: 'Vergleich', reason: 'Tarif ansehen', site: 'check24.de', host: 'check24.de', vaults: ['privat'] });
   const text = sl.signTextOf(grant)!;

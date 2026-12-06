@@ -932,7 +932,10 @@ export async function approveLogin(person: string, grantId: string, tokens: unkn
         const s = cleanSecrets(gave[key]);
         const meta = v.index?.find((m) => m.id === want.id);
         if (!s || !meta) {
-          errors.push(`${v.name}: ${want.title} was not handed over`);
+          // The device read the item, but it holds nothing to type (a passkey-only or SSO entry): say so, so the agent
+          // takes the site's passkey or its "Sign in with …" button instead of asking for the same item again.
+          const empty = meta && gave[key] && typeof gave[key] === 'object' && !s;
+          errors.push(empty ? `${v.name}: ${want.title} has no username, password or one-time code in 1Password (a passkey or "Sign in with …" only?)` : `${v.name}: ${want.title} was not handed over`);
           continue;
         }
         // The item must be one of the request's sites (its URLs as the Mac synced them).
