@@ -1440,7 +1440,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
           </>
         )}
         <h2>Share with the server’s agents</h2>
-        <p className="hint">Off by default. While on, agents on the server can use this Taskdesk Chrome on your Mac (the Mac must stay awake). It ends by itself after 2 hours.</p>
+        <p className="hint">Off by default. While on, agents on the server can use this Taskdesk Chrome on your computer (the computer must stay awake). It ends by itself after 2 hours.</p>
         <div className="fields">
           <label>
             SSH to the server as

@@ -721,7 +721,7 @@ export function App() {
     const run = macUpdater();
     if (!run) return flash("Taskdesk is up to date here");
     void run().then((ok) => {
-      if (ok === true) return flash("Updating Taskdesk on this Mac… the new version loads in a moment");
+      if (ok === true) return flash("Updating Taskdesk on this computer… the new version loads in a moment");
       if (ok === "downloading") return flash("Downloading the new Taskdesk app… it restarts when it is ready");
       if (ok === "restarting") return flash("Restarting into the new Taskdesk app…");
       if (ok === "latest") return flash("The Taskdesk app is up to date");
@@ -833,9 +833,9 @@ export function App() {
       .saveSettings({ keepAwake: on })
       .then(() => api.awake())
       .then((a) => {
-        if (!on) return flash("Keep awake off: the Mac sleeps as usual.");
-        if (!a.ready) return flash("Keep awake on, but this Mac does not let Taskdesk stop sleep yet. SETUP.md, “Keep awake”, has the one-time step.");
-        flash(a.working ? `Keep awake on: the Mac stays awake while ${a.working} task${a.working === 1 ? "" : "s"} work, lid closed too.` : "Keep awake on: the Mac stays awake while a task works, lid closed too.");
+        if (!on) return flash("Keep awake off: the computer sleeps as usual.");
+        if (!a.ready) return flash("Keep awake on, but this computer does not let Taskdesk stop sleep yet. SETUP.md, “Keep awake”, has the one-time step.");
+        flash(a.working ? `Keep awake on: the computer stays awake while ${a.working} task${a.working === 1 ? "" : "s"} work, lid closed too.` : "Keep awake on: the computer stays awake while a task works, lid closed too.");
       })
       .catch((e) => {
         setKeepAwake(!on);
@@ -880,7 +880,7 @@ export function App() {
     setBringToFront(on);
     api
       .saveSettings({ bringToFront: on })
-      .then(() => flash(on ? "The Mac app comes to the front when a task needs you." : "The Mac app stays in the background when a task needs you."))
+      .then(() => flash(on ? "The desktop app comes to the front when a task needs you." : "The desktop app stays in the background when a task needs you."))
       .catch((e) => {
         setBringToFront(!on);
         flash((e as Error).message);
@@ -1543,7 +1543,7 @@ export function App() {
         // A Mac command (server mode): the click approves it; it runs on the Mac now or when the Mac is back.
         if (cmd.where === "mac") {
           const r = await api.command(task.id, cmd, card && { askId: card.askId, index: card.index });
-          flash(r.mac === "queued" ? "Approved: it runs when your Mac is back" : "Running on your Mac…");
+          flash(r.mac === "queued" ? "Approved: it runs when your computer is back" : "Running on your computer…");
           return;
         }
         // The terminal opens at once ("Starting…"); it connects when the service has started the command.
@@ -1759,7 +1759,7 @@ export function App() {
       if (card?.kind === "ask" && card.proposal && card.options.some((o) => (o.reply ?? o.label) === text)) {
         const merge = card.proposal.kind === "merge" && text === "merge";
         await mutate(task.id, merge ? patches.archive() : {}, () => api.reply(task.id, text, mode, askId))
-          .then(() => ((t: string) => decided(task, t.replace(/\.$/, ""), false, merge))(merge ? "Merged. This task is archived." : text === "split" ? "Split off into a new task." : text === "move" ? "It goes on on your Mac." : text === "move-always" ? "It goes on on your Mac. From now on your Mac runs without asking (⇧D)." : text === "mac-run" ? "Runs on your Mac." : text === "mac-always" ? "Runs on your Mac. From now on without asking (⇧D to switch off)." : text === "mac-no" ? "Not run. The agent goes on without it." : text === "stay" ? "It stays here." : "Got it. Taskdesk won’t ask again."))
+          .then(() => ((t: string) => decided(task, t.replace(/\.$/, ""), false, merge))(merge ? "Merged. This task is archived." : text === "split" ? "Split off into a new task." : text === "move" ? "It goes on on your computer." : text === "move-always" ? "It goes on on your computer. From now on your computer runs without asking (⇧D)." : text === "mac-run" ? "Runs on your computer." : text === "mac-always" ? "Runs on your computer. From now on without asking (⇧D to switch off)." : text === "mac-no" ? "Not run. The agent goes on without it." : text === "stay" ? "It stays here." : "Got it. Taskdesk won’t ask again."))
           .catch((e) => flash((e as Error).message));
         return;
       }
@@ -2189,7 +2189,7 @@ export function App() {
         ? [
             {
               id: "mac",
-              label: "Your Mac…",
+              label: "Your computer…",
               group: "Taskdesk",
               keys: "⇧ D",
               hint: "Pair it, what ran",
@@ -2197,7 +2197,7 @@ export function App() {
             },
             {
               id: "mac-auto",
-              label: macPage?.side === "server" && macPage.auto.on ? "Ask before running on my Mac" : "Run on my Mac without asking",
+              label: macPage?.side === "server" && macPage.auto.on ? "Ask before running on my computer" : "Run on my computer without asking",
               group: "Taskdesk",
               keys: "⇧ D, A",
               hint: macPage?.side === "server" && macPage.auto.on ? "Now: runs without asking" : "Now: asks on a card",
@@ -2206,7 +2206,7 @@ export function App() {
                 api
                   .macAuto(on)
                   .then(() => refreshMac())
-                  .then(() => flash(on ? "Your Mac runs your agents' commands without asking now (⇧D to change)." : "Mac commands ask on a card again."))
+                  .then(() => flash(on ? "Your computer runs your agents' commands without asking now (⇧D to change)." : "Commands for your computer ask on a card again."))
                   .catch((e) => flash((e as Error).message));
               },
             },
@@ -2214,16 +2214,16 @@ export function App() {
               ? [
                   {
                     id: "mac-guard",
-                    label: macPage.guard.on ? "Turn the Mac guard off…" : "Turn the Mac guard on…",
+                    label: macPage.guard.on ? "Turn the Computer guard off…" : "Turn the Computer guard on…",
                     group: "Taskdesk",
-                    hint: "Touch ID on the Mac",
+                    hint: "Touch ID on the computer",
                     run: () => {
                       const on = !(macPage.side === "server" && macPage.guard?.on);
-                      flash("Confirm with Touch ID on your Mac…");
+                      flash("Confirm with Touch ID on your computer…");
                       api
                         .macGuard(on)
                         .then(() => refreshMac())
-                        .then(() => flash(on ? "Mac guard is on." : "Mac guard is off."))
+                        .then(() => flash(on ? "Computer guard is on." : "Computer guard is off."))
                         .catch((e) => flash((e as Error).message));
                     },
                   },
@@ -2231,15 +2231,15 @@ export function App() {
                     ? [
                         {
                           id: "mac-guard-forget",
-                          label: "Forget the paired iPhone…",
+                          label: "Forget the paired phone…",
                           group: "Taskdesk",
-                          hint: "Touch ID on the Mac",
+                          hint: "Touch ID on the computer",
                           run: () => {
-                            flash("Confirm with Touch ID on your Mac…");
+                            flash("Confirm with Touch ID on your computer…");
                             api
                               .macGuardForget()
                               .then(() => refreshMac())
-                              .then(() => flash("Your Mac forgot the iPhone."))
+                              .then(() => flash("Your computer forgot the phone."))
                               .catch((e) => flash((e as Error).message));
                           },
                         },
@@ -2326,7 +2326,7 @@ export function App() {
         id: "voice-input",
         label: voiceOn ? "Voice input: off" : "Voice input: on",
         group: "Taskdesk",
-        hint: "The mic, ⌃⌥R, hold fn and the iPhone's mic, for you",
+        hint: "The mic, ⌃⌥R, hold fn and the phone's mic, for you",
         run: toggleVoice,
       },
       {
@@ -2348,7 +2348,7 @@ export function App() {
       },
       {
         id: "fix-system",
-        label: server ? "Free up this server" : "Free up this Mac",
+        label: server ? "Free up this server" : "Free up this computer",
         group: "Taskdesk",
         hint: "An agent finds the cause",
         when: !!sys && (sys.low || !!sys.saveError || sys.memLow || sys.cpuHigh) && amAdmin(),
@@ -2368,7 +2368,7 @@ export function App() {
       },
       {
         id: "install-mac-app",
-        label: "Install the Mac app",
+        label: "Install the desktop app",
         group: "Taskdesk",
         keys: undefined,
         when: !(window as Window & { taskdeskApp?: unknown }).taskdeskApp && appsToShow(setupList, false).includes("desktop"),
@@ -2377,7 +2377,7 @@ export function App() {
       },
       {
         id: "pair-iphone",
-        label: "Pair the iPhone app…",
+        label: "Pair the mobile app…",
         group: "Taskdesk",
         keys: "⇧ I",
         when: has("iphone", caps),
@@ -2925,8 +2925,8 @@ export function App() {
           { id: "folders" as const, label: "Per folder", group: "Access" },
         ]
       : [{ id: "connectors" as const, label: "Connectors per folder", group: "Access", keys: "⇧M" }]),
-    ...(server ? [{ id: "mac" as const, label: "Your Mac", group: "Devices", keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending }] : []),
-    ...(has("iphone", caps) ? [{ id: "iphone" as const, label: "iPhone app", group: "Devices", keys: "⇧I" }] : []),
+    ...(server ? [{ id: "mac" as const, label: "Your computer", group: "Devices", keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending }] : []),
+    ...(has("iphone", caps) ? [{ id: "iphone" as const, label: "Mobile app", group: "Devices", keys: "⇧I" }] : []),
     ...(waOn ? [{ id: "whatsapp" as const, label: "WhatsApp", group: "Devices", keys: "⇧H", state: wa ? waStateText(wa).text : undefined, warn: !!wa?.linked && wa.state !== "connected" && wa.state !== "connecting" }] : []),
     ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? "Server browser" : "Taskdesk Chrome", group: "Devices", keys: "⇧B" }] : []),
   ];
@@ -2948,8 +2948,8 @@ export function App() {
                   {me.admin ? " · admin" : ""}
                 </SetRow>
               )}
-              {!server && <SetSwitch label="Keep the Mac awake while tasks work" keys="⇧W" tip={caps.awakeReady ? "No sleep, lid closed too, while a task works" : "No sleep, lid closed too, while a task works. This Mac does not allow it yet: SETUP.md, “Keep awake”, has the one-time step"} on={keepAwake} onChange={toggleAwake} />}
-              <SetRow label="Version" tip={updateReady ? "It also loads by itself when you step away" : macUpdater() ? (inMacApp ? "This Mac updates by itself within 5 minutes of a change" : "The app updates itself; a new version starts with the app") : "Taskdesk loads a new version by itself"}>
+              {!server && <SetSwitch label="Keep the computer awake while tasks work" keys="⇧W" tip={caps.awakeReady ? "No sleep, lid closed too, while a task works" : "No sleep, lid closed too, while a task works. This computer does not allow it yet: SETUP.md, “Keep awake”, has the one-time step"} on={keepAwake} onChange={toggleAwake} />}
+              <SetRow label="Version" tip={updateReady ? "It also loads by itself when you step away" : macUpdater() ? (inMacApp ? "This computer updates by itself within 5 minutes of a change" : "The app updates itself; a new version starts with the app") : "Taskdesk loads a new version by itself"}>
                 {updateReady ? <span className="badge now">New version ready</span> : <span className="badge ok">Up to date</span>}
                 {(updateReady || macUpdater()) && (
                   <button type="button" className={`btn sm ${updateReady ? "primary" : ""}`} onClick={updateNow} data-tip="Update now · ⇧U">
@@ -2966,7 +2966,7 @@ export function App() {
                   </button>
                 </SetRow>
                 {server && (
-                  <SetRow label="Private sessions, only on this Mac">
+                  <SetRow label="Private sessions, only on this computer">
                     <button type="button" className="btn sm" onClick={openPrivate} data-tip="Open · ⌥⌘P">
                       Open <kbd>⌥⌘P</kbd>
                     </button>
@@ -2995,7 +2995,7 @@ export function App() {
             <SetGroup>
               {inElectron && <SetSwitch label="Bring Taskdesk to the front when a task needs you" tip="On a question, Done or an error, and it opens that task; nothing happens while Taskdesk is in front" on={bringToFront} onChange={toggleBringToFront} />}
               <SetSwitch label="Open the next task after Archive or a reminder" tip="After Archive, a merge or a reminder the task in Needs you that waits longest opens; a task that goes on stays open; this device" on={autoNext} onChange={toggleAutoNext} />
-              <SetSwitch label="Voice input" tip="The mic and ⌃⌥R (voice messages), hold fn in the Mac app (dictation), the iPhone's mic; off when you dictate with another tool; all your devices" on={voiceOn} onChange={toggleVoice} />
+              <SetSwitch label="Voice input" tip="The mic and ⌃⌥R (voice messages), hold fn in the desktop app (dictation), the phone's mic; off when you dictate with another tool; all your devices" on={voiceOn} onChange={toggleVoice} />
               <SetSwitch label="Show Bots" tip="Bots: tasks with a job that wake up on their own (docs/bots.md); off hides them for you, your Bots keep waking up" on={showBots} onChange={toggleShowBots} />
               <SetSwitch label="Follow-ups in the same task" tip="Agents start no new task for a follow-up and propose no splits" on={sameTask} onChange={toggleSameTask} />
               {mp && <SetSwitch label="Only my tasks" keys="⇧O" tip="Hides the Mine / Everyone switch; your own setting" on={onlyMine} onChange={toggleOnlyMine} />}
@@ -3013,15 +3013,15 @@ export function App() {
             <SetTitle title="Notifications" />
             <SetGroup>
               {inElectron ? (
-                <SetRow label="This Mac app" tip="Tasks that need you show in the list and the Dock">
+                <SetRow label="This desktop app" tip="Tasks that need you show in the list and the Dock">
                   <span className="muted">In the list and the Dock</span>
                 </SetRow>
               ) : (
                 <BrowserNotify onChange={setNotifyOn} />
               )}
               {caps.push && (
-                <SetRow label="iPhone app" tip="Push notifications go to the iPhone app; it has its own switch">
-                  <span className="muted">iPhone › Settings › Notifications</span>
+                <SetRow label="Mobile app" tip="Push notifications go to the mobile app; it has its own switch">
+                  <span className="muted">Mobile app › Settings › Notifications</span>
                 </SetRow>
               )}
             </SetGroup>
@@ -3091,10 +3091,10 @@ export function App() {
         return (
           <>
             <PairPhone onClose={closeSettings} serverHost={!server && macPage?.side === "mac" ? macPage.agent.server : null} />
-            <SetGroup title="Set on the iPhone" tip="These belong to the phone itself (its Face ID, its push, its screen)">
+            <SetGroup title="Set on the phone" tip="These belong to the phone itself (its Face ID, its push, its screen)">
               {caps.push && <SetRow label="Notifications">Settings › Notifications</SetRow>}
               {(caps.vault || caps.logins) && <SetRow label="Protected accounts and website logins">Settings › Protected</SetRow>}
-              {server && <SetRow label="How long a Mac approval lasts">Settings › Your Mac</SetRow>}
+              {server && <SetRow label="How long a computer approval lasts">Settings › Your computer</SetRow>}
               <SetRow label="Language, next task, links, Quick link">Settings › Behavior</SetRow>
             </SetGroup>
           </>
@@ -3184,10 +3184,10 @@ export function App() {
           {privateSide && (
             <span
               className="private-badge"
-              data-tip="Private sessions: they run only on this Mac. Their chats, files, memory and connectors never reach the server."
+              data-tip="Private sessions: they run only on this computer. Their chats, files, memory and connectors never reach the server."
             >
               <I.lock />
-              Private · this Mac only
+              Private · this computer only
             </span>
           )}
         </div>
@@ -3466,9 +3466,9 @@ export function App() {
         )}
         {server && <SiteLoginRequests />}
         {server && macPage?.side === "server" && macPage.pending && (
-          <button type="button" className="logins-warn mac-warn" onClick={() => setMacOpen(true)} data-tip="Your Mac · ⇧D">
+          <button type="button" className="logins-warn mac-warn" onClick={() => setMacOpen(true)} data-tip="Your computer · ⇧D">
             <span className="team-state" />
-            {macPage.pending.name} wants to connect as your Mac
+            {macPage.pending.name} wants to connect as your computer
             <kbd>⇧D</kbd>
           </button>
         )}
@@ -3999,10 +3999,10 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask }: { sy
       <div className={`sys-hosts ${hosts.length ? "multi" : ""}`}>
         <div
           className="sys-line"
-          data-tip={`${hosts.length ? (server ? "This server · " : "This Mac · ") : ""}CPU ${sys.cpu}% now, ${sys.cpuAvg}% over the last minute · Memory ${gb(sys.memUsed)} of ${gb(sys.memTotal)} used · Disk ${gb(sys.free)} free of ${gb(sys.total)}`}
+          data-tip={`${hosts.length ? (server ? "This server · " : "This computer · ") : ""}CPU ${sys.cpu}% now, ${sys.cpuAvg}% over the last minute · Memory ${gb(sys.memUsed)} of ${gb(sys.memTotal)} used · Disk ${gb(sys.free)} free of ${gb(sys.total)}`}
         >
           {hosts.length > 0 && <span className="sys-dot on" aria-label="online" />}
-          {hosts.length > 0 && <span className="sys-host">{server ? "Server" : "Mac"}</span>}
+          {hosts.length > 0 && <span className="sys-host">{server ? "Server" : "Computer"}</span>}
           <span className={sys.cpuHigh ? "bad" : ""}>CPU {sys.cpu}%</span>
           <span className={sys.memLow ? "bad" : ""}>RAM {memPct}%</span>
           <span className={diskBad ? "bad" : ""}>{hosts.length ? `${gbShort(sys.free)} free` : `Disk ${gb(sys.free)} free`}</span>

@@ -311,7 +311,7 @@ function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
               {o.label} {k < 9 && <kbd>{k + 1}</kbd>}
             </button>
           ))}
-          {ask.proposal?.kind === "mac" && ask.mac?.[0] && <span className="hint">{ask.mac[0].state === "queued" ? "Waits for your Mac" : "Runs on your Mac…"}</span>}
+          {ask.proposal?.kind === "mac" && ask.mac?.[0] && <span className="hint">{ask.mac[0].state === "queued" ? "Waits for your computer" : "Runs on your computer…"}</span>}
         </span>
       </div>
       {ask.commands.length > 0 && (

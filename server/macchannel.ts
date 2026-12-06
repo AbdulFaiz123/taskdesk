@@ -238,7 +238,7 @@ export async function identify(req: http.IncomingMessage, ctx: Ctx): Promise<Mac
   if (w.os !== 'macOS') return 'Only a Mac can connect here.';
   if (isMultiplayer()) {
     const p = personByLogin(w.login);
-    if (!p || p.id !== ctx.person) return 'This Mac belongs to another login.';
+    if (!p || p.id !== ctx.person) return 'This computer belongs to another login.';
   }
   return w.node;
 }
@@ -397,13 +397,13 @@ const guardWaits = new Map<string, (r: GuardAnswer) => void>();
 /** Sends a guard message (pair, grant, revoke) to the Mac and waits for its answer. */
 export function guardCall(person: string | null, msg: Record<string, unknown>, timeoutMs = 30_000, cap = 'guard', macId?: string | null): Promise<GuardAnswer> {
   const conn = (macId && connByGuard(person, macId)) || connFor(person, macId);
-  if (!conn?.ready) return Promise.resolve({ ok: false, error: 'The Mac is not connected.' });
-  if (!conn.info.caps.includes(cap)) return Promise.resolve({ ok: false, error: `Taskdesk on the Mac is too old for this (${cap}): update it there.` });
+  if (!conn?.ready) return Promise.resolve({ ok: false, error: 'The computer is not connected.' });
+  if (!conn.info.caps.includes(cap)) return Promise.resolve({ ok: false, error: `Taskdesk on the computer is too old for this (${cap}): update it there.` });
   const id = randomUUID();
   return new Promise((resolve) => {
     const t = setTimeout(() => {
       guardWaits.delete(id);
-      resolve({ ok: false, error: 'The Mac did not answer.' });
+      resolve({ ok: false, error: 'The computer did not answer.' });
     }, timeoutMs);
     guardWaits.set(id, (r) => {
       clearTimeout(t);
@@ -437,13 +437,13 @@ const itemsWaits = new Map<string, (r: Record<string, unknown>) => void>();
 /** Asks the Mac for a live read or a change of an item vault and waits for its answer (`items-result`). */
 export function itemsCall(person: string | null, msg: Record<string, unknown>, timeoutMs = 20_000, macId?: string | null): Promise<Record<string, unknown>> {
   const conn = connFor(person, macId);
-  if (!conn?.ready || conn.ws.readyState !== conn.ws.OPEN) return Promise.resolve({ ok: false, error: 'The Mac is not connected.', offline: true });
+  if (!conn?.ready || conn.ws.readyState !== conn.ws.OPEN) return Promise.resolve({ ok: false, error: 'The computer is not connected.', offline: true });
   const id = randomUUID();
   return new Promise((resolve) => {
     const t = setTimeout(() => {
       itemsWaits.delete(id);
       // `sent`: the message went out, so the Mac may have acted on it.
-      resolve({ ok: false, error: 'The Mac did not answer.', offline: true, sent: true });
+      resolve({ ok: false, error: 'The computer did not answer.', offline: true, sent: true });
     }, timeoutMs);
     itemsWaits.set(id, (r) => {
       clearTimeout(t);
@@ -616,7 +616,7 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
   ws.on('close', () => {
     clearInterval(ping);
     if (conn.ready) macAway(key, conn);
-    for (const p of conn.procs.values()) p.finish(null, null, 'The Mac went offline while it ran.');
+    for (const p of conn.procs.values()) p.finish(null, null, 'The computer went offline while it ran.');
     conn.procs.clear();
     const map = conns.get(key);
     if (map?.get(node.id) === conn) {
@@ -644,7 +644,7 @@ export function restartsMacService(msg: Record<string, unknown>): boolean {
 }
 /** Why the result of a command that restarted the Mac's service is lost (a Mac that does not wait for the result yet). */
 const RESTARTED =
-  'The command restarted the Taskdesk service on the Mac, which carries this channel, so its result is lost (the command itself may have finished). ' +
+  'The command restarted the Taskdesk service on the computer, which carries this channel, so its result is lost (the command itself may have finished). ' +
   'A Mac on a current Taskdesk restarts only after the result is sent: pull its checkout once.';
 
 function endJob(jk: string, id: string, r: MacResult) {
@@ -675,8 +675,8 @@ function macAway(key: string, conn: Conn) {
           offline(
             j,
             restartsMacService(j.msg)
-              ? `${RESTARTED} The Mac was not back within ${min} min: the service may not have come up again (see ~/.taskdesk/service.log and ~/.taskdesk/restart.log there; scripts/install.sh in a terminal on the Mac loads it).`
-              : `The Mac went offline while it ran and was not back within ${min} min (asleep with the lid closed, or no network). It may still finish there.`,
+              ? `${RESTARTED} The computer was not back within ${min} min: the service may not have come up again (see ~/.taskdesk/service.log and ~/.taskdesk/restart.log there; scripts/install.sh in a terminal on the computer loads it).`
+              : `The computer went offline while it ran and was not back within ${min} min (asleep with the lid closed, or no network). It may still finish there.`,
           ),
         ),
       AWAY_MS,
@@ -694,7 +694,7 @@ function resumeJobs(conn: Conn) {
   const jk = jobKey(keyOf(conn.person), conn.node.id);
   for (const [id, j] of jobs.get(jk) ?? []) {
     if (j.sentTo !== null && j.sentTo !== conn.agent) {
-      endJob(jk, id, offline(j, restartsMacService(j.msg) ? RESTARTED : 'The Taskdesk service on the Mac restarted while it ran; its result is lost.'));
+      endJob(jk, id, offline(j, restartsMacService(j.msg) ? RESTARTED : 'The Taskdesk service on the computer restarted while it ran; its result is lost.'));
       continue;
     }
     if (j.away) clearTimeout(j.away);
@@ -977,8 +977,8 @@ export function askMacCard(taskId: string, why: string, cmd: Command, offline: b
   const which = pinned?.ok ? ` (${pinned.name})` : '';
   return addEvent(taskId, {
     kind: 'ask',
-    question: `Run this on your Mac${which}? ${why.trim()}`,
-    context: `${offline ? 'Your Mac is offline now: approved, it runs when the Mac is back. ' : ''}**Always run on my Mac** runs it and lets your agents' Mac commands run without asking from now on. Switch it off in ⇧D.`,
+    question: `Run this on your computer${which}? ${why.trim()}`,
+    context: `${offline ? 'Your computer is offline now: approved, it runs when the computer is back. ' : ''}**Always run on my Mac** runs it and lets your agents' Mac commands run without asking from now on. Switch it off in ⇧D.`,
     options: [
       { label: 'Run on my Mac', reply: 'mac-run' },
       { label: 'Always run on my Mac', reply: 'mac-always' },
@@ -1006,7 +1006,7 @@ export async function runOnMac(person: string | null, taskId: string, cmd: MacCo
   if (resolved && !resolved.ok) {
     r = { exitCode: null, output: '', ms: 0, error: resolved.error };
   } else if (!conn?.ready) {
-    r = { exitCode: null, output: '', ms: 0, error: 'The Mac is not connected.', offline: true, ...(resolved?.ok ? { mac: resolved.name } : {}) };
+    r = { exitCode: null, output: '', ms: 0, error: 'The computer is not connected.', offline: true, ...(resolved?.ok ? { mac: resolved.name } : {}) };
   } else {
     const id = randomUUID();
     const timeoutMs = Math.min(Math.max(cmd.timeoutMs ?? MAX_MS, 1_000), MAX_MS);
@@ -1035,7 +1035,7 @@ export async function runOnMac(person: string | null, taskId: string, cmd: MacCo
         jobsOf(key, macId).delete(id);
         const j = job;
         if (j.away) clearTimeout(j.away);
-        resolve({ exitCode: null, output: '', ms: Date.now() - started, mac: conn.host, error: `No result after ${Math.round(timeoutMs / 1000)} s${j.away ? ' (the Mac was offline)' : ''}.` });
+        resolve({ exitCode: null, output: '', ms: Date.now() - started, mac: conn.host, error: `No result after ${Math.round(timeoutMs / 1000)} s${j.away ? ' (the computer was offline)' : ''}.` });
       }, timeoutMs + 15_000);
       const job: Job = { resolve, timer, away: null, msg, started, timeoutMs, sentTo: conn.agent };
       jobsOf(key, macId).set(id, job);
@@ -1072,7 +1072,7 @@ export async function passkeyOnMac(person: string | null, req: RelayRequest, tim
   const conn = connFor(person, macId);
   const started = Date.now();
   let r: MacResult;
-  if (!conn?.ready) r = { exitCode: null, output: '', ms: 0, error: 'The Mac is not connected.', offline: true };
+  if (!conn?.ready) r = { exitCode: null, output: '', ms: 0, error: 'The computer is not connected.', offline: true };
   else {
     const id = randomUUID();
     const key = keyOf(person);
@@ -1081,14 +1081,14 @@ export async function passkeyOnMac(person: string | null, req: RelayRequest, tim
     r = await new Promise<MacResult>((resolve) => {
       const timer = setTimeout(() => {
         jobsOf(key, cid).delete(id);
-        resolve({ exitCode: null, output: '', ms: Date.now() - started, mac: conn.host, error: `No answer from the Mac after ${Math.round(timeoutMs / 1000)} s.` });
+        resolve({ exitCode: null, output: '', ms: Date.now() - started, mac: conn.host, error: `No answer from the computer after ${Math.round(timeoutMs / 1000)} s.` });
       }, timeoutMs + 10_000);
       const job: Job = { resolve, timer, away: null, msg, started, timeoutMs, sentTo: conn.agent };
       jobsOf(key, cid).set(id, job);
       conn.ws.send(JSON.stringify({ ...msg, timeoutMs }));
     });
   }
-  log({ at: started, person: keyOf(person), taskId: 'browser', command: `passkey ${req.op === 'create' ? 'creation' : 'sign-in'} for ${req.origin} (server browser)`, ...(conn?.host ? { mac: conn.host } : {}), approvedBy: 'the person, on the Mac', exitCode: r.exitCode, ms: r.ms || Date.now() - started, ...(r.error ? { error: r.error } : {}) });
+  log({ at: started, person: keyOf(person), taskId: 'browser', command: `passkey ${req.op === 'create' ? 'creation' : 'sign-in'} for ${req.origin} (server browser)`, ...(conn?.host ? { mac: conn.host } : {}), approvedBy: 'the person, on the computer', exitCode: r.exitCode, ms: r.ms || Date.now() - started, ...(r.error ? { error: r.error } : {}) });
   return r;
 }
 
@@ -1148,7 +1148,7 @@ async function runCard(taskId: string, askId: string, index: number, approver: s
   setState(taskId, ask0, index, { state: 'running', by: approver });
   const r = await runOnMac(task.owner ?? null, taskId, cmd, approver);
   const ask = findAsk(taskId, askId);
-  const isOffline = r.exitCode === null && (r.offline || r.error === 'The Mac is not connected.');
+  const isOffline = r.exitCode === null && (r.offline || r.error === 'The computer is not connected.');
   if (ask) setState(taskId, ask, index, isOffline ? { state: 'queued', by: approver } : null);
   if (isOffline) return;
   cardDone(taskId, cmd, r, { askId, index }, approver);
@@ -1176,12 +1176,12 @@ function cardDone(taskId: string, cmd: Command, r: MacResult, card: { askId: str
   // (The runner never answers a proposal card itself, so it is marked here.)
   if (isAsk) patchEvent(taskId, card.askId, { answered: true });
   if (isAsk) return notify(taskId, `${resultText(cmd, r, `approved: ${approver}`)}\nContinue.`, 'continue', card.askId);
-  if (lateRun) return notify(taskId, `${resultText(cmd, r, `approved: ${approver}`)}\n(It waited for the Mac and ran when the Mac came back.)`, 'continue');
+  if (lateRun) return notify(taskId, `${resultText(cmd, r, `approved: ${approver}`)}\n(It waited for the computer and ran when the computer came back.)`, 'continue');
   // Who ran it is the owner's Mac; `approver` can be "without asking (…’s setting)", which is no name.
   const next = afterCardCommand(getEvents(taskId), card.askId, code, `${userName(t.owner ?? null)}’s Mac`);
   if (next.action === 'answer') notify(taskId, next.text, 'continue', card.askId);
   else if (next.action === 'inform') notify(taskId, next.text, 'wait');
-  else if (code !== 0) notify(taskId, `The command \`${cmd.command}\` failed on the Mac (exit code ${r.exitCode ?? 'none'}${r.error ? `: ${r.error}` : ''}).${cmd.secret ? '' : `\nOutput (last lines):\n\`\`\`\n${tailOf(r)}\n\`\`\``}\nThe card stays open; fix the cause or ask again.`, 'wait');
+  else if (code !== 0) notify(taskId, `The command \`${cmd.command}\` failed on the computer (exit code ${r.exitCode ?? 'none'}${r.error ? `: ${r.error}` : ''}).${cmd.secret ? '' : `\nOutput (last lines):\n\`\`\`\n${tailOf(r)}\n\`\`\``}\nThe card stays open; fix the cause or ask again.`, 'wait');
 }
 
 const tailOf = (r: MacResult) => (r.error ? `${r.output ? `${r.output.slice(-1500)}\n` : ''}${r.error}` : r.output.slice(-1500));
@@ -1211,7 +1211,7 @@ async function runQueued(person: string | null, macId?: string) {
 
 /** For the agent's tool result and the log: the output (or error) of a run, cut to the end. */
 export function resultText(cmd: { command: string; secret?: boolean; mac?: string }, r: MacResult, why: string): string {
-  const on = cmd.mac && r.mac ? r.mac : 'the Mac';
+  const on = cmd.mac && r.mac ? r.mac : 'the computer';
   if (r.exitCode === null) return `It did not run on ${on}: ${r.error ?? 'unknown error'}.`;
   const out = cmd.secret ? '(Output not shown: secret.)' : `Output:\n\`\`\`\n${(r.output || '').slice(-8000)}\n\`\`\``;
   return `Ran on ${on} (${why}), exit code ${r.exitCode}.\n${out}`;
@@ -1326,7 +1326,7 @@ export function spawnOnMac(person: string | null, o: MacSpawn): MacProc {
   const id = randomUUID();
   if (!conn?.ready) {
     const p = new MacProc(id, null);
-    const why = 'The Mac is not connected.';
+    const why = 'The computer is not connected.';
     // After the caller's listeners are on (like a child process that fails to start).
     setImmediate(() => p.finish(null, null, why));
     return p;
@@ -1335,7 +1335,7 @@ export function spawnOnMac(person: string | null, o: MacSpawn): MacProc {
   const p = new MacProc(id, conn.ws);
   conn.procs.set(id, p);
   const started = Date.now();
-  p.once('exit', (code: number | null) => log({ at: started, person: keyOf(person), taskId: o.taskId, command: o.label, mac: conn.host, approvedBy: 'task on the Mac', exitCode: code, ms: Date.now() - started }));
+  p.once('exit', (code: number | null) => log({ at: started, person: keyOf(person), taskId: o.taskId, command: o.label, mac: conn.host, approvedBy: 'task on the computer', exitCode: code, ms: Date.now() - started }));
   const msg = { t: 'spawn', id, argv: o.argv, ...(o.script ? { script: o.script } : {}), cwd: o.cwd, env: o.env ?? {} };
   // Mac guard: the grant of this task for this Mac first (asked on the Mac / iPhone when there is none); stdin waits in the meantime.
   // Without a guard on that Mac it starts at once, as before.
@@ -1355,7 +1355,7 @@ export function spawnOnMac(person: string | null, o: MacSpawn): MacProc {
         return p.finish(null, null, (e as Error).message);
       }
     }
-    if (conn.ws.readyState !== conn.ws.OPEN) return p.finish(null, null, 'The Mac went offline.');
+    if (conn.ws.readyState !== conn.ws.OPEN) return p.finish(null, null, 'The computer went offline.');
     conn.ws.send(JSON.stringify({ ...msg, ...(grant ? { grant } : {}) }));
     p.release();
   })();

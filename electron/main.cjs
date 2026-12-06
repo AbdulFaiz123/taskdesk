@@ -778,7 +778,7 @@ function menu() {
       label: 'File',
       submenu: [
         item('New Task', 'new', 'Cmd+N'),
-        ...(PRIVATE_URL ? [{ label: 'New Private Task (Only This Mac)…', click: () => openPrivate() }] : []),
+        ...(PRIVATE_URL ? [{ label: 'New Private Task (Only This Computer)…', click: () => openPrivate() }] : []),
         item('Command Palette…', 'palette', 'Cmd+K'),
       ],
     }]),
@@ -832,7 +832,7 @@ function menu() {
       label: 'Window',
       submenu: [
         { label: 'Taskdesk Left, Chrome Right', accelerator: platform.accel('Alt+Cmd+L'), click: () => tile() },
-        ...(PRIVATE_URL ? [{ label: 'Private Sessions (Only This Mac)', accelerator: 'Alt+Cmd+P', click: () => openPrivate() }] : []),
+        ...(PRIVATE_URL ? [{ label: 'Private Sessions (Only This Computer)', accelerator: 'Alt+Cmd+P', click: () => openPrivate() }] : []),
         {
           label: 'Open Chrome on the Right at Start',
           type: 'checkbox',

@@ -17,7 +17,7 @@ export function appsToShow(list: SetupChecklist | null, inMacApp: boolean): AppR
   return (['desktop', 'iphone'] as const).filter((id) => open(id) && !(id === 'desktop' && inMacApp));
 }
 
-const LABEL = { desktop: 'Mac app', iphone: 'iPhone app' } as const;
+const LABEL = { desktop: 'desktop app', iphone: 'mobile app' } as const;
 
 type Props = { rows: AppRow[]; onClose: () => void; onPair: () => void; onInstall: () => void };
 
@@ -27,7 +27,7 @@ export function AppsBox({ rows, onClose, onPair, onInstall }: Props) {
     <div className="apps-box">
       <div className="apps-head">
         <strong>Get the Taskdesk apps</strong>
-        <button type="button" className="apps-x" onClick={onClose} aria-label="Hide for good" data-tip="Hide for good (⌘K: Install the Mac app, Pair the iPhone app)">
+        <button type="button" className="apps-x" onClick={onClose} aria-label="Hide for good" data-tip="Hide for good (⌘K: Install the desktop app, Pair the mobile app)">
           <I.close />
         </button>
       </div>
@@ -36,11 +36,11 @@ export function AppsBox({ rows, onClose, onPair, onInstall }: Props) {
           <span className="apps-icon">{r === 'desktop' ? <I.laptop /> : <I.phone />}</span>
           <span className="apps-name">{LABEL[r]}</span>
           {r === 'desktop' ? (
-            <button type="button" className="apps-act" onClick={onInstall} data-tip="Starts a setup session: an agent installs the Mac app and opens it">
+            <button type="button" className="apps-act" onClick={onInstall} data-tip="Starts a setup session: an agent installs the desktop app and opens it">
               Install
             </button>
           ) : (
-            <button type="button" className="apps-act" onClick={onPair} data-tip="Shows the QR code for the iPhone · ⇧I">
+            <button type="button" className="apps-act" onClick={onPair} data-tip="Shows the QR code for the phone · ⇧I">
               Pair <kbd>⇧I</kbd>
             </button>
           )}

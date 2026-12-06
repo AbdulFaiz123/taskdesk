@@ -82,7 +82,7 @@ enum LoginsKey {
     /// The vault's access was made for another iPhone's key. The paired Mac hands it to this iPhone by itself within a
     /// few minutes while it is online (companion mode, server/itemsonmac.ts items-share).
     static func otherKey(_ vault: String) -> Error {
-        APIError.http(0, "“\(vault)” is not handed to this iPhone yet: it still opens only on the iPhone it was set up with. Keep your Mac on with Taskdesk running for a few minutes; it hands the vault over by itself. Then approve again. (A vault without a Mac copy needs its setup again on this iPhone.)")
+        APIError.http(0, "“\(vault)” is not handed to this phone yet: it still opens only on the phone it was set up with. Keep your computer on with Taskdesk running for a few minutes; it hands the vault over by itself. Then approve again. (A vault without a Mac copy needs its setup again on this phone.)")
     }
 
     /// Checks an item read from 1Password here against the signed item: the id, the title, and a login's own host
@@ -340,8 +340,8 @@ struct WebLoginsSections: View {
             let mine = LoginsKey.existing()
             if let k = page.key {
                 if mine != k.publicKey {
-                    Text("The server's key is not this iPhone's. On-request vaults only open on the iPhone that made the key.").font(.caption).foregroundStyle(.red)
-                    Button("Use this iPhone (setup again on the Mac)") { Task { await setUp(replace: true) } }.disabled(busy != nil)
+                    Text("The server's key is not this phone's. On-request vaults only open on the phone that made the key.").font(.caption).foregroundStyle(.red)
+                    Button("Use this phone (setup again on the computer)") { Task { await setUp(replace: true) } }.disabled(busy != nil)
                 }
             } else {
                 Button { Task { await setUp(replace: false) } } label: {
@@ -351,7 +351,7 @@ struct WebLoginsSections: View {
             }
             if page.key != nil, page.mac == nil, page.macToAdd != nil {
                 // The Mac is set up only on Settings → Your Mac (pairing adds its key; unpairing removes it).
-                Text("Open Settings → Your Mac to let your Mac approve too (\(Biometry.name) once).").font(.caption).foregroundStyle(.secondary)
+                Text("Open Settings → Your computer to let your computer approve too (\(Biometry.name) once).").font(.caption).foregroundStyle(.secondary)
             }
             ForEach(page.vaults) { v in
                 HStack {
@@ -386,7 +386,7 @@ struct WebLoginsSections: View {
                     Button("Remove", role: .destructive) { if let v = removing { Task { await remove(v) } } }
                 } message: { Text("Agents can no longer use its logins. The vault and its entries stay in 1Password.") }
         } footer: {
-            Text("Agents in the server browser get logins from your 1Password without seeing them. Protected vaults open only with your approval: here with \(Biometry.name)\(page.paired == true ? ", or on your Mac with Touch ID" : ""); one approval covers that task and site for \(page.minutes / 60) hours. \(page.paired == true ? "Your Mac sets the vaults up and gives this iPhone its own access to them, so it works on its own while the Mac is offline." : "Without a Mac, add the vaults here with a 1Password service-account token.")")
+            Text("Agents in the server browser get logins from your 1Password without seeing them. Protected vaults open only with your approval: here with \(Biometry.name)\(page.paired == true ? ", or on your computer with Touch ID" : ""); one approval covers that task and site for \(page.minutes / 60) hours. \(page.paired == true ? "Your computer sets the vaults up and gives this phone its own access to them, so it works on its own while the computer is offline." : "Without a Mac, add the vaults here with a 1Password service-account token.")")
         }
     }
 
@@ -435,7 +435,7 @@ struct WebLoginsSections: View {
                     }
                 }
                 Text(s.reason).font(.body)
-                Text(s.kind == "logins-change" ? "\(s.task) · your Mac makes this change" : s.card != nil ? "\(s.task) · one payment\(s.card!.submit ? ", Taskdesk presses pay" : "")" : "\(s.task) · \((s.minutes ?? 120) / 60) h · only these logins").font(.caption).foregroundStyle(.secondary)
+                Text(s.kind == "logins-change" ? "\(s.task) · your computer makes this change" : s.card != nil ? "\(s.task) · one payment\(s.card!.submit ? ", Taskdesk presses pay" : "")" : "\(s.task) · \((s.minutes ?? 120) / 60) h · only these logins").font(.caption).foregroundStyle(.secondary)
             } else if cannot {
                 Text("Change in 1Password").font(.subheadline.weight(.semibold))
                 Text("This change cannot be shown as it would be signed. Update Taskdesk on the server, then look again.").font(.caption).foregroundStyle(.red)
@@ -498,9 +498,9 @@ struct WebLoginsSections: View {
             let pub = try (replace ? nil : LoginsKey.existing()) ?? LoginsKey.make()
             let text = LoginsKey.keyText(pub)
             _ = try MacGuardKey.publicKey()
-            let signature = try await MacGuardKey.sign(text, reason: "Set up website logins on this iPhone")
+            let signature = try await MacGuardKey.sign(text, reason: "Set up website logins on this phone")
             _ = try await api.send("/api/vault/logins/key", method: "POST", body: ["publicKey": pub, "text": text, "signature": signature, "replace": replace], timeout: 20)
-            note = (true, page.paired == true ? "Key \(LoginsKey.code(pub)) is set. Your Mac gives this iPhone its vaults by itself within a few minutes." : "Key \(LoginsKey.code(pub)) is set. Now add a vault.")
+            note = (true, page.paired == true ? "Key \(LoginsKey.code(pub)) is set. Your computer gives this phone its vaults by itself within a few minutes." : "Key \(LoginsKey.code(pub)) is set. Now add a vault.")
         } catch MacGuardKey.Failure.cancelled {
             return
         } catch { note = (false, error.localizedDescription) }
@@ -559,7 +559,7 @@ struct AddVaultSheet: View {
                     SecureField("ops_…", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .onChange(of: token) { _, _ in found = []; pick = ""; error = nil }
                 } header: { Text("Service-account token") } footer: {
-                    Text("Make one in 1Password (Developer › Service accounts) with access to the vault. It stays sealed to this iPhone's key; only this iPhone opens it, with \(Biometry.name).")
+                    Text("Make one in 1Password (Developer › Service accounts) with access to the vault. It stays sealed to this phone's key; only this phone opens it, with \(Biometry.name).")
                 }
                 if !found.isEmpty {
                     Section("Vault") { Text(pick) }
@@ -576,7 +576,7 @@ struct AddVaultSheet: View {
                         Section {
                             SecureField("ops_…", text: $readOnly).textInputAutocapitalization(.never).autocorrectionDisabled()
                         } header: { Text("Read-only token for the server") } footer: {
-                            Text("A second service account for this vault that can only read: the server keeps it to fill without asking. The token above stays on this iPhone for changes.")
+                            Text("A second service account for this vault that can only read: the server keeps it to fill without asking. The token above stays on this phone for changes.")
                         }
                     }
                 }

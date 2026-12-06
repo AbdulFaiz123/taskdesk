@@ -44,17 +44,17 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
   }, [onClose]);
 
   const openInApp = showLocal && link && (
-    <a className="btn sm primary" href={link.url} data-tip="On the iPhone itself: opens the pairing in the Taskdesk app">
+    <a className="btn sm primary" href={link.url} data-tip="On the phone itself: opens the pairing in the Taskdesk app">
       Open in the app
     </a>
   );
   return (
     <Surface onClose={onClose} className="pair-dialog">
       <div className="mpage-head">
-        <h2>iPhone app</h2>
+        <h2>Mobile app</h2>
         <span className="mrow-fill" />
         {serverHost ? (
-          <a className="btn sm primary" href={`${serverHost.startsWith('http') ? serverHost : `https://${serverHost}`}/#settings=iphone`} target="_blank" rel="noreferrer" data-tip="Your iPhone pairs with the server, where your tasks run">
+          <a className="btn sm primary" href={`${serverHost.startsWith('http') ? serverHost : `https://${serverHost}`}/#settings=iphone`} target="_blank" rel="noreferrer" data-tip="your phone pairs with the server, where your tasks run">
             Open the server's pairing
           </a>
         ) : (
@@ -68,8 +68,8 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
               Pairs with <span className="mono">{serverHost.replace(/^https?:\/\//, '')}</span>
             </span>
             {!showLocal && (
-              <button type="button" className="btn sm ghost" onClick={() => setShowLocal(true)} data-tip="Pairs the iPhone with this Mac's private side only (private sessions)">
-                Show this Mac's code
+              <button type="button" className="btn sm ghost" onClick={() => setShowLocal(true)} data-tip="Pairs the phone with this computer's private side only (private sessions)">
+                Show this computer's code
               </button>
             )}
             {showLocal && openInApp}
@@ -78,13 +78,13 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
       )}
       {showLocal && (
         <div className="mgroup">
-          <div className="mgroup-head" data-tip={`The iPhone must be on the same Tailscale network as ${here()}${link ? `; the app connects to ${link.host}:${link.port}` : ''}`}>
-            {serverHost ? "This Mac's private side: scan" : 'Scan'} with the iPhone camera, then confirm in the app
+          <div className="mgroup-head" data-tip={`The phone must be on the same Tailscale network as ${here()}${link ? `; the app connects to ${link.host}:${link.port}` : ''}`}>
+            {serverHost ? "This computer's private side: scan" : 'Scan'} with the phone camera, then confirm in the app
           </div>
           {error ? (
             <div className="mrow field-error">{error}</div>
           ) : (
-            <div className="mrow pair-qr">{qr ? <img src={qr} width={220} height={220} alt="Pairing code for the Taskdesk iPhone app" /> : <span className="skel-line w40" />}</div>
+            <div className="mrow pair-qr">{qr ? <img src={qr} width={220} height={220} alt="Pairing code for the Taskdesk mobile app" /> : <span className="skel-line w40" />}</div>
           )}
           {!error && <p className="mgroup-note pair-warn">Keep this code private: whoever scans it controls your tasks.</p>}
         </div>

@@ -232,7 +232,7 @@ test('the server cannot turn the guard off: a forged unpair is refused, and "off
   shown.length = 0;
   answer = { ok: false };
   assert.equal((await guard.setMacGuard('ann', false)).ok, false);
-  assert.match(shown[0].title, /turn the Mac guard OFF/, 'the Mac’s own text');
+  assert.match(shown[0].title, /turn the Computer guard OFF/, 'the Mac’s own text');
   assert.equal(mc.macGuardOf('ann')?.on, true);
   assert.equal(mac.guardInfo().on, true);
 });
@@ -262,7 +262,7 @@ test('turned off and on again from the app: each step confirmed on the Mac', asy
   assert.equal((await run(t1.id, 'echo free')).exitCode, 0);
   assert.equal(shown.length, 0, 'nothing asked while off');
   assert.equal((await guard.setMacGuard('ann', true)).ok, true);
-  assert.match(shown[0].title, /turn the Mac guard on/);
+  assert.match(shown[0].title, /turn the Computer guard on/);
   assert.equal(mc.macGuardOf('ann')?.on, true);
 });
 

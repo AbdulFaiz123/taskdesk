@@ -28,7 +28,7 @@ const GROUPS: { id: LoginGroup; title: string; about: string }[] = [
   { id: 'login', title: 'Browser logins', about: 'You signed in once in the browser; the server renews the login by itself. When one breaks: Sign in again.' },
   { id: 'key', title: 'API keys', about: 'Sign in with a key you made at the service. When it expires or was revoked: Replace, with a new one from the service.' },
   { id: 'account', title: 'Google and Microsoft accounts', about: "The connector keeps the account's sign-in on the server. When it runs out, an agent signs in again and sends you the link." },
-  { id: 'protected', title: 'Protected', about: 'Private accounts. Their sign-in stays on your iPhone; every task asks you there first, with Face ID (iPhone: Settings → Protected).' },
+  { id: 'protected', title: 'Protected', about: 'Private accounts. Their sign-in stays on your phone; every task asks you there first, with Face ID (iPhone: Settings → Protected).' },
   { id: 'server', title: 'Without sign-in', about: 'Run on the server and need no login.' },
 ];
 const groupOf = (c: LoginConnector): LoginGroup => c.group ?? (c.kind === 'login' ? 'login' : c.kind === 'key' ? 'key' : 'server');
@@ -61,7 +61,7 @@ function connectorSub(c: LoginConnector, secrets: LoginSecret[]): string {
     case 'account':
       return `${c.email ?? 'Account on the server'}${c.expiresAt ? ` · signed in until ${new Date(c.expiresAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : ''}`;
     case 'protected':
-      return `${c.email ? `${c.email} · ` : ''}sign-in on your iPhone`;
+      return `${c.email ? `${c.email} · ` : ''}sign-in on your phone`;
     default:
       return 'Runs on the server';
   }
@@ -409,7 +409,7 @@ export function Logins({ onClose, notice, onFolders }: { onClose: () => void; no
       {data && !data.available && (
         <div className="mgroup">
           <div className="mrow muted" data-tip="Connectors are per person on a shared server">
-            This Taskdesk uses the Mac's own sign-ins.
+            This Taskdesk uses the computer's own sign-ins.
           </div>
         </div>
       )}
@@ -512,7 +512,7 @@ export function Logins({ onClose, notice, onFolders }: { onClose: () => void; no
                               { label: 'Replace', run: () => (setReplacing(k), setValue('')) },
                               ...(mine ? [{ label: 'Delete', danger: true, confirm: 'Click again to delete', run: () => deleteKey(s) }] : []),
                             ];
-                      const sub = s.name === GATEWAY_KEY ? 'The key your Mac uses to reach your connectors on the server · set up from your Mac' : secretSub(s);
+                      const sub = s.name === GATEWAY_KEY ? 'The key your computer uses to reach your connectors on the server · set up from your computer' : secretSub(s);
                       return (
                         <div className="logins-key" key={k}>
                           <div className="mrow-main">

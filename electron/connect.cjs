@@ -34,11 +34,11 @@ function reasonOf({ url, online, status = null }) {
 
 const TEXT = {
   connecting: { title: 'Connecting to Taskdesk…', body: '' },
-  starting: { title: 'Starting Taskdesk…', body: 'The Taskdesk service on this Mac is not up yet. This is normal right after you log in.' },
+  starting: { title: 'Starting Taskdesk…', body: 'The Taskdesk service on this computer is not up yet. This is normal right after you log in.' },
   // Windows and Linux: no service of its own on this computer (it runs on a Mac or a server); the app needs the address.
   noservice: {
     title: 'Connect to your Taskdesk server',
-    body: 'Taskdesk runs on a server (or on a Mac). Enter its address, for example https://taskdesk.tailxxxx.ts.net.',
+    body: 'Taskdesk runs on a server (or on a computer). Enter its address, for example https://taskdesk.tailxxxx.ts.net.',
   },
   offline: { title: 'You are offline', body: 'Taskdesk connects again by itself when your network is back. Your tasks keep running on the server.' },
   unreachable: {

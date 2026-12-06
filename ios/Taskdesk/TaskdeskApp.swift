@@ -64,7 +64,7 @@ struct PairView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Run **pnpm mobile:pair** where Taskdesk runs (your Mac, or your own name on a shared server) and scan the QR code with the camera. Or enter the values here.")
+                    Text("Run **pnpm mobile:pair** where Taskdesk runs (your computer, or your own name on a shared server) and scan the QR code with the camera. Or enter the values here.")
                         .font(.callout)
                 }
                 Section("Taskdesk (Tailscale)") {

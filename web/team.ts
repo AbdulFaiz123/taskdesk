@@ -131,7 +131,7 @@ export function connectorState(c: KitConnector, keys: string[], now = Date.now()
     const missing = c.waitsFor.filter((k) => !keys.includes(k));
     return { ok: false, text: `Waits for ${(missing.length ? missing : c.waitsFor).join(', ') || 'a key'}` };
   }
-  if (c.protected) return { ok: true, text: `Protected · sign-in on your iPhone` };
+  if (c.protected) return { ok: true, text: `Protected · sign-in on your phone` };
   if (c.state !== 'registered') return { ok: false, text: 'Not set up' };
   if (c.kind === 'login') {
     if (!c.signedIn) return { ok: false, text: 'Not signed in' };

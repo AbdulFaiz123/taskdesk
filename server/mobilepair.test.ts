@@ -103,7 +103,7 @@ describe('pairing link', () => {
 
   test('no Tailscale address, or the listener is off: an error, no link', () => {
     setPeople(false);
-    assert.deepEqual(pairLink(LOCAL_CTX, null), { ok: false, status: 503, error: 'Tailscale is not running on this machine, so the iPhone cannot reach it.' });
+    assert.deepEqual(pairLink(LOCAL_CTX, null), { ok: false, status: 503, error: 'Tailscale is not running on this machine, so the phone cannot reach it.' });
     assert.equal(pairLink(LOCAL_CTX, '192.168.1.5').ok, false);
     process.env.TASKDESK_MOBILE = '0';
     try {

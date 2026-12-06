@@ -14,10 +14,10 @@ export const AUTO = 'auto';
 /** "Same account and connectors as this Mac · 11.2 of 15.6 GB free · 4 CPUs" */
 export function placeSub(p: Place): string {
   if (p.id === AUTO)
-    return isServerMode() ? 'Taskdesk picks per task: this server when it has room, else another place' : 'Taskdesk picks per task: this Mac when it needs your screen, browser or local files, else another place';
+    return isServerMode() ? 'Taskdesk picks per task: this server when it has room, else another place' : 'Taskdesk picks per task: this computer when it needs your screen, browser or local files, else another place';
   const s = p.status;
   if (!s.ok) return s.error ?? 'Not reachable';
-  const parts = [p.id === 'mac' ? 'Runs here' : p.mac ? 'Your Mac: its files, apps, Chrome and Claude setup' : `Same account and connectors as ${here()}`, `${gb(s.memAvailableMb)} of ${gb(s.memTotalMb)} GB free`];
+  const parts = [p.id === 'mac' ? 'Runs here' : p.mac ? 'Your computer: its files, apps, Chrome and Claude setup' : `Same account and connectors as ${here()}`, `${gb(s.memAvailableMb)} of ${gb(s.memTotalMb)} GB free`];
   if (s.cpus) parts.push(`${s.cpus} CPUs`);
   return parts.join(' · ');
 }
@@ -216,7 +216,7 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
               ...(task && !p.default && !p.mac && admin ? [{ label: 'Default for new tasks', keys: 'D', run: () => void makeDefault(p) }] : []),
               ...(p.ssh && p.tasks === 0 && admin ? [{ label: 'Remove', danger: true, confirm: 'Click again to remove', run: () => void remove(p) }] : []),
             ];
-            const sub = p.ssh ? `ssh ${p.ssh}` : p.mac ? 'your Mac' : '';
+            const sub = p.ssh ? `ssh ${p.ssh}` : p.mac ? 'Your computer' : '';
             return (
               <div
                 key={p.id}

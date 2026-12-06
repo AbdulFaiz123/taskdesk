@@ -356,7 +356,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
       {shown && failed && (
         <div className="preview-note">
           {/^https?:\/\/(localhost|127\.0\.0\.1)/.test(preview.url)
-            ? `This page on your Mac does not answer (${failed}). Is its server still running? `
+            ? `This page on your computer does not answer (${failed}). Is its server still running? `
             : `This page did not load (${failed}). `}
           <button type="button" className="btn sm" onClick={() => reload()}>
             Reload

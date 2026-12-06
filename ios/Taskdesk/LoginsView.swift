@@ -34,7 +34,7 @@ struct LoginsView: View {
                 Section { Text(error).foregroundStyle(.red).font(.subheadline) }
             }
             if let page, !page.available {
-                Section { Text("Connectors are per person on a shared server. This Taskdesk uses the Mac's own sign-ins.").foregroundStyle(.secondary) }
+                Section { Text("Connectors are per person on a shared server. This Taskdesk uses the computer's own sign-ins.").foregroundStyle(.secondary) }
             } else if let page {
                 statusSection(page)
                 ForEach(Self.groups) { g in

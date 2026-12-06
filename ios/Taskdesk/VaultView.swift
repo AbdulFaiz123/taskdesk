@@ -74,7 +74,7 @@ struct VaultView: View {
                 } header: { Text("Protected accounts") } footer: {
                     Text(page.providers.isEmpty
                         ? "Taskdesk on the server has no sign-in set up for protected accounts yet."
-                        : "Each one is a connector like the others, with all its tools. The sign-in stays on this iPhone, behind \(Biometry.name); every task needs your approval here first.")
+                        : "Each one is a connector like the others, with all its tools. The sign-in stays on this phone, behind \(Biometry.name); every task needs your approval here first.")
                 }
                 let past = page.grants.filter { $0.state != "pending" && $0.state != "active" }.prefix(10)
                 if !past.isEmpty {
@@ -91,7 +91,7 @@ struct VaultView: View {
         .onReceive(timer) { _ in Task { await load(quiet: true) } }
         .confirmationDialog("Remove \(confirmRemove?.email ?? "")?", isPresented: Binding(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } }), titleVisibility: .visible) {
             Button("Remove", role: .destructive) { if let a = confirmRemove { Task { await remove(a) } } }
-        } message: { Text("The sign-in is deleted from this iPhone and agents can no longer ask for it. To revoke it at the provider too, remove Taskdesk in the account's app permissions.") }
+        } message: { Text("The sign-in is deleted from this phone and agents can no longer ask for it. To revoke it at the provider too, remove Taskdesk in the account's app permissions.") }
         .sheet(item: $adding, onDismiss: {
             guard let a = pendingAdd else { return }
             pendingAdd = nil
@@ -122,7 +122,7 @@ struct VaultView: View {
 
     private func accountLine(_ a: VaultAccount) -> String {
         if a.connector == nil { return "\(a.email) · from before connectors: add it again" }
-        if !VaultKeychain.has(a) { return "\(a.email) · sign-in not on this iPhone: add it again" }
+        if !VaultKeychain.has(a) { return "\(a.email) · sign-in not on this phone: add it again" }
         return "\(a.email) · \(a.write == true ? "read and write" : "read only")"
     }
 
@@ -420,7 +420,7 @@ enum VaultKeychain {
         var errorDescription: String? {
             switch self {
             case .cancelled: return "Cancelled."
-            case .missing: return "The sign-in is not on this iPhone. Remove the account and add it again."
+            case .missing: return "The sign-in is not on this phone. Remove the account and add it again."
             case let .status(s): return "Keychain error \(s)."
             }
         }

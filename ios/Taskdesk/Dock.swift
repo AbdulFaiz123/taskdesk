@@ -190,7 +190,7 @@ struct DockAskCard: View {
     @ViewBuilder private func commandRow(_ i: Int, _ c: CommandItem) -> some View {
         HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(c.where == "mac" ? "On your Mac · \(c.label)" : c.label).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                Text(c.where == "mac" ? "On your computer · \(c.label)" : c.label).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
                 Text(c.command).font(.caption.monospaced()).lineLimit(2).foregroundStyle(Palette.ink)
                 if let r = ran[i] { Text(r).font(.caption).foregroundStyle(Palette.inkFaint) }
             }
@@ -204,7 +204,7 @@ struct DockAskCard: View {
                         do { ran[i] = try await run(i) } catch { ran[i] = error.localizedDescription }
                     }
                 } label: {
-                    Text(c.where == "mac" ? "Run on Mac" : "Run").font(.caption.weight(.semibold))
+                    Text(c.where == "mac" ? "Run on computer" : "Run").font(.caption.weight(.semibold))
                         .padding(.horizontal, 12).frame(height: 30)
                         .background(Palette.ink, in: Capsule())
                         .foregroundStyle(Palette.onInk)

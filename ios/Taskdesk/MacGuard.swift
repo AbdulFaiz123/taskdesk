@@ -14,7 +14,7 @@ enum MacGuardKey {
         case noSecureEnclave, cancelled, keychain(OSStatus)
         var errorDescription: String? {
             switch self {
-            case .noSecureEnclave: return "This iPhone has no Secure Enclave."
+            case .noSecureEnclave: return "This phone has no Secure Enclave."
             case .cancelled: return "Cancelled."
             case let .keychain(s): return "Keychain error \(s)."
             }

@@ -34,7 +34,7 @@ struct MacView: View {
             }
             if let g = guardState {
                 let open = g.grants.filter { $0.state == "pending" }
-                if !open.isEmpty { Section("Asks for your Mac") { ForEach(open) { r in macRequestRow(r) } } }
+                if !open.isEmpty { Section("Asks for your computer") { ForEach(open) { r in macRequestRow(r) } } }
                 let active = g.grants.filter { $0.state == "active" }
                 if !active.isEmpty { Section("Mac access now") { ForEach(active) { r in macActiveRow(r) } } }
             }
@@ -45,19 +45,19 @@ struct MacView: View {
                     ProgressView()
                 }
             } footer: {
-                if mac != nil && mac?.paired == nil { Text("Connect your Mac in Taskdesk on the Mac first (⇧D on the web).") }
+                if mac != nil && mac?.paired == nil { Text("Connect your computer in Taskdesk on the computer first (⇧D on the web).") }
             }
             if let m = mac, m.paired != nil {
                 Section {
-                    Toggle("Run on my Mac without asking", isOn: Binding(get: { m.auto?.on ?? false }, set: { on in Task { await setMacAuto(on: on) } }))
+                    Toggle("Run on my computer without asking", isOn: Binding(get: { m.auto?.on ?? false }, set: { on in Task { await setMacAuto(on: on) } }))
                         .tint(Palette.live) // the global tint (ink) is near white in dark mode: the white knob would vanish
                 } footer: {
-                    Text("On: your agents' commands and moving a task to your Mac run at once, without a card. While the Mac is offline they wait and run when it is back. Every run is in the log (⇧D on the web).")
+                    Text("On: your agents' commands and moving a task to your computer run at once, without a card. While the computer is offline they wait and run when it is back. Every run is in the log (⇧D on the web).")
                 }
             }
             if let g = guardState { guardSection(g) }
         }
-        .navigationTitle("Your Mac")
+        .navigationTitle("Your computer")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .onReceive(timer) { _ in Task { await load(quiet: true) } }
@@ -71,11 +71,11 @@ struct MacView: View {
         let here = pairedHere(g)
         let on = g.on ?? g.paired
         Section {
-            LabeledContent("Mac guard") {
+            LabeledContent("Computer guard") {
                 // Offline: what the Mac said last (the server keeps it), so a paired iPhone still shows as paired.
-                Text(g.id == nil ? "Mac offline" : g.connected ? (on ? "On" : "Off") : "\(on ? "On" : "Off") · Mac offline").foregroundStyle(on ? Color.green : .secondary)
+                Text(g.id == nil ? "Computer offline" : g.connected ? (on ? "On" : "Off") : "\(on ? "On" : "Off") · Mac offline").foregroundStyle(on ? Color.green : .secondary)
             }
-            LabeledContent("This iPhone", value: here ? "Paired" : g.unpairQueued == true ? "Unpaired (the Mac hears it when back)" : g.paired ? "Not the paired one" : "Not paired")
+            LabeledContent("This phone", value: here ? "Paired" : g.unpairQueued == true ? "Unpaired (the computer hears it when back)" : g.paired ? "Not the paired one" : "Not paired")
             if here && on {
                 Picker("One approval lasts", selection: $macWindow) {
                     ForEach(MacGuardKey.windows, id: \.minutes) { w in Text(w.label).tag(w.minutes) }
@@ -85,8 +85,8 @@ struct MacView: View {
                 if let c = confirmLogins {
                     // The server's "paired" alone proves nothing to this iPhone: only the person saw the Mac's dialog.
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Did your Mac show exactly \(c.code), and did you click Trust there?").font(.subheadline)
-                        Text("Then your Mac can approve website logins with Touch ID too: \(Biometry.name) once, this iPhone seals your on-request vaults to the Mac's key.").font(.caption).foregroundStyle(.secondary)
+                        Text("Did your computer show exactly \(c.code), and did you click Trust there?").font(.subheadline)
+                        Text("Then your computer can approve website logins with Touch ID too: \(Biometry.name) once, this phone seals your on-request vaults to the computer's key.").font(.caption).foregroundStyle(.secondary)
                         HStack {
                             Button {
                                 MacGuardKey.pairedLoginsKey = c.key
@@ -97,7 +97,7 @@ struct MacView: View {
                                 .buttonStyle(InkButtonStyle())
                             Button("No", role: .destructive) {
                                 confirmLogins = nil
-                                note = (false, "Then something between your iPhone and your Mac is wrong: nothing was sealed. Unpair this iPhone below and pair again.")
+                                note = (false, "Then something between your phone and your computer is wrong: nothing was sealed. Unpair this phone below and pair again.")
                             }
                             .buttonStyle(.bordered)
                         }
@@ -108,45 +108,45 @@ struct MacView: View {
                     Button {
                         Task { await addMacLogins(k) }
                     } label: {
-                        if busy == "logins" { ProgressView() } else { Label("Approve website logins on the Mac too", systemImage: "faceid") }
+                        if busy == "logins" { ProgressView() } else { Label("Approve website logins on the computer too", systemImage: "faceid") }
                     }
                     .disabled(busy != nil)
                 } else if g.loginsMac == nil, g.pair2 == true, logins != nil {
                     // Paired before 28.11.2026 (that code did not cover the Mac's logins key), or the Mac was removed:
                     // pairing once more covers it.
-                    pairButton(g, label: "Pair again for website logins on the Mac")
+                    pairButton(g, label: "Pair again for website logins on the computer")
                     pairCodeView
                 }
                 if on {
-                    Button("Turn Mac guard off", role: .destructive) { Task { await unpairMac(g, keep: false) } }
+                    Button("Turn Computer guard off", role: .destructive) { Task { await unpairMac(g, keep: false) } }
                         .disabled(busy != nil || !g.connected)
                 }
             } else {
-                pairButton(g, label: g.paired ? "Pair this iPhone instead" : "Pair with your Mac")
-                if !g.connected { Text("Your Mac must be online to pair.").font(.caption).foregroundStyle(.secondary) }
+                pairButton(g, label: g.paired ? "Pair this phone instead" : "Pair with your computer")
+                if !g.connected { Text("Your computer must be online to pair.").font(.caption).foregroundStyle(.secondary) }
                 pairCodeView
             }
             if g.unpairQueued != true {
                 // Always there: also offline, half paired or with the guard off, so a fresh pairing is always possible.
-                Button("Unpair this iPhone", role: .destructive) { Task { await unpairMac(g, keep: true) } }
+                Button("Unpair this phone", role: .destructive) { Task { await unpairMac(g, keep: true) } }
                     .disabled(busy != nil)
             }
-        } header: { Text("Mac guard") } footer: {
+        } header: { Text("Computer guard") } footer: {
             Text(guardFooter(g, here: here, on: on))
         }
     }
 
     private func guardFooter(_ g: VaultMac, here: Bool, on: Bool) -> String {
-        let set = "You turn the guard on or off on your Mac (⇧D or ⌘K in Taskdesk there), each time with Touch ID."
-        if !g.connected && g.id != nil && here { return "Your Mac is offline right now; this is what it said last. This iPhone stays paired and approves its requests again as soon as it is back. \(set)" }
+        let set = "You turn the guard on or off on your computer (⇧D or ⌘K in Taskdesk there), each time with Touch ID."
+        if !g.connected && g.id != nil && here { return "Your computer is offline right now; this is what it said last. This phone stays paired and approves its requests again as soon as it is back. \(set)" }
         if on && here {
             return macWindow == 0
-                ? "Your Mac runs nothing for the server (commands, sessions, Cua) without your approval: Touch ID on the Mac, or \(Biometry.name) here, one for every step. The Mac checks it itself, so a hacked server cannot get past it. \(set)"
-                : "Your Mac runs nothing for the server (commands, sessions, Cua) without your approval: Touch ID on the Mac, or \(Biometry.name) here. One approval opens it for all tasks for \(MacGuardKey.windowText(macWindow)); then it asks again. The Mac checks the signature and the time itself. \(set)"
+                ? "Your computer runs nothing for the server (commands, sessions, Cua) without your approval: Touch ID on the computer, or \(Biometry.name) here, one for every step. The computer checks it itself, so a hacked server cannot get past it. \(set)"
+                : "Your computer runs nothing for the server (commands, sessions, Cua) without your approval: Touch ID on the computer, or \(Biometry.name) here. One approval opens it for all tasks for \(MacGuardKey.windowText(macWindow)); then it asks again. The computer checks the signature and the time itself. \(set)"
         }
-        if on { return "On: your Mac runs nothing for the server without Touch ID there. Pair this iPhone to approve here with \(Biometry.name) too, and website logins on the Mac. \(set)" }
-        if here { return "Off: the server may use your Mac without asking. This iPhone stays paired. \(set)" }
-        return g.connected ? "Pairing is optional: then you can approve your Mac's requests here with \(Biometry.name), and website logins on request on the Mac with Touch ID. Pairing turns the guard on. \(set)" : "Your Mac is not connected to Taskdesk right now. \(set)"
+        if on { return "On: your computer runs nothing for the server without Touch ID there. Pair this phone to approve here with \(Biometry.name) too, and website logins on the computer. \(set)" }
+        if here { return "Off: the server may use your computer without asking. This phone stays paired. \(set)" }
+        return g.connected ? "Pairing is optional: then you can approve your computer's requests here with \(Biometry.name), and website logins on request on the computer with Touch ID. Pairing turns the guard on. \(set)" : "Your computer is not connected to Taskdesk right now. \(set)"
     }
 
     private func pairButton(_ g: VaultMac, label: String) -> some View {
@@ -164,7 +164,7 @@ struct MacView: View {
         if let pairCode {
             VStack(alignment: .leading, spacing: 4) {
                 Text(pairCode).font(.title3.monospaced().weight(.semibold))
-                Text("Your Mac shows a dialog now. Click Trust there only if it shows exactly this code.").font(.caption).foregroundStyle(.secondary)
+                Text("Your computer shows a dialog now. Click Trust there only if it shows exactly this code.").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -172,7 +172,7 @@ struct MacView: View {
     private func macRequestRow(_ g: MacGrantItem) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Your Mac").font(.subheadline.weight(.semibold))
+                Text("Your computer").font(.subheadline.weight(.semibold))
                 Spacer()
                 Text(g.scopeText).font(.caption2.weight(.bold)).foregroundStyle(.red)
             }
@@ -195,7 +195,7 @@ struct MacView: View {
     private func macActiveRow(_ g: MacGrantItem) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(g.allTasks == true ? "Your Mac: open for all tasks" : "Your Mac: \(g.scopeText)").font(.subheadline.weight(.semibold))
+                Text(g.allTasks == true ? "Your computer: open for all tasks" : "Your computer: \(g.scopeText)").font(.subheadline.weight(.semibold))
                 Spacer()
                 if let until = g.until { Text(Date(timeIntervalSince1970: until / 1000), style: .timer).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
             }
@@ -219,7 +219,7 @@ struct MacView: View {
             let nonce = MacGuardKey.pairNonce()
             let begin = try await api.send("/api/vault/mac/pair/begin", method: "POST", body: ["commit": MacGuardKey.pairCommit(key, nonce: nonce)], timeout: 70)
             let b = (try? JSONSerialization.jsonObject(with: begin) as? [String: Any]) ?? [:]
-            guard b["ok"] as? Bool == true, let macNonce = b["macNonce"] as? String else { throw APIError.http(0, (b["error"] as? String) ?? "The Mac did not answer. Update Taskdesk on the Mac.") }
+            guard b["ok"] as? Bool == true, let macNonce = b["macNonce"] as? String else { throw APIError.http(0, (b["error"] as? String) ?? "The computer did not answer. Update Taskdesk on the computer.") }
             let loginsKey = b["loginsKey"] as? String
             // A new pairing replaces what the last one covered.
             MacGuardKey.pairedLoginsKey = nil
@@ -231,12 +231,12 @@ struct MacView: View {
             if o["ok"] as? Bool == true {
                 if let loginsKey {
                     confirmLogins = (loginsKey, code)
-                    note = (true, "Your Mac says it is paired. Confirm the code below.")
+                    note = (true, "Your computer says it is paired. Confirm the code below.")
                 } else {
-                    note = (true, "Paired, if your Mac showed \(code) and you clicked Trust. Your Mac now asks here before it runs anything for the server.")
+                    note = (true, "Paired, if your computer showed \(code) and you clicked Trust. Your computer now asks here before it runs anything for the server.")
                 }
             } else {
-                note = (false, (o["error"] as? String) ?? "The Mac did not confirm.")
+                note = (false, (o["error"] as? String) ?? "The computer did not confirm.")
             }
         } catch {
             pairCode = nil
@@ -254,7 +254,7 @@ struct MacView: View {
         defer { busy = nil }
         triedAdd = true
         let ctx = LAContext()
-        let reason = code.map { "Let your Mac (code \($0)) approve website logins with Touch ID too" } ?? "Let your paired Mac approve website logins with Touch ID too"
+        let reason = code.map { "Let your computer (code \($0)) approve website logins with Touch ID too" } ?? "Let your paired computer approve website logins with Touch ID too"
         ctx.localizedReason = reason
         do {
             do {
@@ -271,7 +271,7 @@ struct MacView: View {
                 sealed[slug] = ["v": s.v, "epk": s.epk, "box": s.box, "kid": s.kid]
             }
             _ = try await api.send("/api/vault/logins/mac/approve", method: "POST", body: ["publicKey": macKey, "text": text, "signature": signature, "sealed": sealed], timeout: 20)
-            note = (true, "Website logins on request can now be approved on your Mac with Touch ID too.")
+            note = (true, "Website logins on request can now be approved on your computer with Touch ID too.")
         } catch { note = (false, error.localizedDescription) }
         await load()
     }
@@ -288,7 +288,7 @@ struct MacView: View {
             var signed: (text: String, signature: String)?
             if let id = mac.id, MacGuardKey.existingPublicKey() != nil {
                 let text = MacGuardKey.unpairText(mac: id, keep: keep)
-                let reason = keep ? "Unpair this iPhone from your Mac" : "Turn the Mac guard off: the server may use your Mac without asking again"
+                let reason = keep ? "Unpair this phone from your computer" : "Turn the Computer guard off: the server may use your computer without asking again"
                 signed = (text, try await MacGuardKey.sign(text, reason: reason))
             } else if !keep {
                 return
@@ -308,12 +308,12 @@ struct MacView: View {
             }
             if o["ok"] as? Bool == true {
                 note = (true, o["queued"] as? Bool == true
-                    ? "Unpaired here. Your Mac forgets this iPhone as soon as it is online again."
-                    : keep ? "Unpaired. Your Mac guard stays as it is: \(mac.on == true ? "requests now ask on the Mac with Touch ID" : "off")." : "Mac guard is off and this iPhone is unpaired.")
+                    ? "Unpaired here. Your computer forgets this phone as soon as it is online again."
+                    : keep ? "Unpaired. Your Computer guard stays as it is: \(mac.on == true ? "requests now ask on the computer with Touch ID" : "off")." : "Computer guard is off and this phone is unpaired.")
             } else if signed == nil {
                 note = (true, "Unpaired here.")
             } else {
-                note = (false, "Unpaired here, but your Mac did not take it (\((o["error"] as? String) ?? "no answer")). On the Mac: Taskdesk ⇧D › Mac guard › Forget iPhone (Touch ID). Pairing again also replaces it.")
+                note = (false, "Unpaired here, but your computer did not take it (\((o["error"] as? String) ?? "no answer")). On the computer: Taskdesk ⇧D › Computer guard › Forget iPhone (Touch ID). Pairing again also replaces it.")
             }
         } catch MacGuardKey.Failure.cancelled {
             return
@@ -334,7 +334,7 @@ struct MacView: View {
         guard let api = store.api else { return }
         do {
             let text = MacGuardKey.revokeText(g)
-            let signature = try await MacGuardKey.sign(text, reason: "End the Mac access now")
+            let signature = try await MacGuardKey.sign(text, reason: "End the computer access now")
             _ = try await api.send("/api/vault/mac/\(g.id)/end", method: "POST", body: ["text": text, "signature": signature], timeout: 40)
         } catch MacGuardKey.Failure.cancelled {
             return

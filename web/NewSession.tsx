@@ -339,7 +339,7 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
                     setPrivateError(null);
                     textRef.current?.focus();
                   }}
-                  data-tip={privateOn ? 'Private: only on this Mac; nothing reaches the server · ⇧⌘I' : 'Private: only on this Mac · ⇧⌘I'}
+                  data-tip={privateOn ? 'Private: only on this computer; nothing reaches the server · ⇧⌘I' : 'Private: only on this computer · ⇧⌘I'}
                 >
                   <I.eyeOff />
                   {privateOn && <span className="pill-text">Private</span>}

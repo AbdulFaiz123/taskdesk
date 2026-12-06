@@ -38,7 +38,7 @@ final class Push: NSObject, ObservableObject {
     struct Kind: Identifiable { let id: String; let title: String; let detail: String }
     static let kinds: [Kind] = [
         Kind(id: "question", title: "Questions", detail: "A task asks you something or waits for your reply"),
-        Kind(id: "approval", title: "Approvals", detail: "Face ID requests: protected accounts, your Mac, logins, cards, SMS codes, passkeys"),
+        Kind(id: "approval", title: "Approvals", detail: "Face ID requests: protected accounts, your computer, logins, cards, SMS codes, passkeys"),
         Kind(id: "done", title: "Done", detail: "A task finished and shows its result"),
         Kind(id: "problem", title: "Errors and limits", detail: "A task stopped with an error or hit a usage limit"),
         Kind(id: "reminder", title: "Back from Later", detail: "A task you put away comes back"),

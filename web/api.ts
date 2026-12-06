@@ -101,7 +101,7 @@ export type Subagent = {
 export type WorkflowJob = { id: string; cron: string; prompt: string; title?: string; tally?: { checks: number; runs: number; quiet: number; since: number }; nextRunAt: number; lastRunAt?: number | null; gate?: string; fresh?: boolean; model?: string; connectors?: string[]; lastCheckAt?: number | null; skips?: number; failures?: number; paused?: number | null };
 export type GitInfo = { branch: string | null; changed: number; ahead: number };
 export type Link = { label: string; url: string };
-export type SiteLoginRequest = { id: string; taskId: string; taskTitle: string; reason: string; sites: string[]; items: string[]; createdAt: number; kind?: 'card' | 'change'; amount?: string; onMac?: boolean; /** Why the Mac could not show its Touch ID dialog (a 1Password rate limit, most often). */ macError?: string };
+export type SiteLoginRequest = { id: string; taskId: string; taskTitle: string; reason: string; sites: string[]; items: string[]; createdAt: number; kind?: 'card' | 'change'; amount?: string; onMac?: boolean; /** Why the computer could not show its Touch ID dialog (a 1Password rate limit, most often). */ macError?: string };
 /** An open approval only the iPhone can give (a protected account, an SMS code). */
 export type PhoneOnlyRequest = { id: string; kind: 'protected' | 'sms'; taskId: string; taskTitle: string; reason: string; what: string; createdAt: number };
 export type SiteLoginsPage =
@@ -111,7 +111,7 @@ export type SiteLoginsPage =
 export type Command = { label: string; command: string; cwd?: string; secret?: boolean; where?: 'mac'; action?: { name: string; args?: Record<string, string> } };
 export type MacNode = { id: string; name: string };
 export type MacLogEntry = { at: number; taskId: string; taskTitle?: string; command: string; mac?: string; approvedBy: string; exitCode: number | null; ms: number; secret?: boolean; error?: string };
-/** The Mac guard as the connected Mac says (its own setting, switched there with Touch ID): on, an iPhone paired, and
+/** The Computer guard as the connected Mac says (its own setting, switched there with Touch ID): on, an iPhone paired, and
  *  whether this Mac can switch it (its Touch ID helper); null while the Mac is offline. */
 /** `live: false`: the Mac is offline and this is what it said last. */
 export type MacGuardState = { on: boolean; paired: boolean; live?: boolean; setOnMac: boolean; unpairQueued: boolean };
@@ -375,7 +375,7 @@ export const api = {
   macUnpair: (mac?: string) => call<MacPage>('POST', '/api/mac/unpair', mac ? { mac } : {}),
   macPrimary: (mac: string) => call<MacPage>('POST', '/api/mac/primary', { mac }),
   macAuto: (on: boolean) => call<MacAuto>('POST', '/api/mac/auto', { on }),
-  /** The Mac guard on or off: the Mac asks for Touch ID and decides; this waits for the person there. */
+  /** The Computer guard on or off: the Mac asks for Touch ID and decides; this waits for the person there. */
   /** Mac mode: Cua Driver's own macOS permissions (read-only), and its guide that walks through both switches. */
   macPermissions: () => call<CuaPermissions>('GET', '/api/mac-permissions'),
   cuaGrant: () => call<CuaPermissions>('POST', '/api/mac-permissions/cua', {}),

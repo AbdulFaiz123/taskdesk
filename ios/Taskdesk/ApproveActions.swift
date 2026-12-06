@@ -14,7 +14,7 @@ enum ApproveActions {
     /// Face ID reads the sign-in; it mints an access token at the provider (read only, or with writing), which goes to Taskdesk.
     static func connector(api: API, _ g: VaultGrant, _ page: VaultPage) async -> Note? {
         guard let acc = page.accounts.first(where: { $0.id == g.account }), let p = page.providers.first(where: { $0.id == acc.provider }) else {
-            return await failed(api: api, path: "/api/vault/grants/\(g.id)", APIError.http(0, "This account is not set up on this iPhone."))
+            return await failed(api: api, path: "/api/vault/grants/\(g.id)", APIError.http(0, "This account is not set up on this phone."))
         }
         do {
             let write = g.mode == "write"
@@ -85,7 +85,7 @@ enum ApproveActions {
                 var tokens: [String: String] = [:]
                 // Only the vaults the card named (`opens` is drawn from these same boxes).
                 for (slug, s) in g.sealed ?? [:] {
-                    guard let s else { throw APIError.http(0, "\(g.vaultNames?[slug] ?? slug) is not set up for this iPhone: run the setup on the Mac again.") }
+                    guard let s else { throw APIError.http(0, "\(g.vaultNames?[slug] ?? slug) is not set up for this phone: run the setup on the computer again.") }
                     tokens[slug] = try LoginsKey.open(s, person: page.person, vault: slug, context: ctx)
                 }
                 // One item per approval: this phone reads exactly the signed items from 1Password itself (its own token
@@ -106,7 +106,7 @@ enum ApproveActions {
                     body["text"] = text
                     if let sig = try? MacGuardKey.sign(data: shownBytes(text), context: ctx) { body["signature"] = sig }
                 }
-                if tokens.isEmpty && items.isEmpty && body["signature"] == nil { throw APIError.http(0, "This iPhone has no token for these logins yet: run the logins setup on the Mac (--item, or --phone for vaults set up before).") }
+                if tokens.isEmpty && items.isEmpty && body["signature"] == nil { throw APIError.http(0, "This phone has no token for these logins yet: run the logins setup on the computer (--item, or --phone for vaults set up before).") }
                 body["tokens"] = tokens
                 body["items"] = items
             }
@@ -117,7 +117,7 @@ enum ApproveActions {
             let state = ((try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["grant"] as? [String: Any])?["state"] as? String
             if g.kind == "change" {
                 if let r = result { return r["ok"] as? Bool == true ? (true, "Done in 1Password.") : (false, "1Password refused the change: \(r["error"] as? String ?? "unknown")") }
-                return state == "approving" || state == "ended" ? (true, "Approved. Your Mac makes the change.") : (false, "The change could not be handed to the Mac.")
+                return state == "approving" || state == "ended" ? (true, "Approved. Your computer makes the change.") : (false, "The change could not be handed to the computer.")
             }
             return state == "active" ? (true, g.kind == "card" ? "Approved for one payment." : "Approved for \(g.minutes / 60) hours.") : (false, g.kind == "card" ? "Approved, but the card could not be read." : "Approved, but no login could be fetched.")
         } catch { return await failed(api: api, path: "/api/vault/logins/\(g.id)", error) }
@@ -193,10 +193,10 @@ enum ApproveActions {
         do {
             let window = MacGuardKey.window
             let text = MacGuardKey.grantText(g, window: window)
-            let reason = window == 0 ? "Let the server use your Mac (\(g.scopeText)) for this step: \(g.reason)" : "Open your Mac to the server for all tasks for \(MacGuardKey.windowText(window)): \(g.reason)"
+            let reason = window == 0 ? "Let the server use your computer (\(g.scopeText)) for this step: \(g.reason)" : "Open your computer to the server for all tasks for \(MacGuardKey.windowText(window)): \(g.reason)"
             let signature = try await MacGuardKey.sign(text, reason: reason)
             _ = try await api.send("/api/vault/mac/\(g.id)/approve", method: "POST", body: ["text": text, "signature": signature], timeout: 40)
-            return (true, window == 0 ? "Approved for this step." : "Your Mac is open for all tasks until \(Date().addingTimeInterval(Double(window * 60)).formatted(date: .omitted, time: .shortened)).")
+            return (true, window == 0 ? "Approved for this step." : "Your computer is open for all tasks until \(Date().addingTimeInterval(Double(window * 60)).formatted(date: .omitted, time: .shortened)).")
         } catch MacGuardKey.Failure.cancelled {
             return nil
         } catch { return (false, error.localizedDescription) }

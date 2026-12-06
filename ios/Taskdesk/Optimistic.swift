@@ -59,7 +59,7 @@ struct TaskPatch {
 
     /// The Mac shows the change. busy is not compared: the Mac sets it when the turn starts.
     func shown(in t: TaskItem?) -> Bool {
-        guard let t else { return true } // gone on the Mac: nothing left to show
+        guard let t else { return true } // gone on the computer: nothing left to show
         if deleted { return false }
         if let status, t.status != status { return false }
         if setPending, t.pending != pending { return false }

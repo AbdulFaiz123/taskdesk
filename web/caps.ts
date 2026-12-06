@@ -58,11 +58,11 @@ export const getCaps = () => current;
 
 /** Things the UI offers only with their prerequisite. */
 export type Feature =
-  | 'awake' // ⇧W keep awake: the Mac
-  | 'mac' // ⇧D Your Mac: a server
-  | 'tile' // ⌥⌘L Taskdesk left, Chrome right: the Mac app
-  | 'private' // ⌥⌘P private sessions: the Mac app showing a server
-  | 'iphone' // ⇧I Pair the iPhone app: the iPhone listener (or the linked server)
+  | 'awake' // ⇧W keep awake: the computer
+  | 'mac' // ⇧D your computer: a server
+  | 'tile' // ⌥⌘L Taskdesk left, Chrome right: the desktop app
+  | 'private' // ⌥⌘P private sessions: the desktop app showing a server
+  | 'iphone' // ⇧I Pair the mobile app: the phone listener (or the linked server)
   | 'browser' // ⇧B server browser, or the Taskdesk Chrome of a Mac linked to a server
   | 'voice' // ⌃⌥R voice messages: transcription is set up
   | 'update' // ⇧U update now

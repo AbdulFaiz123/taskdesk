@@ -243,7 +243,7 @@ struct ApprovalFace {
                                 reason: g.reason, warning: write ? "The agent can also send, change and delete." : nil, danger: write)
         case .mac(let g):
             let window = MacGuardKey.window
-            return ApprovalFace(symbol: "laptopcomputer", kind: "Your Mac", headline: g.scopeText.prefix(1).uppercased() + g.scopeText.dropFirst(),
+            return ApprovalFace(symbol: "laptopcomputer", kind: "Your computer", headline: g.scopeText.prefix(1).uppercased() + g.scopeText.dropFirst(),
                                 rows: [("Task", g.taskTitle), ("Lasts", window == 0 ? "This step only" : "All tasks, \(MacGuardKey.windowText(window))")],
                                 reason: g.reason, danger: true)
         case .sms(let r):

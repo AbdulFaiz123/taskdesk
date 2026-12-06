@@ -350,7 +350,7 @@ private struct UsageCard: View {
             if let problem = account.problem, account.effectiveState == "problem" || account.effectiveState == "rejected" {
                 Text(problem).font(.footnote).foregroundStyle(Palette.danger).fixedSize(horizontal: false, vertical: true)
             } else if account.effectiveState == "rejected" {
-                Text("Claude rejected its token. Sign it in again on the Mac.").font(.footnote).foregroundStyle(Palette.danger)
+                Text("Claude rejected its token. Sign it in again on the computer.").font(.footnote).foregroundStyle(Palette.danger)
             }
             if let until = account.limitedUntil, account.effectiveState == "limited" {
                 Text("Usable again \(resetText(until))").font(.footnote).foregroundStyle(Palette.inkMuted)

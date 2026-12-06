@@ -101,7 +101,7 @@ const SCOPE_TEXT: Record<GuardScope, string> = { shell: 'commands and files', se
 export function requestMacGrant(person: string | null, taskId: string, scope: GuardScope, reason: string, minutes = 30, macId?: string | null): MacGrant {
   sweep();
   const guard = macGuardOf(person, macId);
-  if (!guard?.on) throw new Error('The Mac guard is off.');
+  if (!guard?.on) throw new Error('The Computer guard is off.');
   const open = load().find((g) => g.person === key(person) && g.taskId === taskId && g.mac === guard.mac && g.state === 'pending' && g.scopes.includes(scope));
   if (open) return open;
   const g: MacGrant = {
@@ -112,7 +112,7 @@ export function requestMacGrant(person: string | null, taskId: string, scope: Gu
     mac: guard.mac,
     scopes: [scope],
     minutes: Math.max(5, Math.min(60, Math.round(minutes))),
-    reason: reason.slice(0, 1200) || `Use the Mac for ${SCOPE_TEXT[scope]}`,
+    reason: reason.slice(0, 1200) || `Use the computer for ${SCOPE_TEXT[scope]}`,
     createdAt: Date.now(),
     state: 'pending',
   };
@@ -167,9 +167,9 @@ export async function grantForJob(person: string | null, taskId: string, scope: 
   if (after?.state === 'active') return spend(after);
   const now = covering(person, guard.mac, taskId, scope);
   if (now) return spend(now);
-  const where = guard.paired ? 'on the Mac (Touch ID) or the paired iPhone' : 'on the Mac (Touch ID)';
-  if (after?.state === 'denied') throw new Error(`The person denied the use of their Mac (${where}). Accept it; do not try another way.`);
-  throw new Error(`Waiting for the approval of the Mac ${where} (Mac guard). End your turn with one short line saying so; Taskdesk sends you a message when it is approved, then try again.`);
+  const where = guard.paired ? 'on the computer (Touch ID) or the paired phone' : 'on the computer (Touch ID)';
+  if (after?.state === 'denied') throw new Error(`The person denied the use of their computer (${where}). Accept it; do not try another way.`);
+  throw new Error(`Waiting for the approval of the computer ${where} (Computer guard). End your turn with one short line saying so; Taskdesk sends you a message when it is approved, then try again.`);
 }
 setGrantProvider(grantForJob);
 /** The Mac refused this grant (it does not have it): over here too, so the next job asks again. */
@@ -180,7 +180,7 @@ export function grantRefused(person: string | null, id: string, macId?: string) 
   if (!gs.length) return;
   for (const g of gs) Object.assign(g, { state: 'ended', endedBy: 'mac' }), fire(g);
   save();
-  console.log(`[mac guard] ${key(person) || 'single'}: the Mac does not have ${id === '*' ? 'the grants' : `grant ${id}`}; ended here, the next job asks again`);
+  console.log(`[mac guard] ${key(person) || 'single'}: the computer does not have ${id === '*' ? 'the grants' : `grant ${id}`}; ended here, the next job asks again`);
 }
 setGrantRefused(grantRefused);
 
@@ -210,7 +210,7 @@ export async function approveMacGrant(person: string | null, id: string, text: u
   const m = matches(g, text);
   if (!m) throw new Error('The signed grant does not match the request.');
   const r = await guardCall(person, { t: 'guard-grant', text, signature }, 30_000, 'guard', g.mac);
-  if (!r.ok) throw new Error(r.error ?? 'The Mac refused the grant.');
+  if (!r.ok) throw new Error(r.error ?? 'The computer refused the grant.');
   activate(g, { ...m, by: 'phone' });
   return g;
 }
@@ -291,10 +291,10 @@ export async function pairBegin(person: string | null, commit: unknown): Promise
  *  Mac's answer names the logins key its code covered. */
 export async function pairMac(person: string | null, publicKey: unknown, nonce: unknown): Promise<{ ok: boolean; code?: string; error?: string; loginsKey?: string | null }> {
   if (typeof publicKey !== 'string' || publicKey.length > 200) throw new Error('No key.');
-  if (!isPairNonce(nonce)) throw new Error('No valid pairing nonce: update Taskdesk on the iPhone.');
-  console.log(`[mac guard] ${key(person) || 'single'}: pairing step 2: the Mac shows the code`);
+  if (!isPairNonce(nonce)) throw new Error('No valid pairing nonce: update Taskdesk on the phone.');
+  console.log(`[mac guard] ${key(person) || 'single'}: pairing step 2: the computer shows the code`);
   const r = await guardCall(person, { t: 'guard-pair', publicKey, nonce }, 320_000, 'guard-pair2');
-  console.log(`[mac guard] ${key(person) || 'single'}: pairing ${r.ok ? 'done (the Mac trusts this iPhone)' : `not done: ${String(r.error ?? '').slice(0, 160)}`}`);
+  console.log(`[mac guard] ${key(person) || 'single'}: pairing ${r.ok ? 'done (the computer trusts this phone)' : `not done: ${String(r.error ?? '').slice(0, 160)}`}`);
   // A new pairing: an unpair that still waited was for the one before, and the Mac's grants start fresh (it keeps none
   // of the old pairing), so the server's copies end too: else jobs carry a grant the Mac refuses and nobody is asked.
   if (r.ok) (dropQueued(person), endAllOf(person, 'mac', false));
@@ -350,7 +350,7 @@ function dropQueued(person: string | null) {
 export async function unpairMac(person: string | null, text: unknown, signature: unknown, queue = false): Promise<{ ok: boolean; error?: string; queued?: boolean }> {
   if (typeof text !== 'string' || typeof signature !== 'string' || text.length > 1000 || signature.length > 200) throw new Error('No signed text.');
   const guard = macGuardOf(person);
-  const r = guard ? await guardCall(person, { t: 'guard-unpair', text, signature }) : { ok: false, error: 'The Mac is not connected.' };
+  const r = guard ? await guardCall(person, { t: 'guard-unpair', text, signature }) : { ok: false, error: 'The computer is not connected.' };
   const unreachable = !r.ok && /not connected|did not answer/.test(r.error ?? '');
   if (r.ok || (queue && unreachable)) endAllOf(person, 'phone', !keepsGuard(text));
   if (r.ok) {
@@ -373,7 +373,7 @@ export async function deliverQueuedUnpair(person: string | null) {
   const r = await guardCall(person, { t: 'guard-unpair', text: q.text, signature: q.signature });
   if (!r.ok && /not connected|did not answer/.test(r.error ?? '')) return;
   dropQueued(person);
-  console.log(`[mac guard] the iPhone's unpair that waited ${r.ok ? 'is done on the Mac' : `was refused by the Mac: ${r.error}`}`);
+  console.log(`[mac guard] the phone's unpair that waited ${r.ok ? 'is done on the computer' : `was refused by the computer: ${r.error}`}`);
   if (r.ok) endAllOf(person, 'phone', !keepsGuard(q.text));
 }
 // The iPhone pairs with the default Mac: a queued unpair waits for that Mac's hello, never another one's.

@@ -52,7 +52,7 @@ export async function approveOnPhone(person: string, grantId: string, body: Reco
   }
   if (g.kind === 'change') {
     // iPhone builds before login_change send no signature (they try to open vault tokens instead).
-    if (!signed) throw new Error('This iPhone sent no signed change. Update Taskdesk on the iPhone (TestFlight) and approve again; the Mac guard must be paired (Settings → Your Mac).');
+    if (!signed) throw new Error('This phone sent no signed change. Update Taskdesk on the phone (TestFlight) and approve again; the Computer guard must be paired (Settings → Your computer).');
     // The Mac checks the phone's signature with the key of the iPhone it is paired with: a Mac without one (a new Mac,
     // or paired with another iPhone) refuses every phone-signed change. Say so now and keep the request open, so the
     // person can still approve it on the Mac with Touch ID.
@@ -67,7 +67,7 @@ export async function approveOnPhone(person: string, grantId: string, body: Reco
   if (!Object.keys(items).length && signed && macAnswers(g) && macDoesItems(macPerson(person)) && !macNotPaired(person, signed)) {
     const live = await itemsCall(macPerson(person), { t: 'items-read', grant: grantId, ...signed }, LIVE_MS);
     if (live.ok === true && live.items && typeof live.items === 'object') items = { ...items, ...(live.items as Record<string, unknown>) };
-    else console.log(`[logins] ${grantId}: read on the Mac failed (${String(live.error ?? 'no answer').slice(0, 120)})`);
+    else console.log(`[logins] ${grantId}: read on the computer failed (${String(live.error ?? 'no answer').slice(0, 120)})`);
   }
   return approveLogin(person, grantId, body.tokens, body.rev, undefined, 'phone', items);
 }
@@ -76,7 +76,7 @@ export async function approveOnPhone(person: string, grantId: string, body: Reco
  *  (a new Mac, or the pairing was forgotten). Unknown (an older Mac, offline) is not refused here. */
 function macNotPaired(person: string, _signed: { text: string; signature: string }): string | null {
   if (guardOf(macPerson(person))?.paired !== false) return null;
-  return 'Your Mac is not paired with this iPhone, so it cannot make what you approve here. Approve it on the Mac instead: the Taskdesk app on the Mac shows the request with "Approve with Touch ID". To approve on the iPhone again, pair it: iPhone → Settings → Your Mac → Pair.';
+  return 'Your computer is not paired with this phone, so it cannot make what you approve here. Approve it on the computer instead: the Taskdesk app on the computer shows the request with "Approve with Touch ID". To approve on the phone again, pair it: iPhone → Settings → Your computer → Pair.';
 }
 
 /** Shows an open request in the Mac's Touch ID dialog (again): a change, or a login or card of item vaults. False when
@@ -114,10 +114,10 @@ async function runChange(g: LoginGrant) {
     if (r.offline === true) {
       // Never reached the Mac: it only waits, and a deny can still stop it.
       if (r.sent !== true) unmarkSent(g.id);
-      return console.log(`[logins] ${g.id}: the change waits for the Mac (${String(r.error ?? '')})`);
+      return console.log(`[logins] ${g.id}: the change waits for the computer (${String(r.error ?? '')})`);
     }
     const done = changeDone(g.person, g.id, { ok: r.ok === true, ...(typeof r.item === 'string' ? { item: r.item } : {}), ...(typeof r.error === 'string' ? { error: r.error } : {}) });
-    console.log(`[logins] ${g.id}: change on the Mac ${done?.result?.ok ? 'done' : `failed (${done?.result?.error ?? ''})`}`);
+    console.log(`[logins] ${g.id}: change on the computer ${done?.result?.ok ? 'done' : `failed (${done?.result?.error ?? ''})`}`);
   } finally {
     running.delete(g.id);
   }
@@ -196,9 +196,9 @@ export async function onItemsEvent(person: string | null, m: Record<string, unkn
       const v = raw as { name?: unknown; account?: unknown; sealed?: unknown };
       try {
         setPhoneToken(p, { name: v.name, account: v.account, sealed: v.sealed });
-        console.log(`[logins] ${p || 'single'}: the Mac shared ${String(v.name).slice(0, 60)} with the iPhone`);
+        console.log(`[logins] ${p || 'single'}: the computer shared ${String(v.name).slice(0, 60)} with the phone`);
       } catch (e) {
-        console.log(`[logins] ${p || 'single'}: the Mac's copy of ${String(v.name).slice(0, 60)} for the iPhone was refused (${(e as Error).message})`);
+        console.log(`[logins] ${p || 'single'}: the computer's copy of ${String(v.name).slice(0, 60)} for the phone was refused (${(e as Error).message})`);
       }
     }
     return;
@@ -213,9 +213,9 @@ export async function onItemsEvent(person: string | null, m: Record<string, unkn
       // The vault is paused for everyone (the iPhone reads it with the same service account): new requests for it
       // are refused at once with the time, instead of asking a device that would only fail.
       if (m.limited === true) pauseVaults(p, g.kind === 'change' && g.change ? [g.change.vault] : g.vaults);
-      macNotes.set(g.id, m.limited === true ? `1Password limits reads of this vault for about an hour, so your Mac could not show the Touch ID dialog. Try again later, or use an item from another vault. (${error.slice(0, 160)})` : `Your Mac could not read it from 1Password, so it showed no Touch ID dialog: ${error}`);
+      macNotes.set(g.id, m.limited === true ? `1Password limits reads of this vault for about an hour, so your computer could not show the Touch ID dialog. Try again later, or use an item from another vault. (${error.slice(0, 160)})` : `Your computer could not read it from 1Password, so it showed no Touch ID dialog: ${error}`);
       for (const fn of noteListeners) fn(p);
-      console.log(`[logins] ${g.id}: the Mac could not show it (${error.slice(0, 160)})`);
+      console.log(`[logins] ${g.id}: the computer could not show it (${error.slice(0, 160)})`);
       return;
     }
     // The item it names is gone from 1Password (archived or deleted already). Then neither device can make the
@@ -245,9 +245,9 @@ export async function onItemsEvent(person: string | null, m: Record<string, unkn
         changeDone(p, g.id, { ok: r.ok === true, ...(typeof r.item === 'string' ? { item: r.item } : {}), ...(typeof r.error === 'string' ? { error: r.error } : {}) });
       }
     } else await approveLogin(p, g.id, {}, m.rev, undefined, 'mac', m.items);
-    console.log(`[logins] ${g.id}: approved on the Mac`);
+    console.log(`[logins] ${g.id}: approved on the computer`);
   } catch (e) {
-    console.log(`[logins] ${g.id}: the Mac's approval was refused (${(e as Error).message})`);
+    console.log(`[logins] ${g.id}: the computer's approval was refused (${(e as Error).message})`);
   }
 }
 setItemsEvent((person, m) => void onItemsEvent(person, m));

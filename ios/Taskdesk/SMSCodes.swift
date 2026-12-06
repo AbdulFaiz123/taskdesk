@@ -186,7 +186,7 @@ struct SMSSections: View {
             Text("2. Message Contains: Code. Choose Run Immediately, then Next. (Add one more automation each for TAN and Bestätigung.)")
             Text("3. New Blank Automation › add the action “Keep SMS Code for Taskdesk”.")
             Text("4. Message: Shortcut Input › Content. Sender: Shortcut Input › Sender. Done.")
-            Text("The code stays on this iPhone for 10 minutes and goes to Taskdesk only when you send it here with \(Biometry.name).").foregroundStyle(.secondary)
+            Text("The code stays on this phone for 10 minutes and goes to Taskdesk only when you send it here with \(Biometry.name).").foregroundStyle(.secondary)
         }
         .font(.footnote)
     }

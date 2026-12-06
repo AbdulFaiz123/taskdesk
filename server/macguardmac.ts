@@ -81,9 +81,9 @@ function keep() {
 export type Confirm = (code: string, withLogins?: boolean) => Promise<boolean>;
 export const dialogConfirm: Confirm = (code, withLogins) =>
   new Promise((resolve) => {
-    const what = withLogins ? 'From then on, this Mac runs nothing for the Taskdesk server without an approval on that iPhone, and website logins on request can be approved here with Touch ID too.' : 'From then on, this Mac runs nothing for the Taskdesk server without an approval on that iPhone.';
+    const what = withLogins ? 'From then on, this computer runs nothing for the Taskdesk server without an approval on that iPhone, and website logins on request can be approved here with Touch ID too.' : 'From then on, this computer runs nothing for the Taskdesk server without an approval on that iPhone.';
     const text = `Taskdesk: trust your iPhone with the code\\n\\n${code}\\n\\nOnly click Trust when your iPhone shows exactly this code. ${what}`;
-    const script = `display dialog "${text}" with title "Taskdesk Mac guard" buttons {"Cancel", "Trust"} default button "Cancel" cancel button "Cancel" with icon caution giving up after 300`;
+    const script = `display dialog "${text}" with title "Taskdesk Computer guard" buttons {"Cancel", "Trust"} default button "Cancel" cancel button "Cancel" with icon caution giving up after 300`;
     execFile('osascript', ['-e', script], { timeout: 310_000 }, (err, out) => resolve(!err && /button returned:Trust/.test(String(out)) && !/gave up:true/.test(String(out))));
   });
 
@@ -93,7 +93,7 @@ const OPEN_MS = 6 * 60_000;
 
 /** Pairing, step 1: keeps the phone's commitment, answers with this Mac's logins key and a fresh nonce of its own. */
 export function pairBegin(commit: unknown, loginsKey: string | null, now = Date.now()): { ok: boolean; loginsKey?: string | null; macNonce?: string; error?: string } {
-  if (!isPairCommit(commit)) return { ok: false, error: 'No valid pairing commitment: update Taskdesk on the iPhone.' };
+  if (!isPairCommit(commit)) return { ok: false, error: 'No valid pairing commitment: update Taskdesk on the phone.' };
   opening = { commit, macNonce: randomBytes(16).toString('base64'), loginsKey, at: now };
   return { ok: true, loginsKey, macNonce: opening.macNonce };
 }
@@ -113,10 +113,10 @@ export async function pair(publicKey: unknown, confirm: Confirm = dialogConfirm,
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }
-  if (!o || now - o.at > OPEN_MS) return { ok: false, error: 'Start the pairing again on the iPhone (update Taskdesk there if it stays so).' };
-  if (!isPairNonce(nonce) || pairCommit(publicKey, nonce) !== o.commit) return { ok: false, error: 'The key does not fit the pairing that was started: start again on the iPhone.' };
+  if (!o || now - o.at > OPEN_MS) return { ok: false, error: 'Start the pairing again on the phone (update Taskdesk there if it stays so).' };
+  if (!isPairNonce(nonce) || pairCommit(publicKey, nonce) !== o.commit) return { ok: false, error: 'The key does not fit the pairing that was started: start again on the phone.' };
   const code = pairCode(publicKey, o.loginsKey, nonce, o.macNonce);
-  if (!(await confirm(code, !!o.loginsKey))) return { ok: false, code, error: 'Not confirmed on the Mac.' };
+  if (!(await confirm(code, !!o.loginsKey))) return { ok: false, code, error: 'Not confirmed on the computer.' };
   const s = load();
   grants = new Map();
   save({ ...s, on: true, key: publicKey, pairedAt: Date.now(), loginsKey: o.loginsKey, grants: [] });
@@ -126,9 +126,9 @@ export async function pair(publicKey: unknown, confirm: Confirm = dialogConfirm,
 /** A grant the iPhone signed: kept until its end when it is for this Mac and the signature holds. */
 export function addGrant(text: unknown, signature: unknown, now = Date.now()): { ok: boolean; error?: string } {
   const s = load();
-  if (!s.key) return { ok: false, error: 'No iPhone paired with this Mac.' };
+  if (!s.key) return { ok: false, error: 'No phone paired with this computer.' };
   const g = readGrant(s.key, s.mac, String(text ?? ''), String(signature ?? ''), now);
-  if (!g) return { ok: false, error: 'The grant is not valid for this Mac (signature, Mac or time).' };
+  if (!g) return { ok: false, error: 'The grant is not valid for this computer (signature, Mac or time).' };
   live(now).set(g.id, g);
   keep();
   return { ok: true };
@@ -136,7 +136,7 @@ export function addGrant(text: unknown, signature: unknown, now = Date.now()): {
 
 export function revokeGrant(text: unknown, signature: unknown): { ok: boolean; error?: string } {
   const s = load();
-  if (!s.key) return { ok: false, error: 'No iPhone paired with this Mac.' };
+  if (!s.key) return { ok: false, error: 'No phone paired with this computer.' };
   const r = readRevoke(s.key, s.mac, String(text ?? ''), String(signature ?? ''));
   if (!r) return { ok: false, error: 'Not a valid revoke.' };
   live().delete(r.id);
@@ -154,7 +154,7 @@ export function unpair(text: unknown, signature: unknown): { ok: boolean; error?
   const s = load();
   if (!s.key) return { ok: true };
   const u = readUnpairOf(s.key, s.mac, String(text ?? ''), String(signature ?? ''));
-  if (!u) return { ok: false, error: 'Not a valid signature of the paired iPhone.' };
+  if (!u) return { ok: false, error: 'Not a valid signature of the paired phone.' };
   if (u.at < (s.pairedAt ?? 0) - UNPAIR_SKEW_MS) return { ok: false, error: 'This unpair is older than the pairing it would end.' };
   grants = new Map();
   save({ mac: s.mac, on: u.keep ? guardOn(s) : false, ...(s.window !== undefined ? { window: s.window } : {}), grants: [] });
@@ -189,15 +189,15 @@ function once(fn: () => Promise<{ ok: boolean; error?: string }>) {
 export function setGuardHere(on: unknown): Promise<{ ok: boolean; error?: string }> {
   if (typeof on !== 'boolean') return Promise.resolve({ ok: false, error: 'on must be true or false.' });
   if (guardOn(load()) === on) return Promise.resolve({ ok: true });
-  if (confirmHere === helperConfirm && !hasHelper()) return Promise.resolve({ ok: false, error: 'The Touch ID helper is missing on this Mac: run Taskdesk\'s install.sh there.' });
+  if (confirmHere === helperConfirm && !hasHelper()) return Promise.resolve({ ok: false, error: 'The Touch ID helper is missing on this computer: run Taskdesk\'s install.sh there.' });
   return once(async () => {
     const paired = !!load().key;
     const yes = await confirmHere(
       on
-        ? { title: 'Taskdesk: turn the Mac guard on?', info: `From then on, this Mac runs nothing for the Taskdesk server (commands, sessions, tools) without your approval: here with Touch ID${paired ? ' or on your paired iPhone' : ''}.`, button: 'Turn on with Touch ID' }
-        : { title: 'Taskdesk: turn the Mac guard OFF?', info: `The Taskdesk server may then run commands, sessions and tools on this Mac without asking you.${paired ? ' Your iPhone stays paired.' : ''}`, button: 'Turn off with Touch ID' },
+        ? { title: 'Taskdesk: turn the Computer guard on?', info: `From then on, this computer runs nothing for the Taskdesk server (commands, sessions, tools) without your approval: here with Touch ID${paired ? ' or on your paired phone' : ''}.`, button: 'Turn on with Touch ID' }
+        : { title: 'Taskdesk: turn the Computer guard OFF?', info: `The Taskdesk server may then run commands, sessions and tools on this computer without asking you.${paired ? ' Your iPhone stays paired.' : ''}`, button: 'Turn off with Touch ID' },
     );
-    if (!yes) return { ok: false, error: 'Not confirmed on the Mac.' };
+    if (!yes) return { ok: false, error: 'Not confirmed on the computer.' };
     const s = load();
     grants = new Map();
     save({ ...s, on, grants: [] });
@@ -209,10 +209,10 @@ export function setGuardHere(on: unknown): Promise<{ ok: boolean; error?: string
  *  as it is (on: approvals then only here). */
 export function forgetPhoneHere(): Promise<{ ok: boolean; error?: string }> {
   if (!load().key) return Promise.resolve({ ok: true });
-  if (confirmHere === helperConfirm && !hasHelper()) return Promise.resolve({ ok: false, error: 'The Touch ID helper is missing on this Mac: run Taskdesk\'s install.sh there.' });
+  if (confirmHere === helperConfirm && !hasHelper()) return Promise.resolve({ ok: false, error: 'The Touch ID helper is missing on this computer: run Taskdesk\'s install.sh there.' });
   return once(async () => {
-    const yes = await confirmHere({ title: 'Taskdesk: forget the paired iPhone?', info: 'This Mac then no longer takes approvals from that iPhone, and website logins are no longer approved here. The Mac guard stays as it is; pair again on the iPhone any time.', button: 'Forget with Touch ID' });
-    if (!yes) return { ok: false, error: 'Not confirmed on the Mac.' };
+    const yes = await confirmHere({ title: 'Taskdesk: forget the paired phone?', info: 'This computer then no longer takes approvals from that iPhone, and website logins are no longer approved here. The Computer guard stays as it is; pair again on the phone any time.', button: 'Forget with Touch ID' });
+    if (!yes) return { ok: false, error: 'Not confirmed on the computer.' };
     const s = load();
     grants = new Map();
     save({ mac: s.mac, on: guardOn(s), ...(s.window !== undefined ? { window: s.window } : {}), grants: [] });
@@ -237,7 +237,7 @@ export function allowed(m: { t?: string; name?: unknown; argv?: unknown; script?
     if (g.once) live(now).delete(g.id), keep();
     return { ok: true };
   }
-  return { ok: false, scope, error: `This Mac needs an approval for ${scope} (Mac guard: Touch ID on the Mac${s.key ? ' or the paired iPhone' : ''}).` };
+  return { ok: false, scope, error: `This computer needs an approval for ${scope} (Computer guard: Touch ID on the computer${s.key ? ' or the paired phone' : ''}).` };
 }
 
 /** For tests. */
@@ -316,7 +316,7 @@ export function askHere(req: { id: unknown; task: unknown; taskTitle: unknown; r
     id,
     run: async () => {
       if (p.gone) return;
-      const r = await shown(p, { title: 'Taskdesk: use this Mac?', info: `${String(req.taskTitle ?? '').slice(0, 120)}\n\n${String(req.reason ?? '').slice(0, 1200)}`, window: macWindow() });
+      const r = await shown(p, { title: 'Taskdesk: use this computer?', info: `${String(req.taskTitle ?? '').slice(0, 120)}\n\n${String(req.reason ?? '').slice(0, 1200)}`, window: macWindow() });
       if (p.gone) return;
       if (!r.ok || typeof r.minutes !== 'number') return answer({ id, ok: false });
       const now = Date.now();
@@ -324,8 +324,8 @@ export function askHere(req: { id: unknown; task: unknown; taskTitle: unknown; r
       save({ ...load(), window: minutes });
       const g: GrantPayload =
         minutes > 0
-          ? { v: 1, kind: 'grant', id, mac: s.mac, task: ALL_TASKS, scopes: [...GUARD_SCOPES], notAfter: now + minutes * 60_000, reason: 'approved on this Mac' }
-          : { v: 1, kind: 'grant', id, mac: s.mac, task, scopes, notAfter: now + 10 * 60_000, reason: 'approved on this Mac', once: true };
+          ? { v: 1, kind: 'grant', id, mac: s.mac, task: ALL_TASKS, scopes: [...GUARD_SCOPES], notAfter: now + minutes * 60_000, reason: 'approved on this computer' }
+          : { v: 1, kind: 'grant', id, mac: s.mac, task, scopes, notAfter: now + 10 * 60_000, reason: 'approved on this computer', once: true };
       live(now).set(id, g);
       keep();
       answer({ id, ok: true, until: g.notAfter, allTasks: g.task === ALL_TASKS, once: !!g.once, scopes: g.scopes });

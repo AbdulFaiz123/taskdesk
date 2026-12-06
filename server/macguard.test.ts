@@ -114,7 +114,7 @@ test('the guard is a setting of the Mac: on and off only with Touch ID there, al
   assert.equal(mac.guardInfo().on, false);
   yes = true;
   assert.equal((await mac.setGuardHere(true)).ok, true);
-  assert.match(asked[1].title, /turn the Mac guard on/);
+  assert.match(asked[1].title, /turn the Computer guard on/);
   assert.deepEqual({ on: mac.guardInfo().on, paired: mac.guardInfo().paired }, { on: true, paired: false });
   // On without an iPhone: nothing runs without an approval, and it says where (only here).
   const no = mac.allowed({ t: 'run' });

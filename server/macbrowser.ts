@@ -493,7 +493,7 @@ export async function relayPasskey(req: { origin?: unknown; op?: unknown; public
           at = await evalHere<string>(`document.readyState === 'complete' && location.protocol !== 'about:' ? location.origin : ''`).catch(() => '');
         }
       }
-      if (at !== origin) return JSON.stringify({ error: { name: 'SecurityError', message: `${origin} did not open on the Mac (it went to ${at || 'nowhere'}).` } });
+      if (at !== origin) return JSON.stringify({ error: { name: 'SecurityError', message: `${origin} did not open on the computer (it went to ${at || 'nowhere'}).` } });
       await cdp.call('Emulation.setFocusEmulationEnabled', { enabled: true }, sessionId).catch(() => {});
       await cdp.call('Page.bringToFront', {}, sessionId).catch(() => {});
       const pid = chromePid(port);

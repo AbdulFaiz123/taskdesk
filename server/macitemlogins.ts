@@ -134,9 +134,9 @@ export const _setGetToken = (fn: (slug: string, account: string) => Promise<stri
 async function vaultOf(slug: string, label?: { name: string; account: string }): Promise<{ v?: VaultToken; error?: string }> {
   const vs = sameSlug(slug);
   if (!vs.length) return { error: noToken(slug) };
-  if (vs.length > 1) return { error: `${slug} names vaults of ${vs.length} 1Password accounts on this Mac: rename one of them in 1Password and run the setup again.` };
+  if (vs.length > 1) return { error: `${slug} names vaults of ${vs.length} 1Password accounts on this computer: rename one of them in 1Password and run the setup again.` };
   const v = vs[0];
-  if (label && (label.name !== v.name || label.account !== v.account)) return { error: `${slug} is "${v.name}" (${v.account}) on this Mac, not "${label.name}" (${label.account})` };
+  if (label && (label.name !== v.name || label.account !== v.account)) return { error: `${slug} is "${v.name}" (${v.account}) on this computer, not "${label.name}" (${label.account})` };
   const token = await getToken(v);
   return token ? { v: { ...v, token } } : { error: noToken(slug) };
 }
@@ -287,7 +287,7 @@ export async function syncNow(send: Send, only?: string): Promise<void> {
           // the next round, also a family vault, instead of an hour later. One line per stretch, not one per round.
           if (prev === undefined) lastSync.delete(slug);
           else lastSync.set(slug, prev);
-          if (offlineSince === null) console.log(`[items] 1Password not reachable (the Mac sleeps or is offline): tried again every round (${(e as Error).message.slice(0, 160)})`);
+          if (offlineSince === null) console.log(`[items] 1Password not reachable (the computer sleeps or is offline): tried again every round (${(e as Error).message.slice(0, 160)})`);
           offlineSince ??= t;
           continue;
         }
@@ -347,7 +347,7 @@ const runningHere = new Set<string>();
 /** Runs `fn` for this request id only the first time; later calls get the first result (or "is running"). */
 export async function runOnce(grant: string, fn: () => Promise<{ ok: boolean; item?: string; error?: string }>): Promise<{ ok: boolean; item?: string; error?: string }> {
   const done = loadDone();
-  if (runningHere.has(grant) || done[grant]) return done[grant]?.result ?? { ok: false, error: 'This change ran on the Mac already (or is running).' };
+  if (runningHere.has(grant) || done[grant]) return done[grant]?.result ?? { ok: false, error: 'This change ran on the computer already (or is running).' };
   // Synchronous up to here: two calls at the same moment cannot both pass.
   runningHere.add(grant);
   done[grant] = { at: Date.now() };
@@ -372,7 +372,7 @@ async function readItems(items: Read[], labels?: Record<string, { name: string; 
   for (const i of items) {
     const { v, error } = await vaultOf(i.vault, labels?.[i.vault]);
     if (!v) {
-      errors.push(error ?? `${i.vault}: this Mac has no token for it`);
+      errors.push(error ?? `${i.vault}: this computer has no token for it`);
       continue;
     }
     // While 1Password limits this vault, ask it nothing: every call would only keep the limit going.
@@ -401,7 +401,7 @@ async function readItems(items: Read[], labels?: Record<string, { name: string; 
   return { items: out, shown, errors };
 }
 
-const noToken = (slug: string) => `This Mac has no read+write token for ${slug}: run the logins setup on the Mac again for this vault (--free or --item, docs/logins.md).`;
+const noToken = (slug: string) => `This computer has no read+write token for ${slug}: run the logins setup on the computer again for this vault (--free or --item, docs/logins.md).`;
 
 /** Before a change of an item: the item must still be the one that was signed or shown (its title, and the website
  *  and username the text shows as the old values). */
@@ -437,9 +437,9 @@ export async function makeChange(c: ItemChange): Promise<{ ok: boolean; item?: s
 /** items-read from the server: a release the iPhone signed (v2: it showed exactly this text). */
 export async function onRead(m: Record<string, unknown>): Promise<Record<string, unknown>> {
   const key = trustedPhoneKey();
-  if (!key || !config) return { ok: false, error: 'This Mac has no paired iPhone or no logins config yet.' };
+  if (!key || !config) return { ok: false, error: 'This computer has no paired phone or no logins config yet.' };
   const r = readRelease(key, m.text, m.signature);
-  if (!r || r.person !== config.person || r.id !== m.grant || !once(String(m.signature))) return { ok: false, error: 'The signed release is not valid here (update Taskdesk on the iPhone if this keeps happening).' };
+  if (!r || r.person !== config.person || r.id !== m.grant || !once(String(m.signature))) return { ok: false, error: 'The signed release is not valid here (update Taskdesk on the phone if this keeps happening).' };
   const { items, errors } = await readItems(r.items, r.vaults);
   return { ok: Object.keys(items).length > 0, items, ...(errors.length ? { error: errors.join('; ').slice(0, 300) } : {}) };
 }
@@ -448,12 +448,12 @@ export async function onRead(m: Record<string, unknown>): Promise<Record<string,
  *  vaults the text names (name and account), on the item the text names (its title), once. */
 export async function onChange(m: Record<string, unknown>, send: Send): Promise<Record<string, unknown>> {
   const key = trustedPhoneKey();
-  if (!key || !config) return { ok: false, error: 'This Mac has no paired iPhone or no logins config yet.' };
+  if (!key || !config) return { ok: false, error: 'This computer has no paired phone or no logins config yet.' };
   const r = readChange(key, m.text, m.signature, Date.now(), m.secrets);
-  if (!r || r.payload.person !== config.person || r.payload.id !== m.grant) return { ok: false, error: 'The signed change is not valid here (update Taskdesk on the iPhone if this keeps happening).' };
+  if (!r || r.payload.person !== config.person || r.payload.id !== m.grant) return { ok: false, error: 'The signed change is not valid here (update Taskdesk on the phone if this keeps happening).' };
   // Sent again (the answer got lost): the first result, nothing runs twice.
   const ran = loadDone()[r.payload.id];
-  if (ran) return ran.result ?? { ok: false, error: 'This change ran on the Mac already (or is running).' };
+  if (ran) return ran.result ?? { ok: false, error: 'This change ran on the computer already (or is running).' };
   if (!once(String(m.signature))) return { ok: false, error: 'The signed change was used already.' };
   for (const slug of [r.change.vault, ...(r.change.op === 'move' ? [r.change.to] : [])]) {
     const { error } = await vaultOf(slug, r.payload.vaults[slug]);
@@ -588,7 +588,7 @@ export async function onAsk(m: Record<string, unknown>, send: Send) {
 export async function onRun(m: Record<string, unknown>, send: Send): Promise<Record<string, unknown>> {
   const id = String(m.grant ?? '');
   const a = approvedHere.get(id);
-  if (!a || Date.now() - a.at > APPROVED_MS) return { ok: false, error: 'This change was not approved on this Mac (or the approval is too old): ask again.' };
+  if (!a || Date.now() - a.at > APPROVED_MS) return { ok: false, error: 'This change was not approved on this computer (or the approval is too old): ask again.' };
   approvedHere.delete(id);
   const done = await runOnce(id, async () => {
     const wrong = await checkBefore(a.change, a.before);

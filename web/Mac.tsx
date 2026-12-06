@@ -1,7 +1,7 @@
-// The Mac channel in the web UI (server mode, server/macchannel.ts): a Mac command on a question card ("Run on Mac",
+// The Mac channel in the web UI (server mode, server/macchannel.ts): a Mac command on a question card ("Run on computer",
 // or "Approve for later" while the Mac is away), the person's Mac state, and ⇧D: pair the Mac, the log of what ran.
 // An agent's run_on_mac asks on a card (Run on my Mac / Always run on my Mac / Don't run) unless the person switched on
-// "Run on my Mac without asking" here (or with "Always run on my Mac" on a card).
+// "Run on my computer without asking" here (or with "Always run on my Mac" on a card).
 import { useCallback, useEffect, useState } from "react";
 import { api, type Command, type ChatEvent, type MacGuardState, type MacPage, type SiteLoginsPage } from "./api.ts";
 import { ago } from "./md.tsx";
@@ -43,8 +43,8 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
       .then((x) => setNote({ id, ok: x.ok, text: x.ok ? ok : bad }))
       .catch((e) => setNote({ id, ok: false, text: (e as Error).message }));
   const phoneButton = (id: string) => (
-    <button type="button" className="btn sm" data-tip="Send your iPhone a notification that opens this approval (Face ID)" onClick={() => run(id, () => api.siteLoginsAskPhone(id), "Sent to your iPhone: tap the notification, then Approve (Face ID).", "No iPhone got it: open Taskdesk on the iPhone (Settings → Protected).")}>
-      <I.phone /> Open on iPhone
+    <button type="button" className="btn sm" data-tip="Send your phone a notification that opens this approval (Face ID)" onClick={() => run(id, () => api.siteLoginsAskPhone(id), "Sent to your phone: tap the notification, then Approve (Face ID).", "No iPhone got it: open Taskdesk on the phone (Settings → Protected).")}>
+      <I.phone /> Open on phone
     </button>
   );
   const toggle = (id: string) => setOpen((o) => ({ ...o, [id]: !o[id] }));
@@ -72,11 +72,11 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
           </span>
           <span className="login-request-actions">
             {r.onMac && (
-              <button type="button" className="btn sm primary" data-tip="Show the Touch ID dialog on your Mac now" onClick={() => run(r.id, () => api.siteLoginsAskMac(r.id), "Sent to your Mac: the Touch ID dialog opens there in a moment.", "The Mac is not connected or cannot approve this: use the iPhone.")}>
+              <button type="button" className="btn sm primary" data-tip="Show the Touch ID dialog on your computer now" onClick={() => run(r.id, () => api.siteLoginsAskMac(r.id), "Sent to your computer: the Touch ID dialog opens there in a moment.", "The Mac is not connected or cannot approve this: use the phone.")}>
                 <I.fingerprint /> Approve with Touch ID
               </button>
             )}
-            {/* In the Mac app, Touch ID is the way: no iPhone button next to it. */}
+            {/* In the desktop app, Touch ID is the way: no iPhone button next to it. */}
             {!(inElectron && r.onMac) && phoneButton(r.id)}
             {dismissButton(r.id)}
           </span>
@@ -89,7 +89,7 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
             <b>{r.kind === "sms" ? "SMS code?" : "Protected account?"}</b>
             {detail(r.id, `${r.taskTitle} · ${r.what} · ${r.reason}`)}
           </span>
-          <span className="hint">Only your iPhone can approve this: {r.kind === "sms" ? "the code arrives there" : "the sign-in lives there"}.</span>
+          <span className="hint">Only your phone can approve this: {r.kind === "sms" ? "the code arrives there" : "the sign-in lives there"}.</span>
           <span className="login-request-actions">{phoneButton(r.id)}{dismissButton(r.id)}</span>
           {status(r.id)}
         </div>
@@ -121,17 +121,17 @@ function MacLogins() {
   const tip = p.mac
     ? `Touch ID on ${p.mac.host} approves logins on request · key ${p.mac.code}${missing.length ? ` · not yet for ${missing.map((v) => v.name).join(", ")} (run the setup again)` : ""}`
     : p.macToAdd
-      ? "Open Taskdesk on your iPhone (Settings › Your Mac) and confirm with Face ID"
-      : "Pair your iPhone with this Mac (iPhone › Settings › Your Mac › Pair): then Touch ID here works too";
+      ? "Open Taskdesk on your phone (Settings › Your computer) and confirm with Face ID"
+      : "Pair your phone with this computer (Mobile app › Settings › Your computer › Pair): then Touch ID here works too";
   return (
     <div className="mrow" data-tip={tip}>
       <div className="mrow-main">
         <span className={`team-state ${p.mac ? "ok" : p.macToAdd ? "wait" : "bad"}`} />
         <span className="set-label">Website logins</span>
-        <span className={`badge ${p.mac ? (missing.length ? "bad" : "ok") : ""}`}>{p.mac ? (missing.length ? "Not all vaults" : "Touch ID") : p.macToAdd ? "Waits for your iPhone" : "iPhone only"}</span>
+        <span className={`badge ${p.mac ? (missing.length ? "bad" : "ok") : ""}`}>{p.mac ? (missing.length ? "Not all vaults" : "Touch ID") : p.macToAdd ? "Waits for your phone" : "Phone only"}</span>
         <RowMenu
           label="Website logins"
-          items={p.mac ? [{ label: "Remove this Mac", danger: true, confirm: "Click again: only the iPhone approves", run: () => void run(async () => (await api.siteLoginsRemoveMac(), "Removed: only the iPhone approves now. Pair again on the iPhone to add it back.")) }] : []}
+          items={p.mac ? [{ label: "Remove this computer", danger: true, confirm: "Click again: only the phone approves", run: () => void run(async () => (await api.siteLoginsRemoveMac(), "Removed: only the phone approves now. Pair again on the phone to add it back.")) }] : []}
         />
         {busy && <span className="spin sm" />}
       </div>
@@ -204,18 +204,18 @@ export function MacCmd({
   }, [clicked]);
   const shown = state ?? clicked ?? undefined;
   const ok = run?.exitCode === 0;
-  const name = mac?.side === "server" ? (mac.host ?? mac.paired?.name ?? "your Mac") : "your Mac";
-  const label = shown?.state === "running" ? "Running on the Mac…" : shown?.state === "queued" ? "Waits for the Mac" : run ? "Run again on Mac" : online ? "Run on Mac" : "Approve for later";
+  const name = mac?.side === "server" ? (mac.host ?? mac.paired?.name ?? "your computer") : "your computer";
+  const label = shown?.state === "running" ? "Running on the computer…" : shown?.state === "queued" ? "Waits for the computer" : run ? "Run again on computer" : online ? "Run on computer" : "Approve for later";
   return (
     <div className={`cmd mac${run ? (ok ? " ok" : " failed") : ""}`}>
       <div className="cmd-label">
         <span className="badge mac-badge">
-          <I.laptop /> Mac
+          <I.laptop /> Computer
         </span>
         {c.label}
         {c.secret && <span className="badge">secret</span>}
         {run && (
-          <span className={`cmd-state ${ok ? "ok" : "failed"}`} data-tip={`Last run on the Mac: exit code ${run.exitCode ?? "none"}`}>
+          <span className={`cmd-state ${ok ? "ok" : "failed"}`} data-tip={`Last run on the computer: exit code ${run.exitCode ?? "none"}`}>
             {ok ? <I.check /> : "✗"} exit {run.exitCode ?? "–"}
           </span>
         )}
@@ -241,7 +241,7 @@ export function MacCmd({
                   ? `Approved by ${shown?.by}; runs as soon as ${name} connects`
                   : online
                     ? `Runs on ${name} now; the agent gets the output and exit code`
-                    : "Your Mac is not connected: approve it now, it runs when the Mac is back"
+                    : "Your computer is not connected: approve it now, it runs when the computer is back"
             }
           >
             {shown?.state === "running" ? <span className="spin sm" /> : run ? <I.repeat /> : <I.play />} {label} {!shown && n && <kbd>{n}</kbd>}
@@ -250,14 +250,14 @@ export function MacCmd({
       </div>
       {live && !shown && !run && (
         <div className="mac-foot">
-          <span className={`mac-dot ${online ? "on" : ""}`} /> <span className="hint">{online ? `${name} is connected` : "Mac offline"}</span>
+          <span className={`mac-dot ${online ? "on" : ""}`} /> <span className="hint">{online ? `${name} is connected` : "Computer offline"}</span>
         </div>
       )}
     </div>
   );
 }
 
-/** The Mac guard, a setting of the Mac: switched there, each time with Touch ID (the server only asks). */
+/** The Computer guard, a setting of the Mac: switched there, each time with Touch ID (the server only asks). */
 function MacGuard({ guard, online }: { guard: MacGuardState | null; online: boolean }) {
   const [busy, setBusy] = useState<"on" | "off" | "forget" | null>(null);
   const [error, setError] = useState("");
@@ -274,25 +274,25 @@ function MacGuard({ guard, online }: { guard: MacGuardState | null; online: bool
     }
   };
   const tip = !guard
-    ? "Its state shows when the Mac is connected"
-    : `${guard.on ? `Nothing runs on the Mac for the server without your approval: Touch ID on the Mac${guard.paired ? " or Face ID on your paired iPhone" : ""}` : "The server runs commands, sessions and tools on the Mac without asking you"} · iPhone ${guard.paired ? "paired" : "not paired: iPhone › Settings › Your Mac › Pair this iPhone with your Mac"}${guard.unpairQueued ? " (unpair waits for the Mac)" : ""}`;
+    ? "Its state shows when the computer is connected"
+    : `${guard.on ? `Nothing runs on the computer for the server without your approval: Touch ID on the computer${guard.paired ? " or Face ID on your paired iPhone" : ""}` : "The server runs commands, sessions and tools on the computer without asking you"} · iPhone ${guard.paired ? "paired" : "not paired: Mobile app › Settings › Your computer › Pair this iPhone with your computer"}${guard.unpairQueued ? " (unpair waits for the computer)" : ""}`;
   const can = !!guard && online && guard.setOnMac;
   return (
     <div className="mrow" data-tip={tip}>
       <div className="mrow-main">
         <span className={`team-state ${guard?.on ? "ok" : guard ? "bad" : "wait"}`} />
-        <span className="set-label">Mac guard</span>
-        <span className={`badge ${guard?.on ? "ok" : ""}`}>{!guard ? "Mac offline" : `${guard.on ? "On" : "Off"}${guard.live === false ? " · offline" : ""}`}</span>
+        <span className="set-label">Computer guard</span>
+        <span className={`badge ${guard?.on ? "ok" : ""}`}>{!guard ? "Computer offline" : `${guard.on ? "On" : "Off"}${guard.live === false ? " · offline" : ""}`}</span>
         {can && (
-          <button type="button" className={`btn sm ${guard.on ? "ghost" : "primary"}`} disabled={!!busy} onClick={() => void go(guard.on ? "off" : "on")} data-tip="Your Mac asks for Touch ID; only then it changes">
+          <button type="button" className={`btn sm ${guard.on ? "ghost" : "primary"}`} disabled={!!busy} onClick={() => void go(guard.on ? "off" : "on")} data-tip="Your computer asks for Touch ID; only then it changes">
             {busy === "on" || busy === "off" ? <span className="spin sm" /> : null} {guard.on ? "Turn off" : "Turn on"}
           </button>
         )}
-        <RowMenu label="Mac guard" items={can && guard.paired ? [{ label: "Forget the iPhone", run: () => void go("forget") }] : []} />
+        <RowMenu label="Computer guard" items={can && guard.paired ? [{ label: "Forget the phone", run: () => void go("forget") }] : []} />
       </div>
-      {busy && <div className="mrow-note">Confirm with Touch ID on your Mac…</div>}
+      {busy && <div className="mrow-note">Confirm with Touch ID on your computer…</div>}
       {error && <div className="mrow-note bad">{error}</div>}
-      {guard && online && !guard.setOnMac && <div className="mrow-note">Update Taskdesk on your Mac to switch the guard there.</div>}
+      {guard && online && !guard.setOnMac && <div className="mrow-note">Update Taskdesk on your computer to switch the guard there.</div>}
     </div>
   );
 }
@@ -357,7 +357,7 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
   return (
       <Surface onClose={onClose} className="team-dialog mac-dialog">
         <div className="mpage-head">
-          <h2>Your Mac</h2>
+          <h2>Your computer</h2>
         </div>
         {error && <div className="field-error">{error}</div>}
         {mac?.side === "mac" && (
@@ -374,7 +374,7 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
             {waiting.map((p) => (
               <div className="mac-pending" key={p.id}>
                 <span>
-                  <b>{p.name}</b> wants to connect{rows.length ? " as another Mac" : " as your Mac"}.
+                  <b>{p.name}</b> wants to connect{rows.length ? " as another computer" : " as your computer"}.
                 </span>
                 <button type="button" className="btn sm primary" onClick={() => void act(() => api.macPairing(true, p.id), { pendingGone: p.id })}>
                   Allow
@@ -389,13 +389,13 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
                 <div className="mrow">
                   <div className="mrow-main">
                     <span className="team-state bad" />
-                    <span className="set-label">No Mac paired</span>
+                    <span className="set-label">No computer paired</span>
                   </div>
-                  <div className="mrow-note muted">Open Taskdesk on your Mac with this server set: it asks here once.</div>
+                  <div className="mrow-note muted">Open Taskdesk on your computer with this server set: it asks here once.</div>
                 </div>
               )}
               {rows.map((m) => (
-                <div className="mrow" key={m.id} data-tip={`Agents run a command on your Mac only when it concerns that machine; the Mac connects by itself while Taskdesk runs on it${rows.length > 1 ? (m.primary ? " · Default Mac: run_on_mac uses it when no Mac is named" : " · Agents use it when they name it") : ""}`}>
+                <div className="mrow" key={m.id} data-tip={`Agents run a command on your computer only when it concerns that machine; the computer connects by itself while Taskdesk runs on it${rows.length > 1 ? (m.primary ? " · Default Mac: run_on_mac uses it when no Mac is named" : " · Agents use it when they name it") : ""}`}>
                   <div className="mrow-main">
                     <span className={`team-state ${m.online ? "ok" : "wait"}`} />
                     <span className="set-label">{m.host ?? m.name}</span>
@@ -403,18 +403,18 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
                     {rows.length > 1 && m.primary && <span className="badge">Default</span>}
                     {m.online && m.since && <span className="mrow-usage">since {ago(m.since)}</span>}
                     <RowMenu
-                      label="Mac"
+                      label="Computer"
                       items={[
                         ...(rows.length > 1 && !m.primary ? [{ label: "Make default", run: () => void act(() => api.macPrimary(m.id), {}) }] : []),
-                        { label: "Forget this Mac", danger: true, confirm: "Click again to forget", run: () => void act(() => api.macUnpair(m.id), { unpaired: m.id }) },
+                        { label: "Forget this computer", danger: true, confirm: "Click again to forget", run: () => void act(() => api.macUnpair(m.id), { unpaired: m.id }) },
                       ]}
                     />
                   </div>
                 </div>
               ))}
-              <label className="mrow set-row" data-tip="Commands of your agents (shell syntax and file writes too), named actions and moves of a task to your Mac run at once, without a card. Offline, they wait for the Mac · A">
+              <label className="mrow set-row" data-tip="Commands of your agents (shell syntax and file writes too), named actions and moves of a task to your computer run at once, without a card. Offline, they wait for the computer · A">
                 <span className="set-label">
-                  Run on my Mac without asking <kbd>A</kbd>
+                  Run on my computer without asking <kbd>A</kbd>
                 </span>
                 <input type="checkbox" role="switch" className="switch" checked={auto.on} onChange={(e) => setAuto(e.target.checked)} />
               </label>

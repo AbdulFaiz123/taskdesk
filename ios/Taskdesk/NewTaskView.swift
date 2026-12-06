@@ -289,13 +289,13 @@ struct SettingsView: View {
                     Section {
                         NavigationLink { MacView() } label: {
                             HStack {
-                                Label("Your Mac", systemImage: "laptopcomputer")
+                                Label("Your computer", systemImage: "laptopcomputer")
                                 Spacer()
                                 if let m = mac { Text(m.paired == nil ? "Not set up" : m.online == true ? "Connected" : "Offline").font(.caption).foregroundStyle(.secondary) }
                             }
                         }
                     } footer: {
-                        Text("Connection, Run on my Mac without asking, and the Mac guard: pairing this iPhone with your Mac and its approvals.")
+                        Text("Connection, Run on my computer without asking, and the Computer guard: pairing this phone with your computer and its approvals.")
                     }
                 }
                 if store.me?.voice != false { Section {
@@ -335,7 +335,7 @@ struct SettingsView: View {
                         ? "This build of the app has no push notifications (it was built without a paid Apple developer team). Everything else works: open the app to see what needs you. For push, build it with a paid team and give Taskdesk an Apple push key (docs/iphone.md)."
                         : push.serverReady == false && push.enabled
                         ? "Taskdesk has no Apple push key yet, so it cannot send notifications. Its admin adds one with scripts/push-key.sh (docs/iphone.md). Open the app to see what needs you."
-                        : push.enabled ? "Choose which ones reach this \(Device.name). A tap opens the task or the request. What you turn off still waits in the app." : "Off: Taskdesk sends this \(Device.name) no notifications. Requests for your Mac and protected accounts still wait in the app."))
+                        : push.enabled ? "Choose which ones reach this \(Device.name). A tap opens the task or the request. What you turn off still waits in the app." : "Off: Taskdesk sends this \(Device.name) no notifications. Requests for your computer and protected accounts still wait in the app."))
                 }
                 if let p = store.pairing {
                     Section(Host.isServer ? "Paired server" : "Paired Taskdesk") {
@@ -422,7 +422,7 @@ struct BehaviorView: View {
                     Toggle("Voice input", isOn: Binding(get: { store.me?.voice != false }, set: { on in Task { await setVoice(on: on) } }))
                         .tint(Palette.live)
                 } header: { Text("Voice") } footer: {
-                    Text(voiceError ?? "The mic in the reply box and in New task, ⌃⌥R and hold fn in the Mac app. Off when you dictate with another tool, e.g. Wispr Flow or the keyboard's own mic. Your own setting, on all your devices.")
+                    Text(voiceError ?? "The mic in the reply box and in New task, ⌃⌥R and hold fn in the desktop app. Off when you dictate with another tool, e.g. Wispr Flow or the keyboard's own mic. Your own setting, on all your devices.")
                 }
             }
             Section {

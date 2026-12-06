@@ -183,7 +183,7 @@ export function tailscaleIp(): string | null {
  *  is not a person in multiplayer (an agent, nobody). Never logs the token. */
 export type PairResult = { ok: true; url: string; host: string; port: number } | { ok: false; status: number; error: string };
 export function pairLink(ctx: Ctx, host: string | null = tailscaleIp()): PairResult {
-  if (process.env.TASKDESK_MOBILE === '0') return { ok: false, status: 409, error: 'The iPhone listener is off on this server (TASKDESK_MOBILE=0).' };
+  if (process.env.TASKDESK_MOBILE === '0') return { ok: false, status: 409, error: 'The phone listener is off on this server (TASKDESK_MOBILE=0).' };
   let token: string;
   if (isMultiplayer()) {
     if (!ctx.person || ctx.actor.kind !== 'person' || ctx.actor.person !== ctx.person || !getPerson(ctx.person)) return { ok: false, status: 403, error: 'Forbidden' };
@@ -192,7 +192,7 @@ export function pairLink(ctx: Ctx, host: string | null = tailscaleIp()): PairRes
     if (ctx.person !== null) return { ok: false, status: 403, error: 'Forbidden' };
     token = mobileToken();
   }
-  if (!host || !TAILSCALE_V4.test(host)) return { ok: false, status: 503, error: 'Tailscale is not running on this machine, so the iPhone cannot reach it.' };
+  if (!host || !TAILSCALE_V4.test(host)) return { ok: false, status: 503, error: 'Tailscale is not running on this machine, so the phone cannot reach it.' };
   return { ok: true, url: `taskdesk://pair?host=${host}&port=${MOBILE_PORT}&token=${token}`, host, port: MOBILE_PORT };
 }
 
@@ -320,7 +320,7 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
     if (method !== 'POST') return json(res, 404, { error: 'Not found' });
     const body = await readJson(req);
     // Mac guard (macguard.ts): pairing (confirmed on the Mac itself) and the grants the phone signed.
-    if (parts[2] === 'mac' && parts[3] === 'pair') console.log(`[mac guard] ${person || 'single'}: the iPhone sent ${parts[4] === 'begin' ? 'pairing step 1' : 'pairing step 2'}`);
+    if (parts[2] === 'mac' && parts[3] === 'pair') console.log(`[mac guard] ${person || 'single'}: the phone sent ${parts[4] === 'begin' ? 'pairing step 1' : 'pairing step 2'}`);
     if (parts[2] === 'mac') {
       // Begin (the phone's commitment; the Mac's logins key and nonce back), then pair: one code covers both keys
       // (macguardsig.ts pairCode).
@@ -379,7 +379,7 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
         if (vaultsOf(person).some((v) => v.slug === slugOf(String(body.name ?? '')))) throw new Error(`${String(body.name)} is set up already: remove it first.`);
         // The phone's copy first (it must fit this phone's key), so a refused copy leaves nothing behind.
         const k = phoneKeyOf(person);
-        if (!k || !isSealed(body.sealed, k.publicKey)) throw new Error('The sealed token does not fit this iPhone\'s key.');
+        if (!k || !isSealed(body.sealed, k.publicKey)) throw new Error('The sealed token does not fit this phone\'s key.');
         if (body.tier === 'free') {
           // Fills at once: the server keeps this token in the clear, so it must only read, and only this vault
           // (the iPhone's copy for changes is another token, `sealed`, that the server cannot open).

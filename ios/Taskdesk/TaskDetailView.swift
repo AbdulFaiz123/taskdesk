@@ -669,7 +669,7 @@ struct TaskDetailView: View {
         let data = try await api.send("/api/tasks/\(taskId)/card-command", method: "POST", body: ["askId": a.id, "index": i])
         let body = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         Task { try? await Task.sleep(for: .seconds(2)); await load() }
-        return body["mac"] != nil ? "Approved · runs on your Mac" : "Running \(Host.on)"
+        return body["mac"] != nil ? "Approved · runs on your computer" : "Running \(Host.on)"
     }
 
     /// The task's topic below the top bar: one line with "…", a tap shows all of it.
@@ -1531,14 +1531,14 @@ struct CommandList: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(commands, id: \.self) { c in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(c.where == "mac" ? "On your Mac · \(c.label)" : c.label).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                    Text(c.where == "mac" ? "On your computer · \(c.label)" : c.label).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
                     Text(c.command).font(.caption.monospaced()).textSelection(.enabled)
                         .padding(8).frame(maxWidth: .infinity, alignment: .leading)
                         .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 8))
                 }
             }
             if commands.contains(where: { $0.where == "mac" }) {
-                Text("Runs on your Mac after your OK (the card's buttons, or Run on Mac on the web). Approved while the Mac is offline, it runs when the Mac is back.").font(.caption2).foregroundStyle(Palette.inkFaint)
+                Text("Runs on your computer after your OK (the card's buttons, or Run on computer on the web). Approved while the computer is offline, it runs when the computer is back.").font(.caption2).foregroundStyle(Palette.inkFaint)
             }
             if commands.contains(where: { $0.where != "mac" }) {
                 Text("Commands run \(Host.on), not on this device.").font(.caption2).foregroundStyle(Palette.inkFaint)
@@ -1683,7 +1683,7 @@ struct MediaView: View {
             if abs(s.height) > 0 { aspect = abs(s.width) / abs(s.height) }
         }
         let p = AVPlayer(playerItem: AVPlayerItem(asset: asset))
-        await p.seek(to: CMTime(seconds: 0.5, preferredTimescale: 600)) // a frame as the poster, as on the Mac
+        await p.seek(to: CMTime(seconds: 0.5, preferredTimescale: 600)) // a frame as the poster, as on the computer
         player = p
     }
 

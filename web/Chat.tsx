@@ -139,7 +139,7 @@ const VERB: Record<string, [string, string]> = {
   browser: ["Used the browser", "Used the browser {n} times"],
   mcp: ["Used a tool", "Used {n} tools"],
   you: ["You ran a command", "You ran {n} commands"],
-  mac: ["Ran a command on the Mac", "Ran {n} commands on the Mac"],
+  mac: ["Ran a command on the computer", "Ran {n} commands on the computer"],
 };
 function verbKey(t: Tool) {
   if (t.kind === "command") return t.where === "mac" ? "mac" : "you";
@@ -168,7 +168,7 @@ function groupLabel(tools: Tool[]) {
 }
 
 function toolTitle(t: Tool) {
-  if (t.kind === "command") return t.where === "mac" ? `On the Mac${t.approvedBy ? ` (${t.approvedBy})` : ""}` : "You ran";
+  if (t.kind === "command") return t.where === "mac" ? `On the computer${t.approvedBy ? ` (${t.approvedBy})` : ""}` : "You ran";
   if (t.name.startsWith("mcp__"))
     return t.name.replace(/^mcp__/, "").replace(/__/, " · ");
   return t.name;
@@ -496,7 +496,7 @@ function ChoiceChips({ links }: { links: Link[] }) {
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey) return; // opens on this device, as before
             e.preventDefault();
-            if (!e.altKey && previewLink(l)) return; // Mac app: a tailnet or localhost page opens next to the chat
+            if (!e.altKey && previewLink(l)) return; // desktop app: a tailnet or localhost page opens next to the chat
             const how = linkChoice();
             if (how && !e.altKey) openLinkAs(l.url, how);
             else ask(l, e.currentTarget);

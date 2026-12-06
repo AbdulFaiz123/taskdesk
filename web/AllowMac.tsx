@@ -41,7 +41,7 @@ export function AllowMac() {
 
   const load = useCallback(() => {
     void app()?.permissions?.().then((o) => setOwn(o)).catch(() => {});
-    cuaState().then(setCua).catch(() => setCua('none')); // a Mac app on a server: no Cua Driver here
+    cuaState().then(setCua).catch(() => setCua('none')); // a desktop app on a server: no Cua Driver here
     if (typeof Notification !== 'undefined') setNotify(Notification.permission);
   }, []);
   useEffect(() => {
@@ -54,7 +54,7 @@ export function AllowMac() {
   const rows: Row[] = [
     { key: 'ax', label: 'Accessibility', why: 'Taskdesk pastes dictated text into other apps and puts Chrome next to its window.', on: own?.accessibility ?? null, act: () => ask('accessibility') },
     { key: 'im', label: 'Input Monitoring', why: 'Taskdesk sees the fn key, so you can hold it and speak.', on: own?.inputMonitoring ?? null, act: () => ask('inputMonitoring') },
-    { key: 'mic', label: 'Microphone', why: 'Dictation: your voice becomes text on this Mac.', on: own?.microphone ?? null, act: () => ask('microphone') },
+    { key: 'mic', label: 'Microphone', why: 'Dictation: your voice becomes text on this computer.', on: own?.microphone ?? null, act: () => ask('microphone') },
     {
       key: 'notify',
       label: 'Notifications',

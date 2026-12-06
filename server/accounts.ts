@@ -520,7 +520,7 @@ const shellQuote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 
 /** The interactive command that adds a Claude account (or signs a saved one in again) with claude-kit and makes it the CLI login. */
 export function accountLoginCommand(email: string): string {
-  if (isServer()) throw new Error('Sign in on the Mac with claude-kit, not on the server.');
+  if (isServer()) throw new Error('Sign in on the computer with claude-kit, not on the server.');
   const e = email.trim().toLowerCase();
   if (!/^[^\s@'"]+@[^\s@'"]+\.[^\s@'"]{2,}$/.test(e)) throw new Error('Enter the email address of the Claude account.');
   return `${shellQuote(KIT)} account add --email ${shellQuote(e)}`;
@@ -550,7 +550,7 @@ let liveRefresh: Promise<string | null> | null = null;
 export const readLive = () => readItem(LIVE, user());
 export function updateLive(change: (item: Record<string, unknown>) => void) {
   const item = readLive();
-  if (!item) throw new Error('No Claude Code login on this Mac.');
+  if (!item) throw new Error('No Claude Code login on this computer.');
   change(item);
   writeItem(LIVE, user(), item);
 }

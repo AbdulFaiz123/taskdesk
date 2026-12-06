@@ -209,7 +209,7 @@ test('a Mac that does not wait for the result yet: the error names the service r
   agent.stopMacAgent();
   const r = await job;
   assert.equal(r.exitCode, null);
-  assert.match(r.error ?? '', /restarted the Taskdesk service on the Mac/);
+  assert.match(r.error ?? '', /restarted the Taskdesk service on the computer/);
   assert.doesNotMatch(r.error ?? '', /asleep with the lid closed/);
   mc.setAwayMs(3 * 60_000);
   agent.startMacAgent();

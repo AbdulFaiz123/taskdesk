@@ -158,8 +158,8 @@ export function Onboarding({
 
         {screen === 'access' && (
           <section className="tour-card">
-            <p className="tour-eyebrow">This Mac</p>
-            <h1>Allow Taskdesk on this Mac.</h1>
+            <p className="tour-eyebrow">This computer</p>
+            <h1>Allow Taskdesk on this computer.</h1>
             <p className="tour-lede">
               macOS asks for each of these once. Press Allow, switch it on in the window that opens, and the tick turns on by itself. You can skip any of them and come back later from the setup checklist.
             </p>

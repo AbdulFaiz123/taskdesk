@@ -54,7 +54,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⌘O', 'Folder'],
     ['⇧⌘M', 'Model'],
     ['⇧⌘P', 'Place'],
-    ...(inElectron && server ? [['⇧⌘I', 'Private: only on this Mac'] as [string, string]] : []),
+    ...(inElectron && server ? [['⇧⌘I', 'Private: only on this computer'] as [string, string]] : []),
     ...(has('incognito', caps) ? [['⇧⌘U', 'Incognito: the agent knows nothing of you'] as [string, string]] : []),
     ['#Reply', ''],
     ['↵', 'Write a reply'],
@@ -103,8 +103,8 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
         ] as [string, string][])),
     ['⇧P', `Places: ${here()} or another machine`],
     ['⇧Y', 'Usage: where the Claude limits go'],
-    ['⇧D', 'Your Mac'],
-    ['⇧I', 'Pair the iPhone app'],
+    ['⇧D', 'Your computer'],
+    ['⇧I', 'Pair the mobile app'],
     ...(whatsapp ? ([['⇧H', 'WhatsApp: talk to your agent from WhatsApp']] as [string, string][]) : []),
     ['⇧B', server ? 'Server browser' : 'Taskdesk Chrome'],
     ...(server ? ([['⇧E', 'Server browser: docked / full screen']] as [string, string][]) : []),
@@ -117,7 +117,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
   ] as [string, string][]).filter(([k]) => helpRowShown(k, caps));
   const [q, setQ] = useState('');
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const hit = ([k, v]: [string, string]) => words.every((w) => `${k} ${keyText(k)} ${v}`.toLowerCase().includes(w)); // "ctrl" finds ⌘ keys outside the Mac
+  const hit = ([k, v]: [string, string]) => words.every((w) => `${k} ${keyText(k)} ${v}`.toLowerCase().includes(w)); // "ctrl" finds ⌘ keys outside the computer
   // A group heading shows only when one of its rows matches.
   const shown = rows.filter((r, i) => {
     if (!r[0].startsWith('#')) return hit(r);

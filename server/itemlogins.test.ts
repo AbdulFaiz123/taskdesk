@@ -280,7 +280,7 @@ test('a change in a free vault asks the phone for no vault token: it signs the c
   assert.equal(view.vaultNames.server, 'Server');
   assert.ok(view.signText);
   // Such an old build sends no signature: the answer says what to do, not "not set up".
-  await assert.rejects(onServer.approveOnPhone(PERSON, g.id, { rev: g.rev, tokens: {} }), /Update Taskdesk on the iPhone/);
+  await assert.rejects(onServer.approveOnPhone(PERSON, g.id, { rev: g.rev, tokens: {} }), /Update Taskdesk on the phone/);
   const after = await onServer.approveOnPhone(PERSON, g.id, { rev: g.rev, text: view.signText, signature: shownSign(view.signText!) });
   assert.equal(after.state, 'approving', 'the Mac is offline here: the change waits for it');
   calls.length = 0;
@@ -323,7 +323,7 @@ test('moves between free and item vaults work; on-request vaults and unknown vau
   // The Mac answers both (all its vaults); it lacks the token for "Server Items" here, and says what to do.
   const r = await mac.makeChange(back.change!);
   assert.equal(r.ok, false);
-  assert.match(r.error!, /no read\+write token for server-items: run the logins setup on the Mac again/);
+  assert.match(r.error!, /no read\+write token for server-items: run the logins setup on the computer again/);
 });
 
 test('a change in a vault the Mac reported no token for is refused before anyone is asked', async () => {
@@ -776,7 +776,7 @@ test('a Mac without a paired iPhone: the phone gets a clear error and the change
   const text = sl.signTextOf(g)!;
   onServer._setMacGuard(() => ({ on: true, paired: false }));
   try {
-    await assert.rejects(onServer.approveOnPhone(PERSON, g.id, { rev: g.rev, text, signature: shownSign(text) }), /not paired with this iPhone/);
+    await assert.rejects(onServer.approveOnPhone(PERSON, g.id, { rev: g.rev, text, signature: shownSign(text) }), /not paired with this phone/);
     assert.equal(sl.getLoginGrant(g.id)!.state, 'pending', 'still open: the Mac can approve it');
     // The Mac approves it (Touch ID there): a claim, then items-run.
     await onServer.onItemsEvent(PERSON, { t: 'items-local', grant: g.id, rev: g.rev, ok: true, result: { ok: true, item: privIds()[0] } });
