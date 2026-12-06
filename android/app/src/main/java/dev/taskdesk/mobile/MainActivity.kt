@@ -103,6 +103,7 @@ class MainActivity : ComponentActivity() {
                 val me by store.me.collectAsState()
                 val tab by store.tab.collectAsState()
                 val todos by store.todos.collectAsState()
+                val handingTodo by store.handingTodo.collectAsState()
                 val bots by store.bots.collectAsState()
                 val accounts by store.accounts.collectAsState()
                 val providers by store.providers.collectAsState()
@@ -228,7 +229,10 @@ class MainActivity : ComponentActivity() {
                                             tick = { e -> if (e.ownId != null) store.setTodoDone(e.ownId, true) else if (e.taskId != null && e.index != null) store.action(e.taskId, "todo", mapOf("index" to e.index, "done" to true)) },
                                             delete = store::deleteTodo,
                                             openTask = { tid -> store.setTab(Store.Tab.TASKS); store.open(tid) },
+                                            handOff = store::todoToAgent,
                                         ),
+                                        agentStatus = { id -> tasks.firstOrNull { it.id == id }?.status },
+                                        handing = handingTodo,
                                     )
                                     Store.Tab.SETTINGS -> SettingsScreen(
                                         me, autoNext, accounts, providers, pairing!!.baseUrl, offline, usageRefreshing,

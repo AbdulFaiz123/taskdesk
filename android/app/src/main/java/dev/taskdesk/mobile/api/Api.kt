@@ -104,6 +104,10 @@ class Api(private val pairing: Pairing) {
     suspend fun addTodo(body: Map<String, Any?>) { send("/api/todos", "POST", body) }
     suspend fun editTodo(id: String, body: Map<String, Any?>) { send("/api/todos/$id", "POST", body) }
     suspend fun deleteTodo(id: String) { send("/api/todos/$id", "DELETE") }
+    /** "Let an agent do it": a new task does the to-do and ticks it. `todo`: `id` for an own to-do, `task` + `index`
+     *  for one of a done card. `note`: the person's own text along with it. */
+    suspend fun todoTask(todo: Map<String, Any?>, note: String? = null): TaskItem =
+        json.decodeFromString(TaskItem.serializer(), send("/api/tasks", "POST", buildMap { put("todo", todo); if (!note.isNullOrBlank()) put("prompt", note.trim()) }))
 
     suspend fun setWorkingChip(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/working-chip", "POST", mapOf("on" to on))).on
     suspend fun setVoice(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/voice", "POST", mapOf("on" to on))).on

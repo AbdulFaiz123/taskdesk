@@ -113,7 +113,7 @@ struct TaskListView: View {
         .sheet(isPresented: $showLogins) { NavigationStack { LoginsView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showLogins = false } } } } }
         .sheet(isPresented: $showVault) { NavigationStack { VaultView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showVault = false } } } } }
         .sheet(isPresented: $showMac) { NavigationStack { MacView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showMac = false } } } } }
-        .sheet(item: $editingTodo) { e in TodoEditor(entry: e, openTask: { id in section = chipOf(store.task(id)?.view ?? .input); open(id) }).environmentObject(store) }
+        .sheet(item: $editingTodo) { e in TodoEditor(entry: e, openTask: { id in openFromTodo(id) }).environmentObject(store) }
         .sheet(isPresented: $newTodo) { TodoEditor(entry: nil, defaultGroup: todoFilter == "all" ? nil : todoFilter).environmentObject(store) }
         // A tapped to-do reminder: the To-dos list.
         .onChange(of: push.openTodos, initial: true) { _, on in
@@ -414,6 +414,8 @@ struct TaskListView: View {
     @State private var showDone = false
     /// The to-do the editor shows (nil: closed); `newTodo` opens it empty.
     @State private var editingTodo: TodoEntry?
+    /// The to-do row being handed to an agent right now (one at a time).
+    @State private var handing: String?
     @State private var newTodo = false
     /// The group filter of the to-do list ("all" or a group id), on this device.
     @AppStorage("todoGroupFilter") private var todoFilter = "all"
@@ -489,7 +491,9 @@ struct TaskListView: View {
 
     private func todoRow(_ r: TodoEntry) -> some View {
         Button { editingTodo = r } label: {
-            TodoRowView(entry: r, group: store.todoGroup(r.group)) {
+            TodoRowView(entry: r, group: store.todoGroup(r.group), agent: store.agentTask(of: r),
+                        handOff: handing == r.id ? nil : { handOff(r) },
+                        openAgent: { if let a = store.agentTask(of: r) { openFromTodo(a.id) } }) {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 withAnimation(.snappy) { _ = ticked.insert(r.id) }
                 Task {
@@ -503,6 +507,19 @@ struct TaskListView: View {
         .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 14))
     }
+
+    /// "Let an agent do it" from a row: a new task does the to-do; its chat opens at once.
+    private func handOff(_ r: TodoEntry) {
+        guard handing == nil else { return }
+        handing = r.id
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Task {
+            if let id = await store.handTodoToAgent(r) { openFromTodo(id) }
+            handing = nil
+        }
+    }
+
+    private func openFromTodo(_ id: String) { section = chipOf(store.task(id)?.view ?? .input); open(id) }
 
     private func doneRow(_ r: TodoEntry) -> some View {
         TodoRowView(entry: r, group: store.todoGroup(r.group), done: true) {

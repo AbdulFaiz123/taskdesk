@@ -52,7 +52,7 @@ struct TaskItem: Codable, Identifiable, Equatable {
     /// While the agent works: what it does right now (server/now.ts), e.g. "Running the tests", step 4 of 6.
     var now: NowLine?
 
-    struct OpenTodo: Codable, Equatable { var i: Int; var text: String; var due: String?; var remind: [Int]?; var group: String? }
+    struct OpenTodo: Codable, Equatable { var i: Int; var text: String; var due: String?; var remind: [Int]?; var group: String?; var agentTask: String? }
     struct DoneTodo: Codable, Equatable { var i: Int; var text: String; var at: Double }
     struct NowLine: Codable, Equatable {
         var text: String; var step: Int?; var of: Int?
@@ -132,7 +132,7 @@ struct TodoItem: Codable, Hashable { var text: String; var done: Bool? }
 struct TodoGroup: Codable, Hashable, Identifiable { var id: String; var name: String; var color: String }
 struct OwnTodo: Codable, Hashable, Identifiable {
     var id: String; var text: String; var notes: String?; var group: String?; var due: String?; var remind: [Int]?
-    var done: Bool?; var doneAt: Double?; var taskId: String?; var at: Double
+    var done: Bool?; var doneAt: Double?; var taskId: String?; var agentTask: String?; var at: Double
 }
 struct TodosPage: Codable { var todos: [OwnTodo]; var groups: [TodoGroup] }
 /// kind "remind": hides the task until `at`, then it comes back (or the agent goes on with `reply`).
@@ -582,6 +582,13 @@ struct API {
     func addTodo(_ body: [String: Any]) async throws { _ = try await send("/api/todos", method: "POST", body: body) }
     func editTodo(_ id: String, _ body: [String: Any]) async throws { _ = try await send("/api/todos/\(id)", method: "POST", body: body) }
     func deleteTodo(_ id: String) async throws { _ = try await send("/api/todos/\(id)", method: "DELETE") }
+    /// "Let an agent do it": a new task does the to-do and ticks it (`todo`: `["id": …]` for an own to-do,
+    /// `["task": …, "index": …]` for one of a done card). `note`: the person's own text along with it.
+    func todoTask(_ todo: [String: Any], note: String? = nil) async throws -> TaskItem {
+        var body: [String: Any] = ["todo": todo]
+        if let note, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body["prompt"] = note.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return try JSONDecoder().decode(TaskItem.self, from: await send("/api/tasks", method: "POST", body: body))
+    }
     func addTodoGroup(_ name: String) async throws -> TodoGroup { try JSONDecoder().decode(TodoGroup.self, from: await send("/api/todos/groups", method: "POST", body: ["name": name])) }
     func deleteTodoGroup(_ id: String) async throws { _ = try await send("/api/todos/groups/\(id)", method: "DELETE") }
 

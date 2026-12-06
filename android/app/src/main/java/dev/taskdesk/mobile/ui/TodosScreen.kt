@@ -20,8 +20,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -30,6 +32,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -60,12 +63,24 @@ class TodoActions(
     val tick: (TodoRules.Entry) -> Unit,
     val delete: (String) -> Unit,
     val openTask: (String) -> Unit,
+    /** "Let an agent do it": a new task does the to-do (`note`: the person's own text along with it) and opens. */
+    val handOff: (TodoRules.Entry, String?) -> Unit = { _, _ -> },
 )
 
 /** The to-do list (docs/todos.md): own to-dos and the open to-dos of done cards by due date, group chips to filter. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TodosScreen(entries: List<TodoRules.Entry>, groups: List<TodoGroup>, offline: Boolean, error: String?, actions: TodoActions) {
+fun TodosScreen(
+    entries: List<TodoRules.Entry>,
+    groups: List<TodoGroup>,
+    offline: Boolean,
+    error: String?,
+    actions: TodoActions,
+    /** The status of the task an agent does a to-do in (null: not in the list), for "Agent on it" / "Agent finished". */
+    agentStatus: (String) -> String? = { null },
+    /** The row being handed to an agent right now (its key). */
+    handing: String? = null,
+) {
     val p = LocalPalette.current
     var filter by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<TodoRules.Entry?>(null) }
@@ -97,7 +112,17 @@ fun TodosScreen(entries: List<TodoRules.Entry>, groups: List<TodoGroup>, offline
                         Text(b, style = MaterialTheme.typography.labelMedium, color = if (b == "Overdue") p.danger else p.inkFaint, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
                     }
                     items(rows, key = { it.key }) { e ->
-                        TodoRow(e, groups.firstOrNull { it.id == e.group }, enabled = !offline, onTick = { actions.tick(e) }) {
+                        val agent = e.agentTask?.takeIf { agentStatus(it) != null }
+                        TodoRow(
+                            e, groups.firstOrNull { it.id == e.group }, enabled = !offline, onTick = { actions.tick(e) },
+                            agentLine = agent?.let { if (agentStatus(it) == "archived") "Agent finished" else "Agent on it" },
+                            onAgent = when {
+                                agent != null -> ({ actions.openTask(agent) })
+                                offline || handing != null -> null
+                                else -> ({ actions.handOff(e, null) })
+                            },
+                            agentIsOpen = agent != null,
+                        ) {
                             if (e.ownId != null) editing = e else e.taskId?.let(actions.openTask)
                         }
                         HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 52.dp))
@@ -108,14 +133,23 @@ fun TodosScreen(entries: List<TodoRules.Entry>, groups: List<TodoGroup>, offline
     }
     if (adding) TodoEditor(null, groups, onDismiss = { adding = false }, onDelete = null) { t, n, g, d -> adding = false; actions.save(null, t, n, g, d) }
     editing?.let { e ->
-        TodoEditor(e, groups, onDismiss = { editing = null }, onDelete = { editing = null; e.ownId?.let(actions.delete) }) { t, n, g, d ->
+        val agent = e.agentTask?.takeIf { agentStatus(it) != null }
+        TodoEditor(
+            e, groups, onDismiss = { editing = null }, onDelete = { editing = null; e.ownId?.let(actions.delete) },
+            onAgent = when {
+                agent != null -> ({ _ -> editing = null; actions.openTask(agent) })
+                offline || handing != null -> null
+                else -> ({ note -> editing = null; actions.handOff(e, note) })
+            },
+            agentIsOpen = agent != null,
+        ) { t, n, g, d ->
             editing = null; actions.save(e.ownId, t, n, g, d)
         }
     }
 }
 
 @Composable
-private fun TodoRow(e: TodoRules.Entry, group: TodoGroup?, enabled: Boolean, onTick: () -> Unit, onClick: () -> Unit) {
+private fun TodoRow(e: TodoRules.Entry, group: TodoGroup?, enabled: Boolean, onTick: () -> Unit, agentLine: String?, onAgent: (() -> Unit)?, agentIsOpen: Boolean, onClick: () -> Unit) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
         Box(
@@ -135,7 +169,14 @@ private fun TodoRow(e: TodoRules.Entry, group: TodoGroup?, enabled: Boolean, onT
                         Text(g.name, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, modifier = Modifier.padding(start = 4.dp))
                     }
                 }
+                agentLine?.let { Text(it, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = p.inkMuted) }
                 if (e.ownId == null && e.taskTitle != null) Text(e.taskTitle, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (onAgent != null || !agentIsOpen) {
+            IconButton(onClick = { onAgent?.invoke() }, enabled = onAgent != null, modifier = Modifier.size(36.dp)) {
+                if (agentIsOpen) Icon(Icons.AutoMirrored.Filled.ArrowForward, "Open the agent's task", tint = p.inkMuted, modifier = Modifier.size(20.dp))
+                else Icon(Icons.Filled.PlayArrow, "Let an agent do it", tint = p.inkMuted, modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -166,6 +207,9 @@ private fun TodoEditor(
     groups: List<TodoGroup>,
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)?,
+    /** "Let an agent do it" (changed notes go along), or open the agent's task when `agentIsOpen`; null hides it. */
+    onAgent: ((note: String?) -> Unit)? = null,
+    agentIsOpen: Boolean = false,
     onSave: (text: String, notes: String?, group: String?, due: String?) -> Unit,
 ) {
     val p = LocalPalette.current
@@ -189,6 +233,12 @@ private fun TodoEditor(
                     groups.forEach { g ->
                         FilterChip(selected = group == g.id, onClick = { group = if (group == g.id) null else g.id }, label = { Text(g.name) },
                             leadingIcon = if (group == g.id) ({ Icon(Icons.Filled.Check, null, Modifier.size(16.dp)) }) else null)
+                    }
+                }
+                if (onAgent != null) {
+                    TextButton(onClick = { onAgent(notes.takeIf { !agentIsOpen && it.trim() != e?.notes.orEmpty().trim() && it.isNotBlank() }) }) {
+                        if (!agentIsOpen) Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp).padding(end = 4.dp))
+                        Text(if (agentIsOpen) "Open the agent's task" else "Let an agent do it")
                     }
                 }
                 if (onDelete != null) TextButton(onClick = onDelete) { Text("Delete", color = p.danger) }

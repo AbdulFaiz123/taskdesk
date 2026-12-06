@@ -294,6 +294,34 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun setTodoDone(id: String, done: Boolean) = todoCall { it.editTodo(id, mapOf("done" to done)) }
     fun deleteTodo(id: String) = todoCall { it.deleteTodo(id) }
 
+    /** The to-do being handed to an agent right now (its row's key; one at a time). */
+    val handingTodo = MutableStateFlow<String?>(null)
+
+    /** "Let an agent do it" (web/Todos.tsx): a new task does the to-do and ticks it when done; its chat opens at once. */
+    fun todoToAgent(e: TodoRules.Entry, note: String? = null) {
+        val p = pairing.value ?: return
+        if (handingTodo.value != null) return
+        val todo: Map<String, Any?> = when {
+            e.ownId != null -> mapOf("id" to e.ownId)
+            e.taskId != null && e.index != null -> mapOf("task" to e.taskId, "index" to e.index)
+            else -> return
+        }
+        handingTodo.value = e.key
+        viewModelScope.launch {
+            try {
+                val api = Api(p)
+                val t = api.todoTask(todo, note)
+                runCatching { todos.value = api.todos() }
+                setTab(Tab.TASKS)
+                open(t.id)
+            } catch (ex: Exception) {
+                error.value = ex.message
+            } finally {
+                handingTodo.value = null
+            }
+        }
+    }
+
     /** Another app shared text or files (the share sheet): a new task with them. */
     fun share(s: Shared) { shared.value = s }
 

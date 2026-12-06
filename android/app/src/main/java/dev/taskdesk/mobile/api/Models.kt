@@ -33,7 +33,7 @@ data class TaskItem(
     val openTodos: List<OpenTodo>? = null,
     val owner: String? = null,
 ) : ViewTask {
-    @Serializable data class OpenTodo(val i: Int = 0, val text: String = "", val due: String? = null, val group: String? = null)
+    @Serializable data class OpenTodo(val i: Int = 0, val text: String = "", val due: String? = null, val group: String? = null, val agentTask: String? = null)
     @Serializable data class Route(val pick: String? = null)
     @Serializable data class Workflow(val jobs: List<Job> = emptyList()) {
         @Serializable data class Job(val cron: String = "", val id: String? = null)
@@ -190,6 +190,8 @@ data class ChatEvent(
     val done: Boolean? = null,
     val doneAt: Double? = null,
     val taskId: String? = null,
+    /** The task an agent does it in ("Let an agent do it"). */
+    val agentTask: String? = null,
     val at: Double = 0.0,
 )
 @Serializable data class TodosPage(val todos: List<OwnTodo> = emptyList(), val groups: List<TodoGroup> = emptyList())
