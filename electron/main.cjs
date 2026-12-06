@@ -20,9 +20,17 @@ const platform = require('./platform.cjs');
 const updater = require('./updater.cjs');
 const computerAgent = require('./computeragent.cjs');
 const serverVersion = require('./serverversion.cjs');
+const linux = require('./linux.cjs');
 
 const MAC = process.platform === 'darwin';
 const WIN = process.platform === 'win32';
+const LINUX = process.platform === 'linux';
+// Linux: AppImage, .deb, .rpm or a plain folder (linux.cjs); it decides how the app updates and integrates.
+const LINUX_KIND = LINUX ? linux.installKind() : null;
+// The AppImage's runtime sets these for the app; they must not reach what the app starts (Chrome, the commands of
+// "Run on your computer"): a program started from there would take itself for this AppImage.
+const APPIMAGE = LINUX_KIND === 'appimage' ? process.env.APPIMAGE : null;
+if (LINUX) for (const k of ['APPIMAGE', 'APPDIR', 'ARGV0', 'OWD']) delete process.env[k];
 
 // The Windows installer (Squirrel) starts the app with --squirrel-install / -updated / -uninstall: make or remove the
 // shortcuts and quit, before anything else (updater.cjs).
@@ -848,8 +856,20 @@ function windowsUpdateState(s, version) {
 // does not wait for running sessions). `--now` runs it as a one-shot launchd job of its own: a restart of the service
 // must not end it, and the update may swap this app. The open window then shows "New version ready".
 function updateNow(done = () => {}) {
-  // Windows: the installed app updates itself from GitHub Releases (updater.cjs).
-  if (WIN) {
+  // Windows and the Linux AppImage: the app updates itself from GitHub Releases (updater.cjs); its steps go to the
+  // window as `where: 'windows'` (the same steps: check, download, restart). A Linux .deb/.rpm only opens the download.
+  if (LINUX && LINUX_KIND !== 'appimage') {
+    if (!upd) return done('off');
+    // No download here, but the page waits for the panel's answer: up to date, or the check failed.
+    const tell = (r) => {
+      if (r === 'latest') sendUpdate({ where: 'windows', phase: 'latest' });
+      else if (r === 'error') sendUpdate({ where: 'windows', phase: 'failed', message: 'Could not reach GitHub. It checks again by itself within 5 minutes.' });
+      done(r);
+    };
+    void upd.now().then(tell, () => tell('error'));
+    return;
+  }
+  if (WIN || LINUX) {
     if (!upd) return done('off');
     updManual = true;
     sendUpdate({ where: 'windows', phase: upd.state() === 'downloading' ? 'downloading' : 'starting', version: upd.version() || undefined });
@@ -937,7 +957,7 @@ function startComputer() {
   computer.start();
 }
 
-// The Windows app's update item: what Update Now does right now.
+// The Windows and Linux app's update item: what Update Now does right now.
 let upd = null;
 function updateLabel() {
   const s = upd?.state();
@@ -945,6 +965,7 @@ function updateLabel() {
   if (s === 'ready') return `Restart to Update${v ? ` to ${v}` : ''} (⇧U)`;
   if (s === 'checking') return 'Checking for Updates…';
   if (s === 'downloading') return `Downloading${v ? ` ${v}` : ''}…`;
+  if (s === 'available') return `Download Taskdesk${v ? ` ${v}` : ''}… (⇧U)`;
   return 'Update Now (⇧U)';
 }
 
@@ -1060,12 +1081,22 @@ function menu() {
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
-app.on('second-instance', () => {
+app.on('second-instance', (_e, argv) => {
   if (win) {
     if (win.isMinimized()) win.restore();
     win.focus();
   }
+  if (LINUX) openProtocol(linux.protocolUrl(argv));
 });
+
+// Linux: the desktop opens a taskdesk:// link with the app (the .desktop entry's handler). Tiling works as from the
+// page; any other link brings Taskdesk forward.
+function openProtocol(url) {
+  if (!url) return;
+  console.log('[link]', url.split('?')[0]);
+  if (url === 'taskdesk://tile') void tile();
+  else if (win) win.show();
+}
 
 // The local service (launchd dev.taskdesk.service) also runs the Mac agent: the link that lets a Taskdesk server use
 // this Mac. When it is not loaded (unloaded by hand or by a script that stopped halfway), load it again, also
@@ -1110,7 +1141,7 @@ function changeServer() {
   showOffline({ ...connect.pageState({ url: URL, reason: { kind: 'starting' }, mac: MAC }), body: 'Enter the address of your Taskdesk server. Taskdesk starts again on it.' });
 }
 
-// TASKDESK_SMOKE=1 (CI, scripts/build-windows.mjs): start, draw the first page, quit. Exit code 0 when the window drew.
+// TASKDESK_SMOKE=1 (CI, scripts/build-desktop.mjs): start, draw the first page, quit. Exit code 0 when the window drew.
 if (process.env.TASKDESK_SMOKE === '1') {
   app.whenReady().then(() => {
     const fail = setTimeout(() => {
@@ -1123,13 +1154,26 @@ if (process.env.TASKDESK_SMOKE === '1') {
       if (!drawn) return;
       clearInterval(check);
       clearTimeout(fail);
-      console.log(`[smoke] ok: ${process.platform}, page drawn (${drawn} chars)`);
+      console.log(`[smoke] ok: ${process.platform}, ${app.getVersion()}, page drawn (${drawn} chars)`);
       app.exit(0);
     }, 500);
   });
 }
 
+// TASKDESK_UPDATE_TEST=1 (CI, scripts/linux-install-check.sh): the AppImage checks the releases list at
+// TASKDESK_UPDATE_API once, downloads and swaps in the new AppImage like its 5-minute check does, and quits: exit 0
+// when the new version is in place.
+if (LINUX && process.env.TASKDESK_UPDATE_TEST === '1') {
+  app.whenReady().then(async () => {
+    const u = updater.setupLinux({ app, net, shell, kind: LINUX_KIND, appImage: APPIMAGE, api: process.env.TASKDESK_UPDATE_API || undefined, every: 0, log: (...a) => console.log('[update]', ...a) });
+    await u.check();
+    console.log(`[update-test] ${u.state()} ${u.version() || ''}`);
+    app.exit(u.state() === 'ready' || u.state() === 'available' ? 0 : 1);
+  });
+}
+
 app.whenReady().then(() => {
+  if (process.env.TASKDESK_UPDATE_TEST === '1') return;
   watchNetwork();
   keepServiceLoaded();
   setInterval(keepServiceLoaded, 60_000);
@@ -1188,6 +1232,34 @@ app.whenReady().then(() => {
       },
     });
     menu();
+  }
+  // Linux: start at sign-in and (AppImage) the menu entry with the taskdesk:// handler; the AppImage updates itself,
+  // a .deb/.rpm hears of a new version (updater.setupLinux).
+  if (LINUX && process.env.TASKDESK_SMOKE !== '1') {
+    linux.integrate({ kind: LINUX_KIND, env: { APPIMAGE }, icon: path.join(__dirname, '..', 'assets', 'Taskdesk.png'), log: (...a) => console.log('[desktop]', ...a) });
+    upd = updater.setupLinux({
+      app,
+      net,
+      shell,
+      kind: LINUX_KIND,
+      appImage: APPIMAGE,
+      log: (...a) => console.log('[update]', ...a),
+      onChange: (s, v) => {
+        menu();
+        windowsUpdateState(s, v);
+      },
+      onProgress: ({ received, total }) => {
+        if (updManual) sendUpdate({ where: 'windows', phase: 'downloading', version: upd?.version() || undefined, received, total });
+      },
+      notify: (version, page) => {
+        if (!Notification.isSupported()) return;
+        const n = new Notification({ title: `Taskdesk ${version} is out`, body: `Install the new ${LINUX_KIND === 'rpm' ? '.rpm' : '.deb'} to update. Click to open the download.` });
+        n.on('click', () => void shell.openExternal(page));
+        n.show();
+      },
+    });
+    menu();
+    openProtocol(linux.protocolUrl(process.argv));
   }
   if (readPrefs().chromeAtStart !== false && process.env.TASKDESK_SMOKE !== '1') setTimeout(placeChrome, 800);
 });

@@ -26,13 +26,19 @@ The channel is read from `TASKDESK_UPDATE_CHANNEL`, else the channel file (`~/.t
 2. Squash-merge it, then tag the merge commit on `master`: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 3. Create the GitHub release from the tag with the CHANGELOG section as its notes.
 
-## The Windows app
+## The desktop app (Windows, Linux)
 
-The Windows desktop app has releases of its own, made by CI without a person: `.github/workflows/desktop-release.yml`
-publishes `desktop-v<major.minor of package.json>.<run number>` whenever the app changed on `master` (electron/, the
-icons, the build script, the Electron version), never marked "Latest" (that stays the service's `vX.Y.Z`), and puts
-the newest installer on the release `desktop` too. The installed apps update from these releases (SETUP.md 6b2).
-The `desktop-v…` tags are not `v…` tags, so the update channels above never see them.
+The desktop app for Windows and Linux has releases of its own, made by CI without a person:
+`.github/workflows/desktop-release.yml` publishes `desktop-v<major.minor of package.json>.<run number>` whenever the
+app changed on `master` (electron/, the icons, the build and packaging scripts, the Electron version), never marked
+"Latest" (that stays the service's `vX.Y.Z`). One release carries both platforms: the Windows installer, zip,
+RELEASES and .nupkg; the Linux AppImages (x86_64, aarch64), .deb and .rpm (amd64/x86_64, arm64/aarch64); and
+`SHA256SUMS` of every file. A draft is filled first and published only when every file is there. The release `desktop`
+holds the newest files under fixed names (the download links of README and SETUP.md 6b2/6b3). After publishing, the
+previous release, installed from GitHub, updates itself to the new one on Windows and as an AppImage. The installed
+apps update from these releases (`electron/updater.cjs`). The `desktop-v…` tags are not `v…` tags, so the update
+channels above never see them. A run by hand (Actions › Desktop release › Run workflow, `force`) publishes even
+without a change.
 
 ## Keeping private data out
 

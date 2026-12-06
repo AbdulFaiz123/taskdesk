@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-// Builds the Taskdesk desktop app for Windows (also Linux) from the Electron of node_modules, the way install.sh builds
+// Builds the Taskdesk desktop app for Windows and Linux from the Electron of node_modules, the way install.sh builds
 // the Mac app: Electron's own files, its executable renamed to Taskdesk (on Windows with our icon and version info,
 // rcedit), our electron/ files as its app. The folder runs as it is (unzip it anywhere, start Taskdesk.exe); the
-// installer (Windows) installs it per person and keeps it up to date (electron/updater.cjs). The app is only a window
+// installer (Windows) installs it per person and keeps it up to date (electron/updater.cjs); on Linux the AppImage does
+// the same, next to a .deb and an .rpm (scripts/desktop-linux.mjs). The app is only a window
 // on a Taskdesk server; the address comes from the start page or `Taskdesk.exe --server=https://…`.
 //
-//   node scripts/build-windows.mjs [--out dist-desktop] [--version X.Y.Z] [--smoke] [--zip] [--installer]
-//   node scripts/build-windows.mjs --fingerprint
+//   node scripts/build-desktop.mjs [--out dist-desktop] [--version X.Y.Z] [--smoke] [--zip] [--installer]
+//   node scripts/build-desktop.mjs [--out dist-desktop] [--version X.Y.Z] [--smoke] [--zip] --linux
+//   node scripts/build-desktop.mjs --fingerprint
 //
 // Run it on the platform it builds for (pnpm installs that platform's Electron). --version sets the app's version
 // (default: package.json's). --zip packs the folder (Taskdesk-<platform>-<arch>.zip, with the tar of Windows 10+ or
@@ -15,6 +17,8 @@
 // RELEASES file and full .nupkg the updates come from (.github/workflows/desktop-release.yml publishes them).
 // Code signing: with WINDOWS_CERT_FILE (a .pfx) and WINDOWS_CERT_PASSWORD set, the installer and every .exe in it are
 // signed (signtool, timestamped); without them it is unsigned and SmartScreen warns on the first start.
+// --linux (Linux): Taskdesk-<arch>.AppImage, taskdesk_<arch>.deb, taskdesk-<arch>.rpm (when rpmbuild is installed)
+// and SHA256SUMS-linux in <out>; --smoke then also starts the AppImage once.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -50,7 +54,8 @@ if (args.includes('--fingerprint')) {
     ...fs.readdirSync(path.join(root, 'electron')).filter((f) => !/\.test\.cjs$/.test(f) && /\.(cjs|html)$/.test(f)).sort().map((f) => `electron/${f}`),
     'assets/Taskdesk.ico',
     'assets/Taskdesk.png',
-    'scripts/build-windows.mjs',
+    'scripts/build-desktop.mjs',
+    'scripts/desktop-linux.mjs',
   ];
   for (const f of files) h.update(`${f}\0`).update(fs.readFileSync(path.join(root, f))).update('\0');
   h.update(`electron@${JSON.parse(fs.readFileSync(path.join(electronDir, 'package.json'), 'utf8')).version}`);
@@ -92,7 +97,8 @@ if (!/^\d+\.\d+\.\d+$/.test(version)) {
 const electronVersion = JSON.parse(fs.readFileSync(path.join(electronDir, 'package.json'), 'utf8')).version;
 fs.writeFileSync(
   path.join(app, 'package.json'),
-  `${JSON.stringify({ name: 'taskdesk', productName: 'Taskdesk', version, description: 'Taskdesk', author: 'Taskdesk', license: pkg.license, main: 'electron/main.cjs' }, null, 2)}\n`,
+  // desktopName: the Linux desktop entry the window belongs to (electron/linux.cjs).
+  `${JSON.stringify({ name: 'taskdesk', productName: 'Taskdesk', version, description: 'Taskdesk', author: 'Taskdesk', license: pkg.license, main: 'electron/main.cjs', desktopName: 'taskdesk.desktop' }, null, 2)}\n`,
 );
 
 // 2b. Windows: our icon and name in the executable (Explorer, the taskbar, Task Manager), instead of Electron's.
@@ -183,4 +189,38 @@ if (args.includes('--installer')) {
   });
   for (const f of fs.readdirSync(installer)) console.log(`Installer: ${path.relative(root, path.join(installer, f))}`);
   if (!cert) console.log('Not signed (no WINDOWS_CERT_FILE): SmartScreen warns on the first start.');
+}
+
+// 6. Linux packages: the AppImage (updates itself), .deb, .rpm, and their SHA-256 sums.
+if (args.includes('--linux')) {
+  if (platform !== 'linux') {
+    console.error('The Linux packages are built on Linux.');
+    process.exit(1);
+  }
+  const L = await import('./desktop-linux.mjs');
+  const icon = path.join(root, 'assets', 'Taskdesk.png');
+  const built = [];
+  try {
+    built.push(await L.appImage({ app: out, outRoot, icon }));
+    built.push(L.deb({ app: out, outRoot, icon, version }));
+    const r = L.rpm({ app: out, outRoot, icon, version });
+    if (r) built.push(r);
+    else console.log('No rpmbuild here: no .rpm (apt install rpm).');
+  } catch (err) {
+    console.error(err.message);
+    process.exit(1);
+  }
+  fs.writeFileSync(path.join(outRoot, 'SHA256SUMS-linux'), L.sums(built));
+  for (const f of built) console.log(`Package: ${path.relative(root, f)} (${Math.round(fs.statSync(f).size / 2 ** 20)} MB)`);
+  if (args.includes('--smoke')) {
+    const env = { ...process.env, TASKDESK_SMOKE: '1', TASKDESK_URL: 'http://127.0.0.1:9' };
+    delete env.ELECTRON_RUN_AS_NODE;
+    const r = spawnSync(built[0], [], { env, encoding: 'utf8', timeout: 90_000 });
+    process.stdout.write(r.stdout || '');
+    if (r.status !== 0 || !/\[smoke\] ok/.test(r.stdout || '')) {
+      process.stderr.write(r.stderr || '');
+      console.error(`AppImage smoke test failed (exit ${r.status ?? r.signal}).`);
+      process.exit(1);
+    }
+  }
 }

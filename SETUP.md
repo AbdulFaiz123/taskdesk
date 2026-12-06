@@ -147,8 +147,8 @@ Check: the app shows the same tasks as the Mac app.
 
 ## 6b2. Windows desktop app (optional)
 
-The desktop app also runs on Windows (and Linux), as a window on a Taskdesk server: the service itself runs on a Mac or a
-Linux server, not on Windows.
+The desktop app also runs on Windows (and Linux, 6b3), as a window on a Taskdesk server: the service itself runs on a
+Mac or a Linux server, not on Windows.
 
 **Install:** download [TaskdeskSetup.exe](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/TaskdeskSetup.exe)
 and run it. It installs Taskdesk for you alone (no admin) into `%LOCALAPPDATA%\taskdesk`, with a Start menu and a
@@ -171,13 +171,61 @@ clipboard).
 ```powershell
 pnpm install --frozen-lockfile --ignore-scripts
 node node_modules/electron/install.js
-node scripts/build-windows.mjs --zip --installer   # dist-desktop\Taskdesk-win32-x64\Taskdesk.exe, the .zip, dist-desktop\installer\TaskdeskSetup.exe
+node scripts/build-desktop.mjs --zip --installer   # dist-desktop\Taskdesk-win32-x64\Taskdesk.exe, the .zip, dist-desktop\installer\TaskdeskSetup.exe
 ```
 
 The zip (also the `Taskdesk-win32-x64` artifact of every CI run, "Desktop app (Windows)") is the same app without an
 installer: unzip it anywhere and start `Taskdesk.exe`; it does not update itself. Code signing: set
 `WINDOWS_CERT_FILE` (a .pfx) and `WINDOWS_CERT_PASSWORD`, and `--installer` signs the installer and every .exe in it
 (the release workflow does this with the secrets of the environment `desktop-release`).
+
+## 6b3. Linux desktop app (optional)
+
+The same desktop app for a Linux desktop (x86_64 and arm64; GNOME, KDE and the others), as a window on a Taskdesk
+server. Three packages, all in every release `desktop-v<version>` and, under fixed names, on the release `desktop`:
+
+- **AppImage** (recommended, updates itself):
+  [Taskdesk-x86_64.AppImage](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/Taskdesk-x86_64.AppImage)
+  or [Taskdesk-aarch64.AppImage](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/Taskdesk-aarch64.AppImage).
+  Put it where it stays (for example `~/Applications`), `chmod +x` it and start it. On its first start it adds itself
+  to the app menu (`~/.local/share/applications/taskdesk.desktop`, with the icon and the `taskdesk://` handler) and to
+  the sign-in start (`~/.config/autostart/taskdesk.desktop`); both follow the file when you move it. It needs FUSE
+  (`fuse3` or `libfuse2`, there on most desktops). Where the system forbids unprivileged user namespaces (Ubuntu 24.04+)
+  it starts without Chromium's sandbox, since an AppImage cannot carry the setuid helper; the .deb/.rpm keep it.
+- **.deb** (Debian, Ubuntu): [taskdesk_amd64.deb](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/taskdesk_amd64.deb)
+  ([arm64](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/taskdesk_arm64.deb)):
+  `sudo apt install ./taskdesk_amd64.deb`.
+- **.rpm** (Fedora, openSUSE, RHEL): [taskdesk-x86_64.rpm](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/taskdesk-x86_64.rpm)
+  ([aarch64](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/taskdesk-aarch64.rpm)):
+  `sudo dnf install ./taskdesk-x86_64.rpm`.
+
+The packages install to `/opt/Taskdesk` with the menu entry, the icon, the `taskdesk://` handler and the launcher
+`taskdesk-desktop` (not `taskdesk`: that is the command line of section 3). The first page asks for your server's
+address (or `--server=https://…` once; File › Change Server… later).
+
+**Updates:** the AppImage checks GitHub Releases a minute after it starts and every 5 minutes, downloads the new
+AppImage next to itself, checks its SHA-256 against the release's `SHA256SUMS` (and GitHub's own digest of the file)
+and swaps it in with one rename; it runs from the next start, or at once with File › Update Now (⇧U). Its folder must
+be writable by you. A .deb or .rpm belongs to your package manager: the app says when a new version is out
+(a notification, File › Download Taskdesk …, ⇧U opens the download).
+
+Everything else is as on Windows (6b2): it starts at sign-in (turn it off in your desktop's startup settings; Taskdesk
+keeps it off), links open in Chrome or Chromium (else the default browser), Ctrl+Alt+L tiles, and "Run on your
+computer" (⇧D on the server) works through the app.
+
+**Build it yourself** on Linux with Node 22, pnpm, `squashfs-tools` and `dpkg-deb` (`rpm` for the .rpm):
+
+```bash
+pnpm install --frozen-lockfile --ignore-scripts
+node node_modules/electron/install.js
+node scripts/build-desktop.mjs --linux   # dist-desktop/Taskdesk-<arch>.AppImage, taskdesk_<arch>.deb, taskdesk-<arch>.rpm
+xvfb-run -a scripts/linux-install-check.sh -A dist-desktop -VersionA 0.2.0 -NoDeb   # start it, check the menu entry
+```
+
+The AppImage is packed with AppImage's own type2 runtime (one pinned release, checked by SHA-256 in
+`scripts/desktop-linux.mjs`) and `mksquashfs`; no packaging framework. CI ("Desktop app (Linux)" and "Desktop app
+(Linux, arm64)") builds all three, installs the .deb, lets the AppImage update itself from a second build, runs "Run
+on your computer" in the packaged app and installs the .rpm on Fedora; the artifacts are kept 14 days.
 
 ## 6c. Keep awake (on by default)
 

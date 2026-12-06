@@ -78,8 +78,9 @@ import { upNext } from "./inbox.ts";
 
 /**
  * The desktop app's Update Now (electron/main.cjs `update:now`). Mac: brings the Mac's Taskdesk copy to the newest
- * trunk (true/false). Windows: the installed app gets its newest release and restarts into it ('restarting',
- * 'downloading', 'latest', 'error', 'off'; electron/updater.cjs).
+ * trunk (true/false). Windows and the Linux AppImage: the app gets its newest release and restarts into it
+ * ('restarting', 'downloading', 'latest', 'error', 'off'; electron/updater.cjs); a Linux .deb/.rpm opens the new
+ * version's download ('notice').
  */
 // The Mac app's "come to the front" (electron/main.cjs 'window:front'): the main window's taskdeskApp, the private
 // window's taskdeskFront (activate-preload.cjs); a plain browser has neither.
@@ -794,7 +795,7 @@ export function App() {
     return () => clearInterval(t);
   }, [server]);
   // Update Now's progress (web/updateprogress.ts, the panel top right): from the click until the new version runs.
-  // The desktop app (Mac, Windows) reports every step of this computer's update; a server's update is read from
+  // The desktop app (Mac, Windows, the Linux AppImage) reports every step of this computer's update; a server's update is read from
   // /api/server-update every 2 s while it runs.
   const [updFeed, setUpdFeed] = useState<UpdateFeed | null>(null);
   const [updStarted, setUpdStarted] = useState(0);
@@ -898,7 +899,9 @@ export function App() {
     setUpdStarted(Date.now());
     setUpdHidden(false);
     void run().then((ok) => {
-      if (ok === "off") return flash("This copy does not update itself: install Taskdesk with TaskdeskSetup.exe");
+      if (ok === "off") return flash(navigator.userAgent.includes("Linux") ? "This copy does not update itself: use the AppImage, or the .deb or .rpm" : "This copy does not update itself: install Taskdesk with TaskdeskSetup.exe");
+      // A Linux .deb/.rpm: the package manager installs it; the app opened the download.
+      if (ok === "notice") return flash("A new Taskdesk app is out: its download opened in your browser");
       if (ok === false) {
         if (!reports) flash("Could not start the update");
         return;

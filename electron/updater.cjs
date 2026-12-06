@@ -1,4 +1,8 @@
-// The Windows app's install and updates (Squirrel.Windows, the installer scripts/build-windows.mjs --installer makes).
+// The desktop app's updates outside the Mac. Windows: install and updates through Squirrel.Windows (the installer
+// scripts/build-desktop.mjs --installer makes). Linux: the AppImage updates itself (setupLinux, below), a .deb or .rpm
+// install only hears of a new version (its package manager installs it).
+//
+// Windows (Squirrel.Windows):
 // Setup.exe installs Taskdesk per person into %LOCALAPPDATA%\taskdesk (no admin): Update.exe there and the app in
 // app-<version>\. New versions come from GitHub Releases: every release `desktop-v<version>` of the repository carries
 // RELEASES and the full .nupkg (.github/workflows/desktop-release.yml makes one when the app changed). The app asks
@@ -8,6 +12,7 @@
 
 const path = require('node:path');
 const fs = require('node:fs');
+const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 
 const REPO = 'linedesk/taskdesk-oss';
@@ -73,7 +78,7 @@ function updateExe(execPath = process.execPath) {
 }
 
 // The AppUserModelID Squirrel writes into the shortcuts it makes: com.squirrel.<nuspec id>.<exe without .exe>
-// (scripts/build-windows.mjs: name 'taskdesk', exe Taskdesk.exe). The installed app must claim exactly this id, so
+// (scripts/build-desktop.mjs: name 'taskdesk', exe Taskdesk.exe). The installed app must claim exactly this id, so
 // the taskbar finds its shortcut (icon, name, how to start it again) and notifications work.
 const SQUIRREL_ID = 'com.squirrel.taskdesk.Taskdesk';
 
@@ -249,4 +254,212 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onP
   };
 }
 
-module.exports = { squirrelEvent, pickRelease, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, REPO, SQUIRREL_ID };
+// ---- Linux ----------------------------------------------------------------------------------------------------------
+// Electron's autoUpdater has no Linux. Each release desktop-v<version> carries, next to the Windows files, the Linux
+// packages under fixed names (linuxAsset) and SHA256SUMS. The AppImage checks every 5 min like Windows: it downloads
+// the new AppImage next to the running one, checks its SHA-256 (SHA256SUMS of the release, and GitHub's own digest of
+// the asset when the API gives one), and swaps it in with one rename. The running app keeps its old file open (the
+// rename only replaces the name), so nothing breaks; Update Now (⇧U) restarts into the new file, else the next start
+// runs it. A .deb or .rpm install belongs to the package manager: the app only says a new version is out, with a link.
+
+/** The release asset this Linux install updates from: the AppImage, or the package for a .deb/.rpm install. */
+function linuxAsset(kind, arch = process.arch) {
+  const a = arch === 'arm64' ? 'arm64' : 'x64';
+  if (kind === 'appimage') return a === 'arm64' ? 'Taskdesk-aarch64.AppImage' : 'Taskdesk-x86_64.AppImage';
+  if (kind === 'deb') return a === 'arm64' ? 'taskdesk_arm64.deb' : 'taskdesk_amd64.deb';
+  if (kind === 'rpm') return a === 'arm64' ? 'taskdesk-aarch64.rpm' : 'taskdesk-x86_64.rpm';
+  return null;
+}
+
+/**
+ * The newest desktop release newer than `current` that carries `asset` and SHA256SUMS, as
+ * {version, tag, url, sums, digest, page}, else null. `digest` is GitHub's "sha256:<hex>" of the asset, when known.
+ */
+function pickLinuxRelease(releases, current, asset, repo = REPO) {
+  let best = null;
+  for (const r of Array.isArray(releases) ? releases : []) {
+    const m = TAG.exec(String(r?.tag_name || ''));
+    if (!m || r.draft || r.prerelease) continue;
+    const assets = r.assets || [];
+    const file = assets.find((a) => a?.name === asset);
+    const sums = assets.find((a) => a?.name === 'SHA256SUMS');
+    if (!file || !sums) continue;
+    const version = `${m[1]}.${m[2]}.${m[3]}`;
+    if (!newer(version, current)) continue;
+    if (best && !newer(version, best.version)) continue;
+    const dl = `https://github.com/${repo}/releases/download/${r.tag_name}`;
+    const digest = /^sha256:([0-9a-f]{64})$/.exec(String(file.digest || ''))?.[1] || null;
+    best = { version, tag: r.tag_name, url: file.browser_download_url || `${dl}/${asset}`, sums: sums.browser_download_url || `${dl}/SHA256SUMS`, digest, page: r.html_url || `https://github.com/${repo}/releases/tag/${r.tag_name}` };
+  }
+  return best;
+}
+
+/** The SHA-256 of `name` in a SHA256SUMS file (`<hex>  <name>`, also `<hex> *<name>`), else null. */
+function parseSums(text, name) {
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const m = /^([0-9a-fA-F]{64}) [ *](.+)$/.exec(line.trim());
+    if (m && m[2] === name) return m[1].toLowerCase();
+  }
+  return null;
+}
+
+/** Where the new AppImage is downloaded: next to the running one (same folder, so the swap is one rename). */
+const partFile = (appImage) => path.join(path.dirname(appImage), `.${path.basename(appImage)}.part`);
+
+/**
+ * Download `url` to the AppImage's folder, check its SHA-256 against `want` (and `digest`), then rename it over the
+ * AppImage. Throws with a reason in words; on any failure the running AppImage stays as it was.
+ */
+async function swapAppImage({ fetch, url, want, digest, appImage, fsx = fs, onProgress = () => {} }) {
+  if (!want) throw new Error('the release has no SHA-256 for this file');
+  if (digest && digest !== want) throw new Error('SHA256SUMS and GitHub disagree on the file');
+  const part = partFile(appImage);
+  try {
+    fsx.accessSync(path.dirname(appImage), fs.constants.W_OK);
+  } catch {
+    throw new Error(`cannot write to ${path.dirname(appImage)}`);
+  }
+  const res = await fetch(url, { headers: { 'user-agent': 'Taskdesk' } });
+  if (!res.ok || !res.body) throw new Error(`download answered ${res.status}`);
+  const hash = crypto.createHash('sha256');
+  const total = Number(res.headers?.get?.('content-length')) || 0;
+  let received = 0;
+  let told = 0;
+  const out = fsx.createWriteStream(part, { mode: 0o755 });
+  try {
+    const { Readable } = require('node:stream');
+    const { pipeline } = require('node:stream/promises');
+    const { Transform } = require('node:stream');
+    await pipeline(
+      Readable.fromWeb(res.body),
+      new Transform({
+        transform(chunk, _enc, cb) {
+          hash.update(chunk);
+          received += chunk.length;
+          if (Date.now() - told > 250) {
+            told = Date.now();
+            onProgress({ received, total });
+          }
+          cb(null, chunk);
+        },
+      }),
+      out,
+    );
+    const got = hash.digest('hex');
+    if (got !== want) throw new Error(`SHA-256 does not match (got ${got.slice(0, 12)}…, want ${want.slice(0, 12)}…)`);
+    fsx.chmodSync(part, 0o755);
+    fsx.renameSync(part, appImage);
+  } catch (err) {
+    try {
+      fsx.rmSync(part, { force: true });
+    } catch {}
+    throw err;
+  }
+}
+
+/**
+ * The Linux updater. `kind`: 'appimage' (updates itself), 'deb' / 'rpm' (says a new version is out), anything else
+ * off. States: idle | checking | downloading | ready | latest | available | error | off. `now()` answers
+ * 'restarting', 'downloading', 'notice' (a .deb/.rpm: the download page opened), 'latest', 'error' or 'off'.
+ * `api`: the releases list (GitHub's by default; the install check of CI points it at a local one).
+ */
+function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, log = () => {}, onChange = () => {}, onProgress = () => {}, notify = () => {}, repo = REPO, api = `https://api.github.com/repos/${repo}/releases?per_page=30`, every = EVERY, firstAfter = 60_000 }) {
+  const asset = linuxAsset(kind);
+  const on = !!asset && (kind !== 'appimage' || (!!appImage && fs.existsSync(appImage)));
+  let state = on ? 'idle' : 'off';
+  let version = null;
+  let page = null;
+  let busy = null;
+  let etag = null;
+  let told = null;
+  const set = (s) => {
+    state = s;
+    onChange(state, version);
+  };
+  const fetch = (u, o) => net.fetch(u, o);
+  const restart = () => {
+    // The AppImage's own path (the mounted copy goes away with this process), with the same arguments.
+    app.relaunch({ execPath: appImage, args: process.argv.slice(1) });
+    app.exit(0);
+  };
+
+  async function check() {
+    if (!on || state === 'ready') return state === 'ready';
+    if (busy) return busy;
+    busy = (async () => {
+      set('checking');
+      try {
+        const res = await fetch(api, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'Taskdesk', ...(etag ? { 'if-none-match': etag } : {}) } });
+        if (res.status === 304) {
+          set(version && kind !== 'appimage' ? 'available' : 'latest');
+          return false;
+        }
+        if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+        etag = res.headers.get('etag');
+        const pick = pickLinuxRelease(await res.json(), app.getVersion(), asset, repo);
+        if (!pick) {
+          set('latest');
+          return false;
+        }
+        version = pick.version;
+        page = pick.page;
+        if (kind !== 'appimage') {
+          set('available');
+          if (told !== version) {
+            told = version;
+            notify(version, page);
+          }
+          return true;
+        }
+        log('new version', version, 'from', pick.url);
+        set('downloading');
+        const sums = await fetch(pick.sums, { headers: { 'user-agent': 'Taskdesk' } });
+        if (!sums.ok) throw new Error(`SHA256SUMS answered ${sums.status}`);
+        await swapAppImage({ fetch, url: pick.url, want: parseSums(await sums.text(), asset), digest: pick.digest, appImage, onProgress });
+        log('ready', version);
+        set('ready');
+        return true;
+      } catch (err) {
+        log('check failed', err?.message || err);
+        set('error');
+        return false;
+      } finally {
+        busy = null;
+      }
+    })();
+    return busy;
+  }
+
+  if (on && every) {
+    setTimeout(check, firstAfter).unref?.();
+    setInterval(check, every).unref?.();
+  }
+
+  return {
+    state: () => state,
+    version: () => version,
+    page: () => page,
+    check,
+    restart,
+    now: async () => {
+      if (!on) return 'off';
+      if (state === 'ready') {
+        restart();
+        return 'restarting';
+      }
+      const found = await check();
+      if (state === 'available' && page) {
+        void shell.openExternal(page);
+        return 'notice';
+      }
+      if (state === 'ready') {
+        restart();
+        return 'restarting';
+      }
+      if (found) return 'downloading';
+      return state === 'latest' ? 'latest' : 'error';
+    },
+  };
+}
+
+module.exports = { squirrelEvent, pickRelease, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };

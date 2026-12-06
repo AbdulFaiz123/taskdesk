@@ -76,9 +76,9 @@ jobs:
       - name: Desktop app tests
         run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs electron/computeragent.test.cjs
       - name: Build, start once, zip, installer
-        run: node scripts/build-windows.mjs --out dist-desktop/a --version 0.0.1 --smoke --zip --installer
+        run: node scripts/build-desktop.mjs --out dist-desktop/a --version 0.0.1 --smoke --zip --installer
       - name: A second version for the update check
-        run: node scripts/build-windows.mjs --out dist-desktop/b --version 0.0.2 --installer
+        run: node scripts/build-desktop.mjs --out dist-desktop/b --version 0.0.2 --installer
       - name: Install, start, update
         shell: pwsh
         run: ./scripts/windows-install-check.ps1 -A dist-desktop/a/installer -VersionA 0.0.1 -B dist-desktop/b/installer -VersionB 0.0.2
@@ -99,6 +99,66 @@ jobs:
           path: |
             dist-desktop/a/Taskdesk-win32-x64.zip
             dist-desktop/a/installer/TaskdeskSetup.exe
+          retention-days: 14
+
+  linux:
+    # "Desktop app (Linux)" and "Desktop app (Linux, arm64)": builds the AppImage, .deb and .rpm, starts them,
+    # installs them and lets the AppImage update itself (scripts/linux-install-check.sh), runs "Run on your computer"
+    # in the packaged app (scripts/linux-computer-check.mjs) and installs the .rpm on Fedora.
+    name: Desktop app (Linux${{ matrix.arch == 'arm64' && ', arm64' || '' }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+            appimage: x86_64
+            rpm: x86_64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            appimage: aarch64
+            rpm: aarch64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Packaging tools and a screen
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth squashfs-tools rpm fuse3 xdg-utils desktop-file-utils >/dev/null
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: node node_modules/electron/install.js
+      - name: Desktop app tests
+        run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs electron/linux.test.cjs electron/computeragent.test.cjs
+      - name: Build, start once, AppImage, .deb, .rpm
+        run: xvfb-run -a node scripts/build-desktop.mjs --out dist-desktop/a --version 0.0.1 --smoke --zip --linux
+      - name: A second version for the update check
+        run: node scripts/build-desktop.mjs --out dist-desktop/b --version 0.0.2 --linux
+      - name: Install, start, update (AppImage), install and start (.deb)
+        run: xvfb-run -a scripts/linux-install-check.sh -A dist-desktop/a -VersionA 0.0.1 -B dist-desktop/b -VersionB 0.0.2
+      - name: Run on your computer, in the packaged app
+        run: xvfb-run -a node scripts/linux-computer-check.mjs dist-desktop/a/Taskdesk-${{ matrix.appimage }}.AppImage
+      - name: The .rpm installs and starts on Fedora
+        run: |
+          docker run --rm --security-opt seccomp=unconfined -v "$PWD/dist-desktop/a:/d:ro" fedora:41@sha256:f1a3fab47bcb3c3ddf3135d5ee7ba8b7b25f2e809a47440936212a3a50957f3d bash -c '
+            set -e
+            dnf install -y -q /d/taskdesk-${{ matrix.rpm }}.rpm xorg-x11-server-Xvfb xorg-x11-xauth which >/dev/null
+            test "$(stat -c %a /opt/Taskdesk/chrome-sandbox)" = 4755
+            grep -q x-scheme-handler/taskdesk /usr/share/applications/taskdesk.desktop
+            useradd -m u
+            su u -c "cd /tmp && TASKDESK_SMOKE=1 TASKDESK_URL=http://127.0.0.1:9 xvfb-run -a /usr/bin/taskdesk-desktop" > /tmp/smoke.log 2>&1 || true
+            grep "\[smoke\] ok: linux, 0.0.1," /tmp/smoke.log || { tail -30 /tmp/smoke.log; exit 1; }'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Taskdesk-linux-${{ matrix.arch }}
+          path: |
+            dist-desktop/a/Taskdesk-*.AppImage
+            dist-desktop/a/taskdesk_*.deb
+            dist-desktop/a/taskdesk-*.rpm
+            dist-desktop/a/SHA256SUMS-linux
           retention-days: 14
 
   secrets:

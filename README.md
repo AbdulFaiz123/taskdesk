@@ -14,7 +14,7 @@
   <a href="https://github.com/linedesk/taskdesk-oss/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/linedesk/taskdesk-oss/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <a href="https://github.com/linedesk/taskdesk-oss/releases"><img alt="Release" src="https://img.shields.io/github/v/tag/linedesk/taskdesk-oss?filter=v*&label=release"></a>
-  <img alt="Runs on" src="https://img.shields.io/badge/runs%20on-Linux%20server%20%7C%20macOS-lightgrey">
+  <img alt="Runs on Linux, Windows, macOS, iOS and Android" src="https://img.shields.io/badge/runs%20on-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20iOS%20%7C%20Android-lightgrey">
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-orange">
 </p>
 
@@ -80,6 +80,7 @@ By hand: `git clone https://github.com/linedesk/taskdesk-oss.git && cd taskdesk-
 | Web | Every server and Mac install serves the full app in the browser. |
 | macOS | Built and installed by `./scripts/install.sh`; it can also open your server instead of the local service. |
 | Windows | [TaskdeskSetup.exe](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/TaskdeskSetup.exe), updates itself. Connects to your server. |
+| Linux desktop | [Taskdesk-x86_64.AppImage](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/Taskdesk-x86_64.AppImage) (also [arm64](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/Taskdesk-aarch64.AppImage)), updates itself; or [.deb](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/taskdesk_amd64.deb) / [.rpm](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/taskdesk-x86_64.rpm). Connects to your server. |
 | iPhone and iPad | Not in the App Store yet: build it with Xcode and your own Apple ID ([docs/iphone.md](docs/iphone.md)). |
 | Android | [Google Play](https://play.google.com/store/apps/details?id=dev.taskdesk.mobile): every feature of the iPhone app, the server browser's live view included; without Play the [APK](https://github.com/linedesk/taskdesk-oss/releases/tag/android-preview) ([SETUP.md](SETUP.md#6b1-android-app-optional), [docs/android.md](docs/android.md)). |
 
@@ -124,7 +125,7 @@ your approval per use, and production dashboards are wiped from the browser afte
 Claude subscription or API key, a ChatGPT plan for Codex, a Google account for Antigravity, an OpenRouter key, or a
 local model at no cost. Several at once work too: tasks move between them when one runs out. A server costs about 10 to 50 USD a month, depending on the provider and size.
 
-**Does it need a Mac?** No. A Linux server with the web app, the Windows app or the phones works on its own. A Mac
+**Does it need a Mac?** No. A Linux server with the web app, the Windows or Linux desktop app or the phones works on its own. A Mac
 adds the macOS app, computer use and Touch ID approvals.
 
 **Can my team use it?** Yes: one server, one Tailscale login per person. See "Several people" in

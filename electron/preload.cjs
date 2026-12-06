@@ -21,11 +21,6 @@ const ONLY_ON = {
   // Windows and Linux have no such per-app permissions.
   permissions: ['darwin'],
   askPermission: ['darwin'],
-  // Update Now: the Mac runs its update job, the installed Windows app updates itself from GitHub Releases
-  // (updater.cjs). The Linux desktop app has no updater yet; the page shows no Update Now there.
-  updateNow: ['darwin', 'win32'],
-  updateProgress: ['darwin', 'win32'],
-  onUpdateProgress: ['darwin', 'win32'],
 };
 
 const calls = {
@@ -37,7 +32,8 @@ const calls = {
   permissions: () => ipcRenderer.invoke('permissions:status'),
   askPermission: (kind) => ipcRenderer.invoke('permissions:ask', String(kind)),
   // Update Now (⇧U, ⌘K): the newest Taskdesk for this computer. Answers 'restarting', 'downloading', 'latest', 'error',
-  // 'off' (Windows) or true/false (Mac).
+  // 'off' (Windows, Linux), 'notice' (a Linux .deb/.rpm: it opened the download) or true/false (Mac). The Mac runs its
+  // update job; Windows and the Linux AppImage update themselves from GitHub Releases (updater.cjs).
   updateNow: () => ipcRenderer.invoke('update:now'),
   ...updateProgress,
   // Settings › Behavior "Chrome on the right at start".
