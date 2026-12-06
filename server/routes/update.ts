@@ -1,17 +1,27 @@
-// GET /api/server-update: how this server updates itself (serverupdate.ts). POST: update now, switch the channel or
-// automatic updates (an admin, or their agent through the `api` tool). Server mode only.
+// GET /api/server-update: how this server updates itself (serverupdate.ts) and how far it is behind the newest
+// Taskdesk (serverversion.ts, `version`). POST: update now, switch the channel or automatic updates (an admin, or their
+// agent through the `api` tool). Server mode only.
+// GET /api/version: the code this service runs and how far it is behind (both modes; the desktop app asks it to tell
+// an old server apart: a server without this route predates it).
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { isAdmin } from '../authz.ts';
 import { isServer } from '../mode.ts';
 import { readRequest, requestUpdate, serverUpdate } from '../serverupdate.ts';
+import { versionInfo } from '../serverversion.ts';
 
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
+    if (parts[1] === 'version' && parts.length === 2 && method === 'GET') {
+      return json(res, 200, { mode: isServer() ? 'server' : 'mac', ...versionInfo(isServer() ? serverUpdate().channel : 'trunk') });
+    }
     if (parts[1] !== 'server-update' || parts.length !== 2) return false;
     if (!isServer()) return json(res, 404, { error: 'Only a server updates this way. On a Mac: Taskdesk › Update Now.' });
-    if (method === 'GET') return json(res, 200, { ...serverUpdate(), admin: isAdmin(ctx) });
+    if (method === 'GET') {
+      const s = serverUpdate();
+      return json(res, 200, { ...s, admin: isAdmin(ctx), version: versionInfo(s.channel) });
+    }
     if (method !== 'POST') return false;
     if (!isAdmin(ctx)) return json(res, 403, { error: 'Only an admin of this server can update it.' });
     const r = readRequest(await readBody(req));

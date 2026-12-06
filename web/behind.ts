@@ -1,0 +1,47 @@
+// The sidebar's "This server runs an older Taskdesk" notice (server/serverversion.ts says how far behind it is).
+// Pure, tested in behind.test.ts.
+import type { VersionInfo } from "./api.ts";
+
+/** The one root command that updates a server and sets up its update timer (scripts/update-server.sh). */
+export const UPDATE_COMMAND = "sudo /opt/taskdesk-deploy/scripts/update-server.sh";
+
+export type BehindNotice = {
+  title: string;
+  meta: string;
+  /** update: ask for an update now (an admin on a server with the timer, or the Mac's own update); copy: copy the
+   *  root command (an admin on a server without the timer); none: only tell (not an admin). */
+  action: "update" | "copy" | "none";
+  tip: string;
+};
+
+export type BehindInput = {
+  version?: VersionInfo | null;
+  server: boolean;
+  /** Server mode: the person is an admin of this server. */
+  admin?: boolean;
+  /** Server mode: the update timer is set up (GET /api/server-update `installed`). */
+  installed?: boolean;
+  /** An update is already on its way (asked for, or running). */
+  updating?: boolean;
+};
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** What the notice says, or null when the running version is recent enough (or nothing is known). */
+export function behindNotice(i: BehindInput): BehindNotice | null {
+  const b = i.version?.behind;
+  if (!b?.stale || i.updating) return null;
+  const where = i.server ? "This server" : "This computer";
+  const title = `${where} runs an older Taskdesk`;
+  const age = b.days > 0 ? `, ${plural(b.days, "day")} older` : "";
+  const gap = `${plural(b.commits, "change")} behind${age}`;
+  if (!i.server) return { title, meta: gap, action: "update", tip: "Its automatic update did not run. Update now (⇧U) fetches the newest Taskdesk." };
+  if (!i.admin) return { title, meta: `${gap} · ask an admin to update it`, action: "none", tip: "The apps show what the server runs: a new app on an old server still shows the old Taskdesk. An admin of this server can update it in Settings › General › Server updates." };
+  if (i.installed) return { title, meta: gap, action: "update", tip: "Update now (⇧U). Settings › General › Server updates shows why it fell behind (automatic updates off, or a failed update)." };
+  return {
+    title,
+    meta: `${gap} · run once as root: ${UPDATE_COMMAND}`,
+    action: "copy",
+    tip: "This server has no update timer yet. The command updates it once and sets up automatic updates; after that ⇧U and Settings › General › Server updates work.",
+  };
+}

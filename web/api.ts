@@ -295,6 +295,8 @@ export const api = {
   serverUpdate: () => call<ServerUpdate>('GET', '/api/server-update'),
   /** An admin: update now, switch the channel or automatic updates (the server's timer does it within seconds). */
   setServerUpdate: (r: { now?: true; channel?: 'stable' | 'trunk'; auto?: boolean }) => call<ServerUpdate>('POST', '/api/server-update', r),
+  /** The code this service runs and how far it is behind the newest Taskdesk (server/serverversion.ts). */
+  version: () => call<VersionInfo & { mode: 'mac' | 'server' }>('GET', '/api/version'),
   events: (id: string) => call<ChatEvent[]>('GET', `/api/tasks/${id}/events`),
   retroEpisodes: (since: string) => call<{ metrics: Record<string, unknown>; episodes: Record<string, unknown>[] }>('GET', `/api/retro/episodes?since=${encodeURIComponent(since)}`),
   info: (id: string) => call<GitInfo>('GET', `/api/tasks/${id}/info`),
@@ -538,6 +540,13 @@ export type ServerUpdate = {
   checkedAt?: number;
   updatedAt?: number;
   pending?: boolean;
+  version?: VersionInfo;
+};
+/** The running code and how far it is behind (server/serverversion.ts `VersionInfo`). */
+export type VersionInfo = {
+  commit?: string;
+  at?: number;
+  behind?: { commits: number; days: number; latest: string; stale: boolean; checkedAt: number };
 };
 
 /** GET /api/usage (server/usagelog.ts `UsageSummary`). */

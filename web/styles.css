@@ -1102,6 +1102,9 @@ div.out-row { cursor: default; }
 .disk-warn-title { font-weight: 600; grid-column: 1; }
 .disk-warn-meta { opacity: 0.85; grid-column: 1; font-size: var(--fs-2xs); }
 .disk-warn-fix { grid-column: 2; grid-row: 1 / span 2; padding: 2px 8px; border: 1px solid var(--danger); border-radius: var(--radius-xs); background: transparent; color: var(--danger); font: inherit; font-size: var(--fs-2xs); font-weight: 600; cursor: pointer; white-space: nowrap; }
+.behind-warn { background: color-mix(in srgb, var(--warn, #b45309) 12%, transparent); color: var(--warn, #b45309); }
+.behind-warn .disk-warn-meta { overflow-wrap: anywhere; }
+.behind-warn .disk-warn-fix { border-color: var(--warn, #b45309); color: var(--warn, #b45309); }
 .disk-warn-fix:hover:not(:disabled) { background: var(--danger); color: var(--surface); }
 .disk-warn-fix:disabled { opacity: 0.6; cursor: default; }
 

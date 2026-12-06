@@ -56,7 +56,8 @@ import { MAC_EVENT, MacDialog, SITE_LOGINS_EVENT, SiteLoginRequests, refreshMac,
 import { PairPhone } from "./PairPhone.tsx";
 import { BugReport, type ReportOpen } from "./BugReport.tsx";
 import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
-import type { BugReportRow, ServerUpdate } from "./api.ts";
+import type { BugReportRow, ServerUpdate, VersionInfo } from "./api.ts";
+import { behindNotice, UPDATE_COMMAND } from "./behind.ts";
 import { AppsBox, appsToShow } from "./AppsBox.tsx";
 import { WhatsAppPage, waStateText } from "./WhatsApp.tsx";
 import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
@@ -771,6 +772,16 @@ export function App() {
     [flash, loadSrvUpdate],
   );
   const srvUpdater = server && !!srvUpdate?.installed && !!srvUpdate.admin;
+  // How far the code this service runs is behind the newest Taskdesk (server/serverversion.ts). On a server it comes
+  // with srvUpdate; on a Mac from /api/version every 30 minutes.
+  const [localVersion, setLocalVersion] = useState<VersionInfo | null>(null);
+  useEffect(() => {
+    if (server) return;
+    const load = () => api.version().then(setLocalVersion).catch(() => {});
+    load();
+    const t = setInterval(load, 30 * 60_000);
+    return () => clearInterval(t);
+  }, [server]);
   // ⇧U / ⌘K "Update Taskdesk now": a waiting new version loads at once; else the Mac app fetches the newest Taskdesk
   // for this Mac (the "New version ready" banner follows when it is built); on a server an admin asks the server's
   // updater to run now.
@@ -789,6 +800,14 @@ export function App() {
       flash("Could not start the update");
     });
   }, [flash, askSrvUpdate]);
+  // The sidebar's notice when this service runs a clearly older Taskdesk (web/behind.ts).
+  const behind = behindNotice({
+    version: server ? srvUpdate?.version : localVersion,
+    server,
+    admin: !!srvUpdate?.admin,
+    installed: !!srvUpdate?.installed,
+    updating: !!srvUpdate?.pending || srvUpdate?.state === "updating" || srvUpdate?.state === "waiting",
+  });
   // Components without the flash prop (copy, rewind, fork in the chat) send their short notes this way.
   useEffect(() => {
     const on = (e: Event) => flashRef.current(String((e as CustomEvent).detail ?? ""));
@@ -3638,6 +3657,27 @@ export function App() {
         {connected && sys && (
           <SystemLine sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} server={server} fixTask={tasks.find((t) => t.systemFix && t.status !== "archived")} />
         )}
+        {behind && (
+          <div className="disk-warn behind-warn" role="status" data-tip={behind.tip}>
+            <span className="disk-warn-title">{behind.title}</span>
+            <span className="disk-warn-meta">{behind.meta}</span>
+            {behind.action === "update" && (
+              <button type="button" className="disk-warn-fix" onClick={updateNow} data-tip="Update now · ⇧U">
+                Update
+              </button>
+            )}
+            {behind.action === "copy" && (
+              <button
+                type="button"
+                className="disk-warn-fix"
+                onClick={() => void navigator.clipboard.writeText(UPDATE_COMMAND).then(() => flash("Copied: run it once as root on the server"))}
+                data-tip={`Copy “${UPDATE_COMMAND}”`}
+              >
+                Copy
+              </button>
+            )}
+          </div>
+        )}
         {showSetup(setupList) && setupList && !setupTaskOpen && (
           <button type="button" className="logins-warn setup-warn" onClick={openSetupTask} data-tip="Open the setup session · ⇧S">
             <span className="team-state" />
@@ -4167,7 +4207,7 @@ function ServerUpdates({ s, onAsk }: { s: ServerUpdate; onAsk: (r: { now?: true;
     return (
       <SetGroup title="Server updates">
         <SetRow label="Not set up yet" tip="Once as root sets up the update timer; after that every update goes through Taskdesk">
-          <code>sudo /opt/taskdesk-deploy/scripts/update-server.sh</code>
+          <code>{UPDATE_COMMAND}</code>
         </SetRow>
       </SetGroup>
     );
@@ -4187,6 +4227,14 @@ function ServerUpdates({ s, onAsk }: { s: ServerUpdate; onAsk: (r: { now?: true;
         {s.checkedAt && <span className="muted">checked {ago(s.checkedAt)} ago</span>}
       </SetRow>
       {s.state === "failed" && s.message && <SetRow label="Why">{s.message}</SetRow>}
+      {s.version?.behind && s.version.behind.commits > 0 && (
+        <SetRow label="Newest" tip="Compared with the newest Taskdesk on GitHub for this channel">
+          <span className={`badge ${s.version.behind.stale ? "warn" : "ok"}`}>
+            {s.version.behind.commits} {s.version.behind.commits === 1 ? "change" : "changes"} behind
+          </span>
+          <code>{s.version.behind.latest}</code>
+        </SetRow>
+      )}
       {s.admin ? (
         <>
           <SetSwitch

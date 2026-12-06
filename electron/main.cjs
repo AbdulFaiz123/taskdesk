@@ -3,7 +3,7 @@
 // Window menu: then Taskdesk opens on the whole screen). On Windows and Linux there is no local service and no
 // AppleScript: the app shows a Taskdesk server (its address on the start page or `--server=…`), and Chrome opens as a
 // new window on the right half (platform.cjs).
-const { app, autoUpdater, BrowserWindow, Menu, Notification, ipcMain, net, powerMonitor, screen, session, shell, systemPreferences } = require('electron');
+const { app, autoUpdater, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, net, powerMonitor, screen, session, shell, systemPreferences } = require('electron');
 const { execFile, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -18,6 +18,7 @@ const launchd = require('./launchd.cjs');
 const perms = require('./permissions.cjs');
 const platform = require('./platform.cjs');
 const updater = require('./updater.cjs');
+const serverVersion = require('./serverversion.cjs');
 
 const MAC = process.platform === 'darwin';
 const WIN = process.platform === 'win32';
@@ -533,11 +534,35 @@ async function load() {
     await withTimeout(win.loadURL(URL), LOAD_MS, () => win?.webContents.stop());
     attempt = 0;
     showingOffline = false;
+    void checkServiceVersion();
   } catch {
     if (win) scheduleRetry(connect.reasonOf({ url: URL, online: net.isOnline(), status }));
   } finally {
     loading = false;
   }
+}
+
+/**
+ * A service older than this app (no GET /api/version, electron/serverversion.cjs): say so once a day, with the way to
+ * update it. A newer service shows its own notice in the sidebar when it falls behind.
+ */
+const VERSION_SEEN_FILE = path.join(app.getPath('userData'), 'old-server-seen.json');
+async function checkServiceVersion() {
+  let status = 0;
+  let body = null;
+  try {
+    const res = await fetch(`${URL}/api/version`, { headers: { 'x-taskdesk': '1' }, cache: 'no-store', signal: AbortSignal.timeout(PROBE_MS) });
+    status = res.status;
+    body = await res.json().catch(() => null);
+  } catch {
+    return;
+  }
+  const n = serverVersion.oldServiceNotice(URL, status, body);
+  if (!n || !win || !serverVersion.dueOnce(VERSION_SEEN_FILE, URL)) return;
+  console.log('[version] the service is older than this app');
+  const buttons = n.command ? ['Copy the command', 'OK'] : ['OK'];
+  const { response } = await dialog.showMessageBox(win, { type: 'info', message: n.message, detail: n.detail, buttons, defaultId: buttons.length - 1, noLink: true });
+  if (n.command && response === 0) clipboard.writeText(n.command);
 }
 
 /** Try now (Retry button, network back, wake): only while the app waits for the service. */
