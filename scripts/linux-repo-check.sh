@@ -170,7 +170,10 @@ if [ -n "$PREV" ]; then
 fi
 in_ td-dnf "
   [ -f /etc/yum.repos.d/taskdesk.repo ] || curl -fsSLo /etc/yum.repos.d/taskdesk.repo https://${REPO%%/*}.github.io/${REPO#*/}/linux/taskdesk.repo
-  if rpm -q taskdesk >/dev/null; then dnf upgrade -y -q --refresh taskdesk >/dev/null; else dnf install -y -q --refresh taskdesk >/dev/null; fi" || fail "dnf from the real repository"
+  [ -f /etc/pki/rpm-gpg/RPM-GPG-KEY-taskdesk ] || curl -fsSLo /etc/pki/rpm-gpg/RPM-GPG-KEY-taskdesk https://${REPO%%/*}.github.io/${REPO#*/}/linux/taskdesk.asc
+  # Without its key dnf would skip the repository and still exit 0; this makes it fail instead.
+  if rpm -q taskdesk >/dev/null; then cmd=upgrade; else cmd=install; fi
+  dnf \$cmd -y -q --refresh --setopt=taskdesk.skip_if_unavailable=False taskdesk >/dev/null" || fail "dnf from the real repository"
 rpm_ok td-dnf "$VB"
 ok "dnf: taskdesk $VB from https://${REPO%%/*}.github.io/${REPO#*/}/rpm/${PREV:+ (updated from $PREV)}"
 echo "All repository checks passed."
