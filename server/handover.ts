@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { Ctx } from './ctx.ts';
 import { getEvents, getTask, listTasks, patchEvent, updateTask, type Task } from './store.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { insideHome, personHome } from './authz.ts';
+import { insideHome, isAdmin, personHome } from './authz.ts';
 import { listPlaces } from './places.ts';
 import { MAC_PLACE } from './macplace.ts';
 import { activity, byOf } from './activity.ts';
@@ -26,8 +26,8 @@ const byHand = (ctx: Ctx) => ctx.actor.kind === 'person' && !ctx.via;
 export function handoverOffer(ctx: Ctx, task: Task, to: string): { offered: string | null } | Fail {
   if (!isMultiplayer() || !task.owner) return fail(400, 'Only a shared Taskdesk has owners to hand a Bot over to.');
   if (!task.bot) return fail(400, 'Only a Bot can be handed over.');
-  if (!byHand(ctx)) return fail(403, 'Only the owner’s own click in Bot settings hands a Bot over, never an agent.');
-  if (ctx.person !== task.owner) return fail(403, 'Only the owner hands a Bot over.');
+  if (!byHand(ctx)) return fail(403, 'Only the owner’s or an admin’s own click in Bot settings hands a Bot over, never an agent.');
+  if (ctx.person !== task.owner && !isAdmin(ctx)) return fail(403, 'Only the owner or an admin hands a Bot over.');
   if (to === task.owner) {
     const was = task.ownerOffer;
     if (was) {

@@ -67,7 +67,7 @@ test('no agent offers or takes, only someone on the team gets it, only they take
   assert.equal((await offer(agentOf('ann', 'other-task'), t.id, 'bob')).status, 403, 'another agent of the owner');
   assert.equal((await offer({ ...ctx('ann'), via: 'other-task' }, t.id, 'bob')).status, 403, 'an agent acting for the owner');
   assert.equal((await offer(ctx('bob'), t.id, 'bob')).status, 403, 'a team member');
-  assert.equal((await offer(ctx('cid'), t.id, 'cid')).status, 403, 'an admin of another person’s Bot');
+  assert.equal((await offer(ctx('cid'), t.id, 'cid')).status, 400, 'an admin may offer it, but only to someone on its team');
   assert.equal((await offer(ctx('ann'), t.id, 'cid')).status, 400, 'not on the team');
   assert.equal((await offer(ctx('ann'), t.id, 'zed')).status, 400);
   assert.equal(store.getTask(t.id)!.ownerOffer ?? null, null);
@@ -133,30 +133,37 @@ test('routines pause on take-over; an offer ends when its person leaves the team
   assert.equal(store.getTask(u.id)!.owner, 'ann');
 });
 
-test('an admin changes team and manager of someone else’s Bot, nothing else; others still may not', async () => {
+test('an admin has the owner’s rights on every Bot’s settings and routines; a teammate does not', async () => {
   const t = bot();
+  store.updateTask(t.id, { workflow: { jobs: [{ id: 'j1', cron: '0 9 * * 1', prompt: 'x', nextRunAt: 0, gate: 'true' }] } });
   const set = (c: Parameters<typeof callApi>[0], body: Record<string, unknown>) => callApi(c, 'POST', `/api/tasks/${t.id}/bot`, body);
   // Bob (on the team, no admin) may not.
   assert.equal((await set(ctx('bob'), { team: ['bob', 'cid'] })).status, 403);
-  // Cid (admin) adds himself and becomes the manager; a full save from Bot settings with the rest unchanged passes.
-  const b = store.getTask(t.id)!.bot!;
-  const r = await set(ctx('cid'), { face: b.face, name: b.name, job: b.job, company: '', budget: b.budget, level: b.level, team: ['bob', 'cid'], manager: 'cid', notify: 'team' });
+  assert.equal((await callApi(ctx('bob'), 'POST', `/api/tasks/${t.id}/pause-job`, { jobId: 'j1' })).status, 403);
+  // Cid (admin): team, manager, name, job, level, budget.
+  const r = await set(ctx('cid'), { name: 'Cash', job: 'Other.', level: 2, budget: 50, team: ['bob', 'cid'], manager: 'cid', notify: 'team' });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   const now = store.getTask(t.id)!;
   assert.deepEqual(now.bot!.team, ['bob', 'cid']);
   assert.equal(now.bot!.manager, 'cid');
-  assert.equal(now.bot!.notify, 'team');
+  assert.equal(now.bot!.name, 'Cash');
+  assert.equal(now.bot!.budget, 50);
   assert.equal(now.owner, 'ann');
   const row = store.getEvents(t.id).findLast((e) => e.kind === 'activity') as { text: string; who?: string };
   assert.match(row.text, /team Bob, Cid/);
   assert.equal(row.who, 'by Cid', 'the row names the admin who changed it');
-  // His agent may do the same (acting for the admin).
-  assert.equal((await set(agentOf('cid', 'some-task'), { team: ['bob'], manager: null })).status, 200);
+  // His routines too.
+  assert.equal((await callApi(ctx('cid'), 'POST', `/api/tasks/${t.id}/pause-job`, { jobId: 'j1' })).status, 200);
+  // His agent may change settings; a higher budget from it stays a proposal, as for the owner's agent.
+  assert.equal((await set(agentOf('cid', 'some-task'), { team: ['bob'], manager: null, budget: 500 })).status, 200);
   assert.deepEqual(store.getTask(t.id)!.bot!.team, ['bob']);
-  // Anything else stays the owner's: budget, level, name, job, an offer, ending it.
-  for (const body of [{ budget: 50 }, { level: 0 }, { name: 'Mine' }, { job: 'Other.' }, { team: ['bob'], owner: 'bob' }, { off: true }, { metric: 'x' }]) {
-    assert.equal((await set(ctx('cid'), body)).status, 403, JSON.stringify(body));
-  }
-  assert.equal(store.getTask(t.id)!.bot!.budget, 0);
-  assert.equal(store.getTask(t.id)!.bot!.name, 'Credits');
+  assert.equal(store.getTask(t.id)!.bot!.budget, 50);
+  // Handing over: his own click offers it, never his agent; only the person it goes to takes it.
+  assert.equal((await set(agentOf('cid', 'some-task'), { owner: 'bob' })).status, 403);
+  assert.equal((await set(ctx('cid'), { owner: 'bob' })).status, 200);
+  assert.equal(store.getTask(t.id)!.ownerOffer?.to, 'bob');
+  assert.equal((await take(ctx('cid'), t.id)).status, 403);
+  // Ending it.
+  assert.equal((await set(ctx('cid'), { off: true })).status, 200);
+  assert.equal(store.getTask(t.id)!.bot, null);
 });
