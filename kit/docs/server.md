@@ -5,35 +5,35 @@
 The same Claude setup on a Taskdesk server, for each person's own Linux user `td-<person>` (the agents of [Taskdesk](https://github.com/linedesk/taskdesk-oss) on your server), and the server as the **one owner of every connector**: its keys and logins live there, and the Mac reaches the connectors through the server's **connector gateway**. So only the server ever renews a login; no refresh token is used in two places.
 
 ```bash
-claude-kit export-to myserver --use-server    # into td-<your login name>: copy everything once, start the gateway, switch this Mac to it
-claude-kit export-to myserver --user td-alice --use-server   # the same, with the user named
-claude-kit export-to myserver --dry-run       # what would go, without reading a key or login
-claude-kit use-local                        # this Mac back to its own connectors
+taskdesk export-to myserver --use-server    # into td-<your login name>: copy everything once, start the gateway, switch this Mac to it
+taskdesk export-to myserver --user td-alice --use-server   # the same, with the user named
+taskdesk export-to myserver --dry-run       # what would go, without reading a key or login
+taskdesk use-local                        # this Mac back to its own connectors
 ```
 
 ## What `export-to` does
 
 Into the person's own user `td-<person>` ([One Linux user per person](#one-linux-user-per-person)): `--user td-<person>`, else `td-<--person>`, else `td-<this Mac's login name>`. The server needs Taskdesk (`scripts/install-server.sh`), which brings the kit and the gateway unit.
 
-1. **Kit:** `~/Source/claude-kit` of the user becomes (or stays) a link to the server's kit `/opt/taskdesk/kit` ([below](#on-a-taskdesk-server-since-20112026)), `claude-kit` on its PATH; nothing is copied. uv too, when a connector needs `uvx` (Google).
+1. **Kit:** `taskdesk` on the user's PATH points to the server's kit `/opt/taskdesk/kit` ([below](#on-a-taskdesk-server-since-20112026)); nothing is copied. uv too, when a connector needs `uvx` (Google).
 2. **Your folder on the server** (see [One Linux user per person](#one-linux-user-per-person)), one JSON stream over ssh's stdin, never as an argument and never on the screen:
    - `connectors.json`, plus HTTP connectors registered in Claude Code by hand (e.g. a second Stripe login).
-   - Every key the connectors need, from the Keychain into `secrets.json` (600), and the gateway key `CLAUDE_KIT_GATEWAY_TOKEN` (made on the Mac once, kept in its Keychain and on the server).
+   - Every key the connectors need, from the Keychain into `secrets.json` (600), and the gateway key `TASKDESK_KIT_GATEWAY_TOKEN` (made on the Mac once, kept in its Keychain and on the server).
    - The Google logins (`google/<address>.json`).
    - Claude Code's connector logins (`mcpOAuth` from the Keychain item "Claude Code-credentials") into the gateway's `gateway-logins.json`.
    - A login or Google file the server has already is **kept**: the server renews them, the Mac's copies are older (`--force` overwrites).
-3. **Your agents on the server** (`--no-agents` skips this): `~/.claude/CLAUDE.md` = the Mac's plus the line `@~/Source/claude-kit/assets/server-claude.md` (an import of [`assets/server-claude.md`](../assets/server-claude.md) from the server's kit, so a kit update reaches it without an export); `settings.json` gets `permissions`, `enabledPlugins`, `extraKnownMarketplaces` and `autoMemoryDirectory: ~/.claude/memory` (hooks are not copied: focus and awake are macOS-only); the plugins; the skills from `~/.claude/skills` (not `synced`, the desktop app's, and not `ui-walkthrough`, Taskdesk's): the kit's own skills (links into the kit on the Mac) become links into the server's kit, the others are copied; the memory of `~/Source` (or `--memory <dir>`) **merged** with `~/.claude/memory`, the one folder every session there uses and the main copy ([Memory](#memory-the-server-is-the-main-copy)): nothing there is overwritten blindly, and from then on the Mac's sync job keeps both the same; and every connector in `~/.claude.json`, through the gateway on 127.0.0.1. Taskdesk reads `~/.claude.json` for each new session, so it needs no restart (`--restart` restarts it anyway).
+3. **Your agents on the server** (`--no-agents` skips this): `~/.claude/CLAUDE.md` = the Mac's plus the line `@/opt/taskdesk/kit/assets/server-claude.md` (an import of [`assets/server-claude.md`](../assets/server-claude.md) from the server's kit, so a kit update reaches it without an export); `settings.json` gets `permissions`, `enabledPlugins`, `extraKnownMarketplaces` and `autoMemoryDirectory: ~/.claude/memory` (hooks are not copied: focus and awake are macOS-only); the plugins; the skills from `~/.claude/skills` (not `synced`, the desktop app's, and not `ui-walkthrough`, Taskdesk's): the kit's own skills (links into the kit on the Mac) become links into the server's kit, the others are copied; the memory of `~/Source` (or `--memory <dir>`) **merged** with `~/.claude/memory`, the one folder every session there uses and the main copy ([Memory](#memory-the-server-is-the-main-copy)): nothing there is overwritten blindly, and from then on the Mac's sync job keeps both the same; and every connector in `~/.claude.json`, through the gateway on 127.0.0.1. Taskdesk reads `~/.claude.json` for each new session, so it needs no restart (`--restart` restarts it anyway).
 4. **Gateway:** `taskdesk-gateway@td-<person>` (Taskdesk's unit, [below](#on-a-taskdesk-server-since-20112026)), enabled and restarted; it prints where it listens.
 5. **`--use-server`:** the Mac switches to it (below).
 
-Connectors with no login on the Mac to copy are listed at the end. Sign in to those once on the server, in a Taskdesk terminal (or `ssh myserver`, `sudo -u td-<you> -i`): `claude-kit gateway login <name>`. It prints a link; sign in, and paste the address the browser ends on (a `localhost` page that does not load). `claude-kit gateway status` lists the logins and until when their tokens run (no values).
+Connectors with no login on the Mac to copy are listed at the end. Sign in to those once on the server, in a Taskdesk terminal (or `ssh myserver`, `sudo -u td-<you> -i`): `taskdesk gateway login <name>`. It prints a link; sign in, and paste the address the browser ends on (a `localhost` page that does not load). `taskdesk gateway status` lists the logins and until when their tokens run (no values).
 
 ### Logins from an app (no terminal)
 
 ```bash
-claude-kit gateway login <name> --start --redirect https://<host>/oauth/cb/<person>/<name>
+taskdesk gateway login <name> --start --redirect https://<host>/oauth/cb/<person>/<name>
 # {"connector":"…","url":"https://…/authorize?…","redirectUri":"…","state":"…","expiresAt":"…"}
-claude-kit gateway login <name> --finish '<the address the browser was sent to>'
+taskdesk gateway login <name> --finish '<the address the browser was sent to>'
 # {"connector":"…","ok":true}    on failure: {"ok":false,"error":"…"} and exit 1
 ```
 
@@ -41,83 +41,83 @@ claude-kit gateway login <name> --finish '<the address the browser was sent to>'
 
 ### JSON for tools
 
-`claude-kit list --json`, `claude-kit gateway status --json` and `claude-kit secret list --json` print names and states only, never a key or token:
+`taskdesk list --json`, `taskdesk gateway status --json` and `taskdesk secret list --json` print names and states only, never a key or token:
 
 ```bash
-claude-kit list --json            # {"connectors":[{"name","type","kind":"local|key|login","state":"registered|not registered|waiting","waitsFor":[],"describe"}]}
-claude-kit gateway status --json  # {"person","port","connectors":[{"name","kind","signedIn","expiresAt","renews","refreshedAt"}]}
-claude-kit secret list --json     # {"backend":"file|keychain","names":[…],"items":[{"service","name","updatedAt","check":{"ok","at","detail"}}]}
-claude-kit gateway check <name> --json   # {"name","ok","error"}: one initialize through this user's own gateway
-claude-kit secret check <NAME> [--service s] --json   # {"ok":true|false|null,"detail","status","at"}
+taskdesk list --json            # {"connectors":[{"name","type","kind":"local|key|login","state":"registered|not registered|waiting","waitsFor":[],"describe"}]}
+taskdesk gateway status --json  # {"person","port","connectors":[{"name","kind","signedIn","expiresAt","renews","refreshedAt"}]}
+taskdesk secret list --json     # {"backend":"file|keychain","names":[…],"items":[{"service","name","updatedAt","check":{"ok","at","detail"}}]}
+taskdesk gateway check <name> --json   # {"name","ok","error"}: one initialize through this user's own gateway
+taskdesk secret check <NAME> [--service s] --json   # {"ok":true|false|null,"detail","status","at"}
 ```
 
 `gateway status --json` also gives each login connector a `state` (`ok`, `error`: the last renewal or call failed, `expired`, `needs-login`) and the last `error` (no token). The gateway keeps that error on the login until a renewal, a call or a new login works.
 
-Keys of other services (the Keychain style `service`/`account` of the Mac, e.g. a deploy token) live in the same store: `claude-kit secret set <account> --service <service> --stdin`, read with `"$(claude-kit secret get <account> --service <service>)"` (refuses to print on a terminal without `--show`). `secret-checks.json` next to the store says how to check a key that has no well-known prefix: `{ "<service>/<account>": { "url": "https://…", "auth": "bearer|basic|raw|header:<name>", "method": "GET|POST" } }` (https only; the value only goes into that header). Built in: Stripe, GitHub, Linear, Slack, Resend by prefix.
+Keys of other services (the Keychain style `service`/`account` of the Mac, e.g. a deploy token) live in the same store: `taskdesk secret set <account> --service <service> --stdin`, read with `"$(taskdesk secret get <account> --service <service>)"` (refuses to print on a terminal without `--show`). `secret-checks.json` next to the store says how to check a key that has no well-known prefix: `{ "<service>/<account>": { "url": "https://…", "auth": "bearer|basic|raw|header:<name>", "method": "GET|POST" } }` (https only; the value only goes into that header). Built in: Stripe, GitHub, Linear, Slack, Resend by prefix.
 
 ## Memory: the server is the main copy
 
-The agents on the server write memory all day, so the server's `~/.claude/memory` is the main copy and the Mac's memory folder (`autoMemoryDirectory`, else the `~/Source` project's) follows it. `claude-kit memory sync` keeps the two the same, in both directions, and the Mac's background sync job (`com.claude-kit.sync`, every 10 minutes) runs it:
+The agents on the server write memory all day, so the server's `~/.claude/memory` is the main copy and the Mac's memory folder (`autoMemoryDirectory`, else the `~/Source` project's) follows it. `taskdesk memory sync` keeps the two the same, in both directions, and the Mac's background sync job (`com.taskdesk.kit.sync`, every 10 minutes) runs it:
 
 - **Per file, the newer one wins** (mtime; a tie goes to the server). The one it replaces is copied first to `~/.claude/backups/memory-sync/<time>/` on its side (last 30 runs kept). A file is only written while it is still what the sync saw (sha1), so a note an agent writes at that moment is left for the next run.
 - **`MEMORY.md` is merged**, not copied: the server's lines in the server's order (for a file whose line differs, the newer side's line), then the lines only the Mac has, appended. No line twice for the same file.
 - **Deletions are not copied.** A file that was on both sides at the last sync and is now gone on one side is logged once (`deleted on the Mac, NOT deleted on the other side …`) and stays on the other side; delete it there by hand too, or copy it back. If the other side changes it after the deletion, it is copied back, so no edit is lost.
 - **Server not reachable** (no network, Tailscale off): skipped quietly; the next run catches up.
 - The server side needs no kit update: memsync sends [`lib/memory-io.mjs`](../lib/memory-io.mjs) to `node -e` over ssh, as the server user (`sudo -u`).
-- State (known files, last sync, deletions already logged) in `~/.config/claude-kit/memory-sync-state.json` on the Mac; the log is the sync job's (`~/Library/Logs/claude-kit-sync.log`, lines `memory: …`).
+- State (known files, last sync, deletions already logged) in `~/.config/taskdesk/memory-sync-state.json` on the Mac; the log is the sync job's (`~/Library/Logs/taskdesk-sync.log`, lines `memory: …`).
 
 ```bash
-claude-kit memory                                        # where it syncs to
-claude-kit memory setup myserver --user td-alice          # export-to --user td-<person> sets this itself
-claude-kit memory sync --dry-run                         # what would change
-claude-kit memory sync                                   # now
-claude-kit memory off                                    # stop (nothing deleted)
+taskdesk memory                                        # where it syncs to
+taskdesk memory setup myserver --user td-alice          # export-to --user td-<person> sets this itself
+taskdesk memory sync --dry-run                         # what would change
+taskdesk memory sync                                   # now
+taskdesk memory off                                    # stop (nothing deleted)
 ```
 
 ## On a Taskdesk server (since 20.11.2026)
 
-The kit is part of Taskdesk (`kit/` in linedesk/taskdesk). Taskdesk's `scripts/install-server.sh` (every deploy, `sudo /opt/taskdesk-deploy/scripts/update-server.sh`) copies it to **`/opt/taskdesk/kit`** (root-owned, readable for every person's user), links `/usr/local/bin/taskdesk` and `/usr/local/bin/claude-kit` to it, installs the gateway unit **`taskdesk-gateway@.service`** (Taskdesk's `deploy/`) and restarts the running gateways when the kit changed.
+The kit is part of Taskdesk (`kit/` in linedesk/taskdesk). Taskdesk's `scripts/install-server.sh` (every deploy, `sudo /opt/taskdesk-deploy/scripts/update-server.sh`) copies it to **`/opt/taskdesk/kit`** (root-owned, readable for every person's user), links `/usr/local/bin/taskdesk` to it, installs the gateway unit **`taskdesk-gateway@.service`** (Taskdesk's `deploy/`) and restarts the running gateways when the kit changed.
 
-A person moves to it with `sudo scripts/kit-adopt-server.sh td-<person>` (or a line `td-<person>` in `/etc/taskdesk/kit.people`, then every deploy checks it):
+Each person is set up with `sudo scripts/person-gateway.sh td-<person>` (`add-person.sh` runs it and adds a line `td-<person>` to `/etc/taskdesk/kit.people`; every deploy runs it again for each line):
 
-- `~/Source/claude-kit` becomes a link to `/opt/taskdesk/kit` (the old clone is kept in `~/.local/share/taskdesk/`), so the `headersHelper` entries in `~/.claude.json`, the `@~/Source/claude-kit/assets/server-claude.md` import and the skill links keep working unchanged;
-- `~/.local/bin/claude-kit` and `~/.local/bin/taskdesk` point to the kit;
+- settings from an older layout move to `~/.config/taskdesk` (`taskdesk _migrate`);
+- `~/.local/bin/taskdesk` points to the kit;
 - `taskdesk-gateway@td-<person>` is on once the person has a `gateway.json` (from `export-to`).
 
 ## The gateway
 
-`claude-kit gateway serve` (lib/gateway.mjs, no dependencies) serves `http://<server>:<port>/u/<person>/mcp/<connector>` as a streamable-HTTP MCP server, for each connector of that person:
+`taskdesk gateway serve` (lib/gateway.mjs, no dependencies) serves `http://<server>:<port>/u/<person>/mcp/<connector>` as a streamable-HTTP MCP server, for each connector of that person:
 
 | Connector | On the server |
 |---|---|
-| Local (Google, Slack, Cal.com, HubSpot …) | runs once (`claude-kit run` with the person's folder), shared by every client; each client's `initialize` is answered from the one upstream start, request ids are mapped per client; stopped after 30 min idle |
+| Local (Google, Slack, Cal.com, HubSpot …) | runs once (`taskdesk run` with the person's folder), shared by every client; each client's `initialize` is answered from the one upstream start, request ids are mapped per client; stopped after 30 min idle |
 | HTTP with a key (Linear, GitHub) | passed through, headers filled in from the person's keys |
-| HTTP with a login (Notion, Vercel, Stripe, Canva, Lovable, Supabase, Qonto …) | passed through with the server's login; renewed by the gateway only (a rotated refresh token is saved at once); a login the service refuses comes back as an error naming `claude-kit gateway login`, never as a 401 (that would start a login against the gateway) |
+| HTTP with a login (Notion, Vercel, Stripe, Canva, Lovable, Supabase, Qonto …) | passed through with the server's login; renewed by the gateway only (a rotated refresh token is saved at once); a login the service refuses comes back as an error naming `taskdesk gateway login`, never as a 401 (that would start a login against the gateway) |
 
-**Port:** `--port`, else `CLAUDE_KIT_GATEWAY_PORT` (e.g. in `~/.config/claude-kit/gateway.env`, which the template unit reads), else `port` in `~/.config/claude-kit/gateway.json`, else 7391.
+**Port:** `--port`, else `TASKDESK_KIT_GATEWAY_PORT` (e.g. in `~/.config/taskdesk/gateway.env`, which the template unit reads), else `port` in `~/.config/taskdesk/gateway.json`, else 7391.
 
-**Access:** it listens on `127.0.0.1` and the Tailscale address (100.64.0.0/10) only, never on a public address; check with `ss -ltn 'sport = :<port>'`. Every request needs `Authorization: Bearer <that person's CLAUDE_KIT_GATEWAY_TOKEN>`; a wrong key, an unknown person and a wrong path all get the same 403. `/health` answers without a key and says nothing else.
+**Access:** it listens on `127.0.0.1` and the Tailscale address (100.64.0.0/10) only, never on a public address; check with `ss -ltn 'sport = :<port>'`. Every request needs `Authorization: Bearer <that person's TASKDESK_KIT_GATEWAY_TOKEN>`; a wrong key, an unknown person and a wrong path all get the same 403. `/health` answers without a key and says nothing else.
 
 ## The Mac in server mode
 
-`claude-kit use-server myserver [--person p] [--port n]` (or `export-to … --use-server`) checks that the gateway answers with this Mac's key, then registers every connector in Claude Code as `http` to the gateway, with `claude-kit headers <name>` as `headersHelper` (it prints the bearer key from the Keychain). `~/.config/claude-kit/server.json` remembers it, so `apply` and setup keep it that way. This covers the terminal, the desktop app's Code sessions and Taskdesk on the Mac: they all read `~/.claude.json`. Restart open sessions and the desktop app after the switch; a session that was already running keeps its old connection until then.
+`taskdesk use-server myserver [--person p] [--port n]` (or `export-to … --use-server`) checks that the gateway answers with this Mac's key, then registers every connector in Claude Code as `http` to the gateway, with `taskdesk headers <name>` as `headersHelper` (it prints the bearer key from the Keychain). `~/.config/taskdesk/server.json` remembers it, so `apply` and setup keep it that way. This covers the terminal, the desktop app's Code sessions and Taskdesk on the Mac: they all read `~/.claude.json`. Restart open sessions and the desktop app after the switch; a session that was already running keeps its old connection until then.
 
 Connectors that drive the Mac itself (`chrome-devtools` to the Mac's Chrome, `cua-driver` to its apps; recipe field `thisMachine`) never switch: they stay local on the Mac, also in server mode.
 
-Nothing on the Mac is deleted. The old logins stay in the Keychain, unused; `use-server` lists what can go once the server works (keys: `claude-kit secret rm NAME`; the Google folder; the connector logins). Keep them if you want `use-local` to work without signing in again, but a login the server has renewed since may ask once.
+Nothing on the Mac is deleted. The old logins stay in the Keychain, unused; `use-server` lists what can go once the server works (keys: `taskdesk secret rm NAME`; the Google folder; the connector logins). Keep them if you want `use-local` to work without signing in again, but a login the server has renewed since may ask once.
 
 ## One Linux user per person
 
-Taskdesk multiplayer: each person has a Linux user `td-<person>` on the server, and everything of theirs runs as that user, the gateway too. `claude-kit export-to myserver --user td-alice` (the person follows from the user; `--person` must match it). There is no shared user for several people:
+Taskdesk multiplayer: each person has a Linux user `td-<person>` on the server, and everything of theirs runs as that user, the gateway too. `taskdesk export-to myserver --user td-alice` (the person follows from the user; `--person` must match it). There is no shared user for several people:
 
 ```
 /home/td-<person>/                       0750, the person's user
-  Source/claude-kit/                     the kit (claude-kit on ~/.local/bin)
-  .config/claude-kit/                    700, the kit's normal folder
+  .local/bin/taskdesk                    the kit's command (/opt/taskdesk/kit)
+  .config/taskdesk/                    700, the kit's normal folder
     gateway.json                         {"person": "<person>", "port": <n>}: whose gateway this user runs
-    gateway.env                          optional, e.g. CLAUDE_KIT_GATEWAY_PORT=7392 (wins over gateway.json)
+    gateway.env                          optional, e.g. TASKDESK_KIT_GATEWAY_PORT=7392 (wins over gateway.json)
     connectors.json                      their connectors (no keys)
-    secrets.json                         600: their keys and CLAUDE_KIT_GATEWAY_TOKEN
+    secrets.json                         600: their keys and TASKDESK_KIT_GATEWAY_TOKEN
     gateway-logins.json                  600: their OAuth logins, renewed by their gateway only
     gateway-pending.json                 600: logins started with --start, not finished yet
     google/                              700: their Google logins
@@ -128,15 +128,15 @@ Taskdesk multiplayer: each person has a Linux user `td-<person>` on the server, 
 
 - **Gateway:** `taskdesk-gateway@td-<person>.service` (Taskdesk's `deploy/`, [above](#on-a-taskdesk-server-since-20112026)), home `/home/<user>` (export-to checks it). It serves only `/u/<person>/…` from that folder; any other person gets 403.
 - **Port:** one per person. `--port n`, else the port in their `gateway.json`, else the first free one from 7391 (export-to asks the server with `ss`). Taskdesk keeps the same number in `people.json` (`gateway.port`).
-- **Kit commands** as that user need no `--person` and no `CLAUDE_KIT_HOME` (`sudo -u td-alice claude-kit gateway status --json`); `--person` for someone else is refused.
+- **Kit commands** as that user need no `--person` and no `TASKDESK_KIT_HOME` (`sudo -u td-alice taskdesk gateway status --json`); `--person` for someone else is refused.
 - **The agents** of that user are always that person's; skills and memory always go there.
 - **Taskdesk** manages a person by running the kit as their user (its `kit` mode) or by writing these files; the gateway reads them on every request.
 
 ## Keys on Linux
 
-On Linux (or with `CLAUDE_KIT_SECRETS=file`) every `secret` command uses the file store instead of the Keychain: `secrets.json` (600) in the kit's folder; `claude-kit headers`, `run` and `apply` read it the same way.
+On Linux (or with `TASKDESK_KIT_SECRETS=file`) every `secret` command uses the file store instead of the Keychain: `secrets.json` (600) in the kit's folder; `taskdesk headers`, `run` and `apply` read it the same way.
 
 ```bash
-claude-kit secret where                     # where the keys are
-printf %s "$KEY" | claude-kit secret set NAME --stdin
+taskdesk secret where                     # where the keys are
+printf %s "$KEY" | taskdesk secret set NAME --stdin
 ```

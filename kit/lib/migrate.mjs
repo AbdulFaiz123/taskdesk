@@ -1,0 +1,267 @@
+// Moves an install from the layout before Taskdesk's command line had its name (config folder, key services, env
+// names, links, launchd jobs) to today's. Runs at every start of `taskdesk` (cheap: one stat when there is nothing
+// to move) and as `taskdesk _migrate` from install.sh / person-gateway.sh. This is the only place that still knows
+// the old name; delete this file once every install has moved.
+import fs from 'node:fs'
+import path from 'node:path'
+import { BIN, CACHE_DIR, CONFIG_DIR, HOME, KIT, tryRun } from './util.mjs'
+
+const OLD = 'claude-kit'
+const OLD_ENV = 'CLAUDE_KIT_'
+const NEW_ENV = 'TASKDESK_KIT_'
+/** Keychain / key-store services: old → new. */
+export const SERVICES = {
+  [OLD]: 'taskdesk',
+  [`${OLD}-accounts`]: 'taskdesk-accounts',
+  [`${OLD}-app`]: 'taskdesk-app',
+  [`${OLD}-chrome`]: 'taskdesk-chrome',
+  [`${OLD}-backup`]: 'taskdesk-login-backup',
+  [`${OLD}-test`]: 'taskdesk-test',
+}
+const OLD_DIR = path.join(HOME, '.config', OLD)
+const OLD_CACHE = path.join(HOME, '.cache', OLD)
+const OLD_LINK = path.join(HOME, 'Source', OLD)
+const OLD_BIN = path.join(HOME, '.local', 'bin', OLD)
+const MAC = process.platform === 'darwin'
+
+const exists = p => {
+  try {
+    fs.lstatSync(p)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** True when something of the old layout is still there (the fast check before migrate). */
+export function needsMigration() {
+  // A config folder of its own (tests, a second install) has nothing of the old layout.
+  if (process.env.TASKDESK_KIT_HOME) return false
+  return exists(OLD_DIR) || exists(OLD_LINK) || exists(OLD_BIN) || exists(OLD_CACHE) || (MAC && fs.existsSync(path.join(HOME, 'Library', 'LaunchAgents', `com.${OLD}.sync.plist`)))
+}
+
+/** A key name of the kit's own (CLAUDE_KIT_GATEWAY_TOKEN) under its new name; others stay. */
+const newName = n => (n.startsWith(OLD_ENV) ? NEW_ENV + n.slice(OLD_ENV.length) : n)
+
+/** Every old name in a text file's content (paths, env names, markers), replaced. Pure. */
+export function rewriteText(text, kitDir = KIT) {
+  return text
+    .split(`~/Source/${OLD}`).join(kitDir)
+    .split(`$HOME/Source/${OLD}`).join(kitDir)
+    .split(`\${HOME}/Source/${OLD}`).join(kitDir)
+    .split(`${HOME}/Source/${OLD}`).join(kitDir)
+    .split(`/.config/${OLD}`).join('/.config/taskdesk')
+    .split(`/bin/${OLD}`).join('/bin/taskdesk')
+    .split(`<!-- ${OLD}:`).join('<!-- taskdesk:')
+    .split(OLD_ENV).join(NEW_ENV)
+}
+
+function rewriteFile(file, kitDir) {
+  let text
+  try {
+    text = fs.readFileSync(file, 'utf8')
+  } catch {
+    return false
+  }
+  const next = rewriteText(text, kitDir)
+  if (next === text) return false
+  const mode = fs.statSync(file).mode & 0o777
+  const tmp = `${file}.taskdesk.tmp`
+  fs.writeFileSync(tmp, next, { mode })
+  fs.renameSync(tmp, file)
+  return true
+}
+
+/** { service: { name: value } } with the old services and key names under the new ones (existing new entries win). */
+export function renameStore(all) {
+  const out = {}
+  for (const [svc, accts] of Object.entries(all ?? {})) {
+    const to = SERVICES[svc] ?? svc
+    if (!accts || typeof accts !== 'object') {
+      out[to] ??= accts
+      continue
+    }
+    const renamed = Object.fromEntries(Object.entries(accts).map(([n, v]) => [newName(n), v]))
+    out[to] = svc === to ? { ...out[to], ...renamed } : { ...renamed, ...out[to] }
+  }
+  return out
+}
+
+function moveDir(from, to, done) {
+  if (!exists(from) || process.env.TASKDESK_KIT_HOME) return
+  if (fs.lstatSync(from).isSymbolicLink()) return fs.unlinkSync(from)
+  if (!exists(to)) {
+    fs.mkdirSync(path.dirname(to), { recursive: true })
+    fs.renameSync(from, to)
+    done.push(`${from} → ${to}`)
+    return
+  }
+  // The new folder is there already (other Taskdesk files): move entry by entry, never overwrite.
+  const left = []
+  for (const n of fs.readdirSync(from)) {
+    if (exists(path.join(to, n))) left.push(n)
+    else fs.renameSync(path.join(from, n), path.join(to, n))
+  }
+  if (left.length) {
+    const keep = `${from}.left-${Date.now()}`
+    fs.renameSync(from, keep)
+    done.push(`${from} → ${to} (kept, already there: ${left.join(', ')} in ${keep})`)
+  } else {
+    fs.rmdirSync(from)
+    done.push(`${from} → ${to}`)
+  }
+}
+
+function migrateStores(done) {
+  for (const f of ['secrets.json', 'secrets-meta.json']) {
+    const file = path.join(CONFIG_DIR, f)
+    let all
+    try {
+      all = JSON.parse(fs.readFileSync(file, 'utf8'))
+    } catch {
+      continue
+    }
+    const next = renameStore(all)
+    if (JSON.stringify(next) === JSON.stringify(all)) continue
+    fs.writeFileSync(`${file}.taskdesk.tmp`, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
+    fs.renameSync(`${file}.taskdesk.tmp`, file)
+    done.push(`${f}: key services renamed`)
+  }
+  const checks = path.join(CONFIG_DIR, 'secret-checks.json')
+  try {
+    const all = JSON.parse(fs.readFileSync(checks, 'utf8'))
+    const next = Object.fromEntries(Object.entries(all).map(([k, v]) => {
+      const [s, n] = k.includes('/') ? k.split('/') : [null, k]
+      return [s ? `${SERVICES[s] ?? s}/${newName(n)}` : newName(n), v]
+    }))
+    if (JSON.stringify(next) !== JSON.stringify(all)) fs.writeFileSync(checks, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
+  } catch {}
+}
+
+/** macOS: Keychain items of the old services copied to the new ones, then the old ones deleted. */
+function migrateKeychain(done) {
+  if (!MAC) return
+  const dump = tryRun('security', ['dump-keychain']).out
+  const items = []
+  let acct = null
+  for (const line of dump.split('\n')) {
+    if (line.startsWith('keychain:')) acct = null
+    const a = line.match(/"acct"<blob>="(.*)"/)
+    if (a) acct = a[1]
+    const s = line.match(/"svce"<blob>="(.*)"/)
+    if (s && SERVICES[s[1]] && acct !== null) items.push([s[1], acct])
+  }
+  let moved = 0
+  for (const [svc, account] of new Map(items.map(i => [i.join('\n'), i])).values()) {
+    const r = tryRun('security', ['find-generic-password', '-s', svc, '-a', account, '-g'])
+    if (!r.ok) continue
+    const hex = r.err.match(/^password: 0x([0-9A-Fa-f]*)/m)
+    let value
+    if (hex) value = Buffer.from(hex[1], 'hex').toString('utf8')
+    else {
+      const w = tryRun('security', ['find-generic-password', '-s', svc, '-a', account, '-w'])
+      if (!w.ok) continue
+      value = w.out.replace(/\n$/, '')
+    }
+    const to = SERVICES[svc]
+    const name = newName(account)
+    if (!tryRun('security', ['find-generic-password', '-s', to, '-a', name]).ok) {
+      const w = tryRun('security', ['add-generic-password', '-U', '-s', to, '-a', name, '-X', Buffer.from(value, 'utf8').toString('hex')])
+      if (!w.ok) continue
+    }
+    tryRun('security', ['delete-generic-password', '-s', svc, '-a', account])
+    moved++
+  }
+  if (moved) done.push(`Keychain: ${moved} item(s) moved to the taskdesk services`)
+}
+
+/** macOS: the old launchd jobs and logs (setup installs today's). */
+function migrateLaunchd(done) {
+  if (!MAC) return
+  const dir = path.join(HOME, 'Library', 'LaunchAgents')
+  let names = []
+  try {
+    names = fs.readdirSync(dir).filter(n => n.startsWith(`com.${OLD}.`) && n.endsWith('.plist'))
+  } catch {}
+  for (const n of names) {
+    tryRun('launchctl', ['bootout', `gui/${process.getuid()}/${n.slice(0, -'.plist'.length)}`])
+    fs.rmSync(path.join(dir, n), { force: true })
+    done.push(`launchd job ${n.slice(0, -'.plist'.length)} removed`)
+  }
+  const logs = path.join(HOME, 'Library', 'Logs')
+  try {
+    for (const n of fs.readdirSync(logs).filter(n => n.startsWith(`${OLD}-`))) {
+      const to = path.join(logs, `taskdesk-${n.slice(OLD.length + 1)}`)
+      if (!exists(to)) fs.renameSync(path.join(logs, n), to)
+    }
+  } catch {}
+}
+
+/** ~/.claude/backups/<old>-app-… and -chrome-…: today's prefix, so the "last 5 kept" rule sees them. */
+function migrateBackups() {
+  const dir = path.join(HOME, '.claude', 'backups')
+  try {
+    for (const n of fs.readdirSync(dir).filter(n => n.startsWith(`${OLD}-`))) fs.renameSync(path.join(dir, n), path.join(dir, `taskdesk-${n.slice(OLD.length + 1)}`))
+  } catch {}
+}
+
+/** Links that named the old command or folder; skills linked through the old folder point into the kit itself. */
+function migrateLinks(kitDir, done) {
+  const skills = path.join(HOME, '.claude', 'skills')
+  try {
+    for (const n of fs.readdirSync(skills)) {
+      const p = path.join(skills, n)
+      if (!fs.lstatSync(p).isSymbolicLink()) continue
+      const t = fs.readlinkSync(p)
+      const next = rewriteText(t, kitDir)
+      if (next !== t) {
+        fs.unlinkSync(p)
+        fs.symlinkSync(next, p)
+      }
+    }
+  } catch {}
+  if (exists(OLD_BIN) && fs.lstatSync(OLD_BIN).isSymbolicLink()) {
+    const own = path.join(path.dirname(OLD_BIN), 'taskdesk')
+    if (!exists(own)) fs.symlinkSync(BIN, own)
+    fs.unlinkSync(OLD_BIN)
+    done.push(`${OLD_BIN} removed (the command is taskdesk)`)
+  }
+  if (exists(OLD_LINK)) {
+    if (fs.lstatSync(OLD_LINK).isSymbolicLink()) {
+      fs.unlinkSync(OLD_LINK)
+      done.push(`${OLD_LINK} removed (link to the kit)`)
+    } else done.push(`${OLD_LINK} is an old copy of its own: not used any more, delete it when you like`)
+  }
+}
+
+/** Moves everything; returns what it did (one line each), [] when there was nothing. */
+export function migrate() {
+  const done = []
+  if (!needsMigration()) return done
+  // Where the old folder link pointed (the kit of this install) is today's kit.
+  const kitDir = KIT
+  moveDir(OLD_DIR, CONFIG_DIR, done)
+  moveDir(OLD_CACHE, CACHE_DIR, done)
+  if (exists(CONFIG_DIR)) {
+    for (const n of fs.readdirSync(CONFIG_DIR)) if (/\.(json|env)$/.test(n)) rewriteFile(path.join(CONFIG_DIR, n), kitDir)
+    migrateStores(done)
+  }
+  for (const f of [path.join(HOME, '.claude.json'), path.join(HOME, '.claude', 'settings.json'), path.join(HOME, '.claude', 'CLAUDE.md')]) {
+    if (rewriteFile(f, kitDir)) done.push(`${f.replace(HOME, '~')}: paths updated`)
+  }
+  migrateKeychain(done)
+  migrateLaunchd(done)
+  migrateBackups()
+  migrateLinks(kitDir, done)
+  return done
+}
+
+/** At every start: moves quietly, a failure never stops the command (it is tried again next time). */
+export function migrateQuietly() {
+  try {
+    return migrate()
+  } catch (err) {
+    process.stderr.write(`taskdesk: moving the old settings failed (${err.message}); tried again next time\n`)
+    return []
+  }
+}

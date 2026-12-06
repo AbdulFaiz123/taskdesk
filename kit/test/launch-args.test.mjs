@@ -1,4 +1,4 @@
-// `claude-kit run`: args only a newly launched shared daemon accepts (cua-driver --grant) (lib/connectors.mjs).
+// `taskdesk run`: args only a newly launched shared daemon accepts (cua-driver --grant) (lib/connectors.mjs).
 // Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'

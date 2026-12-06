@@ -32,7 +32,7 @@ test('lets ordinary calls through', () => {
     'git commit -m "Shared CLAUDE.md for the team profile"',
     'git checkout -b alice/shared-claude-md',
     'git push -u origin alice/shared-claude-md',
-    'gh pr create --draft --title "claude-kit: team profile" --body "Adds profiles/team"',
+    'gh pr create --draft --title "taskdesk: team profile" --body "Adds profiles/team"',
     'git add .claude/settings.json && git commit -m "Settings"',
     `echo "Generated with ${CLAUDE} Code"`, // not a publishing command
     'npm test',
@@ -61,7 +61,7 @@ test('GitHub and Slack MCP tools', () => {
 test('as a hook: exit 2 with a reason when blocked, 0 otherwise, 0 on bad input', () => {
   let r = run(bash(`git commit -m "x\n\nCo-Authored-By: ${CLAUDE} <noreply@anthropic.com>"`))
   assert.equal(r.status, 2)
-  assert.match(r.stderr, /Blocked by claude-kit \(no-ai-attribution\)/)
+  assert.match(r.stderr, /Blocked by taskdesk \(no-ai-attribution\)/)
   r = run(bash('git commit -m "Fix the login redirect"'))
   assert.equal(r.status, 0, r.stderr)
   r = spawnSync(SCRIPT, [], { input: 'not json', encoding: 'utf8' })

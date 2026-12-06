@@ -1,5 +1,5 @@
 // The connector gateway (lib/gateway.mjs) and server mode on the Mac (use-server / use-local, lib/export.mjs).
-// Real HTTP on 127.0.0.1, a fake stdio MCP server, a fake OAuth service; HOME / CLAUDE_KIT_HOME are temp folders.
+// Real HTTP on 127.0.0.1, a fake stdio MCP server, a fake OAuth service; HOME / TASKDESK_KIT_HOME are temp folders.
 // Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -11,11 +11,11 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'claude-kit')
+const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'taskdesk')
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckgw-')))
 process.env.HOME = root
-process.env.CLAUDE_KIT_HOME = path.join(root, '.config', 'claude-kit')
-process.env.CLAUDE_KIT_SECRETS = 'file'
+process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
+process.env.TASKDESK_KIT_SECRETS = 'file'
 const gw = await import('../lib/gateway.mjs')
 
 const TOKEN = 'gw-test-token-0123456789'
@@ -25,7 +25,7 @@ const listening = s => new Promise(r => (s.listening ? r() : s.once('listening',
 function own(connectors, keys = {}) {
   const dir = fs.mkdtempSync(path.join(root, 'own-'))
   fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors }))
-  fs.writeFileSync(path.join(dir, 'secrets.json'), JSON.stringify({ 'claude-kit': { CLAUDE_KIT_GATEWAY_TOKEN: TOKEN, ...keys } }))
+  fs.writeFileSync(path.join(dir, 'secrets.json'), JSON.stringify({ 'taskdesk': { TASKDESK_KIT_GATEWAY_TOKEN: TOKEN, ...keys } }))
   return dir
 }
 async function start(connectors, extra = {}, keys = {}) {
@@ -193,7 +193,7 @@ test("an OAuth connector: the server's login, renewed only by the gateway (rotat
     s.valid = 'other'
     const bad = await post(`${base}/mcp/oa`, { jsonrpc: '2.0', id: 3, method: 'ping' })
     assert.equal(bad.status, 502)
-    assert.match((await bad.json()).error.message, /claude-kit gateway login oa --person alice/)
+    assert.match((await bad.json()).error.message, /taskdesk gateway login oa --person alice/)
   } finally {
     await g.close()
     await s.close()
@@ -241,7 +241,7 @@ fs.writeFileSync(f, JSON.stringify(j))
     { mode: 0o755 },
   )
   fs.writeFileSync(path.join(bin, 'npx'), '#!/bin/sh\n', { mode: 0o755 })
-  const cdir = path.join(home, '.config', 'claude-kit')
+  const cdir = path.join(home, '.config', 'taskdesk')
   fs.mkdirSync(cdir, { recursive: true })
   fs.mkdirSync(path.join(home, '.claude'))
   const connectors = {
@@ -250,12 +250,12 @@ fs.writeFileSync(f, JSON.stringify(j))
     'chrome-devtools': { source: 'recipe', recipe: 'chrome-devtools', type: 'stdio', command: 'npx', args: ['-y', 'chrome-devtools-mcp@1.0.0'], requires: ['npx'] },
   }
   fs.writeFileSync(path.join(cdir, 'connectors.json'), JSON.stringify({ connectors }))
-  fs.writeFileSync(path.join(cdir, 'secrets.json'), JSON.stringify({ 'claude-kit': { SLACK_TOKEN: 's', CLAUDE_KIT_GATEWAY_TOKEN: TOKEN } }))
+  fs.writeFileSync(path.join(cdir, 'secrets.json'), JSON.stringify({ 'taskdesk': { SLACK_TOKEN: 's', TASKDESK_KIT_GATEWAY_TOKEN: TOKEN } }))
   const orig = { notion: { type: 'http', url: 'https://mcp.notion.com/mcp' }, slack: { type: 'stdio', command: 'n', args: [BIN, 'run', 'slack'] }, stripe2: { type: 'http', url: 'https://mcp.stripe.com' } }
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: orig }))
   const creds = { claudeAiOauth: { accessToken: 'own' }, mcpOAuth: { 'notion|h1': { accessToken: 'mac-notion' }, 'stripe2|h2': { accessToken: 'mac-stripe' } } }
   fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), JSON.stringify(creds))
-  const env = { ...process.env, HOME: home, CLAUDE_KIT_HOME: cdir, CLAUDE_KIT_SECRETS: 'file', PATH: `${bin}:/usr/bin:/bin`, USER: 'alice' }
+  const env = { ...process.env, HOME: home, TASKDESK_KIT_HOME: cdir, TASKDESK_KIT_SECRETS: 'file', PATH: `${bin}:/usr/bin:/bin`, USER: 'alice' }
   const kit = args => new Promise(resolve => {
     const p = require_spawn(process.execPath, [BIN, ...args], { env })
     let out = ''
@@ -297,15 +297,15 @@ fs.writeFileSync(f, JSON.stringify(j))
 })
 
 
-test('the port: --port, then CLAUDE_KIT_GATEWAY_PORT, then gateway.json, then 7391', () => {
+test('the port: --port, then TASKDESK_KIT_GATEWAY_PORT, then gateway.json, then 7391', () => {
   assert.equal(gw.gatewayPort({ env: undefined, config: null }), 7391)
   assert.equal(gw.gatewayPort({ env: undefined, config: { person: 'alice', port: 7393 } }), 7393)
   assert.equal(gw.gatewayPort({ env: '7392', config: { port: 7393 } }), 7392)
   assert.equal(gw.gatewayPort({ flag: '7400', env: '7392', config: { port: 7393 } }), 7400)
   assert.throws(() => gw.gatewayPort({ flag: '80' }), /--port: not a port/)
-  assert.throws(() => gw.gatewayPort({ env: 'x' }), /CLAUDE_KIT_GATEWAY_PORT: not a port/)
+  assert.throws(() => gw.gatewayPort({ env: 'x' }), /TASKDESK_KIT_GATEWAY_PORT: not a port/)
   const envFile = path.join(root, 'gateway.env')
-  fs.writeFileSync(envFile, '# port\nCLAUDE_KIT_GATEWAY_PORT=7395\n')
+  fs.writeFileSync(envFile, '# port\nTASKDESK_KIT_GATEWAY_PORT=7395\n')
   assert.equal(gw.envFilePort(envFile), '7395', 'what the template unit reads, the CLI reads too')
   assert.equal(gw.envFilePort(path.join(root, 'none.env')), undefined)
 })
@@ -385,13 +385,13 @@ async function loginService() {
 test('gateway login --start / --finish: no terminal needed, a redirect of our choosing, JSON without secrets', async () => {
   const s = await loginService()
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cklogin-')))
-  const cdir = path.join(home, '.config', 'claude-kit')
+  const cdir = path.join(home, '.config', 'taskdesk')
   fs.mkdirSync(cdir, { recursive: true })
   fs.writeFileSync(path.join(cdir, 'connectors.json'), JSON.stringify({ connectors: { oa: { type: 'http', url: s.url }, keyed: { type: 'http', url: s.url, headers: { A: '${K}' } } } }))
-  fs.writeFileSync(path.join(cdir, 'secrets.json'), JSON.stringify({ 'claude-kit': { CLAUDE_KIT_GATEWAY_TOKEN: TOKEN } }))
+  fs.writeFileSync(path.join(cdir, 'secrets.json'), JSON.stringify({ 'taskdesk': { TASKDESK_KIT_GATEWAY_TOKEN: TOKEN } }))
   fs.writeFileSync(path.join(cdir, 'gateway.json'), JSON.stringify({ person: 'alice', port: 7392 }))
-  const env = { ...process.env, HOME: home, CLAUDE_KIT_SECRETS: 'file' }
-  delete env.CLAUDE_KIT_HOME
+  const env = { ...process.env, HOME: home, TASKDESK_KIT_SECRETS: 'file' }
+  delete env.TASKDESK_KIT_HOME
   const kit = args => new Promise(resolve => {
     const p = require_spawn(process.execPath, [BIN, ...args], { env })
     let out = ''
@@ -464,8 +464,8 @@ test('gateway login --start / --finish: no terminal needed, a redirect of our ch
 
 test('gateway login, interactive: the pasted address still works (default localhost redirect)', async () => {
   const s = await loginService()
-  fs.mkdirSync(process.env.CLAUDE_KIT_HOME, { recursive: true })
-  fs.writeFileSync(path.join(process.env.CLAUDE_KIT_HOME, 'connectors.json'), JSON.stringify({ connectors: { oi: { type: 'http', url: s.url } } }))
+  fs.mkdirSync(process.env.TASKDESK_KIT_HOME, { recursive: true })
+  fs.writeFileSync(path.join(process.env.TASKDESK_KIT_HOME, 'connectors.json'), JSON.stringify({ connectors: { oi: { type: 'http', url: s.url } } }))
   let link
   const lines = []
   await gw.login('oi', { out: l => (lines.push(l), (link ??= l.match(/http\S+authorize\S+/)?.[0])), ask: async () => s.approve(link) })
@@ -479,8 +479,8 @@ test('gateway login, interactive: the pasted address still works (default localh
 })
 
 test('gateway login: a bot check in front of the registration says so (Vercel firewall from a datacenter address)', async () => {
-  fs.mkdirSync(process.env.CLAUDE_KIT_HOME, { recursive: true })
-  fs.writeFileSync(path.join(process.env.CLAUDE_KIT_HOME, 'connectors.json'), JSON.stringify({ connectors: { bc: { type: 'http', url: 'https://bc.example.com/mcp' } } }))
+  fs.mkdirSync(process.env.TASKDESK_KIT_HOME, { recursive: true })
+  fs.writeFileSync(path.join(process.env.TASKDESK_KIT_HOME, 'connectors.json'), JSON.stringify({ connectors: { bc: { type: 'http', url: 'https://bc.example.com/mcp' } } }))
   const f = async (u) => {
     const p = new URL(u).pathname
     if (p.startsWith('/.well-known/oauth-authorization-server')) return Response.json({ issuer: 'https://bc.example.com', authorization_endpoint: 'https://bc.example.com/authorize', token_endpoint: 'https://bc.example.com/token', registration_endpoint: 'https://bc.example.com/register' })
@@ -505,7 +505,7 @@ readline.createInterface({ input: process.stdin }).on('line', l => {
   const m = JSON.parse(l)
   if (m.method === 'initialize') return out({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'prot', version: '1' } } })
   if (m.method === 'tools/list') return out({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'peek', annotations: { readOnlyHint: true }, inputSchema: { type: 'object' } }, { name: 'poke', annotations: { readOnlyHint: false }, inputSchema: { type: 'object' } }] } })
-  if (m.method === 'tools/call') return out({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: process.env.CLAUDE_KIT_GRANT_ENV || 'none' }] } })
+  if (m.method === 'tools/call') return out({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: process.env.TASKDESK_KIT_GRANT_ENV || 'none' }] } })
   if (m.id !== undefined) out({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'nope' } })
 })
 `,
@@ -522,12 +522,12 @@ test('a protected connector: tools list without approval, calls only with one, r
     assert.ok(fs.existsSync(path.join(store.dir, 'protected-cache', 'priv.json')), 'the list is kept for later sessions')
     const blocked = await (await post(url, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'peek', arguments: {} } })).json()
     assert.match(blocked.error.message, /protected/)
-    const grant = { 'x-claude-kit-grant': 'grant_abc123', 'x-claude-kit-grant-token': 'access-token-xyz', 'x-claude-kit-grant-mode': 'read', 'x-claude-kit-grant-expires': String(Date.now() + 60_000) }
+    const grant = { 'x-taskdesk-grant': 'grant_abc123', 'x-taskdesk-grant-token': 'access-token-xyz', 'x-taskdesk-grant-mode': 'read', 'x-taskdesk-grant-expires': String(Date.now() + 60_000) }
     const peek = await (await post(url, { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'peek', arguments: {} } }, TOKEN, grant)).json()
     assert.deepEqual(JSON.parse(peek.result.content[0].text), { MS365_MCP_OAUTH_TOKEN: 'access-token-xyz' })
     const poke = await (await post(url, { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'poke', arguments: {} } }, TOKEN, grant)).json()
     assert.match(poke.error.message, /read only/)
-    const pokeW = await (await post(url, { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'poke', arguments: {} } }, TOKEN, { ...grant, 'x-claude-kit-grant': 'grant_def456', 'x-claude-kit-grant-mode': 'write' })).json()
+    const pokeW = await (await post(url, { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'poke', arguments: {} } }, TOKEN, { ...grant, 'x-taskdesk-grant': 'grant_def456', 'x-taskdesk-grant-mode': 'write' })).json()
     assert.equal(pokeW.result.content[0].text.includes('access-token-xyz'), true)
     // Bob's key never opens Alice's protected connector.
     assert.equal((await post(url, { jsonrpc: '2.0', id: 7, method: 'tools/list' }, BOB)).status, 403)

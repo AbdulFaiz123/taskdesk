@@ -12,7 +12,7 @@ test('action arguments are checked and stay one argument each', () => {
   const ok = checkAction({ name: 'account.rm', args: { account: 'me@example.com; rm -rf ~' } });
   assert.ok('action' in ok);
   assert.deepEqual(actionArgv(ok.action), ['account', 'rm', 'me@example.com; rm -rf ~']);
-  assert.equal(actionLabel(ok.action), "claude-kit account rm 'me@example.com; rm -rf ~'");
+  assert.equal(actionLabel(ok.action), "taskdesk account rm 'me@example.com; rm -rf ~'");
   assert.deepEqual(actionArgv({ name: 'account.list' }), ['account', 'list']);
   assert.deepEqual(actionArgv({ name: 'desktop.use', args: { account: 'a@b.c' } }), ['use', 'a@b.c', '--no-chrome']);
   const w = checkAction({ name: 'file.write', args: { path: '~/x.txt', content: 'line 1\nline 2' } });

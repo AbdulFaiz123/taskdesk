@@ -1,4 +1,4 @@
-// `claude-kit memory sync` (lib/memsync.mjs, lib/memory-io.mjs): two temp folders stand for the Mac and the server;
+// `taskdesk memory sync` (lib/memsync.mjs, lib/memory-io.mjs): two temp folders stand for the Mac and the server;
 // the server side also goes through a fake `ssh` that runs the command here, so the script sent to the server is
 // tested as it runs there. Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'
@@ -9,7 +9,7 @@ import { test } from 'node:test'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckmem-')))
 process.env.HOME = root
-process.env.CLAUDE_KIT_HOME = path.join(root, '.config', 'claude-kit')
+process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
 const { mergeIndex, planSync, syncSides, localSide, remoteSide, sshRemote, Unreachable } = await import('../lib/memsync.mjs')
 
 const fm = (name, body) => `---\nname: ${name}\ndescription: ${name}\nmetadata:\n  type: project\n---\n\n${body}\n`

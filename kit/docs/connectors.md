@@ -5,15 +5,15 @@
 ## Find and add
 
 ```bash
-claude-kit search notion
+taskdesk search notion
 ```
 
 ```bash
-claude-kit add granola
+taskdesk add granola
 ```
 
 ```bash
-claude-kit add https://mcp.example.com/mcp --name example
+taskdesk add https://mcp.example.com/mcp --name example
 ```
 
 `search` looks in three places, best first, and labels each hit:
@@ -27,11 +27,11 @@ claude-kit add https://mcp.example.com/mcp --name example
 
 The second column says how it connects: `login` (a remote server), `local` (a package that runs on your Mac) or `recipe`. A service never shows up twice: when the vendor publishes a server, there is no recipe for it.
 
-When you add a remote server, claude-kit reads its public OAuth metadata and tells you which login it needs:
+When you add a remote server, taskdesk reads its public OAuth metadata and tells you which login it needs:
 
 - **browser login:** run `/mcp` in Claude Code, pick the server, Authenticate. The login is stored on this Mac, not in the claude.ai account.
 - **needs an OAuth app of your own:** the service doesn't let apps register themselves (Slack, HubSpot, GitHub, DocuSign). Use the recipe if there is one, or see [Own OAuth app](#own-oauth-app).
-  GitHub is easier: `claude-kit add github --account acme` uses a token, and `claude-kit secret set GITHUB_TOKEN --from-gh` takes it from your GitHub CLI login (`gh auth login`), so you don't create one.
+  GitHub is easier: `taskdesk add github --account acme` uses a token, and `taskdesk secret set GITHUB_TOKEN --from-gh` takes it from your GitHub CLI login (`gh auth login`), so you don't create one.
 - **key:** `add` asks for it with hidden input and stores it in the Keychain.
 
 Local packages from the registry declare the keys they need; `add` asks for exactly those.
@@ -40,38 +40,38 @@ Any other MCP server URL works too.
 
 ## Several accounts of one service
 
-A personal Microsoft mailbox (outlook.com, live.de, hotmail) works the same way: `claude-kit add ms365 --account private --email <your-address>`, then `claude-kit login ms365-private` (a device code: open the link, enter the code, sign in). The protected variant on the iPhone is the other way to connect it.
+A personal Microsoft mailbox (outlook.com, live.de, hotmail) works the same way: `taskdesk add ms365 --account private --email <your-address>`, then `taskdesk login ms365-private` (a device code: open the link, enter the code, sign in). The protected variant on the iPhone is the other way to connect it.
 
 `--account` works for every connector, not just Google: a second Slack workspace, another Linear team, a client's Notion.
 
 ```bash
-claude-kit add linear --account acme
+taskdesk add linear --account acme
 ```
 
-This adds `linear-acme` next to `linear`. To give the first one a matching name, so they sort together: `claude-kit rename linear linear-work` (the login stays). Recipes ask for their own key, stored as `LINEAR_API_KEY_ACME`; OAuth connectors get their own login under `/mcp`.
+This adds `linear-acme` next to `linear`. To give the first one a matching name, so they sort together: `taskdesk rename linear linear-work` (the login stays). Recipes ask for their own key, stored as `LINEAR_API_KEY_ACME`; OAuth connectors get their own login under `/mcp`.
 
 ## Manage
 
 ```bash
-claude-kit list
+taskdesk list
 ```
 
 ```bash
-claude-kit remove granola
+taskdesk remove granola
 ```
 
 ```bash
-claude-kit secret set NOTION_TOKEN
+taskdesk secret set NOTION_TOKEN
 ```
 
 ```bash
-claude-kit apply
+taskdesk apply
 ```
 
-After setting a key, `apply` connects everything that was waiting for it. Your choices live in `~/.config/claude-kit/connectors.json`. Keys never go into a file:
+After setting a key, `apply` connects everything that was waiting for it. Your choices live in `~/.config/taskdesk/connectors.json`. Keys never go into a file:
 
-- HTTP servers get them through Claude Code's `headersHelper` (`claude-kit headers <name>`) each time they connect.
-- Local servers are started by `claude-kit run <name>` with the keys in their environment.
+- HTTP servers get them through Claude Code's `headersHelper` (`taskdesk headers <name>`) each time they connect.
+- Local servers are started by `taskdesk run <name>` with the keys in their environment.
 
 ## Recipes
 
@@ -96,7 +96,7 @@ The server ([slack-mcp-server](https://github.com/korotovsky/slack-mcp-server)) 
 
 **App icon:** Slack can't take the icon from the manifest. Under **Basic Information** → **Display Information** → **App icon**, upload [`assets/slack-app-icon.png`](../assets/slack-app-icon.png), then Save Changes.
 
-**Already have the app?** api.slack.com/apps → your app → **App Manifest** → paste the current manifest → Save → **Reinstall to Workspace**. The token usually stays the same; if Slack shows a new one, store it again with `claude-kit secret set`.
+**Already have the app?** api.slack.com/apps → your app → **App Manifest** → paste the current manifest → Save → **Reinstall to Workspace**. The token usually stays the same; if Slack shows a new one, store it again with `taskdesk secret set`.
 
 ### HubSpot
 
@@ -108,7 +108,7 @@ The server ([slack-mcp-server](https://github.com/korotovsky/slack-mcp-server)) 
 
 The *sensitive* and *highly sensitive* variants only unlock properties marked as sensitive (health or financial data); add them only if you keep such data in HubSpot.
 
-**Already have the key?** Edit it, add the scopes and save. If HubSpot shows a new key, store it again with `claude-kit secret set`.
+**Already have the key?** Edit it, add the scopes and save. If HubSpot shows a new key, store it again with `taskdesk secret set`.
 
 ### Google
 
@@ -118,7 +118,7 @@ It runs with the full tool set (`--tool-tier complete`), so Claude can do what y
 
 **Make the team's client (once, by an admin):**
 
-1. Go to console.cloud.google.com and create a project, e.g. "claude-kit".
+1. Go to console.cloud.google.com and create a project, e.g. "Taskdesk".
 2. Enable these APIs: Gmail, Google Calendar, Google Drive, Google Docs, Google Sheets, Google Slides.
 3. Under Google Auth Platform:
    - **Branding:** app name, support email, home page and privacy policy link; the privacy link's domain goes under Authorized domains. Don't upload a logo: an external app with a logo needs Google's verification first.
@@ -128,11 +128,11 @@ It runs with the full tool set (`--tool-tier complete`), so Claude can do what y
 **Everyone on the team** then imports that file and applies:
 
 ```bash
-claude-kit secret import ~/Downloads/client_secret_….json
+taskdesk secret import ~/Downloads/client_secret_….json
 ```
 
 ```bash
-claude-kit apply
+taskdesk apply
 ```
 
 Keep the file in a password manager and delete it from Downloads.
@@ -141,22 +141,22 @@ Keep the file in a password manager and delete it from Downloads.
 **One connector per Google account.** Give each account a short name and its address:
 
 ```bash
-claude-kit add google --account work --email you@example.com
+taskdesk add google --account work --email you@example.com
 ```
 
 ```bash
-claude-kit add google --account private --email <your-address>
+taskdesk add google --account private --email <your-address>
 ```
 
 That makes `google-work` and `google-private`, each pinned to its address, so Claude always knows which mailbox or calendar it is using. Log each one in right away (or let Claude ask on first use):
 
 ```bash
-claude-kit login google-work
+taskdesk login google-work
 ```
 
-Because the app is not verified by Google, the login shows a warning once: click **Advanced**, then **Go to claude-kit**. The tokens stay in `~/.config/claude-kit/google`. Up to 100 people can use one unverified client.
+Because the app is not verified by Google, the login shows a warning once: click **Advanced**, then **Go to taskdesk**. The tokens stay in `~/.config/taskdesk/google`. Up to 100 people can use one unverified client.
 
-**Signed in for at most N days.** `claude-kit max-age google-work 7` keeps an account signed in for 7 days at a time (`off` removes the limit; `--signed-in-at <time>` sets when the last sign-in was). The kit notes each browser sign-in of `claude-kit login` in `~/.config/claude-kit/signins.json` (the token file's date is no use: the server rewrites it at every token refresh). After N days it deletes the token file (never a revoke at Google: the same OAuth project holds the iPhone's protected sign-ins, and a revoke would end those too), the gateway stops the running server, and `gateway status --json` says `signedIn: false` with `signedInAt` and `expiresAt` (every Google account row has `loginable: true`). A token without a noted sign-in (copied by `export-to`) starts its clock when the kit first sees it. Taskdesk then tells the person (notice, push, WhatsApp) and its Connectors page signs in again: it runs `claude-kit login <name> --fresh` and clicks through Google's pages in the person's server browser. `--fresh` signs in through the browser although the token still works; the old token comes back when the new sign-in does not finish.
+**Signed in for at most N days.** `taskdesk max-age google-work 7` keeps an account signed in for 7 days at a time (`off` removes the limit; `--signed-in-at <time>` sets when the last sign-in was). The kit notes each browser sign-in of `taskdesk login` in `~/.config/taskdesk/signins.json` (the token file's date is no use: the server rewrites it at every token refresh). After N days it deletes the token file (never a revoke at Google: the same OAuth project holds the iPhone's protected sign-ins, and a revoke would end those too), the gateway stops the running server, and `gateway status --json` says `signedIn: false` with `signedInAt` and `expiresAt` (every Google account row has `loginable: true`). A token without a noted sign-in (copied by `export-to`) starts its clock when the kit first sees it. Taskdesk then tells the person (notice, push, WhatsApp) and its Connectors page signs in again: it runs `taskdesk login <name> --fresh` and clicks through Google's pages in the person's server browser. `--fresh` signs in through the browser although the token still works; the old token comes back when the new sign-in does not finish.
 
 ### Own OAuth app
 
@@ -168,28 +168,28 @@ claude mcp add --transport http zoom https://mcp.zoom.us/mcp/zoom/streamable --c
 
 ## Plugins that bring their own connector
 
-Some Claude Code plugins come with an MCP server of their own: the Vercel plugin, for example, adds `plugin:vercel:vercel` (https://mcp.vercel.com). If one of your connectors already covers that service (`vercel-acme`), the plugin's copy only asks for a second login in every session. So `apply`, `setup`, `add`, `remove` and the server side of `export-to` switch such a plugin server off: they list it under `deniedMcpServers` in `~/.claude/settings.json`. The plugin's skills and agents keep working, and the entry survives plugin updates and reinstalls. A plugin server counts as covered when its URL has the same host as one of your connectors, or when its name (or the plugin's name) is the service of a connector (`vercel` for `vercel` or `vercel-<account>`). Without such a connector nothing changes. When the connector goes, the plugin server comes back. The kit keeps track of the names it added in `plugin-mcp-denied.json` and leaves your own entries alone. To keep a plugin's server on anyway, add `"keepPluginServers": ["plugin:vercel:vercel"]` to `~/.config/claude-kit/config.json`.
+Some Claude Code plugins come with an MCP server of their own: the Vercel plugin, for example, adds `plugin:vercel:vercel` (https://mcp.vercel.com). If one of your connectors already covers that service (`vercel-acme`), the plugin's copy only asks for a second login in every session. So `apply`, `setup`, `add`, `remove` and the server side of `export-to` switch such a plugin server off: they list it under `deniedMcpServers` in `~/.claude/settings.json`. The plugin's skills and agents keep working, and the entry survives plugin updates and reinstalls. A plugin server counts as covered when its URL has the same host as one of your connectors, or when its name (or the plugin's name) is the service of a connector (`vercel` for `vercel` or `vercel-<account>`). Without such a connector nothing changes. When the connector goes, the plugin server comes back. The kit keeps track of the names it added in `plugin-mcp-denied.json` and leaves your own entries alone. To keep a plugin's server on anyway, add `"keepPluginServers": ["plugin:vercel:vercel"]` to `~/.config/taskdesk/config.json`.
 
 ## Strict mode
 
 While you move over, the claude.ai connectors of the account you're logged in to stay visible in Claude Code next to yours. Once your keys are set, switch them off so nothing account-bound is left:
 
 ```bash
-claude-kit setup --strict
+taskdesk setup --strict
 ```
 
-This turns off every claude.ai connector of the account except Anthropic's own: **Claude Docs, Meetings and Claude Data** stay, because nothing on your Mac replaces them, so old docs stay readable and editable. claude-kit lists them by name under `deniedMcpServers` in `~/.claude/settings.json`; the background job adds connectors that show up in the account later (once a day, and after `claude-kit switch`). Your own entries in that list are left alone.
+This turns off every claude.ai connector of the account except Anthropic's own: **Claude Docs, Meetings and Claude Data** stay, because nothing on your Mac replaces them, so old docs stay readable and editable. taskdesk lists them by name under `deniedMcpServers` in `~/.claude/settings.json`; the background job adds connectors that show up in the account later (once a day, and after `taskdesk switch`). Your own entries in that list are left alone.
 
 **Desktop app (Code tab): one more step.** The desktop app loads the account's connectors itself and ignores `deniedMcpServers`, so in a desktop session they would still show up next to yours. Switch them off once per Claude account: in any Code session, open the **+** menu → **Connectors** and turn off everything except Claude Docs, Meetings and Claude Data (or ask Claude: "turn off all claude.ai connectors except Claude Docs, Meetings and Claude Data"). That choice is the default for every new session of that account. Repeat it after logging in to a new account.
 
 To switch off Anthropic's own too:
 
 ```bash
-claude-kit setup --strict=all
+taskdesk setup --strict=all
 ```
 
 To undo it:
 
 ```bash
-claude-kit setup --no-strict
+taskdesk setup --no-strict
 ```

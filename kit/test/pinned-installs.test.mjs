@@ -65,7 +65,7 @@ test('a security fix names its CVE and may skip the wait (still pinned)', async 
   const { execFileSync } = await import('node:child_process')
   const run = command => {
     try {
-      execFileSync(process.execPath, [new URL('../hooks/pinned-installs.mjs', import.meta.url).pathname], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), env: { ...process.env, CLAUDE_KIT_MIN_RELEASE_DAYS: '100000' } })
+      execFileSync(process.execPath, [new URL('../hooks/pinned-installs.mjs', import.meta.url).pathname], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), env: { ...process.env, TASKDESK_KIT_MIN_RELEASE_DAYS: '100000' } })
       return 0
     } catch (e) {
       return e.status

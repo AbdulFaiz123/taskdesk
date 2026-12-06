@@ -1,10 +1,8 @@
-> **Moved:** claude-kit is now part of Taskdesk (`kit/` in [linedesk/taskdesk](https://github.com/linedesk/taskdesk-oss)). This folder is the former standalone claude-kit repository.
-
 <p align="center">
-  <img src="assets/logo.svg" width="120" alt="claude-kit logo">
+  <img src="assets/logo.svg" width="120" alt="Taskdesk logo">
 </p>
 
-<h1 align="center">claude-kit</h1>
+<h1 align="center">Taskdesk: your Claude setup</h1>
 
 <p align="center">
   <strong>Your Claude setup, not your Claude account's.</strong><br>
@@ -31,10 +29,10 @@
 
 Log in to a different Claude account and your connectors are gone, the Code sidebar is empty, and your org's skills have disappeared. They all live in the claude.ai account, not on your machine.
 
-**claude-kit moves them onto your Mac.** Connectors run on your own API keys or local logins, sessions are merged across every account, and skills are plain files. Log in with any account and everything is still there.
+**taskdesk moves them onto your Mac.** Connectors run on your own API keys or local logins, sessions are merged across every account, and skills are plain files. Log in with any account and everything is still there.
 
 ```console
-$ claude-kit doctor
+$ taskdesk doctor
 Version:   part of Taskdesk (~/.taskdesk/app/kit)
 Updates:   The kit is part of Taskdesk now: it updates with Taskdesk (…)
 Profiles:  myteam
@@ -57,15 +55,15 @@ gh repo clone linedesk/taskdesk-oss ~/Source/taskdesk
 ```
 
 ```bash
-~/Source/taskdesk/scripts/kit-adopt-mac.sh   # links ~/Source/claude-kit and claude-kit/taskdesk on the PATH to kit/
-claude-kit setup
+~/Source/taskdesk/scripts/install.sh   # puts `taskdesk` on the PATH (~/.local/bin)
+taskdesk setup
 ```
 
 ```bash
-claude-kit add linear
+taskdesk add linear
 ```
 
-You need macOS, [Node.js 20+](https://nodejs.org) and [Claude Code](https://code.claude.com). Both steps are safe to run again; after them, everything goes through `claude-kit` (or `taskdesk`, the same command). Teams pass their profile: `claude-kit setup --profile myteam`.
+You need macOS, [Node.js 20+](https://nodejs.org) and [Claude Code](https://code.claude.com). Both steps are safe to run again; after them, everything goes through `taskdesk`. Teams pass their profile: `taskdesk setup --profile myteam`.
 
 ## What you get
 
@@ -78,14 +76,14 @@ You need macOS, [Node.js 20+](https://nodejs.org) and [Claude Code](https://code
 Search **Anthropic's connector directory** and the **official MCP Registry** (20,000+ servers) in one go. Servers the vendor publishes itself come first, the login method is detected for you, and services without a usable official server come as tested recipes on **your own key** from the macOS Keychain.
 
 ```bash
-claude-kit search notion
-claude-kit add notion
+taskdesk search notion
+taskdesk add notion
 ```
 
 Several accounts of one service side by side, each with its own login:
 
 ```bash
-claude-kit add google --account work --email you@example.com
+taskdesk add google --account work --email you@example.com
 ```
 
 </td>
@@ -96,8 +94,8 @@ claude-kit add google --account work --email you@example.com
 Save each login once, then switch the terminal, **the desktop app and Claude in Chrome** with one command, without logging in again. In the desktop app, every session, archive entry and scheduled task is **merged across all your accounts** every 10 minutes.
 
 ```bash
-claude-kit account add
-claude-kit use 2
+taskdesk account add
+taskdesk use 2
 ```
 
 </td>
@@ -107,7 +105,7 @@ claude-kit use 2
 
 ### 🔔 Limit watcher, you decide
 
-When Claude hits a usage limit, a dialog offers your next saved account. **Nothing switches until you click.** For the desktop app the click opens a Terminal window that runs the switch, so you see each step (click *Quit anyway* if the app asks before quitting). Optional early warning at 98%: in the terminal via its status line (`claude-kit setup --usage`), in the desktop app via the coordinator's usage report. [More](docs/accounts.md#when-a-limit-is-hit)
+When Claude hits a usage limit, a dialog offers your next saved account. **Nothing switches until you click.** For the desktop app the click opens a Terminal window that runs the switch, so you see each step (click *Quit anyway* if the app asks before quitting). Optional early warning at 98%: in the terminal via its status line (`taskdesk setup --usage`), in the desktop app via the coordinator's usage report. [More](docs/accounts.md#when-a-limit-is-hit)
 
 </td>
 <td valign="top">
@@ -142,7 +140,7 @@ The sync never deletes, backs up before each run and keeps the last 3 backups. E
 When a session finishes or needs you (an approval, a question, a plan to approve) while you're in another app, the desktop app **comes to the front on exactly that session**. If you're already in Claude, nothing jumps. Off by default.
 
 ```bash
-claude-kit setup --focus
+taskdesk setup --focus
 ```
 
 </td>
@@ -153,7 +151,7 @@ claude-kit setup --focus
 While a session works, the Mac **stays awake, lid closed too**, and sleeps normally once all sessions are done (15 min grace, also after a usage-limit stop). A crashed, force-quit or restarted session no longer holds it awake: the background sync job notices within 10 minutes; a turn interrupted with Esc lets go after 45 minutes without activity. Needs one sudoers rule, `setup` prints it. Off by default.
 
 ```bash
-claude-kit setup --awake
+taskdesk setup --awake
 ```
 
 </td>
@@ -163,10 +161,10 @@ claude-kit setup --awake
 
 ### 🧭 Coordinator (optional)
 
-One session plans and delegates all work to parallel subagents, watches them for silent stops, and keeps a calm **local status page** at `status.localhost:5250` current. A **partner check** reads your team partner's Slack messages every 30 minutes and stays silent when nothing is new. A **handoff file** lets a new session or account continue after a usage limit with one prompt. After every agent, **`claude-kit leftovers`** finds the dev servers, containers and worktrees it left behind and stops only the orphaned ones ([more](docs/leftovers.md)). Off by default. [More](docs/coordinator.md)
+One session plans and delegates all work to parallel subagents, watches them for silent stops, and keeps a calm **local status page** at `status.localhost:5250` current. A **partner check** reads your team partner's Slack messages every 30 minutes and stays silent when nothing is new. A **handoff file** lets a new session or account continue after a usage limit with one prompt. After every agent, **`taskdesk leftovers`** finds the dev servers, containers and worktrees it left behind and stops only the orphaned ones ([more](docs/leftovers.md)). Off by default. [More](docs/coordinator.md)
 
 ```bash
-claude-kit setup --coordinator
+taskdesk setup --coordinator
 ```
 
 </td>
@@ -193,7 +191,7 @@ flowchart LR
   end
   subgraph mac["Your Mac · stays"]
     K[("Keychain<br/>keys · saved logins")]
-    KIT["claude-kit"]
+    KIT["taskdesk"]
     S["~/.claude<br/>skills · settings · transcripts"]
     D["Desktop app<br/>all account folders"]
   end
@@ -207,15 +205,15 @@ flowchart LR
   class A1,A2,A3 dim
 ```
 
-| | Normally lives in | With claude-kit |
+| | Normally lives in | With taskdesk |
 |---|---|---|
 | Connectors | claude.ai account | Claude Code on your Mac; keys in the Keychain, OAuth logins in Claude Code's local store |
 | Code sessions, archive, scheduled tasks | One folder per account and org | Merged across all of them |
 | Org skills | claude.ai org | Files in `profiles/<team>/skills` |
 | Document skills (docx, pdf, pptx, xlsx) | Account | Public `anthropics/skills` marketplace |
-| Terminal login | One at a time | Saved per account, switch with `claude-kit use` |
-| Desktop app login | One at a time | Saved per account on each switch, `claude-kit use` swaps it in |
-| Claude in Chrome login | One per Chrome profile | Saved per profile and account on each switch, `claude-kit use` swaps it in |
+| Terminal login | One at a time | Saved per account, switch with `taskdesk use` |
+| Desktop app login | One at a time | Saved per account on each switch, `taskdesk use` swaps it in |
+| Claude in Chrome login | One per Chrome profile | Saved per profile and account on each switch, `taskdesk use` swaps it in |
 
 Some things only exist in the account and stay there: claude.ai chats and projects, Artifacts, cloud sessions and routines, and Claude-only connectors such as Meetings or Claude Data.
 
@@ -223,30 +221,30 @@ Some things only exist in the account and stay there: claude.ai chats and projec
 
 | Command | What it does |
 |---|---|
-| `claude-kit search <words> [--all]` | Find a connector: tested recipes, Anthropic's directory, vendor servers from the MCP Registry (`--all`: everyone's) |
-| `claude-kit add <name\|url>` | Connect it; recipes ask for their key, the rest log in via `/mcp` |
-| `claude-kit add <name> --account <a> [--email e]` | One more account of the same service, as `<name>-<a>` |
-| `claude-kit login <name>` | Log a connector in now and check it works |
-| `claude-kit rename <old> <new>` | Rename a connector (e.g. to `notion-work`), keeping its login |
-| `claude-kit list` · `remove <name>` · `apply` | Manage your connectors |
-| `claude-kit secret set <NAME>` · `list` · `rm` · `import <file>` | Keys in the Keychain (`secret set GITHUB_TOKEN --from-gh` takes the GitHub CLI login) |
-| `claude-kit account add` · `accounts` · `use <account>` | Saved logins: terminal, desktop app, Claude in Chrome |
-| `claude-kit chrome [use <account>]` · `chrome profiles <name…\|all>` | Which account Claude in Chrome uses per Chrome profile; switch only Chrome; which profiles `use` switches |
-| `claude-kit switch` | Merge everything and restart the desktop app |
-| `claude-kit sync [--apply]` | Merge sessions across accounts (dry run without `--apply`) |
-| `claude-kit setup [--profile a,b] [--strict] [--focus] [--awake]` | Skills, connectors, settings, background jobs; the choices are kept per Mac, so a plain `setup` repeats them; `--focus` brings the desktop app to the front when a session needs you, `--awake` keeps the Mac awake while a session works (`--no-focus` / `--no-awake` turn them off) |
-| `claude-kit setup --usage [--usage-threshold n]` | Terminal status line with the 5-hour and weekly usage (yours is kept in front); the watcher offers the switch at 98% (you click); `--no-usage` turns it off ([details](docs/accounts.md#early-warning-at-98-optional)) |
-| `claude-kit setup --coordinator [--ste] [--coordinator-port n] [--coordinator-dir d]` | Coordinator skill (`/subagents`), status page and handoff file; `--no-coordinator` turns it off ([details](docs/coordinator.md)) |
-| `claude-kit status [add\|done\|move\|clear\|set\|handoff]` | Read and change the status page without editing JSON |
-| `claude-kit usage [report <label> <percent> <resetsAt>]` | The known 5-hour and weekly usage; `report` stores the desktop app's (the coordinator passes it on), so the watcher warns there too |
-| `claude-kit agents` | The subagents of this session; flags those that stopped without a report |
-| `claude-kit partner [seen]` | The coordinator's partner check: whose Slack messages it reads every 30 minutes, the window since the last check, the session job ([details](docs/coordinator.md#partner-check)) |
-| `claude-kit update` | Says how the kit updates: with Taskdesk ([details](docs/same-setup.md)) |
-| `claude-kit leftovers [--clean] [--all]` | Dev servers, containers and worktrees that finished work left behind; dry run by default, `--clean` stops only the orphaned ones, by PID, `docker stop` and `git worktree remove` ([details](docs/leftovers.md)) |
-| `claude-kit export-to <ssh host> --use-server` | The same setup on a Linux server (Taskdesk), and its connector gateway as the one owner of every key and login; this Mac then reaches its connectors through it; per person, keys only through ssh's stdin ([details](docs/server.md)) |
-| `claude-kit use-server <host>` / `use-local` | This Mac's connectors through the server's gateway, or back on this Mac |
-| `claude-kit memory sync [--dry-run]` | This Mac's Claude memory and the server's (the main copy) the same, both ways; the sync job runs it every 10 minutes; deletions only logged ([details](docs/server.md#memory-the-server-is-the-main-copy)) |
-| `claude-kit doctor` | What is set up and what is missing, the version and whether it is up to date |
+| `taskdesk search <words> [--all]` | Find a connector: tested recipes, Anthropic's directory, vendor servers from the MCP Registry (`--all`: everyone's) |
+| `taskdesk add <name\|url>` | Connect it; recipes ask for their key, the rest log in via `/mcp` |
+| `taskdesk add <name> --account <a> [--email e]` | One more account of the same service, as `<name>-<a>` |
+| `taskdesk login <name>` | Log a connector in now and check it works |
+| `taskdesk rename <old> <new>` | Rename a connector (e.g. to `notion-work`), keeping its login |
+| `taskdesk list` · `remove <name>` · `apply` | Manage your connectors |
+| `taskdesk secret set <NAME>` · `list` · `rm` · `import <file>` | Keys in the Keychain (`secret set GITHUB_TOKEN --from-gh` takes the GitHub CLI login) |
+| `taskdesk account add` · `accounts` · `use <account>` | Saved logins: terminal, desktop app, Claude in Chrome |
+| `taskdesk chrome [use <account>]` · `chrome profiles <name…\|all>` | Which account Claude in Chrome uses per Chrome profile; switch only Chrome; which profiles `use` switches |
+| `taskdesk switch` | Merge everything and restart the desktop app |
+| `taskdesk sync [--apply]` | Merge sessions across accounts (dry run without `--apply`) |
+| `taskdesk setup [--profile a,b] [--strict] [--focus] [--awake]` | Skills, connectors, settings, background jobs; the choices are kept per Mac, so a plain `setup` repeats them; `--focus` brings the desktop app to the front when a session needs you, `--awake` keeps the Mac awake while a session works (`--no-focus` / `--no-awake` turn them off) |
+| `taskdesk setup --usage [--usage-threshold n]` | Terminal status line with the 5-hour and weekly usage (yours is kept in front); the watcher offers the switch at 98% (you click); `--no-usage` turns it off ([details](docs/accounts.md#early-warning-at-98-optional)) |
+| `taskdesk setup --coordinator [--ste] [--coordinator-port n] [--coordinator-dir d]` | Coordinator skill (`/subagents`), status page and handoff file; `--no-coordinator` turns it off ([details](docs/coordinator.md)) |
+| `taskdesk status [add\|done\|move\|clear\|set\|handoff]` | Read and change the status page without editing JSON |
+| `taskdesk usage [report <label> <percent> <resetsAt>]` | The known 5-hour and weekly usage; `report` stores the desktop app's (the coordinator passes it on), so the watcher warns there too |
+| `taskdesk agents` | The subagents of this session; flags those that stopped without a report |
+| `taskdesk partner [seen]` | The coordinator's partner check: whose Slack messages it reads every 30 minutes, the window since the last check, the session job ([details](docs/coordinator.md#partner-check)) |
+| `taskdesk update` | Says how the kit updates: with Taskdesk ([details](docs/same-setup.md)) |
+| `taskdesk leftovers [--clean] [--all]` | Dev servers, containers and worktrees that finished work left behind; dry run by default, `--clean` stops only the orphaned ones, by PID, `docker stop` and `git worktree remove` ([details](docs/leftovers.md)) |
+| `taskdesk export-to <ssh host> --use-server` | The same setup on a Linux server (Taskdesk), and its connector gateway as the one owner of every key and login; this Mac then reaches its connectors through it; per person, keys only through ssh's stdin ([details](docs/server.md)) |
+| `taskdesk use-server <host>` / `use-local` | This Mac's connectors through the server's gateway, or back on this Mac |
+| `taskdesk memory sync [--dry-run]` | This Mac's Claude memory and the server's (the main copy) the same, both ways; the sync job runs it every 10 minutes; deletions only logged ([details](docs/server.md#memory-the-server-is-the-main-copy)) |
+| `taskdesk doctor` | What is set up and what is missing, the version and whether it is up to date |
 
 ## Docs
 
@@ -272,7 +270,7 @@ No, on purpose. The watcher shows a dialog and switches only when you click. Ant
 <summary><strong>Where are my keys stored?</strong></summary>
 <br>
 
-In the macOS Keychain, under the services `claude-kit` (connector keys), `claude-kit-accounts` (saved terminal logins), `claude-kit-app` and `claude-kit-chrome` (the desktop app's and Claude in Chrome's logins per account) and `claude-kit-backup` (the login item before the last switch). Your connector list is in `~/.config/claude-kit/connectors.json` and holds no secrets.
+In the macOS Keychain, under the services `taskdesk` (connector keys), `taskdesk-accounts` (saved terminal logins), `taskdesk-app` and `taskdesk-chrome` (the desktop app's and Claude in Chrome's logins per account) and `taskdesk-login-backup` (the login item before the last switch). Your connector list is in `~/.config/taskdesk/connectors.json` and holds no secrets.
 </details>
 
 <details>
@@ -286,7 +284,7 @@ No. It only touches your Mac: `~/.claude`, `~/.claude.json`, the desktop app's s
 <summary><strong>What if something goes wrong?</strong></summary>
 <br>
 
-Before a sync run changes anything, it copies the session folders, `~/.claude.json` and the presets to `~/.claude/backups/claude-sync-<time>/`. `claude-kit doctor` shows the state; logs are in `~/Library/Logs/claude-kit-*.log`.
+Before a sync run changes anything, it copies the session folders, `~/.claude.json` and the presets to `~/.claude/backups/claude-sync-<time>/`. `taskdesk doctor` shows the state; logs are in `~/Library/Logs/taskdesk-*.log`.
 </details>
 
 <details>
@@ -298,4 +296,4 @@ The Mac setup (`setup`, account switching, the desktop app merge) is macOS-only:
 
 ## Contributing
 
-Recipes are the easiest way to help. A recipe is one entry in [`recipes.json`](recipes.json) that says how to run a service's MCP server with a key. Add one, try it with `claude-kit add <id>`, and open a pull request. The code is plain Node.js without dependencies: [`bin/claude-kit`](bin/claude-kit) and [`lib/`](lib).
+Recipes are the easiest way to help. A recipe is one entry in [`recipes.json`](recipes.json) that says how to run a service's MCP server with a key. Add one, try it with `taskdesk add <id>`, and open a pull request. The code is plain Node.js without dependencies: [`bin/taskdesk`](bin/taskdesk) and [`lib/`](lib).

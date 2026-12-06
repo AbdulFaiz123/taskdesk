@@ -15,7 +15,7 @@
 # replaces the old values in backup.env and does the rest. The secret is never printed.
 #
 # What it backs up (BACKUP_PATHS): /srv/taskdesk/data (tasks, chats, uploads, the server browser's sign-ins, people),
-# /etc/taskdesk (the env file with tokens and keys, the lists), /home (each person's ~/.claude, ~/.config/claude-kit
+# /etc/taskdesk (the env file with tokens and keys, the lists), /home (each person's ~/.claude, ~/.config/taskdesk
 # with connector logins and keys, ~/Source). Rebuildable things stay out (backup-excludes: node_modules, caches,
 # worktrees, browser caches, incognito boxes). The app itself (/srv/taskdesk/app) is not backed up: install-server.sh
 # builds it again from git. The backup holds every secret of the server: keep the bucket key narrow (one bucket,

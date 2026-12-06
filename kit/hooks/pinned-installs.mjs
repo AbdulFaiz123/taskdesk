@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// claude-kit pinned-installs: a PreToolUse hook for Bash against supply-chain attacks through installs an agent
+// taskdesk pinned-installs: a PreToolUse hook for Bash against supply-chain attacks through installs an agent
 // makes on the spot. Agents run with wide rights (on a server: the person's keys, sudo), so a hijacked package
 // release that an agent pulls in runs with all of them. Most hijacked releases are found and pulled within hours to
 // days; so a package from outside a lockfile must name an exact version, and that version must be out for
@@ -24,7 +24,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const MIN_DAYS = Number(process.env.CLAUDE_KIT_MIN_RELEASE_DAYS ?? 3)
+export const MIN_DAYS = Number(process.env.TASKDESK_KIT_MIN_RELEASE_DAYS ?? 3)
 
 // Start of a command: line start, after ; & | ( or a shell keyword, with optional sudo/env/timeout prefixes.
 const AT = String.raw`(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*(?:(?:sudo(?:\s+-\S+)*|command|exec|nohup|env|\w+=\S*|timeout\s+\S+)\s+)*`
@@ -169,7 +169,7 @@ if (isMain) {
   const { loose, pinned } = check(call)
   if (loose.length) {
     process.stderr.write(
-      `Blocked by claude-kit (pinned-installs): ${loose.join(', ')}. Supply chain: a package from outside a lockfile ` +
+      `Blocked by taskdesk (pinned-installs): ${loose.join(', ')}. Supply chain: a package from outside a lockfile ` +
         `needs an exact version that is out for at least ${MIN_DAYS} days. Look up the versions ` +
         '(npm view PKG time --json / https://pypi.org/pypi/PKG/json), take the newest one older than that, and run it ' +
         'pinned: npx -y PKG@1.2.3, npm i -g PKG@1.2.3, uvx PKG@1.2.3, pip install PKG==1.2.3. For an install script ' +
@@ -183,7 +183,7 @@ if (isMain) {
     const young = await tooYoung(pinned)
     if (young.length) {
       process.stderr.write(
-        `Blocked by claude-kit (pinned-installs): ${young.join(', ')} is younger than ${MIN_DAYS} days. Take the newest ` +
+        `Blocked by taskdesk (pinned-installs): ${young.join(', ')} is younger than ${MIN_DAYS} days. Take the newest ` +
           `version that is out for at least ${MIN_DAYS} days (npm view PKG time --json / https://pypi.org/pypi/PKG/json). ` +
           'A security fix that cannot wait: name it in the command, SECURITY_FIX=CVE-YYYY-NNNN <the same command>.\n',
       )

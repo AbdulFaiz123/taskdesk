@@ -49,7 +49,7 @@ export function chromeApp(): string {
  * passkeyProfile / passkeySites: passkeys of these sites live in one of the person's own Chrome profiles (Google
  * Password Manager), which the Taskdesk Chrome never sees. Their requests go to that profile instead (see
  * relayPasskeyOwnChrome). Empty = every passkey goes to the Taskdesk Chrome, as before.
- * passkeyRelayPort: the claude-kit Chrome relay (its extension runs in that profile and drives the tab).
+ * passkeyRelayPort: the taskdesk Chrome relay (its extension runs in that profile and drives the tab).
  */
 type Conf = { server: string; ssh: string; passkeyProfile: string; passkeySites: string[]; passkeyRelayPort: number };
 export const DEFAULT_RELAY_PORT = 9333;
@@ -533,7 +533,7 @@ const OWN_TAB_WAIT_MS = 15_000;
  * The same request in one of the person's own Chrome profiles (passkeyProfile), for the sites set up for it: their
  * passkeys live in that profile's Google Password Manager. Chrome's own binary hands `--profile-directory=<profile>
  * <url>` to the running Chrome, which opens the tab in front, in a window of that profile (the passkey dialog belongs to
- * the tab, so it must be the visible one). The claude-kit Chrome relay, whose extension runs in that profile, then makes
+ * the tab, so it must be the visible one). The taskdesk Chrome relay, whose extension runs in that profile, then makes
  * the call in the tab. The relay never sees another profile; a tab that does not show up there is an error, never a
  * fallback to another profile. The URL carries a one-time marker so only our own tab is used, and the tab closes after.
  */
@@ -544,7 +544,7 @@ export async function relayPasskeyOwnChrome(origin: string, op: 'get' | 'create'
   try {
     await version(relay);
   } catch {
-    return fail(`Your Chrome is not reachable (the claude-kit Chrome relay on 127.0.0.1:${relay} is off). Start it with: claude-kit chrome relay`);
+    return fail(`Your Chrome is not reachable (the taskdesk Chrome relay on 127.0.0.1:${relay} is off). Start it with: taskdesk chrome relay`);
   }
   const bin = chromeApp();
   if (!fs.existsSync(bin)) return fail('Google Chrome is not installed (/Applications/Google Chrome.app).');
@@ -557,7 +557,7 @@ export async function relayPasskeyOwnChrome(origin: string, op: 'get' | 'create'
       target = targetInfos.find((t) => t.type === 'page' && t.url.endsWith(`#${marker}`));
       if (!target) await new Promise((r) => setTimeout(r, 250));
     }
-    if (!target) return fail(`${origin} did not open in your Chrome profile "${profile}" (is the claude-kit relay extension on in that profile?).`);
+    if (!target) return fail(`${origin} did not open in your Chrome profile "${profile}" (is the taskdesk relay extension on in that profile?).`);
     const { targetId } = target;
     try {
       const { sessionId } = await cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });

@@ -1,6 +1,6 @@
 // Linux / server: the file key store (lib/secrets.mjs), `export-to`'s bundle (lib/export.mjs collect) and the server
-// side `_import`, plus `secret set --stdin`, `headers` and `run` on the file store. CLAUDE_KIT_SECRETS=file makes the
-// Mac use the file store as Linux does; HOME / CLAUDE_KIT_HOME are temp folders, `claude` is a fake.
+// side `_import`, plus `secret set --stdin`, `headers` and `run` on the file store. TASKDESK_KIT_SECRETS=file makes the
+// Mac use the file store as Linux does; HOME / TASKDESK_KIT_HOME are temp folders, `claude` is a fake.
 // Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -10,11 +10,11 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'claude-kit')
+const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'taskdesk')
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckserver-')))
 process.env.HOME = root
-process.env.CLAUDE_KIT_HOME = path.join(root, '.config', 'claude-kit')
-process.env.CLAUDE_KIT_SECRETS = 'file'
+process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
+process.env.TASKDESK_KIT_SECRETS = 'file'
 const secrets = await import('../lib/secrets.mjs')
 const { collect, SERVER_MEMORY, REMOTE, gatewayInstall, layoutFor, pickPort } = await import('../lib/export.mjs')
 const { loginsOf } = await import('../lib/connectors.mjs')
@@ -29,7 +29,7 @@ test('file store: keys in one 600 file in a 700 folder, nothing in the Keychain'
   assert.equal(secrets.hasSecret('SLACK_USER_TOKEN'), true)
   assert.equal(secrets.hasSecret('NOPE'), false)
   assert.deepEqual(secrets.listSecrets(), ['LINEAR_API_KEY', 'SLACK_USER_TOKEN'])
-  assert.equal(secrets.STORE, path.join(process.env.CLAUDE_KIT_HOME, 'secrets.json'))
+  assert.equal(secrets.STORE, path.join(process.env.TASKDESK_KIT_HOME, 'secrets.json'))
   assert.equal(mode(secrets.STORE), 0o600)
   assert.equal(mode(path.dirname(secrets.STORE)), 0o700)
   assert.equal(secrets.deleteSecret('SLACK_USER_TOKEN'), true)
@@ -47,7 +47,7 @@ test("on Linux Claude Code's connector logins are read from ~/.claude/.credentia
 const CONNECTORS = {
   linear: { source: 'recipe', recipe: 'linear', type: 'http', url: 'https://mcp.linear.app/mcp', headers: { Authorization: 'Bearer ${LINEAR_API_KEY}' } },
   'slack-x': { source: 'recipe', recipe: 'slack', type: 'stdio', command: 'npx', args: ['-y', 'slack-mcp-server@1.3.0'], env: { SLACK_MCP_XOXP_TOKEN: '${SLACK_USER_TOKEN}' } },
-  'google-a': { source: 'recipe', recipe: 'google', type: 'stdio', command: 'uvx', args: ['workspace-mcp'], env: { GOOGLE_OAUTH_CLIENT_ID: '${GOOGLE_OAUTH_CLIENT_ID}', WORKSPACE_MCP_CREDENTIALS_DIR: '${HOME}/.config/claude-kit/google', USER_GOOGLE_EMAIL: 'a@example.com' }, email: 'a@example.com', requires: ['uvx'] },
+  'google-a': { source: 'recipe', recipe: 'google', type: 'stdio', command: 'uvx', args: ['workspace-mcp'], env: { GOOGLE_OAUTH_CLIENT_ID: '${GOOGLE_OAUTH_CLIENT_ID}', WORKSPACE_MCP_CREDENTIALS_DIR: '${HOME}/.config/taskdesk/google', USER_GOOGLE_EMAIL: 'a@example.com' }, email: 'a@example.com', requires: ['uvx'] },
   'google-b': { source: 'recipe', recipe: 'google', type: 'stdio', command: 'uvx', args: ['workspace-mcp'], env: { GOOGLE_OAUTH_CLIENT_ID: '${GOOGLE_OAUTH_CLIENT_ID}', USER_GOOGLE_EMAIL: 'b@example.com' }, email: 'b@example.com', requires: ['uvx'] },
   'notion-x': { source: 'directory', type: 'http', url: 'https://mcp.notion.com/mcp', login: 'login' },
   'canva-x': { source: 'directory', type: 'http', url: 'https://mcp.canva.com/mcp', login: 'login' },
@@ -116,7 +116,7 @@ fs.writeFileSync(f, JSON.stringify(j))
     { mode: 0o755 },
   )
   for (const t of ['npx', 'uvx']) fs.writeFileSync(path.join(bin, t), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
-  const env = { ...process.env, HOME: home, CLAUDE_KIT_HOME: path.join(home, '.config', 'claude-kit'), CLAUDE_KIT_SECRETS: 'file', PATH: `${bin}:/usr/bin:/bin`, USER: 'taskdesk' }
+  const env = { ...process.env, HOME: home, TASKDESK_KIT_HOME: path.join(home, '.config', 'taskdesk'), TASKDESK_KIT_SECRETS: 'file', PATH: `${bin}:/usr/bin:/bin`, USER: 'taskdesk' }
   const kit = (args, input) => spawnSync(process.execPath, [BIN, ...args], { env, input, encoding: 'utf8' })
   kit.env = env
   return { home, kit }
@@ -127,7 +127,7 @@ test('secret set --stdin, headers and run read the file store', () => {
   assert.equal(kit(['secret', 'set', 'MY_KEY', '--stdin'], 'v-123\n').status, 0)
   assert.equal(kit(['secret', 'list']).stdout.trim(), 'MY_KEY')
   assert.match(kit(['secret', 'where']).stdout, /secrets\.json/)
-  const cdir = path.join(home, '.config', 'claude-kit')
+  const cdir = path.join(home, '.config', 'taskdesk')
   fs.writeFileSync(
     path.join(cdir, 'connectors.json'),
     JSON.stringify({
@@ -161,21 +161,21 @@ test('_import: keys, connectors, Google files, logins for the gateway, CLAUDE.md
   assert.doesNotMatch(r.stdout + r.stderr, /SECRET-/, 'no value on the screen')
   assert.match(r.stdout, /✓ 3 key\(s\) in the file store: GOOGLE_OAUTH_CLIENT_ID, LINEAR_API_KEY, SLACK_USER_TOKEN/)
   assert.match(r.stdout, /✓ login notion-x/)
-  const store = path.join(home, '.config', 'claude-kit', 'secrets.json')
+  const store = path.join(home, '.config', 'taskdesk', 'secrets.json')
   assert.equal(mode(store), 0o600)
-  assert.equal(JSON.parse(fs.readFileSync(store, 'utf8'))['claude-kit'].LINEAR_API_KEY, 'SECRET-LIN')
-  const g = path.join(home, '.config', 'claude-kit', 'google', 'a@example.com.json')
+  assert.equal(JSON.parse(fs.readFileSync(store, 'utf8'))['taskdesk'].LINEAR_API_KEY, 'SECRET-LIN')
+  const g = path.join(home, '.config', 'taskdesk', 'google', 'a@example.com.json')
   assert.equal(fs.readFileSync(g, 'utf8'), '{"token":"SECRET-GTOKEN"}')
   assert.equal(mode(g), 0o600)
   assert.equal(mode(path.dirname(g)), 0o700)
   const registered = JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8')).mcpServers
   assert.deepEqual(Object.keys(registered).sort(), Object.keys(CONNECTORS).sort())
-  assert.match(registered.linear.headersHelper, /claude-kit' headers linear$/)
+  assert.match(registered.linear.headersHelper, /taskdesk' headers linear$/)
   assert.deepEqual(registered['slack-x'].args.slice(-2), ['run', 'slack-x'])
   assert.doesNotMatch(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'), /SECRET-/, 'no key in ~/.claude.json')
   const creds = JSON.parse(fs.readFileSync(path.join(home, '.claude', '.credentials.json'), 'utf8'))
   assert.deepEqual(creds, { claudeAiOauth: { accessToken: 'server-own' } }, "Claude Code's credentials untouched: the gateway owns connector logins")
-  const gl = path.join(home, '.config', 'claude-kit', 'gateway-logins.json')
+  const gl = path.join(home, '.config', 'taskdesk', 'gateway-logins.json')
   assert.equal(JSON.parse(fs.readFileSync(gl, 'utf8'))['notion-x'].accessToken, 'SECRET-NOTION')
   assert.equal(mode(gl), 0o600)
   assert.equal(fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8'), '# Mac rules\n\n## On the server\n')
@@ -190,7 +190,7 @@ test('_import: keys, connectors, Google files, logins for the gateway, CLAUDE.md
   // Later, with the gateway: the server's renewed login and Google file stay; everything registers through the gateway.
   fs.writeFileSync(gl, JSON.stringify({ 'notion-x': { accessToken: 'SERVER-NEWER', refreshToken: 'r2' } }))
   fs.writeFileSync(g, 'server-google')
-  const again = kit(['_import'], JSON.stringify({ ...bundle, ...own, secrets: { ...bundle.secrets, CLAUDE_KIT_GATEWAY_TOKEN: 'SECRET-GW' }, gateway: 'http://127.0.0.1:7391' }))
+  const again = kit(['_import'], JSON.stringify({ ...bundle, ...own, secrets: { ...bundle.secrets, TASKDESK_KIT_GATEWAY_TOKEN: 'SECRET-GW' }, gateway: 'http://127.0.0.1:7391' }))
   assert.equal(again.status, 0, again.stderr)
   assert.doesNotMatch(again.stdout, /SECRET-/)
   assert.match(again.stdout, /login notion-x \(kept the server's\)/)
@@ -208,28 +208,28 @@ test('_import: keys, connectors, Google files, logins for the gateway, CLAUDE.md
 test('one Linux user per person (td-<person>): their own folder, gateway.json, their own agents', () => {
   const mk = (who, key) => {
     const b = collect({ connectors: { 'google-a': CONNECTORS['google-a'], linear: CONNECTORS.linear }, secret: n => ({ LINEAR_API_KEY: key, GOOGLE_OAUTH_CLIENT_ID: 'gid' })[n], google: { 'a@example.com.json': `{"who":"${who}"}` }, claudeMd: `# ${who}\n`, addendum: '' }).bundle
-    b.secrets.CLAUDE_KIT_GATEWAY_TOKEN = `${who}-GW`
+    b.secrets.TASKDESK_KIT_GATEWAY_TOKEN = `${who}-GW`
     return { ...b, person: who, port: who === 'alice' ? 7392 : 7393, gateway: `http://127.0.0.1:${who === 'alice' ? 7392 : 7393}/u/${who}` }
   }
   for (const who of ['alice', 'bob']) {
-    // Each person is a user of their own: a home of their own, no CLAUDE_KIT_HOME (the kit's normal folder).
+    // Each person is a user of their own: a home of their own, no TASKDESK_KIT_HOME (the kit's normal folder).
     const { home, kit } = server()
     const env = { ...kit.env }
-    delete env.CLAUDE_KIT_HOME
+    delete env.TASKDESK_KIT_HOME
     const r = spawnSync(process.execPath, [BIN, '_import'], { env, input: JSON.stringify(mk(who, `${who}-KEY`)), encoding: 'utf8' })
     assert.equal(r.status, 0, r.stderr)
     assert.doesNotMatch(r.stdout, /-KEY|-GW/, 'no value printed')
     assert.doesNotMatch(r.stdout, /left as they are/, 'the agents of this user are always this person\'s')
-    const cdir = path.join(home, '.config', 'claude-kit')
+    const cdir = path.join(home, '.config', 'taskdesk')
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(cdir, 'gateway.json'), 'utf8')), { person: who, port: who === 'alice' ? 7392 : 7393 })
     assert.equal(fs.existsSync(path.join(cdir, 'people')), false, 'no people/ layer')
     assert.equal(fs.existsSync(path.join(cdir, 'agents-person.json')), false)
-    assert.equal(JSON.parse(fs.readFileSync(path.join(cdir, 'secrets.json'), 'utf8'))['claude-kit'].LINEAR_API_KEY, `${who}-KEY`)
+    assert.equal(JSON.parse(fs.readFileSync(path.join(cdir, 'secrets.json'), 'utf8'))['taskdesk'].LINEAR_API_KEY, `${who}-KEY`)
     assert.equal(fs.readFileSync(path.join(cdir, 'google', 'a@example.com.json'), 'utf8'), `{"who":"${who}"}`)
     assert.equal(fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8'), `# ${who}\n`)
     const reg = JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8')).mcpServers
     assert.equal(reg.linear.url, `http://127.0.0.1:${who === 'alice' ? 7392 : 7393}/u/${who}/mcp/linear`)
-    assert.doesNotMatch(reg.linear.headersHelper, /CLAUDE_KIT_HOME/, 'the normal folder, no override')
+    assert.doesNotMatch(reg.linear.headersHelper, /TASKDESK_KIT_HOME/, 'the normal folder, no override')
     const h = spawnSync('/bin/sh', ['-c', reg.linear.headersHelper], { env, encoding: 'utf8' })
     assert.equal(h.stdout, `{"Authorization":"Bearer ${who}-GW"}`)
     // The kit's commands for this user need no --person; another person is refused.
@@ -241,8 +241,8 @@ test('one Linux user per person (td-<person>): their own folder, gateway.json, t
     assert.equal(sj.port, who === 'alice' ? 7392 : 7393)
     assert.deepEqual(sj.connectors.map(c => [c.name, c.kind]), [['google-a', 'local'], ['linear', 'key']])
     const sl = JSON.parse(spawnSync(process.execPath, [BIN, 'secret', 'list', '--json'], { env, encoding: 'utf8' }).stdout)
-    assert.deepEqual({ backend: sl.backend, names: sl.names }, { backend: 'file', names: ['CLAUDE_KIT_GATEWAY_TOKEN', 'GOOGLE_OAUTH_CLIENT_ID', 'LINEAR_API_KEY'] })
-    assert.deepEqual(sl.items.map(i => `${i.service}/${i.name}`), ['claude-kit/CLAUDE_KIT_GATEWAY_TOKEN', 'claude-kit/GOOGLE_OAUTH_CLIENT_ID', 'claude-kit/LINEAR_API_KEY'])
+    assert.deepEqual({ backend: sl.backend, names: sl.names }, { backend: 'file', names: ['GOOGLE_OAUTH_CLIENT_ID', 'LINEAR_API_KEY', 'TASKDESK_KIT_GATEWAY_TOKEN'] })
+    assert.deepEqual(sl.items.map(i => `${i.service}/${i.name}`), ['taskdesk/GOOGLE_OAUTH_CLIENT_ID', 'taskdesk/LINEAR_API_KEY', 'taskdesk/TASKDESK_KIT_GATEWAY_TOKEN'])
     const ls = spawnSync(process.execPath, [BIN, 'list', '--json'], { env, encoding: 'utf8' })
     assert.doesNotMatch(ls.stdout, /-KEY|-GW/)
     assert.deepEqual(JSON.parse(ls.stdout).connectors.map(c => [c.name, c.kind, c.state]), [['google-a', 'local', 'registered'], ['linear', 'key', 'registered']])
@@ -266,7 +266,7 @@ test('export-to: the layout from --user, the port, the per-user unit', () => {
   assert.throws(() => pickPort({ asked: 7391, used: [7391] }), /in use/)
   assert.throws(() => pickPort({ asked: 80 }), /not a port/)
 
-  assert.doesNotMatch(REMOTE.import, /people|CLAUDE_KIT_HOME/)
+  assert.doesNotMatch(REMOTE.import, /people|TASKDESK_KIT_HOME/)
   const unit = gatewayInstall('td-alice', { port: 7392 })
   assert.match(unit, /\[ -f \/etc\/systemd\/system\/taskdesk-gateway@\.service \] \|\| \{ echo .*install-server\.sh/, "Taskdesk's own unit; the Mac installs none")
   assert.match(unit, /sudo systemctl enable 'taskdesk-gateway@td-alice'/)
@@ -277,8 +277,8 @@ test('export-to: the layout from --user, the port, the per-user unit', () => {
 test("the server's kit is Taskdesk's (a link, never copied); kit skills become links; CLAUDE.md imports the addendum", async () => {
   const { kitPath, SERVER_ADDENDUM } = await import('../lib/export.mjs')
   const home = fs.mkdtempSync(path.join(root, 'clone-'))
-  assert.match(REMOTE.kit, /K=\/opt\/taskdesk\/kit; \[ -x "\$K\/bin\/claude-kit" \] \|\| \{ echo .*install-server\.sh/)
-  assert.match(REMOTE.kit, /ln -sfn "\$K" "\$k"/)
+  assert.match(REMOTE.kit, /K=\/opt\/taskdesk\/kit; \[ -x "\$K\/bin\/taskdesk" \] \|\| \{ echo .*install-server\.sh/)
+  assert.match(REMOTE.kit, /ln -sfn "\$K\/bin\/taskdesk" ~\/\.local\/bin\/taskdesk/)
   assert.doesNotMatch(REMOTE.kit, /tar |git pull/, 'nothing copied or pulled')
 
   const kit = path.join(home, 'kit')
@@ -287,15 +287,15 @@ test("the server's kit is Taskdesk's (a link, never copied); kit skills become l
   fs.mkdirSync(path.join(home, 'own'))
   assert.equal(kitPath(path.join(home, 'linked'), kit), path.join('profiles', 'p', 'skills', 's'))
   assert.equal(kitPath(path.join(home, 'own'), kit), null)
-  assert.equal(SERVER_ADDENDUM, '@~/Source/claude-kit/assets/server-claude.md\n')
+  assert.equal(SERVER_ADDENDUM, '@/opt/taskdesk/kit/assets/server-claude.md\n')
 })
 
 test("the Mac's imports of the kit's profile rules point to the server's kit", async () => {
   const { serverImports, collect } = await import('../lib/export.mjs')
-  const mac = '# Mine\n\n<!-- claude-kit:start -->\n@/Users/alice/.taskdesk/app/kit/profiles/team/CLAUDE.md\n@/Users/alice/Source/claude-kit/profiles/acme/CLAUDE.md\n<!-- claude-kit:end -->\n@/Users/alice/notes.md\n'
+  const mac = '# Mine\n\n<!-- taskdesk:start -->\n@/Users/alice/.taskdesk/app/kit/profiles/team/CLAUDE.md\n@/Users/alice/.taskdesk/app/kit/profiles/acme/CLAUDE.md\n<!-- taskdesk:end -->\n@/Users/alice/notes.md\n'
   const out = serverImports(mac)
-  assert.match(out, /^@~\/Source\/claude-kit\/profiles\/team\/CLAUDE\.md$/m)
-  assert.match(out, /^@~\/Source\/claude-kit\/profiles\/acme\/CLAUDE\.md$/m)
+  assert.match(out, /^@\/opt\/taskdesk\/kit\/profiles\/team\/CLAUDE\.md$/m)
+  assert.match(out, /^@\/opt\/taskdesk\/kit\/profiles\/acme\/CLAUDE\.md$/m)
   assert.match(out, /^@\/Users\/alice\/notes\.md$/m, 'other imports stay')
-  assert.match(collect({ connectors: {}, secret: () => null, claudeMd: mac, addendum: '@x\n' }).bundle.claudeMd, /^@~\/Source\/claude-kit\/profiles\/team\/CLAUDE\.md$/m)
+  assert.match(collect({ connectors: {}, secret: () => null, claudeMd: mac, addendum: '@x\n' }).bundle.claudeMd, /^@\/opt\/taskdesk\/kit\/profiles\/team\/CLAUDE\.md$/m)
 })

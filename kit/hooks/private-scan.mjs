@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// claude-kit private-scan: a PreToolUse hook that keeps private and infra data (our IPs, host and
+// taskdesk private-scan: a PreToolUse hook that keeps private and infra data (our IPs, host and
 // tailnet names, staff emails, phone numbers, Slack IDs, names from the private denylist) out of what
 // a public repo publishes: commit messages, PR titles and bodies, branch names. Only in repos that opt
 // in with a .private-scan.json at their top level (Taskdesk does); other repos are not checked.
@@ -186,7 +186,7 @@ if (isMain) {
   }
   if (found.length) {
     process.stderr.write(
-      `Blocked by claude-kit (private-scan): this repo goes public, and the call would publish private data:\n${format(found)}\n${HOW_TO_FIX}\n`,
+      `Blocked by taskdesk (private-scan): this repo goes public, and the call would publish private data:\n${format(found)}\n${HOW_TO_FIX}\n`,
     )
     process.exit(2)
   }

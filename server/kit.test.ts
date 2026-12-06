@@ -1,5 +1,5 @@
 // kit.ts, the multiplayer connector routes and the person's session connectors, against a fake sudo, a fake run-as
-// wrapper and a fake claude-kit (no root, no systemd, no real kit): argv, key values on stdin only, JSON parsing,
+// wrapper and a fake taskdesk (no root, no systemd, no real kit): argv, key values on stdin only, JSON parsing,
 // timeouts, the gateway sign-in round trip and that one person never reaches the other's kit.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,7 +19,7 @@ const FAKE_KIT = `
 const fs = require('node:fs');
 const [user, ...args] = process.argv.slice(2);
 const file = process.env.KIT_DIR + '/' + user + '.json';
-const st = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { connectors: { notion: { kind: 'login', state: 'registered' }, slack: { kind: 'local', state: 'registered' } }, secrets: ['CLAUDE_KIT_GATEWAY_TOKEN'], logins: {} };
+const st = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { connectors: { notion: { kind: 'login', state: 'registered' }, slack: { kind: 'local', state: 'registered' } }, secrets: ['TASKDESK_KIT_GATEWAY_TOKEN'], logins: {} };
 const save = () => fs.writeFileSync(file, JSON.stringify(st));
 const pos = args.filter((a, i) => !a.startsWith('--') && !['--name', '--redirect', '--finish', '--service'].includes(args[i - 1]));
 const opt = (f) => (args.includes(f) ? args[args.indexOf(f) + 1] : undefined);
@@ -33,9 +33,9 @@ else if (cmd === 'gateway' && sub === 'login' && opt('--finish')) {
   if (u.searchParams.get('state') !== 's1') { out({ ok: false, connector: name, error: 'Unknown or expired sign-in.' }); process.exit(1); }
   st.logins[name] = true; st.finished = opt('--finish'); save(); out({ connector: name, ok: true });
 }
-else if (cmd === 'secret' && sub === 'list') out({ backend: 'file', names: st.secrets, items: [...st.secrets.map((n) => ({ service: 'claude-kit', name: n })), ...Object.keys(st.other ?? {}).map((k) => ({ service: k.split('/')[0], name: k.split('/')[1], updatedAt: '2026-01-01T00:00:00.000Z', ...(st.checked?.[k] ? { check: st.checked[k] } : {}) }))] });
+else if (cmd === 'secret' && sub === 'list') out({ backend: 'file', names: st.secrets, items: [...st.secrets.map((n) => ({ service: 'taskdesk', name: n })), ...Object.keys(st.other ?? {}).map((k) => ({ service: k.split('/')[0], name: k.split('/')[1], updatedAt: '2026-01-01T00:00:00.000Z', ...(st.checked?.[k] ? { check: st.checked[k] } : {}) }))] });
 else if (cmd === 'secret' && sub === 'set' && opt('--service')) { st.other = { ...st.other, [opt('--service') + '/' + name]: fs.readFileSync(0, 'utf8') }; save(); console.log('Stored.'); }
-else if (cmd === 'secret' && sub === 'check') { const k = (opt('--service') ?? 'claude-kit') + '/' + name; const c = { ok: (st.other?.[k] ?? '').startsWith('good'), at: '2026-01-02T00:00:00.000Z', detail: 'Example said so' }; st.checked = { ...st.checked, [k]: c }; save(); out({ service: opt('--service'), name, ...c }); }
+else if (cmd === 'secret' && sub === 'check') { const k = (opt('--service') ?? 'taskdesk') + '/' + name; const c = { ok: (st.other?.[k] ?? '').startsWith('good'), at: '2026-01-02T00:00:00.000Z', detail: 'Example said so' }; st.checked = { ...st.checked, [k]: c }; save(); out({ service: opt('--service'), name, ...c }); }
 else if (cmd === 'gateway' && sub === 'check') { out({ name, ok: false, error: name + ': the login could not be renewed (token endpoint 400 invalid_grant)' }); process.exit(1); }
 else if (cmd === 'secret' && sub === 'set') { const v = fs.readFileSync(0, 'utf8'); st.secrets.push(name); st.values = { ...st.values, [name]: v }; save(); console.log('Stored ' + name + '.'); }
 else if (cmd === 'secret' && sub === 'rm') { st.secrets = st.secrets.filter((s) => s !== name); save(); console.log('Deleted ' + name); }
@@ -45,7 +45,7 @@ else if (cmd === 'add') { if (sub === 'nope') { console.error('Error: No connect
 else if (cmd === 'remove') { delete st.connectors[sub]; save(); console.log('- ' + sub); }
 else if (cmd === 'hang') setTimeout(() => {}, 60000);
 else if (cmd === 'garbage') console.log('not json');
-else { console.error('claude-kit: unknown command'); process.exit(1); }
+else { console.error('taskdesk: unknown command'); process.exit(1); }
 `;
 
 let server: http.Server;
@@ -139,7 +139,7 @@ async function call(person: string | null, method: string, p: string, body?: unk
   return { ...r, json: j as Record<string, unknown> };
 }
 
-test('kitJson runs claude-kit as the person with --json in their home and parses it', async () => {
+test('kitJson runs taskdesk as the person with --json in their home and parses it', async () => {
   const j = (await kit.kitJson(alice, ['list'])) as { connectors: { name: string }[] };
   assert.deepEqual(j.connectors.map((c) => c.name), ['notion', 'slack']);
   assert.match(argvLog(), /^td-alice td-kit-alice-[0-9a-f]{8} --cwd \/home\/td-alice -- list --json$/m);
@@ -162,8 +162,8 @@ test('setKey: the value goes on stdin, never into argv; the gateway key is off l
   assert.doesNotMatch(argvLog(), /SUPERSECRET/);
   assert.match(argvLog(), /-- secret set LINEAR_API_KEY --stdin$/m);
   assert.match(argvLog(), /-- apply$/m);
-  await assert.rejects(kit.setKey(alice, 'CLAUDE_KIT_GATEWAY_TOKEN', 'x'), /gateway key/);
-  await assert.rejects(kit.deleteKey(alice, 'CLAUDE_KIT_GATEWAY_TOKEN'), /gateway key/);
+  await assert.rejects(kit.setKey(alice, 'TASKDESK_KIT_GATEWAY_TOKEN', 'x'), /gateway key/);
+  await assert.rejects(kit.deleteKey(alice, 'TASKDESK_KIT_GATEWAY_TOKEN'), /gateway key/);
   await assert.rejects(kit.setKey(alice, 'bad name', 'x'), /upper-case/);
   await assert.rejects(kit.setKey(alice, 'EMPTY', '  '), /empty/);
 });
@@ -288,7 +288,7 @@ test('folder rules are per person; a session gets its own gateway only under a l
   assert.equal(limited.strict, true);
   assert.equal(limited.pick.rule, '~/Source/site');
   assert.deepEqual(limited.servers, {
-    notion: { type: 'http', url: 'http://127.0.0.1:7391/u/alice/mcp/notion', headersHelper: '/home/td-alice/.local/bin/claude-kit headers notion' },
+    notion: { type: 'http', url: 'http://127.0.0.1:7391/u/alice/mcp/notion', headersHelper: '/home/td-alice/.local/bin/taskdesk headers notion' },
   });
   // The service's own connectors never reach a session in multiplayer.
   assert.deepEqual(mcp.pickServers('/home/td-alice/Source/site'), { rule: null, servers: {} });

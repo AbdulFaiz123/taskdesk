@@ -21,7 +21,7 @@ const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cktok-'
 const assistant = (tokens, { model = 'claude-opus-5-5', sidechain = false } = {}) =>
   JSON.stringify({ type: 'assistant', isSidechain: sidechain, message: { model, usage: { input_tokens: 2, cache_read_input_tokens: tokens - 1002, cache_creation_input_tokens: 1000, output_tokens: 50 } } })
 const boundary = pre => JSON.stringify({ type: 'system', subtype: 'compact_boundary', compactMetadata: { trigger: 'auto', preTokens: pre } })
-const marker = JSON.stringify({ type: 'user', message: { content: 'ran claude-kit status' } })
+const marker = JSON.stringify({ type: 'user', message: { content: 'ran taskdesk status' } })
 const started = id => JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: `Command running in background with ID: ${id}. Output is being written to: /tmp/x` }] } })
 const notified = (id, status) => JSON.stringify({ type: 'user', message: { content: `<task-notification>\n<task-id>${id}</task-id>\n<status>${status}</status>\n<summary>x</summary>\n</task-notification>` } })
 
@@ -102,7 +102,7 @@ test('contextReminder: rotate at a natural boundary, wait while work runs, once 
   const free = `${busy}\n${notified('b9', 'completed')}`
   msg = contextReminder({ ...base, text: free })
   assert.match(msg, /natural boundary: rotate to a fresh coordinator session now, on the same account/)
-  assert.match(msg, /claude-kit handoff --brief/)
+  assert.match(msg, /taskdesk handoff --brief/)
   assert.match(msg, /start_session/)
   assert.match(msg, /Then stop working in this session\. Never switch the account/)
   assert.equal(contextReminder({ ...base, text: free }), '')
@@ -141,7 +141,7 @@ test('rotation off: no rotation, only a note on the next prompt at a natural bou
   assert.equal(contextReminder({ ...base, text: free, event: 'Stop' }), '', 'never an extra turn on Stop')
   const msg = contextReminder({ ...base, text: free, event: 'UserPromptSubmit' })
   assert.equal(msg, suggestMessage(232000, 400000))
-  assert.match(msg, /Automatic rotation is off for this Mac \(opt-in: `claude-kit setup --rotate`\), so do not start a new session yourself and do not stop/)
+  assert.match(msg, /Automatic rotation is off for this Mac \(opt-in: `taskdesk setup --rotate`\), so do not start a new session yourself and do not stop/)
   assert.doesNotMatch(msg, /start_session|Then stop working/)
   assert.equal(contextReminder({ ...base, text: free, event: 'UserPromptSubmit' }), '', 'once per step')
   fs.rmSync(dir, { recursive: true, force: true })
@@ -165,8 +165,8 @@ test('handoff brief: one standard text, and a shell line that survives quoting',
   const brief = handoffBrief({ handoff: '/x/HANDOFF.md', repos: ['owner/app', 'owner/kit'] }, { cwd: '/w' })
   assert.match(brief, /^Coordinator mode: use the subagents skill \(\/subagents\)\./)
   assert.match(brief, /handoff file \/x\/HANDOFF\.md/)
-  assert.match(brief, /run `claude-kit status`/)
-  assert.match(brief, /`claude-kit agents`/)
+  assert.match(brief, /run `taskdesk status`/)
+  assert.match(brief, /`taskdesk agents`/)
   assert.match(brief, /Working folder: \/w\. Repos: owner\/app, owner\/kit\.$/)
   assert.doesNotMatch(handoffBrief({}, { cwd: '/w', file: '/y/HANDOFF.md' }), /Repos/)
   const tricky = "it's a \"test\" $HOME `x`"
@@ -175,7 +175,7 @@ test('handoff brief: one standard text, and a shell line that survives quoting',
   assert.equal(claudeCommand('go', "/a b/c'd"), `cd '/a b/c'\\''d' && claude 'go'`)
 })
 
-test('claude-kit handoff --brief / --command / --open', () => {
+test('taskdesk handoff --brief / --command / --open', () => {
   const root = tmp()
   const kitHome = path.join(root, 'kit')
   const coord = path.join(root, 'coord')
@@ -187,8 +187,8 @@ test('claude-kit handoff --brief / --command / --open', () => {
   fs.writeFileSync(path.join(coord, 'HANDOFF.md'), '# Handoff\n')
   fs.writeFileSync(path.join(coord, 'STATUS.json'), JSON.stringify({ handoff: path.join(coord, 'HANDOFF.md'), repos: ['owner/app'] }))
   fs.writeFileSync(path.join(bin, 'osascript'), `#!/bin/sh\nprintf '%s\\n' "$@" > '${path.join(root, 'osa.log')}'\n`, { mode: 0o755 })
-  const env = { ...process.env, HOME: root, CLAUDE_KIT_HOME: kitHome, PATH: `${bin}:${process.env.PATH}` }
-  const kit = (...a) => spawnSync(process.execPath, [path.join(KIT, 'bin', 'claude-kit'), ...a], { cwd: root, env, encoding: 'utf8' })
+  const env = { ...process.env, HOME: root, TASKDESK_KIT_HOME: kitHome, PATH: `${bin}:${process.env.PATH}` }
+  const kit = (...a) => spawnSync(process.execPath, [path.join(KIT, 'bin', 'taskdesk'), ...a], { cwd: root, env, encoding: 'utf8' })
   let r = kit('handoff', '--brief')
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, new RegExp(`handoff file ${path.join(coord, 'HANDOFF.md').replace(/[.\\/]/g, '\\$&')}`))
@@ -219,12 +219,12 @@ test('pre-compact: local snapshot (never in a git tree), compact instructions, o
   const run = t =>
     spawnSync(process.execPath, [path.join(KIT, 'hooks', 'pre-compact.mjs')], {
       input: JSON.stringify({ hook_event_name: 'PreCompact', trigger: 'auto', custom_instructions: null, transcript_path: t }),
-      env: { ...process.env, HOME: root, CLAUDE_KIT_HOME: kitHome },
+      env: { ...process.env, HOME: root, TASKDESK_KIT_HOME: kitHome },
       encoding: 'utf8',
     })
   let r = run(transcript)
   assert.equal(r.status, 0)
-  assert.match(r.stdout, /^Compact instructions \(claude-kit, coordinator session\)/)
+  assert.match(r.stdout, /^Compact instructions \(taskdesk, coordinator session\)/)
   assert.match(r.stdout, /every agent and background task that still runs: its id/)
   assert.match(r.stdout, new RegExp(`the handoff file: ${status.handoff.replace(/[.\\/]/g, '\\$&')}`))
   const snapDir = path.join(coord, 'snapshots')
@@ -275,7 +275,7 @@ test('status-reminder hook: rotation message on Stop for a coordinator session o
   const run = extra =>
     spawnSync(process.execPath, [path.join(KIT, 'hooks', 'status-reminder.mjs')], {
       input: JSON.stringify({ hook_event_name: 'Stop', session_id: 'sess', transcript_path: transcript, cwd: root, ...extra }),
-      env: { ...process.env, HOME: root, CLAUDE_KIT_HOME: kitHome, PATH: '/usr/bin:/bin' },
+      env: { ...process.env, HOME: root, TASKDESK_KIT_HOME: kitHome, PATH: '/usr/bin:/bin' },
       encoding: 'utf8',
     })
   let r = run()
@@ -338,7 +338,7 @@ test('doctor budget lines in a fresh home: no crash, hooks off, MCP counted, mis
   fs.mkdirSync(proj, { recursive: true })
   fs.writeFileSync(path.join(proj, 'abcdef12-session.jsonl'), [assistant(100000), assistant(340000)].join('\n'))
   const code = `import('${path.join(KIT, 'lib', 'budget.mjs')}').then(m => console.log(m.budgetLines({ cwd: '/w' }).join('\\n')))`
-  const r = spawnSync(process.execPath, ['-e', code], { env: { ...process.env, HOME: home, CLAUDE_KIT_HOME: kitHome }, encoding: 'utf8' })
+  const r = spawnSync(process.execPath, ['-e', code], { env: { ...process.env, HOME: home, TASKDESK_KIT_HOME: kitHome }, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /CLAUDE\.md: none/)
   assert.match(r.stdout, /MCP: +1 of 2 registered server\(s\) on; off: b/)

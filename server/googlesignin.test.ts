@@ -25,15 +25,15 @@ test('nextStep: the account chooser picks the connector\'s account, never anothe
 test('nextStep: unverified app → Advanced → Go to (unsafe); sign in → Continue; scopes → Select all, then Continue', () => {
   const warn = page({ path: '/signin/oauth/warning', text: "Google hasn't verified this app", items: [item(0, 'Advanced'), item(1, 'BACK TO SAFETY')] });
   assert.deepEqual(G.nextStep(warn, EMAIL), { act: 'click', what: 'advanced', i: 0 });
-  assert.deepEqual(G.nextStep({ ...warn, items: [...warn.items, item(2, 'Go to claude-kit (unsafe)')] }, EMAIL), { act: 'click', what: 'go to (unsafe)', i: 2 });
-  const id = page({ path: '/signin/oauth/id', text: 'Sign in to claude-kit', items: [item(0, 'Cancel'), item(1, 'Continue')] });
+  assert.deepEqual(G.nextStep({ ...warn, items: [...warn.items, item(2, 'Go to taskdesk (unsafe)')] }, EMAIL), { act: 'click', what: 'go to (unsafe)', i: 2 });
+  const id = page({ path: '/signin/oauth/id', text: 'Sign in to taskdesk', items: [item(0, 'Cancel'), item(1, 'Continue')] });
   assert.deepEqual(G.nextStep(id, EMAIL), { act: 'click', what: 'continue', i: 1 });
   const scopes = page({ path: '/signin/oauth/v2/consentsummary', items: [item(0, 'Select all', { checkbox: true }), item(1, 'See your mail', { checkbox: true }), item(2, 'Cancel'), item(3, 'Continue')] });
   assert.deepEqual(G.nextStep(scopes, EMAIL), { act: 'click', what: 'select all', i: 0 });
   // As seen on Google's real pages (2026-12-02): "Hide Advanced" once open, and the scopes page also says the app
   // "hasn't been verified" (no Advanced there).
   assert.deepEqual(G.nextStep({ ...warn, items: [item(0, 'Hide Advanced'), item(1, 'BACK TO SAFETY')] }, EMAIL), { act: 'wait' });
-  const real = page({ path: '/signin/oauth/v3/consent', text: "claude-kit wants additional access to your Google Account\nsam@work.example\nThis app hasn't been verified by Google.", items: [item(0, 'sam@work.example'), item(4, '', { checkbox: true }), item(6, '', { checkbox: true }), item(26, 'Cancel'), item(27, 'Continue')] });
+  const real = page({ path: '/signin/oauth/v3/consent', text: "taskdesk wants additional access to your Google Account\nsam@work.example\nThis app hasn't been verified by Google.", items: [item(0, 'sam@work.example'), item(4, '', { checkbox: true }), item(6, '', { checkbox: true }), item(26, 'Cancel'), item(27, 'Continue')] });
   assert.deepEqual(G.nextStep(real, EMAIL), { act: 'click', what: 'select all', i: 4 });
   scopes.items[0].checked = true;
   assert.deepEqual(G.nextStep(scopes, EMAIL), { act: 'click', what: 'continue', i: 3 });

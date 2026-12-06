@@ -1,7 +1,7 @@
 // Account switch from the limit dialog (lib/watch.mjs, lib/app.mjs): the desktop switch runs in a
 // Terminal window, quitApp waits for the app's own quit question, the app is started again, and old limit
 // lines from copied session files no longer bring the dialog. Nothing here quits or opens a real app:
-// every osascript/open/pgrep call goes through fakes, and HOME / CLAUDE_KIT_HOME are temp folders.
+// every osascript/open/pgrep call goes through fakes, and HOME / TASKDESK_KIT_HOME are temp folders.
 // Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -12,7 +12,7 @@ import { test } from 'node:test'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckswitch-')))
 process.env.HOME = root
-process.env.CLAUDE_KIT_HOME = path.join(root, 'kit')
+process.env.TASKDESK_KIT_HOME = path.join(root, 'kit')
 const app = await import('../lib/app.mjs')
 const watch = await import('../lib/watch.mjs')
 
@@ -104,9 +104,9 @@ test('the desktop switch runs in a Terminal window: a self-deleting script that 
   const log = path.join(root, 'last-switch.log')
   for (const [code, end] of [['0', /Done\. You can close this window\./], ['4', /The switch did not finish/]]) {
     const file = path.join(root, `s${code}.command`)
-    fs.writeFileSync(file, watch.switchScript('t@example.com', { node, bin: '/kit/bin/claude-kit', log }), { mode: 0o700 })
+    fs.writeFileSync(file, watch.switchScript('t@example.com', { node, bin: '/kit/bin/taskdesk', log }), { mode: 0o700 })
     const out = spawnSync('/bin/sh', [file], { encoding: 'utf8', env: { ...process.env, FAKE_EXIT: code } })
-    assert.match(out.stdout, /args: \/kit\/bin\/claude-kit use t@example\.com/)
+    assert.match(out.stdout, /args: \/kit\/bin\/taskdesk use t@example\.com/)
     assert.match(out.stdout, end)
     assert.equal(fs.readFileSync(log, 'utf8').trim().split('\n').pop(), `exit ${code}`)
     assert.equal(fs.existsSync(file), false, 'deletes itself')
@@ -130,8 +130,8 @@ test('watcher, desktop limit: the click opens the switch in Terminal (fake osasc
   const calls = path.join(root, 'calls.log')
   fs.writeFileSync(path.join(bin, 'osascript'), `#!/bin/sh\necho "osascript $*" >> '${calls}'\ncase "$*" in *"display dialog"*) echo "button returned:Switch to b@example.com, gave up:false";; esac\n`, { mode: 0o755 })
   fs.writeFileSync(path.join(bin, 'open'), `#!/bin/sh\necho "open $*" >> '${calls}'\n`, { mode: 0o755 })
-  fs.mkdirSync(process.env.CLAUDE_KIT_HOME, { recursive: true })
-  fs.writeFileSync(path.join(process.env.CLAUDE_KIT_HOME, 'accounts.json'), JSON.stringify({ active: 'a@example.com', accounts: [{ email: 'a@example.com' }, { email: 'b@example.com' }] }))
+  fs.mkdirSync(process.env.TASKDESK_KIT_HOME, { recursive: true })
+  fs.writeFileSync(path.join(process.env.TASKDESK_KIT_HOME, 'accounts.json'), JSON.stringify({ active: 'a@example.com', accounts: [{ email: 'a@example.com' }, { email: 'b@example.com' }] }))
   const PATH = process.env.PATH
   process.env.PATH = `${bin}:${PATH}`
   try {

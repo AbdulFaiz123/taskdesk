@@ -24,7 +24,7 @@ const status = {
   ],
 };
 const secrets = [
-  { service: 'claude-kit', name: 'TRACKER_API_KEY', updatedAt: '2026-01-01T00:00:00.000Z' },
+  { service: 'taskdesk', name: 'TRACKER_API_KEY', updatedAt: '2026-01-01T00:00:00.000Z' },
   { service: 'example-cdn', name: 'deploy', updatedAt: '2026-01-02T00:00:00.000Z', check: { ok: false, at: '2026-01-03T00:00:00.000Z', detail: 'Example refused it (401)' } },
   { service: 'example-pay', name: 'secret', check: { ok: true, at: '2026-01-03T00:00:00.000Z', detail: 'accepted' } },
   { service: 'example-mail', name: 'api', check: { ok: null, at: '2026-01-03T00:00:00.000Z' } },
@@ -50,7 +50,7 @@ test('summarize: broken logins first, keys and local connectors are fine, failed
       ['secret:example-cdn/deploy', 'Example refused it (401)'],
     ],
   );
-  assert.equal(L.secretLabel({ service: 'claude-kit', name: 'X' }), 'X');
+  assert.equal(L.secretLabel({ service: 'taskdesk', name: 'X' }), 'X');
   assert.equal(L.noticeText(s.broken), 'bank: Sign-in broken: the login could not be renewed (token endpoint 400 invalid_grant) (and 2 more)');
 });
 
@@ -116,14 +116,14 @@ test('summarize: groups by how a connector signs in, its keys as secret ids, a m
         { name: 'tool', kind: 'local' },
       ],
     },
-    [{ service: 'claude-kit', name: 'CODE_TOKEN' }, { service: 'claude-kit', name: 'G_CLIENT' }],
+    [{ service: 'taskdesk', name: 'CODE_TOKEN' }, { service: 'taskdesk', name: 'G_CLIENT' }],
   );
   const by = Object.fromEntries(s.connectors.map((c) => [c.name, c]));
   assert.deepEqual(
     ['pay', 'code', 'chat', 'work-mail', 'home-mail', 'tool'].map((n) => by[n].group),
     ['login', 'key', 'key', 'account', 'protected', 'server'],
   );
-  assert.deepEqual(by.code.keys, ['claude-kit/CODE_TOKEN']);
+  assert.deepEqual(by.code.keys, ['taskdesk/CODE_TOKEN']);
   assert.equal(by['home-mail'].email, 'me@home.example');
   assert.deepEqual(s.broken.map((b) => [b.id, b.reason]), [['connector:chat', 'Key missing: CHAT_TOKEN']]);
 });

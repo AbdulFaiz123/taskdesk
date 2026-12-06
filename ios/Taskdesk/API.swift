@@ -310,7 +310,7 @@ struct LoginSecret: Codable, Equatable, Identifiable {
     var check: Check?
     struct Check: Codable, Equatable { var ok: Bool?; var at: String; var detail: String? }
     var id: String { "\(service)/\(name)" }
-    var label: String { service == "claude-kit" ? name : "\(service) / \(name)" }
+    var label: String { service == "taskdesk" ? name : "\(service) / \(name)" }
 }
 struct LoginBroken: Codable, Equatable { var kind: String; var id: String; var name: String; var reason: String }
 struct LoginCheck: Codable, Equatable { var ok: Bool?; var error: String?; var detail: String? }

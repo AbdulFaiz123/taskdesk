@@ -2,16 +2,18 @@
 // does not sleep, also with the lid closed and on battery (`pmset disablesleep 1`). With no working task
 // sleep is allowed again. Off in the settings (⇧W) = Taskdesk never holds the Mac awake.
 //
-// It shares claude-kit's awake markers (~/.claude/awake, hooks/lid-awake.sh): Taskdesk keeps one marker
+// It shares taskdesk's awake markers (~/.claude/awake, hooks/lid-awake.sh): Taskdesk keeps one marker
 // `taskdesk-<port>.busy` with its own PID and start time, and lets the kit script decide, so the two never fight.
-// Without claude-kit Taskdesk switches pmset itself. Both need the sudoers rule for exactly
-// `pmset -a disablesleep 1|0` (`claude-kit setup --awake` prints it; sudoersCommand() below too).
+// Without taskdesk Taskdesk switches pmset itself. Both need the sudoers rule for exactly
+// `pmset -a disablesleep 1|0` (`taskdesk setup --awake` prints it; sudoersCommand() below too).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { listTasks, onChange, type Task } from './store.ts';
 import { getSettings } from './settings.ts';
+
+const KIT_DIR = path.resolve(import.meta.dirname, '..', 'kit');
 
 const DIR = path.join(os.homedir(), '.claude', 'awake');
 // One marker per Taskdesk instance (a test instance on another port has its own).
@@ -42,9 +44,9 @@ export function setChannelBusy(n: number): void {
 const run = (cmd: string, args: string[]) =>
   new Promise<boolean>((resolve) => execFile(cmd, args, { timeout: 15_000 }, (err) => resolve(!err)));
 
-/** claude-kit's lid-awake.sh, when the kit is installed. */
+/** Taskdesk's lid-awake.sh (kit/hooks). */
 function kitScript(): string | null {
-  const p = path.join(os.homedir(), 'Source', 'claude-kit', 'hooks', 'lid-awake.sh');
+  const p = path.join(KIT_DIR, 'hooks', 'lid-awake.sh');
   try {
     const hooks = fs.readFileSync(path.join(os.homedir(), '.claude', 'settings.json'), 'utf8');
     const m = hooks.match(/'([^']*lid-awake\.sh)'/);

@@ -15,12 +15,12 @@ import { ConnectorCatalog, type KeyAsk } from './ConnectorCatalog.tsx';
 import { CATALOG, connectedAs, newName as addedName, type CatalogEntry } from './connectorCatalog.ts';
 
 const STATE_TEXT: Record<LoginConnector['state'], string> = { ok: 'OK', error: 'Sign-in broken', expired: 'Sign-in expired', 'needs-login': 'Not signed in' };
-const label = (s: Pick<LoginSecret, 'service' | 'name'>) => (s.service === 'claude-kit' ? s.name : `${s.service} / ${s.name}`);
+const label = (s: Pick<LoginSecret, 'service' | 'name'>) => (s.service === 'taskdesk' ? s.name : `${s.service} / ${s.name}`);
 const keyOf = (s: Pick<LoginSecret, 'service' | 'name'>) => `${s.service}/${s.name}`;
 const when = (iso?: string) => (iso ? ago(Date.parse(iso)) : '');
 /** My own key store (the kit's): keys I can add and delete here by name. */
-const OWN = 'claude-kit';
-const GATEWAY_KEY = 'CLAUDE_KIT_GATEWAY_TOKEN';
+const OWN = 'taskdesk';
+const GATEWAY_KEY = 'TASKDESK_KIT_GATEWAY_TOKEN';
 const serviceTitle = (service: string) => (service === OWN ? 'Your keys' : service);
 
 /** The groups in their order, each with one line of what it is (the iPhone says the same). */
@@ -32,7 +32,7 @@ const GROUPS: { id: LoginGroup; title: string; about: string }[] = [
   { id: 'server', title: 'Without sign-in', about: 'Run on the server and need no login.' },
 ];
 const groupOf = (c: LoginConnector): LoginGroup => c.group ?? (c.kind === 'login' ? 'login' : c.kind === 'key' ? 'key' : 'server');
-const keyName = (id: string) => id.replace(/^claude-kit\//, '');
+const keyName = (id: string) => id.replace(/^taskdesk\//, '');
 /** A key a connector needs that is not stored yet: Replace stores it under that name. */
 const missingSecret = (id: string): LoginSecret => {
   const i = id.indexOf('/');

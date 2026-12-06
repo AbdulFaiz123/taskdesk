@@ -55,7 +55,7 @@ test('lets ordinary calls through', () => {
 test('as a hook: exit 2 with a reason when blocked, 0 otherwise, 0 on bad input', () => {
   let r = run(bash('open -a Docker'))
   assert.equal(r.status, 2)
-  assert.match(r.stderr, /Blocked by claude-kit \(no-docker-desktop\).*colima start/)
+  assert.match(r.stderr, /Blocked by taskdesk \(no-docker-desktop\).*colima start/)
   r = run(bash('colima start'))
   assert.equal(r.status, 0, r.stderr)
   r = spawnSync(process.execPath, [SCRIPT], { input: 'not json', encoding: 'utf8' })

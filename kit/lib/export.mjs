@@ -1,11 +1,11 @@
-// `claude-kit export-to <ssh host>`: the same Claude setup on a Taskdesk server, for one person's own Linux user
+// `taskdesk export-to <ssh host>`: the same Claude setup on a Taskdesk server, for one person's own Linux user
 // (td-<person>), and the server becomes the one owner of every connector. Runs on the Mac. It links the server's kit
 // (/opt/taskdesk/kit, installed by Taskdesk's install-server.sh), copies the connectors, their keys from the Keychain, the Google logins, Claude Code's connector logins
 // (mcpOAuth, into the gateway's own store), the global CLAUDE.md (plus a server addendum), the skills, the memory and
 // the portable parts of ~/.claude/settings.json, and starts the connector gateway (lib/gateway.mjs) as a service.
 // Keys travel only inside ssh's stdin, never as arguments and never on the screen. With --use-server the Mac then
 // reaches every connector through the gateway (useServer below), so only the server ever refreshes a login.
-// The server side is `claude-kit _import` (importBundle below): it writes everything, registers, and prints names.
+// The server side is `taskdesk _import` (importBundle below): it writes everything, registers, and prints names.
 import { applyPluginServersQuietly } from './plugins.mjs'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -26,11 +26,13 @@ const SETTINGS_KEYS = ['permissions', 'enabledPlugins', 'extraKnownMarketplaces'
 /** Skills not copied: the desktop app's own (synced per account) and Taskdesk's, which Taskdesk installs on the server. */
 export const SKIP_SKILLS = ['synced', 'ui-walkthrough']
 /** CLAUDE.md on the server: the Mac's, then this import of the server's kit (assets/server-claude.md). */
-export const SERVER_ADDENDUM = '@~/Source/claude-kit/assets/server-claude.md\n' // on a Taskdesk server ~/Source/claude-kit links to /opt/taskdesk/kit
+/** Where a Taskdesk server keeps its kit (install-server.sh, updated with every deploy). */
+export const SERVER_KIT = '/opt/taskdesk/kit'
+export const SERVER_ADDENDUM = `@${SERVER_KIT}/assets/server-claude.md\n`
 
 /** The Mac's imports of the kit's profile rules (`@/Users/…/kit/profiles/<p>/CLAUDE.md`) point to a Mac path the
- *  server does not have; on a Taskdesk server the kit is at ~/Source/claude-kit, so they point there (pure). */
-export const serverImports = md => md.replace(/^@\S*\/profiles\/([A-Za-z0-9_-]+)\/CLAUDE\.md[ \t]*$/gm, '@~/Source/claude-kit/profiles/$1/CLAUDE.md')
+ *  server does not have; on a Taskdesk server the kit is at /opt/taskdesk/kit, so they point there (pure). */
+export const serverImports = md => md.replace(/^@\S*\/profiles\/([A-Za-z0-9_-]+)\/CLAUDE\.md[ \t]*$/gm, `@${SERVER_KIT}/profiles/$1/CLAUDE.md`)
 
 /** A path inside this kit (a skill linked by setup): its path relative to the kit, else null. */
 export function kitPath(p, kit = KIT) {
@@ -69,7 +71,7 @@ export function collect({ connectors, claudeJson = {}, secret, google = {}, logi
   }
   // On the server each person's Google logins sit in their own folder.
   for (const c of Object.values(out.connectors))
-    for (const [k, v] of Object.entries(c.env ?? {})) if (typeof v === 'string') c.env[k] = v.replace('${HOME}/.config/claude-kit/', '${CLAUDE_KIT_HOME}/')
+    for (const [k, v] of Object.entries(c.env ?? {})) if (typeof v === 'string') c.env[k] = v.replace('${HOME}/.config/taskdesk/', '${TASKDESK_KIT_HOME}/')
   const googleOnes = Object.entries(out.connectors).filter(([, c]) => c.recipe === 'google')
   if (googleOnes.length) {
     for (const [f, content] of Object.entries(google)) if (f.endsWith('.json') && f !== 'oauth_states.json') out.google[f] = content
@@ -193,16 +195,16 @@ export const asUser = (user, cmd) => `sudo -u ${sq(user)} -H env PATH="$(getent 
 
 /** What runs on the server (as the user), each with its stdin: skills and memory (tar). */
 export const REMOTE = {
-  // The kit of the server's Taskdesk (/opt/taskdesk/kit, updated with every Taskdesk deploy), linked as ~/Source/claude-kit.
-  kit: 'k=~/Source/claude-kit; K=/opt/taskdesk/kit; [ -x "$K/bin/claude-kit" ] || { echo "  ✗ no Taskdesk kit in $K: install Taskdesk on the server first (scripts/install-server.sh)"; exit 1; }; mkdir -p ~/Source ~/.local/bin; if [ -e "$k" ] && [ "$(readlink "$k")" != "$K" ]; then echo "  ✗ $k is not a link to $K: sudo scripts/kit-adopt-server.sh $(id -un)"; exit 1; fi; ln -sfn "$K" "$k"; ln -sfn "$K/bin/claude-kit" ~/.local/bin/claude-kit; echo "  ✓ ~/Source/claude-kit = the kit of the server\'s Taskdesk ($K, updated with every Taskdesk deploy)"',
+  // The kit of the server's Taskdesk (/opt/taskdesk/kit, updated with every Taskdesk deploy), `taskdesk` on the PATH.
+  kit: 'K=/opt/taskdesk/kit; [ -x "$K/bin/taskdesk" ] || { echo "  ✗ no Taskdesk in $K: install Taskdesk on the server first (scripts/install-server.sh)"; exit 1; }; mkdir -p ~/.local/bin; ln -sfn "$K/bin/taskdesk" ~/.local/bin/taskdesk; echo "  ✓ taskdesk = the server\'s Taskdesk ($K, updated with every Taskdesk deploy)"',
   uv: 'if command -v uvx >/dev/null; then echo "  ✓ uv $(uv --version | cut -d" " -f2)"; else curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh >/dev/null 2>&1 && echo "  ✓ uv installed in ~/.local/bin"; fi',
-  // Into the user's own ~/.config/claude-kit (700): the kit's normal layout there (docs/server.md › Several people).
-  import: 'umask 077; mkdir -p ~/.config/claude-kit; chmod 700 ~/.config/claude-kit; node ~/Source/claude-kit/bin/claude-kit _import',
+  // Into the user's own ~/.config/taskdesk (700): the kit's normal layout there (docs/server.md › Several people).
+  import: 'umask 077; mkdir -p ~/.config/taskdesk; chmod 700 ~/.config/taskdesk; node /opt/taskdesk/kit/bin/taskdesk _import',
   // The port this user's gateway has (gateway.json, no secret in it) and the ports in use: one JSON line.
-  ports: 'g=$(cat ~/.config/claude-kit/gateway.json 2>/dev/null || echo null); u=$(ss -ltnH 2>/dev/null | awk \'{n=split($4,a,":"); print a[n]}\' | sort -un | paste -sd, -); echo "{\\"gateway\\":$g,\\"used\\":[$u]}"',
+  ports: 'g=$(cat ~/.config/taskdesk/gateway.json 2>/dev/null || echo null); u=$(ss -ltnH 2>/dev/null | awk \'{n=split($4,a,":"); print a[n]}\' | sort -un | paste -sd, -); echo "{\\"gateway\\":$g,\\"used\\":[$u]}"',
   // Skills of the kit itself (links into the kit on the Mac): links into the server's kit, so they update with it.
   // stdin: one "name<TAB>path in the kit" per line.
-  skillLinks: 'd=~/.claude/skills; mkdir -p "$d"; while IFS="\t" read -r n rel; do [ -n "$n" ] || continue; case "$n/$rel" in *..*|*//*|*" "*|/*|*/*/*/*/*/*/*/*) echo "  ✗ skill $n: bad path"; continue;; esac; [ -e ~/Source/claude-kit/"$rel" ] || { echo "  ✗ skill $n: not in the server\'s kit ($rel)"; continue; }; rm -rf "$d/$n" && ln -sfn ~/Source/claude-kit/"$rel" "$d/$n" && echo "  ✓ skill $n → ~/Source/claude-kit/$rel" || echo "  ✗ skill $n: could not link"; done',
+  skillLinks: 'd=~/.claude/skills; mkdir -p "$d"; while IFS="\t" read -r n rel; do [ -n "$n" ] || continue; case "$n/$rel" in *..*|*//*|*" "*|/*|*/*/*/*/*/*/*/*) echo "  ✗ skill $n: bad path"; continue;; esac; [ -e /opt/taskdesk/kit/"$rel" ] || { echo "  ✗ skill $n: not in the server\'s kit ($rel)"; continue; }; rm -rf "$d/$n" && ln -sfn /opt/taskdesk/kit/"$rel" "$d/$n" && echo "  ✓ skill $n → /opt/taskdesk/kit/$rel" || echo "  ✗ skill $n: could not link"; done',
   skills: 'd=~/.claude/skills; t=$(mktemp -d); tar -xf - -C "$t" --warning=no-unknown-keyword; mkdir -p "$d"; for s in "$t"/*; do n=$(basename "$s"); rm -rf "$d/$n"; mv "$s" "$d/$n"; done; rm -rf "$t"; echo "  ✓ skills: $(ls "$d" | tr "\\n" " ")"',
 }
 
@@ -281,8 +283,8 @@ function adoptExtras() {
 }
 
 /**
- * `claude-kit use-server <host|url>`: this Mac reaches every connector through the server's gateway. The local
- * definitions are replaced (re-registered as http to the gateway, key from `claude-kit headers`); nothing local is
+ * `taskdesk use-server <host|url>`: this Mac reaches every connector through the server's gateway. The local
+ * definitions are replaced (re-registered as http to the gateway, key from `taskdesk headers`); nothing local is
  * deleted: the old logins stay unused in the Keychain and are listed, so they can be removed by hand later.
  */
 export async function useServer(target, { person = defaultPerson(), port, say = console.log, f = fetch } = {}) {
@@ -291,7 +293,7 @@ export async function useServer(target, { person = defaultPerson(), port, say = 
   const base = gatewayUrl(target, port ?? (before ? Number(new URL(before).port) || DEFAULT_PORT : DEFAULT_PORT))
   const url = /\/u\/[^/]+$/.test(base) ? base : `${base}/u/${person}`
   const token = getSecret(GATEWAY_TOKEN)
-  if (!token) throw new Error(`No ${GATEWAY_TOKEN} on this Mac: run claude-kit export-to <host> first.`)
+  if (!token) throw new Error(`No ${GATEWAY_TOKEN} on this Mac: run taskdesk export-to <host> first.`)
   let names
   try {
     const r = await f(`${url}/connectors`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15_000) })
@@ -324,13 +326,13 @@ export async function useServer(target, { person = defaultPerson(), port, say = 
   const keys = [...new Set(Object.values(connectors).flatMap(secretsOf))].filter(n => n !== GATEWAY_TOKEN && hasSecret(n)).sort()
   const logins = [...new Set(Object.keys(loginsOf(Object.keys(connectors))).map(k => k.split('|')[0]))].sort()
   say(`\nThis Mac now uses the connectors on the server (${url}). Restart open Claude sessions and the desktop app, so they connect there too.`)
-  say('Unused on this Mac from now on (kept; delete by hand once the server works, or keep them for claude-kit use-local):')
-  if (keys.length) say(`  keys in the Keychain (service "claude-kit"): ${keys.join(', ')}  →  claude-kit secret rm NAME`)
+  say('Unused on this Mac from now on (kept; delete by hand once the server works, or keep them for taskdesk use-local):')
+  if (keys.length) say(`  keys in the Keychain (service "taskdesk"): ${keys.join(', ')}  →  taskdesk secret rm NAME`)
   if (fs.existsSync(path.join(CONFIG_DIR, 'google'))) say(`  Google logins: ${path.join(CONFIG_DIR, 'google').replace(HOME, '~')}`)
   if (logins.length) say(`  connector logins in Claude Code's Keychain item: ${logins.join(', ')}`)
 }
 
-/** `claude-kit use-local`: back to connectors on this Mac (its own keys and logins; a login the server renewed since may ask again). */
+/** `taskdesk use-local`: back to connectors on this Mac (its own keys and logins; a login the server renewed since may ask again). */
 export function useLocal({ say = console.log } = {}) {
   if (!serverMode()) return say('This Mac already runs its connectors itself.')
   setServerMode(null)
@@ -363,7 +365,7 @@ export function layoutFor(user, person) {
   return { user, person: own }
 }
 
-/** `claude-kit export-to <host> [--user td-<person>] [--port n] [--use-server] [--no-logins] [--force] [--restart] [--dry-run]` */
+/** `taskdesk export-to <host> [--user td-<person>] [--port n] [--use-server] [--no-logins] [--force] [--restart] [--dry-run]` */
 export async function exportTo(host, { user: askedUser, person: asked, port: askedPort, withLogins = true, restart = null, dryRun = false, memory, switchMac = false, force = false, agents = true } = {}) {
   const { user, person } = layoutFor(askedUser, asked)
   const say = s => console.log(s)
@@ -379,7 +381,7 @@ export async function exportTo(host, { user: askedUser, person: asked, port: ask
   const kitSkills = Object.fromEntries(allSkills.map(s => [s, kitPath(path.join(skillsDir, s))]).filter(([, rel]) => rel))
   const skills = allSkills.filter(s => !kitSkills[s])
 
-  say(`claude-kit export-to ${host} (user ${user}, person ${person})`)
+  say(`taskdesk export-to ${host} (user ${user}, person ${person})`)
   say(`  connectors: ${Object.keys(bundle.connectors).sort().join(', ')}`)
   if (report.extra.length) say(`  also (registered outside the kit): ${report.extra.join(', ')}`)
   say(`  keys: ${Object.keys(bundle.secrets).sort().join(', ') || '(none)'}`)
@@ -430,7 +432,7 @@ export async function exportTo(host, { user: askedUser, person: asked, port: ask
     const lines = syncSides(localSide(memDir), remoteSide(sshRemote(host, user), SERVER_MEMORY), { target: targetOf(host, user, SERVER_MEMORY, memDir) })
     say(lines.length ? lines.map(l => `  ✓ memory: ${l}`).join('\n') : `  ✓ memory: the same on both sides (${SERVER_MEMORY})`)
     saveMemoryConfig({ host, user, remote: SERVER_MEMORY, local: memory ?? null })
-    say(`  ✓ memory sync with ${host} (${user}) every 10 minutes from the sync job (claude-kit memory)`)
+    say(`  ✓ memory sync with ${host} (${user}) every 10 minutes from the sync job (taskdesk memory)`)
   }
 
   say('\n4. connector gateway')
@@ -443,10 +445,10 @@ export async function exportTo(host, { user: askedUser, person: asked, port: ask
   if (switchMac) {
     say('\n5. this Mac → the gateway')
     await useServer(host, { person, port })
-  } else say(`\nThis Mac still runs its connectors itself. Switch it with: claude-kit use-server ${host} --person ${person}${port !== DEFAULT_PORT ? ` --port ${port}` : ''}`)
+  } else say(`\nThis Mac still runs its connectors itself. Switch it with: taskdesk use-server ${host} --person ${person}${port !== DEFAULT_PORT ? ` --port ${port}` : ''}`)
   if (report.signIn.length) {
     say(`\nSign in once on the server (no login on this Mac to copy): ${report.signIn.join(', ')}`)
-    say(`  In a Taskdesk terminal (or ssh ${host}, then sudo -u ${user} -i): claude-kit gateway login <name>`)
+    say(`  In a Taskdesk terminal (or ssh ${host}, then sudo -u ${user} -i): taskdesk gateway login <name>`)
   }
   return report
 }

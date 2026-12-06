@@ -1,5 +1,5 @@
-// `claude-kit status`: reads and changes the coordinator's STATUS.json, so sessions never hand-edit JSON.
-// `claude-kit agents`: lists the subagents of a session and flags the ones that stopped without a report.
+// `taskdesk status`: reads and changes the coordinator's STATUS.json, so sessions never hand-edit JSON.
+// `taskdesk agents`: lists the subagents of a session and flags the ones that stopped without a report.
 // Schema: docs/coordinator.md#statusjson.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -71,7 +71,7 @@ export function changeStatus(by, fn) {
     const s = readStatus()
     const out = fn(s)
     s.updatedAt = new Date().toISOString()
-    s.updatedBy = by || process.env.CLAUDE_KIT_BY || 'coordinator'
+    s.updatedBy = by || process.env.TASKDESK_KIT_BY || 'coordinator'
     writeJson(statusFile(), s, { mode: 0o644 })
     return out
   })
@@ -97,7 +97,7 @@ const item = (title, o) => {
   return Object.keys(it).length === 1 && o.section === 'notes' ? title : it
 }
 
-/** `claude-kit status …`; args are the positional words, o the --options. */
+/** `taskdesk status …`; args are the positional words, o the --options. */
 export function statusCommand(args, o) {
   const [sub, ...words] = args
   switch (sub) {
@@ -111,20 +111,20 @@ export function statusCommand(args, o) {
     case 'add': {
       const sec = section(words[0])
       const title = words.slice(1).join(' ').trim()
-      if (!title) throw new Error('claude-kit status add <section> <title> [--note n] [--where w] [--url u] [--pr n] [--repo owner/name]')
+      if (!title) throw new Error('taskdesk status add <section> <title> [--note n] [--where w] [--url u] [--pr n] [--repo owner/name]')
       changeStatus(o.by, s => (s[sec] ??= []).push(item(title, { ...o, section: sec })))
       return console.log(`+ ${LABEL[sec]}: ${title}`)
     }
     case 'done':
     case 'rm': {
       const sec = section(words[0])
-      if (!words[1]) throw new Error('claude-kit status done <section> <number|words>')
+      if (!words[1]) throw new Error('taskdesk status done <section> <number|words>')
       const gone = changeStatus(o.by, s => (s[sec] ??= []).splice(find(s[sec], words.slice(1).join(' ')), 1)[0])
       return console.log(`- ${LABEL[sec]}: ${titleOf(gone)}`)
     }
     case 'move': {
       const [from, which, to] = [section(words[0]), words[1], words[2] && section(words[2])]
-      if (!which || !to) throw new Error('claude-kit status move <section> <number|words> <to-section>')
+      if (!which || !to) throw new Error('taskdesk status move <section> <number|words> <to-section>')
       const it = changeStatus(o.by, s => {
         const [x] = (s[from] ??= []).splice(find(s[from], which), 1)
         const moved = typeof x === 'string' ? { title: x } : { ...x }
@@ -145,7 +145,7 @@ export function statusCommand(args, o) {
       const value = v.join(' ').trim()
       if (key === 'title') changeStatus(o.by, s => (value ? (s.title = value) : delete s.title))
       else if (key === 'repos') changeStatus(o.by, s => (s.repos = value.split(/[\s,]+/).filter(Boolean)))
-      else throw new Error('claude-kit status set title <text> | repos <owner/name,…>')
+      else throw new Error('taskdesk status set title <text> | repos <owner/name,…>')
       return console.log(`${key}: ${value || '(none)'}`)
     }
     case 'handoff': {
@@ -161,7 +161,7 @@ export function statusCommand(args, o) {
       return console.log(`Handoff: ${file}\nA new session continues with: continue from ${file}`)
     }
     default:
-      throw new Error('claude-kit status [show|add|done|move|clear|set|handoff|path|json]')
+      throw new Error('taskdesk status [show|add|done|move|clear|set|handoff|path|json]')
   }
 }
 
@@ -171,7 +171,7 @@ function printStatus() {
   console.log(`Page:    ${pageUrl()}`)
   console.log(`Writing: ${style() === 'ste' ? 'ASD-STE100 Simplified Technical English (see the skill)' : 'plain'}`)
   const pc = partnerConfig()
-  console.log(`Partner: ${pc.on ? `${pc.partner.name || pc.partner.slackUser} every ${pc.partner.everyMinutes} min (claude-kit partner: window and cron job)` : pc.off ? 'off on this Mac' : 'not configured (claude-kit partner)'}`)
+  console.log(`Partner: ${pc.on ? `${pc.partner.name || pc.partner.slackUser} every ${pc.partner.everyMinutes} min (taskdesk partner: window and cron job)` : pc.off ? 'off on this Mac' : 'not configured (taskdesk partner)'}`)
   if (s.handoff) console.log(`Handoff: ${s.handoff}${fs.existsSync(s.handoff) ? '' : ' (missing)'}`)
   // The kit's version from the last fetch of the sync job (no network here).
   console.log(`Kit:     ${versionLines().join('; ')}`)
@@ -284,7 +284,7 @@ export function handoffBrief(status, { cwd = process.cwd(), file } = {}) {
   const repos = Array.isArray(status?.repos) && status.repos.length ? ` Repos: ${status.repos.join(', ')}.` : ''
   return (
     `Coordinator mode: use the subagents skill (/subagents). Continue the previous coordinator session from its handoff file ${handoff}. ` +
-    'First read that file, run `claude-kit status` and check the live state (git, open PRs, `claude-kit agents`), then continue with the next step it names. ' +
+    'First read that file, run `taskdesk status` and check the live state (git, open PRs, `taskdesk agents`), then continue with the next step it names. ' +
     `Working folder: ${cwd}.${repos}`
   )
 }
@@ -292,13 +292,13 @@ export function handoffBrief(status, { cwd = process.cwd(), file } = {}) {
 export const shellQuote = t => `'${String(t).replace(/'/g, `'\\''`)}'`
 export const claudeCommand = (brief, cwd = process.cwd()) => `cd ${shellQuote(cwd)} && claude ${shellQuote(brief)}`
 
-/** `claude-kit handoff --brief [--command|--open]`. */
+/** `taskdesk handoff --brief [--command|--open]`. */
 export function handoffCommand({ brief, command, open } = {}) {
-  if (!brief) throw new Error('claude-kit handoff --brief [--command|--open]  (create the file with: claude-kit status handoff)')
+  if (!brief) throw new Error('taskdesk handoff --brief [--command|--open]  (create the file with: taskdesk status handoff)')
   const s = readStatus()
   const text = handoffBrief(s)
   const file = s.handoff ?? path.join(stateDir(), 'HANDOFF.md')
-  if (!fs.existsSync(file)) console.error(`! ${tilde(file)} does not exist yet: run claude-kit status handoff and fill it in first.`)
+  if (!fs.existsSync(file)) console.error(`! ${tilde(file)} does not exist yet: run taskdesk status handoff and fill it in first.`)
   if (!command && !open) return console.log(text)
   const cmd = claudeCommand(text)
   if (!open) return console.log(cmd)

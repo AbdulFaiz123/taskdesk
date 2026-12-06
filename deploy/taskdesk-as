@@ -13,7 +13,7 @@
 #         sudo, add-person.sh --sudo) run without the unit sandbox; everyone else is sandboxed (see run= below).
 # mode    claude = ~/.local/bin/claude, agy = /usr/local/bin/agy (the pinned Antigravity CLI, scripts/install-agy.sh),
 #         codex = /usr/local/bin/codex (the Codex CLI of Taskdesk's lockfile, scripts/install-codex.sh),
-#         kit = ~/.local/bin/claude-kit, git = /usr/bin/git, pty = /bin/bash -l
+#         kit = /opt/taskdesk/kit/bin/taskdesk, git = /usr/bin/git, pty = /bin/bash -l
 #         (argv is appended to it). pty mode runs on a real terminal (systemd-run --pty) when stdin and stdout are one.
 #         incognito = Claude Code in a box that has nothing of the person or of this server (see "incognito" below);
 #         incognito-put = stdin becomes the file /home/user/uploads/<argv[0]> of the box. Both need --box.
@@ -115,7 +115,7 @@ case "$mode" in
   claude) exe=$home/.local/bin/claude ;;
   agy)    exe=/usr/local/bin/agy ;;
   codex)  exe=/usr/local/bin/codex ;;
-  kit)    exe=$home/.local/bin/claude-kit ;;
+  kit)    exe=/opt/taskdesk/kit/bin/taskdesk ;;
   git)    exe=/usr/bin/git ;;
   pty)    exe=/bin/bash ;;
   incognito) exe=$home/.local/bin/claude ;;

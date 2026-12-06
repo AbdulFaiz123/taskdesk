@@ -1,6 +1,6 @@
 // Saved logins are renewed in time (lib/accounts.mjs renewSaved): only inactive accounts, only near the end
 // of the access token, never the live login, and never while a switch holds the lock. Keychain and network
-// are fakes; HOME / CLAUDE_KIT_HOME are temp folders.
+// are fakes; HOME / TASKDESK_KIT_HOME are temp folders.
 // Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -10,14 +10,14 @@ import { test } from 'node:test'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckrenew-')))
 process.env.HOME = root
-process.env.CLAUDE_KIT_HOME = path.join(root, 'kit')
-fs.mkdirSync(process.env.CLAUDE_KIT_HOME, { recursive: true })
+process.env.TASKDESK_KIT_HOME = path.join(root, 'kit')
+fs.mkdirSync(process.env.TASKDESK_KIT_HOME, { recursive: true })
 const accounts = await import('../lib/accounts.mjs')
 
 const H = 3600e3
 const now = Date.parse('2026-11-17T16:00:00Z')
 fs.writeFileSync(
-  path.join(process.env.CLAUDE_KIT_HOME, 'accounts.json'),
+  path.join(process.env.TASKDESK_KIT_HOME, 'accounts.json'),
   JSON.stringify({ active: 'a@example.com', accounts: ['a@example.com', 'b@example.com', 'c@example.com', 'd@example.com'].map(email => ({ email })) }),
 )
 const creds = (rt, expiresAt, extra = {}) => ({ claudeAiOauth: { accessToken: `at-${rt}`, refreshToken: rt, expiresAt, refreshTokenExpiresAt: now + 10 * 24 * H, scopes: ['user:inference', 'user:profile'], ...extra }, oauthAccount: { emailAddress: 'kept' } })

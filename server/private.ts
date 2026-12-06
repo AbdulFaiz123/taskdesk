@@ -88,7 +88,7 @@ export function privateSettings(dataDir = DATA_DIR): { autoMemoryDirectory: stri
  */
 export function reachesServer(cfg: McpServerConfig | Record<string, unknown>, host: string | null): boolean {
   const c = cfg as { type?: string; url?: string; headersHelper?: string; command?: string; args?: string[] };
-  if (typeof c.headersHelper === 'string' && /\b(claude-kit|taskdesk)\b.*\bheaders\b/.test(c.headersHelper)) return true;
+  if (typeof c.headersHelper === 'string' && /\b(taskdesk|taskdesk)\b.*\bheaders\b/.test(c.headersHelper)) return true;
   if (typeof c.url === 'string') {
     let h = '';
     try {
@@ -100,9 +100,9 @@ export function reachesServer(cfg: McpServerConfig | Record<string, unknown>, ho
     if (h.endsWith('.ts.net') || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h)) return true;
     return false;
   }
-  // stdio: a command on this Mac. The kit's gateway bridge (`claude-kit gateway connect …`) goes to the server.
+  // stdio: a command on this Mac. The kit's gateway bridge (`taskdesk gateway connect …`) goes to the server.
   const line = [c.command ?? '', ...(c.args ?? [])].join(' ');
-  return /\b(claude-kit|taskdesk)\b.*\bgateway\b/.test(line);
+  return /\b(taskdesk|taskdesk)\b.*\bgateway\b/.test(line);
 }
 
 /** The connectors a private session may have: every one that does not reach the server. */

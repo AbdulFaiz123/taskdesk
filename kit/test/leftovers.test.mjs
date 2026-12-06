@@ -1,4 +1,4 @@
-// `claude-kit leftovers` (lib/leftovers.mjs) and its hook (hooks/leftovers-reminder.mjs): parsing of
+// `taskdesk leftovers` (lib/leftovers.mjs) and its hook (hooks/leftovers-reminder.mjs): parsing of
 // ps/lsof/docker/git output, the classification, the protected list, dry run vs --clean.
 // Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'
@@ -25,7 +25,7 @@ const PS = [
   [220, 221, '05:10:00', '/opt/homebrew/bin/python3 -m http.server 8000', SCRATCH],
   [225, 1, '01:00:00', 'python3 -m http.server 8001', SCRATCH],
   [230, 1, '1-02:00:00', 'node ./node_modules/.bin/../vite/bin/vite.js --port 5240', '/w/review'],
-  [240, 1, '3-00:00:00', '/opt/homebrew/bin/node /kit/bin/claude-kit dashboard serve', '/'],
+  [240, 1, '3-00:00:00', '/opt/homebrew/bin/node /kit/bin/taskdesk dashboard serve', '/'],
   [250, 1, '10:00', 'node dist/server.js', '/w/app-wt-gone-remote'],
   [260, 1, '20:00', 'node node_modules/.bin/vite', '/w/deleted-wt/web'],
   [270, 1, '30:00', 'node node_modules/.bin/vite', '/w/app'],
@@ -87,7 +87,7 @@ function fakeSh(calls = []) {
     if (cmd === 'ps' && args[0] === '-o') return ok(PS.find(p => p[0] === Number(args[3]))?.[3] ?? '')
     if (cmd === 'lsof' && args.includes('LISTEN') === false && args.includes('-sTCP:LISTEN')) return ok(out.listen)
     if (cmd === 'lsof' && args.includes('cwd')) return ok(out.cwds)
-    if (cmd === 'launchctl') return ok('PID\tStatus\tLabel\n240\t0\tcom.claude-kit.dashboard\n-\t0\tcom.apple.x')
+    if (cmd === 'launchctl') return ok('PID\tStatus\tLabel\n240\t0\tcom.taskdesk.kit.dashboard\n-\t0\tcom.apple.x')
     if (cmd === 'docker' && args[0] === 'ps') return ok(out.docker)
     if (cmd === 'docker' && args[0] === 'stop') return ok(`${args[1]}\n`)
     if (cmd === 'gh') return opts.cwd === '/w/app' ? ok(JSON.stringify(PRS)) : { ok: false, out: '' }
@@ -253,7 +253,7 @@ test('dry run: the scan and the report only read', () => {
   const text = report(list, { config: CONFIG })
   assert.match(text, /\(dry run\)/)
   assert.match(text, /Orphaned, safe to clean/)
-  assert.match(text, /claude-kit leftovers --clean/)
+  assert.match(text, /taskdesk leftovers --clean/)
   for (const c of calls) assert.doesNotMatch(c, /\b(stop|remove|prune|kill|rm)\b/, c)
 })
 
@@ -319,10 +319,10 @@ test('hook decide: one line at most every 30 minutes, scans at most every 5, the
   const t0 = Date.parse('2026-11-15T12:00:00Z')
   const m = min => t0 + min * 60000
   let r = decide({ event: 'Stop', state, now: m(0), scanItems })
-  assert.match(r.systemMessage, /^claude-kit leftovers: 1 orphaned \(1 process\)/)
+  assert.match(r.systemMessage, /^taskdesk leftovers: 1 orphaned \(1 process\)/)
   assert.equal(scans, 1)
   r = decide({ event: 'UserPromptSubmit', state, now: m(1), scanItems })
-  assert.match(r.stdout, /claude-kit leftovers --clean/)
+  assert.match(r.stdout, /taskdesk leftovers --clean/)
   assert.deepEqual(decide({ event: 'UserPromptSubmit', state, now: m(2), scanItems }), {}) // only once
   assert.deepEqual(decide({ event: 'Stop', state, now: m(3), scanItems }), {}) // no scan within 5 min
   assert.equal(scans, 1)
@@ -337,7 +337,7 @@ test('hook: not a coordinator session, bad input or stop_hook_active → silent,
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ckleft-'))
   const transcript = path.join(dir, 't.jsonl')
   fs.writeFileSync(transcript, 'just a normal session')
-  const env = { ...process.env, CLAUDE_KIT_HOME: dir }
+  const env = { ...process.env, TASKDESK_KIT_HOME: dir }
   const run = input => spawnSync(process.execPath, [HOOK], { input, encoding: 'utf8', env })
   for (const input of ['nope', JSON.stringify({ hook_event_name: 'Stop', session_id: 's', transcript_path: transcript }), JSON.stringify({ hook_event_name: 'Stop', stop_hook_active: true, session_id: 's', transcript_path: transcript })]) {
     const r = run(input)

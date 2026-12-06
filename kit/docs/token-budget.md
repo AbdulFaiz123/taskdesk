@@ -35,11 +35,11 @@ Effects are estimates for our setup. "Quality" is the effect on the result, not 
 |---|---|---|---|---|
 | 1 | Monitors and notifications report milestones only (25/50/75/done, CI result, agent done), never per-percent or per-line | High: removes most idle turns on a long context | None | Team rule, coordinator skill |
 | 2 | Earlier auto-compaction (55% of a 400k auto-compact window, so about 220k) with compact instructions and a status snapshot before each compaction | High: the context stays at half the window | Neutral to better (less context rot), as long as the summary keeps the running work | Team profile: `autoCompact`, `pre-compact` hook, "Compact instructions" in the team rules |
-| 3 | Fresh coordinator session at a natural boundary (after a merge round or a release, when nothing it started still runs) | High: back to a few k tokens | Better (clean context); the handoff file carries the state | `status-reminder` hook, `claude-kit handoff --brief`, coordinator skill; automatic only with `rotate` (opt-in per person) |
+| 3 | Fresh coordinator session at a natural boundary (after a merge round or a release, when nothing it started still runs) | High: back to a few k tokens | Better (clean context); the handoff file carries the state | `status-reminder` hook, `taskdesk handoff --brief`, coordinator skill; automatic only with `rotate` (opt-in per person) |
 | 4 | Model per subagent, stated in every Agent call: Opus (default effort) for implementation, design, security reviews, hard debugging; Sonnet for everything else that needs judgment (read-only searches, mechanical edits, simple verification, small reviews); Haiku only for pure status and CI checks (read a state and report it, no judgment) | Medium to high: most subagent calls are the cheap kind | None when the split is kept; Anthropic's own advice is to use Sonnet for most work and reserve Opus for hard reasoning ([costs](https://code.claude.com/docs/en/costs#choose-the-right-model)) | Team rule, coordinator skill |
 | 5 | Only the MCP servers the coordinator needs (a coordinator preset) | Medium: every server adds its tool names and instructions to every turn | None for the coordinator; other work on that Mac needs the full set back (see below) | Profile `mcp.only` |
 | 6 | Short replies: status as one table, no recap of what the user can see, one or two lines per notification | Low to medium: output and the context it adds | None | Team rule |
-| 7 | Small CLAUDE.md, imports and MEMORY.md (under 200 lines / 25 KB each; workflows into skills, which load on demand) | Low to medium: these load in every turn | None | `claude-kit doctor` warns |
+| 7 | Small CLAUDE.md, imports and MEMORY.md (under 200 lines / 25 KB each; workflows into skills, which load on demand) | Low to medium: these load in every turn | None | `taskdesk doctor` warns |
 | 8 | Prefer CLI tools (`gh`, `cf`) over MCP servers where both exist | Low | None | Habit; the [costs page](https://code.claude.com/docs/en/costs#reduce-mcp-server-overhead) recommends it |
 
 ## What we do not cut
@@ -54,18 +54,18 @@ Effects are estimates for our setup. "Quality" is the effect on the result, not 
 ### Team profile (`profiles/team`)
 
 - `autoCompact: { "pct": 55, "window": 400000 }`: setup writes `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=55` into the `env` block of `~/.claude/settings.json` and `autoCompactWindow: 400000`. Claude Code then compacts at 55% of a 400k window (about 220k) instead of near its end. Without the window, Opus with its native 1M window would compact only at about 550k. A value you set by hand stays, and a per-model window from `/autocompact` still wins.
-- Hook `pre-compact` (PreCompact): before each compaction of a coordinator session it writes `STATUS-snapshot-<time>.json` to the local coordinator folder, `<state>/snapshots` (default `~/.config/claude-kit/coordinator/snapshots`; the last 10 stay). The snapshot holds session and agent ids, so it stays local: never inside a git work tree (if the state folder is in one, `~/.config/claude-kit/snapshots` or `~/.cache/claude-kit/snapshots` instead), git-ignored in this repo, and nothing in the kit commits or pushes it. It and prints compact instructions, which Claude Code uses for the summary: running agents and tasks with ids and expected results, open PRs, today's decisions, open questions, the handoff file and the snapshot.
-- Hook `status-reminder` (Stop, UserPromptSubmit), now also for the context: it reads the latest context size of the session from its transcript and compares it with the auto-compact window. From 50% on (one step below the 55% compaction; `claude-kit setup --context-threshold`), once per 10% step. What it says depends on **rotation, which is opt-in per person** (off by default):
-  - **Rotation on, nothing this session started still runs** (no subagent, no background task or monitor): it tells the coordinator to rotate: refresh the handoff file and the status page, start a fresh coordinator session itself with `claude-kit handoff --brief` (desktop app: `start_session`; terminal: `claude-kit handoff --brief --open`), tell the user in one line with the link, then stop in the old session.
+- Hook `pre-compact` (PreCompact): before each compaction of a coordinator session it writes `STATUS-snapshot-<time>.json` to the local coordinator folder, `<state>/snapshots` (default `~/.config/taskdesk/coordinator/snapshots`; the last 10 stay). The snapshot holds session and agent ids, so it stays local: never inside a git work tree (if the state folder is in one, `~/.config/taskdesk/snapshots` or `~/.cache/taskdesk/snapshots` instead), git-ignored in this repo, and nothing in the kit commits or pushes it. It and prints compact instructions, which Claude Code uses for the summary: running agents and tasks with ids and expected results, open PRs, today's decisions, open questions, the handoff file and the snapshot.
+- Hook `status-reminder` (Stop, UserPromptSubmit), now also for the context: it reads the latest context size of the session from its transcript and compares it with the auto-compact window. From 50% on (one step below the 55% compaction; `taskdesk setup --context-threshold`), once per 10% step. What it says depends on **rotation, which is opt-in per person** (off by default):
+  - **Rotation on, nothing this session started still runs** (no subagent, no background task or monitor): it tells the coordinator to rotate: refresh the handoff file and the status page, start a fresh coordinator session itself with `taskdesk handoff --brief` (desktop app: `start_session`; terminal: `taskdesk handoff --brief --open`), tell the user in one line with the link, then stop in the old session.
   - **Rotation on, something still runs**: no rotation. Compaction keeps that work; the next boundary is the moment to rotate.
   - **Rotation off**: at a natural boundary one short note on the next prompt (never an extra turn on Stop): do not start a session yourself, keep the handoff file current, and at most tell the user that a fresh session would be cheaper now. Nothing while work still runs.
 
-  Turn it on with `"rotate": true` in a personal profile or `claude-kit setup --rotate` on one Mac; `--no-rotate` turns it off again and wins over the profiles. Same account always: this never switches accounts. An account switch stays a click in the limit dialog.
+  Turn it on with `"rotate": true` in a personal profile or `taskdesk setup --rotate` on one Mac; `--no-rotate` turns it off again and wins over the profiles. Same account always: this never switches accounts. An account switch stays a click in the limit dialog.
 - Rules in `profiles/team/CLAUDE.md` (Token budget, Compact instructions) and in the coordinator skill.
 
-### `claude-kit handoff --brief`
+### `taskdesk handoff --brief`
 
-Prints the first message for a fresh coordinator session, the same text every time: coordinator mode, the handoff file, `claude-kit status`, `claude-kit agents`, the working folder and the repos from the status page. `--command` prints it as one shell line (`cd … && claude '…'`), `--open` runs that in a new Terminal window.
+Prints the first message for a fresh coordinator session, the same text every time: coordinator mode, the handoff file, `taskdesk status`, `taskdesk agents`, the working folder and the repos from the status page. `--command` prints it as one shell line (`cd … && claude '…'`), `--open` runs that in a new Terminal window.
 
 ### A coordinator preset
 
@@ -76,16 +76,16 @@ A profile with only an `mcp.only` list, e.g. `coordinator` in a private profile 
 ```
 
 ```bash
-claude-kit setup --profile team,acme,alice,coordinator
+taskdesk setup --profile team,acme,alice,coordinator
 ```
 
 A separate opt-in on purpose: it applies to the whole Mac, and a Mac that also runs other sessions (another company, Sentry) needs their servers. Nothing applies it implicitly; it is never part of the team profile.
 
-This one keeps only `github*`, `linear`, `slack*`, `google-work` and Claude in Chrome on; every other MCP server registered in `~/.claude.json` is denied by name (`deniedMcpServers` in `~/.claude/settings.json`). Names you denied yourself, and strict mode's list, stay. It applies to the whole Mac, from the next session on (Claude Code keeps a session's tool list from its first request). Back to all servers: run setup without the preset, e.g. `claude-kit setup --profile team,acme,alice`.
+This one keeps only `github*`, `linear`, `slack*`, `google-work` and Claude in Chrome on; every other MCP server registered in `~/.claude.json` is denied by name (`deniedMcpServers` in `~/.claude/settings.json`). Names you denied yourself, and strict mode's list, stay. It applies to the whole Mac, from the next session on (Claude Code keeps a session's tool list from its first request). Back to all servers: run setup without the preset, e.g. `taskdesk setup --profile team,acme,alice`.
 
 Not covered: claude.ai connectors (strict mode turns those off), plugin MCP servers (disable the plugin) and Claude Code's built-in tools.
 
-### `claude-kit doctor`, "Token budget"
+### `taskdesk doctor`, "Token budget"
 
 CLAUDE.md with its imports and MEMORY.md (lines, KB, a warning above 200 lines / 25 KB), the MCP servers on and off, whether `status-reminder` and `pre-compact` are on, the auto-compact setting, and a check of the last sessions: a session that went more than 10 points past the threshold without compacting is listed, because the override was probably ignored there.
 

@@ -19,7 +19,7 @@ export type Person = {
   admin: boolean;
   color?: string;
   git: { name: string; email: string };
-  /** The claude-kit gateway port of this person. */
+  /** The taskdesk gateway port of this person. */
   gateway: { port: number };
   accountOrder: string[];
   allowAgentWake: 'yes' | 'notify' | 'no';

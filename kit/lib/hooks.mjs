@@ -3,7 +3,7 @@
 // hooks that no active profile lists any more. Hand-made hooks (also other copies of the same idea)
 // stay as they are. Without any active profile setup leaves the hooks alone (setupHooks): a server
 // person's config often has no profile, and their hooks were set with applyHooks directly; a plain
-// `claude-kit setup` used to take them all out again.
+// `taskdesk setup` used to take them all out again.
 import path from 'node:path'
 import { HOME, KIT, NODE, readJson, writeJson } from './util.mjs'
 import { profileJson } from './profiles.mjs'
@@ -109,7 +109,7 @@ export function applyHooks(want) {
 export function setupHooks(profiles) {
   if (!profiles?.length) {
     const kept = Object.keys(HOOKS).filter(name => installed(name))
-    return [`- hooks unchanged, no profile active${kept.length ? ` (kept: ${kept.join(', ')})` : ''}; claude-kit setup --profiles <name> manages them`]
+    return [`- hooks unchanged, no profile active${kept.length ? ` (kept: ${kept.join(', ')})` : ''}; taskdesk setup --profiles <name> manages them`]
   }
   const { want, unknown } = profileHooks(profiles)
   return [...applyHooks(want), ...unknown.map(u => `! unknown hook in profile ${u}`)]

@@ -9,13 +9,13 @@ import { test } from 'node:test'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckplugins-')))
 process.env.HOME = root
-process.env.CLAUDE_KIT_HOME = path.join(root, '.config', 'claude-kit')
+process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
 const { applyPluginServers, covered, pluginServers, serversOf } = await import('../lib/plugins.mjs')
 
 const write = (f, v) => (fs.mkdirSync(path.dirname(f), { recursive: true }), fs.writeFileSync(f, typeof v === 'string' ? v : JSON.stringify(v)))
 const read = f => JSON.parse(fs.readFileSync(f, 'utf8'))
 const settings = path.join(root, '.claude', 'settings.json')
-const kit = process.env.CLAUDE_KIT_HOME
+const kit = process.env.TASKDESK_KIT_HOME
 const cache = path.join(root, '.claude', 'plugins', 'cache', 'official')
 
 function install(plugin, version, mcp) {

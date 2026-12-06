@@ -9,8 +9,8 @@ import path from 'node:path'
 import { agentCurrent, agentStatus, envXml, installAgent, removeAgent } from './launchd.mjs'
 import { CONFIG_DIR, HOME, KIT, UPDATING, readJson, tryRun, writeJson } from './util.mjs'
 
-export const DASH = 'com.claude-kit.dashboard'
-export const DASH_LOG = path.join(HOME, 'Library', 'Logs', 'claude-kit-dashboard.log')
+export const DASH = 'com.taskdesk.kit.dashboard'
+export const DASH_LOG = path.join(HOME, 'Library', 'Logs', 'taskdesk-dashboard.log')
 export const DEFAULT_PORT = 5250
 const SKILLS = path.join(HOME, '.claude', 'skills')
 const SKILL_SRC = path.join(KIT, 'coordinator', 'skills')
@@ -32,7 +32,7 @@ export function coordinatorSkills() {
 }
 
 // A hand-made skill with the same name (an earlier copy of this one) is moved out of ~/.claude/skills,
-// so Claude Code never sees two. It goes to ~/.config/claude-kit/backups/skills/<name>-<time>.
+// so Claude Code never sees two. It goes to ~/.config/taskdesk/backups/skills/<name>-<time>.
 export function takeOverSkills(skills) {
   for (const [name] of skills) {
     const at = path.join(SKILLS, name)
@@ -59,7 +59,7 @@ export function restoreSkill() {
 
 export const emptyStatus = () => ({
   updatedAt: new Date().toISOString(),
-  updatedBy: 'claude-kit setup',
+  updatedBy: 'taskdesk setup',
   waitingForYou: [],
   checkNow: [],
   inProgress: [],
@@ -96,9 +96,9 @@ export async function applyCoordinator(on, c) {
   const dir = stateDir(c)
   fs.mkdirSync(dir, { recursive: true })
   if (!fs.existsSync(statusFile(c))) writeJson(statusFile(c), emptyStatus(), { mode: 0o644 })
-  lines.push(`+ state: ${tilde(statusFile(c))} (claude-kit status), handoff file next to it`)
+  lines.push(`+ state: ${tilde(statusFile(c))} (taskdesk status), handoff file next to it`)
   lines.push(`+ writing style to you: ${style(c) === 'ste' ? 'ASD-STE100 Simplified Technical English (--no-ste: plain)' : 'plain (--ste: ASD-STE100 Simplified Technical English)'}`)
-  if (process.platform !== 'darwin') return [...lines, '- status page: macOS only (LaunchAgent), run claude-kit dashboard serve by hand']
+  if (process.platform !== 'darwin') return [...lines, '- status page: macOS only (LaunchAgent), run taskdesk dashboard serve by hand']
   const gh = tryRun('/bin/sh', ['-c', 'command -v gh']).out.trim()
   const PATH = [...new Set([gh && path.dirname(gh), '/opt/homebrew/bin', '/usr/local/bin', path.join(HOME, '.local', 'bin'), '/usr/bin', '/bin'].filter(Boolean))].join(':')
   const extra = `<key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>10</integer>${envXml({ PATH })}`
@@ -108,7 +108,7 @@ export async function applyCoordinator(on, c) {
   removeAgent(DASH)
   await new Promise(r => setTimeout(r, 300))
   if (!(await portFree(port(c)))) {
-    lines.push(`! status page not started: port ${port(c)} is used by another program. Pick another: claude-kit setup --coordinator --coordinator-port ${port(c) + 1}`)
+    lines.push(`! status page not started: port ${port(c)} is used by another program. Pick another: taskdesk setup --coordinator --coordinator-port ${port(c) + 1}`)
     return lines
   }
   const err = installAgent(DASH, ['dashboard', 'serve'], extra, DASH_LOG)

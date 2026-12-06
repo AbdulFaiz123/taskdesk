@@ -1,4 +1,4 @@
-// `claude-kit leftovers`: finds dev servers, containers and git worktrees that finished work left
+// `taskdesk leftovers`: finds dev servers, containers and git worktrees that finished work left
 // behind, and with --clean stops only the ones it can prove are orphaned. Dry run by default.
 //
 // What it looks at:
@@ -20,7 +20,7 @@
 // remove` without --force (git refuses a dirty one) or `git worktree prune` for missing folders.
 // Never by name or pattern.
 //
-// Config: "leftovers" in the profile.json of each active profile and in ~/.config/claude-kit/config.json
+// Config: "leftovers" in the profile.json of each active profile and in ~/.config/taskdesk/config.json
 // (lists are merged, numbers: the last one wins). See docs/leftovers.md.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -508,7 +508,7 @@ function describeItem(i) {
 
 /** The report for the terminal. */
 export function report(items, { clean = false, all = false, config } = {}) {
-  const lines = [`claude-kit leftovers${clean ? '' : ' (dry run)'}: ${summary(items)}`]
+  const lines = [`taskdesk leftovers${clean ? '' : ' (dry run)'}: ${summary(items)}`]
   const section = (title, list) => {
     if (!list.length) return
     lines.push('', `${title} (${list.length})`)
@@ -529,7 +529,7 @@ export function report(items, { clean = false, all = false, config } = {}) {
   const prot = items.filter(i => i.class === 'protected')
   if (all) section('Protected', prot)
   else if (prot.length) lines.push('', `Protected, never touched: ${prot.length} item(s)${config?.protect?.ports?.length ? `; ports ${config.protect.ports.join(', ')}` : ''} (--all lists them)`)
-  if (!clean && counts(items).orphan) lines.push('', 'Stop the orphaned items: claude-kit leftovers --clean')
+  if (!clean && counts(items).orphan) lines.push('', 'Stop the orphaned items: taskdesk leftovers --clean')
   return lines.join('\n')
 }
 
@@ -614,7 +614,7 @@ export function clean(items, { config = DEFAULTS, sh = defaultSh, stop = stopPid
   return out
 }
 
-/** The `claude-kit leftovers` command. */
+/** The `taskdesk leftovers` command. */
 export function leftoversCommand({ clean: doClean = false, all = false, json = false } = {}) {
   const { config, items } = scan()
   if (json) return console.log(JSON.stringify({ summary: counts(items), items }, null, 2))
@@ -625,12 +625,12 @@ export function leftoversCommand({ clean: doClean = false, all = false, json = f
   }
 }
 
-/** For `claude-kit doctor`. */
+/** For `taskdesk doctor`. */
 export function doctorLine() {
   try {
     const { items } = scan({ offline: true })
     const n = counts(items)
-    return `${summary(items)}${n.orphan + n.manual ? ' (claude-kit leftovers)' : ''}`
+    return `${summary(items)}${n.orphan + n.manual ? ' (taskdesk leftovers)' : ''}`
   } catch (err) {
     return `could not check (${err.message})`
   }

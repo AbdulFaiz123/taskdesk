@@ -1,6 +1,6 @@
 {
   "display_information": {
-    "name": "claude-kit",
+    "name": "taskdesk",
     "description": "Lets Claude read, search, post, react and handle files in Slack as you (user token, stays on your Mac).",
     "background_color": "#1f2a44"
   },

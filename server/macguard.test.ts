@@ -178,6 +178,6 @@ test('scopes of jobs', () => {
   assert.equal(sig.scopeOf({ t: 'action', name: 'account.use' }), 'shell');
   assert.equal(sig.scopeOf({ t: 'action', name: 'account.list' }), null);
   assert.equal(sig.scopeOf({ t: 'spawn', argv: ['claude', '-p'] }), 'session');
-  assert.equal(sig.scopeOf({ t: 'spawn', argv: ['claude-kit', 'run', 'cua-driver'] }), 'tools');
+  assert.equal(sig.scopeOf({ t: 'spawn', argv: ['taskdesk', 'run', 'cua-driver'] }), 'tools');
   assert.equal(sig.scopeOf({ t: 'passkey' }), null);
 });

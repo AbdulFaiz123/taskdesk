@@ -1,6 +1,6 @@
-// Your connectors: kept in ~/.config/claude-kit/connectors.json and registered in Claude Code at user
+// Your connectors: kept in ~/.config/taskdesk/connectors.json and registered in Claude Code at user
 // scope. Keys are filled in only when Claude Code connects: HTTP servers get their headers from
-// `claude-kit headers <name>` (headersHelper), local servers are started by `claude-kit run <name>`.
+// `taskdesk headers <name>` (headersHelper), local servers are started by `taskdesk run <name>`.
 // So ~/.claude.json never holds a key, and nothing depends on the claude.ai account.
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -35,9 +35,9 @@ export function secretsOf(c) {
 
 const missingSecrets = c => secretsOf(c).filter(n => !hasSecret(n))
 /** Keys and tools a connector still waits for. */
-// Server mode (`claude-kit use-server`): every connector is reached through the connector gateway on a server
-// (lib/gateway.mjs), which owns the keys and logins. ~/.config/claude-kit/server.json: { "url": "http://host:7391" }.
-export const GATEWAY_TOKEN = 'CLAUDE_KIT_GATEWAY_TOKEN'
+// Server mode (`taskdesk use-server`): every connector is reached through the connector gateway on a server
+// (lib/gateway.mjs), which owns the keys and logins. ~/.config/taskdesk/server.json: { "url": "http://host:7391" }.
+export const GATEWAY_TOKEN = 'TASKDESK_KIT_GATEWAY_TOKEN'
 const SERVER_FILE = path.join(CONFIG_DIR, 'server.json')
 /** The gateway this machine uses, or null (connectors run here). */
 export const serverMode = () => readJson(SERVER_FILE, null)?.url ?? null
@@ -53,13 +53,13 @@ export const blockers = c => c.protected ? [] : viaGateway(c) ? (hasSecret(GATEW
 
 /** What Claude Code gets in ~/.claude.json for this connector (no secrets in it). */
 // Absolute node + script paths: the desktop app may start Claude Code without Homebrew on the PATH.
-// A kit with its own config folder (CLAUDE_KIT_HOME, e.g. one person's folder on a server) passes it on to the
+// A kit with its own config folder (TASKDESK_KIT_HOME, e.g. one person's folder on a server) passes it on to the
 // commands Claude Code runs, so they read that folder's keys.
-const helper = name => `${process.env.CLAUDE_KIT_HOME ? `CLAUDE_KIT_HOME='${CONFIG_DIR}' ` : ''}'${NODE}' '${BIN}' headers ${name}`
+const helper = name => `${process.env.TASKDESK_KIT_HOME ? `TASKDESK_KIT_HOME='${CONFIG_DIR}' ` : ''}'${NODE}' '${BIN}' headers ${name}`
 function claudeConfig(name, c) {
   const gw = viaGateway(c) && serverMode()
   if (gw) return { type: 'http', url: `${gw.replace(/\/$/, '')}/mcp/${name}`, headersHelper: helper(name) }
-  if (c.type === 'stdio') return { type: 'stdio', command: NODE, args: [BIN, 'run', name], ...(process.env.CLAUDE_KIT_HOME ? { env: { CLAUDE_KIT_HOME: CONFIG_DIR } } : {}) }
+  if (c.type === 'stdio') return { type: 'stdio', command: NODE, args: [BIN, 'run', name], ...(process.env.TASKDESK_KIT_HOME ? { env: { TASKDESK_KIT_HOME: CONFIG_DIR } } : {}) }
   const out = { type: c.type, url: c.url }
   if (Object.keys(c.headers ?? {}).length) out.headersHelper = helper(name)
   return out
@@ -92,8 +92,8 @@ export function register(name, c, { keepLogins = false } = {}) {
 }
 
 const CREDS = 'Claude Code-credentials'
-/** applyAll's reason for a connector Taskdesk's update (CLAUDE_KIT_UPDATE=1) left to a setup by hand. */
-export const SETUP_BY_HAND = 'claude-kit setup by hand (keeps its login)'
+/** applyAll's reason for a connector Taskdesk's update (TASKDESK_KIT_UPDATE=1) left to a setup by hand. */
+export const SETUP_BY_HAND = 'taskdesk setup by hand (keeps its login)'
 function savedLogins(name) {
   try {
     const all = JSON.parse(keychainRead(CREDS, process.env.USER) ?? '{}').mcpOAuth ?? {}
@@ -152,7 +152,7 @@ export async function addConnector(input, { name: wanted, account, email, noProm
     c = { source: 'url', type: 'http', url: input }
   } else {
     const found = await resolve(input)
-    if (!found) throw new Error(`No connector "${input}" (or more than one). Search with: claude-kit search ${input}`)
+    if (!found) throw new Error(`No connector "${input}" (or more than one). Search with: taskdesk search ${input}`)
     name = named(found.id)
     if (found.kind === 'recipe') {
       c = { source: 'recipe', recipe: found.id, ...structuredClone(found.server) }
@@ -225,7 +225,7 @@ export async function addConnector(input, { name: wanted, account, email, noProm
   connectors[name] = c
   save(connectors)
   if (!noPrompt && !ensureSecrets(c, help)) {
-    log(`Saved ${name}; missing key(s): ${missingSecrets(c).join(', ')}. Set them with claude-kit secret set NAME, then claude-kit apply.`)
+    log(`Saved ${name}; missing key(s): ${missingSecrets(c).join(', ')}. Set them with taskdesk secret set NAME, then taskdesk apply.`)
     return name
   }
   if (blockers(c).length) {
@@ -238,7 +238,7 @@ export async function addConnector(input, { name: wanted, account, email, noProm
   if (note) log(`  ${note}`)
   if (c.trust === 'community' || c.trust === 'proxy') log(`  Note: published by ${c.registryName?.split('/')[0]}, not by the service itself.`)
   if (c.login === 'login' || c.login === 'unknown') log(`  Log in once: Taskdesk › Connectors → Sign in (or in Claude Code: /mcp → ${name} → Authenticate). The login stays on this machine.`)
-  if (c.login === 'own-app') log(`  This service doesn't let apps register themselves, so the login needs an OAuth app of your own. See docs/connectors.md#own-oauth-app, or use a recipe if there is one (claude-kit search ${name}).`)
+  if (c.login === 'own-app') log(`  This service doesn't let apps register themselves, so the login needs an OAuth app of your own. See docs/connectors.md#own-oauth-app, or use a recipe if there is one (taskdesk search ${name}).`)
   return name
 }
 
@@ -250,7 +250,7 @@ export async function addConnector(input, { name: wanted, account, email, noProm
 export function renameConnector(from, to) {
   const all = loadConnectors()
   const c = all[from]
-  if (!c) throw new Error(`No connector ${from}. See: claude-kit list`)
+  if (!c) throw new Error(`No connector ${from}. See: taskdesk list`)
   if (all[to]) throw new Error(`${to} exists already.`)
   if (!/^[a-z0-9][a-z0-9-]*$/.test(to)) throw new Error('Use lower-case letters, digits and dashes.')
   const logins = savedLogins(from)
@@ -354,31 +354,31 @@ export function applyAll() {
 
 /** headersHelper: prints the connector's headers as JSON. */
 export function printHeaders(name) {
-  if (viaGateway(loadConnectors()[name] ?? {})) return process.stdout.write(JSON.stringify({ Authorization: `Bearer ${getSecret(GATEWAY_TOKEN) ?? fail(`claude-kit: key ${GATEWAY_TOKEN} missing`, 3)}` }))
-  const c = loadConnectors()[name] ?? fail(`claude-kit: no connector ${name}`, 2)
+  if (viaGateway(loadConnectors()[name] ?? {})) return process.stdout.write(JSON.stringify({ Authorization: `Bearer ${getSecret(GATEWAY_TOKEN) ?? fail(`taskdesk: key ${GATEWAY_TOKEN} missing`, 3)}` }))
+  const c = loadConnectors()[name] ?? fail(`taskdesk: no connector ${name}`, 2)
   const headers = {}
-  for (const [k, v] of Object.entries(c.headers ?? {})) headers[k] = fill(v, n => getSecret(n) ?? fail(`claude-kit: key ${n} missing`, 3))
+  for (const [k, v] of Object.entries(c.headers ?? {})) headers[k] = fill(v, n => getSecret(n) ?? fail(`taskdesk: key ${n} missing`, 3))
   process.stdout.write(JSON.stringify(headers))
 }
 
 /** Starts a local (stdio) connector with its keys in the environment. */
 export function runServer(name) {
-  const c = loadConnectors()[name] ?? fail(`claude-kit: no connector ${name}`, 2)
-  if (c.type !== 'stdio') fail(`claude-kit: ${name} is not a local server`, 2)
+  const c = loadConnectors()[name] ?? fail(`taskdesk: no connector ${name}`, 2)
+  if (c.type !== 'stdio') fail(`taskdesk: ${name} is not a local server`, 2)
   // A Google account past its maximum age starts without its sign-in (signin.mjs deletes the token file).
   signinState(name, c)
   // A protected connector runs only inside an approval: the gateway passes that approval's access in
-  // CLAUDE_KIT_GRANT_ENV (lib/protected.mjs), it needs no key from the store.
-  const lookup = n => getSecret(n) ?? (c.protected ? '' : fail(`claude-kit: key ${n} missing (claude-kit secret set ${n})`, 3))
+  // TASKDESK_KIT_GRANT_ENV (lib/protected.mjs), it needs no key from the store.
+  const lookup = n => getSecret(n) ?? (c.protected ? '' : fail(`taskdesk: key ${n} missing (taskdesk secret set ${n})`, 3))
   const env = { ...process.env }
-  delete env.CLAUDE_KIT_GRANT_ENV
+  delete env.TASKDESK_KIT_GRANT_ENV
   // The desktop app may start this without the shell's PATH; make Homebrew, ~/.local/bin and node findable.
   env.PATH = [path.dirname(NODE), '/opt/homebrew/bin', '/usr/local/bin', path.join(process.env.HOME ?? '', '.local', 'bin'), env.PATH].filter(Boolean).join(':')
   for (const [k, v] of Object.entries(c.env ?? {})) env[k] = fill(v, lookup)
   if (c.protected) {
     let grant = {}
     try {
-      grant = JSON.parse(process.env.CLAUDE_KIT_GRANT_ENV || '{}')
+      grant = JSON.parse(process.env.TASKDESK_KIT_GRANT_ENV || '{}')
     } catch {}
     for (const [k, v] of Object.entries(grant)) if (typeof v === 'string') env[k] = v
   }
@@ -387,7 +387,7 @@ export function runServer(name) {
   const direct = c.command === 'npx' ? npxBin(args) : null
   const child = direct ? spawn(direct.command, direct.args, { env, stdio: 'inherit' }) : spawn(c.command, args, { env, stdio: 'inherit' })
   // A command that is not there (npx, uvx not installed): one clear line instead of a crash with a stack trace.
-  child.on('error', e => fail(`claude-kit: ${name}: could not start ${direct?.command ?? c.command} (${e.code ?? e.message})`, 127))
+  child.on('error', e => fail(`taskdesk: ${name}: could not start ${direct?.command ?? c.command} (${e.code ?? e.message})`, 127))
   child.on('exit', code => process.exit(code ?? 1))
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => child.kill(sig))
 }

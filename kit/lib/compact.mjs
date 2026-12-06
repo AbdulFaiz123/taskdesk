@@ -7,7 +7,7 @@
 // the user set by hand stay.
 // Known limits (docs/token-budget.md): the variable can only lower the threshold, it applies only where
 // Claude Code compacts before the model's limit, and public reports say some setups ignore it in the
-// settings env block; `claude-kit doctor` checks recent sessions for that.
+// settings env block; `taskdesk doctor` checks recent sessions for that.
 import path from 'node:path'
 import { CONFIG_DIR, HOME, KIT, readJson, writeJson } from './util.mjs'
 import { profileJson } from './profiles.mjs'

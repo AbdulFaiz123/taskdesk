@@ -9,7 +9,7 @@ import { test } from 'node:test'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckfirst-')))
 process.env.HOME = root
-process.env.CLAUDE_KIT_HOME = path.join(root, 'kit')
+process.env.TASKDESK_KIT_HOME = path.join(root, 'kit')
 const { afterFirstLogin } = await import('../lib/first-login.mjs')
 
 function fakes({ appearsAfter = 0, changes = 3, button = 'Restart' } = {}) {

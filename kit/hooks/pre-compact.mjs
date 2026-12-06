@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// claude-kit pre-compact: runs before Claude Code compacts a coordinator session (PreCompact hook,
+// taskdesk pre-compact: runs before Claude Code compacts a coordinator session (PreCompact hook,
 // lib/hooks.mjs; profiles/team turns it on). Compaction keeps running background agents and tasks, but
 // its summary is lossy, so first the durable state is secured:
 //   1. a timestamped snapshot of STATUS.json (STATUS-snapshot-<time>.json, the last 10 are kept). It
 //      holds session and agent ids, so it stays local: in <coordinator state>/snapshots, never inside a
-//      git work tree (if the state folder is in one, ~/.config/claude-kit/snapshots or ~/.cache/claude-kit/
+//      git work tree (if the state folder is in one, ~/.config/taskdesk/snapshots or ~/.cache/taskdesk/
 //      snapshots instead). Nothing in the kit commits or pushes it. And
 //   2. compact instructions on stdout, which Claude Code uses for the summary (hooks docs, "PreCompact
 //      output"): what must survive, and where the handoff file and the snapshot are.
-// Only in a coordinator session (STATUS.json changed today, and the transcript uses `claude-kit status`
+// Only in a coordinator session (STATUS.json changed today, and the transcript uses `taskdesk status`
 // or the subagents skill). Never blocks compaction: always exit 0.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -49,7 +49,7 @@ export function snapshot(status, dir, now = new Date()) {
 
 export function instructions({ handoff, snap }) {
   return [
-    'Compact instructions (claude-kit, coordinator session). Keep in the summary, exactly:',
+    'Compact instructions (taskdesk, coordinator session). Keep in the summary, exactly:',
     '- every agent and background task that still runs: its id, its task and the result it should report;',
     '- open PRs with their number, branch and state (CI, review, ready to merge);',
     '- decisions the user made today, in their words, and what the user approved;',

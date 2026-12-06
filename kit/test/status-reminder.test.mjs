@@ -52,8 +52,8 @@ test('PR numbers: pr field and #n in the title, not other hashes', () => {
   assert.deepEqual(prsOf({ title: 'color#fff, C#' }), [])
 })
 
-// End to end: the script with a temp claude-kit home, a fake gh and a transcript.
-function sandbox({ updatedMin, inProgress, gh = 'echo OPEN', transcript = 'ran claude-kit status move progress 1 check' }) {
+// End to end: the script with a temp taskdesk home, a fake gh and a transcript.
+function sandbox({ updatedMin, inProgress, gh = 'echo OPEN', transcript = 'ran taskdesk status move progress 1 check' }) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckstat-')))
   const kitHome = path.join(root, 'kit')
   const dir = path.join(root, 'coord')
@@ -64,7 +64,7 @@ function sandbox({ updatedMin, inProgress, gh = 'echo OPEN', transcript = 'ran c
   fs.writeFileSync(path.join(dir, 'STATUS.json'), JSON.stringify({ updatedAt: new Date(Date.now() - updatedMin * 60000).toISOString(), inProgress }))
   fs.writeFileSync(path.join(root, 'bin', 'gh'), `#!/bin/sh\n${gh}\n`, { mode: 0o755 })
   fs.writeFileSync(path.join(root, 'transcript.jsonl'), transcript)
-  const env = { ...process.env, CLAUDE_KIT_HOME: kitHome, PATH: `${path.join(root, 'bin')}:/usr/bin:/bin` }
+  const env = { ...process.env, TASKDESK_KIT_HOME: kitHome, PATH: `${path.join(root, 'bin')}:/usr/bin:/bin` }
   const run = extra =>
     spawnSync(process.execPath, [SCRIPT], {
       input: JSON.stringify({ hook_event_name: 'Stop', transcript_path: path.join(root, 'transcript.jsonl'), cwd: root, ...extra }),
@@ -79,7 +79,7 @@ test('hook: stale on Stop → exit 2 with the reminder for Claude; not twice in 
   let r = s.run()
   assert.equal(r.status, 2)
   assert.match(r.stderr, /status page is out of date/)
-  assert.match(r.stderr, /claude-kit status/)
+  assert.match(r.stderr, /taskdesk status/)
   r = s.run({ stop_hook_active: true })
   assert.equal(r.status, 0)
   assert.equal(r.stderr, '')
@@ -120,7 +120,7 @@ test('hook: no STATUS.json or bad input → silent', () => {
   const r = spawnSync(process.execPath, [SCRIPT], { input: 'nope', encoding: 'utf8' })
   assert.equal(r.status, 0)
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ckstat-'))
-  const r2 = spawnSync(process.execPath, [SCRIPT], { input: '{"hook_event_name":"Stop"}', encoding: 'utf8', env: { ...process.env, CLAUDE_KIT_HOME: root } })
+  const r2 = spawnSync(process.execPath, [SCRIPT], { input: '{"hook_event_name":"Stop"}', encoding: 'utf8', env: { ...process.env, TASKDESK_KIT_HOME: root } })
   assert.equal(r2.status, 0)
   fs.rmSync(root, { recursive: true, force: true })
 })

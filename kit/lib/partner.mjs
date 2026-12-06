@@ -4,7 +4,7 @@
 //
 // Config: "partner" in the profile.json of each active profile (a personal profile, e.g. alice's
 // names Bob and bob's names Alice; the last profile wins per key), then "partner" in
-// ~/.config/claude-kit/config.json (setup --partner-slack/--partner-dm/--partner-name/--partner-interval).
+// ~/.config/taskdesk/config.json (setup --partner-slack/--partner-dm/--partner-name/--partner-interval).
 // config.partnerCheck === false (setup --no-partner-check) turns it off on this Mac.
 //   { "name": "Bob", "slackUser": "U…", "slackDm": "D…", "everyMinutes": 30 }
 // State: <coordinator state folder>/partner-check.json ({ "lastCheck": ISO }), local, never in a repo.
@@ -15,7 +15,7 @@ import { profileJson } from './profiles.mjs'
 
 export const DEFAULT_MINUTES = 30
 /** The marker the cron job's prompt starts with, so a session finds its own job in CronList. */
-export const MARKER = '[claude-kit partner check]'
+export const MARKER = '[taskdesk partner check]'
 const FIRST_WINDOW_H = 24 // no check yet: look back one day
 const MAX_WINDOW_D = 7 // a session cron job lives 7 days; never look back further
 
@@ -88,49 +88,49 @@ export function window(state = readState(), now = Date.now()) {
 export function jobPrompt(p) {
   const who = p.name || 'the partner'
   return (
-    `${MARKER} Run \`claude-kit partner\` and follow the "Partner check" section of the subagents skill: ` +
+    `${MARKER} Run \`taskdesk partner\` and follow the "Partner check" section of the subagents skill: ` +
     `read only the Slack DM ${p.slackDm} with ${who} (thread replies too) and a search for messages from ${p.slackUser} since the window start, ` +
     'with the Slack connector it names. Nothing new: say nothing, no status report. ' +
     `New: one short table for the owner; factual questions answered in the owner's Slack style (one message per topic); decisions only reported; tasks into the workflow. ` +
-    'Then run the `claude-kit partner seen --at …` command it printed.'
+    'Then run the `taskdesk partner seen --at …` command it printed.'
   )
 }
 
-/** Lines of `claude-kit partner`. */
+/** Lines of `taskdesk partner`. */
 export function partnerLines({ config = loadCfg(), kit = KIT, connectors, state, now = Date.now() } = {}) {
   const pc = partnerConfig(config, kit)
   const { partner: p } = pc
-  if (pc.off) return ['Partner check: off on this Mac (claude-kit setup --partner-check turns it on again)']
+  if (pc.off) return ['Partner check: off on this Mac (taskdesk setup --partner-check turns it on again)']
   if (pc.missing.length)
     return [
       `Partner check: not configured (missing ${pc.missing.join(', ')}).`,
       'Add "partner" to your personal profile (profiles/<you>/profile.json) or run:',
-      '  claude-kit setup --partner-name <name> --partner-slack <their Slack user id> --partner-dm <your DM channel id>',
+      '  taskdesk setup --partner-name <name> --partner-slack <their Slack user id> --partner-dm <your DM channel id>',
       'See docs/coordinator.md#partner-check.',
     ]
-  if (!validMinutes(p.everyMinutes)) return [`Partner check: interval ${p.everyMinutes} min is not usable (use 5, 10, 15, 20, 30, 60 or whole hours that divide a day: claude-kit setup --partner-interval 30)`]
+  if (!validMinutes(p.everyMinutes)) return [`Partner check: interval ${p.everyMinutes} min is not usable (use 5, 10, 15, 20, 30, 60 or whole hours that divide a day: taskdesk setup --partner-interval 30)`]
   const slack = slackConnectors(connectors)
   const w = window(state ?? readState(statePath(config)), now)
   const unix = s => Math.floor(Date.parse(s) / 1000)
   return [
     `Partner:  ${p.name || '(no name)'}, Slack user ${p.slackUser}, DM ${p.slackDm} (${pc.from.join(' + ')})`,
-    `Slack:    ${slack.length ? `${slack.join(', ')} (tools mcp__${slack[0]}__…)` : 'no Slack connector registered (claude-kit add slack)'}`,
+    `Slack:    ${slack.length ? `${slack.join(', ')} (tools mcp__${slack[0]}__…)` : 'no Slack connector registered (taskdesk add slack)'}`,
     `Every:    ${p.everyMinutes} min, cron "${cronFor(p.everyMinutes)}"`,
     `Window:   since ${w.since} (Unix ${unix(w.since)}${w.first ? ', no check yet: last 24 hours' : ''}) until ${w.until}`,
     `Search:   from:<@${p.slackUser}> after:${new Date(Date.parse(w.since) - 864e5).toISOString().slice(0, 10)} (then drop messages older than the window)`,
-    `After:    claude-kit partner seen --at ${w.until}`,
+    `After:    taskdesk partner seen --at ${w.until}`,
     `Job:      ${jobPrompt(p)}`,
   ]
 }
 
-/** `claude-kit partner [seen [--at iso]]`. */
+/** `taskdesk partner [seen [--at iso]]`. */
 export function partnerCommand(args = [], { at } = {}) {
   const [sub] = args
   if (!sub || sub === 'show') return void console.log(partnerLines().join('\n'))
   if (sub === 'seen') {
     const t = at === undefined ? Date.now() : Date.parse(at)
-    if (!Number.isFinite(t)) throw new Error('claude-kit partner seen [--at <ISO time>]')
-    if (t > Date.now() + 6e4) throw new Error('claude-kit partner seen: --at lies in the future')
+    if (!Number.isFinite(t)) throw new Error('taskdesk partner seen [--at <ISO time>]')
+    if (t > Date.now() + 6e4) throw new Error('taskdesk partner seen: --at lies in the future')
     const file = statePath()
     const st = readState(file)
     // Never move the window back (two checks that overlap).
@@ -138,22 +138,22 @@ export function partnerCommand(args = [], { at } = {}) {
     writeJson(file, st, { mode: 0o644 })
     return void console.log(`Partner check: last check ${st.lastCheck}`)
   }
-  throw new Error('claude-kit partner [show|seen [--at <ISO time>]]')
+  throw new Error('taskdesk partner [show|seen [--at <ISO time>]]')
 }
 
 /** The doctor line. */
 export function doctorLine(config = loadCfg(), kit = KIT) {
   const pc = partnerConfig(config, kit)
   const { partner: p } = pc
-  if (pc.off) return 'off on this Mac (claude-kit setup --partner-check)'
-  if (pc.missing.length) return 'not configured (a "partner" in your personal profile, or claude-kit setup --partner-slack … --partner-dm …; docs/coordinator.md#partner-check)'
-  if (!validMinutes(p.everyMinutes)) return `interval ${p.everyMinutes} min not usable (claude-kit setup --partner-interval 30)`
+  if (pc.off) return 'off on this Mac (taskdesk setup --partner-check)'
+  if (pc.missing.length) return 'not configured (a "partner" in your personal profile, or taskdesk setup --partner-slack … --partner-dm …; docs/coordinator.md#partner-check)'
+  if (!validMinutes(p.everyMinutes)) return `interval ${p.everyMinutes} min not usable (taskdesk setup --partner-interval 30)`
   const slack = slackConnectors()
   const st = readState(statePath(config))
   return (
     `${p.name || p.slackUser} on Slack every ${p.everyMinutes} min (${pc.from.join(' + ')})` +
-    `${config.coordinator ? '' : ', runs once the coordinator is on (claude-kit setup --coordinator)'}` +
-    `${slack.length ? '' : ', no Slack connector yet (claude-kit add slack)'}` +
+    `${config.coordinator ? '' : ', runs once the coordinator is on (taskdesk setup --coordinator)'}` +
+    `${slack.length ? '' : ', no Slack connector yet (taskdesk add slack)'}` +
     `; last check ${st.lastCheck ?? 'none yet'}`
   )
 }

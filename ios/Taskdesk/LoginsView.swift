@@ -152,7 +152,7 @@ struct LoginsView: View {
 
     @ViewBuilder private func secretRow(_ s: LoginSecret, _ page: LoginsPage) -> some View {
         let bad = page.broken.contains { $0.id == "secret:\(s.id)" }
-        let gateway = s.service == "claude-kit" && s.name == "CLAUDE_KIT_GATEWAY_TOKEN"
+        let gateway = s.service == "taskdesk" && s.name == "TASKDESK_KIT_GATEWAY_TOKEN"
         HStack(spacing: 10) {
             Circle().fill(bad ? Color.red : s.check?.ok == true ? Color.green : Color.secondary.opacity(0.4)).frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 2) {
@@ -195,11 +195,11 @@ struct LoginsView: View {
     /// The keys a connector uses (secret ids).
     private func keysOf(_ c: LoginConnector, _ page: LoginsPage) -> [String] { c.keys ?? [] }
     private func stored(_ id: String, _ page: LoginsPage) -> LoginSecret? { page.secrets.first { $0.id == id } }
-    private func keyName(_ id: String) -> String { id.hasPrefix("claude-kit/") ? String(id.dropFirst("claude-kit/".count)) : id }
+    private func keyName(_ id: String) -> String { id.hasPrefix("taskdesk/") ? String(id.dropFirst("taskdesk/".count)) : id }
     /// A key the connector needs that is not stored yet: "Add key" stores it under that name.
     private func missingSecret(_ id: String) -> LoginSecret {
         let parts = id.split(separator: "/", maxSplits: 1).map(String.init)
-        return LoginSecret(service: parts.count == 2 ? parts[0] : "claude-kit", name: parts.last ?? id, updatedAt: nil, check: nil)
+        return LoginSecret(service: parts.count == 2 ? parts[0] : "taskdesk", name: parts.last ?? id, updatedAt: nil, check: nil)
     }
     /// Keys no "API keys" connector shows already.
     private func otherKeys(_ page: LoginsPage) -> [LoginSecret] {

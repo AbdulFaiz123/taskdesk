@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-process.env.CLAUDE_KIT_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'ck-in-td-'))
+process.env.TASKDESK_KIT_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'ck-in-td-'))
 
 test('the kit knows it is part of Taskdesk and leaves the update to it', async () => {
   const { update, TASKDESK_UPDATE } = await import('../lib/update.mjs')

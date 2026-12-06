@@ -1,4 +1,4 @@
-// `claude-kit login <name>`: logs a local connector in now instead of on first use, then checks it.
+// `taskdesk login <name>`: logs a local connector in now instead of on first use, then checks it.
 // Starts the connector like Claude Code does, makes one harmless call over MCP and, if the server
 // answers with a login link (Google), waits until the browser login has finished and calls again.
 import { spawn } from 'node:child_process'
@@ -14,7 +14,7 @@ const PROBES = {
   ms365: ['list-mail-folders', {}, 'mail folders'],
 }
 
-/** The connector's own environment, with ${HOME} filled in (as `claude-kit run` does). */
+/** The connector's own environment, with ${HOME} filled in (as `taskdesk run` does). */
 const envOf = c => Object.fromEntries(Object.entries(c.env ?? {}).map(([k, v]) => [k, String(v).replaceAll('${HOME}', HOME)]))
 
 /** Microsoft (ms365 recipe): the server's own device-code login, into the token cache the connector reads. */
@@ -67,7 +67,7 @@ function client(name) {
     })
   return {
     async start() {
-      await call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-kit', version: '1' } })
+      await call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'taskdesk', version: '1' } })
       send({ jsonrpc: '2.0', method: 'notifications/initialized' })
     },
     tool: (tool, args) => call('tools/call', { name: tool, arguments: args }),
@@ -81,7 +81,7 @@ const text = r => (r?.content ?? []).map(c => c.text ?? '').join('\n')
  * when the new sign-in does not finish). A browser sign-in of a Google account is recorded (signin.mjs). */
 export async function login(name, { fresh = false } = {}) {
   const c = loadConnectors()[name]
-  if (!c) throw new Error(`No connector ${name}. See: claude-kit list`)
+  if (!c) throw new Error(`No connector ${name}. See: taskdesk list`)
   if (c.type !== 'stdio') {
     console.log(`${name} logs in inside Claude Code: run /mcp → ${name} → Authenticate.`)
     return
@@ -115,7 +115,7 @@ export async function login(name, { fresh = false } = {}) {
       const url = text(r).match(/https:\/\/accounts\.google\.com\/\S+/)?.[0]
       console.log(`Log in as ${email ?? 'your account'} in the browser window that just opened.`)
       if (url) console.log(`If none opened: ${url}`)
-      console.log('Google may warn that the app is not verified: Advanced → Go to claude-kit.')
+      console.log('Google may warn that the app is not verified: Advanced → Go to taskdesk.')
       const before = credFile && fs.existsSync(credFile) ? fs.statSync(credFile).mtimeMs : 0
       const until = Date.now() + 5 * 60 * 1000
       while (Date.now() < until) {

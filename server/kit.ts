@@ -1,5 +1,5 @@
-// Multiplayer: a person's connectors, keys and connector logins live in their own claude-kit (their Linux user,
-// their ~/.config/claude-kit, their gateway). Taskdesk never reads those files; it runs the kit as the person
+// Multiplayer: a person's connectors, keys and connector logins live in their own taskdesk (their Linux user,
+// their ~/.config/taskdesk, their gateway). Taskdesk never reads those files; it runs the kit as the person
 // through the run-as wrapper (mode `kit`) and reads its JSON. The kit prints names and states only, never a key or
 // token. A key value goes in on stdin (`secret set NAME --stdin`), never in argv: command lines are readable by
 // every user on the machine.
@@ -28,7 +28,7 @@ const MAX_OUT = 4 * 1024 * 1024;
 
 type RunOpts = { stdin?: string; timeoutMs?: number; onStdout?: (chunk: string) => void; signal?: AbortSignal };
 
-/** Runs `claude-kit <args>` as the person. Resolves with the exit code and output; rejects on a timeout. */
+/** Runs `taskdesk <args>` as the person. Resolves with the exit code and output; rejects on a timeout. */
 function runKit(person: KitPerson, args: string[], opts: RunOpts = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
   const unit = `td-kit-${person.id}-${randomUUID().slice(0, 8)}`.slice(0, 63);
   return new Promise((resolve, reject) => {
@@ -57,11 +57,11 @@ function runKit(person: KitPerson, args: string[], opts: RunOpts = {}): Promise<
     });
     child.on('error', (e) => {
       clearTimeout(timer);
-      reject(new KitError(`claude-kit could not start: ${e.message}`, null));
+      reject(new KitError(`taskdesk could not start: ${e.message}`, null));
     });
     child.on('close', (code) => {
       clearTimeout(timer);
-      if (timedOut) reject(new KitError(`claude-kit ${args[0] ?? ''} took too long`, null));
+      if (timedOut) reject(new KitError(`taskdesk ${args[0] ?? ''} took too long`, null));
       else resolve({ code, stdout, stderr });
     });
     // Whatever goes in: the value of a key, or nothing. Never a newline added: the kit keeps the input as it is.
@@ -72,12 +72,12 @@ function runKit(person: KitPerson, args: string[], opts: RunOpts = {}): Promise<
 /** The kit's message for a failed command: its last error line (the kit never prints a key value). */
 function failure(args: string[], r: { code: number | null; stdout: string; stderr: string }): KitError {
   const line = (r.stderr || r.stdout).trim().split('\n').filter(Boolean).pop() ?? '';
-  const msg = line.replace(/^(Error: |claude-kit: )/, '').slice(0, 300);
-  if (r.code === 2 && /refus|not allowed|unknown/i.test(r.stderr)) return new KitError(`The server refused to run claude-kit for this person (${msg})`, r.code);
-  return new KitError(msg || `claude-kit ${args[0] ?? ''} failed (exit ${r.code})`, r.code);
+  const msg = line.replace(/^(Error: |taskdesk: )/, '').slice(0, 300);
+  if (r.code === 2 && /refus|not allowed|unknown/i.test(r.stderr)) return new KitError(`The server refused to run taskdesk for this person (${msg})`, r.code);
+  return new KitError(msg || `taskdesk ${args[0] ?? ''} failed (exit ${r.code})`, r.code);
 }
 
-/** Runs `claude-kit <args> --json` as the person and returns the parsed JSON. A JSON {ok:false,error} is an error. */
+/** Runs `taskdesk <args> --json` as the person and returns the parsed JSON. A JSON {ok:false,error} is an error. */
 export async function kitJson(person: KitPerson, args: string[], opts: RunOpts = {}): Promise<unknown> {
   const full = [...args, '--json'];
   const r = await runKit(person, full, opts);
@@ -86,7 +86,7 @@ export async function kitJson(person: KitPerson, args: string[], opts: RunOpts =
     parsed = JSON.parse(r.stdout);
   } catch {
     if (r.code !== 0) throw failure(full, r);
-    throw new KitError(`claude-kit ${args[0] ?? ''} did not print JSON (is the kit on the server up to date?)`, r.code);
+    throw new KitError(`taskdesk ${args[0] ?? ''} did not print JSON (is the kit on the server up to date?)`, r.code);
   }
   if (r.code !== 0) {
     const err = parsed && typeof parsed === 'object' && 'error' in parsed ? String((parsed as { error: unknown }).error).slice(0, 300) : null;
@@ -134,7 +134,7 @@ export type GatewayStatus = {
     expiresAt?: string;
     renews?: boolean;
     refreshedAt?: string;
-    /** Names of the stored keys it uses (kit service `claude-kit`). */
+    /** Names of the stored keys it uses (kit service `taskdesk`). */
     keys?: string[];
     /** The Google/Microsoft account it signs in to. */
     email?: string;
@@ -147,7 +147,7 @@ export type GatewayStatus = {
     maxAgeDays?: number;
   }[];
 };
-/** A stored key (never its value): its service (Keychain style; `claude-kit` for connector keys), when it was stored, its last check. */
+/** A stored key (never its value): its service (Keychain style; `taskdesk` for connector keys), when it was stored, its last check. */
 export type SecretItem = { service: string; name: string; updatedAt?: string; checkable?: boolean; check?: { ok: boolean | null; at: string; detail?: string } };
 export type SearchHit = { id: string; trust: string; how: string; title: string; description: string };
 
@@ -156,7 +156,7 @@ export const CONNECTOR_NAME = /^[a-z0-9][a-z0-9._-]{0,79}$/i;
 /** A key name: upper case, digits, underscore. */
 export const KEY_NAME = /^[A-Z][A-Z0-9_]{0,99}$/;
 /** The person's gateway key: their Mac and their agents use it; Taskdesk never changes or deletes it. */
-export const GATEWAY_KEY = 'CLAUDE_KIT_GATEWAY_TOKEN';
+export const GATEWAY_KEY = 'TASKDESK_KIT_GATEWAY_TOKEN';
 
 const objects = (v: unknown, key: string): Record<string, unknown>[] => {
   const list = v && typeof v === 'object' ? (v as Record<string, unknown>)[key] : undefined;
@@ -234,7 +234,7 @@ export async function listConnectors(person: KitPerson, withStatus = true): Prom
 }
 
 /**
- * `claude-kit search` has no JSON yet: its lines are "<id padded to 34> <trust padded to 9> <how padded to 6> <title> · <description>".
+ * `taskdesk search` has no JSON yet: its lines are "<id padded to 34> <trust padded to 9> <how padded to 6> <title> · <description>".
  * Words starting with "-" are dropped, so a search can never pass a flag.
  */
 export async function searchConnectors(person: KitPerson, query: string): Promise<SearchHit[]> {
@@ -294,7 +294,7 @@ export async function keyNames(person: KitPerson): Promise<{ backend: string; na
 /** Stores a key (value on stdin), then registers the connectors that waited for it. */
 export async function setKey(person: KitPerson, name: string, value: string): Promise<void> {
   if (!KEY_NAME.test(name)) throw new KitError('A key name has upper-case letters, digits and underscores only.', null);
-  if (name === GATEWAY_KEY) throw new KitError(`${GATEWAY_KEY} is your gateway key; change it with claude-kit export-to from your Mac.`, null);
+  if (name === GATEWAY_KEY) throw new KitError(`${GATEWAY_KEY} is your gateway key; change it with taskdesk export-to from your Mac.`, null);
   if (typeof value !== 'string' || !value.trim()) throw new KitError('The key is empty.', null);
   if (value.length > 64 * 1024 || value.includes('\0')) throw new KitError('That is not a key.', null);
   await kitText(person, ['secret', 'set', name, '--stdin'], { stdin: value });
@@ -312,7 +312,7 @@ export async function loginStart(person: KitPerson, name: string, redirect: stri
   if (!CONNECTOR_NAME.test(name)) throw new KitError('No such connector.', null);
   const j = (await kitJson(person, ['gateway', 'login', name, '--start', '--redirect', redirect])) as { url?: unknown; expiresAt?: unknown };
   const url = str(j?.url);
-  if (!url || !/^https:\/\//.test(url)) throw new KitError('claude-kit did not return a sign-in address.', null);
+  if (!url || !/^https:\/\//.test(url)) throw new KitError('taskdesk did not return a sign-in address.', null);
   rememberSignin(url, person.id, name);
   return { url, ...(str(j.expiresAt) ? { expiresAt: str(j.expiresAt) } : {}) };
 }
@@ -329,7 +329,7 @@ export async function loginFinish(person: KitPerson, name: string, callback: str
 }
 
 /**
- * `claude-kit login <name> --fresh` for a Google account (googlesignin.ts): it prints Google's sign-in address, waits
+ * `taskdesk login <name> --fresh` for a Google account (googlesignin.ts): it prints Google's sign-in address, waits
  * up to 5 min for the browser to come back to its localhost page, then calls the connector and prints "<name> works".
  * onLine gets each line of its output as it comes.
  */
@@ -358,7 +358,7 @@ export async function googleLogin(person: KitPerson, name: string, onLine: (line
 /** A key's service (Keychain style) and name, as the kit accepts them. */
 export const SERVICE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 export const ITEM_NAME = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,199}$/;
-export const KIT_SERVICE = 'claude-kit';
+export const KIT_SERVICE = 'taskdesk';
 
 /** Every stored key with its service, date and last check (names only). */
 export async function secretItems(person: KitPerson): Promise<SecretItem[]> {

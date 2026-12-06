@@ -429,7 +429,7 @@ function walk(dir: string, out: string[] = []): string[] {
 const syncs = new Map<string, { at: number; running: Promise<void> | null }>();
 
 /**
- * Brings this Mac's Claude setup to the place (at most every 2 minutes; `force` always). Also keeps claude-kit there
+ * Brings this Mac's Claude setup to the place (at most every 2 minutes; `force` always). Also keeps taskdesk there
  * current and makes git use the GitHub login a session gets. A failure is logged and the turn still runs.
  */
 export function syncMirror(p: Place, log: (text: string) => void, force = false): Promise<void> {
@@ -463,13 +463,12 @@ export function syncMirror(p: Place, log: (text: string) => void, force = false)
       if (mk.code !== 0) throw new Error(mk.err.trim().slice(0, 200));
       const b = await run('rsync', ['-a', '--delete', '-e', `ssh ${SSH_OPTS.filter((o) => o !== '-T').join(' ')}`, '--exclude=node_modules', ...filters, `${stage}/`, `${p.ssh}:${MIRROR}/`]);
       if (b.code !== 0 && b.code !== 23 && b.code !== 24) throw new Error(`copy to ${p.name} failed: ${b.err.trim().slice(0, 200)}`);
-      // 3. On the place: claude-kit current (the hooks are there), git with the session's GitHub login, skill packages.
+      // 3. On the place: taskdesk current (the hooks are there), git with the session's GitHub login, skill packages.
       const name = (await git(os.homedir(), ['config', '--global', 'user.name'])) || '';
       const email = (await git(os.homedir(), ['config', '--global', 'user.email'])) || '';
       const c = await sshRun(
         p,
         `IFS= read -r GH_TOKEN; [ -n "$GH_TOKEN" ] && export GH_TOKEN || unset GH_TOKEN; ` +
-          `[ -d "$HOME/Source/claude-kit/.git" ] && GIT_TERMINAL_PROMPT=0 ${GIT_GH} -C "$HOME/Source/claude-kit" pull -q --ff-only >/dev/null 2>&1; ` +
           (name ? `git config --global user.name >/dev/null || git config --global user.name ${sq(name)}; ` : '') +
           (email ? `git config --global user.email >/dev/null || git config --global user.email ${sq(email)}; ` : '') +
           `for d in "$HOME/${MIRROR}"/skills/*/; do [ -f "$d/package.json" ] && [ ! -d "$d/node_modules" ] && (cd "$d" && env -u GH_TOKEN npm install --ignore-scripts --silent --no-audit --no-fund >/dev/null 2>&1); done; true`,

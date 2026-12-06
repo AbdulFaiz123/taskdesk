@@ -35,7 +35,7 @@ export async function finishCallback(input: string): Promise<{ ok: boolean; mess
   }
 }
 
-// Multiplayer: a connector sign-in for a person's claude-kit gateway, entirely in the browser. Taskdesk asks the
+// Multiplayer: a connector sign-in for a person's taskdesk gateway, entirely in the browser. Taskdesk asks the
 // person's kit for the authorize link with the redirect https://<public host>/oauth/cb/<person>/<connector>; the
 // provider sends the browser back there, and Taskdesk hands that full address to the person's kit, which checks the
 // state, exchanges the code with its own PKCE verifier and stores the login. No code or token is kept here.

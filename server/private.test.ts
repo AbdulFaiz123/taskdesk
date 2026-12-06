@@ -25,10 +25,10 @@ test('private mode: only on a Mac that has a server set up', () => {
 
 test('connectors that reach the server are left out', () => {
   const host = 'myserver.tailxxxx.ts.net';
-  assert.equal(reachesServer({ type: 'http', url: 'http://myserver.tailxxxx.ts.net:7391/u/alice/mcp/linear', headersHelper: 'claude-kit headers linear' }, host), true);
+  assert.equal(reachesServer({ type: 'http', url: 'http://myserver.tailxxxx.ts.net:7391/u/alice/mcp/linear', headersHelper: 'taskdesk headers linear' }, host), true);
   assert.equal(reachesServer({ type: 'http', url: 'http://100.64.0.12:7391/u/alice/mcp/slack' }, host), true, 'a Tailscale address');
-  assert.equal(reachesServer({ type: 'http', url: 'https://other.example/mcp', headersHelper: '/Users/x/Source/claude-kit/bin/claude-kit headers notion' }, host), true, 'the gateway key');
-  assert.equal(reachesServer({ type: 'stdio', command: 'claude-kit', args: ['gateway', 'connect', 'x'] }, host), true);
+  assert.equal(reachesServer({ type: 'http', url: 'https://other.example/mcp', headersHelper: '/Users/x/.taskdesk/app/kit/bin/taskdesk headers notion' }, host), true, 'the gateway key');
+  assert.equal(reachesServer({ type: 'stdio', command: 'taskdesk', args: ['gateway', 'connect', 'x'] }, host), true);
   assert.equal(reachesServer({ type: 'http', url: 'https://mcp.example.com/mcp' }, host), false, 'a service of its own');
   assert.equal(reachesServer({ command: 'npx', args: ['chrome-devtools-mcp@latest'] }, host), false, 'runs on this Mac');
   assert.equal(reachesServer({ type: 'http', url: 'not a url' }, host), true);

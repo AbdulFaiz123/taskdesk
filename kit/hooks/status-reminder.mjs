@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// claude-kit status-reminder: keeps a coordinator session's status page current and its context small.
+// taskdesk status-reminder: keeps a coordinator session's status page current and its context small.
 // Claude Code runs it on Stop and on UserPromptSubmit (lib/hooks.mjs; profiles/team turns it on).
 //
 // It only speaks in a coordinator session: STATUS.json exists, was changed today, and the session's
-// transcript uses the status page or the coordinator skill (`claude-kit status`, `subagents`).
+// transcript uses the status page or the coordinator skill (`taskdesk status`, `subagents`).
 //
 // Status page: it reminds Claude when STATUS.json is older than 10 minutes while items are "In
 // progress", or when an "In progress" item names a PR (its `pr` field or "#123" in the title) that
@@ -16,7 +16,7 @@
 // `rotate`, else `"rotate": true` in an active profile; off by default):
 //   - rotation on, nothing this session started still runs (no subagent, no background task): a
 //     natural boundary. The coordinator rotates: handoff file and status page, a fresh coordinator
-//     session with `claude-kit handoff --brief`, one line with the link to the user, then it stops here.
+//     session with `taskdesk handoff --brief`, one line with the link to the user, then it stops here.
 //   - rotation on, something still runs: no rotation (a fresh session would not get those
 //     notifications); compaction keeps them, and the next boundary is the moment to rotate.
 //   - rotation off: at a natural boundary only a short note on the next prompt (UserPromptSubmit, never
@@ -41,8 +41,8 @@ const SEEN = path.join(CONFIG_DIR, 'context-reminders.json')
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
 const titleOf = it => (typeof it === 'string' ? it : (it?.title ?? it?.what ?? ''))
 
-/** Whether this session acts as coordinator: it ran `claude-kit status` or the subagents skill. */
-export const isCoordinatorText = t => t.includes('claude-kit status') || /"skill"\s*:\s*"subagents"|<command-name>\/subagents</.test(t)
+/** Whether this session acts as coordinator: it ran `taskdesk status` or the subagents skill. */
+export const isCoordinatorText = t => t.includes('taskdesk status') || /"skill"\s*:\s*"subagents"|<command-name>\/subagents</.test(t)
 
 /** The 10% step reached at or above the threshold (50, 60, …), or null below it. */
 export function contextStep(tokens, window, threshold = DEFAULT_THRESHOLD) {
@@ -57,10 +57,10 @@ const k = n => `${Math.round(n / 1000)}k`
 /** The reminder at a natural boundary: rotate to a fresh coordinator session now. */
 export function rotationMessage(tokens, window) {
   return (
-    `claude-kit status-reminder: context at ${Math.round((tokens / window) * 100)}% (${k(tokens)} of ${k(window)} tokens), and nothing this session started still runs. This is a natural boundary: rotate to a fresh coordinator session now, on the same account.\n` +
+    `taskdesk status-reminder: context at ${Math.round((tokens / window) * 100)}% (${k(tokens)} of ${k(window)} tokens), and nothing this session started still runs. This is a natural boundary: rotate to a fresh coordinator session now, on the same account.\n` +
     '1. Start no new agents, monitors or waves in this session.\n' +
-    '2. Refresh the handoff file (`claude-kit status handoff`: done, running, next steps, rules, open questions) and the status page (`claude-kit status`).\n' +
-    '3. Start the fresh coordinator session yourself, with the output of `claude-kit handoff --brief` as its first message. Desktop app: the start_session tool, fresh context. Terminal: `claude-kit handoff --brief --open` (or run the line from `claude-kit handoff --brief --command`).\n' +
+    '2. Refresh the handoff file (`taskdesk status handoff`: done, running, next steps, rules, open questions) and the status page (`taskdesk status`).\n' +
+    '3. Start the fresh coordinator session yourself, with the output of `taskdesk handoff --brief` as its first message. Desktop app: the start_session tool, fresh context. Terminal: `taskdesk handoff --brief --open` (or run the line from `taskdesk handoff --brief --command`).\n' +
     '4. Tell the user in one line, with the link to the new session.\n' +
     '5. Then stop working in this session. Never switch the account for this.\n'
   )
@@ -69,7 +69,7 @@ export function rotationMessage(tokens, window) {
 /** The reminder while work still runs: no rotation now, compaction keeps the running work. */
 export function waitMessage(tokens, window, running) {
   return (
-    `claude-kit status-reminder: context at ${Math.round((tokens / window) * 100)}% (${k(tokens)} of ${k(window)} tokens), but ${running.join(', ')} started in this session still run${running.length === 1 ? 's' : ''}. ` +
+    `taskdesk status-reminder: context at ${Math.round((tokens / window) * 100)}% (${k(tokens)} of ${k(window)} tokens), but ${running.join(', ')} started in this session still run${running.length === 1 ? 's' : ''}. ` +
     'Do not rotate now: their notifications only reach this session. Keep the handoff file and the status page current, so compaction loses nothing; ' +
     'rotate at the next natural boundary (after the merge round or release, when nothing started here still runs). Start no new long waves meanwhile.\n'
   )
@@ -78,9 +78,9 @@ export function waitMessage(tokens, window, running) {
 /** Rotation off (the default): a note at a natural boundary; the coordinator never starts a session itself. */
 export function suggestMessage(tokens, window) {
   return (
-    `claude-kit status-reminder: context at ${Math.round((tokens / window) * 100)}% (${k(tokens)} of ${k(window)} tokens), and nothing this session started still runs: a natural boundary. ` +
-    'Automatic rotation is off for this Mac (opt-in: `claude-kit setup --rotate`), so do not start a new session yourself and do not stop. ' +
-    'Keep the handoff file and the status page current; auto-compact keeps the context small. If it fits, tell the user in one line that a fresh session (`claude-kit handoff --brief`) would be cheaper now.\n'
+    `taskdesk status-reminder: context at ${Math.round((tokens / window) * 100)}% (${k(tokens)} of ${k(window)} tokens), and nothing this session started still runs: a natural boundary. ` +
+    'Automatic rotation is off for this Mac (opt-in: `taskdesk setup --rotate`), so do not start a new session yourself and do not stop. ' +
+    'Keep the handoff file and the status page current; auto-compact keeps the context small. If it fits, tell the user in one line that a fresh session (`taskdesk handoff --brief`) would be cheaper now.\n'
   )
 }
 
@@ -134,9 +134,9 @@ export function findings(status, { mtimeMs, now = Date.now(), cwd, state = prSta
 
 export function message(lines) {
   return (
-    'claude-kit status-reminder: the status page is out of date.\n' +
+    'taskdesk status-reminder: the status page is out of date.\n' +
     lines.map(l => `- ${l}`).join('\n') +
-    '\nUpdate it now with `claude-kit status` (move, done, add) so it matches reality: no merged PR in "In progress", no answered item in "Waiting for you".\n'
+    '\nUpdate it now with `taskdesk status` (move, done, add) so it matches reality: no merged PR in "In progress", no answered item in "Waiting for you".\n'
   )
 }
 

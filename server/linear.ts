@@ -1,5 +1,5 @@
 // Linear issues a task works on: keys found in the session, with their live status from Linear.
-// The key comes from the claude-kit Keychain (LINEAR_ADMIN_API_KEY) or LINEAR_API_KEY in the environment.
+// The key comes from the taskdesk Keychain (LINEAR_ADMIN_API_KEY) or LINEAR_API_KEY in the environment.
 import { execFileSync } from 'node:child_process';
 import type { ChatEvent } from './store.ts';
 import { isServer } from './mode.ts';
@@ -26,8 +26,8 @@ function key(): string | null {
   if (!apiKey && process.platform === 'darwin') {
     for (const account of ['LINEAR_ADMIN_API_KEY', 'LINEAR_API_KEY']) {
       try {
-        const v = execFileSync('security', ['find-generic-password', '-s', 'claude-kit', '-a', account, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-        // claude-kit stores values as hex when they are not plain ASCII.
+        const v = execFileSync('security', ['find-generic-password', '-s', 'taskdesk', '-a', account, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+        // taskdesk stores values as hex when they are not plain ASCII.
         apiKey = /^[0-9a-f]+$/i.test(v) && v.length % 2 === 0 && !v.startsWith('lin_') ? Buffer.from(v, 'hex').toString('utf8') : v;
         if (apiKey) break;
       } catch {

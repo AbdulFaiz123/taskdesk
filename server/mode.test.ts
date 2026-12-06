@@ -35,7 +35,7 @@ console.log(JSON.stringify({
   leaked: Object.keys(env).filter((k) => k.startsWith('TASKDESK_SECRET_') || k.startsWith('TASKDESK_ACCOUNT_') || k === 'CLAUDE_CODE_OAUTH_TOKEN'),
   path: env.PATH.split(':').slice(0, 4),
   login: a.claudeLoginEnv(),
-  // Only in server mode: on a Mac these would read the real Keychain and claude-kit accounts.
+  // Only in server mode: on a Mac these would read the real Keychain and taskdesk accounts.
   ...(m.isServer()
     ? { accounts: await a.listAccounts(), cli: a.cliLogin(), sw: await a.switchAccount('x@example.com', false), key: p.readKey('OPENROUTER_API_KEY'), keyCmd: p.keyCommand('OPENROUTER_API_KEY') }
     : {}),

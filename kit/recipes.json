@@ -1,5 +1,5 @@
 {
-  "_comment": "Only services whose vendor publishes no MCP server in the official registry or Anthropic's directory, or where the vendor's server can't be used without an app of your own. ${NAME} = key from the macOS Keychain (claude-kit secret set NAME). Everything else comes from those registries.",
+  "_comment": "Only services whose vendor publishes no MCP server in the official registry or Anthropic's directory, or where the vendor's server can't be used without an app of your own. ${NAME} = key from the macOS Keychain (taskdesk secret set NAME). Everything else comes from those registries.",
   "recipes": {
     "calcom": {
       "title": "Cal.com",
@@ -39,7 +39,7 @@
         "env": {
           "GOOGLE_OAUTH_CLIENT_ID": "${GOOGLE_OAUTH_CLIENT_ID}",
           "GOOGLE_OAUTH_CLIENT_SECRET": "${GOOGLE_OAUTH_CLIENT_SECRET}",
-          "WORKSPACE_MCP_CREDENTIALS_DIR": "${HOME}/.config/claude-kit/google",
+          "WORKSPACE_MCP_CREDENTIALS_DIR": "${HOME}/.config/taskdesk/google",
           "WORKSPACE_MCP_PORT_FALLBACK_COUNT": "20"
         }
       },
@@ -58,7 +58,7 @@
       "requires": [
         "uvx"
       ],
-      "note": "First use opens a browser login. Several Google accounts: claude-kit add google --account <name> --email <address>, one instance per address.",
+      "note": "First use opens a browser login. Several Google accounts: taskdesk add google --account <name> --email <address>, one instance per address.",
       "accountEnv": "USER_GOOGLE_EMAIL",
       "loginText": "Google login"
     },
@@ -218,14 +218,14 @@
         ],
         "env": {
           "MS365_MCP_TENANT_ID": "consumers",
-          "MS365_MCP_TOKEN_CACHE_PATH": "${HOME}/.config/claude-kit/ms365/token-cache.json",
-          "MS365_MCP_SELECTED_ACCOUNT_PATH": "${HOME}/.config/claude-kit/ms365/selected-account.json"
+          "MS365_MCP_TOKEN_CACHE_PATH": "${HOME}/.config/taskdesk/ms365/token-cache.json",
+          "MS365_MCP_SELECTED_ACCOUNT_PATH": "${HOME}/.config/taskdesk/ms365/selected-account.json"
         }
       },
       "requires": [
         "npx"
       ],
-      "note": "Log in once with a device code: claude-kit login <name>. Several accounts: claude-kit add ms365 --account <name> --email <address>, one instance per address.",
+      "note": "Log in once with a device code: taskdesk login <name>. Several accounts: taskdesk add ms365 --account <name> --email <address>, one instance per address.",
       "accountEnv": "MS365_MCP_EXPECTED_USERNAME",
       "loginText": "Microsoft login"
     }

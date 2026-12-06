@@ -318,9 +318,9 @@ ok "installed and built"
 "$APP/scripts/install-codex.sh" "$APP" | sed 's/^/  /' || warn "Codex CLI not installed: the OpenAI Codex provider stays off on this server"
 
 step "Kit (connectors, gateway, keys, accounts) in /opt/taskdesk/kit"
-# The former claude-kit, one copy for every person's user: root-owned and readable, updated with every deploy. Each
-# person's own files stay in their ~/.config/claude-kit. People move to it with scripts/kit-adopt-server.sh: the
-# users in $ETC/kit.people (one td-* per line) are adopted here on every run.
+# One copy for every person's user: root-owned and readable, updated with every deploy. Each person's own files stay
+# in their ~/.config/taskdesk; scripts/person-gateway.sh sets up each user in $ETC/kit.people (one td-* per line)
+# on every run.
 KIT_DIR=/opt/taskdesk/kit
 install -d -o root -g root -m 0755 /opt/taskdesk "$KIT_DIR"
 # Count only content changes (a file sent, a new link or folder, a deletion): owner, group, mode and time differences
@@ -330,16 +330,17 @@ kit_changes="$(rsync -rlpt --checksum --delete --chown=root:root --chmod=u+rwX,g
   --exclude test --exclude '.DS_Store' "$APP/kit/" "$KIT_DIR/" | grep -cE '^(>|c|\*deleting)' || true)"
 chown -R root:root "$KIT_DIR"
 chmod -R u+rwX,go+rX,go-w "$KIT_DIR"
-ln -sfn "$KIT_DIR/bin/claude-kit" /usr/local/bin/taskdesk
-ln -sfn "$KIT_DIR/bin/claude-kit" /usr/local/bin/claude-kit
+ln -sfn "$KIT_DIR/bin/taskdesk" /usr/local/bin/taskdesk
 install -m 0644 "$APP/deploy/taskdesk-gateway@.service" /etc/systemd/system/taskdesk-gateway@.service
-ok "kit in $KIT_DIR ($kit_changes changed), taskdesk and claude-kit on the PATH"
+ok "kit in $KIT_DIR ($kit_changes changed), taskdesk on the PATH"
 if systemd_up; then
   systemctl daemon-reload
+  # Each person: old settings moved, `taskdesk` linked, gateway on. Before the restart below, so it starts on the
+  # moved files.
   if [ -f "$ETC/kit.people" ]; then
     while IFS= read -r u; do
       [[ $u =~ ^td-[a-z0-9-]+$ ]] || continue
-      "$APP/scripts/kit-adopt-server.sh" "$u" || warn "kit for $u: see above"
+      "$APP/scripts/person-gateway.sh" "$u" || warn "Taskdesk for $u: see above"
     done <"$ETC/kit.people"
   fi
   # New kit code: the running gateways load it with a restart (a few seconds without connectors).

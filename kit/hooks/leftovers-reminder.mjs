@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// claude-kit leftovers-reminder: tells a coordinator session when finished work left dev servers,
+// taskdesk leftovers-reminder: tells a coordinator session when finished work left dev servers,
 // containers or worktrees behind (lib/leftovers.mjs). Claude Code runs it on Stop and on
 // UserPromptSubmit (lib/hooks.mjs; profiles/team turns it on). Never blocks, never cleans anything.
 //
-// Only in a coordinator session (the transcript used `claude-kit status` or `/subagents`).
+// Only in a coordinator session (the transcript used `taskdesk status` or `/subagents`).
 // Stop: at most one scan per 5 minutes and session, offline (no gh, no network; PR states from the last
 // online scan). When it finds orphaned items and the last reminder for this session is 30 minutes or
 // more ago, it prints one line for the user (JSON systemMessage, exit 0) and keeps the same line for
@@ -20,7 +20,7 @@ export const SCAN_MIN = 5
 const STATE = path.join(CONFIG_DIR, 'leftovers-reminder.json')
 
 export const reminderLine = items =>
-  `claude-kit leftovers: ${summary(items)} (left by finished work). Run \`claude-kit leftovers\` to see them and \`claude-kit leftovers --clean\` to stop the orphaned ones (by PID, docker stop, git worktree remove).`
+  `taskdesk leftovers: ${summary(items)} (left by finished work). Run \`taskdesk leftovers\` to see them and \`taskdesk leftovers --clean\` to stop the orphaned ones (by PID, docker stop, git worktree remove).`
 
 /**
  * The hook's decision for one event. `state` is the per-session record ({ scanAt, remindedAt, pending })

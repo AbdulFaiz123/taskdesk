@@ -1,8 +1,8 @@
 // lib/chrome.mjs when macOS blocks access to Chrome's data (privacy: Full Disk Access): the Chrome step
-// is skipped with one warning instead of failing `claude-kit use`. A fake Chrome folder
-// (CLAUDE_KIT_CHROME_DIR) stands in for the real one; files made unreadable with chmod 000 give the same
+// is skipped with one warning instead of failing `taskdesk use`. A fake Chrome folder
+// (TASKDESK_KIT_CHROME_DIR) stands in for the real one; files made unreadable with chmod 000 give the same
 // EACCES/EPERM the privacy block gives. The real Chrome app is never quit or started, the Keychain is not
-// touched, and HOME / CLAUDE_KIT_HOME are temp folders.
+// touched, and HOME / TASKDESK_KIT_HOME are temp folders.
 // Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -16,10 +16,10 @@ import { encodeBatch, logRecord, readDb } from '../lib/leveldb.mjs'
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckchrome-')))
 const CHROME = path.join(root, 'Chrome')
 process.env.HOME = root
-process.env.CLAUDE_KIT_HOME = path.join(root, 'kit')
-process.env.CLAUDE_KIT_CHROME_DIR = CHROME
+process.env.TASKDESK_KIT_HOME = path.join(root, 'kit')
+process.env.TASKDESK_KIT_CHROME_DIR = CHROME
 const chrome = await import('../lib/chrome.mjs')
-const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'claude-kit')
+const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'taskdesk')
 const skip = process.getuid?.() === 0 ? 'root ignores file modes' : false
 
 const varint = n => {
@@ -107,11 +107,11 @@ test('the warning names the fix and the account to switch to', () => {
   const hint = chrome.blockedHint('me@example.com')
   assert.match(hint, /^Chrome: not switched\. macOS blocks access to Chrome's data for this app\./)
   assert.match(hint, /System Settings › Privacy & Security › Full Disk Access/)
-  assert.match(hint, /`claude-kit use me@example\.com` again\.$/)
-  assert.match(chrome.blockedHint(), /`claude-kit use <account>`/)
+  assert.match(hint, /`taskdesk use me@example\.com` again\.$/)
+  assert.match(chrome.blockedHint(), /`taskdesk use <account>`/)
 })
 
-test('claude-kit chrome shows the blocked state and exits 0', { skip }, () => {
+test('taskdesk chrome shows the blocked state and exits 0', { skip }, () => {
   makeChrome('uuid-a')
   fs.chmodSync(path.join(CHROME, 'Local State'), 0o000)
   try {

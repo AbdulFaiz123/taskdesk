@@ -7,11 +7,11 @@ Finished subagents sometimes leave things running: a vite or `tsx` server from a
 Two layers stop that:
 
 1. **Rules.** Every subagent records the PIDs, ports, containers, databases and worktrees it starts, stops them itself (by PID or exact name, never by pattern) and ends its report with `Left running: none` or a list with reasons. The coordinator checks that line and runs the check below after every agent. Rules: `profiles/team/CLAUDE.md` and the `subagents` skill.
-2. **`claude-kit leftovers`.** The check that catches what the rules missed.
+2. **`taskdesk leftovers`.** The check that catches what the rules missed.
 
 ```console
-$ claude-kit leftovers
-claude-kit leftovers (dry run): 3 orphaned (2 processes, 1 container), 1 to check manually
+$ taskdesk leftovers
+taskdesk leftovers (dry run): 3 orphaned (2 processes, 1 container), 1 to check manually
 
 Orphaned, safe to clean (3)
   process    pids 4410,4412 :5290  vite  ~/Source/app-wt-translate  (alice/translate: PR #812 merged)
@@ -25,7 +25,7 @@ In use: 4 worktree(s) with work in progress (--all lists them)
 
 Protected, never touched: 6 item(s); ports 3240, 5240, 5250 (--all lists them)
 
-Stop the orphaned items: claude-kit leftovers --clean
+Stop the orphaned items: taskdesk leftovers --clean
 ```
 
 It is a dry run unless you pass `--clean`. `--all` also lists what is in use and what is protected, `--json` prints everything as JSON.
@@ -64,7 +64,7 @@ It never kills by name or pattern (`pkill`, `killall`).
 
 ## Config
 
-`"leftovers"` in the `profile.json` of an active profile, or in `~/.config/claude-kit/config.json` for one Mac. Lists from all of them are merged; for numbers the last one wins. No `setup` needed: the command reads it every time.
+`"leftovers"` in the `profile.json` of an active profile, or in `~/.config/taskdesk/config.json` for one Mac. Lists from all of them are merged; for numbers the last one wins. No `setup` needed: the command reads it every time.
 
 ```json
 {
@@ -89,4 +89,4 @@ It never kills by name or pattern (`pkill`, `killall`).
 
 ## Reminder and doctor
 
-The `leftovers-reminder` hook (team profile) runs on Stop in a coordinator session: an offline scan (no `gh`, PR states from the last online scan) at most every 5 minutes, and when it finds orphaned items, one line for you at most every 30 minutes, which the next prompt also gives to Claude. It never blocks and never cleans. `claude-kit doctor` shows the count in its `Leftovers` section.
+The `leftovers-reminder` hook (team profile) runs on Stop in a coordinator session: an offline scan (no `gh`, PR states from the last online scan) at most every 5 minutes, and when it finds orphaned items, one line for you at most every 30 minutes, which the next prompt also gives to Claude. It never blocks and never cleans. `taskdesk doctor` shows the count in its `Leftovers` section.

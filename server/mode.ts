@@ -14,7 +14,7 @@ const server = MODE === 'server';
 
 /** What this machine can do. On the Mac all of it. */
 export const caps = {
-  /** macOS Keychain (`security`) and claude-kit accounts. */
+  /** macOS Keychain (`security`) and taskdesk accounts. */
   keychain: !server,
   /** The Electron app shell (window tiling, the app menu). */
   electron: !server,

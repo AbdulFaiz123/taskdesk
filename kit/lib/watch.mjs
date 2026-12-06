@@ -1,4 +1,4 @@
-// `claude-kit watch` (runs in the background): notices when Claude hits a usage limit and offers a
+// `taskdesk watch` (runs in the background): notices when Claude hits a usage limit and offers a
 // switch. Nothing switches unless you click the button.
 //
 // Claude Code writes every session to ~/.claude/projects/**/<id>.jsonl, the desktop app's Code tab as
@@ -9,15 +9,15 @@
 // no rate_limit line follows. That line counts as a limit too; the 15-minute cooldown per entrypoint
 // keeps a later rate_limit line from showing a second dialog. Lines older than 10 minutes (their own
 // timestamp) are ignored: a session file copied or merged in by sync would otherwise replay old limits.
-//  - Terminal (cli): a dialog offers the next saved account; a click runs `claude-kit use <it>`.
-//  - Desktop app: the same dialog; a click runs `claude-kit use <it>` too, which also switches the app
+//  - Terminal (cli): a dialog offers the next saved account; a click runs `taskdesk use <it>`.
+//  - Desktop app: the same dialog; a click runs `taskdesk use <it>` too, which also switches the app
 //    (it restarts; sessions and connectors stay) and Claude in Chrome (Chrome restarts with its tabs).
 //    It runs in a Terminal window (a .command file opened with `open`, like `use --detached`), not as a
 //    hidden child of this job: you see the app's own quit question ("Claude is still working") and the
 //    result, the switch survives a restart of this job (an update, KeepAlive), and it quits the app
-//    with Terminal's Automation permission. Its output also goes to ~/.config/claude-kit/last-switch.log.
+//    with Terminal's Automation permission. Its output also goes to ~/.config/taskdesk/last-switch.log.
 // Early warning: the terminal's statusLine (setup --usage) and, in the desktop app, the coordinator
-// (`claude-kit usage report`) write the usage to ~/.config/claude-kit/usage.json (lib/usage.mjs). At the threshold (default 98%) of the 5-hour or the
+// (`taskdesk usage report`) write the usage to ~/.config/taskdesk/usage.json (lib/usage.mjs). At the threshold (default 98%) of the 5-hour or the
 // weekly limit the terminal dialog comes once per window (keyed by its reset time), not within 15 minutes
 // of another dialog, and with the same click-only switch.
 // Only free accounts are offered: each limit is remembered for the account it hit (lib/limits.mjs, with the
@@ -79,12 +79,12 @@ export const SWITCH_LOG = path.join(CONFIG_DIR, 'last-switch.log')
 export function switchScript(email, { node = NODE, bin = BIN, log = SWITCH_LOG } = {}) {
   return [
     '#!/bin/sh',
-    '# claude-kit: account switch from the limit dialog (lib/watch.mjs). Deletes itself.',
+    '# taskdesk: account switch from the limit dialog (lib/watch.mjs). Deletes itself.',
     'rm -f "$0"',
-    `echo ${q(`claude-kit: switching to ${email}. The Claude app quits and starts again; if it asks, click "Quit anyway" (or "Wait for Claude").`)}`,
+    `echo ${q(`taskdesk: switching to ${email}. The Claude app quits and starts again; if it asks, click "Quit anyway" (or "Wait for Claude").`)}`,
     'echo',
     `{ ${q(node)} ${q(bin)} use ${q(email)}; echo "exit $?"; } 2>&1 | tee ${q(log)}`,
-    `if tail -n 1 ${q(log)} | grep -qx 'exit 0'; then echo; echo 'Done. You can close this window.'; else echo; echo 'The switch did not finish; see above (also in ~/.config/claude-kit/last-switch.log).'; fi`,
+    `if tail -n 1 ${q(log)} | grep -qx 'exit 0'; then echo; echo 'Done. You can close this window.'; else echo; echo 'The switch did not finish; see above (also in ~/.config/taskdesk/last-switch.log).'; fi`,
     '',
   ].join('\n')
 }
@@ -105,7 +105,7 @@ export function openSwitchTerminal(email, { dir = CONFIG_DIR, open = f => tryRun
 /** Shows a dialog; resolves with the clicked button, or null for the first ("Not now") or a timeout. */
 export async function ask(text, buttons) {
   const out = await osa(
-    `display dialog ${str(text)} with title "claude-kit" buttons {${buttons.map(str).join(', ')}} default button ${buttons.length} cancel button 1 giving up after 900 with icon caution`,
+    `display dialog ${str(text)} with title "taskdesk" buttons {${buttons.map(str).join(', ')}} default button ${buttons.length} cancel button 1 giving up after 900 with icon caution`,
   )
   const m = out.match(/button returned:(.*?)(, gave up:(true|false))?$/)
   return m && m[3] !== 'true' && m[1] !== buttons[0] ? m[1] : null
@@ -132,7 +132,7 @@ async function onLimit(where, message, { early = false } = {}) {
     }
     if (where === 'cli') {
       if (!to) {
-        await notify('Claude terminal hit a limit', `${message}. Save another account with: claude-kit account add`)
+        await notify('Claude terminal hit a limit', `${message}. Save another account with: taskdesk account add`)
         return 'shown'
       }
       const button = await ask(`Terminal: ${message}.\n\nSwitch the terminal to ${to.email}? Sessions, connectors and settings stay.`, ['Not now', `Switch to ${to.email}`])
@@ -146,7 +146,7 @@ async function onLimit(where, message, { early = false } = {}) {
       )
     } else {
       if (!to) {
-        await notify('Claude app hit a limit', `${message}. Save another account with: claude-kit account add`)
+        await notify('Claude app hit a limit', `${message}. Save another account with: taskdesk account add`)
         return 'shown'
       }
       const button = await ask(
@@ -154,23 +154,23 @@ async function onLimit(where, message, { early = false } = {}) {
         ['Not now', `Switch to ${to.email}`],
       )
       if (!button) return 'shown'
-      if (!fs.existsSync(BIN)) throw new Error(`claude-kit not found at ${BIN}`)
+      if (!fs.existsSync(BIN)) throw new Error(`taskdesk not found at ${BIN}`)
       // The full CLI switch (so the app part, useInApp, runs too), in a Terminal window.
       const r = openSwitchTerminal(to.email)
       if (r.ok) {
-        log(`desktop limit: claude-kit use ${to.email} started in a Terminal window (output: ${SWITCH_LOG})`)
+        log(`desktop limit: taskdesk use ${to.email} started in a Terminal window (output: ${SWITCH_LOG})`)
         return 'shown'
       }
       // No Terminal: run it in the background, detached, so a restart of this job cannot end it halfway.
-      log(`desktop limit: Terminal did not open (${r.err || 'unknown error'}); running claude-kit use ${to.email} in the background`)
+      log(`desktop limit: Terminal did not open (${r.err || 'unknown error'}); running taskdesk use ${to.email} in the background`)
       const out = fs.openSync(SWITCH_LOG, 'w')
       spawn(process.execPath, [BIN, 'use', to.email], { detached: true, stdio: ['ignore', out, out] }).unref()
       fs.closeSync(out)
-      await notify('Switching', `To ${to.email} in the background; result in ~/.config/claude-kit/last-switch.log`)
+      await notify('Switching', `To ${to.email} in the background; result in ~/.config/taskdesk/last-switch.log`)
     }
   } catch (err) {
     log(`error: ${err.message}`)
-    await notify('claude-kit', err.message)
+    await notify('taskdesk', err.message)
   } finally {
     dialogOpen = false
   }
@@ -216,7 +216,7 @@ async function renewRound() {
       // A refused refresh token will not come back by itself: say it once, until it works again.
       if (/\b(400|401)\b|expired/.test(r.err) && renewFailed.get(r.email) !== r.err) {
         renewFailed.set(r.email, r.err)
-        await notify('claude-kit', `The saved login of ${r.email} could not be renewed (${r.err}). Add it again: claude-kit account add --email ${r.email}`)
+        await notify('taskdesk', `The saved login of ${r.email} could not be renewed (${r.err}). Add it again: taskdesk account add --email ${r.email}`)
       }
     }
   }

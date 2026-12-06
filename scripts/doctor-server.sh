@@ -214,7 +214,7 @@ if [ -f "$DATA/people.json" ] || [ -f "$UNITDIR/taskdesk.service.d/multiplayer.c
       [ -z "$problems" ] && [ ! -x "/home/$u/.local/bin/claude" ] && problems="no Claude Code in ~/.local/bin"
       [ -z "$problems" ] && ! grep -q -- "-/home/$u" "$UNITDIR/taskdesk.service.d/multiplayer.conf" 2>/dev/null && problems="home not writable for the service (run install-server.sh again)"
       if [ -z "$problems" ]; then ok "$u"; else bad "$u: $problems (scripts/add-person.sh)"; fi
-      if [ -f "/home/$u/.config/claude-kit/gateway.json" ]; then
+      if [ -f "/home/$u/.config/taskdesk/gateway.json" ]; then
         systemctl is-active -q "taskdesk-gateway@$u" && ok "taskdesk-gateway@$u runs" || bad "taskdesk-gateway@$u is not running: journalctl -u taskdesk-gateway@$u -n 30"
       else warn "$u has no connector gateway yet (add-person.sh, or export-to from their Mac)"; fi
     done

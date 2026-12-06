@@ -1,5 +1,5 @@
 // Connectors (MCP servers) per folder, and finishing a connector's OAuth sign-in.
-// Multiplayer: everything is the signed-in person's own: their claude-kit (run as their Linux user, kit.ts) for the
+// Multiplayer: everything is the signed-in person's own: their taskdesk (run as their Linux user, kit.ts) for the
 // connectors, keys and gateway logins, and their own folder rules.
 import { actingPerson } from '../authz.ts';
 import type http from 'node:http';

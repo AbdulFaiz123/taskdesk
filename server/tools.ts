@@ -744,7 +744,7 @@ export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutco
     `Run one command on ${n}'s Mac, only when it really concerns that machine (its Keychain logins, the desktop app, its Chrome, launchd jobs, its local files). Everything else runs here on the server. When ${n} lets their Mac run commands without asking (their setting), it runs at once while the Mac is online and this call returns the output. Otherwise ${n} gets a card to run it (and while the Mac is offline it waits and runs when the Mac is back): then end your turn; the output and exit code come as the next message. When ${n} paired their iPhone with the Mac (Mac guard), the Mac also needs ${n}'s approval on the phone once per task: the call waits up to 90 s for it; if it is still open, end your turn and Taskdesk messages you when ${n} approves. Long commands (builds, installs, up to 10 min) are fine: the Mac stays awake while one runs, and a short network drop does not lose the result. Read a local file with the action file.read; write one with file.write. Named actions (prefer them over typing the kit command):\n${actionsHelp()}`,
     {
       why: z.string().min(1).max(300).describe(`One sentence for ${n}: what it does and why it must run on the Mac.`),
-      command: z.string().optional().describe('A shell command (zsh, login shell; the kit is on the PATH as claude-kit). Leave out when you use action.'),
+      command: z.string().optional().describe('A shell command (zsh, login shell; the kit is on the PATH as taskdesk). Leave out when you use action.'),
       action: z
         .object({ name: z.enum(Object.keys(ACTIONS) as [string, ...string[]]), args: z.record(z.string(), z.string()).optional() })
         .optional()

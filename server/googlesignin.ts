@@ -5,7 +5,7 @@
 // its only redirect is http://localhost:8000/oauth2callback, which a phone cannot reach. So the server signs in by
 // itself, in the person's own server browser (already signed in to Google there):
 //   1. POST /api/logins/login answers https://<public host>/oauth/google/<connector>?t=<ticket> (15 min, that person).
-//   2. That page (googleRoute) starts `claude-kit login <connector> --fresh` as the person. The kit prints Google's
+//   2. That page (googleRoute) starts `taskdesk login <connector> --fresh` as the person. The kit prints Google's
 //      sign-in address and waits for its localhost page; Taskdesk opens the address in a background tab of the
 //      person's server browser and clicks through Google's pages (nextStep: account chooser → the connector's email;
 //      "Google hasn't verified this app" → Advanced → Go to … (unsafe); "Sign in to …" → Continue; the scopes →

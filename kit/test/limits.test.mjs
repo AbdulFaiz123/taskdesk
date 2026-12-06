@@ -1,6 +1,6 @@
 // Only free accounts are offered for a switch (lib/limits.mjs, lib/accounts.mjs nextFree, lib/watch.mjs):
 // a limit is remembered per account with its reset time, blocked accounts are skipped, and when all are
-// blocked the dialog names the one free first. HOME / CLAUDE_KIT_HOME are temp folders, osascript is fake.
+// blocked the dialog names the one free first. HOME / TASKDESK_KIT_HOME are temp folders, osascript is fake.
 // Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -10,15 +10,15 @@ import { test } from 'node:test'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cklimits-')))
 process.env.HOME = root
-process.env.CLAUDE_KIT_HOME = path.join(root, 'kit')
-fs.mkdirSync(process.env.CLAUDE_KIT_HOME, { recursive: true })
+process.env.TASKDESK_KIT_HOME = path.join(root, 'kit')
+fs.mkdirSync(process.env.TASKDESK_KIT_HOME, { recursive: true })
 const limits = await import('../lib/limits.mjs')
 const accounts = await import('../lib/accounts.mjs')
 const watch = await import('../lib/watch.mjs')
 
 const H = 3600e3
 const writeAccounts = (active, emails) =>
-  fs.writeFileSync(path.join(process.env.CLAUDE_KIT_HOME, 'accounts.json'), JSON.stringify({ active, accounts: emails.map(email => ({ email })) }))
+  fs.writeFileSync(path.join(process.env.TASKDESK_KIT_HOME, 'accounts.json'), JSON.stringify({ active, accounts: emails.map(email => ({ email })) }))
 const clear = () => fs.rmSync(limits.LIMITS_FILE, { force: true })
 
 test('parseReset reads the reset time of Claude Code limit messages', () => {
@@ -82,8 +82,8 @@ test('watcher: a limit line blocks its account; nextFree then offers only free o
   assert.equal(r.to, null)
   assert.equal(r.nextFree.email, 'c@example.com')
   assert.match(r.text, /^All 3 saved accounts are at their usage limit\. The next one is free again on \w{3} \d+ \w{3}, \d\d:\d\d \(c@example\.com\)\. /)
-  assert.match(r.text, /reset early: check claude\.ai\/settings\/usage .* claude-kit use <account> --force$/, 'hints that a limit may be reset early')
-  assert.throws(() => accounts.assertFree({ email: 'b@example.com' }), /b@example\.com is at its usage limit until .* All saved accounts .*reset early.* claude-kit use b@example\.com --force$/)
+  assert.match(r.text, /reset early: check claude\.ai\/settings\/usage .* taskdesk use <account> --force$/, 'hints that a limit may be reset early')
+  assert.throws(() => accounts.assertFree({ email: 'b@example.com' }), /b@example\.com is at its usage limit until .* All saved accounts .*reset early.* taskdesk use b@example\.com --force$/)
   accounts.assertFree({ email: 'b@example.com' }, { force: true })
 })
 

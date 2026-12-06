@@ -2,102 +2,102 @@
 
 # Accounts
 
-Switching is always a step you take; claude-kit makes it one click or one command.
+Switching is always a step you take; taskdesk makes it one click or one command.
 
 ## Terminal app (`claude`)
 
 Log in to each account once and the login is saved in the Keychain. After that a switch needs no new login:
 
 ```bash
-claude-kit account add
+taskdesk account add
 ```
 
 ```bash
-claude-kit accounts
+taskdesk accounts
 ```
 
 ```bash
-claude-kit use 2
+taskdesk use 2
 ```
 
 - **`account add`** saves the current login, then opens the browser login (`claude auth login`) for the next account and saves that too. Pass `--email you@example.com` to fill in the address.
 - **`use`** takes the email, its start, or the number from `accounts`.
 - Only the Claude login is swapped. MCP logins, settings, sessions and connectors stay as they are.
-- Before a switch, the previous login item is kept in the Keychain (`claude-kit-backup`), and the result is checked.
+- Before a switch, the previous login item is kept in the Keychain (`taskdesk-login-backup`), and the result is checked.
 - Running `claude` sessions keep their old login until you restart them. `claude --continue` resumes the conversation.
-- Saved logins stay fresh: every 15 minutes the watcher renews each saved login whose access token ends within 2 hours, the same way Claude Code does (new access and refresh token). Only accounts you are not on are renewed; the active one is Claude Code's own to refresh, and it is saved fresh when you switch away. `claude-kit account renew` does it now. If a renewal is refused (for example after a password change), a notification says so once; add that account again.
+- Saved logins stay fresh: every 15 minutes the watcher renews each saved login whose access token ends within 2 hours, the same way Claude Code does (new access and refresh token). Only accounts you are not on are renewed; the active one is Claude Code's own to refresh, and it is saved fresh when you switch away. `taskdesk account renew` does it now. If a renewal is refused (for example after a password change), a notification says so once; add that account again.
 
 ## Desktop app
 
-`claude-kit use <account>` switches the desktop app too: it merges everything, quits the app, puts in the login saved for that account and starts the app again. No new login. `--terminal` leaves the app alone.
+`taskdesk use <account>` switches the desktop app too: it merges everything, quits the app, puts in the login saved for that account and starts the app again. No new login. `--terminal` leaves the app alone.
 
-- The app's login is its claude.ai cookies plus three entries in *App folder*/`config.json` (`oauth:tokenCache`, `oauth:tokenCacheV2`, `lastKnownAccountUuid`). On every switch the login of the account you leave is saved first (Keychain service `claude-kit-app`, one item per account), so it is always the freshest.
-- An account never logged in to the app on this Mac opens at the sign-in page once. Log in there; from then on `use` switches it without a login. After that login, claude-kit copies your sessions into the new account and asks once whether to restart the app, since the app shows copied sessions only after a start (log: `~/.config/claude-kit/first-login.log`).
-- Before each switch *App folder*/`Cookies` and `config.json` are copied to `~/.claude/backups/claude-kit-app-<time>/` (last 5 kept). If putting a login in fails, the previous one is put back.
-- Run it from the terminal: the app restarts, so a desktop session that runs the command ends with it (it is still there afterwards). If the app asks before it quits ("Claude is still working"), click *Quit anyway*; `use` waits up to 10 minutes for that, then starts the app again (and tries again if the first start comes too early). From a Claude session, use `claude-kit use <account> --detached`: it opens a Terminal window that runs the switch about 8 seconds later, outside the app.
+- The app's login is its claude.ai cookies plus three entries in *App folder*/`config.json` (`oauth:tokenCache`, `oauth:tokenCacheV2`, `lastKnownAccountUuid`). On every switch the login of the account you leave is saved first (Keychain service `taskdesk-app`, one item per account), so it is always the freshest.
+- An account never logged in to the app on this Mac opens at the sign-in page once. Log in there; from then on `use` switches it without a login. After that login, taskdesk copies your sessions into the new account and asks once whether to restart the app, since the app shows copied sessions only after a start (log: `~/.config/taskdesk/first-login.log`).
+- Before each switch *App folder*/`Cookies` and `config.json` are copied to `~/.claude/backups/taskdesk-app-<time>/` (last 5 kept). If putting a login in fails, the previous one is put back.
+- Run it from the terminal: the app restarts, so a desktop session that runs the command ends with it (it is still there afterwards). If the app asks before it quits ("Claude is still working"), click *Quit anyway*; `use` waits up to 10 minutes for that, then starts the app again (and tries again if the first start comes too early). From a Claude session, use `taskdesk use <account> --detached`: it opens a Terminal window that runs the switch about 8 seconds later, outside the app.
 
 ## Claude in Chrome
 
-`claude-kit use <account>` switches the Claude in Chrome extension too: in every Chrome profile where it is signed in to one of your saved accounts, it quits Chrome, puts in the login saved for the target account and starts Chrome again with its windows and tabs. No new login. The desktop app and Claude Code only pair with an extension that is signed in to their own account, so without this the extension stays unusable after a switch. `--no-chrome` leaves Chrome alone; `claude-kit chrome use <account>` switches only Chrome.
+`taskdesk use <account>` switches the Claude in Chrome extension too: in every Chrome profile where it is signed in to one of your saved accounts, it quits Chrome, puts in the login saved for the target account and starts Chrome again with its windows and tabs. No new login. The desktop app and Claude Code only pair with an extension that is signed in to their own account, so without this the extension stays unusable after a switch. `--no-chrome` leaves Chrome alone; `taskdesk chrome use <account>` switches only Chrome.
 
-- The extension keeps its tokens only in memory. What stays on disk is the account it belongs to (`accountUuid`, `tokenOrg` and a few more keys in the profile's `Local Extension Settings/fcoeoabgfenejglbffodgkkbkcdhcgfn`, a LevelDB). When Chrome starts, it signs in again by itself with the claude.ai login of that Chrome profile. So a switch swaps two things per profile: its claude.ai cookies and those account keys. The account you leave is saved first (Keychain service `claude-kit-chrome`, one item per profile and account). Nothing else in the extension changes (permissions, saved prompts, schedules).
+- The extension keeps its tokens only in memory. What stays on disk is the account it belongs to (`accountUuid`, `tokenOrg` and a few more keys in the profile's `Local Extension Settings/fcoeoabgfenejglbffodgkkbkcdhcgfn`, a LevelDB). When Chrome starts, it signs in again by itself with the claude.ai login of that Chrome profile. So a switch swaps two things per profile: its claude.ai cookies and those account keys. The account you leave is saved first (Keychain service `taskdesk-chrome`, one item per profile and account). Nothing else in the extension changes (permissions, saved prompts, schedules).
 - An account never used in a profile gets only its account id there and no claude.ai login: Chrome opens claude.ai logged out. Log in to claude.ai in that profile once; the extension then signs in by itself (or click Sign in in its panel). From then on `use` switches it without a login.
-- Before each switch the profile's `Cookies` and the extension storage are copied to `~/.claude/backups/claude-kit-chrome-<time>/` (last 5 kept). If a step fails, they are put back and that profile stays as it was.
-- Chrome must quit for it. If it does not (a "leave site?" or download dialog), nothing changes in Chrome and `use` says so: close Chrome and run `claude-kit chrome use <account>`.
-- macOS may block the app that runs claude-kit (Terminal, or the Claude app's terminal) from reading Chrome's data. Then `use` leaves Chrome alone, says "Chrome: not switched" and still finishes the rest of the switch; `claude-kit chrome` says the same instead of listing profiles. Give that app Full Disk Access (System Settings › Privacy & Security › Full Disk Access) and run `claude-kit use <account>` again. If access ends in the middle of a switch, every profile changed so far is put back from the backup.
-- Profiles signed out of the extension, or signed in to an account the kit does not know, are left alone. To limit the switch to some profiles: `claude-kit chrome profiles "acme.example"` (names or folders; `all` again for every one). `claude-kit chrome` shows each profile's account.
+- Before each switch the profile's `Cookies` and the extension storage are copied to `~/.claude/backups/taskdesk-chrome-<time>/` (last 5 kept). If a step fails, they are put back and that profile stays as it was.
+- Chrome must quit for it. If it does not (a "leave site?" or download dialog), nothing changes in Chrome and `use` says so: close Chrome and run `taskdesk chrome use <account>`.
+- macOS may block the app that runs taskdesk (Terminal, or the Claude app's terminal) from reading Chrome's data. Then `use` leaves Chrome alone, says "Chrome: not switched" and still finishes the rest of the switch; `taskdesk chrome` says the same instead of listing profiles. Give that app Full Disk Access (System Settings › Privacy & Security › Full Disk Access) and run `taskdesk use <account>` again. If access ends in the middle of a switch, every profile changed so far is put back from the backup.
+- Profiles signed out of the extension, or signed in to an account the kit does not know, are left alone. To limit the switch to some profiles: `taskdesk chrome profiles "acme.example"` (names or folders; `all` again for every one). `taskdesk chrome` shows each profile's account.
 - Cookie and token values are never decrypted or printed; a saved claude.ai login only goes back into the profile it came from.
 - The claude.ai login of a profile is saved for the account its extension is signed in to. Logged in to claude.ai there as another account by hand? Then the kit does not save it (it skips it when the extension's last sign-in failed), but it cannot see whose cookies they are: keep claude.ai and the extension on the same account in a profile, or let `use` do the switching.
 
-Logged in to another account in the app by hand? Run `claude-kit switch`: it merges everything and restarts the app, so every session shows. The background job does the same merge every 10 minutes.
+Logged in to another account in the app by hand? Run `taskdesk switch`: it merges everything and restarts the app, so every session shows. The background job does the same merge every 10 minutes.
 
 ## When a limit is hit
 
-The watcher (`claude-kit watch`, started by setup) notices when Claude hits a usage limit, also when it first comes as the grace notice ("Usage limit reached; a short grace allowance remains"). It then asks you what to do; nothing happens until you click.
+The watcher (`taskdesk watch`, started by setup) notices when Claude hits a usage limit, also when it first comes as the grace notice ("Usage limit reached; a short grace allowance remains"). It then asks you what to do; nothing happens until you click.
 
 - **Terminal:** the dialog offers the next saved account. One click switches the terminal.
-- **Desktop app:** the dialog offers the next saved account too. One click opens a Terminal window that runs `claude-kit use <account>`: it switches the terminal and restarts the app on that account (sessions and connectors stay), and Claude in Chrome too. The window shows each step and the result; the output is also kept in `~/.config/claude-kit/last-switch.log`.
+- **Desktop app:** the dialog offers the next saved account too. One click opens a Terminal window that runs `taskdesk use <account>`: it switches the terminal and restarts the app on that account (sessions and connectors stay), and Claude in Chrome too. The window shows each step and the result; the output is also kept in `~/.config/taskdesk/last-switch.log`.
   - At the limit Claude is often still working (the grace notice and the 98% warning come in the middle of a turn), so the app asks before it quits: **"Claude is still working"**, *Quit anyway* / *Wait for Claude* / *Cancel*. Click *Quit anyway* (or *Wait for Claude*, then the switch goes on when the turn ends). The switch waits up to 10 minutes for that answer and then starts the app again by itself. *Cancel* leaves the app on the old account.
   - The window runs outside the watcher, so a restart of the watcher (an update) cannot end a switch halfway, and it quits the app with Terminal's Automation permission (the one `use --detached` already uses). If Terminal does not open, the switch runs in the background instead.
 
 ### Only free accounts are offered
 
-The kit remembers each limit for the account it hit, until the reset time in Claude's message ("resets 7:30am (Europe/Berlin)"), in `~/.config/claude-kit/limits.json`. A window at 100% in the stored usage counts too; the grace notice alone blocks until the fullest known window resets (else for 5 hours), and Claude's "earlier usage-limit notes no longer apply" frees the account again.
+The kit remembers each limit for the account it hit, until the reset time in Claude's message ("resets 7:30am (Europe/Berlin)"), in `~/.config/taskdesk/limits.json`. A window at 100% in the stored usage counts too; the grace notice alone blocks until the fullest known window resets (else for 5 hours), and Claude's "earlier usage-limit notes no longer apply" frees the account again.
 
-- Every 5 minutes the watcher also reads each account's live usage with that account's own login (what Claude's `/usage` shows): the 5-hour window when the plan has one (Team plans do, for example), the weekly window and the weekly Opus/Sonnet windows. A window at 100% blocks the account until it resets; when none is full any more, the block ends, also when a limit was reset early. Extra usage that is on and has budget left keeps an account usable. `claude-kit account usage` shows it now, `claude-kit accounts` shows it next to each account (`[5h 40% · week 93%]`).
+- Every 5 minutes the watcher also reads each account's live usage with that account's own login (what Claude's `/usage` shows): the 5-hour window when the plan has one (Team plans do, for example), the weekly window and the weekly Opus/Sonnet windows. A window at 100% blocks the account until it resets; when none is full any more, the block ends, also when a limit was reset early. Extra usage that is on and has budget left keeps an account usable. `taskdesk account usage` shows it now, `taskdesk accounts` shows it next to each account (`[5h 40% · week 93%]`).
 - The dialog offers the next saved account that is **not** blocked, and skips the others.
 - If every saved account is blocked, the dialog has no switch button. It says so and names the account that is free first, with its reset time in local time: *All 3 saved accounts are at their usage limit. The next one is free again on Thu 20 Nov, 03:00 (a@example.com).*
-- `claude-kit accounts` shows "(usage limit until …)" next to a blocked account. `claude-kit use` refuses a blocked account and names a free one; `--force` switches anyway.
-- Limits are sometimes reset early (by Anthropic, or after you raise a spend limit). The kit only knows the time from Claude's message, so the dialog, `use` and `accounts` all say so: check claude.ai/settings/usage in that account, and if it is free, `claude-kit use <account> --force`.
+- `taskdesk accounts` shows "(usage limit until …)" next to a blocked account. `taskdesk use` refuses a blocked account and names a free one; `--force` switches anyway.
+- Limits are sometimes reset early (by Anthropic, or after you raise a spend limit). The kit only knows the time from Claude's message, so the dialog, `use` and `accounts` all say so: check claude.ai/settings/usage in that account, and if it is free, `taskdesk use <account> --force`.
 
 Each one asks at most once every 15 minutes. Limit lines older than 10 minutes are ignored: a session file that sync copies or merges in brings its old limits along, and those used to bring the dialog for a limit long past.
 
 If a switch from the dialog did not work, these show what happened:
 
 ```bash
-tail -n 30 ~/Library/Logs/claude-kit-watch.log      # did the dialog run, and what did the click start?
-cat ~/.config/claude-kit/last-switch.log            # the switch itself (from this version on)
-claude-kit accounts; claude-kit chrome               # which account terminal and Chrome are on now
+tail -n 30 ~/Library/Logs/taskdesk-watch.log      # did the dialog run, and what did the click start?
+cat ~/.config/taskdesk/last-switch.log            # the switch itself (from this version on)
+taskdesk accounts; taskdesk chrome               # which account terminal and Chrome are on now
 ```
 
 ### Early warning at 98% (optional)
 
 ```bash
-claude-kit setup --usage
+taskdesk setup --usage
 ```
 
 The dialog then comes a little before the limit: at 98% of the 5-hour or the weekly limit, so a running task (or the coordinator's handoff file) can still be wrapped up. Another threshold: `--usage-threshold 95`. Off again: `--no-usage`.
 
-- Setup sets Claude Code's status line (`statusLine` in `~/.claude/settings.json`) to `claude-kit statusline`, re-run every 60 seconds. Claude Code passes it the account's usage (`rate_limits` in the status line input, there for claude.ai subscribers after the first answer of a session). The line shows `5h 87% · week 41%` and the values go to `~/.config/claude-kit/usage.json`, per session.
-- Already have a status line? Setup keeps it: it moves your command to `~/.config/claude-kit/config.json` (`usageChained`), runs it with the same input and prints its output before the usage part. `--no-usage` puts your own status line back.
-- The watcher reads `usage.json` and shows the terminal dialog once per window (keyed by the reset time), with the same 15-minute cooldown and never while another dialog is open. `claude-kit status`, the status page and `doctor` show the usage too.
-- After a switch with `claude-kit use`, `usage.json` is cleared, because its values belonged to the account you left.
-- **Terminal: the status line. Desktop app: the coordinator's report.** The desktop app's Code tab runs Claude Code in stream-json mode, which never runs the status line (tested with Claude Code 2.1.325: 6 runs in 12 seconds in a terminal, none in 25 seconds with the app's flags). There the [coordinator](coordinator.md#near-the-limit) reads the usage with its `get_usage` tool and passes it on with `claude-kit usage report`. That writes the same entry to `usage.json` (source `desktop`), and the watcher then shows the app's dialog (a click switches the terminal and the app). `report` works without `--usage`. Without a coordinator in the app, the dialog at the limit itself (or at the grace notice) is the signal there.
+- Setup sets Claude Code's status line (`statusLine` in `~/.claude/settings.json`) to `taskdesk statusline`, re-run every 60 seconds. Claude Code passes it the account's usage (`rate_limits` in the status line input, there for claude.ai subscribers after the first answer of a session). The line shows `5h 87% · week 41%` and the values go to `~/.config/taskdesk/usage.json`, per session.
+- Already have a status line? Setup keeps it: it moves your command to `~/.config/taskdesk/config.json` (`usageChained`), runs it with the same input and prints its output before the usage part. `--no-usage` puts your own status line back.
+- The watcher reads `usage.json` and shows the terminal dialog once per window (keyed by the reset time), with the same 15-minute cooldown and never while another dialog is open. `taskdesk status`, the status page and `doctor` show the usage too.
+- After a switch with `taskdesk use`, `usage.json` is cleared, because its values belonged to the account you left.
+- **Terminal: the status line. Desktop app: the coordinator's report.** The desktop app's Code tab runs Claude Code in stream-json mode, which never runs the status line (tested with Claude Code 2.1.325: 6 runs in 12 seconds in a terminal, none in 25 seconds with the app's flags). There the [coordinator](coordinator.md#near-the-limit) reads the usage with its `get_usage` tool and passes it on with `taskdesk usage report`. That writes the same entry to `usage.json` (source `desktop`), and the watcher then shows the app's dialog (a click switches the terminal and the app). `report` works without `--usage`. Without a coordinator in the app, the dialog at the limit itself (or at the grace notice) is the signal there.
 
 ```bash
-claude-kit usage                                                     # what is known now
-claude-kit usage report "Weekly · all models" 68 2026-11-20T13:00:00Z
-echo '{"plan":{"windows":[…]}}' | claude-kit usage report            # get_usage's JSON
+taskdesk usage                                                     # what is known now
+taskdesk usage report "Weekly · all models" 68 2026-11-20T13:00:00Z
+echo '{"plan":{"windows":[…]}}' | taskdesk usage report            # get_usage's JSON
 ```
 
 Labels with "5-hour" count for the 5-hour limit, labels with "Weekly" for the weekly one; several windows of one kind (per model) keep the highest. Other windows are ignored. It never logs in or switches by itself. Anthropic's terms forbid automated access and bypassing product restrictions, so the decision stays with you. If you regularly need more, extra usage or an API key for the terminal app are the cleaner options.
@@ -114,11 +114,11 @@ Every account and org folder of the desktop app is merged:
 To see what would change, or to run the merge yourself:
 
 ```bash
-claude-kit sync
+taskdesk sync
 ```
 
 ```bash
-claude-kit sync --apply
+taskdesk sync --apply
 ```
 
 ## Settings
@@ -143,7 +143,7 @@ What happens to each setting when you switch accounts. `~/Library/Application Su
 | Scheduled tasks on/off (Code and Cowork), Cowork web search, Cowork files folder | `claude_desktop_config.json` |
 | Dev-server configs for the preview | `.claude/launch.json` in each project |
 
-**Kept per account on your Mac, carried over by `claude-kit sync`** (runs in the background; by hand: `claude-kit sync --apply`):
+**Kept per account on your Mac, carried over by `taskdesk sync`** (runs in the background; by hand: `taskdesk sync --apply`):
 
 | Setting | Where it lives |
 |---|---|

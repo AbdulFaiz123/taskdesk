@@ -1,14 +1,14 @@
 // Which saved account is blocked by a usage limit right now, and until when.
 //
 // Claude Code only reports a limit for the account it runs on, so the kit remembers it per account in
-// ~/.config/claude-kit/limits.json: { "<email>": { until: <epoch ms>, reason, at } }. It is filled by
+// ~/.config/taskdesk/limits.json: { "<email>": { until: <epoch ms>, reason, at } }. It is filled by
 //  - the watcher (lib/watch.mjs): a rate_limit line ("You've hit your 5-hour limit · resets 7:30am
 //    (Europe/Berlin)") blocks the account it came from until that time; the grace notice blocks it until
 //    the reset of the fullest known window (usage.json), else for 5 hours; a "release" note frees it;
 //  - the usage (lib/usage.mjs): a window at 100% blocks the account until that window resets;
 //  - `use`: before the stored usage of the account you leave is dropped, a full window is kept here.
 // An entry whose time has passed counts as free and is dropped on the next write. The switch dialog and
-// `claude-kit use` offer only free accounts; when all are blocked they say which one frees up first.
+// `taskdesk use` offer only free accounts; when all are blocked they say which one frees up first.
 import path from 'node:path'
 import { CONFIG_DIR, readJson, writeJson } from './util.mjs'
 
@@ -147,7 +147,7 @@ export const RESET_HINT = 'Limits are sometimes reset early: check claude.ai/set
 
 /** "Everything is blocked", the next free time, and what to do if a limit was reset early. */
 export const allBlockedText = (nextFree, count) =>
-  `All ${count} saved accounts are at their usage limit. The next one is free again ${nextFree.until ? `on ${localTime(nextFree.until)}` : 'soon'} (${nextFree.email}). ${RESET_HINT} If one is free already, switch with: claude-kit use <account> --force`
+  `All ${count} saved accounts are at their usage limit. The next one is free again ${nextFree.until ? `on ${localTime(nextFree.until)}` : 'soon'} (${nextFree.email}). ${RESET_HINT} If one is free already, switch with: taskdesk use <account> --force`
 
 // Live usage per account (Anthropic's /api/oauth/usage, read with each account's own saved login): the
 // 5-hour window when the plan has one, the weekly one and the weekly per-model ones. A full window blocks

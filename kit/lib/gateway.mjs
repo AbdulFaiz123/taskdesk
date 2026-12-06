@@ -1,10 +1,10 @@
 // Connector gateway: one place (the server) owns every connector and its logins; Claude Code anywhere reaches them
-// as plain HTTP MCP servers at <gateway>/u/<person>/mcp/<name> with that person's bearer key (CLAUDE_KIT_GATEWAY_TOKEN).
+// as plain HTTP MCP servers at <gateway>/u/<person>/mcp/<name> with that person's bearer key (TASKDESK_KIT_GATEWAY_TOKEN).
 // One Linux user per person (td-<person>, docs/server.md): a gateway per user (systemd taskdesk-gateway@td-<person>),
-// serving only that person, from the user's own ~/.config/claude-kit (gateway.json names the person and the port).
+// serving only that person, from the user's own ~/.config/taskdesk (gateway.json names the person and the port).
 // That folder holds connectors.json, secrets.json (keys and the bearer key), gateway-logins.json
 // (OAuth logins), google/ (Google logins); a person's key opens only that person's connectors.
-// - Local (stdio) connectors run here, one shared process each (`claude-kit run <name>`, keys from this user's store).
+// - Local (stdio) connectors run here, one shared process each (`taskdesk run <name>`, keys from this user's store).
 //   Every client's initialize is answered from the one upstream initialize; request ids are mapped per client.
 // - HTTP connectors with a key (Linear, GitHub) are passed through with their headers filled in here.
 // - HTTP connectors with an OAuth login are passed through with this server's login (gateway-logins.json, 600).
@@ -31,17 +31,17 @@ export const gatewayConfig = () => readJson(GATEWAY_FILE, null)
 /** The person this Linux user is (gateway.json), else null (no gateway set up for this user). */
 export const ownPerson = () => (validPerson(gatewayConfig()?.person) ? gatewayConfig().person : null)
 export const validPort = p => Number.isInteger(p) && p >= 1024 && p <= 65535
-/** CLAUDE_KIT_GATEWAY_PORT from gateway.env (what the template unit reads), so the CLI sees the same port. */
+/** TASKDESK_KIT_GATEWAY_PORT from gateway.env (what the template unit reads), so the CLI sees the same port. */
 export function envFilePort(file = path.join(CONFIG_DIR, 'gateway.env')) {
   try {
-    return fs.readFileSync(file, 'utf8').match(/^\s*CLAUDE_KIT_GATEWAY_PORT\s*=\s*"?(\d+)"?\s*$/m)?.[1]
+    return fs.readFileSync(file, 'utf8').match(/^\s*TASKDESK_KIT_GATEWAY_PORT\s*=\s*"?(\d+)"?\s*$/m)?.[1]
   } catch {
     return undefined
   }
 }
-/** The port: --port, else CLAUDE_KIT_GATEWAY_PORT (environment, else gateway.env), else gateway.json, else 7391. */
-export function gatewayPort({ flag, env = process.env.CLAUDE_KIT_GATEWAY_PORT ?? envFilePort(), config = gatewayConfig() } = {}) {
-  for (const [from, v] of [['--port', flag], ['CLAUDE_KIT_GATEWAY_PORT', env], ['gateway.json', config?.port]]) {
+/** The port: --port, else TASKDESK_KIT_GATEWAY_PORT (environment, else gateway.env), else gateway.json, else 7391. */
+export function gatewayPort({ flag, env = process.env.TASKDESK_KIT_GATEWAY_PORT ?? envFilePort(), config = gatewayConfig() } = {}) {
+  for (const [from, v] of [['--port', flag], ['TASKDESK_KIT_GATEWAY_PORT', env], ['gateway.json', config?.port]]) {
     if (v === undefined || v === null || v === '') continue
     const n = Number(v)
     if (!validPort(n)) throw new Error(`${from}: not a port (1024-65535): ${v}`)
@@ -49,7 +49,7 @@ export function gatewayPort({ flag, env = process.env.CLAUDE_KIT_GATEWAY_PORT ??
   }
   return DEFAULT_PORT
 }
-/** The gateway's own login store, in a person's folder (the kit's CONFIG_DIR when CLAUDE_KIT_HOME points there). */
+/** The gateway's own login store, in a person's folder (the kit's CONFIG_DIR when TASKDESK_KIT_HOME points there). */
 export const LOGINS = path.join(CONFIG_DIR, 'gateway-logins.json')
 export const validPerson = p => typeof p === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(p)
 const PROTOCOL = '2025-06-18'
@@ -64,7 +64,7 @@ export function storeAt(dir, name) {
     name,
     dir,
     connectors: () => readJson(path.join(dir, 'connectors.json'), { connectors: {} }).connectors ?? {},
-    secret: n => readJson(path.join(dir, 'secrets.json'), {})['claude-kit']?.[n] ?? null,
+    secret: n => readJson(path.join(dir, 'secrets.json'), {})['taskdesk']?.[n] ?? null,
     logins: () => readJson(logins, {}),
     saveLogin(n, entry) {
       const all = readJson(logins, {})
@@ -74,7 +74,7 @@ export function storeAt(dir, name) {
   }
 }
 
-// The store of the folder this process runs for (CLAUDE_KIT_HOME): import and `gateway login` use it.
+// The store of the folder this process runs for (TASKDESK_KIT_HOME): import and `gateway login` use it.
 export const loadLogins = () => readJson(LOGINS, {})
 export function saveLogin(name, entry) {
   const all = loadLogins()
@@ -182,9 +182,9 @@ const refreshing = new Map()
 /** A valid access token for this connector, refreshed here when it is (nearly) expired or `force`. */
 export function accessToken(store, name, c, { force = false, f = fetch } = {}) {
   const e = store.logins()[name]
-  if (!e?.accessToken) return Promise.reject(new Error(`${name} has no login on the server: claude-kit gateway login ${name} --person ${store.name}`))
+  if (!e?.accessToken) return Promise.reject(new Error(`${name} has no login on the server: taskdesk gateway login ${name} --person ${store.name}`))
   if (!force && (!e.expiresAt || e.expiresAt - Date.now() > 60_000)) return Promise.resolve(e.accessToken)
-  if (!e.refreshToken || !e.clientId) return Promise.reject(new Error(`${name}: the login expired: claude-kit gateway login ${name} --person ${store.name}`))
+  if (!e.refreshToken || !e.clientId) return Promise.reject(new Error(`${name}: the login expired: taskdesk gateway login ${name} --person ${store.name}`))
   const key = `${store.dir}|${name}`
   if (refreshing.has(key)) return refreshing.get(key)
   const p = (async () => {
@@ -199,7 +199,7 @@ export function accessToken(store, name, c, { force = false, f = fetch } = {}) {
       return t.access_token
     } catch (err) {
       noteError(store, name, `the login could not be renewed (${err.message})`)
-      throw new Error(`${name}: the login could not be renewed (${err.message}): claude-kit gateway login ${name} --person ${store.name}`)
+      throw new Error(`${name}: the login could not be renewed (${err.message}): taskdesk gateway login ${name} --person ${store.name}`)
     } finally {
       refreshing.delete(key)
     }
@@ -208,7 +208,7 @@ export function accessToken(store, name, c, { force = false, f = fetch } = {}) {
   return p
 }
 
-// ---------- Logins: claude-kit gateway login ----------
+// ---------- Logins: taskdesk gateway login ----------
 
 /** The default redirect: a localhost page (the interactive login listens there or takes the pasted address). */
 export const LOCAL_REDIRECT = 'http://localhost:53682/callback'
@@ -297,7 +297,7 @@ export async function finishLogin(callbackUrl, { name, f = fetch, now = Date.now
   return { connector: p.connector, ok: true }
 }
 
-/** `claude-kit gateway login <name>`: interactive; the localhost page, or the address pasted here. */
+/** `taskdesk gateway login <name>`: interactive; the localhost page, or the address pasted here. */
 export async function login(name, { out = console.log, ask } = {}) {
   const s = await startLogin(name)
   out(`Open this link, sign in, and approve:\n\n${s.url}\n`)
@@ -353,7 +353,7 @@ async function passThrough(store, name, c, req, res, body, f = fetch) {
   // Never hand a 401 to the client: Claude Code would start an OAuth login against the gateway.
   if (r.status === 401) {
     if (oauth) noteError(store, name, "the service refused the server's login (401)")
-    return send(res, 502, rpcError(idOf(body), `${name}: the service refused the server's login: claude-kit gateway login ${name} --person ${store.name}`))
+    return send(res, 502, rpcError(idOf(body), `${name}: the service refused the server's login: taskdesk gateway login ${name} --person ${store.name}`))
   }
   if (oauth && r.ok && store.logins()[name]?.error) {
     const { error: _e, errorAt: _a, ...clean } = store.logins()[name]
@@ -405,7 +405,7 @@ class Local {
     })
     p.on('error', () => {})
     this.ready = (async () => {
-      const init = await this.call('initialize', { protocolVersion: PROTOCOL, capabilities: { roots: { listChanged: false } }, clientInfo: { name: 'claude-kit-gateway', version: '1' } }, 120_000)
+      const init = await this.call('initialize', { protocolVersion: PROTOCOL, capabilities: { roots: { listChanged: false } }, clientInfo: { name: 'taskdesk-gateway', version: '1' } }, 120_000)
       this.write({ jsonrpc: '2.0', method: 'notifications/initialized' })
       return init
     })()
@@ -531,7 +531,7 @@ async function protectedCall(store, name, c, req, res, body, { locals, runComman
     if (!slot) {
       const dir = grant ? grantDir(store.name, grant.id) : null
       const extra = grant ? grantEnv(c, grant.token, { dir, expiresAt: grant.expiresAt, scopes: grant.scopes }) : { env: {} }
-      const l = new Local(name, [...runCommand(), name], { ...process.env, CLAUDE_KIT_HOME: store.dir, CLAUDE_KIT_GRANT_ENV: JSON.stringify(extra.env) })
+      const l = new Local(name, [...runCommand(), name], { ...process.env, TASKDESK_KIT_HOME: store.dir, TASKDESK_KIT_GRANT_ENV: JSON.stringify(extra.env) })
       l.onStop = () => {
         dropGrantFiles(extra.dir)
         locals.delete(id)
@@ -589,8 +589,8 @@ export function serve({ hosts, port = gatewayPort(), single, runCommand = () => 
       const key = `${JSON.stringify(c)}${g ? `|${g.signedIn}` : ''}`
       if (locals.get(id)?.key !== key) {
         locals.get(id)?.l.stop()
-        // `claude-kit run` with this person's folder: their connectors.json and keys, nobody else's.
-        locals.set(id, { key, l: new Local(name, [...runCommand(), name], { ...process.env, CLAUDE_KIT_HOME: store.dir }) })
+        // `taskdesk run` with this person's folder: their connectors.json and keys, nobody else's.
+        locals.set(id, { key, l: new Local(name, [...runCommand(), name], { ...process.env, TASKDESK_KIT_HOME: store.dir }) })
       }
       return local(locals.get(id).l, req, res, body)
     }
@@ -608,7 +608,7 @@ export function serve({ hosts, port = gatewayPort(), single, runCommand = () => 
       )
       .listen(port, h),
   )
-  log(`claude-kit gateway on ${list.map(h => `${h}:${port}`).join(', ')}`)
+  log(`taskdesk gateway on ${list.map(h => `${h}:${port}`).join(', ')}`)
   return {
     servers,
     close: () => {
@@ -652,7 +652,7 @@ export async function checkConnector(name, { port = gatewayPort(), person: p = o
     const r = await f(`http://127.0.0.1:${port}/u/${p}/mcp/${encodeURIComponent(name)}`, {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: 'claude-kit-check', version: '1' } } }),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: 'taskdesk-check', version: '1' } } }),
       signal: AbortSignal.timeout(60_000),
     })
     const text = await r.text().catch(() => '')
@@ -663,7 +663,7 @@ export async function checkConnector(name, { port = gatewayPort(), person: p = o
       msg = j?.error?.message ?? null
     } catch {}
     if (r.ok && !msg) return { name, ok: true }
-    return { name, ok: false, error: (msg ?? `the gateway answered ${r.status}`).replace(/: claude-kit gateway login .*$/, '').slice(0, 300) }
+    return { name, ok: false, error: (msg ?? `the gateway answered ${r.status}`).replace(/: taskdesk gateway login .*$/, '').slice(0, 300) }
   } catch (e) {
     return { name, ok: false, error: `gateway not reachable (${e.message})` }
   }

@@ -1,12 +1,12 @@
-// Desktop app login per account, so `claude-kit use` switches the app as well, without a new login.
+// Desktop app login per account, so `taskdesk use` switches the app as well, without a new login.
 //
 // The app's claude.ai login is its claude.ai/claude.com/anthropic.com cookies (App folder/Cookies,
 // encrypted with the app's own Keychain key "Claude Safe Storage", the same for every account) plus
 // three entries in App folder/config.json (oauth:tokenCache, oauth:tokenCacheV2, lastKnownAccountUuid).
-// With the app quit, the login of the account being left is saved (Keychain service "claude-kit-app",
+// With the app quit, the login of the account being left is saved (Keychain service "taskdesk-app",
 // one item per account uuid) and the saved login of the target is put in its place. An account that was never
 // logged in to the app here gets an empty login: the app opens at its sign-in page, once.
-// Before every change both files are copied to ~/.claude/backups/claude-kit-app-<time>/ (last 5 kept).
+// Before every change both files are copied to ~/.claude/backups/taskdesk-app-<time>/ (last 5 kept).
 import fs from 'node:fs'
 import path from 'node:path'
 import { hasSession, readCookies, writeCookies } from './cookies.mjs'
@@ -17,7 +17,7 @@ const APP = path.join(HOME, 'Library', 'Application Support', 'Claude')
 const COOKIES = path.join(APP, 'Cookies')
 const CONFIG = path.join(APP, 'config.json')
 const BACKUPS = path.join(HOME, '.claude', 'backups')
-const SERVICE = 'claude-kit-app'
+const SERVICE = 'taskdesk-app'
 const CONFIG_KEYS = ['oauth:tokenCache', 'oauth:tokenCacheV2', 'lastKnownAccountUuid']
 // While it exists, hooks/focus-claude.sh does not open the app (a session ending as the app quits
 // would otherwise start it again in the middle of a switch).
@@ -34,7 +34,7 @@ export const hasSavedLogin = accountUuid => keychainRead(SERVICE, accountUuid) !
 // the normal case at the limit dialog (the grace notice and the 98% warning come mid-turn), so the wait
 // covers the user's answer, and "Wait for Claude" until the turn ends. It used to be 20 seconds: the
 // switch gave up while the question was still open, and the app then quit with nobody to start it again.
-export const QUIT_WAIT_S = Number(process.env.CLAUDE_KIT_QUIT_WAIT_S) || 600
+export const QUIT_WAIT_S = Number(process.env.TASKDESK_KIT_QUIT_WAIT_S) || 600
 const ASKS_AFTER_S = 3
 
 /**
@@ -54,7 +54,7 @@ export function quitApp({ waitS = QUIT_WAIT_S, io = {} } = {}) {
   if (!r.ok && /-1743|not authori[sz]ed|Not allowed/i.test(r.err ?? '')) {
     fs.rmSync(SWITCHING, { force: true })
     throw new Error(
-      'macOS did not let claude-kit quit the Claude app (Automation permission). Allow it in System Settings › Privacy & Security › Automation (Terminal or node › Claude), then run the switch again.',
+      'macOS did not let taskdesk quit the Claude app (Automation permission). Allow it in System Settings › Privacy & Security › Automation (Terminal or node › Claude), then run the switch again.',
     )
   }
   let asked = false
@@ -106,10 +106,10 @@ function writeLogin(login) {
 
 function backup() {
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
-  const dst = path.join(BACKUPS, `claude-kit-app-${stamp}`)
+  const dst = path.join(BACKUPS, `taskdesk-app-${stamp}`)
   fs.mkdirSync(dst, { recursive: true, mode: 0o700 })
   for (const f of [COOKIES, CONFIG]) fs.copyFileSync(f, path.join(dst, path.basename(f)))
-  const old = fs.readdirSync(BACKUPS).filter(n => n.startsWith('claude-kit-app-')).sort().slice(0, -5)
+  const old = fs.readdirSync(BACKUPS).filter(n => n.startsWith('taskdesk-app-')).sort().slice(0, -5)
   for (const o of old) fs.rmSync(path.join(BACKUPS, o), { recursive: true, force: true })
   return dst
 }

@@ -2,7 +2,7 @@
 //
 // Claude Code keeps the terminal's login in the Keychain item "Claude Code-credentials" (field
 // claudeAiOauth; the same item also holds local MCP logins in mcpOAuth). Each account you log in to
-// once is kept in the Keychain service "claude-kit-accounts"; `use` puts the chosen one back. Only the
+// once is kept in the Keychain service "taskdesk-accounts"; `use` puts the chosen one back. Only the
 // Claude login is swapped: MCP logins, settings, sessions and connectors stay as they are.
 // Nothing here logs in for you: new logins always go through `claude auth login` in your browser.
 //
@@ -27,8 +27,8 @@ import { currentUsage, forgetUsage } from './usage.mjs'
 import { CONFIG_DIR, HOME, readJson, tryRun, writeJson } from './util.mjs'
 
 const LIVE = 'Claude Code-credentials'
-const SAVED = 'claude-kit-accounts'
-const BACKUP = 'claude-kit-backup'
+const SAVED = 'taskdesk-accounts'
+const BACKUP = 'taskdesk-login-backup'
 const CLAUDE_JSON = path.join(HOME, '.claude.json')
 const INDEX = path.join(CONFIG_DIR, 'accounts.json')
 const PROFILE = 'https://api.anthropic.com/api/oauth/profile'
@@ -260,11 +260,11 @@ export async function add({ email } = {}) {
   idx.active = who.email
   saveIndex(idx)
   await saveCurrent()
-  console.log(who.email === before ? `Still ${before}; nothing new.` : `Saved ${who.email}; the terminal uses it now.${before ? ` Back with: claude-kit use ${before}` : ''}`)
+  console.log(who.email === before ? `Still ${before}; nothing new.` : `Saved ${who.email}; the terminal uses it now.${before ? ` Back with: taskdesk use ${before}` : ''}`)
   return who.email
 }
 
-/** Finds a saved account by email, its start, or its number in `claude-kit accounts`. */
+/** Finds a saved account by email, its start, or its number in `taskdesk accounts`. */
 export function find(query) {
   const all = loadIndex().accounts
   if (/^\d+$/.test(query)) return all[Number(query) - 1] ?? null
@@ -303,7 +303,7 @@ export const orgUuidOf = email => readSlot(email)?.oauthAccount?.organizationUui
 /** The account uuids of all saved accounts. */
 export const savedUuids = () => loadIndex().accounts.map(a => accountUuidOf(a.email)).filter(Boolean)
 
-/** The saved account (from `claude-kit accounts`) with this account uuid, or null. */
+/** The saved account (from `taskdesk accounts`) with this account uuid, or null. */
 export const emailOfUuid = uuid => loadIndex().accounts.find(a => accountUuidOf(a.email) === uuid)?.email ?? null
 
 /** Terminal `claude` processes (not the desktop app's own) that still run on the old login. */
@@ -322,7 +322,7 @@ export function assertFree(target, { force = false } = {}) {
   if (!blocked || force || target.email === loadIndex().active) return
   const free = nextFree(loadIndex().active)
   throw new Error(
-    `${target.email} is at its usage limit until ${localTime(blocked.until)}. ${free.to ? `Free now: ${free.to.email} (claude-kit use ${free.to.email}).` : `All saved accounts are at their usage limit.`} ${RESET_HINT} If it was reset early, switch anyway: claude-kit use ${target.email} --force`.replace(/\s+/g, ' '),
+    `${target.email} is at its usage limit until ${localTime(blocked.until)}. ${free.to ? `Free now: ${free.to.email} (taskdesk use ${free.to.email}).` : `All saved accounts are at their usage limit.`} ${RESET_HINT} If it was reset early, switch anyway: taskdesk use ${target.email} --force`.replace(/\s+/g, ' '),
   )
 }
 
@@ -331,14 +331,14 @@ export const use = (query, opts) => withLock(() => useUnlocked(query, opts))
 
 async function useUnlocked(query, { force = false } = {}) {
   const target = find(query)
-  if (!target) throw new Error(`No saved account "${query}". See: claude-kit accounts`)
+  if (!target) throw new Error(`No saved account "${query}". See: taskdesk accounts`)
   assertFree(target, { force })
   const slot = readSlot(target.email)
-  if (!slot?.claudeAiOauth) throw new Error(`${target.email} has no saved login. Run: claude-kit account add --email ${target.email}`)
+  if (!slot?.claudeAiOauth) throw new Error(`${target.email} has no saved login. Run: taskdesk account add --email ${target.email}`)
   const exp = slot.claudeAiOauth.refreshTokenExpiresAt
-  if (exp && new Date(exp).getTime() < Date.now()) throw new Error(`The saved login for ${target.email} expired. Run: claude-kit account add --email ${target.email}`)
+  if (exp && new Date(exp).getTime() < Date.now()) throw new Error(`The saved login for ${target.email} expired. Run: taskdesk account add --email ${target.email}`)
   const who = await identify(slot.claudeAiOauth)
-  if (who && who.email !== target.email) throw new Error(`Saved login of ${target.email} belongs to ${who.email}; run claude-kit account add again.`)
+  if (who && who.email !== target.email) throw new Error(`Saved login of ${target.email} belongs to ${who.email}; run taskdesk account add again.`)
   const leaving = await saveCurrent() // keep the freshest tokens of the account we leave
   if (leaving === target.email) return { email: target.email, changed: false }
 

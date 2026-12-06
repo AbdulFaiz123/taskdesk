@@ -272,7 +272,7 @@ export function AccountSwitch({
   // Shared server: each person types their own provider key here (no terminal, no env file).
   const [keyFor, setKeyFor] = useState<ProviderStatus | null>(null);
   const [keyValue, setKeyValue] = useState('');
-  // Mac only: the email of a Claude account to add (claude-kit signs it in, in a terminal). null = the form is closed.
+  // Mac only: the email of a Claude account to add (taskdesk signs it in, in a terminal). null = the form is closed.
   const [newEmail, setNewEmail] = useState<string | null>(null);
 
   // In vendor sections (Google, OpenAI, open source), the order the keys and the numbers follow too.
@@ -357,7 +357,7 @@ export function AccountSwitch({
     openTerminal(what === 'key' ? `${p.name}: enter the key ${p.key}` : `${p.name}: sign in`, () => (what === 'key' ? api.providerKey(p.id) : api.providerLogin(p.id)));
   };
 
-  // Add a Claude account or sign a saved one in again: claude-kit runs the browser sign-in in a terminal.
+  // Add a Claude account or sign a saved one in again: taskdesk runs the browser sign-in in a terminal.
   const signIn = (email: string, isNew: boolean) => {
     openTerminal(isNew ? `Add ${email.trim()}: sign in in the browser, then ⇧A again` : `${email}: sign in again`, () => api.loginAccount(email.trim()));
   };

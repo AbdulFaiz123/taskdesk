@@ -1,6 +1,6 @@
 // Connectors (MCP servers) per folder. Every Claude session starts its own copy of every local (stdio) server, so
 // a rule "this folder gets only these servers" saves memory in sessions that never use the others.
-// The server definitions come from ~/.claude.json: read only, claude-kit owns that file.
+// The server definitions come from ~/.claude.json: read only, taskdesk owns that file.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -27,7 +27,7 @@ function readClaudeJson(): ClaudeJson {
 
 /** The connectors Claude Code has for every folder (user scope), by name, with their kind. */
 export function userServers(): { name: string; local: boolean }[] {
-  // Multiplayer: the service's own connectors are nobody's; each person has theirs in their claude-kit.
+  // Multiplayer: the service's own connectors are nobody's; each person has theirs in their taskdesk.
   const servers = isMultiplayer() ? {} : (readClaudeJson().mcpServers ?? {});
   return Object.entries(servers)
     .map(([name, s]) => ({ name, local: !s.type || s.type === 'stdio' }))
@@ -122,10 +122,10 @@ export function sessionServers<T>(cwd: string, pick: McpPick, remote: boolean, s
   return out;
 }
 
-// --- Multiplayer: each person's connectors come from their own claude-kit -------------------------------------
+// --- Multiplayer: each person's connectors come from their own taskdesk -------------------------------------
 //
-// A person's Claude session runs as their Linux user and reads their own ~/.claude.json, where claude-kit registers
-// every connector as http to their gateway (headersHelper `claude-kit headers <name>`, run as them). Taskdesk adds no
+// A person's Claude session runs as their Linux user and reads their own ~/.claude.json, where taskdesk registers
+// every connector as http to their gateway (headersHelper `taskdesk headers <name>`, run as them). Taskdesk adds no
 // connector of its own there (only its task tools and the server browser). The person's folder rules live in
 // <DATA_DIR>/people/<id>/mcp.json; a folder with a limit gets exactly those connectors of the person's gateway.
 
@@ -161,7 +161,7 @@ export function gatewayServer(person: Pick<Person, 'id' | 'linuxUser' | 'gateway
   return {
     type: 'http',
     url: `http://127.0.0.1:${person.gateway.port}/u/${encodeURIComponent(person.id)}/mcp/${encodeURIComponent(name)}`,
-    headersHelper: `${kitHome(person)}/.local/bin/claude-kit headers ${name}`,
+    headersHelper: `${kitHome(person)}/.local/bin/taskdesk headers ${name}`,
   } as McpServerConfig;
 }
 

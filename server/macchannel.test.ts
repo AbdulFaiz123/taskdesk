@@ -114,7 +114,7 @@ test('a card run without asking names the owner’s Mac, not the setting', async
 });
 
 test('a named action runs the kit without a shell', async () => {
-  const r = await mc.runOnMac('ann', task.id, { command: 'claude-kit account list', action: { name: 'account.list' } }, 'Ann');
+  const r = await mc.runOnMac('ann', task.id, { command: 'taskdesk account list', action: { name: 'account.list' } }, 'Ann');
   assert.equal(r.exitCode, 0, r.error ?? r.output);
   assert.match(r.output, /No saved logins/);
 });
@@ -284,7 +284,7 @@ test('run_on_mac: setting off (default) shows a card; Always turns it on; then i
   assert.deepEqual(mc.macAuto('ann'), { on: false }, 'off by default');
 
   // Off: a card with Run / Always / Don't run, nothing runs yet.
-  const asked = await tool.handler({ why: 'List the saved Claude logins', command: 'claude-kit account list' });
+  const asked = await tool.handler({ why: 'List the saved Claude logins', command: 'taskdesk account list' });
   assert.match(asked.content[0].text, /gets a card/);
   const cardEv = store.getEvents(task.id).find((e) => e.id === outcome.ask?.id) as Extract<ReturnType<typeof store.addEvent>, { kind: 'ask' }>;
   assert.equal(cardEv.proposal?.kind, 'mac');
@@ -303,14 +303,14 @@ test('run_on_mac: setting off (default) shows a card; Always turns it on; then i
 
   // On: runs at once, no card.
   outcome.ask = null;
-  const r = await tool.handler({ why: 'Which macOS', command: 'claude-kit account list' });
+  const r = await tool.handler({ why: 'Which macOS', command: 'taskdesk account list' });
   assert.equal(r.isError, undefined, r.content[0].text);
   assert.match(r.content[0].text, /exit code 0[\s\S]*No saved logins/);
   assert.equal(outcome.ask, null, 'no card');
   assert.equal(mc.macLog('ann')[0].taskTitle, task.title, 'the log names the task');
 
   // Shell syntax and file.write run without a card too.
-  const chained = await tool.handler({ why: 'x', command: 'claude-kit account list; true' });
+  const chained = await tool.handler({ why: 'x', command: 'taskdesk account list; true' });
   assert.equal(outcome.ask, null, chained.content[0].text);
   assert.match(chained.content[0].text, /exit code 0/);
   const w = await tool.handler({ why: 'x', action: { name: 'file.write', args: { path: path.join(dir, 'w.txt'), content: 'hi' } } });

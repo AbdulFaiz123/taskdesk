@@ -35,7 +35,7 @@ export function agentCurrent(label, args, extra, log) {
 }
 
 /**
- * Writes the plist for `claude-kit <args>` and loads it; returns null or the launchctl error.
+ * Writes the plist for `taskdesk <args>` and loads it; returns null or the launchctl error.
  * `ifChanged` (Taskdesk's update): an agent that is loaded with the same plist keeps running. `afterPid`: this
  * agent is the one running us (the sync job), so it is reloaded only once that process has ended.
  */

@@ -1,0 +1,71 @@
+// The move from the layout before the rename (lib/migrate.mjs): a home with every old piece, one `_migrate`.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { renameStore, rewriteText } from '../lib/migrate.mjs'
+
+const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const BIN = path.join(KIT, 'bin', 'taskdesk')
+const OLD = 'claude-kit'
+const OLD_ENV = 'CLAUDE_KIT_'
+
+test('rewriteText and renameStore (pure)', () => {
+  assert.equal(rewriteText(`@~/Source/${OLD}/assets/server-claude.md`, '/opt/taskdesk/kit'), '@/opt/taskdesk/kit/assets/server-claude.md')
+  assert.equal(rewriteText(`'/usr/bin/node' '/opt/taskdesk/kit/bin/${OLD}' headers x`), `'/usr/bin/node' '/opt/taskdesk/kit/bin/taskdesk' headers x`)
+  assert.equal(rewriteText(`\${HOME}/.config/${OLD}/google`), '${HOME}/.config/taskdesk/google')
+  assert.equal(rewriteText(`<!-- ${OLD}:start -->`), '<!-- taskdesk:start -->')
+  assert.equal(rewriteText(`${OLD_ENV}GATEWAY_PORT=7392`), 'TASKDESK_KIT_GATEWAY_PORT=7392')
+  assert.deepEqual(renameStore({ [OLD]: { A: '1', [`${OLD_ENV}GATEWAY_TOKEN`]: 't' }, other: { b: '2' }, taskdesk: { A: 'new' } }), {
+    taskdesk: { A: 'new', TASKDESK_KIT_GATEWAY_TOKEN: 't' },
+    other: { b: '2' },
+  })
+})
+
+test('_migrate moves an old home and is a no-op the second time', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-migrate-'))
+  const old = path.join(home, '.config', OLD)
+  fs.mkdirSync(path.join(old, 'google'), { recursive: true })
+  fs.writeFileSync(path.join(old, 'connectors.json'), JSON.stringify({ g: { env: { DIR: `\${HOME}/.config/${OLD}/google` } } }))
+  fs.writeFileSync(path.join(old, 'secrets.json'), JSON.stringify({ [OLD]: { LINEAR_API_KEY: 'k', [`${OLD_ENV}GATEWAY_TOKEN`]: 'gw' }, acme: { x: 'y' } }))
+  fs.writeFileSync(path.join(old, 'gateway.env'), `${OLD_ENV}GATEWAY_PORT=7392\n`)
+  fs.writeFileSync(path.join(old, 'google', 'a@example.com.json'), '{}')
+  fs.mkdirSync(path.join(home, '.config', 'taskdesk'), { recursive: true })
+  fs.writeFileSync(path.join(home, '.config', 'taskdesk', 'private-denylist.txt'), 'x\n')
+  fs.mkdirSync(path.join(home, '.claude', 'skills'), { recursive: true })
+  fs.mkdirSync(path.join(home, 'Source'))
+  fs.mkdirSync(path.join(home, '.local', 'bin'), { recursive: true })
+  fs.symlinkSync(KIT, path.join(home, 'Source', OLD))
+  fs.symlinkSync(path.join(KIT, 'bin', 'taskdesk'), path.join(home, '.local', 'bin', OLD))
+  fs.symlinkSync(path.join(home, 'Source', OLD, 'coordinator', 'skills', 'subagents'), path.join(home, '.claude', 'skills', 'subagents'))
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { x: { headersHelper: `'/usr/bin/node' '${KIT}/bin/${OLD}' headers x` } } }))
+  fs.writeFileSync(path.join(home, '.claude', 'CLAUDE.md'), `# Mine\n@~/Source/${OLD}/assets/server-claude.md\n`)
+
+  const env = { ...process.env, HOME: home }
+  delete env.TASKDESK_KIT_HOME
+  const r = spawnSync(process.execPath, [BIN, '_migrate'], { env, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /\.config\/taskdesk/)
+
+  const cdir = path.join(home, '.config', 'taskdesk')
+  assert.equal(fs.existsSync(old), false, 'old folder gone')
+  assert.equal(fs.readFileSync(path.join(cdir, 'private-denylist.txt'), 'utf8'), 'x\n', 'what was there stays')
+  assert.equal(JSON.parse(fs.readFileSync(path.join(cdir, 'connectors.json'), 'utf8')).g.env.DIR, '${HOME}/.config/taskdesk/google')
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(cdir, 'secrets.json'), 'utf8')), { taskdesk: { LINEAR_API_KEY: 'k', TASKDESK_KIT_GATEWAY_TOKEN: 'gw' }, acme: { x: 'y' } })
+  assert.equal(fs.readFileSync(path.join(cdir, 'gateway.env'), 'utf8'), 'TASKDESK_KIT_GATEWAY_PORT=7392\n')
+  assert.ok(fs.existsSync(path.join(cdir, 'google', 'a@example.com.json')))
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8')).mcpServers.x.headersHelper, `'/usr/bin/node' '${KIT}/bin/taskdesk' headers x`)
+  assert.equal(fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8'), `# Mine\n@${KIT}/assets/server-claude.md\n`)
+  assert.equal(fs.readlinkSync(path.join(home, '.claude', 'skills', 'subagents')), path.join(KIT, 'coordinator', 'skills', 'subagents'))
+  assert.equal(fs.existsSync(path.join(home, 'Source', OLD)), false)
+  assert.equal(fs.existsSync(path.join(home, '.local', 'bin', OLD)), false)
+  assert.equal(fs.readlinkSync(path.join(home, '.local', 'bin', 'taskdesk')), BIN)
+
+  const again = spawnSync(process.execPath, [BIN, '_migrate'], { env, encoding: 'utf8' })
+  assert.equal(again.status, 0, again.stderr)
+  assert.equal(again.stdout, '', 'nothing left to move')
+  fs.rmSync(home, { recursive: true, force: true })
+})

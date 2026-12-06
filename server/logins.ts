@@ -1,4 +1,4 @@
-// Logins (multiplayer): the state of a person's connector logins and stored keys, from their own claude-kit on the
+// Logins (multiplayer): the state of a person's connector logins and stored keys, from their own taskdesk on the
 // server, so they can see what broke and log the server in again from any device (web or iPhone).
 //
 // - The page: every connector with its state (a login connector: ok, error, expired, needs a login; the kit keeps
@@ -83,14 +83,14 @@ export function summarize(status: GatewayStatus, secrets: SecretItem[], now = ne
   const stored = new Set(secrets.map((s) => `${s.service}/${s.name}`));
   const missing = connectors.filter((c) => c.group === 'key' && c.keys?.some((k) => !stored.has(k)));
   const broken: Broken[] = [
-    ...missing.map((c) => ({ kind: 'connector' as const, id: `connector:${c.name}`, name: c.name, reason: `Key missing: ${c.keys!.filter((k) => !stored.has(k)).map((k) => k.replace(/^claude-kit\//, '')).join(', ')}` })),
+    ...missing.map((c) => ({ kind: 'connector' as const, id: `connector:${c.name}`, name: c.name, reason: `Key missing: ${c.keys!.filter((k) => !stored.has(k)).map((k) => k.replace(/^taskdesk\//, '')).join(', ')}` })),
     ...connectors.filter((c) => c.state !== 'ok').map((c) => ({ kind: 'connector' as const, id: `connector:${c.name}`, name: c.name, reason: reasonOf(c, now.getTime()) })),
     ...secrets.filter((s) => s.check?.ok === false).map((s) => ({ kind: 'secret' as const, id: `secret:${s.service}/${s.name}`, name: secretLabel(s), reason: s.check?.detail || 'The last check failed' })),
   ];
   return { connectors, secrets, broken, at: now.toISOString() };
 }
 
-export const secretLabel = (s: Pick<SecretItem, 'service' | 'name'>) => (s.service === 'claude-kit' ? s.name : `${s.service}/${s.name}`);
+export const secretLabel = (s: Pick<SecretItem, 'service' | 'name'>) => (s.service === 'taskdesk' ? s.name : `${s.service}/${s.name}`);
 
 export function reasonOf(c: Pick<ConnectorRow, 'state' | 'error' | 'expiresAt' | 'maxAgeDays'>, now = Date.now()): string {
   if (c.state === 'needs-login' && c.maxAgeDays && c.expiresAt && Date.parse(c.expiresAt) <= now) return `Sign-in ended (${c.maxAgeDays} days)`;

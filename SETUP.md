@@ -5,7 +5,7 @@ Starting from one prompt? [docs/AGENTS-SETUP.md](docs/AGENTS-SETUP.md) is the sh
 You are a coding agent (Claude Code or similar) on the Mac of a new Taskdesk user. Follow this file from top to bottom and set up Taskdesk so it works for them: the app, the service, Chrome, the connectors and the UI videos. Do every step yourself. Stop and ask the person only for things only they can do (marked **Person:**). Check each step before you go to the next one.
 
 Rules while you work:
-- Never type a key, token or password yourself, and never ask for one in the chat. Keys go into the macOS Keychain with `claude-kit secret set <NAME>`; the person types the value in their own terminal.
+- Never type a key, token or password yourself, and never ask for one in the chat. Keys go into the macOS Keychain with `taskdesk secret set <NAME>`; the person types the value in their own terminal.
 - Never use `sudo` without asking. Never change files outside this repo, `~/.taskdesk`, `~/.claude` and `~/Library/LaunchAgents/dev.taskdesk.service.plist` without asking.
 - At the end, give the person a short list: what works, what they still must do, and the checks you ran.
 
@@ -37,21 +37,21 @@ It checks the tools above, builds the UI, starts the background service (launchd
 
 Check: `curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/setup` returns JSON. `claude`, `chrome` and `walkthrough` are `true` and `login` is not `null`.
 
-## 3. claude-kit: accounts and connectors (recommended)
+## 3. taskdesk: accounts and connectors (recommended)
 
-The kit (formerly the separate claude-kit) is part of Taskdesk: `kit/` in this checkout, command `taskdesk` (or `claude-kit`, the same). Link it once with `./scripts/kit-adopt-mac.sh`: that also moves a Mac that still has its own `~/Source/claude-kit` clone (the clone is kept in `~/.local/share/taskdesk/`, keys, accounts and connectors stay). From then on the kit updates with Taskdesk (within minutes, or `./scripts/update-mac.sh`; `install.sh` runs its setup again and moves the kit's links along when Taskdesk moved to its own copy); it no longer pulls itself.
+Taskdesk's command line (connectors, keys, accounts) is `kit/` in this checkout, command `taskdesk`. `install.sh` puts it on the PATH (`~/.local/bin/taskdesk`) and moves settings from an older layout to `~/.config/taskdesk`. It updates with Taskdesk (within minutes, or `./scripts/update-mac.sh`; `install.sh` runs its setup again and moves the link along when Taskdesk moved to its own copy).
 
-Taskdesk works without the kit: it then shows the one Claude login of the terminal and the MCP servers in `~/.claude.json`, and keys go into the Keychain with `security add-generic-password -U -s claude-kit -a <NAME> -w` (Taskdesk shows this command where it needs a key). With claude-kit you get several Claude accounts to switch between (bottom left in Taskdesk, `⇧A`), connectors that stay after an account switch, and shared rules and hooks:
+Taskdesk works without the kit: it then shows the one Claude login of the terminal and the MCP servers in `~/.claude.json`, and keys go into the Keychain with `security add-generic-password -U -s taskdesk -a <NAME> -w` (Taskdesk shows this command where it needs a key). With taskdesk you get several Claude accounts to switch between (bottom left in Taskdesk, `⇧A`), connectors that stay after an account switch, and shared rules and hooks:
 
 ```bash
-claude-kit setup --profile <profiles>
-claude-kit account add                         # Person: one sign-in per Claude account
-claude-kit doctor
+taskdesk setup --profile <profiles>
+taskdesk account add                         # Person: one sign-in per Claude account
+taskdesk doctor
 ```
 
-Connectors: add the ones the person needs with `claude-kit search <service>`, then `claude-kit add <name>` (for a second account of one service: `--account <a>`). Ask the person which services they use. Keys: **Person:** `claude-kit secret set <NAME>` in their terminal. Browser logins: **Person:** `/mcp` in Claude Code → the server → Authenticate. Then `claude-kit doctor` again.
+Connectors: add the ones the person needs with `taskdesk search <service>`, then `taskdesk add <name>` (for a second account of one service: `--account <a>`). Ask the person which services they use. Keys: **Person:** `taskdesk secret set <NAME>` in their terminal. Browser logins: **Person:** `/mcp` in Claude Code → the server → Authenticate. Then `taskdesk doctor` again.
 
-Never add connectors as claude.ai account connectors and never use `claude mcp add`: claude-kit owns them.
+Never add connectors as claude.ai account connectors and never use `claude mcp add`: taskdesk owns them.
 
 Check: Taskdesk's bottom left shows "Tools: N connectors" with the right names.
 
@@ -60,11 +60,11 @@ Check: Taskdesk's bottom left shows "Tools: N connectors" with the right names.
 Agents check their work in the person's real Chrome. Preferred: the `chrome-devtools` connector (Chrome DevTools MCP with `--autoConnect`). It is faster and needs no extension login:
 
 1. **Person:** turn on `chrome://inspect/#remote-debugging` once (Chrome 144+).
-2. `claude-kit add chrome-devtools`.
+2. `taskdesk add chrome-devtools`.
 3. Add `chrome-devtools` to the folder's connector rule in Taskdesk.
 4. **Person:** click "Allow" in Chrome when a session connects.
 
-Without claude-kit: `claude mcp add chrome-devtools -s user -- npx -y chrome-devtools-mcp@latest --autoConnect --no-usage-statistics` instead of step 2.
+Without taskdesk: `claude mcp add chrome-devtools -s user -- npx -y chrome-devtools-mcp@latest --autoConnect --no-usage-statistics` instead of step 2.
 
 Fallback, and for providers without the connector: the **Claude in Chrome** extension.
 
@@ -96,16 +96,16 @@ Tasks can also run on other models than Claude, with all of Taskdesk (questions,
 
 | Provider | Runs on | What the person needs |
 | --- | --- | --- |
-| OpenRouter | Claude Code (Anthropic-compatible API) | a key from openrouter.ai/keys, typed with `claude-kit secret set OPENROUTER_API_KEY` |
+| OpenRouter | Claude Code (Anthropic-compatible API) | a key from openrouter.ai/keys, typed with `taskdesk secret set OPENROUTER_API_KEY` |
 | OpenAI Codex | the Codex CLI that comes with `@openai/codex-sdk` | sign in with ChatGPT (`S` in `⇧A`), or an OpenAI key (`OPENAI_API_KEY`) |
 | Ollama | Claude Code | Ollama 0.14 or newer running (`ollama serve`) and a model pulled (`ollama pull qwen3-coder:30b`) |
 | LM Studio | Claude Code | LM Studio 0.4.1 or newer with the server on (port 1234) |
 | Custom endpoint | Claude Code | any Anthropic-compatible address (LiteLLM, a gateway); key optional |
 
-- Keys stay in the macOS Keychain (service `claude-kit`). Taskdesk only stores the key's name in `~/.taskdesk/providers.json`; Claude Code reads the key through `apiKeyHelper`, so it is never in the agent's environment. **Person:** types the key in the terminal that `Y` (in `⇧A`) opens. Never type it into a chat or a file.
+- Keys stay in the macOS Keychain (service `taskdesk`). Taskdesk only stores the key's name in `~/.taskdesk/providers.json`; Claude Code reads the key through `apiKeyHelper`, so it is never in the agent's environment. **Person:** types the key in the terminal that `Y` (in `⇧A`) opens. Never type it into a chat or a file.
 - Pick a provider row in `⇧A` (number or `↵`), then a model: new tasks run on it, and tasks stopped by a usage limit move to it and go on. The footer shows "Tasks: <model>". Picking the Claude account goes back to Claude.
 - One task to another model: `⌘K` → "Change the model of this task" (or click the model in the panel). The new provider gets a handover of the chat.
-- Known limit: on a non-Claude provider Claude Code says "claude.ai connectors are disabled". claude.ai account connectors do not load there; connectors from claude-kit / `~/.claude.json` do.
+- Known limit: on a non-Claude provider Claude Code says "claude.ai connectors are disabled". claude.ai account connectors do not load there; connectors from taskdesk / `~/.claude.json` do.
 
 Check: `⇧A` shows the provider without "Not ready", and a small task on it ends with a done card.
 
@@ -173,7 +173,7 @@ installer: unzip it anywhere and start `Taskdesk.exe`; it does not update itself
 
 While at least one task is in **Working**, the Mac does not sleep, also with the lid closed and on battery (`pmset disablesleep 1`). Needs input, Workflows and Reminders do not count. With no working task (or when the service stops) the Mac sleeps as usual again. `⇧W` (or `⌘K` → "Keep awake") turns it off and on; the setting is `keepAwake` in `~/.taskdesk/settings.json`.
 
-**Person, once:** allow exactly that pmset call: `claude-kit setup --awake` prints the `sudo` command (or run `curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/awake` and use `command`). With claude-kit's awake hooks on, Taskdesk shares their markers in `~/.claude/awake` (`taskdesk-5270.busy`), so the two never fight; Taskdesk sessions run with `TASKDESK_SESSION=1`, and the kit hooks skip them (a current claude-kit), so `⇧W` off really lets the Mac sleep; other Claude Code sessions still keep it awake through the kit.
+**Person, once:** allow exactly that pmset call: `taskdesk setup --awake` prints the `sudo` command (or run `curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/awake` and use `command`). With taskdesk's awake hooks on, Taskdesk shares their markers in `~/.claude/awake` (`taskdesk-5270.busy`), so the two never fight; Taskdesk sessions run with `TASKDESK_SESSION=1`, and the kit hooks skip them (a current taskdesk), so `⇧W` off really lets the Mac sleep; other Claude Code sessions still keep it awake through the kit.
 
 Warning: with the lid closed the Mac keeps running, also in a bag. Turn it off with `⇧W` when you do not want that.
 
@@ -288,7 +288,7 @@ One server can serve a team. Each person signs in with their own Tailscale login
 
 1. `sudo TASKDESK_MULTIPLAYER=1 ./scripts/install-server.sh`: installs the root wrapper `/usr/local/libexec/taskdesk-as` (from `deploy/taskdesk-as`; it starts each task as a transient systemd unit `td-task-*` of that person's user, with a sandbox, and the incognito boxes in `/var/lib/tdx`), its sudoers rule `/etc/sudoers.d/taskdesk-as` (the service may run only that wrapper as root), the lists `/etc/taskdesk/people.allow` (Linux users the wrapper may run as) and `people.sudo` (users whose tasks run without the sandbox), a `security` shim for scripts that expect the macOS Keychain command, and the service drop-in that lets the service read the people's homes.
 2. Per person: `sudo ./scripts/add-person.sh <id> --login <tailscale login> [--name N] [--admin] [--docker]` (`--dry-run` first shows everything). It makes the user (no password, no SSH key), installs Claude Code for it, adds it to `people.allow`, writes its entry in `people.json`, gives it a connector gateway port and starts its gateway (`taskdesk-gateway@td-<id>`). `--sudo` gives that person's agents root; leave it out unless you trust every agent they run. Run install-server.sh with `TASKDESK_MULTIPLAYER=1` again afterwards (and `limits.sh`, when you use it).
-3. The person opens `https://<machine>.<tailnet>.ts.net/`; the Tailscale login decides who they are. Their keys and connectors: `claude-kit export-to <machine> --user td-<id> --use-server` from their Mac, or the Connectors page (⇧L).
+3. The person opens `https://<machine>.<tailnet>.ts.net/`; the Tailscale login decides who they are. Their keys and connectors: `taskdesk export-to <machine> --user td-<id> --use-server` from their Mac, or the Connectors page (⇧L).
 
 `/srv/taskdesk/data/people.json` (owner `taskdesk`, 0640; add-person.sh keeps it, editing by hand works too, then restart):
 

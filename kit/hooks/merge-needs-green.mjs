@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// claude-kit merge-needs-green: a PreToolUse hook that stops a PR merge while its checks fail or still run.
+// taskdesk merge-needs-green: a PreToolUse hook that stops a PR merge while its checks fail or still run.
 // Branch protection needs a paid GitHub plan for private repos; this guards every agent's merge for free.
 // Checked: `gh pr merge [<number|url|branch>] [-R owner/repo]` as a command, and the GitHub MCP tools
 // `mcp__github*__merge_pull_request` (owner, repo, pullNumber). It asks `gh pr checks --json name,bucket`:
@@ -77,7 +77,7 @@ if (isMain) {
   try { call = JSON.parse(fs.readFileSync(0, 'utf8') || '{}') } catch { process.exit(0) }
   const lv = levelBlock(call, process.env.TASKDESK_BOT_LEVEL)
   if (lv) {
-    process.stderr.write(`Blocked by claude-kit (merge-needs-green): ${lv}\n`)
+    process.stderr.write(`Blocked by taskdesk (merge-needs-green): ${lv}\n`)
     process.exit(2)
   }
   const t = mergeTarget(call)
@@ -88,7 +88,7 @@ if (isMain) {
   try { checks = JSON.parse(r.stdout || '[]') } catch { process.exit(0) }
   const why = Array.isArray(checks) ? verdict(checks) : null
   if (why) {
-    process.stderr.write(`Blocked by claude-kit (merge-needs-green): PR ${t.target || '(current branch)'}: ${why}\n`)
+    process.stderr.write(`Blocked by taskdesk (merge-needs-green): PR ${t.target || '(current branch)'}: ${why}\n`)
     process.exit(2)
   }
   process.exit(0)

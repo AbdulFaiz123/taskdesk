@@ -534,7 +534,7 @@ function toolResultText(content: unknown): string {
   return '';
 }
 
-// TASKDESK_SESSION: claude-kit's awake hooks skip these sessions; Taskdesk's own keep awake (awake.ts, ⇧W) decides.
+// TASKDESK_SESSION: taskdesk's awake hooks skip these sessions; Taskdesk's own keep awake (awake.ts, ⇧W) decides.
 // CLAUDE_CODE_AUTO_COMPACT_WINDOW: sessions compact at this context size (compactWindow in env.ts), not near 1M tokens.
 /** A Bot's session knows its autonomy level, so the kit's merge guard can hold a merge (below 2) or a deploy (below 3). */
 const botLevelEnv = (t: { bot?: { level?: number } | null }): Record<string, string> => (t.bot ? { TASKDESK_BOT_LEVEL: String(t.bot.level ?? 1) } : {});
@@ -1042,7 +1042,7 @@ type TaskServers = { servers: Record<string, McpServerConfig | ReturnType<typeof
  */
 async function taskServers(task: Task, run: Run, owner: Person | null, remote: boolean, onMac: boolean): Promise<TaskServers> {
   const incog = !!task.incognito;
-  // Multiplayer: the owner's connectors through their claude-kit gateway, never the service's own.
+  // Multiplayer: the owner's connectors through their taskdesk gateway, never the service's own.
   const personMcp = owner && !onMac && !incog ? await personSessionMcp(owner, task.cwd) : null;
   const mcp: McpPick = incog ? { rule: null, servers: {} } : onMac ? { rule: null, servers: null } : personMcp ? personMcp.pick : pickServers(task.cwd);
   const servers: Record<string, McpServerConfig | ReturnType<typeof proxyServer>> = onMac || incog ? {} : personMcp ? { ...personMcp.servers } : sessionServers(task.cwd, mcp, remote, proxyServer);
@@ -1240,7 +1240,7 @@ const CODEX_NOTE = `
 The Taskdesk tools above are the tools of the MCP server \`taskdesk\` (ask_user, report_done, schedule, set_title, …). Call them as MCP tools. The task's connectors are MCP servers too, the same as in a Claude Code session: \`browser\` (the server browser), \`cua_mac\` (computer use on the person's Mac, when it is paired), \`browser_mac\` and the person's own connectors, when the task has them. Your tool list may show only some tools of a connector: the MCP server \`connectors\` calls any of them: \`call_tool\` with \`server\`, \`tool\` and \`arguments\` (without \`tool\` it lists the server's tools; their schemas are also in your MCP schema files). That includes server \`taskdesk\`: when ask_user or report_done is not in your tool list, call it there. Skills, subagents and TaskCreate may not exist here: skip what you do not have and say so in your summary.
 `;
 
-/** The gateway's headers of a person's connector (`claude-kit headers <name>`, run as them), kept for 10 minutes. */
+/** The gateway's headers of a person's connector (`taskdesk headers <name>`, run as them), kept for 10 minutes. */
 const kitHeaders = new Map<string, { at: number; headers: Promise<Record<string, string>> }>();
 function personHeaders(owner: Person, name: string): Promise<Record<string, string>> {
   const key = `${owner.id}:${name}`;

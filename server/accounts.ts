@@ -1,7 +1,7 @@
-// Claude accounts (saved by claude-kit) with their usage, and the switch between them.
-// The live CLI login is the Keychain item "Claude Code-credentials"; claude-kit keeps one saved login per
-// account in "claude-kit-accounts". Token values never leave this file: not in logs, not in responses.
-// Server mode (TASKDESK_MODE=server): no Keychain and no claude-kit. Long-lived tokens from `claude setup-token`, one per
+// Claude accounts (saved by taskdesk) with their usage, and the switch between them.
+// The live CLI login is the Keychain item "Claude Code-credentials"; taskdesk keeps one saved login per
+// account in "taskdesk-accounts". Token values never leave this file: not in logs, not in responses.
+// Server mode (TASKDESK_MODE=server): no Keychain and no taskdesk. Long-lived tokens from `claude setup-token`, one per
 // account, come in as TASKDESK_ACCOUNT_<LABEL>_TOKEN (or the single CLAUDE_CODE_OAUTH_TOKEN) from the root-only
 // /etc/taskdesk/env; each new Claude session gets the active one (serveraccounts.ts picks it and switches at a limit).
 // Multiplayer (server mode with people.json): the accounts are in a registry with owners (serveraccounts.ts), their
@@ -59,8 +59,8 @@ import {
 } from './serveraccounts.ts';
 
 const LIVE = 'Claude Code-credentials';
-const SAVED = 'claude-kit-accounts';
-const INDEX = path.join(os.homedir(), '.config/claude-kit/accounts.json');
+const SAVED = 'taskdesk-accounts';
+const INDEX = path.join(os.homedir(), '.config/taskdesk/accounts.json');
 const CACHE = path.join(os.homedir(), '.taskdesk/usage.json');
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
 const TOKEN_URL = 'https://platform.claude.com/v1/oauth/token';
@@ -77,7 +77,7 @@ export type Account = {
   org: string;
   plan: string;
   active: boolean;
-  /** The saved login has expired: claude-kit must log in again before a switch. */
+  /** The saved login has expired: taskdesk must log in again before a switch. */
   expired: boolean;
   usage: Usage | null;
   /** 'live': fetched now; 'cached': last known (may be old). */
@@ -99,7 +99,7 @@ function readJson<T>(file: string, fallback: T): T {
   }
 }
 
-/** `security -g` prints the password on stderr, as hex when it has non-ASCII bytes (claude-kit writes hex). */
+/** `security -g` prints the password on stderr, as hex when it has non-ASCII bytes (taskdesk writes hex). */
 function decodeG(stderr: string): string | null {
   const hex = stderr.match(/^password: 0x([0-9A-Fa-f]*)/m);
   if (hex) return Buffer.from(hex[1], 'hex').toString('utf8');
@@ -229,7 +229,7 @@ export const SERVER_SWITCH_MESSAGE =
   'Not available in server mode: this server has one Claude account. Add more as TASKDESK_ACCOUNT_<LABEL>_TOKEN in /etc/taskdesk/env and restart the service.';
 
 /** The Claude login for a new session: the environment it needs and the account it is (to attribute its usage limits).
- * On the Mac the CLI reads the Keychain: no env, account null (the active claude-kit account). */
+ * On the Mac the CLI reads the Keychain: no env, account null (the active taskdesk account). */
 export function claudeLogin(): { env: Record<string, string>; account: string | null } {
   if (!isServer()) return { env: {}, account: null };
   // Multiplayer has no account for "anyone": a login is always for a person (loginFor).
@@ -395,7 +395,7 @@ async function load(): Promise<Account[]> {
   return out;
 }
 
-/** Without claude-kit: only the login Claude Code uses now, with its usage. */
+/** Without taskdesk: only the login Claude Code uses now, with its usage. */
 async function loadLiveOnly(): Promise<Account[]> {
   const me = cliLogin();
   if (!me) return [];
@@ -414,7 +414,7 @@ function resetPassed(u: Usage): Usage {
 
 export const activeEmail = () => loadIndex().active;
 
-/** The Claude Code login on this Mac, from ~/.claude.json (works without claude-kit). */
+/** The Claude Code login on this Mac, from ~/.claude.json (works without taskdesk). */
 function claudeJson(): Record<string, unknown> {
   return readJson<Record<string, unknown>>(path.join(os.homedir(), '.claude.json'), {});
 }
@@ -434,7 +434,7 @@ export function connections(): string[] {
   return servers && typeof servers === 'object' ? Object.keys(servers).sort((a, b) => a.localeCompare(b)) : [];
 }
 
-/** claude-kit (saved logins per account) is on this Mac: only then can Taskdesk switch accounts. */
+/** taskdesk (saved logins per account) is on this Mac: only then can Taskdesk switch accounts. */
 export const hasKit = () => (isServer() ? srvAccounts().length > 1 : caps.keychain && fs.existsSync(KIT) && loadIndex().accounts.length > 0);
 
 /** The account the CLI uses now (no usage, no Keychain read: cheap enough for every page load). */
@@ -469,7 +469,7 @@ export function chromeProfiles(): { dir: string; name: string; email: string; ex
 }
 
 /** Claude in Chrome has its own login per Chrome profile. Taskdesk shows the one of the profile Chrome used last:
- * the Claude login from claude-kit when it has one, else the Google account of that Chrome profile. */
+ * the Claude login from taskdesk when it has one, else the Google account of that Chrome profile. */
 let chromeCache: { at: number; value: { email: string; profile: string; extension: boolean } | null } | null = null;
 export async function chromeAccount(): Promise<{ email: string; profile: string; extension: boolean } | null> {
   if (!caps.chromeLocal) return null;
@@ -518,7 +518,8 @@ export function noteRateLimit(info: { status?: string; resetsAt?: number; rateLi
   saveUsage(email, { ...prev, [key]: { pct, resetsAt: toMs(info.resetsAt) ?? prev[key]?.resetsAt ?? null }, at: prev.at });
 }
 
-const KIT = [path.join(os.homedir(), '.local/bin/claude-kit'), path.join(os.homedir(), 'Source/claude-kit/bin/claude-kit')].find((p) => fs.existsSync(p)) ?? 'claude-kit';
+const KIT_LINK = path.join(os.homedir(), '.local/bin/taskdesk');
+const KIT = fs.existsSync(KIT_LINK) ? KIT_LINK : 'taskdesk';
 
 function kit(args: string[]): Promise<{ ok: boolean; out: string }> {
   return new Promise((resolve) => {
@@ -530,9 +531,9 @@ function kit(args: string[]): Promise<{ ok: boolean; out: string }> {
 
 const shellQuote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 
-/** The interactive command that adds a Claude account (or signs a saved one in again) with claude-kit and makes it the CLI login. */
+/** The interactive command that adds a Claude account (or signs a saved one in again) with taskdesk and makes it the CLI login. */
 export function accountLoginCommand(email: string): string {
-  if (isServer()) throw new Error('Sign in on the computer with claude-kit, not on the server.');
+  if (isServer()) throw new Error('Sign in on the computer with taskdesk, not on the server.');
   const e = email.trim().toLowerCase();
   if (!/^[^\s@'"]+@[^\s@'"]+\.[^\s@'"]{2,}$/.test(e)) throw new Error('Enter the email address of the Claude account.');
   return `${shellQuote(KIT)} account add --email ${shellQuote(e)}`;
@@ -543,7 +544,7 @@ export async function switchAccount(email: string, chrome: boolean): Promise<{ o
   if (isServer()) return switchServerAccount(email);
   if (!loadIndex().accounts.some((a) => a.email === email)) return { ok: false, message: 'Unknown account.' };
   const r = await kit(['use', email, '--terminal']);
-  if (!r.ok) return { ok: false, message: r.out.split('\n').slice(-3).join(' ') || 'claude-kit use failed.' };
+  if (!r.ok) return { ok: false, message: r.out.split('\n').slice(-3).join(' ') || 'taskdesk use failed.' };
   if (!chrome) return { ok: true, message: `Switched to ${email}.` };
   const c = await kit(['chrome', 'use', email]);
   chromeCache = null;

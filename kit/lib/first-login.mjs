@@ -1,10 +1,10 @@
-// First app login to an account (claude-kit use → the app opens at its sign-in page).
+// First app login to an account (taskdesk use → the app opens at its sign-in page).
 //
 // The app makes the account's session folder (claude-code-sessions/<account>/<org>) only after the
 // login, so the sync in `use` has nothing to copy into yet, and the app reads its session files only
 // at start. Without this step the sidebar stays empty: the 10-minute sync job copies the sessions in
 // later, but the running app does not see them until it starts again.
-// `claude-kit use` starts this as a detached background process (so the app quitting cannot end it):
+// `taskdesk use` starts this as a detached background process (so the app quitting cannot end it):
 // it waits for the folder, syncs, and asks once whether to restart the app.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -26,7 +26,7 @@ const orgDirs = uuid => {
   }
 }
 
-/** Starts `claude-kit _first-login` detached; its output goes to ~/.config/claude-kit/first-login.log. */
+/** Starts `taskdesk _first-login` detached; its output goes to ~/.config/taskdesk/first-login.log. */
 export function startFirstLoginWatch(uuid, email) {
   fs.mkdirSync(CONFIG_DIR, { recursive: true })
   const out = fs.openSync(FIRST_LOGIN_LOG, 'w')

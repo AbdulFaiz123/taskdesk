@@ -1,4 +1,4 @@
-// `claude-kit doctor`, section "Token budget" (docs/token-budget.md): what every turn carries before any
+// `taskdesk doctor`, section "Token budget" (docs/token-budget.md): what every turn carries before any
 // work (CLAUDE.md with its imports, MEMORY.md, MCP servers), whether the coordinator hooks are on, and
 // whether recent sessions really compacted at the threshold the kit set.
 import fs from 'node:fs'

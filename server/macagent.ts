@@ -337,7 +337,7 @@ export async function execute(m: { t?: string; command?: string; cwd?: string; n
     }
     const argv = actionArgv(a);
     if (!argv || !ACTIONS[a.name]) return { exitCode: null, output: '', ms: 0, error: 'unknown action' };
-    return await run(path.join(KIT_BIN, 'claude-kit'), argv, os.homedir(), timeoutMs, started);
+    return await run(path.join(KIT_BIN, 'taskdesk'), argv, os.homedir(), timeoutMs, started);
   } catch (e) {
     return { exitCode: 1, output: '', ms: Date.now() - started, error: (e as Error).message };
   }

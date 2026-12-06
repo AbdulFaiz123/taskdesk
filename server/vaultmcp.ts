@@ -96,11 +96,11 @@ async function toGateway(personId: string, connector: string, msg: Msg, grant?: 
   if (!person) throw new Error('No such person.');
   const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: await gatewayKey(personId, connector) };
   if (grant) {
-    headers['x-claude-kit-grant'] = grant.id;
-    headers['x-claude-kit-grant-token'] = grant.token;
-    headers['x-claude-kit-grant-mode'] = grant.mode;
-    headers['x-claude-kit-grant-expires'] = String(grant.until);
-    if (grant.scope) headers['x-claude-kit-grant-scopes'] = grant.scope;
+    headers['x-taskdesk-grant'] = grant.id;
+    headers['x-taskdesk-grant-token'] = grant.token;
+    headers['x-taskdesk-grant-mode'] = grant.mode;
+    headers['x-taskdesk-grant-expires'] = String(grant.until);
+    if (grant.scope) headers['x-taskdesk-grant-scopes'] = grant.scope;
   }
   const r = await fetch(`http://127.0.0.1:${person.gateway.port}/u/${encodeURIComponent(personId)}/mcp/${encodeURIComponent(connector)}`, { method: 'POST', headers, body: JSON.stringify(msg), signal: AbortSignal.timeout(15 * 60_000) });
   if (r.status === 403) keys.delete(personId);

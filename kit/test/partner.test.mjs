@@ -107,14 +107,14 @@ test('job prompt and lines: marker, Slack only, silent when nothing is new, seen
   assert.match(lines, /Every: {4}30 min, cron "7,37 \* \* \* \*"/)
   assert.match(lines, /Window: {3}since 2026-11-16T11:37:00.000Z \(Unix 1794829020\) until 2026-11-16T12:07:00.000Z/)
   assert.match(lines, /Search: {3}from:<@U11111111> after:2026-11-15/)
-  assert.match(lines, /After: {4}claude-kit partner seen --at 2026-11-16T12:07:00.000Z/)
+  assert.match(lines, /After: {4}taskdesk partner seen --at 2026-11-16T12:07:00.000Z/)
   assert.match(partnerLines({ config: { profiles: [] }, kit: KIT }).join('\n'), /not configured/)
   fs.rmSync(kit, { recursive: true, force: true })
 })
 
-test('CLI: claude-kit partner and partner seen, state in the coordinator folder', () => {
+test('CLI: taskdesk partner and partner seen, state in the coordinator folder', () => {
   const home = tmp()
-  const kitHome = path.join(home, '.config', 'claude-kit')
+  const kitHome = path.join(home, '.config', 'taskdesk')
   const coord = path.join(home, 'coord')
   fs.mkdirSync(kitHome, { recursive: true })
   // The personal profile lives in a private profile folder outside the kit (TASKDESK_PROFILE_DIRS).
@@ -122,8 +122,8 @@ test('CLI: claude-kit partner and partner seen, state in the coordinator folder'
   fs.mkdirSync(path.join(priv, 'alice'), { recursive: true })
   fs.writeFileSync(path.join(priv, 'alice', 'profile.json'), JSON.stringify({ partner: { name: 'Bob', slackUser: 'U22222222', slackDm: 'D33333333', everyMinutes: 30 } }))
   fs.writeFileSync(path.join(kitHome, 'config.json'), JSON.stringify({ profiles: ['alice'], coordinator: true, coordinatorDir: coord }))
-  const env = { ...process.env, HOME: home, CLAUDE_KIT_HOME: kitHome, TASKDESK_PROFILE_DIRS: priv }
-  const run = (...a) => spawnSync(process.execPath, [path.join(KIT, 'bin', 'claude-kit'), ...a], { env, encoding: 'utf8' })
+  const env = { ...process.env, HOME: home, TASKDESK_KIT_HOME: kitHome, TASKDESK_PROFILE_DIRS: priv }
+  const run = (...a) => spawnSync(process.execPath, [path.join(KIT, 'bin', 'taskdesk'), ...a], { env, encoding: 'utf8' })
   // Times near now: the window reaches back at most a week, so fixed dates broke the test a week later.
   const iso = (h) => new Date(Math.floor((Date.now() - h * 3_600_000) / 60_000) * 60_000).toISOString()
   const seen = iso(2)

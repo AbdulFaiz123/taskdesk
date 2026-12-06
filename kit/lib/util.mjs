@@ -1,4 +1,4 @@
-// Small helpers shared by the claude-kit commands.
+// Small helpers shared by the taskdesk commands.
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -7,11 +7,11 @@ import { fileURLToPath } from 'node:url'
 
 export const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const HOME = os.homedir()
-export const CONFIG_DIR = process.env.CLAUDE_KIT_HOME ?? path.join(HOME, '.config', 'claude-kit')
-export const CACHE_DIR = path.join(HOME, '.cache', 'claude-kit')
-export const BIN = path.join(KIT, 'bin', 'claude-kit')
+export const CONFIG_DIR = process.env.TASKDESK_KIT_HOME ?? path.join(HOME, '.config', 'taskdesk')
+export const CACHE_DIR = path.join(HOME, '.cache', 'taskdesk')
+export const BIN = path.join(KIT, 'bin', 'taskdesk')
 /** Set while Taskdesk's update runs setup (scripts/install.sh): setup then leaves running agents alone. */
-export const UPDATING = process.env.CLAUDE_KIT_UPDATE === '1'
+export const UPDATING = process.env.TASKDESK_KIT_UPDATE === '1'
 
 /** A node path that survives upgrades: Homebrew's stable link if it points to this node, else this node. */
 export const NODE = (() => {
@@ -36,7 +36,7 @@ export function readJson(file, fallback) {
 /** Writes atomically (temp file + rename), mode 600 unless told otherwise. */
 export function writeJson(file, data, { indent = 2, mode = 0o600 } = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  const tmp = `${file}.claude-kit.tmp`
+  const tmp = `${file}.taskdesk.tmp`
   fs.writeFileSync(tmp, `${JSON.stringify(data, null, indent)}\n`, { mode })
   fs.renameSync(tmp, file)
 }
@@ -67,9 +67,9 @@ export function fail(msg, code = 1) {
   process.exit(code)
 }
 
-/** Fills ${NAME} from the given lookup; ${HOME} and ${CLAUDE_KIT_HOME} (the kit's config folder) are paths, not keys. */
+/** Fills ${NAME} from the given lookup; ${HOME} and ${TASKDESK_KIT_HOME} (the kit's config folder) are paths, not keys. */
 export function fill(value, lookup) {
-  return value.replace(/\$\{([A-Za-z0-9_]+)\}/g, (_, n) => (n === 'HOME' ? HOME : n === 'CLAUDE_KIT_HOME' ? CONFIG_DIR : lookup(n)))
+  return value.replace(/\$\{([A-Za-z0-9_]+)\}/g, (_, n) => (n === 'HOME' ? HOME : n === 'TASKDESK_KIT_HOME' ? CONFIG_DIR : lookup(n)))
 }
 
-export const placeholders = value => [...String(value).matchAll(/\$\{([A-Za-z0-9_]+)\}/g)].map(m => m[1]).filter(n => n !== 'HOME' && n !== 'CLAUDE_KIT_HOME')
+export const placeholders = value => [...String(value).matchAll(/\$\{([A-Za-z0-9_]+)\}/g)].map(m => m[1]).filter(n => n !== 'HOME' && n !== 'TASKDESK_KIT_HOME')

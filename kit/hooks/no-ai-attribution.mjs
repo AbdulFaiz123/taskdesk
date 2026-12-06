@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// claude-kit no-ai-attribution: a PreToolUse hook that stops AI mentions from reaching commits, PRs,
+// taskdesk no-ai-attribution: a PreToolUse hook that stops AI mentions from reaching commits, PRs,
 // issues, branch names and Slack messages. Claude Code runs it before Bash and MCP tool calls (matcher
 // in lib/hooks.mjs) with the call as JSON on stdin. It only looks at calls that publish text:
 //   Bash: git commit/tag/merge/branch/checkout -b/switch -c/push, gh pr/issue/release/api
@@ -65,7 +65,7 @@ if (isMain) {
   const found = check(call)
   if (found.length) {
     process.stderr.write(
-      `Blocked by claude-kit (no-ai-attribution): ${found.join(', ')}. ` +
+      `Blocked by taskdesk (no-ai-attribution): ${found.join(', ')}. ` +
         'Commits, PRs, issues, branch names and Slack messages carry no mention of Claude or AI. ' +
         'Remove it (no Co-Authored-By line, no "Generated with" line, no claude/ branch) and run the call again.\n',
     )

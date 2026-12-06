@@ -14,7 +14,7 @@ import { profileJson } from './profiles.mjs'
 
 /**
  * Whether the coordinator may start a fresh session by itself at a natural boundary (opt-in per person,
- * off by default): config.json `rotate` (claude-kit setup --rotate / --no-rotate) wins, else `"rotate":
+ * off by default): config.json `rotate` (taskdesk setup --rotate / --no-rotate) wins, else `"rotate":
  * true` in one of the active profiles (a personal profile, a personal profile folder). Never an account switch.
  */
 export function rotationOn(config = {}, kit = KIT) {
@@ -38,7 +38,7 @@ const MILLION = /\[1m\]|fable|sonnet-([5-9]|\d\d)|haiku-5-5|haiku-([6-9]|\d\d)|o
  * The auto-compact window a session uses, in the order Claude Code applies them (model-config, "Set the
  * auto-compact window"): CLAUDE_CODE_AUTO_COMPACT_WINDOW, the per-model modelSettings window, the top-level
  * autoCompactWindow, else the model's own window (capped at it, like Claude Code does).
- * config.contextWindow (claude-kit setup --context-window) overrides all of them for the kit's own checks.
+ * config.contextWindow (taskdesk setup --context-window) overrides all of them for the kit's own checks.
  */
 export function compactWindow({ model = '', settings = {}, env = process.env, config = {} } = {}) {
   if (config.contextWindow) return config.contextWindow

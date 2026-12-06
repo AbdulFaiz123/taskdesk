@@ -1,4 +1,4 @@
-// The file side of `claude-kit memory sync` (lib/memsync.mjs): list, read and write one memory folder.
+// The file side of `taskdesk memory sync` (lib/memsync.mjs): list, read and write one memory folder.
 // Only node: built-ins, because the same source also runs on the server: memsync sends this file's text to
 // `node --input-type=module -e` over ssh, so the server needs no particular kit version for it.
 // Never deletes a memory file. A file it replaces is copied to the backup folder first, and it writes only when the

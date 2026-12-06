@@ -295,20 +295,14 @@ else
   fi
 fi
 
-# 3. The kit (former claude-kit): it updates with this checkout. Adopted Macs get setup again with their saved
-# choices; an old clone gets a hint. Links into the checkout Taskdesk ran from
-# before (it moved to its own copy) follow it here.
-KIT_LINK="$HOME/Source/claude-kit"
-if [ -L "$KIT_LINK" ] && [ "$(readlink "$KIT_LINK")" != "$ROOT/kit" ] && ours "$KIT_LINK" kit; then
-  ln -sfn "$ROOT/kit" "$KIT_LINK"
-  for n in claude-kit taskdesk; do ours "$HOME/.local/bin/$n" kit/bin/claude-kit && ln -sfn "$ROOT/kit/bin/claude-kit" "$HOME/.local/bin/$n"; done
-  ok "Kit: links now point to $ROOT/kit"
-fi
-if [ -L "$KIT_LINK" ] && [ "$(readlink "$KIT_LINK")" = "$ROOT/kit" ]; then
-  if CLAUDE_KIT_UPDATE=1 node "$ROOT/kit/bin/claude-kit" setup >"$HOME/.taskdesk/kit-setup.log" 2>&1; then ok "Kit: setup done (log ~/.taskdesk/kit-setup.log)"
+# 3. Taskdesk's command line (kit/): it updates with this checkout. `taskdesk` on the PATH points here (also when
+# Taskdesk moved to its own copy); a Mac with saved choices gets its setup again (launchd jobs, hooks, connectors).
+TD_LINK="$HOME/.local/bin/taskdesk"
+if [ ! -e "$TD_LINK" ] || ours "$TD_LINK" kit/bin/taskdesk; then mkdir -p "$HOME/.local/bin"; ln -sfn "$ROOT/kit/bin/taskdesk" "$TD_LINK"; fi
+node "$ROOT/kit/bin/taskdesk" _migrate >"$HOME/.taskdesk/kit-migrate.log" 2>&1 || warn "Kit: moving the old settings failed, see ~/.taskdesk/kit-migrate.log"
+if [ -f "$HOME/.config/taskdesk/config.json" ]; then
+  if TASKDESK_KIT_UPDATE=1 node "$ROOT/kit/bin/taskdesk" setup >"$HOME/.taskdesk/kit-setup.log" 2>&1; then ok "Kit: setup done (log ~/.taskdesk/kit-setup.log)"
   else echo "Kit: setup failed, see ~/.taskdesk/kit-setup.log"; fi
-elif [ -d "$KIT_LINK/.git" ]; then
-  echo "Kit: this Mac still runs its own claude-kit clone. Move it into Taskdesk with: ./scripts/kit-adopt-mac.sh"
 fi
 # 4. Computer use: Cua Driver (MIT, github.com/trycua/cua) with its official installer, so agents can use Mac apps in the
 # background. Only when it is missing (this script runs every 5 minutes on the update job): CuaDriver.app goes to
@@ -330,8 +324,8 @@ else
 fi
 # Its connector, for every agent session (only when not there yet; the kit may be missing on a Mac that is not moved to it yet).
 if [ -d /Applications/CuaDriver.app ] && [ -L "$KIT_LINK" ] && [ "$(readlink "$KIT_LINK")" = "$ROOT/kit" ]; then
-  if node "$ROOT/kit/bin/claude-kit" list 2>/dev/null | grep -Eq '^cua-driver +registered'; then ok "Cua Driver: connector there"
-  else node "$ROOT/kit/bin/claude-kit" add cua-driver >"$HOME/.taskdesk/cua-connector.log" 2>&1 && ok "Cua Driver: connector added" || warn "Cua Driver: connector not added, see ~/.taskdesk/cua-connector.log"
+  if node "$ROOT/kit/bin/taskdesk" list 2>/dev/null | grep -Eq '^cua-driver +registered'; then ok "Cua Driver: connector there"
+  else node "$ROOT/kit/bin/taskdesk" add cua-driver >"$HOME/.taskdesk/cua-connector.log" 2>&1 && ok "Cua Driver: connector added" || warn "Cua Driver: connector not added, see ~/.taskdesk/cua-connector.log"
   fi
 fi
 if [ "${RESTART_AT_END:-0}" = 1 ]; then "$ROOT/scripts/restart-service.sh" --detached; fi

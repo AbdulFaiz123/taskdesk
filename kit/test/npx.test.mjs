@@ -1,4 +1,4 @@
-// `claude-kit run`: a pinned `npx -y pkg@version` connector starts its installed bin without npm (lib/connectors.mjs).
+// `taskdesk run`: a pinned `npx -y pkg@version` connector starts its installed bin without npm (lib/connectors.mjs).
 // Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

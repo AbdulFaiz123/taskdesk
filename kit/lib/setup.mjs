@@ -1,4 +1,4 @@
-// `claude-kit setup`: puts everything account-independent in place. Safe to run again any time.
+// `taskdesk setup`: puts everything account-independent in place. Safe to run again any time.
 import fs from 'node:fs'
 import path from 'node:path'
 import { addConnector, applyAll, loadConnectors, refreshFromRecipes } from './connectors.mjs'
@@ -22,10 +22,10 @@ const CONFIG = path.join(CONFIG_DIR, 'config.json')
 const SKILLS = path.join(HOME, '.claude', 'skills')
 const SETTINGS = path.join(HOME, '.claude', 'settings.json')
 const CLAUDE_MD = path.join(HOME, '.claude', 'CLAUDE.md')
-const AGENT = 'com.claude-kit.sync'
-const WATCH = 'com.claude-kit.watch'
-const LOG = path.join(HOME, 'Library', 'Logs', 'claude-kit-sync.log')
-const WATCH_LOG = path.join(HOME, 'Library', 'Logs', 'claude-kit-watch.log')
+const AGENT = 'com.taskdesk.kit.sync'
+const WATCH = 'com.taskdesk.kit.watch'
+const LOG = path.join(HOME, 'Library', 'Logs', 'taskdesk-sync.log')
+const WATCH_LOG = path.join(HOME, 'Library', 'Logs', 'taskdesk-watch.log')
 
 export const loadConfig = () => {
   const c = readJson(CONFIG, {}) ?? {}
@@ -100,7 +100,7 @@ export async function setup({ profiles, profileDirs, strict, focus, awake, usage
       try {
         await addConnector(id, { noPrompt: true, quiet: true, account })
       } catch (err) {
-        if (/needs --email/.test(err.message)) console.log(`  ! ${id}: add it with your address: claude-kit add ${id} --account ${account} --email you@…`)
+        if (/needs --email/.test(err.message)) console.log(`  ! ${id}: add it with your address: taskdesk add ${id} --account ${account} --email you@…`)
         else console.log(`  ! ${id}: ${err.message}`)
       }
     }
@@ -111,7 +111,7 @@ export async function setup({ profiles, profileDirs, strict, focus, awake, usage
   for (const l of plugins) console.log(`  ${l}`)
   for (const [n, missing] of skipped) {
     const key = missing.find(m => /^[A-Z0-9_]+$/.test(m))
-    console.log(`  - ${n} waits for: ${missing.join(', ')}${key ? `  (claude-kit secret set ${key})` : ''}`)
+    console.log(`  - ${n} waits for: ${missing.join(', ')}${key ? `  (taskdesk secret set ${key})` : ''}`)
   }
 
   console.log('== Claude Code settings')
@@ -121,7 +121,7 @@ export async function setup({ profiles, profileDirs, strict, focus, awake, usage
   console.log(
     rotationOn(config)
       ? `  + coordinator starts a fresh session by itself at a natural boundary (${typeof config.rotate === 'boolean' ? 'setup --rotate' : 'profile'}; off: --no-rotate)`
-      : '  - automatic rotation off: the coordinator only suggests a fresh session (claude-kit setup --rotate: it starts one itself)',
+      : '  - automatic rotation off: the coordinator only suggests a fresh session (taskdesk setup --rotate: it starts one itself)',
   )
 
   console.log('== Background jobs')
@@ -131,7 +131,7 @@ export async function setup({ profiles, profileDirs, strict, focus, awake, usage
   if (config.coordinator !== undefined) {
     console.log('== Coordinator')
     for (const line of await applyCoordinator(config.coordinator, config)) console.log(`  ${line}`)
-  } else console.log('  - coordinator off (claude-kit setup --coordinator: orchestrator skill, status page, handoff file)')
+  } else console.log('  - coordinator off (taskdesk setup --coordinator: orchestrator skill, status page, handoff file)')
   // Partner check: a cron job of the coordinator session itself, so setup only reports the config.
   if (config.coordinator) console.log(`  ${partnerConfig(config).on ? '+' : '-'} partner check: ${partnerLine(config)}`)
 
@@ -139,7 +139,7 @@ export async function setup({ profiles, profileDirs, strict, focus, awake, usage
   console.log('== PATH')
   pathLine()
 
-  console.log('\nDone. New Claude Code sessions have the connectors. Check with: claude-kit doctor')
+  console.log('\nDone. New Claude Code sessions have the connectors. Check with: taskdesk doctor')
 }
 
 function linkSkills(profiles, extra = new Map()) {
@@ -178,13 +178,13 @@ function linkSkills(profiles, extra = new Map()) {
 // Shared global rules: <profile folder>/CLAUDE.md, imported into ~/.claude/CLAUDE.md with one @ line per
 // profile inside a marked block, so the rest of the file stays the user's own and Taskdesk's update
 // brings new rules without another setup. Without such a file nothing is touched.
-const BLOCK = /\n*<!-- claude-kit:start[^]*?<!-- claude-kit:end -->\n?/
+const BLOCK = /\n*<!-- taskdesk:start[^]*?<!-- taskdesk:end -->\n?/
 function sharedRules(profiles) {
   const files = profiles.map(p => path.join(profileDir(p) ?? '', 'CLAUDE.md')).filter(f => path.isAbsolute(f) && fs.existsSync(f))
   const have = fs.existsSync(CLAUDE_MD) ? fs.readFileSync(CLAUDE_MD, 'utf8') : ''
   if (!files.length && !BLOCK.test(have)) return
   const rest = have.replace(BLOCK, '\n').trimEnd()
-  const block = `<!-- claude-kit:start (shared rules of the kit's profiles; claude-kit setup keeps this block) -->\n${files.map(f => `@${f}`).join('\n')}\n<!-- claude-kit:end -->\n`
+  const block = `<!-- taskdesk:start (shared rules of the kit's profiles; taskdesk setup keeps this block) -->\n${files.map(f => `@${f}`).join('\n')}\n<!-- taskdesk:end -->\n`
   const want = files.length ? (rest ? `${rest}\n\n${block}` : block) : rest ? `${rest}\n` : ''
   const names = files.map(f => (f.startsWith(`${KIT}/`) ? path.relative(KIT, f) : f.replace(HOME, '~'))).join(', ')
   if (want !== have) {
@@ -202,19 +202,19 @@ function settings(strict, focus, awake, usage, profiles) {
   console.log('  + transcripts kept 10 years')
   const mode = strictMode(strict)
   if (mode) console.log('  … strict: listing the claude.ai connectors (1–2 minutes)')
-  console.log(`  ${mode ? '+' : '-'} ${applyStrict(mode)}${mode ? '' : ' (claude-kit setup --strict once your own connectors work)'}`)
+  console.log(`  ${mode ? '+' : '-'} ${applyStrict(mode)}${mode ? '' : ' (taskdesk setup --strict once your own connectors work)'}`)
   // Only touched once chosen (setup --focus / --no-focus), so hand-made hooks of others stay alone.
   if (focus !== undefined) console.log(`  ${focus ? '+' : '-'} ${applyFocus(focus)}`)
-  else console.log('  - focus off (claude-kit setup --focus: the desktop app comes to the front when a session needs you)')
+  else console.log('  - focus off (taskdesk setup --focus: the desktop app comes to the front when a session needs you)')
   // Same for awake (setup --awake / --no-awake).
   if (awake !== undefined) {
     console.log(`  ${awake ? '+' : '-'} ${applyAwake(awake)}`)
     const hint = awake && process.platform === 'darwin' && sudoersHint()
     if (hint) console.log(`  ! awake needs one sudoers rule to switch sleep, run once:\n      ${hint}`)
-  } else console.log('  - awake off (claude-kit setup --awake: the Mac stays awake, lid closed too, while a session works)')
+  } else console.log('  - awake off (taskdesk setup --awake: the Mac stays awake, lid closed too, while a session works)')
   // Same for the usage warning (setup --usage / --no-usage); applyUsage reads config.json itself.
   if (usage !== undefined) console.log(`  ${usage ? '+' : '-'} ${applyUsage(usage)}`)
-  else console.log('  - usage warning off (claude-kit setup --usage: switch dialog at 98% of the 5-hour or weekly limit, terminal only)')
+  else console.log('  - usage warning off (taskdesk setup --usage: switch dialog at 98% of the 5-hour or weekly limit, terminal only)')
   // Hooks the active profiles ask for (profile.json "hooks"); the kit's others are taken out again.
   // No active profile: the hooks stay as they are (setupHooks).
   for (const line of setupHooks(profiles)) console.log(`  ${line}`)
@@ -238,11 +238,11 @@ function launchAgent() {
   if (process.platform !== 'darwin') {
     console.log('  - not a Mac, sync job skipped')
   } else {
-    // During Taskdesk's update (CLAUDE_KIT_UPDATE=1) it is reloaded only if its plist changed, and only after the
-    // job that runs this setup has finished (process.env.CLAUDE_KIT_JOB_PID).
+    // During Taskdesk's update (TASKDESK_KIT_UPDATE=1) it is reloaded only if its plist changed, and only after the
+    // job that runs this setup has finished (process.env.TASKDESK_KIT_JOB_PID).
     const err = installAgent(AGENT, ['sync', '--apply', '--quiet'], '<key>StartInterval</key><integer>600</integer>', LOG, {
       ifChanged: UPDATING,
-      afterPid: UPDATING ? Number(process.env.CLAUDE_KIT_JOB_PID) || undefined : undefined,
+      afterPid: UPDATING ? Number(process.env.TASKDESK_KIT_JOB_PID) || undefined : undefined,
     })
     console.log(err ? `  ! sync job: ${err}` : `  + ${appInstalled() ? 'sync and memory' : 'memory'} every 10 minutes, log: ~/Library/Logs/${path.basename(LOG)}`)
   }
@@ -253,20 +253,20 @@ function launchAgent() {
 function pathLine() {
   // ~/.local/bin is where Claude Code's own installer puts `claude`, so it is on the PATH already.
   const local = path.join(HOME, '.local', 'bin')
-  const link = path.join(local, 'claude-kit')
+  const link = path.join(local, 'taskdesk')
   fs.mkdirSync(local, { recursive: true })
   const st = fs.lstatSync(link, { throwIfNoEntry: false })
   if (!st || st.isSymbolicLink()) {
     if (st) fs.unlinkSync(link)
     fs.symlinkSync(BIN, link)
-    console.log('  + ~/.local/bin/claude-kit')
+    console.log('  + ~/.local/bin/taskdesk')
   }
   if ((process.env.PATH ?? '').split(':').includes(local)) return
   const rc = path.join(HOME, process.env.SHELL?.endsWith('bash') ? '.bash_profile' : '.zshrc')
   const line = 'export PATH="$HOME/.local/bin:$PATH"'
   const text = fs.existsSync(rc) ? fs.readFileSync(rc, 'utf8') : ''
   if (text.includes(line)) return
-  fs.appendFileSync(rc, `\n# claude-kit\n${line}\n`)
+  fs.appendFileSync(rc, `\n# taskdesk\n${line}\n`)
   console.log(`  + ${rc.replace(HOME, '~')} (open a new terminal)`)
 }
 

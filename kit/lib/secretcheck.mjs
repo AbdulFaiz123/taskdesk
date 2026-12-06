@@ -1,4 +1,4 @@
-// `claude-kit secret check <NAME> [--service s]`: one cheap read-only request that says whether a key still works.
+// `taskdesk secret check <NAME> [--service s]`: one cheap read-only request that says whether a key still works.
 // Never prints or stores the value; the result (ok, HTTP status, a short reason) goes into secrets-meta.json.
 // Which request: secret-checks.json next to the store ({ "<service>/<name>" | "<NAME>": { url, auth, method } }),
 // else a built-in one by the value's well-known prefix. No check known: { ok: null }.
@@ -50,7 +50,7 @@ export function hasCheck(service, name) {
 
 /** The request headers for a check (the value only ever goes into a header of an https request to that service). */
 export function headersFor(c, value) {
-  const h = { accept: 'application/json', 'user-agent': 'claude-kit-secret-check' }
+  const h = { accept: 'application/json', 'user-agent': 'taskdesk-secret-check' }
   if (c.body) h['content-type'] = 'application/json'
   if (c.auth === 'bearer') h.authorization = `Bearer ${value}`
   else if (c.auth === 'raw') h.authorization = value

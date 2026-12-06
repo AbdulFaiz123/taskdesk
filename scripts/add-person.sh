@@ -31,12 +31,12 @@
 #     server. Fields (server/people.ts checks them):
 #       id, name, logins[], linuxUser ("td-<id>"), admin, color?, git {name, email}, gateway {port}, accountOrder[],
 #       allowAgentWake ("yes" | "notify" | "no")
-#  5. The kit and the connector gateway: ~/.config/claude-kit/gateway.json {person, port}, td-<id> in
-#     /etc/taskdesk/kit.people, then scripts/kit-adopt-server.sh (links /opt/taskdesk/kit, starts
+#  5. The kit and the connector gateway: ~/.config/taskdesk/gateway.json {person, port}, td-<id> in
+#     /etc/taskdesk/kit.people, then scripts/person-gateway.sh (links /opt/taskdesk/kit, starts
 #     taskdesk-gateway@td-<id> on 127.0.0.1:<port> and the Tailscale address).
 # Afterwards (printed at the end): run install-server.sh again with TASKDESK_MULTIPLAYER=1 (it adds the home to the
 # service's writable paths and restarts the service, which reads people.json then), and optionally copy the person's
-# connectors and keys from their Mac with `claude-kit export-to <server> --user td-<id> --use-server`.
+# connectors and keys from their Mac with `taskdesk export-to <server> --user td-<id> --use-server`.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source-path=SCRIPTDIR source=server/lib.sh
@@ -226,19 +226,19 @@ else
 fi
 
 step "5. Kit and connector gateway"
-GW="$H/.config/claude-kit/gateway.json"
+GW="$H/.config/taskdesk/gateway.json"
 if [ -f "$GW" ]; then
   ok "$GW exists"
 else
-  run install -d -o "$U" -g "$U" -m 0700 "$H/.config" "$H/.config/claude-kit"
+  run install -d -o "$U" -g "$U" -m 0700 "$H/.config" "$H/.config/taskdesk"
   jq -n --arg p "$ID" --argjson port "$PORT" '{person: $p, port: $port}' | write_file "$GW" 0600 "$U:$U"
   ok "$GW (person $ID, port $PORT)"
 fi
 add_line "$ETC/kit.people" "$U"
 if dry; then
-  echo "    would run scripts/kit-adopt-server.sh $U"
-elif [ -x /opt/taskdesk/kit/bin/claude-kit ] && systemd_up; then
-  "$ROOT/scripts/kit-adopt-server.sh" "$U" | sed 's/^/  /' || warn "kit for $U: see above"
+  echo "    would run scripts/person-gateway.sh $U"
+elif [ -x /opt/taskdesk/kit/bin/taskdesk ] && systemd_up; then
+  "$ROOT/scripts/person-gateway.sh" "$U" | sed 's/^/  /' || warn "kit for $U: see above"
 else
   warn "no kit in /opt/taskdesk/kit yet: install-server.sh adopts $U on its next run"
 fi
@@ -249,6 +249,6 @@ cat <<NEXT
        sudo TASKDESK_MULTIPLAYER=1 /srv/taskdesk/app/scripts/install-server.sh
      (with scripts/server/limits.sh in use, run it again too: it caps the new user's slice)
   2. The person opens https://<this machine>.<tailnet>.ts.net/ signed in to Tailscale as ${LOGINS[0]:-their login}.
-  3. Optional, their connectors and keys from their Mac:  claude-kit export-to <this machine> --user $U --use-server
+  3. Optional, their connectors and keys from their Mac:  taskdesk export-to <this machine> --user $U --use-server
   4. Optional, GitHub for their agents:  sudo -u $U -H gh auth login
 NEXT

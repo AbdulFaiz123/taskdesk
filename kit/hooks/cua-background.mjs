@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// claude-kit cua-background: a PreToolUse hook for Cua Driver (`mcp__cua-driver__*`, `mcp__cua_mac__*`).
+// taskdesk cua-background: a PreToolUse hook for Cua Driver (`mcp__cua-driver__*`, `mcp__cua_mac__*`).
 // Cua Driver must work in the background while the person uses the Mac: no foreground delivery, no
 // desktop-scoped pointer or keyboard actions, no bring_to_front, no set_window_frame (rule and reasons in
 // lib/cuabackground.mjs, the same rule Taskdesk's cua_mac proxy uses). A hit exits 2: the call does not run,
@@ -29,7 +29,7 @@ if (isMain) {
   }
   const why = check(call)
   if (why) {
-    process.stderr.write(`Blocked by claude-kit (cua-background): ${refusalText(why)}\n`)
+    process.stderr.write(`Blocked by taskdesk (cua-background): ${refusalText(why)}\n`)
     process.exit(2)
   }
   process.exit(0)

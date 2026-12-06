@@ -1,7 +1,7 @@
 # Handoff: <what this is about> (<date>, <time>)
 
 Read this first if you continue in a new session or account. Then check the live state (git, PRs,
-agents, `claude-kit status`) before you act: this file can be some minutes old.
+agents, `taskdesk status`) before you act: this file can be some minutes old.
 
 ## Goal and approvals
 - Goal: <one or two sentences>

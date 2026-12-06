@@ -472,7 +472,7 @@ export const api = {
   macBrowserShare: (on: boolean) => call<MacBrowserStatus>('POST', '/api/macbrowser/share', { on }),
   /** Who I am; multiplayer: the people of this server too. */
   me: () => call<import('./team.ts').Me>('GET', '/api/me'),
-  // Multiplayer: my own connectors and keys (my claude-kit on the server).
+  // Multiplayer: my own connectors and keys (my taskdesk on the server).
   kitConnectors: () => call<{ connectors: KitConnector[] }>('GET', '/api/connectors/list'),
   kitSearch: (q: string) => call<{ results: KitSearchHit[] }>('GET', `/api/connectors/search?q=${encodeURIComponent(q)}`),
   kitAdd: (input: string, name?: string) => call<{ ok: boolean; output: string; connectors: KitConnector[] }>('POST', '/api/connectors/add', { input, ...(name ? { name } : {}) }),
@@ -604,7 +604,7 @@ export type AccountInfo = {
   chrome: { email: string; profile: string; extension: boolean } | null;
   /** Connectors (MCP servers) Claude Code has for every folder. */
   connections: string[];
-  /** claude-kit is set up: only then can the app switch accounts. */
+  /** taskdesk is set up: only then can the app switch accounts. */
   kit: boolean;
 };
 

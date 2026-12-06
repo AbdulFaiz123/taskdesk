@@ -48,13 +48,13 @@ test('the shipped kit has only the team profile', () => {
 
 test('CLI: a configured profile that is gone is a note, not a crash; --profile names an unknown one clearly', () => {
   const home = tmp()
-  const kitHome = path.join(home, '.config', 'claude-kit')
+  const kitHome = path.join(home, '.config', 'taskdesk')
   const priv = path.join(home, 'private', 'profiles')
   make(priv, 'acme', { description: 'Acme skills' })
   fs.mkdirSync(kitHome, { recursive: true })
   fs.writeFileSync(path.join(kitHome, 'config.json'), JSON.stringify({ profiles: ['team', 'acme', 'gone'], profileDirs: [priv] }))
-  const env = { ...process.env, HOME: home, CLAUDE_KIT_HOME: kitHome, TASKDESK_PROFILE_DIRS: '' }
-  const run = (...a) => spawnSync(process.execPath, [path.join(KIT, 'bin', 'claude-kit'), ...a], { env, encoding: 'utf8' })
+  const env = { ...process.env, HOME: home, TASKDESK_KIT_HOME: kitHome, TASKDESK_PROFILE_DIRS: '' }
+  const run = (...a) => spawnSync(process.execPath, [path.join(KIT, 'bin', 'taskdesk'), ...a], { env, encoding: 'utf8' })
   const r = run('profiles')
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /\* acme +Acme skills {2}\(~\/private\/profiles\/acme\)/)

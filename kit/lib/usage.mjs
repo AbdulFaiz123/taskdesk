@@ -1,14 +1,14 @@
-// Usage early warning (optional): `setup --usage` sets Claude Code's statusLine to `claude-kit statusline`.
+// Usage early warning (optional): `setup --usage` sets Claude Code's statusLine to `taskdesk statusline`.
 // Claude Code pipes a JSON object to that command on new assistant messages (and every refreshInterval
 // seconds). For claude.ai subscribers it holds rate_limits.five_hour / seven_day with used_percentage
 // (0–100) and resets_at (epoch seconds), once the session has had its first API response. The command
 // prints a short line ("5h 87% · week 41%") and stores the values per session in
-// ~/.config/claude-kit/usage.json. The watcher reads that file and, at the threshold (default 98%), shows
-// the same click-only switch dialog as for a hit limit; `claude-kit status` and the status page show it.
+// ~/.config/taskdesk/usage.json. The watcher reads that file and, at the threshold (default 98%), shows
+// the same click-only switch dialog as for a hit limit; `taskdesk status` and the status page show it.
 //
 // Only the terminal app runs the statusLine. The desktop app's Code tab starts Claude Code in stream-json
 // mode, which never runs it (tested with Claude Code 2.1.325). There the coordinator reads the usage with
-// its get_usage tool and passes it on with `claude-kit usage report` (source "desktop"), which writes the
+// its get_usage tool and passes it on with `taskdesk usage report` (source "desktop"), which writes the
 // same usage.json entry; without that, the limit dialog from the transcript (lib/watch.mjs) is the signal.
 //
 // An existing statusLine of yours is kept: setup moves it to config.json (usageChained), the kit's command
@@ -31,7 +31,7 @@ const WINDOWS = [
 
 const config = () => readJson(CONFIG, {})
 export const threshold = (c = config()) => (Number.isFinite(c.usageThreshold) ? c.usageThreshold : DEFAULT_THRESHOLD)
-const ours = sl => typeof sl?.command === 'string' && /claude-kit['"]? statusline\b/.test(sl.command)
+const ours = sl => typeof sl?.command === 'string' && /taskdesk['"]? statusline\b/.test(sl.command)
 const command = () => `'${NODE}' '${BIN}' statusline`
 
 /** Turns the statusLine on (keeping an existing one as chained) or off (putting it back). */
@@ -128,7 +128,7 @@ export function parseWindows(input) {
   return Object.keys(out).length ? out : null
 }
 
-/** `claude-kit usage report`: stores the desktop app's usage like the statusLine stores the terminal's. */
+/** `taskdesk usage report`: stores the desktop app's usage like the statusLine stores the terminal's. */
 export function reportUsage(windows, now = Date.now()) {
   const limits = parseWindows(windows)
   if (!limits) return null
@@ -181,7 +181,7 @@ export function overThreshold(cur = currentUsage(), limit = threshold()) {
   }))
 }
 
-/** The item `claude-kit status` and the status page show under "Waiting for you". */
+/** The item `taskdesk status` and the status page show under "Waiting for you". */
 export function usageItem(cur = currentUsage(), limit = threshold()) {
   const over = overThreshold(cur, limit)
   if (!over.length) return null
@@ -193,7 +193,7 @@ export function usageItem(cur = currentUsage(), limit = threshold()) {
   }
 }
 
-/** `claude-kit statusline`: Claude Code's statusLine command. Never fails loudly; a status line must print. */
+/** `taskdesk statusline`: Claude Code's statusLine command. Never fails loudly; a status line must print. */
 export function statusline() {
   let raw = ''
   try {

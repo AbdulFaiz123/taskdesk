@@ -9,17 +9,17 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'claude-kit')
+const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'taskdesk')
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cksec-')))
-const KIT = path.join(root, '.config', 'claude-kit')
+const KIT = path.join(root, '.config', 'taskdesk')
 process.env.HOME = root
-process.env.CLAUDE_KIT_HOME = KIT
-process.env.CLAUDE_KIT_SECRETS = 'file'
+process.env.TASKDESK_KIT_HOME = KIT
+process.env.TASKDESK_KIT_SECRETS = 'file'
 const sec = await import('../lib/secrets.mjs')
 const chk = await import('../lib/secretcheck.mjs')
 const gw = await import('../lib/gateway.mjs')
 
-const env = { ...process.env, HOME: root, CLAUDE_KIT_HOME: KIT, CLAUDE_KIT_SECRETS: 'file' }
+const env = { ...process.env, HOME: root, TASKDESK_KIT_HOME: KIT, TASKDESK_KIT_SECRETS: 'file' }
 const kit = (args, input) => spawnSync(process.execPath, [BIN, ...args], { env, input, encoding: 'utf8' })
 
 test('a key in another service: stored from stdin, listed with its date, read back, deleted', () => {
@@ -39,7 +39,7 @@ test('a key in another service: stored from stdin, listed with its date, read ba
 })
 
 test("the kit's own services and bad names are refused", () => {
-  assert.throws(() => sec.setItem('claude-kit-accounts', 'x', 'v'), /Not a service/)
+  assert.throws(() => sec.setItem('taskdesk-accounts', 'x', 'v'), /Not a service/)
   assert.throws(() => sec.setItem('has space', 'x', 'v'), /Not a service/)
   assert.throws(() => sec.setItem('example', '../x', 'v'), /Not a key name/)
   assert.notEqual(kit(['secret', 'set', 'x', '--service', 'example']).status, 0, 'another service needs --stdin')
@@ -95,7 +95,7 @@ test('checks: the built-in ones by prefix, and hasCheck says whether a Check can
 
 test('login state: a failed renewal is kept on the login and shown until it works again', async () => {
   const dir = fs.mkdtempSync(path.join(root, 'p-'))
-  fs.writeFileSync(path.join(dir, 'secrets.json'), JSON.stringify({ 'claude-kit': {} }))
+  fs.writeFileSync(path.join(dir, 'secrets.json'), JSON.stringify({ 'taskdesk': {} }))
   const store = gw.storeAt(dir, 'kim')
   const url = 'https://mcp.example.com/mcp'
   store.saveLogin('svc', { serverUrl: url, clientId: 'cid', accessToken: 'AT', refreshToken: 'RT', expiresAt: Date.now() - 1000 })

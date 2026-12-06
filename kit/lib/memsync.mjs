@@ -1,4 +1,4 @@
-// `claude-kit memory sync`: keeps this Mac's Claude memory and the server's (the main copy, e.g. td-alice on the
+// `taskdesk memory sync`: keeps this Mac's Claude memory and the server's (the main copy, e.g. td-alice on the
 // Taskdesk server) the same, in both directions. Runs from the background sync job every 10 minutes (docs/server.md › Memory).
 //   - Per file, the newer one wins (mtime; a tie goes to the server). The one it replaces is copied to
 //     ~/.claude/backups/memory-sync/<time>/ on that side first.
@@ -219,7 +219,7 @@ export function macMemoryDir(cfg) {
 }
 
 /**
- * `claude-kit memory sync`: with the configured server (memory-sync.json; export-to writes it). Prints what changed,
+ * `taskdesk memory sync`: with the configured server (memory-sync.json; export-to writes it). Prints what changed,
  * with a time stamp when quiet (the background job's log). Not set up or not reachable: nothing in quiet mode.
  */
 export function memorySync({ quiet = false, dryRun = false, host, user, local } = {}) {
@@ -227,7 +227,7 @@ export function memorySync({ quiet = false, dryRun = false, host, user, local } 
   const cfg = host ? { host, user: user ?? null, remote: SERVER_MEMORY_DIR, local } : saved
   const say = s => console.log(quiet ? `${new Date().toLocaleString('sv-SE')} memory: ${s}` : `memory: ${s}`)
   if (!cfg) {
-    if (!quiet) console.log('memory: no server set up (claude-kit memory setup <ssh host> --user <user>, or export-to does it)')
+    if (!quiet) console.log('memory: no server set up (taskdesk memory setup <ssh host> --user <user>, or export-to does it)')
     return []
   }
   const dir = macMemoryDir(cfg)

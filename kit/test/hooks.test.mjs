@@ -8,7 +8,7 @@ import { test } from 'node:test'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckhooks-')))
 process.env.HOME = root
-process.env.CLAUDE_KIT_HOME = path.join(root, 'kit')
+process.env.TASKDESK_KIT_HOME = path.join(root, 'kit')
 const { applyHooks, setupHooks, installed } = await import('../lib/hooks.mjs')
 const settingsFile = path.join(root, '.claude', 'settings.json')
 const handMade = { type: 'command', command: 'echo mine' }

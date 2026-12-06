@@ -1,8 +1,8 @@
-// Providers: where a task's agent runs. "claude" is the Claude account (claude-kit switches it). The others are
+// Providers: where a task's agent runs. "claude" is the Claude account (taskdesk switches it). The others are
 // added in the app: OpenRouter, Ollama, LM Studio and any Anthropic-compatible endpoint run on Claude Code with
 // another base URL (same tools, same loop); OpenAI Codex runs on the Codex SDK, Google Antigravity on its CLI over ACP
 // (antigravity.ts). A new provider is one entry in KINDS.
-// Keys are never stored here: only the name of the Keychain item (claude-kit service), read at turn start.
+// Keys are never stored here: only the name of the Keychain item (taskdesk service), read at turn start.
 // Server mode has no Keychain: the key NAME comes from the environment as TASKDESK_SECRET_<NAME> (root-only env file).
 // Multiplayer: keys are per person, in the token store (secrets/providers/<person>/<NAME>, tokenstore.ts); the person
 // sets them in the app. A session of that person gets the key as a secret through the run-as wrapper (providerSecrets).
@@ -29,7 +29,7 @@ export type Provider = {
   name: string;
   /** Anthropic-compatible endpoint (Claude Code engine), or an OpenAI-compatible one for Codex. */
   baseUrl?: string;
-  /** Name of the key in the Keychain (service "claude-kit"), e.g. OPENROUTER_API_KEY. */
+  /** Name of the key in the Keychain (service "taskdesk"), e.g. OPENROUTER_API_KEY. */
   key?: string;
   /** Models to offer first in the picker (any other id can be typed). */
   models: string[];
@@ -69,7 +69,7 @@ type KindInfo = {
 };
 
 export const KINDS: Record<Kind, KindInfo> = {
-  claude: { label: 'Claude', engine: 'claude', fixedUrl: true, models: ['opus', 'sonnet', 'haiku', 'claude-fable-5-2'], hint: 'Your Claude account (switch accounts with claude-kit).' },
+  claude: { label: 'Claude', engine: 'claude', fixedUrl: true, models: ['opus', 'sonnet', 'haiku', 'claude-fable-5-2'], hint: 'Your Claude account (switch accounts with taskdesk).' },
   openrouter: {
     label: 'OpenRouter',
     engine: 'claude',
@@ -192,16 +192,17 @@ export function removeProvider(id: string) {
   save(load().filter((p) => p.id !== id));
 }
 
-// ---- Keys (Keychain, claude-kit service) ----
+// ---- Keys (Keychain, taskdesk service) ----
 
-const KIT = [path.join(os.homedir(), '.local/bin/claude-kit'), path.join(os.homedir(), 'Source/claude-kit/bin/claude-kit')].find((p) => fs.existsSync(p));
+const KIT_LINK = path.join(os.homedir(), '.local/bin/taskdesk');
+const KIT = fs.existsSync(KIT_LINK) ? KIT_LINK : undefined;
 
 /** The key from the Keychain. Never logged, never sent to the app. */
 export function readKey(name: string | undefined): string | null {
   if (!name) return null;
   if (!caps.keychain) return (KEY_NAME.test(name) && process.env[`TASKDESK_SECRET_${name}`]) || null;
   try {
-    const v = execFileSync('security', ['find-generic-password', '-s', 'claude-kit', '-a', name, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\n$/, '');
+    const v = execFileSync('security', ['find-generic-password', '-s', 'taskdesk', '-a', name, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\n$/, '');
     return v || null;
   } catch {
     return null;
@@ -214,7 +215,7 @@ export const keyCommand = (name: string) => {
   if (!KEY_NAME.test(name)) throw new Error('Bad key name.');
   // Server mode: the person adds TASKDESK_SECRET_<NAME>=… to the root-only env file and restarts the service.
   if (!caps.keychain) return `sudoedit /etc/taskdesk/env && sudo systemctl restart taskdesk   # add the line TASKDESK_SECRET_${name}=<key>`;
-  return KIT ? `claude-kit secret set ${name}` : `security add-generic-password -U -s claude-kit -a ${name} -w`;
+  return KIT ? `taskdesk secret set ${name}` : `security add-generic-password -U -s taskdesk -a ${name} -w`;
 };
 
 /** Multiplayer: the key of this person (null person = nobody's). Elsewhere: readKey. */
@@ -444,7 +445,7 @@ export function claudeSettings(p: Provider, person?: string | null): { apiKeyHel
     // there, so it is not in the session's environment. Same Unix user as the service: no isolation from the agent
     // (that comes with per-task containers).
     if (!caps.keychain) return { apiKeyHelper: `tr '\\0' '\\n' < /proc/${process.pid}/environ | sed -n 's/^TASKDESK_SECRET_${p.key}=//p'` };
-    return { apiKeyHelper: `/usr/bin/security find-generic-password -s claude-kit -a ${p.key} -w` };
+    return { apiKeyHelper: `/usr/bin/security find-generic-password -s taskdesk -a ${p.key} -w` };
   }
   // Local servers take any token; a helper also stops Claude Code from using the Claude login.
   return { apiKeyHelper: `echo ${p.kind}` };

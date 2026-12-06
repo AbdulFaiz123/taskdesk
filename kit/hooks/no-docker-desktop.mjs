@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// claude-kit no-docker-desktop: a PreToolUse hook for Bash that stops Claude from starting Docker Desktop.
+// taskdesk no-docker-desktop: a PreToolUse hook for Bash that stops Claude from starting Docker Desktop.
 // The team uses Colima. When `docker info` fails, agents tend to run `open -a Docker` or
 // `docker desktop start`; Docker Desktop then grows a VM disk of many GB (Docker.raw) next to Colima's.
 // Blocked, as a command (not as text inside grep or echo):
@@ -41,7 +41,7 @@ if (isMain) {
   const found = check(call)
   if (found.length) {
     process.stderr.write(
-      `Blocked by claude-kit (no-docker-desktop): ${found.join(', ')}. ` +
+      `Blocked by taskdesk (no-docker-desktop): ${found.join(', ')}. ` +
         'The team uses Colima, not Docker Desktop. When docker cannot reach its daemon, run ' +
         '`colima status || colima start` (docker context "colima"), and `colima stop` when the work is done. ' +
         'No `brew services start colima`.\n',

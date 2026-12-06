@@ -8,10 +8,10 @@
 # With at least one counted session sleep is disabled (pmset disablesleep 1),
 # otherwise allowed again (disablesleep 0).
 # Needs the sudoers rule /etc/sudoers.d/pmset-awake for exactly these two pmset calls
-# (claude-kit setup --awake prints it). StopFailure (a turn that ended in an error, e.g. the
+# (taskdesk setup --awake prints it). StopFailure (a turn that ended in an error, e.g. the
 # usage limit) counts as idle too, else sleep would stay off until STALE_MIN.
 # Each marker holds the PID and start time of the session's claude process. A marker whose
-# process is gone (crash, force quit, app restart) is dropped at the next check; the claude-kit
+# process is gone (crash, force quit, app restart) is dropped at the next check; the taskdesk
 # sync job runs `recompute` every 10 minutes, so this also happens when no session is active.
 # A turn interrupted with Esc fires no Stop hook; its marker goes after STALE_MIN without activity.
 set -u

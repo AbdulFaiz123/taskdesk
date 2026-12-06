@@ -1,15 +1,15 @@
-// Keys live in the macOS Keychain (generic passwords, service "claude-kit"), never in a file.
+// Keys live in the macOS Keychain (generic passwords, service "taskdesk"), never in a file.
 // On Linux (a server, e.g. a person's user on a Taskdesk server) there is no Keychain: keys go into one file only that user
-// can read (~/.config/claude-kit/secrets.json, mode 600, its folder 700), and Claude Code's own login and its
+// can read (~/.config/taskdesk/secrets.json, mode 600, its folder 700), and Claude Code's own login and its
 // connector logins (mcpOAuth) live in ~/.claude/.credentials.json, as Claude Code keeps them there.
-// CLAUDE_KIT_SECRETS=file uses the file store on macOS too (tests).
+// TASKDESK_KIT_SECRETS=file uses the file store on macOS too (tests).
 import fs from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { CONFIG_DIR, HOME, readJson, tryRun, writeJson } from './util.mjs'
 
-const SERVICE = 'claude-kit'
-const MAC = process.platform === 'darwin' && process.env.CLAUDE_KIT_SECRETS !== 'file'
+const SERVICE = 'taskdesk'
+const MAC = process.platform === 'darwin' && process.env.TASKDESK_KIT_SECRETS !== 'file'
 /** Where the keys are: "keychain" (macOS) or "file". */
 export const secretBackend = () => (MAC ? 'keychain' : 'file')
 export const STORE = path.join(CONFIG_DIR, 'secrets.json')
@@ -59,12 +59,12 @@ export function touchMeta(service, account, patch = {}) {
   writeJson(META, all)
 }
 
-/** A service name for --service (Keychain style: acme-stripe, claude-kit), an account/key name in it. */
+/** A service name for --service (Keychain style: acme-stripe, taskdesk), an account/key name in it. */
 export const SERVICE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/
 export const ACCOUNT_NAME = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,199}$/
-export const DEFAULT_SERVICE = 'claude-kit'
+export const DEFAULT_SERVICE = 'taskdesk'
 /** Services the kit keeps for itself (accounts, backups, Chrome cookies): never listed, read or written as keys. */
-const OWN = new Set(['claude-kit-accounts', 'claude-kit-backup', 'claude-kit-chrome', 'claude-kit-app', 'claude-kit-test'])
+const OWN = new Set(['taskdesk-accounts', 'taskdesk-login-backup', 'taskdesk-chrome', 'taskdesk-app', 'taskdesk-test'])
 export function checkItem(service, name) {
   if (!SERVICE_NAME.test(service) || OWN.has(service)) throw new Error(`Not a service for keys: ${service}`)
   if (!ACCOUNT_NAME.test(name)) throw new Error(`Not a key name: ${name}`)

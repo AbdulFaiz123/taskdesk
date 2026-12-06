@@ -12,7 +12,7 @@ type ActionDef = {
   about: string;
   /** Argument names (all strings). Required unless they end with "?". */
   args: string[];
-  /** The kit command line (argv after `claude-kit`), or null for actions the Mac does itself (file.read/file.write). */
+  /** The kit command line (argv after `taskdesk`), or null for actions the Mac does itself (file.read/file.write). */
   argv: ((a: Record<string, string>) => string[]) | null;
   /** Changes something on the Mac. */
   writes: boolean;
@@ -26,7 +26,7 @@ export const ACTIONS: Record<string, ActionDef> = {
   'desktop.use': { about: 'Switch the terminal and the desktop app (not Chrome) to a saved account.', args: ['account'], argv: (a) => ['use', a.account, '--no-chrome'], writes: true },
   'chrome.use': { about: 'Switch only Claude in Chrome to a saved account.', args: ['account'], argv: (a) => ['chrome', 'use', a.account], writes: true },
   'chrome.profiles': { about: 'Which Chrome profiles a switch touches (space-separated names, or "all").', args: ['profiles'], argv: (a) => ['chrome', 'profiles', ...a.profiles.split(/\s+/).filter(Boolean)], writes: true },
-  'jobs.setup': { about: "Install or update the kit's launchd jobs (claude-kit setup).", args: [], argv: () => ['setup'], writes: true },
+  'jobs.setup': { about: "Install or update the kit's launchd jobs (taskdesk setup).", args: [], argv: () => ['setup'], writes: true },
   'kit.doctor': { about: "Check the kit's setup on the Mac.", args: [], argv: () => ['doctor'], writes: false },
   'file.read': { about: 'Read a text file on the Mac (at most 200 KB).', args: ['path'], argv: null, writes: false },
   'file.write': { about: 'Write a text file on the Mac (creates folders). Asks first unless the person lets their Mac run without asking.', args: ['path', 'content'], argv: null, writes: true },
@@ -61,7 +61,7 @@ export function checkAction(input: unknown): { action: MacAction } | { error: st
   return { action: { name, ...(Object.keys(out).length ? { args: out } : {}) } };
 }
 
-/** The argv after `claude-kit` for a kit action, or null (file actions, unknown names). */
+/** The argv after `taskdesk` for a kit action, or null (file actions, unknown names). */
 export function actionArgv(a: MacAction): string[] | null {
   const def = ACTIONS[a.name];
   return def?.argv ? def.argv(a.args ?? {}) : null;
@@ -72,7 +72,7 @@ export function actionLabel(a: MacAction): string {
   if (a.name === 'file.read') return `read ${a.args?.path ?? ''}`;
   if (a.name === 'file.write') return `write ${a.args?.path ?? ''} (${Buffer.byteLength(a.args?.content ?? '')} bytes)`;
   const argv = actionArgv(a);
-  return argv ? ['claude-kit', ...argv.map(quote)].join(' ') : a.name;
+  return argv ? ['taskdesk', ...argv.map(quote)].join(' ') : a.name;
 }
 
 const quote = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);

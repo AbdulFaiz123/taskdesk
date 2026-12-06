@@ -12,8 +12,8 @@ const ask = (over: Partial<Extract<ChatEvent, { kind: 'ask' }>> = {}): ChatEvent
   links: [],
   commands: [
     { label: 'Show', command: 'cat .env' },
-    { label: 'Key A', command: 'claude-kit secret set A', secret: true },
-    { label: 'Key B', command: 'claude-kit secret set B', secret: true },
+    { label: 'Key A', command: 'taskdesk secret set A', secret: true },
+    { label: 'Key B', command: 'taskdesk secret set B', secret: true },
   ],
   ...over,
 });

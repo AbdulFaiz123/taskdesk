@@ -1,6 +1,6 @@
 // A Google account connector signed in for at most N days (lib/signin.mjs): the state `gateway status` reports, the
 // token file deleted past the maximum age (never a revoke), the clock for a token without a recorded sign-in, and
-// `claude-kit max-age`. HOME / CLAUDE_KIT_HOME are temp folders.
+// `taskdesk max-age`. HOME / TASKDESK_KIT_HOME are temp folders.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -11,12 +11,12 @@ import { fileURLToPath } from 'node:url'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cksignin-')))
 process.env.HOME = root
-process.env.CLAUDE_KIT_HOME = path.join(root, 'kit')
-const dir = process.env.CLAUDE_KIT_HOME
+process.env.TASKDESK_KIT_HOME = path.join(root, 'kit')
+const dir = process.env.TASKDESK_KIT_HOME
 fs.mkdirSync(path.join(dir, 'google'), { recursive: true })
 const { googleAccount, loadSignins, recordSignin, setMaxAge, signinState, tokenFile } = await import('../lib/signin.mjs')
 
-const google = (email, extra = {}) => ({ recipe: 'google', type: 'stdio', command: 'uvx', email, env: { USER_GOOGLE_EMAIL: email, WORKSPACE_MCP_CREDENTIALS_DIR: '${CLAUDE_KIT_HOME}/google' }, ...extra })
+const google = (email, extra = {}) => ({ recipe: 'google', type: 'stdio', command: 'uvx', email, env: { USER_GOOGLE_EMAIL: email, WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' }, ...extra })
 const DAY = 24 * 3600e3
 
 test('only Google accounts with a token file here count, never a protected one', () => {
@@ -67,12 +67,12 @@ test('a token without a recorded sign-in starts its clock now', () => {
   assert.equal(loadSignins().copied.maxAgeDays, undefined)
 })
 
-test('claude-kit max-age sets it and reports the end; gateway status shows it', () => {
-  const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'claude-kit')
+test('taskdesk max-age sets it and reports the end; gateway status shows it', () => {
+  const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'taskdesk')
   const c = google('cli@example.com')
   fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: { 'google-cli': c } }))
   fs.writeFileSync(tokenFile(c), '{}')
-  const env = { ...process.env, HOME: root, CLAUDE_KIT_HOME: dir }
+  const env = { ...process.env, HOME: root, TASKDESK_KIT_HOME: dir }
   const out = execFileSync(process.execPath, [bin, 'max-age', 'google-cli', '7', '--signed-in-at', '2099-01-01T00:00:00Z'], { env, encoding: 'utf8' })
   assert.match(out, /at most 7 day\(s\), signed in 2099-01-01T00:00:00.000Z, ends 2099-01-08T00:00:00.000Z/)
   const status = JSON.parse(execFileSync(process.execPath, [bin, 'gateway', 'status', '--json'], { env, encoding: 'utf8' }))

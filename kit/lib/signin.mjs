@@ -1,12 +1,12 @@
 // Google account connectors (recipe google, workspace-mcp) keep their sign-in in a token file on this machine. A
-// connector can be signed in for at most N days (`claude-kit max-age <name> <days>`): when that has passed, the kit
+// connector can be signed in for at most N days (`taskdesk max-age <name> <days>`): when that has passed, the kit
 // deletes the token file and the connector reports signedIn false, so Taskdesk shows "Sign in again" and tells the
 // person. It never calls Google's revoke endpoint: the same OAuth project holds the iPhone's protected sign-ins, and a
 // revoke ends those too.
 //
 // signins.json (next to connectors.json, so `export-to` and recipe updates leave it alone):
 //   { "<connector>": { "maxAgeDays": 7, "signedInAt": "<ISO>" } }
-// signedInAt is written when `claude-kit login` signed in through the browser; the token file's mtime is no use,
+// signedInAt is written when `taskdesk login` signed in through the browser; the token file's mtime is no use,
 // workspace-mcp rewrites the file on every access-token refresh.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -36,11 +36,11 @@ export function tokenFile(c, dir = CONFIG_DIR) {
   if (!googleAccount(c)) return null
   const email = emailOf(c)
   if (/[/\\]|^\.\.?$/.test(email)) return null
-  const d = String(c.env.WORKSPACE_MCP_CREDENTIALS_DIR).replaceAll('${HOME}', HOME).replaceAll('${CLAUDE_KIT_HOME}', dir)
+  const d = String(c.env.WORKSPACE_MCP_CREDENTIALS_DIR).replaceAll('${HOME}', HOME).replaceAll('${TASKDESK_KIT_HOME}', dir)
   return path.join(d, `${email}.json`)
 }
 
-/** `claude-kit max-age <name> <days|off>`; days 1-365. */
+/** `taskdesk max-age <name> <days|off>`; days 1-365. */
 export function setMaxAge(name, days, dir = CONFIG_DIR) {
   return update(name, { maxAgeDays: days ?? undefined }, dir)
 }

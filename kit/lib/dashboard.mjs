@@ -1,4 +1,4 @@
-// The coordinator's status page: `claude-kit dashboard serve` (the LaunchAgent runs it). Serves
+// The coordinator's status page: `taskdesk dashboard serve` (the LaunchAgent runs it). Serves
 // coordinator/dashboard/index.html and /api/status on 127.0.0.1 only. STATUS.json is read fresh on every
 // request; for repos listed in it, open and recently merged PRs come from the GitHub CLI (cached 60 s,
 // refreshed in the background so the page never waits). Read-only: it never writes anything.
@@ -69,7 +69,7 @@ function status() {
   try {
     s = JSON.parse(fs.readFileSync(file, 'utf8'))
   } catch (err) {
-    return { file, error: err.code === 'ENOENT' ? 'No STATUS.json yet (claude-kit status add …)' : `STATUS.json: ${err.message}` }
+    return { file, error: err.code === 'ENOENT' ? 'No STATUS.json yet (taskdesk status add …)' : `STATUS.json: ${err.message}` }
   }
   const repos = Array.isArray(s.repos) ? s.repos.filter(r => /^[\w.-]+\/[\w.-]+$/.test(r)).slice(0, 5) : []
   return {

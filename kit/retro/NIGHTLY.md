@@ -42,7 +42,7 @@ Pick patterns with `count >= 3` (or one that cost the person a lot of time) whos
 | Layer | Where | How |
 |---|---|---|
 | memory | `~/.claude/memory/` | propose the exact file text on the morning card; write it after the OK |
-| global rules | the person's global CLAUDE.md (source on the Mac: `~/Source/claude-kit` profile or `~/.claude/CLAUDE.md`) | propose the exact diff on the card |
+| global rules | the person's global CLAUDE.md (source on the Mac: a Taskdesk profile or `~/.claude/CLAUDE.md`) | propose the exact diff on the card |
 | repo rules / skill | that repo's CLAUDE.md or skill | branch `retro/<slug>`, PR, do not merge |
 | Taskdesk prompts / orchestrator | `server/prompts.ts`, `server/runner.ts` (judge) | PR in the Taskdesk repo, with a test where one fits, do not merge |
 | Taskdesk / kit code | the bug's file | PR, tests, `pnpm typecheck`, do not merge |
