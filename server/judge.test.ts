@@ -169,8 +169,8 @@ test('A message written while a card is open closes the card, and the agent is t
   const task = newTask();
   const card = store.addEvent(task.id, { kind: 'ask', question: 'Click the Cloudflare box?', options: [{ label: 'Done', reply: 'Clicked it' }], links: [], commands: [] });
   store.updateTask(task.id, { status: 'input', pending: 'ask' });
-  // The reply box answers the open card (web and iPhone send its id), also with a side question.
-  void send(task.id, 'Are there other ways around Cloudflare?', 'continue', 'person', card.id, { person: 'sam' });
+  // The reply box answers the open card (web and iPhone send its id), also when it is about something else.
+  void send(task.id, 'It shows a different page now, a login form.', 'continue', 'person', card.id, { person: 'sam' });
   const msgs = () => path.join(log, `${unitForTask(task.id)}.msgs`);
   await until('the turn ran', () => fs.existsSync(msgs()));
   await until('the task waits for the person', () => store.getTask(task.id)!.status === 'input' && !isRunning(task.id));
@@ -179,6 +179,22 @@ test('A message written while a card is open closes the card, and the agent is t
   const sent = fs.readFileSync(msgs(), 'utf8');
   assert.match(sent, /your card \\"Click the Cloudflare box\?\\" was open, so it counts as the answer and the card is closed now/);
   assert.match(sent, /put the card up again with ask_user/);
+});
+
+test('A side question while a choice card is open keeps the card, and the agent is told to only answer', async () => {
+  const task = newTask();
+  const card = store.addEvent(task.id, { kind: 'ask', question: 'Click the Cloudflare box?', options: [{ label: 'Done', reply: 'Clicked it' }], links: [], commands: [] });
+  store.updateTask(task.id, { status: 'input', pending: 'ask' });
+  void send(task.id, 'Are there other ways around Cloudflare?', 'continue', 'person', card.id, { person: 'sam' });
+  const msgs = () => path.join(log, `${unitForTask(task.id)}.msgs`);
+  await until('the turn ran', () => fs.existsSync(msgs()));
+  await until('the task waits for the person', () => store.getTask(task.id)!.status === 'input' && !isRunning(task.id));
+  const ev = store.getEvents(task.id).find((e) => e.id === card.id)!;
+  assert.ok(ev.kind === 'ask' && !ev.answered, 'the card stays open');
+  assert.equal(store.getTask(task.id)!.pending, 'ask', 'the task waits for the same card');
+  const sent = fs.readFileSync(msgs(), 'utf8');
+  assert.match(sent, /asked this while your card \\"Click the Cloudflare box\?\\" is open/);
+  assert.doesNotMatch(sent, /counts as the answer/);
 });
 
 test('A workflow goes on while a card waits: the run sees the card, never answers it, and the task stays under Needs you', async () => {

@@ -71,6 +71,17 @@ then put it up again with ask_user". A message without the card's id closes it o
 it again), and its note says so. Before this, agents kept pointing to a card that was gone ("the open card is still
 valid, click it"). Cards that stay open are named under every message ("still open", `stillOpen`).
 
+**A side question keeps the card open.** A message from the reply box that asks something (a `?` outside code and
+links) and picks none of the options, while a choice card is open (options to click, not a card that wants text), is
+no answer: it works like an Explain click (`sideQuestion` in `web/dock.ts`, checked in `markAnswered`). The card stays
+open with its options, the message is stamped `asks` at once (so `cardAnswers` never reads it as the card's answer: the
+pick after it is), and the agent is told the card is still there: answer in plain text, end the turn, no new
+`ask_user` (`keptOpenNote`). The plain-text turn then puts the task back under Needs you with the same card (`stateBefore`).
+The web does not show the card as answered while the message is on its way (`reply` in `App.tsx`). Should the question
+have settled the card after all, the agent acts on it and closes the card with `close_question`. Before this, the
+question closed the card and the agent, busy answering, rarely put it up again: the person had to ask for the card.
+A card that wants text (`input`, or nothing to click) still takes any message as its answer, a `?` included.
+
 ## 1. The dock
 
 The one place in a task that needs the person: pinned between the chat and the reply box. It shows, in this order:
@@ -96,7 +107,7 @@ The one place in a task that needs the person: pinned between the chat and the r
   leads back: a tap scrolls to the card's top.
 - Answered and closed cards leave the dock. In the chat they stay where they were, folded to the question and the
   pick with the note (or "Answered in your message below", or "No longer needed · reason"); a tap unfolds them.
-- **The reply box answers the open card** (send its `askId`).
+- **The reply box answers the open card** (send its `askId`), except a side question on a choice card: that keeps the card open (see "One open card").
 
 ### Question card in the dock
 

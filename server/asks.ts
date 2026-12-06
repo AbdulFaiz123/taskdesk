@@ -62,6 +62,7 @@ export function afterCardCommand(events: ChatEvent[], askId: string, exitCode: n
  * Added to every message that answered a card, so the agent knows the card is gone (it tends to assume its last card
  * is still up). An option click is a plain answer: one line. A written message (the card's field or the reply box,
  * which answers the open card) may be about something else: the agent asks again when it still needs the answer.
+ * A side question on a choice card never gets here: it keeps the card open (`sideQuestion`, `keptOpenNote`).
  * `forNow`: a message without the card's id (runner.ts `reopen`): an answer-only turn opens the card again.
  */
 export function closedNote(ask: Pick<AskEv, 'question' | 'options'>, text: string, who: string, forNow = false): string {
@@ -70,6 +71,15 @@ export function closedNote(ask: Pick<AskEv, 'question' | 'options'>, text: strin
   if (picked) return `\n\n[Taskdesk: ${who} answered your card "${ask.question}" with this pick; that card is closed now.]`;
   if (forNow) return `\n\n[Taskdesk: ${who} wrote this while your card "${ask.question}" was open. The card is off the screen while you work: it comes back by itself only when you just answer and end your turn without a new card. If you go on working instead, it stays closed; when you still need its answer then, put it up again with ask_user.]`;
   return `\n\n[Taskdesk: ${who} wrote this while your card "${ask.question}" was open, so it counts as the answer and the card is closed now; nothing is open for ${who} to click. If this message did not settle it (a side question, something else) and you still need it, reply first, then put the card up again with ask_user. Never write that the card is still open.]`;
+}
+
+/**
+ * Added to a side question the person typed while a choice card was open (`sideQuestion`): the card stays open with
+ * its options, so the agent only answers and ends its turn. Without this the message closed the card and the agent,
+ * busy with the answer, rarely put it up again: the person had to ask for the card.
+ */
+export function keptOpenNote(ask: Pick<AskEv, 'question'>, who: string): string {
+  return `\n\n[Taskdesk: ${who} asked this while your card "${ask.question}" is open. A question is not an answer: the card stays open with its options, and ${who} picks there after your answer. Answer in plain text and end your turn; do not put the card up again with ask_user (it is still there) and do not act on an option yet. Only when this message clearly settles the card after all, act on it and close the card with close_question.]`;
 }
 
 /** Added to an answer to a card whose commands did not all run: the agent learns what ran and what did not. */
@@ -100,10 +110,9 @@ export function stateBefore(before: State): State {
   return { status: before.status, pending: before.pending };
 }
 
-/** A question mark outside code and links: the message asks something. */
-export function asksSomething(text: string): boolean {
-  return text.replace(/```[\s\S]*?```|`[^`]*`|https?:\/\/\S+/g, '').includes('?');
-}
+/** A question mark outside code and links: the message asks something. `sideQuestion`: a typed question while a
+ *  choice card is open, which answers nothing (the card stays open). Shared with the clients (web/dock.ts). */
+export { asksSomething, sideQuestion } from '../web/dock.ts';
 
 /**
  * "Explain this option": the person wants more on one option of a question card or one next step of a done card

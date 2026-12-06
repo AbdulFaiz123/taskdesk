@@ -83,7 +83,7 @@ const desktopFront = () => {
   return w.taskdeskApp?.bringToFront ?? w.taskdeskFront;
 };
 const macUpdater = () => (window as Window & { taskdeskApp?: { updateNow?: () => Promise<boolean | string> } }).taskdeskApp?.updateNow;
-import { withNote } from "./dock.ts";
+import { sideQuestion, withNote } from "./dock.ts";
 import { DOCK_KEY } from "./Dock.tsx";
 
 // A view is where a task shows. Status is the service's; a reminder or a workflow waiting for its next run hides a task from Needs you.
@@ -1778,8 +1778,10 @@ export function App() {
       }
       // The message and the answered card show now; the service gets them in the background.
       // Files still uploading: the typed text shows now, the reply with the file list goes when they are up.
+      // A side question keeps its card open (server runner.ts markAnswered): it does not show as answered meanwhile.
+      const keep = card?.kind === "ask" && sideQuestion(card, text);
       const p = mutate(task.id, patches.reply(mode), () =>
-        sendNow(task.id, text, mode, askId, async () => api.reply(task.id, full ? await full() : text, mode, askId)),
+        sendNow(task.id, text, mode, keep ? undefined : askId, async () => api.reply(task.id, full ? await full() : text, mode, askId)),
       );
       noteSent();
       if (mode === "continue" && task.status === "input") decided(task, "Sent", false);

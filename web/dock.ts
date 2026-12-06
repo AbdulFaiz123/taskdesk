@@ -87,9 +87,31 @@ export function belowCardFrom(events: ChatEvent[], dock: Dock): string | null {
   return events.slice(at + 1).find((e) => e.kind === 'user' && !e.hidden && !!e.explain)?.id ?? null;
 }
 
+type CardShape = Pick<AskEv, 'options' | 'input' | 'commands' | 'browser'> & { proposal?: unknown };
+
 /** A question card that wants a written answer: it has `input`, or nothing to click (only reminders, no command). */
-export const wantsText = (a: AskEv): boolean =>
+export const wantsText = (a: CardShape): boolean =>
   !a.proposal && (!!a.input || (a.options.every((o) => o.kind === 'remind') && a.commands.length === 0 && !a.browser));
+
+/** A question mark outside code and links: the message asks something (server asks.ts uses the same rule). */
+export function asksSomething(text: string): boolean {
+  return text.replace(/```[\s\S]*?```|`[^`]*`|https?:\/\/\S+/g, '').includes('?');
+}
+
+/**
+ * A side question while a choice card is open ("What are the options again?", "Why option 2?"): the person's typed
+ * message asks something, picks none of the card's options, and the card has options to click (not one that wants
+ * text). It answers nothing, like an Explain click: the card stays open (server runner.ts `markAnswered`), and the
+ * clients do not show it as answered while the message is on its way (`reply` in App.tsx).
+ */
+export function sideQuestion(card: CardShape, text: string): boolean {
+  if (card.proposal || wantsText(card) || !asksSomething(text)) return false;
+  const t = text.trim();
+  // A pick (also "option + note" with a "?" in the note) is an answer.
+  const replies = card.options.filter((o) => o.kind !== 'remind').map((o) => (o.reply || o.label).trim()).filter(Boolean);
+  if (replies.some((r) => t === r || t.startsWith(`${r}\n`))) return false;
+  return !readAnswer(card.options, t).picked.length;
+}
 
 /** An option's label while the reply box has text: "EU + note". */
 export const withNoteLabel = (label: string, note: string): string => (note.trim() ? `${label} + note` : label);
@@ -146,8 +168,13 @@ export function cardAnswers(events: ChatEvent[]): Record<string, CardAnswer> {
     if (e.hidden) continue;
     if (e.kind === 'ask' && e.answered && !e.closed && !e.proposal) waiting.push(e);
     else if (e.kind === 'user' && (e.by === 'person' || e.by === 'coordinator') && !e.explain && waiting.length) {
-      for (const a of waiting) out[a.id] = { evId: e.id, text: e.text, ...readAnswer(a.options, e.text) };
-      waiting = [];
+      // A side question the card stayed open for (stamped `asks`) answers no card: the pick after it does.
+      const left: AskEv[] = [];
+      for (const a of waiting) {
+        if (e.asks && sideQuestion(a, e.text)) left.push(a);
+        else out[a.id] = { evId: e.id, text: e.text, ...readAnswer(a.options, e.text) };
+      }
+      waiting = left;
     }
   }
   return out;

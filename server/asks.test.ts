@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './store.ts';
-import { afterCardCommand, answerNote, closedNote, commandsLeft, leftNote } from './asks.ts';
+import { afterCardCommand, answerNote, closedNote, commandsLeft, keptOpenNote, leftNote } from './asks.ts';
 
 const ask = (over: Partial<Extract<ChatEvent, { kind: 'ask' }>> = {}): ChatEvent => ({
   id: 'a1',
@@ -80,5 +80,13 @@ test('the agent learns that the person closed its card: a pick in one line, a wr
   assert.match(written, /put the card up again with ask_user\. Never write that the card is still open/);
   assert.match(closedNote(card, 'Later', 'Alex'), /wrote this/, 'a reminder chip is no answer pick');
   assert.match(closedNote(card, 'Why?', 'Alex', true), /comes back by itself only when you just answer/);
+});
+
+test('a side question keeps the card: the agent answers in text and puts up no new card', () => {
+  const note = keptOpenNote({ question: 'Send it?' }, 'Alex');
+  assert.match(note, /Alex asked this while your card "Send it\?" is open/);
+  assert.match(note, /the card stays open with its options/);
+  assert.match(note, /Answer in plain text and end your turn; do not put the card up again with ask_user/);
+  assert.match(note, /close the card with close_question/);
 });
 

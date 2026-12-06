@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './api.ts';
-import { withNote, belowCardFrom, cardAnswers, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, voiceAnswered, wantsText, withNoteLabel } from './dock.ts';
+import { withNote, belowCardFrom, cardAnswers, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, voiceAnswered, wantsText, withNoteLabel } from './dock.ts';
 
 let n = 0;
 const ev = (e: Record<string, unknown>): ChatEvent => ({ id: `e${++n}`, at: n, ...e }) as ChatEvent;
@@ -160,4 +160,29 @@ test('a voice message on its way answers the card before it at once: it leaves t
   assert.equal(dockOf([user('a'), a, pending, later], true).asks[0].id, later.id);
   assert.deepEqual([...voiceAnswered([ask('Merge?', { proposal: { kind: 'merge' } }), pending])], []);
   assert.deepEqual([...voiceAnswered([a, user('', { explain: true, voice: { id: 'w', seconds: 1, state: 'pending' } })])], []);
+});
+
+test('a side question while a choice card is open answers nothing; a pick, a plain reply or a text card does', () => {
+  const card = ask('Region?', { options: [{ label: 'EU (Recommended)', reply: 'EU' }, { label: 'US' }, { label: 'Later', kind: 'remind', at: '+2h' }] }) as never;
+  assert.equal(sideQuestion(card, 'What are the options again?'), true);
+  assert.equal(sideQuestion(card, 'Explain option 2 first?'), true);
+  assert.equal(sideQuestion(card, 'Go with US'), false, 'no question mark: a written answer');
+  assert.equal(sideQuestion(card, 'EU'), false, 'a pick');
+  assert.equal(sideQuestion(card, 'EU\n\nbut is it GDPR-safe?'), false, 'option + note is a pick');
+  assert.equal(sideQuestion(card, 'Run `ls ?` first'), false, 'a "?" in code asks nothing');
+  assert.equal(sideQuestion(ask('Name?', { input: {} }) as never, 'Maybe "Atlas"?'), false, 'a card that wants text takes the message as its answer');
+  assert.equal(sideQuestion(ask('Merge?', { proposal: { kind: 'merge' } }) as never, 'Why?'), false);
+});
+
+test('a side question the card stayed open for is not read as its answer: the pick after it is', () => {
+  const q = ask('Region?', { answered: true });
+  const side = user('What do they cost?', { asks: true });
+  const pick = user('US');
+  const a = cardAnswers([q, side, ev({ kind: 'assistant', text: 'EU is cheaper.' }), pick]);
+  assert.equal(a[q.id].evId, pick.id);
+  assert.deepEqual(a[q.id].picked, [1]);
+  // A written answer to a card that wants text still counts as its answer, also when the agent only answered.
+  const t = ask('Name?', { answered: true, input: {} });
+  const named = user('Atlas?', { asks: true });
+  assert.equal(cardAnswers([t, named])[t.id].evId, named.id);
 });

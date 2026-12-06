@@ -17,7 +17,7 @@ import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, pars
 import { logRoute } from './routelog.ts';
 import { afterRun, gateDecision, isFailedEnd, isQuietEnd, jobConnectors, limitServers, quietNote, runGate, statePath, workflowEnd } from './schedgate.ts';
 import { uploadPaths } from './uploadpaths.ts';
-import { type AskEv, answerNote, closedNote, asksSomething, leftNote, stateBefore } from './asks.ts';
+import { type AskEv, answerNote, closedNote, asksSomething, keptOpenNote, leftNote, sideQuestion, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, userName } from './settings.ts';
 import { getPerson, isMultiplayer, type Person } from './people.ts';
 import { claudeSpawnerFor, runAs, stopRunAs, unitForTask } from './runas.ts';
@@ -695,7 +695,7 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
       if (by !== 'orchestrator') {
         // The person answered (or the commands of a card all ran): that question is answered. A system message
         // (a scheduled run, a restart, a command result) answers no card: its run buttons and options stay.
-        if (by === 'person' || askId) note = markAnswered(taskId, askId, who, by === 'person' ? text : null);
+        if (by === 'person' || askId) note = markAnswered(taskId, askId, who, by === 'person' ? text : null, ev.id);
         if (!openAsks(taskId).length) run.outcome.ask = null;
         run.outcome.done = null;
         updateTask(taskId, { ...(by === 'person' ? { autoTurns: 0 } : {}), lastMode: mode, ...(waitsWhileRun(taskId, by) ? {} : { status: mode === 'continue' ? 'working' : 'input', pending: mode === 'continue' ? null : 'reply' }) });
@@ -716,16 +716,25 @@ export const openAsks = (taskId: string) => getEvents(taskId).filter((e): e is A
 /**
  * The person answered a question: the one they clicked, or else the newest (only one is open: a new card replaces
  * the older one; old data may still have more).
- * Returns a note for the agent: that the card is closed now, and what ran of its commands. `who`: the name of who
- * answered; `text`: their message (null for a system message that answers a card: its commands all ran).
+ * Returns a note for the agent: that the card is closed now, and what ran of its commands, or that it stays open (a
+ * side question). `who`: the name of who answered; `text`: their message (null for a system message that answers a
+ * card: its commands all ran); `msgId`: the person's message event.
  */
-function markAnswered(taskId: string, askId: string | undefined, who: string, text: string | null): string {
+function markAnswered(taskId: string, askId: string | undefined, who: string, text: string | null, msgId?: string): string {
   const open = openAsks(taskId);
   const ev = askId ? open.find((e) => e.id === askId) : open[open.length - 1];
   if (!ev) return '';
+  // A side question typed while a choice card is open ("What are the options again?") answers nothing, like an
+  // Explain click: the card stays open and the agent only answers. The message is stamped `asks` at once, so the
+  // clients never read it as the card's answer (web/dock.ts cardAnswers).
+  if (text !== null && sideQuestion(ev, text)) {
+    if (msgId) patchEvent(taskId, msgId, { asks: true });
+    return keptOpenNote(ev, who);
+  }
   patchEvent(taskId, ev.id, { answered: true });
-  // An answer written into the card itself (its field or an option: askId) is that card's answer, also when it only
-  // asks something back. A message from the composer answers the newest card for now: an answer-only turn opens it again.
+  // A message sent with the card's id (an option, or the reply box while the card is open) is that card's answer; on a
+  // card that wants text also when it asks something back. A message without the id answers the newest card for now:
+  // an answer-only turn opens it again.
   if (!askId) running.get(taskId)?.reopen.push(ev.id);
   // The agent learns that the card is gone (else it keeps pointing to it): what ran of its commands, and that it is closed.
   return answerNote(getEvents(taskId), ev, who) + (text === null ? '' : closedNote(ev, text, who, !askId));
@@ -781,7 +790,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     // An answer (an option click, a reply) still answers its card now: else the card stays open at the bottom of the
     // chat, under the person's message, and the task stays under Needs input after the restart.
     const answers = (by === 'person' || (by === 'system' && !!askId)) && !redelivered && !explain;
-    const note = answers ? markAnswered(task0.id, askId, who, by === 'person' ? ownText(task0.id, evIds, text) : null) : '';
+    const note = answers ? markAnswered(task0.id, askId, who, by === 'person' ? ownText(task0.id, evIds, text) : null, evIds[0]) : '';
     const t = getTask(task0.id);
     if (t)
       updateTask(t.id, {
@@ -836,7 +845,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   const resumeCard = !!cards && !!target?.freshSession && target.freshSession === cards.sessionId;
   // An answer: from the person, or the last command of a card (a system message with the card's id).
   const answers = (fromPerson || (by === 'system' && !!askId)) && !redelivered && !explain;
-  const note = answers ? markAnswered(task.id, askId, who, by === 'person' ? ownText(task.id, evIds, text) : null) : '';
+  const note = answers ? markAnswered(task.id, askId, who, by === 'person' ? ownText(task.id, evIds, text) : null, evIds[0]) : '';
   // Notes Taskdesk kept for this turn (a part split off while the agent was idle).
   const kept = getTask(task.id)?.notes ?? [];
   if (kept.length) updateTask(task.id, { notes: [] });

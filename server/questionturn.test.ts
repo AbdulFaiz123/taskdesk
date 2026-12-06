@@ -46,6 +46,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (m.type !== 'user' || started) return;
   started = true;
   fs.appendFileSync(L + '/' + unit + '.events', (judge ? 'judge' : 'turn') + '\\n');
+  if (!judge) fs.appendFileSync(L + '/' + unit + '.input', JSON.stringify(m.message) + '\\n');
   out({ type: 'system', subtype: 'init', session_id: sid, mcp_servers: [], tools: [], model: 'x', cwd: process.cwd(), permissionMode: 'bypassPermissions', apiKeySource: 'none', slash_commands: [], output_style: 'default', uuid: 'i-' + unit });
   if (judge) return;
   out({ ...m, session_id: sid, isReplay: true });
@@ -113,6 +114,47 @@ test('a question after a done card: the answer shows with the done card, the mes
   const msg = store.getEvents(task.id).find((e) => e.kind === 'user');
   assert.ok(msg?.kind === 'user' && msg.asks === true, JSON.stringify(msg));
   assert.equal(openDoneOf(store.getEvents(task.id) as never)?.id, d.id, 'the clients show the done card again');
+});
+
+const choiceCard = (taskId: string) => {
+  const card = store.addEvent(taskId, { kind: 'ask', question: 'Which region?', options: [{ label: 'EU (Recommended)', reply: 'EU' }, { label: 'US' }], links: [], commands: [] });
+  store.updateTask(taskId, { status: 'input', pending: 'ask' });
+  return card;
+};
+const isAnswered = (taskId: string, id: string) => !!(store.getEvents(taskId).find((e) => e.id === id) as { answered?: boolean } | undefined)?.answered;
+// What the fake Claude Code read: the first message of the turn whose text has `needle`.
+const turnInput = (needle: string) =>
+  fs
+    .readdirSync(log)
+    .filter((f) => f.endsWith('.input'))
+    .map((f) => fs.readFileSync(path.join(log, f), 'utf8'))
+    .find((s) => s.includes(needle)) ?? '';
+
+test('a side question in the reply box keeps the open choice card: the agent only answers, the card stays', async () => {
+  const task = newTask();
+  const card = choiceCard(task.id);
+  // The reply box sends the open card's id along.
+  await send(task.id, 'What are the options again?', 'continue', 'person', card.id, { person: 'sam' });
+  assert.equal(isAnswered(task.id, card.id), false, 'the card is not closed by the question');
+  await until('the turn ended', () => !isRunning(task.id) && store.getEvents(task.id).some((e) => e.kind === 'assistant'));
+  await until('back to the card', () => store.getTask(task.id)?.pending === 'ask');
+  assert.equal(store.getTask(task.id)?.status, 'input');
+  assert.equal(isAnswered(task.id, card.id), false, 'the card is still open after the answer');
+  const msg = store.getEvents(task.id).find((e) => e.kind === 'user');
+  assert.ok(msg?.kind === 'user' && msg.asks === true, 'the question is stamped asks at once');
+  const input = turnInput('What are the options again?');
+  assert.match(input, /the card stays open with its options/, 'the agent hears the card is still open');
+  assert.doesNotMatch(input, /counts as the answer/);
+});
+
+test('a pick or a written answer without a question still closes the card', async () => {
+  for (const text of ['EU', 'Take the US one.', 'EU\n\nbut why not US?']) {
+    const task = newTask();
+    const card = choiceCard(task.id);
+    await send(task.id, text, 'continue', 'person', card.id, { person: 'sam' });
+    assert.equal(isAnswered(task.id, card.id), true, text);
+    await until('the turn ended', () => !isRunning(task.id) && store.getEvents(task.id).some((e) => e.kind === 'assistant'));
+  }
 });
 
 test('a message without a question is not stamped', async () => {
