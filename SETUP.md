@@ -196,7 +196,9 @@ Tell the person:
 
 ## Server: Taskdesk on a Linux server (optional)
 
-Taskdesk can also run around the clock on an Ubuntu 24.04 server, so tasks go on while the Mac is closed. The person reaches the web UI (and the iPhone app) over Tailscale only. Everything server-only sits behind `TASKDESK_MODE=server`; on a Mac nothing changes.
+Taskdesk can also run around the clock on an Ubuntu 24.04 server, so tasks go on while the Mac is closed. The person reaches the web UI (and the iPhone app) over Tailscale only.
+
+**The short way:** [docs/deploy.md](docs/deploy.md). One command on a fresh server (`curl -fsSL https://linedesk.github.io/taskdesk-oss/install.sh | sudo bash`), or a cloud-init file pasted when you create the machine ([deploy/cloud-init.yaml](deploy/cloud-init.yaml), with a Tailscale auth key): [scripts/bootstrap.sh](scripts/bootstrap.sh) clones to `/opt/taskdesk-deploy`, joins the tailnet, runs `install-server.sh` (several-people mode, hardening) and [scripts/server/tailnet.sh](scripts/server/tailnet.sh) (steps 1, 3 and 4 below, and the signed-in Tailscale user as the first person). Everything below is the same by hand, with every option. Everything server-only sits behind `TASKDESK_MODE=server`; on a Mac nothing changes.
 
 What is different in server mode:
 - **Claude accounts as tokens.** No Keychain: each Claude account is one long-lived token from `claude setup-token` in `/etc/taskdesk/env` (root only; systemd reads it for the service), as `TASKDESK_ACCOUNT_<LABEL>_TOKEN=` with optional `TASKDESK_ACCOUNT_<LABEL>_EMAIL=` and `_PLAN=` for what `⇧A` shows (`TASKDESK_ACCOUNTS="WORK PERSONAL"` sets the order, commas or spaces, any case; else alphabetical by label). A single `CLAUDE_CODE_OAUTH_TOKEN=` still works as the one account. See "Several Claude accounts" below.
@@ -217,7 +219,7 @@ What is different in server mode:
 - **Accounts you need:** a Tailscale account (the only way in; the server has no public port), one model account (a Claude subscription for `claude setup-token`, or a provider key: OpenRouter, OpenAI, …), and a GitHub account or token for the repos the agents work on.
 - **Optional accounts:** an S3-compatible bucket or any other restic repository for backups; a VPN with WireGuard configs or a residential proxy for the browser exits; an OpenAI key for cloud dictation; an Apple developer account for iPhone push; a Google Cloud project or a Microsoft Entra app for protected connectors; a 1Password account for website logins.
 
-Install (**Person:** has root on the server; the agent may run the steps over SSH when the person allows it):
+Install by hand (**Person:** has root on the server; the agent may run the steps over SSH when the person allows it):
 
 ```bash
 git clone https://github.com/linedesk/taskdesk-oss.git taskdesk && cd taskdesk

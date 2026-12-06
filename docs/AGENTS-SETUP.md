@@ -63,41 +63,36 @@ Check: `curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/setup` returns JSON
 
 ## 3. A server + this Mac
 
-### 3a. Preflight, clone, install (agent, over SSH)
+### 3a. Preflight and install in one step (agent, over SSH)
 
 ```bash
 ssh root@<server> 'grep -E "^(ID|VERSION_ID)=" /etc/os-release; uname -m; nproc; free -g | head -2; df -h / | tail -1'
-ssh root@<server> 'apt-get update -qq && apt-get install -y -qq git && git clone https://github.com/linedesk/taskdesk-oss.git /root/taskdesk'
-ssh root@<server> 'cd /root/taskdesk && WITH_HARDEN=1 ./scripts/install-server.sh'
+ssh -t root@<server> 'curl -fsSL https://linedesk.github.io/taskdesk-oss/install.sh | bash'
 ```
 
-Want: `ubuntu` `24.04`, `x86_64` or `aarch64`, 2+ CPU, 4+ GB RAM, 20+ GB free. The install takes 5–15 minutes.
-Optional flags: `WITH_BACKUP=1` (daily encrypted backup), `WITH_LIMITS=1` (memory ceilings), `WITH_DICTATION=1`
-(dictation for the iPhone app), `TASKDESK_MULTIPLAYER=1` (several people, each added with `scripts/add-person.sh`).
-Every piece in `scripts/server/` also runs alone, with `--dry-run` first.
+Want: `ubuntu` `24.04`, `x86_64` or `aarch64`, 2+ CPU, 4+ GB RAM, 20+ GB free. The install takes 10–15 minutes.
+[scripts/bootstrap.sh](../scripts/bootstrap.sh) clones Taskdesk to `/opt/taskdesk-deploy`, installs Tailscale and
+joins the tailnet (it prints a sign-in link: **Person** opens it and signs in; `-t` gives it the terminal), runs
+`install-server.sh` with the hardening and several-people mode, puts the web UI on `https://<machine>.<tailnet>.ts.net/`
+with `tailscale serve`, and makes the signed-in Tailscale user the first person (admin). Its last line is the address.
+No server yet: [deploy.md](deploy.md) creates one with the person's cloud account and a Tailscale auth key (cloud-init,
+nothing to type on the server). Optional afterwards: `WITH_BACKUP=1`, `WITH_LIMITS=1`, `WITH_DICTATION=1` with
+`install-server.sh` (every piece in `scripts/server/` also runs alone, with `--dry-run` first).
 
 ### 3b. Person only, one at a time
 
-1. Join the tailnet: `sudo tailscale up --ssh` on the server (opens a sign-in link). Tailscale on the Mac and the
-   iPhone too, same account.
-2. The model account. Claude: `sudo -u taskdesk -H /home/taskdesk/.local/bin/claude setup-token`, then
-   `sudoedit /etc/taskdesk/env` and add `TASKDESK_ACCOUNT_MAIN_TOKEN=<the token>` (optional `_EMAIL=`, `_PLAN=`).
-   Other providers: `TASKDESK_SECRET_OPENROUTER_API_KEY=…` in the same file, or later in the app (⇧A).
-3. GitHub for the agents: `sudo -u taskdesk -H gh auth login` (a fine-grained token for the repos they may change).
+1. Tailscale on the Mac and the phone, the same account as the sign-in above.
+2. The model account: in the welcome tour at the address above, or by hand: Claude:
+   `sudo -u taskdesk -H /home/taskdesk/.local/bin/claude setup-token`, then `sudoedit /etc/taskdesk/env` and add
+   `TASKDESK_ACCOUNT_MAIN_TOKEN=<the token>` (optional `_EMAIL=`, `_PLAN=`). Other providers in the app (⇧A).
+3. GitHub for the agents: in the person's Taskdesk terminal, `gh auth login` (a fine-grained token for the repos they
+   may change).
 
-### 3c. On the tailnet (agent)
+### 3c. Again, by hand (only when 3a stopped half way)
 
-```bash
-NAME="$(tailscale status --json | jq -r '.Self.DNSName' | sed 's/\.$//')"
-grep -q '^TASKDESK_PUBLIC_HOSTS=' /etc/taskdesk/env \
-  && sed -i "s|^TASKDESK_PUBLIC_HOSTS=.*|TASKDESK_PUBLIC_HOSTS=$NAME|" /etc/taskdesk/env \
-  || echo "TASKDESK_PUBLIC_HOSTS=$NAME" >> /etc/taskdesk/env
-systemctl restart taskdesk
-tailscale serve --bg --https=443 http://127.0.0.1:5270
-echo "https://$NAME/"
-```
-
-(`TASKDESK_PUBLIC_HOSTS` is a name, not a secret. Never `cat` the env file.)
+`sudo /opt/taskdesk-deploy/scripts/server/tailnet.sh` repeats the tailnet part alone (join, `TASKDESK_PUBLIC_HOSTS`,
+`tailscale serve` to `unix:/run/taskdesk/http.sock`, the first person); every step is skipped when done. Running the
+one-liner again is safe too.
 
 ### 3d. Check until green (agent)
 

@@ -564,6 +564,7 @@ if have tailscale; then TS_NAME="$(tailscale status --json 2>/dev/null | jq -r '
 
 step "Left for you"
 cat <<STEPS
+  Steps 1, 3 and 4 (and you as the first person) in one go: sudo $APP/scripts/server/tailnet.sh
   1. Join the tailnet (opens a sign-in link; Tailscale SSH lets you close public SSH later):
        sudo tailscale up --ssh
   2. A Claude token per Claude account (sign in to that account in the browser it opens; the token is shown once):

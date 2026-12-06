@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Your own server | Taskdesk</title>
+<meta name="description" content="Taskdesk on your own cloud server in one step: DigitalOcean, Hetzner, Vultr, Linode, AWS or any Ubuntu 24.04 machine.">
+<meta name="theme-color" content="#fafaf8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141210" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="icon.png" type="image/png">
+<link rel="preload" href="fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="top" id="top">
+  <div class="wrap">
+    <a class="logo" href="./" aria-label="Taskdesk home"><img src="icon.png" alt=""><span>taskdesk</span></a>
+    <nav aria-label="Main">
+      <a href="./#dots">Connections</a>
+      <a href="bots.html">Bots</a>
+      <a href="mobile.html">Mobile</a>
+      <a href="security.html">Security</a>
+      <a href="deploy.html" aria-current="page">Your server</a>
+    </nav>
+    <div class="spacer"></div>
+    <a class="btn btn-sm btn-ghost" href="https://github.com/linedesk/taskdesk-oss">GitHub</a>
+    <a class="btn btn-sm btn-primary" href="./#install">Get started</a>
+  </div>
+</header>
+<main class="page">
+  <div class="wrap">
+    <h1>Your own server. <span class="h-soft">One step.</span></h1>
+    <p class="lede">A Taskdesk server keeps your agents working while your laptop sleeps. It runs on any cloud machine with Ubuntu 24.04 and is reached only through your own Tailscale network: nothing of it is on the public internet.</p>
+    <div class="prose">
+      <h2>1. A Tailscale auth key</h2>
+      <p>A free <a href="https://tailscale.com">Tailscale</a> account, with Tailscale on the laptop or phone you will open Taskdesk on. Then <a href="https://login.tailscale.com/admin/settings/keys">Settings › Keys › Generate auth key</a>: "Pre-approved" on, "Reusable" and "Ephemeral" off, no tags. The key works once, for this one server.</p>
+
+      <h2>2. The machine</h2>
+      <p>Create an <b>Ubuntu 24.04</b> machine with <b>4 vCPU and 8 GB RAM</b> (2 vCPU and 4 GB at least) and paste this into its user data field, with your key in place of <code>tskey-auth-REPLACE-ME</code>:</p>
+      <div class="agent-box" style="margin-top:16px">
+        <code id="cloudinit">#cloud-config
+write_files:
+  - path: /root/.taskdesk-bootstrap.env
+    permissions: '0600'
+    content: |
+      TS_AUTHKEY=tskey-auth-REPLACE-ME
+      TASKDESK_HOSTNAME=taskdesk
+runcmd:
+  - [bash, -c, 'set -a; . /root/.taskdesk-bootstrap.env; set +a; curl -fsSL https://linedesk.github.io/taskdesk-oss/install.sh | bash; rm -f /root/.taskdesk-bootstrap.env']</code>
+        <button class="agent-copy" type="button" data-copy="#cloudinit">Copy</button>
+      </div>
+      <ul>
+        <li><b>DigitalOcean:</b> <a href="https://cloud.digitalocean.com/droplets/new?image=ubuntu-24-04-x64&amp;size=s-4vcpu-8gb">Create Droplet</a> › Advanced options › Add initialization scripts. Size <code>s-4vcpu-8gb</code>.</li>
+        <li><b>Hetzner:</b> <a href="https://console.hetzner.cloud/">Cloud console</a> › Add server › Cloud config. CX33 or CPX31.</li>
+        <li><b>Vultr:</b> <a href="https://my.vultr.com/deploy/">Deploy</a> › Cloud Compute › Cloud-init user data.</li>
+        <li><b>Linode:</b> <a href="https://cloud.linode.com/linodes/create">Create Linode</a> › Add user data. Linode 8 GB.</li>
+        <li><b>AWS EC2:</b> Launch instance › Advanced details › User data. <code>t3.large</code> or bigger.</li>
+      </ul>
+
+      <h2>3. Open it</h2>
+      <p>After 10 to 15 minutes the machine appears in your Tailscale machines as <code>taskdesk</code>. Open <b>https://taskdesk.&lt;your tailnet&gt;.ts.net/</b> on a device in your tailnet. You are its first person and its admin; the welcome tour connects your model account (Claude, Codex, OpenRouter, ...) and the rest.</p>
+
+      <h2>A server you already have</h2>
+      <p>On a fresh Ubuntu 24.04 machine, over SSH. It shows a Tailscale sign-in link, installs, and prints the address to open:</p>
+      <div class="agent-box" style="margin-top:16px">
+        <code id="oneliner">curl -fsSL https://linedesk.github.io/taskdesk-oss/install.sh | sudo bash</code>
+        <button class="agent-copy" type="button" data-copy="#oneliner">Copy</button>
+      </div>
+      <p>Read it first if you like: <a href="https://github.com/linedesk/taskdesk-oss/blob/master/scripts/bootstrap.sh">scripts/bootstrap.sh</a>. It clones Taskdesk to <code>/opt/taskdesk-deploy</code>, joins your tailnet, installs Node, Claude Code, Chrome for the server browser and Docker, turns on automatic security updates and a firewall, and puts the web UI on your tailnet over HTTPS.</p>
+
+      <p><a href="https://github.com/linedesk/taskdesk-oss/blob/master/docs/deploy.md">The full guide</a> · <a href="https://github.com/linedesk/taskdesk-oss/blob/master/SETUP.md">Every step by hand</a> · <a href="security.html">Security</a></p>
+    </div>
+  </div>
+</main>
+<footer>
+  <div class="wrap">
+    <a class="logo" href="./"><img src="icon.png" alt=""><span>taskdesk</span></a>
+    <span class="spacer"></span>
+    <a href="bots.html">Bots</a>
+    <a href="mobile.html">Mobile</a>
+    <a href="security.html">Security</a>
+    <a href="deploy.html">Your server</a>
+    <a href="https://github.com/linedesk/taskdesk-oss">GitHub</a>
+    <a href="https://github.com/linedesk/taskdesk-oss/blob/master/LICENSE">MIT license</a>
+  </div>
+</footer>
+<script>
+document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
+  const text = document.querySelector(b.dataset.copy).textContent;
+  try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1600); } catch { b.textContent = 'Press Ctrl+C'; }
+}));
+</script>
+</body>
+</html>

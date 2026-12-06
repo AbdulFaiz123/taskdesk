@@ -1,0 +1,15 @@
+#cloud-config
+# Taskdesk on a new server: paste this into the "User data" field when you create an Ubuntu 24.04 machine (DigitalOcean,
+# Hetzner, Vultr, Linode, AWS, ...). Replace the key below with a Tailscale auth key of yours
+# (https://login.tailscale.com/admin/settings/keys: Generate auth key, "Pre-approved" on, "Ephemeral" off).
+# After about 10 to 15 minutes Taskdesk is at https://taskdesk.<your tailnet>.ts.net/ (tailnet only); open it on a
+# device in your tailnet. Progress: ssh in over Tailscale (ssh root@taskdesk) and `tail -f /var/log/taskdesk-bootstrap.log`.
+# The guide: https://github.com/linedesk/taskdesk-oss/blob/master/docs/deploy.md
+write_files:
+  - path: /root/.taskdesk-bootstrap.env
+    permissions: '0600'
+    content: |
+      TS_AUTHKEY=tskey-auth-REPLACE-ME
+      TASKDESK_HOSTNAME=taskdesk
+runcmd:
+  - [bash, -c, 'set -a; . /root/.taskdesk-bootstrap.env; set +a; curl -fsSL https://linedesk.github.io/taskdesk-oss/install.sh | bash; rm -f /root/.taskdesk-bootstrap.env']

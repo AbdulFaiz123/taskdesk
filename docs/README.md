@@ -22,6 +22,7 @@ Let a coding agent do either from one prompt: [AGENTS-SETUP.md](AGENTS-SETUP.md)
 
 ## More
 
+- [deploy.md](deploy.md): your own server in one step (cloud-init or one command), with the providers and sizes
 - [security-model.md](security-model.md): who can reach Taskdesk, what agents can see, what leaves the machine
 - [server-parity.md](server-parity.md): what works on a server compared with the Mac
 - [iphone.md](iphone.md): build the iPhone and iPad app with your own Apple ID, pair it, push (optional)
