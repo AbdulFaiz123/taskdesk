@@ -36,6 +36,24 @@ need_root() {
   die "Run it as root: sudo $0"
 }
 
+# keep_setting FILE NAME DEFAULT: prints the value of the variable NAME. A value given in the environment is saved to
+# FILE (NAME=value lines, never sourced), so a later run without it (finishing the setup over SSH) uses the same one;
+# without it the value comes from FILE, else DEFAULT. A dry run reads but writes nothing.
+keep_setting() {
+  local file="$1" name="$2" def="$3" val="${!2:-}" tmp
+  if [ -n "$val" ]; then
+    if ! dry && [ "$(sed -n "s/^$name=//p" "$file" 2>/dev/null | tail -1)" != "$val" ]; then
+      mkdir -p "$(dirname "$file")"
+      tmp="$(mktemp "$file.XXXXXX")"
+      { grep -v "^$name=" "$file" 2>/dev/null || true; printf '%s=%s\n' "$name" "$val"; } >"$tmp"
+      chmod 0644 "$tmp" && mv "$tmp" "$file"
+    fi
+  elif [ -r "$file" ]; then
+    val="$(sed -n "s/^$name=//p" "$file" | tail -1)"
+  fi
+  printf '%s\n' "${val:-$def}"
+}
+
 # run CMD...: runs it, or prints it in a dry run.
 run() {
   if dry; then printf '    would run: %s\n' "$*"; return 0; fi

@@ -15,7 +15,8 @@
 #  4. The tailnet user who owns this machine becomes the first person (admin): scripts/add-person.sh <id> --login <login>.
 #     The id is the login's part before "@" (lower case, letters, digits and "-"). TASKDESK_OWNER_LOGIN=<login> picks
 #     another login, TASKDESK_OWNER_ID=<id> another id. A tagged machine (an auth key with tags) has no owner: then
-#     TASKDESK_OWNER_LOGIN is required.
+#     TASKDESK_OWNER_LOGIN is required. TASKDESK_HOSTNAME and TASKDESK_OWNER_LOGIN are kept in /etc/taskdesk/tailnet.conf,
+#     so a later run without them (finishing over SSH) uses the same ones.
 #  5. install-server.sh again with TASKDESK_MULTIPLAYER=1 (the service may now write the person's home) and a restart.
 #  6. The base hardening (scripts/server/harden.sh) unless WITH_HARDEN=0: now that Tailscale SSH is on, key-only SSH
 #     cannot lock you out.
@@ -43,7 +44,10 @@ ETC=/etc/taskdesk
 ENV_FILE=$ETC/env
 MOTD=$ETC/motd
 SOCK=/run/taskdesk/http.sock
-HOSTNAME_WANT="${TASKDESK_HOSTNAME:-taskdesk}"
+# The bootstrap's settings stay for a later run over SSH (no key at install: this script then finishes the setup).
+SETTINGS=$ETC/tailnet.conf
+HOSTNAME_WANT="$(keep_setting "$SETTINGS" TASKDESK_HOSTNAME taskdesk)"
+TASKDESK_OWNER_LOGIN="$(keep_setting "$SETTINGS" TASKDESK_OWNER_LOGIN '')"
 DEPLOY_DIR="${TASKDESK_DEPLOY_DIR:-$ROOT}"
 
 motd() {  # motd <text>: what an SSH login shows (update-motd.d/90-taskdesk prints the file).
