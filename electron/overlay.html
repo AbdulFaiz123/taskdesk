@@ -132,7 +132,7 @@ dict.on('dict:state', ({ state, message }) => {
   if (state === 'empty') setText('Nothing heard', true);
   if (state === 'cancelled') { closeMic(); setText('Cancelled', true); }
   if (state === 'done') pill.className = 'pill on done';
-  if (state === 'copied') { pill.className = 'pill on done'; setText('No text box open: copied, press ⌘V', true); }
+  if (state === 'copied') { pill.className = 'pill on done'; setText(`No text box open: copied, press ${/Mac/.test(navigator.userAgent) ? '⌘V' : 'Ctrl+V'}`, true); }
   if (state === 'polishing') pill.className = 'pill on polish';
   if (state === 'learn') { pill.className = 'pill on'; modeEl.hidden = true; setText('Press the key you want for dictation…', true); }
   if (state === 'learned') { pill.className = 'pill on done'; setText('Dictation key: ' + message, false); }
