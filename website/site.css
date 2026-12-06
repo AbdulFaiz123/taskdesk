@@ -125,12 +125,32 @@ h2 { font-size: var(--fs-h2); line-height: 1.12; max-width: 20em; }
 
 /* Bots roster: a real table look, no tiles */
 .roster { margin-top: 40px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; box-shadow: var(--shadow-card); }
-.r-row { display: grid; grid-template-columns: 1fr 1.3fr 1fr 1.7fr; gap: 16px; padding: 13px 18px; border-top: 1px solid var(--line); font-size: 14.5px; }
+.r-row { display: grid; grid-template-columns: 1.1fr .9fr 1.5fr 1.9fr; align-items: center; gap: 16px; padding: 13px 18px; border-top: 1px solid var(--line); font-size: 14.5px; }
 .r-row:first-child { border-top: 0; }
 .r-row span { color: var(--muted); }
 .r-row b { color: var(--ink); font-weight: 500; }
 .r-head { background: var(--hover); padding-block: 9px; }
 .r-head span { font-size: 12px; font-weight: 500; color: var(--muted); }
+
+/* Tool logos (Simple Icons, CC0): brand color where it reads on both themes, else the text color */
+.logos { margin-top: 44px; display: grid; gap: 22px; }
+.lg-k { font-size: 12px; font-weight: 500; color: var(--muted); margin-bottom: 8px; }
+.lg-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.lg-item { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13.5px; }
+.lg { width: 18px; height: 18px; fill: currentColor; flex: none; color: var(--ink); }
+.lg.sm { width: 16px; height: 16px; }
+.r-tools { display: inline-flex; gap: 8px; align-items: center; }
+
+/* Example Bots on the Bots page */
+.bot-ex { margin-top: 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.bx { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); padding: 16px 18px; }
+.bx-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.bx h3 { font-size: 17px; }
+.prose .bx-owns { margin-top: 4px; color: var(--ink); font-size: 15px; }
+.bx dl { margin: 12px 0 0; display: grid; grid-template-columns: 84px 1fr; gap: 6px 12px; font-size: 14px; }
+.bx dt { color: var(--muted); font-size: 12.5px; padding-top: 2px; }
+.bx dd { margin: 0; color: var(--muted); }
+.page .prose:has(.bot-ex) { max-width: 60em; }
 
 /* Trust model */
 .trust { margin-top: 44px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
@@ -176,7 +196,7 @@ footer a:hover { color: var(--ink); }
   .hero .wrap { gap: 40px; }
   .top .btn-ghost { display: none; }
   .steps, .feat, .dots, .hero-grid { grid-template-columns: 1fr; gap: 28px 0; }
-  .trust { grid-template-columns: 1fr; }
+  .trust, .bot-ex { grid-template-columns: 1fr; }
   .t-col + .t-col { border-left: 0; border-top: 1px solid var(--line); }
   .r-row { grid-template-columns: 1fr 1fr; gap: 4px 16px; }
   .r-head { display: none; }
