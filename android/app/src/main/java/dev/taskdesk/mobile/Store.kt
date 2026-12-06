@@ -3,12 +3,20 @@ package dev.taskdesk.mobile
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import android.net.Uri
+import android.provider.OpenableColumns
+import dev.taskdesk.mobile.api.AccountUsage
 import dev.taskdesk.mobile.api.Api
 import dev.taskdesk.mobile.api.ApiException
+import dev.taskdesk.mobile.api.BotStats
 import dev.taskdesk.mobile.api.ChatEvent
 import dev.taskdesk.mobile.api.Folder
+import dev.taskdesk.mobile.api.Me
+import dev.taskdesk.mobile.api.Model
 import dev.taskdesk.mobile.api.Place
+import dev.taskdesk.mobile.api.ProviderUsage
 import dev.taskdesk.mobile.api.TaskItem
+import dev.taskdesk.mobile.api.TodosPage
 import dev.taskdesk.mobile.push.Push
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -25,7 +33,9 @@ class Store(app: Application) : AndroidViewModel(app) {
     private val ctx get() = getApplication<Application>()
 
     val pairing = MutableStateFlow(Pairing.load(app))
-    val tasks = MutableStateFlow<List<TaskItem>>(emptyList())
+    private val cache = ChatCache(app)
+    private val prefs = app.getSharedPreferences("behavior", 0)
+    val tasks = MutableStateFlow(if (Pairing.load(app) != null) cache.tasks() else emptyList())
     val loaded = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
     val openTask = MutableStateFlow<String?>(null)
@@ -35,12 +45,40 @@ class Store(app: Application) : AndroidViewModel(app) {
     val toast = MutableStateFlow<Toast?>(null)
     val folders = MutableStateFlow<List<Folder>>(emptyList())
     val places = MutableStateFlow<List<Place>>(emptyList())
+    /** The Taskdesk did not answer the last read: the app shows what it has and sends nothing (view only, like the iPhone). */
+    val offline = MutableStateFlow(false)
+    val tab = MutableStateFlow(Tab.TASKS)
+    val me = MutableStateFlow<Me?>(null)
+    val models = MutableStateFlow<List<Model>>(emptyList())
+    val todos = MutableStateFlow(TodosPage())
+    val bots = MutableStateFlow<List<BotStats>>(emptyList())
+    val accounts = MutableStateFlow<List<AccountUsage>>(emptyList())
+    val providers = MutableStateFlow<List<ProviderUsage>>(emptyList())
+    /** What another app shared to Taskdesk (the share sheet): it starts a new task with it. */
+    val shared = MutableStateFlow<Shared?>(null)
+    /** Settings › Behavior: open the next task in Needs you after Archive or a reminder (this device, off by default). */
+    val autoNext = MutableStateFlow(prefs.getBoolean("autoNext", false))
+    private var botsAt = 0L
     private val _segment = MutableStateFlow(Segment.ACTIVE)
     val segment: StateFlow<Segment> = _segment
 
     private var poller: Job? = null
 
     fun setSegment(s: Segment) { _segment.value = s }
+
+    enum class Tab { TASKS, TODOS, SETTINGS }
+    data class Shared(val text: String, val uris: List<Uri>)
+
+    fun setTab(t: Tab) {
+        tab.value = t
+        when (t) {
+            Tab.TODOS -> loadTodos()
+            Tab.SETTINGS -> { loadMe(); loadUsage() }
+            Tab.TASKS -> Unit
+        }
+    }
+
+    fun setAutoNext(on: Boolean) { autoNext.value = on; prefs.edit().putBoolean("autoNext", on).apply() }
 
     /** A pairing link (the camera app, or pasted): true when it was one. */
     fun pair(link: String): Boolean {
@@ -58,6 +96,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         val p = pairing.value
         if (p != null) viewModelScope.launch { Push.unregister(ctx, p) }
         Pairing.clear(ctx)
+        cache.clear()
         pairing.value = null
         tasks.value = emptyList()
         openTask.value = null
@@ -65,7 +104,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun open(id: String?) {
         openTask.value = id
-        events.value = emptyList()
+        events.value = id?.let { cache.events(it) }.orEmpty()
         refresh()
     }
 
@@ -88,32 +127,134 @@ class Store(app: Application) : AndroidViewModel(app) {
         val p = pairing.value ?: return
         val api = Api(p)
         try {
-            tasks.value = api.tasks()
+            val list = api.tasks()
+            tasks.value = list
             loaded.value = true
-            openTask.value?.let { id -> events.value = api.events(id) }
-            error.value = null
+            cache.saveTasks(list)
+            openTask.value?.let { id -> val ev = api.events(id); if (openTask.value == id) { events.value = ev; cache.saveEvents(id, ev) } }
+            if (offline.value) error.value = null
+            offline.value = false
+            if (me.value == null) runCatching { me.value = api.me() }
+            // The Bots section: read every 20 s while the task list is in front.
+            val now = System.currentTimeMillis()
+            if (tab.value == Tab.TASKS && openTask.value == null && now - botsAt > 20_000) {
+                botsAt = now
+                runCatching { bots.value = api.bots() }
+            }
+        } catch (e: ApiException) {
+            // Code 0: no answer at all (Api.sendRaw); else the Taskdesk answered with an error.
+            if (e.code == 0) { offline.value = true; loaded.value = true } else error.value = e.message
         } catch (e: Exception) {
-            error.value = e.message
+            // Out of reach (no tailnet, the Taskdesk is down): view only with what the cache has.
+            offline.value = true
+            loaded.value = true
         }
     }
 
-    /** A reply from the box. It answers the open question card (`askId`), as on the web. */
-    fun reply(text: String, askId: String? = null) {
+    /** A reply from the box. It answers the open question card (`askId`), as on the web. `files`: attachments, saved
+     *  first and named in the message. `voice`: a recording (WAV), sent as a voice message. `failed` gets the text back. */
+    fun reply(text: String, askId: String? = null, files: List<Uri> = emptyList(), voice: ByteArray? = null, failed: (String) -> Unit = {}) {
         val p = pairing.value ?: return
         val id = openTask.value ?: return
-        if (text.isBlank()) return
+        if (text.isBlank() && files.isEmpty() && voice == null) return
+        if (offline.value) { failed(text); return }
         sending.value = true
         viewModelScope.launch {
             try {
-                Api(p).reply(id, text.trim(), askId = askId)
+                val api = Api(p)
+                val paths = files.map { upload(api, it) }
+                val v = voice?.let { api.voice(it).id }
+                api.reply(id, Attachments.compose(text, paths), askId = askId, voice = v)
                 refreshNow()
             } catch (e: Exception) {
                 error.value = e.message
+                failed(text)
             } finally {
                 sending.value = false
             }
         }
     }
+
+    /** Saves one shared or picked file on the Taskdesk; its path goes into the message. */
+    private suspend fun upload(api: Api, uri: Uri): String {
+        val cr = ctx.contentResolver
+        val name = runCatching {
+            cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+        val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cr.openInputStream(uri)?.use { it.readBytes() } }
+            ?: throw IllegalStateException("Could not read $name.")
+        if (bytes.size > MAX_UPLOAD) throw IllegalStateException("$name is larger than 50 MB.")
+        return api.upload(bytes, name).path
+    }
+
+    /** Dictation: the recording as text for the reply box. */
+    fun dictate(wav: ByteArray, done: (String) -> Unit) {
+        val p = pairing.value ?: return
+        viewModelScope.launch {
+            try { done(Api(p).dictate(wav)) } catch (e: Exception) { error.value = e.message }
+        }
+    }
+
+    /** The model of a task: a model of a provider, or Automatic (`provider` "auto"). */
+    fun setModel(id: String, provider: String, model: String?) {
+        val body: Map<String, Any?> = if (provider == "auto") mapOf("provider" to "auto") else mapOf("provider" to provider, "model" to model)
+        action(id, "model", body) { toast.value = Toast("Model changed") }
+    }
+
+    fun loadModels() {
+        val p = pairing.value ?: return
+        viewModelScope.launch {
+            runCatching { models.value = Api(p).models() }
+            // Their names for the picker's headings.
+            if (providers.value.isEmpty()) runCatching { providers.value = Api(p).providers() }
+        }
+    }
+
+    fun loadMe() {
+        val p = pairing.value ?: return
+        viewModelScope.launch { runCatching { me.value = Api(p).me() } }
+    }
+
+    fun loadUsage() {
+        val p = pairing.value ?: return
+        viewModelScope.launch {
+            runCatching { accounts.value = Api(p).accounts() }
+            runCatching { providers.value = Api(p).providers() }
+        }
+    }
+
+    fun setWorkingChip(on: Boolean) = setting { me.value = me.value?.copy(workingChip = it.setWorkingChip(on)) }
+    fun setVoice(on: Boolean) = setting { me.value = me.value?.copy(voice = it.setVoice(on)) }
+    private fun setting(block: suspend (Api) -> Unit) {
+        val p = pairing.value ?: return
+        viewModelScope.launch { try { block(Api(p)) } catch (e: Exception) { error.value = e.message } }
+    }
+
+    fun loadTodos() {
+        val p = pairing.value ?: return
+        viewModelScope.launch { try { todos.value = Api(p).todos() } catch (e: Exception) { error.value = e.message } }
+    }
+
+    private fun todoCall(block: suspend (Api) -> Unit) {
+        val p = pairing.value ?: return
+        viewModelScope.launch {
+            try { val api = Api(p); block(api); todos.value = api.todos() } catch (e: Exception) { error.value = e.message }
+        }
+    }
+
+    fun addTodo(text: String, notes: String?, group: String?, due: String?) {
+        if (text.isBlank()) return
+        todoCall { it.addTodo(buildMap { put("text", text.trim()); if (!notes.isNullOrBlank()) put("notes", notes.trim()); if (group != null) put("group", group); if (due != null) put("due", due) }) }
+    }
+
+    fun editTodo(id: String, text: String, notes: String?, group: String?, due: String?) =
+        todoCall { it.editTodo(id, mapOf("text" to text.trim(), "notes" to notes?.trim().orEmpty(), "group" to group, "due" to due)) }
+
+    fun setTodoDone(id: String, done: Boolean) = todoCall { it.editTodo(id, mapOf("done" to done)) }
+    fun deleteTodo(id: String) = todoCall { it.deleteTodo(id) }
+
+    /** Another app shared text or files (the share sheet): a new task with them. */
+    fun share(s: Shared) { shared.value = s }
 
     data class Toast(val text: String, val undo: (() -> Unit)? = null, val next: String? = null, val at: Long = System.currentTimeMillis())
 
@@ -142,7 +283,10 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     private fun decided(id: String, text: String, undo: (() -> Unit)? = null, leave: Boolean = false) {
-        toast.value = Toast(text, undo, nextNeedsYou(id))
+        val next = nextNeedsYou(id)
+        // Settings › Behavior: the next task opens at once after Archive or a reminder.
+        if (leave && autoNext.value && next != null) { toast.value = Toast(text, undo); open(next); return }
+        toast.value = Toast(text, undo, next)
         if (leave && openTask.value == id) open(null)
     }
 
@@ -208,23 +352,29 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun resume(id: String) = action(id, "resume")
     fun rename(id: String, title: String) { if (title.isNotBlank()) action(id, "rename", mapOf("title" to title.trim())) }
 
-    /** The folders and places for a new task. */
+    /** The folders, places and models for a new task. */
     fun loadNewTask() {
         val p = pairing.value ?: return
+        loadModels()
         viewModelScope.launch {
             runCatching { folders.value = Api(p).folders() }.onFailure { error.value = it.message }
             runCatching { places.value = Api(p).places() }
         }
     }
 
-    /** Starts a task and opens it. */
-    fun newTask(prompt: String, cwd: String, place: String?, done: () -> Unit) {
+    /** Starts a task and opens it. `provider`/`model`: the picked model ("auto": Automatic; null: the default).
+     *  `files`: attachments; `voice`: a recording as the task. */
+    fun newTask(prompt: String, cwd: String, place: String?, provider: String? = null, model: String? = null, files: List<Uri> = emptyList(), voice: ByteArray? = null, done: () -> Unit) {
         val p = pairing.value ?: return
-        if (prompt.isBlank() || cwd.isBlank()) return
+        if ((prompt.isBlank() && voice == null && files.isEmpty()) || cwd.isBlank()) return
         sending.value = true
         viewModelScope.launch {
             try {
-                val t = Api(p).newTask(prompt.trim(), cwd, place)
+                val api = Api(p)
+                val paths = files.map { upload(api, it) }
+                val v = voice?.let { api.voice(it).id }
+                val t = api.newTask(Attachments.compose(prompt, paths), cwd, place, provider = provider, model = model, voice = v)
+                shared.value = null
                 done()
                 open(t.id)
             } catch (e: Exception) {
@@ -233,5 +383,10 @@ class Store(app: Application) : AndroidViewModel(app) {
                 sending.value = false
             }
         }
+    }
+
+    companion object {
+        /** The phone listener's limit for one upload (server/mobile.ts UPLOAD_LIMIT). */
+        const val MAX_UPLOAD = 50 * 1024 * 1024
     }
 }

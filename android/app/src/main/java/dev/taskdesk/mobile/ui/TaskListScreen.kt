@@ -47,12 +47,14 @@ import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.Segment
 import dev.taskdesk.mobile.View
 import dev.taskdesk.mobile.ViewRule
+import dev.taskdesk.mobile.api.BotStats
 import dev.taskdesk.mobile.api.TaskItem
 
 /** What a segment lists, newest on top; Active has Needs you first, then Working (the iPhone's order). */
-fun listFor(tasks: List<TaskItem>, segment: Segment, now: Double = System.currentTimeMillis().toDouble()): List<Pair<View, TaskItem>> =
+fun listFor(tasks: List<TaskItem>, segment: Segment, now: Double = System.currentTimeMillis().toDouble(), workingChip: Boolean = false): List<Pair<View, TaskItem>> =
     tasks.map { ViewRule.viewOf(it, now) to it }
-        .filter { (v, _) -> Segment.of(v) == segment }
+        // A Bot idle between wake-ups shows only in the Bots section (docs/bots.md), not in Flows.
+        .filter { (v, t) -> Segment.of(v, workingChip) == segment && !(v == View.WORKFLOWS && t.isBot) }
         .sortedWith(compareBy<Pair<View, TaskItem>> { if (it.first == View.INPUT) 0 else 1 }
             .thenByDescending { if (segment == Segment.ARCHIVE) it.second.archivedTime else it.second.listTime })
 
@@ -65,12 +67,13 @@ fun TaskListScreen(
     segment: Segment,
     onSegment: (Segment) -> Unit,
     onOpen: (String) -> Unit,
-    onUnpair: () -> Unit,
     onNew: () -> Unit,
+    workingChip: Boolean = false,
+    offline: Boolean = false,
+    bots: List<BotStats> = emptyList(),
 ) {
     val p = LocalPalette.current
-    var menu by remember { mutableStateOf(false) }
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val segments = Segment.shown(workingChip)
     Scaffold(
         containerColor = p.bg,
         floatingActionButton = {
@@ -80,37 +83,37 @@ fun TaskListScreen(
             TopAppBar(
                 title = { Text("Tasks", fontWeight = FontWeight.SemiBold) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
-                actions = {
-                    Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text("Unpair this phone") }, onClick = { menu = false; onUnpair() })
-                            DropdownMenuItem(text = { Text("Privacy policy") }, onClick = { menu = false; openPrivacy(context) })
-                        }
-                    }
-                },
             )
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Segment.entries.forEachIndexed { i, s ->
+                segments.forEachIndexed { i, s ->
                     val count = if (s == Segment.ACTIVE) tasks.count { ViewRule.viewOf(it) == View.INPUT } else 0
+                    val label = Segment.label(s, workingChip)
                     SegmentedButton(
                         selected = segment == s,
                         onClick = { onSegment(s) },
-                        shape = SegmentedButtonDefaults.itemShape(i, Segment.entries.size),
+                        shape = SegmentedButtonDefaults.itemShape(i, segments.size),
                         icon = {},
-                    ) { Text(if (count > 0) "${s.label} $count" else s.label, maxLines = 1) }
+                    ) {
+                        // Five segments (Working as its own chip) need the small type to fit "Needs you".
+                        Text(if (count > 0) "$label $count" else label, maxLines = 1, softWrap = false,
+                            style = if (segments.size > 4) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
+            if (offline) Text("Offline · view only", color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            val rows = listFor(tasks, segment)
-            if (loaded && rows.isEmpty()) {
+            val rows = listFor(tasks, segment, workingChip = workingChip)
+            // The Bots section, under Active (the iPhone's): each Bot with its state; a tap opens its chat.
+            val botRows = if (segment == Segment.ACTIVE) bots else emptyList()
+            if (loaded && rows.isEmpty() && botRows.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         when (segment) {
                             Segment.ACTIVE -> "Nothing needs you."
+                            Segment.WORKING -> "No agent at work."
                             Segment.LATER -> "No reminders."
                             Segment.ARCHIVE -> "Nothing archived."
                             Segment.FLOWS -> "No workflows."
@@ -124,6 +127,7 @@ fun TaskListScreen(
                         TaskRow(t, v, onClick = { onOpen(t.id) })
                         HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
                     }
+                    botsSection(botRows, onOpen)
                 }
             }
         }

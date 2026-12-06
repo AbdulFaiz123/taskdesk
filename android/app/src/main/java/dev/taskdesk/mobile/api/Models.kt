@@ -26,7 +26,15 @@ data class TaskItem(
     val preview: String? = null,
     val incognito: Boolean? = null,
     val now: NowLine? = null,
+    val provider: String? = null,
+    val model: String? = null,
+    val route: Route? = null,
+    /** The open to-dos of the newest done card (server Task.openTodos): the To-dos page lists them too. */
+    val openTodos: List<OpenTodo>? = null,
+    val owner: String? = null,
 ) : ViewTask {
+    @Serializable data class OpenTodo(val i: Int = 0, val text: String = "", val due: String? = null, val group: String? = null)
+    @Serializable data class Route(val pick: String? = null)
     @Serializable data class Workflow(val jobs: List<Job> = emptyList()) {
         @Serializable data class Job(val cron: String = "", val id: String? = null)
     }
@@ -62,7 +70,7 @@ data class TaskItem(
 @Serializable data class Approval(val url: String = "", val label: String? = null, val done: Double? = null)
 @Serializable data class Proposal(val kind: String = "")
 @Serializable data class InputField(val placeholder: String? = null)
-@Serializable data class VoiceMeta(val state: String? = null)
+@Serializable data class VoiceMeta(val state: String? = null, val id: String? = null, val seconds: Double? = null)
 
 /** One row of a task's chat (server/store.ts `ChatEvent`; tools come slim from the phone listener). */
 @Serializable
@@ -107,6 +115,8 @@ data class ChatEvent(
     val asks: Boolean? = null,
     val hidden: String? = null,
     val voice: VoiceMeta? = null,
+    /** Images and videos of a card (paths on the Taskdesk machine, read through /media?path=). */
+    val media: List<String>? = null,
 )
 
 /** A folder for a new task (GET /api/folders). */
@@ -117,5 +127,90 @@ data class ChatEvent(
 /** Where an agent runs (GET /api/places): "auto", this server, another machine, the person's Mac. */
 @Serializable data class Place(val id: String = "", val name: String = "", val default: Boolean = false)
 
-/** Who the phone acts as (GET /api/me). */
-@Serializable data class Me(val person: String? = null, val name: String? = null, val multiplayer: Boolean = false)
+/** Who the phone acts as (GET /api/me), with the person's own switches the phone may change. */
+@Serializable data class Me(
+    val person: String? = null,
+    val name: String? = null,
+    val multiplayer: Boolean = false,
+    val workingChip: Boolean = false,
+    /** Voice input (the mic); null from an older server: on. */
+    val voice: Boolean? = null,
+    val caps: Caps? = null,
+) {
+    @Serializable data class Caps(val bots: Boolean? = null)
+}
+
+/** One model of a provider (GET /api/models). */
+@Serializable data class Model(val provider: String = "", val id: String = "", val label: String = "")
+
+/** A provider with its state and usage limits (GET /api/providers, read only). */
+@Serializable data class ProviderUsage(
+    val id: String = "",
+    val kind: String = "",
+    val name: String = "",
+    val ready: Boolean = false,
+    val status: String = "",
+    val usage: List<Window>? = null,
+    val limitedUntil: Double? = null,
+) {
+    @Serializable data class Window(val group: String = "", val window: String = "", val pct: Double = 0.0, val resetsAt: Double? = null)
+}
+@Serializable data class ProvidersPage(val providers: List<ProviderUsage> = emptyList())
+
+/** A Claude account and its usage (GET /api/accounts; never a token). */
+@Serializable data class AccountUsage(
+    val id: String? = null,
+    val email: String = "",
+    val name: String? = null,
+    val plan: String? = null,
+    val active: Boolean? = null,
+    val expired: Boolean? = null,
+    val usage: Usage? = null,
+    val limitedUntil: Double? = null,
+    val state: String? = null,
+    val problem: String? = null,
+) {
+    @Serializable data class Usage(val fiveHour: Win? = null, val sevenDay: Win? = null, val noFiveHour: Boolean? = null)
+    @Serializable data class Win(val pct: Double = 0.0, val resetsAt: Double? = null)
+    val title: String get() = name ?: email
+}
+
+/** The person's own to-dos and groups (GET /api/todos, server/todos.ts). */
+@Serializable data class TodoGroup(val id: String = "", val name: String = "", val color: String = "")
+@Serializable data class OwnTodo(
+    val id: String = "",
+    val text: String = "",
+    val notes: String? = null,
+    val group: String? = null,
+    val due: String? = null,
+    val done: Boolean? = null,
+    val doneAt: Double? = null,
+    val taskId: String? = null,
+    val at: Double = 0.0,
+)
+@Serializable data class TodosPage(val todos: List<OwnTodo> = emptyList(), val groups: List<TodoGroup> = emptyList())
+
+/** One Bot with its stats (GET /api/bots, server bots.ts). */
+@Serializable data class BotStats(
+    val id: String = "",
+    val title: String = "",
+    val bot: Info = Info(),
+    val spent: Double = 0.0,
+    val budget: Double = 0.0,
+    val budgetState: String = "ok",
+    val shipped: Int = 0,
+    val lastWake: Double? = null,
+    val nextWake: Double? = null,
+    val needsYou: Boolean = false,
+    val stuck: Stuck? = null,
+    val working: Boolean = false,
+    val channel: String? = null,
+) {
+    @Serializable data class Info(val name: String = "", val face: String = "", val job: String = "", val budget: Double = 0.0, val level: Int = 0, val company: String? = null)
+    @Serializable data class Stuck(val why: String = "", val since: Double = 0.0)
+}
+
+/** A saved attachment (POST /api/upload) and a saved voice recording (POST /api/voice). */
+@Serializable data class Upload(val path: String = "", val name: String = "", val size: Long = 0)
+@Serializable data class VoiceUpload(val id: String = "", val seconds: Double = 0.0)
+@Serializable data class Switch(val on: Boolean = false)

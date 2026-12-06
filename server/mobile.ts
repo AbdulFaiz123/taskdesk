@@ -220,7 +220,9 @@ function slimEvents(list: ChatEvent[]) {
 
 const TASK_ACTIONS = new Set(['reply', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'stop', 'resume', 'remind', 'unremind', 'place', 'card-command',
   // A Bot from the phone (docs/bots.md): its settings and End Bot, a rename, and its routines (pause, resume, run now).
-  'bot', 'rename', 'pause-job', 'resume-job', 'run-job']);
+  'bot', 'rename', 'pause-job', 'resume-job', 'run-job',
+  // The model of a task (the Android app's model picker; the route checks the provider, as on the web).
+  'model']);
 
 /** Which API calls the phone may make. Everything else (terminals, commands, adding or sharing accounts, providers, settings, place setup) stays Mac-only. */
 export function allowed(method: string, parts: string[]): boolean {
@@ -235,6 +237,8 @@ export function allowed(method: string, parts: string[]): boolean {
   // The Claude accounts and other providers with their usage limits (read only; never a token or key): the usage overview.
   if (parts[1] === 'accounts' && parts.length === 2) return method === 'GET';
   if (parts[1] === 'providers' && parts.length === 2) return method === 'GET';
+  // The models of every provider (ids and labels only): the model picker of a new task and of a task.
+  if (parts[1] === 'models' && parts.length === 2) return method === 'GET';
   // The limit row of a task (pending 'limit'): put an account first ("Switch account") and, for a login Claude
   // rejected, start the automatic re-login (relogin.ts). The routes check who may use or manage the account.
   if (parts[1] === 'accounts' && parts.length === 3 && parts[2] === 'switch') return method === 'POST';

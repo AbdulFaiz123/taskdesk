@@ -63,3 +63,11 @@ test('the phone reads providers and their usage limits, nothing else of the prov
     ['GET', '/api/providers/openrouter/open-models'],
   ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
 });
+
+test('the phone reads the models and sets the model of a task, nothing more', () => {
+  assert.equal(ok('GET', '/api/models'), true);
+  assert.equal(ok('POST', '/api/models'), false);
+  assert.equal(ok('GET', '/api/models/x'), false);
+  assert.equal(ok('POST', '/api/tasks/t1/model'), true);
+  assert.equal(ok('POST', '/api/tasks/t1/context'), false);
+});

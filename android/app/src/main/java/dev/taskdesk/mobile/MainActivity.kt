@@ -32,6 +32,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import android.net.Uri
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import dev.taskdesk.mobile.api.Api
+import dev.taskdesk.mobile.ui.MediaLoader
+import dev.taskdesk.mobile.ui.LocalMedia
+import dev.taskdesk.mobile.ui.ReplyActions
+import dev.taskdesk.mobile.ui.SettingsActions
+import dev.taskdesk.mobile.ui.SettingsScreen
+import dev.taskdesk.mobile.ui.TodoActions
+import dev.taskdesk.mobile.ui.TodosScreen
 import kotlinx.coroutines.delay
 import dev.taskdesk.mobile.push.Push
 import dev.taskdesk.mobile.ui.CardActions
@@ -70,13 +91,35 @@ class MainActivity : ComponentActivity() {
                 val toast by store.toast.collectAsState()
                 val folders by store.folders.collectAsState()
                 val places by store.places.collectAsState()
+                val models by store.models.collectAsState()
+                val offline by store.offline.collectAsState()
+                val me by store.me.collectAsState()
+                val tab by store.tab.collectAsState()
+                val todos by store.todos.collectAsState()
+                val bots by store.bots.collectAsState()
+                val accounts by store.accounts.collectAsState()
+                val providers by store.providers.collectAsState()
+                val shared by store.shared.collectAsState()
+                val autoNext by store.autoNext.collectAsState()
                 var newTask by rememberSaveable { mutableStateOf(false) }
+                // Something shared from another app starts a new task with it.
+                LaunchedEffect(shared) { if (shared != null && pairing != null) { store.loadNewTask(); newTask = true } }
+                val media = remember(pairing) { MediaLoader(pairing?.let { Api(it) }, cacheDir) }
+                val voiceOn = me?.voice != false
+                val names = providers.associate { it.id to it.name.ifBlank { it.id } }
+                CompositionLocalProvider(LocalMedia provides media) {
                 Box(Modifier.fillMaxSize()) {
                     when {
                         pairing == null -> PairScreen(onPair = store::pair)
                         newTask -> {
-                            BackHandler { newTask = false }
-                            NewTaskScreen(folders, places, sending, error, onBack = { newTask = false }, onStart = { pr, cwd, pl -> store.newTask(pr, cwd, pl) { newTask = false } })
+                            val close = { newTask = false; store.shared.value = null }
+                            BackHandler { close() }
+                            NewTaskScreen(
+                                folders, places, models, names, sending, error, offline, voiceOn, shared,
+                                onBack = close,
+                                onDictate = store::dictate,
+                                onStart = { n -> store.newTask(n.prompt, n.cwd, n.place, n.provider, n.modelId, n.files, n.voice) { newTask = false } },
+                            )
                         }
                         open != null -> {
                             val id = open!!
@@ -91,14 +134,66 @@ class MainActivity : ComponentActivity() {
                                     stop = { store.stop(id) },
                                     resume = { store.resume(id) },
                                     rename = { store.rename(id, it) },
+                                    model = { prov, m -> store.setModel(id, prov, m) },
+                                    loadModels = store::loadModels,
                                 ),
+                                reply = ReplyActions(
+                                    send = { text, askId, files, voice, failed -> store.reply(text, askId, files, voice, failed) },
+                                    dictate = store::dictate,
+                                ),
+                                offline = offline,
+                                voiceOn = voiceOn,
+                                models = models,
+                                providerNames = names,
                                 onBack = { store.open(null) },
-                                onSend = store::reply,
                             )
                         }
-                        else -> TaskListScreen(tasks, loaded, error, segment, store::setSegment, onOpen = store::open, onUnpair = store::unpair, onNew = { store.loadNewTask(); newTask = true })
+                        else -> Scaffold(
+                            containerColor = LocalPalette.current.bg,
+                            bottomBar = {
+                                NavigationBar(containerColor = LocalPalette.current.bg) {
+                                    val needs = tasks.count { ViewRule.viewOf(it) == View.INPUT }
+                                    NavigationBarItem(selected = tab == Store.Tab.TASKS, onClick = { store.setTab(Store.Tab.TASKS) },
+                                        icon = { BadgedBox(badge = { if (needs > 0) Badge { Text("$needs") } }) { Icon(Icons.AutoMirrored.Filled.List, null) } }, label = { Text("Tasks") })
+                                    NavigationBarItem(selected = tab == Store.Tab.TODOS, onClick = { store.setTab(Store.Tab.TODOS) },
+                                        icon = { Icon(Icons.Filled.CheckCircle, null) }, label = { Text("To-dos") })
+                                    NavigationBarItem(selected = tab == Store.Tab.SETTINGS, onClick = { store.setTab(Store.Tab.SETTINGS) },
+                                        icon = { Icon(Icons.Filled.Settings, null) }, label = { Text("Settings") })
+                                }
+                            },
+                        ) { pad ->
+                            Box(Modifier.padding(bottom = pad.calculateBottomPadding())) {
+                                when (tab) {
+                                    Store.Tab.TASKS -> TaskListScreen(
+                                        tasks, loaded, error, segment, store::setSegment, onOpen = store::open,
+                                        onNew = { store.loadNewTask(); newTask = true },
+                                        workingChip = me?.workingChip == true, offline = offline, bots = bots,
+                                    )
+                                    Store.Tab.TODOS -> TodosScreen(
+                                        TodoRules.entries(todos.todos, tasks, me?.person), todos.groups, offline, error,
+                                        TodoActions(
+                                            save = { tid, text, notes, group, due -> if (tid == null) store.addTodo(text, notes, group, due) else store.editTodo(tid, text, notes, group, due) },
+                                            tick = { e -> if (e.ownId != null) store.setTodoDone(e.ownId, true) else if (e.taskId != null && e.index != null) store.action(e.taskId, "todo", mapOf("index" to e.index, "done" to true)) },
+                                            delete = store::deleteTodo,
+                                            openTask = { tid -> store.setTab(Store.Tab.TASKS); store.open(tid) },
+                                        ),
+                                    )
+                                    Store.Tab.SETTINGS -> SettingsScreen(
+                                        me, autoNext, accounts, providers, pairing!!.baseUrl, offline,
+                                        SettingsActions(
+                                            autoNext = store::setAutoNext,
+                                            workingChip = store::setWorkingChip,
+                                            voice = store::setVoice,
+                                            refreshUsage = store::loadUsage,
+                                            unpair = store::unpair,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
                     }
                     toast?.let { t -> ToastBar(t, Modifier.align(Alignment.BottomCenter), onNext = { n -> store.toast.value = null; store.open(n) }, onDone = { if (store.toast.value === t) store.toast.value = null }) }
+                }
                 }
             }
         }
@@ -131,8 +226,23 @@ class MainActivity : ComponentActivity() {
         store.stop()
     }
 
-    /** A pairing link from the camera, or a tap on a notification (its task). */
+    /** A pairing link from the camera, a tap on a notification (its task), or text and files shared from another app. */
     private fun handle(intent: Intent?) {
+        when (intent?.action) {
+            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
+                val text = listOfNotNull(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getStringExtra(Intent.EXTRA_TEXT)).joinToString("\n")
+                val uris: List<Uri> = if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+                    @Suppress("DEPRECATION") intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+                } else {
+                    @Suppress("DEPRECATION") listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+                }
+                if (text.isNotBlank() || uris.isNotEmpty()) {
+                    store.share(Store.Shared(text, uris))
+                    if (store.pairing.value == null) Toast.makeText(this, "Pair this phone with your Taskdesk first.", Toast.LENGTH_LONG).show()
+                }
+                return
+            }
+        }
         val data = intent?.dataString
         if (data != null && data.startsWith("taskdesk://pair")) {
             val ok = store.pair(data)

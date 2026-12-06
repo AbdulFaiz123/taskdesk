@@ -40,11 +40,17 @@ object ViewRule {
 
 /** The four segments of the task list, like the iPhone's Active · Later · Archive · Flows. */
 enum class Segment(val label: String) {
-    ACTIVE("Active"), LATER("Later"), ARCHIVE("Archive"), FLOWS("Flows");
+    ACTIVE("Active"), WORKING("Working"), LATER("Later"), ARCHIVE("Archive"), FLOWS("Flows");
 
     companion object {
-        fun of(v: View): Segment = when (v) {
-            View.INPUT, View.WORKING -> ACTIVE
+        /** The segments: Working is its own one only with the person's "Working as its own chip" (Active is then "Needs you"). */
+        fun shown(workingChip: Boolean): List<Segment> = if (workingChip) entries else entries - WORKING
+
+        fun label(s: Segment, workingChip: Boolean) = if (s == ACTIVE && workingChip) "Needs you" else s.label
+
+        fun of(v: View, workingChip: Boolean = false): Segment = when (v) {
+            View.INPUT -> ACTIVE
+            View.WORKING -> if (workingChip) WORKING else ACTIVE
             View.REMINDERS -> LATER
             View.ARCHIVED -> ARCHIVE
             View.WORKFLOWS -> FLOWS

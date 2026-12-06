@@ -2,6 +2,9 @@ package dev.taskdesk.mobile.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.RadioButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,7 +49,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.taskdesk.mobile.Attachments
 import dev.taskdesk.mobile.Cards
+import dev.taskdesk.mobile.Media
+import dev.taskdesk.mobile.api.Model
 import dev.taskdesk.mobile.RemindTimes
 import dev.taskdesk.mobile.View
 import dev.taskdesk.mobile.ViewRule
@@ -57,7 +63,9 @@ import dev.taskdesk.mobile.api.TaskItem
 fun shownEvents(events: List<ChatEvent>): List<ChatEvent> =
     events.filter { e ->
         when (e.kind) {
-            "user", "assistant" -> !e.text.isNullOrBlank()
+            // A voice message has no text until it is transcribed.
+            "user" -> !e.text.isNullOrBlank() || e.voice != null
+            "assistant" -> !e.text.isNullOrBlank()
             "orchestrator" -> false
             else -> true
         }
@@ -71,6 +79,15 @@ class TaskActions(
     val stop: () -> Unit,
     val resume: () -> Unit,
     val rename: (String) -> Unit,
+    /** The model picker: `provider` "auto" for Automatic. */
+    val model: (provider: String, model: String?) -> Unit,
+    val loadModels: () -> Unit,
+)
+
+/** The reply box's side: send (text, files, a voice message) and dictation. */
+class ReplyActions(
+    val send: (text: String, askId: String?, files: List<android.net.Uri>, voice: ByteArray?, failed: (String) -> Unit) -> Unit,
+    val dictate: (ByteArray, (String) -> Unit) -> Unit,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -82,8 +99,12 @@ fun ChatScreen(
     error: String?,
     cards: CardActions,
     actions: TaskActions,
+    reply: ReplyActions,
+    offline: Boolean,
+    voiceOn: Boolean,
+    models: List<Model>,
+    providerNames: Map<String, String>,
     onBack: () -> Unit,
-    onSend: (String, String?) -> Unit,
 ) {
     val p = LocalPalette.current
     val archived = task?.status == "archived"
@@ -99,6 +120,8 @@ fun ChatScreen(
     var draft by rememberSaveable(task?.id) { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
+    var files by remember(task?.id) { mutableStateOf<List<android.net.Uri>>(emptyList()) }
     val total = rows.size + (if (dock.card != null) 1 else 0)
     LaunchedEffect(total, dock.card?.id) { if (total > 0) list.animateScrollToItem(total - 1) }
     Scaffold(
@@ -132,6 +155,7 @@ fun ChatScreen(
                                 if (task.busy) DropdownMenuItem(text = { Text("Stop") }, onClick = { menu = false; actions.stop() })
                                 else if (task.pending in setOf("stopped", "error", "limit")) DropdownMenuItem(text = { Text("Resume") }, onClick = { menu = false; actions.resume() })
                                 DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
+                                if (!archived && task.incognito != true) DropdownMenuItem(text = { Text("Model…") }, onClick = { menu = false; actions.loadModels(); picking = true })
                             }
                         }
                     }
@@ -142,21 +166,25 @@ fun ChatScreen(
         bottomBar = {
             Column(Modifier.background(p.bg).navigationBarsPadding().imePadding()) {
                 if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
-                    OutlinedTextField(
-                        value = draft,
-                        onValueChange = { draft = it },
-                        placeholder = { Text(dock.ask?.let { a -> a.input?.placeholder ?: "Answer" } ?: "Reply") },
-                        modifier = Modifier.weight(1f),
-                        maxLines = 6,
-                        shape = RoundedCornerShape(20.dp),
-                    )
-                    IconButton(
-                        enabled = draft.isNotBlank() && !sending,
-                        // The box answers the open question card (askId), as on the web; else a plain reply.
-                        onClick = { onSend(draft, dock.ask?.id); draft = "" },
-                    ) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
-                }
+                if (offline) Text("Offline · view only", color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                ReplyBox(
+                    placeholder = dock.ask?.let { a -> a.input?.placeholder ?: "Answer" } ?: "Reply",
+                    text = draft,
+                    onText = { draft = it },
+                    files = files,
+                    onFiles = { files = it },
+                    canSend = !sending && !offline && task != null,
+                    voice = voiceOn,
+                    // The box answers the open question card (askId), as on the web; else a plain reply. Text that was not
+                    // sent comes back into the box.
+                    onSend = {
+                        val text = draft
+                        reply.send(text, dock.ask?.id, files, null) { back -> draft = if (draft.isBlank()) back else back + "\n" + draft }
+                        draft = ""; files = emptyList()
+                    },
+                    onVoice = { wav -> reply.send("", dock.ask?.id, emptyList(), wav) {} },
+                    onDictate = { wav -> reply.dictate(wav) { t -> if (t.isNotBlank()) draft = if (draft.isBlank()) t else draft.trimEnd() + " " + t } },
+                )
             }
         },
     ) { pad ->
@@ -168,18 +196,24 @@ fun ChatScreen(
         ) {
             items(rows, key = { it.id }) { e ->
                 when (e.kind) {
-                    "ask" -> PastAskCard(e, answers[e.id])
-                    "done" -> PastDoneCard(e, doneAnswers[e.id])
+                    "ask" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastAskCard(e, answers[e.id]); MediaList(Media.of(e)) }
+                    "done" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastDoneCard(e, doneAnswers[e.id]); MediaList(Media.of(e)) }
                     else -> EventRow(e)
                 }
                 if (e.id == archiveUnder) TextButton(onClick = actions.archive) { Text("Archive") }
             }
             dock.card?.let { c ->
                 item(key = "open-" + c.id) {
-                    if (c.kind == "done") OpenDoneCard(c, cards) else OpenAskCard(c, cards)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MediaList(Media.of(c))
+                        if (c.kind == "done") OpenDoneCard(c, cards) else OpenAskCard(c, cards)
+                    }
                 }
             }
         }
+    }
+    if (picking && task != null) {
+        ModelDialog(task, models, providerNames, onDismiss = { picking = false }) { prov, m -> picking = false; actions.model(prov, m) }
     }
     if (renaming && task != null) {
         var title by rememberSaveable(task.id) { mutableStateOf(task.title) }
@@ -198,12 +232,22 @@ private fun EventRow(e: ChatEvent) {
     val p = LocalPalette.current
     when (e.kind) {
         "user" -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            Column(Modifier.widthIn(max = 320.dp).background(p.bubble, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                Text(e.text.orEmpty(), color = p.ink)
-                if (e.queued == true) Text("Queued", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+            val (body, attached) = Attachments.split(e.text.orEmpty())
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.widthIn(max = 320.dp).background(p.bubble, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    e.voice?.let { v ->
+                        if (v.id != null) VoicePlay(v.id, v.seconds)
+                        if (v.state == "pending") Text("Transcribing…", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+                    }
+                    if (v0(e) == "failed") Text("Could not transcribe", style = MaterialTheme.typography.labelSmall, color = p.danger)
+                    if (body.isNotBlank()) Text(body, color = p.ink)
+                    attached.filterNot(Media::isMedia).forEach { Text("📎 " + it.substringAfterLast('/'), style = MaterialTheme.typography.labelMedium, color = p.inkMuted) }
+                    if (e.queued == true) Text("Queued", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+                }
+                MediaList(attached.filter(Media::isMedia))
             }
         }
-        "assistant" -> Markdown(e.text.orEmpty())
+        "assistant" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Markdown(e.text.orEmpty()); MediaList(Media.of(e)) }
         "tool" -> Text(
             listOfNotNull(e.name, e.summary?.takeIf { it.isNotBlank() }).joinToString(" · "),
             style = MaterialTheme.typography.labelMedium,
@@ -219,3 +263,41 @@ private fun EventRow(e: ChatEvent) {
         }
     }
 }
+
+/** Which model the task runs on: Automatic, or one model of a provider (GET /api/models), grouped by provider. */
+@Composable
+fun ModelDialog(task: TaskItem, models: List<Model>, names: Map<String, String>, onDismiss: () -> Unit, onPick: (provider: String, model: String?) -> Unit) {
+    val p = LocalPalette.current
+    val auto = task.route != null
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Model") },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                item { ModelRow("Automatic", "Taskdesk picks per turn", auto) { onPick("auto", null) } }
+                models.groupBy { it.provider }.forEach { (prov, list) ->
+                    item { Text(names[prov] ?: prov, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) }
+                    items(list, key = { prov + "/" + it.id }) { m ->
+                        ModelRow(m.label.ifBlank { m.id }, null, !auto && (task.provider ?: "claude") == prov && task.model == m.id) { onPick(prov, m.id) }
+                    }
+                }
+                if (models.isEmpty()) item { Text("Loading…", color = p.inkFaint, modifier = Modifier.padding(top = 12.dp)) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+@Composable
+private fun ModelRow(label: String, sub: String?, selected: Boolean, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected = selected, onClick = onClick)
+        Column {
+            Text(label, color = p.ink)
+            if (sub != null) Text(sub, style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+        }
+    }
+}
+
+private fun v0(e: ChatEvent) = e.voice?.state

@@ -1,0 +1,107 @@
+package dev.taskdesk.mobile
+
+import dev.taskdesk.mobile.api.BotStats
+import dev.taskdesk.mobile.api.ChatEvent
+import dev.taskdesk.mobile.api.OwnTodo
+import dev.taskdesk.mobile.api.TaskItem
+import dev.taskdesk.mobile.api.json
+import dev.taskdesk.mobile.ui.modelChoices
+import dev.taskdesk.mobile.ui.NewTask
+import dev.taskdesk.mobile.api.Model
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.time.LocalDateTime
+
+class Phase3Test {
+    @Test fun `attachments use the same text as the web composer and split back`() {
+        val text = Attachments.compose("Look at this", listOf("/home/a/.taskdesk/uploads/2026-12-06/x.png", "/tmp/b.pdf"))
+        assertEquals("Look at this\n\nAttached files (open them with the Read tool):\n- /home/a/.taskdesk/uploads/2026-12-06/x.png\n- /tmp/b.pdf", text)
+        assertEquals("Look at this" to listOf("/home/a/.taskdesk/uploads/2026-12-06/x.png", "/tmp/b.pdf"), Attachments.split(text))
+        assertEquals("plain", Attachments.compose(" plain ", emptyList()))
+        assertEquals("Attached files (open them with the Read tool):\n- /x.jpg", Attachments.compose("", listOf("/x.jpg")))
+    }
+
+    @Test fun `media of a card - its paths and file links to images and videos`() {
+        val e = json.decodeFromString(ChatEvent.serializer(), """{"id":"1","kind":"done","media":["/a.png"],"links":[{"label":"v","url":"file:///b%20c.mp4"},{"label":"doc","url":"file:///d.pdf"},{"label":"same","url":"file:///a.png"}]}""")
+        assertEquals(listOf("/a.png", "/b c.mp4"), Media.of(e))
+        assertTrue(Media.isVideo("/x/Y.MOV"))
+        assertTrue(!Media.isMedia("/x/y.pdf"))
+    }
+
+    @Test fun `wav header is 16 kHz mono 16 bit`() {
+        val wav = Wav.of(ByteArray(32_000))
+        val b = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals("RIFF", String(wav, 0, 4))
+        assertEquals(36 + 32_000, b.getInt(4))
+        assertEquals("WAVE", String(wav, 8, 4))
+        assertEquals(1, b.getShort(22).toInt())
+        assertEquals(16_000, b.getInt(24))
+        assertEquals(16, b.getShort(34).toInt())
+        assertEquals(32_000, b.getInt(40))
+        assertEquals(1.0, Wav.seconds(wav), 0.0001)
+    }
+
+    private val now = LocalDateTime.of(2026, 12, 6, 12, 0) // a Sunday
+
+    @Test fun `to-do labels and buckets match the iPhone`() {
+        assertEquals("Today" to TodoRules.Tone.TODAY, TodoRules.label("2026-12-06", now))
+        assertEquals("Today 10:00" to TodoRules.Tone.OVERDUE, TodoRules.label("2026-12-06T10:00", now))
+        assertEquals("Yesterday" to TodoRules.Tone.OVERDUE, TodoRules.label("2026-12-05", now))
+        assertEquals("3 days overdue", TodoRules.label("2026-12-03", now).first)
+        assertEquals("Tomorrow 08:30" to TodoRules.Tone.SOON, TodoRules.label("2026-12-07T08:30", now))
+        assertEquals("Wed" to TodoRules.Tone.SOON, TodoRules.label("2026-12-09", now))
+        assertEquals("1 Jan 2027", TodoRules.label("2027-01-01", now).first)
+        assertEquals("20 Dec", TodoRules.label("2026-12-20", now).first)
+        assertEquals("Overdue", TodoRules.bucket("2026-12-01", now))
+        assertEquals("Today", TodoRules.bucket("2026-12-06T18:00", now))
+        assertEquals("Next 7 days", TodoRules.bucket("2026-12-10", now))
+        assertEquals("Later", TodoRules.bucket("2026-12-30", now))
+        assertEquals("No date", TodoRules.bucket(null, now))
+        assertEquals(null, TodoRules.date("2026-02-30"))
+    }
+
+    @Test fun `to-do list - own and done-card to-dos, earliest due first, others newest first`() {
+        val own = listOf(
+            OwnTodo(id = "a", text = "no date old", at = 1.0),
+            OwnTodo(id = "b", text = "due later", due = "2026-12-20", at = 2.0),
+            OwnTodo(id = "c", text = "done", done = true, at = 3.0),
+            OwnTodo(id = "d", text = "no date new", at = 5.0),
+        )
+        val tasks = listOf(
+            TaskItem(id = "t1", title = "T1", updatedAt = 4.0, openTodos = listOf(TaskItem.OpenTodo(0, "card todo", due = "2026-12-07"))),
+            TaskItem(id = "t2", title = "Theirs", owner = "bob", openTodos = listOf(TaskItem.OpenTodo(0, "not mine"))),
+        )
+        val e = TodoRules.entries(own, tasks, me = "alice")
+        assertEquals(listOf("card todo", "due later", "no date new", "no date old"), e.map { it.text })
+        assertEquals("t1" to 0, e[0].taskId to e[0].index)
+    }
+
+    @Test fun `bots group by company like the iPhone`() {
+        fun bot(id: String, company: String? = null, channel: String? = null) = BotStats(id = id, bot = BotStats.Info(name = id, company = company), channel = channel)
+        assertEquals(listOf(""), Bots.groups(listOf(bot("a"), bot("b"))).map { it.first })
+        val g = Bots.groups(listOf(bot("x", "Zeta"), bot("wa", channel = "whatsapp"), bot("y", "acme"), bot("z"), bot("p", "Personal")))
+        assertEquals(listOf("Personal", "acme", "Zeta", "Other"), g.map { it.first })
+        assertEquals(listOf("wa", "p"), g[0].second.map { it.id })
+        assertEquals("Needs you", Bots.state(bot("n").copy(needsYou = true)))
+    }
+
+    @Test fun `model choices - default, automatic, then provider models`() {
+        val c = modelChoices(listOf(Model("claude", "opus", "Opus")))
+        assertEquals(listOf("Default", "Automatic", "claude · Opus"), c.map { it.second })
+        val n = NewTask("p", "/w", null, c[2].first, emptyList(), null)
+        assertEquals("claude" to "opus", n.provider to n.modelId)
+        val a = NewTask("p", "/w", null, "auto", emptyList(), null)
+        assertEquals("auto" to "auto", a.provider to a.modelId)
+        assertEquals(null to null, NewTask("p", "/w", null, "", emptyList(), null).let { it.provider to it.modelId })
+    }
+
+    @Test fun `segments - Working only with the working chip`() {
+        assertEquals(listOf(Segment.ACTIVE, Segment.LATER, Segment.ARCHIVE, Segment.FLOWS), Segment.shown(false))
+        assertEquals(Segment.ACTIVE, Segment.of(View.WORKING))
+        assertEquals(Segment.WORKING, Segment.of(View.WORKING, workingChip = true))
+        assertEquals("Needs you", Segment.label(Segment.ACTIVE, true))
+    }
+}

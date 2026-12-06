@@ -49,7 +49,7 @@ Effort in agent days (one focused task), plus what only Janik can do.
 | --- | --- | --- |
 | 1. Foundation (done) | Server: FCM in `push.ts` with tests. App: Gradle project, theme from `Theme.swift`, pairing (link + paste, Keystore), API client, task list with the four segments and the view rule (tests against `view.cases.json`), chat (messages, tool rows, markdown) with a plain reply, push registration and notifications that open the task. CI: build and unit tests on every PR, debug APK as an artifact. | 3–4 |
 | 2. Cards and actions (done) | Dock: question card (single / multi, option + note, "?" Explain, remind chips, commands via `card-command`, approval link), done card (next steps, to-dos, Archive), folded past cards (`cardAnswers` rules); Later, Archive, Stop, Resume, rename; New task (folder, place; the model picker moved to phase 3); the toast with Undo / Next; notification actions (answer the recommended option, Archive a done card). | 3–4 |
-| 3. Daily use | Model picker for New task and a task, to-dos page and editor, voice messages and dictation, attachments (Photo Picker, camera, share target), media viewer, usage, Bots section, Settings › Behavior, offline view-only, chat cache. | 3–4 |
+| 3. Daily use (done) | Model picker for New task and a task, to-dos page and editor, voice messages and dictation, attachments (Photo Picker, camera, share target), media viewer, usage, Bots section, Settings › Behavior, offline view-only, chat cache. | 3–4 |
 | 4. Protected | Keystore + BiometricPrompt keys; protected connectors (vault grants, Google/Microsoft sign-in), Mac guard pairing and grants, website logins (sealed tokens, 1Password SDK in a WebView), SMS codes (SMS User Consent API instead of the Shortcuts automation), card approvals. Needs a security review like the iOS ones. | 6–8 |
 | 5. Live browser and release (release done) | Server browser live view; signed release builds and Play Console internal testing from GitHub Actions (done, "Release (Google Play)" below); docs/android.md as the install guide. | 2–3 |
 
@@ -84,6 +84,35 @@ then the app installs as an APK from the GitHub Actions run and works without pu
   `answer` and `askId`), a done card's push gets Archive (`td-done`); `NotificationActions` sends them without opening
   the app.
 - Commands with `secret` are not run from the phone ("run it from the web"), as on the iPhone (`card-command` refuses them).
+
+## Decisions taken in phase 3
+
+- Three tabs at the bottom: Tasks, To-dos, Settings. Usage lives in Settings, next to Behavior and this phone (Unpair
+  moved there from the list's menu).
+- Model: New task has a Model picker (Default, Automatic, every model of `GET /api/models` as "Provider · Model"); a
+  task's ⋮ menu has Model…, which posts the `model` action (`provider: "auto"` for Automatic). The phone listener allows
+  both (`server/mobile.ts`, tested in `mobileallow.test.ts`).
+- To-dos: own to-dos and the open to-dos of done cards in one list by due day (Overdue, Today, Next 7 days, Later, No
+  date), group chips to filter, an editor for text, notes, group and due day (`TodoRules.kt`, the rules of
+  `web/todos.ts` and `ios/Taskdesk/Todos.swift`, tested). A done card's to-do opens its task.
+- Voice: the mic records 16 kHz mono WAV (`Recorder`, `Wav` in `Voice.kt`); the recording bar sends it as a voice
+  message (`/api/voice`, then the reply or new task with `voice`) or turns it into text in the box (`/api/dictate`).
+  The mic shows only while the person's Voice input is on. RECORD_AUDIO is asked on the first tap.
+- Attachments: the system photo picker (no storage permission), the camera through a FileProvider in the cache folder,
+  or any file; each is uploaded (`/api/upload`, 50 MB, the listener's limit) and named in the message with the same
+  "Attached files" text as the web (`Attachments` in `Media.kt`, tested). The share sheet (text, links, files) opens New
+  task with them.
+- Media: a card's `media` and file links to images and videos show in the chat, read through `/media` with the phone's
+  token (`MediaLoader`, no image library); a tap opens them full screen (swipe, pinch and double-tap zoom, videos in a
+  VideoView). Voice messages play from `/media?voice=`.
+- Bots: the Bots section under Active from `GET /api/bots`, grouped by company like the iPhone (`Bots.kt`, tested). A
+  Bot idle between wake-ups is not listed in Flows.
+- Settings › Behavior: "Open the next task after a decision" (this phone), "Working as its own chip" and Voice input
+  (the person's settings on the server, `POST /api/settings/working-chip` and `/voice`). With the chip on, the list has
+  five segments (Needs you, Working, Later, Archive, Flows).
+- Offline: when the Taskdesk does not answer, the app shows what it has and sends nothing ("Offline · view only").
+  The task list and the last 30 chats (400 events each) are kept in the app's own files (`ChatCache.kt`, never backed
+  up), so the app opens on them at once; Unpair deletes them.
 
 ## Build and try it
 

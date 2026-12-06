@@ -1,0 +1,178 @@
+package dev.taskdesk.mobile.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import dev.taskdesk.mobile.RemindTimes
+import dev.taskdesk.mobile.api.AccountUsage
+import dev.taskdesk.mobile.api.Me
+import dev.taskdesk.mobile.api.ProviderUsage
+
+class SettingsActions(
+    val autoNext: (Boolean) -> Unit,
+    val workingChip: (Boolean) -> Unit,
+    val voice: (Boolean) -> Unit,
+    val refreshUsage: () -> Unit,
+    val unpair: () -> Unit,
+)
+
+/** Settings: Behavior (every switch of how Taskdesk acts, like the iPhone's Behavior page), Usage, and this phone. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    me: Me?,
+    autoNext: Boolean,
+    accounts: List<AccountUsage>,
+    providers: List<ProviderUsage>,
+    server: String,
+    offline: Boolean,
+    actions: SettingsActions,
+) {
+    val p = LocalPalette.current
+    var unpairing by remember { mutableStateOf(false) }
+    Scaffold(
+        containerColor = p.bg,
+        topBar = { TopAppBar(title = { Text("Settings", fontWeight = FontWeight.SemiBold) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg)) },
+    ) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            item { Head("Behavior") }
+            item { SwitchRow("Open the next task after a decision", "After Archive or a reminder, the oldest task in Needs you opens at once. This phone only.", autoNext, true, actions.autoNext) }
+            item { SwitchRow("Working as its own chip", "Needs you and Working as two lists instead of one Active list.", me?.workingChip == true, me != null && !offline, actions.workingChip) }
+            item { SwitchRow("Voice input", "The mic for voice messages and dictation, on every device.", me?.voice != false, me != null && !offline, actions.voice) }
+
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Head("Usage", Modifier.weight(1f))
+                    TextButton(onClick = actions.refreshUsage, enabled = !offline, modifier = Modifier.padding(top = 16.dp, end = 8.dp)) { Text("Refresh") }
+                }
+            }
+            if (accounts.isEmpty() && providers.isEmpty()) item { Text("Loading…", color = p.inkFaint, modifier = Modifier.padding(horizontal = 16.dp)) }
+            items(accounts, key = { "a-" + (it.id ?: it.email) }) { a -> AccountRow(a) }
+            items(providers.filter { it.kind != "claude" }, key = { "p-" + it.id }) { pr -> ProviderRow(pr) }
+
+            item { Head("This phone") }
+            item {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    Text("Paired with", style = MaterialTheme.typography.labelMedium, color = p.inkFaint)
+                    Text(server, color = p.ink)
+                    if (me?.name != null) Text("Signed in as ${me.name}", style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                }
+            }
+            item {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                TextButton(onClick = { openPrivacy(ctx) }, modifier = Modifier.padding(horizontal = 4.dp)) { Text("Privacy policy") }
+            }
+            item { TextButton(onClick = { unpairing = true }, modifier = Modifier.padding(horizontal = 4.dp)) { Text("Unpair this phone", color = p.danger) } }
+        }
+    }
+    if (unpairing) AlertDialog(
+        onDismissRequest = { unpairing = false },
+        title = { Text("Unpair this phone?") },
+        text = { Text("The phone forgets its Taskdesk. Pair it again with the link from the web app.") },
+        confirmButton = { TextButton(onClick = { unpairing = false; actions.unpair() }) { Text("Unpair", color = p.danger) } },
+        dismissButton = { TextButton(onClick = { unpairing = false }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun Head(text: String, modifier: Modifier = Modifier) {
+    Text(text, style = MaterialTheme.typography.labelLarge, color = LocalPalette.current.inkFaint, modifier = modifier.padding(start = 16.dp, top = 24.dp, bottom = 6.dp))
+}
+
+@Composable
+private fun SwitchRow(title: String, sub: String, on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    val p = LocalPalette.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, color = p.ink)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+        }
+        Switch(checked = on, onCheckedChange = onChange, enabled = enabled)
+    }
+}
+
+@Composable
+private fun AccountRow(a: AccountUsage) {
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(a.title, color = p.ink, modifier = Modifier.weight(1f), maxLines = 1)
+            a.plan?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }
+        }
+        limitBadge(a.limitedUntil)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = p.danger) }
+        a.problem?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = p.danger) }
+        val u = a.usage
+        if (u != null) {
+            if (u.noFiveHour != true) u.fiveHour?.let { UsageBar("5 hours", it.pct, it.resetsAt) }
+            u.sevenDay?.let { UsageBar("Week", it.pct, it.resetsAt) }
+        }
+    }
+    HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
+}
+
+@Composable
+private fun ProviderRow(pr: ProviderUsage) {
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(pr.name.ifBlank { pr.id }, color = p.ink, modifier = Modifier.weight(1f), maxLines = 1)
+            Text(if (pr.ready) "Ready" else pr.status.ifBlank { "Not set up" }, style = MaterialTheme.typography.labelSmall, color = if (pr.ready) p.inkFaint else p.inkMuted, maxLines = 1)
+        }
+        limitBadge(pr.limitedUntil)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = p.danger) }
+        pr.usage.orEmpty().groupBy { it.group }.forEach { (group, wins) ->
+            if (group.isNotBlank() && pr.usage.orEmpty().map { it.group }.distinct().size > 1) Text(group, style = MaterialTheme.typography.labelSmall, color = p.inkMuted)
+            wins.forEach { w -> UsageBar(windowName(w.window), w.pct, w.resetsAt) }
+        }
+    }
+    HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
+}
+
+private fun windowName(w: String) = when (w) { "5h" -> "5 hours"; "week" -> "Week"; "day" -> "Day"; "daily" -> "Day"; "weekly" -> "Week"; "monthly" -> "Month"; else -> w }
+
+private fun limitBadge(until: Double?): String? =
+    until?.takeIf { it > System.currentTimeMillis() }?.let { "Limited · resets ${RemindTimes.text(it.toLong())}" }
+
+@Composable
+private fun UsageBar(label: String, pct: Double, resetsAt: Double?) {
+    val p = LocalPalette.current
+    val f = (pct / 100).toFloat().coerceIn(0f, 1f)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = p.inkMuted, modifier = Modifier.width(64.dp))
+        Box(Modifier.weight(1f).height(6.dp).background(p.surfaceStrong, RoundedCornerShape(3.dp))) {
+            Box(Modifier.fillMaxWidth(f).height(6.dp).background(if (pct >= 90) p.danger else p.ink, RoundedCornerShape(3.dp)))
+        }
+        Text("${pct.toInt()} %", style = MaterialTheme.typography.labelSmall, color = p.inkMuted, modifier = Modifier.padding(start = 8.dp).width(40.dp))
+    }
+    resetsAt?.takeIf { it > System.currentTimeMillis() }?.let {
+        Text("Resets ${RemindTimes.text(it.toLong())}", style = MaterialTheme.typography.labelSmall, color = p.inkFaint, modifier = Modifier.padding(start = 64.dp))
+    }
+}

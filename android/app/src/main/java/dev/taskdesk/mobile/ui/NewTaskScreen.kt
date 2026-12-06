@@ -32,7 +32,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import android.net.Uri
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import dev.taskdesk.mobile.Store
 import dev.taskdesk.mobile.api.Folder
+import dev.taskdesk.mobile.api.Model
 import dev.taskdesk.mobile.api.Place
 
 /** New task: what to do, the folder (recent ones first, as on the iPhone) and where it runs. */
@@ -41,13 +48,23 @@ import dev.taskdesk.mobile.api.Place
 fun NewTaskScreen(
     folders: List<Folder>,
     places: List<Place>,
+    models: List<Model>,
+    providerNames: Map<String, String>,
     sending: Boolean,
     error: String?,
+    offline: Boolean,
+    voiceOn: Boolean,
+    shared: Store.Shared?,
     onBack: () -> Unit,
-    onStart: (prompt: String, cwd: String, place: String?) -> Unit,
+    onDictate: (ByteArray, (String) -> Unit) -> Unit,
+    onStart: (NewTask) -> Unit,
 ) {
     val p = LocalPalette.current
-    var prompt by rememberSaveable { mutableStateOf("") }
+    var prompt by rememberSaveable { mutableStateOf(shared?.text.orEmpty()) }
+    var files by remember { mutableStateOf(shared?.uris.orEmpty()) }
+    // "" = the default model, "auto" = Automatic, else "<provider>\u0000<model>".
+    var model by rememberSaveable { mutableStateOf("") }
+    val rec = rememberRecording()
     var cwd by rememberSaveable { mutableStateOf("") }
     var place by rememberSaveable { mutableStateOf<String?>(null) }
     val sorted = folders.sortedWith(compareBy<Folder> { if (it.recent) 0 else 1 }.thenBy { it.name.lowercase() })
@@ -63,22 +80,46 @@ fun NewTaskScreen(
             )
         },
     ) { pad ->
-        Column(Modifier.padding(pad).padding(16.dp).fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedTextField(
-                value = prompt,
-                onValueChange = { prompt = it },
-                label = { Text("What should the agent do?") },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
-            )
+        Column(Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val r = rec.recorder
+            if (r != null) {
+                RecordingBar(r, rec.level, onCancel = rec::done,
+                    onText = { wav -> rec.done(); onDictate(wav) { t -> if (t.isNotBlank()) prompt = if (prompt.isBlank()) t else prompt.trimEnd() + " " + t } },
+                    onSend = { wav -> rec.done(); onStart(NewTask(prompt, cwd, place, model, files, wav)) })
+            } else {
+                OutlinedTextField(
+                    value = prompt,
+                    onValueChange = { prompt = it },
+                    label = { Text("What should the agent do?") },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AttachButton(files, { files = it }, enabled = !offline)
+                    if (voiceOn) MicButton(!offline && !sending, false, rec::start)
+                }
+                FileChips(files) { files = it }
+            }
             Picker("Folder", sorted.map { it.path to it.name.ifBlank { it.path } }, cwd) { cwd = it }
             if (places.isNotEmpty()) Picker("Runs on", places.map { it.id to it.name }, place ?: "") { place = it }
+            Picker("Model", modelChoices(models, providerNames), model) { model = it }
+            if (offline) Text("Offline · view only", color = p.inkFaint, style = MaterialTheme.typography.bodySmall)
             if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall)
-            Button(onClick = { onStart(prompt, cwd, place) }, enabled = prompt.isNotBlank() && cwd.isNotBlank() && !sending, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { onStart(NewTask(prompt, cwd, place, model, files, null)) }, enabled = (prompt.isNotBlank() || files.isNotEmpty()) && cwd.isNotBlank() && !sending && !offline, modifier = Modifier.fillMaxWidth()) {
                 Text(if (sending) "Starting…" else "Start")
             }
         }
     }
 }
+
+/** What New task starts: `model` as picked in `modelChoices` ("" default, "auto", or provider + NUL + model). */
+data class NewTask(val prompt: String, val cwd: String, val place: String?, val model: String, val files: List<Uri>, val voice: ByteArray?) {
+    val provider: String? get() = when (model) { "" -> null; "auto" -> "auto"; else -> model.substringBefore('\u0000') }
+    val modelId: String? get() = when (model) { "" -> null; "auto" -> "auto"; else -> model.substringAfter('\u0000') }
+}
+
+/** The model picker's rows: the default, Automatic, then every model as "Provider · Model". */
+fun modelChoices(models: List<Model>, names: Map<String, String> = emptyMap()): List<Pair<String, String>> =
+    listOf("" to "Default", "auto" to "Automatic") + models.map { (it.provider + "\u0000" + it.id) to "${names[it.provider] ?: it.provider} · ${it.label.ifBlank { it.id }}" }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

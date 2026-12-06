@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -29,13 +30,23 @@ class Api(private val pairing: Pairing) {
             .readTimeout(15, TimeUnit.SECONDS)
             .build()
         private val JSON_TYPE = "application/json".toMediaType()
+        /** Uploads, recordings, dictation and the usage check take longer than a list. */
+        private val slowClient = client.newBuilder().readTimeout(120, TimeUnit.SECONDS).writeTimeout(300, TimeUnit.SECONDS).build()
+        val http: OkHttpClient get() = client
     }
 
-    private suspend fun send(path: String, method: String = "GET", body: Map<String, Any?>? = null): String = withContext(Dispatchers.IO) {
-        val b = Request.Builder().url(pairing.baseUrl + path).header("Authorization", "Bearer ${pairing.token}")
-        if (body != null) b.method(method, encode(body).toString().toRequestBody(JSON_TYPE)) else b.method(method, null)
+    /** The authorized request for a file the agent made or saved (`/media?path=`) or a voice recording (`/media?voice=`). */
+    fun mediaRequest(query: String, value: String): Request =
+        Request.Builder().url(pairing.baseUrl.toHttpUrl().newBuilder().addPathSegment("media").addQueryParameter(query, value).build())
+            .header("Authorization", "Bearer ${pairing.token}").build()
+
+    private suspend fun send(path: String, method: String = "GET", body: Map<String, Any?>? = null): String =
+        sendRaw(path, method, body?.let { encode(it).toString().toRequestBody(JSON_TYPE) })
+
+    private suspend fun sendRaw(path: String, method: String, body: okhttp3.RequestBody?, slow: Boolean = false): String = withContext(Dispatchers.IO) {
+        val b = Request.Builder().url(pairing.baseUrl + path).header("Authorization", "Bearer ${pairing.token}").method(method, body)
         try {
-            client.newCall(b.build()).execute().use { r ->
+            (if (slow) slowClient else client).newCall(b.build()).execute().use { r ->
                 val text = r.body?.string().orEmpty()
                 if (!r.isSuccessful) {
                     val msg = runCatching { json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()
@@ -55,9 +66,39 @@ class Api(private val pairing: Pairing) {
     suspend fun folders(): List<Folder> = json.decodeFromString(ListSerializer(Folder.serializer()), send("/api/folders"))
     suspend fun places(): List<Place> = json.decodeFromString(ListSerializer(Place.serializer()), send("/api/places"))
 
-    /** A reply: `continue` lets the agent go on (the task goes back to Working). `askId`: the card it answers. */
-    suspend fun reply(id: String, text: String, mode: String = "continue", askId: String? = null) {
-        send("/api/tasks/$id/reply", "POST", buildMap { put("text", text); put("mode", mode); if (askId != null) put("askId", askId) })
+    /** A reply: `continue` lets the agent go on (the task goes back to Working). `askId`: the card it answers.
+     *  `voice`: a recording from `voice()`; `text` is then only the typed part (may be empty). */
+    suspend fun reply(id: String, text: String, mode: String = "continue", askId: String? = null, voice: String? = null) {
+        send("/api/tasks/$id/reply", "POST", buildMap { put("text", text); put("mode", mode); if (askId != null) put("askId", askId); if (voice != null) put("voice", voice) })
+    }
+
+    suspend fun models(): List<Model> = json.decodeFromString(ListSerializer(Model.serializer()), send("/api/models"))
+    suspend fun providers(): List<ProviderUsage> = json.decodeFromString(ProvidersPage.serializer(), send("/api/providers")).providers
+    suspend fun accounts(): List<AccountUsage> = json.decodeFromString(ListSerializer(AccountUsage.serializer()), send("/api/accounts"))
+    suspend fun bots(): List<BotStats> = json.decodeFromString(ListSerializer(BotStats.serializer()), send("/api/bots"))
+
+    suspend fun todos(): TodosPage = json.decodeFromString(TodosPage.serializer(), send("/api/todos"))
+    suspend fun addTodo(body: Map<String, Any?>) { send("/api/todos", "POST", body) }
+    suspend fun editTodo(id: String, body: Map<String, Any?>) { send("/api/todos/$id", "POST", body) }
+    suspend fun deleteTodo(id: String) { send("/api/todos/$id", "DELETE") }
+
+    suspend fun setWorkingChip(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/working-chip", "POST", mapOf("on" to on))).on
+    suspend fun setVoice(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/voice", "POST", mapOf("on" to on))).on
+
+    /** One attachment, saved where the agent can read it; the message then names its `path`. */
+    suspend fun upload(bytes: ByteArray, name: String): Upload =
+        json.decodeFromString(Upload.serializer(), sendRaw("/api/upload?name=" + java.net.URLEncoder.encode(name, "UTF-8"), "POST", bytes.toRequestBody(OCTET), slow = true))
+
+    /** A voice message (16 kHz mono WAV), transcribed by Taskdesk after it was sent; its id goes with a reply or a new task. */
+    suspend fun voice(wav: ByteArray): VoiceUpload =
+        json.decodeFromString(VoiceUpload.serializer(), sendRaw("/api/voice?lang=auto", "POST", wav.toRequestBody(WAV), slow = true))
+
+    /** Speech to text for the reply box (dictation). Empty when nothing was said. */
+    suspend fun dictate(wav: ByteArray): String {
+        val text = try { sendRaw("/api/dictate?lang=auto", "POST", wav.toRequestBody(WAV), slow = true) } catch (e: ApiException) {
+            throw if (e.message == "dictation-not-installed") ApiException(e.code, "Dictation is not set up on your Taskdesk.") else e
+        }
+        return runCatching { json.parseToJsonElement(text).jsonObject["text"]?.jsonPrimitive?.content }.getOrNull().orEmpty().trim()
     }
 
     /** A task action of the phone listener's allowlist (server/mobile.ts TASK_ACTIONS): next, todo, explain, archive,
@@ -66,8 +107,15 @@ class Api(private val pairing: Pairing) {
         send("/api/tasks/$id/$name", "POST", body)
     }
 
-    suspend fun newTask(prompt: String, cwd: String, place: String?): TaskItem =
-        json.decodeFromString(TaskItem.serializer(), send("/api/tasks", "POST", buildMap { put("prompt", prompt); put("cwd", cwd); if (place != null) put("place", place) }))
+    /** `model`: a model of `provider`, or "auto" (Automatic); null: the person's default. `voice`: a recording as the task. */
+    suspend fun newTask(prompt: String, cwd: String, place: String?, provider: String? = null, model: String? = null, voice: String? = null): TaskItem =
+        json.decodeFromString(TaskItem.serializer(), send("/api/tasks", "POST", buildMap {
+            put("prompt", prompt); put("cwd", cwd)
+            if (place != null) put("place", place)
+            if (provider != null) put("provider", provider)
+            if (model != null) put("model", model)
+            if (voice != null) put("voice", voice)
+        }))
 
     /** The phone's FCM token (server push.ts registerDevice, platform "fcm"). */
     suspend fun registerPush(token: String, name: String, muted: Boolean) {
@@ -78,6 +126,9 @@ class Api(private val pairing: Pairing) {
         send("/api/push/remove", "POST", mapOf("token" to token))
     }
 }
+
+private val OCTET = "application/octet-stream".toMediaType()
+private val WAV = "audio/wav".toMediaType()
 
 private fun encode(v: Any?): JsonElement = when (v) {
     null -> kotlinx.serialization.json.JsonNull
