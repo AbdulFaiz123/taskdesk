@@ -3,7 +3,7 @@
 // Window menu: then Taskdesk opens on the whole screen). On Windows and Linux there is no local service and no
 // AppleScript: the app shows a Taskdesk server (its address on the start page or `--server=…`), and Chrome opens as a
 // new window on the right half (platform.cjs).
-const { app, autoUpdater, BrowserWindow, Menu, ipcMain, net, powerMonitor, screen, session, shell, systemPreferences } = require('electron');
+const { app, autoUpdater, BrowserWindow, Menu, Notification, ipcMain, net, powerMonitor, screen, session, shell, systemPreferences } = require('electron');
 const { execFile, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -14,6 +14,7 @@ const dictation = require('./dictation.cjs');
 const server = require('./server.cjs');
 const { mainWindowOptions } = require('./window.cjs');
 const approval = require('./approval.cjs');
+const launchd = require('./launchd.cjs');
 const perms = require('./permissions.cjs');
 const platform = require('./platform.cjs');
 const updater = require('./updater.cjs');
@@ -312,23 +313,30 @@ ipcMain.handle('approval:open', async (e, raw) => {
   if (!url) return false;
   const bounds = win && !win.isDestroyed() ? win.getBounds() : null;
   const area = bounds ? screen.getDisplayMatching(bounds).workArea : null;
-  const script = approval.frontScript(url);
-  // A window of this request from an earlier click may be on another Space: close it, so the new one is the only one.
   if (!MAC) {
     const chrome = platform.findChrome();
     if (!chrome || !spawnDetached(chrome, platform.chromeAppArgs(approval.openArgs(url, bounds, area)))) await shell.openExternal(url);
     return true;
   }
+  const script = approval.frontScript(url);
   const stale = approval.closeScript(url, { exact: true });
   if (stale) await osa(stale);
-  execFile('open', approval.openArgs(url, bounds, area), async (err) => {
-    if (err) return shell.openExternal(url);
-    // Chrome opens it behind the Taskdesk window: raise it once it is there (Chrome may take a moment to start).
-    for (let i = 0; script && i < 20; i++) {
-      await new Promise((r) => setTimeout(r, 250));
-      if ((await osa(script)) === 'true') break;
-    }
-  });
+  warnSecureDns(url);
+  // Chrome's own program, not `open -na`: a second launch hands the window to the running Chrome; `open -na` while
+  // Chrome ran gave a "Something went wrong" window instead of the page on some Macs.
+  const chromeBin = macChromeBin();
+  if (!chromeBin) {
+    // Chrome is not where we look for it: `open` finds it anywhere (it opens in the person's Chrome as before).
+    execFile('open', approval.openArgs(url, bounds, area), (err) => err && shell.openExternal(url));
+  } else if (!spawnDetached(chromeBin, platform.chromeAppArgs(approval.openArgs(url, bounds, area)))) {
+    await shell.openExternal(url);
+    return true;
+  }
+  // Chrome opens it behind the Taskdesk window: raise it once it is there (Chrome may take a moment to start).
+  for (let i = 0; script && i < 20; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    if ((await osa(script)) === 'true') break;
+  }
   return true;
 });
 ipcMain.handle('approval:close', async (e, raw) => {
@@ -338,6 +346,26 @@ ipcMain.handle('approval:close', async (e, raw) => {
   if (!script) return false;
   return (await osa(script)) !== null;
 });
+// Chrome's own program (a second launch hands the window to the running Chrome), in /Applications or ~/Applications.
+function macChromeBin() {
+  const rel = 'Google Chrome.app/Contents/MacOS/Google Chrome';
+  return ['/Applications', path.join(os.homedir(), 'Applications')].map((d) => path.join(d, rel)).find((p) => fs.existsSync(p)) || null;
+}
+// Chrome's Secure DNS in "secure" mode (a public resolver, no fallback) cannot find a tailnet name (*.ts.net is not in
+// public DNS): the approval window then stays empty. Say so once per app start, with the setting that fixes it.
+let secureDnsWarned = false;
+function warnSecureDns(url) {
+  if (secureDnsWarned) return;
+  const state = path.join(os.homedir(), 'Library', 'Application Support', 'Google', 'Chrome', 'Local State');
+  fs.readFile(state, 'utf8', (err, text) => {
+    if (err || !approval.secureDnsBlocks(text, url)) return;
+    secureDnsWarned = true;
+    new Notification({
+      title: 'Chrome cannot open this approval page',
+      body: 'Chrome’s Secure DNS uses a public resolver that does not know tailnet names. In Chrome › Settings › Privacy and security › Use secure DNS, pick “OS default”.',
+    }).show();
+  });
+}
 
 // The first-start screen "Allow Taskdesk on this Mac": the state of Taskdesk's own permissions, and a way to ask for one
 // (the macOS prompt where there is one, else the right pane of System Settings).
@@ -867,12 +895,32 @@ app.on('second-instance', () => {
 // while the app shows a server. Checked at start and every minute.
 const SERVICE_LABEL = 'dev.taskdesk.service';
 const SERVICE_PLIST = path.join(os.homedir(), 'Library', 'LaunchAgents', `${SERVICE_LABEL}.plist`);
+// Loaded is not enough: launchd may leave a loaded job stopped (launchd.cjs has the why), so a stopped service and an
+// update job that stopped running get a kickstart too.
+const UPDATE_LABEL = 'dev.taskdesk.update';
+const UPDATE_PLIST = path.join(os.homedir(), 'Library', 'LaunchAgents', `${UPDATE_LABEL}.plist`);
+let updateSeen = null;
 function keepServiceLoaded() {
   if (process.platform !== 'darwin' || !fs.existsSync(SERVICE_PLIST)) return;
   const domain = `gui/${process.getuid()}`;
-  execFile('launchctl', ['print', `${domain}/${SERVICE_LABEL}`], (missing) => {
-    if (!missing) return;
-    execFile('launchctl', ['bootstrap', domain, SERVICE_PLIST], (err) => console.log('[service]', err ? `could not load: ${err.message}` : 'loaded again'));
+  execFile('launchctl', ['print', `${domain}/${SERVICE_LABEL}`], (missing, out) => {
+    if (missing) {
+      execFile('launchctl', ['bootstrap', domain, SERVICE_PLIST], (err) => {
+        console.log('[service]', err ? `could not load: ${err.message}` : 'loaded again');
+        // Loaded is not started on every Mac (launchd.cjs): start it now, not a minute later.
+        if (!err) execFile('launchctl', ['kickstart', `${domain}/${SERVICE_LABEL}`], () => {});
+      });
+      return;
+    }
+    if (launchd.serviceNeedsStart(launchd.parsePrint(out))) {
+      execFile('launchctl', ['kickstart', `${domain}/${SERVICE_LABEL}`], (err) => console.log('[service]', err ? `could not start: ${err.message}` : 'was stopped: started again'));
+    }
+  });
+  if (!fs.existsSync(UPDATE_PLIST)) return;
+  execFile('launchctl', ['print', `${domain}/${UPDATE_LABEL}`], (missing, out) => {
+    const r = launchd.updateCheck(missing ? null : launchd.parsePrint(out), updateSeen, Date.now());
+    updateSeen = r.seen;
+    if (r.start) execFile('launchctl', ['kickstart', `${domain}/${UPDATE_LABEL}`], (err) => console.log('[update]', err ? `could not start: ${err.message}` : 'did not run for 15 min: started'));
   });
 }
 

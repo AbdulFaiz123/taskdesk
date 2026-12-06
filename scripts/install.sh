@@ -182,6 +182,8 @@ PL
     fi
   fi
   launchctl print "gui/$(id -u)/$UPLABEL" >/dev/null 2>&1 || launchctl bootstrap "gui/$(id -u)" "$UPPLIST" 2>/dev/null || true
+  # launchd does not fire its interval on every Mac: the desktop app starts the job when it has not run for 15 min
+  # (electron/launchd.cjs).
   ok "Updates: every 5 minutes from origin's trunk (log ~/.taskdesk/update.log)"
 elif [ -f "$UPPLIST" ]; then
   launchctl bootout "gui/$(id -u)/$UPLABEL" 2>/dev/null || true

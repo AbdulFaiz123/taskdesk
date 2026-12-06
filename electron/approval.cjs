@@ -59,4 +59,17 @@ function frontScript(url) {
 end tell`;
 }
 
-module.exports = { approvalUrl, openArgs, closeScript, frontScript };
+/**
+ * Whether Chrome's Secure DNS (its Local State JSON) keeps it from finding this page: "secure" mode sends every name to
+ * the public resolver with no fallback, and a tailnet name (*.ts.net) is not in public DNS, so the window stays empty.
+ */
+function secureDnsBlocks(localState, url) {
+  try {
+    const mode = JSON.parse(localState)?.dns_over_https?.mode;
+    return mode === 'secure' && /\.ts\.net$/i.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+module.exports = { approvalUrl, openArgs, closeScript, frontScript, secureDnsBlocks };

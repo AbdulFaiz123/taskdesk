@@ -35,6 +35,9 @@ if [ "${1:-}" = --now ]; then
   launchctl remove "$NOW_LABEL" 2>/dev/null || true
   launchctl submit -l "$NOW_LABEL" -o "$HOME/.taskdesk/update.log" -e "$HOME/.taskdesk/update.log" -- /usr/bin/env -u XPC_SERVICE_NAME -u TASKDESK_TASK \
     "PATH=$PATH" /bin/bash -c '"$0"; launchctl remove '"$NOW_LABEL" "$APP_DIR/scripts/update-mac.sh"
+  # Some Macs do not start a submitted job by themselves (electron/launchd.cjs): start it; without -k a job that
+  # already runs is left alone.
+  launchctl kickstart "gui/$(id -u)/$NOW_LABEL" 2>/dev/null || true
   echo "Updating in the background (log ~/.taskdesk/update.log); the open app shows \"New version ready\"."
   exit 0
 fi

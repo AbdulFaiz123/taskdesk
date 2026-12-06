@@ -33,6 +33,9 @@ PL
   launchctl bootout "$DOMAIN/$R" 2>/dev/null || true
   for _ in $(seq 1 40); do launchctl print "$DOMAIN/$R" >/dev/null 2>&1 || break; sleep 0.25; done
   launchctl bootstrap "$DOMAIN" "$RP"
+  # RunAtLoad alone is not enough on every Mac (electron/launchd.cjs): start the one-shot job explicitly. Without -k a
+  # job that launchd already started is left alone, so it never runs twice.
+  launchctl kickstart "$DOMAIN/$R" 2>/dev/null || true
   echo "The Taskdesk service restarts in a few seconds (log ~/.taskdesk/restart.log)."
   exit 0
 fi
@@ -51,5 +54,9 @@ for i in 1 2 3 4 5; do
   [ "$i" = 5 ] && { echo "Could not load $LABEL. Run: launchctl bootstrap $DOMAIN $PLIST" >&2; exit 1; }
   sleep 1
 done
+# A loaded job is not always a started one: on some Macs launchd ignores RunAtLoad and KeepAlive (electron/launchd.cjs).
+# kickstart without -k starts it only when it is not running.
+launchctl kickstart "$DOMAIN/$LABEL" 2>/dev/null || true
 for _ in $(seq 1 20); do curl -s -o /dev/null -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/settings && break; sleep 0.5; done
+curl -s -o /dev/null -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/settings || launchctl kickstart "$DOMAIN/$LABEL" 2>/dev/null || true
 printf '  \033[32m✓\033[0m %s\n' "Service running: http://127.0.0.1:5270"

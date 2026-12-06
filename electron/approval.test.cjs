@@ -34,3 +34,12 @@ test('frontScript: raises the window of this request and activates Chrome, quote
   assert.match(s, /activate/);
   assert.doesNotMatch(frontScript('https://x.example/a"b\\c'), /a"b/);
 });
+
+test('secureDnsBlocks: Secure DNS in secure mode cannot find a tailnet page', () => {
+  const { secureDnsBlocks } = require('./approval.cjs');
+  const secure = JSON.stringify({ dns_over_https: { mode: 'secure', templates: 'https://dns.google/dns-query{?dns}' } });
+  assert.equal(secureDnsBlocks(secure, GUARD), true);
+  assert.equal(secureDnsBlocks(secure, 'https://guard.example.com/'), false, 'a public name resolves');
+  assert.equal(secureDnsBlocks(JSON.stringify({ dns_over_https: { mode: 'automatic' } }), GUARD), false);
+  assert.equal(secureDnsBlocks('not json', GUARD), false);
+});
