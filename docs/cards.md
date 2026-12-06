@@ -231,6 +231,13 @@ alert (iPhone) or a toast (web).
   not shrink on scroll: on the closed Duo that left empty glass capsules under the reply box). Folding or unfolding
   the Duo builds the task pages again shortly after the pose change (`poseGen`): otherwise the chat's bar buttons
   (back, menu) stayed as empty glass circles under the reply box instead of moving to the side strip.
+- iPad: the same two columns, and one page in a narrow window (Slide Over, a third of Split View, a small Stage
+  Manager window); a window that crosses the size-class line builds the pages again like the Duo (`poseGen`). The chat
+  and its reply box keep a readable width (`Readable.width`, 820 pt) in the middle of a wider column. A keyboard:
+  ⌘1–⌘4 the tabs, ⌘N new task (new to-do in To-dos), ⌘R refresh, ⌃⌘S show or hide the list, ⌘↵ send, ⌃⌘A
+  archive (holding ⌘ lists them). A pointer: the app's own buttons highlight under it, and a right click on a task row
+  offers the swipe actions (Remind in 1 hour / Unremind, Archive / Unarchive). Files and pictures dragged onto a chat
+  attach to the reply, as a paste does. One window (no second window of the app).
 - A row in Needs you: title; one preview line (the open question, "Recommended: …", or the done summary); kind and age.
 
 ## 7. Limit row

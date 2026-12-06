@@ -216,6 +216,8 @@ struct ChipStyle: ButtonStyle {
             .foregroundStyle(on ? Palette.onInk : Palette.inkMuted)
             .background(on ? Palette.ink : Palette.surfaceStrong, in: Capsule())
             .opacity(configuration.isPressed ? 0.7 : 1)
+            .contentShape(.hoverEffect, Capsule())
+            .hoverEffect(.highlight)
     }
 }
 

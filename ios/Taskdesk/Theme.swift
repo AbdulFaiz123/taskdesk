@@ -139,12 +139,22 @@ struct InkButtonStyle: ButtonStyle {
             .foregroundStyle(Palette.onInk).tint(Palette.onInk)
             .background(Palette.ink, in: RoundedRectangle(cornerRadius: small ? 8 : 10, style: .continuous))
             .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.75 : 1)
+            // iPad with a pointer: the button lights up under it, as the system's own buttons do (nothing on a phone).
+            .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: small ? 8 : 10, style: .continuous))
+            .hoverEffect(.highlight)
     }
+}
+
+/// The widest a chat runs (iPad, the chat full width): longer lines get hard to read. Narrower screens use their width.
+enum Readable {
+    static let width: CGFloat = 820
 }
 
 struct PressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.7 : 1).scaleEffect(configuration.isPressed ? 0.99 : 1)
+            // iPad with a pointer: a soft highlight under it.
+            .hoverEffect(.highlight)
     }
 }
 

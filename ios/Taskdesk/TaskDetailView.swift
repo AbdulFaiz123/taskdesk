@@ -1,5 +1,6 @@
 import AVKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct TaskDetailView: View {
     let taskId: String
@@ -26,6 +27,8 @@ struct TaskDetailView: View {
     @State private var error: String?
     @State private var poll: Timer?
     @FocusState private var focused: Bool
+    /// Files dragged over the chat (iPad): the drop target shows.
+    @State private var dropTarget = false
     /// Cards unfolded in the chat. The open card is the chat's last item (one scrolling pane, docs/cards.md §1): its
     /// height and where its top is in the visible chat; once it is out of sight, a line above the reply box leads back.
     @State private var unfolded: Set<String> = []
@@ -330,6 +333,8 @@ struct TaskDetailView: View {
                     Color.clear.frame(height: 1).id("bottom")
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
+                // A wide screen (iPad, the chat full width): the chat keeps a readable line length in the middle.
+                .frame(maxWidth: Readable.width).frame(maxWidth: .infinity)
             }
             .defaultScrollAnchor(.bottom) // opens at the newest message, no visible scroll
             .background(Palette.bg)
@@ -376,6 +381,8 @@ struct TaskDetailView: View {
                 .disabled(store.offline)
                 .opacity(store.offline ? 0.55 : 1)
             }
+            // The same width as the chat above it.
+            .frame(maxWidth: Readable.width).frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { insetHeight = $0 }
             .animation(.snappy, value: cardInSight)
             // Solid from the top of the dock down past the home indicator: no chat text shows between the cards,
@@ -387,6 +394,19 @@ struct TaskDetailView: View {
         }
         // The task's whole topic under the top bar (the bar itself has no room next to its buttons): one line, a tap
         // shows all of it.
+        // iPad: files and pictures dragged in from another app (Files, Photos, Safari) attach to the reply, as a paste does.
+        .onDrop(of: [.image, .data], isTargeted: $dropTarget) { providers in
+            guard !store.offline, voice.phase == .idle else { return false }
+            files.addPasted(providers, api: store.api)
+            return true
+        }
+        .overlay {
+            if dropTarget {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(Palette.ink.opacity(0.5), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                    .padding(8).allowsHitTesting(false)
+            }
+        }
         .safeAreaInset(edge: .top, spacing: 0) { VStack(spacing: 0) { topicBar; if store.me?.caps?.bots == true, let b = store.bot(taskId) { botTiles(b) } } }
         // The visible chat: this height less the reply box (the keyboard makes it smaller).
         .onChange(of: geo.size.height, initial: true) { _, h in viewHeight = h }
@@ -402,10 +422,13 @@ struct TaskDetailView: View {
             if own, let t = task {
                 ToolbarItem(placement: .topBarTrailing) { laterButton(t) }
                 ToolbarItem(placement: .topBarTrailing) {
+                    // ⌃⌘A on a keyboard, as Archive in Mail.
                     if t.status == "archived" {
                         Button { Task { await store.run(taskId, "unarchive") } } label: { Label("Unarchive", systemImage: "tray.and.arrow.up") }
+                            .keyboardShortcut("a", modifiers: [.control, .command])
                     } else {
                         Button { archive() } label: { Label(t.archiveLabel, systemImage: "archivebox") }
+                            .keyboardShortcut("a", modifiers: [.control, .command])
                     }
                 }
             }
@@ -839,8 +862,12 @@ struct TaskDetailView: View {
                             .frame(width: Composer.knob, height: Composer.knob)
                             .background(Palette.ink, in: Circle())
                             .foregroundStyle(Palette.onInk)
+                            .contentShape(.hoverEffect, Circle())
+                            .hoverEffect(.highlight)
                     }
                     .composerSlot()
+                    // ⌘↵ on a keyboard (↵ alone adds a line).
+                    .keyboardShortcut(.return, modifiers: .command)
                     .disabled(sending || dictation.busy || files.uploading)
                     .accessibilityLabel("Send")
                 }

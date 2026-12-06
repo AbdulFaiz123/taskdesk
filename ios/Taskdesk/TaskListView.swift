@@ -92,6 +92,7 @@ struct TaskListView: View {
                 .tag(MainTab.settings)
         }
         .onChange(of: tab) { _, _ in UISelectionFeedbackGenerator().selectionChanged() }
+        .background { keyboardShortcuts }
         // The tab bar stays under an open chat, as in Apple's apps. It does not shrink on scroll
         // (`tabBarMinimizeBehavior`): on the closed iPhone Duo the bar lives in the side strip, and the shrunk bar left
         // two empty glass capsules under the reply box.
@@ -163,6 +164,19 @@ struct TaskListView: View {
         #if DEBUG
         .onAppear(perform: demo)
         #endif
+    }
+
+    /// A keyboard on an iPad: ⌘1–⌘4 switch the tabs, ⌘R loads again. Holding ⌘ lists them (the buttons' titles).
+    /// Invisible buttons only carry the shortcuts; the tabs and the list stay the way to reach the same.
+    private var keyboardShortcuts: some View {
+        Group {
+            Button("Tasks") { tab = .tasks }.keyboardShortcut("1")
+            Button("To-dos") { tab = .todos }.keyboardShortcut("2")
+            if store.hasBrowser { Button("Browser") { tab = .browser }.keyboardShortcut("3") }
+            Button("Settings") { tab = .settings }.keyboardShortcut(store.hasBrowser ? "4" : "3")
+            Button("Refresh") { Task { await store.refresh() } }.keyboardShortcut("r")
+        }
+        .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
     }
 
     private func open(_ id: String) {
@@ -256,6 +270,8 @@ struct TaskListView: View {
                                         Label(columns == .detailOnly ? "Show the list" : "Chat full width",
                                               systemImage: columns == .detailOnly ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                                     }
+                                    // ⌃⌘S, the shortcut iPad apps use to show and hide the sidebar.
+                                    .keyboardShortcut("s", modifiers: [.control, .command])
                                 }
                             }
                         }
@@ -636,6 +652,8 @@ struct TaskListView: View {
                     Button(t.isWorkflow ? "To Workflows" : "Archive") { Task { await store.run(t.id, "archive") } }.tint(Palette.swipe)
                 }
             }
+            // iPad: a right click (or a long press) on a row offers what the swipes do; a pointer cannot swipe.
+            .modifier(RowMenu(on: own && UIDevice.current.userInterfaceIdiom == .pad) { rowMenu(t) })
             .swipeActions(edge: .leading) {
                 if !own {
                     EmptyView()
@@ -649,6 +667,24 @@ struct TaskListView: View {
                     }.tint(Palette.swipeQuiet)
                 }
             }
+    }
+
+    /// The row's menu on an iPad: the swipe actions, as buttons.
+    @ViewBuilder private func rowMenu(_ t: TaskItem) -> some View {
+        if t.isReminded {
+            Button("Unremind", systemImage: "bell.slash") { Task { await store.run(t.id, "unremind") } }
+        } else if t.status != "archived" {
+            Button("Remind in 1 hour", systemImage: "clock") {
+                let until = remindIn(hours: 1)
+                Task { await store.run(t.id, "remind", body: ["until": until]) }
+                store.show("Reminder set · back \(RemindTime.text(until))", undoTask: t.id)
+            }
+        }
+        if t.status == "archived" {
+            Button("Unarchive", systemImage: "tray.and.arrow.up") { Task { await store.run(t.id, "unarchive") } }
+        } else {
+            Button(t.isWorkflow ? "To Workflows" : "Archive", systemImage: "archivebox") { Task { await store.run(t.id, "archive") } }
+        }
     }
 
     /// To-dos, Later and Workflows show only when they hold something (or are the open view).
@@ -990,3 +1026,11 @@ struct BotRow: View {
     }
 }
 
+/// A context menu only where it is wanted (the iPad's task rows); elsewhere the row stays as it is (no long-press lift).
+private struct RowMenu<Items: View>: ViewModifier {
+    let on: Bool
+    @ViewBuilder let items: () -> Items
+    func body(content: Content) -> some View {
+        if on { content.contextMenu { items() } } else { content }
+    }
+}
