@@ -9,11 +9,13 @@ import path from 'node:path';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 
-/** Runs `code` (an ES module body that prints JSON) with this env, in a fresh process. */
-function inMode(env: Record<string, string>, code: string): unknown {
+/** Runs `code` (an ES module body that prints JSON) with this env, in a fresh process (started through `wrap`, if given). */
+function inMode(env: Record<string, string>, code: string, wrap: string[] = []): unknown {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mode-'));
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(TASKDESK_|CLAUDE_CODE_OAUTH_TOKEN)/.test(k)));
-  const r = spawnSync(process.execPath, ['--no-warnings', '--input-type=module', '-e', code], {
+  const argv = [process.execPath, '--no-warnings', '--input-type=module', '-e', code];
+  const [file, ...args] = [...wrap, ...argv];
+  const r = spawnSync(file, args, {
     cwd: here,
     // No usage calls to Anthropic with the fake tokens of these tests.
     env: { ...clean, TASKDESK_DATA: data, TASKDESK_ACCOUNT_USAGE: 'off', ...env } as NodeJS.ProcessEnv,
@@ -214,6 +216,69 @@ console.error = () => {};
 p.reloadPeople();
 console.log(JSON.stringify(m.isMultiplayer()));`;
   assert.equal(inMode({ TASKDESK_MODE: 'server' }, code), true);
+});
+
+// ---- sudo on a server: the "no new privileges" flag (systemd NoNewPrivileges) ----
+
+/** Starts a child with the flag set, as deploy/taskdesk.service runs the service (Linux with setpriv only). */
+const setpriv = ['/usr/bin/setpriv', '/bin/setpriv'].find((p) => fs.existsSync(p));
+const flagged = setpriv ? [setpriv, '--no-new-privs'] : [];
+const flagHere = (() => {
+  try {
+    return /^NoNewPrivs:\s*1\s*$/m.test(fs.readFileSync('/proc/self/status', 'utf8'));
+  } catch {
+    return false;
+  }
+})();
+
+test('noNewPrivs reads the NoNewPrivs line of /proc/self/status', async () => {
+  const { noNewPrivs } = await import('./mode.ts');
+  assert.equal(noNewPrivs('Name:\tnode\nNoNewPrivs:\t1\nSeccomp:\t2\n'), true);
+  assert.equal(noNewPrivs('Name:\tnode\nNoNewPrivs:\t0\n'), false);
+  assert.equal(noNewPrivs('Name:\tnode\n'), false, 'an older kernel without the line');
+});
+
+test('sudoBlocked: never on the Mac; on a server only with the flag, also with several people', { skip: !setpriv && 'no setpriv here' }, () => {
+  const code = `const m = await import('./mode.ts'); console.log(JSON.stringify(m.sudoBlocked()));`;
+  assert.equal(inMode({}, code, flagged), false, 'the Mac never says so');
+  assert.equal(inMode({ TASKDESK_MODE: 'server' }, code, flagged), true);
+  if (!flagHere) assert.equal(inMode({ TASKDESK_MODE: 'server' }, code), false, 'a server without the flag (no systemd) can sudo');
+  const multi = `
+const fs = await import('node:fs');
+const path = await import('node:path');
+const m = await import('./mode.ts');
+const p = await import('./people.ts');
+fs.writeFileSync(path.join(process.env.TASKDESK_DATA, 'people.json'), JSON.stringify({ people: [] }));
+console.error = () => {};
+p.reloadPeople();
+console.log(JSON.stringify([p.isMultiplayer(), m.sudoBlocked()]));`;
+  if (!flagHere) assert.deepEqual(inMode({ TASKDESK_MODE: 'server' }, multi), [true, false], 'several people, service without the flag (NoNewPrivileges=no): sudo cards stay');
+  assert.deepEqual(inMode({ TASKDESK_MODE: 'server' }, multi, flagged), [true, true], 'several people, but the flag is set: refused');
+});
+
+test('ask_user on a server with the flag: a sudo command for the terminal is refused without a card; a Mac command still gets one', { skip: !setpriv && 'no setpriv here' }, () => {
+  const code = `
+const fs = await import('node:fs');
+const path = await import('node:path');
+fs.mkdirSync(path.join(process.env.TASKDESK_DATA, 'events'), { recursive: true });
+const store = await import('./store.ts');
+const { taskdeskTools } = await import('./tools.ts');
+const t = store.createTask({ prompt: 'x', cwd: process.env.TASKDESK_DATA, model: 'opus' });
+store.updateTask(t.id, { lastMode: 'wait', status: 'input', pending: 'ask' });
+const ask = taskdeskTools(t.id, () => ({ ask: null, done: null })).find((x) => x.name === 'ask_user');
+const cards = () => store.getEvents(t.id).filter((e) => e.kind === 'ask').length;
+const r = await ask.handler({ question: 'Start the gateway', commands: [{ label: 'Start', command: 'sudo systemctl enable --now example-gateway' }] });
+const before = cards();
+const mac = await ask.handler({ question: 'On the Mac', commands: [{ label: 'Mac', command: 'sudo true', where: 'mac' }] });
+console.log(JSON.stringify({ isError: r.isError, text: r.content[0].text, before, macError: !!mac.isError, after: cards() }));
+process.exit(0);`;
+  const r = inMode({ TASKDESK_MODE: 'server', TASKDESK_MOBILE: '0', TASKDESK_CLAUDE: '/nonexistent/claude' }, code, flagged) as Record<string, unknown>;
+  assert.equal(r.isError, true);
+  assert.match(r.text as string, /sudo does not work in this server's terminal/);
+  assert.match(r.text as string, /sudo systemctl enable --now example-gateway/);
+  assert.equal(r.before, 0, 'no card that can only fail');
+  assert.equal(r.macError, false);
+  assert.equal(r.after, 1);
 });
 
 // ---- Multiplayer accounts: registry with owners, token store, loginFor per person ----

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './store.ts';
-import { afterCardCommand, answerNote, closedNote, commandsLeft, keptOpenNote, leftNote } from './asks.ts';
+import { afterCardCommand, answerNote, closedNote, commandsLeft, keptOpenNote, leftNote, sudoCardError, usesSudo } from './asks.ts';
 
 const ask = (over: Partial<Extract<ChatEvent, { kind: 'ask' }>> = {}): ChatEvent => ({
   id: 'a1',
@@ -90,3 +90,22 @@ test('a side question keeps the card: the agent answers in text and puts up no n
   assert.match(note, /close the card with close_question/);
 });
 
+test('usesSudo: sudo at the start, on a later line or after ;, &&, ||, | and inside $(…), not inside a word', () => {
+  for (const c of ['sudo systemctl enable --now x', '  sudo -n true', 'cd /tmp && sudo make install', 'true; sudo ls', 'false || sudo ls', 'echo x | sudo tee /etc/x', 'echo $(sudo cat /etc/x)', 'cd /tmp\nsudo make install', 'set -e\n  sudo -n true\necho done'])
+    assert.equal(usesSudo(c), true, c);
+  for (const c of ['systemctl --user restart x', 'sudoedit /etc/x', 'echo pseudo', 'apt-get install sudoku', 'grep sudo /etc/group', 'cd /tmp\nmake install\necho sudo'])
+    assert.equal(usesSudo(c), false, c);
+});
+
+test('sudoCardError: names the sudo commands for the terminal and the way out; Mac commands and plain ones pass', () => {
+  const err = sudoCardError([{ command: 'ls' }, { command: 'sudo systemctl enable --now example-gateway' }], 'Alex');
+  assert.ok(err);
+  assert.match(err, /sudo does not work in this server's terminal/);
+  assert.match(err, /`sudo systemctl enable --now example-gateway`/);
+  assert.doesNotMatch(err, /`ls`/);
+  assert.match(err, /No card was shown/);
+  assert.match(err, /for Alex to run as root in an SSH session/);
+  assert.equal(sudoCardError([{ command: 'sudo true', where: 'mac' }], 'Alex'), null);
+  assert.equal(sudoCardError([{ command: 'systemctl --user start x' }, { command: 'ls', where: 'server' }], 'Alex'), null);
+  assert.equal(sudoCardError([], 'Alex'), null);
+});

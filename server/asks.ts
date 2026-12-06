@@ -99,6 +99,23 @@ export function leftNote(events: ChatEvent[], ask: AskEv): string {
     : ` (${ask.commands.length - left.length} of ${ask.commands.length} commands ran; left: ${left.map((c) => `\`${c.command}\``).join(', ')})`;
 }
 
+// ---- sudo on a server card ----
+
+/** A command that runs sudo: at its start, at the start of a later line, or after ;, &, |, ( (so also after &&, || and
+ *  inside $(…)). A guard, not a security boundary: backticks or `bash -c "sudo …"` stay out of scope. */
+export const usesSudo = (command: string) => /(^|[;&|(\n])\s*sudo\b/.test(command);
+
+/**
+ * ask_user, when sudo cannot work in the server's terminal (sudoBlocked in mode.ts): the error for a card with a
+ * terminal command that uses sudo (null when none does). Such a card could only fail at the person's click and the
+ * task would stall. Commands for the Mac (where "mac") run there and are fine.
+ */
+export function sudoCardError(commands: { command: string; where?: string }[], who: string): string | null {
+  const bad = commands.filter((c) => c.where !== 'mac' && usesSudo(c.command));
+  if (!bad.length) return null;
+  return `sudo does not work in this server's terminal: the agents and the embedded terminal run with the "no new privileges" flag, so ${bad.map((c) => `\`${c.command}\``).join(', ')} would only fail with "sudo: The "no new privileges" flag is set". No card was shown. Do it without root if you can (a user service with \`systemctl --user\`, a tool in your home folder). Else it needs an admin of this server: call ask_user again without that command, and write the exact command into the question for ${who} to run as root in an SSH session of their own (Taskdesk's own scripts: \`sudo /opt/taskdesk-deploy/scripts/…\`); ${who} replies when it ran.`;
+}
+
 // ---- The person's questions (answered in plain chat text) ----
 
 type State = { status: 'working' | 'input' | 'archived'; pending: 'ask' | 'done' | 'reply' | 'stopped' | 'error' | 'limit' | null };

@@ -1,6 +1,6 @@
 // Text the agents and the orchestrator read. Server mode (TASKDESK_MODE=server) swaps the Mac-only parts:
 // no Mac, no Cua Driver, no person's Chrome; the server browser (browser.ts), headless Playwright and the server's env file instead.
-import { hubName, isServer } from './mode.ts';
+import { hubName, isServer, sudoBlocked } from './mode.ts';
 import { type ComputerPlatform, computerName } from '../web/device.ts';
 import { browserExits, carefulSites } from './browsernet.ts';
 import { loadSensitive } from './sensitive.ts';
@@ -61,7 +61,7 @@ ${S ? `
 ## This server
 ${hubName()} has no screen, and ${n} cannot open its localhost. To show a page you run here, put its port on the tailnet: \`${previewCommand()}\` (tailnet only, never public; the page is then https://<this server's .ts.net name>:<port>), and open that in the preview. Screenshots are fine too.
 - Web: the server browser (\`browser\` tools, saved sign-ins, ${n} can watch it live) for your own browsing. Show ${n} a page there (\`ui\` open_browser) only when the preview cannot show it (an outside site, a sign-in). Open your own tab with \`new_page\`, close it with \`close_page\`.
-- Sign-ins: \`login_fill\` / \`login_otp\` (the person's password manager), \`sms_code\` for SMS codes. Never type or ask for ${n}'s password; a site that signs in with Google, Microsoft or Apple: its "Sign in with …" button, then \`login_fill\` on the provider's page (or the account chooser); when no login fits, \`ask_user\` with \`browser\` set to the sign-in page. Sensitive sites (${loadSensitive().sites.join(', ')}) are wiped after your turn. Keys for env variables go in the server's env file.${browserNetNote(n)}${computerLine(n, devices)}` : ''}
+- Sign-ins: \`login_fill\` / \`login_otp\` (the person's password manager), \`sms_code\` for SMS codes. Never type or ask for ${n}'s password; a site that signs in with Google, Microsoft or Apple: its "Sign in with …" button, then \`login_fill\` on the provider's page (or the account chooser); when no login fits, \`ask_user\` with \`browser\` set to the sign-in page. Sensitive sites (${loadSensitive().sites.join(', ')}) are wiped after your turn. Keys for env variables go in the server's env file.${browserNetNote(n)}${sudoBlocked() ? `\n- No sudo here: your processes and the embedded terminal run with the "no new privileges" flag, so sudo always fails, also in a card's commands. Do it without root, or write the exact command for an admin of this server to run over SSH.` : ''}${computerLine(n, devices)}` : ''}
 `;
 export const orchestratorSystem = (n: string) => `You are the Taskdesk orchestrator. ${n} runs many background Claude Code agents, one per task. Each time an agent stops, you decide if ${n} must act, or if the agent can go on without them. ${n}'s time is the scarce resource: send to them only what truly needs them, but never fake their approval.
 
