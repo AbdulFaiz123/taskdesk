@@ -1027,7 +1027,7 @@ function siteLoginTools(taskId: string, n: string): ToolDef[] {
   return [
     def(
       'login_fill',
-      `Sign in on the page of your server-browser tab with a login from ${n}'s 1Password: Taskdesk types the username and password (and a one-time code when the page asks for one) into the form and sends it; you never see them. Only into a tab on the item's own site. Some vaults fill at once, others need ${n}'s approval on the iPhone or the Mac: then the call waits up to 90 s; still open, end your turn with one short line, Taskdesk messages you when ${n} decides. One approval covers this task and that site for a while. Use it before asking ${n} to sign in.`,
+      `Sign in on the page of your server-browser tab with a login from ${n}'s 1Password: Taskdesk types the username and password (and a one-time code when the page asks for one) into the form and sends it; you never see them. Only into a tab on the item's own site. Some vaults fill at once, others need ${n}'s approval on the iPhone or the Mac: then the call waits up to 90 s; still open, end your turn with one short line, Taskdesk messages you when ${n} decides. One approval covers this task and that site for a while. Use it before asking ${n} to sign in. A site with "Sign in with Google" (or Microsoft, Apple): click that button and call it on the provider's page.`,
       {
         reason: z.string().describe(`One short sentence for ${n}'s lock screen: what you sign in for (needed when an approval is asked)`),
         url: z.string().optional().describe('Part of the address of the tab to fill, when this task has several tabs; default: the tab you used last'),

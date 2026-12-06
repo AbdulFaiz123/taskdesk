@@ -172,8 +172,26 @@ export function hostMatch(itemHost: string, tabHost: string): number {
   if (i === t || i.replace(/^www\./, '') === t.replace(/^www\./, '')) return 3;
   if (!i.startsWith('www.') && t.endsWith(`.${i}`)) return 2;
   const site = registrable(t);
-  return site && site === registrable(i) ? 1 : 0;
+  if (site && site === registrable(i)) return 1;
+  // "Sign in with Google / Microsoft / Apple": on the provider's own sign-in page, its account login fits even when it
+  // is saved for another of the provider's domains (an outlook.com login on login.live.com, an icloud.com one on
+  // appleid.apple.com).
+  return idpOf(t)?.domains.includes(registrable(i) ?? '') ? 1 : 0;
 }
+
+/** The identity providers behind "Sign in with …" buttons: their sign-in hosts (exact) and the registrable domains
+ *  their account logins are saved for in a password manager. Fixed list, never from a page. */
+export const IDPS: { id: 'google' | 'microsoft' | 'apple'; name: string; hosts: string[]; domains: string[] }[] = [
+  { id: 'google', name: 'Google', hosts: ['accounts.google.com'], domains: ['google.com', 'gmail.com'] },
+  { id: 'microsoft', name: 'Microsoft', hosts: ['login.microsoftonline.com', 'login.live.com', 'login.microsoft.com', 'account.live.com'], domains: ['microsoft.com', 'microsoftonline.com', 'live.com', 'outlook.com', 'hotmail.com', 'office.com', 'microsoft365.com'] },
+  { id: 'apple', name: 'Apple', hosts: ['appleid.apple.com', 'idmsa.apple.com', 'account.apple.com'], domains: ['apple.com', 'icloud.com', 'me.com'] },
+];
+
+/** The identity provider whose sign-in page this host is, or null. */
+export const idpOf = (host: string) => {
+  const h = host.toLowerCase().replace(/\.$/, '');
+  return IDPS.find((p) => p.hosts.includes(h)) ?? null;
+};
 
 /** The registrable domain by the Public Suffix List, private suffixes included (vercel.app, github.io, pages.dev
  *  are suffixes, so each app is its own site); null when there is none. */

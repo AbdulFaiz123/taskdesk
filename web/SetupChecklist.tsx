@@ -45,9 +45,11 @@ function Mark({ i }: { i: SetupItemView }) {
  * open, ticking live. Later and No leave an item out (the agent reads the list again before each item); an open item
  * shows its manual path.
  */
-export function SetupRail({ onOpenSection, flash }: {
+export function SetupRail({ onOpenSection, onTerminal, flash }: {
   /** Opens a Settings section; false when this app has no such section (then the steps stay the manual path). */
   onOpenSection: (id: string) => boolean;
+  /** Starts an item's sign-in in a terminal of the app (`manual.terminal`). */
+  onTerminal: (what: "github") => void;
   flash: (text: string) => void;
 }) {
   const [data, setData] = useSetupChecklist(4000);
@@ -86,7 +88,7 @@ export function SetupRail({ onOpenSection, flash }: {
                     <Mark i={i} />
                   </span>
                   <b>{i.title}</b>
-                  {i.optional && i.state === "todo" && <span className="sr-opt">optional</span>}
+                  {i.optional && i.state === "todo" && <span className={`sr-opt ${i.recommended ? "rec" : ""}`}>{i.recommended ? "recommended" : "optional"}</span>}
                   {i.state === "skipped" && <span className="sr-opt">later</span>}
                   {i.state === "declined" && <span className="sr-opt">not wanted</span>}
                 </button>
@@ -121,7 +123,12 @@ export function SetupRail({ onOpenSection, flash }: {
                         ))}
                       </ol>
                       <div className="sc-actions">
-                        {i.manual.open && (
+                        {i.manual.terminal && (
+                          <button type="button" className="btn sm primary" onClick={() => onTerminal(i.manual.terminal as "github")}>
+                            {i.manual.label}
+                          </button>
+                        )}
+                        {i.manual.open && !i.manual.terminal && (
                           <button type="button" className="btn sm" onClick={() => !onOpenSection(i.manual.open!) && flash(`${i.title}: follow the steps above.`)}>
                             {i.manual.label}
                           </button>

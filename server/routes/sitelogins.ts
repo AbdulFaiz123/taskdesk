@@ -81,6 +81,8 @@ export function register(router: Router) {
     try {
       const body = await readBody(req, 4 * 1024 * 1024);
       if (what === 'vault') {
+        // The person's own setup (the browser, the Mac's script), never an agent through the `api` tool.
+        if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person sets up a vault (Settings › Passwords, or the setup on their Mac).' });
         let index = Array.isArray(body.index) ? body.index : undefined;
         if (body.tier === 'free') {
           if (typeof body.token !== 'string') return json(res, 400, { error: 'A free vault needs its token.' });

@@ -7,6 +7,7 @@ import { api, type ProviderKind, type ProviderStatus } from './api.ts';
 import { KIND_INFO } from './dialogs.tsx';
 import { Logo } from './Logo.tsx';
 import { TerminalPane, type TermSpec } from './Terminal.tsx';
+import { AddAccount } from './Team.tsx';
 
 type Pick = 'claude' | 'codex' | 'antigravity' | 'openrouter' | 'local';
 const CHOICES: { id: Pick; label: string; note: string; kind: ProviderKind }[] = [
@@ -26,7 +27,8 @@ async function ensure(kind: ProviderKind): Promise<ProviderStatus> {
   return api.addProvider({ kind, baseUrl: info?.baseUrl || undefined, key: info?.key });
 }
 
-export function ConnectModel({ server, shared, onKeys }: { server: boolean; shared: boolean; onKeys: (on: boolean) => void }) {
+/** `admin`: on a shared server, may add a Claude account here (Claude's sign-in page and its code, like ⇧A). */
+export function ConnectModel({ server, shared, admin = false, onKeys }: { server: boolean; shared: boolean; admin?: boolean; onKeys: (on: boolean) => void }) {
   const [pick, setPick] = useState<Pick | null>(null);
   const [email, setEmail] = useState('');
   const [key, setKey] = useState('');
@@ -131,7 +133,9 @@ export function ConnectModel({ server, shared, onKeys }: { server: boolean; shar
       </div>
 
       {pick === 'claude' &&
-        (server ? (
+        (server && shared && admin ? (
+          !note && <AddAccount onDone={(m) => setNote(`${m} The tour goes on by itself in a moment.`)} onCancel={() => setPick(null)} />
+        ) : server ? (
           <p className="tm-note">On a server, Claude accounts come from the admin of the server (a token per account in its settings). Pick another model here, or ask the admin to add one.</p>
         ) : (
           !term && (

@@ -57,6 +57,7 @@ import { PairPhone } from "./PairPhone.tsx";
 import { AppsBox, appsToShow } from "./AppsBox.tsx";
 import { WhatsAppPage, waStateText } from "./WhatsApp.tsx";
 import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
+import { PasswordsPage } from "./Passwords.tsx";
 import { SETUP_ITEMS_EVENT, progress, showSetup } from "./setupItems.ts";
 import { connectPrompt } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, TodosPage, YourTodos } from "./Todos.tsx";
@@ -2161,6 +2162,16 @@ export function App() {
         keys: "K",
         run: () => move(-1),
       },
+      ...(server
+        ? [
+            {
+              id: "passwords",
+              label: "Passwords: logins and cards from 1Password…",
+              group: "Taskdesk",
+              run: () => setSettings("passwords"),
+            },
+          ]
+        : []),
       {
         id: "usage",
         label: "Usage: where the Claude limits go…",
@@ -2925,6 +2936,7 @@ export function App() {
           { id: "folders" as const, label: "Per folder", group: "Access" },
         ]
       : [{ id: "connectors" as const, label: "Connectors per folder", group: "Access", keys: "⇧M" }]),
+    ...(server ? [{ id: "passwords" as const, label: "Passwords", group: "Access" }] : []),
     ...(server ? [{ id: "mac" as const, label: "Your computer", group: "Devices", keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending }] : []),
     ...(has("iphone", caps) ? [{ id: "iphone" as const, label: "Mobile app", group: "Devices", keys: "⇧I" }] : []),
     ...(waOn ? [{ id: "whatsapp" as const, label: "WhatsApp", group: "Devices", keys: "⇧H", state: wa ? waStateText(wa).text : undefined, warn: !!wa?.linked && wa.state !== "connected" && wa.state !== "connecting" }] : []),
@@ -3085,6 +3097,8 @@ export function App() {
         );
       case "folders":
         return folderConnectors;
+      case "passwords":
+        return <PasswordsPage flash={flash} onBrowser={() => (closeSettings(), setBrowserOpen({}))} />;
       case "mac":
         return <MacDialog onClose={closeSettings} />;
       case "iphone":
@@ -3745,6 +3759,9 @@ export function App() {
       {/* The details panel also next to the docked browser (chat · panel · browser). */}
       {!showPreview && setupTaskOpen && !creating && !pageView && <SetupRail
           flash={flash}
+          onTerminal={(what) => {
+            if (what === "github") void startTerm("GitHub: sign in", () => api.githubLogin(), true);
+          }}
           onOpenSection={(id) => {
             if (!settingsSections.some((x) => x.id === id) && !(id === "connectors" && mp)) return false;
             setSettings(id as SettingsId);

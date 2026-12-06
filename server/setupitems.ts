@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 
-export type ItemId = 'model' | 'place' | 'desktop' | 'folders' | 'connectors' | 'chrome' | 'logins' | 'mail' | 'cua' | 'dictation' | 'mac' | 'iphone' | 'whatsapp' | 'awake' | 'notify';
+export type ItemId = 'model' | 'github' | 'place' | 'desktop' | 'folders' | 'connectors' | 'chrome' | 'logins' | 'mail' | 'cua' | 'dictation' | 'mac' | 'iphone' | 'whatsapp' | 'awake' | 'notify';
 export type ItemState = 'done' | 'todo' | 'skipped' | 'declined' | 'na';
 export type DoneBy = 'agent' | 'person' | 'detected';
 export type Platform = 'mac' | 'server';
@@ -20,10 +20,12 @@ export type SetupItem = {
   about: string;
   /** Not needed for a working Taskdesk; the checklist says "Optional". */
   optional?: boolean;
+  /** Optional, but most people want it: the checklist says "Recommended" instead of "Optional". */
+  recommended?: boolean;
   /** Only where its prerequisites can exist. Elsewhere the item is not shown at all. */
   only?: Platform;
   /** The manual path: the Settings section that does it (web `SettingsId`), and short steps. */
-  manual: { open?: string; label: string; steps: string[] };
+  manual: { open?: string; label: string; steps: string[]; terminal?: 'github' };
   /** For the setup agent: what it does, what the person still does, and how it checks. */
   agent: { how: string; you: string; check: string };
 };
@@ -73,6 +75,23 @@ export const SETUP_ITEMS: SetupItem[] = [
     },
   },
   {
+    id: 'github',
+    title: 'GitHub',
+    optional: true,
+    recommended: true,
+    about: 'Agents clone your repos, push branches and open pull requests as you.',
+    manual: {
+      terminal: 'github',
+      label: 'Sign in to GitHub',
+      steps: ['Sign in to GitHub opens a terminal here. Press Enter, then open github.com/login/device on any device and type the code it shows.', 'Agents then use that login for git and the GitHub CLI.'],
+    },
+    agent: {
+      how: 'Check `gh auth status`. When it is not signed in, put the sign-in on a command card for the person: `gh auth login --hostname github.com --git-protocol https --web --scopes workflow && gh auth setup-git` (the person presses Enter in the terminal and types the one-time code at github.com/login/device). Never ask for a token in the chat.',
+      you: 'Type a one-time code at github.com/login/device',
+      check: '`gh auth status` shows the login; `GET /api/setup-items`: github done',
+    },
+  },
+  {
     id: 'folders',
     title: 'Folders and repos',
     optional: true,
@@ -111,22 +130,24 @@ export const SETUP_ITEMS: SetupItem[] = [
   },
   {
     id: 'logins',
-    title: 'Passwords and payments',
+    title: 'Passwords',
     optional: true,
-    about: 'A password manager (1Password recommended) holds the logins and payment cards agents may use. Agents never see them; you approve each one on your phone or computer (fingerprint or face).',
+    recommended: true,
+    about: 'Agents sign in and pay with logins and cards from 1Password, without ever seeing them. You decide which ones need your OK each time.',
     only: 'server',
     manual: {
-      label: 'Show steps',
+      open: 'passwords',
+      label: 'Open passwords',
       steps: [
-        'In 1Password: a vault with the website logins agents may use (with their one-time codes), and your payment cards in a vault that asks you each time (on request or one item per approval).',
-        'Mobile app: Settings › Protected › Website logins › Set up (fingerprint or face).',
-        'On your Mac, in the Terminal: node ~/.taskdesk/app/scripts/logins-setup.ts --item "<account>:<vault>" (or --free / --request; docs/logins.md, "Setup"). Touch ID in 1Password.',
-        'Every login on request and every payment (one approval per payment) then asks you in the mobile app or on the paired Mac (fingerprint or face).',
+        'In 1Password: a vault with the logins agents may use. Keep your payment cards in another vault.',
+        'Settings › Passwords: add the vault with a read-only service-account token. It fills at once (free).',
+        'Vaults that should ask you each time (and your cards): mobile app › Settings › Protected › Website logins. You approve each one with your fingerprint or face.',
+        'Sites with "Sign in with Google" (or Microsoft, Apple): keep that account\'s login in a vault too, or sign in to it once in the server browser (⇧B).',
       ],
     },
     agent: {
-      how: 'Explain in one card what this gives: agents sign in to websites (login_fill, login_otp) and pay (card_fill) with items from 1Password, each sign-in on request and each payment approved by the person with Face ID or Touch ID; the agent never sees a password or card number. Then follow docs/logins.md "Setup": the person makes the vaults in 1Password (logins; payment cards in an on-request or item vault, since a card in a free vault is refused; optionally a mail account login), sets up Website logins on the iPhone, and runs the setup script in their own Mac Terminal (docs/logins.md says not through an agent; give them the one command with their vaults, `--item` recommended). Prepare the Mac first yourself: the 1Password app with Settings › Developer › "Integrate with 1Password CLI", and `brew install 1password-cli` (through `run_on_mac` when the Mac is paired). No password manager wanted: manual sign-ins in the server browser (⇧B) need nothing now: say so and mark the item done.',
-      you: 'Make the vaults in 1Password; approve once in the mobile app; run one command in the Terminal of your Mac',
+      how: 'Explain in one card what this gives: agents sign in to websites (login_fill, login_otp) and pay (card_fill) with items from 1Password; the agent never sees a password or card number. Two tiers, one sentence each: free vaults fill at once; on-request vaults ask the person on the phone or the computer each time (fingerprint or face). Payment cards only in an on-request vault. The quickest start is a free vault set up in the browser: the person makes a read-only 1Password service account for one vault (1Password › Developer › Service accounts, or developer.1password.com/docs/service-accounts/get-started) and pastes its token in Settings › Passwords (the field is hidden; never ask for the token in the chat). On-request vaults and cards: the mobile app (Settings › Protected › Website logins), or the setup command of docs/logins.md "Setup" on a Mac. Sites that sign in with Google, Microsoft or Apple need that provider\'s login: in a vault, or signed in once in the server browser (⇧B). No password manager wanted: manual sign-ins in the server browser (⇧B) need nothing now: say so and mark the item done.',
+      you: 'Make a vault and a read-only service account in 1Password; paste its token into a hidden field',
       check: '`login_list` lists at least one login and `card_list` the cards when there are some (never print a secret)',
     },
   },
@@ -248,7 +269,16 @@ export const SETUP_ITEMS: SetupItem[] = [
   },
 ];
 
-export const itemsFor = (platform: Platform, list: SetupItem[] = SETUP_ITEMS) => list.filter((i) => !i.only || i.only === platform);
+/** The order on a server: what a fresh server needs first (a model, GitHub, the password manager, the phone), then
+ *  the rest in the list's order. */
+export const SERVER_FIRST: ItemId[] = ['model', 'github', 'logins', 'iphone'];
+
+export const itemsFor = (platform: Platform, list: SetupItem[] = SETUP_ITEMS) => {
+  const here = list.filter((i) => !i.only || i.only === platform);
+  if (platform !== 'server') return here;
+  const rank = (i: SetupItem) => (SERVER_FIRST.includes(i.id) ? SERVER_FIRST.indexOf(i.id) : SERVER_FIRST.length);
+  return here.map((i, n) => ({ i, n })).sort((a, b) => rank(a.i) - rank(b.i) || a.n - b.n).map((x) => x.i);
+};
 export const isItemId = (id: string): id is ItemId => SETUP_ITEMS.some((i) => i.id === id);
 
 /** What a real check found. `na`: the prerequisite is missing here (with the reason). */

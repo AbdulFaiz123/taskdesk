@@ -229,7 +229,7 @@ export function Onboarding({
                     Claude Code is not installed yet. Every model but Codex runs on it: <code>curl -fsSL https://claude.ai/install.sh | bash</code>
                   </p>
                 )}
-                <ConnectModel server={server} shared={isMultiplayer()} onKeys={setConnecting} />
+                <ConnectModel server={server} shared={isMultiplayer()} admin={admin} onKeys={setConnecting} />
               </>
             )}
             {ready ? (

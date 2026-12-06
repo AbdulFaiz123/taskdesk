@@ -10,7 +10,7 @@ import os from 'node:os';
 import type { Router } from './router.ts';
 import { DEMO, json, readBody, route } from './router.ts';
 import type { Ctx } from '../ctx.ts';
-import { ctxPerson, personHome } from '../authz.ts';
+import { ctxPerson, personHome, trackTerminal } from '../authz.ts';
 import { MODE, isServer } from '../mode.ts';
 import { getProvider, listProviders } from '../providers.ts';
 import { defaultProvider } from '../modelready.ts';
@@ -24,6 +24,7 @@ import { accountsOf } from '../vault.ts';
 import { isMultiplayer } from '../people.ts';
 import { getSettings, userName } from '../settings.ts';
 import { modelFor } from './accounts.ts';
+import { claudeConfigured } from '../accounts.ts';
 import { broadcast, createTask, getTask } from '../store.ts';
 import { setupAgentPrompt } from '../setupPrompt.ts';
 import { origin } from './tasks.ts';
@@ -31,6 +32,8 @@ import { send } from '../runner.ts';
 import { setupBase } from './system.ts';
 import { dictationStatus } from '../dictate.ts';
 import { cuaPermissions, startCuaGrant } from '../macperms.ts';
+import { GH_LOGIN_COMMAND, forgetGithubLogin, githubLogin } from '../github.ts';
+import { openTerminal } from '../terminal.ts';
 import { ACTIONS, applyAction, isItemId, isMailConnector, itemsFor, loadStored, openItems, resolve, saveStored, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
 
 /** WhatsApp: the cheap summary of `GET /api/whatsapp` (available, linked, state, masked number, allowed count). */
@@ -67,7 +70,10 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
   const s = setupBase(ctx);
   const others = listProviders().filter((p) => p.kind !== 'claude');
   const login = s.login && typeof s.login === 'object' && 'email' in s.login ? String((s.login as { email?: string }).email ?? '') : '';
-  const server = isServer() ? parseServerAccounts() : [];
+  const envAccounts = isServer() ? parseServerAccounts() : [];
+  // A shared server's accounts live in its registry (added on the Models page or in the tour), not only in the env.
+  const claudeHere = isServer() && isMultiplayer() && claudeConfigured(person);
+  const server = envAccounts.length ? envAccounts : claudeHere ? [null] : [];
   const model: Detected = login || server.length || others.length
     ? { ok: true, detail: [login || (server.length ? plural(server.length, 'Claude account') : ''), ...others.map((p) => p.name)].filter(Boolean).join(', ') }
     : { ok: false };
@@ -87,6 +93,9 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
     desktop: stored.desktopAt ? { ok: true, detail: 'Desktop app seen' } : { ok: false },
     mail: mailState(person, s.connections),
   };
+  // The GitHub CLI's login (as the person): known within a minute of a sign-in; the app asks again by itself.
+  const gh = githubLogin(isMultiplayer() ? ctxPerson(ctx) : undefined);
+  out.github = gh ? { ok: true, detail: gh } : { ok: false };
   if (platform === 'server') {
     out.logins = hasVaults(isMultiplayer() ? (person ?? '') : '') ? { ok: true, detail: '1Password connected' } : { ok: false };
     out.mac = macStatus(person).online ? { ok: true, detail: 'Online' } : macGuardShown(person) ? { ok: true, detail: 'Paired, offline now' } : { ok: false };
@@ -104,7 +113,7 @@ async function checklist(ctx: Ctx) {
   const states = resolve(items, await detect(ctx), loadStored(ctx.person));
   return {
     platform,
-    items: items.map((i, n) => ({ title: i.title, about: i.about, optional: !!i.optional, manual: i.manual, you: i.agent.you, ...states[n] })),
+    items: items.map((i, n) => ({ title: i.title, about: i.about, optional: !!i.optional, ...(i.recommended ? { recommended: true } : {}), manual: i.manual, you: i.agent.you, ...states[n] })),
     open: states.filter((s) => s.state === 'todo').length,
     agentTask: setupTaskOf(ctx.person)?.status === 'working' ? setupTaskOf(ctx.person)!.id : null,
     // The setup task while it is not archived (working or waiting for the person): the app shows the checklist next to it.
@@ -143,6 +152,19 @@ export function register(router: Router) {
       return json(res, 200, await cuaPermissions());
     }
     return false;
+  });
+  // The GitHub sign-in in a terminal of the app (the setup checklist's GitHub item): as the person, a device code.
+  router.add(async (ctx, req, res, url) => {
+    const { parts, method } = route(req, url);
+    if (parts[0] !== 'api' || parts[1] !== 'github' || parts[2] !== 'login' || parts.length !== 3 || method !== 'POST') return false;
+    const me = ctxPerson(ctx);
+    if (isMultiplayer() && !me) return json(res, 403, { error: 'You are not a person of this server.' });
+    if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'The GitHub sign-in is the person\'s own: put the command on a card instead.' });
+    const who = isMultiplayer() ? (me ?? undefined) : undefined;
+    forgetGithubLogin(who);
+    const id = openTerminal({ cwd: homeOf(ctx), command: GH_LOGIN_COMMAND, onExit: () => (forgetGithubLogin(who), broadcast({ type: 'setup-items', ...(ctx.person ? { person: ctx.person } : {}) })) });
+    trackTerminal(id, ctx.person);
+    return json(res, 200, { terminalId: id });
   });
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);

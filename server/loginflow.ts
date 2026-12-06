@@ -19,6 +19,8 @@ import {
   freeItems,
   freeSecrets,
   hostMatch,
+  IDPS,
+  idpOf,
   logFill,
   logFreeFill,
   requestLogin,
@@ -98,8 +100,16 @@ export async function loginList(ctx: FlowCtx, site: string | undefined, deps: Fl
     if (!v.index) notes.push(`${v.name} (on request): its list is not known yet; a fill on a site asks the phone anyway`);
     for (const m of (want ? listMatch(v.index ?? [], want) : (v.index ?? [])).filter(hit)) rows.push(describe({ tier: 'request', vault: v.slug, vaultName: v.name, meta: m, score: 0 }));
   }
-  const head = rows.length ? `Logins${want ? ` for ${want}` : ''}${q ? ` matching "${q}"` : ''} (${rows.length}):\n${rows.slice(0, 200).join('\n')}` : `No login${want ? ` for ${want}` : ''} in ${ctx.name}'s vaults.`;
+  const head = rows.length ? `Logins${want ? ` for ${want}` : ''}${q ? ` matching "${q}"` : ''} (${rows.length}):\n${rows.slice(0, 200).join('\n')}` : `No login${want ? ` for ${want}` : ''} in ${ctx.name}'s vaults.${want ? ` ${noItemHint(ctx.name, want)}` : ''}`;
   return { text: `${head}${notes.length ? `\nNotes: ${notes.join('; ')}` : ''}\nFree ones fill at once; on-request ones need ${ctx.name}'s approval on the iPhone or the Mac (one approval covers this task and that site for a while; items of vaults ${ctx.name}'s Mac keeps are handed over one by one). Propose a new login, a change, a move or a delete with login_change.` };
+}
+
+/** What to try when no item fits a site: the site may sign in through Google, Microsoft or Apple, whose account login
+ *  is the one to use (on the provider's own page). On that page itself: the account chooser, or the provider login. */
+export function noItemHint(name: string, host: string): string {
+  const idp = idpOf(host);
+  if (idp) return `This is ${idp.name}'s sign-in page: if it shows an account chooser with ${name}'s account, click it (no password needed). Else ${name}'s ${idp.name} login is not in the vaults.`;
+  return `Many sites sign in through Google, Microsoft or Apple instead of a password: look for a "Sign in with Google" (or Microsoft, Apple) button and click it. On the provider's page call login_fill again there (it fills ${name}'s ${IDPS.map((p) => p.name).join(' / ')} login), or, when the account is already signed in in this browser, just pick it in the account chooser.`;
 }
 
 /** The current code of an item's TOTP secret. */
@@ -185,7 +195,7 @@ export async function loginFill(ctx: FlowCtx, args: { reason?: string; url?: str
     // One vault per request: an approval opens only the vault it names.
     if (args.vault) unknown = unknown.filter((v) => v.name === args.vault || v.slug === args.vault);
     if (unknown.length > 1) return { text: `No known login fits ${host}. Say which on-request vault to ask for (vault): ${unknown.map((v) => `"${v.name}"`).join(', ')}.`, isError: true };
-    if (!unknown.length) return { text: `No login for ${host} in ${ctx.name}'s vaults.${notes.length ? ` (${notes.join('; ')})` : ''} If it should be in an on-request vault that changed lately, call again with search: true. Else ask ${ctx.name} to sign in (ask_user with browser).`, isError: true };
+    if (!unknown.length) return { text: `No login for ${host} in ${ctx.name}'s vaults.${notes.length ? ` (${notes.join('; ')})` : ''} ${noItemHint(ctx.name, host)} If it should be in an on-request vault that changed lately, call again with search: true. Else ask ${ctx.name} to sign in (ask_user with browser).`, isError: true };
     return ask(ctx, args.reason, { site, host, vaults: unknown.map((v) => v.slug) }, tab, kind, submit, deps);
   }
   if (pick.tier === 'free') {

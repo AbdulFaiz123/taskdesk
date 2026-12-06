@@ -14,6 +14,7 @@ export type SettingsId =
   | "providers"
   | "behavior"
   | "logins"
+  | "passwords"
   | "connectors"
   | "folders"
   | "mac"

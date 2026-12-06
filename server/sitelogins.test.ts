@@ -156,6 +156,28 @@ test('ECIES: a token sealed to the phone key opens only with that key and that v
   assert.throws(() => sealed.seal('AAAA', 'x', Buffer.alloc(0)));
 });
 
+test('Sign in with Google / Microsoft / Apple: the provider account login fits on its own sign-in page only', () => {
+  // A Microsoft account saved for outlook.com fits Microsoft's sign-in pages; an iCloud one fits Apple's.
+  assert.equal(sl.hostMatch('outlook.com', 'login.live.com'), 1);
+  assert.equal(sl.hostMatch('microsoft.com', 'login.microsoftonline.com'), 1);
+  assert.equal(sl.hostMatch('icloud.com', 'appleid.apple.com'), 1);
+  assert.equal(sl.hostMatch('gmail.com', 'accounts.google.com'), 1);
+  assert.equal(sl.hostMatch('google.com', 'accounts.google.com'), 2);
+  // Only on the provider's fixed sign-in hosts: never on another page of its domains, never the other way round.
+  assert.equal(sl.hostMatch('outlook.com', 'live.com'), 0);
+  assert.equal(sl.hostMatch('outlook.com', 'login.live.com.evil.io'), 0);
+  assert.equal(sl.hostMatch('login.live.com', 'outlook.com'), 0);
+  assert.equal(sl.hostMatch('icloud.com', 'accounts.google.com'), 0);
+  assert.equal(sl.hostMatch('example.com', 'accounts.google.com'), 0);
+  assert.equal(sl.idpOf('ACCOUNTS.GOOGLE.COM.')?.id, 'google');
+  assert.equal(sl.idpOf('google.com'), null);
+  assert.equal(sl.fillAllowed('https://login.live.com/oauth20_authorize.srf', ['outlook.com']).ok, true);
+  assert.equal(sl.fillAllowed('https://outlook.live.com/mail', ['outlook.com']).ok, false);
+  // The hint when no item fits: the button on a site, the account chooser on the provider's page.
+  assert.match(flow.noItemHint('Alex', 'app.example.com'), /Sign in with Google/);
+  assert.match(flow.noItemHint('Alex', 'accounts.google.com'), /account chooser/);
+});
+
 test('host matching: same host, a subdomain of the item host, or the same registrable domain; never a lookalike', () => {
   assert.equal(sl.hostMatch('github.com', 'github.com'), 3);
   assert.equal(sl.hostMatch('www.github.com', 'github.com'), 3);

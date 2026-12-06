@@ -50,6 +50,26 @@ Everything outside these vaults cannot be reached (service accounts cannot read 
 The one-time code is made by Taskdesk from the item's TOTP secret (RFC 6238), so `login_otp` needs no new 1Password
 call.
 
+### Sign in with Google, Microsoft or Apple
+
+Many sites have no password of their own: the person signs in with Google, Microsoft or Apple. The login that counts
+is then the provider's account, so it is the one to keep in a vault:
+
+- On the provider's own sign-in page, a login saved for any of the provider's domains fits (`IDPS` and `idpOf` in
+  `server/sitelogins.ts`, a fixed list): Google `accounts.google.com` takes logins for google.com and gmail.com;
+  Microsoft `login.microsoftonline.com`, `login.live.com`, `login.microsoft.com`, `account.live.com` take logins for
+  microsoft.com, microsoftonline.com, live.com, outlook.com, hotmail.com, office.com, microsoft365.com; Apple
+  `appleid.apple.com`, `idmsa.apple.com`, `account.apple.com` take logins for apple.com, icloud.com, me.com. Only on
+  those exact hosts (the lowest tier of the host match), never on another page of these domains.
+- When no item fits a site, `login_fill` and `login_list` tell the agent to look for the "Sign in with …" button and
+  call `login_fill` again on the provider's page; on that page, an account already signed in in the server browser
+  needs only a click in the account chooser.
+- Without a password manager: the person signs in to the provider once in the server browser (⇧B). Its session then
+  covers every "Sign in with …" button there. Sensitive sites are wiped after a turn, but the providers' sign-in
+  pages are not on that list.
+- 1Password's own "Sign in with" records (saved by its browser extension) hold no password and are not shown to the
+  CLI as such: they are not used. Save the provider's login itself instead.
+
 ## On-request vaults
 
 - At setup the token is sealed to the iPhone's key (ECIES: ephemeral P-256 ECDH, HKDF-SHA256, AES-256-GCM, the AAD
@@ -302,6 +322,9 @@ and a cross-origin payment iframe).
 - Anti-phishing: only into a tab whose host fits the item's host or its registrable domain (Public Suffix List, private suffixes included), checked on the server and again inside the page (the server passes the registrable domains along). A takeover of any subdomain of a site (a dangling DNS record) could receive that site's login. Accepted risk (decided 28.11.2026): on services that give each customer a subdomain of their own domain without a Public Suffix List entry (Okta, Auth0, Atlassian, Slack, Zendesk, SharePoint, Salesforce, WordPress, …), a login for `mycorp.okta.com` also fills on another customer's `attacker.okta.com`, and an approval for the site covers it. An agent led there by a page could hand the login to that tenant.
 - Free vault: anyone who is root on the server, or the `taskdesk` service user, can read the free vault's token and
   so the whole free vault. Put only what agents may use freely there.
+  Setting one up in the browser (Settings › Passwords) is the same as `logins-setup.ts --free`: only the person
+  (never an agent: the `api` tool and requests from the server itself are refused) can add it, and the token is
+  never sent back or logged.
 - On-request vaults at rest: the server has only ciphertext. Root on the server cannot open it without the iPhone.
   After an approval it holds only the approved items' secrets, for 2 hours, in memory.
 - On-request vaults during an approval: the phone hands the service-account token to the server for the seconds of
@@ -366,6 +389,14 @@ each device keeps what it read (the Mac `~/.taskdesk/logins-seen.json`, the iPho
 data; titles, sites, usernames, never a secret).
 
 ## Setup (once per person)
+
+The quickest start, in the browser (no Mac, no Terminal): a free vault. In 1Password, make a read-only service account
+for one vault (Developer → Service accounts → New, the vault with "Read items"; developer.1password.com/docs/service-accounts/get-started),
+then in Taskdesk open Settings › Passwords, type the vault's name and paste the token into the hidden field. Taskdesk
+checks that the token reads that vault (its list is the index), stores it like the setup script does (service-only
+file), and never shows it again. The same rule as step 4 below: the token goes to the server in the clear over the
+Tailscale HTTPS connection. On-request and item vaults (and payment cards) still need the phone or the Mac, below:
+their tokens never reach the server in the clear.
 
 1. On the server (done by `install-server.sh`): `sudo ./scripts/install-op.sh` puts the pinned 1Password CLI into
    `/usr/local/bin/op`.

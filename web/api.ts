@@ -247,7 +247,10 @@ export type SetupItemView = {
   title: string;
   about: string;
   optional: boolean;
-  manual: { open?: string; label: string; steps: string[] };
+  /** Optional, but most people want it ("Recommended"). */
+  recommended?: boolean;
+  /** `terminal`: the manual path is a sign-in in a terminal of the app (github: `POST /api/github/login`). */
+  manual: { open?: string; label: string; steps: string[]; terminal?: 'github' };
   /** What the person still does when the agent does it. */
   you: string;
   state: 'done' | 'todo' | 'skipped' | 'declined' | 'na';
@@ -366,6 +369,12 @@ export const api = {
   mac: () => call<MacPage>('GET', '/api/mac'),
   /** Website logins (server/routes/sitelogins.ts): the Mac's key state and the open requests (never a token). */
   siteLogins: () => call<SiteLoginsPage>('GET', '/api/site-logins'),
+  /** A free vault from the browser: a read-only 1Password service-account token (checked on the server, stored
+   *  service-only, never sent back). */
+  siteLoginsAddFree: (name: string, token: string) => call<{ vault: { slug: string; name: string; tier: string; items: number | null } }>('POST', '/api/site-logins/vault', { name, account: '', tier: 'free', token }),
+  siteLoginsRemove: (slug: string) => call<{ ok: boolean }>('POST', '/api/site-logins/remove', { slug }),
+  /** The GitHub sign-in (device code) in a terminal, as the person. */
+  githubLogin: () => call<{ terminalId: string }>('POST', '/api/github/login', {}),
   siteLoginsRemoveMac: () => call<{ ok: boolean }>('POST', '/api/site-logins/mac/remove', {}),
   /** Shows an open login request in the Mac's Touch ID dialog again. */
   siteLoginsAskMac: (id: string) => call<{ ok: boolean }>('POST', '/api/site-logins/ask-mac', { id }),
