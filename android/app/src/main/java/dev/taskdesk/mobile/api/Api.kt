@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.api
 
+import dev.taskdesk.mobile.ErrorLog
 import dev.taskdesk.mobile.Pairing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -63,11 +64,14 @@ class Api(private val pairing: Pairing) {
                 val text = r.body?.string().orEmpty()
                 if (!r.isSuccessful) {
                     val msg = runCatching { json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()
+                    ErrorLog.add("$method ${path.substringBefore('?')}: HTTP ${r.code}${msg?.let { " $it" } ?: ""}")
                     throw ApiException(r.code, if (r.code == 401) "The pairing token is wrong. Pair again." else msg ?: "Error ${r.code}")
                 }
                 text
             }
         } catch (e: IOException) {
+            // Not the message: it can name the host.
+            ErrorLog.add("$method ${path.substringBefore('?')}: no answer (${e.javaClass.simpleName})")
             throw ApiException(0, "Cannot reach your Taskdesk. Is Tailscale on? (${e.message})")
         }
     }
@@ -81,9 +85,12 @@ class Api(private val pairing: Pairing) {
 
     /** A reply: `continue` lets the agent go on (the task goes back to Working). `askId`: the card it answers.
      *  `voice`: a recording from `voice()`; `text` is then only the typed part (may be empty). */
-    suspend fun reply(id: String, text: String, mode: String = "continue", askId: String? = null, voice: String? = null) {
-        send("/api/tasks/$id/reply", "POST", buildMap { put("text", text); put("mode", mode); if (askId != null) put("askId", askId); if (voice != null) put("voice", voice) })
-    }
+    suspend fun reply(id: String, text: String, mode: String = "continue", askId: String? = null, voice: String? = null, client: Map<String, String>? = null): String =
+        send("/api/tasks/$id/reply", "POST", buildMap {
+            put("text", text); put("mode", mode); if (askId != null) put("askId", askId); if (voice != null) put("voice", voice)
+            // A bug offer's Send report: the phone's versions go into the report.
+            if (client != null) put("client", client)
+        })
 
     suspend fun models(): List<Model> = json.decodeFromString(ListSerializer(Model.serializer()), send("/api/models"))
     suspend fun providers(): List<ProviderUsage> = json.decodeFromString(ProvidersPage.serializer(), send("/api/providers")).providers
@@ -97,6 +104,19 @@ class Api(private val pairing: Pairing) {
 
     suspend fun setWorkingChip(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/working-chip", "POST", mapOf("on" to on))).on
     suspend fun setVoice(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/voice", "POST", mapOf("on" to on))).on
+
+    /** Bug reports to the Taskdesk team (docs/bug-reports.md). */
+    suspend fun bugReports(): BugReportsPage = json.decodeFromString(BugReportsPage.serializer(), send("/api/bug-reports"))
+    /** The report exactly as it would leave, as JSON text (`report` of the answer). */
+    suspend fun bugPreview(body: Map<String, Any?>): JsonElement =
+        json.parseToJsonElement(sendRaw("/api/bug-reports/preview", "POST", encode(body).toString().toRequestBody(JSON_TYPE), slow = true)).jsonObject["report"] ?: JsonObject(emptyMap())
+    suspend fun sendBugReport(body: Map<String, Any?>): BugSent =
+        json.decodeFromString(BugSent.serializer(), sendRaw("/api/bug-reports", "POST", encode(body).toString().toRequestBody(JSON_TYPE), slow = true))
+    /** "Take it to GitHub": a new task opens the issue (and the fix); the answer's new task id. */
+    suspend fun bugToGithub(body: Map<String, Any?>): String? =
+        dev.taskdesk.mobile.BugReports.newTaskOf(sendRaw("/api/bug-reports/github", "POST", encode(body).toString().toRequestBody(JSON_TYPE), slow = true))
+    suspend fun offeredReport(id: String): OfferedReport = json.decodeFromString(OfferedReport.serializer(), send("/api/bug-reports/" + java.net.URLEncoder.encode(id, "UTF-8")))
+    suspend fun setBugOffers(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/bug-offers", "POST", mapOf("on" to on))).on
 
     /** One attachment, saved where the agent can read it; the message then names its `path`. */
     suspend fun upload(bytes: ByteArray, name: String): Upload =

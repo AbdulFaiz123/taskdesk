@@ -901,6 +901,7 @@ const ACT_ICON: Record<Ev<"activity">["act"], () => ReactNode> = {
   resume: I.play,
   rename: I.pencil,
   access: I.lock,
+  report: I.bug,
 };
 
 /** "14:05" today, else "21 Nov, 14:05". */

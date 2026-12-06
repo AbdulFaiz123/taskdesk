@@ -2,3 +2,5 @@
 # generate a random one.
 e7e0dc0dfac71e95d2ad7bfac1e3493692ee152d:scripts/smoke-server.sh:generic-api-key:44
 b49e0d3bde124bc7d1b92efca6e5781446e9ec8c:scripts/smoke-server.sh:generic-api-key:73
+# The fake key in server/bugreport.test.ts's masking test (made at run time since the next commit).
+137ac845d522cb23a1d557192d4892314aa3d2e9:server/bugreport.test.ts:generic-api-key:21

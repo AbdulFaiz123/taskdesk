@@ -20,6 +20,7 @@
     "@openai/codex-sdk": "^0.172.0",
     "baileys": "7.0.0-rc14",
     "chrome-devtools-mcp": "1.14.0",
+    "modern-screenshot": "^4.7.0",
     "node-pty": "^1.1.0",
     "tldts": "7.6.4",
     "ws": "^8.23.1",

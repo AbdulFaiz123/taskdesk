@@ -49,6 +49,8 @@ struct TaskDetailView: View {
     @State private var showAccounts = false
     /// A Bot's page (BotSheet.swift): a tap on its stat tiles.
     @State private var showBot = false
+    /// The bug report sheet (BugReport.swift): from the menu (…), or an offer card's "See it first".
+    @State private var bugReport: BugReportRequest?
     // Held, not observed: their changes (mic level, finger, live text) must not redraw the chat. The composer row
     // observes them through VoiceObserving, the mic and the recording bar observe the fast parts themselves.
     @State private var dictation = Dictation()
@@ -414,6 +416,7 @@ struct TaskDetailView: View {
         }
         .sheet(isPresented: $showAccounts) { AccountSwitchView(login: task?.limitLogin == true) }
         .sheet(isPresented: $showBot) { BotSheet(taskId: taskId).environmentObject(store) }
+        .sheet(item: $bugReport, onDismiss: { Task { await load() } }) { r in BugReportSheet(request: r).environmentObject(store) }
         // "Remind at…": any day and time.
         .sheet(isPresented: $showRemindPicker) {
             RemindPicker { date in setReminder(date.timeIntervalSince1970 * 1000) }
@@ -644,6 +647,7 @@ struct TaskDetailView: View {
     /// A button of a "Taskdesk suggests" bar: only its buttons answer it.
     private func pickProposal(_ p: ChatEvent, _ i: Int) {
         guard let o = p.options?[safe: i] else { return }
+        if p.proposal?.kind == "bug" { pickBug(p, i, o); return }
         let st = store
         let id = taskId
         guard let api = st.api else { return }
@@ -652,6 +656,66 @@ struct TaskDetailView: View {
         Task {
             do {
                 try await st.mutate(id, nil) { try await api.reply(id, text: o.reply ?? o.label, mode: "continue", askId: p.id) }
+                await load()
+                await st.refresh()
+            } catch {
+                repliedCards.remove(p.id)
+                self.error = error.localizedDescription
+                if moved { st.notice = error.localizedDescription }
+            }
+        }
+        decided(SuggestBar.result(p, i))
+    }
+
+    /// The bug report sheet about this task, with a screenshot of the screen as it is (taken after the menu closed,
+    /// before the sheet comes up). `offer`: an offered report (its card's "See it first").
+    private func openReport(offer: String? = nil) {
+        let id = taskId
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            bugReport = BugReportRequest(task: id, offer: offer, shot: Screenshot.capture())
+        }
+    }
+
+    /// A bug report offer card (server bugreport.ts offerReport): "See it first" opens the sheet for that report and
+    /// leaves the card open; the others answer it (Send privately sends `client` along; Fix it on GitHub starts a new
+    /// task, which then opens).
+    private func pickBug(_ p: ChatEvent, _ i: Int, _ o: Option) {
+        let choice = o.reply ?? o.label
+        let st = store, id = taskId
+        guard let api = st.api else { return }
+        if st.offline { error = APIError.viewOnly.errorDescription; return }
+        var body: [String: Any] = ["text": choice, "mode": "continue", "askId": p.id]
+        if choice == "bug-look" {
+            Task {
+                do {
+                    let data = try await api.send("/api/tasks/\(id)/reply", method: "POST", body: body)
+                    let r = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+                    guard let report = r["report"] as? String ?? p.proposal?.report else { return }
+                    openReport(offer: report)
+                } catch {
+                    self.error = error.localizedDescription
+                }
+            }
+            return
+        }
+        if choice == "bug-send" { body["client"] = BugReport.client() }
+        repliedCards.insert(p.id)
+        Task {
+            do {
+                let data = try await api.send("/api/tasks/\(id)/reply", method: "POST", body: body, timeout: 40)
+                if choice == "bug-github" {
+                    let r = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+                    await st.refresh()
+                    if let t = r["newTaskId"] as? String { Push.shared.openTask = t }
+                    await load()
+                    return
+                }
+                if choice == "bug-send" {
+                    let r = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+                    let status = (r["report"] as? [String: Any])?["status"] as? String
+                    if status != "sent" { st.show(BugReport.sentText(status), undo: nil, reopen: nil, icon: "checkmark") }
+                }
                 await load()
                 await st.refresh()
             } catch {
@@ -806,6 +870,9 @@ struct TaskDetailView: View {
                 }
             }
             if own { ownerActions(t) }
+            Section {
+                Button("Report a bug", systemImage: "ladybug") { openReport() }
+            }
             Section {
                 if let who = teammate { Text("\(who.name)'s task") }
                 Text(t.cwd)
@@ -1022,6 +1089,7 @@ struct TaskDetailView: View {
             ChatCache.set(taskId, list, updatedAt: task?.updatedAt)
             error = nil
         } catch {
+            if error is DecodingError { ErrorLog.add("Chat did not decode: \(error)") }
             self.error = error.localizedDescription
         }
     }

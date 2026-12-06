@@ -337,6 +337,7 @@ struct SettingsView: View {
                         ? "Taskdesk has no Apple push key yet, so it cannot send notifications. Its admin adds one with scripts/push-key.sh (docs/iphone.md). Open the app to see what needs you."
                         : push.enabled ? "Choose which ones reach this \(Device.name). A tap opens the task or the request. What you turn off still waits in the app." : "Off: Taskdesk sends this \(Device.name) no notifications. Requests for your computer and protected accounts still wait in the app."))
                 }
+                if store.pairing != nil { BugReportsSection() }
                 if let p = store.pairing {
                     Section(Host.isServer ? "Paired server" : "Paired Taskdesk") {
                         if let me = store.me, me.multiplayer, let name = me.name { LabeledContent("Signed in as", value: name) }
@@ -425,6 +426,7 @@ struct BehaviorView: View {
                     Text(voiceError ?? "The mic in the reply box and in New task, ⌃⌥R and hold fn in the desktop app. Off when you dictate with another tool, e.g. Wispr Flow or the keyboard's own mic. Your own setting, on all your devices.")
                 }
             }
+            if store.me != nil { BugOffersSection() }
             Section {
                 Picker("Open links", selection: $linksInApp) {
                     Text("In your browser").tag(false)

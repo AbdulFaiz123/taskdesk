@@ -4,6 +4,8 @@ import { dropStaleGrants } from '../vaultmcp.ts';
 import { cardTodoFields, getTodo, updateTodo } from '../todos.ts';
 import { todoTaskPrompt } from '../prompts.ts';
 import fs from 'node:fs';
+import { answerOffer, buildReport, getStored, previewOf, reportRepo, saveStored, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
+import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
 import { expandHome, json, jsonGz, readBody, route } from './router.ts';
 import { modelFor } from './accounts.ts';
@@ -339,10 +341,31 @@ function proposeBudget(task: Task, bot: { name: string; face: string; budget: nu
   return `The budget stays $${bot.budget}/month for now: ${ownerName(task)} got a card to approve $${usd}/month. Do not ask again; Taskdesk tells you the answer.`;
 }
 
-async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string): Promise<{ status: number; body: unknown }> {
+async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string, reportNote = '', client?: unknown): Promise<{ status: number; body: unknown }> {
   const p = card.proposal!;
   const owner = task.owner ?? null;
   const notOwner = isMultiplayer() && owner !== ctx.person;
+  if (p.kind === 'bug') {
+    // A bug report leaves the machine: only the task's owner sends it, never an agent.
+    if (ctx.actor.kind === 'agent' || ctx.via || notOwner) return { status: 403, body: { error: 'Only the owner of this task sends its bug report.' } };
+    if (choice === 'bug-github') {
+      const s = getStored(p.report);
+      if (!s) return { status: 410, body: { error: 'This report is gone (older than 7 days).' } };
+      const g = await startGithubReport(ctx, { ...s.report, text: reportNote.trim().slice(0, 5000) || s.report.text }, task, s.id);
+      if ('error' in g) return { status: g.status, body: { error: g.error } };
+      patchEvent(task.id, card.id, { answered: true });
+      activity(task.id, 'report', 'Taken to GitHub', { ref: refOf(g.task) });
+      return { status: 200, body: { ok: true, newTaskId: g.task } };
+    }
+    const r = await answerOffer(task.id, p.report, choice, reportNote, client && typeof client === 'object' ? (client as ClientInfo) : undefined);
+    if (r.close) {
+      patchEvent(task.id, card.id, { answered: true });
+      const sent = (r.body.report as { status?: string } | undefined)?.status;
+      if (choice === 'bug-send') activity(task.id, 'report', sent === 'sent' ? 'Bug report sent to the Taskdesk team' : 'Bug report kept: Taskdesk sends it when the team\'s server answers');
+      if (choice === 'bug-never') activity(task.id, 'report', 'No more bug report offers (⌘K turns them on again)');
+    }
+    return { status: r.status, body: r.body };
+  }
   if (p.kind === 'budget') {
     // Only a person approves money: never an agent, also not the Bot's own (it proposed it).
     if (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && !can(ctx, task, 'reply'))) return { status: 403, body: { error: 'Only a person approves a Bot\'s budget.' } };
@@ -632,8 +655,9 @@ export function register(router: Router) {
           const card = found?.proposal ? found : undefined;
           if (card && card.options.some((o) => (o.reply ?? o.label) === picked)) {
             if (card.answered) return json(res, 409, { error: 'This card was already answered.' });
-            const r = await answerProposal(ctx, task, card, picked);
-            if (note && r.status < 400) void sendAs(ctx, task.id, note, mode);
+            const r = await answerProposal(ctx, task, card, picked, note, body.client);
+            // A bug report's note goes into the report (answerProposal), not to the agent.
+            if (note && r.status < 400 && card.proposal?.kind !== 'bug') void sendAs(ctx, task.id, note, mode);
             return json(res, r.status, r.body);
           }
           const text = withNote(picked, note);
@@ -1175,3 +1199,30 @@ export function register(router: Router) {
     return false;
   });
 }
+
+/**
+ * Takes a report to GitHub (docs/bug-reports.md, "On GitHub"): a new task of the person whose agent opens the issue
+ * in the Taskdesk repo by its contribution guide and, when it can, a pull request with the fix. The report is the
+ * masked one, without the screenshot (an issue cannot take it from here). `storedId`: an offered report, now marked.
+ */
+export async function startGithubReport(ctx: Ctx, report: Report, from?: Task | null, storedId?: string): Promise<{ task: string } | { error: string; status: number }> {
+  const owner = from?.owner ?? ctx.person ?? undefined;
+  const me = owner ? getPerson(owner) : undefined;
+  const home = me ? personHome(me) : os.homedir();
+  const want = defaultProvider(owner ?? currentPerson()).provider;
+  const model = await modelFor(getProvider(want), undefined);
+  if (model === null) return { error: `Pick a model for ${getProvider(want).name} first.`, status: 400 };
+  const { screenshot: _shot, ...rest } = previewOf(report) as Report;
+  const json = JSON.stringify(rest, null, 2);
+  const prompt = githubReportPrompt({ n: userName(owner ?? null) || 'The person', repo: reportRepo(), kind: report.kind, note: report.text ?? '', report: json.length > 20_000 ? `${json.slice(0, 20_000)}\n…` : json, fromTask: from?.id });
+  const title = `${report.kind === 'idea' ? 'Idea' : 'Bug'} on GitHub: ${(report.text || report.summary || 'Taskdesk error').split('\n')[0].slice(0, 60)}`;
+  const next = createTask({ prompt, cwd: projectsRoot(home), provider: want, model, title, ...(from ? { parentTaskId: from.id } : {}), ...origin(ctx, owner) });
+  void sendAs(ctx, next.id, prompt, 'continue');
+  if (from) activity(next.id, 'report', 'Started from', { ref: refOf(from.id) });
+  const stored = storedId ? getStored(storedId) : null;
+  saveStored(stored ? { ...stored, report: { ...stored.report, text: report.text }, status: 'github', githubTask: next.id } : { id: report.report_id, person: owner ?? null, task: from?.id, status: 'github', at: Date.now(), tries: 0, report, githubTask: next.id });
+  return { task: next.id };
+}
+
+/** The report of a manual "Take it to GitHub" from the report dialog. */
+export const githubReportOf = (input: BuildInput) => buildReport({ ...input, include: { ...input.include, screenshot: false }, screenshot: null });

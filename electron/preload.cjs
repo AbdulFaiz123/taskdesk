@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld('taskdeskApp', {
       : {}),
   // A task newly needs the person: the window comes to the front (main.cjs 'window:front'); true when it did.
   bringToFront: () => ipcRenderer.invoke('window:front'),
+  // A picture of this window for a bug report (main.cjs 'window:capture'): a JPEG data URL, or null.
+  capture: () => ipcRenderer.invoke('window:capture'),
   // Approval cards: open the passkey page of another site in a small window, and close it after the approval.
   openApproval: (url) => ipcRenderer.invoke('approval:open', String(url)),
   closeApproval: (url) => ipcRenderer.invoke('approval:close', String(url)),

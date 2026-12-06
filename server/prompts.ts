@@ -65,8 +65,9 @@ Rules:
 - If the agent says it is done but skipped tracking steps that the repo rules require (issue status, assignee, required labels, task list entry), choose "continue" and name the missing step.
 - You may read files in the working folder (Read, Grep, Glob) to check repo rules. Do not change anything.
 - Reply with ONLY one JSON object, no prose before or after:
-{"action":"continue"|"answer"|"escalate","message":"<text to send to the agent; empty for escalate>","reason":"<one short sentence for ${n}>","stuck":true|false}
-"stuck": true only when the agent goes in circles: the same error or failed attempt again and again, or no progress over several turns.`;
+{"action":"continue"|"answer"|"escalate","message":"<text to send to the agent; empty for escalate>","reason":"<one short sentence for ${n}>","stuck":true|false,"bug":"<optional>"}
+"stuck": true only when the agent goes in circles: the same error or failed attempt again and again, or no progress over several turns.
+"bug": only when Taskdesk itself misbehaved in this conversation: a taskdesk tool failed or answered with an error that is not the agent's wrong input, Taskdesk crashed or lost the session, a card or schedule did not work as described. One plain sentence of what went wrong, with the tool and error text. Taskdesk then offers ${n} to report it to the Taskdesk team. Leave it out for errors of the project, its tests, the person's services, usage limits or sign-ins.`;
 
 /** The task that "Let an agent fix it" starts when this Mac's disk, memory or CPU is near its limit (server/system.ts). */
 export const systemFixPrompt = (n: string, problems: string[]) => `${S ? `This server (${hubName()}) is` : 'This Mac is'} near its limit: ${problems.join('; ')}. Free it up so the Taskdesk agents work normally again.
@@ -133,6 +134,24 @@ This is a private session: it runs only on ${n}'s Mac, and nothing of it may rea
 // of the run. What changes per run comes from the run_input tool (FreshRun.input).
 export const freshRunNote = (title: string, state: string, n: string, connectors: string[] | null = null) =>
   `[Taskdesk: a scheduled run of the workflow of the task "${title}". This is a fresh, short session: you get only this run's prompt, not the task's chat. First call \`mcp__taskdesk__run_input\`: it gives this run's input (the gate's output, cards still open for ${n}). Your memory between runs is the file \`${state}\`: read it next (it may not exist yet), and before you end, rewrite it as a short summary under 2 KB (what you already reported to ${n}, what you watch, the last ids or times you saw, open points; no logs, no history), so the next run does not repeat itself. Cards (ask_user) and report_done land in the task's thread as usual; ${n}'s answer to your card comes back to this session, so finish the work it asks for here.${connectors ? ` Connectors in this run: ${connectors.length ? connectors.join(', ') : 'none'} (plus Taskdesk's tools). When the run needs another one, call \`schedule\` again with the same cron and prompt and add it to \`connectors\`.` : ''}]\n\n`;
+
+/** A bug report or an idea taken to GitHub (docs/bug-reports.md, "On GitHub"): the preferred way to report to the
+ *  Taskdesk team. The person's click starts a task with this prompt; `report` is the masked report as JSON. */
+export const githubReportPrompt = (o: { n: string; repo: string; kind: 'bug' | 'idea'; note: string; report: string; fromTask?: string }) => `${o.n} wants this ${o.kind === 'idea' ? 'idea' : 'bug'} taken to the Taskdesk project on GitHub (${o.repo}): ${o.kind === 'idea' ? 'a feature request issue, and a pull request when the change is small and clear' : 'an issue, and a pull request with the fix when you can make one'}. GitHub is the preferred way to report to the Taskdesk team: issues and pull requests are how Taskdesk improves itself.
+${o.note.trim() ? `\nIn ${o.n}'s words:\n> ${o.note.trim().replace(/\n/g, '\n> ')}\n` : ''}${o.fromTask ? `\nIt happened in the Taskdesk task ${o.fromTask} (its technical steps are in the report; do not copy its chat).\n` : ''}
+What Taskdesk collected (already masked: keys, emails, names, addresses and hosts are replaced):
+\`\`\`json
+${o.report}
+\`\`\`
+
+Do it like this:
+1. GitHub login: \`gh auth status\`. Not signed in: an ask_user card with the command \`gh auth login --hostname github.com --git-protocol https --web --scopes workflow && gh auth setup-git\` (${o.n} presses Enter and types the code at github.com/login/device), then wait. Never ask for a token.
+2. Read ${o.repo}'s CONTRIBUTING.md and its issue templates (\`.github/ISSUE_TEMPLATE\`) and follow them.
+3. Search open and closed issues and pull requests for the same thing (\`gh search issues --repo ${o.repo} …\`, a few wordings). Already there: add a comment with what is new (versions, the stack trace, ${o.n}'s words) instead of a new issue, and a 👍 reaction.
+4. Everything you post is public. Post nothing private: no names, emails, hosts, IPs, home paths, tokens, task or chat text, customer data. Start from the masked report and leave out what does not help the team; when in doubt, leave it out.
+5. Draft the issue with the matching template's fields (bug: what happened, steps, the error with its stack trace, versions; idea: the problem and the proposal). Show the title and text on one ask_user card (options: post it, change it, do not post) before you post; ${o.n} may also have you post right away.
+6. ${o.kind === 'idea' ? 'Small and clear (CONTRIBUTING.md: bigger changes get an issue first): build it' : 'Find the cause in the code. When you can fix it'}: use a checkout of ${o.repo} (an existing one under ~/Source whose \`origin\` is ${o.repo}: a new git worktree there, never its working tree; else \`gh repo fork ${o.repo} --clone\` into ~/Source when you cannot push to it), a branch, the change with a test, \`pnpm install\`, \`pnpm typecheck\`, \`pnpm test\`, commits signed off (\`git commit -s\`), push, and a pull request that says \`Fixes #<issue>\`, what changes for the person and how you checked it (CONTRIBUTING.md, "Pull requests"). Do not merge it. Not fixable from here (needs a decision of the team, or the cause is unclear): leave it at the issue with what you found.
+7. report_done with the links to the issue and the pull request.`;
 
 /** The first message of a task that does a to-do from the person's list (`POST /api/tasks` with `todo`): what it is,
  *  where it came from and how to tick it when done. `tick`: the api call that ticks it. */

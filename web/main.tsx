@@ -9,6 +9,7 @@ import '@fontsource/geist-mono/500.css';
 import './styles.css';
 import { App } from './App.tsx';
 import { reportError, watchErrors } from './errors.ts';
+import { BugReport } from './BugReport.tsx';
 
 watchErrors();
 
@@ -30,8 +31,9 @@ window.addEventListener('vite:preloadError', (e) => {
 // again by itself once (most such errors come from a state that a fresh load no longer has); a second error within
 // a minute waits for the person (R or the button), so a lasting bug never loops.
 const RELOAD_KEY = 'taskdesk-crash-reload';
-class Crashed extends Component<{ children: ReactNode }, { error: Error | null }> {
-  state = { error: null as Error | null };
+type CrashState = { error: Error | null; waiting: boolean; reporting: boolean; sent: string };
+class Crashed extends Component<{ children: ReactNode }, CrashState> {
+  state: CrashState = { error: null, waiting: false, reporting: false, sent: '' };
   static getDerivedStateFromError(error: Error) {
     return { error };
   }
@@ -42,14 +44,16 @@ class Crashed extends Component<{ children: ReactNode }, { error: Error | null }
     try {
       last = Number(sessionStorage.getItem(RELOAD_KEY)) || 0;
     } catch {}
-    if (Date.now() - last < 60_000) return;
+    // A second error within a minute: the person decides (Load again, or report it).
+    if (Date.now() - last < 60_000) return this.setState({ waiting: true });
     try {
       sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
     } catch {}
     setTimeout(() => location.reload(), 1500);
   }
   componentDidUpdate() {
-    if (this.state.error) window.addEventListener('keydown', onReloadKey);
+    if (this.state.error && !this.state.reporting) window.addEventListener('keydown', onReloadKey);
+    else window.removeEventListener('keydown', onReloadKey);
   }
   render() {
     const { error } = this.state;
@@ -62,7 +66,16 @@ class Crashed extends Component<{ children: ReactNode }, { error: Error | null }
           <button type="button" className="btn" onClick={() => location.reload()} data-tip="Load again · R">
             Load again
           </button>
+          {this.state.waiting && !this.state.sent && (
+            <button type="button" className="btn ghost" onClick={() => this.setState({ reporting: true })}>
+              Report this bug
+            </button>
+          )}
+          {this.state.sent && <span className="hint">{this.state.sent}</span>}
         </div>
+        {this.state.reporting && (
+          <BugReport open={{ task: null, shot: null, crash: `${error.name}: ${error.message}` }} onClose={() => this.setState({ reporting: false })} onSent={(sent) => this.setState({ reporting: false, sent })} />
+        )}
       </div>
     );
   }

@@ -79,11 +79,11 @@ export const SETUP_ITEMS: SetupItem[] = [
     title: 'GitHub',
     optional: true,
     recommended: true,
-    about: 'Agents clone your repos, push branches and open pull requests as you.',
+    about: 'Agents clone your repos, push branches and open pull requests as you. It is also how you report a Taskdesk bug or idea best: an agent opens the issue and, when it can, the fix as a pull request.',
     manual: {
       terminal: 'github',
       label: 'Sign in to GitHub',
-      steps: ['Sign in to GitHub opens a terminal here. Press Enter, then open github.com/login/device on any device and type the code it shows.', 'Agents then use that login for git and the GitHub CLI.'],
+      steps: ['Sign in to GitHub opens a terminal here. Press Enter, then open github.com/login/device on any device and type the code it shows.', 'Agents then use that login for git and the GitHub CLI, also for Taskdesk bug reports and fixes (Report a bug, ⇧Q).'],
     },
     agent: {
       how: 'Check `gh auth status`. When it is not signed in, put the sign-in on a command card for the person: `gh auth login --hostname github.com --git-protocol https --web --scopes workflow && gh auth setup-git` (the person presses Enter in the terminal and types the one-time code at github.com/login/device). Never ask for a token in the chat.',

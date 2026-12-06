@@ -31,7 +31,7 @@
     <p class="fine">Taskdesk apps: Android, iPhone, desktop and web. Last updated December 6, 2026.</p>
 
     <h2>The short version</h2>
-    <p>Taskdesk is software you run yourself. The apps talk only to the Taskdesk server you pair them with, on your own computer or your own server, through your Tailscale network. We, the publisher, receive none of your tasks, messages, files or account data, and the apps contain no analytics, ads or tracking.</p>
+    <p>Taskdesk is software you run yourself. The apps talk only to the Taskdesk server you pair them with, on your own computer or your own server, through your Tailscale network. We, the publisher, receive none of your tasks, messages, files or account data (only a bug report when you choose to send one), and the apps contain no analytics, ads or tracking.</p>
 
     <h2>What the apps store and send</h2>
     <ul>
@@ -41,8 +41,11 @@
       <li><strong>Notifications:</strong> to show notifications, the Android app registers with Firebase Cloud Messaging (Google) and the iPhone app with Apple Push Notification service. The resulting device token is sent to your own server, which uses it to send notifications. Google or Apple deliver them; their privacy policies apply to that delivery. Firebase Analytics is turned off.</li>
     </ul>
 
+    <h2>Bug reports</h2>
+    <p>Only when you send one (Report a bug, or Send report on a card that offers it after an error), your Taskdesk server sends a bug report to us, the publisher. It holds what you wrote, the versions of Taskdesk and your system, the error with its stack trace, the technical steps of the task it is about (tool names and failed steps, never what you or the agent wrote), optionally a screenshot and an email address for a reply. Keys, email addresses, phone numbers, names, IP addresses and host names are masked on your server before it leaves, and again when we receive it. Reports are stored with Cloudflare (D1) for 12 months, screenshots and reply addresses for 90 days, and only the Taskdesk team reads them. Whoever runs the server can turn sending off (<code>TASKDESK_REPORT_URL=off</code>); you can turn off the offers after errors in Settings › Bug reports.</p>
+
     <h2>What we do not do</h2>
-    <p>We run no server for the apps, keep no user accounts, and do not collect, sell or share personal data. There are no third-party SDKs for analytics or advertising.</p>
+    <p>We run no server for the apps, keep no user accounts, and do not collect, sell or share personal data beyond the bug reports you choose to send. There are no third-party SDKs for analytics or advertising.</p>
 
     <h2>Deleting your data</h2>
     <p>Unpair or uninstall the app to remove its data from the device. Data on your Taskdesk server is under your control and can be deleted there.</p>

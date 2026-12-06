@@ -282,7 +282,7 @@ function RemindChips({ task, items, onRemind }: { task: Task; items: { at: strin
   );
 }
 
-const PROPOSAL_ICON = { merge: I.merge, split: I.split, move: I.server, mac: I.server } as const;
+const PROPOSAL_ICON: Partial<Record<NonNullable<AskEv["proposal"]>["kind"], typeof I.merge>> = { merge: I.merge, split: I.split, move: I.server, mac: I.server, bug: I.bug };
 
 /** "Taskdesk suggests": a slim bar with the question and its buttons (1–9). */
 function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
@@ -314,6 +314,7 @@ function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
           {ask.proposal?.kind === "mac" && ask.mac?.[0] && <span className="hint">{ask.mac[0].state === "queued" ? "Waits for your computer" : "Runs on your computer…"}</span>}
         </span>
       </div>
+      {ask.proposal?.kind === "bug" && ask.context && <p className="dock-suggest-why">{ask.context.split("\n\n")[0]}</p>}
       {ask.commands.length > 0 && (
         <div className="dock-suggest-cmd">
           {ask.commands.map((c, i) => (

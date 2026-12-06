@@ -109,6 +109,15 @@ class MainActivity : ComponentActivity() {
                 val shared by store.shared.collectAsState()
                 val autoNext by store.autoNext.collectAsState()
                 val sub by subpage.collectAsState()
+                val bugSheet by store.bugSheet.collectAsState()
+                val bugReports by store.bugReports.collectAsState()
+                val bugAsk by store.bugAsk.collectAsState()
+                // Report a bug: the screenshot of what is on screen now, then the sheet (the sheet itself is not in it).
+                LaunchedEffect(bugAsk) {
+                    val ask = bugAsk ?: return@LaunchedEffect
+                    val shot = Screenshot.capture(this@MainActivity)?.let { b -> Screenshot.jpeg(b).also { b.recycle() } }
+                    store.openBugReport(ask, shot)
+                }
                 val vaultPage by store.vault.page.collectAsState()
                 val macPage by store.vault.mac.collectAsState()
                 // While a request for an SMS code is open and the app is in front, listen for the next SMS (Android asks first).
@@ -131,6 +140,18 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize()) {
                     when {
                         pairing == null -> PairScreen(onPair = store::pair, onDemo = store::tryDemo)
+                        bugSheet != null -> {
+                            BackHandler { store.closeBugReport() }
+                            dev.taskdesk.mobile.ui.BugReportScreen(
+                                bugSheet!!, sending, error, offline,
+                                onBack = store::closeBugReport,
+                                onPreview = store::previewBug,
+                                onSend = store::sendBug,
+                                onGithub = store::bugToGithub,
+                                repo = bugReports?.repo,
+                                github = bugReports?.github,
+                            )
+                        }
                         sub != null -> {
                             BackHandler { subpage.value = null }
                             if (sub == "mac") dev.taskdesk.mobile.ui.ComputerScreen(store.vault) { subpage.value = null }
@@ -161,6 +182,7 @@ class MainActivity : ComponentActivity() {
                                     rename = { store.rename(id, it) },
                                     model = { prov, m -> store.setModel(id, prov, m) },
                                     loadModels = store::loadModels,
+                                    reportBug = { store.askBugReport(id) },
                                 ),
                                 reply = ReplyActions(
                                     send = { text, askId, files, voice, failed -> store.reply(text, askId, files, voice, failed) },
@@ -215,9 +237,13 @@ class MainActivity : ComponentActivity() {
                                             voice = store::setVoice,
                                             refreshUsage = store::loadUsage,
                                             unpair = store::unpair,
+                                            reportBug = { store.askBugReport(null) },
+                                            bugOffers = store::setBugOffers,
+                                            openTask = store::openNew,
                                             protected = if (pairing?.isDemo == true) null else ({ subpage.value = "vault" }),
                                             computer = if (pairing?.isDemo != true && macPage?.side == "server" || vaultPage?.mac != null) ({ subpage.value = "mac" }) else null,
                                         ),
+                                        bugReports = bugReports,
                                     )
                                 }
                             }

@@ -68,7 +68,11 @@ data class TaskItem(
 @Serializable data class Command(val label: String = "", val command: String = "", val cwd: String? = null, val secret: Boolean? = null, val where: String? = null)
 @Serializable data class Todo(val text: String = "", val done: Boolean? = null)
 @Serializable data class Approval(val url: String = "", val label: String? = null, val done: Double? = null)
-@Serializable data class Proposal(val kind: String = "")
+/** "Taskdesk suggests" (merge, split, move, mac, budget, bug, …): any kind parses; the rest of its fields are read only
+ *  where the app needs them. `report`: a bug offer's report id (proposal kind "bug"). */
+@Serializable data class Proposal(val kind: String = "", val report: kotlinx.serialization.json.JsonElement? = null) {
+    val reportId: String? get() = (report as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+}
 @Serializable data class InputField(val placeholder: String? = null)
 @Serializable data class VoiceMeta(val state: String? = null, val id: String? = null, val seconds: Double? = null)
 
@@ -214,3 +218,32 @@ data class ChatEvent(
 @Serializable data class Upload(val path: String = "", val name: String = "", val size: Long = 0)
 @Serializable data class VoiceUpload(val id: String = "", val seconds: Double = 0.0)
 @Serializable data class Switch(val on: Boolean = false)
+
+/** Bug reports to the Taskdesk team (GET /api/bug-reports, routes/reports.ts): the person's sent ones and their switches. */
+@Serializable data class BugReportsPage(
+    val sending: Boolean = true,
+    val offers: Boolean = true,
+    val reports: List<BugReportRow> = emptyList(),
+    /** Where "Take it to GitHub" opens the issue, e.g. "linedesk/taskdesk-oss". */
+    val repo: String? = null,
+    /** The person's GitHub login, null when not signed in (the agent then asks). */
+    val github: String? = null,
+)
+@Serializable data class BugReportRow(
+    val id: String = "",
+    val at: Double = 0.0,
+    val kind: String = "bug",
+    val source: String = "manual",
+    val status: String = "",
+    val text: String = "",
+    val summary: String? = null,
+    val task: String? = null,
+    /** status "github": the task that takes it to GitHub. */
+    val githubTask: String? = null,
+)
+/** The answer of POST /api/bug-reports. */
+@Serializable data class BugSent(val id: String = "", val status: String = "", val error: String? = null)
+/** An offered report (GET /api/bug-reports/<id>): its summary for the sheet. */
+@Serializable data class OfferedReport(val id: String = "", val status: String = "", val task: String? = null, val report: Summary? = null) {
+    @Serializable data class Summary(val summary: String? = null)
+}

@@ -83,6 +83,8 @@ class TaskActions(
     /** The model picker: `provider` "auto" for Automatic. */
     val model: (provider: String, model: String?) -> Unit,
     val loadModels: () -> Unit,
+    /** Report a bug about this task (its steps can go along). */
+    val reportBug: () -> Unit = {},
 )
 
 /** The reply box's side: send (text, files, a voice message) and dictation. */
@@ -158,6 +160,7 @@ fun ChatScreen(
                                 else if (task.pending in setOf("stopped", "error", "limit")) DropdownMenuItem(text = { Text("Resume") }, onClick = { menu = false; actions.resume() })
                                 DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
                                 if (!archived && task.incognito != true) DropdownMenuItem(text = { Text("Model…") }, onClick = { menu = false; actions.loadModels(); picking = true })
+                                DropdownMenuItem(text = { Text("Report a bug") }, onClick = { menu = false; actions.reportBug() })
                             }
                         }
                     }

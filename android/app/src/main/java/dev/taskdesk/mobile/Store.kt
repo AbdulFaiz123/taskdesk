@@ -9,6 +9,7 @@ import dev.taskdesk.mobile.api.AccountUsage
 import dev.taskdesk.mobile.api.Api
 import dev.taskdesk.mobile.api.ApiException
 import dev.taskdesk.mobile.api.BotStats
+import dev.taskdesk.mobile.api.BugReportsPage
 import dev.taskdesk.mobile.api.ChatEvent
 import dev.taskdesk.mobile.api.Folder
 import dev.taskdesk.mobile.api.Me
@@ -60,6 +61,14 @@ class Store(app: Application) : AndroidViewModel(app) {
     val shared = MutableStateFlow<Shared?>(null)
     /** Settings › Behavior: open the next task in Needs you after Archive or a reminder (this device, off by default). */
     val autoNext = MutableStateFlow(prefs.getBoolean("autoNext", false))
+    /** Settings › Bug reports: the sent reports and whether Taskdesk offers reports on errors. */
+    val bugReports = MutableStateFlow<BugReportsPage?>(null)
+    /** "Report a bug" was asked for: the activity takes the screenshot, then opens the sheet (`openBugReport`). */
+    val bugAsk = MutableStateFlow<BugAsk?>(null)
+    /** The open bug report sheet. */
+    val bugSheet = MutableStateFlow<BugSheet?>(null)
+    /** The uploaded screenshot of the open sheet (uploaded once, for the preview and Send). */
+    private var shotPath: String? = null
     private var botsAt = 0L
     private val _segment = MutableStateFlow(Segment.ACTIVE)
     val segment: StateFlow<Segment> = _segment
@@ -70,12 +79,16 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     enum class Tab { TASKS, TODOS, SETTINGS }
     data class Shared(val text: String, val uris: List<Uri>)
+    /** `task`: the report is about it; `offer`: an offered report (an offer card's "See it first"). */
+    data class BugAsk(val task: String?, val offer: String?, val at: Long = System.currentTimeMillis())
+    /** `shot`: the JPEG taken before the sheet opened; `summary`: the offered report's error. */
+    class BugSheet(val task: String?, val offer: String?, val shot: ByteArray?, val summary: String? = null)
 
     fun setTab(t: Tab) {
         tab.value = t
         when (t) {
             Tab.TODOS -> loadTodos()
-            Tab.SETTINGS -> { loadMe(); loadUsage() }
+            Tab.SETTINGS -> { loadMe(); loadUsage(); loadBugReports() }
             Tab.TASKS -> Unit
         }
     }
@@ -159,6 +172,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             // Code 0: no answer at all (Api.sendRaw); else the Taskdesk answered with an error.
             if (e.code == 0) { offline.value = true; loaded.value = true } else error.value = e.message
         } catch (e: Exception) {
+            ErrorLog.add("Reading tasks failed", e)
             // Out of reach (no tailnet, the Taskdesk is down): view only with what the cache has.
             offline.value = true
             loaded.value = true
@@ -181,6 +195,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 api.reply(id, Attachments.compose(text, paths), askId = askId, voice = v)
                 refreshNow()
             } catch (e: Exception) {
+                if (e !is ApiException) ErrorLog.add("Reply failed", e)
                 error.value = e.message
                 failed(text)
             } finally {
@@ -287,6 +302,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             error.value = if (e.code == 403) e.message.takeUnless { it.isNullOrBlank() } ?: "Only the owner can do this." else e.message
             false
         } catch (e: Exception) {
+            ErrorLog.add("Call failed", e)
             error.value = e.message
             false
         }
@@ -310,8 +326,153 @@ class Store(app: Application) : AndroidViewModel(app) {
         val opts = card.options.orEmpty()
         val replies = indices.filter { it in opts.indices && !opts[it].isRemind }.map { opts[it].replyText }
         if (replies.isEmpty()) return
+        if (card.proposal?.kind == "bug") { pickBug(id, card, replies.first()); return }
         viewModelScope.launch {
             if (call { it.reply(id, Cards.combine(replies), askId = card.id) }) decided(id, "Sent")
+        }
+    }
+
+    /** An offer card's option (bug-github, bug-send, bug-look, bug-no, bug-never). "Fix it on GitHub" opens the new task. "See it first" opens the report sheet for the
+     *  offered report; the card stays open until it is sent from there. */
+    private fun pickBug(id: String, card: ChatEvent, choice: String) {
+        viewModelScope.launch {
+            var answer: String? = null
+            if (!call { answer = it.reply(id, choice, askId = card.id, client = if (choice == "bug-send") clientInfo() else null) }) return@launch
+            when (choice) {
+                "bug-look" -> BugReports.openOf(answer)?.let { o -> bugAsk.value = BugAsk(o.task ?: id, o.report) }
+                    ?: card.proposal?.reportId?.let { r -> bugAsk.value = BugAsk(id, r) }
+                "bug-github" -> {
+                    val next = BugReports.newTaskOf(answer)
+                    toast.value = Toast(BugReports.GITHUB_TOAST)
+                    if (next != null) openNew(next)
+                }
+                "bug-send" -> {
+                    val r = runCatching { (dev.taskdesk.mobile.api.json.parseToJsonElement(answer.orEmpty()) as kotlinx.serialization.json.JsonObject)["report"] as? kotlinx.serialization.json.JsonObject }.getOrNull()
+                    val status = runCatching { (r?.get("status") as? kotlinx.serialization.json.JsonPrimitive)?.content }.getOrNull()
+                    toast.value = Toast(BugReports.toast(status))
+                }
+                "bug-never" -> toast.value = Toast("No more bug report offers")
+                else -> toast.value = Toast("Not sent")
+            }
+        }
+    }
+
+    /** Report a bug: Settings (task null), a task's menu, or an offer. The activity takes the screenshot first. */
+    fun askBugReport(task: String?, offer: String? = null) { bugAsk.value = BugAsk(task, offer) }
+
+    /** Opens the sheet with the screenshot the activity took (null: none, e.g. a protected page was in front). */
+    fun openBugReport(ask: BugAsk, shot: ByteArray?) {
+        if (bugAsk.value === ask) bugAsk.value = null
+        shotPath = null
+        error.value = null
+        bugSheet.value = BugSheet(ask.task, ask.offer, shot)
+        // The sheet's GitHub line names the repository and whether the person is signed in to GitHub.
+        loadBugReports()
+        val p = pairing.value ?: return
+        val offer = ask.offer ?: return
+        viewModelScope.launch {
+            runCatching { Api(p).offeredReport(offer) }.onSuccess { r ->
+                val now = bugSheet.value
+                if (now != null && now.offer == offer) bugSheet.value = BugSheet(now.task ?: r.task, offer, now.shot, r.report?.summary)
+            }
+        }
+    }
+
+    fun closeBugReport() { bugSheet.value = null; shotPath = null }
+
+    fun loadBugReports() {
+        val p = pairing.value ?: return
+        viewModelScope.launch { runCatching { bugReports.value = Api(p).bugReports() } }
+    }
+
+    fun setBugOffers(on: Boolean) = setting { bugReports.value = (bugReports.value ?: BugReportsPage()).copy(offers = it.setBugOffers(on)) }
+
+    /** The phone as the report names it (`client`): never a name or a number of the person. */
+    fun clientInfo(): Map<String, String> {
+        val dm = ctx.resources.displayMetrics
+        val info = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }.getOrNull()
+        @Suppress("DEPRECATION") val code = info?.let { if (android.os.Build.VERSION.SDK_INT >= 28) it.longVersionCode else it.versionCode.toLong() } ?: 0L
+        return mapOf(
+            "platform" to "android",
+            "version" to BugReports.version(info?.versionName ?: "?", code),
+            "device" to BugReports.device(android.os.Build.MANUFACTURER, android.os.Build.MODEL, android.os.Build.VERSION.RELEASE),
+            "screen" to "${dm.widthPixels}x${dm.heightPixels} @${"%.2f".format(java.util.Locale.US, dm.density).trimEnd('0').trimEnd('.')}x",
+        )
+    }
+
+    /** The body for preview and Send; the screenshot is uploaded once. */
+    private suspend fun bugBody(api: Api, sheet: BugSheet, form: BugReports.Form): Map<String, Any?> {
+        if (form.screenshot && sheet.shot != null && shotPath == null) shotPath = api.upload(sheet.shot, "screenshot.jpg").path
+        return BugReports.body(form, clientInfo(), ErrorLog.lines(), sheet.task, if (sheet.shot != null) shotPath else null, sheet.offer)
+    }
+
+    /** "See what is sent": the report exactly as it would leave, pretty JSON. */
+    fun previewBug(form: BugReports.Form, done: (String) -> Unit) {
+        val p = pairing.value ?: return
+        val sheet = bugSheet.value ?: return
+        viewModelScope.launch {
+            try {
+                val api = Api(p)
+                done(PRETTY.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), api.bugPreview(bugBody(api, sheet, form))))
+            } catch (e: Exception) {
+                if (e !is ApiException) ErrorLog.add("Bug report preview failed", e)
+                error.value = e.message
+            }
+        }
+    }
+
+    /** Send: the toast says whether it reached the Taskdesk team or waits on this Taskdesk. */
+    fun sendBug(form: BugReports.Form) {
+        val p = pairing.value ?: return
+        val sheet = bugSheet.value ?: return
+        if (offline.value) { error.value = "Offline: try again when your Taskdesk answers."; return }
+        sending.value = true
+        viewModelScope.launch {
+            try {
+                val api = Api(p)
+                val r = api.sendBugReport(bugBody(api, sheet, form))
+                closeBugReport()
+                toast.value = Toast(BugReports.toast(r.status, r.error))
+                runCatching { bugReports.value = api.bugReports() }
+                if (sheet.offer != null) refreshNow()
+            } catch (e: Exception) {
+                if (e !is ApiException) ErrorLog.add("Bug report failed", e)
+                error.value = e.message
+            } finally {
+                sending.value = false
+            }
+        }
+    }
+
+    /** "Take it to GitHub": a new task opens the public issue (no screenshot); the sheet closes and that task opens. */
+    fun bugToGithub(form: BugReports.Form) {
+        val p = pairing.value ?: return
+        val sheet = bugSheet.value ?: return
+        if (offline.value) { error.value = "Offline: try again when your Taskdesk answers."; return }
+        sending.value = true
+        viewModelScope.launch {
+            try {
+                val api = Api(p)
+                val next = api.bugToGithub(BugReports.githubBody(form, clientInfo(), ErrorLog.lines(), sheet.task, sheet.offer))
+                closeBugReport()
+                toast.value = Toast(BugReports.GITHUB_TOAST)
+                if (next != null) openNew(next)
+                runCatching { bugReports.value = api.bugReports() }
+            } catch (e: Exception) {
+                if (e !is ApiException) ErrorLog.add("Taking a bug report to GitHub failed", e)
+                error.value = e.message
+            } finally {
+                sending.value = false
+            }
+        }
+    }
+
+    /** Opens a task that was just started (from any tab): the list first, so it is there when the chat opens. */
+    fun openNew(id: String) {
+        tab.value = Tab.TASKS
+        viewModelScope.launch {
+            refreshNow()
+            open(id)
         }
     }
 
@@ -402,5 +563,6 @@ class Store(app: Application) : AndroidViewModel(app) {
     companion object {
         /** The phone listener's limit for one upload (server/mobile.ts UPLOAD_LIMIT). */
         const val MAX_UPLOAD = 50 * 1024 * 1024
+        private val PRETTY = kotlinx.serialization.json.Json { prettyPrint = true }
     }
 }

@@ -214,6 +214,7 @@ final class Store: ObservableObject {
             ok = true
         } catch {
             self.error = error.localizedDescription
+            if error is DecodingError { ErrorLog.add("Task list did not decode: \(error)") }
             if case APIError.offline = error, !offline { offline = true }
         }
         loaded = true

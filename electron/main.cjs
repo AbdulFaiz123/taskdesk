@@ -282,6 +282,26 @@ ipcMain.on('window:clicked', (e) => {
 // the window that asked comes to the front. Only the top frame of the main or the private window may ask, and
 // nothing happens while Taskdesk is already the active app (no jumping while the person works in it). Answers true
 // when it brought the window forward: the page then opens the task that needs the person, and only then.
+// A picture of the window for a bug report (web/BugReport.tsx): JPEG, longest side at most 2000 px. Only the app's own
+// windows ask (the page itself, not a frame in it).
+ipcMain.handle('window:capture', async (e) => {
+  const w = BrowserWindow.fromWebContents(e.sender);
+  if (!w || w.isDestroyed() || (w !== win && w !== privateWin) || !e.senderFrame || e.senderFrame.parent) return null;
+  try {
+    let img = await e.sender.capturePage();
+    const { width, height } = img.getSize();
+    const scale = Math.min(1, 2000 / Math.max(width, height, 1));
+    if (scale < 1) img = img.resize({ width: Math.round(width * scale), height: Math.round(height * scale), quality: 'good' });
+    for (const q of [80, 60, 45]) {
+      const jpg = img.toJPEG(q);
+      if (jpg.length <= 1_400_000) return `data:image/jpeg;base64,${jpg.toString('base64')}`;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+});
+
 ipcMain.handle('window:front', (e) => {
   const w = BrowserWindow.fromWebContents(e.sender);
   if (!w || w.isDestroyed() || (w !== win && w !== privateWin) || !e.senderFrame || e.senderFrame.parent) return false;
@@ -890,7 +910,10 @@ function menu() {
         { role: 'close' },
       ],
     },
-    ...(MAC ? [] : [{ label: 'Help', submenu: [item('Keyboard Shortcuts', 'help', '?', true), { type: 'separator' }, { role: 'about' }] }]),
+    // Report a Bug (⇧Q, ⌘K): the page's report dialog (web/BugReport.tsx), with a picture of the window (window:capture).
+    MAC
+      ? { label: 'Help', role: 'help', submenu: [item('Report a Bug…', 'report-bug', 'Shift+Q', true), item('Keyboard Shortcuts', 'help', '?', true)] }
+      : { label: 'Help', submenu: [item('Report a Bug…', 'report-bug', 'Shift+Q', true), item('Keyboard Shortcuts', 'help', '?', true), { type: 'separator' }, { role: 'about' }] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }

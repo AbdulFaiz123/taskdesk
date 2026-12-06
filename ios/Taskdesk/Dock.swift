@@ -339,6 +339,7 @@ struct SuggestBar: View {
         case "merge": return "arrow.triangle.merge"
         case "split": return "arrow.triangle.branch"
         case "move": return "arrow.right.square"
+        case "bug": return "ladybug"
         default: return "desktopcomputer"
         }
     }
@@ -355,7 +356,8 @@ struct SuggestBar: View {
                 Spacer(minLength: 4)
                 DockFoldButton()
             }
-            HStack(spacing: 6) {
+            // Wraps onto a second row when the buttons do not fit (a bug report offer has four).
+            FlowLayout(spacing: 6) {
                 ForEach(Array((event.options ?? []).enumerated()), id: \.offset) { i, o in
                     Button { pick(i) } label: {
                         Text(o.label).font(.caption.weight(.semibold)).lineLimit(1)
@@ -374,6 +376,14 @@ struct SuggestBar: View {
 
     /// What happened after a choice, for the Up next bar.
     static func result(_ event: ChatEvent, _ i: Int) -> String {
+        if event.proposal?.kind == "bug" {
+            switch event.options?[safe: i]?.reply {
+            case "bug-github": return BugReport.githubText
+            case "bug-send": return BugReport.sentText("sent")
+            case "bug-never": return "No more bug report offers"
+            default: return "Not now"
+            }
+        }
         guard i == 0 else { return "Sent: \(event.options?[safe: i]?.label ?? "")" }
         switch event.proposal?.kind {
         case "split": return "Split into its own task"

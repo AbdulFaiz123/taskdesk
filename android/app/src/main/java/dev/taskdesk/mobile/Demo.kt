@@ -32,6 +32,8 @@ object Demo {
         val groups = listOf<Obj>(mutableMapOf("id" to "g1", "name" to "Home", "color" to "#2f855a"), mutableMapOf("id" to "g2", "name" to "Work", "color" to "#2b6cb0"))
         val me: Obj = mutableMapOf("person" to "demo", "name" to "Alice", "multiplayer" to false, "workingChip" to false, "voice" to false)
         val workUntil = mutableMapOf<String, Long>()
+        var bugOffers = true
+        val reports = mutableListOf<Obj>()
         var n = 100
 
         init {
@@ -114,6 +116,7 @@ object Demo {
                 url == "/api/models" -> encode(listOf(model("claude", "claude-opus-5-5", "Opus 5.5"), model("claude", "claude-sonnet-5-5", "Sonnet 5.5")))
                 url == "/api/todos" -> encode(mapOf("todos" to s.todos, "groups" to s.groups))
                 url == "/api/bots" -> "[]"
+                url == "/api/bug-reports" -> encode(mapOf("sending" to false, "offers" to s.bugOffers, "reports" to s.reports, "repo" to "linedesk/taskdesk-oss", "github" to null))
                 url == "/api/accounts" -> encode(listOf(mapOf("id" to "a1", "email" to "alice@example.com", "plan" to "Max", "active" to true,
                     "usage" to mapOf("fiveHour" to mapOf("pct" to 42, "resetsAt" to now + 2 * 3_600_000), "sevenDay" to mapOf("pct" to 71, "resetsAt" to now + 3 * 86_400_000)))))
                 url == "/api/providers" -> encode(mapOf("providers" to listOf(mapOf("id" to "claude", "kind" to "claude", "name" to "Claude", "ready" to true, "status" to "ok"))))
@@ -128,6 +131,21 @@ object Demo {
             url == "/api/push" || url == "/api/push/remove" -> return OK
             url == "/api/settings/working-chip" -> { s.me["workingChip"] = b["on"] == true; return encode(mapOf("on" to s.me["workingChip"])) }
             url == "/api/settings/voice" -> return encode(mapOf("on" to false))
+            // Bug reports: nothing leaves the demo; a sent one shows in the list as kept.
+            url == "/api/settings/bug-offers" -> { s.bugOffers = b["on"] == true; return encode(mapOf("on" to s.bugOffers)) }
+            url == "/api/bug-reports/preview" -> return encode(mapOf("report" to (b - "screenshot" + mapOf("schema" to "taskdesk.bug-report/1")), "sending" to false))
+            // Take it to GitHub: a new task as on a real Taskdesk (the demo's agent posts nothing).
+            url == "/api/bug-reports/github" -> {
+                val text = (b["text"] as? String).orEmpty()
+                val t = githubTask(s, now, text)
+                s.reports.add(0, mutableMapOf("id" to "demo-${++s.n}", "at" to now, "kind" to (b["kind"] ?: "bug"), "source" to "manual", "status" to "github", "text" to text.take(140), "githubTask" to t))
+                return encode(mapOf("ok" to true, "task" to t))
+            }
+            url == "/api/bug-reports" -> {
+                val id = "demo-${++s.n}"
+                s.reports.add(0, mutableMapOf("id" to id, "at" to now, "kind" to (b["kind"] ?: "bug"), "source" to "manual", "status" to "kept", "text" to (b["text"] as? String).orEmpty().take(140)))
+                return encode(mapOf("id" to id, "status" to "kept", "error" to null))
+            }
             url.startsWith("/api/upload") -> return encode(mapOf("path" to "/home/alice/.taskdesk/uploads/" + (path.substringAfter("name=", "file")), "name" to "file", "size" to 0))
             url.startsWith("/api/voice") || url.startsWith("/api/dictate") -> throw dev.taskdesk.mobile.api.ApiException(400, "Voice is off in the demo.")
             p.getOrNull(1) == "todos" -> {
@@ -156,6 +174,11 @@ object Demo {
         fun lastDone() = list.lastOrNull { it["kind"] == "done" }
         when (p.getOrNull(3)) {
             "reply" -> {
+                // An offer card's "Fix it on GitHub": the card is answered and a new task takes it to GitHub.
+                if (b["text"] == "bug-github") {
+                    (b["askId"] as? String)?.let { a -> list.firstOrNull { it["id"] == a }?.set("answered", true) }
+                    return encode(mapOf("ok" to true, "newTaskId" to githubTask(s, now, "")))
+                }
                 (b["askId"] as? String)?.let { a -> list.firstOrNull { it["id"] == a }?.set("answered", true) }
                 val text = (b["text"] as? String).orEmpty()
                 list.add(mutableMapOf("id" to "u${++s.n}", "at" to now, "kind" to "user", "text" to text, "by" to "person", "mode" to (b["mode"] ?: "continue")))
@@ -192,6 +215,17 @@ object Demo {
         }
         t["updatedAt"] = now
         return OK
+    }
+
+    /** The task "Take it to GitHub" starts; its id. */
+    private fun githubTask(s: State, now: Long, text: String): String {
+        val id = "t${++s.n}"
+        val prompt = "Take this bug report to GitHub: open an issue and, when you can, a pull request with the fix." + if (text.isBlank()) "" else "\n\n$text"
+        s.tasks.add(0, mutableMapOf("id" to id, "title" to "Bug report on GitHub", "cwd" to S + "taskdesk", "status" to "working", "busy" to true,
+            "pending" to null, "updatedAt" to now, "now" to mutableMapOf("text" to "Searching for the same issue")))
+        s.events[id] = mutableListOf(mutableMapOf("id" to "u${++s.n}", "at" to now, "kind" to "user", "text" to prompt, "by" to "person", "mode" to "continue"))
+        s.workUntil[id] = now + WORK_MS
+        return id
     }
 
     /** A task whose demo work is over comes back with a done card, as an agent would. */

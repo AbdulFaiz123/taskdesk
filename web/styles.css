@@ -439,6 +439,7 @@ body:has(.scrim) [data-tip]:hover:not(.scrim [data-tip])::after { display: none;
 .fields input { font-family: var(--font-mono); font-size: var(--fs-xs); }
 .fields input:focus, .fields select:focus { box-shadow: 0 0 0 1.5px var(--action); }
 .field-error { color: var(--danger); font-size: var(--fs-sm); }
+.dock-suggest-why { margin: 6px 0 0 48px; font-size: var(--fs-xs); color: var(--ink-muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .dialog-bar { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .dialog-bar .composer-hint { padding: 0; min-width: 0; margin: 0 auto 0 0; }
 .dialog.help { max-height: calc(88vh - 24px); width: min(640px, calc(100vw - 32px)); }
@@ -1801,6 +1802,29 @@ input.switch:disabled { opacity: 0.5; }
    list below: it leaves room for the buttons, it is the drag strip, and its controls take clicks (the drag
    areas under an overlay, chat head and sidebar top, would swallow them). Add every new one here. */
 :root { --mac-buttons: 0px; }
+
+/* Report a bug (web/BugReport.tsx) */
+.bug-dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; }
+.bug-head { display: flex; align-items: center; gap: 12px; }
+.bug-head h2 { margin: 0; flex: 1; }
+.bug-head .seg { margin: 0; flex: 0 0 auto; }
+.bug-head .seg button { padding: 0 12px; }
+.bug-github { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--sidebar-hover); font-size: var(--fs-sm); color: var(--ink-2, var(--ink)); line-height: 1.45; }
+.bug-github b { color: var(--ink); font-weight: 600; }
+.bug-github code { font-family: var(--font-mono); font-size: var(--fs-xs); }
+.bug-summary { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--sidebar-hover); font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ink); overflow-wrap: anywhere; white-space: pre-wrap; max-height: 96px; overflow: auto; }
+.bug-text { width: 100%; box-sizing: border-box; resize: vertical; min-height: 96px; border: 0; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); background: var(--surface); padding: 8px 10px; font: inherit; font-size: var(--fs-sm); color: var(--ink); outline: none; }
+.bug-text:focus { box-shadow: 0 0 0 1.5px var(--action); }
+.bug-parts { display: flex; gap: 20px; align-items: flex-start; }
+.bug-checks { display: flex; flex-direction: column; gap: 8px; }
+.bug-part { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--ink); }
+.bug-shot { flex: 0 0 220px; flex-wrap: wrap; align-content: flex-start; }
+.bug-shot img { flex-basis: 100%; max-height: 110px; object-fit: contain; object-position: left top; border-radius: 4px; box-shadow: 0 0 0 1px var(--line); }
+.bug-shot img.off { opacity: 0.35; }
+.bug-see { align-self: flex-start; }
+.bug-preview { margin: 0; max-height: 260px; overflow: auto; padding: 10px; border-radius: var(--radius-sm); background: var(--sidebar-hover); font-size: 11px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 520px) { .bug-parts { flex-direction: column; } .bug-shot { flex-basis: auto; } }
+
 /* Only the Mac app has the window buttons in the page's corner; Windows and Linux keep the system's title bar. */
 .electron.mac-app { --mac-buttons: 84px; }
 .electron .lightbox-bar,

@@ -54,6 +54,9 @@ import { UsagePage } from "./Usage.tsx";
 import { Logins } from "./Logins.tsx";
 import { MAC_EVENT, MacDialog, SITE_LOGINS_EVENT, SiteLoginRequests, refreshMac, useMac } from "./Mac.tsx";
 import { PairPhone } from "./PairPhone.tsx";
+import { BugReport, type ReportOpen } from "./BugReport.tsx";
+import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
+import type { BugReportRow } from "./api.ts";
 import { AppsBox, appsToShow } from "./AppsBox.tsx";
 import { WhatsAppPage, waStateText } from "./WhatsApp.tsx";
 import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
@@ -285,6 +288,17 @@ export function App() {
   // A new task whose create failed in the background: the composer opens again with the draft and this error.
   const [createError, setCreateError] = useState<string | null>(null);
   const [help, setHelp] = useState(false);
+  // Report a bug (web/BugReport.tsx): open with its picture, taken before the dialog shows.
+  const [report, setReport] = useState<ReportOpen | null>(null);
+  const openReport = useCallback(async (o: { task?: string | null; offer?: string | null; kind?: "bug" | "idea" } = {}) => {
+    const desktopShot = !!(window as Window & { taskdeskApp?: { capture?: unknown } }).taskdeskApp?.capture;
+    // The desktop app pictures the whole window, so the dialog waits for it; the web draws the page without the dialog.
+    const shot = desktopShot ? await takeScreenshot() : takeScreenshot();
+    setReport({ task: o.task ?? null, offer: o.offer ?? null, kind: o.kind, shot });
+  }, []);
+  const [bugOffers, setBugOffers] = useState<boolean | null>(null);
+  const [bugRows, setBugRows] = useState<BugReportRow[] | null>(null);
+  const [bugGithub, setBugGithub] = useState<{ repo: string; login: string | null } | null>(null);
   const [linkPicker, setLinkPicker] = useState(false);
   // Settings (⌘,): one screen with every setting. The old dialogs (⇧A, ⇧M, ⇧L, ⇧D, ⇧I) are its sections now:
   // their open flags say which section shows, and closing one closes Settings.
@@ -876,6 +890,39 @@ export function App() {
     flash(on ? "After Archive or a reminder the next task that needs you opens." : "After Archive or a reminder the task stays open; → opens the next one.");
   }, [flash]);
 
+  // Taken to GitHub (docs/bug-reports.md): the new task that opens the issue and the fix opens at once.
+  const openGithubTask = useCallback((id: string) => {
+    setReport(null);
+    setSettings(null);
+    setTab("working");
+    setSelected(id);
+    flash("Taken to GitHub: this task opens the issue and, when it can, the fix");
+  }, [flash]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Bug report offers (server/bugreport.ts): each person's own, on by default.
+  const loadBugReports = useCallback(() => {
+    api
+      .bugReports()
+      .then((r) => {
+        setBugOffers(r.offers);
+        setBugRows(r.reports);
+        setBugGithub({ repo: r.repo ?? "linedesk/taskdesk-oss", login: r.github ?? null });
+      })
+      .catch(() => setBugRows([]));
+  }, []);
+  const toggleBugOffers = useCallback(async () => {
+    const on = bugOffers === false;
+    setBugOffers(on);
+    try {
+      await api.setBugOffers(on);
+      flash(on ? "Taskdesk offers a bug report when it hits an error." : "No more bug report offers. Report a bug (⇧Q) still works.");
+    } catch (e) {
+      setBugOffers(!on);
+      flash((e as Error).message);
+    }
+  }, [bugOffers, flash]);
+  useEffect(() => {
+    if (settings === "reports" || bugOffers === null) loadBugReports();
+  }, [settings, loadBugReports]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleSameTask = useCallback(() => {
     const on = !sameTask;
     setSameTask(on);
@@ -1770,6 +1817,18 @@ export function App() {
       if (!task || !text.trim()) return;
       // A merge or split card's button: Taskdesk acts on it (server/streams.ts), the agent does not start.
       const card = askId ? events[task.id]?.find((e) => e.id === askId) : undefined;
+      if (card?.kind === "ask" && card.proposal?.kind === "bug" && askId && card.options.some((o) => (o.reply ?? o.label) === text)) {
+        // A bug report offer (docs/bug-reports.md): "See it first" opens the report dialog, the rest Taskdesk does.
+        if (text === "bug-look") return void openReport({ task: task.id, offer: card.proposal.report ?? null });
+        await mutate(task.id, {}, () => api.replyBugCard(task.id, text, askId, clientInfo(window, !!(window as Window & { taskdeskApp?: unknown }).taskdeskApp)))
+          .then((r) => {
+            if (text === "bug-github" && r?.newTaskId) return openGithubTask(r.newTaskId);
+            const st = r && typeof r.report === "object" ? r.report.status : null;
+            decided(task, text === "bug-send" ? (st ? statusText(st) : "Sent") : text === "bug-never" ? "No more bug report offers (⌘K turns them on again)" : "Not reported", false);
+          })
+          .catch((e) => flash((e as Error).message));
+        return;
+      }
       if (card?.kind === "ask" && card.proposal && card.options.some((o) => (o.reply ?? o.label) === text)) {
         const merge = card.proposal.kind === "merge" && text === "merge";
         await mutate(task.id, merge ? patches.archive() : {}, () => api.reply(task.id, text, mode, askId))
@@ -1791,7 +1850,7 @@ export function App() {
         flash(`Not sent: ${(e as Error).message}`);
       });
     },
-    [task, events, flash, mutate, sendNow, decided],
+    [task, events, flash, mutate, sendNow, decided, openReport, openGithubTask],
   );
   // A voice message: the bubble shows at once ("Transcribing…"), the upload and the reply go in the background; the
   // service transcribes it and the agent reads it then (server/voice.ts).
@@ -2402,6 +2461,33 @@ export function App() {
         run: installMacApp,
       },
       {
+        id: "report-bug",
+        label: task ? "Report a bug in this task…" : "Report a bug…",
+        group: "Taskdesk",
+        keys: "⇧ Q",
+        when: true,
+        hint: "To the Taskdesk team, with a screenshot and the error; masked",
+        run: () => void openReport({ task: task?.id ?? null }),
+      },
+      {
+        id: "share-idea",
+        label: "Share an idea with the Taskdesk team…",
+        group: "Taskdesk",
+        keys: undefined,
+        when: true,
+        hint: undefined,
+        run: () => void openReport({ kind: "idea" }),
+      },
+      {
+        id: "bug-offers",
+        label: bugOffers === false ? "Turn bug report offers on" : "Turn bug report offers off",
+        group: "Taskdesk",
+        keys: undefined,
+        when: true,
+        hint: "Taskdesk asks to report an error to the Taskdesk team when it hits one",
+        run: () => void toggleBugOffers(),
+      },
+      {
         id: "pair-iphone",
         label: "Pair the mobile app…",
         group: "Taskdesk",
@@ -2746,6 +2832,7 @@ export function App() {
         (browserOpen && !browserDockMode) ||
         palette ||
         remind ||
+        report ||
         e.metaKey ||
         e.ctrlKey ||
         (e.altKey && !(/^Digit[1-9]$/.test(e.code) && !e.shiftKey))
@@ -2798,6 +2885,7 @@ export function App() {
       else if (e.key === "L" && mp) act(() => setLoginsOpen(true));
       else if (e.key === "D" && server) act(() => setMacOpen(true));
       else if (e.key === "I" && has("iphone", caps)) act(() => setPairOpen(true));
+      else if (e.key === "Q") act(() => void openReport({ task: task?.id ?? null }));
       else if (e.key === "H" && waOn) act(() => setSettings("whatsapp"));
       else if (e.key === "S") act(() => openSetupTask());
       else if (e.key === "N" && botsShown) act(() => setHire({}));
@@ -2942,6 +3030,7 @@ export function App() {
     { id: "general", label: "General", group: "Taskdesk" },
     { id: "behavior", label: "Behavior", group: "Taskdesk" },
     { id: "notifications", label: "Notifications", group: "Taskdesk" },
+    { id: "reports", label: "Bug reports", group: "Taskdesk", keys: "⇧Q" },
     { id: "accounts", label: mp ? "Models" : "Accounts and providers", group: "Accounts", keys: "⇧A" },
     ...(placesShown ? [{ id: "places" as const, label: "Places", group: "Accounts", keys: "⇧P" }] : []),
     { id: "usage", label: "Usage", group: "Accounts", keys: "⇧Y" },
@@ -3032,6 +3121,44 @@ export function App() {
                   <LinkWhere />
                 </SetRow>
               )}
+            </SetGroup>
+          </>
+        );
+      case "reports":
+        return (
+          <>
+            <SetTitle title="Bug reports" />
+            <SetGroup>
+              <SetRow label="Report a bug or share an idea" tip="Best on GitHub: an agent opens the issue and, when it can, the fix as a pull request. Or send it privately to the Taskdesk team; keys, emails, names and addresses are masked">
+                <button type="button" className="btn sm" onClick={() => void openReport({})}>
+                  Report a bug <kbd>⇧Q</kbd>
+                </button>
+              </SetRow>
+              <SetRow label="GitHub" tip={`The preferred way: issues and pull requests in ${bugGithub?.repo ?? "linedesk/taskdesk-oss"}, opened by your agents with your GitHub login`}>
+                {bugGithub?.login ? (
+                  <span className="muted">Signed in as {bugGithub.login}</span>
+                ) : (
+                  <button type="button" className="btn sm" onClick={() => void startTerm("GitHub: sign in", () => api.githubLogin(), true)}>
+                    Sign in to GitHub
+                  </button>
+                )}
+              </SetRow>
+              <SetSwitch label="Offer a report when Taskdesk hits an error" tip="A card in the task asks you; nothing is sent without your click; all your devices" on={bugOffers !== false} onChange={() => void toggleBugOffers()} />
+            </SetGroup>
+            <SetGroup title="Your reports">
+              {bugRows === null && <SetRow label="Loading…" />}
+              {bugRows?.length === 0 && <SetRow label="None yet" />}
+              {bugRows?.map((r) => (
+                <SetRow key={r.id} label={`${r.kind === "idea" ? "Idea" : "Bug"} · ${new Date(r.at).toLocaleString()}`} tip={r.text || r.summary || undefined}>
+                  {r.status === "github" && r.githubTask ? (
+                    <button type="button" className="btn sm ghost" onClick={() => openGithubTask(r.githubTask!)}>
+                      {statusText(r.status)}
+                    </button>
+                  ) : (
+                    <span className={r.status === "refused" ? "warn" : "muted"}>{statusText(r.status)}</span>
+                  )}
+                </SetRow>
+              ))}
             </SetGroup>
           </>
         );
@@ -3799,6 +3926,18 @@ export function App() {
       )}
 
       {help && <Help server={server} caps={caps} whatsapp={waOn} onClose={() => setHelp(false)} />}
+      {report && (
+        <BugReport
+          open={report}
+          onClose={() => setReport(null)}
+          onSent={(text) => {
+            setReport(null);
+            flash(text);
+            loadBugReports();
+          }}
+          onGithub={openGithubTask}
+        />
+      )}
       {tour && (
         <Onboarding
           firstRun={firstStart.current}

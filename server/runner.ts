@@ -1,4 +1,5 @@
 // Runs Claude Code sessions for tasks and lets the orchestrator drive them on.
+import { offerReport } from './bugreport.ts';
 import { openModel } from './openmodels.ts';
 import { activity, type By as ActBy } from './activity.ts';
 import os from 'node:os';
@@ -2106,6 +2107,12 @@ async function settleTurn(taskId: string, run: Run) {
     crashTries.delete(taskId);
     addEvent(taskId, { kind: 'error', text: outcome.error });
     updateTask(taskId, { status: 'input', pending: 'error' });
+    // Offer a bug report to the Taskdesk team (bugreport.ts: not for limits, sign-ins or offers turned off).
+    try {
+      offerReport(taskId, 'error', outcome.error);
+    } catch (e) {
+      console.error(`bug report offer for ${taskId} failed:`, (e as Error).message);
+    }
     return;
   }
   // Incognito: no cards and no orchestrator. The reply is the person's to read.
@@ -2195,6 +2202,14 @@ export async function orchestrate(taskId: string, situation: 'ask' | 'done' | 's
   const started = Date.now();
   const decision = await judge(task, situation);
   if (decision.stuck) routeUp(taskId, 'the orchestrator saw it was stuck');
+  // The orchestrator saw Taskdesk itself misbehave: offer the person a bug report to the Taskdesk team.
+  if (decision.bug) {
+    try {
+      offerReport(taskId, 'orchestrator', decision.bug);
+    } catch (e) {
+      console.error(`bug report offer for ${taskId} failed:`, (e as Error).message);
+    }
+  }
   // The person answered, rewound or stopped while the orchestrator thought: their action wins.
   if (getEvents(taskId).some((e) => isPersonMessage(e) && e.at > started) || (rewoundAt.get(taskId) ?? 0) > started || (stoppedAt.get(taskId) ?? 0) >= started) return null;
   if (decision.action === 'escalate' || !decision.message.trim()) {
@@ -2272,7 +2287,7 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
   return text;
 }
 
-type Decision = { action: 'continue' | 'answer' | 'escalate'; message: string; reason: string; stuck?: boolean };
+type Decision = { action: 'continue' | 'answer' | 'escalate'; message: string; reason: string; stuck?: boolean; bug?: string };
 
 export function transcript(taskId: string, maxChars = 14000, since = 0): string {
   const lines: string[] = [];
@@ -2427,7 +2442,7 @@ async function judge(task: Task, kind: 'ask' | 'done' | 'stop'): Promise<Decisio
   try {
     const d = JSON.parse(match ? match[0] : text) as Decision;
     if (!['continue', 'answer', 'escalate'].includes(d.action)) throw new Error('bad action');
-    return { action: d.action, message: d.message ?? '', reason: d.reason ?? '', stuck: d.stuck === true };
+    return { action: d.action, message: d.message ?? '', reason: d.reason ?? '', stuck: d.stuck === true, bug: typeof d.bug === 'string' && d.bug.trim() ? d.bug.trim().slice(0, 500) : undefined };
   } catch {
     return { action: 'escalate', message: '', reason: 'The orchestrator gave no clear decision.' };
   }

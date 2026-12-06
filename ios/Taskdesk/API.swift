@@ -218,7 +218,8 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var after: Int?
     var trigger: String?
     struct TaskRef: Codable, Equatable { var id: String; var title: String }
-    struct Proposal: Codable, Equatable { var kind: String }
+    /// `report`: a bug report offer's report id (kind "bug", server bugreport.ts offerReport).
+    struct Proposal: Codable, Equatable { var kind: String; var report: String? }
     /// A voice message (server voice.ts): sent at once, Taskdesk transcribes it afterwards. While `state` is "pending"
     /// `text` is only the typed part; when "done" it is the typed part plus the transcript (`voice.text`).
     var voice: VoiceInfo?
@@ -556,17 +557,25 @@ struct API {
             (data, resp) = try await API.session.data(for: r)
         } catch let e as URLError where e.code == .cancelled && method == "GET" {
             // The app opened again and `resetConnections()` cancelled this read: run it once on the new connections.
-            do { (data, resp) = try await API.session.data(for: r) } catch { throw APIError.offline(error.localizedDescription) }
+            do { (data, resp) = try await API.session.data(for: r) } catch {
+                ErrorLog.add("\(method) \(API.logPath(path)): \(error.localizedDescription)")
+                throw APIError.offline(error.localizedDescription)
+            }
         } catch {
+            ErrorLog.add("\(method) \(API.logPath(path)): \(error.localizedDescription)")
             throw APIError.offline(error.localizedDescription)
         }
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200 ..< 300).contains(code) else {
             let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String ?? ""
+            ErrorLog.add("\(method) \(API.logPath(path)): \(code) \(msg)")
             throw APIError.http(code, msg)
         }
         return data
     }
+
+    /// A request's path for the error log (ErrorLog, bug reports): without its query.
+    static func logPath(_ path: String) -> String { String(path.split(separator: "?", maxSplits: 1).first ?? Substring(path)) }
 
     // The to-do list (server/todos.ts): own to-dos and groups; a done card's to-do changes through the `todo` action.
     func todos() async throws -> TodosPage { try JSONDecoder().decode(TodosPage.self, from: await send("/api/todos", timeout: 6)) }
@@ -623,10 +632,14 @@ struct API {
         r.timeoutInterval = 300
         r.setValue("application/octet-stream", forHTTPHeaderField: "content-type")
         let data2: Data, resp: URLResponse
-        do { (data2, resp) = try await API.session.upload(for: r, from: data) } catch { throw APIError.offline(error.localizedDescription) }
+        do { (data2, resp) = try await API.session.upload(for: r, from: data) } catch {
+            ErrorLog.add("POST /api/upload: \(error.localizedDescription)")
+            throw APIError.offline(error.localizedDescription)
+        }
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200 ..< 300).contains(code) else {
             let msg = (try? JSONSerialization.jsonObject(with: data2) as? [String: Any])?["error"] as? String ?? ""
+            ErrorLog.add("POST /api/upload: \(code) \(msg)")
             throw APIError.http(code, msg)
         }
         return try JSONDecoder().decode(Upload.self, from: data2)
