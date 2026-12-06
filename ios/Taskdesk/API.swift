@@ -435,6 +435,8 @@ struct Pairing: Equatable {
     var token: String
 
     var baseURL: URL? { URL(string: "http://\(host):\(port)") }
+    /// The demo ("Try the demo"): `DemoURLProtocol` answers every call from Demo.swift, nothing leaves the phone.
+    var isDemo: Bool { host == Demo.host }
 
     private static let service = "dev.taskdesk.mobile"
 
@@ -529,6 +531,7 @@ struct API {
         let c = URLSessionConfiguration.default
         c.timeoutIntervalForRequest = 12
         c.waitsForConnectivity = false
+        c.protocolClasses = [DemoURLProtocol.self] + (c.protocolClasses ?? [])
         return URLSession(configuration: c)
     }
 

@@ -339,7 +339,14 @@ struct SettingsView: View {
                         : push.enabled ? "Choose which ones reach this \(Device.name). A tap opens the task or the request. What you turn off still waits in the app." : "Off: Taskdesk sends this \(Device.name) no notifications. Requests for your computer and protected accounts still wait in the app."))
                 }
                 if store.pairing != nil { BugReportsSection() }
-                if let p = store.pairing {
+                if store.pairing?.isDemo == true {
+                    Section {
+                        Text("The demo: sample tasks, nothing runs.")
+                        Button("Leave the demo", role: .destructive) { store.unpair(); dismiss() }
+                    } header: { Text("Demo") } footer: {
+                        Text("To use your own Taskdesk, leave the demo and pair with it: press ⇧I in Taskdesk on your computer and scan the code.")
+                    }
+                } else if let p = store.pairing {
                     Section(Host.isServer ? "Paired server" : "Paired Taskdesk") {
                         if let me = store.me, me.multiplayer, let name = me.name { LabeledContent("Signed in as", value: name) }
                         LabeledContent("Address", value: p.host)
@@ -347,12 +354,14 @@ struct SettingsView: View {
                         LabeledContent("Status", value: store.offline ? "Offline (view only)" : "Connected")
                     }
                 }
-                Section {
-                    Text("The app reaches \(Host.name) over Tailscale. Keep Tailscale on, on this \(Device.name) and where Taskdesk runs.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                Section {
-                    Button("Unpair", role: .destructive) { store.unpair(); dismiss() }
+                if store.pairing?.isDemo != true {
+                    Section {
+                        Text("The app reaches \(Host.name) over Tailscale. Keep Tailscale on, on this \(Device.name) and where Taskdesk runs.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Section {
+                        Button("Unpair", role: .destructive) { store.unpair(); dismiss() }
+                    }
                 }
             }
             .navigationTitle("Settings")

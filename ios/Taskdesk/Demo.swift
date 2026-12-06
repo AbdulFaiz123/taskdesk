@@ -1,0 +1,328 @@
+import Foundation
+
+/// The demo: "Try the demo" on the pairing screen. A phone listener inside the app with sample tasks, so the app can be
+/// tried (and reviewed in the App Store and TestFlight) without a Taskdesk of one's own. Every request to `Demo.host`
+/// is answered here by `DemoURLProtocol`; nothing leaves the phone. A reply or a picked next step sets the task to work
+/// and, a few seconds later, it comes back with a done card, like an agent would. The same demo as Android's Demo.kt.
+enum Demo {
+    static let host = "demo.taskdesk.invalid"
+    static let pairing = Pairing(host: host, port: 5272, token: "demo")
+    private static let dir = "/home/alice/Source/"
+    private static let workMs = 6_000.0
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var state: State?
+
+    private typealias Obj = [String: Any]
+
+    private final class State {
+        var tasks: [Obj] = []
+        var events: [String: [Obj]] = [:]
+        var todos: [Obj] = []
+        let groups: [Obj] = [["id": "g1", "name": "Home", "color": "#2f855a"], ["id": "g2", "name": "Work", "color": "#2b6cb0"]]
+        var me: Obj = ["person": "demo", "name": "Alice", "multiplayer": false, "workingChip": false, "voice": false,
+                       "caps": ["vault": false, "logins": false, "bots": false]]
+        var workUntil: [String: Double] = [:]
+        var bugOffers = true
+        var reports: [Obj] = []
+        var n = 100
+
+        init(now: Double) {
+            let day0 = (now / 86_400_000).rounded(.down) * 86_400_000
+            func at9(_ d: Double) -> Double { day0 + d * 86_400_000 + 8 * 3_600_000 }
+            func task(_ id: String, _ title: String, _ folder: String, _ ago: Double, _ extra: Obj = [:]) {
+                var t: Obj = ["id": id, "title": title, "cwd": Demo.dir + folder, "status": "input", "busy": false, "updatedAt": now - ago]
+                t.merge(extra) { _, b in b }
+                tasks.append(t)
+            }
+            task("t1", "Upgrade to Postgres 17", "api", 2 * 60_000, ["preview": "Where should the new database run?", "pending": "ask", "asking": true])
+            task("t2", "Move billing to Stripe Checkout", "web-app", 9 * 60_000, ["preview": "Checkout runs on Stripe now. 14 tests pass.", "pending": "done",
+                                                                                   "openTodos": [["i": 0, "text": "Turn on live mode in Stripe"]]])
+            task("t3", "Translate the pricing page", "docs", 21 * 60_000, ["preview": "Which languages first?", "pending": "ask", "asking": true])
+            task("t4", "Fix the flaky login test", "web-app", 30_000, ["status": "working", "busy": true, "now": ["text": "Running the login suite", "step": 3, "of": 5]])
+            task("t5", "Add rate limiting to the public API", "api", 70_000, ["status": "working", "busy": true, "now": ["text": "Writing the middleware"]])
+            task("t6", "Nightly dependency check", "infra", 7 * 3_600_000, ["preview": "No updates needed tonight.", "workflow": ["jobs": [["cron": "0 3 * * *", "id": "j1"]]]])
+            task("t7", "Rotate the staging keys", "infra", 3 * 3_600_000, ["preview": "Staging keys rotated. Production next week.", "pending": "done", "remindAt": at9(1)])
+            task("t8", "Review the onboarding emails", "docs", 26 * 3_600_000, ["preview": "Five emails drafted, waiting for a read.", "pending": "done", "remindAt": at9(3)])
+            func user(_ id: String, _ text: String) -> Obj { ["id": id, "at": 1, "kind": "user", "text": text, "by": "person", "mode": "continue"] }
+            func said(_ id: String, _ text: String) -> Obj { ["id": id, "at": 2, "kind": "assistant", "text": text] }
+            func option(_ label: String, _ extra: Obj = [:]) -> Obj { var o: Obj = ["label": label]; o.merge(extra) { _, b in b }; return o }
+            events["t1"] = [
+                user("a1", "Upgrade the database to Postgres 17 and move it to managed hosting."),
+                said("a2", "The upgrade runs cleanly on a copy of production. All 312 migrations pass and the slow report query is 4x faster.\n\nOne decision is left before I switch over."),
+                ["id": "a3", "at": 5, "kind": "ask", "question": "Where should the new database run?",
+                 "context": "Most of your customers are in Europe. Both regions cost the same.",
+                 "options": [option("EU · Frankfurt (Recommended)", ["reply": "EU", "description": "Lowest latency for most customers"]),
+                             option("US · Virginia", ["reply": "US", "description": "Next to the analytics jobs"]),
+                             option("Ask me tomorrow", ["kind": "remind", "at": "tomorrow 9:00"])],
+                 "links": [Any](), "commands": [Any]()],
+            ]
+            events["t2"] = [
+                user("c1", "Move billing to Stripe Checkout and remove the old card form."),
+                said("c2", "Checkout, the customer portal and the webhooks are wired up. I ran the full payment flow against Stripe test mode."),
+                ["id": "c3", "at": 4, "kind": "done",
+                 "summary": "**Checkout runs on Stripe now.** 14 tests pass, and the old billing page redirects to Checkout.",
+                 "links": [Any](), "todos": [["text": "Turn on live mode in Stripe"]],
+                 "nextSteps": [option("Open a pull request", ["kind": "here", "description": "With the test run and a short migration note"]),
+                               option("Remove the old billing code", ["kind": "here"]),
+                               option("Check the first payments", ["kind": "remind", "at": "+1w"])]],
+            ]
+            events["t3"] = [
+                user("b1", "Translate the pricing page"),
+                ["id": "b2", "at": 2, "kind": "ask", "question": "Which languages first?", "multi": true,
+                 "options": [option("German"), option("French"), option("Spanish"), option("Japanese")], "links": [Any](), "commands": [Any]()],
+            ]
+            events["t4"] = [user("d1", "The login test fails about once in ten runs. Find out why and fix it."),
+                            ["id": "d2", "at": 2, "kind": "tool", "name": "Bash", "summary": "pnpm test login --repeat 50"]]
+            events["t5"] = [user("e1", "Add rate limiting to the public API, 100 requests a minute per key.")]
+            events["t6"] = [said("f1", "No updates needed tonight. All 214 packages are current.")]
+            events["t7"] = [said("g1", "Staging keys rotated. Production next week.")]
+            events["t8"] = [said("h1", "Five emails drafted, waiting for a read.")]
+            todos = [["id": "o1", "text": "Sign the lease", "at": now - 5000, "group": "g1"],
+                     ["id": "o2", "text": "Call the bank", "at": now - 4000],
+                     ["id": "o3", "text": "Book flights", "at": now - 3000, "notes": "Lisbon in March"]]
+            for id in ["t4", "t5"] { workUntil[id] = now + 20_000 }
+        }
+
+        func index(_ id: String?) -> Int? { tasks.firstIndex { $0["id"] as? String == id } }
+    }
+
+    struct Failure: Error { let code: Int; let message: String }
+
+    /// Start the demo again from its sample tasks (each time it is opened).
+    static func reset() {
+        lock.lock(); defer { lock.unlock() }
+        state = State(now: Date().timeIntervalSince1970 * 1000)
+    }
+
+    /// One call of the phone listener, answered here: the JSON the server would send.
+    static func handle(path: String, method: String, body: Data?) throws -> Data {
+        lock.lock(); defer { lock.unlock() }
+        let now = Date().timeIntervalSince1970 * 1000
+        let s = state ?? State(now: now)
+        state = s
+        finishWork(s, now)
+        let url = String(path.split(separator: "?", maxSplits: 1).first ?? "")
+        let p = url.split(separator: "/").map(String.init)
+        func q(_ name: String) -> String? { URLComponents(string: path)?.queryItems?.first { $0.name == name }?.value }
+        if method == "GET" {
+            switch url {
+            case "/api/tasks": return encode(s.tasks)
+            case "/api/me": return encode(s.me)
+            case "/api/models": return encode([["provider": "claude", "id": "claude-opus-5-5", "label": "Opus 5.5"], ["provider": "claude", "id": "claude-sonnet-5-5", "label": "Sonnet 5.5"]])
+            case "/api/todos": return encode(["todos": s.todos, "groups": s.groups])
+            case "/api/bots": return encode([Any]())
+            // No server browser in the demo: its live view needs a real server.
+            case "/api/browser": return encode(["enabled": false, "profiles": [Any]()])
+            case "/api/bug-reports": return encode(["sending": false, "offers": s.bugOffers, "reports": s.reports, "repo": "linedesk/taskdesk"])
+            case "/api/accounts": return encode([["id": "a1", "email": "alice@example.com", "plan": "Max", "active": true,
+                                                  "usage": ["fiveHour": ["pct": 42, "resetsAt": now + 2 * 3_600_000], "sevenDay": ["pct": 71, "resetsAt": now + 3 * 86_400_000]]]])
+            case "/api/providers": return encode(["providers": [["id": "claude", "kind": "claude", "name": "Claude", "ready": true, "status": "ok"]]])
+            case "/api/usage": return usage(now)
+            case "/api/folders": return encode(["api", "web-app", "infra", "docs"].enumerated().map { ["path": dir + $1, "recent": $0 < 2] })
+            case "/api/places": return encode([["id": "auto", "name": "Auto", "default": true], ["id": "server", "name": "This server", "default": false]])
+            default:
+                if p.count == 4, p[1] == "tasks", p[3] == "events" { return encode(s.events[p[2]] ?? []) }
+                throw Failure(code: 404, message: "Not in the demo")
+            }
+        }
+        let b = (body.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? Obj) ?? [:]
+        switch url {
+        case "/api/push", "/api/push/remove": return ok
+        case "/api/settings/working-chip": s.me["workingChip"] = b["on"] as? Bool == true; return encode(["on": s.me["workingChip"]!])
+        case "/api/settings/voice": return encode(["on": false])
+        // Bug reports: nothing leaves the demo; a sent one shows in the list as kept.
+        case "/api/settings/bug-offers": s.bugOffers = b["on"] as? Bool == true; return encode(["on": s.bugOffers])
+        case "/api/bug-reports/preview":
+            var r = b; r["screenshot"] = nil; r["schema"] = "taskdesk.bug-report/1"
+            return encode(["report": r, "sending": false])
+        case "/api/bug-reports/github":
+            let text = b["text"] as? String ?? ""
+            let t = githubTask(s, now, text)
+            s.n += 1
+            s.reports.insert(["id": "demo-\(s.n)", "at": now, "kind": b["kind"] ?? "bug", "source": "manual", "status": "github", "text": String(text.prefix(140)), "githubTask": t], at: 0)
+            return encode(["ok": true, "task": t])
+        case "/api/bug-reports":
+            s.n += 1
+            let id = "demo-\(s.n)"
+            s.reports.insert(["id": id, "at": now, "kind": b["kind"] ?? "bug", "source": "manual", "status": "kept", "text": String((b["text"] as? String ?? "").prefix(140))], at: 0)
+            return encode(["id": id, "status": "kept"])
+        case "/api/upload": return encode(["path": "/home/alice/.taskdesk/uploads/" + (q("name") ?? "file"), "name": q("name") ?? "file", "size": 0])
+        case "/api/voice", "/api/dictate", "/api/dictate/cleanup": throw Failure(code: 400, message: "Voice is off in the demo.")
+        case "/api/tasks":
+            if let todo = b["todo"] as? Obj, let id = todo["id"] as? String, let i = s.todos.firstIndex(where: { $0["id"] as? String == id }) {
+                return encode(newTask(s, now, s.todos[i]["text"] as? String ?? "New task", b["cwd"]))
+            }
+            return encode(newTask(s, now, (b["prompt"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "New task", b["cwd"]))
+        default: break
+        }
+        if p.count >= 2, p[1] == "todos" {
+            let id = p.count > 2 ? p[2] : nil
+            if method == "DELETE" { s.todos.removeAll { $0["id"] as? String == id } }
+            else if id == "groups" { return encode(["id": "g\(s.n + 1)", "name": b["name"] ?? "Group", "color": "#6b46c1"]) }
+            else if id == nil { s.n += 1; var t: Obj = ["id": "o\(s.n)", "at": now]; t.merge(b) { _, x in x }; s.todos.append(t) }
+            else if let i = s.todos.firstIndex(where: { $0["id"] as? String == id }) { s.todos[i].merge(b) { _, x in x } }
+            return ok
+        }
+        guard p.count >= 4, p[1] == "tasks", let ti = s.index(p[2]) else { throw Failure(code: 404, message: "No such task") }
+        let id = p[2]
+        var list = s.events[id] ?? []
+        func work() {
+            s.tasks[ti].merge(["busy": true, "status": "working", "pending": NSNull(), "asking": false, "remindAt": NSNull(), "now": ["text": "Working on it"]]) { _, x in x }
+            s.workUntil[id] = now + workMs
+        }
+        func answer(_ askId: Any?) { if let a = askId as? String, let i = list.firstIndex(where: { $0["id"] as? String == a }) { list[i]["answered"] = true } }
+        let lastDone = list.lastIndex { $0["kind"] as? String == "done" }
+        switch p[3] {
+        case "reply":
+            answer(b["askId"])
+            // An offer card's "Fix it on GitHub": the card is answered and a new task takes it to GitHub.
+            if b["text"] as? String == "bug-github" { s.events[id] = list; return encode(["ok": true, "newTaskId": githubTask(s, now, "")]) }
+            s.n += 1
+            list.append(["id": "u\(s.n)", "at": now, "kind": "user", "text": b["text"] as? String ?? "", "by": "person", "mode": b["mode"] ?? "continue"])
+            if b["mode"] as? String != "wait" { work() }
+        case "next":
+            guard let d = lastDone else { return ok }
+            let steps = list[d]["nextSteps"] as? [Obj] ?? []
+            let picked = (b["indices"] as? [Int]) ?? [b["index"] as? Int].compactMap { $0 }
+            list[d]["chosen"] = picked.first ?? NSNull()
+            if picked.count > 1 { list[d]["chosenMany"] = picked }
+            let labels = picked.compactMap { $0 < steps.count ? steps[$0]["label"] as? String : nil }
+            s.n += 1
+            list.append(["id": "u\(s.n)", "at": now, "kind": "user", "by": "person", "mode": "continue",
+                         "text": labels.count > 1 ? "Do all of these:\n" + labels.enumerated().map { "\($0 + 1). \($1)" }.joined(separator: "\n") : labels.first ?? ""])
+            work()
+        case "todo":
+            if let d = lastDone, var todos = list[d]["todos"] as? [Obj], let i = b["index"] as? Int, i < todos.count {
+                todos[i]["done"] = b["done"] as? Bool == true
+                list[d]["todos"] = todos
+                s.tasks[ti]["openTodos"] = todos.enumerated().filter { $1["done"] as? Bool != true }.map { ["i": $0, "text": $1["text"] ?? ""] }
+            }
+        case "explain":
+            let i = b["index"] as? Int ?? 0
+            s.n += 1
+            list.append(["id": "x\(s.n)", "at": now, "kind": "assistant", "explain": true,
+                         "text": "Option \(i + 1), in more detail: on your own Taskdesk the agent explains its option here, and the card stays open until you pick one."])
+        case "archive": s.tasks[ti].merge(["status": "archived", "pending": NSNull(), "busy": false, "archivedAt": now]) { _, x in x }
+        case "unarchive": s.tasks[ti].merge(["status": "input", "pending": "done", "archivedAt": NSNull()]) { _, x in x }
+        case "remind": s.tasks[ti]["remindAt"] = (b["until"] as? Double) ?? now + 86_400_000
+        case "unremind": s.tasks[ti]["remindAt"] = NSNull()
+        case "rename": s.tasks[ti]["title"] = b["title"] ?? s.tasks[ti]["title"]
+        case "model": s.tasks[ti]["provider"] = b["provider"]; s.tasks[ti]["model"] = b["model"]
+        case "stop":
+            s.tasks[ti].merge(["busy": false, "status": "input", "pending": "stopped", "now": NSNull()]) { _, x in x }
+            s.workUntil[id] = nil
+        case "resume": work()
+        default: break
+        }
+        s.events[id] = list
+        s.tasks[ti]["updatedAt"] = now
+        return ok
+    }
+
+    private static func newTask(_ s: State, _ now: Double, _ prompt: String, _ cwd: Any?) -> Obj {
+        s.n += 1
+        let id = "t\(s.n)"
+        let t: Obj = ["id": id, "title": String((prompt.split(separator: "\n").first ?? "New task").prefix(48)), "cwd": cwd as? String ?? dir + "api",
+                      "status": "working", "busy": true, "updatedAt": now, "now": ["text": "Reading the code"]]
+        s.tasks.insert(t, at: 0)
+        s.events[id] = [["id": "u\(s.n)", "at": now, "kind": "user", "text": prompt, "by": "person", "mode": "continue"]]
+        s.workUntil[id] = now + workMs
+        return t
+    }
+
+    /// The task "Take it to GitHub" starts; its id.
+    private static func githubTask(_ s: State, _ now: Double, _ text: String) -> String {
+        let prompt = "Take this bug report to GitHub: open an issue and, when you can, a pull request with the fix." + (text.isEmpty ? "" : "\n\n\(text)")
+        var t = newTask(s, now, prompt, dir + "taskdesk")
+        t["title"] = "Bug report on GitHub"
+        s.tasks[0] = t
+        return t["id"] as! String
+    }
+
+    /// A task whose demo work is over comes back with a done card, as an agent would.
+    private static func finishWork(_ s: State, _ now: Double) {
+        for (id, until) in s.workUntil where until <= now {
+            s.workUntil[id] = nil
+            guard let i = s.index(id), s.tasks[i]["busy"] as? Bool == true else { continue }
+            s.n += 1
+            s.events[id, default: []].append([
+                "id": "r\(s.n)", "at": now, "kind": "done",
+                "summary": "**Done.** This is the demo, so nothing ran. On your own Taskdesk an agent does the work on your computer or server and reports back here.",
+                "links": [Any](), "todos": [Any](),
+                "nextSteps": [["label": "Open a pull request", "kind": "here"], ["label": "Check it again tomorrow", "kind": "remind", "at": "tomorrow 9:00"]],
+            ])
+            s.tasks[i].merge(["busy": false, "status": "input", "pending": "done", "now": NSNull(), "preview": "Done.", "updatedAt": now]) { _, x in x }
+        }
+    }
+
+    /// Settings › Usage in the demo: a week of sample numbers (one person, one Claude account on Max).
+    private static func usage(_ now: Double) -> Data {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        let days = (0 ..< 7).reversed().map { f.string(from: Date(timeIntervalSince1970: now / 1000 - Double($0) * 86_400)) }
+        let costs = [31.0, 44.5, 27.2, 52.8, 38.1, 61.4, 22.9]
+        func share(_ id: String, _ label: String, _ cost: Double, _ calls: Int) -> Obj { ["id": id, "label": label, "cost": cost, "share": cost / 278, "calls": calls] }
+        return encode([
+            "from": now - 7 * 86_400_000, "to": now, "days": 7, "scope": "mine",
+            "total": ["cost": 278.0, "paid": 46.6, "perUse": 0.0, "subscriptions": 46.6, "calls": 3120, "tokens": 0],
+            "fees": [["id": "a1", "vendor": "claude", "label": "Claude subscription", "plan": "max_20x", "planName": "Max 20x", "source": "api", "monthly": 200.0, "inPeriod": 46.6]],
+            "feesEditable": true,
+            "plans": ["claude": ["fetched": now, "source": "claude.com/pricing"]],
+            "paid": [Any](), "prices": ["fetched": now - 3 * 3_600_000, "source": "openrouter"],
+            "people": [Any](),
+            "kinds": [share("task", "Task turns", 201, 2200), share("workflow", "Workflow runs", 52, 640), share("subagent", "Subagents", 25, 280)],
+            "categories": [share("coding", "Coding", 190, 2000), share("ops", "Ops, DevOps", 58, 700), share("research", "Research, planning", 30, 420)],
+            "models": [Any](),
+            "daily": days.enumerated().map { ["day": $1, "cost": costs[$0], "paid": 6.66, "byPerson": ["demo": costs[$0]]] },
+            "top": [
+                ["id": "demo:1", "title": "Fix the login redirect", "category": "coding", "cost": 48.2, "calls": 410, "avgContext": 180_000, "cacheHit": 0.93, "why": "Opus, long context"],
+                ["id": "demo:2", "title": "Nightly dependency check", "category": "ops", "cost": 19.7, "calls": 220, "avgContext": 60_000, "cacheHit": 0.88, "why": "Runs every hour"],
+            ],
+            "stats": ["cacheHit": 0.91, "over400k": 0.12, "over400kCalls": 0.04, "opusShare": 0.72, "avgContext": 140_000,
+                      "contexts": [["label": "<50k", "calls": 900, "cost": 30.0, "perCall": 0.03], ["label": "100–200k", "calls": 1600, "cost": 160.0, "perCall": 0.1],
+                                   ["label": "400–700k", "calls": 120, "cost": 34.0, "perCall": 0.28]],
+                      "parts": ["input": 12.0, "output": 41.0, "cacheRead": 160.0, "cacheWrite": 65.0], "night": 0.14],
+            "unsorted": 0, "classifying": false,
+        ])
+    }
+
+    private static let ok = Data(#"{"ok":true}"#.utf8)
+    private static func encode(_ v: Any) -> Data { (try? JSONSerialization.data(withJSONObject: v)) ?? Data("null".utf8) }
+}
+
+/// Answers every request to the demo's host from `Demo` (registered for the app's sessions and URLSession.shared).
+final class DemoURLProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == Demo.host }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url else { return }
+        var path = url.path
+        if let q = url.query { path += "?" + q }
+        let code: Int, data: Data
+        do {
+            data = try Demo.handle(path: path, method: request.httpMethod ?? "GET", body: request.httpBody ?? Self.read(request.httpBodyStream))
+            code = 200
+        } catch let f as Demo.Failure {
+            code = f.code
+            data = (try? JSONSerialization.data(withJSONObject: ["error": f.message])) ?? Data()
+        } catch {
+            code = 500
+            data = Data()
+        }
+        let resp = HTTPURLResponse(url: url, statusCode: code, httpVersion: "HTTP/1.1", headerFields: ["content-type": "application/json"])!
+        client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+
+    private static func read(_ stream: InputStream?) -> Data? {
+        guard let stream else { return nil }
+        stream.open(); defer { stream.close() }
+        var out = Data(), buf = [UInt8](repeating: 0, count: 16_384)
+        while stream.hasBytesAvailable { let n = stream.read(&buf, maxLength: buf.count); if n <= 0 { break }; out.append(buf, count: n) }
+        return out
+    }
+}

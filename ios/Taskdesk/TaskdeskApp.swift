@@ -9,6 +9,7 @@ struct TaskdeskApp: App {
 
     init() {
         KeychainNames.migrate()  // before anything reads a key: older builds named the items differently
+        URLProtocol.registerClass(DemoURLProtocol.self) // the demo's calls through URLSession.shared too (push, vault)
         #if DEBUG
         // Simulator walkthroughs: `-demoPair taskdesk://pair?…` pairs without the alert (debug builds only).
         if let s = UserDefaults.standard.string(forKey: "demoPair"), let url = URL(string: s), let p = Pairing.from(url: url) { p.save() }
@@ -36,7 +37,7 @@ struct TaskdeskApp: App {
             .onChange(of: phase, initial: true) { _, p in
                 if p == .active {
                     store.start()
-                    if store.pairing != nil {
+                    if let p = store.pairing, !p.isDemo {
                         Task { await Push.shared.checkVault() }
                         ApprovalCenter.shared.start()
                     }
@@ -91,6 +92,11 @@ struct PairView: View {
                                 .font(.footnote).foregroundStyle(Palette.danger)
                         }
                     }
+                }
+                Section {
+                    Button("Try the demo") { store.startDemo() }
+                } footer: {
+                    Text("No Taskdesk yet? The demo shows the app with sample tasks. Nothing runs and nothing leaves this \(Device.name); leave it in Settings.")
                 }
             }
             .navigationTitle("Pair with Taskdesk")

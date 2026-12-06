@@ -96,11 +96,17 @@ final class Store: ObservableObject {
         me = nil; people = [:]
         loaded = false
         fetched = false
-        Task { await loadMe(); await refresh(); await Push.shared.send() }
+        Task { await loadMe(); await refresh(); if !p.isDemo { await Push.shared.send() } }
+    }
+
+    /// "Try the demo": sample tasks answered inside the app (Demo.swift), until the person leaves it in Settings.
+    func startDemo() {
+        Demo.reset()
+        pair(Demo.pairing)
     }
 
     func unpair() {
-        if let pairing { Push.shared.forget(pairing) }
+        if let pairing, !pairing.isDemo { Push.shared.forget(pairing) }
         Pairing.clear()
         pairing = nil
         server = []; local = [:]; tasks = []
@@ -168,6 +174,7 @@ final class Store: ObservableObject {
         #if DEBUG
         if UserDefaults.standard.string(forKey: "demoPair") != nil { return } // walkthroughs: no permission prompt
         #endif
+        if pairing?.isDemo == true { return } // the demo sends no notifications
         Push.shared.start()
     }
 
