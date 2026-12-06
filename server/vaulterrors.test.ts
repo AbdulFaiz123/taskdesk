@@ -18,6 +18,10 @@ test('1Password errors read as what to do; a rate limit names the time reads com
   assert.match(readableVaultError('something new').text, /^something new$/);
   assert.equal(readableConnectorError('invalid_grant: token expired').retry, false);
   assert.match(readableConnectorError('The Internet connection appears to be offline.').text, /network/);
+  // The phone's own refusal names the consent page: it stays as it is, not "sign in again".
+  const more = readableConnectorError('Microsoft gave more than read access: ... (account.live.com/consent/Manage) and add it again.');
+  assert.match(more.text, /^Microsoft gave more than read access/);
+  assert.equal(more.retry, false);
 });
 
 test('offline: the SDK\'s wrapped network errors (also inside "authentication error"), never a token or rate-limit error', () => {

@@ -29,7 +29,7 @@ enum ApproveActions {
                 if p.id == "microsoft" || !write { throw error }
                 t = try await VaultOAuth.token(p, ["grant_type": "refresh_token", "refresh_token": refresh])
             }
-            if !write && !VaultOAuth.onlyReads(p.id, t.scope) { throw APIError.http(0, "The provider gave more than read access. Nothing was sent.") }
+            if !write && !VaultOAuth.onlyReads(p.id, t.scope) { throw APIError.http(0, VaultOAuth.moreThanRead(p)) }
             if let rotated = t.refresh_token, rotated != refresh { try? VaultKeychain.save(rotated, for: acc) }
             guard let access = t.access_token else { throw APIError.http(0, "The provider gave no access token.") }
             _ = try await api.send("/api/vault/grants/\(g.id)/approve", method: "POST", body: ["accessToken": access, "expiresIn": t.expires_in ?? 3600, "scope": t.scope ?? scope], timeout: 20)

@@ -247,6 +247,8 @@ struct VaultView: View {
                 throw APIError.http(0, q.first(where: { $0.name == "error_description" })?.value ?? "The sign-in did not finish.")
             }
             let t = try await VaultOAuth.token(p, ["grant_type": "authorization_code", "code": code, "redirect_uri": p.redirectUri, "code_verifier": verifier, "scope": scope])
+            // A read-only account must stay read-only: the provider may hand out what the account granted before.
+            if !write && !VaultOAuth.onlyReads(p.id, t.scope) { throw APIError.http(0, VaultOAuth.moreThanRead(p)) }
             guard let refresh = t.refresh_token else { throw APIError.http(0, "The provider gave no lasting sign-in (refresh token).") }
             guard let email = t.email else { throw APIError.http(0, "The provider did not say which address this is.") }
             let data = try await api.send("/api/vault/accounts", method: "POST", body: ["provider": p.id, "email": email, "write": write, "label": label], timeout: 60)
@@ -411,6 +413,13 @@ enum VaultOAuth {
         return l.hasPrefix("https://graph.microsoft.com/") ? String(l.dropFirst("https://graph.microsoft.com/".count)) : l
     }
     /// The token's scopes (the provider's answer) are all read scopes; an answer without scopes counts as more.
+    /// Why a read-only sign-in or approval got more: the account once gave this app writing (another phone, an earlier
+    /// connector with writing), and the provider puts every scope the account granted into each token.
+    static func moreThanRead(_ p: VaultProvider) -> String {
+        let name = p.name.components(separatedBy: " (").first ?? p.name
+        let where_ = p.id == "microsoft" ? " (account.live.com/consent/Manage, or myapps.microsoft.com for a work account)" : p.id == "google" ? " (myaccount.google.com/connections)" : ""
+        return "\(name) gave more than read access: this account once allowed Taskdesk to write (an earlier connection with writing, maybe on another phone), and \(name) now puts that into every sign-in. Nothing was sent. Add it with writing, or first remove Taskdesk's access in your \(name) account\(where_) and add it again."
+    }
     static func onlyReads(_ id: String, _ granted: String?) -> Bool {
         guard let read = READ[id], let granted else { return false }
         let ok = Set((read + IDENTITY).map(norm))

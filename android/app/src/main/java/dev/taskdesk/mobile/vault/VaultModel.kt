@@ -222,6 +222,8 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 val scope = p.signIn?.get(if (write) "write" else "read") ?: p.signInScope
                 val code = OAuth.authorize(app, p, scope, verifier)
                 val t = OAuth.token(p, mapOf("grant_type" to "authorization_code", "code" to code, "redirect_uri" to p.redirectUri, "code_verifier" to verifier, "scope" to scope))
+                // A read-only account must stay read-only: the provider may hand out what the account granted before.
+                if (!write && !OAuth.onlyReads(p.id, t.scope)) throw IllegalStateException(OAuth.moreThanRead(p))
                 val refresh = t.refresh_token ?: throw IllegalStateException("The provider gave no lasting sign-in (refresh token).")
                 val email = t.email ?: throw IllegalStateException("The provider did not say which address this is.")
                 val acc = json.decodeFromString(Added.serializer(), a.call("/api/vault/accounts", "POST", mapOf("provider" to p.id, "email" to email, "write" to write, "label" to label), long = true)).account

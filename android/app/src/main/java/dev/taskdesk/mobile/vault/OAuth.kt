@@ -95,6 +95,13 @@ object OAuth {
         return got.isNotEmpty() && got.all { norm(it) in ok }
     }
 
+    /** Why a read-only sign-in or approval got more: the account once gave this app writing (another phone, an earlier
+     *  connector with writing), and the provider puts every scope the account granted into each token. */
+    fun moreThanRead(p: VaultProvider): String = p.name.substringBefore(" (").let { name ->
+        "$name gave more than read access: this account once allowed Taskdesk to write (an earlier connection with writing, maybe on another phone), and $name now puts that into every sign-in. Nothing was sent. Add it with writing, or first remove Taskdesk's access in your $name account" +
+            (if (p.id == "microsoft") " (account.live.com/consent/Manage, or myapps.microsoft.com for a work account)" else if (p.id == "google") " (myaccount.google.com/connections)" else "") + " and add it again."
+    }
+
     suspend fun authorize(ctx: Context, p: VaultProvider, scope: String, verifier: String): String {
         if (!handles(p.redirectUri)) throw IllegalStateException("This app build cannot take ${p.name}'s sign-in back (redirect ${p.redirectUri.substringBefore(':')}). Set it up on the server for Android (docs/android.md, Protected).")
         val state = verifier()

@@ -54,7 +54,7 @@ object Approve {
                 if (p.id == "microsoft" || !write) throw e
                 OAuth.token(p, mapOf("grant_type" to "refresh_token", "refresh_token" to refresh))
             }
-            if (!write && !OAuth.onlyReads(p.id, t.scope)) throw IllegalStateException("The provider gave more than read access. Nothing was sent.")
+            if (!write && !OAuth.onlyReads(p.id, t.scope)) throw IllegalStateException(OAuth.moreThanRead(p))
             // A provider that rotates the refresh token: keep the new one (still inside the approval's few seconds).
             t.refresh_token?.takeIf { it != refresh }?.let { runCatching { SecretStore.save(ctx, acc.secretName, it) } }
             val access = t.access_token ?: throw IllegalStateException("The provider gave no access token.")
