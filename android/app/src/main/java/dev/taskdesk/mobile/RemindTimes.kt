@@ -1,0 +1,43 @@
+package dev.taskdesk.mobile
+
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
+
+/** Remind me: the times the Later menu offers, and how the toast says when a task comes back. Pure, tested. */
+object RemindTimes {
+    data class Preset(val label: String, val at: Long)
+
+    fun presets(now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): List<Preset> {
+        val t = ZonedDateTime.ofInstant(Instant.ofEpochMilli(now), zone)
+        val nine = LocalTime.of(9, 0)
+        val tomorrow = t.plusDays(1).with(nine)
+        val monday = t.with(TemporalAdjusters.next(DayOfWeek.MONDAY)).with(nine)
+        return listOf(
+            Preset("In 1 hour", t.plusHours(1).toInstant().toEpochMilli()),
+            Preset("In 3 hours", t.plusHours(3).toInstant().toEpochMilli()),
+            Preset("Tomorrow 9:00", tomorrow.toInstant().toEpochMilli()),
+            Preset("Monday 9:00", monday.toInstant().toEpochMilli()),
+        )
+    }
+
+    /** "15:30", "tomorrow 9:00", "Mon 9:00" (within a week), else "12 Dec 9:00". */
+    fun text(at: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
+        val t = ZonedDateTime.ofInstant(Instant.ofEpochMilli(at), zone)
+        val n = ZonedDateTime.ofInstant(Instant.ofEpochMilli(now), zone)
+        val days = ChronoUnit.DAYS.between(n.toLocalDate(), t.toLocalDate())
+        val time = t.format(DateTimeFormatter.ofPattern("H:mm", Locale.ENGLISH))
+        return when {
+            days == 0L -> time
+            days == 1L -> "tomorrow $time"
+            days in 2..6 -> t.format(DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)) + " $time"
+            else -> t.format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)) + " $time"
+        }
+    }
+}

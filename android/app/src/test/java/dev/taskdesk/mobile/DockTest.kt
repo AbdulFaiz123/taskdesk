@@ -1,0 +1,145 @@
+package dev.taskdesk.mobile
+
+import dev.taskdesk.mobile.api.ChatEvent
+import dev.taskdesk.mobile.api.InputField
+import dev.taskdesk.mobile.api.NextStep
+import dev.taskdesk.mobile.api.Option
+import dev.taskdesk.mobile.api.Proposal
+import dev.taskdesk.mobile.api.VoiceMeta
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/** The cases of web/dock.test.ts: the phone opens and folds cards exactly like the web and the iPhone. */
+class DockTest {
+    private var n = 0
+    private fun id() = "e${++n}"
+    private fun user(text: String, by: String = "person", mode: String = "continue", explain: Boolean? = null, asks: Boolean? = null, hidden: String? = null, voice: String? = null) =
+        ChatEvent(id(), kind = "user", text = text, by = by, mode = mode, explain = explain, asks = asks, hidden = hidden, voice = voice?.let { VoiceMeta(it) })
+    private val two = listOf(Option("EU"), Option("US"))
+    private fun ask(q: String, answered: Boolean? = null, closed: String? = null, deciding: Boolean? = null, hidden: String? = null, input: InputField? = null, proposal: Proposal? = null, options: List<Option> = two) =
+        ChatEvent(id(), kind = "ask", question = q, options = options, answered = answered, closed = closed, deciding = deciding, hidden = hidden, input = input, proposal = proposal)
+    private fun done(chosen: Int? = null, steps: List<NextStep> = listOf(NextStep("Go on", kind = "here"))) =
+        ChatEvent(id(), kind = "done", summary = "Done.", nextSteps = steps, chosen = chosen)
+    private fun said(text: String) = ChatEvent(id(), kind = "assistant", text = text)
+
+    @Test fun openQuestionFirstOnlyTheNewest() {
+        val a = ask("Region?")
+        val b = ask("Name?", input = InputField("A name"))
+        val gone = listOf(ask("x", answered = true), ask("y", closed = "not needed"), ask("z", deciding = true), ask("w", hidden = "rewound"))
+        val d = Cards.dockOf(listOf(user("Build"), done(), a) + gone + b, true)
+        assertEquals(b.id, d.ask?.id)
+        assertEquals(a.id, Cards.dockOf(listOf(user("Build"), a), true).ask?.id)
+        assertNull(d.done)
+        assertNull(d.proposal)
+    }
+
+    @Test fun proposalOnlyWithoutQuestionsArchivedHasNone() {
+        val p = ask("Merge with X?", proposal = Proposal("merge"))
+        assertEquals(p.id, Cards.dockOf(listOf(user("a"), p), true).proposal?.id)
+        val q = ask("Region?")
+        val both = Cards.dockOf(listOf(user("a"), p, q), true)
+        assertNull(both.proposal)
+        assertEquals(q.id, both.ask?.id)
+        assertEquals(Dock(), Cards.dockOf(listOf(user("a"), q), false))
+    }
+
+    @Test fun doneCardStaysThroughSideQuestions() {
+        val d = done()
+        assertEquals(d.id, Cards.openDoneOf(listOf(user("a"), d))?.id)
+        assertEquals(d.id, Cards.openDoneOf(listOf(user("a"), d, user("why?", mode = "wait"), said("a")))?.id)
+        assertEquals(d.id, Cards.openDoneOf(listOf(user("a"), d, user("Explain", explain = true)))?.id)
+        assertNull(Cards.openDoneOf(listOf(user("a"), d, user("Now do Y"))))
+        assertNull(Cards.openDoneOf(listOf(user("a"), done(chosen = 0))))
+        assertEquals(d.id, Cards.openDoneOf(listOf(user("a"), d, user("Now do Y", hidden = "rewound")))?.id)
+        assertEquals(d.id, Cards.openDoneOf(listOf(user("a"), d, user("restarted", by = "system")))?.id)
+        assertEquals(d.id, Cards.openDoneOf(listOf(user("a"), d, user("Why X?", asks = true), said("Because.")))?.id)
+    }
+
+    @Test fun archiveUnderTheLastText() {
+        val d = done()
+        val s = said("Because.")
+        val events = listOf(user("a"), d, user("Why X?"), s)
+        val dock = Cards.dockOf(events, true)
+        assertNull(dock.done)
+        assertEquals(s.id, Cards.replyArchive(events, dock, false, "input", "reply"))
+        assertEquals(s.id, Cards.replyArchive(events, dock, false, "input", "done"))
+        val stamped = listOf(user("a"), d, user("Why X?", asks = true), s)
+        assertNull(Cards.replyArchive(stamped, Cards.dockOf(stamped, true), false, "input", "done"))
+        assertNull(Cards.replyArchive(events, dock, true, "input", "reply"))
+        assertNull(Cards.replyArchive(events, dock, false, "input", "error"))
+        assertNull(Cards.replyArchive(events + user("more"), dock, false, "input", "reply"))
+    }
+
+    @Test fun wantsTextWithInputOrNothingToClick() {
+        assertEquals(true, Cards.wantsText(ask("A", input = InputField())))
+        assertEquals(true, Cards.wantsText(ask("A", options = emptyList())))
+        assertEquals(false, Cards.wantsText(ask("A")))
+    }
+
+    @Test fun doneSteps() {
+        val s = Cards.doneSteps(listOf(NextStep("Later", kind = "remind", at = "+1d"), NextStep("A"), NextStep("B", kind = "new", prompt = "p"), NextStep("C")))
+        assertEquals(1, s.primary)
+        assertEquals(listOf(2, 3), s.more)
+        assertEquals(listOf(0), s.remind)
+        assertNull(Cards.doneSteps(emptyList()).primary)
+    }
+
+    @Test fun readsAnswers() {
+        val opts = listOf(Option("Send (Recommended)", reply = "Send"), Option("Send and archive"), Option("Later", kind = "remind", at = "+2h"))
+        assertEquals(listOf(0) to "", Cards.readAnswer(opts, "Send"))
+        assertEquals(listOf(1) to "", Cards.readAnswer(opts, "Send and archive"))
+        assertEquals(listOf(0) to "but without the PS", Cards.readAnswer(opts, "Send\n\nbut without the PS"))
+        assertEquals(listOf(0, 1) to "both please", Cards.readAnswer(opts, "I pick several of the options:\n- Send\n- Send and archive\n\nboth please"))
+        assertEquals(emptyList<Int>() to "", Cards.readAnswer(opts, "Why not tomorrow?"))
+        assertEquals(emptyList<Int>() to "", Cards.readAnswer(opts, "Later"))
+        assertEquals("I pick several of the options:\n- Send\n- Send and archive", Cards.combine(listOf("Send", "Send and archive")))
+        assertEquals("Send", Cards.combine(listOf("Send")))
+
+        val evs = listOf(
+            ChatEvent("q", kind = "ask", question = "Send it?", options = opts, answered = true),
+            ChatEvent("u", kind = "user", text = "Send", by = "person", mode = "continue"),
+            ChatEvent("q2", kind = "ask", question = "Gone?", options = emptyList(), answered = true, closed = "Replaced by a newer card."),
+            ChatEvent("q3", kind = "ask", question = "Explain first?", options = opts, answered = true),
+            ChatEvent("x", kind = "user", text = "Explain this option", by = "person", mode = "wait", explain = true),
+            ChatEvent("u3", kind = "user", text = "Wait for Bob", by = "person", mode = "continue"),
+        )
+        val a = Cards.cardAnswers(evs)
+        assertEquals(Cards.Answer("u", "Send", listOf(0), ""), a["q"])
+        assertNull(a["q2"])
+        assertEquals(Cards.Answer("u3", "Wait for Bob", emptyList(), ""), a["q3"])
+    }
+
+    @Test fun doneAnswers() {
+        val steps = listOf(NextStep("Check the archive", kind = "here", reply = "Check the archive"), NextStep("Write the changelog"), NextStep("Docs page", kind = "new", prompt = "x"))
+        val evs = listOf(
+            ChatEvent("d1", kind = "done", summary = "Removed the old demo tasks.", nextSteps = steps, chosen = 0),
+            ChatEvent("u1", kind = "user", text = "Check the archive\n\nand the trash too", by = "person", mode = "continue"),
+            ChatEvent("d2", kind = "done", summary = "Done again.", nextSteps = steps, chosen = 0, chosenMany = listOf(0, 1, 2)),
+            ChatEvent("u2", kind = "user", text = "Alice picked several next steps at once. Do all of them:\n1. Check the archive\n2. Write the changelog\n\n(Started as their own tasks: Docs page.)", by = "person", mode = "continue"),
+            ChatEvent("d3", kind = "done", summary = "Moved on.", nextSteps = steps),
+            ChatEvent("u3", kind = "user", text = "Also rename the folder", by = "person", mode = "continue"),
+        )
+        val a = Cards.doneAnswers(evs)
+        assertEquals(Cards.DoneAnswer("u1", "and the trash too"), a["d1"])
+        assertEquals(Cards.DoneAnswer("u2", ""), a["d2"])
+        assertNull(a["d3"])
+    }
+
+    @Test fun voiceMessageOnItsWayAnswersTheCardBefore() {
+        val a = ask("Region?")
+        val pending = user("", voice = "pending")
+        assertEquals(setOf(a.id), Cards.voiceAnswered(listOf(user("a"), a, pending)))
+        assertNull(Cards.dockOf(listOf(user("a"), a, pending), true).ask)
+        assertEquals(a.id, Cards.dockOf(listOf(user("a"), a, user("EU", voice = "empty")), true).ask?.id)
+        val later = ask("Name?")
+        assertEquals(later.id, Cards.dockOf(listOf(user("a"), a, pending, later), true).ask?.id)
+        assertEquals(emptySet<String>(), Cards.voiceAnswered(listOf(ask("Merge?", proposal = Proposal("merge")), pending)))
+        assertEquals(emptySet<String>(), Cards.voiceAnswered(listOf(a, user("", explain = true, voice = "pending"))))
+    }
+
+    @Test fun firstSentence() {
+        assertEquals("Removed the old demo tasks.", Cards.firstSentence("**Removed the old demo tasks.** Then more."))
+        assertEquals("No dot here", Cards.firstSentence("No dot here\nsecond line"))
+    }
+}

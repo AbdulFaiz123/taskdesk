@@ -20,7 +20,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.remember
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +46,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.taskdesk.mobile.Cards
+import dev.taskdesk.mobile.RemindTimes
 import dev.taskdesk.mobile.View
 import dev.taskdesk.mobile.ViewRule
 import dev.taskdesk.mobile.api.ChatEvent
@@ -55,14 +63,44 @@ fun shownEvents(events: List<ChatEvent>): List<ChatEvent> =
         }
     }
 
+/** What the chat menu does for the open task. */
+class TaskActions(
+    val later: (Long) -> Unit,
+    val archive: () -> Unit,
+    val unarchive: () -> Unit,
+    val stop: () -> Unit,
+    val resume: () -> Unit,
+    val rename: (String) -> Unit,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(task: TaskItem?, events: List<ChatEvent>, sending: Boolean, error: String?, onBack: () -> Unit, onSend: (String) -> Unit) {
+fun ChatScreen(
+    task: TaskItem?,
+    events: List<ChatEvent>,
+    sending: Boolean,
+    error: String?,
+    cards: CardActions,
+    actions: TaskActions,
+    onBack: () -> Unit,
+    onSend: (String, String?) -> Unit,
+) {
     val p = LocalPalette.current
-    val rows = shownEvents(events)
+    val archived = task?.status == "archived"
+    // The open card (web/dock.ts): drawn whole as the last thing in the chat, right above the reply box.
+    val dock = Cards.dockOf(events, task != null && !archived)
+    val answers = Cards.cardAnswers(events)
+    val doneAnswers = Cards.doneAnswers(events)
+    // A message that only picked an option or a step is not shown again as a bubble: its card shows the pick.
+    val picks = answers.values.filter { it.picked.isNotEmpty() }.map { it.evId }.toSet() + doneAnswers.values.map { it.evId }
+    val rows = shownEvents(events).filter { it.id != dock.card?.id && it.id !in picks && it.hidden == null }
+    val archiveUnder = if (task == null) null else Cards.replyArchive(events, dock, task.busy, task.status, task.pending)
     val list = rememberLazyListState()
     var draft by rememberSaveable(task?.id) { mutableStateOf("") }
-    LaunchedEffect(rows.size) { if (rows.isNotEmpty()) list.animateScrollToItem(rows.size - 1) }
+    var menu by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    val total = rows.size + (if (dock.card != null) 1 else 0)
+    LaunchedEffect(total, dock.card?.id) { if (total > 0) list.animateScrollToItem(total - 1) }
     Scaffold(
         containerColor = p.bg,
         topBar = {
@@ -82,6 +120,22 @@ fun ChatScreen(task: TaskItem?, events: List<ChatEvent>, sending: Boolean, error
                     }
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                actions = {
+                    if (task != null) {
+                        if (archived) TextButton(onClick = actions.unarchive) { Text("Unarchive") } else TextButton(onClick = actions.archive) { Text("Archive") }
+                        Box {
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                if (!archived) RemindTimes.presets().forEach { pr ->
+                                    DropdownMenuItem(text = { Text("Later: ${pr.label}") }, onClick = { menu = false; actions.later(pr.at) })
+                                }
+                                if (task.busy) DropdownMenuItem(text = { Text("Stop") }, onClick = { menu = false; actions.stop() })
+                                else if (task.pending in setOf("stopped", "error", "limit")) DropdownMenuItem(text = { Text("Resume") }, onClick = { menu = false; actions.resume() })
+                                DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
+                            }
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
             )
         },
@@ -92,14 +146,15 @@ fun ChatScreen(task: TaskItem?, events: List<ChatEvent>, sending: Boolean, error
                     OutlinedTextField(
                         value = draft,
                         onValueChange = { draft = it },
-                        placeholder = { Text("Reply") },
+                        placeholder = { Text(dock.ask?.let { a -> a.input?.placeholder ?: "Answer" } ?: "Reply") },
                         modifier = Modifier.weight(1f),
                         maxLines = 6,
                         shape = RoundedCornerShape(20.dp),
                     )
                     IconButton(
                         enabled = draft.isNotBlank() && !sending,
-                        onClick = { onSend(draft); draft = "" },
+                        // The box answers the open question card (askId), as on the web; else a plain reply.
+                        onClick = { onSend(draft, dock.ask?.id); draft = "" },
                     ) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
                 }
             }
@@ -111,8 +166,30 @@ fun ChatScreen(task: TaskItem?, events: List<ChatEvent>, sending: Boolean, error
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(rows, key = { it.id }) { EventRow(it) }
+            items(rows, key = { it.id }) { e ->
+                when (e.kind) {
+                    "ask" -> PastAskCard(e, answers[e.id])
+                    "done" -> PastDoneCard(e, doneAnswers[e.id])
+                    else -> EventRow(e)
+                }
+                if (e.id == archiveUnder) TextButton(onClick = actions.archive) { Text("Archive") }
+            }
+            dock.card?.let { c ->
+                item(key = "open-" + c.id) {
+                    if (c.kind == "done") OpenDoneCard(c, cards) else OpenAskCard(c, cards)
+                }
+            }
         }
+    }
+    if (renaming && task != null) {
+        var title by rememberSaveable(task.id) { mutableStateOf(task.title) }
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            title = { Text("Rename") },
+            text = { OutlinedTextField(value = title, onValueChange = { title = it }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { renaming = false; actions.rename(title) }) { Text("Rename") } },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -134,39 +211,11 @@ private fun EventRow(e: ChatEvent) {
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        "ask" -> Card(if (e.answered == true || e.closed != null) "Question" else "Needs you", strong = e.answered != true && e.closed == null) {
-            Markdown(e.question.orEmpty())
-            e.context?.takeIf { it.isNotBlank() }?.let { Text(it, color = p.inkMuted, style = MaterialTheme.typography.bodyMedium) }
-            e.options.orEmpty().forEachIndexed { i, o ->
-                Column(Modifier.fillMaxWidth().border(1.dp, p.line, RoundedCornerShape(10.dp)).padding(10.dp)) {
-                    Text("${i + 1}. ${o.label}", fontWeight = FontWeight.Medium, color = p.ink)
-                    o.description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
-                }
-            }
-            e.closed?.let { Text("Closed: $it", style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
-        }
-        "done" -> Card("Done", strong = true) {
-            Markdown(e.summary.orEmpty())
-            e.nextSteps.orEmpty().forEach { s -> Text("→ ${s.label}", color = p.inkMuted, style = MaterialTheme.typography.bodyMedium) }
-        }
         "error" -> Text(e.text.orEmpty(), color = p.danger, style = MaterialTheme.typography.bodyMedium)
         "command" -> Text("$ ${e.label ?: e.command.orEmpty()}${e.exitCode?.let { " · exit $it" } ?: ""}", style = MaterialTheme.typography.labelMedium, color = p.inkFaint)
         else -> {
             val text = e.text ?: e.summary ?: return
             Text(text, style = MaterialTheme.typography.labelMedium, color = p.inkFaint, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
-    }
-}
-
-/** The raised card of the Mac app (Theme.swift raisedCard) with its head. */
-@Composable
-private fun Card(title: String, strong: Boolean, content: @Composable () -> Unit) {
-    val p = LocalPalette.current
-    Column(
-        Modifier.fillMaxWidth().background(p.surface, RoundedCornerShape(12.dp)).border(0.5.dp, p.line, RoundedCornerShape(12.dp)).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (strong) p.ink else p.inkMuted)
-        content()
     }
 }

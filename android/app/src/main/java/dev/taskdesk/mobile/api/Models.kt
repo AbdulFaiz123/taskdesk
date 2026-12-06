@@ -47,9 +47,22 @@ data class TaskItem(
         }
 }
 
-@Serializable data class Option(val label: String = "", val description: String? = null)
-@Serializable data class NextStep(val label: String = "", val description: String? = null)
+@Serializable data class Option(val label: String = "", val description: String? = null, val reply: String? = null, val kind: String? = null, val at: String? = null) {
+    val isRemind: Boolean get() = kind == "remind"
+    /** What picking it sends (web dock.ts): its reply, else its label. */
+    val replyText: String get() = reply?.takeIf { it.isNotBlank() } ?: label
+}
+@Serializable data class NextStep(val label: String = "", val description: String? = null, val kind: String = "here", val reply: String? = null, val prompt: String? = null, val at: String? = null) {
+    val isRemind: Boolean get() = kind == "remind"
+}
 @Serializable data class Ref(val id: String = "", val title: String = "")
+@Serializable data class Link(val label: String = "", val url: String = "")
+@Serializable data class Command(val label: String = "", val command: String = "", val cwd: String? = null, val secret: Boolean? = null, val where: String? = null)
+@Serializable data class Todo(val text: String = "", val done: Boolean? = null)
+@Serializable data class Approval(val url: String = "", val label: String? = null, val done: Double? = null)
+@Serializable data class Proposal(val kind: String = "")
+@Serializable data class InputField(val placeholder: String? = null)
+@Serializable data class VoiceMeta(val state: String? = null)
 
 /** One row of a task's chat (server/store.ts `ChatEvent`; tools come slim from the phone listener). */
 @Serializable
@@ -66,7 +79,18 @@ data class ChatEvent(
     val options: List<Option>? = null,
     val answered: Boolean? = null,
     val closed: String? = null,
+    val deciding: Boolean? = null,
+    val multi: Boolean? = null,
+    val input: InputField? = null,
+    val links: List<Link>? = null,
+    val commands: List<Command>? = null,
+    val browser: String? = null,
+    val approval: Approval? = null,
+    val proposal: Proposal? = null,
     val nextSteps: List<NextStep>? = null,
+    val todos: List<Todo>? = null,
+    val chosen: Int? = null,
+    val chosenMany: List<Int>? = null,
     val action: String? = null,
     val label: String? = null,
     val command: String? = null,
@@ -76,7 +100,22 @@ data class ChatEvent(
     val ref: Ref? = null,
     val who: String? = null,
     val dir: String? = null,
+    /** user rows: who wrote it (person, coordinator, system, orchestrator) and how (continue, wait) */
+    val by: String? = null,
+    val mode: String? = null,
+    val explain: Boolean? = null,
+    val asks: Boolean? = null,
+    val hidden: String? = null,
+    val voice: VoiceMeta? = null,
 )
+
+/** A folder for a new task (GET /api/folders). */
+@Serializable data class Folder(val path: String = "", val recent: Boolean = false) {
+    val name: String get() = path.trimEnd('/').substringAfterLast('/')
+}
+
+/** Where an agent runs (GET /api/places): "auto", this server, another machine, the person's Mac. */
+@Serializable data class Place(val id: String = "", val name: String = "", val default: Boolean = false)
 
 /** Who the phone acts as (GET /api/me). */
 @Serializable data class Me(val person: String? = null, val name: String? = null, val multiplayer: Boolean = false)

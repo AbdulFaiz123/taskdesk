@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -65,11 +66,15 @@ fun TaskListScreen(
     onSegment: (Segment) -> Unit,
     onOpen: (String) -> Unit,
     onUnpair: () -> Unit,
+    onNew: () -> Unit,
 ) {
     val p = LocalPalette.current
     var menu by remember { mutableStateOf(false) }
     Scaffold(
         containerColor = p.bg,
+        floatingActionButton = {
+            androidx.compose.material3.FloatingActionButton(onClick = onNew) { Icon(Icons.Filled.Add, "New task") }
+        },
         topBar = {
             TopAppBar(
                 title = { Text("Tasks", fontWeight = FontWeight.SemiBold) },

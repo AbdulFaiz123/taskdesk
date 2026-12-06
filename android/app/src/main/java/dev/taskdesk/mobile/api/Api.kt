@@ -52,10 +52,22 @@ class Api(private val pairing: Pairing) {
     suspend fun events(id: String): List<ChatEvent> = json.decodeFromString(ListSerializer(ChatEvent.serializer()), send("/api/tasks/$id/events"))
     suspend fun me(): Me = json.decodeFromString(Me.serializer(), send("/api/me"))
 
-    /** A plain reply: `continue` lets the agent go on (the task goes back to Working). */
-    suspend fun reply(id: String, text: String, mode: String = "continue") {
-        send("/api/tasks/$id/reply", "POST", mapOf("text" to text, "mode" to mode))
+    suspend fun folders(): List<Folder> = json.decodeFromString(ListSerializer(Folder.serializer()), send("/api/folders"))
+    suspend fun places(): List<Place> = json.decodeFromString(ListSerializer(Place.serializer()), send("/api/places"))
+
+    /** A reply: `continue` lets the agent go on (the task goes back to Working). `askId`: the card it answers. */
+    suspend fun reply(id: String, text: String, mode: String = "continue", askId: String? = null) {
+        send("/api/tasks/$id/reply", "POST", buildMap { put("text", text); put("mode", mode); if (askId != null) put("askId", askId) })
     }
+
+    /** A task action of the phone listener's allowlist (server/mobile.ts TASK_ACTIONS): next, todo, explain, archive,
+     *  unarchive, remind, unremind, stop, resume, rename, card-command. */
+    suspend fun action(id: String, name: String, body: Map<String, Any?> = emptyMap()) {
+        send("/api/tasks/$id/$name", "POST", body)
+    }
+
+    suspend fun newTask(prompt: String, cwd: String, place: String?): TaskItem =
+        json.decodeFromString(TaskItem.serializer(), send("/api/tasks", "POST", buildMap { put("prompt", prompt); put("cwd", cwd); if (place != null) put("place", place) }))
 
     /** The phone's FCM token (server push.ts registerDevice, platform "fcm"). */
     suspend fun registerPush(token: String, name: String, muted: Boolean) {

@@ -47,9 +47,9 @@ Effort in agent days (one focused task), plus what only Janik can do.
 
 | Phase | What | Effort |
 | --- | --- | --- |
-| 1. Foundation (this PR) | Server: FCM in `push.ts` with tests. App: Gradle project, theme from `Theme.swift`, pairing (link + paste, Keystore), API client, task list with the four segments and the view rule (tests against `view.cases.json`), chat (messages, tool rows, markdown) with a plain reply, push registration and notifications that open the task. CI: build and unit tests on every PR, debug APK as an artifact. | 3–4 |
-| 2. Cards and actions | Dock: question card (single / multi, option + note, "?" Explain, remind chips, commands via `card-command`, approval link), done card (next steps, to-dos, Archive), folded past cards (`cardAnswers` rules); Later, Archive, Stop, Resume, rename; New task (folder, place, model); the toast with Undo / Next; notification actions (answer the recommended option, Archive a done card). | 3–4 |
-| 3. Daily use | To-dos page and editor, voice messages and dictation, attachments (Photo Picker, camera, share target), media viewer, usage, Bots section, Settings › Behavior, offline view-only, chat cache. | 3–4 |
+| 1. Foundation (done) | Server: FCM in `push.ts` with tests. App: Gradle project, theme from `Theme.swift`, pairing (link + paste, Keystore), API client, task list with the four segments and the view rule (tests against `view.cases.json`), chat (messages, tool rows, markdown) with a plain reply, push registration and notifications that open the task. CI: build and unit tests on every PR, debug APK as an artifact. | 3–4 |
+| 2. Cards and actions (done) | Dock: question card (single / multi, option + note, "?" Explain, remind chips, commands via `card-command`, approval link), done card (next steps, to-dos, Archive), folded past cards (`cardAnswers` rules); Later, Archive, Stop, Resume, rename; New task (folder, place; the model picker moved to phase 3); the toast with Undo / Next; notification actions (answer the recommended option, Archive a done card). | 3–4 |
+| 3. Daily use | Model picker for New task and a task, to-dos page and editor, voice messages and dictation, attachments (Photo Picker, camera, share target), media viewer, usage, Bots section, Settings › Behavior, offline view-only, chat cache. | 3–4 |
 | 4. Protected | Keystore + BiometricPrompt keys; protected connectors (vault grants, Google/Microsoft sign-in), Mac guard pairing and grants, website logins (sealed tokens, 1Password SDK in a WebView), SMS codes (SMS User Consent API instead of the Shortcuts automation), card approvals. Needs a security review like the iOS ones. | 6–8 |
 | 5. Live browser and release | Server browser live view; signed release builds; Play Console internal testing from GitHub Actions; docs/android.md as the install guide. | 2–3 |
 
@@ -69,10 +69,23 @@ then the app installs as an APK from the GitHub Actions run and works without pu
 - Cleartext HTTP is allowed in the network security config, because a Tailscale IP range cannot be listed there; the
   app itself only ever talks to the paired host, and pairing refuses every host outside 100.64.0.0/10 and `*.ts.net`
   (`Pairing.isTailnet`, tested).
-- Notifications open the task; the actions of the iPhone's notifications (answer, reply, remind, archive) come in
-  phase 2 with the cards.
+- Notifications open the task.
 
-## Build and try it (phase 1)
+## Decisions taken in phase 2
+
+- The card rules are a port of `web/dock.ts` (`Dock.kt`: `dockOf`, `openDoneOf`, `cardAnswers`, `doneAnswers`,
+  `replyArchive`, `readAnswer`, `combine`), tested in `DockTest` with the cases of `web/dock.test.ts`. Change them together.
+- One open card, drawn as the last item of the chat like the web and the iPhone; a tap on an option sends it at once,
+  a multi card ticks and sends "Send N". The reply box answers the open card (`askId`); picks never take its text along.
+- Reminders: an option's or step's own `at` is resolved by the server (`step` / `askId`+`option`); the ⋮ menu's
+  presets (in 1 h, in 3 h, tomorrow 9:00, Monday 9:00, `RemindTimes.kt`, tested) send `until`.
+- The toast shows what happened for 6 s with Undo (where the action has one) and Next task (the oldest in Needs you).
+- Notification actions: a question's push gets a button for its recommended option (`td-ask-option`, the push's
+  `answer` and `askId`), a done card's push gets Archive (`td-done`); `NotificationActions` sends them without opening
+  the app.
+- Commands with `secret` are not run from the phone ("run it from the web"), as on the iPhone (`card-command` refuses them).
+
+## Build and try it
 
 ```bash
 cd android
@@ -86,4 +99,5 @@ push: set the four `taskdesk.fcm.*` values (android/gradle.properties says where
 `TASKDESK_SECRET_FCM_KEY`.
 
 Files: `Pairing.kt` (link, tailnet check, Keystore token), `api/` (models, client), `ViewRule.kt` (the list rule),
-`Store.kt` (polling, reply), `ui/` (theme, pairing, list, chat, markdown), `push/` (FCM token, notifications).
+`Dock.kt` (card rules), `RemindTimes.kt` (reminder presets), `Store.kt` (polling, reply, actions, toast), `ui/` (theme,
+pairing, list, chat, cards, new task, markdown), `push/` (FCM token, notifications, notification actions).

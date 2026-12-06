@@ -1,0 +1,165 @@
+package dev.taskdesk.mobile
+
+import dev.taskdesk.mobile.api.ChatEvent
+import dev.taskdesk.mobile.api.NextStep
+import dev.taskdesk.mobile.api.Option
+
+/**
+ * The open cards and how past cards were answered: the rules of web/dock.ts (docs/cards.md), the same as the web and the
+ * iPhone. Pure, tested in DockTest against the cases of web/dock.test.ts.
+ */
+data class Dock(
+    /** The open question card: at most one (the newest). */
+    val ask: ChatEvent? = null,
+    /** An open merge/split/move/Mac proposal ("Taskdesk suggests"), only when no question is open. */
+    val proposal: ChatEvent? = null,
+    /** The open done card, only when nothing else is open. */
+    val done: ChatEvent? = null,
+) {
+    /** The one card the dock draws. */
+    val card: ChatEvent? get() = ask ?: proposal ?: done
+}
+
+object Cards {
+    const val SEVERAL = "I pick several of the options:\n"
+
+    fun askIsOpen(e: ChatEvent): Boolean =
+        e.kind == "ask" && e.answered != true && e.closed == null && e.hidden == null && e.deciding != true
+
+    /** A person's message that moves the work on: not a question only (wait), not an Explain, not one the agent only answered. */
+    fun movesOn(e: ChatEvent): Boolean =
+        e.kind == "user" && e.hidden == null && (e.by == "person" || e.by == "coordinator") && e.explain != true && e.asks != true && e.mode != "wait"
+
+    fun openDoneOf(events: List<ChatEvent>): ChatEvent? {
+        for (e in events.asReversed()) {
+            if (e.hidden != null) continue
+            if (movesOn(e)) return null
+            if (e.kind == "done") return if (e.chosen == null && e.chosenMany.isNullOrEmpty()) e else null
+        }
+        return null
+    }
+
+    private fun voiceOnItsWay(e: ChatEvent): Boolean =
+        e.kind == "user" && e.hidden == null && e.explain != true && e.by != "system" && e.by != "orchestrator" && e.voice?.state == "pending"
+
+    /** The open question cards a voice message on its way answers: every one before such a message. */
+    fun voiceAnswered(events: List<ChatEvent>): Set<String> {
+        val last = events.indexOfLast(::voiceOnItsWay)
+        return (0 until maxOf(last, 0)).map { events[it] }.filter { askIsOpen(it) && it.proposal == null }.map { it.id }.toSet()
+    }
+
+    /** The open cards. `live`: the task is not archived (an archived task has none). */
+    fun dockOf(events: List<ChatEvent>, live: Boolean): Dock {
+        if (!live) return Dock()
+        val byVoice = voiceAnswered(events)
+        val open = events.filter { askIsOpen(it) && it.id !in byVoice }
+        open.lastOrNull { it.proposal == null }?.let { return Dock(ask = it) }
+        open.lastOrNull { it.proposal != null }?.let { return Dock(proposal = it) }
+        return Dock(done = openDoneOf(events))
+    }
+
+    /** A question card that wants a written answer: it has `input`, or nothing to click. */
+    fun wantsText(a: ChatEvent): Boolean =
+        a.proposal == null && (a.input != null || (a.options.orEmpty().all { it.isRemind } && a.commands.isNullOrEmpty() && a.browser == null))
+
+    /** One answer for several picked options (combineReplies in web/Chat.tsx, Picks.combine on the iPhone). */
+    fun combine(replies: List<String>): String =
+        if (replies.size == 1) replies[0] else SEVERAL + replies.joinToString("\n") { "- $it" }
+
+    data class Steps(val primary: Int?, val more: List<Int>, val remind: List<Int>)
+
+    /** The done card's steps: the first plain one is the recommendation, reminders are chips. */
+    fun doneSteps(steps: List<NextStep>): Steps {
+        val plain = steps.indices.filter { !steps[it].isRemind }
+        return Steps(plain.firstOrNull(), plain.drop(1), steps.indices.filter { steps[it].isRemind })
+    }
+
+    data class Answer(val evId: String, val text: String, val picked: List<Int>, val note: String)
+
+    /** Reads an answer message against the card's options (the forms `withNote` and `combine` make). */
+    fun readAnswer(options: List<Option>, text: String): Pair<List<Int>, String> {
+        val t = text.trim()
+        val replies = options.map { if (it.isRemind) "" else it.replyText.trim() }
+        fun index(r: String) = replies.indexOfFirst { it.isNotEmpty() && it == r.trim() }
+        if (t.startsWith(SEVERAL)) {
+            val parts = t.removePrefix(SEVERAL).split("\n\n")
+            val picked = parts[0].split("\n").map { index(it.removePrefix("- ")) }.filter { it >= 0 }
+            if (picked.isNotEmpty()) return picked to parts.drop(1).joinToString("\n\n").trim()
+        }
+        // The longest reply first: "Send" must not win over "Send and archive".
+        val order = replies.indices.filter { replies[it].isNotEmpty() }.sortedByDescending { replies[it].length }
+        for (i in order) {
+            val r = replies[i]
+            if (t == r) return listOf(i) to ""
+            if (t.startsWith("$r\n\n")) return listOf(i) to t.substring(r.length).trim()
+        }
+        return emptyList<Int>() to ""
+    }
+
+    private fun byPerson(e: ChatEvent) = e.kind == "user" && (e.by == "person" || e.by == "coordinator") && e.explain != true
+
+    /** The answers of the past question cards, by card id: the next message a person wrote after the card. */
+    fun cardAnswers(events: List<ChatEvent>): Map<String, Answer> {
+        val out = mutableMapOf<String, Answer>()
+        val waiting = mutableListOf<ChatEvent>()
+        for (e in events) {
+            if (e.hidden != null) continue
+            if (e.kind == "ask" && e.answered == true && e.closed == null && e.proposal == null) waiting += e
+            else if (byPerson(e) && waiting.isNotEmpty()) {
+                for (a in waiting) {
+                    val (picked, note) = readAnswer(a.options.orEmpty(), e.text.orEmpty())
+                    out[a.id] = Answer(e.id, e.text.orEmpty(), picked, note)
+                }
+                waiting.clear()
+            }
+        }
+        return out
+    }
+
+    data class DoneAnswer(val evId: String, val note: String)
+
+    /** How past done cards were answered: the message that picked the step(s) and the note with it. */
+    fun doneAnswers(events: List<ChatEvent>): Map<String, DoneAnswer> {
+        val out = mutableMapOf<String, DoneAnswer>()
+        var waiting: ChatEvent? = null
+        for (e in events) {
+            if (e.hidden != null) continue
+            if (e.kind == "done") waiting = if (e.chosen != null || !e.chosenMany.isNullOrEmpty()) e else null
+            else if (waiting != null && byPerson(e)) {
+                val w = waiting
+                val steps = w.nextSteps.orEmpty()
+                val picked = (if (!w.chosenMany.isNullOrEmpty()) w.chosenMany else listOf(w.chosen ?: -1)).mapNotNull { steps.getOrNull(it) }
+                val here = picked.filter { it.kind != "new" && !it.isRemind }
+                val t = e.text.orEmpty().trim()
+                var note: String? = null
+                if (Regex("picked several next steps at once", RegexOption.IGNORE_CASE).containsMatchIn(t.substringBefore('\n'))) {
+                    note = t.split("\n\n").drop(1).joinToString("\n\n")
+                } else if (here.size == 1) {
+                    val r = (here[0].reply?.trim()?.takeIf { it.isNotEmpty() } ?: here[0].label).trim()
+                    if (t == r || t.startsWith("$r\n\n")) note = t.substring(r.length)
+                }
+                if (note != null) {
+                    note = note.split("\n\n").filter { !it.trim().startsWith("(Started as their own tasks") }.joinToString("\n\n").trim()
+                    out[w.id] = DoneAnswer(e.id, note)
+                }
+                waiting = null
+            }
+        }
+        return out
+    }
+
+    /** Where the small Archive goes under the agent's last text (replyArchiveOf in web/dock.ts), or null. */
+    fun replyArchive(events: List<ChatEvent>, dock: Dock, busy: Boolean, status: String, pending: String?): String? {
+        if (busy || status != "input" || pending !in setOf("reply", "done", "ask")) return null
+        if (dock.card != null || events.any { it.kind == "ask" && it.answered != true && it.closed == null && it.hidden == null }) return null
+        val last = events.lastOrNull { it.hidden == null && it.kind in setOf("user", "ask", "done", "assistant") }
+        return if (last?.kind == "assistant") last.id else null
+    }
+
+    /** The first sentence of a done card's summary: what an older done card folds to. */
+    fun firstSentence(text: String): String {
+        val t = text.trim().replace(Regex("[*_`#]"), "").lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim()
+        val m = Regex("""^(.+?[.!?])(\s|$)""").find(t)
+        return m?.groupValues?.get(1) ?: t
+    }
+}

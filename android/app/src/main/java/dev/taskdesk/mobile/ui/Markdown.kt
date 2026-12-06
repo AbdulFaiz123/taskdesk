@@ -80,11 +80,11 @@ object Md {
 }
 
 @Composable
-fun Markdown(text: String, modifier: Modifier = Modifier) {
+fun Markdown(text: String, modifier: Modifier = Modifier, muted: Boolean = false) {
     val p = LocalPalette.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (b in Md.blocks(text)) when (b) {
-            is MdBlock.Text -> Text(Md.inline(b.text, p.info), style = MaterialTheme.typography.bodyLarge, color = p.ink)
+            is MdBlock.Text -> Text(Md.inline(b.text, p.info), style = if (muted) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, color = if (muted) p.inkMuted else p.ink)
             is MdBlock.Code -> Text(
                 b.code,
                 fontFamily = FontFamily.Monospace,

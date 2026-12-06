@@ -35,11 +35,15 @@ fun TaskdeskTheme(content: @Composable () -> Unit) {
     val scheme = if (isSystemInDarkTheme()) {
         darkColorScheme(primary = p.ink, onPrimary = p.onInk, background = p.bg, onBackground = p.ink, surface = p.bg, onSurface = p.ink,
             surfaceVariant = p.surfaceStrong, onSurfaceVariant = p.inkMuted, secondaryContainer = p.surfaceStrong, onSecondaryContainer = p.ink,
-            outline = p.line, outlineVariant = p.line, error = p.danger)
+            outline = p.line, outlineVariant = p.line, error = p.danger,
+            primaryContainer = p.ink, onPrimaryContainer = p.onInk, surfaceContainer = p.surface, surfaceContainerLow = p.surface,
+            surfaceContainerHigh = p.surface, surfaceContainerHighest = p.surfaceStrong, surfaceContainerLowest = p.surface, surfaceTint = p.ink)
     } else {
         lightColorScheme(primary = p.ink, onPrimary = p.onInk, background = p.bg, onBackground = p.ink, surface = p.bg, onSurface = p.ink,
             surfaceVariant = p.surfaceStrong, onSurfaceVariant = p.inkMuted, secondaryContainer = p.surfaceStrong, onSecondaryContainer = p.ink,
-            outline = p.line, outlineVariant = p.line, error = p.danger)
+            outline = p.line, outlineVariant = p.line, error = p.danger,
+            primaryContainer = p.ink, onPrimaryContainer = p.onInk, surfaceContainer = p.surface, surfaceContainerLow = p.surface,
+            surfaceContainerHigh = p.surface, surfaceContainerHighest = p.surfaceStrong, surfaceContainerLowest = p.surface, surfaceTint = p.ink)
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides p) {
         MaterialTheme(colorScheme = scheme, content = content)

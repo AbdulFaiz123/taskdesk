@@ -29,7 +29,7 @@ class TaskdeskMessaging : FirebaseMessagingService() {
             .putExtra(MainActivity.EXTRA_OPEN, d["open"])
         val tag = taskId ?: d["open"] ?: "taskdesk"
         val pi = PendingIntent.getActivity(this, tag.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = NotificationCompat.Builder(this, if (taskId != null) TaskdeskApp.CHANNEL_TASKS else TaskdeskApp.CHANNEL_OTHER)
+        val b = NotificationCompat.Builder(this, if (taskId != null) TaskdeskApp.CHANNEL_TASKS else TaskdeskApp.CHANNEL_OTHER)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(title)
             .setContentText(d["body"])
@@ -38,7 +38,20 @@ class TaskdeskMessaging : FirebaseMessagingService() {
             .setAutoCancel(true)
             .setContentIntent(pi)
             .setPriority(if (d["urgent"] == "1" || taskId != null) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
-            .build()
+        // The card's one-tap answer (server push.ts categoryOf): the recommended option, or Archive for a done card.
+        if (taskId != null) {
+            fun action(name: String, extra: Intent.() -> Unit): PendingIntent = PendingIntent.getBroadcast(
+                this, (taskId + name).hashCode(),
+                Intent(this, NotificationActions::class.java).setAction(name).putExtra(NotificationActions.TASK, taskId).apply(extra),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val answer = d["answer"]
+            if (d["category"] == "td-ask-option" && answer != null) {
+                b.addAction(0, answer.take(40), action(NotificationActions.ANSWER) { putExtra(NotificationActions.ASK, d["askId"]); putExtra(NotificationActions.TEXT, answer) })
+            }
+            if (d["category"] == "td-done") b.addAction(0, "Archive", action(NotificationActions.ARCHIVE) {})
+        }
+        val n = b.build()
         runCatching { nm.notify(tag, 1, n) } // SecurityException when notifications are not allowed: nothing to show
     }
 }
