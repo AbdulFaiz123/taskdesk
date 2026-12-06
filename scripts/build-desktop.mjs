@@ -45,7 +45,8 @@ const out = path.join(outRoot, name);
 
 const electronDir = path.dirname(require.resolve('electron/package.json'));
 
-// --fingerprint: one hash of what the app is made of (its electron/ files, icons, this script, Electron's version).
+// --fingerprint: one hash of what the app is made of (its electron/ files, icons, this script, the packages' repository
+// files in deploy/linux, Electron's version).
 // The release workflow publishes a new version only when it differs from the newest release's.
 if (args.includes('--fingerprint')) {
   const { createHash } = await import('node:crypto');
@@ -56,6 +57,8 @@ if (args.includes('--fingerprint')) {
     'assets/Taskdesk.png',
     'scripts/build-desktop.mjs',
     'scripts/desktop-linux.mjs',
+    // What the .deb/.rpm carry of our package repository.
+    ...fs.readdirSync(path.join(root, 'deploy', 'linux')).sort().map((f) => `deploy/linux/${f}`),
   ];
   for (const f of files) h.update(`${f}\0`).update(fs.readFileSync(path.join(root, f))).update('\0');
   h.update(`electron@${JSON.parse(fs.readFileSync(path.join(electronDir, 'package.json'), 'utf8')).version}`);

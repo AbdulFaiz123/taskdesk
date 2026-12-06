@@ -104,7 +104,8 @@ jobs:
   linux:
     # "Desktop app (Linux)" and "Desktop app (Linux, arm64)": builds the AppImage, .deb and .rpm, starts them,
     # installs them and lets the AppImage update itself (scripts/linux-install-check.sh), runs "Run on your computer"
-    # in the packaged app (scripts/linux-computer-check.mjs) and installs the .rpm on Fedora.
+    # in the packaged app (scripts/linux-computer-check.mjs), installs the .rpm on Fedora, and installs and upgrades
+    # through signed apt and dnf repositories made with a throwaway key (scripts/linux-repo-check.sh).
     name: Desktop app (Linux${{ matrix.arch == 'arm64' && ', arm64' || '' }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -128,7 +129,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - name: Packaging tools and a screen
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth squashfs-tools rpm fuse3 xdg-utils desktop-file-utils >/dev/null
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth squashfs-tools rpm fuse3 xdg-utils desktop-file-utils createrepo-c=0.17.3-2ubuntu3 >/dev/null
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: node node_modules/electron/install.js
       - name: Desktop app tests
@@ -139,6 +140,8 @@ jobs:
         run: node scripts/build-desktop.mjs --out dist-desktop/b --version 0.0.2 --linux
       - name: Install, start, update (AppImage), install and start (.deb)
         run: xvfb-run -a scripts/linux-install-check.sh -A dist-desktop/a -VersionA 0.0.1 -B dist-desktop/b -VersionB 0.0.2
+      - name: Package repositories (signed apt and dnf, install A, upgrade to B)
+        run: scripts/linux-repo-check.sh local -A dist-desktop/a -VersionA 0.0.1 -B dist-desktop/b -VersionB 0.0.2
       - name: Run on your computer, in the packaged app
         run: xvfb-run -a node scripts/linux-computer-check.mjs dist-desktop/a/Taskdesk-${{ matrix.appimage }}.AppImage
       - name: The .rpm installs and starts on Fedora

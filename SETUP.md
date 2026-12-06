@@ -194,22 +194,50 @@ server. Three packages, all in every release `desktop-v<version>` and, under fix
   the sign-in start (`~/.config/autostart/taskdesk.desktop`); both follow the file when you move it. It needs FUSE
   (`fuse3` or `libfuse2`, there on most desktops). Where the system forbids unprivileged user namespaces (Ubuntu 24.04+)
   it starts without Chromium's sandbox, since an AppImage cannot carry the setuid helper; the .deb/.rpm keep it.
-- **.deb** (Debian, Ubuntu): [taskdesk_amd64.deb](https://github.com/linedesk/taskdesk/releases/download/desktop/taskdesk_amd64.deb)
-  ([arm64](https://github.com/linedesk/taskdesk/releases/download/desktop/taskdesk_arm64.deb)):
-  `sudo apt install ./taskdesk_amd64.deb`.
-- **.rpm** (Fedora, openSUSE, RHEL): [taskdesk-x86_64.rpm](https://github.com/linedesk/taskdesk/releases/download/desktop/taskdesk-x86_64.rpm)
-  ([aarch64](https://github.com/linedesk/taskdesk/releases/download/desktop/taskdesk-aarch64.rpm)):
-  `sudo dnf install ./taskdesk-x86_64.rpm`.
+- **apt** (Debian, Ubuntu; amd64 and arm64), from our signed repository:
+
+  ```bash
+  sudo curl -fsSLo /usr/share/keyrings/taskdesk-archive-keyring.asc https://linedesk.github.io/taskdesk/linux/taskdesk.asc
+  sudo curl -fsSLo /etc/apt/sources.list.d/taskdesk.sources https://linedesk.github.io/taskdesk/linux/taskdesk.sources
+  sudo apt update && sudo apt install taskdesk
+  ```
+
+  Or download [taskdesk_amd64.deb](https://github.com/linedesk/taskdesk/releases/download/desktop/taskdesk_amd64.deb)
+  ([arm64](https://github.com/linedesk/taskdesk/releases/download/desktop/taskdesk_arm64.deb)) and
+  `sudo apt install ./taskdesk_amd64.deb`: the package brings the same two files, so the repository is set up either way.
+- **dnf** (Fedora, RHEL and the like; x86_64 and aarch64):
+
+  ```bash
+  sudo curl -fsSLo /etc/yum.repos.d/taskdesk.repo https://linedesk.github.io/taskdesk/linux/taskdesk.repo
+  sudo curl -fsSLo /etc/pki/rpm-gpg/RPM-GPG-KEY-taskdesk https://linedesk.github.io/taskdesk/linux/taskdesk.asc
+  sudo dnf install taskdesk
+  ```
+
+  Or `sudo dnf install ./taskdesk-x86_64.rpm` from
+  [taskdesk-x86_64.rpm](https://github.com/linedesk/taskdesk/releases/download/desktop/taskdesk-x86_64.rpm)
+  ([aarch64](https://github.com/linedesk/taskdesk/releases/download/desktop/taskdesk-aarch64.rpm)), which brings
+  the repository too. openSUSE: `sudo zypper addrepo https://linedesk.github.io/taskdesk/linux/taskdesk.repo`
+  after `sudo rpm --import https://linedesk.github.io/taskdesk/linux/taskdesk.asc`.
 
 The packages install to `/opt/Taskdesk` with the menu entry, the icon, the `taskdesk://` handler and the launcher
 `taskdesk-desktop` (not `taskdesk`: that is the command line of section 3). The first page asks for your server's
 address (or `--server=https://…` once; File › Change Server… later).
 
+**The repository and its key.** Everything is signed with one key, `taskdesk.asc`, fingerprint
+`1E1C 0183 C573 A490 D7CF  C87F 2BDB 2D4C B60A 0265` (check it with `gpg --show-keys taskdesk.asc`): apt's index
+(`InRelease`), dnf's `repomd.xml` and every .rpm, and `SHA256SUMS` of each release (`SHA256SUMS.asc`; `gpg --verify
+SHA256SUMS.asc SHA256SUMS` after importing the key). The packages themselves are the files of the GitHub release
+`desktop-v<version>`: apt's index sits on the release `desktop` and points into it (a flat repository,
+`https://github.com/linedesk/taskdesk/releases/download/ desktop/`), dnf's repodata is on GitHub Pages
+(`https://linedesk.github.io/taskdesk/rpm/`) and points there too. The repository file the package installs is yours to
+change: an update keeps your version (a conffile, `%config(noreplace)`).
+
 **Updates:** the AppImage checks GitHub Releases a minute after it starts and every 5 minutes, downloads the new
 AppImage next to itself, checks its SHA-256 against the release's `SHA256SUMS` (and GitHub's own digest of the file)
 and swaps it in with one rename; it runs from the next start, or at once with File › Update Now (⇧U). Its folder must
-be writable by you. A .deb or .rpm belongs to your package manager: the app says when a new version is out
-(a notification, File › Download Taskdesk …, ⇧U opens the download).
+be writable by you. A .deb or .rpm updates with the system: `sudo apt update && sudo apt upgrade` or
+`sudo dnf upgrade` (and the desktop's own update tool, which runs them for you). The app also says when a new
+version is out (a notification; File › Download Taskdesk … and ⇧U open the release page).
 
 Everything else is as on Windows (6b2): it starts at sign-in (turn it off in your desktop's startup settings; Taskdesk
 keeps it off), links open in Chrome or Chromium (else the default browser), Ctrl+Alt+L tiles, and "Run on your
@@ -227,7 +255,10 @@ xvfb-run -a scripts/linux-install-check.sh -A dist-desktop -VersionA 0.2.0 -NoDe
 The AppImage is packed with AppImage's own type2 runtime (one pinned release, checked by SHA-256 in
 `scripts/desktop-linux.mjs`) and `mksquashfs`; no packaging framework. CI ("Desktop app (Linux)" and "Desktop app
 (Linux, arm64)") builds all three, installs the .deb, lets the AppImage update itself from a second build, runs "Run
-on your computer" in the packaged app and installs the .rpm on Fedora; the artifacts are kept 14 days.
+on your computer" in the packaged app, installs the .rpm on Fedora, and makes signed apt and dnf repositories with a
+throwaway key, installs the first build from them on clean Ubuntu and Fedora and upgrades it to the second
+(`scripts/linux-repo-check.sh local`); the artifacts are kept 14 days. `scripts/linux-repo.mjs` makes the
+repositories (`createrepo-c` for dnf).
 
 ## 6c. Keep awake (on by default)
 

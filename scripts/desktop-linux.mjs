@@ -3,7 +3,9 @@
 //   - AppImage (the main download; it updates itself, electron/updater.cjs): an AppDir with AppRun, the desktop entry
 //     and the icon, packed with mksquashfs behind AppImage's type2 runtime (one pinned release, checked by SHA-256);
 //   - .deb (dpkg-deb) and .rpm (rpmbuild, when it is installed): the app in /opt/Taskdesk, the launcher
-//     /usr/bin/taskdesk-desktop, the menu entry with the taskdesk:// handler, the icon; chrome-sandbox setuid root.
+//     /usr/bin/taskdesk-desktop, the menu entry with the taskdesk:// handler, the icon; chrome-sandbox setuid root;
+//     and our package repository with its key (deploy/linux: apt's taskdesk.sources, dnf's taskdesk.repo), so the
+//     package manager updates an installed package (scripts/linux-repo.mjs makes and signs the repositories).
 //
 // No packaging framework: the files are few and plain, and every tool is either the system's or pinned here.
 import { spawnSync } from 'node:child_process';
@@ -12,6 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const linux = require('../electron/linux.cjs');
@@ -22,6 +25,21 @@ const RUNTIME_TAG = '20251108';
 const RUNTIME = {
   x64: { file: 'runtime-x86_64', sha256: '2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d' },
   arm64: { file: 'runtime-aarch64', sha256: '00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444' },
+};
+
+// The repository files the packages carry (deploy/linux). REPO_KEY is the fingerprint of the signing key; the test
+// and the release workflow check that taskdesk.asc is that key.
+const DEPLOY = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'deploy', 'linux');
+export const REPO_KEY = '1E1C0183C573A490D7CFC87F2BDB2D4CB60A0265'; // gitleaks:allow (a public key's fingerprint)
+export const REPO_FILES = {
+  deb: [
+    { from: 'taskdesk.sources', to: '/etc/apt/sources.list.d/taskdesk.sources', conf: true },
+    { from: 'taskdesk.asc', to: '/usr/share/keyrings/taskdesk-archive-keyring.asc' },
+  ],
+  rpm: [
+    { from: 'taskdesk.repo', to: '/etc/yum.repos.d/taskdesk.repo', conf: true },
+    { from: 'taskdesk.asc', to: '/etc/pki/rpm-gpg/RPM-GPG-KEY-taskdesk' },
+  ],
 };
 
 /** Debian, RPM and AppImage names of a Node arch. */
@@ -126,6 +144,10 @@ function packageTree({ app, root, icon, kind }) {
   const hicolor = path.join(root, 'usr', 'share', 'icons', 'hicolor', '512x512', 'apps');
   fs.mkdirSync(hicolor, { recursive: true });
   fs.copyFileSync(icon, path.join(hicolor, 'taskdesk.png'));
+  for (const f of REPO_FILES[kind]) {
+    fs.mkdirSync(path.join(root, path.dirname(f.to)), { recursive: true });
+    fs.copyFileSync(path.join(DEPLOY, f.from), path.join(root, f.to));
+  }
   normalize(root);
 }
 
@@ -165,10 +187,12 @@ Description: Taskdesk desktop app
  they are done or need you. It shows your Taskdesk server in a window.
 `,
   );
+  // The sources file is the person's to change (dpkg asks before it replaces a changed one); the key is not.
+  fs.writeFileSync(path.join(control, 'conffiles'), REPO_FILES.deb.filter((f) => f.conf).map((f) => `${f.to}\n`).join(''));
   fs.writeFileSync(path.join(control, 'postinst'), `#!/bin/sh\nset -e\n${POSTINST}`, { mode: 0o755 });
   fs.writeFileSync(path.join(control, 'postrm'), `#!/bin/sh\nset -e\n${POSTRM}`, { mode: 0o755 });
   for (const f of ['postinst', 'postrm']) fs.chmodSync(path.join(control, f), 0o755);
-  fs.chmodSync(path.join(control, 'control'), 0o644);
+  for (const f of ['control', 'conffiles']) fs.chmodSync(path.join(control, f), 0o644);
   const out = path.join(outRoot, `taskdesk_${names.deb}.deb`);
   sh('dpkg-deb', ['--root-owner-group', '-Zxz', '--build', root, out], { stdio: ['ignore', 'ignore', 'inherit'] });
   fs.rmSync(root, { recursive: true, force: true });
@@ -218,6 +242,7 @@ ${POSTRM}
 /usr/bin/${linux.LAUNCHER}
 /usr/share/applications/${linux.DESKTOP_ID}
 /usr/share/icons/hicolor/512x512/apps/taskdesk.png
+${REPO_FILES.rpm.map((f) => (f.conf ? `%config(noreplace) ${f.to}` : f.to)).join('\n')}
 `,
   );
   sh('rpmbuild', ['-bb', '--quiet', '--target', names.rpm, '--define', `_topdir ${top}`, '--define', '_rpmfilename taskdesk.rpm', spec], { stdio: ['ignore', 'ignore', 'inherit'] });

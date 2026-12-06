@@ -40,6 +40,25 @@ apps update from these releases (`electron/updater.cjs`). The `desktop-v…` tag
 channels above never see them. A run by hand (Actions › Desktop release › Run workflow, `force`) publishes even
 without a change.
 
+**Linux package repositories.** The publish job also signs: every .rpm (`rpmsign`), `SHA256SUMS` (`SHA256SUMS.asc`),
+apt's index and dnf's `repomd.xml`, all with one GPG key (`scripts/linux-repo.mjs`). apt's flat repository index
+(`InRelease`, `Release`, `Release.gpg`, `Packages`, `Packages.gz`) goes onto the release `desktop`, InRelease last;
+its `Filename:` lines point into `desktop-v<version>`. dnf's repodata goes there as `rpm-repodata.tar.gz` (every
+package's location has `desktop-v<version>` as its base), and the publish job starts the Website workflow, which puts
+it on GitHub Pages under `/rpm/` next to the key and the repository files under `/linux/` (`deploy/linux`; the .deb
+and .rpm carry the same files, so an installed package updates with `apt upgrade` / `dnf upgrade`). The job
+"Package repositories (apt, dnf)" then waits for Pages and installs from both on clean Ubuntu and Fedora containers,
+updating the previous release's package (`scripts/linux-repo-check.sh live`).
+
+The key: the armored private key without passphrase is the secret `LINUX_SIGNING_KEY` of the environment
+`desktop-release` (deployments from master only); its public half is `deploy/linux/taskdesk.asc`, its fingerprint
+`REPO_KEY` in `scripts/desktop-linux.mjs`, and the job refuses to sign when the secret is another key. Keep a copy of
+the private key outside GitHub (a secret can be replaced, never read). A new key: make it (`gpg --quick-gen-key
+"Taskdesk desktop packages" rsa4096 sign never`), replace `deploy/linux/taskdesk.asc` and `REPO_KEY` in one pull
+request, set the secret, and publish. Installed packages know only the old key, so apt and dnf refuse the new index
+until people fetch the new `taskdesk.asc` (the key lines of SETUP.md 6b3): change the key only when it is lost or
+leaked, and say so in the release notes.
+
 ## Keeping private data out
 
 Everything pushed here is public at once, also branch names, commit messages and pull request texts, and a public history cannot be taken back. So private material never goes into git: the maintainers' own settings, hosts, keys and notes stay on their machines (the server's env file, `~/.config/taskdesk/`, the kit's key store). The guards, from the first to the last:

@@ -1253,7 +1253,9 @@ app.whenReady().then(() => {
       },
       notify: (version, page) => {
         if (!Notification.isSupported()) return;
-        const n = new Notification({ title: `Taskdesk ${version} is out`, body: `Install the new ${LINUX_KIND === 'rpm' ? '.rpm' : '.deb'} to update. Click to open the download.` });
+        // The package carries our repository (scripts/desktop-linux.mjs): the system's updates bring the new version.
+        const cmd = LINUX_KIND === 'rpm' ? 'sudo dnf upgrade' : 'sudo apt update && sudo apt upgrade';
+        const n = new Notification({ title: `Taskdesk ${version} is out`, body: `Your system's updates install it (${cmd}). Click for the release notes.` });
         n.on('click', () => void shell.openExternal(page));
         n.show();
       },
