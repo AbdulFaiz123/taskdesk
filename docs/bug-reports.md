@@ -10,7 +10,7 @@ option of an offer card, `bug-github`) start a new task of the person (`startGit
 prompt `githubReportPrompt` in `prompts.ts`) with the masked report (no screenshot) and the person's words. Its agent
 signs the person in to GitHub when needed (a command card), follows CONTRIBUTING.md ("Report with your agent"):
 searches for the same issue, shows the issue text on a card before it posts, opens it with the template, and when it
-can, makes the fix in a fork or a worktree with a test and opens a signed-off pull request (`Fixes #…`); it never merges.
+can, makes the fix in a fork or a worktree with a test and opens a pull request (`Fixes #…`); it never merges.
 The setup checklist's GitHub step says so too. Sending privately to the team (below) stays for what should not be public.
 
 ## What a person sees

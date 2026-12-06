@@ -75,7 +75,7 @@ Secrets the workflows need live in the environment `testflight` (deployments fro
 ## Pull requests
 
 - From the maintainers: a branch of this repository, squash-merged when the required checks pass (`kit/hooks/merge-needs-green.mjs` guards agents' merges). Deploy right after (CLAUDE.md, "Develop").
-- From contributors (forks): review the diff, check the DCO sign-off, then squash-merge. Fork pull requests run CI on GitHub's runners without any secret.
+- From contributors (forks): review the diff, then squash-merge. Fork pull requests run CI on GitHub's runners without any secret.
 - iPhone app: a merge that changes `ios/` starts `.github/workflows/testflight.yml`, which uploads the build to TestFlight.
 
 ## Licenses

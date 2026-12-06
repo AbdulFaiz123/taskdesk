@@ -138,7 +138,7 @@ test('githubReportPrompt: the repo, the guide, the masked report, a card before 
   assert.match(p, /> It broke\n> after Archive/);
   assert.match(p, /gh auth login/);
   assert.match(p, /before you post/);
-  assert.match(p, /git commit -s/);
+  assert.doesNotMatch(p, /git commit -s/);
   assert.match(p, /Do not merge/);
   assert.match(githubReportPrompt({ n: 'A', repo: 'r/r', kind: 'idea', note: '', report: '{}' }), /feature request/);
   assert.equal(br.reportRepo({}), 'linedesk/taskdesk');

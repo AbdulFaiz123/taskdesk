@@ -14,7 +14,7 @@ Taskdesk is built with coding agents, and the easiest way to report a bug or an 
 1. Search open and closed issues and pull requests first. Already there: add what is new as a comment instead of a new issue.
 2. Open the issue with the matching template (bug report or feature request), with the error, the stack trace and the versions.
 3. Post nothing private: issues are public. No names, emails, hosts, IP addresses, home paths, tokens, chat text or customer data.
-4. When you can fix it: a branch with the change and a test, `pnpm typecheck` and `pnpm test`, signed-off commits (below), and a pull request that says `Fixes #<issue>`. Ideas bigger than a small change: the issue first.
+4. When you can fix it: a branch with the change and a test, `pnpm typecheck` and `pnpm test`, and a pull request that says `Fixes #<issue>`. Ideas bigger than a small change: the issue first.
 5. Leave the merge to the maintainers.
 
 Taskdesk can also send a report privately to the team (Send privately); use that for anything you do not want in public.
@@ -48,11 +48,9 @@ env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_DATA=/tmp/td-test TASKD
 - No keys, tokens or personal data in code, tests or fixtures.
 - Pull requests are squash-merged.
 
-## Sign-off (DCO)
+## License of contributions
 
-Every commit in a pull request needs a sign-off. Add it with `git commit -s`; it puts a `Signed-off-by: Your Name <you@example.com>` line under the commit message.
-
-With the sign-off you confirm the [Developer Certificate of Origin](https://developercertificate.org): you wrote the change or have the right to submit it. Your contribution is licensed under the project's [MIT license](LICENSE), and you keep the copyright to your work. There is nothing else to sign.
+Taskdesk is MIT-licensed. By opening a pull request you agree that your contribution is licensed under the same [MIT license](LICENSE), as GitHub's terms already say ([section D.6](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#6-contributions-under-repository-license)). You keep the copyright to your work, and you only submit code you have the right to submit. We ask for no contributor license agreement and no sign-off.
 
 ## Conduct
 
