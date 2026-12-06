@@ -196,8 +196,8 @@ body:has(.scrim) [data-tip]:hover:not(.scrim [data-tip])::after { display: none;
 .md li { margin: 3px 0; }
 .md h1, .md h2, .md h3 { font-size: var(--fs-base); line-height: 22px; margin: 16px 0 6px; font-weight: 600; }
 .md code { font-family: var(--font-mono); font-size: var(--fs-xs); background: var(--surface-hover); padding: 1.5px 5px; border-radius: 5px; }
-.md pre { background: var(--surface-hover); padding: 12px 14px; border-radius: var(--radius-sm); overflow-x: auto; line-height: 19px; }
-.md pre code { background: none; padding: 0; }
+.md pre { background: var(--surface-hover); padding: 12px 14px; border-radius: var(--radius-sm); line-height: 19px; }
+.md pre code { background: none; padding: 0; display: block; overflow-x: auto; }
 .md a { color: inherit; text-decoration: underline; text-decoration-color: var(--ink-disabled); text-underline-offset: 2px; }
 .md a:hover { text-decoration-color: var(--ink); }
 .md table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin: 8px 0; font-size: var(--fs-sm); line-height: 19px; }
@@ -1271,7 +1271,7 @@ div.out-row { cursor: default; }
 /* Copy button on code blocks */
 .md pre { position: relative; }
 .code-copy { position: absolute; top: 6px; right: 6px; display: inline-grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: var(--radius-sm); background: var(--surface); color: var(--ink-faint); opacity: 0; transition: opacity 120ms; box-shadow: 0 0 0 1px var(--line); }
-.code-copy { opacity: 0.6; }
+.code-copy { opacity: 1; }
 .md pre:hover .code-copy, .code-copy:focus-visible { opacity: 1; }
 .md :not(pre) > code[data-tip] { cursor: copy; transition: background 120ms, color 120ms; }
 .md :not(pre) > code[data-tip]:hover { background: var(--line); }
