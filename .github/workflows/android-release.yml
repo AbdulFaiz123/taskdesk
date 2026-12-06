@@ -3,7 +3,9 @@ name: Android release
 # Builds the Android app's release bundle (AAB), signed with the upload key, and uploads it to Google Play
 # (docs/android.md, "Release (Google Play)"). Runs by hand (Actions › Android release › Run workflow, track
 # `internal` by default) or on a tag `android-v<version>` (the tag's version becomes versionName). Secrets live in the
-# environment `play`. Without PLAY_SERVICE_ACCOUNT_JSON it still builds the signed AAB as the run's artifact.
+# environment `play`. The upload signs in to Google without a key: Workload Identity Federation lets this repo's
+# `play` environment act as the Play service account (environment variables PLAY_WIF_PROVIDER and
+# PLAY_SERVICE_ACCOUNT). Without them it still builds the signed AAB as the run's artifact.
 on:
   workflow_dispatch:
     inputs:
@@ -20,6 +22,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write # the GitHub OIDC token Google exchanges for the Play service account
 
 concurrency:
   group: android-release
@@ -34,10 +37,11 @@ jobs:
     defaults:
       run:
         working-directory: android
-    env:
-      # Grows with every run; 1 was the first bundle uploaded by hand.
-      VERSION_CODE: ${{ 100 + github.run_number }}
     steps:
+      - name: Version code
+        # Grows with every run; 1 was the first bundle uploaded by hand. (Expressions cannot add, so the shell does.)
+        working-directory: .
+        run: echo "VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -74,18 +78,27 @@ jobs:
             android/app/build/outputs/bundle/release/app-release.aab
             android/app/build/outputs/mapping/release/mapping.txt
           retention-days: 30
-      - name: Google Play service account set?
+      - name: Google Play sign-in set up?
         id: play
         env:
-          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          WIF_PROVIDER: ${{ vars.PLAY_WIF_PROVIDER }}
+          SERVICE_ACCOUNT: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+        working-directory: .
         run: |
-          if [ -n "$PLAY_JSON" ]; then echo "upload=true" >> "$GITHUB_OUTPUT"
-          else echo "::notice::PLAY_SERVICE_ACCOUNT_JSON is not set in the environment play: the signed AAB is only the run's artifact, no upload to Google Play."; fi
+          if [ -n "$WIF_PROVIDER" ] && [ -n "$SERVICE_ACCOUNT" ]; then echo "upload=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice::PLAY_WIF_PROVIDER / PLAY_SERVICE_ACCOUNT are not set in the environment play: the signed AAB is only the run's artifact, no upload to Google Play."; fi
+      - name: Sign in to Google (no key)
+        id: gauth
+        if: steps.play.outputs.upload == 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
+          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
       - name: Upload to Google Play
         if: steps.play.outputs.upload == 'true'
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
-          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          serviceAccountJson: ${{ steps.gauth.outputs.credentials_file_path }}
           packageName: dev.taskdesk.mobile
           releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
           mappingFile: android/app/build/outputs/mapping/release/mapping.txt

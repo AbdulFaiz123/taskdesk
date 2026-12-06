@@ -111,9 +111,14 @@ push: set the four `taskdesk.fcm.*` values (android/gradle.properties says where
   100 + the run number (1 was the first bundle, uploaded by hand). Builds `bundleRelease` (R8 on), keeps the AAB and
   `mapping.txt` as the run's artifact and uploads both to Play (`r0adkll/upload-google-play`).
 - Secrets in the GitHub environment `play`: `ANDROID_UPLOAD_KEYSTORE_B64`, `ANDROID_UPLOAD_KEYSTORE_PASSWORD`,
-  `ANDROID_UPLOAD_KEY_ALIAS`, `ANDROID_UPLOAD_KEY_PASSWORD`, and `PLAY_SERVICE_ACCOUNT_JSON` (a Google Cloud service
-  account's JSON key, invited in Play Console › Users and permissions with release rights for the app). Without the
-  last one the run only builds the signed AAB and says so.
+  `ANDROID_UPLOAD_KEY_ALIAS`, `ANDROID_UPLOAD_KEY_PASSWORD`. The Play upload uses no key at all: Workload Identity
+  Federation (`google-github-actions/auth`) lets only this repository's `play` environment act as a Google Cloud
+  service account that is invited in Play Console › Users and permissions with "Release apps to testing tracks" for
+  this app. Its pool's provider is bound to the repository id (survives a rename) and the environment. Environment
+  variables (not secrets) of `play`: `PLAY_WIF_PROVIDER` (`projects/<number>/locations/global/workloadIdentityPools/
+  <pool>/providers/<provider>`) and `PLAY_SERVICE_ACCOUNT` (its email). Without them the run only builds the signed AAB
+  and says so. A fork sets up its own pool and service account (Google's org policy blocks service account keys by
+  default, so this is also the path that works on new Google Cloud organizations).
 - The app links the privacy policy (pairing screen and the list's ⋮ menu, `ui/Privacy.kt`), as Play requires.
 
 Files: `Pairing.kt` (link, tailnet check, Keystore token), `api/` (models, client), `ViewRule.kt` (the list rule),
