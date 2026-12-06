@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Taskdesk | Your desk for AI agents</title>
+<meta name="description" content="Hand over a task, close the laptop, and hear back only when it is done or truly needs you. Open-source desk for Claude Code and other agents.">
+<meta name="theme-color" content="#fafaf8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141210" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="icon.png" type="image/png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="preload" href="fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+
+<header class="top" id="top">
+  <div class="wrap">
+    <a class="logo" href="#top" aria-label="Taskdesk home"><img src="icon.png" alt=""><span>taskdesk</span></a>
+    <nav aria-label="Main">
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#models">Models</a>
+      <a href="#install">Install</a>
+    </nav>
+    <div class="spacer"></div>
+    <a class="btn btn-sm btn-ghost" href="https://github.com/linedesk/taskdesk-oss">GitHub</a>
+    <a class="btn btn-sm btn-primary" href="#install">Get started</a>
+  </div>
+</header>
+
+<main>
+  <div class="hero">
+    <div class="wrap">
+      <div>
+        <h1>Your desk for AI agents. <span class="h-soft">Hear back only when it matters.</span></h1>
+        <p class="lede">Hand over a task and close the laptop. Taskdesk runs your Claude Code agents in the background and turns everything they need from you into one calm inbox.</p>
+        <div class="setup">
+          <p class="setup-l">Set it up with your AI agent</p>
+          <div class="agent-box">
+            <code id="prompt">Set up Taskdesk for me: follow https://github.com/linedesk/taskdesk-oss/blob/master/docs/AGENTS-SETUP.md step by step.</code>
+            <button class="agent-copy" type="button" data-copy="#prompt">Copy</button>
+          </div>
+        </div>
+        <p class="fine"><a href="https://github.com/linedesk/taskdesk-oss">Read the code on GitHub</a> · Open source, MIT · Alpha, used daily by its makers</p>
+      </div>
+
+      <figure class="shot">
+        <img src="shot-card.webp" width="1600" height="711" alt="Taskdesk: an agent asks which branch its pull request should target, with three options to pick">
+      </figure>
+    </div>
+  </div>
+
+  <section id="how">
+    <div class="wrap">
+      <h2>Delegate, don't babysit.</h2>
+      <p class="sec-lede">In a terminal, agents stop to ask "should I continue?" and end when you close the lid. Here a task is a real Claude Code session that works until it is done.</p>
+      <div class="steps">
+        <div class="step"><h3>Hand it over</h3><p>Describe the task, pick a folder and a model. Press <kbd>C</kbd> for a new task, or talk to it with a voice message.</p></div>
+        <div class="step"><h3>It keeps working</h3><p>After every stop an orchestrator decides: go on, answer the agent itself, or bring it to you. On a server it also runs while your computer sleeps.</p></div>
+        <div class="step"><h3>You decide</h3><p>A real question arrives as a card with buttons. A finished task as a summary with screenshots and one-click next steps.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="done">
+    <div class="wrap">
+      <h2>Finished work arrives as one card.</h2>
+      <p class="sec-lede">A summary, the links that matter and next steps you can pick with one key. Archive it, or reply to keep going.</p>
+      <figure class="shot wide">
+        <img src="shot-done.webp" width="1600" height="711" loading="lazy" alt="Taskdesk: a finished task with a summary, two next steps and an Archive button">
+      </figure>
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="wrap">
+      <h2>Agents that can finish real work.</h2>
+      <div class="feat">
+        <div><h3>One inbox</h3><p>Needs you, Working, Workflows, Later, Archive. Pick an option with <kbd>1</kbd> to <kbd>9</kbd>, archive with <kbd>E</kbd>, jump on with <kbd>→</kbd>.</p></div>
+        <div><h3>Their own browser</h3><p>Saved sign-ins, logins and cards from 1Password that you approve with Face ID or Touch ID. The agent never sees the password.</p></div>
+        <div><h3>Workflows with a gate</h3><p>Recurring jobs run behind a cheap script that says "nothing new", so a quiet check costs no model call. Bots add a job, a budget and a team.</p></div>
+        <div><h3>Your setup stays</h3><p>Your CLAUDE.md files, skills, hooks and MCP servers keep working. <code>claude --resume</code> opens any task.</p></div>
+        <div><h3>Rewind and fork</h3><p>Go back to any message, restore the files, or fork a task into a new one, like in Claude Code.</p></div>
+        <div><h3>Built for teams</h3><p>One server for several people, each with their own Linux user, accounts and keys. Shared Bots and a page that shows where the limits go.</p></div>
+      </div>
+      <div class="where" aria-label="Where you can use it">
+        <span>Mac app</span><span>Windows</span><span>Browser</span><span>iPhone</span><span>Android</span><span>WhatsApp</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="models">
+    <div class="wrap">
+      <h2>Any model, per task.</h2>
+      <p class="sec-lede">Switch at any time. When one provider runs out of quota, the task moves to the next one by itself. A Claude account is optional.</p>
+      <p class="models">Claude Code · OpenAI Codex · OpenRouter · Ollama · LM Studio · any Anthropic-compatible endpoint</p>
+    </div>
+  </section>
+
+  <section id="privacy">
+    <div class="wrap">
+      <h2>Your data stays yours.</h2>
+      <p class="sec-lede">No telemetry, no analytics, no service in between. Taskdesk talks only to the providers and tools you turn on. MIT licensed, and every line is on GitHub.</p>
+    </div>
+  </section>
+
+  <section class="band" id="install">
+    <div class="wrap">
+      <h2>Install it in one prompt.</h2>
+      <p class="sec-lede">Paste this into Claude Code or Codex. The agent installs Taskdesk and connects a model. It asks you only for sign-ins, keys in hidden prompts and taps on your devices.</p>
+      <div class="agent-box" style="margin-top:28px;max-width:720px">
+        <code id="prompt2">Set up Taskdesk for me: follow https://github.com/linedesk/taskdesk-oss/blob/master/docs/AGENTS-SETUP.md step by step. Recommend the full setup. Do every step yourself; stop only for my sign-ins, my keys and taps on my devices.</code>
+        <button class="agent-copy" type="button" data-copy="#prompt2">Copy</button>
+      </div>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/linedesk/taskdesk-oss">View on GitHub</a>
+        <a class="btn btn-ghost" href="https://github.com/linedesk/taskdesk-oss/blob/master/SETUP.md">Manual setup</a>
+      </div>
+      <p class="fine" style="margin-top:20px">Runs on a Mac, or on a Linux server in your Tailscale network.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="logo" href="#top"><img src="icon.png" alt=""><span>taskdesk</span></a>
+    <span class="spacer"></span>
+    <a href="https://github.com/linedesk/taskdesk-oss">GitHub</a>
+    <a href="https://github.com/linedesk/taskdesk-oss/blob/master/docs/security-model.md">Security model</a>
+    <a href="https://github.com/linedesk/taskdesk-oss/blob/master/LICENSE">MIT license</a>
+  </div>
+</footer>
+
+<script>
+const top_ = document.getElementById('top');
+const onScroll = () => top_.classList.toggle('scrolled', scrollY > 4);
+addEventListener('scroll', onScroll, { passive: true }); onScroll();
+document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
+  const text = document.querySelector(b.dataset.copy).textContent;
+  try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1600); } catch { b.textContent = 'Press ⌘C'; }
+}));
+</script>
+</body>
+</html>
