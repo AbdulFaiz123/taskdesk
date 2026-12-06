@@ -14,6 +14,7 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -102,6 +103,9 @@ class MainActivity : ComponentActivity() {
                 val offline by store.offline.collectAsState()
                 val me by store.me.collectAsState()
                 val tab by store.tab.collectAsState()
+                val hasBrowser by store.hasBrowser.collectAsState()
+                /** The live view over everything (a card's sign-in page or the chat's globe); "" = what is open. */
+                var liveUrl by rememberSaveable { mutableStateOf<String?>(null) }
                 val todos by store.todos.collectAsState()
                 val handingTodo by store.handingTodo.collectAsState()
                 val bots by store.bots.collectAsState()
@@ -142,6 +146,7 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize()) {
                     when {
                         pairing == null -> PairScreen(onPair = store::pair, onDemo = store::tryDemo)
+                        liveUrl != null -> dev.taskdesk.mobile.ui.LiveBrowserScreen(Api(pairing!!), pairing!!.isDemo, liveUrl!!.ifEmpty { null }) { liveUrl = null }
                         bugSheet != null -> {
                             BackHandler { store.closeBugReport() }
                             dev.taskdesk.mobile.ui.BugReportScreen(
@@ -174,7 +179,8 @@ class MainActivity : ComponentActivity() {
                             BackHandler { store.open(null) }
                             ChatScreen(
                                 tasks.firstOrNull { it.id == id }, events, sending, error,
-                                cards = cardActions(id),
+                                cards = cardActions(id) { u -> liveUrl = u.orEmpty() },
+                                openBrowser = if (hasBrowser) ({ liveUrl = "" }) else null,
                                 actions = TaskActions(
                                     later = { store.remind(id, it) },
                                     archive = { store.archive(id) },
@@ -210,12 +216,14 @@ class MainActivity : ComponentActivity() {
                                         icon = { BadgedBox(badge = { if (needs > 0) Badge { Text("$needs") } }) { Icon(Icons.AutoMirrored.Filled.List, null) } }, label = { Text("Tasks") })
                                     NavigationBarItem(selected = tab == Store.Tab.TODOS, onClick = { store.setTab(Store.Tab.TODOS) },
                                         icon = { Icon(Icons.Filled.CheckCircle, null) }, label = { Text("To-dos") })
+                                    if (hasBrowser) NavigationBarItem(selected = tab == Store.Tab.BROWSER, onClick = { store.setTab(Store.Tab.BROWSER) },
+                                        icon = { Icon(dev.taskdesk.mobile.ui.Glyphs.Globe, null) }, label = { Text("Browser") })
                                     NavigationBarItem(selected = tab == Store.Tab.SETTINGS, onClick = { store.setTab(Store.Tab.SETTINGS) },
                                         icon = { Icon(Icons.Filled.Settings, null) }, label = { Text("Settings") })
                                 }
                             },
                         ) { pad ->
-                            Box(Modifier.padding(bottom = pad.calculateBottomPadding())) {
+                            Box(Modifier.padding(bottom = pad.calculateBottomPadding()).consumeWindowInsets(androidx.compose.foundation.layout.PaddingValues(bottom = pad.calculateBottomPadding()))) {
                                 when (tab) {
                                     Store.Tab.TASKS -> TaskListScreen(
                                         tasks, loaded, error, segment, store::setSegment, onOpen = store::open,
@@ -234,6 +242,8 @@ class MainActivity : ComponentActivity() {
                                         agentStatus = { id -> tasks.firstOrNull { it.id == id }?.status },
                                         handing = handingTodo,
                                     )
+                                    // The live view holds a connection to the server browser only while its tab is open.
+                                    Store.Tab.BROWSER -> dev.taskdesk.mobile.ui.LiveBrowserScreen(Api(pairing!!), pairing!!.isDemo, null) { store.setTab(Store.Tab.TASKS) }
                                     Store.Tab.SETTINGS -> SettingsScreen(
                                         me, autoNext, accounts, providers, pairing!!.baseUrl, offline, usageRefreshing,
                                         SettingsActions(
@@ -262,7 +272,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun cardActions(id: String) = CardActions(
+    private fun cardActions(id: String, openBrowser: (String?) -> Unit) = CardActions(
         pick = store::pick,
         explain = store::explain,
         remindOption = { card, i -> store.remindFrom(id, mapOf("askId" to card.id, "option" to i)) },
@@ -272,6 +282,7 @@ class MainActivity : ComponentActivity() {
         todo = store::todo,
         archive = { store.archive(id) },
         openUrl = { url -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) } },
+        openBrowser = openBrowser,
     )
 
     override fun onNewIntent(intent: Intent) {

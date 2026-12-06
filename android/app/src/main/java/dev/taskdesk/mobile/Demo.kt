@@ -42,6 +42,7 @@ object Demo {
             fun task(id: String, title: String, dir: String, ago: Long, vararg extra: Pair<String, Any?>) =
                 tasks.add(mutableMapOf("id" to id, "title" to title, "cwd" to S + dir, "status" to "input", "busy" to false, "pending" to null, "updatedAt" to now - ago, *extra))
             task("t1", "Upgrade to Postgres 17", "api", 2 * 60_000L, "preview" to "Where should the new database run?", "pending" to "ask", "asking" to true)
+            task("t9", "Weekly numbers from the analytics dashboard", "docs", 5 * 60_000L, "preview" to "Sign in to Analytics in the server browser.", "pending" to "ask", "asking" to true)
             task("t2", "Move billing to Stripe Checkout", "web-app", 9 * 60_000L, "preview" to "Checkout runs on Stripe now. 14 tests pass.", "pending" to "done")
             task("t3", "Translate the pricing page", "docs", 21 * 60_000L, "preview" to "Which languages first?", "pending" to "ask", "asking" to true)
             task("t4", "Fix the flaky login test", "web-app", 30_000L, "status" to "working", "busy" to true, "now" to mutableMapOf("text" to "Running the login suite", "step" to 3, "of" to 5))
@@ -64,6 +65,16 @@ object Demo {
                         option("Ask me tomorrow", "kind" to "remind", "at" to "tomorrow 9:00"),
                     ),
                     "links" to listOf<Any>(), "commands" to listOf<Any>(),
+                ),
+            )
+            events["t9"] = mutableListOf(
+                user("e1", "Pull last week's signups and churn from the analytics dashboard into the weekly report."),
+                said("e2", "The dashboard has no API for these numbers, so I'll read them in the server browser. It asks for a sign-in first."),
+                mutableMapOf(
+                    "id" to "e3", "at" to 4, "kind" to "ask", "question" to "Sign in to Analytics in the server browser?",
+                    "context" to "The sign-in page is open. Sign in there once; I'll go on when you're back.",
+                    "options" to listOf(option("I'm signed in", "reply" to "Signed in, go on"), option("Skip the dashboard this week")),
+                    "browser" to DemoLive.SIGN_IN, "links" to listOf<Any>(), "commands" to listOf<Any>(),
                 ),
             )
             events["t2"] = mutableListOf(
@@ -116,6 +127,8 @@ object Demo {
                 url == "/api/models" -> encode(listOf(model("claude", "claude-opus-5-5", "Opus 5.5"), model("claude", "claude-sonnet-5-5", "Sonnet 5.5")))
                 url == "/api/todos" -> encode(mapOf("todos" to s.todos, "groups" to s.groups))
                 url == "/api/bots" -> "[]"
+                // The server browser: a profile, so the Browser tab shows; the live view itself is DemoLive.
+                url == "/api/browser" -> encode(mapOf("enabled" to true, "profiles" to listOf(mapOf("name" to "demo", "state" to "running"))))
                 url == "/api/bug-reports" -> encode(mapOf("sending" to false, "offers" to s.bugOffers, "reports" to s.reports, "repo" to "linedesk/taskdesk-oss", "github" to null))
                 url == "/api/accounts" -> encode(listOf(mapOf("id" to "a1", "email" to "alice@example.com", "plan" to "Max", "active" to true,
                     "usage" to mapOf("fiveHour" to mapOf("pct" to 42, "resetsAt" to now + 2 * 3_600_000), "sevenDay" to mapOf("pct" to 71, "resetsAt" to now + 3 * 86_400_000)))))

@@ -1,4 +1,7 @@
-# The Android app: plan
+# The Android app
+
+Fully supported: every feature of the iPhone app, on Google Play as `dev.taskdesk.mobile`. Install and pair: SETUP.md,
+"6b1. Android app". This page is the plan it was built by, the decisions, and how it is released.
 
 A native Android app (Kotlin + Jetpack Compose) with the features and design of the iPhone app (`ios/`). It talks to
 the same phone listener (`server/mobile.ts`: Tailscale only, bearer token, the same allowlist) and gets push through
@@ -25,7 +28,7 @@ every platform: `web/view.cases.json` (which list a task is in) runs in `android
 | `Push.swift` (APNs, categories, actions, retract) | `FirebaseMessagingService`, notification channels per kind, actions | Data-only messages: the app builds the notification itself. |
 | `MediaViewer.swift`, `AttachmentDraft.swift`, `FilePaste.swift` | Coil + a zoomable pager; Photo Picker; share target | `/media`, `/api/upload`. |
 | `UsageView.swift`, `BotSheet.swift`, Behavior settings | Same screens | Read only, as on the iPhone. |
-| `LiveBrowserView.swift`, `LiveVideo.swift` | WebSocket `/browser/<profile>` with a ticket | Same listener upgrade (`mobileUpgrade`). |
+| `LiveBrowserView.swift`, `LiveVideo.swift` | `LiveBrowser.kt` (WebSocket `/browser/<profile>` with a ticket), `LiveVideo.kt`, `ui/LiveBrowserScreen.kt`, `ui/LiveKeys.kt`, pure rules in `Live.kt` | Same listener upgrade (`mobileUpgrade`), no new server rights. |
 | Protected: `VaultView`, `ApprovalPrompt`, `ApproveActions`, `MacGuard`, `WebLogins`, `OnePassword`, `SMSCodes` | Keystore (StrongBox when there) P-256 keys bound to `BiometricPrompt` | ECDSA P-256 / SHA-256 DER and the ECIES of `sealed.ts` work with Keystore (ECDH from API 31). The 1Password SDK and the Mac guard pairing are the biggest pieces. |
 | TestFlight (`.github/workflows/testflight.yml`) | GitHub Actions: build + tests on every PR; signed APK as a release asset, later Play internal testing | |
 
@@ -51,7 +54,7 @@ Effort in agent days (one focused task), plus what only Janik can do.
 | 2. Cards and actions (done) | Dock: question card (single / multi, option + note, "?" Explain, remind chips, commands via `card-command`, approval link), done card (next steps, to-dos, Archive), folded past cards (`cardAnswers` rules); Later, Archive, Stop, Resume, rename; New task (folder, place; the model picker moved to phase 3); the toast with Undo / Next; notification actions (answer the recommended option, Archive a done card). | 3–4 |
 | 3. Daily use (done) | Model picker for New task and a task, to-dos page and editor, voice messages and dictation, attachments (Photo Picker, camera, share target), media viewer, usage, Bots section, Settings › Behavior, offline view-only, chat cache. | 3–4 |
 | 4. Protected (done) | Keystore + BiometricPrompt keys; protected connectors (vault grants, Google/Microsoft sign-in), Mac guard pairing and grants, website logins (sealed tokens, 1Password SDK in a WebView), SMS codes (SMS User Consent API instead of the Shortcuts automation), card approvals. Needs a security review like the iOS ones. | 6–8 |
-| 5. Live browser and release (release done) | Server browser live view; signed release builds and Play Console internal testing from GitHub Actions (done, "Release (Google Play)" below); docs/android.md as the install guide. | 2–3 |
+| 5. Live browser and release (done) | Server browser live view ("Decisions taken in phase 5"); signed release builds and Play Console internal testing from GitHub Actions ("Release (Google Play)" below); the install guide in SETUP.md. | 2–3 |
 
 What only Janik can do: create the Firebase project (FCM key into the server's env file, the app's Firebase values as
 CI secrets), a release signing key (CI secret), and a Google Play developer account (25 USD, once) for phase 5. Until
@@ -200,6 +203,30 @@ Or take the `taskdesk-android-debug` artifact of the "Android" workflow run of a
 push: set the four `taskdesk.fcm.*` values (android/gradle.properties says where) and the server's
 `TASKDESK_SECRET_FCM_KEY`.
 
+## Decisions taken in phase 5 (live view)
+
+- The same protocol as the web (`web/Browser.tsx`) and the iPhone (`LiveBrowserView.swift`): `POST /api/browser/ticket`
+  gives a one-time path, the app opens it as a WebSocket through the phone listener with the pairing token. Nothing new
+  on the server; what is typed goes straight into the page and is never stored or logged in the app.
+- Where it opens: the Browser tab (shown when the server has a server browser: `GET /api/browser` has a profile, or the
+  server is shared), the globe in a task's top bar, and a card's `browser` link ("Open server browser · host"), which
+  shows the task's tab on that address.
+- The picture: JPEG frames, each one acked (no backlog on a slow link); video (WebRTC) once it plays, received by a
+  small WebView (`LiveVideo.kt`) whose page is served from a made-up https origin by the app itself (WebRTC needs a
+  secure origin) and which may load nothing else. Before the frames stop, the app checks with `PixelCopy` that the
+  screen really shows the video; a WebView that cannot draw it (seen on emulators without a GPU) leaves the stage
+  bare, and the app goes back to frames for that view (`videoFailed`, `Live.allBare`).
+- Touch is native: a tap or a drag goes to the page as touch events in CSS pixels (`Live.toPage`), a long press opens
+  the phone's own menu with what the page found (link, image, text), two fingers zoom up to 5× without a gap at the
+  edges (`Live.zoomAround`, `Live.pan`), and a pan that hits the edge scrolls the page.
+- Keyboard: a hidden view with its own input connection (`LiveKeys.kt`); the keyboard's type follows the focused field
+  (email, url, number, tel, password); its composing text becomes Backspaces plus the new end (`Live.diff`), so
+  autocorrect works. A key bar above it has Tab, Esc and the arrows.
+- Fit (default on): the page is laid out for the stage (`viewport`), a "desktop site" switch in the ⋮ menu. Tabs: a
+  strip under the address bar plus the list in ⋮; Back, Forward, Reload, New tab, Pause agents as on the web.
+- The demo (`DemoLive.kt`) answers like a server browser with pictures in the app's assets (rendered from
+  `android/demo-live/*.html`), so the live view can be tried and reviewed without a Taskdesk.
+
 ## Release (Google Play)
 
 - Package `dev.taskdesk.mobile`, target SDK 36 (Google Play wants API 36 for new apps and updates since 31.08.2026).
@@ -236,6 +263,22 @@ push: set the four `taskdesk.fcm.*` values (android/gradle.properties says where
   `FCM_API_KEY`, `FCM_PROJECT_ID`, `FCM_SENDER_ID` (not secret: they end up in the APK); the server sends with the
   project's service account key (`TASKDESK_SECRET_FCM_KEY`). A build without them runs without push and says so.
 - The app links the privacy policy (pairing screen and the list's ⋮ menu, `ui/Privacy.kt`), as Play requires.
+
+### The Play Console
+
+- Account: the organisation account "Linedesk" (not a personal one, so no 12-tester closed test is needed before
+  production). App `dev.taskdesk.mobile`, production in 177 countries and regions, managed publishing off (an approved
+  review goes live at once).
+- Store listing assets in `android/play/`: phone screenshots (1080 × 1920, from the demo, see its README), the feature
+  graphic (1024 × 500, `feature.html`) and the 512 px icon. The texts live in the Play Console (Grow users › Store
+  presence › Store listings).
+- Data safety (App content): data is collected: device or other IDs (the push token, for app functionality, sent to
+  the person's own Taskdesk); nothing shared with third parties; encrypted in transit; no account creation in the
+  app. The live view, tasks and messages go only to the person's own server, which the developer never sees.
+- Content rating (IARC): category "All other app types", "the app features or promotes online content", no other
+  descriptors: Everyone / PEGI 3 / USK 0. The live view is covered by the online content answer.
+- Privacy policy: `https://linedesk.github.io/taskdesk-oss/privacy` (also linked in the app, `ui/Privacy.kt`).
+- Sign-in for the review: App content › App access points the reviewers to "Try the demo".
 
 Files: `Pairing.kt` (link, tailnet check, Keystore token), `api/` (models, client), `ViewRule.kt` (the list rule),
 `Dock.kt` (card rules), `RemindTimes.kt` (reminder presets), `Store.kt` (polling, reply, actions, toast), `ui/` (theme,

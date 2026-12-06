@@ -109,6 +109,8 @@ fun ChatScreen(
     providerNames: Map<String, String>,
     onBack: () -> Unit,
     approvals: (@Composable () -> Unit)? = null,
+    /** The server browser's live view (only when the server has one). */
+    openBrowser: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     val archived = task?.status == "archived"
@@ -148,6 +150,7 @@ fun ChatScreen(
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
+                    openBrowser?.let { IconButton(onClick = it) { Icon(Glyphs.Globe, "Server browser") } }
                     if (task != null) {
                         if (archived) TextButton(onClick = actions.unarchive) { Text("Unarchive") } else IconButton(onClick = actions.archive) { Icon(Glyphs.Archive, "Archive") }
                         Box {

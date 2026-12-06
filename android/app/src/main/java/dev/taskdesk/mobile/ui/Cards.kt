@@ -47,6 +47,8 @@ class CardActions(
     val todo: (Int, Boolean) -> Unit,
     val archive: () -> Unit,
     val openUrl: (String) -> Unit,
+    /** The server browser's live view, on the card's sign-in page (null: what is open). */
+    val openBrowser: (String?) -> Unit = {},
 )
 
 /** The raised card of the Mac app (Theme.swift raisedCard) with its head. */
@@ -121,7 +123,7 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
             }
         }
         card.approval?.takeIf { it.done == null }?.let { ap -> Button(onClick = { a.openUrl(ap.url) }) { Text(ap.label?.let { "Approve: $it" } ?: "Open the approval page") } }
-        card.browser?.let { Text("Needs a sign-in in the server browser: open it from Taskdesk on the web.", style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
+        card.browser?.let { u -> LiveBrowserButton(u) { a.openBrowser(u) } }
         Links(card, a)
     }
 }

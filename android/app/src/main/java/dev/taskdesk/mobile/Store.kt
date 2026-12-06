@@ -52,6 +52,9 @@ class Store(app: Application) : AndroidViewModel(app) {
     val offline = MutableStateFlow(false)
     val tab = MutableStateFlow(Tab.TASKS)
     val me = MutableStateFlow<Me?>(null)
+    /** The server has a browser with a profile of mine (GET /api/browser): the Browser tab and the chat's globe show. */
+    val hasBrowser = MutableStateFlow(false)
+    private var browserChecked = false
     val models = MutableStateFlow<List<Model>>(emptyList())
     val todos = MutableStateFlow(TodosPage())
     val bots = MutableStateFlow<List<BotStats>>(emptyList())
@@ -77,7 +80,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun setSegment(s: Segment) { _segment.value = s }
 
-    enum class Tab { TASKS, TODOS, SETTINGS }
+    enum class Tab { TASKS, TODOS, BROWSER, SETTINGS }
     data class Shared(val text: String, val uris: List<Uri>)
     /** `task`: the report is about it; `offer`: an offered report (an offer card's "See it first"). */
     data class BugAsk(val task: String?, val offer: String?, val at: Long = System.currentTimeMillis())
@@ -89,7 +92,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         when (t) {
             Tab.TODOS -> loadTodos()
             Tab.SETTINGS -> { loadMe(); loadUsage(); loadBugReports() }
-            Tab.TASKS -> Unit
+            Tab.TASKS, Tab.BROWSER -> Unit
         }
     }
 
@@ -98,6 +101,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** A pairing link (the camera app, or pasted): true when it was one. */
     fun pair(link: String): Boolean {
         val p = Pairing.parse(link) ?: return false
+        browserChecked = false; hasBrowser.value = false; if (tab.value == Tab.BROWSER) tab.value = Tab.TASKS
         p.save(ctx)
         pairing.value = p
         tasks.value = emptyList()
@@ -109,6 +113,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     /** "Try the demo": sample tasks answered inside the app (Demo.kt), until the person leaves it in Settings. */
     fun tryDemo() {
+        browserChecked = false; hasBrowser.value = false; if (tab.value == Tab.BROWSER) tab.value = Tab.TASKS
         Demo.reset()
         Pairing.demo.save(ctx)
         pairing.value = Pairing.demo
@@ -118,6 +123,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     fun unpair() {
+        browserChecked = false; hasBrowser.value = false; if (tab.value == Tab.BROWSER) tab.value = Tab.TASKS
         val p = pairing.value
         if (p != null && !p.isDemo) viewModelScope.launch { Push.unregister(ctx, p) }
         vault.forgetAll()
@@ -162,6 +168,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             if (offline.value) error.value = null
             offline.value = false
             if (me.value == null) runCatching { me.value = api.me() }
+            if (!browserChecked) runCatching { hasBrowser.value = api.hasBrowser() || me.value?.multiplayer == true; browserChecked = true }
             // The Bots section: read every 20 s while the task list is in front.
             val now = System.currentTimeMillis()
             if (tab.value == Tab.TASKS && openTask.value == null && now - botsAt > 20_000) {

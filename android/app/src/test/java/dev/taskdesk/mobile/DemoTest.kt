@@ -19,7 +19,10 @@ class DemoTest {
 
     @Test fun samplesDecodeLikeTheServersJson() {
         val list = tasks()
-        assertEquals(8, list.size)
+        assertEquals(9, list.size)
+        // The sign-in card opens the demo's server browser on its page.
+        assertEquals(DemoLive.SIGN_IN, events("t9").first { it.kind == "ask" }.browser)
+        assertTrue(Demo.handle("/api/browser", "GET", null).contains("\"enabled\":true"))
         assertEquals("ask", list.first { it.id == "t1" }.pending)
         assertTrue(events("t1").any { it.kind == "ask" })
         assertEquals(3, json.decodeFromString(TodosPage.serializer(), Demo.handle("/api/todos", "GET", null)).todos.size)

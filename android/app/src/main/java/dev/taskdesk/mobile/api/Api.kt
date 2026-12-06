@@ -157,6 +157,26 @@ class Api(private val pairing: Pairing) {
             if (voice != null) put("voice", voice)
         }))
 
+    /** The server browser: is there one with a profile of mine (GET /api/browser; the Browser tab shows only then). */
+    suspend fun hasBrowser(): Boolean {
+        val o = json.parseToJsonElement(send("/api/browser")).jsonObject
+        val on = o["enabled"]?.jsonPrimitive?.content == "true"
+        val profiles = (o["profiles"] as? kotlinx.serialization.json.JsonArray)?.size ?: 0
+        return on && profiles > 0
+    }
+
+    /** A one-time ticket for my server browser's live view (its WebSocket path); `url` opens in a new tab there. */
+    suspend fun browserTicket(url: String?): String {
+        val o = json.parseToJsonElement(sendRaw("/api/browser/ticket", "POST", encode(buildMap { put("profile", "default"); if (url != null) put("url", url) }).toString().toRequestBody(JSON_TYPE), slow = true)).jsonObject
+        return o["path"]?.jsonPrimitive?.content ?: throw ApiException(0, "No live view ticket")
+    }
+
+    /** The live view's WebSocket for a ticket path, with the pairing token (the listener checks it like every call). */
+    fun liveSocketRequest(path: String): Request {
+        // OkHttp's WebSocket takes the http(s) address and upgrades it.
+        return Request.Builder().url(pairing.baseUrl + path).header("Authorization", "Bearer ${pairing.token}").build()
+    }
+
     /** The phone's FCM token (server push.ts registerDevice, platform "fcm"). */
     suspend fun registerPush(token: String, name: String, muted: Boolean) {
         send("/api/push", "POST", mapOf("token" to token, "platform" to "fcm", "env" to "production", "name" to name, "muted" to muted))

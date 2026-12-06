@@ -81,7 +81,7 @@ By hand: `git clone https://github.com/linedesk/taskdesk-oss.git && cd taskdesk-
 | macOS | Built and installed by `./scripts/install.sh`; it can also open your server instead of the local service. |
 | Windows | [TaskdeskSetup.exe](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/TaskdeskSetup.exe), updates itself. Connects to your server. |
 | iPhone and iPad | Not in the App Store yet: build it with Xcode and your own Apple ID ([docs/iphone.md](docs/iphone.md)). |
-| Android | Preview APK on the [android-preview release](https://github.com/linedesk/taskdesk-oss/releases/tag/android-preview) ([docs/android.md](docs/android.md)). |
+| Android | [Google Play](https://play.google.com/store/apps/details?id=dev.taskdesk.mobile): every feature of the iPhone app, the server browser's live view included; without Play the [APK](https://github.com/linedesk/taskdesk-oss/releases/tag/android-preview) ([SETUP.md](SETUP.md#6b1-android-app-optional), [docs/android.md](docs/android.md)). |
 
 ## What it does
 
