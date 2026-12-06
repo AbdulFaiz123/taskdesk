@@ -62,6 +62,14 @@ export function githubLogin(person: Person | undefined, now = Date.now()): strin
   return cache.get(key)?.login ?? null;
 }
 
+/** The login once a check has answered; waits up to `waitMs` for the very first check (after a restart the cache is
+ *  empty, and "no answer yet" must not read as "not signed in": the checklist would count GitHub as open). */
+export async function githubLoginSettled(person: Person | undefined, waitMs = 5_000): Promise<string | null> {
+  const known = cache.get(person?.id ?? '');
+  if (known && known.at > 0) return githubLogin(person);
+  return Promise.race([githubLoginNow(person), new Promise<string | null>((r) => setTimeout(() => r(githubLogin(person)), waitMs).unref?.())]);
+}
+
 /** After a sign-in in the terminal: look again at once. */
 export const forgetGithubLogin = (person: Person | undefined) => void cache.delete(person?.id ?? '');
 

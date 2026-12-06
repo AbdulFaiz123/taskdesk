@@ -1577,7 +1577,12 @@ export function App() {
         window.dispatchEvent(new Event(SETUP_ITEMS_EVENT));
         show(t.id);
       })
-      .catch((e: Error) => flash(`Could not start the setup session: ${e.message}`));
+      .catch((e: Error) => {
+        // The entry counted an item the server no longer finds open (a check that answered since): load the list
+        // again, so the entry goes away, instead of an error.
+        window.dispatchEvent(new Event(SETUP_ITEMS_EVENT));
+        flash(/Nothing open/.test(e.message) ? "Setup is complete: nothing open on the checklist." : `Could not start the setup session: ${e.message}`);
+      });
   };
   // The apps box's Install (and ⌘K): a setup session for the Mac app alone; its agent installs and opens the app.
   const installMacApp = () => {

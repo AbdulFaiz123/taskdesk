@@ -32,7 +32,7 @@ import { send } from '../runner.ts';
 import { setupBase } from './system.ts';
 import { dictationStatus } from '../dictate.ts';
 import { cuaPermissions, startCuaGrant } from '../macperms.ts';
-import { GH_LOGIN_COMMAND, forgetGithubLogin, githubLogin } from '../github.ts';
+import { GH_LOGIN_COMMAND, forgetGithubLogin, githubLoginSettled } from '../github.ts';
 import { openTerminal } from '../terminal.ts';
 import { ACTIONS, applyAction, isItemId, isMailConnector, itemsFor, loadStored, openItems, resolve, saveStored, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
 
@@ -94,7 +94,7 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
     mail: mailState(person, s.connections),
   };
   // The GitHub CLI's login (as the person): known within a minute of a sign-in; the app asks again by itself.
-  const gh = githubLogin(isMultiplayer() ? ctxPerson(ctx) : undefined);
+  const gh = await githubLoginSettled(isMultiplayer() ? ctxPerson(ctx) : undefined);
   out.github = gh ? { ok: true, detail: gh } : { ok: false };
   if (platform === 'server') {
     out.logins = hasVaults(isMultiplayer() ? (person ?? '') : '') ? { ok: true, detail: '1Password connected' } : { ok: false };
