@@ -435,6 +435,8 @@ ipcMain.handle('chrome-at-start:set', (e, on) => {
 });
 
 ipcMain.handle('update:now', () => new Promise((resolve) => updateNow(resolve)));
+// The window asks for the update's progress after a reload (the service restarts during an update on a Mac).
+ipcMain.handle('update:progress', (e) => (fromTaskdesk(e) ? updProgress : null));
 
 ipcMain.handle('dictation:toggle', (e) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
@@ -792,6 +794,56 @@ async function checkDrawn() {
   }
 }
 
+// Update Now, step by step (web/updateprogress.ts shows it): from the click until the new version runs, the window
+// gets every step. On the Mac update-mac.sh writes its steps into a file (read here twice a second), on Windows the
+// updater reports Squirrel's download (updater.cjs).
+let updProgress = null;
+let updManual = false;
+const UPDATE_PHASES = ['starting', 'downloading', 'installing', 'building', 'restarting', 'app', 'ready', 'latest', 'failed'];
+const UPDATE_ENDS = ['ready', 'latest', 'failed'];
+function sendUpdate(p) {
+  updProgress = { ...p, at: Date.now() };
+  if (UPDATE_ENDS.includes(p.phase)) updManual = false;
+  win?.webContents.send('update:progress', updProgress);
+}
+const PROGRESS_FILE = path.join(os.homedir(), '.taskdesk', 'update-progress.json');
+/** update-mac.sh's progress file as a step, else null (an odd file, or one older than `since`, ms). */
+function readMacProgress(since) {
+  let raw;
+  try {
+    raw = JSON.parse(fs.readFileSync(PROGRESS_FILE, 'utf8'));
+  } catch {
+    return null;
+  }
+  if (!raw || !UPDATE_PHASES.includes(raw.phase) || !(Number(raw.at) * 1000 >= since)) return null;
+  const p = { where: 'mac', phase: raw.phase };
+  if (typeof raw.percent === 'number') p.percent = raw.percent;
+  if (typeof raw.message === 'string' && raw.message) p.message = raw.message.slice(0, 300);
+  return p;
+}
+let progressTimer = null;
+function watchMacUpdate(since) {
+  if (progressTimer) clearInterval(progressTimer);
+  const until = Date.now() + 30 * 60_000;
+  progressTimer = setInterval(() => {
+    const p = readMacProgress(since);
+    if (p && (p.phase !== updProgress?.phase || p.percent !== updProgress?.percent || p.message !== updProgress?.message)) sendUpdate(p);
+    if ((p && UPDATE_ENDS.includes(p.phase)) || Date.now() > until) {
+      clearInterval(progressTimer);
+      progressTimer = null;
+    }
+  }, 500);
+}
+// The Windows updater's state while the person waits for Update Now.
+function windowsUpdateState(s, version) {
+  if (!updManual) return;
+  if (s === 'checking') sendUpdate({ where: 'windows', phase: 'starting' });
+  else if (s === 'downloading') sendUpdate({ where: 'windows', phase: 'downloading', version, received: updProgress?.received || 0, total: updProgress?.total || 0 });
+  else if (s === 'ready') sendUpdate({ where: 'windows', phase: 'restarting', version });
+  else if (s === 'latest') sendUpdate({ where: 'windows', phase: 'latest' });
+  else if (s === 'error') sendUpdate({ where: 'windows', phase: 'failed', message: 'The download stopped. It tries again by itself within 5 minutes.' });
+}
+
 // Taskdesk › Update Now: brings ~/.taskdesk/app to the newest trunk at once (scripts/update-mac.sh, without --auto: it
 // does not wait for running sessions). `--now` runs it as a one-shot launchd job of its own: a restart of the service
 // must not end it, and the update may swap this app. The open window then shows "New version ready".
@@ -799,13 +851,30 @@ function updateNow(done = () => {}) {
   // Windows: the installed app updates itself from GitHub Releases (updater.cjs).
   if (WIN) {
     if (!upd) return done('off');
-    void upd.now().then(done, () => done('error'));
+    updManual = true;
+    sendUpdate({ where: 'windows', phase: upd.state() === 'downloading' ? 'downloading' : 'starting', version: upd.version() || undefined });
+    void upd.now().then(
+      (r) => {
+        if (r === 'restarting') sendUpdate({ where: 'windows', phase: 'restarting', version: upd.version() || undefined });
+        else if (r === 'latest') sendUpdate({ where: 'windows', phase: 'latest' });
+        else if (r === 'error') sendUpdate({ where: 'windows', phase: 'failed', message: 'Could not reach GitHub for the newest version.' });
+        done(r);
+      },
+      () => {
+        sendUpdate({ where: 'windows', phase: 'failed' });
+        done('error');
+      },
+    );
     return;
   }
   const script = path.join(os.homedir(), '.taskdesk', 'app', 'scripts', 'update-mac.sh');
   if (!fs.existsSync(script)) return done(false);
+  const since = Date.now() - 3000;
+  sendUpdate({ where: 'mac', phase: 'starting' });
   execFile('/bin/bash', [script, '--now'], (err) => {
     console.log('[update]', err ? `could not start: ${err.message}` : 'started');
+    if (err) sendUpdate({ where: 'mac', phase: 'failed', message: 'Could not start the update.' });
+    else watchMacUpdate(since);
     done(!err);
   });
 }
@@ -1085,6 +1154,17 @@ app.whenReady().then(() => {
     onChange: () => menu(),
   });
   menu();
+  // An Update Now that rebuilt this app (it quit and opened again on the way): show the rest of its steps.
+  if (MAC) {
+    try {
+      const age = Date.now() - fs.statSync(PROGRESS_FILE).mtimeMs;
+      const p = age < 5 * 60_000 ? readMacProgress(0) : null;
+      if (p && !UPDATE_ENDS.includes(p.phase)) {
+        updProgress = { ...p, at: Date.now() };
+        watchMacUpdate(Date.now() - age - 1000);
+      }
+    } catch {}
+  }
   if (MAC && app.getPath('exe').includes('/Applications/')) app.setLoginItemSettings({ openAtLogin: true });
   // Windows: the installed app starts at sign-in, like the Mac app from /Applications. Through Update.exe, whose path
   // stays when an update moves the app to a new app-<version> folder; a portable copy (the zip) starts itself.
@@ -1094,7 +1174,19 @@ app.whenReady().then(() => {
     app.setLoginItemSettings(viaSquirrel ? { openAtLogin: true, path: updater.updateExe(), args: ['--processStart', `"${exe}"`] } : { openAtLogin: true });
   }
   if (WIN && process.env.TASKDESK_SMOKE !== '1') {
-    upd = updater.setup({ app, autoUpdater, net, log: (...a) => console.log('[update]', ...a), onChange: () => menu() });
+    upd = updater.setup({
+      app,
+      autoUpdater,
+      net,
+      log: (...a) => console.log('[update]', ...a),
+      onChange: (s, v) => {
+        menu();
+        windowsUpdateState(s, v);
+      },
+      onProgress: ({ received, total }) => {
+        if (updManual) sendUpdate({ where: 'windows', phase: 'downloading', version: upd?.version() || undefined, received, total });
+      },
+    });
     menu();
   }
   if (readPrefs().chromeAtStart !== false && process.env.TASKDESK_SMOKE !== '1') setTimeout(placeChrome, 800);

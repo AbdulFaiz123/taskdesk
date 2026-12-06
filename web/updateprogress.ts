@@ -1,0 +1,169 @@
+// Update now, step by step: what the update panel shows from the click until the new version runs (or it stopped).
+// One model for every computer and the server: the Mac app (scripts/update-mac.sh writes its steps into a progress
+// file that electron/main.cjs passes on), the Windows app (Squirrel's download, bytes from the package folder,
+// electron/updater.cjs) and a server an admin updates (server/serverupdate.ts, also from the Linux desktop app and the
+// browser). Pure, tested in updateprogress.test.ts.
+
+export type UpdatePhase =
+  | 'starting' // asked, nothing reported yet
+  | 'waiting' // the server waits for a moment without a working task
+  | 'downloading'
+  | 'installing'
+  | 'building'
+  | 'restarting'
+  | 'app' // the Mac's desktop app is built again
+  | 'ready' // done: the new version runs or loads in a moment
+  | 'latest' // nothing to do
+  | 'failed';
+
+export type UpdateFeed = {
+  /** computer: the Mac or Windows app updates this computer; server: an admin updates the server. */
+  where: 'mac' | 'windows' | 'server';
+  phase: UpdatePhase;
+  /** Of the current phase, 0-100, when it is known. */
+  percent?: number;
+  received?: number;
+  total?: number;
+  version?: string;
+  message?: string;
+  /** ms */
+  at?: number;
+};
+
+export type UpdateStep = { label: string; state: 'done' | 'now' | 'todo' };
+export type UpdateView = {
+  title: string;
+  /** What happens right now, one line. */
+  line: string;
+  /** Under the line: bytes, a message. */
+  detail?: string;
+  /** The whole bar, 0-100. */
+  percent: number;
+  /** The current step has no percent of its own: the bar moves to show that it works. */
+  moving: boolean;
+  tone: 'busy' | 'done' | 'failed';
+  steps: UpdateStep[];
+};
+
+const ENDED: UpdatePhase[] = ['ready', 'latest', 'failed'];
+export const ended = (f: UpdateFeed | null | undefined) => !!f && ENDED.includes(f.phase);
+
+// The steps of each kind, and which step each phase belongs to.
+const STEPS: Record<UpdateFeed['where'], { label: string; phases: UpdatePhase[] }[]> = {
+  mac: [
+    { label: 'Download', phases: ['starting', 'downloading'] },
+    { label: 'Install', phases: ['installing'] },
+    { label: 'Build', phases: ['building', 'app'] },
+    { label: 'Restart', phases: ['restarting'] },
+  ],
+  windows: [
+    { label: 'Check', phases: ['starting'] },
+    { label: 'Download', phases: ['downloading'] },
+    { label: 'Restart', phases: ['restarting'] },
+  ],
+  server: [
+    { label: 'Start', phases: ['starting', 'waiting'] },
+    { label: 'Install', phases: ['downloading', 'installing', 'building'] },
+    { label: 'Restart', phases: ['restarting'] },
+  ],
+};
+
+const LINES: Record<UpdatePhase, string> = {
+  starting: 'Looking for the newest version…',
+  waiting: 'Waiting for a moment without a working task…',
+  downloading: 'Downloading the new version…',
+  installing: 'Installing packages…',
+  building: 'Building the new version…',
+  restarting: 'Restarting into the new version…',
+  app: 'Building the desktop app again…',
+  ready: 'The new version is installed',
+  latest: 'Taskdesk is up to date',
+  failed: 'The update stopped',
+};
+
+export function mb(n: number): string {
+  const v = n / (1024 * 1024);
+  return `${v < 10 ? v.toFixed(1) : Math.round(v)} MB`;
+}
+
+const clamp = (n: number) => Math.max(0, Math.min(100, n));
+
+/** The percent of the current phase: given, or from the bytes. */
+export function phasePercent(f: UpdateFeed): number | null {
+  if (typeof f.percent === 'number' && Number.isFinite(f.percent)) return clamp(f.percent);
+  if (f.total && f.total > 0 && typeof f.received === 'number') return clamp((f.received / f.total) * 100);
+  return null;
+}
+
+export function updateView(f: UpdateFeed): UpdateView {
+  const steps = STEPS[f.where];
+  const where = f.where === 'server' ? 'this server' : 'this computer';
+  const version = f.version ? ` ${f.version}` : '';
+  if (f.phase === 'latest' || f.phase === 'ready' || f.phase === 'failed') {
+    const done = f.phase !== 'failed';
+    return {
+      title: f.phase === 'latest' ? 'Up to date' : done ? `Updated${version}` : 'Update failed',
+      line: f.phase === 'latest' ? `Taskdesk is up to date on ${where}` : done ? (f.where === 'windows' ? 'Restarting into the new version…' : 'The new version loads in a moment') : LINES.failed,
+      detail: f.message,
+      percent: 100,
+      moving: false,
+      tone: done ? 'done' : 'failed',
+      steps: steps.map((s) => ({ label: s.label, state: done ? 'done' : 'todo' })),
+    };
+  }
+  let at = steps.findIndex((s) => s.phases.includes(f.phase));
+  if (at < 0) at = 0;
+  const own = phasePercent(f);
+  // Each step is an equal share of the bar; a step without its own percent shows a third of its share, moving.
+  const percent = clamp(((at + (own ?? 33) / 100) / steps.length) * 100);
+  let detail = f.message;
+  if (f.phase === 'downloading' && f.total) detail = `${mb(f.received || 0)} of ${mb(f.total)}`;
+  else if (f.phase === 'downloading' && own !== null) detail = `${Math.round(own)} %`;
+  return {
+    title: `Updating ${where}${version}`,
+    line: LINES[f.phase],
+    detail,
+    percent,
+    moving: own === null,
+    tone: 'busy',
+    steps: steps.map((s, i) => ({ label: s.label, state: i < at ? 'done' : i === at ? 'now' : 'todo' })),
+  };
+}
+
+/** The progress file of the Mac's update script (one JSON object), as a feed; anything odd: null. */
+export function parseMacProgress(text: string | null, since = 0): UpdateFeed | null {
+  if (!text) return null;
+  let raw: Record<string, unknown>;
+  try {
+    raw = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const phase = raw.phase as UpdatePhase;
+  if (!(phase in LINES)) return null;
+  const at = typeof raw.at === 'number' ? raw.at * (raw.at < 1e12 ? 1000 : 1) : 0;
+  if (at && at < since) return null; // from an earlier update
+  const f: UpdateFeed = { where: 'mac', phase, at: at || Date.now() };
+  if (typeof raw.percent === 'number' && Number.isFinite(raw.percent)) f.percent = clamp(raw.percent);
+  if (typeof raw.message === 'string' && raw.message) f.message = raw.message.slice(0, 300);
+  return f;
+}
+
+/** A server's update state (GET /api/server-update) since the admin asked at `askedAt`, as a feed. */
+export function serverFeed(
+  s: { state?: string; message?: string; pending?: boolean; checkedAt?: number; updatedAt?: number } | null,
+  askedAt: number,
+  unreachable = false,
+): UpdateFeed {
+  const base = { where: 'server' as const, at: Date.now() };
+  // The service restarts during an install: the app cannot reach it for a moment.
+  if (unreachable) return { ...base, phase: 'restarting' };
+  if (!s || s.pending) return { ...base, phase: 'starting' };
+  const fresh = (t?: number) => !!t && t >= askedAt - 2000;
+  if (s.state === 'waiting') return { ...base, phase: 'waiting', message: s.message };
+  if (s.state === 'updating') return { ...base, phase: 'installing', message: s.message };
+  if (s.state === 'failed' && fresh(s.checkedAt)) return { ...base, phase: 'failed', message: s.message };
+  if (s.state === 'updated' && fresh(s.updatedAt)) return { ...base, phase: 'ready', message: s.message };
+  if ((s.state === 'current' || s.state === 'updated') && fresh(s.checkedAt)) return { ...base, phase: 'latest' };
+  return { ...base, phase: 'starting' };
+}

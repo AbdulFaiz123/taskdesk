@@ -1365,6 +1365,37 @@ div.out-row { cursor: default; }
 .update-text span { white-space: nowrap; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .update-now { flex: none; display: inline-flex; align-items: center; gap: 8px; margin-left: 4px; padding: 5px 6px 5px 10px; border-radius: var(--radius-xs); background: var(--ink); color: var(--bg); font-weight: 500; }
 .update-keys { display: inline-flex; gap: 2px; }
+/* Update Now's steps (web/UpdateProgress.tsx): where the "New version ready" banner sits, from the click until the end. */
+.update-panel { box-sizing: border-box; position: fixed; top: 54px; right: 14px; z-index: 80; display: flex; flex-direction: column; gap: 8px; width: 340px; padding: 10px 12px 12px; border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 6px 20px rgba(0, 0, 0, 0.14); font-size: var(--fs-xs); color: var(--ink); animation: update-in 0.25s ease-out; }
+.update-panel .up-head { display: flex; align-items: center; gap: 8px; }
+.update-panel .up-head strong { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.update-panel.busy .update-dot { animation: up-pulse 1.4s ease-in-out infinite; }
+.update-panel.done .update-dot { background: var(--live); }
+.update-panel.failed .update-dot { background: var(--danger); }
+.up-clock { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.up-close { all: unset; cursor: pointer; width: 20px; height: 20px; line-height: 20px; text-align: center; border-radius: var(--radius-xs); color: var(--ink-faint); font-size: 15px; }
+.up-close:hover { background: var(--surface-hover); color: var(--ink); }
+.up-close:focus-visible { box-shadow: 0 0 0 2px var(--action); }
+.up-steps { list-style: none; margin: 0; padding: 0; display: flex; gap: 4px; }
+.up-steps li { flex: 1; color: var(--ink-faint); font-size: var(--fs-2xs); padding-top: 4px; border-top: 2px solid var(--line); }
+.up-steps li.up-done { color: var(--ink-muted); border-top-color: var(--ink-muted); }
+.up-steps li.up-now { color: var(--ink); font-weight: 600; border-top-color: var(--info); }
+.update-panel.failed .up-steps li.up-todo { opacity: 0.6; }
+.up-bar { position: relative; height: 6px; border-radius: 3px; background: var(--surface-strong); overflow: hidden; }
+.up-fill { height: 100%; border-radius: 3px; background: var(--info); transition: width 0.4s ease-out; }
+.update-panel.done .up-fill { background: var(--live); }
+.update-panel.failed .up-fill { background: var(--danger); }
+/* A step without its own percent: a light band runs over the bar, so it never looks stuck. */
+.up-fill.moving { background-image: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--surface) 55%, transparent) 50%, transparent 100%); background-size: 60px 100%; background-repeat: no-repeat; animation: up-run 1.2s linear infinite; }
+.up-line { display: flex; justify-content: space-between; gap: 10px; color: var(--ink-muted); }
+.up-line > span:first-child { min-width: 0; }
+.up-detail { flex: none; font-variant-numeric: tabular-nums; color: var(--ink-faint); }
+.update-panel.failed .up-line { flex-direction: column; gap: 2px; }
+.update-panel.failed .up-detail { color: var(--ink-muted); }
+.update-panel > .btn { align-self: flex-start; }
+@keyframes up-run { from { background-position: -60px 0; } to { background-position: calc(100% + 60px) 0; } }
+@keyframes up-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .up-fill.moving, .update-panel.busy .update-dot { animation: none; } .up-fill { transition: none; } }
 .update-now kbd { min-width: 17px; height: 17px; padding: 0 4px; font-size: var(--fs-2xs); background: color-mix(in srgb, var(--bg) 14%, transparent); border: 0; color: inherit; opacity: 0.9; }
 @keyframes update-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @media (max-width: 700px) { .update-banner { top: calc(env(safe-area-inset-top) + 8px); right: 8px; left: 8px; max-width: none; } }

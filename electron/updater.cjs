@@ -46,9 +46,25 @@ function pickRelease(releases, current, repo = REPO) {
     if (!(r.assets || []).some((a) => a?.name === 'RELEASES')) continue;
     const version = `${m[1]}.${m[2]}.${m[3]}`;
     if (!newer(version, current)) continue;
-    if (!best || newer(version, best.version)) best = { version, feed: `https://github.com/${repo}/releases/download/${r.tag_name}` };
+    // The full package Squirrel downloads: its size is the download's 100 % (Update Now's progress bar).
+    const full = (r.assets || []).find((a) => /-full\.nupkg$/i.test(String(a?.name || '')));
+    if (!best || newer(version, best.version)) best = { version, feed: `https://github.com/${repo}/releases/download/${r.tag_name}`, size: Number(full?.size) || 0 };
   }
   return best;
+}
+
+/**
+ * How much of version `version`'s package Squirrel has downloaded so far: the biggest .nupkg of that version in the
+ * install's packages\ folder (it writes the file there while it downloads). `entries`: [{name, size}].
+ */
+function downloadedBytes(entries, version) {
+  let most = 0;
+  for (const e of Array.isArray(entries) ? entries : []) {
+    const name = String(e?.name || '');
+    if (!/\.nupkg$/i.test(name) || !name.includes(`-${version}-`)) continue;
+    most = Math.max(most, Number(e.size) || 0);
+  }
+  return most;
 }
 
 /** Update.exe of a Squirrel install: one folder above the running app-<version>\ folder. */
@@ -126,16 +142,37 @@ function handleSquirrelEvent(app, argv = process.argv) {
  * The updater of the installed Windows app. `state()`: idle | checking | downloading | ready | latest | error | off.
  * `now()` checks at once and, once the new version is downloaded, restarts into it.
  */
-function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, repo = REPO }) {
+function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onProgress = () => {}, repo = REPO }) {
   const installed = process.platform === 'win32' && app.isPackaged && fs.existsSync(updateExe());
   let state = installed ? 'idle' : 'off';
   let version = null;
   let installWhenReady = false;
   let busy = false;
   let etag = null; // GitHub answers 304 to an unchanged list, and a 304 does not count against its rate limit
+  let size = 0; // the full package's size, from the release
+  let watch = null;
+  // While Squirrel downloads: the bytes so far, read from the packages folder twice a second (Electron's autoUpdater
+  // reports no progress of its own on Windows).
+  const stopWatch = () => {
+    if (watch) clearInterval(watch);
+    watch = null;
+  };
+  const startWatch = () => {
+    stopWatch();
+    const dir = path.join(path.dirname(updateExe()), 'packages');
+    watch = setInterval(() => {
+      let entries = [];
+      try {
+        entries = fs.readdirSync(dir).map((name) => ({ name, size: fs.statSync(path.join(dir, name)).size }));
+      } catch {}
+      onProgress({ received: downloadedBytes(entries, version), total: size });
+    }, 500);
+  };
   const set = (s, v) => {
     state = s;
     if (v) version = v;
+    if (s === 'downloading') startWatch();
+    else stopWatch();
     onChange(state, version);
   };
   if (!installed) return { state: () => state, version: () => version, now: async () => 'off' };
@@ -178,6 +215,7 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, rep
       }
       log('new version', pick.version, 'from', pick.feed);
       version = pick.version;
+      size = pick.size || 0;
       autoUpdater.setFeedURL({ url: pick.feed });
       autoUpdater.checkForUpdates(); // Squirrel downloads it; 'update-downloaded' follows
       return true;
@@ -211,4 +249,4 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, rep
   };
 }
 
-module.exports = { squirrelEvent, pickRelease, newer, updateExe, windowsIdentity, handleSquirrelEvent, setup, REPO, SQUIRREL_ID };
+module.exports = { squirrelEvent, pickRelease, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, REPO, SQUIRREL_ID };

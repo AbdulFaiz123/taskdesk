@@ -58,6 +58,8 @@ import { BugReport, type ReportOpen } from "./BugReport.tsx";
 import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
 import type { BugReportRow, ServerUpdate, VersionInfo } from "./api.ts";
 import { behindNotice, UPDATE_COMMAND } from "./behind.ts";
+import { ended, serverFeed, type UpdateFeed } from "./updateprogress.ts";
+import { UpdatePanel } from "./UpdateProgress.tsx";
 import { AppsBox, appsToShow } from "./AppsBox.tsx";
 import { WhatsAppPage, waStateText } from "./WhatsApp.tsx";
 import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
@@ -87,7 +89,15 @@ const desktopFront = () => {
   const w = window as Window & { taskdeskApp?: { bringToFront?: () => Promise<boolean> | void }; taskdeskFront?: () => Promise<boolean> | void };
   return w.taskdeskApp?.bringToFront ?? w.taskdeskFront;
 };
-const macUpdater = () => (window as Window & { taskdeskApp?: { updateNow?: () => Promise<boolean | string> } }).taskdeskApp?.updateNow;
+type DesktopUpdater = {
+  updateNow?: () => Promise<boolean | string>;
+  updateProgress?: () => Promise<UpdateFeed | null>;
+  onUpdateProgress?: (cb: (p: UpdateFeed | null) => void) => () => void;
+};
+const desktopUpdater = () => (window as Window & { taskdeskApp?: DesktopUpdater }).taskdeskApp;
+const macUpdater = () => desktopUpdater()?.updateNow;
+// When this browser asked the server for an update (ms), kept across a reload: the panel follows it to the end.
+const SRV_ASKED_KEY = "srv-update-asked";
 import { sideQuestion, withNote } from "./dock.ts";
 import { DOCK_KEY } from "./Dock.tsx";
 
@@ -782,24 +792,123 @@ export function App() {
     const t = setInterval(load, 30 * 60_000);
     return () => clearInterval(t);
   }, [server]);
-  // ⇧U / ⌘K "Update Taskdesk now": a waiting new version loads at once; else the Mac app fetches the newest Taskdesk
-  // for this Mac (the "New version ready" banner follows when it is built); on a server an admin asks the server's
-  // updater to run now.
+  // Update Now's progress (web/updateprogress.ts, the panel top right): from the click until the new version runs.
+  // The desktop app (Mac, Windows) reports every step of this computer's update; a server's update is read from
+  // /api/server-update every 2 s while it runs.
+  const [updFeed, setUpdFeed] = useState<UpdateFeed | null>(null);
+  const [updStarted, setUpdStarted] = useState(0);
+  const [updHidden, setUpdHidden] = useState(false);
+  const updFeedRef = useRef<UpdateFeed | null>(null);
+  updFeedRef.current = updFeed;
+  const updBusy = !!updFeed && !ended(updFeed);
+  const showFeed = useCallback((f: UpdateFeed | null, fresh = false) => {
+    setUpdFeed(f);
+    if (fresh) {
+      setUpdStarted(Date.now());
+      setUpdHidden(false);
+    }
+  }, []);
+  useEffect(() => {
+    const d = desktopUpdater();
+    if (!d?.onUpdateProgress) return;
+    // After a reload (the service restarted under it): the step it is in now.
+    void d.updateProgress?.().then((p) => {
+      if (!p || (ended(p) && Date.now() - (p.at || 0) > 20_000)) return;
+      setUpdStarted((t) => t || p.at || Date.now());
+      setUpdFeed(p);
+    });
+    return d.onUpdateProgress((p) => {
+      if (!p) return;
+      if (!updFeedRef.current || ended(updFeedRef.current)) {
+        setUpdStarted(Date.now());
+        setUpdHidden(false);
+      }
+      setUpdFeed(p);
+    });
+  }, []);
+  const [srvAsked, setSrvAsked] = useState<number>(() => {
+    const at = Number(sessionStorage.getItem(SRV_ASKED_KEY) || 0);
+    return at && Date.now() - at < 30 * 60_000 ? at : 0;
+  });
+  useEffect(() => {
+    if (!srvAsked) return;
+    setUpdStarted((t) => t || srvAsked);
+    let stop = false;
+    const look = () =>
+      api
+        .serverUpdate()
+        .then((s) => {
+          if (stop) return;
+          setSrvUpdate(s);
+          return serverFeed(s, srvAsked);
+        })
+        // The service restarts during the install: unreachable for a moment.
+        .catch(() => (stop ? undefined : serverFeed(null, srvAsked, ["installing", "restarting"].includes(updFeedRef.current?.phase || ""))))
+        .then((f) => {
+          if (stop || !f) return;
+          setUpdFeed(f);
+          if (ended(f) || Date.now() - srvAsked > 30 * 60_000) {
+            sessionStorage.removeItem(SRV_ASKED_KEY);
+            setSrvAsked(0);
+          }
+        });
+    look();
+    const t = setInterval(look, 2000);
+    return () => {
+      stop = true;
+      clearInterval(t);
+    };
+  }, [srvAsked]);
+  // "Up to date" closes by itself; "Updated" when the new version's banner takes over (or after a while); a failure
+  // stays until closed.
+  useEffect(() => {
+    if (!updFeed || !ended(updFeed) || updFeed.phase === "failed") return;
+    const t = setTimeout(() => setUpdFeed(null), updFeed.phase === "latest" ? 6000 : 60_000);
+    return () => clearTimeout(t);
+  }, [updFeed]);
+  // ⇧U / ⌘K "Update Taskdesk now": a waiting new version loads at once; else the Mac or Windows app fetches the newest
+  // Taskdesk for this computer; on a server an admin asks the server's updater to run now. The panel shows each step;
+  // a second ⇧U while it runs only shows the panel again (a new run would cut the one that runs).
   const updateNow = useCallback(() => {
     if (updateReadyRef.current) return location.reload();
+    if (updFeedRef.current && !ended(updFeedRef.current)) return setUpdHidden(false);
     const run = macUpdater();
     const su = srvUpdateRef.current;
-    if (!run && su?.installed && su.admin) return askSrvUpdate({ now: true }, "Updating this server… the new version loads by itself when it is ready");
+    if (!run && su?.installed && su.admin) {
+      const at = Date.now();
+      sessionStorage.setItem(SRV_ASKED_KEY, String(at));
+      showFeed({ where: "server", phase: "starting", at }, true);
+      api
+        .setServerUpdate({ now: true })
+        .then((s) => {
+          setSrvUpdate(s);
+          setSrvAsked(at);
+        })
+        .catch((e) => {
+          sessionStorage.removeItem(SRV_ASKED_KEY);
+          showFeed({ where: "server", phase: "failed", message: (e as Error).message });
+        });
+      return;
+    }
     if (!run) return flash("Taskdesk is up to date here");
+    // The desktop app reports its steps itself; an older app without them only answers once.
+    const reports = !!desktopUpdater()?.onUpdateProgress;
+    setUpdStarted(Date.now());
+    setUpdHidden(false);
     void run().then((ok) => {
+      if (ok === "off") return flash("This copy does not update itself: install Taskdesk with TaskdeskSetup.exe");
+      if (ok === false) {
+        if (!reports) flash("Could not start the update");
+        return;
+      }
+      if (reports) return;
       if (ok === true) return flash("Updating Taskdesk on this computer… the new version loads in a moment");
       if (ok === "downloading") return flash("Downloading the new Taskdesk app… it restarts when it is ready");
       if (ok === "restarting") return flash("Restarting into the new Taskdesk app…");
       if (ok === "latest") return flash("The Taskdesk app is up to date");
-      if (ok === "off") return flash("This copy does not update itself: install Taskdesk with TaskdeskSetup.exe");
       flash("Could not start the update");
     });
-  }, [flash, askSrvUpdate]);
+  }, [flash, showFeed]);
   // The sidebar's notice when this service runs a clearly older Taskdesk (web/behind.ts).
   const behind = behindNotice({
     version: server ? srvUpdate?.version : localVersion,
@@ -3126,10 +3235,10 @@ export function App() {
               )}
               {!server && <SetSwitch label="Keep the computer awake while tasks work" keys="⇧W" tip={caps.awakeReady ? "No sleep, lid closed too, while a task works" : "No sleep, lid closed too, while a task works. This computer does not allow it yet: SETUP.md, “Keep awake”, has the one-time step"} on={keepAwake} onChange={toggleAwake} />}
               <SetRow label="Version" tip={updateReady ? "It also loads by itself when you step away" : macUpdater() ? (inMacApp ? "This computer updates by itself within 5 minutes of a change" : "The app updates itself; a new version starts with the app") : "Taskdesk loads a new version by itself"}>
-                {updateReady ? <span className="badge now">New version ready</span> : <span className="badge ok">Up to date</span>}
+                {updateReady ? <span className="badge now">New version ready</span> : updBusy ? <span className="badge now">Updating…</span> : <span className="badge ok">Up to date</span>}
                 {(updateReady || macUpdater() || srvUpdater) && (
-                  <button type="button" className={`btn sm ${updateReady ? "primary" : ""}`} onClick={updateNow} data-tip="Update now · ⇧U">
-                    {updateReady ? "Load it now" : "Update now"} <kbd>⇧U</kbd>
+                  <button type="button" className={`btn sm ${updateReady ? "primary" : ""}`} onClick={updateNow} data-tip={updBusy ? "Show the update's progress · ⇧U" : "Update now · ⇧U"}>
+                    {updateReady ? "Load it now" : updBusy ? "Show progress" : "Update now"} <kbd>⇧U</kbd>
                   </button>
                 )}
               </SetRow>
@@ -4108,6 +4217,17 @@ export function App() {
             </button>
           )}
         </div>
+      )}
+      {updFeed && !updHidden && !(updateReady && updFeed.phase !== "failed") && (
+        <UpdatePanel
+          feed={updFeed}
+          startedAt={updStarted || Date.now()}
+          onClose={() => (ended(updFeed) ? setUpdFeed(null) : setUpdHidden(true))}
+          onRetry={() => {
+            setUpdFeed(null);
+            setTimeout(updateNow, 0);
+          }}
+        />
       )}
       {updateReady && (
         <button type="button" className="update-banner" role="status" onClick={() => location.reload()} data-tip="Load the new version now · ⇧U">

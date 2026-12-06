@@ -4,6 +4,16 @@ const { contextBridge, ipcRenderer } = require('electron');
 // Same as activate-preload.cjs (a sandboxed preload cannot require a file of its own).
 window.addEventListener('mousedown', () => ipcRenderer.send('window:clicked'), true);
 
+// Update Now's steps (web/updateprogress.ts): the last one now (after a reload), and every next one.
+const updateProgress = {
+  updateProgress: () => ipcRenderer.invoke('update:progress'),
+  onUpdateProgress: (cb) => {
+    const on = (_e, p) => cb(p);
+    ipcRenderer.on('update:progress', on);
+    return () => ipcRenderer.removeListener('update:progress', on);
+  },
+};
+
 contextBridge.exposeInMainWorld('taskdeskApp', {
   chromeProfiles: () => ipcRenderer.invoke('claude-session:profiles'),
   useChromeSignIn: (dir) => ipcRenderer.invoke('claude-session:import', String(dir)),
@@ -19,11 +29,12 @@ contextBridge.exposeInMainWorld('taskdeskApp', {
         chromeAtStart: () => ipcRenderer.invoke('chrome-at-start:get'),
   setChromeAtStart: (on) => ipcRenderer.invoke('chrome-at-start:set', !!on),
   updateNow: () => ipcRenderer.invoke('update:now'),
+        ...updateProgress,
       }
     : process.platform === 'win32'
       ? // The installed Windows app updates itself from GitHub Releases (updater.cjs); Update Now gets the newest
         // at once and restarts into it. Answers 'restarting', 'downloading', 'latest', 'error' or 'off'.
-        { updateNow: () => ipcRenderer.invoke('update:now') }
+        { updateNow: () => ipcRenderer.invoke('update:now'), ...updateProgress }
       : {}),
   // A task newly needs the person: the window comes to the front (main.cjs 'window:front'); true when it did.
   bringToFront: () => ipcRenderer.invoke('window:front'),

@@ -28,13 +28,25 @@ PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 AUTO=0
 [ "${1:-}" = --auto ] && AUTO=1
+# Update Now's progress for the open app (web/updateprogress.ts via electron/main.cjs): one JSON object per step in
+# this file. Only a run the person started (--now) writes it; the quiet runs of the job leave it alone.
+PROGRESS_FILE="$HOME/.taskdesk/update-progress.json"
+progress() {  # progress <phase> [percent] [message]
+  [ -n "${TASKDESK_PROGRESS_FILE:-}" ] || return 0
+  local msg="${3:-}"
+  msg="${msg//\\/}"
+  msg="${msg//\"/}"
+  printf '{"phase":"%s","percent":%s,"message":"%s","at":%s}\n' "$1" "${2:-null}" "$msg" "$(date +%s)" >"$TASKDESK_PROGRESS_FILE.tmp" 2>/dev/null \
+    && mv -f "$TASKDESK_PROGRESS_FILE.tmp" "$TASKDESK_PROGRESS_FILE" 2>/dev/null || true
+}
 if [ "${1:-}" = --now ]; then
+  TASKDESK_PROGRESS_FILE="$PROGRESS_FILE" progress starting
   # Update at once, in a one-shot launchd job of its own: run from inside the service (an agent, Taskdesk's terminal)
   # or the app (Taskdesk › Update Now), the service's restart or the app's swap would end this script halfway.
   NOW_LABEL="dev.taskdesk.update-now"
   launchctl remove "$NOW_LABEL" 2>/dev/null || true
   launchctl submit -l "$NOW_LABEL" -o "$HOME/.taskdesk/update.log" -e "$HOME/.taskdesk/update.log" -- /usr/bin/env -u XPC_SERVICE_NAME -u TASKDESK_TASK \
-    "PATH=$PATH" /bin/bash -c '"$0"; launchctl remove '"$NOW_LABEL" "$APP_DIR/scripts/update-mac.sh"
+    "PATH=$PATH" "TASKDESK_PROGRESS_FILE=$PROGRESS_FILE" /bin/bash -c '"$0"; launchctl remove '"$NOW_LABEL" "$APP_DIR/scripts/update-mac.sh"
   # Some Macs do not start a submitted job by themselves (electron/launchd.cjs): start it; without -k a job that
   # already runs is left alone.
   launchctl kickstart "gui/$(id -u)/$NOW_LABEL" 2>/dev/null || true
@@ -42,6 +54,18 @@ if [ "${1:-}" = --now ]; then
   exit 0
 fi
 say() { echo "$(date '+%F %T') $*"; }
+export TASKDESK_PROGRESS_FILE="${TASKDESK_PROGRESS_FILE:-}"
+# A run that stops with an error tells the open app, with the last line of its reason.
+LAST_ERR=""
+on_exit() {
+  local rc=$?
+  [ "$rc" = 0 ] && return
+  # install.sh's own fail() already said why.
+  grep -q '"phase":"failed"' "${TASKDESK_PROGRESS_FILE:-/nonexistent}" 2>/dev/null && return
+  progress failed null "${LAST_ERR:-The update stopped (exit $rc). The log: ~/.taskdesk/update.log}"
+}
+trap on_exit EXIT
+fail_say() { LAST_ERR="$*"; say "$@" >&2; }
 # shellcheck source=scripts/update-channel.sh
 . "$HERE/scripts/update-channel.sh"
 CHANNEL_FILE="$HOME/.taskdesk/update-channel"
@@ -61,14 +85,30 @@ fi
 g() { git -C "$APP_DIR" "$@"; }
 
 if [ -n "$(g status --porcelain --untracked-files=no)" ]; then
-  say "$APP_DIR has local changes. It only runs merged code: work in your own checkout, then git -C \"$APP_DIR\" checkout -- . and run this again." >&2
+  fail_say "$APP_DIR has local changes. It only runs merged code: work in your own checkout, then git -C \"$APP_DIR\" checkout -- . and run this again."
   exit 3
 fi
 CHANNEL="$(td_update_channel "$CHANNEL_FILE" "$EXISTING" "$APP_DIR")" || exit 2
-if ! GIT_TERMINAL_PROMPT=0 g fetch --quiet --tags origin; then
-  say "Could not fetch from origin ($(g remote get-url origin)). Check your GitHub login (gh auth status)." >&2
+# The download: git's own progress ("Receiving objects: 45% …") goes to the open app as the download's percent.
+fetch() {
+  if [ -z "$TASKDESK_PROGRESS_FILE" ]; then GIT_TERMINAL_PROMPT=0 g fetch --quiet --tags origin; return; fi
+  progress downloading 0
+  local last=""
+  GIT_TERMINAL_PROMPT=0 g fetch --progress --tags origin 2>&1 | tr '\r' '\n' | while IFS= read -r l; do
+    case "$l" in
+      *"Receiving objects:"*%*)
+        p="${l#*Receiving objects:}"; p="${p%%%*}"; p="${p// /}"
+        case "$p" in '' | *[!0-9]*) ;; *) [ "$p" = "$last" ] || progress downloading "$p"; last="$p" ;; esac ;;
+      *fatal:* | *error:*) echo "$l" >&2 ;;
+    esac
+  done
+  return "${PIPESTATUS[0]}"
+}
+if ! fetch; then
+  fail_say "Could not fetch from origin ($(g remote get-url origin)). Check your GitHub login (gh auth status)."
   exit 1
 fi
+progress downloading 100
 TRUNK="$(g symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##' || true)"
 TRUNK="${TRUNK:-master}"
 TRUNK_HEAD="$(g rev-parse "origin/$TRUNK")"
@@ -94,10 +134,11 @@ grep -qF "<string>$APP_DIR/server/index.ts</string>" "$PLIST" 2>/dev/null && SER
 
 if [ "$BEFORE" = "$NEW" ] && [ "$SERVES_HERE" = 1 ] && [ "$FIRST" = 0 ] && [ "${FORCE:-0}" != 1 ]; then
   [ "$AUTO" = 1 ] || echo "Already up to date ($(g rev-parse --short HEAD), channel $CHANNEL). FORCE=1 installs again anyway."
+  progress latest
   exit 0
 fi
 if [ "$FIRST" = 0 ] && [ "$BEFORE" != "$NEW" ] && ! g merge-base --is-ancestor "$BEFORE" "$NEW"; then
-  say "$WHAT ($(g rev-parse --short "$NEW")) is not newer than the running copy ($(g rev-parse --short "$BEFORE")): not going back." >&2
+  fail_say "$WHAT ($(g rev-parse --short "$NEW")) is not newer than the running copy ($(g rev-parse --short "$BEFORE")): not going back."
   exit 3
 fi
 
@@ -124,4 +165,6 @@ fi
 g checkout --quiet --detach "$NEW"
 rm -f "$HOME/.taskdesk/install-here"   # back to the copy (a checkout run with TASKDESK_INSTALL_HERE=1 is left)
 say "Updating $(git -C "$APP_DIR" rev-parse --short "$BEFORE") → $(g rev-parse --short HEAD) ($WHAT, channel $CHANNEL)"
+progress installing
 TASKDESK_INSTALL_HERE=1 "$APP_DIR/scripts/install.sh"
+progress ready

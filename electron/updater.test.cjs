@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { squirrelEvent, pickRelease, newer, updateExe, windowsIdentity, SQUIRREL_ID } = require('./updater.cjs');
+const { squirrelEvent, pickRelease, newer, downloadedBytes, updateExe, windowsIdentity, SQUIRREL_ID } = require('./updater.cjs');
 
 test('squirrelEvent reads the installer’s start arguments', () => {
   assert.equal(squirrelEvent(['Taskdesk.exe', '--squirrel-install', '0.1.5']), 'install');
@@ -32,9 +32,10 @@ test('pickRelease takes the newest desktop release with a RELEASES file', () => 
     rel('desktop-v0.1.14', { assets: [{ name: 'TaskdeskSetup.exe' }] }), // still uploading
     rel('desktop-v0.1.15', { draft: true }),
     rel('desktop-v0.1.16', { prerelease: true }),
-    rel('desktop-v0.1.13'),
+    rel('desktop-v0.1.13', { assets: [{ name: 'RELEASES' }, { name: 'taskdesk-0.1.13-full.nupkg', size: 104857600 }] }),
   ];
-  assert.deepEqual(pickRelease(list, '0.1.10', 'o/r'), { version: '0.1.13', feed: 'https://github.com/o/r/releases/download/desktop-v0.1.13' });
+  assert.deepEqual(pickRelease(list, '0.1.10', 'o/r'), { version: '0.1.13', feed: 'https://github.com/o/r/releases/download/desktop-v0.1.13', size: 104857600 });
+  assert.equal(pickRelease([rel('desktop-v0.1.12')], '0.1.10', 'o/r').size, 0); // no package listed: size unknown
   assert.equal(pickRelease(list, '0.1.13', 'o/r'), null);
   assert.equal(pickRelease(null, '0.1.0'), null);
 });
@@ -81,4 +82,16 @@ test('windowsIdentity: the zip (no Update.exe) never claims the Squirrel id', ()
   assert.equal(windowsIdentity(path.join('/x', 'app-0.2.7', 'Taskdesk.exe'), () => false).installed, false);
   // Update.exe one folder up but not in app-<version>\ (the zip unpacked into another folder): not an install either.
   assert.equal(windowsIdentity(path.join('/x', 'taskdesk', 'zip', 'Taskdesk.exe'), () => true).installed, false);
+});
+
+test('downloadedBytes: the biggest package of that version in the packages folder', () => {
+  const entries = [
+    { name: 'RELEASES', size: 90 },
+    { name: 'taskdesk-0.1.12-full.nupkg', size: 99_000_000 }, // the version installed now
+    { name: 'taskdesk-0.1.13-full.nupkg', size: 41_000_000 },
+    { name: 'taskdesk-0.1.13-delta.nupkg', size: 2_000_000 },
+  ];
+  assert.equal(downloadedBytes(entries, '0.1.13'), 41_000_000);
+  assert.equal(downloadedBytes(entries, '0.1.14'), 0);
+  assert.equal(downloadedBytes(null, '0.1.13'), 0);
 });

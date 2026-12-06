@@ -33,7 +33,16 @@ export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 ok() { printf '  \033[32m✓\033[0m %s\n' "$1"; }
 warn() { printf '  \033[33m!\033[0m %s\n' "$1"; }
-fail() { printf '  \033[31m✗\033[0m %s\n' "$1"; exit 1; }
+fail() { printf '  \033[31m✗\033[0m %s\n' "$1"; progress failed null "$1"; exit 1; }
+# Update Now's steps for the open app (scripts/update-mac.sh sets TASKDESK_PROGRESS_FILE; web/updateprogress.ts).
+progress() {  # progress <phase> [percent] [message]
+  [ -n "${TASKDESK_PROGRESS_FILE:-}" ] || return 0
+  local msg="${3:-}"
+  msg="${msg//\\/}"
+  msg="${msg//\"/}"
+  printf '{"phase":"%s","percent":%s,"message":"%s","at":%s}\n' "$1" "${2:-null}" "$msg" "$(date +%s)" >"$TASKDESK_PROGRESS_FILE.tmp" 2>/dev/null \
+    && mv -f "$TASKDESK_PROGRESS_FILE.tmp" "$TASKDESK_PROGRESS_FILE" 2>/dev/null || true
+}
 
 echo "Checking this Mac"
 [ "$(uname)" = Darwin ] || fail "Taskdesk runs on macOS only."
@@ -53,7 +62,9 @@ NODE="$(command -v node)"
 mkdir -p "$HOME/.taskdesk" "$HOME/Applications" "$HOME/Library/LaunchAgents"
 
 echo "Building"
+progress installing
 pnpm install --silent
+progress building
 pnpm build >/dev/null
 ok "UI built (dist/)"
 # pnpm can skip Electron's download in a fresh clone (its build script, from the store's cache): fetch it then.
@@ -112,6 +123,7 @@ elif [ "${XPC_SERVICE_NAME:-}" = "$LABEL" ]; then
   RESTART_AT_END=1
   ok "Service: restarts when this script is done"
 else
+  progress restarting
   "$ROOT/scripts/restart-service.sh"
 fi
 printf '%s\n' "$SERVICE_STAMP" > "$SERVICE_STAMP_FILE"
@@ -249,6 +261,7 @@ STAMP_FILE="$APP/Contents/Resources/app/.build"
 if [ -d "$APP" ] && [ "${FORCE_APP:-0}" != 1 ] && [ "$(cat "$STAMP_FILE" 2>/dev/null)" = "$APP_STAMP" ]; then
   ok "App: unchanged, stays open ($APP)"
 else
+  progress app
   STAGE_DIR="$HOME/.taskdesk/app-build"
   STAGE="$STAGE_DIR/Taskdesk.app"
   rm -rf "$STAGE_DIR"
