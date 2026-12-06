@@ -159,6 +159,11 @@ test('a Signed-off-by trailer is not scanned: it names the author git records an
   assert.ok(cleanMessage('Mail alice@corp-mail.test about it').includes('alice@'))
 })
 
+test('a Co-authored-by trailer is not scanned either: a squash merge adds one per author', () => {
+  const msg = 'Fix the thing (#1)\n\nCo-authored-by: Alice Example <alice@corp-mail.test>\n'
+  assert.equal(cleanMessage(msg).includes('alice@'), false)
+})
+
 test('CLI staged: a merge reports only lines new against both parents', () => {
   const dir = repo()
   const env = { ...process.env, TASKDESK_PRIVATE_DENYLIST: path.join(dir, 'none.txt') }

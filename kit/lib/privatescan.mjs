@@ -332,8 +332,9 @@ export function cleanMessage(msg) {
   const lines = []
   for (const line of String(msg).split('\n')) {
     if (/^# -+ >8 -+/.test(line)) break
-    // A sign-off names the commit's author, which git records anyway: not a leak.
-    if (/^Signed-off-by: /i.test(line)) continue
+    // A sign-off or co-author trailer names a commit's author, which git records anyway: not a leak
+    // (a squash merge of a PR adds one per person who worked on it).
+    if (/^(Signed-off-by|Co-authored-by): /i.test(line)) continue
     if (!line.startsWith('#')) lines.push(line)
   }
   return lines.join('\n')
