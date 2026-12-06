@@ -1,8 +1,9 @@
 // Settings › Usage (⇧U): where the Claude capacity went, from the service's usage ledger (GET /api/usage).
 // Shares per person (admins only), per kind (task turns, workflow runs, subagents, orchestrator, …), per category
 // (coding, ops, …: a small model on OpenRouter sorts each task) and per model, the reasons the limits fill fast, and
-// the tasks that cost most. Cost is the list-price equivalent of the tokens: the accounts are subscriptions, so it
-// measures how fast the limits fill, not money.
+// the tasks that cost most. Cost is the list price of the tokens (a price list the service fetches every 12 hours,
+// server/prices.ts): for Claude accounts it measures how fast the limits fill, not money. "Actually paid" is the money:
+// the calls paid per use (OpenRouter, an API key, a custom endpoint); a subscription covers the Claude account calls.
 import { useEffect, useState } from "react";
 import { api, type UsageShare, type UsageSummary } from "./api.ts";
 import { SetGroup, SetTitle } from "./Settings.tsx";
@@ -11,6 +12,11 @@ import { personColor } from "./team.ts";
 const money = (x: number) => (x >= 100 ? `$${Math.round(x).toLocaleString("en")}` : `$${x.toFixed(x >= 10 ? 0 : 2)}`);
 const pct = (x: number) => `${Math.round(x * 100)} %`;
 const kTok = (x: number) => `${Math.round(x / 1000)}k`;
+const ago = (t: number) => {
+  const h = (Date.now() - t) / 3_600_000;
+  return h < 1 ? "less than an hour ago" : h < 48 ? `${Math.round(h)} h ago` : `${Math.round(h / 24)} days ago`;
+};
+const priceNote = (s: UsageSummary) => (s.prices.fetched ? `Prices from OpenRouter's model list, updated ${ago(s.prices.fetched)} (every 12 h).` : "Built-in Claude prices: the price list was not fetched yet.");
 
 function Bars({ rows, color, tip }: { rows: UsageShare[]; color?: (id: string) => string | undefined; tip?: (r: UsageShare) => string }) {
   const max = Math.max(...rows.map((r) => r.cost), 0) || 1;
@@ -46,7 +52,7 @@ function Daily({ s }: { s: UsageSummary }) {
   return (
     <div className="udaily">
       {s.daily.map((d) => (
-        <div key={d.day} className={`udaily-col ${d.day === changeDay ? "change" : ""}`} data-tip={`${d.day}: ${money(d.cost)}${people.length > 1 ? " · " + people.map((p) => `${s.people.find((x) => x.id === p)?.label ?? p} ${money(d.byPerson[p] ?? 0)}`).join(", ") : ""}`}>
+        <div key={d.day} className={`udaily-col ${d.day === changeDay ? "change" : ""}`} data-tip={`${d.day}: ${money(d.cost)} list price${d.paid ? `, ${money(d.paid)} paid` : ""}${people.length > 1 ? " · " + people.map((p) => `${s.people.find((x) => x.id === p)?.label ?? p} ${money(d.byPerson[p] ?? 0)}`).join(", ") : ""}`}>
           <span className="udaily-stack" style={{ height: `${(d.cost / max) * 100}%` }}>
             {people.map((p) => (
               <span key={p} style={{ flex: d.byPerson[p] ?? 0, background: people.length > 1 ? personColor(p) : undefined }} />
@@ -105,9 +111,13 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
       {s && (
         <>
           <div className="usum">
-            <div data-tip="What these tokens cost at Anthropic list prices. The accounts are subscriptions: it shows how fast the limits fill, not money.">
+            <div data-tip={`What all these tokens cost at list price. For Claude accounts it shows how fast the limits fill, not money. ${priceNote(s)}`}>
               <b>{money(s.total.cost)}</b>
               <span className="muted">list price · {s.scope === "all" ? "everyone" : "your tasks"}</span>
+            </div>
+            <div data-tip={`Money the calls really cost: the ones paid per use (OpenRouter, an API key, a custom endpoint). Calls on Claude accounts are covered by the subscription, local models are free. ${priceNote(s)}`}>
+              <b>{money(s.total.paid)}</b>
+              <span className="muted">actually paid · per use</span>
             </div>
             <div>
               <b>{s.total.calls.toLocaleString("en")}</b>
@@ -128,6 +138,11 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
           {s.scope === "all" && s.people.length > 1 && (
             <SetGroup title="Per person">
               <Bars rows={s.people} color={(id) => personColor(id)} />
+            </SetGroup>
+          )}
+          {s.paid.length > 0 && (
+            <SetGroup title="Paid per use" tip={`What the calls paid per use cost, per model. ${priceNote(s)}`}>
+              <Bars rows={s.paid} />
             </SetGroup>
           )}
           <SetGroup title="Per kind" tip="Task turns: your tasks' own sessions. Workflow runs: scheduled runs. Orchestrator and router calls are recorded from 3 Dec on.">

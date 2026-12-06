@@ -32,7 +32,7 @@ test('one row per message id, the largest output wins; subagents get their own k
   assert.equal(rows.find((r) => r.k === 'subagent')?.p, 'bob');
 });
 
-test('list-price cost: Opus 5.5 cache read + write + output; other providers cost nothing', () => {
+test('list-price cost: Opus 5.5 cache read + write + output; a model no list names costs nothing', () => {
   const r = { m: 'claude-opus-5-5', i: 0, o: 1e6, cr: 1e6, cw: 1e6, c1: 0 };
   assert.equal(Math.round(u.costOf(r) * 100) / 100, 20 + 0.2 + 5);
   assert.equal(u.costOf({ ...r, c1: 1e6 }), 20 + 0.2 + 8);
@@ -79,6 +79,32 @@ test('what the cost paid for (parts) and the night share (00:00–07:00 local)',
   assert.ok(Math.abs(parts.input + parts.output + parts.cacheRead + parts.cacheWrite - s.total.cost) < 1e-9, 'the parts add up to the total');
   assert.ok(Math.abs(s.stats.night - 20.2 / 24.2) < 1e-9, 'the 03:00 call is the night share');
   assert.deepEqual(u.costPartsOf({ m: 'moonshotai/kimi-k3.1-pro', i: 1e6, o: 1e6, cr: 1e6, cw: 1e6 }), { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+});
+
+test('actually paid: calls paid per use at their list price; Claude accounts and local models cost nothing', async () => {
+  const { setPriceList, parseOpenRouter } = await import('./prices.ts');
+  setPriceList(parseOpenRouter({ data: [{ id: 'deepseek/deepseek-v4-pro', pricing: { prompt: '0.000001', completion: '0.000002' } }] }, 5));
+  try {
+    const t = Date.parse('2026-12-01T10:00:00Z');
+    const rows: import('./usagelog.ts').UsageRow[] = [
+      { t, p: 'bob', task: 'aaaaaaaa', k: 'task', m: 'claude-opus-5-5', i: 0, o: 1e6, cr: 0, cw: 0 },
+      { t, p: 'bob', task: 'aaaaaaaa', k: 'task', m: 'deepseek/deepseek-v4-pro', i: 1e6, o: 1e6, cr: 0, cw: 0 },
+      { t, p: 'bob', task: 'aaaaaaaa', k: 'task', m: 'deepseek/deepseek-v4-pro', v: 'ollama', i: 1e6, o: 0, cr: 0, cw: 0 },
+      { t, p: 'bob', task: 'aaaaaaaa', k: 'task', m: 'claude-opus-5-5', v: 'anthropic', i: 1e6, o: 0, cr: 0, cw: 0 },
+    ];
+    assert.equal(u.paidPerUse(rows[0]), false);
+    assert.equal(u.paidPerUse(rows[1]), true, 'an OpenRouter id from before the provider was recorded');
+    assert.equal(u.paidPerUse(rows[2]), false, 'a local model');
+    assert.equal(u.paidPerUse(rows[3]), true, 'an Anthropic API key');
+    const s = u.summarize(rows, { from: t - 86_400_000, to: t + 1000, now: t + 1000 });
+    assert.equal(s.total.cost, 20 + 3 + 1 + 4);
+    assert.equal(s.total.paid, 3 + 4);
+    assert.deepEqual(s.paid.map((p) => [p.id, p.cost]), [['claude-opus-5-5', 4], ['deepseek/deepseek-v4-pro', 3]]);
+    assert.equal(s.daily[0].paid, 7);
+    assert.equal(s.prices.fetched, 5);
+  } finally {
+    setPriceList(null);
+  }
 });
 
 test('the classifier answer: only known ids and categories count', () => {

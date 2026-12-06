@@ -22,7 +22,7 @@ import { recover, startTimers, handleMcp, drain, nameJobs } from './runner.ts';
 import { handleVaultMcp } from './vaultmcp.ts';
 import { handleEngineMcp } from './enginemcp.ts';
 import { runMigrations } from './migrate.ts';
-import { broadcast, getTask, isHiddenTask, onChange } from './store.ts';
+import { DATA_DIR, broadcast, getTask, isHiddenTask, onChange } from './store.ts';
 import { attachTerminal } from './terminal.ts';
 import { startMobile } from './mobile.ts';
 import { notifyPerson, notifyTodo, startPush } from './push.ts';
@@ -64,6 +64,7 @@ import * as botRoutes from './routes/bots.ts';
 import * as setupRoutes from './routes/setup.ts';
 import * as updateRoutes from './routes/update.ts';
 import { flushUsage } from './usagelog.ts';
+import { startPrices } from './prices.ts';
 import { startTodoReminders } from './todos.ts';
 import { startStreams } from './streams.ts';
 import { ensureRetro } from './retro.ts';
@@ -397,6 +398,8 @@ server.listen(PORT, '127.0.0.1', () => {
   if (isServer() && !DEMO) planBrowsers();
   recover();
   startTimers();
+  // Model prices for Settings › Usage, fetched again every 12 hours (prices.ts).
+  startPrices(DATA_DIR);
   startReportTimers();
   startOpenModelRefresh();
   // Every person's nightly retro task (new people too, so it checks again every hour).

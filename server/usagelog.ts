@@ -2,13 +2,15 @@
 // (`<data>/usage/YYYY-MM-DD.jsonl`, UTC days): the turns of a task, scheduled workflow runs, subagents, the
 // orchestrator and Taskdesk's own small calls (router, summaries, titles). `scripts/usage-import.ts` fills earlier days
 // from the Claude Code transcripts (also sessions outside Taskdesk: kind "outside").
-// Cost is the list-price equivalent of the tokens (the accounts are subscriptions: it measures how fast the limits
-// fill, not money). Each task gets a category (coding, ops, …) from a small model on OpenRouter, cached in
+// Cost is the list price of the tokens (prices.ts: a list fetched from OpenRouter every 12 hours, for Claude and every
+// other model). For Claude accounts it measures how fast the limits fill, not money; "paid" is what the calls really
+// cost: the list price of the calls paid per use (OpenRouter, an API key, a custom endpoint). Each task gets a category (coding, ops, …) from a small model on OpenRouter, cached in
 // `<data>/usage/categories.json`. GET /api/usage gives the summary (routes/usage.ts): admins see everyone, others
 // only their own tasks.
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR, getEvents, getTask, listTasks } from './store.ts';
+import { isClaude, priceFor, priceIn, priceList, type Price } from './prices.ts';
 
 export type UsageKind = 'task' | 'workflow' | 'subagent' | 'orchestrator' | 'taskdesk' | 'outside';
 export const KINDS: UsageKind[] = ['task', 'workflow', 'subagent', 'orchestrator', 'taskdesk', 'outside'];
@@ -48,39 +50,27 @@ export type UsageRow = {
   cw: number;
   /** Of cw: written for 1 hour (priced higher). */
   c1?: number;
+  /** The provider's kind when not a Claude account (openrouter, anthropic, ollama, …): says whether it was paid per use. */
+  v?: string;
 };
 
 export const usageDir = () => path.join(DATA_DIR, 'usage');
 const dayOf = (t: number) => new Date(t).toISOString().slice(0, 10);
 
-// ---- prices ($ per million tokens: input, output, cache read, cache write 5 min, cache write 1 h) ----
-
-const PRICES: [RegExp, [number, number, number, number, number]][] = [
-  [/fable-5-2|mythos-5-2/, [8, 40, 0.2, 10, 16]],
-  [/fable|mythos/, [10, 50, 1, 12.5, 20]],
-  [/opus-5-5/, [4, 20, 0.2, 5, 8]],
-  [/opus/, [5, 25, 0.5, 6.25, 10]],
-  [/sonnet-5-5/, [2, 10, 0.1, 2.5, 4]],
-  [/sonnet-5/, [2, 10, 0.2, 2.5, 4]],
-  [/sonnet/, [3, 15, 0.3, 3.75, 6]],
-  [/haiku-5-5/, [0.1, 0.5, 0.01, 0.125, 0.2]],
-  [/haiku/, [1, 5, 0.1, 1.25, 2]],
-];
+// ---- cost ----
 
 type Row = Pick<UsageRow, 'm' | 'i' | 'o' | 'cr' | 'cw' | 'c1'>;
 
-/** The prices of a row's model, or null for a model of another provider (it does not fill the Claude limits). */
-function prices(m: string): [number, number, number, number, number] | null {
-  const p = PRICES.find(([re]) => re.test(m))?.[1];
-  return p && /claude|^(opus|sonnet|haiku)/.test(m) ? p : null;
+/** The price of one call (prices.ts: the fetched list, else the built-in Claude table); null when nobody lists it. */
+function priceOfRow(r: Row): Price | null {
+  const mp = priceIn(priceList(), r.m);
+  return mp ? priceFor(mp, r.i + r.cr + r.cw) : null;
 }
 
-/** List-price $ of one row; 0 for models of other providers (they do not fill the Claude limits). */
+/** List-price $ of one row, any provider's model; 0 for a model no price list names (a local model). */
 export function costOf(r: Row): number {
-  const p = prices(r.m);
-  if (!p) return 0;
-  const c1 = Math.min(r.c1 ?? 0, r.cw);
-  return (r.i * p[0] + r.o * p[1] + r.cr * p[2] + (r.cw - c1) * p[3] + c1 * p[4]) / 1e6;
+  const c = costPartsOf(r);
+  return c.input + c.output + c.cacheRead + c.cacheWrite;
 }
 
 /**
@@ -89,22 +79,35 @@ export function costOf(r: Row): number {
  * reads and writes).
  */
 export function costPartsOf(r: Row): { input: number; output: number; cacheRead: number; cacheWrite: number } {
-  const p = prices(r.m);
+  const p = priceOfRow(r);
   if (!p) return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   const c1 = Math.min(r.c1 ?? 0, r.cw);
   return {
-    input: (r.i * p[0]) / 1e6,
-    output: (r.o * p[1]) / 1e6,
-    cacheRead: (r.cr * p[2]) / 1e6,
-    cacheWrite: ((r.cw - c1) * p[3] + c1 * p[4]) / 1e6,
+    input: (r.i * p.i) / 1e6,
+    output: (r.o * p.o) / 1e6,
+    cacheRead: (r.cr * p.cr) / 1e6,
+    cacheWrite: ((r.cw - c1) * p.cw + c1 * p.c1) / 1e6,
   };
 }
+
+/**
+ * Whether a call was paid per use (real money, its list price): OpenRouter, an Anthropic API key or a custom endpoint.
+ * A Claude subscription account, a plan (Codex, Antigravity) and a local model cost nothing per call. Rows from before
+ * the provider was recorded (`v`): an OpenRouter id (`vendor/model`) was paid, a Claude model ran on an account.
+ */
+export function paidPerUse(r: Pick<UsageRow, 'm' | 'v'>): boolean {
+  if (r.v) return r.v === 'openrouter' || r.v === 'anthropic';
+  return r.m.includes('/');
+}
+
+/** The $ a row really cost: its list price when paid per use, else 0 (the subscription or plan covers it). */
+export const paidOf = (r: UsageRow) => (paidPerUse(r) ? costOf(r) : 0);
 
 /** 00:00–07:00 local: scheduled runs and long agents fill the limits while nobody watches. */
 export const isNight = (t: number) => new Date(t).getHours() < 7;
 
 export function family(m: string): string {
-  if (!/claude|^(opus|sonnet|haiku)/.test(m)) return 'Other';
+  if (!isClaude(m)) return 'Other';
   for (const f of ['fable', 'opus', 'sonnet', 'haiku']) if (m.includes(f)) return f[0].toUpperCase() + f.slice(1);
   return 'Other';
 }
@@ -115,7 +118,8 @@ type Pending = { row: UsageRow; seen: number };
 const pending = new Map<string, Pending>();
 let timer: NodeJS.Timeout | null = null;
 
-export type UsageCtx = { task?: string; person?: string; kind: UsageKind; account?: string | null };
+/** `provider`: the provider's kind (providers.ts); a Claude account ('claude' or none) is not written. */
+export type UsageCtx = { task?: string; person?: string; kind: UsageKind; account?: string | null; provider?: string };
 
 type AnyMsg = { type?: string; parent_tool_use_id?: string | null; message?: { id?: string; model?: string; usage?: Record<string, unknown> } };
 
@@ -137,6 +141,7 @@ export function observeUsage(ctx: UsageCtx, m: unknown): void {
     k: msg.parent_tool_use_id ? 'subagent' : ctx.kind,
     m: model,
     ...(ctx.account ? { a: ctx.account } : {}),
+    ...(ctx.provider && ctx.provider !== 'claude' ? { v: ctx.provider } : {}),
     i: u.input_tokens ?? 0,
     o: u.output_tokens ?? 0,
     cr: u.cache_read_input_tokens ?? 0,
@@ -374,12 +379,17 @@ export type UsageSummary = {
   from: number;
   to: number;
   days: number;
-  total: { cost: number; calls: number; tokens: number };
+  /** `paid`: what the calls really cost (paid per use, `paidOf`); `cost` is the list price of all of them. */
+  total: { cost: number; paid: number; calls: number; tokens: number };
+  /** What was paid per use, per model ($ in `cost`; `share` of the paid total). */
+  paid: Share[];
+  /** The price list in use: when it was fetched (0: the built-in Claude prices) and where from. */
+  prices: { fetched: number; source: string };
   people: Share[];
   kinds: Share[];
   categories: Share[];
   models: Share[];
-  daily: { day: string; cost: number; byPerson: Record<string, number> }[];
+  daily: { day: string; cost: number; paid: number; byPerson: Record<string, number> }[];
   top: TopItem[];
   stats: {
     cacheHit: number;
@@ -440,7 +450,9 @@ export function summarize(rows: UsageRow[], o: { from: number; to: number; names
   const cats = new Map<string, Agg>();
   const models = new Map<string, Agg>();
   const ctx = new Map<string, Agg>();
-  const daily = new Map<string, { cost: number; byPerson: Record<string, number> }>();
+  const daily = new Map<string, { cost: number; paid: number; byPerson: Record<string, number> }>();
+  const paidModels = new Map<string, Agg>();
+  let paid = 0;
   const items = new Map<string, Agg & { opus: number; maxCtx: number; person?: string; kinds: Partial<Record<UsageKind, number>>; models: Map<string, number> }>();
   const catOf = (id: string): Category | 'unsorted' => o.category?.(id) ?? (id.startsWith('k:') ? 'other' : 'unsorted');
   let opus = 0;
@@ -450,8 +462,10 @@ export function summarize(rows: UsageRow[], o: { from: number; to: number; names
   const parts = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   let night = 0;
   for (const r of rows) {
-    const c = costOf(r);
     const cp = costPartsOf(r);
+    const c = cp.input + cp.output + cp.cacheRead + cp.cacheWrite;
+    const pc = paidPerUse(r) ? c : 0;
+    paid += pc;
     parts.input += cp.input;
     parts.output += cp.output;
     parts.cacheRead += cp.cacheRead;
@@ -470,8 +484,10 @@ export function summarize(rows: UsageRow[], o: { from: number; to: number; names
     add(get(cats, cat), r, c);
     if (r.k !== 'orchestrator' && r.k !== 'taskdesk') add(get(ctx, CTX.find(([lim]) => ctxOf(r) < lim)![1]), r, c);
     const d = dayOf(r.t);
-    const dd = daily.get(d) ?? (daily.set(d, { cost: 0, byPerson: {} }), daily.get(d)!);
+    const dd = daily.get(d) ?? (daily.set(d, { cost: 0, paid: 0, byPerson: {} }), daily.get(d)!);
     dd.cost += c;
+    dd.paid += pc;
+    if (pc) add(get(paidModels, r.m), r, pc);
     dd.byPerson[r.p ?? 'unknown'] = (dd.byPerson[r.p ?? 'unknown'] ?? 0) + c;
     const it = items.get(id) ?? (items.set(id, { ...blank(), opus: 0, maxCtx: 0, person: r.p, kinds: {}, models: new Map() }), items.get(id)!);
     add(it, r, c);
@@ -496,7 +512,9 @@ export function summarize(rows: UsageRow[], o: { from: number; to: number; names
     from: o.from,
     to: o.to,
     days: Math.round((o.to - o.from) / 86_400_000),
-    total: { cost: total.cost, calls: total.calls, tokens: inTok + total.o },
+    total: { cost: total.cost, paid, calls: total.calls, tokens: inTok + total.o },
+    paid: shares(paidModels, paid, (k) => k),
+    prices: { fetched: priceList()?.fetched ?? 0, source: priceList()?.source ?? '' },
     people: shares(people, total.cost, names),
     kinds: shares(kinds, total.cost, (k) => KIND_LABEL[k as UsageKind] ?? k),
     categories: shares(cats, total.cost, (k) => CATEGORY_LABEL[k as Category] ?? k),

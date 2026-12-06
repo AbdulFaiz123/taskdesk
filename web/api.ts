@@ -562,12 +562,17 @@ export type UsageSummary = {
   to: number;
   days: number;
   scope: 'all' | 'mine';
-  total: { cost: number; calls: number; tokens: number };
+  /** `paid`: what the calls really cost (paid per use); `cost`: the list price of all of them. */
+  total: { cost: number; paid: number; calls: number; tokens: number };
+  /** What was paid per use, per model. */
+  paid: UsageShare[];
+  /** The price list in use: fetched at (0: built-in Claude prices) and its source. */
+  prices: { fetched: number; source: string };
   people: UsageShare[];
   kinds: UsageShare[];
   categories: UsageShare[];
   models: UsageShare[];
-  daily: { day: string; cost: number; byPerson: Record<string, number> }[];
+  daily: { day: string; cost: number; paid: number; byPerson: Record<string, number> }[];
   top: { id: string; title: string; person?: string; category: string; cost: number; calls: number; model: string; avgContext: number; cacheHit: number; why: string }[];
   stats: { cacheHit: number; over400k: number; over400kCalls: number; opusShare: number; avgContext: number; contexts: { label: string; calls: number; cost: number; perCall: number }[]; parts: { input: number; output: number; cacheRead: number; cacheWrite: number }; night: number };
   change: { at: number; beforePerDay: number; afterPerDay: number; afterHours: number } | null;

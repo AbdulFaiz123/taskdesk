@@ -1213,7 +1213,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
 
 async function readSession(task: Task, run: Run, provider: Provider, q: ReturnType<typeof query>, mcp: McpPick, place: Place, toolEvents: Map<string, string>) {
   for await (const m of q as AsyncIterable<SDKMessage>) {
-    observeUsage({ task: task.id, person: task.owner, kind: run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', account: run.account ?? null }, m);
+    observeUsage({ task: task.id, person: task.owner, kind: run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', account: run.account ?? null, provider: provider.kind }, m);
     if (m.type === 'user' && 'isReplay' in m && m.isReplay && m.uuid) {
       run.inbox.ack(m.uuid, { parentUuid: run.lastUuid, sessionId: m.session_id || (run.fresh ? getTask(task.id)?.freshRun?.sessionId : getTask(task.id)?.sessionId) || null });
       run.lastUuid = m.uuid;
@@ -2300,7 +2300,7 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
   });
   try {
     for await (const m of q as AsyncIterable<SDKMessage>) {
-      observeUsage({ task: task.id, person: task.owner, kind: o.small ? 'taskdesk' : 'orchestrator' }, m);
+      observeUsage({ task: task.id, person: task.owner, kind: o.small ? 'taskdesk' : 'orchestrator', provider: p.kind }, m);
       if (m.type === 'result' && m.subtype === 'success') text = m.result;
       if (m.type === 'result' && p.kind === 'claude') {
         const t = getTask(task.id);
@@ -3350,7 +3350,7 @@ export async function askSmall(system: string, prompt: string, task?: Task): Pro
   });
   try {
     for await (const m of q as AsyncIterable<SDKMessage>) {
-      observeUsage({ task: task?.id, person: task?.owner, kind: 'taskdesk' }, m);
+      observeUsage({ task: task?.id, person: task?.owner, kind: 'taskdesk', provider: p.kind }, m);
       if (m.type === 'result' && m.subtype === 'success') text = m.result;
     }
   } finally {
