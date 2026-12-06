@@ -1,0 +1,64 @@
+// The agent engines Taskdesk runs a task on, as equals: Claude Code (the Claude Agent SDK, also for every
+// Anthropic-compatible endpoint: OpenRouter, local models, custom gateways), OpenAI Codex (@openai/codex-sdk) and
+// Google Antigravity (agy over ACP, antigravity.ts). A provider (providers.ts) names its engine; what an engine can do
+// is one row of ENGINES, and every check that differs per engine (the runner, the routes, the UI through
+// `/api/providers`) asks this table, never `kind === 'claude'`. A new engine is one row here plus its turn in runner.ts.
+//
+// Pure, no imports with side effects: the web reads the same flags through ProviderStatus.caps. Tests: engines.test.ts.
+
+export type Engine = 'claude' | 'codex' | 'antigravity';
+
+export type EngineCaps = {
+  /** Shown name of the engine (not of a provider on it). */
+  label: string;
+  /** Rewind: back to a message with the code and/or the conversation (Claude Code's file checkpoints). */
+  rewind: boolean;
+  /** Fork at a message copies the session itself; without it a fork starts a new session with a handover note. */
+  forkSession: boolean;
+  /** A manual compaction (the ⤡ button, /compact). Engines without it compact by themselves. */
+  compact: boolean;
+  /** Messages reach the agent while it works (the same turn); else they start the next turn. */
+  liveMessages: boolean;
+  /** Incognito tasks (plain agent in an empty box, incognito.ts). */
+  incognito: boolean;
+  /** Runs on other places (SSH machines, the person's Mac) when the provider's endpoint is on the internet. */
+  elsewhere: boolean;
+  /** Runs as the task's owner on a shared server (through the run-as wrapper, runas.ts). */
+  sharedServer: boolean;
+  /** Reports the context size it uses (Task.contextUsed). */
+  contextSize: boolean;
+};
+
+export const ENGINES: Record<Engine, EngineCaps> = {
+  claude: { label: 'Claude Code', rewind: true, forkSession: true, compact: true, liveMessages: true, incognito: true, elsewhere: true, sharedServer: true, contextSize: true },
+  codex: { label: 'OpenAI Codex', rewind: false, forkSession: false, compact: false, liveMessages: false, incognito: false, elsewhere: false, sharedServer: true, contextSize: false },
+  antigravity: { label: 'Google Antigravity', rewind: false, forkSession: false, compact: false, liveMessages: false, incognito: false, elsewhere: false, sharedServer: true, contextSize: false },
+};
+
+export const ENGINE_IDS = Object.keys(ENGINES) as Engine[];
+export const capsOf = (e: Engine): EngineCaps => ENGINES[e];
+export const can = (e: Engine, cap: Exclude<keyof EngineCaps, 'label'>): boolean => ENGINES[e][cap];
+
+/** Why a feature is not there on an engine, in words for the person (null: it is). `name`: the provider's name. */
+export function unsupported(e: Engine, cap: Exclude<keyof EngineCaps, 'label'>, name: string): string | null {
+  if (ENGINES[e][cap]) return null;
+  const on = `${name} (${ENGINES[e].label})`;
+  switch (cap) {
+    case 'rewind':
+      return `${on} keeps no checkpoints of the code or the conversation, so Taskdesk cannot go back to a message. Fork the task instead.`;
+    case 'forkSession':
+      return `${on} cannot copy its session: the fork starts a new session with a handover of the chat.`;
+    case 'compact':
+      return `${on} compacts its session by itself; there is no manual compaction.`;
+    case 'liveMessages':
+      return `${on} reads new messages when its turn ends.`;
+    case 'incognito':
+      return `Incognito tasks run on Claude Code only: ${on} has no empty box of its own.`;
+    case 'elsewhere':
+      return `${on} runs only on this server or computer, not on other places.`;
+    case 'sharedServer':
+      return `${on} is not available on a shared server.`;
+    case 'contextSize':
+      return `${on} does not report its context size.`;
+  }
+}

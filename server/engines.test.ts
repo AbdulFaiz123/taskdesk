@@ -1,0 +1,138 @@
+// The agent engines as equals (engines.ts): every provider kind has an engine with a full row of caps, the checks that
+// differ per engine go through that table, and Codex runs as the task's owner on a shared server through codexas.ts
+// and the run-as wrapper (here a fake sudo + wrapper + codex, the real @openai/codex-sdk on top).
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Codex } from '@openai/codex-sdk';
+import { ENGINES, ENGINE_IDS, can, unsupported, type EngineCaps } from './engines.ts';
+import { KINDS, elsewhereProblem, engineOf, type Provider } from './providers.ts';
+import { SECRET_KEYS, runAsCommand } from './runas.ts';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const CAPS = Object.keys(ENGINES.claude).filter((k) => k !== 'label') as Exclude<keyof EngineCaps, 'label'>[];
+
+test('every provider kind runs on an engine that has a full row of caps', () => {
+  for (const [kind, info] of Object.entries(KINDS)) {
+    assert.ok(ENGINE_IDS.includes(info.engine), `${kind}: unknown engine ${info.engine}`);
+    for (const c of CAPS) assert.equal(typeof ENGINES[info.engine][c], 'boolean', `${info.engine}.${c}`);
+  }
+  // Every engine is used by at least one provider kind (no dead rows).
+  for (const e of ENGINE_IDS) assert.ok(Object.values(KINDS).some((k) => k.engine === e), `engine ${e} has no provider`);
+});
+
+test('every engine runs on a shared server (as the owner)', () => {
+  for (const e of ENGINE_IDS) assert.equal(can(e, 'sharedServer'), true, e);
+});
+
+test('unsupported says why, in words, and null when the engine can', () => {
+  for (const e of ENGINE_IDS)
+    for (const c of CAPS) {
+      const why = unsupported(e, c, 'My provider');
+      if (can(e, c)) assert.equal(why, null);
+      else assert.match(why!, /My provider/);
+    }
+  assert.match(unsupported('codex', 'rewind', 'Codex')!, /checkpoints/);
+  assert.match(unsupported('antigravity', 'compact', 'Gemini')!, /compacts its session by itself/);
+});
+
+test('other places follow the engine caps, then the address', () => {
+  const p = (kind: Provider['kind'], baseUrl?: string): Provider => ({ id: kind, kind, name: kind, models: [], ...(baseUrl ? { baseUrl } : {}) });
+  assert.equal(elsewhereProblem(p('claude'), 'Box', 'Here'), null);
+  assert.equal(elsewhereProblem(p('openrouter'), 'Box', 'Here'), null);
+  assert.match(elsewhereProblem(p('ollama'), 'Box', 'Here')!, /listens at/);
+  for (const kind of ['codex', 'antigravity'] as const) {
+    assert.equal(can(engineOf(p(kind)), 'elsewhere'), false);
+    assert.match(elsewhereProblem(p(kind), 'Box', 'Here')!, /runs only on Here/);
+  }
+});
+
+test('the run-as wrapper and runas.ts agree on modes and secret keys', () => {
+  const wrapper = fs.readFileSync(path.join(here, '..', 'deploy', 'taskdesk-as'), 'utf8');
+  assert.match(wrapper, /^\s*codex\)\s+exe=\/usr\/local\/bin\/codex ;;$/m);
+  const lists = [...wrapper.matchAll(/(CLAUDE_CODE_OAUTH_TOKEN(?:\|[A-Z_]+)+)\)/g)].map((m) => m[1].split('|').sort());
+  assert.equal(lists.length, 2, 'the --env refusal and the secret shim');
+  for (const l of lists) assert.deepEqual(l, [...SECRET_KEYS].sort());
+  // CODEX_API_KEY only ever as a secret on stdin.
+  const cmd = runAsCommand({ linuxUser: 'td-alice' }, 'codex', ['exec', '--experimental-json'], { cwd: '/home/td-alice/x', unit: 'td-task-a', secrets: { CODEX_API_KEY: 'sk-test' } });
+  assert.ok(!cmd.args.join(' ').includes('sk-test'));
+  assert.equal(cmd.stdinPrefix, 'CODEX_API_KEY=sk-test\n');
+  assert.deepEqual(cmd.args.slice(cmd.args.indexOf('start'), cmd.args.indexOf('start') + 4), ['start', 'td-alice', 'codex', 'td-task-a']);
+  assert.throws(() => runAsCommand({ linuxUser: 'td-alice' }, 'codex', [], { cwd: '/home/td-alice', env: { CODEX_API_KEY: 'x' } }), /secret/);
+});
+
+// ---- Codex as the owner: the SDK → codexas.ts → sudo → wrapper (mode codex) → codex ----
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-codexas-'));
+const log = path.join(dir, 'log');
+before(() => {
+  fs.mkdirSync(log);
+  fs.writeFileSync(path.join(dir, 'sudo'), `#!/bin/bash\n[ "$1" = -n ] || exit 1\nshift\nexec "$@"\n`, { mode: 0o755 });
+  // The wrapper: records who/mode/unit/cwd, reads the secret lines, then runs the fake codex with the rest of stdin.
+  fs.writeFileSync(
+    path.join(dir, 'taskdesk-as'),
+    `#!/bin/bash
+L='${log}'
+cmd=$1; shift
+if [ "$cmd" = stop ]; then echo "$*" >> "$L/stop"; exit 0; fi
+user=$1 mode=$2 unit=$3; shift 3
+n=0 cwd=
+while [ "$1" != -- ]; do case "$1" in --secrets) n=$2; shift 2 ;; --cwd) cwd=$2; shift 2 ;; *) shift 2 ;; esac; done
+shift
+printf '%s\\n' "$user" "$mode" "$unit" "$cwd" > "$L/who"
+: > "$L/secrets"
+for ((i = 0; i < n; i++)); do IFS= read -r line; echo "$line" >> "$L/secrets"; done
+[ "$mode" = codex ] || { echo "mode $mode" >&2; exit 2; }
+exec '${dir}/codex' "$@"
+`,
+    { mode: 0o755 },
+  );
+  // A fake Codex CLI: the prompt comes on stdin, the turn goes out as the JSONL events of \`codex exec --experimental-json\`.
+  fs.writeFileSync(
+    path.join(dir, 'codex'),
+    `#!/bin/bash
+printf '%s\\n' "$@" > '${log}/argv'
+prompt=$(cat)
+printf '%s' "$prompt" > '${log}/prompt'
+echo '{"type":"thread.started","thread_id":"thread-1"}'
+echo '{"type":"turn.started"}'
+echo '{"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"Done as owner"}}'
+echo '{"type":"turn.completed","usage":{"input_tokens":3,"cached_input_tokens":0,"output_tokens":2}}'
+`,
+    { mode: 0o755 },
+  );
+});
+after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+test('the Codex SDK runs a turn as the owner through codexas.ts and the wrapper', async () => {
+  const env: Record<string, string> = {
+    PATH: process.env.PATH ?? '/usr/bin:/bin',
+    TASKDESK_RUNAS_SUDO: path.join(dir, 'sudo'),
+    TASKDESK_RUNAS_WRAPPER: path.join(dir, 'taskdesk-as'),
+    TASKDESK_CODEX_USER: 'td-alice',
+    TASKDESK_CODEX_UNIT: 'td-task-abc',
+    TASKDESK_CODEX_CWD: '/home/td-alice/project',
+    TASKDESK_MCP_TOKEN: 'mcp-task-token',
+  };
+  const codex = new Codex({ codexPathOverride: path.join(here, 'codexas.ts'), apiKey: 'sk-owner', env });
+  const thread = codex.startThread({ workingDirectory: '/home/td-alice/project', skipGitRepoCheck: true, model: 'gpt-test' });
+  const r = await thread.run('Hello from the task');
+  assert.equal(r.finalResponse, 'Done as owner');
+  assert.equal(thread.id, 'thread-1');
+  assert.deepEqual(fs.readFileSync(path.join(log, 'who'), 'utf8').trim().split('\n'), ['td-alice', 'codex', 'td-task-abc', '/home/td-alice/project']);
+  // The key went in as a secret line on stdin, never in argv; the prompt follows it untouched.
+  assert.equal(fs.readFileSync(path.join(log, 'secrets'), 'utf8'), 'CODEX_API_KEY=sk-owner\nTASKDESK_MCP_TOKEN=mcp-task-token\n');
+  assert.equal(fs.readFileSync(path.join(log, 'prompt'), 'utf8'), 'Hello from the task');
+  const argv = fs.readFileSync(path.join(log, 'argv'), 'utf8');
+  assert.match(argv, /^exec$/m);
+  assert.match(argv, /^gpt-test$/m);
+  assert.ok(!argv.includes('sk-owner') && !argv.includes('mcp-task-token'));
+});
+
+test('codexas.ts refuses without a person to run as', async () => {
+  const codex = new Codex({ codexPathOverride: path.join(here, 'codexas.ts'), env: { PATH: process.env.PATH ?? '/usr/bin:/bin' } });
+  await assert.rejects(codex.startThread({ skipGitRepoCheck: true }).run('x'), /not an agent user|codexas/);
+});

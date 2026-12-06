@@ -3,7 +3,7 @@
 // the plan reports one (Claude, Antigravity); everything else sits in the
 // row's ⋯ menu (order, sharing, key, edit, remove). One "Add" button adds a Claude account or a provider.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type Model, type ProviderKind, type ProviderStatus, type RouteMode, type TeamAccount, type Use } from './api.ts';
+import { api, urlEditable, type Model, type ProviderKind, type ProviderStatus, type RouteMode, type TeamAccount, type Use } from './api.ts';
 import { AddProvider, KIND_INFO, resetText } from './dialogs.tsx';
 import { Logo } from './Logo.tsx';
 import { AUTO_PICK, ModelPicker, isAutoPick, modelName, modelsUseRev, refreshModels, seedModels, setCachedUse, useModels } from './Models.tsx';
@@ -174,7 +174,7 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
     api
       .updateProvider(edit.id, {
         name: edit.name.trim() || undefined,
-        ...(p && p.kind !== 'openrouter' && p.kind !== 'codex' && p.kind !== 'antigravity' ? { baseUrl: edit.baseUrl.trim() } : {}),
+        ...(p && urlEditable(p) ? { baseUrl: edit.baseUrl.trim() } : {}),
         models: edit.models.split(/[\s,]+/).filter(Boolean),
       })
       .then(() => (setEdit(null), providersChanged()))
@@ -288,7 +288,7 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
               Name
               <input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} spellCheck={false} />
             </label>
-            {p.kind !== 'openrouter' && p.kind !== 'codex' && p.kind !== 'antigravity' && (
+            {urlEditable(p) && (
               <label>
                 Address
                 <input value={edit.baseUrl} onChange={(e) => setEdit({ ...edit, baseUrl: e.target.value })} placeholder="https://…" spellCheck={false} />

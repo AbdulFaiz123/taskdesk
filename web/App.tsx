@@ -45,7 +45,7 @@ import { remindAtOf } from "./when.ts";
 import { archiveLabel, botAway, needsYou, viewOf, type View } from "./view.ts";
 import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
 import { TerminalPane, type TermSpec } from "./Terminal.tsx";
-import { refreshModels, useModels } from "./Models.tsx";
+import { providerCan, refreshModels, useModels } from "./Models.tsx";
 import { needsPerson } from "./view.ts";
 import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
 import { Avatar } from "./Team.tsx";
@@ -926,7 +926,8 @@ export function App() {
     (t: Task) => mutate(t.id, patches.stop(), () => api.action(t.id, "stop")).catch((e) => flash((e as Error).message)),
     [mutate, flash],
   );
-  // ⇧K: the task's context window, 400k (default) or the model's 1M; applies from the next turn.
+  // ⇧K: the task's context window, 400k (default) or the model's 1M; applies from the next turn. Claude's own models only
+  // (the 1M window is theirs), not a property of the engine.
   const toggleContext = useCallback(
     (t: Task) => {
       if (t.incognito || (t.provider ?? "claude") !== "claude" || denied(t, "model")) return Promise.resolve();
@@ -941,7 +942,7 @@ export function App() {
   // ⇧C: compact the session now (Claude Code's /compact): the agent summarizes the conversation and goes on from it.
   const compactTask = useCallback(
     (t: Task) => {
-      if (t.incognito || (t.provider ?? "claude") !== "claude" || denied(t, "model")) return Promise.resolve();
+      if (t.incognito || !providerCan(t.provider, "compact") || denied(t, "model")) return Promise.resolve();
       if (t.busy) return Promise.resolve(flash("The agent is working: compact it when it is done."));
       return api
         .compact(t.id)

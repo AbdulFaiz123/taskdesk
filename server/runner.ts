@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { can, unsupported, type Engine } from './engines.ts';
 import { execFileSync } from 'node:child_process';
 import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type McpServerConfig, type Options, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
@@ -43,7 +45,7 @@ import { MAC_PLACE, macCwd, macSpawner, prepareMacFolder } from './macplace.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, bridgeServer } from './antigravity.ts';
-import { type Provider, KINDS, providerStatus, claudeEnv, claudeSettings, codexBin, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
+import { type Provider, KINDS, providerStatus, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
 import { LimitBook, firstLive, flatRate, quotaText, rankFallbacks, resetsIn } from './fallback.ts';
 import { looksReady } from './modelready.ts';
 import {
@@ -130,9 +132,10 @@ async function limitFallback(task: Task, flatOnly = false): Promise<Provider | n
   const away = isRemote(place) || isMacPlace(place);
   const ready = (p: Provider) => {
     if (away && elsewhereProblem(p, place.name, '')) return false;
-    if (isMultiplayer() && engineOf(p) === 'codex') return false;
-    // Codex bills an API key from the service's env too (codexClient passes OPENAI_API_KEY through).
-    if (flatOnly && !flatRate(p, !!readKeyFor(p.key, person) || (p.kind === 'codex' && !!process.env.OPENAI_API_KEY))) return false;
+    if (isMultiplayer() && !can(engineOf(p), 'sharedServer')) return false;
+    // Single-user Codex bills an API key from the service's env too (codexClient passes OPENAI_API_KEY through); on a
+    // shared server it never does (only the owner's own key or their ChatGPT plan).
+    if (flatOnly && !flatRate(p, !!readKeyFor(p.key, person) || (p.kind === 'codex' && !isMultiplayer() && !!process.env.OPENAI_API_KEY))) return false;
     // A local model server without a model set would only fail: never picked by itself.
     if ((p.kind === 'ollama' || p.kind === 'lmstudio') && !p.models[0]) return false;
     if (p.kind === 'claude') return claudeReadyFor(person);
@@ -913,27 +916,23 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
       // Multiplayer runs Claude Code as the owner's Linux user on this server, with the owner's Claude account.
       // Other places would go out over SSH as the service, other providers need the service's keys: not yet.
       if (isRemote(place)) throw new Error(`Other places are not available on a shared Taskdesk yet. Move this task to ${hubName()} (⌘K → Run this task on…).`);
-      // Other providers on the Claude Code engine run as the owner too (ownerSession). Codex would run as the service
-      // user (its SDK starts the CLI here, with no way through the run-as wrapper): not on a shared Taskdesk.
-      if (engineOf(provider) === 'codex') throw new Error(CODEX_SHARED(provider.name));
+      // Every engine runs as the owner: Claude Code providers through ownerSession, Codex through codexas.ts, agy in its mode.
+      const no = unsupported(engineOf(provider), 'sharedServer', provider.name);
+      if (no) throw new Error(no);
     }
     // Claude Code providers with an address on the internet run on other places too (portableSession).
     const elsewhere = isRemote(place) || isMacPlace(place) ? elsewhereProblem(provider, place.name, isServer() ? hubName() : 'This Mac') : null;
     if (elsewhere) throw new Error(elsewhere);
-    if (engineOf(provider) === 'codex') {
-      for (const id of evIds) patchEvent(task.id, id, { queued: false });
-      await runCodex(task, run, provider, message);
-    } else if (engineOf(provider) === 'antigravity') {
-      for (const id of evIds) patchEvent(task.id, id, { queued: false });
-      await runAntigravity(task, run, provider, message);
-    }
-    else await runClaude(task, run, provider, message, evIds);
+    const engine = engineOf(provider);
+    // Engines that read new messages only between turns got this one whole: it is no longer queued.
+    if (!can(engine, 'liveMessages')) for (const id of evIds) patchEvent(task.id, id, { queued: false });
+    await ENGINE_TURNS[engine](task, run, provider, message, evIds);
   } catch (err) {
     if (run.abort.signal.aborted) run.outcome.aborted = true;
     else run.outcome.error = err instanceof Error ? err.message : String(err);
   } finally {
     // Also after a stop or an error (no result came): the next message's parent is the session's last entry.
-    if (run.lastUuid && engineOf(provider) === 'claude' && (run.fresh ? getTask(task.id)?.freshRun?.sessionId : getTask(task.id)?.sessionId)) saveSession(task.id, { lastUuid: run.lastUuid });
+    if (run.lastUuid && can(engineOf(provider), 'rewind') && (run.fresh ? getTask(task.id)?.freshRun?.sessionId : getTask(task.id)?.sessionId)) saveSession(task.id, { lastUuid: run.lastUuid });
     running.delete(task.id);
     clearTimeout(run.idleTimer);
     run.inbox.close();
@@ -953,8 +952,6 @@ function taskOwner(task: Pick<Task, 'id' | 'owner'>): Person {
   return p;
 }
 
-/** Codex on a shared Taskdesk: its CLI would run as the service user, not as the task's owner. */
-const CODEX_SHARED = (name: string) => `${name} is not available on a shared Taskdesk: it would run as the server's own user, not as you. Pick a Claude, OpenRouter or other Claude Code model (⌘K → Change the model of this task).`;
 
 /** The error of a turn that found no usable Claude account: the task waits like at a usage limit (afterTurn). */
 const NO_ACCOUNT = 'has no Claude account Taskdesk can use (⇧A).';
@@ -1293,16 +1290,30 @@ async function engineServers(task: Task, run: Run): Promise<string[]> {
 /** The URL of one of the task's connectors for engines that are not the Claude Agent SDK. */
 const engineUrl = (taskId: string, name: string) => `http://127.0.0.1:${PORT}/mcp/${taskId}/${encodeURIComponent(name)}`;
 
-function codexClient(p: Provider, extra: Record<string, unknown> = {}) {
-  const key = readKey(p.key);
+/** The Codex SDK for a task. On a shared server the CLI runs as the task's owner (codexas.ts through the run-as
+ *  wrapper, in the unit `unit`), with the owner's own key or ChatGPT sign-in; elsewhere as this user. */
+function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {}, unit = unitForTask(task.id)) {
+  const owner = isMultiplayer() ? taskOwner(task) : null;
+  const key = readKeyFor(p.key, owner?.id ?? null);
+  const env = Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^OPENAI_API_KEY$|^CODEX_API_KEY$/.test(k)));
+  // Single-user: Codex may bill the service's own OPENAI_API_KEY (flatRate in limitFallback counts it); never another person's.
+  if (!owner && !key && process.env.OPENAI_API_KEY) env.OPENAI_API_KEY = process.env.OPENAI_API_KEY;
+  if (owner) {
+    if (!codexCli()) throw new Error('Codex is not installed on this server (scripts/install-codex.sh).');
+    // TASKDESK_MCP_TOKEN: the task's token for its connectors (env_http_headers), a secret of the unit, never argv.
+    Object.assign(env, { TASKDESK_CODEX_USER: owner.linuxUser, TASKDESK_CODEX_UNIT: unit, TASKDESK_CODEX_CWD: task.cwd, TASKDESK_MCP_TOKEN: mcpTokenFor(task.id) });
+  }
   return new Codex({
-    codexPathOverride: codexBin() ?? undefined,
+    codexPathOverride: owner ? CODEX_AS : (codexBin() ?? undefined),
     ...(key ? { apiKey: key } : {}),
     ...(p.baseUrl ? { baseUrl: p.baseUrl } : {}),
-    env: Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_/.test(k))),
+    env,
     config: extra as never,
   });
 }
+
+/** The launcher that runs the Codex CLI as the task's owner (shared server). */
+const CODEX_AS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'codexas.ts');
 
 /** Codex engine: one `codex exec` per turn, resumed by thread id. Messages that come while it works start the next turn. */
 
@@ -1310,13 +1321,22 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   run.inbox.close();
   // The same connectors as a Claude Code session of this task, through Taskdesk's endpoint.
   const names = await engineServers(task, run);
-  const headers = { 'x-taskdesk': '1', ...(isMultiplayer() ? { [MCP_TOKEN_HEADER]: mcpTokenFor(task.id) } : {}) };
-  const connectors = Object.fromEntries(names.map((n) => [n, { url: engineUrl(task.id, n), http_headers: headers, tool_timeout_sec: 3600, startup_timeout_sec: 30, default_tools_approval_mode: 'approve' }]));
-  const codex = codexClient(provider, {
-    developer_instructions: agentAppend(ownerName(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task))) : '') + CODEX_NOTE,
+  // The SDK hands its config to the CLI as `--config` arguments, which every local user can read (ps, the unit's
+  // ExecStart). So nothing private goes there on a shared server: the task's token reaches Codex as an env variable
+  // (env_http_headers; codexas.ts passes it to the unit as a secret on stdin), and the instructions go into the first
+  // message of the thread (a resumed thread has them in its history).
+  const shared = isMultiplayer();
+  const auth = shared ? { env_http_headers: { [MCP_TOKEN_HEADER]: 'TASKDESK_MCP_TOKEN' } } : {};
+  const headers = { 'x-taskdesk': '1' };
+  const connectors = Object.fromEntries(names.map((n) => [n, { url: engineUrl(task.id, n), http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 30, default_tools_approval_mode: 'approve' }]));
+  run.unit = unitForTask(task.id);
+  const instructions = agentAppend(ownerName(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task))) : '') + CODEX_NOTE;
+  if (shared && !task.sessionId) message = `<developer_instructions>\n${instructions}\n</developer_instructions>\n\n${message}`;
+  const codex = codexClient(task, provider, {
+    ...(shared ? {} : { developer_instructions: instructions }),
     mcp_servers: {
       ...connectors,
-      taskdesk: { url: `http://127.0.0.1:${PORT}/mcp/${task.id}`, http_headers: headers, tool_timeout_sec: 3600, startup_timeout_sec: 20, default_tools_approval_mode: 'approve' },
+      taskdesk: { url: `http://127.0.0.1:${PORT}/mcp/${task.id}`, http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 20, default_tools_approval_mode: 'approve' },
     },
   });
   const opts: ThreadOptions = {
@@ -1328,10 +1348,24 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     networkAccessEnabled: true,
     webSearchMode: 'live',
   };
-  const thread = task.sessionId ? codex.resumeThread(task.sessionId, opts) : codex.startThread(opts);
-  const { events } = await thread.runStreamed(message, { signal: run.abort.signal });
   const toolEvents = new Map<string, string>();
-  for await (const e of events) handleCodexEvent(task.id, provider, e, run.outcome, toolEvents);
+  for (let attempt = 0; ; attempt++) {
+    const thread = task.sessionId ? codex.resumeThread(task.sessionId, opts) : codex.startThread(opts);
+    let seen = false;
+    try {
+      const { events } = await thread.runStreamed(message, { signal: run.abort.signal });
+      for await (const e of events) {
+        seen = true;
+        handleCodexEvent(task.id, provider, e, run.outcome, toolEvents);
+      }
+      return;
+    } catch (e) {
+      // The task's unit from the turn before is still stopping (a queued message starts the next turn at once):
+      // stop it and start once more, as for Antigravity.
+      if (seen || attempt > 0 || !(shared && UNIT_BUSY.test((e as Error).message))) throw e;
+      await stopRunAs(run.unit).catch(() => {});
+    }
+  }
 }
 
 /** The end of a Codex or Antigravity turn: its connectors go, and sensitive sites lose their sign-ins as after a Claude
@@ -1356,6 +1390,13 @@ async function runAntigravity(task: Task, run: Run, provider: Provider, message:
     endEngineTurn(task);
   }
 }
+
+/** One turn of a task, per engine (engines.ts says what each can do). A new engine is one entry here. */
+const ENGINE_TURNS: Record<Engine, (task: Task, run: Run, provider: Provider, message: string, evIds: string[]) => Promise<void>> = {
+  claude: runClaude,
+  codex: (task, run, provider, message) => runCodex(task, run, provider, message),
+  antigravity: (task, run, provider, message) => runAntigravity(task, run, provider, message),
+};
 
 function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, outcome: TurnOutcome, toolEvents: Map<string, string>) {
   if (e.type === 'thread.started') {
@@ -2154,7 +2195,7 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
   const p = providerOf(task);
   if (engineOf(p) === 'antigravity') return agyOneShot(task, `${o.system}\n\n${o.prompt}`, o.abort?.signal);
   if (engineOf(p) === 'codex') {
-    const thread = codexClient(p).startThread({ model: task.model || undefined, workingDirectory: task.cwd, skipGitRepoCheck: true, sandboxMode: 'read-only', approvalPolicy: 'never' });
+    const thread = codexClient(task, p, {}, `td-judge-${randomUUID().replace(/-/g, '').slice(0, 16)}`).startThread({ model: task.model || undefined, workingDirectory: task.cwd, skipGitRepoCheck: true, sandboxMode: 'read-only', approvalPolicy: 'never' });
     const r = await thread.run(`${o.system}\n\n${o.prompt}`, { signal: o.abort?.signal });
     return r.finalResponse;
   }
@@ -2479,7 +2520,8 @@ function rewindable(task: Task, eventId: string): UserEv {
 async function withSession<T>(task: Task, fn: (q: ReturnType<typeof query>) => Promise<T>): Promise<T> {
   if (!task.sessionId) throw new Error('The session has not started yet.');
   const provider = providerOf(task);
-  if (engineOf(provider) !== 'claude') throw new Error(`${provider.name} sessions keep no checkpoints of the code.`);
+  const noRewind = unsupported(engineOf(provider), 'rewind', provider.name);
+  if (noRewind) throw new Error(noRewind);
   // On another place the session and its checkpoints are in the mirror there: Claude Code runs there, as for a turn.
   const place = placeOf(task);
   const remote = isRemote(place);
@@ -2632,7 +2674,7 @@ export async function forkAt(taskId: string, eventId: string): Promise<{ session
   if (!task) throw new Error('No such task.');
   const ev = getEvents(taskId).find((e) => e.id === eventId);
   if (!ev || ev.kind !== 'user') throw new Error('No such message.');
-  if (!ev.uuid || !task.sessionId || (ev.sessionId && ev.sessionId !== task.sessionId) || isMultiplayer() || isRemote(getPlace(task.place)) || isMacPlace(getPlace(task.place)) || engineOf(getProvider(task.provider)) !== 'claude') return { sessionId: null, lastUuid: null };
+  if (!ev.uuid || !task.sessionId || (ev.sessionId && ev.sessionId !== task.sessionId) || isMultiplayer() || isRemote(getPlace(task.place)) || isMacPlace(getPlace(task.place)) || !can(engineOf(getProvider(task.provider)), 'forkSession')) return { sessionId: null, lastUuid: null };
   const parent = await parentOf(task, ev);
   if (!parent) return { sessionId: null, lastUuid: null };
   try {

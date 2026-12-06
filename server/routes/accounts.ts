@@ -6,7 +6,7 @@ import os from 'node:os';
 import type { Router } from './router.ts';
 import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, json, readBody, route } from './router.ts';
 import { providerLimitedUntil, resumeLimited, resumeOnServerAccount } from '../runner.ts';
-import { type Provider, type ProviderStatus, addProvider, allModels, getProvider, providerModels, keyCommand, listProviders, providerStatus, removeProvider, updateProvider } from '../providers.ts';
+import { type Provider, type ProviderStatus, KINDS, addProvider, allModels, getProvider, providerModels, keyCommand, listProviders, providerStatus, removeProvider, updateProvider } from '../providers.ts';
 import {
   reloginNow,
   Forbidden,
@@ -193,8 +193,9 @@ export function register(router: Router) {
         }
         // Keys and sign-in: a terminal where the person types the key (hidden) or signs in. Never through this API.
         // Multiplayer: not in a terminal (keys go to the token store above; a sign-in would be the service's).
-        // Antigravity's sign-in is the person's own (their ~/.gemini): its terminal runs as them, so it works here too.
-        if ((parts[3] === 'key' || (parts[3] === 'login' && p.kind !== 'antigravity')) && isMultiplayer()) return json(res, 501, { error: 'Not available on a shared server.' });
+        // A provider with a sign-in of its own (Codex: ~/.codex, Antigravity: ~/.gemini) signs in as the person: its
+        // terminal runs as them, so it works here too.
+        if ((parts[3] === 'key' || (parts[3] === 'login' && !KINDS[p.kind].signIn)) && isMultiplayer()) return json(res, 501, { error: 'Not available on a shared server.' });
         if (parts[3] === 'key') {
           if (!p.key) return json(res, 400, { error: 'This provider has no key name.' });
           return json(res, 200, { terminalId: openTerminal({ cwd: os.homedir(), command: keyCommand(p.key) }) });

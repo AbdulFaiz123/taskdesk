@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile, execFileSync, spawn } from 'node:child_process';
+import { type ChildProcess, execFile, execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DATA_DIR } from './store.ts';
 import { cleanEnv } from './env.ts';
@@ -20,7 +20,8 @@ import { AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, googleModels, googleUs
 import { readProviderKey } from './tokenstore.ts';
 import { claudeConfigured } from './accounts.ts';
 
-export type Engine = 'claude' | 'codex' | 'antigravity';
+import { ENGINES, can, type Engine, type EngineCaps } from './engines.ts';
+export type { Engine } from './engines.ts';
 export type Kind = 'claude' | 'openrouter' | 'codex' | 'antigravity' | 'ollama' | 'lmstudio' | 'anthropic';
 export type Provider = {
   id: string;
@@ -38,6 +39,12 @@ export type Model = { provider: string; id: string; label: string };
  * `limitedUntil`: when the provider itself hit a runtime limit and is skipped until (ms; fallback.ts `LimitBook`). */
 export type ProviderStatus = Provider & {
   engine: Engine;
+  /** What the provider's engine can do (engines.ts): the UI hides what is not there. */
+  caps: EngineCaps;
+  /** The provider signs in with an account of its own (Codex: ChatGPT, Antigravity: Google) instead of a key or nothing. */
+  signIn?: string;
+  /** The person may set the address (local servers, custom endpoints); fixed for OpenRouter, Codex, Antigravity. */
+  editableUrl: boolean;
   ready: boolean;
   status: string;
   keyCommand?: string;
@@ -55,14 +62,19 @@ type KindInfo = {
   keyOptional?: boolean;
   models: string[];
   hint: string;
+  /** Signs in with its own account (shown as "sign in with …"). */
+  signIn?: string;
+  /** Its address is fixed (no address field in the UI). */
+  fixedUrl?: boolean;
 };
 
 export const KINDS: Record<Kind, KindInfo> = {
-  claude: { label: 'Claude', engine: 'claude', models: ['opus', 'sonnet', 'haiku', 'claude-fable-5-2'], hint: 'Your Claude account (switch accounts with claude-kit).' },
+  claude: { label: 'Claude', engine: 'claude', fixedUrl: true, models: ['opus', 'sonnet', 'haiku', 'claude-fable-5-2'], hint: 'Your Claude account (switch accounts with claude-kit).' },
   openrouter: {
     label: 'OpenRouter',
     engine: 'claude',
     baseUrl: 'https://openrouter.ai/api',
+    fixedUrl: true,
     key: 'OPENROUTER_API_KEY',
     models: ['moonshotai/kimi-k3.1-pro', 'z-ai/glm-5.4', 'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4.1-flash', 'qwen/qwen3-coder-next', 'openai/gpt-oss-120b'],
     hint: 'Any model on OpenRouter, also open-source models. Runs on Claude Code with all Taskdesk tools.',
@@ -70,6 +82,8 @@ export const KINDS: Record<Kind, KindInfo> = {
   codex: {
     label: 'OpenAI Codex',
     engine: 'codex',
+    signIn: 'ChatGPT',
+    fixedUrl: true,
     key: 'OPENAI_API_KEY',
     keyOptional: true,
     models: [''],
@@ -78,6 +92,8 @@ export const KINDS: Record<Kind, KindInfo> = {
   antigravity: {
     label: 'Google Antigravity',
     engine: 'antigravity',
+    signIn: 'Google',
+    fixedUrl: true,
     keyOptional: true,
     models: [''],
     hint: 'Google Antigravity agent (Gemini): sign in with your Google account and its Google AI plan (Pro or Ultra for Gemini 4 Neon).',
@@ -247,6 +263,22 @@ function run(bin: string, args: string[], timeout = 10_000): Promise<{ ok: boole
   });
 }
 
+/** On a shared server every person runs one root-owned Codex CLI as themselves (scripts/install-codex.sh, the run-as
+ *  wrapper's mode codex); their ChatGPT sign-in is their own ~/.codex. */
+export const CODEX_SYSTEM = '/usr/local/bin/codex';
+/** Where to look for it (the wrapper always runs CODEX_SYSTEM; tests point the check at a stand-in). */
+const codexSystemCheck = () => process.env.TASKDESK_CODEX_SYSTEM_CHECK || CODEX_SYSTEM;
+/** The Codex CLI this machine runs: the shared one on a shared server, else the bundled or installed one. */
+export const codexCli = (): string | null => (perPerson() ? (fs.existsSync(codexSystemCheck()) ? CODEX_SYSTEM : null) : codexBin());
+
+/** Starts the Codex CLI as the person (shared server: through the wrapper) or as this user. */
+function codexSpawn(bin: string, args: string[], person: string | null | undefined): ChildProcess {
+  if (!perPerson()) return spawn(bin, args, { env: cleanEnv(), stdio: ['pipe', 'pipe', 'ignore'] });
+  const who = person ? getPerson(person) : undefined;
+  if (!who) throw new Error('No person to run as.');
+  return runAs(who, 'codex', args, { cwd: path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', who.linuxUser) });
+}
+
 type CodexWindow = { usedPercent?: unknown; resetsAt?: unknown; windowDurationMins?: unknown };
 type CodexSnapshot = { limitId?: unknown; limitName?: unknown; primary?: CodexWindow | null; secondary?: CodexWindow | null };
 
@@ -290,11 +322,16 @@ export function parseCodexRateLimits(raw: unknown): UsageWindow[] {
 }
 
 /** Reads the signed-in ChatGPT plan's rate limits from Codex's own app-server over stdio (no model call, ~100 ms). */
-function readCodexUsage(bin: string, timeout = 6_000): Promise<UsageWindow[]> {
+function readCodexUsage(bin: string, person: string | null | undefined, timeout = 6_000): Promise<UsageWindow[]> {
   return new Promise((resolve) => {
     let settled = false;
     let buf = '';
-    const child = spawn(bin, ['app-server', '--listen', 'stdio://'], { env: cleanEnv(), stdio: ['pipe', 'pipe', 'ignore'] });
+    let child: ChildProcess;
+    try {
+      child = codexSpawn(bin, ['app-server', '--listen', 'stdio://'], person);
+    } catch {
+      return resolve([]);
+    }
     const done = (wins: UsageWindow[]) => {
       if (settled) return;
       settled = true;
@@ -360,17 +397,20 @@ export const agyModels = new Map<string, { id: string; label: string }[]>();
 
 /** Runs a short agy command as the person (multiplayer: through the run-as wrapper, mode agy; else this user). */
 export function agyRun(args: string[], person: string | null | undefined, timeout = 20_000): Promise<{ ok: boolean; out: string }> {
-  if (!perPerson()) {
-    const bin = agyBin();
-    return bin ? run(bin, args, timeout) : Promise.resolve({ ok: false, out: 'agy is not installed' });
-  }
+  return cliRun('agy', agyBin(), args, person, timeout);
+}
+
+/** Runs a short command of an engine's CLI as the person: on a shared server through the run-as wrapper (the person's
+ *  own sign-in in their home), else this user with `bin`. */
+function cliRun(mode: 'agy' | 'codex', bin: string | null, args: string[], person: string | null | undefined, timeout: number): Promise<{ ok: boolean; out: string }> {
+  if (!perPerson()) return bin ? run(bin, args, timeout) : Promise.resolve({ ok: false, out: `${mode} is not installed` });
   const who = person ? getPerson(person) : undefined;
   if (!who) return Promise.resolve({ ok: false, out: 'No person to run as.' });
   return new Promise((resolve) => {
     let out = '';
     let child: ReturnType<typeof runAs>;
     try {
-      child = runAs(who, 'agy', args, { cwd: path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', who.linuxUser) });
+      child = runAs(who, mode, args, { cwd: path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', who.linuxUser) });
     } catch (e) {
       return resolve({ ok: false, out: (e as Error).message });
     }
@@ -470,7 +510,7 @@ export const isLocalAddress = (p: Provider) => p.kind !== 'claude' && LOCAL.test
  */
 export function elsewhereProblem(p: Provider, placeName: string, here: string): string | null {
   if (p.kind === 'claude') return null;
-  if (engineOf(p) !== 'claude') return `${p.name} runs only on ${here}, not on ${placeName}. Move this task to ${here} (⌘K → Run this task on…), or pick another model.`;
+  if (!can(engineOf(p), 'elsewhere')) return `${p.name} runs only on ${here}, not on ${placeName}. Move this task to ${here} (⌘K → Run this task on…), or pick another model.`;
   if (isLocalAddress(p)) return `${p.name} listens at ${p.baseUrl ?? KINDS[p.kind].baseUrl} on ${here}, which ${placeName} cannot reach. Move this task to ${here} (⌘K → Run this task on…), or pick another model.`;
   return null;
 }
@@ -529,7 +569,7 @@ export async function allModels(): Promise<Model[]> {
 /** Whether the provider can run now, in one line for the switch dialog. */
 export async function providerStatus(p: Provider, person?: string | null): Promise<ProviderStatus> {
   const info = KINDS[p.kind];
-  const base = { ...p, engine: info.engine, ...(p.key && KEY_NAME.test(p.key) ? { keyCommand: keyCommand(p.key) } : {}) };
+  const base = { ...p, engine: info.engine, caps: ENGINES[info.engine], editableUrl: !info.fixedUrl, ...(info.signIn ? { signIn: info.signIn } : {}), ...(p.key && KEY_NAME.test(p.key) ? { keyCommand: keyCommand(p.key) } : {}) };
   if (DEMO && p.kind !== 'claude') {
     const h = 3_600_000;
     const usage: UsageWindow[] | undefined =
@@ -568,14 +608,15 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
     }
   }
   if (p.kind === 'codex') {
-    const bin = codexBin();
-    if (!bin) return { ...base, ready: false, status: 'Codex is not installed (pnpm install in the Taskdesk folder)' };
-    // A server has no browser for the localhost callback: the device code flow (a code to type on any device).
+    const bin = codexCli();
+    if (!bin) return { ...base, ready: false, status: perPerson() ? 'Codex is not installed on this server (scripts/install-codex.sh)' : 'Codex is not installed (pnpm install in the Taskdesk folder)' };
+    // A server has no browser for the localhost callback: the device code flow (a code to type on any device). On a
+    // shared server the terminal runs as the person, so the sign-in lands in their own ~/.codex.
     const login = isServer() ? `"${bin}" login --device-auth` : `"${bin}" login`;
     if (key) return { ...base, ready: true, status: `OpenAI API key (${p.key})`, loginCommand: login };
-    const r = await run(bin, ['login', 'status']);
+    const r = await cliRun('codex', bin, ['login', 'status'], person, 15_000);
     const ok = r.ok && !/not logged in/i.test(r.out);
-    const usage = ok ? await readCodexUsage(bin) : [];
+    const usage = ok ? await readCodexUsage(bin, person) : [];
     return { ...base, ready: ok, status: ok ? r.out.split('\n')[0] : 'Not signed in: sign in with ChatGPT, or enter an API key', loginCommand: login, ...(usage.length ? { usage } : {}) };
   }
   if (p.kind === 'antigravity') {

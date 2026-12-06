@@ -1,7 +1,7 @@
 // Model picker for every provider: grouped by provider, with search and a typed model id (any OpenRouter or local model).
 import { Logo } from './Logo.tsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, type Model, type ProviderStatus, type Task } from './api.ts';
+import { api, type EngineCaps, type Model, type ProviderStatus, type Task } from './api.ts';
 import {
   AUTO_PICK,
   formatModelName,
@@ -234,6 +234,14 @@ export function refreshModels() {
       loading = null;
     });
   return loading;
+}
+
+/** Can the task's provider do this (its engine's caps, server/engines.ts)? Before the list loads, or from an older
+ *  server: Claude can, others cannot. Not a hook: reads the cache the hook keeps fresh. */
+export function providerCan(id: string | undefined, cap: Exclude<keyof EngineCaps, 'label'>): boolean {
+  const p = cache.providers.find((x) => x.id === (id || 'claude'));
+  if (!p) return (id || 'claude') === 'claude';
+  return p.caps ? p.caps[cap] : p.engine === 'claude';
 }
 
 /** The cached models, providers, label helpers, and the default for new tasks (null only before first load). */

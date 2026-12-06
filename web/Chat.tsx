@@ -23,7 +23,7 @@ import { isServerMode } from "./mode.ts";
 import { linkChoice, openLinkAs, previewLink } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
-import { ModelLabel } from "./Models.tsx";
+import { ModelLabel, providerCan } from "./Models.tsx";
 import { Md, duration, kTok, tildify } from "./md.tsx";
 import { MacCmd, SiteLoginRequests } from "./Mac.tsx";
 import { answeredBy, authorOf, canDo, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
@@ -2129,7 +2129,7 @@ export function Chat(props: {
                 <button
                   type="button"
                   className="icon-btn sm"
-                  disabled={task.busy || (task.provider ?? "claude") !== "claude" || !!task.incognito}
+                  disabled={task.busy || !providerCan(task.provider, "compact") || !!task.incognito}
                   onClick={() => void compactNow()}
                   data-tip={
                     task.busy

@@ -310,6 +310,8 @@ if [ -d "$APP/dist" ]; then mv "$APP/dist" "$APP/dist.old"; fi
 mv "$APP/dist.next" "$APP/dist"
 rm -rf "$APP/dist.old"
 ok "installed and built"
+# The Codex CLI of that lockfile, shared root-owned, so every person runs Codex as themselves (OpenAI Codex engine).
+"$APP/scripts/install-codex.sh" "$APP" | sed 's/^/  /' || warn "Codex CLI not installed: the OpenAI Codex provider stays off on this server"
 
 step "Kit (connectors, gateway, keys, accounts) in /opt/taskdesk/kit"
 # The former claude-kit, one copy for every person's user: root-owned and readable, updated with every deploy. Each

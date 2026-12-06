@@ -138,6 +138,8 @@ export type Account = {
   limitedUntil?: number | null;
 };
 export type Model = { provider: string; id: string; label: string };
+/** What an agent engine can do: the same shape as server/engines.ts `EngineCaps`. */
+export type EngineCaps = { label: string; rewind: boolean; forkSession: boolean; compact: boolean; liveMessages: boolean; incognito: boolean; elsewhere: boolean; sharedServer: boolean; contextSize: boolean };
 export type ProviderKind = 'claude' | 'openrouter' | 'codex' | 'antigravity' | 'ollama' | 'lmstudio' | 'anthropic';
 export type ProviderStatus = {
   id: string;
@@ -147,6 +149,12 @@ export type ProviderStatus = {
   key?: string;
   models: string[];
   engine: 'claude' | 'codex' | 'antigravity';
+  /** What its engine can do (server/engines.ts). Missing on an older server. */
+  caps?: EngineCaps;
+  /** Signs in with an account of its own ("ChatGPT", "Google") instead of a key. */
+  signIn?: string;
+  /** The address can be set (local servers, custom endpoints). Missing on an older server. */
+  editableUrl?: boolean;
   ready: boolean;
   status: string;
   keyCommand?: string;
@@ -156,6 +164,10 @@ export type ProviderStatus = {
   /** The provider hit its usage or rate limit; tasks skip it until then (ms). */
   limitedUntil?: number | null;
 };
+/** The provider signs in with an account of its own (Codex: ChatGPT, Antigravity: Google). Older servers: by kind. */
+export const signsIn = (p: Pick<ProviderStatus, 'kind' | 'signIn'>) => !!p.signIn || p.kind === 'codex' || p.kind === 'antigravity';
+/** The person may change the provider's address. Older servers: by kind. */
+export const urlEditable = (p: Pick<ProviderStatus, 'kind' | 'editableUrl'>) => p.editableUrl ?? !['claude', 'openrouter', 'codex', 'antigravity'].includes(p.kind);
 export type Use = { provider: string; model: string } | null;
 /** `kind: 'remind'`: a reminder the agent suggests (`at`, see remindAtOf in when.ts); `reply` goes to the agent when it is due. */
 export type Option = { label: string; reply?: string; description?: string; kind?: 'remind'; at?: string };

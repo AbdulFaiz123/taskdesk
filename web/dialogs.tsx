@@ -2,7 +2,7 @@ import { keyText, modKey } from './keys.ts';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from './Logo.tsx';
 import { I } from './icons.tsx';
-import { api, type Account, type Model, type ProviderKind, type ProviderStatus, type Task, type Use, type UsageWindow } from './api.ts';
+import { api, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type Task, type Use, type UsageWindow } from './api.ts';
 import { AUTO_PICK, ModelPicker, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
 import { here, isServerMode, linkTarget } from './mode.ts';
 import { isMultiplayer } from './team.ts';
@@ -381,7 +381,7 @@ export function AccountSwitch({
     if (busy) return;
     if (!p.ready) {
       // Not ready: the one step that fixes it.
-      if ((p.kind === 'codex' || p.kind === 'antigravity') && p.loginCommand) return terminal(p, 'login');
+      if (p.loginCommand && signsIn(p)) return terminal(p, 'login');
       if (p.key && /key/i.test(p.status)) return terminal(p, 'key');
       setError(`${p.name}: ${p.status}`);
       return;
@@ -459,7 +459,7 @@ export function AccountSwitch({
           loadProviders();
           setActive((accounts?.length ?? 0) + (server ? 0 : 1) + others.length);
           // The next step right away: the key or the ChatGPT sign-in.
-          if (!p.ready && (p.kind === 'codex' || p.kind === 'antigravity') && p.loginCommand) terminal(p, 'login');
+          if (!p.ready && signsIn(p) && p.loginCommand) terminal(p, 'login');
           else if (!p.ready && p.key) terminal(p, 'key');
         }}
       />
@@ -645,7 +645,7 @@ export function AccountSwitch({
                       )}
                       {p.loginCommand && (
                         <span className="link" onClick={(e) => (e.stopPropagation(), terminal(p, 'login'))}>
-                          <kbd>S</kbd> sign in with {p.kind === 'antigravity' ? 'Google' : 'ChatGPT'}
+                          <kbd>S</kbd> sign in{p.signIn ? ` with ${p.signIn}` : ''}
                         </span>
                       )}
                       <span>

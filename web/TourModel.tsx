@@ -58,10 +58,9 @@ export function ConnectModel({ server, shared, admin = false, onKeys }: { server
     setNote(null);
     setTerm(null);
     if (c === 'codex') {
-      if (shared) return setNote('On this shared server Codex cannot sign in here. Pick OpenRouter, or ask the admin.');
       run('Codex: sign in', async () => api.providerLogin((await ensure('codex')).id));
     }
-    // Antigravity's sign-in is each person's own, also on a shared server (its terminal runs as them).
+    // Codex and Antigravity sign in as each person (their own ~/.codex, ~/.gemini), also on a shared server: the terminal runs as them.
     if (c === 'antigravity') run('Antigravity: sign in', async () => api.providerLogin((await ensure('antigravity')).id));
     if (c === 'local') {
       setBusy(true);

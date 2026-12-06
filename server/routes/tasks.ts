@@ -10,7 +10,8 @@ import { folders, gitInfoAs } from './system.ts';
 import { GATE_MIN_GAP, minGap } from '../schedgate.ts';
 import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, send, stop, isRunning, summarize } from '../runner.ts';
 import { ownerName } from '../tools.ts';
-import { getProvider, runsElsewhere, inferProvider, listProviders, label as modelLabel } from '../providers.ts';
+import { engineOf, getProvider, runsElsewhere, inferProvider, listProviders, label as modelLabel } from '../providers.ts';
+import { unsupported } from '../engines.ts';
 import { defaultProvider } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
 import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify } from '../macchannel.ts';
@@ -733,7 +734,9 @@ export function register(router: Router) {
           // Compact the session by hand (Claude Code's /compact): the agent summarizes the conversation and goes on
           // from the summary. Only between turns: a command the CLI reads in the middle of one compacts the wrong turn.
           if (task.incognito) return json(res, 400, { error: 'An incognito task keeps its session to itself.' });
-          if (getProvider(task.provider).kind !== 'claude') return json(res, 400, { error: 'Only Claude sessions compact.' });
+          const cp = getProvider(task.provider);
+          const noCompact = unsupported(engineOf(cp), 'compact', cp.name);
+          if (noCompact) return json(res, 400, { error: noCompact });
           if (isRunning(task.id)) return json(res, 409, { error: 'The agent is working: compact it when it is done.' });
           // The compaction runs as that message's turn; the answer comes at once (the row appears in the chat, an
           // error the CLI reports shows up there too).

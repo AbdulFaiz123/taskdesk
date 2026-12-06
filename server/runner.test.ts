@@ -156,7 +156,7 @@ test('other providers are refused in multiplayer', async () => {
   assert.equal(store.getTask(task.id)!.pending, 'error');
 });
 
-test('a shared server: OpenRouter runs as the owner with their key as a secret; Codex is refused with a clear reason', async () => {
+test('a shared server: OpenRouter and Codex run as the owner with their own key as a secret', async () => {
   fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
     { id: 'or-test', kind: 'openrouter', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api', key: 'OPENROUTER_API_KEY', models: ['z-ai/glm-5.4'] },
     { id: 'codex-test', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] },
@@ -165,6 +165,8 @@ test('a shared server: OpenRouter runs as the owner with their key as a secret; 
   const before = process.env.TASKDESK_SECRETS_DIR;
   process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
   writeProviderKey('sam', 'OPENROUTER_API_KEY', 'or-sam-secret');
+  writeProviderKey('sam', 'OPENAI_API_KEY', 'oa-sam-secret');
+  process.env.TASKDESK_CODEX_SYSTEM_CHECK = process.execPath;
   try {
     const or = store.createTask({ prompt: 'p', cwd: work, model: 'z-ai/glm-5.4', provider: 'or-test', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
     await send(or.id, 'hi', 'continue');
@@ -177,11 +179,23 @@ test('a shared server: OpenRouter runs as the owner with their key as a secret; 
 
     const cx = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-test', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
     await send(cx.id, 'hi', 'continue');
-    assert.ok(!fs.existsSync(path.join(log, `${unitForTask(cx.id)}.args`)), 'nothing ran');
-    const err = store.getEvents(cx.id).filter((e) => e.kind === 'error').pop() as { text: string } | undefined;
-    assert.match(err?.text ?? '', /OpenAI Codex is not available on a shared Taskdesk: it would run as the server's own user/);
+    // The Codex SDK started codexas.ts, which ran the CLI through the wrapper as sam (mode codex, the task's unit).
+    const cxUnit = unitForTask(cx.id);
+    const cxArgs = fs.readFileSync(path.join(log, `${cxUnit}.args`), 'utf8').split('\n');
+    assert.deepEqual(cxArgs.slice(0, 3), ['td-sam', 'codex', cxUnit]);
+    assert.ok(cxArgs.slice(cxArgs.indexOf('--')).includes('exec'), 'codex exec after --');
+    assert.match(fs.readFileSync(path.join(log, `${cxUnit}.secrets`), 'utf8'), /^CODEX_API_KEY=oa-sam-secret$/m, 'only sam\'s own key, on stdin');
+    assert.ok(!cxArgs.join(' ').includes('oa-sam-secret'), 'the key is never in argv');
+    // Nothing private in argv (every local user can read it): the connector token travels as a secret, the
+    // instructions in the first message on stdin.
+    const { mcpTokenFor } = await import('./authz.ts');
+    assert.ok(!cxArgs.join(' ').includes(mcpTokenFor(cx.id)), 'the task token is never in argv');
+    assert.match(fs.readFileSync(path.join(log, `${cxUnit}.secrets`), 'utf8'), /^TASKDESK_MCP_TOKEN=/m);
+    assert.ok(!cxArgs.some((a) => a.startsWith('developer_instructions')), 'no instructions in argv');
+    assert.ok(cxArgs.some((a) => /env_http_headers/.test(a)), 'the token header comes from the env');
   } finally {
     fs.rmSync(path.join(data, 'providers.json'), { force: true });
+    delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
     if (before === undefined) delete process.env.TASKDESK_SECRETS_DIR;
     else process.env.TASKDESK_SECRETS_DIR = before;
   }
