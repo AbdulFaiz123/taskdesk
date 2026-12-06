@@ -8,6 +8,7 @@ import type { Router } from './router.ts';
 import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, DIST, ROOT, expandHome, json, readBody, route } from './router.ts';
 import { modelFor } from './accounts.ts';
 import { claudeBin } from '../runner.ts';
+import { recentFolders } from '../folderpick.ts';
 import { getProvider, listProviders } from '../providers.ts';
 import { binInstalled, modelsReady } from '../modelready.ts';
 import { activeAccount, chromeProfiles, cliLogin, connections, hasKit } from '../accounts.ts';
@@ -46,7 +47,9 @@ const homeOf = (ctx: Ctx) => {
 export function folders(ctx: Ctx): { path: string; recent: boolean }[] {
   // Multiplayer: the person's own tasks and their home folder.
   const mine = ctx.person === null ? listTasks() : listTasks().filter((t) => t.owner === ctx.person);
-  const recent = [...new Set([...mine].sort((a, b) => b.updatedAt - a.updatedAt).map((t) => t.cwd))];
+  // A folder of a task that ran here and is gone now (a removed worktree, a deleted clone) is no choice: a task
+  // started in it ends at once (Claude Code exits with code 2). Folders of tasks on other places are not checked.
+  const recent = recentFolders(mine, fs.existsSync);
   const found: { path: string; used: number }[] = [];
   const home = homeOf(ctx);
   const lastUsed = (dir: string) => {

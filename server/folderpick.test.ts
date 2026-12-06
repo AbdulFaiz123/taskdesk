@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { aboutFolder, facts, freePath, makeRepo, projectsRoot, readChoice, slug, within, type Candidate } from './folderpick.ts';
+import { aboutFolder, facts, freePath, makeRepo, projectsRoot, readChoice, recentFolders, slug, within, type Candidate } from './folderpick.ts';
 
 const root = '/home/p/Source';
 const cands: Candidate[] = [
@@ -77,4 +77,16 @@ test('makeRepo makes a git repository', async () => {
 test('within: the fallback when the choice hangs, else the choice', async () => {
   assert.equal(await within(new Promise<string>(() => {}), 20, 'fallback'), 'fallback');
   assert.equal(await within(Promise.resolve('picked'), 1000, 'fallback'), 'picked');
+});
+
+test('recent folders: newest first, once each, a gone folder of this machine left out, other places kept', () => {
+  const here = new Set(['/home/p/Source/a', '/home/p/Source/b']);
+  const tasks = [
+    { cwd: '/home/p/Source/a', updatedAt: 1 },
+    { cwd: '/home/p/Source/gone-worktree', updatedAt: 5 },
+    { cwd: '/home/p/Source/b', updatedAt: 3 },
+    { cwd: '/Users/p/Source/mac-only', place: 'my-mac', updatedAt: 4 },
+    { cwd: '/home/p/Source/a', updatedAt: 2 },
+  ];
+  assert.deepEqual(recentFolders(tasks, (p) => here.has(p)), ['/Users/p/Source/mac-only', '/home/p/Source/b', '/home/p/Source/a']);
 });

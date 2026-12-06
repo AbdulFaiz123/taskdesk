@@ -9,6 +9,13 @@ export const AUTO_FOLDER = 'auto';
 export type Candidate = { path: string; recent: boolean; about?: string; titles?: string[] };
 export type FolderChoice = { cwd: string; reason: string; create?: boolean };
 
+/** The folders of a person's recent tasks, newest first, each once. A folder of a task that ran on this machine
+ *  (no place) and no longer exists is left out; folders of tasks on other places cannot be checked here and stay. */
+export function recentFolders(tasks: { cwd: string; place?: string; updatedAt: number }[], exists: (p: string) => boolean = fs.existsSync): string[] {
+  const sorted = [...tasks].sort((a, b) => b.updatedAt - a.updatedAt);
+  return [...new Set(sorted.filter((t) => t.place || exists(t.cwd)).map((t) => t.cwd))];
+}
+
 /** Where new project folders go: ~/Source when it exists, else the home folder. */
 export function projectsRoot(home: string, exists: (p: string) => boolean = fs.existsSync): string {
   const src = path.join(home, 'Source');

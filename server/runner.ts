@@ -2089,6 +2089,14 @@ async function settleTurn(taskId: string, run: Run) {
   }
   routeErrors(taskId, !!outcome.error);
   if (!outcome.error) await routeTurnDone(taskId);
+  // The task's folder is gone (a removed worktree, a deleted clone): Claude Code cannot start there, retrying does
+  // not help and it is no Taskdesk bug to report. Say so and how to go on.
+  if (outcome.error && !task.place && task.cwd && !fs.existsSync(task.cwd)) {
+    crashTries.delete(taskId);
+    addEvent(taskId, { kind: 'error', text: `The folder ${task.cwd} does not exist any more, so the agent cannot start there. Start a new task in another folder, or make the folder again and reply.` });
+    updateTask(taskId, { status: 'input', pending: 'error' });
+    return;
+  }
   if (outcome.error) {
     const tries = (crashTries.get(taskId) ?? 0) + 1;
     const secs = crashRetryDelay(outcome.error, tries);
