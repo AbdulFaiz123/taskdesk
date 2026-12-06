@@ -1312,6 +1312,11 @@ function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {
   });
 }
 
+/** Codex without a ChatGPT sign-in or key: OpenAI answers 401 (its exec prints the raw transport errors). */
+export const CODEX_SIGNED_OUT = /401 Unauthorized|Missing bearer or basic authentication|Not logged in/i;
+export const codexSignedOut = (p: Provider, name: string) =>
+  `${p.name} is not signed in for ${name}. Sign in with ChatGPT once (⇧A → ${p.name} → S, or Settings › Models), or add an OpenAI API key; then send the message again.`;
+
 /** The launcher that runs the Codex CLI as the task's owner (shared server). */
 const CODEX_AS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'codexas.ts');
 
@@ -1362,6 +1367,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     } catch (e) {
       // The task's unit from the turn before is still stopping (a queued message starts the next turn at once):
       // stop it and start once more, as for Antigravity.
+      if (CODEX_SIGNED_OUT.test((e as Error).message)) throw new Error(codexSignedOut(provider, ownerName(task)));
       if (seen || attempt > 0 || !(shared && UNIT_BUSY.test((e as Error).message))) throw e;
       await stopRunAs(run.unit).catch(() => {});
     }
