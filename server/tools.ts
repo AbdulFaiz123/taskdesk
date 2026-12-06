@@ -344,7 +344,8 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       },
     ),
     closeQuestionTool(taskId, n, outcome),
-    ...(isServer() ? [runOnMacTool(taskId, n, outcome)] : []),
+    // Only for a person with a paired Mac: without one (Windows, Linux, only the phone) the agent must not think there is a Mac.
+    ...(isServer() && macStatus(task0?.owner ?? null).paired ? [runOnMacTool(taskId, n, outcome)] : []),
     def(
       'report_done',
       `Report that the task is finished and verified. End your turn right after this call. When new problems, follow-ups or obvious next steps came up, list them in next_steps: ${n} then acts on them with one click instead of only archiving. Anything left that only ${n} can do goes into open_todos (not only into the summary): they stay on ${n}'s to-do list, also after the task is archived.`,

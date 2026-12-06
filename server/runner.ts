@@ -1158,7 +1158,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
       settingSources: incog ? [] : ['user', 'project', 'local'],
       // Per mode (modelroute.ts): effort, Economy: Explore on Haiku and general-purpose on Sonnet, Sonnet fallback.
       ...(!incog ? sessionOpts : {}),
-      systemPrompt: incog ? { type: 'preset', preset: 'claude_code' } : { type: 'preset', preset: 'claude_code', append: agentAppend(ownerName(task)) + (remote || onMac ? placeNote(place, task.cwd, cwd, ownerName(task)) : '') + (priv ? privateNote(ownerName(task)) : '') + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task))) : '') },
+      systemPrompt: incog ? { type: 'preset', preset: 'claude_code' } : { type: 'preset', preset: 'claude_code', append: agentAppend(ownerName(task), !isServer() || !!macStatus(task.owner ?? null).paired) + (remote || onMac ? placeNote(place, task.cwd, cwd, ownerName(task)) : '') + (priv ? privateNote(ownerName(task)) : '') + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task))) : '') },
       mcpServers: incog ? {} : { ...servers, ...(remote || onMac ? {} : limitServers(vaultServers(task), only)), taskdesk: taskdeskServer(task.id, run.outcome) },
       // SDK 0.3.333 sends the servers in the initialize request, which needs Claude Code 2.1.326+. The person's Mac and
       // SSH places run their own Claude Code (a Mac had 2.1.278): there the old --mcp-config flag, which every version reads.
@@ -1346,7 +1346,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   const headers = { 'x-taskdesk': '1' };
   const connectors = Object.fromEntries(names.map((n) => [n, { url: engineUrl(task.id, n), http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 30, default_tools_approval_mode: 'approve' }]));
   run.unit = unitForTask(task.id);
-  const instructions = agentAppend(ownerName(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task))) : '') + CODEX_NOTE;
+  const instructions = agentAppend(ownerName(task), !isServer() || !!macStatus(task.owner ?? null).paired) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task))) : '') + CODEX_NOTE;
   if (shared && !task.sessionId) message = `<developer_instructions>\n${instructions}\n</developer_instructions>\n\n${message}`;
   const codex = codexClient(task, provider, {
     ...(shared ? {} : { developer_instructions: instructions }),
@@ -1564,7 +1564,7 @@ async function agyTurn(task: Task, run: Run, provider: Provider, message: string
     // connectors first, then the taskdesk tools, then the task's connectors (agy shows only part of the tools, in order).
     const bridge = (n: string) => bridgeServer(process.execPath, engineUrl(task.id, n), token, n);
     const mcpServers = [...names.filter((n) => n === CALLER).map(bridge), bridgeServer(process.execPath, `http://127.0.0.1:${PORT}/mcp/${task.id}`, token), ...names.filter((n) => n !== CALLER).map(bridge)];
-    const append = agentAppend(ownerName(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task))) : '') + AGY_NOTE;
+    const append = agentAppend(ownerName(task), !isServer() || !!macStatus(task.owner ?? null).paired) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task))) : '') + AGY_NOTE;
     const meta = { antigravity: { systemPrompt: { append } } };
     let resumed = false;
     if (task.sessionId && (task.sessionProvider ?? '') === provider.id) {

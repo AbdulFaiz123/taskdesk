@@ -144,9 +144,9 @@ function checked(kind: Kind, baseUrl: string | undefined, key: string | undefine
   const name = (key ?? '').trim();
   if (name && !KEY_NAME.test(name)) throw new Error('The key name has only A-Z, 0-9 and _ (e.g. OPENROUTER_API_KEY).');
   if (kind === 'openrouter' && url !== info.baseUrl) throw new Error(`OpenRouter always uses ${info.baseUrl}.`);
-  if ((kind === 'ollama' || kind === 'lmstudio') && !LOCAL.test(url)) throw new Error('Local models need an address on this Mac (http://127.0.0.1:port).');
+  if ((kind === 'ollama' || kind === 'lmstudio') && !LOCAL.test(url)) throw new Error('Local models need an address on this computer (http://127.0.0.1:port).');
   if (kind === 'codex' && url && !HTTPS.test(url) && !LOCAL.test(url)) throw new Error('Give an https:// address, or leave it empty for OpenAI.');
-  if (kind === 'anthropic' && !HTTPS.test(url) && !LOCAL.test(url)) throw new Error('Give the address: https://… (or http://127.0.0.1:port for a proxy on this Mac).');
+  if (kind === 'anthropic' && !HTTPS.test(url) && !LOCAL.test(url)) throw new Error('Give the address: https://… (or http://127.0.0.1:port for a proxy on this computer).');
   if (!info.keyOptional && !name) throw new Error('Give the key name.');
   return { baseUrl: url, key: name };
 }
