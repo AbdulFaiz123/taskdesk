@@ -537,6 +537,7 @@ export async function providerModels(p: Provider): Promise<Model[]> {
   if (hit && Date.now() - hit.at < 5 * 60_000) return hit.models;
   const ids = [...p.models];
   if (DEMO && p.kind === 'ollama' && !ids.length) ids.push('qwen3-coder:30b', 'gpt-oss:20b', 'llama3.2:3b');
+  if (DEMO && p.kind === 'lmstudio' && !ids.length) ids.push('qwen3-coder-30b', 'gpt-oss-20b');
   try {
     if (p.kind === 'antigravity') {
       // What the people's own agy listed at their last status check (the ids are the same for everyone; a plan adds some).
@@ -586,7 +587,7 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
               { group: 'Codex', window: 'week', pct: 41, resetsAt: Date.now() + 96 * h },
             ]
           : undefined;
-    return { ...base, ready: true, status: p.kind === 'codex' ? 'Signed in with ChatGPT' : p.kind === 'antigravity' ? 'Signed in · Gemini 4 Neon' : p.kind === 'ollama' ? 'Running · 3 local models' : 'Key in Keychain · $18.40 credits left', ...(usage ? { usage } : {}) };
+    return { ...base, ready: true, status: p.kind === 'codex' ? 'Signed in with ChatGPT' : p.kind === 'antigravity' ? 'Signed in · Gemini 4 Neon' : p.kind === 'ollama' ? 'Running · 3 local models' : p.kind === 'lmstudio' ? 'Server on · 2 local models' : 'Key in Keychain · $18.40 credits left', ...(usage ? { usage } : {}) };
   }
   // Taskdesk works without a Claude account too (modelready.ts): then Claude is not ready, the other providers are.
   if (p.kind === 'claude') return claudeConfigured(person ?? null) ? { ...base, ready: true, status: 'Claude account' } : { ...base, ready: false, status: caps.keychain ? 'Not signed in: run claude in a terminal and sign in, or add an account (⇧A)' : 'No Claude account: add one (⇧A), or use another provider' };
