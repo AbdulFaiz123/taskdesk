@@ -16,22 +16,22 @@
   <div class="wrap">
     <a class="logo" href="./" aria-label="Taskdesk home"><img src="icon.png" alt=""><span>taskdesk</span></a>
     <nav aria-label="Main">
-      <a href="./#how">How it works</a>
-      <a href="./#features">Features</a>
       <a href="bots.html" aria-current="page">Bots</a>
       <a href="mobile.html">Mobile</a>
       <a href="security.html">Security</a>
+      <a href="deploy.html">Your server</a>
     </nav>
     <div class="spacer"></div>
     <a class="btn btn-sm btn-ghost" href="https://github.com/linedesk/taskdesk">GitHub</a>
     <a class="btn btn-sm btn-primary" href="./#install">Get started</a>
   </div>
 </header>
+<p class="notice" role="note"><b>Alpha.</b> Agents act with your real logins, files and money. Start with accounts you can afford to lose. <a href="security.html">Risks and safeguards</a></p>
 <main class="page">
   <div class="wrap">
-    <h1>Tasks end. Bots keep watch. <span class="h-soft">A job instead of a to-do.</span></h1>
+    <h1>A job, not a to-do. <span class="h-soft">Bots keep watch.</span></h1>
     <p class="lede">A task is done when you archive it. A Bot has an outcome to protect, like "keep master green" or "triage new errors". It wakes up, checks, does what is needed and tells you only what is new.</p>
-    <div class="prose">
+    <div class="prose wide-ex">
       <h2 id="examples">Bots you could hire tomorrow</h2>
       <p>Each is a job description, a few connectors and a level. Examples, not a fixed list: a Bot is whatever job you write down.</p>
       <div class="bot-ex">
@@ -70,17 +70,17 @@
       </ul>
       <h2>Level of trust</h2>
       <p>Every Bot has a level, and you raise it when it has earned it. The level is enforced, not just a suggestion.</p>
-      <ul>
-        <li><b>0 Watch.</b> It looks and tells you.</li>
-        <li><b>1 Propose.</b> It opens pull requests and drafts.</li>
-        <li><b>2 Merge.</b> It merges when the checks are green.</li>
-        <li><b>3 Deploy.</b> It may ship.</li>
-      </ul>
+      <div class="levels">
+        <div><b>0</b><span>Watch</span><p>It looks and tells you.</p></div>
+        <div><b>1</b><span>Propose</span><p>It opens pull requests and drafts.</p></div>
+        <div><b>2</b><span>Merge</span><p>It merges when checks are green.</p></div>
+        <div><b>3</b><span>Deploy</span><p>It may ship.</p></div>
+      </div>
       <h2>Budget</h2>
       <p>A monthly budget in dollars for real company spend, like domains, mailboxes and tools. Within what is left the Bot may start a payment (the card still needs your approval). Above it, a card asks first. Claude use is shown on the Bot's page, never capped.</p>
       <h2>Teams</h2>
       <p>On a shared server a Bot can have a manager and a team. They see it and write in its thread like a group chat, and its questions go to whoever you choose.</p>
-      <p><a href="https://github.com/linedesk/taskdesk/blob/master/docs/bots.md">Read the full concept on GitHub</a></p>
+      <p class="links"><a href="https://github.com/linedesk/taskdesk/blob/master/docs/bots.md">Read the full concept on GitHub</a></p>
     </div>
   </div>
 </main>
@@ -91,9 +91,12 @@
     <a href="bots.html">Bots</a>
     <a href="mobile.html">Mobile</a>
     <a href="security.html">Security</a>
+    <a href="deploy.html">Your server</a>
+    <a href="privacy.html">Privacy</a>
     <a href="https://github.com/linedesk/taskdesk">GitHub</a>
     <a href="https://github.com/linedesk/taskdesk/blob/master/LICENSE">MIT license</a>
   </div>
 </footer>
+<script src="site.js"></script>
 </body>
 </html>

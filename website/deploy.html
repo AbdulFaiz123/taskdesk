@@ -16,7 +16,6 @@
   <div class="wrap">
     <a class="logo" href="./" aria-label="Taskdesk home"><img src="icon.png" alt=""><span>taskdesk</span></a>
     <nav aria-label="Main">
-      <a href="./#dots">Connections</a>
       <a href="bots.html">Bots</a>
       <a href="mobile.html">Mobile</a>
       <a href="security.html">Security</a>
@@ -27,6 +26,7 @@
     <a class="btn btn-sm btn-primary" href="./#install">Get started</a>
   </div>
 </header>
+<p class="notice" role="note"><b>Alpha.</b> Agents act with your real logins, files and money. Start with accounts you can afford to lose. <a href="security.html">Risks and safeguards</a></p>
 <main class="page">
   <div class="wrap">
     <h1>Your own server. <span class="h-soft">One step.</span></h1>
@@ -37,7 +37,7 @@
 
       <h2>2. The machine</h2>
       <p>Create an <b>Ubuntu 24.04</b> machine with <b>4 vCPU and 8 GB RAM</b> (2 vCPU and 4 GB at least) and paste this into its user data field, with your key in place of <code>tskey-auth-REPLACE-ME</code>:</p>
-      <div class="agent-box" style="margin-top:16px">
+      <div class="copy-box">
         <code id="cloudinit">#cloud-config
 write_files:
   - path: /root/.taskdesk-bootstrap.env
@@ -47,7 +47,7 @@ write_files:
       TASKDESK_HOSTNAME=taskdesk
 runcmd:
   - [bash, -c, 'set -a; . /root/.taskdesk-bootstrap.env; set +a; curl -fsSL https://linedesk.github.io/taskdesk/install.sh | bash; rm -f /root/.taskdesk-bootstrap.env']</code>
-        <button class="agent-copy" type="button" data-copy="#cloudinit">Copy</button>
+        <button class="copy-btn" type="button" data-copy="#cloudinit">Copy</button>
       </div>
       <ul>
         <li><b>DigitalOcean:</b> <a href="https://cloud.digitalocean.com/droplets/new?image=ubuntu-24-04-x64&amp;size=s-4vcpu-8gb">Create Droplet</a> › Advanced options › Add initialization scripts. Size <code>s-4vcpu-8gb</code>.</li>
@@ -62,13 +62,13 @@ runcmd:
 
       <h2>A server you already have</h2>
       <p>On a fresh Ubuntu 24.04 machine, over SSH. It shows a Tailscale sign-in link, installs, and prints the address to open:</p>
-      <div class="agent-box" style="margin-top:16px">
+      <div class="copy-box">
         <code id="oneliner">curl -fsSL https://linedesk.github.io/taskdesk/install.sh | sudo bash</code>
-        <button class="agent-copy" type="button" data-copy="#oneliner">Copy</button>
+        <button class="copy-btn" type="button" data-copy="#oneliner">Copy</button>
       </div>
       <p>Read it first if you like: <a href="https://github.com/linedesk/taskdesk/blob/master/scripts/bootstrap.sh">scripts/bootstrap.sh</a>. It clones Taskdesk to <code>/opt/taskdesk-deploy</code>, joins your tailnet, installs Node, Claude Code, Chrome for the server browser and Docker, turns on automatic security updates and a firewall, and puts the web UI on your tailnet over HTTPS.</p>
 
-      <p><a href="https://github.com/linedesk/taskdesk/blob/master/docs/deploy.md">The full guide</a> · <a href="https://github.com/linedesk/taskdesk/blob/master/SETUP.md">Every step by hand</a> · <a href="security.html">Security</a></p>
+      <p class="links"><a href="https://github.com/linedesk/taskdesk/blob/master/docs/deploy.md">The full guide</a><a href="https://github.com/linedesk/taskdesk/blob/master/SETUP.md">Every step by hand</a><a href="security.html">Security</a></p>
     </div>
   </div>
 </main>
@@ -80,15 +80,11 @@ runcmd:
     <a href="mobile.html">Mobile</a>
     <a href="security.html">Security</a>
     <a href="deploy.html">Your server</a>
+    <a href="privacy.html">Privacy</a>
     <a href="https://github.com/linedesk/taskdesk">GitHub</a>
     <a href="https://github.com/linedesk/taskdesk/blob/master/LICENSE">MIT license</a>
   </div>
 </footer>
-<script>
-document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
-  const text = document.querySelector(b.dataset.copy).textContent;
-  try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1600); } catch { b.textContent = 'Press Ctrl+C'; }
-}));
-</script>
+<script src="site.js"></script>
 </body>
 </html>

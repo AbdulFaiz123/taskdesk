@@ -16,24 +16,19 @@
 
 <header class="top" id="top">
   <div class="wrap">
-    <a class="logo" href="#top" aria-label="Taskdesk home"><img src="icon.png" alt=""><span>taskdesk</span></a>
+    <a class="logo" href="./" aria-label="Taskdesk home"><img src="icon.png" alt=""><span>taskdesk</span></a>
     <nav aria-label="Main">
-      <a href="#dots">Connections</a>
-      <a href="#engines">Engines</a>
-      <a href="#bots">Bots</a>
-      <a href="#trust">Trust</a>
-      <a href="bots.html">Bots in depth</a>
+      <a href="bots.html">Bots</a>
       <a href="mobile.html">Mobile</a>
       <a href="security.html">Security</a>
       <a href="deploy.html">Your server</a>
     </nav>
     <div class="spacer"></div>
     <a class="btn btn-sm btn-ghost" href="https://github.com/linedesk/taskdesk">GitHub</a>
-    <a class="btn btn-sm btn-primary" href="#install">Get started</a>
+    <a class="btn btn-sm btn-primary" href="./#install">Get started</a>
   </div>
 </header>
-
-<p class="notice" role="note"><b>Alpha.</b> Taskdesk is in testing and agents act with your real logins, files and money, so mistakes can cost you. Start with accounts you can afford to lose. <a href="security.html">Risks and safeguards</a></p>
+<p class="notice" role="note"><b>Alpha.</b> Agents act with your real logins, files and money. Start with accounts you can afford to lose. <a href="security.html">Risks and safeguards</a></p>
 
 <main>
   <div class="hero">
@@ -41,26 +36,26 @@
       <div class="hero-grid">
         <div>
           <h1>Hand it over. <span class="h-soft">It gets done.</span></h1>
-          <p class="lede">Taskdesk gives your AI agents your tools, your logins and your connectors, so a task runs from start to finish. Bots take whole jobs off your plate, like coworkers. You hear back when it is done, or when only you can decide.</p>
+          <p class="lede">Taskdesk gives your AI agents your tools, your logins and your connectors, so a task runs from start to finish. You hear back when it is done, or when only you can decide.</p>
           <div class="cta-row">
             <a class="btn btn-primary" href="#install">Get started</a>
             <a class="btn btn-ghost" href="https://github.com/linedesk/taskdesk">Read the code</a>
           </div>
-          <p class="fine">Open source, MIT · Runs on your computer or your own server · Alpha, used daily by its makers</p>
+          <p class="fine">Open source, MIT · Runs on your own server · Used daily by its makers</p>
         </div>
 
         <div class="run" aria-label="A task running end to end" data-run>
-          <div class="run-head"><span class="dot live"></span><b>Renew the domain and update DNS</b><span class="run-time" data-clock>11 min</span></div>
+          <div class="run-head"><span class="dot live" data-dot></span><b>Renew the domain and update DNS</b><span class="run-time" data-clock>11 min</span></div>
           <ol class="run-steps">
-            <li><span class="tag">Gmail</span>Found the renewal notice: expires in 6 days</li>
-            <li><span class="tag">Browser</span>Opened the registrar, signed in</li>
-            <li><span class="tag">1Password</span>Login filled, the agent never saw it</li>
-            <li><span class="tag">Card</span>You approved $14.20 with a fingerprint</li>
-            <li><span class="tag">DNS</span>Moved the mail records to the new host</li>
-            <li><span class="tag">Check</span>Verified MX and SPF from outside</li>
-            <li class="done-step"><span class="tag">Done</span>Renewed for 1 year, receipt filed</li>
+            <li><span class="tag">Gmail</span><span>Found the renewal notice: expires in 6 days</span></li>
+            <li><span class="tag">Browser</span><span>Opened the registrar, signed in</span></li>
+            <li><span class="tag">1Password</span><span>Login filled, the agent never saw it</span></li>
+            <li><span class="tag">Card</span><span>You approved $14.20 with a fingerprint</span></li>
+            <li><span class="tag">DNS</span><span>Moved the mail records to the new host</span></li>
+            <li><span class="tag">Check</span><span>Verified MX and SPF from outside</span></li>
+            <li class="done-step"><span class="tag">Done</span><span>Renewed for 1 year, receipt filed</span></li>
           </ol>
-          <div class="run-foot">1 tap from you · 0 "should I continue?"</div>
+          <div class="run-foot"><span>1 tap from you</span><span>0 &ldquo;should I continue?&rdquo;</span></div>
         </div>
       </div>
 
@@ -70,46 +65,31 @@
     </div>
   </div>
 
-  <section id="dots">
+  <section id="connect">
     <div class="wrap">
-      <h2>It connects the dots of your work.</h2>
-      <p class="sec-lede">Most agents stop where your tools begin. Taskdesk agents work where you work: in your inbox, your browser, your repositories and your accounts.</p>
-      <div class="dots">
-        <div class="dot-col">
-          <h3>Your password manager</h3>
-          <p>Connect 1Password, Bitwarden or a KeePass database and agents can sign in, use a one-time code or pay, while the secret never reaches them. Taskdesk types it into the page itself.</p>
-        </div>
-        <div class="dot-col">
-          <h3>Every MCP connector</h3>
-          <p>Everything you use in Claude Code or Codex keeps working: Gmail, Calendar, Slack, Linear, GitHub, Notion, Stripe, your own servers. Add a connector once, every task can use it.</p>
-        </div>
-        <div class="dot-col">
-          <h3>A browser and a computer</h3>
-          <p>A browser of its own with your saved sign-ins, computer use on your own computer, SMS codes from your phone and a terminal in every task. Real work, not just text.</p>
-        </div>
+      <h2>It works where you work.</h2>
+      <p class="sec-lede">Most agents stop where your tools begin. Taskdesk agents work in your inbox, your browser, your repositories and your accounts.</p>
+      <div class="cols">
+        <div><h3>Your password manager</h3><p>Agents sign in, use a one-time code or pay. Taskdesk types the secret into the page itself, so it never reaches the agent.</p></div>
+        <div><h3>Every MCP connector</h3><p>What you use in Claude Code or Codex keeps working. Add a connector once and every task can use it.</p></div>
+        <div><h3>A browser and a computer</h3><p>A browser with your saved sign-ins, computer use on your own machine, SMS codes from your phone and a terminal in every task.</p></div>
       </div>
-      <div class="logos">
-        <div class="lg-group"><p class="lg-k">Mail, calendar and docs</p><div class="lg-row"><span class="lg-item"><svg class="lg" style="color:#EA4335" role="img" aria-label="Gmail"><use href="logos.svg#gmail"/></svg><span>Gmail</span></span><span class="lg-item"><svg class="lg" style="color:#4285F4" role="img" aria-label="Google Calendar"><use href="logos.svg#googlecalendar"/></svg><span>Google Calendar</span></span><span class="lg-item"><svg class="lg" style="color:#4285F4" role="img" aria-label="Google Drive"><use href="logos.svg#googledrive"/></svg><span>Google Drive</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="Notion"><use href="logos.svg#notion"/></svg><span>Notion</span></span><span class="lg-item"><svg class="lg" style="color:#006BFF" role="img" aria-label="Calendly"><use href="logos.svg#calendly"/></svg><span>Calendly</span></span><span class="lg-item"><svg class="lg" style="color:#0061FF" role="img" aria-label="Dropbox"><use href="logos.svg#dropbox"/></svg><span>Dropbox</span></span><span class="lg-item"><svg class="lg" style="color:#625DF5" role="img" aria-label="Loom"><use href="logos.svg#loom"/></svg><span>Loom</span></span><span class="lg-item"><svg class="lg" style="color:#18BFFF" role="img" aria-label="Airtable"><use href="logos.svg#airtable"/></svg><span>Airtable</span></span><span class="lg-item"><svg class="lg" style="color:#F06A6A" role="img" aria-label="Asana"><use href="logos.svg#asana"/></svg><span>Asana</span></span></div></div>
-        <div class="lg-group"><p class="lg-k">Code and product</p><div class="lg-row"><span class="lg-item"><svg class="lg" role="img" aria-label="GitHub"><use href="logos.svg#github"/></svg><span>GitHub</span></span><span class="lg-item"><svg class="lg" style="color:#5E6AD2" role="img" aria-label="Linear"><use href="logos.svg#linear"/></svg><span>Linear</span></span><span class="lg-item"><svg class="lg" style="color:#0052CC" role="img" aria-label="Jira"><use href="logos.svg#jira"/></svg><span>Jira</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="Vercel"><use href="logos.svg#vercel"/></svg><span>Vercel</span></span><span class="lg-item"><svg class="lg" style="color:#F38020" role="img" aria-label="Cloudflare"><use href="logos.svg#cloudflare"/></svg><span>Cloudflare</span></span><span class="lg-item"><svg class="lg" style="color:#3FCF8E" role="img" aria-label="Supabase"><use href="logos.svg#supabase"/></svg><span>Supabase</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="Sentry"><use href="logos.svg#sentry"/></svg><span>Sentry</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="PostHog"><use href="logos.svg#posthog"/></svg><span>PostHog</span></span><span class="lg-item"><svg class="lg" style="color:#F24E1E" role="img" aria-label="Figma"><use href="logos.svg#figma"/></svg><span>Figma</span></span><span class="lg-item"><svg class="lg" style="color:#6172FF" role="img" aria-label="Docker"><use href="logos.svg#docker"/></svg><span>Docker</span></span><span class="lg-item"><svg class="lg" style="color:#146EF5" role="img" aria-label="Webflow"><use href="logos.svg#webflow"/></svg><span>Webflow</span></span></div></div>
-        <div class="lg-group"><p class="lg-k">Money and commerce</p><div class="lg-row"><span class="lg-item"><svg class="lg" style="color:#635BFF" role="img" aria-label="Stripe"><use href="logos.svg#stripe"/></svg><span>Stripe</span></span><span class="lg-item"><svg class="lg" style="color:#2CA01C" role="img" aria-label="QuickBooks"><use href="logos.svg#quickbooks"/></svg><span>QuickBooks</span></span><span class="lg-item"><svg class="lg" style="color:#13B5EA" role="img" aria-label="Xero"><use href="logos.svg#xero"/></svg><span>Xero</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="Brex"><use href="logos.svg#brex"/></svg><span>Brex</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="PayPal"><use href="logos.svg#paypal"/></svg><span>PayPal</span></span><span class="lg-item"><svg class="lg" style="color:#3E4348" role="img" aria-label="Square"><use href="logos.svg#square"/></svg><span>Square</span></span><span class="lg-item"><svg class="lg" style="color:#7AB55C" role="img" aria-label="Shopify"><use href="logos.svg#shopify"/></svg><span>Shopify</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="Wise"><use href="logos.svg#wise"/></svg><span>Wise</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="Revolut"><use href="logos.svg#revolut"/></svg><span>Revolut</span></span></div></div>
-        <div class="lg-group"><p class="lg-k">Customers and growth</p><div class="lg-row"><span class="lg-item"><svg class="lg" style="color:#FF7A59" role="img" aria-label="HubSpot"><use href="logos.svg#hubspot"/></svg><span>HubSpot</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="Zendesk"><use href="logos.svg#zendesk"/></svg><span>Zendesk</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="Intercom"><use href="logos.svg#intercom"/></svg><span>Intercom</span></span><span class="lg-item"><svg class="lg" style="color:#1292EE" role="img" aria-label="Help Scout"><use href="logos.svg#helpscout"/></svg><span>Help Scout</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="MailChimp"><use href="logos.svg#mailchimp"/></svg><span>MailChimp</span></span><span class="lg-item"><svg class="lg" style="color:#FF0069" role="img" aria-label="Instagram"><use href="logos.svg#instagram"/></svg><span>Instagram</span></span><span class="lg-item"><svg class="lg" style="color:#FF0000" role="img" aria-label="YouTube"><use href="logos.svg#youtube"/></svg><span>YouTube</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="TikTok"><use href="logos.svg#tiktok"/></svg><span>TikTok</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="X"><use href="logos.svg#x"/></svg><span>X</span></span><span class="lg-item"><svg class="lg" style="color:#0866FF" role="img" aria-label="Facebook"><use href="logos.svg#facebook"/></svg><span>Facebook</span></span><span class="lg-item"><svg class="lg" style="color:#FF4500" role="img" aria-label="Reddit"><use href="logos.svg#reddit"/></svg><span>Reddit</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="Buffer"><use href="logos.svg#buffer"/></svg><span>Buffer</span></span><span class="lg-item"><svg class="lg" style="color:#4285F4" role="img" aria-label="Google Ads"><use href="logos.svg#googleads"/></svg><span>Google Ads</span></span><span class="lg-item"><svg class="lg" style="color:#E37400" role="img" aria-label="Google Analytics"><use href="logos.svg#googleanalytics"/></svg><span>Google Analytics</span></span><span class="lg-item"><svg class="lg" style="color:#24A47F" role="img" aria-label="Greenhouse"><use href="logos.svg#greenhouse"/></svg><span>Greenhouse</span></span></div></div>
-        <div class="lg-group"><p class="lg-k">Chat</p><div class="lg-row"><span class="lg-item"><svg class="lg" style="color:#25D366" role="img" aria-label="WhatsApp"><use href="logos.svg#whatsapp"/></svg><span>WhatsApp</span></span><span class="lg-item"><svg class="lg" style="color:#5865F2" role="img" aria-label="Discord"><use href="logos.svg#discord"/></svg><span>Discord</span></span></div></div>
-      </div>
-      <p class="fine" style="margin-top:20px">Also Slack, Microsoft 365 and Outlook, Zoom, Gusto, Salesforce, LinkedIn, Ramp, Mercury, Twilio, Canva, your own database and any other tool with an API or an MCP server. Logos are trademarks of their owners.</p>
+      <div class="logo-strip" aria-label="Tools agents use"><span class="lg-item"><svg class="lg" style="color:#EA4335" role="img" aria-label="Gmail"><use href="logos.svg#gmail"/></svg><span>Gmail</span></span><span class="lg-item"><svg class="lg" style="color:#4285F4" role="img" aria-label="Google Calendar"><use href="logos.svg#googlecalendar"/></svg><span>Google Calendar</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="Notion"><use href="logos.svg#notion"/></svg><span>Notion</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="GitHub"><use href="logos.svg#github"/></svg><span>GitHub</span></span><span class="lg-item"><svg class="lg" style="color:#5E6AD2" role="img" aria-label="Linear"><use href="logos.svg#linear"/></svg><span>Linear</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="Vercel"><use href="logos.svg#vercel"/></svg><span>Vercel</span></span><span class="lg-item"><svg class="lg" style="color:#F38020" role="img" aria-label="Cloudflare"><use href="logos.svg#cloudflare"/></svg><span>Cloudflare</span></span><span class="lg-item"><svg class="lg" style="color:#635BFF" role="img" aria-label="Stripe"><use href="logos.svg#stripe"/></svg><span>Stripe</span></span><span class="lg-item"><svg class="lg" style="color:#2CA01C" role="img" aria-label="QuickBooks"><use href="logos.svg#quickbooks"/></svg><span>QuickBooks</span></span><span class="lg-item"><svg class="lg" style="color:#7AB55C" role="img" aria-label="Shopify"><use href="logos.svg#shopify"/></svg><span>Shopify</span></span><span class="lg-item"><svg class="lg" style="color:#FF7A59" role="img" aria-label="HubSpot"><use href="logos.svg#hubspot"/></svg><span>HubSpot</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="Zendesk"><use href="logos.svg#zendesk"/></svg><span>Zendesk</span></span><span class="lg-item"><svg class="lg" style="color:#FF0069" role="img" aria-label="Instagram"><use href="logos.svg#instagram"/></svg><span>Instagram</span></span><span class="lg-item"><svg class="lg" style="color:#F24E1E" role="img" aria-label="Figma"><use href="logos.svg#figma"/></svg><span>Figma</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="Sentry"><use href="logos.svg#sentry"/></svg><span>Sentry</span></span><span class="lg-item"><svg class="lg" style="color:#25D366" role="img" aria-label="WhatsApp"><use href="logos.svg#whatsapp"/></svg><span>WhatsApp</span></span><span class="lg-item"><svg class="lg" style="color:#4285F4" role="img" aria-label="Google Drive"><use href="logos.svg#googledrive"/></svg><span>Google Drive</span></span><span class="lg-item"><svg class="lg" style="color:#0052CC" role="img" aria-label="Jira"><use href="logos.svg#jira"/></svg><span>Jira</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="Intercom"><use href="logos.svg#intercom"/></svg><span>Intercom</span></span></div>
+      <p class="fine">And Slack, Microsoft 365, your own database or anything else with an API or an MCP server. Logos are trademarks of their owners.</p>
     </div>
   </section>
 
   <section id="engines">
     <div class="wrap">
       <h2>Your engine. Your password manager.</h2>
-      <p class="sec-lede">Taskdesk is not tied to one AI company or one vault. Every engine runs the same tasks with the same tools, connectors, cards and Bots. Pick one per task or let Taskdesk pick, and when one runs out of quota, tasks move to the next by themselves and come back later.</p>
-      <div class="eng-grid">
+      <p class="sec-lede">Not tied to one AI company or one vault. Every engine runs the same tasks with the same tools and cards. When one runs out of quota, tasks move to the next and come back later.</p>
+      <div class="split">
         <div>
-          <div class="logos">
-            <div class="lg-group"><p class="lg-k">Engines</p><div class="lg-row"><span class="lg-item"><svg class="lg" style="color:#D97757" role="img" aria-label="Claude Code"><use href="logos.svg#claude"/></svg><span>Claude Code</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="OpenAI Codex"><use href="logos.svg#terminal"/></svg><span>OpenAI Codex</span></span><span class="lg-item"><svg class="lg" style="color:#4285F4" role="img" aria-label="Google Antigravity"><use href="logos.svg#google"/></svg><span>Google Antigravity</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="OpenRouter"><use href="logos.svg#openrouter"/></svg><span>OpenRouter <em class="lg-sub">any model</em></span></span><span class="lg-item"><svg class="lg" role="img" aria-label="Ollama"><use href="logos.svg#ollama"/></svg><span>Ollama</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="LM Studio"><use href="logos.svg#lmstudio"/></svg><span>LM Studio</span></span></div></div>
-            <div class="lg-group"><p class="lg-k">Password managers</p><div class="lg-row"><span class="lg-item"><svg class="lg" style="color:#145FE4" role="img" aria-label="1Password"><use href="logos.svg#1password"/></svg><span>1Password</span></span><span class="lg-item"><svg class="lg" style="color:#175DDC" role="img" aria-label="Bitwarden"><use href="logos.svg#bitwarden"/></svg><span>Bitwarden <em class="lg-sub">or Vaultwarden</em></span></span><span class="lg-item"><svg class="lg" style="color:#6CAC4D" role="img" aria-label="KeePassXC"><use href="logos.svg#keepassxc"/></svg><span>KeePassXC</span></span></div></div>
-          </div>
-          <p class="fine" style="margin-top:20px">Claude Code is where most people start. Any Anthropic-compatible endpoint works too. Logos are trademarks of their owners.</p>
+          <p class="lg-k">Engines</p>
+          <div class="logo-strip flush"><span class="lg-item"><svg class="lg" style="color:#D97757" role="img" aria-label="Claude Code"><use href="logos.svg#claude"/></svg><span>Claude Code</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="OpenAI Codex"><use href="logos.svg#terminal"/></svg><span>OpenAI Codex</span></span><span class="lg-item"><svg class="lg" style="color:#4285F4" role="img" aria-label="Google Antigravity"><use href="logos.svg#google"/></svg><span>Google Antigravity</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="OpenRouter"><use href="logos.svg#openrouter"/></svg><span>OpenRouter <em class="lg-sub">any model</em></span></span><span class="lg-item"><svg class="lg" role="img" aria-label="Ollama"><use href="logos.svg#ollama"/></svg><span>Ollama</span></span><span class="lg-item"><svg class="lg" role="img" aria-label="LM Studio"><use href="logos.svg#lmstudio"/></svg><span>LM Studio</span></span></div>
+          <p class="lg-k">Password managers</p>
+          <div class="logo-strip flush"><span class="lg-item"><svg class="lg" style="color:#145FE4" role="img" aria-label="1Password"><use href="logos.svg#1password"/></svg><span>1Password</span></span><span class="lg-item"><svg class="lg" style="color:#175DDC" role="img" aria-label="Bitwarden"><use href="logos.svg#bitwarden"/></svg><span>Bitwarden <em class="lg-sub">or Vaultwarden</em></span></span><span class="lg-item"><svg class="lg" style="color:#6CAC4D" role="img" aria-label="KeePassXC"><use href="logos.svg#keepassxc"/></svg><span>KeePassXC</span></span></div>
+          <p class="fine">Claude Code is where most people start. Any Anthropic-compatible endpoint works too.</p>
         </div>
         <figure class="shot">
           <picture><source media="(prefers-color-scheme: dark)" srcset="shot-engines-dark.webp"><img src="shot-engines.webp" width="1700" height="1780" loading="lazy" alt="Taskdesk settings: a Claude account, Google Antigravity, OpenAI Codex (limited, so tasks moved on), OpenRouter, Ollama and LM Studio, each with its usage"></picture>
@@ -121,28 +101,16 @@
   <section id="bots">
     <div class="wrap">
       <h2>Hire Bots like you hire people.</h2>
-      <p class="sec-lede">Give a Bot an outcome to own. It wakes up on its own, checks, does the work end to end, starts helpers when a job is big, and reports what changed. You manage it like a person: a job, a budget and how much it may decide alone.</p>
-      <div class="office" id="office" role="img" aria-label="Bots sit at their laptops, stand up when work comes in, walk to your tools and hand results to each other.">
-        <div class="office-stage" id="office-stage"></div>
-      </div>
-      <p class="fine" style="margin-top:12px">Bots at work: each one owns a job, uses your real tools and hands results to the next.</p>
-      <div class="roster" role="table" aria-label="Example Bots">
-        <div class="r-row r-head" role="row"><span role="columnheader">Bot</span><span role="columnheader">Tools</span><span role="columnheader">Owns</span><span role="columnheader">This week</span></div>
-        <div class="r-row" role="row"><span role="cell"><b>Bookkeeper</b></span><span role="cell" class="r-tools"><svg class="lg sm" style="color:#2CA01C" role="img" aria-label="QuickBooks"><use href="logos.svg#quickbooks"/></svg><svg class="lg sm" style="color:#635BFF" role="img" aria-label="Stripe"><use href="logos.svg#stripe"/></svg><svg class="lg sm" role="img" aria-label="Brex"><use href="logos.svg#brex"/></svg><svg class="lg sm" style="color:#EA4335" role="img" aria-label="Gmail"><use href="logos.svg#gmail"/></svg></span><span role="cell">Books closed by the 5th, every receipt matched</span><span role="cell">Matched 142 transactions, chased 3 vendors for invoices, asked about 1 charge</span></div>
-        <div class="r-row" role="row"><span role="cell"><b>Social media manager</b></span><span role="cell" class="r-tools"><svg class="lg sm" style="color:#FF0069" role="img" aria-label="Instagram"><use href="logos.svg#instagram"/></svg><svg class="lg sm" role="img" aria-label="X"><use href="logos.svg#x"/></svg><svg class="lg sm" style="color:#FF0000" role="img" aria-label="YouTube"><use href="logos.svg#youtube"/></svg><svg class="lg sm" role="img" aria-label="TikTok"><use href="logos.svg#tiktok"/></svg><svg class="lg sm" role="img" aria-label="Buffer"><use href="logos.svg#buffer"/></svg></span><span role="cell">Four posts a week, no comment left unanswered</span><span role="cell">Scheduled 4 posts, answered 37 comments, flagged 1 angry customer to support</span></div>
-        <div class="r-row" role="row"><span role="cell"><b>Support agent</b></span><span role="cell" class="r-tools"><svg class="lg sm" role="img" aria-label="Zendesk"><use href="logos.svg#zendesk"/></svg><svg class="lg sm" style="color:#7AB55C" role="img" aria-label="Shopify"><use href="logos.svg#shopify"/></svg><svg class="lg sm" style="color:#635BFF" role="img" aria-label="Stripe"><use href="logos.svg#stripe"/></svg></span><span role="cell">First reply within an hour, around the clock</span><span role="cell">Closed 88 tickets, refunded 6 orders, wrote 2 new help articles</span></div>
-        <div class="r-row" role="row"><span role="cell"><b>Sales assistant</b></span><span role="cell" class="r-tools"><svg class="lg sm" style="color:#FF7A59" role="img" aria-label="HubSpot"><use href="logos.svg#hubspot"/></svg><svg class="lg sm" style="color:#EA4335" role="img" aria-label="Gmail"><use href="logos.svg#gmail"/></svg><svg class="lg sm" style="color:#006BFF" role="img" aria-label="Calendly"><use href="logos.svg#calendly"/></svg></span><span role="cell">Every new lead followed up the same day</span><span role="cell">Followed up 23 leads, booked 5 calls, cleaned 140 duplicate contacts</span></div>
-        <div class="r-row" role="row"><span role="cell"><b>Executive assistant</b></span><span role="cell" class="r-tools"><svg class="lg sm" style="color:#EA4335" role="img" aria-label="Gmail"><use href="logos.svg#gmail"/></svg><svg class="lg sm" style="color:#4285F4" role="img" aria-label="Google Calendar"><use href="logos.svg#googlecalendar"/></svg><svg class="lg sm" style="color:#145FE4" role="img" aria-label="1Password"><use href="logos.svg#1password"/></svg></span><span role="cell">Inbox under control, calendar defended</span><span role="cell">Archived 312 mails, drafted 14 replies, moved 3 meetings to protect Friday</span></div>
-        <div class="r-row" role="row"><span role="cell"><b>Release engineer</b></span><span role="cell" class="r-tools"><svg class="lg sm" role="img" aria-label="GitHub"><use href="logos.svg#github"/></svg><svg class="lg sm" style="color:#5E6AD2" role="img" aria-label="Linear"><use href="logos.svg#linear"/></svg><svg class="lg sm" role="img" aria-label="Sentry"><use href="logos.svg#sentry"/></svg><svg class="lg sm" role="img" aria-label="Vercel"><use href="logos.svg#vercel"/></svg></span><span role="cell">Main green, new errors triaged within a day</span><span role="cell">Merged 11 PRs, fixed 3 flaky tests, rolled back 1 deploy at 2:14</span></div>
-      </div>
-      <p class="fine" style="margin-top:16px">Examples of Bots you can set up. <a href="bots.html#examples">More, with what each does alone and when it asks</a>. Bots on a shared server can have a manager and a team that write in their thread.</p>
+      <p class="sec-lede">A Bot owns an outcome. It wakes up on its own, does the work end to end and reports what changed. You give it a job, a budget and how much it may decide alone.</p>
+      <div class="bots-stage bs-relay" id="bots-stage" role="img" aria-label="Six Bots, each with its own job, pick up work from your tools and hand results to each other."></div>
+      <p class="sec-more"><a href="bots.html">Example Bots, levels and budgets</a></p>
     </div>
   </section>
 
   <section class="band" id="trust">
     <div class="wrap">
       <h2>Everything it needs. Nothing it shouldn't.</h2>
-      <p class="sec-lede">Agents that ask for permission at every step are not delegation, they are a second job. Taskdesk draws the line once, where it matters, and lets the work run.</p>
+      <p class="sec-lede">Agents that ask at every step are not delegation, they are a second job. Taskdesk draws the line once, where it matters.</p>
       <div class="trust">
         <div class="t-col">
           <p class="t-k">Does it alone</p>
@@ -154,47 +122,32 @@
         </div>
         <div class="t-col">
           <p class="t-k">Never</p>
-          <ul><li>See your passwords, codes or card numbers</li><li>Go past its level: it is enforced, not a hint</li><li>Reach private accounts without your approval on your phone</li><li>Send anything to us: there is no us in between</li></ul>
+          <ul><li>See your passwords, codes or card numbers</li><li>Go past its level: enforced, not a hint</li><li>Reach private accounts without your phone</li><li>Send anything to us: there is no us in between</li></ul>
         </div>
       </div>
+      <p class="sec-more"><a href="security.html">How it is protected</a></p>
     </div>
   </section>
 
-  <section id="push">
+  <section id="flow">
     <div class="wrap">
-      <h2>It pushes itself forward.</h2>
-      <p class="sec-lede">When an agent stops, Taskdesk does not just wait for you.</p>
-      <div class="steps">
-        <div class="step"><h3>An orchestrator after every stop</h3><p>It reads where the agent stopped and decides: go on, answer the question itself, or bring it to you. "Should I continue?" never reaches you.</p></div>
-        <div class="step"><h3>Wake-ups and follow-ups</h3><p>Bots and workflows wake on a schedule. A cheap check runs first, so a quiet day costs nothing. Waiting on someone else? The task comes back when it is time to look again.</p></div>
-        <div class="step"><h3>It survives the night</h3><p>On a server agents keep working while your laptop sleeps, resume after restarts and move to another model when one runs out of quota.</p></div>
+      <h2>It keeps going. You get one card.</h2>
+      <p class="sec-lede">When an agent stops, Taskdesk does not just wait for you. Finished work arrives as a summary with the links that matter and next steps you pick with one key.</p>
+      <div class="cols">
+        <div><h3>An orchestrator after every stop</h3><p>It decides: go on, answer the question itself, or bring it to you. &ldquo;Should I continue?&rdquo; never reaches you.</p></div>
+        <div><h3>Wake-ups and follow-ups</h3><p>Bots and workflows wake on a schedule behind a cheap check, so a quiet day costs nothing.</p></div>
+        <div><h3>It survives the night</h3><p>On a server agents keep working while your laptop sleeps, resume after restarts and switch models at a limit.</p></div>
       </div>
-    </div>
-  </section>
-
-  <section id="done">
-    <div class="wrap">
-      <h2>Finished work arrives as one card.</h2>
-      <p class="sec-lede">A summary, the links that matter and next steps you pick with one key. Archive it, or reply to keep going. Questions and results reach you on your computer, your phone or in WhatsApp.</p>
-      <figure class="shot wide">
-        <picture><source media="(prefers-color-scheme: dark)" srcset="shot-done-dark.webp"><img src="shot-done.webp" width="1600" height="711" alt="Taskdesk: a finished task with a summary, two next steps and an Archive button"></picture>
+      <figure class="shot flow-shot">
+        <picture><source media="(prefers-color-scheme: dark)" srcset="shot-done-dark.webp"><img src="shot-done.webp" width="1600" height="711" loading="lazy" alt="Taskdesk: a finished task with a summary, two next steps and an Archive button"></picture>
       </figure>
-    </div>
-  </section>
-
-  <section id="features">
-    <div class="wrap">
-      <h2>Built for people who hand off a lot.</h2>
       <div class="feat">
-        <div><h3>One inbox for every agent</h3><p>Needs you, Working, Workflows, Later, Archive. Pick with <kbd>1</kbd> to <kbd>9</kbd>, archive with <kbd>E</kbd>, next with <kbd>→</kbd>.</p></div>
-        <div><h3>Any engine, per task</h3><p>Claude Code, OpenAI Codex, Google Antigravity, OpenRouter, Ollama or LM Studio. Switch per task; when one runs out, the next takes over.</p></div>
-        <div><h3>Your setup stays</h3><p>Your CLAUDE.md files, skills, hooks and MCP servers keep working. <code>claude --resume</code> opens any task.</p></div>
-        <div><h3>Built for teams</h3><p>One server for several people, each with their own user, accounts and keys. Shared Bots and a page that shows where the limits go.</p></div>
-        <div><h3>Rewind and fork</h3><p>Go back to any message, restore the files, or fork a task, like in Claude Code.</p></div>
-        <div><h3>No telemetry</h3><p>No analytics, no service in between. Taskdesk talks only to the providers and tools you turn on.</p></div>
-      </div>
-      <div class="where" aria-label="Where you can use it">
-        <span>Mac app</span><span>Windows</span><span>Linux</span><span>Browser</span><span>iPhone</span><span>Android</span><span>WhatsApp</span>
+        <div><h3>One inbox for every agent</h3><p>Pick with <kbd>1</kbd>–<kbd>9</kbd>, archive with <kbd>E</kbd>, next with <kbd>→</kbd>.</p></div>
+        <div><h3>Your setup stays</h3><p>CLAUDE.md, skills, hooks and MCP servers keep working. <code>claude --resume</code> opens any task.</p></div>
+        <div><h3>Rewind and fork</h3><p>Go back to any message, restore the files, or fork a task.</p></div>
+        <div><h3>Built for teams</h3><p>One server for several people, each with their own user, accounts and keys.</p></div>
+        <div><h3>On every screen</h3><p>Desktop app, browser, <a href="mobile.html">iPhone and Android</a>, or a WhatsApp chat.</p></div>
+        <div><h3>No telemetry</h3><p>No analytics, no service in between. Only the providers you turn on.</p></div>
       </div>
     </div>
   </section>
@@ -202,62 +155,42 @@
   <section class="band" id="install">
     <div class="wrap">
       <h2>Get started.</h2>
-      <p class="sec-lede">On your own server: run one line on a fresh Ubuntu 24.04 machine, or paste <a href="https://github.com/linedesk/taskdesk/blob/master/deploy/cloud-init.yaml">the cloud-init file</a> into your host's "user data" field. You reach it over your Tailscale network only. <a href="https://github.com/linedesk/taskdesk/blob/master/docs/deploy.md">Step by step per host</a>.</p>
-      <div class="agent-box" style="margin-top:28px;max-width:720px">
-        <code id="oneline">curl -fsSL https://linedesk.github.io/taskdesk/install.sh | sudo bash</code>
-        <button class="agent-copy" type="button" data-copy="#oneline">Copy</button>
+      <p class="sec-lede">Both end in the same app, with a welcome tour that connects your model account. For the full experience, use a server.</p>
+      <div class="ways">
+        <div class="way">
+          <h3>Your own server <span class="rec">Recommended</span></h3>
+          <p>One line on a fresh Ubuntu 24.04 machine. Reached only over your Tailscale network; agents keep working while your laptop sleeps.</p>
+          <div class="copy-box"><code id="oneline">curl -fsSL https://linedesk.github.io/taskdesk/install.sh | sudo bash</code><button class="copy-btn" type="button" data-copy="#oneline">Copy</button></div>
+          <p class="fine"><a href="deploy.html">Step by step for DigitalOcean, Hetzner, Vultr, AWS</a></p>
+        </div>
+        <div class="way">
+          <h3>Your computer</h3>
+          <p>Not recommended: far more knobs to turn, agents stop when it sleeps, and passwords, payments and protected mail need a server. Still want to try it? Paste this into Claude Code or Codex.</p>
+          <div class="copy-box"><code id="prompt2">Set up Taskdesk for me: follow https://github.com/linedesk/taskdesk/blob/master/docs/AGENTS-SETUP.md step by step. Recommend a server over this Mac. Do every step yourself; stop only for my sign-ins, my keys and taps on my devices.</code><button class="copy-btn" type="button" data-copy="#prompt2">Copy</button></div>
+          <p class="fine"><a href="https://github.com/linedesk/taskdesk/blob/master/SETUP.md">Manual setup</a></p>
+        </div>
       </div>
-      <p class="fine" style="margin-top:20px;max-width:720px">Alpha software: expect bugs and breaking changes, and keep backups. Read <a href="security.html">the risks</a> before you give an agent access to anything that matters.</p>
-      <p class="sec-lede" style="margin-top:28px">On your own computer (not recommended): we strongly advise against it. There are far more knobs to turn than you will want, agents stop when it sleeps, and passwords, payments and protected mail need a server. A server runs through the whole setup in one go; for the full experience, use a server. Still want to try it? Paste this into Claude Code or Codex. It asks you only for sign-ins, keys in hidden prompts and taps on your devices.</p>
-      <div class="agent-box" style="margin-top:28px;max-width:720px">
-        <code id="prompt2">Set up Taskdesk for me: follow https://github.com/linedesk/taskdesk/blob/master/docs/AGENTS-SETUP.md step by step. Recommend a server over this Mac. Do every step yourself; stop only for my sign-ins, my keys and taps on my devices.</code>
-        <button class="agent-copy" type="button" data-copy="#prompt2">Copy</button>
-      </div>
-      <div class="cta-row">
-        <a class="btn btn-primary" href="https://github.com/linedesk/taskdesk">View on GitHub</a>
-        <a class="btn btn-ghost" href="https://github.com/linedesk/taskdesk/blob/master/SETUP.md">Manual setup</a>
-      </div>
-      <p class="fine" style="margin-top:20px">Runs on a Linux server in your Tailscale network (recommended), or on a Mac. Apps for the web, Mac, Windows, Linux, iPhone and Android (desktop app: <a href="https://github.com/linedesk/taskdesk/releases/download/desktop/TaskdeskSetup.exe">Windows</a>, <a href="https://github.com/linedesk/taskdesk/releases/download/desktop/Taskdesk-x86_64.AppImage">Linux AppImage</a>, <a href="https://github.com/linedesk/taskdesk/blob/master/SETUP.md#6b3-linux-desktop-app-optional">.deb, .rpm, arm64</a>). <a href="deploy.html">Your own server: DigitalOcean, Hetzner, Vultr, AWS</a></p>
+      <p class="platforms">Desktop app for <a href="https://github.com/linedesk/taskdesk/releases/download/desktop/TaskdeskSetup.exe">Windows</a> and <a href="https://github.com/linedesk/taskdesk/releases/download/desktop/Taskdesk-x86_64.AppImage">Linux</a> (<a href="https://github.com/linedesk/taskdesk/blob/master/SETUP.md#6b3-linux-desktop-app-optional">.deb, .rpm, arm64</a>), the Mac app from the setup, <a href="mobile.html">iPhone and Android</a>. Alpha: expect bugs, keep backups, read <a href="security.html">the risks</a> first.</p>
     </div>
   </section>
 </main>
 
 <footer>
   <div class="wrap">
-    <a class="logo" href="#top"><img src="icon.png" alt=""><span>taskdesk</span></a>
+    <a class="logo" href="./"><img src="icon.png" alt=""><span>taskdesk</span></a>
     <span class="spacer"></span>
     <a href="bots.html">Bots</a>
     <a href="mobile.html">Mobile</a>
     <a href="security.html">Security</a>
     <a href="deploy.html">Your server</a>
-    <a href="https://github.com/linedesk/taskdesk">GitHub</a>
     <a href="privacy.html">Privacy</a>
+    <a href="https://github.com/linedesk/taskdesk">GitHub</a>
     <a href="https://github.com/linedesk/taskdesk/blob/master/LICENSE">MIT license</a>
   </div>
 </footer>
 
-<script>
-const top_ = document.getElementById('top');
-const onScroll = () => top_.classList.toggle('scrolled', scrollY > 4);
-addEventListener('scroll', onScroll, { passive: true }); onScroll();
-document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
-  const text = document.querySelector(b.dataset.copy).textContent;
-  try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1600); } catch { b.textContent = 'Press ⌘C'; }
-}));
-// The hero run: steps appear one after another, then it starts over. Still for reduced motion.
-const run = document.querySelector('[data-run]');
-if (run && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-  const steps = [...run.querySelectorAll('li')], clock = run.querySelector('[data-clock]');
-  let i = 0;
-  run.classList.add('anim');
-  const tick = () => {
-    if (i === 0) steps.forEach(s => s.classList.remove('on'));
-    if (i < steps.length) { steps[i].classList.add('on'); clock.textContent = `${[0, 1, 3, 4, 6, 9, 11][i] ?? 11} min`; i++; setTimeout(tick, i === steps.length ? 3600 : 1100); }
-    else { i = 0; setTimeout(tick, 400); }
-  };
-  tick();
-}
-</script>
-<script src="bots-office.js" defer></script>
+<script src="site.js"></script>
+<script src="hero-run.js" defer></script>
+<script src="bots-stage.js" defer></script>
 </body>
 </html>
