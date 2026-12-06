@@ -35,13 +35,13 @@ export function register(router: Router) {
         const want = String(body.place ?? 'mac');
         if (want !== AUTO && !listPlaces().some((x) => x.id === want)) return json(res, 400, { error: `No place "${want}".` });
         // The Mac runs only tasks the person puts there one by one, never every new task.
-        if (want === MAC_PLACE) return json(res, 400, { error: 'Your Mac cannot be the default place: pick it per task ("Runs on", or ⌘K → Run this task on…).' });
+        if (want === MAC_PLACE) return json(res, 400, { error: 'Your computer cannot be the default place: pick it per task ("Runs on", or ⌘K → Run this task on…).' });
         saveSettings({ place: want === 'mac' ? null : want });
         return json(res, 200, { ok: true });
       }
       if (method === 'POST' && parts[2] && parts[3] === 'remove') {
         if (parts[2] === 'mac') return json(res, 400, { error: isServer() ? 'This server stays.' : 'This Mac stays.' });
-        if (parts[2] === MAC_PLACE) return json(res, 400, { error: 'Unpair the Mac in ⇧D instead.' });
+        if (parts[2] === MAC_PLACE) return json(res, 400, { error: 'Unpair the computer in ⇧D instead.' });
         if (listTasks().some((t) => t.status !== 'archived' && t.place === parts[2])) return json(res, 400, { error: 'Tasks still run there. Move them first.' });
         removePlace(parts[2]);
         if (getSettings().place === parts[2]) saveSettings({ place: null });

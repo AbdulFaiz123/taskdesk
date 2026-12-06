@@ -1,7 +1,7 @@
 // The Mac channel in the web UI (server mode, server/macchannel.ts): a Mac command on a question card ("Run on computer",
 // or "Approve for later" while the Mac is away), the person's Mac state, and ⇧D: pair the Mac, the log of what ran.
-// An agent's run_on_mac asks on a card (Run on my Mac / Always run on my Mac / Don't run) unless the person switched on
-// "Run on my computer without asking" here (or with "Always run on my Mac" on a card).
+// An agent's run_on_mac asks on a card (Run on my computer / Always run on my computer / Don't run) unless the person switched on
+// "Run on my computer without asking" here (or with "Always run on my computer" on a card).
 import { useCallback, useEffect, useState } from "react";
 import { api, type Command, type ChatEvent, type MacGuardState, type MacPage, type SiteLoginsPage } from "./api.ts";
 import { ago } from "./md.tsx";
@@ -189,7 +189,7 @@ export function MacCmd({
   can: boolean;
   tip: string;
   onRun: () => void;
-  /** A run_on_mac card: its options (Run on my Mac / Always / Don't run) start it; the button only shows the state. */
+  /** A run_on_mac card: its options (Run on my computer / Always / Don't run) start it; the button only shows the state. */
   cardButtons?: boolean;
 }) {
   const mac = useMac();

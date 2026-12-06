@@ -106,7 +106,7 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
                 Text(c.label, fontWeight = FontWeight.Medium, color = p.ink)
                 if (c.secret != true) Text(c.command, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 if (c.secret == true) Text("Asks for a secret: run it from the web.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-                else OutlinedButton(onClick = { a.run(card, i) }) { Text(if (c.where == "mac") "Run on Mac" else "Run") }
+                else OutlinedButton(onClick = { a.run(card, i) }) { Text(if (c.where == "mac") "Run on computer" else "Run") }
             }
         }
         card.approval?.takeIf { it.done == null }?.let { ap -> Button(onClick = { a.openUrl(ap.url) }) { Text(ap.label?.let { "Approve: $it" } ?: "Open the approval page") } }

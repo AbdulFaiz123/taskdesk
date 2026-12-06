@@ -335,9 +335,9 @@ test('the Mac went offline during a turn: the task waits the grace, then moves t
     assert.ok(!t.macWait);
     assert.ok(fs.existsSync(path.join(log, `${unitForTask(task.id)}.args`)), 'the turn ran on the server');
     const evs = store.getEvents(task.id);
-    assert.ok(evs.some((e) => e.kind === 'activity' && /Moved to .*Mac went offline/.test(e.text)));
+    assert.ok(evs.some((e) => e.kind === 'activity' && /Moved to .*computer went offline/.test(e.text)));
     assert.ok(evs.some((e) => e.kind === 'status' && /moved to .* and goes on there/.test(e.text)));
-    assert.ok(evs.some((e) => e.kind === 'user' && e.by === 'system' && /Your Mac went offline/.test(e.text)));
+    assert.ok(evs.some((e) => e.kind === 'user' && e.by === 'system' && /Your computer went offline/.test(e.text)));
   } finally {
     delete process.env.TASKDESK_MAC_GRACE_MS;
   }

@@ -970,7 +970,7 @@ export function setMacAuto(person: string | null, on: boolean): { on: boolean } 
   return macAuto(person);
 }
 
-/** The card for a Mac command that asks first: Run on my Mac / Always run on my Mac / Don't run (routes/tasks.ts). */
+/** The card for a Mac command that asks first: Run on my computer / Always run on my computer / Don't run (routes/tasks.ts). */
 export function askMacCard(taskId: string, why: string, cmd: Command, offline: boolean): AskEv {
   const owner = getTask(taskId)?.owner ?? null;
   const pinned = cmd.mac && macStatus(owner).macs.length > 1 ? resolveMac(owner, cmd.mac) : null;
@@ -978,10 +978,10 @@ export function askMacCard(taskId: string, why: string, cmd: Command, offline: b
   return addEvent(taskId, {
     kind: 'ask',
     question: `Run this on your computer${which}? ${why.trim()}`,
-    context: `${offline ? 'Your computer is offline now: approved, it runs when the computer is back. ' : ''}**Always run on my Mac** runs it and lets your agents' Mac commands run without asking from now on. Switch it off in ⇧D.`,
+    context: `${offline ? 'Your computer is offline now: approved, it runs when the computer is back. ' : ''}**Always run on my computer** runs it and lets your agents' commands for your computer run without asking from now on. Switch it off in ⇧D.`,
     options: [
-      { label: 'Run on my Mac', reply: 'mac-run' },
-      { label: 'Always run on my Mac', reply: 'mac-always' },
+      { label: 'Run on my computer', reply: 'mac-run' },
+      { label: 'Always run on my computer', reply: 'mac-always' },
       { label: 'Don’t run', reply: 'mac-no' },
     ],
     links: [],

@@ -340,10 +340,10 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string)
   }
   if (p.kind === 'mac') {
     // A run_on_mac that asks first (macchannel.ts): only the owner approves what runs on their Mac.
-    if (notOwner) return { status: 403, body: { error: 'Only the owner of the task approves commands for their Mac.' } };
+    if (notOwner) return { status: 403, body: { error: 'Only the owner of the task approves commands for their computer.' } };
     if (choice === 'mac-no') {
       patchEvent(task.id, card.id, { answered: true });
-      addEvent(task.id, { kind: 'status', text: 'Not run on the Mac.' });
+      addEvent(task.id, { kind: 'status', text: 'Not run on your computer.' });
       void sendAs(ctx, task.id, `${userName()} did not let this run on their Mac: \`${card.commands[0]?.command ?? ''}\`. Do not run it on the Mac; go on without it, or ask them why if you need it.`, 'continue', card.id);
       return { status: 200, body: { ok: true } };
     }
@@ -358,7 +358,7 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string)
   }
   if (p.kind === 'move') {
     // Only the owner puts a task on their Mac (it runs code there as them).
-    if (notOwner) return { status: 403, body: { error: 'Only the owner of this task can move it to their Mac.' } };
+    if (notOwner) return { status: 403, body: { error: 'Only the owner of this task can move it to their computer.' } };
     patchEvent(task.id, card.id, { answered: true });
     if (choice === 'move-always') setMacAuto(owner, true);
     if (choice !== 'move' && choice !== 'move-always') {
@@ -367,7 +367,7 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string)
       return { status: 200, body: { ok: true } };
     }
     const mac = listPlaces(task.owner ?? null).find((x) => x.id === p.place);
-    if (!mac) return { status: 400, body: { error: 'No Mac is paired any more.' } };
+    if (!mac) return { status: 400, body: { error: 'No computer is paired any more.' } };
     updateTask(task.id, { place: mac.id });
     activity(task.id, 'place', `Moved to ${mac.name}`);
     if (!isRunning(task.id)) void send(task.id, `You are now on ${mac.name}. Continue the task where you stopped.`, 'continue', 'system');
@@ -1053,7 +1053,7 @@ export function register(router: Router) {
           if (ask.answered) return json(res, 409, { error: 'This card is no longer open.' });
           if (cmd.secret) return json(res, 400, { error: 'This command asks for a secret: run it from the web, where you can type into its terminal.' });
           if (cmd.where === 'mac') {
-            if (ctx.person !== null && ctx.person !== task.owner) return json(res, 403, { error: 'Only the owner of the task approves commands for their Mac.' });
+            if (ctx.person !== null && ctx.person !== task.owner) return json(res, 403, { error: 'Only the owner of the task approves commands for their computer.' });
             try {
               return json(res, 200, { mac: approveCardCommand(task.id, ask.id, index, userName(task.owner ?? currentPerson())) });
             } catch (e) {
@@ -1071,7 +1071,7 @@ export function register(router: Router) {
             if (!cmd) return json(res, 400, { error: 'This command is not on the card.' });
             // A Mac command: the click is the approval, so it must be the task's owner (or their own agent).
             if (cmd.where === 'mac') {
-              if (ctx.person !== null && ctx.person !== task.owner) return json(res, 403, { error: 'Only the owner of the task approves commands for their Mac.' });
+              if (ctx.person !== null && ctx.person !== task.owner) return json(res, 403, { error: 'Only the owner of the task approves commands for their computer.' });
               try {
                 const state = approveCardCommand(task.id, body.askId, index, userName(task.owner ?? currentPerson()));
                 return json(res, 200, { mac: state });

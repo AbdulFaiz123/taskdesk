@@ -249,7 +249,7 @@ export function taskdeskTools(taskId: string, outcome: () => ToolOutcome): ToolD
               command: z.string(),
               cwd: z.string().optional(),
               secret: z.boolean().optional().describe(`true when ${n} types a secret; output is not sent back`),
-              ...(isServer() ? { where: z.enum(['server', 'mac']).optional().describe(`"mac": runs on ${n}'s Mac after their click (Run on Mac), not in the server's terminal. Prefer run_on_mac for a single Mac step.`) } : {}),
+              ...(isServer() ? { where: z.enum(['server', 'mac']).optional().describe(`"mac": runs on ${n}'s Mac after their click (Run on computer), not in the server's terminal. Prefer run_on_mac for a single Mac step.`) } : {}),
             }),
           )
           .optional()
@@ -784,7 +784,7 @@ export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutco
       }
       const ev = addEvent(taskId, {
         kind: 'ask',
-        question: `Waits for your Mac${on} (offline now): ${args.why.trim()}`,
+        question: `Waits for your computer${on} (offline now): ${args.why.trim()}`,
         // No options: when it ran, the card is answered and the agent goes on (a reply in the chat says no).
         options: [],
         links: [],

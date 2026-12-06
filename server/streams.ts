@@ -233,11 +233,11 @@ export function proposeMacMove(task: Task, macName: string): { ok: boolean; text
   if (openProposals(task.id).some((x) => x.proposal?.kind === 'move')) return { ok: false, text: 'Not shown: a card to move this task to the Mac is still open. Wait for the person, do not ask again.' };
   addEvent(task.id, {
     kind: 'ask',
-    question: `Move this task to your Mac ${macName}?`,
-    context: `The agent wants to go on on ${macName}: its session then runs there, with the Mac's files, apps, Chrome and your Claude setup there. Uncommitted work on the server stays behind.\n\n**Move**: from the next step on it runs on the Mac (while Taskdesk there is connected). **Stay here**: it goes on on the server.`,
+    question: `Move this task to your computer ${macName}?`,
+    context: `The agent wants to go on on ${macName}: its session then runs there, with that computer's files, apps, Chrome and your Claude setup. Uncommitted work on the server stays behind.\n\n**Move**: from the next step on it runs on your computer (while Taskdesk there is connected). **Stay here**: it goes on on the server.`,
     options: [
-      { label: 'Move to my Mac', reply: 'move' },
-      { label: 'Always run on my Mac', reply: 'move-always', description: 'Move it, and from now on Mac commands and moves of your agents run without asking (⇧D to switch off)' },
+      { label: 'Move to my computer', reply: 'move' },
+      { label: 'Always run on my computer', reply: 'move-always', description: 'Move it, and from now on your agents\' commands for your computer and moves to it run without asking (⇧D to switch off)' },
       { label: 'Stay here', reply: 'stay' },
     ],
     links: [],

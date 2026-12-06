@@ -291,7 +291,7 @@ test('run_on_mac: setting off (default) shows a card; Always turns it on; then i
   assert.deepEqual(cardEv.options.map((o) => o.reply), ['mac-run', 'mac-always', 'mac-no']);
   assert.equal(runsOf(cardEv.id).length, 0);
 
-  // "Always run on my Mac" = the setting on: the waiting card runs by itself, the agent hears the result on the card.
+  // "Always run on my computer" = the setting on: the waiting card runs by itself, the agent hears the result on the card.
   heard.length = 0;
   mc.setMacAuto('ann', true);
   assert.deepEqual(mc.macAuto('ann'), { on: true });

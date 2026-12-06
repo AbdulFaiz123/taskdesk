@@ -177,11 +177,11 @@ export const SETUP_ITEMS: SetupItem[] = [
   },
   {
     id: 'mac',
-    title: 'Pair your Mac',
+    title: 'Pair your computer',
     optional: true,
-    about: 'Agents on the server can run things on your Mac, after your OK.',
+    about: 'Agents on the server can run things on your computer, after your OK.',
     only: 'server',
-    manual: { open: 'mac', label: 'Open Mac', steps: ['On the Mac: TASKDESK_URL=<this server> ./scripts/install.sh', 'Settings › Mac (⇧D) here: trust the Mac.'] },
+    manual: { open: 'mac', label: 'Open Your computer', steps: ['On your Mac: TASKDESK_URL=<this server> ./scripts/install.sh', 'Settings › Your computer (⇧D) here: trust it.'] },
     agent: {
       how: 'Give the person the one install command for the Mac (with this server\'s URL), then wait for the Mac in `GET /api/mac` and ask them to trust it (⇧D).',
       you: 'Run one command on the Mac; one click to trust it',
