@@ -83,10 +83,10 @@ export const SETUP_ITEMS: SetupItem[] = [
     manual: {
       terminal: 'github',
       label: 'Sign in to GitHub',
-      steps: ['Sign in to GitHub opens a terminal here. Press Enter, then open github.com/login/device on any device and type the code it shows.', 'Agents then use that login for git and the GitHub CLI, also for Taskdesk bug reports and fixes (Report a bug, ⇧Q).'],
+      steps: ['Sign in to GitHub opens a terminal here and github.com/login/device in your browser. Press Enter in the terminal and type the code it shows on that page.', 'Agents then use that login for git and the GitHub CLI, also for Taskdesk bug reports and fixes (Report a bug, ⇧Q).'],
     },
     agent: {
-      how: 'Check `gh auth status`. When it is not signed in, put the sign-in on a command card for the person: `gh auth login --hostname github.com --git-protocol https --web --scopes workflow && gh auth setup-git` (the person presses Enter in the terminal and types the one-time code at github.com/login/device). Never ask for a token in the chat.',
+      how: 'Check `gh auth status`. When it is not signed in, put the sign-in on a command card for the person: `GH_BROWSER=true gh auth login --hostname github.com --git-protocol https --web --scopes workflow && gh auth setup-git` (the person presses Enter in the terminal and types the one-time code at github.com/login/device). Never ask for a token in the chat.',
       you: 'Type a one-time code at github.com/login/device',
       check: '`gh auth status` shows the login; `GET /api/setup-items`: github done',
     },
