@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { isLoginToken } from './pwmanagers.ts';
 
 export const secretsDir = () => process.env.TASKDESK_SECRETS_DIR || '/srv/taskdesk/secrets';
 
@@ -373,7 +374,7 @@ export const readLoginToken = (person: string, slug: string): string | null => {
 };
 export function writeLoginToken(person: string, slug: string, token: string) {
   const t = token.trim();
-  if (!isServiceAccountToken(t)) throw new Error('That is not a 1Password service-account token.');
+  if (!isLoginToken(t)) throw new Error('That is not a token of a password manager Taskdesk reads.');
   ensureDir(secretsDir());
   ensureDir(path.join(secretsDir(), 'onepassword'));
   writeSecret(loginTokenFile(person, slug), t);

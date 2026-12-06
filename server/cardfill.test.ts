@@ -245,10 +245,10 @@ test('submit only when asked and approved; a deny is final; the approval page na
 test('card_fill says plainly what the item lacks (no expiry date) and never presses pay then', async () => {
   setup();
   sl.putVault('alice', { ...sl.vaultsOf('alice')[0], cards: [{ id: CARD, title: 'Company card', last4: '4242' }] });
-  assert.match(flow.cardList(ctx).text, /Company card •••• 4242, no expiry date in 1Password/);
+  assert.match(flow.cardList(ctx).text, /Company card •••• 4242, no expiry date in the password manager/);
   // A hint about the fields (shapes only) shows; one with a real digit is dropped by the server.
   sl.setIndex('alice', { name: VAULT, cards: [{ id: CARD, title: 'Company card', last4: '4242', expHint: 'Ablaufdatum (MonthYear): 999999' }] });
-  assert.match(flow.cardList(ctx).text, /no expiry date in 1Password \(fields that could hold it: Ablaufdatum \(MonthYear\): 999999\)/);
+  assert.match(flow.cardList(ctx).text, /no expiry date in the password manager \(fields that could hold it: Ablaufdatum \(MonthYear\): 999999\)/);
   sl.setIndex('alice', { name: VAULT, cards: [{ id: CARD, title: 'Company card', last4: '4242', expHint: 'Gültigkeitsdatum (Unsupported): empty' }] });
   assert.match(flow.cardList(ctx).text, /fields that could hold it: Gültigkeitsdatum \(Unsupported\): empty\)/);
   assert.doesNotMatch(flow.cardList(ctx).text, /types the expiry|Gültig bis/, 'no advice to retype the expiry: Taskdesk reads it itself');
@@ -267,15 +267,15 @@ test('card_fill says plainly what the item lacks (no expiry date) and never pres
   await phoneApprove(sl.loginGrantsOf('alice')[0].id);
   const r = await p;
   assert.match(r.text, /^Filled card number, security code/);
-  assert.match(r.text, /the card item in 1Password has no expiry date: ask Ann to add it/);
+  assert.match(r.text, /the card item in the password manager has no expiry date: ask Ann to add it/);
   assert.match(r.text, /type it yourself if Ann gave it to you/);
   assert.match(r.text, /pay button was not pressed because the form is not complete/);
   assert.doesNotMatch(r.text, /Not filled: expiry/, 'said once, not twice');
   // Which device read the card and when: a stale read or an edit of another copy of the card shows.
-  assert.match(r.text, /Ann's phone read the card live from 1Password at \d{4}-\d\d-\d\d \d\d:\d\d UTC \(vault [^,]+, item_id /);
+  assert.match(r.text, /Ann's phone read the card live from the password manager at \d{4}-\d\d-\d\d \d\d:\d\d UTC \(vault [^,]+, item_id /);
   const g = { by: 'mac' as const, decidedAt: Date.parse('2026-12-04T12:52:45Z'), cardChangedAt: '2026-11-28T20:22:22.000Z', card: { vault: SLUG, id: CARD, title: 'Company card', last4: '4242' }, vaults: [SLUG] };
   const note = flow.readNote(g, ctx);
-  assert.match(note, /^Ann's computer read the card live from 1Password at 2026-12-04 12:52 UTC \(vault .+, item_id .+, item last changed in 1Password 2026-11-28 20:22 UTC\)\./);
+  assert.match(note, /^Ann's computer read the card live from the password manager at 2026-12-04 12:52 UTC \(vault .+, item_id .+, item last changed in the password manager 2026-11-28 20:22 UTC\)\./);
   assert.match(note, /An edit made after 2026-11-28 20:22 UTC is not in this item/);
   assert.match(flow.cardLackingText(['exp'], 'Ann', note), /has no expiry date: .* Ann's computer read the card/);
   assert.equal(flow.cardLackingText([], 'Ann'), '');

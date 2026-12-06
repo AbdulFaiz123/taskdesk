@@ -106,7 +106,7 @@ export type SiteLoginRequest = { id: string; taskId: string; taskTitle: string; 
 export type PhoneOnlyRequest = { id: string; kind: 'protected' | 'sms'; taskId: string; taskTitle: string; reason: string; what: string; createdAt: number };
 export type SiteLoginsPage =
   | { available: false }
-  | { available: true; minutes: number; key: { code: string } | null; mac: { code: string; host: string; at: number | null } | null; macToAdd: { host: string } | null; vaults: { slug: string; name: string; tier: 'free' | 'request'; items: number | null; sealedMac: boolean }[]; requests: SiteLoginRequest[]; phoneOnly?: PhoneOnlyRequest[] };
+  | { available: true; minutes: number; key: { code: string } | null; mac: { code: string; host: string; at: number | null } | null; macToAdd: { host: string } | null; vaults: { slug: string; name: string; tier: 'free' | 'request'; items: number | null; sealedMac: boolean; manager?: 'onepassword' | 'bitwarden' | 'keepassxc' }[]; requests: SiteLoginRequest[]; phoneOnly?: PhoneOnlyRequest[] };
 /** `where: 'mac'`: runs on the person's Mac over the Mac channel after their click (server mode). */
 export type Command = { label: string; command: string; cwd?: string; secret?: boolean; where?: 'mac'; action?: { name: string; args?: Record<string, string> } };
 export type MacNode = { id: string; name: string };
@@ -384,6 +384,8 @@ export const api = {
   /** A free vault from the browser: a read-only 1Password service-account token (checked on the server, stored
    *  service-only, never sent back). */
   siteLoginsAddFree: (name: string, token: string) => call<{ vault: { slug: string; name: string; tier: string; items: number | null } }>('POST', '/api/site-logins/vault', { name, account: '', tier: 'free', token }),
+  /** A free Bitwarden/Vaultwarden or KeePassXC vault: the credential's fields, made into the manager's token on the server. */
+  siteLoginsAddFreeOther: (manager: 'bitwarden' | 'keepassxc', name: string, account: string, fields: Record<string, string>) => call<{ vault: { slug: string; name: string; tier: string; items: number | null } }>('POST', '/api/site-logins/vault', { name, account, tier: 'free', manager, fields }),
   siteLoginsRemove: (slug: string) => call<{ ok: boolean }>('POST', '/api/site-logins/remove', { slug }),
   /** The GitHub sign-in (device code) in a terminal, as the person. */
   githubLogin: () => call<{ terminalId: string }>('POST', '/api/github/login', {}),

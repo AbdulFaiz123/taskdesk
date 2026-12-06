@@ -13,6 +13,7 @@
 //   POST /api/site-logins/ask-phone { id }: sends the iPhone a push that opens its approval (Face ID); also for
 //                                  protected-account and SMS-code requests
 // The two POSTs are the person's own: never an agent (the `api` tool, a task's via), never "nobody".
+import { encodeToken, isManagerId } from '../pwmanagers.ts';
 import type http from 'node:http';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
@@ -84,13 +85,18 @@ export function register(router: Router) {
         // The person's own setup (the browser, the Mac's script), never an agent through the `api` tool.
         if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person sets up a vault (Settings › Passwords, or the setup on their Mac).' });
         let index = Array.isArray(body.index) ? body.index : undefined;
+        // Settings › Passwords sends a Bitwarden or KeePassXC credential as its fields; it becomes the manager's token here.
+        if (body.tier === 'free' && isManagerId(body.manager) && body.manager !== 'onepassword' && body.fields && typeof body.fields === 'object') {
+          const f = Object.fromEntries(Object.entries(body.fields as Record<string, unknown>).filter(([, v]) => typeof v === 'string' && v.trim()).map(([k, v]) => [k, String(v).trim()]));
+          body.token = encodeToken(body.manager, f);
+        }
         if (body.tier === 'free') {
           if (typeof body.token !== 'string') return json(res, 400, { error: 'A free vault needs its token.' });
           // The token must read the vault it is meant for; its list is the index.
           const items = await checkFreeToken(body.token.trim(), String(body.name ?? ''));
           index = JSON.parse(JSON.stringify(items)) as unknown[];
         }
-        const v = putVault(p, { name: body.name, account: body.account, tier: body.tier, token: body.token, sealed: body.sealed, sealedMac: body.sealedMac, tokenHash: body.tokenHash, index, cards: body.cards });
+        const v = putVault(p, { name: body.name, account: body.account, tier: body.tier, manager: body.manager, token: body.token, sealed: body.sealed, sealedMac: body.sealedMac, tokenHash: body.tokenHash, index, cards: body.cards });
         console.log(`[logins] ${p || 'single'}: vault "${v.name}" set up (${v.tier}, ${v.index?.length ?? '?'} logins)`);
         return json(res, 200, { vault: { slug: v.slug, name: v.name, tier: v.tier, items: v.index?.length ?? null } });
       }

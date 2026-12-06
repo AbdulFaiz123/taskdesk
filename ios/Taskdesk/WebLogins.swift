@@ -384,9 +384,9 @@ struct WebLoginsSections: View {
                 .sheet(isPresented: $adding) { AddVaultSheet(page: page, done: { msg in adding = false; note = msg; Task { await reload() } }).environmentObject(store) }
                 .confirmationDialog("Remove \(removing?.name ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
                     Button("Remove", role: .destructive) { if let v = removing { Task { await remove(v) } } }
-                } message: { Text("Agents can no longer use its logins. The vault and its entries stay in 1Password.") }
+                } message: { Text("Agents can no longer use its logins. The vault and its entries stay in your password manager.") }
         } footer: {
-            Text("Agents in the server browser get logins from your 1Password without seeing them. Protected vaults open only with your approval: here with \(Biometry.name)\(page.paired == true ? ", or on your computer (fingerprint or face)" : ""); one approval covers that task and site for \(page.minutes / 60) hours. \(page.paired == true ? "Your computer sets the vaults up and gives this phone its own access to them, so it works on its own while the computer is offline." : "Without a Mac, add the vaults here with a 1Password service-account token.")")
+            Text("Agents in the server browser get logins from your password manager (1Password, Bitwarden or KeePassXC) without seeing them. Protected vaults open only with your approval: here with \(Biometry.name)\(page.paired == true ? ", or on your computer (fingerprint or face)" : ""); one approval covers that task and site for \(page.minutes / 60) hours. \(page.paired == true ? "Your computer sets the vaults up and gives this phone its own access to them, so it works on its own while the computer is offline." : "Without a Mac, add the vaults here with a 1Password service-account token.")")
         }
     }
 

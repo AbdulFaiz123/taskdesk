@@ -86,7 +86,7 @@ export function listMatch<T extends { hosts: string[] }>(items: T[], want: strin
 export async function loginList(ctx: FlowCtx, site: string | undefined, deps: FlowDeps, query?: string): Promise<FlowOut> {
   const run = deps.run ?? runOp;
   const vaults = vaultsOf(ctx.person);
-  if (!vaults.length) return { text: `${ctx.name} has no 1Password vaults set up for website logins.`, isError: true };
+  if (!vaults.length) return { text: `${ctx.name} has no password-manager vaults set up for website logins.`, isError: true };
   const want = site?.trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
   const q = query?.trim().toLowerCase();
   const hit = (m: ItemMeta) => !q || `${m.title} ${m.hosts.join(' ')} ${m.user ?? ''}`.toLowerCase().includes(q);
@@ -141,7 +141,7 @@ async function doFill(ctx: FlowCtx, tab: TaskTab, c: Candidate, s: ItemSecrets, 
   const code = codeOf(s);
   if (kind === 'otp' && !code) {
     log('error', 'no otp');
-    return { text: `"${c.meta.title}" has no one-time-password field in 1Password, so Taskdesk cannot make a code. Ask ${ctx.name} for the code with ask_user.`, isError: true };
+    return { text: `"${c.meta.title}" has no one-time-password field in the password manager, so Taskdesk cannot make a code. Ask ${ctx.name} for the code with ask_user.`, isError: true };
   }
   const tabHost = allowed.host;
   const req: FillRequest = kind === 'otp' ? { hosts: c.meta.hosts, tabHost, otp: code, submit } : { hosts: c.meta.hosts, tabHost, username: s.username, password: s.password, otp: code, submit };
@@ -167,7 +167,7 @@ async function doFill(ctx: FlowCtx, tab: TaskTab, c: Candidate, s: ItemSecrets, 
 /** `login_fill` (kind login) and `login_otp` (kind otp). */
 export async function loginFill(ctx: FlowCtx, args: { reason?: string; url?: string; item_id?: string; submit?: boolean; search?: boolean; vault?: string }, kind: 'login' | 'otp', deps: FlowDeps): Promise<FlowOut> {
   const run = deps.run ?? runOp;
-  if (!vaultsOf(ctx.person).length) return { text: `${ctx.name} has no 1Password vaults set up for website logins. Ask ${ctx.name} to sign in (ask_user with browser).`, isError: true };
+  if (!vaultsOf(ctx.person).length) return { text: `${ctx.name} has no password-manager vaults set up for website logins. Ask ${ctx.name} to sign in (ask_user with browser).`, isError: true };
   const tab = await deps.tab(ctx.person || null, ctx.taskId, args.url);
   if (!tab) return { text: `This task has no open tab in the server browser${args.url ? ` whose address contains "${args.url}"` : ''}. Open the site's sign-in page there first (navigate_page), then call again.`, isError: true };
   let host: string;
@@ -203,7 +203,7 @@ export async function loginFill(ctx: FlowCtx, args: { reason?: string; url?: str
     try {
       got = await freeSecrets(ctx.person, pick.vault, pick.meta.id, run);
     } catch (e) {
-      return { text: `1Password: ${(e as Error).message}`, isError: true };
+      return { text: `Password manager: ${(e as Error).message}`, isError: true };
     }
     // The item's own URLs from 1Password decide, not the cached list.
     return doFill(ctx, tab, { ...pick, meta: { ...pick.meta, hosts: got.meta.hosts } }, got.s, kind, submit, deps);
@@ -273,7 +273,7 @@ function allCards(person: string) {
 export function cardList(ctx: FlowCtx): FlowOut {
   const all = allCards(ctx.person);
   if (!all.length) return { text: `No credit cards in ${ctx.name}'s vaults for Taskdesk (or their list is not known yet: ${ctx.name} runs the logins setup again with --reindex on the Mac).` };
-  const rows = all.map(({ vault, card }) => `- ${card.title} •••• ${card.last4}${card.exp ? `, expires ${card.exp}` : `, no expiry date in 1Password${card.expHint ? ` (fields that could hold it: ${card.expHint})` : ''}`} · ${vault.name}${vault.tier === 'free' ? ' (free vault: cards fill only from on-request vaults)' : ''} · item_id ${card.id}`);
+  const rows = all.map(({ vault, card }) => `- ${card.title} •••• ${card.last4}${card.exp ? `, expires ${card.exp}` : `, no expiry date in the password manager${card.expHint ? ` (fields that could hold it: ${card.expHint})` : ''}`} · ${vault.name}${vault.tier === 'free' ? ' (free vault: cards fill only from on-request vaults)' : ''} · item_id ${card.id}`);
   return { text: `Cards (${rows.length}):\n${rows.join('\n')}\nEvery card fill needs ${ctx.name}'s approval (phone or computer) for one payment on one site.` };
 }
 
@@ -382,7 +382,7 @@ export function readNote(g: Pick<LoginGrant, 'by' | 'decidedAt' | 'cardChangedAt
   const vault = vaultsOf(ctx.person).find((v) => v.slug === g.card?.vault)?.name ?? g.card?.vault ?? '';
   const who = g.by === 'mac' ? `${ctx.name}'s computer` : g.by === 'phone' ? `${ctx.name}'s phone` : 'Taskdesk';
   const changed = g.cardChangedAt && !isNaN(Date.parse(g.cardChangedAt)) ? Date.parse(g.cardChangedAt) : 0;
-  return `${who} read the card live from 1Password at ${utc(g.decidedAt)} (vault ${vault}, item_id ${g.card?.id ?? '?'}${changed ? `, item last changed in 1Password ${utc(changed)}` : ''}).${changed ? ` An edit made after ${utc(changed)} is not in this item: it went to another copy of the card (another vault or item) or was not saved; ${ctx.name} should edit exactly this item.` : ''}`;
+  return `${who} read the card live from the password manager at ${utc(g.decidedAt)} (vault ${vault}, item_id ${g.card?.id ?? '?'}${changed ? `, item last changed in the password manager ${utc(changed)}` : ''}).${changed ? ` An edit made after ${utc(changed)} is not in this item: it went to another copy of the card (another vault or item) or was not saved; ${ctx.name} should edit exactly this item.` : ''}`;
 }
 
 /** What the form asks for but the 1Password item does not have, said plainly (empty when nothing lacks). `read`: which
@@ -391,7 +391,7 @@ export function cardLackingText(lacking: string[], name: string, read = ''): str
   const words = [...new Set(lacking.map(kindWord))];
   if (!words.length) return '';
   const list = words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
-  return ` The form asks for the ${list}, but the card item in 1Password has no ${list}: ask ${name} to add it to the item in 1Password (then card_fill again with a new approval), or type it yourself if ${name} gave it to you (click into the field first, so the focus is in it).${read ? ` ${read}` : ''}`;
+  return ` The form asks for the ${list}, but the card item in the password manager has no ${list}: ask ${name} to add it to the item there (then card_fill again with a new approval), or type it yourself if ${name} gave it to you (click into the field first, so the focus is in it).${read ? ` ${read}` : ''}`;
 }
 
 /** `login_change`: proposes one change of an item vault (create, edit, delete, move); the Mac makes it after an

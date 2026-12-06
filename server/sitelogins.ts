@@ -28,7 +28,8 @@ import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { getDomain } from 'tldts';
 import { DATA_DIR } from './store.ts';
-import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, type OpRunner, getCard, getItem, listItems, runOp, slugOf } from './onepass.ts';
+import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, type OpRunner, runOp, slugOf } from './onepass.ts';
+import { type ManagerId, ITEM_ID, isManagerId, managerFor, managerOfToken } from './pwmanagers.ts';
 import { type Sealed, isMacKeyText, isSealed, keyCode } from './sealed.ts';
 import { checkSigned } from './macguardsig.ts';
 import { type ItemChange, CHANGE_SIGNED_MS, SIGNED_MS, changeJson, changeLines, changeSecretsOf, changeText, cleanSecrets, releaseText, signedChangeOf } from './itemlogins.ts';
@@ -42,8 +43,10 @@ export type VaultCfg = {
   slug: string;
   /** The vault's name in 1Password, as the service account sees it. */
   name: string;
-  /** The 1Password account (sign-in address), for the person's overview. */
+  /** The 1Password account (sign-in address), for the person's overview; for other managers their server or file. */
   account: string;
+  /** The password manager that reads it (pwmanagers.ts); missing = 1Password. Item vaults are always 1Password. */
+  manager?: ManagerId;
   tier: Tier;
   addedAt: number;
   /** request: the token, sealed to the phone's key. */
@@ -359,7 +362,7 @@ export { slugOf };
 
 /** Adds or replaces a vault (the setup on the Mac, POST /api/site-logins/vault). Free: the token goes into the
  *  service-only store. Request: only the sealed token, to the phone key the server has now. */
-export function putVault(person: string, input: { name: unknown; account: unknown; tier: unknown; token?: unknown; sealed?: unknown; sealedMac?: unknown; tokenHash?: unknown; index?: unknown; cards?: unknown }): VaultCfg {
+export function putVault(person: string, input: { name: unknown; account: unknown; tier: unknown; manager?: unknown; token?: unknown; sealed?: unknown; sealedMac?: unknown; tokenHash?: unknown; index?: unknown; cards?: unknown }): VaultCfg {
   const name = String(input.name ?? '').trim();
   if (!name || name.length > 100) throw new Error('A vault name is needed.');
   const account = String(input.account ?? '').trim().slice(0, 200);
@@ -370,10 +373,18 @@ export function putVault(person: string, input: { name: unknown; account: unknow
   const c = cfgOf(person);
   const had = c.vaults.find((x) => x.slug === slug);
   if (had && had.tier !== tier) throw new Error(`${had.name} is ${had.tier === 'free' ? 'free' : 'on request'} now. To change its tier, remove it first (POST /api/site-logins/remove), then set it up again.`);
-  const v: VaultCfg = { slug, name, account, tier, addedAt: Date.now() };
+  if (input.manager !== undefined && !isManagerId(input.manager)) throw new Error('Unknown password manager.');
+  let manager: ManagerId = (input.manager as ManagerId | undefined) ?? 'onepassword';
   if (tier === 'free') {
     if (typeof input.token !== 'string') throw new Error('A free vault needs its token.');
-    writeLoginToken(person, slug, input.token);
+    const of = managerOfToken(input.token);
+    if (!of) throw new Error('That is not a token of a password manager Taskdesk reads.');
+    if (input.manager !== undefined && of !== manager) throw new Error('The token belongs to another password manager.');
+    manager = of;
+  }
+  const v: VaultCfg = { slug, name, account, tier, addedAt: Date.now(), ...(manager !== 'onepassword' ? { manager } : {}) };
+  if (tier === 'free') {
+    writeLoginToken(person, slug, input.token as string);
   } else {
     if (!c.key) throw new Error('No phone key yet: on the phone, Settings → Protected → Website logins → Set up.');
     if (!isSealed(input.sealed, c.key.publicKey)) throw new Error('The sealed token does not fit the phone key the server has.');
@@ -402,7 +413,7 @@ function cleanCards(list: unknown[]): CardMeta[] {
   const out: CardMeta[] = [];
   for (const raw of list.slice(0, 200)) {
     const c = raw as CardMeta;
-    if (!c || typeof c.id !== 'string' || !/^[a-z0-9]{10,40}$/i.test(c.id) || typeof c.last4 !== 'string' || !/^\d{4}$/.test(c.last4)) continue;
+    if (!c || typeof c.id !== 'string' || !ITEM_ID.test(c.id) || typeof c.last4 !== 'string' || !/^\d{4}$/.test(c.last4)) continue;
     out.push({ id: c.id, title: String(c.title ?? '').slice(0, 120), last4: c.last4, ...(typeof c.exp === 'string' && /^\d{2}\/\d{4}$/.test(c.exp) ? { exp: c.exp } : typeof c.expHint === 'string' && /^[^\d]*(9[^\d]*)*$/.test(c.expHint) ? { expHint: c.expHint.slice(0, 200) } : {}) });
   }
   return out;
@@ -426,7 +437,7 @@ function cleanIndex(list: unknown[], tier: Tier): ItemMeta[] {
   const out: ItemMeta[] = [];
   for (const raw of list.slice(0, 2000)) {
     const it = raw as ItemMeta;
-    if (!it || typeof it.id !== 'string' || !/^[a-z0-9]{10,40}$/i.test(it.id) || !Array.isArray(it.hosts)) continue;
+    if (!it || typeof it.id !== 'string' || !ITEM_ID.test(it.id) || !Array.isArray(it.hosts)) continue;
     const hosts = it.hosts.filter((h) => typeof h === 'string' && /^[a-z0-9.-]{1,253}$/.test(h)).slice(0, 10);
     if (!hosts.length && tier !== 'item') continue;
     // Usernames of on-request vaults stay off the server.
@@ -945,7 +956,7 @@ export async function approveLogin(person: string, grantId: string, tokens: unkn
     if (g.kind === 'card') {
       try {
         const c = g.card!;
-        const { meta, secrets: s } = await getCard(run, token, v.name, c.id);
+        const { meta, secrets: s } = await (await managerFor(v.manager, run)).getCard(token, v.name, c.id);
         if (!meta || !s || meta.id !== c.id) errors.push(`${v.name}: the card is not in the vault`);
         else if (meta.last4 !== c.last4) errors.push(`${v.name}: the card's number changed since the request`);
         else cardGot = { meta, s };
@@ -959,13 +970,13 @@ export async function approveLogin(person: string, grantId: string, tokens: unkn
       const ids = new Set(want.filter((i) => i.id).map((i) => i.id!));
       // A site without a known item: the vault's list (titles and URLs only) says which items are the site's.
       if (want.some((i) => !i.id)) {
-        const list = await listItems(run, token, v.name);
+        const list = await (await managerFor(v.manager, run)).listItems(token, v.name);
         v.index = list.map(({ user: _u, ...m }) => m);
         v.indexedAt = Date.now();
         for (const i of want.filter((x) => !x.id)) for (const m of matchItems(list, i.host).slice(0, 5)) ids.add(m.id);
       }
       for (const id of ids) {
-        const { meta, secrets: s } = await getItem(run, token, v.name, id);
+        const { meta, secrets: s } = await (await managerFor(v.manager, run)).getItem(token, v.name, id);
         if (!meta) continue;
         // The item must be one of the request's sites (its URL, not only what the index said).
         if (!g.items.some((i) => meta.hosts.some((h) => hostMatch(h, i.host) > 0))) continue;
@@ -1192,7 +1203,7 @@ export async function freeItems(person: string, run: OpRunner = runOp): Promise<
         continue;
       }
       try {
-        v.index = await listItems(run, token, v.name);
+        v.index = await (await managerFor(v.manager, run)).listItems(token, v.name);
         v.indexedAt = Date.now();
         save();
       } catch (e) {
@@ -1211,7 +1222,7 @@ export async function freeSecrets(person: string, slug: string, id: string, run:
   if (!v) throw new Error('No such free vault.');
   const token = readLoginToken(person, slug);
   if (!token) throw new Error(`The token of ${v.name} is missing on the server: run the setup again.`);
-  const { meta, secrets: s } = await getItem(run, token, v.name, id);
+  const { meta, secrets: s } = await (await managerFor(v.manager, run)).getItem(token, v.name, id);
   if (!meta) throw new Error('No such item.');
   return { meta, s };
 }
@@ -1219,12 +1230,19 @@ export async function freeSecrets(person: string, slug: string, id: string, run:
 /** A token set up on the iPhone must read exactly one vault: the server keeps a free one in the clear, and one token
  *  per vault keeps a token for one vault from reaching another. */
 export async function checkOneVault(token: string, run: OpRunner = runOp): Promise<void> {
+  // Other managers read one scope by design (pwmanagers.ts: the scope is Taskdesk's filter); this check is 1Password's.
+  const m = managerOfToken(token);
+  if (m && m !== 'onepassword') return;
   const list = JSON.parse(await run(token, ['vault', 'list', '--format', 'json'])) as unknown[];
   if (!Array.isArray(list) || list.length !== 1) throw new Error(`This token reads ${Array.isArray(list) ? list.length : 'no'} vaults: make one service account per vault (1Password › Developer › Service accounts, access to that vault only).`);
 }
 
 /** Checks a free token at the setup: it reads the vault (returns its items, no secrets). */
-export const checkFreeToken = (token: string, vault: string, run: OpRunner = runOp) => listItems(run, token, vault);
+export async function checkFreeToken(token: string, vault: string, run: OpRunner = runOp): Promise<ItemMeta[]> {
+  const m = managerOfToken(token);
+  if (!m) throw new Error('That is not a token of a password manager Taskdesk reads (1Password, Bitwarden, KeePassXC).');
+  return (await managerFor(m, run)).listItems(token, vault);
+}
 
 // ---------- views ----------
 
@@ -1237,7 +1255,7 @@ export function overview(person: string) {
     mac: c?.mac ? { publicKey: c.mac.publicKey, host: c.mac.host, text: c.mac.text ?? null, signature: c.mac.signature ?? null, code: keyCode(c.mac.publicKey), at: c.mac.at ?? null } : null,
     // The pairing covered a logins key the iPhone has not added yet (it does so right after the pairing, Face ID).
     macToAdd: c?.paired?.loginsKey && c.mac?.publicKey !== c.paired.loginsKey ? { host: c.paired.host } : null,
-    vaults: (c?.vaults ?? []).map((v) => ({ slug: v.slug, name: v.name, account: v.account, tier: v.tier, items: v.index?.length ?? null, indexedAt: v.indexedAt ?? null, sealed: !!v.sealed, sealedTo: v.sealed?.kid ?? null, sealedMac: !!v.sealedMac, cards: v.cards?.length ?? 0, addedAt: v.addedAt })),
+    vaults: (c?.vaults ?? []).map((v) => ({ slug: v.slug, name: v.name, account: v.account, tier: v.tier, items: v.index?.length ?? null, indexedAt: v.indexedAt ?? null, sealed: !!v.sealed, sealedTo: v.sealed?.kid ?? null, sealedMac: !!v.sealedMac, cards: v.cards?.length ?? 0, addedAt: v.addedAt, manager: v.manager ?? 'onepassword' })),
   };
 }
 

@@ -13,6 +13,17 @@
 //            service account (for vaults set up before the iPhone read 1Password itself).
 // <account> is the 1Password sign-in address (e.g. my.1password.eu) or the account's ID/shorthand from `op account list`.
 //
+// Other password managers (server/pwmanagers.ts): put --manager before the vaults it reads (free and on request only):
+//   --manager bitwarden   Bitwarden or Vaultwarden. "<account>:<vault>" is "<server>:<folder, collection or
+//                         organization>", e.g. "vault.bitwarden.com:Agents" ("*" = the whole account). The script asks
+//                         for the account's API key (client_id, client_secret) and master password in hidden prompts.
+//                         On-request vaults need `bw` on this Mac to list the vault (brew install bitwarden-cli).
+//   --manager keepassxc   A KeePass database on the server. "<account>:<vault>" is "<path of the .kdbx on the
+//                         server>:<group>", e.g. "/srv/keepass/agents.kdbx:Agents". The password is asked hidden
+//                         (--key-file <path on the server> for a key file). On-request vaults are listed from a copy
+//                         on this Mac: --local-kdbx <path> (keepassxc-cli installed: brew install --cask keepassxc).
+//   --manager onepassword switches back for the vaults after it.
+//
 //   node ~/.taskdesk/app/scripts/logins-setup.ts \
 //     --free "company.1password.eu:Server" \
 //     --request "company.1password.eu:Server Prod (Freigabe)" \
@@ -43,8 +54,9 @@ import { createHash } from 'node:crypto';
 import { aadFor, isMacKeyText, keyCode, seal } from '../server/sealed.ts';
 import { checkSigned } from '../server/macguardsig.ts';
 import { parseCard, parseCardList, parseList, slugOf, type CardMeta, type ItemMeta } from '../server/onepass.ts';
+import { type ManagerId, decodeToken, encodeToken, isManagerId, labelOf, managerFor } from '../server/pwmanagers.ts';
 
-type Want = { tier: 'free' | 'request' | 'item'; account: string; vault: string };
+type Want = { tier: 'free' | 'request' | 'item'; account: string; vault: string; manager: ManagerId };
 const argv = process.argv.slice(2);
 const wants: Want[] = [];
 let expires = '';
@@ -55,6 +67,9 @@ let trustCode = false;
 let noMac = false;
 let reindex = false;
 let phoneOnly = false;
+let manager: ManagerId = 'onepassword';
+let keyFile = '';
+let localKdbx = '';
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   const val = () => {
@@ -64,10 +79,18 @@ for (let i = 0; i < argv.length; i++) {
   };
   if (a === '--free' || a === '--request' || a === '--item') {
     const v = val();
-    const at = v.indexOf(':');
+    // The vault is after the last colon (a Bitwarden server or a file path has none of its own at the end).
+    const at = manager === 'onepassword' ? v.indexOf(':') : v.lastIndexOf(':');
     if (at < 1 || at === v.length - 1) fail(`${a} "${v}": write it as "<account>:<vault>".`);
-    wants.push({ tier: a === '--free' ? 'free' : a === '--item' ? 'item' : 'request', account: v.slice(0, at).trim(), vault: v.slice(at + 1).trim() });
-  } else if (a === '--expires-in') expires = val();
+    if (a === '--item' && manager !== 'onepassword') fail(`--item is 1Password only (${labelOf(manager)} vaults are free or on request).`);
+    wants.push({ tier: a === '--free' ? 'free' : a === '--item' ? 'item' : 'request', account: v.slice(0, at).trim(), vault: v.slice(at + 1).trim(), manager });
+  } else if (a === '--manager') {
+    const m = val();
+    if (!isManagerId(m)) fail(`--manager ${m}: onepassword, bitwarden or keepassxc.`);
+    manager = m;
+  } else if (a === '--key-file') keyFile = val();
+  else if (a === '--local-kdbx') localKdbx = val();
+  else if (a === '--expires-in') expires = val();
   else if (a === '--server') server = val();
   else if (a === '--name-prefix') prefix = val();
   else if (a === '--dry-run') dry = true;
@@ -86,6 +109,46 @@ if (!wants.length) fail('Name at least one vault: --free "<account>:<vault>" or 
 function fail(msg: string): never {
   console.error(msg);
   process.exit(1);
+}
+
+/** Reads a line without echoing it (a key or a password never shows on the screen or in the shell history). */
+async function hidden(question: string): Promise<string> {
+  if (!process.stdin.isTTY) fail('Run this in a terminal: it asks for keys in hidden prompts.');
+  process.stdout.write(question);
+  process.stdin.setRawMode(true);
+  process.stdin.resume();
+  let s = '';
+  return new Promise((resolve) => {
+    const on = (b: Buffer) => {
+      for (const ch of b.toString('utf8')) {
+        if (ch === '\r' || ch === '\n') {
+          process.stdin.setRawMode(false);
+          process.stdin.pause();
+          process.stdin.off('data', on);
+          process.stdout.write('\n');
+          return resolve(s);
+        }
+        if (ch === '\u0003') (process.stdin.setRawMode(false), process.exit(130));
+        if (ch === '\u007f') s = s.slice(0, -1);
+        else s += ch;
+      }
+    };
+    process.stdin.on('data', on);
+  });
+}
+
+/** A Bitwarden or KeePassXC token (pwmanagers.ts), from hidden prompts. */
+async function otherToken(w: Want): Promise<string> {
+  if (w.manager === 'bitwarden') {
+    const host = w.account.replace(/^https:\/\//, '').replace(/\/+$/, '');
+    console.log('  Bitwarden › Settings › Security › Keys › View API key. Give agents an account (or an organization member) of their own when the scope matters: an API key reads the whole account, the vault is a filter Taskdesk applies.');
+    const clientId = (await hidden('  client_id: ')).trim();
+    const clientSecret = (await hidden('  client_secret: ')).trim();
+    const password = await hidden('  master password: ');
+    return encodeToken('bitwarden', { server: `https://${host}`, clientId, clientSecret, password });
+  }
+  const password = await hidden(`  password of ${w.account}${keyFile ? ' (empty: key file only)' : ''}: `);
+  return encodeToken('keepassxc', { file: w.account, password, ...(keyFile ? { keyFile } : {}) });
 }
 
 if (!server) {
@@ -218,7 +281,40 @@ for (const w of wants.filter((x) => x.tier === 'item')) {
   await api('POST', '/api/site-logins/phone-token', { name: w.vault, account: w.account, sealed: seal(phoneKey, token, aadFor(person, slugOf(w.vault))) });
   console.log('  the iPhone can read and change it now too (sealed to its key; only the iPhone opens it, after Face ID)');
 }
-for (const w of wants.filter((x) => x.tier !== 'item')) {
+for (const w of wants.filter((x) => x.tier !== 'item' && x.manager !== 'onepassword')) {
+  console.log(`\n${w.vault} (${labelOf(w.manager)}, ${w.account}): ${w.tier === 'free' ? 'free' : 'on request'}`);
+  if (reindex && w.tier === 'free') {
+    console.log('  the server reads a free vault again by itself (every few minutes when agents use it)');
+    continue;
+  }
+  if (dry && !reindex) continue;
+  const token = await otherToken(w);
+  if (w.tier === 'free') {
+    // The server checks the token by reading the vault; its list (no secrets) is the index.
+    const r = await api('POST', '/api/site-logins/vault', { name: w.vault, account: w.account, tier: 'free', manager: w.manager, token });
+    console.log(`  on the server: ${r.vault?.name} (free, ${labelOf(w.manager)}, ${r.vault?.items ?? '?'} logins)`);
+    continue;
+  }
+  // On request: the server never reads it, so the list comes from here: Bitwarden with bw on this Mac, KeePassXC from
+  // a local copy of the database. Only titles and websites leave this Mac (no usernames, no secrets).
+  const local = w.manager === 'keepassxc' ? (localKdbx ? encodeToken('keepassxc', { file: localKdbx, password: decodeToken(token, 'keepassxc')?.password ?? '', ...(keyFile ? { keyFile } : {}) }) : '') : token;
+  if (!local) fail('  an on-request KeePassXC vault needs a copy of the database on this Mac to list it: --local-kdbx <path>.');
+  const m = await managerFor(w.manager);
+  const index: ItemMeta[] = (await m.listItems(local, w.vault)).map(({ id, title, hosts }) => ({ id, title, hosts }));
+  const cards: CardMeta[] = await m.listCards(local, w.vault);
+  console.log(`  ${index.length} login items with a website, ${cards.length} credit card${cards.length === 1 ? '' : 's'}`);
+  if (dry) continue;
+  if (reindex) {
+    const r = await api('POST', '/api/site-logins/index', { name: w.vault, index, cards });
+    console.log(`  on the server: ${r.vault?.name} (${r.vault?.items ?? '?'} logins, ${r.vault?.cards ?? 0} cards)`);
+    continue;
+  }
+  const aad = aadFor(person, slugOf(w.vault));
+  const body = { name: w.vault, account: w.account, tier: 'request', manager: w.manager, sealed: seal(phoneKey!, token, aad), ...(macKey ? { sealedMac: seal(macKey, token, aad) } : {}), tokenHash: createHash('sha256').update(token, 'utf8').digest('hex'), index, cards };
+  const r = await api('POST', '/api/site-logins/vault', body);
+  console.log(`  on the server: ${r.vault?.name} (on request, ${labelOf(w.manager)}, sealed to the iPhone${macKey ? ' and this Mac' : ''}, ${r.vault?.items ?? '?'} logins)`);
+}
+for (const w of wants.filter((x) => x.tier !== 'item' && x.manager === 'onepassword')) {
   console.log(`\n${w.vault} (${w.account}): ${w.tier === 'free' ? 'free' : 'on request'}`);
   // The items without secrets (titles, URLs; usernames only for free vaults): what agents can ask for by name.
   const index: ItemMeta[] = parseList(await op(['item', 'list', '--vault', w.vault, '--categories', 'Login', '--format', 'json', '--account', w.account])).map((m) => (w.tier === 'free' ? m : { id: m.id, title: m.title, hosts: m.hosts }));

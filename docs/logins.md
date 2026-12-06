@@ -10,7 +10,8 @@ Code: `server/sitelogins.ts` (tiers, approvals, the in-memory secrets), `server/
 tokens), `server/routes/sitelogins.ts` (setup API), the phone half in `server/mobile.ts` (`/api/vault/logins/…`) and
 `ios/Taskdesk/WebLogins.swift`, approvals on the Mac in `server/loginsonmac.ts` (server) + `server/loginsmac.ts` and
 `native/loginskey.swift` (Mac), the setup in `scripts/logins-setup.ts`, `op` on the server from
-`scripts/install-op.sh`. Tests: `server/sitelogins.test.ts`, `server/loginsmac.test.ts`.
+`scripts/install-op.sh`. Bitwarden and KeePassXC: "Other password managers" below. Tests: `server/sitelogins.test.ts`,
+`server/loginsmac.test.ts`, `server/pwmanagers.test.ts`.
 
 ## Tiers
 
@@ -387,6 +388,41 @@ Each device works alone, and pairing only joins them:
 The list both devices make is the same code (`listing` in `vaultops.cjs`): only new or changed items are read again;
 each device keeps what it read (the Mac `~/.taskdesk/logins-seen.json`, the iPhone `logins-known.json` in its app
 data; titles, sites, usernames, never a secret).
+
+## Other password managers (Bitwarden, KeePassXC)
+
+1Password is not required. Taskdesk reads a vault through one of several managers (`server/pwmanagers.ts`); the
+tiers, approvals, sealing to the iPhone and the Mac, the fill and every check above are the same for each. Only how
+a vault is read differs:
+
+| Manager | Credential ("token") | A "vault" is | Read with |
+| --- | --- | --- | --- |
+| 1Password | a service-account token per vault (`ops_…`) | a vault | `op` (`server/onepass.ts`) |
+| Bitwarden / Vaultwarden | the account's API key + master password (`bw_…`) | a folder, collection or organization | `bw` (`server/bitwarden.ts`, `scripts/install-bw.sh`) |
+| KeePassXC | the path of a `.kdbx` on the server + its password, optional key file (`kpx_…`) | a group (`Agents`, `Agents/Deep`) | `keepassxc-cli` (`server/keepassxc.ts`) |
+
+- A token names its manager (`bw_`/`kpx_` + base64url JSON, one line), so the token store, the sealing and the phone
+  treat every token alike; the vault keeps `manager` in its config (missing = 1Password).
+- Bitwarden and KeePass credentials read the whole account or file, not one vault. The scope is Taskdesk's filter:
+  a manager never returns an item outside the folder/collection/group named at the setup, also when asked for by id.
+  Give agents their own Bitwarden account (shared into one collection) or their own `.kdbx` when that matters.
+- Each Bitwarden read runs `bw` in a fresh private folder in `/dev/shm` (wiped after), the API key and password only
+  in its environment (never argv), the server must be https. Each KeePass read decrypts the file once with
+  `keepassxc-cli export -f xml`, the password on stdin; the recycle bin and entry history are never used.
+- Item vaults (one item per approval) and changes (`login_change`) stay 1Password only. Cards: Bitwarden yes,
+  KeePassXC no.
+- Setup in the browser: Settings › Passwords picks the manager (1Password, Bitwarden, KeePassXC) and takes a free vault's
+  credential in hidden fields; the server makes the token from them (`fields` on `POST /api/site-logins/vault`) and never
+  sends it back.
+- Setup on the Mac: `scripts/logins-setup.ts` with `--manager bitwarden` or `--manager keepassxc` before the vaults it applies to
+  (`--manager onepassword` switches back); it asks for the credential with hidden prompts. Bitwarden:
+  `--free "vault.bitwarden.com:Agents"` (server and folder/collection). KeePassXC: `--free "/srv/kdbx/agents.kdbx:Agents"`
+  (`--key-file` for a key file; an on-request KeePass vault is listed from a copy on the Mac, `--local-kdbx <path>`).
+- Server: `install-server.sh` installs the pinned `bw` (`scripts/install-bw.sh`, SHA-256 checked) and `keepassxc-cli`
+  from apt.
+
+Tests: `server/pwmanagers.test.ts` (tokens, the parsers, a fake `bw` that fails on a secret in argv, a real `.kdbx`
+through keepassxc-cli, the logins flow on a Bitwarden vault).
 
 ## Setup (once per person)
 

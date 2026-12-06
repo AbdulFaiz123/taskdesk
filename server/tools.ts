@@ -1012,7 +1012,7 @@ onLoginGrantChange((g, change) => {
     void send(g.taskId, g.state === 'active' ? (g.kind === 'card' ? `[Taskdesk: ${name} approved the card for ${sitesText(g)}. Call card_fill again now (same card, same submit).]` : `[Taskdesk: ${name} approved the login for ${sitesText(g)}. Call login_fill again now.]`) : g.kind === 'card' ? `[Taskdesk: ${name} denied the payment on ${sitesText(g)}. Do not try another way to pay.]` : `[Taskdesk: ${name} denied the login for ${sitesText(g)}. Do not try another way to sign in there.]`, 'continue', 'system');
 });
 
-/** `login_fill`, `login_otp`, `login_list`: only for people with 1Password vaults for the server browser. */
+/** `login_fill`, `login_otp`, `login_list`: only for people with password-manager vaults (1Password, Bitwarden, KeePassXC) for the server browser. */
 function siteLoginTools(taskId: string, n: string): ToolDef[] {
   const task0 = getTask(taskId);
   if (!isServer() || !task0 || task0.incognito) return [];
@@ -1027,7 +1027,7 @@ function siteLoginTools(taskId: string, n: string): ToolDef[] {
   return [
     def(
       'login_fill',
-      `Sign in on the page of your server-browser tab with a login from ${n}'s 1Password: Taskdesk types the username and password (and a one-time code when the page asks for one) into the form and sends it; you never see them. Only into a tab on the item's own site. Some vaults fill at once, others need ${n}'s approval on the phone or the computer: then the call waits up to 90 s; still open, end your turn with one short line, Taskdesk messages you when ${n} decides. One approval covers this task and that site for a while. Use it before asking ${n} to sign in. A site with "Sign in with Google" (or Microsoft, Apple): click that button and call it on the provider's page.`,
+      `Sign in on the page of your server-browser tab with a login from ${n}'s password manager (1Password, Bitwarden or KeePassXC): Taskdesk types the username and password (and a one-time code when the page asks for one) into the form and sends it; you never see them. Only into a tab on the item's own site. Some vaults fill at once, others need ${n}'s approval on the phone or the computer: then the call waits up to 90 s; still open, end your turn with one short line, Taskdesk messages you when ${n} decides. One approval covers this task and that site for a while. Use it before asking ${n} to sign in. A site with "Sign in with Google" (or Microsoft, Apple): click that button and call it on the provider's page.`,
       {
         reason: z.string().describe(`One short sentence for ${n}'s lock screen: what you sign in for (needed when an approval is asked)`),
         url: z.string().optional().describe('Part of the address of the tab to fill, when this task has several tabs; default: the tab you used last'),
@@ -1040,7 +1040,7 @@ function siteLoginTools(taskId: string, n: string): ToolDef[] {
     ),
     def(
       'login_otp',
-      `Fill the current one-time code (TOTP) of the site's 1Password login into the 2FA field of your tab, and send it. You never see the code. Same rules as login_fill.`,
+      `Fill the current one-time code (TOTP) of the site's saved login (from the password manager) into the 2FA field of your tab, and send it. You never see the code. Same rules as login_fill.`,
       {
         reason: z.string().optional().describe(`For ${n}'s lock screen, when an approval is still needed`),
         url: z.string().optional().describe('Part of the address of the tab, when this task has several'),
@@ -1051,7 +1051,7 @@ function siteLoginTools(taskId: string, n: string): ToolDef[] {
     ),
     def(
       'card_fill',
-      `Pay with a credit card from ${n}'s 1Password: Taskdesk types the card (name, number, expiry, security code, billing ZIP/address when asked) into the payment form of your server-browser tab, also inside payment iframes (Stripe, Braintree, Adyen, Recurly, …); you never see the number or the code. Every card fill needs ${n}'s approval on the phone or the Mac for exactly one payment on the tab's site: the call waits up to 90 s; still open, end your turn with one short line and call again (same card, same submit) after Taskdesk says ${n} approved. Open the payment form first (the card fields visible). submit=true lets Taskdesk press the pay button after the fill (shown on the approval); default: you check the form and press pay yourself.`,
+      `Pay with a credit card from ${n}'s password manager: Taskdesk types the card (name, number, expiry, security code, billing ZIP/address when asked) into the payment form of your server-browser tab, also inside payment iframes (Stripe, Braintree, Adyen, Recurly, …); you never see the number or the code. Every card fill needs ${n}'s approval on the phone or the Mac for exactly one payment on the tab's site: the call waits up to 90 s; still open, end your turn with one short line and call again (same card, same submit) after Taskdesk says ${n} approved. Open the payment form first (the card fields visible). submit=true lets Taskdesk press the pay button after the fill (shown on the approval); default: you check the form and press pay yourself.`,
       {
         reason: z.string().describe(`One short sentence for ${n}'s approval: what you pay for`),
         item_id: z.string().optional().describe('The card (from card_list) when there are several'),
@@ -1063,19 +1063,19 @@ function siteLoginTools(taskId: string, n: string): ToolDef[] {
     ),
     def(
       'card_list',
-      `List the credit cards of ${n}'s 1Password you can pay with (title, last 4 digits, expiry, vault, item_id). Never shows a number or code.`,
+      `List the credit cards in ${n}'s password manager you can pay with (title, last 4 digits, expiry, vault, item_id). Never shows a number or code.`,
       {},
       async () => out(cardList(flowCtx())),
     ),
     def(
       'login_list',
-      `List the website logins of ${n}'s 1Password that you can use (title, site, username, vault, free or on request, item_id). Never shows a secret. Search by title, site or username with query.`,
+      `List the website logins in ${n}'s password manager that you can use (title, site, username, vault, free or on request, item_id). Never shows a secret. Search by title, site or username with query.`,
       { site: z.string().optional().describe('Only the logins for this site, e.g. github.com'), query: z.string().optional().describe('Only items whose title, site or username contains this, e.g. "krankenkasse"') },
       async (args) => out(await loginList(flowCtx(), args.site, await deps(), args.query)),
     ),
     def(
       'login_change',
-      `Propose one change to ${n}'s 1Password in a vault ${n}'s Mac keeps (one item per approval): create a login (e.g. after a sign-up), edit one (title, url, username, a new password, the one-time-code secret, notes), move it to another vault or delete it. ${n} sees exactly this change (old → new, never the password) and approves it on the phone or the Mac; then the Mac makes it. The call waits up to 90 s; still open, end your turn with one short line, Taskdesk tells you the result. For a new password prefer generate: true (the Mac makes a strong one; fill it with login_fill afterwards) over a password you typed yourself.`,
+      `Propose one change to ${n}'s 1Password (1Password only: Bitwarden and KeePassXC vaults cannot be changed by agents) in a vault ${n}'s Mac keeps (one item per approval): create a login (e.g. after a sign-up), edit one (title, url, username, a new password, the one-time-code secret, notes), move it to another vault or delete it. ${n} sees exactly this change (old → new, never the password) and approves it on the phone or the Mac; then the Mac makes it. The call waits up to 90 s; still open, end your turn with one short line, Taskdesk tells you the result. For a new password prefer generate: true (the Mac makes a strong one; fill it with login_fill afterwards) over a password you typed yourself.`,
       {
         reason: z.string().describe(`One short sentence for ${n}: why this change`),
         op: z.enum(['create', 'edit', 'delete', 'move']),

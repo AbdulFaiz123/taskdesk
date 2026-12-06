@@ -1,62 +1,122 @@
-// Settings › Passwords (server): website logins and payment cards from 1Password (docs/logins.md). The vaults the
-// person set up, and the quickest start without a Mac: a free vault from a read-only service-account token, pasted
-// into a hidden field (checked and stored on the server, never shown again). Vaults that ask each time, and cards,
-// are set up on the phone or the Mac, where their tokens stay sealed.
+// Settings › Passwords (server): website logins and payment cards from the person's password manager (docs/logins.md):
+// 1Password, Bitwarden / Vaultwarden or a KeePass file (server/pwmanagers.ts). The vaults the person set up, and the
+// quickest start without a Mac: a free vault from a read-only credential typed into hidden fields (checked and stored on
+// the server, never shown or sent back). Vaults that ask each time, and cards, are set up on the phone or the computer,
+// where their tokens stay sealed.
 import { useRef, useState } from "react";
 import { api } from "./api.ts";
 import { useSiteLogins } from "./Mac.tsx";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 
-const SA_DOCS = "https://developer.1password.com/docs/service-accounts/get-started";
+type Manager = "onepassword" | "bitwarden" | "keepassxc";
+const LABEL: Record<Manager, string> = { onepassword: "1Password", bitwarden: "Bitwarden", keepassxc: "KeePassXC" };
+/** The fields of a free vault per manager: [key, placeholder, secret?, optional?]. "name" is the vault (scope). */
+const FIELDS: Record<Manager, [string, string, boolean, boolean?][]> = {
+  onepassword: [
+    ["name", "Vault name", false],
+    ["token", "Service account token (ops_…)", true],
+  ],
+  bitwarden: [
+    ["name", "Folder, collection or organization", false],
+    ["server", "Server, e.g. https://vault.bitwarden.eu", false, true],
+    ["clientId", "API key client_id (user.…)", false],
+    ["clientSecret", "API key client_secret", true],
+    ["password", "Master password", true],
+  ],
+  keepassxc: [
+    ["name", "Group (e.g. Agents)", false],
+    ["file", "Path of the .kdbx on this server", false],
+    ["password", "Database password", true, true],
+    ["keyFile", "Key file path on this server", false, true],
+  ],
+};
+const HOW: Record<Manager, React.ReactNode> = {
+  onepassword: (
+    <>
+      In 1Password: Developer › Service accounts › New, with “Read items” on one vault (
+      <a href="https://developer.1password.com/docs/service-accounts/get-started" target="_blank" rel="noreferrer">
+        how
+      </a>
+      ).
+    </>
+  ),
+  bitwarden: (
+    <>
+      Bitwarden or a self-hosted Vaultwarden: Account settings › Security › Keys › View API key (
+      <a href="https://bitwarden.com/help/personal-api-key/" target="_blank" rel="noreferrer">
+        how
+      </a>
+      ). Best a separate account for agents, with only the folder or collection they may use. Only items in the folder, collection or organization you name are ever read.
+    </>
+  ),
+  keepassxc: <>A KeePass database (.kdbx) on this server, e.g. one you keep in sync with KeePassXC. Only entries in the group you name are ever read; the recycle bin and old versions never.</>,
+};
 
 export function PasswordsPage({ flash, onBrowser }: { flash: (text: string) => void; onBrowser: () => void }) {
   const [page, reload] = useSiteLogins();
-  const [name, setName] = useState("");
-  const [token, setToken] = useState("");
+  const [manager, setManager] = useState<Manager>("onepassword");
+  const [vals, setVals] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [drop, setDrop] = useState<string | null>(null);
   // Read from the fields when a button is pressed too (an agent's computer use may set a value without an input event).
-  const nameRef = useRef<HTMLInputElement>(null);
-  const tokenRef = useRef<HTMLInputElement>(null);
+  const refs = useRef<Record<string, HTMLInputElement | null>>({});
 
   if (!page) return <SetTitle title="Passwords" />;
   if (!page.available)
     return (
       <>
         <SetTitle title="Passwords" />
-        <SetGroup note="Website logins from 1Password work when agents run on a server.">{null}</SetGroup>
+        <SetGroup note="Website logins from your password manager work when agents run on a server.">{null}</SetGroup>
       </>
     );
 
+  const fields = FIELDS[manager];
+  const valOf = (k: string) => (refs.current[k]?.value ?? vals[k] ?? "").trim();
+  const clearSecrets = () => {
+    // Secrets leave the page either way: they are on the server now, or they have to be typed again.
+    const next = { ...vals };
+    for (const [k, , secret] of fields) if (secret) {
+      delete next[k];
+      if (refs.current[k]) refs.current[k]!.value = "";
+    }
+    setVals(next);
+  };
   const add = () => {
-    const n = (nameRef.current?.value ?? name).trim();
-    const t = (tokenRef.current?.value ?? token).trim();
-    if (!n) return setError("Type the vault's name as it is in 1Password.");
-    if (!t) return setError("Paste the service account's token.");
+    const missing = fields.find(([k, , , optional]) => !optional && !valOf(k));
+    if (missing) return setError(`${missing[1]} is missing.`);
+    if (manager === "keepassxc" && !valOf("password") && !valOf("keyFile")) return setError("A password or a key file is needed.");
+    const n = valOf("name");
     setBusy(true);
     setError("");
-    api
-      .siteLoginsAddFree(n, t)
+    const call =
+      manager === "onepassword"
+        ? api.siteLoginsAddFree(n, valOf("token"))
+        : api.siteLoginsAddFreeOther(
+            manager,
+            n,
+            manager === "bitwarden" ? valOf("server") || "https://vault.bitwarden.com" : valOf("file"),
+            Object.fromEntries(fields.filter(([k]) => k !== "name").map(([k]) => [k, valOf(k)]).filter(([, v]) => v)),
+          );
+    call
       .then((r) => {
-        setName("");
+        setVals({});
+        for (const k of Object.keys(refs.current)) if (refs.current[k]) refs.current[k]!.value = "";
         flash(`${r.vault.name} added: ${r.vault.items ?? 0} logins agents can use.`);
         reload();
       })
       .catch((e) => setError((e as Error).message))
       .finally(() => {
-        // The token leaves the page either way: it is on the server now, or it has to be pasted again.
-        setToken("");
-        if (tokenRef.current) tokenRef.current.value = "";
+        clearSecrets();
         setBusy(false);
       });
   };
-  const remove = (slug: string, vault: string) => {
+  const remove = (slug: string, vault: string, m: Manager) => {
     if (drop !== slug) return setDrop(slug);
     setDrop(null);
     api
       .siteLoginsRemove(slug)
-      .then(() => (flash(`${vault} removed. Delete its service account in 1Password too.`), reload()))
+      .then(() => (flash(m === "onepassword" ? `${vault} removed. Delete its service account in 1Password too.` : m === "bitwarden" ? `${vault} removed. Rotate the API key in Bitwarden too.` : `${vault} removed.`), reload()))
       .catch((e) => flash((e as Error).message));
   };
 
@@ -72,10 +132,10 @@ export function PasswordsPage({ flash, onBrowser }: { flash: (text: string) => v
         {page.vaults.map((v) => (
           <SetRow key={v.slug} label={v.name} tip={v.tier === "free" ? "Free: agents use these logins without asking you" : "On request: you approve on your phone or computer (fingerprint or face)"}>
             <span className="muted small">
-              {tierText(v.tier)}
+              {LABEL[v.manager ?? "onepassword"]} · {tierText(v.tier)}
               {v.items !== null ? ` · ${v.items} logins` : ""}
             </span>
-            <button type="button" className={`btn sm ${drop === v.slug ? "danger" : "ghost"}`} onClick={() => remove(v.slug, v.name)} onBlur={() => setDrop(null)}>
+            <button type="button" className={`btn sm ${drop === v.slug ? "danger" : "ghost"}`} onClick={() => remove(v.slug, v.name, v.manager ?? "onepassword")} onBlur={() => setDrop(null)}>
               {drop === v.slug ? "Click again to remove" : "Remove"}
             </button>
           </SetRow>
@@ -86,39 +146,49 @@ export function PasswordsPage({ flash, onBrowser }: { flash: (text: string) => v
         title="Add a vault that fills at once"
         note={
           <>
-            In 1Password: Developer › Service accounts › New, with “Read items” on one vault (
-            <a href={SA_DOCS} target="_blank" rel="noreferrer">
-              how
-            </a>
-            ). Put only logins there that agents may use without asking you. The token is checked, kept on this server only, and never shown again.
+            {HOW[manager]} Put only logins there that agents may use without asking you. Passwords and keys are checked, kept on this server only, and never shown or sent back.
           </>
         }
       >
-        <div className="team-keyform">
-          <input
-            ref={nameRef}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), tokenRef.current?.focus())}
-            className="plain"
-            placeholder="Vault name"
-            spellCheck={false}
-            autoComplete="off"
-            aria-label="Vault name"
-          />
-          <input
-            ref={tokenRef}
-            type="password"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), add())}
-            className="plain"
-            placeholder="Service account token (ops_…)"
-            spellCheck={false}
-            autoComplete="off"
-            aria-label="Service account token"
-          />
-          <button type="button" className="btn sm primary" disabled={busy} onClick={add} aria-label="Add the vault">
+        <div className="seg" role="radiogroup" aria-label="Password manager">
+          {(Object.keys(LABEL) as Manager[]).map((m) => (
+            <button
+              type="button"
+              key={m}
+              role="radio"
+              aria-checked={manager === m}
+              className={manager === m ? "on" : ""}
+              onClick={() => (setManager(m), setError(""))}
+            >
+              {LABEL[m]}
+            </button>
+          ))}
+        </div>
+        <div className="team-keyform" style={fields.length > 2 ? { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 } : undefined}>
+          {fields.map(([k, placeholder, secret, optional], i) => (
+            <input
+              key={`${manager}-${k}`}
+              ref={(el) => {
+                refs.current[k] = el;
+              }}
+              type={secret ? "password" : "text"}
+              value={vals[k] ?? ""}
+              onChange={(e) => setVals({ ...vals, [k]: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                const next = fields[i + 1];
+                if (next) refs.current[next[0]]?.focus();
+                else add();
+              }}
+              className="plain"
+              placeholder={optional ? `${placeholder} (optional)` : placeholder}
+              spellCheck={false}
+              autoComplete={secret ? "new-password" : "off"}
+              aria-label={placeholder}
+            />
+          ))}
+          <button type="button" className="btn sm primary" style={fields.length > 2 ? { justifySelf: "end" } : undefined} disabled={busy} onClick={add} aria-label="Add the vault">
             {busy ? "Checking…" : "Add"} <kbd>↵</kbd>
           </button>
         </div>

@@ -188,6 +188,10 @@ ok "$(gh --version | head -1)"
 step "1Password CLI (website logins)"
 "$ROOT/scripts/install-op.sh" | sed 's/^/  /' || warn "1Password CLI not installed: website logins from 1Password stay off"
 
+step "Bitwarden CLI and keepassxc-cli (website logins from Bitwarden or KeePass)"
+"$ROOT/scripts/install-bw.sh" | sed 's/^/  /' || warn "Bitwarden CLI not installed: website logins from Bitwarden stay off"
+if command -v keepassxc-cli >/dev/null; then ok "keepassxc-cli there"; else apt_get install -y -qq --no-install-recommends keepassxc >/dev/null && ok "keepassxc-cli installed" || warn "keepassxc-cli not installed: website logins from KeePass stay off"; fi
+
 step "Antigravity CLI (Google Antigravity engine)"
 "$ROOT/scripts/install-agy.sh" | sed 's/^/  /' || warn "Antigravity CLI not installed: the Google Antigravity provider stays off"
 
