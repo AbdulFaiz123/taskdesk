@@ -36,6 +36,7 @@
     <h2>What the apps store and send</h2>
     <ul>
       <li><strong>Pairing:</strong> the address of your Taskdesk server and an access token. The token is kept encrypted on the device (Android Keystore, iOS Keychain).</li>
+      <li><strong>Camera:</strong> the pairing screen uses the camera to read the QR code shown by your Taskdesk. The picture is processed only on the device and is neither stored nor sent anywhere. Photos you take to attach to a task are sent to your own server like any other file.</li>
       <li><strong>Your work:</strong> tasks, messages, voice messages, photos and files you send go directly to your own server. What happens there (for example which AI provider your agents use) is set up by you or whoever runs that server.</li>
       <li><strong>Notifications:</strong> to show notifications, the Android app registers with Firebase Cloud Messaging (Google) and the iPhone app with Apple Push Notification service. The resulting device token is sent to your own server, which uses it to send notifications. Google or Apple deliver them; their privacy policies apply to that delivery. Firebase Analytics is turned off.</li>
     </ul>
