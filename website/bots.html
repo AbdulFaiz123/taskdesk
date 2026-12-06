@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bots | Taskdesk</title>
+<meta name="description" content="Bots are agents with a job, a budget and a level of trust. They wake up, look, and tell you only what is new.">
+<meta name="theme-color" content="#fafaf8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141210" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="icon.png" type="image/png">
+<link rel="preload" href="fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="top" id="top">
+  <div class="wrap">
+    <a class="logo" href="./" aria-label="Taskdesk home"><img src="icon.png" alt=""><span>taskdesk</span></a>
+    <nav aria-label="Main">
+      <a href="./#how">How it works</a>
+      <a href="./#features">Features</a>
+      <a href="bots.html" aria-current="page">Bots</a>
+      <a href="mobile.html">Mobile</a>
+      <a href="security.html">Security</a>
+    </nav>
+    <div class="spacer"></div>
+    <a class="btn btn-sm btn-ghost" href="https://github.com/linedesk/taskdesk-oss">GitHub</a>
+    <a class="btn btn-sm btn-primary" href="./#install">Get started</a>
+  </div>
+</header>
+<main class="page">
+  <div class="wrap">
+    <h1>Tasks end. Bots keep watch. <span class="h-soft">A job instead of a to-do.</span></h1>
+    <p class="lede">A task is done when you archive it. A Bot has an outcome to protect, like "keep master green" or "triage new errors". It wakes up, checks, does what is needed and tells you only what is new.</p>
+    <div class="prose">
+      <h2>How a Bot works</h2>
+      <p>A Bot is a task with a face, a folder, a budget and the right to start worker tasks. Its job description is a file, <code>bot.md</code>, that you and the Bot both edit. The Bot proposes changes on a card, you decide.</p>
+      <ul>
+        <li><b>Wake-ups.</b> A schedule with a cheap gate in front: a script that says "nothing new", so a quiet check costs no model call.</li>
+        <li><b>One chat.</b> Talk to it like a colleague: "why did you skip the flaky test?" It keeps a journal and its open threads, and starts a fresh session each day.</li>
+        <li><b>Workers.</b> For real work it starts normal tasks in their own worktree. They report back to the Bot, and you can open any of them.</li>
+        <li><b>Needs you.</b> Anything above its level of trust arrives as a card in your inbox, like every other task.</li>
+      </ul>
+      <h2>Level of trust</h2>
+      <p>Every Bot has a level, and you raise it when it has earned it. The level is enforced, not just a suggestion.</p>
+      <ul>
+        <li><b>0 Watch.</b> It looks and tells you.</li>
+        <li><b>1 Propose.</b> It opens pull requests and drafts.</li>
+        <li><b>2 Merge.</b> It merges when the checks are green.</li>
+        <li><b>3 Deploy.</b> It may ship.</li>
+      </ul>
+      <h2>Budget</h2>
+      <p>A monthly budget in dollars for real company spend, like domains, mailboxes and tools. Within what is left the Bot may start a payment (the card still needs your approval). Above it, a card asks first. Claude use is shown on the Bot's page, never capped.</p>
+      <h2>Teams</h2>
+      <p>On a shared server a Bot can have a manager and a team. They see it and write in its thread like a group chat, and its questions go to whoever you choose.</p>
+      <p><a href="https://github.com/linedesk/taskdesk-oss/blob/master/docs/bots.md">Read the full concept on GitHub</a></p>
+    </div>
+  </div>
+</main>
+<footer>
+  <div class="wrap">
+    <a class="logo" href="./"><img src="icon.png" alt=""><span>taskdesk</span></a>
+    <span class="spacer"></span>
+    <a href="bots.html">Bots</a>
+    <a href="mobile.html">Mobile</a>
+    <a href="security.html">Security</a>
+    <a href="https://github.com/linedesk/taskdesk-oss">GitHub</a>
+    <a href="https://github.com/linedesk/taskdesk-oss/blob/master/LICENSE">MIT license</a>
+  </div>
+</footer>
+</body>
+</html>

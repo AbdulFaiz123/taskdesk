@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mobile app | Taskdesk</title>
+<meta name="description" content="The Taskdesk app for iPhone and Android: your inbox, cards, replies and approvals with Face ID, reached over your own Tailscale network.">
+<meta name="theme-color" content="#fafaf8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141210" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="icon.png" type="image/png">
+<link rel="preload" href="fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="top" id="top">
+  <div class="wrap">
+    <a class="logo" href="./" aria-label="Taskdesk home"><img src="icon.png" alt=""><span>taskdesk</span></a>
+    <nav aria-label="Main">
+      <a href="./#how">How it works</a>
+      <a href="./#features">Features</a>
+      <a href="bots.html">Bots</a>
+      <a href="mobile.html" aria-current="page">Mobile</a>
+      <a href="security.html">Security</a>
+    </nav>
+    <div class="spacer"></div>
+    <a class="btn btn-sm btn-ghost" href="https://github.com/linedesk/taskdesk-oss">GitHub</a>
+    <a class="btn btn-sm btn-primary" href="./#install">Get started</a>
+  </div>
+</header>
+<main class="page">
+  <div class="wrap">
+    <h1>Your inbox, in your pocket. <span class="h-soft">Answer from anywhere.</span></h1>
+    <p class="lede">The mobile app shows the same inbox as the desktop. Pick an option, reply by typing or voice, start a task and approve a login or a payment with Face ID.</p>
+    <div class="prose">
+      <h2>What you get</h2>
+      <ul>
+        <li><b>The same cards.</b> Questions with buttons, finished work with next steps, one open card at a time.</li>
+        <li><b>Approvals.</b> Website logins, payment cards, SMS codes and jobs on your computer, each confirmed with Face ID. The agent never sees the secret.</li>
+        <li><b>Push notifications</b> when a task needs you or is done, with a switch per kind.</li>
+        <li><b>Voice.</b> Dictate a reply or a new task.</li>
+        <li><b>WhatsApp.</b> Prefer a chat? Link a number of your own and talk to your agent there.</li>
+      </ul>
+      <h2>Your own network, no service in between</h2>
+      <p>The app talks only to the Taskdesk you pair it with, over Tailscale. Nothing goes through us. It is not in the App Store yet: you build it with Xcode and your own Apple ID. A free account works, a paid team adds push notifications.</p>
+      <pre>TASKDESK_BUNDLE_ID=com.yourname.taskdesk pnpm mobile:install</pre>
+      <p>The Android app (Kotlin and Jetpack Compose) follows the iPhone app in phases and is built from the same repository.</p>
+      <p><a href="https://github.com/linedesk/taskdesk-oss/blob/master/docs/iphone.md">Step-by-step guide for the iPhone</a> · <a href="https://github.com/linedesk/taskdesk-oss/blob/master/docs/android.md">Android plan</a></p>
+    </div>
+  </div>
+</main>
+<footer>
+  <div class="wrap">
+    <a class="logo" href="./"><img src="icon.png" alt=""><span>taskdesk</span></a>
+    <span class="spacer"></span>
+    <a href="bots.html">Bots</a>
+    <a href="mobile.html">Mobile</a>
+    <a href="security.html">Security</a>
+    <a href="https://github.com/linedesk/taskdesk-oss">GitHub</a>
+    <a href="https://github.com/linedesk/taskdesk-oss/blob/master/LICENSE">MIT license</a>
+  </div>
+</footer>
+</body>
+</html>

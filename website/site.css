@@ -97,6 +97,21 @@ h2 { font-size: var(--fs-h2); line-height: 1.12; max-width: 20em; }
 .where span { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 14px; font-size: var(--fs-small); }
 .models { margin-top: 28px; font-family: var(--mono); font-size: 14px; color: var(--muted); line-height: 2; }
 
+/* Subpages */
+.page { padding: 72px 0 96px; }
+.page h1 { max-width: 16em; }
+.page .lede { max-width: 38em; }
+.prose { margin-top: 56px; max-width: 44em; }
+.prose h2 { font-size: 26px; margin-top: 52px; max-width: none; }
+.prose h2:first-child { margin-top: 0; }
+.prose p, .prose li { margin-top: 12px; color: var(--muted); }
+.prose p b, .prose li b { color: var(--ink); font-weight: 600; }
+.prose ul { padding-left: 20px; margin: 0; }
+.prose code { font-size: .9em; background: var(--hover); padding: 1px 6px; border-radius: 5px; color: var(--ink); }
+.prose pre { margin: 16px 0 0; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow-x: auto; font-size: 13px; color: var(--ink); }
+.prose a { text-underline-offset: 3px; }
+.top nav a[aria-current] { color: var(--ink); }
+
 /* Dark band */
 .band { background: var(--band); color: var(--on-band); border-top: 0 !important; }
 .band .sec-lede { color: var(--band-muted); }
