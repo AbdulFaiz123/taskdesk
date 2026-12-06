@@ -120,7 +120,7 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
 }
 
 function actionOf(method: string, action: string | undefined, body: Record<string, unknown>): Action | null {
-  if (method === 'GET') return action === 'events' || action === 'info' ? 'read' : action === 'linear' ? 'linear' : null;
+  if (method === 'GET') return action === 'events' || action === 'info' || action === 'bot' ? 'read' : action === 'linear' ? 'linear' : null;
   switch (action) {
     case 'card-command':
       return 'command';
@@ -300,6 +300,24 @@ async function chooseFolder(ctx: Ctx, task: Task, me: Person | undefined): Promi
 }
 
 type AskEv = Extract<ChatEvent, { kind: 'ask' }>;
+
+/** A Bot's folder exists from the start (docs/bots.md): its agent writes bot.md there in its first turn. Made here only
+ *  when the task runs on this machine (as the owner in multiplayer: it is in their home); on another place the agent
+ *  makes it itself (the wake-up note says so). Never fails the save. */
+function makeBotDir(task: Pick<Task, 'owner' | 'place'>, dir: string): void {
+  if (task.place && task.place !== 'mac') return;
+  const owner = isMultiplayer() && task.owner ? getPerson(task.owner) : null;
+  try {
+    if (owner) {
+      const home = personHome(owner);
+      const abs = expandHome(dir, home);
+      if (!insideHome(owner, abs)) return;
+      runAs(owner, 'pty', ['-c', 'mkdir -p -- "$1"', 'taskdesk-bot-dir', abs], { cwd: home }).stdin?.end();
+    } else fs.mkdirSync(expandHome(dir), { recursive: true });
+  } catch (e) {
+    console.error(`[bot] folder ${dir}: ${(e as Error).message}`);
+  }
+}
 
 /** The person's click on a merge or split card. Merge and Split change tasks, so they need the owner's rights. */
 /** A Bot's agent asks for a higher budget: one card for the person (Approve / Keep); the budget changes only on Approve. */
@@ -589,6 +607,8 @@ export function register(router: Router) {
       if (method === 'GET' && action === 'events') return jsonGz(req, res, 200, getEvents(task.id));
       if (method === 'GET' && action === 'info') return json(res, 200, await gitInfoAs(task.owner ? getPerson(task.owner) : undefined, task.cwd));
       if (method === 'GET' && action === 'linear') return json(res, 200, await linearIssues(issueKeys(getEvents(task.id))));
+      // A Bot's settings with its folder (`dir`), for its agent (`api` GET /api/tasks/self/bot); null when it is no Bot.
+      if (method === 'GET' && action === 'bot') return json(res, 200, { bot: task.bot ?? null });
       if (method === 'POST') {
         if (action === 'reply') {
           const picked = String(body.text ?? '').trim();
@@ -918,6 +938,7 @@ export function register(router: Router) {
             // The title follows a new name or face while it is still the Bot's own ("<face> <name>").
             if ((was.name !== bot.name || was.face !== bot.face) && task.title === `${was.face} ${was.name}`) updateTask(task.id, { title: `${bot.face} ${bot.name}` });
           }
+          if (!was) makeBotDir(task, bot.dir);
           // An offer that no longer fits (its person left the team) ends; a new one goes out after the save worked.
           const offered = getTask(task.id)?.ownerOffer;
           if (offered && !offered.taken && !bot.team?.includes(offered.to)) updateTask(task.id, { ownerOffer: null });

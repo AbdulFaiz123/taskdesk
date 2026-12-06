@@ -343,6 +343,8 @@ export const api = {
   sendNow: (id: string, eventId: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/send-now`, { eventId }),
   /** The person's Bots with their stats (spent this week, shipped, wake-ups, needs you, stuck). */
   bots: () => call<BotStats[]>('GET', '/api/bots'),
+  /** One task's Bot settings with its folder (`dir`), or null when the task is no Bot. */
+  bot: (id: string) => call<{ bot: Bot | null }>('GET', `/api/tasks/${id}/bot`),
   /** Make a task a Bot or change it (only the fields given): name, face (emoji), job, budget (USD a month of company spend, 0 = every payment is a card),
    *  level (0 watch and tell, 1 propose, 2 merge on green, 3 deploy), metric (the Bot's own status line). */
   setBot: (id: string, bot: { name?: string; face?: string; job?: string; company?: string; budget?: number; level?: number; metric?: string; team?: string[]; manager?: string | null; notify?: 'manager' | 'team'; owner?: string }) => call<{ ok: boolean; bot: Bot }>('POST', `/api/tasks/${id}/bot`, bot),

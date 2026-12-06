@@ -476,19 +476,6 @@ function Levels({ level, setLevel }: { level: number; setLevel: (l: 0 | 1 | 2 | 
   );
 }
 
-/** The first message of a new Bot's task: set itself up in its folder, schedule its wake-ups, look around once, then one card. */
-export function hirePrompt(id: string, name: string, job: string, wake: string): string {
-  return [
-    `You are the new Bot "${name}". Your job: ${job}`,
-    "",
-    "Set yourself up now, then work:",
-    "1. Write your bot.md in your Bot folder (the wake-up note names it): the outcome you own, how you measure it, your routines, what needs a card first, and your style. Start memory.md, threads.md and journal.md there.",
-    `2. Schedule your wake-ups with the schedule tool: ${wake}, fresh runs, a gate where a shell command can tell whether there is anything new (it remembers the last item it saw and prints only newer ones), a short title for each, model sonnet or haiku for routine checks, and only the connectors you need.`,
-    "3. Look around once: the current state of what you own, the biggest gaps, quick wins.",
-    `4. Set your status line (POST /api/tasks/${id}/bot with {"metric": "…"}) and end with one card: what you found, your plan for the first week, and questions only I can answer.`,
-  ].join("\n");
-}
-
 /** The company a Bot works for: free text with the names already in use as suggestions. */
 function Company({ value, set, companies }: { value: string; set: (v: string) => void; companies: string[] }) {
   return (

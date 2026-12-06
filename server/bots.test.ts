@@ -236,3 +236,16 @@ test('raisesBudget: agents change everything but raising the budget', () => {
   assert.equal(bots.raisesBudget(null, { budget: 0 }), false);
   assert.equal(bots.raisesBudget(null, { budget: 10 }), true);
 });
+
+test('Hire a Bot names the folder botFrom gives the Bot, from its first message on', async () => {
+  const { botDirOf, hirePrompt } = await import('../web/botdir.ts');
+  for (const name of ['CI Keeper!', '  Growth  Bot ', 'Ünïcode Bötchen', 'A very long name for a Bot that goes past forty letters']) {
+    const b = bots.botFrom({ name, job: 'x' }, null, 'abcdef12');
+    if ('error' in b) throw new Error(b.error);
+    assert.equal(botDirOf(name, 'abcdef12'), b.dir, name);
+  }
+  const p = hirePrompt('abcdef12', 'CI Keeper', 'Keep master green.', 'every hour');
+  assert.match(p, /your Bot folder ~\/\.claude\/bots\/ci-keeper-abcdef /);
+  assert.match(p, /GET \/api\/tasks\/abcdef12\/bot/);
+  assert.doesNotMatch(p, /wake-up note names it/);
+});

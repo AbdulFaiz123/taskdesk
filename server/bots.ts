@@ -4,6 +4,7 @@
 // This module keeps the pure parts (validation, the run note, budget, stats) and the budget check before a wake-up.
 import type { ChatEvent, Task } from './store.ts';
 import { costOf, type UsageRow } from './usagelog.ts';
+import { botDirOf, slugOf } from '../web/botdir.ts';
 
 /** What the Bot may do without asking (everything above it becomes a card). */
 export const LEVELS = ['Watch and tell', 'Propose (PRs, drafts)', 'Merge on green', 'Deploy'] as const;
@@ -40,13 +41,7 @@ export type Bot = {
 export type Spend = { at: number; usd: number; what: string };
 
 const FACES = ['🤖', '🛠️', '🩺', '🌱', '📬', '📞', '🧹', '🛡️', '📈', '🧭'];
-export const slugOf = (name: string) =>
-  name
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40) || 'bot';
+export { slugOf };
 
 /** Whether an agent's change would raise a Bot's budget. Agents may change every other field of a Bot (also their
  *  own), also its level; a new Bot starts with no budget. */
@@ -77,7 +72,7 @@ export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefi
     level = l as Level;
   }
   const face = str(body.face, 8) || prev?.face || FACES[[...taskId].reduce((a, c) => a + c.charCodeAt(0), 0) % FACES.length];
-  const dir = prev?.dir ?? `~/.claude/bots/${slugOf(name)}-${taskId.slice(0, 6)}`;
+  const dir = prev?.dir ?? botDirOf(name, taskId);
   const metricText = str(body.metric, 120);
   const metric = metricText !== undefined ? (metricText ? { text: metricText, at: now } : null) : (prev?.metric ?? null);
   let spends = prev?.spends ?? [];

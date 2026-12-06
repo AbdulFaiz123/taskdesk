@@ -78,3 +78,23 @@ test('a session can turn itself into a Bot through the api tool using /api/tasks
   assert.equal(updated.bot?.company, 'Acme');
   assert.equal(updated.title, '🚀 Growth Bot');
 });
+
+test('a new Bot gets its folder on disk, and its agent reads it with GET /api/tasks/self/bot', async () => {
+  const t = store.createTask({ prompt: 'hire', cwd: dir, model: 'opus' });
+  const apiTool = taskdeskTools(t.id, () => ({ ask: null, done: null })).find((x) => x.name === 'api')!;
+  const none = await apiTool.handler({ method: 'GET', path: '/api/tasks/self/bot' });
+  assert.equal(none.isError, undefined, none.content[0]?.text);
+  assert.equal(JSON.parse(none.content[0].text.replace(/^200: /, '')).bot, null, 'not a Bot yet');
+
+  const made = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/bot`, { name: 'Docs Bot', job: 'Keep the docs current.' });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  const want = `~/.claude/bots/docs-bot-${t.id.slice(0, 6)}`;
+  assert.equal(store.getTask(t.id)!.bot!.dir, want);
+  assert.ok(fs.statSync(path.join(dir, want.slice(2))).isDirectory(), 'the folder exists before the agent writes bot.md');
+
+  const got = await apiTool.handler({ method: 'GET', path: '/api/tasks/self/bot' });
+  assert.equal(got.isError, undefined, got.content[0]?.text);
+  const body = JSON.parse(got.content[0].text.replace(/^200: /, '')) as { bot: { dir: string; name: string } };
+  assert.equal(body.bot.dir, want);
+  assert.equal(body.bot.name, 'Docs Bot');
+});
