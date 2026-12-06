@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Taskdesk | Your desk for AI agents</title>
-<meta name="description" content="Hand over a task, close the laptop, and hear back only when it is done or truly needs you. Open-source desk for Claude Code and other agents.">
+<title>Taskdesk | Agents and Bots that get the work done</title>
+<meta name="description" content="Hand over a task and it gets done, end to end. Taskdesk gives your agents your tools, your logins and your connectors, and Bots that work like coworkers. Open source.">
 <meta name="theme-color" content="#fafaf8" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#141210" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="icon.png" type="image/png">
@@ -18,10 +18,10 @@
   <div class="wrap">
     <a class="logo" href="#top" aria-label="Taskdesk home"><img src="icon.png" alt=""><span>taskdesk</span></a>
     <nav aria-label="Main">
-      <a href="#how">How it works</a>
-      <a href="#features">Features</a>
-      <a href="#models">Models</a>
-      <a href="bots.html">Bots</a>
+      <a href="#dots">Connections</a>
+      <a href="#bots">Bots</a>
+      <a href="#trust">Trust</a>
+      <a href="bots.html">Bots in depth</a>
       <a href="mobile.html">Mobile</a>
       <a href="security.html">Security</a>
     </nav>
@@ -34,17 +34,30 @@
 <main>
   <div class="hero">
     <div class="wrap">
-      <div>
-        <h1>Your desk for AI agents. <span class="h-soft">Hear back only when it matters.</span></h1>
-        <p class="lede">Hand over a task and close the laptop. Taskdesk runs your Claude Code agents in the background and turns everything they need from you into one calm inbox.</p>
-        <div class="setup">
-          <p class="setup-l">Set it up with your AI agent</p>
-          <div class="agent-box">
-            <code id="prompt">Set up Taskdesk for me: follow https://github.com/linedesk/taskdesk-oss/blob/master/docs/AGENTS-SETUP.md step by step.</code>
-            <button class="agent-copy" type="button" data-copy="#prompt">Copy</button>
+      <div class="hero-grid">
+        <div>
+          <h1>Hand it over. <span class="h-soft">It gets done.</span></h1>
+          <p class="lede">Taskdesk gives your AI agents your tools, your logins and your connectors, so a task runs from start to finish. Bots take whole jobs off your plate, like coworkers. You hear back when it is done, or when only you can decide.</p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="#install">Set it up in one prompt</a>
+            <a class="btn btn-ghost" href="https://github.com/linedesk/taskdesk-oss">Read the code</a>
           </div>
+          <p class="fine">Open source, MIT · Runs on your computer or your own server · Alpha, used daily by its makers</p>
         </div>
-        <p class="fine"><a href="https://github.com/linedesk/taskdesk-oss">Read the code on GitHub</a> · Open source, MIT · Alpha, used daily by its makers</p>
+
+        <div class="run" aria-label="A task running end to end" data-run>
+          <div class="run-head"><span class="dot live"></span><b>Renew the domain and update DNS</b><span class="run-time" data-clock>11 min</span></div>
+          <ol class="run-steps">
+            <li><span class="tag">Gmail</span>Found the renewal notice: expires in 6 days</li>
+            <li><span class="tag">Browser</span>Opened the registrar, signed in</li>
+            <li><span class="tag">1Password</span>Login filled, the agent never saw it</li>
+            <li><span class="tag">Card</span>You approved $14.20 with Face ID</li>
+            <li><span class="tag">DNS</span>Moved the mail records to the new host</li>
+            <li><span class="tag">Check</span>Verified MX and SPF from outside</li>
+            <li class="done-step"><span class="tag">Done</span>Renewed for 1 year, receipt filed</li>
+          </ol>
+          <div class="run-foot">1 tap from you · 0 "should I continue?"</div>
+        </div>
       </div>
 
       <figure class="shot">
@@ -53,14 +66,74 @@
     </div>
   </div>
 
-  <section id="how">
+  <section id="dots">
     <div class="wrap">
-      <h2>Delegate, don't babysit.</h2>
-      <p class="sec-lede">In a terminal, agents stop to ask "should I continue?" and end when you close the lid. Here a task is a real Claude Code session that works until it is done.</p>
+      <h2>It connects the dots of your work.</h2>
+      <p class="sec-lede">Most agents stop where your tools begin. Taskdesk agents work where you work: in your inbox, your browser, your repositories and your accounts.</p>
+      <div class="dots">
+        <div class="dot-col">
+          <h3>Your password manager</h3>
+          <p>Connect 1Password and agents can sign in, use a one-time code or pay, while the secret never reaches them. Taskdesk types it into the page itself. More password managers are coming.</p>
+        </div>
+        <div class="dot-col">
+          <h3>Every MCP connector</h3>
+          <p>Everything you use in Claude Code keeps working: Gmail, Calendar, Slack, Linear, GitHub, Notion, Stripe, your own servers. Add a connector once, every task can use it.</p>
+        </div>
+        <div class="dot-col">
+          <h3>A browser and a computer</h3>
+          <p>A browser of its own with your saved sign-ins, computer use on your Mac, SMS codes from your phone and a terminal in every task. Real work, not just text.</p>
+        </div>
+      </div>
+      <div class="chips" aria-label="Examples of what agents can reach">
+        <span>Gmail</span><span>Google Calendar</span><span>Outlook</span><span>Slack</span><span>WhatsApp</span><span>GitHub</span><span>Linear</span><span>Notion</span><span>Stripe</span><span>Google Drive</span><span>1Password</span><span>Cloudflare</span><span>Vercel</span><span>Supabase</span><span>HubSpot</span><span>any MCP server</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="bots">
+    <div class="wrap">
+      <h2>Bots are coworkers, not chat windows.</h2>
+      <p class="sec-lede">Give a Bot an outcome to own. It wakes up on its own, checks, does the work end to end, starts helpers when a job is big, and reports what changed. You manage it like a person: a job, a budget and how much it may decide alone.</p>
+      <div class="roster" role="table" aria-label="An example team of Bots">
+        <div class="r-row r-head" role="row"><span role="columnheader">Bot</span><span role="columnheader">Owns</span><span role="columnheader">May</span><span role="columnheader">This week</span></div>
+        <div class="r-row" role="row"><span role="cell"><b>Release Bot</b></span><span role="cell">Keep master green</span><span role="cell">Merge on green</span><span role="cell">Fixed 3 flaky tests, merged 11 PRs</span></div>
+        <div class="r-row" role="row"><span role="cell"><b>Inbox Bot</b></span><span role="cell">Mail answered within a day</span><span role="cell">Draft, file, archive</span><span role="cell">Sorted 214 mails, 6 drafts wait for you</span></div>
+        <div class="r-row" role="row"><span role="cell"><b>Security Bot</b></span><span role="cell">No open critical findings</span><span role="cell">Patch and deploy</span><span role="cell">Updated 2 packages, rebooted at 4:00</span></div>
+        <div class="r-row" role="row"><span role="cell"><b>Books Bot</b></span><span role="cell">Every receipt filed</span><span role="cell">Read, propose</span><span role="cell">Matched 38 receipts, asked about 1</span></div>
+      </div>
+      <p class="fine" style="margin-top:16px">Examples. Bots on a shared server can have a manager and a team that write in their thread. <a href="bots.html">How Bots work</a></p>
+    </div>
+  </section>
+
+  <section class="band" id="trust">
+    <div class="wrap">
+      <h2>Everything it needs. Nothing it shouldn't.</h2>
+      <p class="sec-lede">Agents that ask for permission at every step are not delegation, they are a second job. Taskdesk draws the line once, where it matters, and lets the work run.</p>
+      <div class="trust">
+        <div class="t-col">
+          <p class="t-k">Does it alone</p>
+          <ul><li>Read, write, run, test, open PRs</li><li>Use your connectors and your browser</li><li>Sign in from free vaults</li><li>Anything within its level and budget</li></ul>
+        </div>
+        <div class="t-col">
+          <p class="t-k">Asks once, with one tap</p>
+          <ul><li>A payment, a login from a private vault</li><li>Jobs on your own computer</li><li>A decision only you can make</li><li>More budget or a higher level</li></ul>
+        </div>
+        <div class="t-col">
+          <p class="t-k">Never</p>
+          <ul><li>See your passwords, codes or card numbers</li><li>Go past its level: it is enforced, not a hint</li><li>Reach private accounts without your Face ID</li><li>Send anything to us: there is no us in between</li></ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="push">
+    <div class="wrap">
+      <h2>It pushes itself forward.</h2>
+      <p class="sec-lede">When an agent stops, Taskdesk does not just wait for you.</p>
       <div class="steps">
-        <div class="step"><h3>Hand it over</h3><p>Describe the task, pick a folder and a model. Press <kbd>C</kbd> for a new task, or talk to it with a voice message.</p></div>
-        <div class="step"><h3>It keeps working</h3><p>After every stop an orchestrator decides: go on, answer the agent itself, or bring it to you. On a server it also runs while your computer sleeps.</p></div>
-        <div class="step"><h3>You decide</h3><p>A real question arrives as a card with buttons. A finished task as a summary with screenshots and one-click next steps.</p></div>
+        <div class="step"><h3>An orchestrator after every stop</h3><p>It reads where the agent stopped and decides: go on, answer the question itself, or bring it to you. "Should I continue?" never reaches you.</p></div>
+        <div class="step"><h3>Wake-ups and follow-ups</h3><p>Bots and workflows wake on a schedule. A cheap check runs first, so a quiet day costs nothing. Waiting on someone else? The task comes back when it is time to look again.</p></div>
+        <div class="step"><h3>It survives the night</h3><p>On a server agents keep working while your laptop sleeps, resume after restarts and move to another model when one runs out of quota.</p></div>
       </div>
     </div>
   </section>
@@ -68,42 +141,27 @@
   <section id="done">
     <div class="wrap">
       <h2>Finished work arrives as one card.</h2>
-      <p class="sec-lede">A summary, the links that matter and next steps you can pick with one key. Archive it, or reply to keep going.</p>
+      <p class="sec-lede">A summary, the links that matter and next steps you pick with one key. Archive it, or reply to keep going. Questions and results reach you on your computer, your phone or in WhatsApp.</p>
       <figure class="shot wide">
-        <picture><source media="(prefers-color-scheme: dark)" srcset="shot-done-dark.webp"><img src="shot-done.webp" width="1600" height="711" loading="lazy" alt="Taskdesk: a finished task with a summary, two next steps and an Archive button"></picture>
+        <picture><source media="(prefers-color-scheme: dark)" srcset="shot-done-dark.webp"><img src="shot-done.webp" width="1600" height="711" alt="Taskdesk: a finished task with a summary, two next steps and an Archive button"></picture>
       </figure>
     </div>
   </section>
 
   <section id="features">
     <div class="wrap">
-      <h2>Agents that can finish real work.</h2>
+      <h2>Built for people who hand off a lot.</h2>
       <div class="feat">
-        <div><h3>One inbox</h3><p>Needs you, Working, Workflows, Later, Archive. Pick an option with <kbd>1</kbd> to <kbd>9</kbd>, archive with <kbd>E</kbd>, jump on with <kbd>→</kbd>.</p></div>
-        <div><h3>Their own browser</h3><p>Saved sign-ins, logins and cards from 1Password that you approve with Face ID or Touch ID. The agent never sees the password.</p></div>
-        <div><h3>Workflows with a gate</h3><p>Recurring jobs run behind a cheap script that says "nothing new", so a quiet check costs no model call. Bots add a job, a budget and a team.</p></div>
+        <div><h3>One inbox for every agent</h3><p>Needs you, Working, Workflows, Later, Archive. Pick with <kbd>1</kbd> to <kbd>9</kbd>, archive with <kbd>E</kbd>, next with <kbd>→</kbd>.</p></div>
+        <div><h3>Any model, per task</h3><p>Claude Code, OpenAI Codex, OpenRouter, Ollama, LM Studio or any Anthropic-compatible endpoint. A Claude account is optional.</p></div>
         <div><h3>Your setup stays</h3><p>Your CLAUDE.md files, skills, hooks and MCP servers keep working. <code>claude --resume</code> opens any task.</p></div>
-        <div><h3>Rewind and fork</h3><p>Go back to any message, restore the files, or fork a task into a new one, like in Claude Code.</p></div>
-        <div><h3>Built for teams</h3><p>One server for several people, each with their own Linux user, accounts and keys. Shared Bots and a page that shows where the limits go.</p></div>
+        <div><h3>Built for teams</h3><p>One server for several people, each with their own user, accounts and keys. Shared Bots and a page that shows where the limits go.</p></div>
+        <div><h3>Rewind and fork</h3><p>Go back to any message, restore the files, or fork a task, like in Claude Code.</p></div>
+        <div><h3>No telemetry</h3><p>No analytics, no service in between. Taskdesk talks only to the providers and tools you turn on.</p></div>
       </div>
       <div class="where" aria-label="Where you can use it">
         <span>Mac app</span><span>Windows</span><span>Browser</span><span>iPhone</span><span>Android</span><span>WhatsApp</span>
       </div>
-    </div>
-  </section>
-
-  <section id="models">
-    <div class="wrap">
-      <h2>Any model, per task.</h2>
-      <p class="sec-lede">Switch at any time. When one provider runs out of quota, the task moves to the next one by itself. A Claude account is optional.</p>
-      <p class="models">Claude Code · OpenAI Codex · OpenRouter · Ollama · LM Studio · any Anthropic-compatible endpoint</p>
-    </div>
-  </section>
-
-  <section id="privacy">
-    <div class="wrap">
-      <h2>Your data stays yours.</h2>
-      <p class="sec-lede">No telemetry, no analytics, no service in between. Taskdesk talks only to the providers and tools you turn on. MIT licensed, and every line is on GitHub.</p>
     </div>
   </section>
 
@@ -144,6 +202,19 @@ document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click'
   const text = document.querySelector(b.dataset.copy).textContent;
   try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1600); } catch { b.textContent = 'Press ⌘C'; }
 }));
+// The hero run: steps appear one after another, then it starts over. Still for reduced motion.
+const run = document.querySelector('[data-run]');
+if (run && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  const steps = [...run.querySelectorAll('li')], clock = run.querySelector('[data-clock]');
+  let i = 0;
+  run.classList.add('anim');
+  const tick = () => {
+    if (i === 0) steps.forEach(s => s.classList.remove('on'));
+    if (i < steps.length) { steps[i].classList.add('on'); clock.textContent = `${[0, 1, 3, 4, 6, 9, 11][i] ?? 11} min`; i++; setTimeout(tick, i === steps.length ? 3600 : 1100); }
+    else { i = 0; setTimeout(tick, 400); }
+  };
+  tick();
+}
 </script>
 </body>
 </html>
