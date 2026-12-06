@@ -135,10 +135,17 @@ push: set the four `taskdesk.fcm.*` values (android/gradle.properties says where
 - `app/build.gradle.kts` signs `release` only when `TASKDESK_UPLOAD_KEYSTORE` (path), `TASKDESK_UPLOAD_KEYSTORE_PASSWORD`,
   `TASKDESK_UPLOAD_KEY_ALIAS` and `TASKDESK_UPLOAD_KEY_PASSWORD` are set; forks and debug builds build unsigned.
   `-Ptaskdesk.versionCode=` / `-Ptaskdesk.versionName=` set the version.
-- `.github/workflows/android-release.yml`: by hand (track, default `internal`; status `completed`, or `draft` while
-  the app itself is still a draft in Play) or on a tag `android-v<version>` (versionName from the tag). versionCode =
-  100 + the run number (1 was the first bundle, uploaded by hand). Builds `bundleRelease` (R8 on), keeps the AAB and
-  `mapping.txt` as the run's artifact and uploads both to Play (`r0adkll/upload-google-play`).
+- `.github/workflows/android-release.yml` releases regularly: every night (02:17 UTC) when something in `android/`
+  changed since the last release tag, by hand (track, default `internal`; status `completed`, or `draft` while the
+  app itself is still a draft in Play), or on a tag `android-v<version>` (versionName from the tag). versionCode =
+  100 + the run number (1 was the first bundle, uploaded by hand); versionName = `android/VERSION` (major.minor) +
+  `.` + the versionCode, e.g. `0.2.143`. Raise `android/VERSION` for a bigger step (`1.0` for the first production
+  release). Builds `bundleRelease` (R8 on), keeps the AAB and `mapping.txt` as the run's artifact and uploads both to
+  Play (`r0adkll/upload-google-play`) with "What's new": the subjects of the `android/` commits since the last tag
+  (at most 500 characters). Every completed upload is tagged `android-v<versionName>` on its commit, so the next run
+  knows what is new.
+- Production: once the app works in internal testing, promote a tested internal release in the Play Console (Testing ›
+  Internal › Promote), or give the service account "Release to production" and dispatch with track `production`.
 - Secrets in the GitHub environment `play`: `ANDROID_UPLOAD_KEYSTORE_B64`, `ANDROID_UPLOAD_KEYSTORE_PASSWORD`,
   `ANDROID_UPLOAD_KEY_ALIAS`, `ANDROID_UPLOAD_KEY_PASSWORD`. The Play upload uses no key at all: Workload Identity
   Federation (`google-github-actions/auth`) lets only this repository's `play` environment act as a Google Cloud
