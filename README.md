@@ -32,7 +32,8 @@
 </picture>
 
 Agents in a terminal stop all the time ("should I continue?"), need you to watch them and end when you close the
-laptop. Taskdesk runs each task as a real Claude Code session in the background, on your own server or your Mac.
+laptop. Taskdesk runs each task as a real agent session in the background (Claude Code, Codex, Antigravity or a model of your
+choice), on your own server or your Mac.
 After every stop an orchestrator decides: go on, answer the agent itself, or ask you. What reaches you is a card with
 buttons, in one inbox on the web, the desktop app, your phone and WhatsApp.
 
@@ -91,16 +92,16 @@ the commands to run, and a done card with a summary, screenshots and one-click n
 task, `1–9` pick an option, `E` archive, `→` next task, `⌘K` for everything.
 
 **Agents that finish real work.** Each agent has its own browser with your saved sign-ins. Logins and payment cards
-come from 1Password, approved by you with your fingerprint or face; the agent never sees the secret. SMS codes from
+come from your password manager (1Password, Bitwarden or KeePassXC), approved by you with your fingerprint or face; the agent never sees the secret. SMS codes from
 your phone, mail and calendar that stay locked until you approve, MCP connectors, commands on your computer, a
 terminal in every task.
 
 **Recurring work and Bots.** Workflows run on a schedule behind a cheap gate, so a quiet check costs no model call.
 Bots are long-running agents with a job, a budget and a team, like a coworker.
 
-**Any model.** Claude through Claude Code, OpenAI Codex, Google Antigravity, OpenRouter, Ollama, LM Studio or any
-Anthropic-compatible endpoint, per task and switchable at any time. When one runs out of quota, the task moves on to
-the next.
+**Any engine, no lock-in.** Claude Code, OpenAI Codex, Google Antigravity, OpenRouter (any model), Ollama, LM Studio or
+any Anthropic-compatible endpoint, all with the same tools, connectors and cards, per task and switchable at any time.
+When one runs out of quota, the task moves on to the next by itself and comes back later.
 
 **Your setup stays yours.** Your CLAUDE.md files, skills, hooks and MCP servers keep working; `claude --resume <id>`
 opens any task in the terminal. No telemetry, no service in between.
@@ -117,8 +118,8 @@ your approval per use, and production dashboards are wiped from the browser afte
 [docs/security-model.md](docs/security-model.md).
 
 **Which models, and what does it cost?** Taskdesk is free and open source. You bring your own model account: a
-Claude subscription or API key (the best-tested path), a ChatGPT plan for Codex, an OpenRouter key, or a local model
-at no cost. A server costs about 10 to 50 USD a month, depending on the provider and size.
+Claude subscription or API key, a ChatGPT plan for Codex, a Google account for Antigravity, an OpenRouter key, or a
+local model at no cost. Several at once work too: tasks move between them when one runs out. A server costs about 10 to 50 USD a month, depending on the provider and size.
 
 **Does it need a Mac?** No. A Linux server with the web app, the Windows app or the phones works on its own. A Mac
 adds the macOS app, computer use and Touch ID approvals.

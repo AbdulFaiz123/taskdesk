@@ -137,6 +137,7 @@ h2 { font-size: var(--fs-h2); line-height: 1.12; max-width: 20em; }
 .lg-k { font-size: 12px; font-weight: 500; color: var(--muted); margin-bottom: 8px; }
 .lg-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .lg-item { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13.5px; }
+.lg-sub { font-style: normal; color: var(--muted); }
 .lg { width: 18px; height: 18px; fill: currentColor; flex: none; color: var(--ink); }
 .lg.sm { width: 16px; height: 16px; }
 .r-tools { display: inline-flex; gap: 8px; align-items: center; }
