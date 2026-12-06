@@ -71,6 +71,7 @@ import {
 } from './store.ts';
 import { joinVoice, voiceForAgent, voiceGate, voiceMeta } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
+import { heavyHooks, heavyOn, heavyPoll } from './heavy.ts';
 
 const CLAUDE_BIN = process.env.TASKDESK_CLAUDE ?? findClaude();
 export const claudeBin = () => CLAUDE_BIN;
@@ -561,6 +562,14 @@ function chatHooks(task: Task, fresh: boolean): Options['hooks'] | undefined {
       },
     ],
   };
+}
+
+/** The hooks of a session: the chat's (above) and, for a session on this server, the heavy-job slots (heavy.ts). */
+function sessionHooks(task: Task, fresh: boolean, here: boolean): Options['hooks'] | undefined {
+  const chat = chatHooks(task, fresh);
+  const heavy = here && heavyOn() ? heavyHooks() : null;
+  if (!heavy) return chat;
+  return { ...(chat ?? {}), PreToolUse: heavy };
 }
 
 function saveSession(taskId: string, patch: { sessionId?: string; lastUuid?: string | null }) {
@@ -1313,7 +1322,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
       ...(onMac ? { spawnClaudeCodeProcess: macSpawner(owner?.id ?? null, task.id, cwd, provider.kind === 'claude' ? (login.env.CLAUDE_CODE_OAUTH_TOKEN ?? null) : null, login.env.ANTHROPIC_API_KEY ?? null) } : {}),
       includePartialMessages: true,
       agentProgressSummaries: true,
-      ...(chatHooks(task, !!run.fresh) ? { hooks: chatHooks(task, !!run.fresh) } : {}),
+      ...(sessionHooks(task, !!run.fresh, !remote && !onMac && !incog) ? { hooks: sessionHooks(task, !!run.fresh, !remote && !onMac && !incog) } : {}),
       env,
       // Private sessions keep their memory in their own folder, which the kit's memory sync never copies.
       ...(!incog && (settings || priv || advisorModel) ? { settings: { ...(settings ?? {}), ...(priv ? privateSettings() : {}), ...(advisorModel ? { advisorModel } : {}) } } : {}),
@@ -3381,6 +3390,8 @@ export function startTimers() {
     setInterval(() => void retryPlaceWaits(), 20_000).unref();
     onMacReady(() => setTimeout(() => void retryPlaceWaits(), 5000).unref());
   }
+  // Heavy-job slots: the lists show which task waits for one (heavy.ts).
+  if (heavyOn()) heavyPoll(() => listTasks().filter((t) => t.busy || t.heavyWait), (id, w) => updateTask(id, { heavyWait: w }));
 }
 
 /** Approval cards (approval.ts): Taskdesk asks each open card's `check`; a yes answers the card and the agent goes on. */

@@ -2,6 +2,13 @@
 import type { ComputerPlatform } from './device.ts';
 export type Status = 'working' | 'input' | 'archived';
 export type Pending = 'ask' | 'done' | 'reply' | 'stopped' | 'error' | 'limit' | null;
+/** The Now line of a working task: a wait for a heavy-job slot comes first (it explains why nothing moves). */
+export function nowLine(t: Pick<Task, "busy" | "now" | "heavyWait">): { text: string; step?: number; of?: number; title?: string } | null {
+  if (!t.busy) return null;
+  if (t.heavyWait) return { text: `Waiting for a heavy-job slot (${t.heavyWait.inUse} of ${t.heavyWait.slots} in use)`, title: `This server runs at most ${t.heavyWait.slots} heavy commands at once (type checks, linters, tests, builds). Waiting: ${t.heavyWait.label}` };
+  return t.now ?? null;
+}
+
 export type Task = {
   /** "whatsapp": the person's WhatsApp chat (the Personal Assistant): its own chat, never in the task lists. */
   channel?: 'whatsapp';
@@ -43,6 +50,8 @@ export type Task = {
   now?: { text: string; step?: number; of?: number } | null;
   /** The turn waits for room on the server or the person's computer (server/placement.ts). */
   placeWait?: { since: number; reason: string } | null;
+  /** A command of the agent waits for one of the server's heavy-job slots (server/heavy.ts). */
+  heavyWait?: { since: number; label: string; inUse: number; slots: number } | null;
   sessionId: string | null;
   autoTurns: number;
   costUsd: number;

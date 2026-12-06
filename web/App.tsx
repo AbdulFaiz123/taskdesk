@@ -40,7 +40,7 @@ import { MacBrowserDialog, ServerBrowser } from "./Browser.tsx";
 import { LINK_EVENT, PREVIEW_LINK, linksInServerBrowser, localhostIsMac, plainClick, previewable, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
 import { ArtifactPane, isArtifact, viewArtifact } from "./Artifact.tsx";
 import type { BotStats, Link, MacPage, Place, RemindFrom, SystemStatus, WhatsAppSummary } from "./api.ts";
-import { setViewOnly } from "./api.ts";
+import { nowLine, setViewOnly } from "./api.ts";
 import { remindAtOf } from "./when.ts";
 import { archiveLabel, botAway, needsYou, viewOf, type View } from "./view.ts";
 import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
@@ -3765,7 +3765,7 @@ export function App() {
                       {title}
                     </span>
                     {/* A working task's second line is what it does right now (the Now line). */}
-                    {t.busy && t.now ? null : <span className="srow-meta">
+                    {nowLine(t) ? null : <span className="srow-meta">
                       {v === "workflows" && needsYou(t) && (
                         <span className="srow-need">Needs you</span>
                       )}
@@ -3805,14 +3805,17 @@ export function App() {
                         </>
                       )}
                     </span>}
-                    {t.busy && t.now && (
-                      <span className="srow-now" title={t.now.text}>
-                        <i className="now-dot" />
-                        {t.bot && <span className="srow-botname">{t.bot.name} · </span>}
-                        {t.now.text}
-                        {t.now.of ? ` · step ${t.now.step} of ${t.now.of}` : ""}
-                      </span>
-                    )}
+                    {(() => {
+                      const nl = nowLine(t);
+                      return nl && (
+                        <span className={`srow-now ${t.heavyWait ? "heavy-wait" : ""}`} title={nl.title ?? nl.text}>
+                          <i className="now-dot" />
+                          {t.bot && <span className="srow-botname">{t.bot.name} · </span>}
+                          {nl.text}
+                          {nl.of ? ` · step ${nl.step} of ${nl.of}` : ""}
+                        </span>
+                      );
+                    })()}
                   </span>
                   <span className="srow-time">
                     {theirs && <Avatar person={t.owner} size={16} />}

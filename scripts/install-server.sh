@@ -332,6 +332,19 @@ chown -R root:root "$KIT_DIR"
 chmod -R u+rwX,go+rX,go-w "$KIT_DIR"
 ln -sfn "$KIT_DIR/bin/taskdesk" /usr/local/bin/taskdesk
 install -m 0644 "$APP/deploy/taskdesk-gateway@.service" /etc/systemd/system/taskdesk-gateway@.service
+# Heavy-job slots (server/heavy.ts, kit/bin/heavy-slot): one folder every person's user can lock in, made again at
+# every boot. Sticky, and root makes the slot files (people only open them to read, for flock), so no user can plant a
+# file or symlink another person's shell would write to. 32 slots at most (heavySlots).
+{
+  echo 'd /run/lock/taskdesk-heavy 1777 root root -'
+  for i in $(seq 1 32); do echo "f /run/lock/taskdesk-heavy/slot.$i 0444 root root -"; done
+} >/etc/tmpfiles.d/taskdesk-heavy.conf
+find /run/lock/taskdesk-heavy -maxdepth 1 -name 'slot.*' ! -user root -delete 2>/dev/null || true
+systemd-tmpfiles --create /etc/tmpfiles.d/taskdesk-heavy.conf 2>/dev/null || {
+  install -d -m 1777 /run/lock/taskdesk-heavy
+  for i in $(seq 1 32); do install -m 0444 /dev/null "/run/lock/taskdesk-heavy/slot.$i"; done
+}
+chmod 1777 /run/lock/taskdesk-heavy
 ok "kit in $KIT_DIR ($kit_changes changed), taskdesk on the PATH"
 if systemd_up; then
   systemctl daemon-reload

@@ -8,6 +8,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Rea
 import { TaskActions } from "./optimistic.ts";
 import {
   api,
+  nowLine,
   type ChatEvent,
   type VoiceMeta,
   type Command,
@@ -1899,15 +1900,18 @@ export function Chat(props: {
               <span className="chip-text">{task.bot.name}</span>
             </span>
           )}
-          {task.busy && task.now && (
-            <span className="now-chip" title={task.now.text}>
-              <i className="now-dot" />
-              <span className="chip-text">
-                {task.now.text}
-                {task.now.of ? ` · step ${task.now.step} of ${task.now.of}` : ""}
+          {(() => {
+            const nl = nowLine(task);
+            return nl && (
+              <span className={`now-chip ${task.heavyWait ? "heavy-wait" : ""}`} title={nl.title ?? nl.text}>
+                <i className="now-dot" />
+                <span className="chip-text">
+                  {nl.text}
+                  {nl.of ? ` · step ${nl.step} of ${nl.of}` : ""}
+                </span>
               </span>
-            </span>
-          )}
+            );
+          })()}
           {task.placeWait && (
             <span className="chip wait-chip" title={`Waiting for room: ${task.placeWait.reason}`}>
               <span className="chip-text">Waiting for room</span>

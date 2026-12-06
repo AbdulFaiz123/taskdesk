@@ -1,0 +1,103 @@
+# shellcheck shell=bash
+# Heavy-job slots: at most N heavy commands (tsc, eslint, vitest, next build, playwright, ...) run at once on this
+# server, across every task and every person's Linux user. Sourced in front of the command, not run:
+#
+#   . /opt/taskdesk/kit/bin/heavy-slot <slots> <max-wait-seconds> <label> && { <command>
+#   }; rc=$?; td_heavy_release; (exit $rc)
+#
+# Taskdesk's Bash hook (server/heavy.ts) writes that around a heavy command by itself; an agent never types it.
+# A slot is an flock on <dir>/slot.<n>: held by the shell (and every process it starts, also ones in the background)
+# until td_heavy_release or the shell ends, also when it is killed. While the shell waits it writes wait.<pid>, while
+# it holds a slot run.<pid> (one line: task, since, label), so Taskdesk can show "Waiting for a heavy-job slot".
+# Several people's Linux users share the folder, so nothing here may follow a file another user planted: the folder
+# is sticky (1777) and root makes the slot files (install-server.sh, tmpfiles.d); a slot file is only opened for
+# reading (flock needs no more) and only when it is a plain file, never a symlink; a marker is written only as a new
+# file (noclobber: O_EXCL, which never follows a symlink). Only a folder of the user's own (a test, a Mac) gets its
+# slot files made here.
+# No flock (macOS) or no usable folder: the command runs at once.
+# After <max-wait-seconds> without a free slot it gives up with exit 75 and a note; the agent runs it again later.
+
+td_heavy_slots=${1:-2}
+td_heavy_wait=${2:-480}
+td_heavy_label=${3:-heavy command}
+td_heavy_dir=${TASKDESK_HEAVY_DIR:-/run/lock/taskdesk-heavy}
+td_heavy_fd=
+
+td_heavy_release() {
+  if [ -n "$td_heavy_fd" ]; then exec {td_heavy_fd}<&-; fi
+  td_heavy_fd=
+  rm -f "$td_heavy_dir/run.$$" "$td_heavy_dir/wait.$$" 2>/dev/null
+  return 0
+}
+
+td_heavy_mark() { # kind
+  # One line: task id, since (epoch seconds), label. Our own old marker goes first; a file another user put at this
+  # name stays (sticky folder), and noclobber then refuses to write through it.
+  local f="$td_heavy_dir/$1.$$"
+  rm -f "$f" 2>/dev/null
+  (set -C && umask 022 && printf '%s\t%s\t%s\n' "${TASKDESK_TASK:-}" "$(date +%s)" "${td_heavy_label//[$'\t\n']/ }" >"$f") 2>/dev/null || true
+}
+
+td_heavy_try() {
+  local i=1 f
+  while [ "$i" -le "$td_heavy_slots" ]; do
+    f="$td_heavy_dir/slot.$i"
+    if [ ! -e "$f" ] && [ ! -L "$f" ] && [ -O "$td_heavy_dir" ]; then (set -C && umask 022 && : >"$f") 2>/dev/null; fi
+    if [ -f "$f" ] && [ ! -L "$f" ] && exec {td_heavy_fd}<"$f"; then
+      if flock -n "$td_heavy_fd"; then return 0; fi
+      exec {td_heavy_fd}<&-
+    fi
+    td_heavy_fd=
+    i=$((i + 1))
+  done
+  return 1
+}
+
+td_heavy_holders() {
+  local f pid line task since label
+  for f in "$td_heavy_dir"/run.*; do
+    [ -f "$f" ] || continue
+    pid=${f##*.}
+    [ -d "/proc/$pid" ] || continue
+    # Split by hand: a tab is IFS whitespace, so `read` would drop an empty task field and shift the rest.
+    IFS= read -r line <"$f" || true
+    task=${line%%$'\t'*}
+    line=${line#*$'\t'}
+    since=${line%%$'\t'*}
+    label=${line#*$'\t'}
+    case $since in '' | *[!0-9]*) since=$(date +%s) ;; esac
+    printf '  - %s (task %s, for %ss)\n' "$label" "${task:-?}" "$(($(date +%s) - ${since:-0}))"
+  done
+}
+
+td_heavy_acquire() {
+  command -v flock >/dev/null 2>&1 || return 0
+  # A missing folder becomes the user's own (a test, a computer without the server's setup).
+  [ -d "$td_heavy_dir" ] || (umask 077 && mkdir -p "$td_heavy_dir") 2>/dev/null
+  [ -d "$td_heavy_dir" ] && [ ! -L "$td_heavy_dir" ] && [ -w "$td_heavy_dir" ] || return 0
+  case $td_heavy_slots in '' | *[!0-9]* | 0) return 0 ;; esac
+  if td_heavy_try; then
+    td_heavy_mark run
+    return 0
+  fi
+  local start=$SECONDS
+  td_heavy_mark wait
+  {
+    echo "Taskdesk: all $td_heavy_slots heavy-job slots of this server are in use, so \"$td_heavy_label\" waits for one (at most ${td_heavy_wait}s). Running now:"
+    td_heavy_holders
+  } >&2
+  while [ $((SECONDS - start)) -lt "$td_heavy_wait" ]; do
+    sleep 2
+    if td_heavy_try; then
+      rm -f "$td_heavy_dir/wait.$$" 2>/dev/null
+      td_heavy_mark run
+      echo "Taskdesk: got a heavy-job slot after $((SECONDS - start))s." >&2
+      return 0
+    fi
+  done
+  rm -f "$td_heavy_dir/wait.$$" 2>/dev/null
+  echo "Taskdesk: no heavy-job slot became free within ${td_heavy_wait}s, so \"$td_heavy_label\" did not run. Do other work and run it again later (or with run_in_background)." >&2
+  return 75
+}
+
+td_heavy_acquire
