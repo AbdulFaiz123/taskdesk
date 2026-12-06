@@ -872,27 +872,29 @@ export function App() {
   // ⇧U / ⌘K "Update Taskdesk now": a waiting new version loads at once; else the Mac or Windows app fetches the newest
   // Taskdesk for this computer; on a server an admin asks the server's updater to run now. The panel shows each step;
   // a second ⇧U while it runs only shows the panel again (a new run would cut the one that runs).
+  // The server's own updater, run now (an admin). Settings › Server updates and the "older version" notice ask for it
+  // directly: in a desktop app ⇧U updates the app, and those buttons must update the server, not the app.
+  const startServerUpdate = useCallback(() => {
+    const at = Date.now();
+    sessionStorage.setItem(SRV_ASKED_KEY, String(at));
+    showFeed({ where: "server", phase: "starting", at }, true);
+    api
+      .setServerUpdate({ now: true })
+      .then((s) => {
+        setSrvUpdate(s);
+        setSrvAsked(at);
+      })
+      .catch((e) => {
+        sessionStorage.removeItem(SRV_ASKED_KEY);
+        showFeed({ where: "server", phase: "failed", message: (e as Error).message });
+      });
+  }, [showFeed]);
   const updateNow = useCallback(() => {
     if (updateReadyRef.current) return location.reload();
     if (updFeedRef.current && !ended(updFeedRef.current)) return setUpdHidden(false);
     const run = macUpdater();
     const su = srvUpdateRef.current;
-    if (!run && su?.installed) {
-      const at = Date.now();
-      sessionStorage.setItem(SRV_ASKED_KEY, String(at));
-      showFeed({ where: "server", phase: "starting", at }, true);
-      api
-        .setServerUpdate({ now: true })
-        .then((s) => {
-          setSrvUpdate(s);
-          setSrvAsked(at);
-        })
-        .catch((e) => {
-          sessionStorage.removeItem(SRV_ASKED_KEY);
-          showFeed({ where: "server", phase: "failed", message: (e as Error).message });
-        });
-      return;
-    }
+    if (!run && su?.installed) return startServerUpdate();
     if (!run) return flash("Taskdesk is up to date here");
     // The desktop app reports its steps itself; an older app without them only answers once.
     const reports = !!desktopUpdater()?.onUpdateProgress;
@@ -913,7 +915,14 @@ export function App() {
       if (ok === "latest") return flash("The Taskdesk app is up to date");
       flash("Could not start the update");
     });
-  }, [flash, showFeed]);
+  }, [flash, startServerUpdate]);
+  // Update now of the server itself (Settings › Server updates, the "older version" notice). Without a server updater
+  // (the Mac's own service) it is ⇧U's update of this computer.
+  const updateServerNow = useCallback(() => {
+    if (!srvUpdateRef.current?.installed || updateReadyRef.current) return updateNow();
+    if (updFeedRef.current && !ended(updFeedRef.current)) return setUpdHidden(false);
+    startServerUpdate();
+  }, [updateNow, startServerUpdate]);
   // The sidebar's notice when this service runs a clearly older Taskdesk (web/behind.ts).
   const behind = behindNotice({
     version: server ? srvUpdate?.version : localVersion,
@@ -3253,7 +3262,7 @@ export function App() {
                 )}
               </SetRow>
             </SetGroup>
-            {server && srvUpdate && <ServerUpdates s={srvUpdate} onAsk={askSrvUpdate} onNow={updateNow} busy={updBusy} />}
+            {server && srvUpdate && <ServerUpdates s={srvUpdate} onAsk={askSrvUpdate} onNow={updateServerNow} busy={updBusy} />}
             {inElectron && (
               <SetGroup title="Windows">
                 <SetRow label="Taskdesk left, Chrome right">
@@ -3789,7 +3798,7 @@ export function App() {
             <span className="disk-warn-title">{behind.title}</span>
             <span className="disk-warn-meta">{behind.meta}</span>
             {behind.action === "update" && (
-              <button type="button" className="disk-warn-fix" onClick={updateNow} data-tip="Update now · ⇧U">
+              <button type="button" className="disk-warn-fix" onClick={updateServerNow} data-tip="Update now · ⇧U">
                 Update
               </button>
             )}
