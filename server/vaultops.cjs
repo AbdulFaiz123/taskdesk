@@ -45,6 +45,8 @@
     const otp = val(fields.find((f) => f.fieldType === 'Totp'));
     const meta = { id: item.id, title: String(item.title || '').slice(0, 120) || item.id, hosts: hostsOf(item.websites) };
     if (username && username.length < 200) meta.user = username;
+    // Nothing to type (a passkey-only or "Sign in with …" entry): the list says so, so nobody is asked to approve it.
+    if (!username && !password && !otp) meta.fill = false;
     const secrets = {};
     if (username) secrets.username = username;
     if (password) secrets.password = password;
@@ -68,6 +70,8 @@
   const FROM_LABEL = /valid\s*from|gültig\s*ab/i;
   /** The card reader's version: bump it with every change of cardOf, so the lists read every card again. */
   const CARD_READER = 3;
+  // Logins: 2 marks items with nothing to type (meta.fill = false); lists from before are read once more.
+  const LOGIN_READER = 2;
   /** The expiry of a card's fields ({id, title, fieldType, value}, the SDK's shape): by its label first, as a card has
    *  more month-year fields ("valid from") and their order differs between the CLI and the SDK; a month-year, date or
    *  text field a person added counts too when its value reads as a month. Then any other filled month-year field that
@@ -185,15 +189,15 @@
     const changed = [];
     for (const o of list) {
       const had = known[o.id];
-      // A card is read again after the card reader changed (CARD_READER), even when the item did not change.
-      if (had && had.version === o.version && (had.kind !== 'card' || had.reader === CARD_READER)) now[o.id] = had;
+      // An item is read again after its reader changed (CARD_READER, LOGIN_READER), even when the item did not change.
+      if (had && had.version === o.version && had.reader === (had.kind === 'card' ? CARD_READER : LOGIN_READER)) now[o.id] = had;
       else changed.push(o.id);
     }
     let failed = '';
     try {
       for (const r of await readMany(client, vaultId, changed)) {
         const o = list.find((x) => x.id === r.meta.id);
-        if (o) now[o.id] = { version: o.version, meta: r.meta, kind: r.kind, ...(r.kind === 'card' ? { reader: CARD_READER } : {}) };
+        if (o) now[o.id] = { version: o.version, meta: r.meta, kind: r.kind, reader: r.kind === 'card' ? CARD_READER : LOGIN_READER };
       }
     } catch (e) {
       failed = String((e && e.message) || e).slice(0, 300);
@@ -287,7 +291,7 @@
     }
   }
 
-  const api = { hostOf, vaultOf, vaults, overview, listing, read, readMany, change, loginOf, cardOf, cardRead, expiryOfFields };
+  const api = { LOGIN_READER, hostOf, vaultOf, vaults, overview, listing, read, readMany, change, loginOf, cardOf, cardRead, expiryOfFields };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.VaultOps = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

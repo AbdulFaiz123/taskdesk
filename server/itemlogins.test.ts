@@ -658,7 +658,7 @@ test('vaultops: logins, cards, and changes in the SDK shapes', async () => {
   // The lists read every card again after the card reader changed, logins only when they changed.
   const listed: string[][] = [];
   const lc = { items: { list: async () => [{ id: 'cccccccccc00000001', title: 'C', category: 'CreditCard', updatedAt: 5 }, { id: 'llllllllll00000001', title: 'L', category: 'Login', updatedAt: 5 }], getAll: async (_v: string, ids: string[]) => (listed.push(ids), { individualResponses: [] }) } };
-  await ops.listing(lc, 'v', { cccccccccc00000001: { version: 5, kind: 'card', meta: {} }, llllllllll00000001: { version: 5, kind: 'login', meta: {} } });
+  await ops.listing(lc, 'v', { cccccccccc00000001: { version: 5, kind: 'card', meta: {} }, llllllllll00000001: { version: 5, kind: 'login', meta: {}, reader: ops.LOGIN_READER } });
   assert.deepEqual(listed, [['cccccccccc00000001']]);
   // A move: copy with the target vault's own client, then the old one goes.
   const log: string[] = [];
@@ -888,5 +888,56 @@ test('1Password not reachable (Power Nap, offline): a family vault tries again n
   } finally {
     console.log = log;
     mac._resetSyncClock();
+  }
+});
+
+test('vaultops: a login with nothing to type (passkey only) is marked fill: false, and lists from before read logins once more', async () => {
+  const require = (await import('node:module')).createRequire(import.meta.url);
+  const ops = require('./vaultops.cjs');
+  const passkey = ops.loginOf({ id: 'pppppppppp00000001', title: 'Tailscale', websites: [{ url: 'https://login.tailscale.com' }], fields: [{ id: 'notesPlain', fieldType: 'Text', value: '' }] });
+  assert.deepEqual(passkey.meta, { id: 'pppppppppp00000001', title: 'Tailscale', hosts: ['login.tailscale.com'], fill: false });
+  assert.deepEqual(passkey.secrets, {});
+  // A username alone, a password alone or a one-time code alone is something to type.
+  for (const f of [{ id: 'username', fieldType: 'Text', value: 'me' }, { id: 'password', fieldType: 'Concealed', value: 'pw' }, { id: 'x', fieldType: 'Totp', value: 'otpauth://totp/x?secret=JBSWY3DPEHPK3PXP' }])
+    assert.equal(ops.loginOf({ id: 'pppppppppp00000002', title: 'X', websites: [], fields: [f] }).meta.fill, undefined, f.id);
+  // A login kept from an older reader (no `reader`) is read once more, so the mark reaches lists made before it.
+  const listed: string[][] = [];
+  const lc = { items: { list: async () => [{ id: 'llllllllll00000001', title: 'L', category: 'Login', updatedAt: 5 }], getAll: async (_v: string, ids: string[]) => (listed.push(ids), { individualResponses: ids.map((id) => ({ content: { id, title: 'L', category: 'Login', fields: [], websites: [{ url: 'https://l.example.com' }] } })) }) } };
+  const r = await ops.listing(lc, 'v', { llllllllll00000001: { version: 5, kind: 'login', meta: { id: 'llllllllll00000001', title: 'L', hosts: ['l.example.com'] } } });
+  assert.deepEqual(listed, [['llllllllll00000001']]);
+  assert.equal(r.index[0].fill, false);
+  assert.equal(r.known.llllllllll00000001.reader, ops.LOGIN_READER);
+  await ops.listing(lc, 'v', r.known);
+  assert.equal(listed.length, 1, 'read once, not every round');
+});
+
+test('vaultops: login_list and login_fill say up front that a passkey-only item has nothing to fill, and nobody is asked', async () => {
+  const PK = 'pppppppppptailsc01';
+  const before = sl.vaultsOf(PERSON).find((x) => x.slug === 'privat')!.index ?? [];
+  sl.setIndex(PERSON, { name: 'Privat', index: [...before, { id: PK, title: 'Tailscale', hosts: ['login.tailscale.com'], fill: false }] });
+  try {
+    assert.equal(sl.vaultsOf(PERSON).find((x) => x.slug === 'privat')!.index!.find((i) => i.id === PK)?.fill, false, 'the server keeps the mark');
+    const ctx = { person: PERSON, taskId: 'pk1', taskTitle: 'Tailnet', name: 'Alice' };
+    const fills: unknown[] = [];
+    const deps = { tab: async () => ({ url: 'https://login.tailscale.com/login', profile: 'default', targetId: 't' }), fill: async (...a: unknown[]) => (fills.push(a), { ok: true, filled: ['password'] }), waitMs: 50 } as never;
+    const list = await flow.loginList(ctx, 'login.tailscale.com', deps);
+    assert.match(list.text, /Tailscale \(login\.tailscale\.com\) · Privat \(vault privat\), passkey only, nothing to fill/);
+    const grants = sl.loginGrantsOf(PERSON).length;
+    for (const args of [{ reason: 'Sign in to the admin console' }, { reason: 'Sign in to the admin console', item_id: PK }]) {
+      const r = await flow.loginFill(ctx, args, 'login', deps);
+      assert.equal(r.isError, true);
+      assert.match(r.text, /"Tailscale" holds no username, password or one-time code/);
+      assert.match(r.text, /passkey/);
+      assert.match(r.text, /Sign in with Google/);
+    }
+    assert.equal(sl.loginGrantsOf(PERSON).length, grants, 'no approval was asked for');
+    assert.equal(fills.length, 0);
+    // A request for the site (another item of it) never names the passkey-only item.
+    assert.throws(() => sl.requestLogin({ person: PERSON, taskId: 'pk2', taskTitle: 'x', reason: 'Sign in', site: 'tailscale.com', host: 'login.tailscale.com', vaults: ['privat'] }), /No login for tailscale\.com/);
+    // A free item with nothing to type (its list cannot tell): the fill says the same instead of filling nothing.
+    const pk = flow.passkeyOnly('Alice', ['A', 'B'], 'example.com');
+    assert.match(pk, /The logins for example\.com \("A", "B"\) hold no username/);
+  } finally {
+    sl.setIndex(PERSON, { name: 'Privat', index: before });
   }
 });

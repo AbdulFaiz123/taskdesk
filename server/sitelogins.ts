@@ -441,7 +441,7 @@ function cleanIndex(list: unknown[], tier: Tier): ItemMeta[] {
     const hosts = it.hosts.filter((h) => typeof h === 'string' && /^[a-z0-9.-]{1,253}$/.test(h)).slice(0, 10);
     if (!hosts.length && tier !== 'item') continue;
     // Usernames of on-request vaults stay off the server.
-    out.push({ id: it.id, title: String(it.title ?? '').slice(0, 120), hosts, ...(tier !== 'request' && typeof it.user === 'string' ? { user: it.user.slice(0, 200) } : {}) });
+    out.push({ id: it.id, title: String(it.title ?? '').slice(0, 120), hosts, ...(tier !== 'request' && typeof it.user === 'string' ? { user: it.user.slice(0, 200) } : {}), ...(it.fill === false ? { fill: false as const } : {}) });
   }
   return out;
 }
@@ -625,7 +625,7 @@ export function requestLogin(input: { person: string; taskId: string; taskTitle:
   if (reason.length < 3) throw new Error('Say what you need the login for (reason).');
   // Item vaults hand over only named items: a site without a named item asks for its matching items there.
   const itemVaults = input.item ? [] : vaultsOf(input.person).filter((v) => v.tier === 'item' && input.vaults.includes(v.slug));
-  const found = itemVaults.flatMap((v) => matchItems(v.index ?? [], input.host).slice(0, 5).map((m) => ({ vault: v.slug, id: m.id, title: m.title, host: input.host })));
+  const found = itemVaults.flatMap((v) => matchItems((v.index ?? []).filter((m) => m.fill !== false), input.host).slice(0, 5).map((m) => ({ vault: v.slug, id: m.id, title: m.title, host: input.host })));
   const tokenVaults = input.vaults.filter((s) => !itemVaults.some((v) => v.slug === s));
   if (!input.item && !found.length && !tokenVaults.length) throw new Error(`No login for ${input.site} in the vaults on request.`);
   const wants: LoginGrant['items'] = input.item ? [{ vault: input.item.vault, id: input.item.id, title: input.item.title, host: input.host }] : [...found, ...(tokenVaults.length ? [{ vault: tokenVaults[0], title: `Any login for ${input.site}`, host: input.host }] : [])];

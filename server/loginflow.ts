@@ -52,7 +52,14 @@ export const loginWaited = (id: string) => waiting.has(id);
 type Candidate = { tier: Tier; vault: string; vaultName: string; meta: ItemMeta; score: number; grant?: string };
 
 const tierWord = (t: Tier) => (t === 'free' ? 'free' : 'on request');
-const describe = (c: Candidate) => `- ${c.meta.title} (${c.meta.hosts.join(', ')}${c.meta.user ? `, ${c.meta.user}` : ''}) · ${c.vaultName} (vault ${c.vault}), ${tierWord(c.tier)}${c.grant ? ', approved' : ''} · item_id ${c.meta.id}`;
+const describe = (c: Candidate) => `- ${c.meta.title} (${c.meta.hosts.join(', ')}${c.meta.user ? `, ${c.meta.user}` : ''}) · ${c.vaultName} (vault ${c.vault}), ${c.meta.fill === false ? 'passkey only, nothing to fill' : `${tierWord(c.tier)}${c.grant ? ', approved' : ''}`} · item_id ${c.meta.id}`;
+
+/** An item with nothing to type (no username, password or one-time code: a passkey or "Sign in with …" entry): the
+ *  agent learns it up front, and nobody is asked to approve a fill that cannot happen. */
+export function passkeyOnly(name: string, titles: string[], host: string): string {
+  const what = titles.length === 1 ? `"${titles[0]}" holds` : `The logins for ${host} (${titles.map((t) => `"${t}"`).join(', ')}) hold`;
+  return `${what} no username, password or one-time code in ${name}'s password manager (passkey only, or a "Sign in with …" entry), so there is nothing to fill and Taskdesk asks nobody. Sign in with the site's passkey instead (its "Sign in with a passkey" button; Taskdesk hands the passkey request to ${name}'s computer), or with its "Sign in with Google" (or Microsoft, Apple) button and then login_fill on the provider's page.`;
+}
 
 /** Every item of the person's vaults that fits the host, best fit only (free vaults' lists are read when stale). */
 async function candidates(ctx: FlowCtx, host: string, run: OpRunner): Promise<{ list: Candidate[]; all: Candidate[]; notes: string[] }> {
@@ -101,7 +108,7 @@ export async function loginList(ctx: FlowCtx, site: string | undefined, deps: Fl
     for (const m of (want ? listMatch(v.index ?? [], want) : (v.index ?? [])).filter(hit)) rows.push(describe({ tier: 'request', vault: v.slug, vaultName: v.name, meta: m, score: 0 }));
   }
   const head = rows.length ? `Logins${want ? ` for ${want}` : ''}${q ? ` matching "${q}"` : ''} (${rows.length}):\n${rows.slice(0, 200).join('\n')}` : `No login${want ? ` for ${want}` : ''} in ${ctx.name}'s vaults.${want ? ` ${noItemHint(ctx.name, want)}` : ''}`;
-  return { text: `${head}${notes.length ? `\nNotes: ${notes.join('; ')}` : ''}\nFree ones fill at once; on-request ones need ${ctx.name}'s approval on the phone or the computer (one approval covers this task and that site for a while; items of vaults ${ctx.name}'s Mac keeps are handed over one by one). Propose a new login, a change, a move or a delete with login_change.` };
+  return { text: `${head}${notes.length ? `\nNotes: ${notes.join('; ')}` : ''}\nFree ones fill at once; passkey-only ones have nothing to fill (use the site's passkey or its "Sign in with …" button, no approval); on-request ones need ${ctx.name}'s approval on the phone or the computer (one approval covers this task and that site for a while; items of vaults ${ctx.name}'s Mac keeps are handed over one by one). Propose a new login, a change, a move or a delete with login_change.` };
 }
 
 /** What to try when no item fits a site: the site may sign in through Google, Microsoft or Apple, whose account login
@@ -138,6 +145,7 @@ async function doFill(ctx: FlowCtx, tab: TaskTab, c: Candidate, s: ItemSecrets, 
     log('refused', 'host');
     return { text: allowed.why, isError: true };
   }
+  if (kind === 'login' && !s.username && !s.password && !s.otp) return { text: passkeyOnly(ctx.name, [c.meta.title], host), isError: true };
   const code = codeOf(s);
   if (kind === 'otp' && !code) {
     log('error', 'no otp');
@@ -182,12 +190,16 @@ export async function loginFill(ctx: FlowCtx, args: { reason?: string; url?: str
   const { list, all, notes } = await candidates(ctx, host, run);
   let pick = args.item_id ? all.find((c) => c.meta.id === args.item_id) : undefined;
   if (args.item_id && !pick) return { text: `No login with item_id ${args.item_id} fits ${host}.${all.length ? `\nThese do:\n${all.map(describe).join('\n')}` : ''}`, isError: true };
-  if (!pick && list.length > 1) {
+  // Items with nothing to type never fill and are never asked for: say so before anyone is asked.
+  if (pick?.meta.fill === false) return { text: passkeyOnly(ctx.name, [pick.meta.title], host), isError: true };
+  const typable = list.filter((c) => c.meta.fill !== false);
+  if (!pick && list.length && !typable.length) return { text: passkeyOnly(ctx.name, [...new Set(list.map((c) => c.meta.title))], host), isError: true };
+  if (!pick && typable.length > 1) {
     // The same item twice (approved and from the index) is one; else the agent picks.
-    const ids = new Set(list.map((c) => `${c.vault}/${c.meta.id}`));
+    const ids = new Set(typable.map((c) => `${c.vault}/${c.meta.id}`));
     if (ids.size > 1) return { text: `Several logins fit ${host}. Call again with the item_id of the right one:\n${all.map(describe).join('\n')}` };
   }
-  pick ??= list.find((c) => c.grant) ?? list[0];
+  pick ??= typable.find((c) => c.grant) ?? typable[0];
   const requestVaults = vaultsOf(ctx.person).filter((v) => v.tier !== 'free');
   if (!pick) {
     // No known item. An on-request vault whose list is not known (or `search`) may still have one: ask the phone.

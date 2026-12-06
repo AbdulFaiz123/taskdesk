@@ -12,7 +12,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 
 /** One login item, no secrets: what the agent and the approval card see. */
-export type ItemMeta = { id: string; title: string; hosts: string[]; user?: string };
+export type ItemMeta = { id: string; title: string; hosts: string[]; user?: string; /** false: the item holds nothing to type (no username, password or one-time code: a passkey or "Sign in with …" entry) */ fill?: false };
 /** The secrets of one item: memory only. `otp` is the otpauth URI or base32 secret of its one-time-password field. */
 export type ItemSecrets = { username?: string; password?: string; otp?: string };
 
@@ -73,7 +73,7 @@ export function parseItem(json: string): { meta: ItemMeta | null; secrets: ItemS
   const otp = val(fields.find((f) => f.type === 'OTP'));
   const urls = Array.isArray(it.urls) ? (it.urls as { href?: unknown }[]) : [];
   const hosts = [...new Set(urls.map((u) => hostOf(u?.href)).filter((h): h is string => !!h))];
-  const meta = typeof it.id === 'string' ? { id: it.id, title: String(it.title ?? '').slice(0, 120) || it.id, hosts } : null;
+  const meta: ItemMeta | null = typeof it.id === 'string' ? { id: it.id, title: String(it.title ?? '').slice(0, 120) || it.id, hosts, ...(!username && !password && !otp ? { fill: false as const } : {}) } : null;
   return { meta, secrets: { ...(username ? { username } : {}), ...(password ? { password } : {}), ...(otp ? { otp } : {}) } };
 }
 
