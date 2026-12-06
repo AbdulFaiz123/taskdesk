@@ -10,6 +10,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 /**
@@ -27,6 +29,7 @@ import androidx.compose.ui.unit.dp
 fun PairScreen(onPair: (String) -> Boolean) {
     val p = LocalPalette.current
     val clip = LocalClipboardManager.current
+    val context = LocalContext.current
     var link by remember { mutableStateOf("") }
     var bad by remember { mutableStateOf(false) }
     Column(
@@ -53,5 +56,6 @@ fun PairScreen(onPair: (String) -> Boolean) {
             bad = !onPair(text)
             if (!bad) link = ""
         }) { Text(if (link.isBlank()) "Paste and pair" else "Pair") }
+        TextButton(onClick = { openPrivacy(context) }) { Text("Privacy policy") }
     }
 }

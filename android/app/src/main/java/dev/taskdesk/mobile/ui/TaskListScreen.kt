@@ -70,6 +70,7 @@ fun TaskListScreen(
 ) {
     val p = LocalPalette.current
     var menu by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     Scaffold(
         containerColor = p.bg,
         floatingActionButton = {
@@ -84,6 +85,7 @@ fun TaskListScreen(
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("Unpair this phone") }, onClick = { menu = false; onUnpair() })
+                            DropdownMenuItem(text = { Text("Privacy policy") }, onClick = { menu = false; openPrivacy(context) })
                         }
                     }
                 },

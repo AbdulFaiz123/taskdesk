@@ -1,6 +1,6 @@
 # Exact versions only, each out for at least 3 days (CLAUDE.md, "Supply chain").
 [versions]
-agp = "8.7.3"
+agp = "8.10.1"
 kotlin = "2.1.0"
 composeBom = "2024.12.01"
 activityCompose = "1.9.3"

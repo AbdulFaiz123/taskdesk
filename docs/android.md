@@ -51,7 +51,7 @@ Effort in agent days (one focused task), plus what only Janik can do.
 | 2. Cards and actions (done) | Dock: question card (single / multi, option + note, "?" Explain, remind chips, commands via `card-command`, approval link), done card (next steps, to-dos, Archive), folded past cards (`cardAnswers` rules); Later, Archive, Stop, Resume, rename; New task (folder, place; the model picker moved to phase 3); the toast with Undo / Next; notification actions (answer the recommended option, Archive a done card). | 3–4 |
 | 3. Daily use | Model picker for New task and a task, to-dos page and editor, voice messages and dictation, attachments (Photo Picker, camera, share target), media viewer, usage, Bots section, Settings › Behavior, offline view-only, chat cache. | 3–4 |
 | 4. Protected | Keystore + BiometricPrompt keys; protected connectors (vault grants, Google/Microsoft sign-in), Mac guard pairing and grants, website logins (sealed tokens, 1Password SDK in a WebView), SMS codes (SMS User Consent API instead of the Shortcuts automation), card approvals. Needs a security review like the iOS ones. | 6–8 |
-| 5. Live browser and release | Server browser live view; signed release builds; Play Console internal testing from GitHub Actions; docs/android.md as the install guide. | 2–3 |
+| 5. Live browser and release (release done) | Server browser live view; signed release builds and Play Console internal testing from GitHub Actions (done, "Release (Google Play)" below); docs/android.md as the install guide. | 2–3 |
 
 What only Janik can do: create the Firebase project (FCM key into the server's env file, the app's Firebase values as
 CI secrets), a release signing key (CI secret), and a Google Play developer account (25 USD, once) for phase 5. Until
@@ -97,6 +97,24 @@ Or take the `taskdesk-android-debug` artifact of the "Android" workflow run of a
 ⇧I in Taskdesk and scan the QR code with the phone's camera (Tailscale on the phone); the link opens the app. With
 push: set the four `taskdesk.fcm.*` values (android/gradle.properties says where) and the server's
 `TASKDESK_SECRET_FCM_KEY`.
+
+## Release (Google Play)
+
+- Package `dev.taskdesk.mobile`, target SDK 36 (Google Play wants API 36 for new apps and updates since 31.08.2026).
+  Play App Signing: Google holds the app signing key; we sign with an upload key (RSA 4096, alias `upload`), kept out
+  of the repo (the maintainers' key store has a backup). A lost upload key is reset in the Play Console, not lost for good.
+- `app/build.gradle.kts` signs `release` only when `TASKDESK_UPLOAD_KEYSTORE` (path), `TASKDESK_UPLOAD_KEYSTORE_PASSWORD`,
+  `TASKDESK_UPLOAD_KEY_ALIAS` and `TASKDESK_UPLOAD_KEY_PASSWORD` are set; forks and debug builds build unsigned.
+  `-Ptaskdesk.versionCode=` / `-Ptaskdesk.versionName=` set the version.
+- `.github/workflows/android-release.yml`: by hand (track, default `internal`; status `completed`, or `draft` while
+  the app itself is still a draft in Play) or on a tag `android-v<version>` (versionName from the tag). versionCode =
+  100 + the run number (1 was the first bundle, uploaded by hand). Builds `bundleRelease` (R8 on), keeps the AAB and
+  `mapping.txt` as the run's artifact and uploads both to Play (`r0adkll/upload-google-play`).
+- Secrets in the GitHub environment `play`: `ANDROID_UPLOAD_KEYSTORE_B64`, `ANDROID_UPLOAD_KEYSTORE_PASSWORD`,
+  `ANDROID_UPLOAD_KEY_ALIAS`, `ANDROID_UPLOAD_KEY_PASSWORD`, and `PLAY_SERVICE_ACCOUNT_JSON` (a Google Cloud service
+  account's JSON key, invited in Play Console › Users and permissions with release rights for the app). Without the
+  last one the run only builds the signed AAB and says so.
+- The app links the privacy policy (pairing screen and the list's ⋮ menu, `ui/Privacy.kt`), as Play requires.
 
 Files: `Pairing.kt` (link, tailnet check, Keystore token), `api/` (models, client), `ViewRule.kt` (the list rule),
 `Dock.kt` (card rules), `RemindTimes.kt` (reminder presets), `Store.kt` (polling, reply, actions, toast), `ui/` (theme,
