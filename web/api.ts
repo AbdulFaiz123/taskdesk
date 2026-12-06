@@ -293,7 +293,7 @@ export const api = {
     return t;
   }),
   usage: (days: number) => call<UsageSummary>('GET', `/api/usage?days=${days}`),
-  usageFee: (account: string, monthly: number | string | null) => call<{ ok: true }>('POST', '/api/usage/fees', { account, monthly }),
+  usagePlan: (account: string, plan: string | null) => call<{ ok: true }>('POST', '/api/usage/plan', { account, plan }),
   /** How this server updates itself (server mode; server/serverupdate.ts). */
   serverUpdate: () => call<ServerUpdate>('GET', '/api/server-update'),
   /** An admin: update now, switch the channel or automatic updates (the server's timer does it within seconds). */
@@ -566,9 +566,12 @@ export type UsageSummary = {
   /** `paid`: what was really paid in the days shown, `perUse` (calls paid per use) + `subscriptions` (the accounts' monthly
    *  fees, spread over the days); `cost`: the list price of all calls. */
   total: { cost: number; paid: number; perUse: number; subscriptions: number; calls: number; tokens: number };
-  /** The Claude accounts and their fee a month (null: not set), with the part in the days shown. */
-  fees: { id: string; label: string; monthly: number | null; inPeriod: number; owner?: string }[];
+  /** The Claude accounts: their plan (`api`: Anthropic said so; `manual`: picked by hand, maybe out of date), its list
+   *  price a month (null: unknown) and the part in the days shown. */
+  fees: { id: string; label: string; owner?: string; plan: string | null; planName: string | null; source: 'api' | 'manual' | null; setAt?: number; setBy?: string; monthly: number | null; inPeriod: number }[];
   feesEditable: boolean;
+  /** The plan prices from Anthropic's pricing page; `error` when they can't be read (no subscription counts then). */
+  plans: { list: { id: string; name: string; monthly: number }[]; fetched: number | null; error: string | null; source: string };
   /** What was paid per use, per model. */
   paid: UsageShare[];
   /** The price list in use: fetched at (0: built-in Claude prices) and its source. */

@@ -1,9 +1,11 @@
 // GET /api/usage?days=7: where the Claude capacity went (usagelog.ts). Admins see everyone; others only their own tasks.
-// "Actually paid" = the calls paid per use + the subscription fees of the Claude accounts in the days shown (fees.ts);
-// POST /api/usage/fees {account, monthly} sets a fee (admins; the single person outside a shared server).
+// "Actually paid" = the calls paid per use + the subscriptions of the Claude accounts in the days shown (fees.ts: the
+// plan prices from Anthropic's pricing page, each account's plan from Anthropic where it says, else picked by hand);
+// POST /api/usage/plan {account, plan} picks an account's plan (admins; the single person outside a shared server).
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { feeRows, loadFees, parseFee, saveFee, type FeeRow } from '../fees.ts';
+import { detectPlan, feeRows, loadPicks, planPrices, savePick, type FeeRow } from '../fees.ts';
+import { planTokenOf } from '../accounts.ts';
 import { DATA_DIR } from '../store.ts';
 import { accountName, loadRegistry } from '../serveraccounts.ts';
 import type { Ctx } from '../ctx.ts';
@@ -28,27 +30,26 @@ function classifierKey(person: string | null): string | null {
 
 /** The Claude accounts whose fees count for this person: on a shared server the registry's (admins: all, others: their
  *  own), elsewhere the one Claude login. */
-function feeAccounts(ctx: Ctx, all: boolean): { id: string; label: string; name: string; owner?: string }[] {
-  if (!isMultiplayer()) return [{ id: 'claude', label: 'CLAUDE', name: 'Claude subscription' }];
+function feeAccounts(ctx: Ctx, all: boolean): { id: string; label: string; owner?: string }[] {
+  if (!isMultiplayer()) return [{ id: 'claude', label: 'Claude subscription' }];
   return loadRegistry()
     .accounts.filter((a) => all || (!!ctx.person && a.owner === ctx.person))
-    .map((a) => ({ id: a.id, label: a.label, name: accountName(a), owner: a.owner }));
+    .map((a) => ({ id: a.id, label: accountName(a), owner: a.owner }));
 }
 
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
     if (parts[1] !== 'usage') return false;
-    if (parts[2] === 'fees' && parts.length === 3 && method === 'POST') {
-      if (isMultiplayer() && !isAdmin(ctx)) return json(res, 403, { error: 'Only an admin can set what the accounts cost.' });
+    if (parts[2] === 'plan' && parts.length === 3 && method === 'POST') {
+      if (isMultiplayer() && !isAdmin(ctx)) return json(res, 403, { error: 'Only an admin can set the plans of the accounts.' });
       const body = await readBody(req);
       const id = String(body.account ?? '');
       if (!feeAccounts(ctx, true).some((a) => a.id === id)) return json(res, 400, { error: `No account "${id}".` });
-      try {
-        saveFee(DATA_DIR, id, parseFee(body.monthly));
-      } catch (e) {
-        return json(res, 400, { error: (e as Error).message });
-      }
+      const plan = body.plan === null || body.plan === '' ? null : String(body.plan ?? '');
+      const known = planPrices().plans;
+      if (plan !== null && known && !known.some((p) => p.id === plan)) return json(res, 400, { error: `No plan "${plan}".` });
+      savePick(DATA_DIR, id, plan, ctx.person ?? userName());
       return json(res, 200, { ok: true });
     }
     if (parts.length !== 2 || method !== 'GET') return false;
@@ -65,7 +66,10 @@ export function register(router: Router) {
       title: titleOf,
       category: categoryFor,
     });
-    const fees: FeeRow[] = feeRows(feeAccounts(ctx, all), loadFees(DATA_DIR), days);
+    const accounts = feeAccounts(ctx, all);
+    const detected = Object.fromEntries(await Promise.all(accounts.map(async (a) => [a.id, await detectPlan(a.id, planTokenOf(a.id))] as const)));
+    const prices = planPrices();
+    const fees: FeeRow[] = feeRows(accounts, detected, loadPicks(DATA_DIR), prices.plans, days);
     const subs = fees.reduce((x, f) => x + f.inPeriod, 0);
     const perDay = subs / days;
     return json(res, 200, {
@@ -74,6 +78,7 @@ export function register(router: Router) {
       daily: summary.daily.map((d) => ({ ...d, paid: d.paid + perDay })),
       fees,
       feesEditable: !isMultiplayer() || all,
+      plans: { list: prices.plans ?? [], fetched: prices.fetched, error: prices.error, source: 'claude.com/pricing' },
       scope: all ? 'all' : 'mine',
     });
   });

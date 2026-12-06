@@ -693,6 +693,17 @@ function tokenOf(a: RegAccount): string | null {
   return envAccounts().find((e) => accountIdOf(e.label) === a.id)?.token || null;
 }
 
+/** A token that may read an account's plan (fees.ts `detectPlan`): on a shared server the registry account's own, else
+ *  Claude Code's current login while it is valid. Stays in the service; never logged or returned. */
+export function planTokenOf(id: string): string | null {
+  if (isMultiplayer()) {
+    const a = loadRegistry().accounts.find((x) => x.id === id);
+    return a ? tokenOf(a) : null;
+  }
+  const c = readItem(LIVE, user())?.claudeAiOauth as Creds | undefined;
+  return c?.accessToken && (c.expiresAt ?? 0) > Date.now() + 60_000 ? c.accessToken : null;
+}
+
 /** A person's account order: their own (people/<id>/settings.json), else people.json's. */
 export const accountOrderOf = (person: string): string[] => readPersonOrder(person) ?? getPerson(person)?.accountOrder ?? [];
 

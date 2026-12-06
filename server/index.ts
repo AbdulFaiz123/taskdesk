@@ -65,6 +65,7 @@ import * as setupRoutes from './routes/setup.ts';
 import * as updateRoutes from './routes/update.ts';
 import { flushUsage } from './usagelog.ts';
 import { startPrices } from './prices.ts';
+import { startPlanPrices } from './fees.ts';
 import { startTodoReminders } from './todos.ts';
 import { startStreams } from './streams.ts';
 import { ensureRetro } from './retro.ts';
@@ -400,6 +401,7 @@ server.listen(PORT, '127.0.0.1', () => {
   startTimers();
   // Model prices for Settings › Usage, fetched again every 12 hours (prices.ts).
   startPrices(DATA_DIR);
+  startPlanPrices(DATA_DIR);
   startReportTimers();
   startOpenModelRefresh();
   // Every person's nightly retro task (new people too, so it checks again every hour).

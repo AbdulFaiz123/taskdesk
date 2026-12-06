@@ -4,11 +4,11 @@
 // the tasks that cost most. Cost is the list price of the tokens (a price list the service fetches every 12 hours,
 // server/prices.ts): for Claude accounts it measures how fast the limits fill, not money. "Actually paid" is the money:
 // the calls paid per use (OpenRouter, an API key, a custom endpoint) plus the Claude accounts' monthly fees, spread over
-// the days shown (server/fees.ts; the fees are set in the Subscriptions group).
+// the days shown (server/fees.ts: prices from claude.com/pricing, plans from Anthropic or picked in Subscriptions).
 import { useEffect, useState } from "react";
 import { api, type UsageShare, type UsageSummary } from "./api.ts";
 import { SetGroup, SetTitle } from "./Settings.tsx";
-import { personColor } from "./team.ts";
+import { personColor, personName } from "./team.ts";
 
 const money = (x: number) => (x >= 100 ? `$${Math.round(x).toLocaleString("en")}` : `$${x.toFixed(x >= 10 ? 0 : 2)}`);
 const pct = (x: number) => `${Math.round(x * 100)} %`;
@@ -66,22 +66,46 @@ function Daily({ s }: { s: UsageSummary }) {
   );
 }
 
-/** The Claude accounts with their fee a month: what the subscriptions add to "actually paid" in the days shown. */
+/** The Claude accounts with their plan and its list price: what the subscriptions add to "actually paid" in the days
+ *  shown. A plan comes from Anthropic where it says (`api`), else someone picks it here (`manual`, flagged as maybe out
+ *  of date). The prices come from claude.com/pricing (server/fees.ts). */
 function Subscriptions({ s, onChange }: { s: UsageSummary; onChange: () => void }) {
   const total = s.fees.reduce((x, f) => x + (f.monthly ?? 0), 0);
+  const broken = !!s.plans.error;
+  const unknown = s.fees.some((f) => !f.plan);
+  const note = broken
+    ? `Plan prices can't be read from ${s.plans.source} right now (${s.plans.error}). Subscriptions don't count until an update fixes it.`
+    : unknown
+      ? s.feesEditable
+        ? "Anthropic doesn't tell Taskdesk the plan of these accounts. Pick it for each, so the page knows what you pay."
+        : "Anthropic doesn't tell Taskdesk the plan of these accounts. An admin can pick it here."
+      : `${money(total)} a month in total.`;
   return (
     <SetGroup
       title="Subscriptions"
-      tip={`What each Claude account costs a month. It counts into "actually paid", spread over the ${s.days} days shown.`}
-      note={s.fees.some((f) => f.monthly === null) ? (s.feesEditable ? "Enter what each account costs a month (e.g. 200 for Max 20x)." : "An admin enters what each account costs a month.") : `${money(total)} a month in total.`}
+      tip={`The plan of each Claude account at its list price from ${s.plans.source}${s.plans.fetched ? ` (read ${ago(s.plans.fetched)})` : ""}, spread over the ${s.days} days shown. Discounts, vouchers and credits are not included.`}
+      note={`${note} List prices: discounts and vouchers are not included.`}
     >
       {s.fees.map((f) => (
         <div key={f.id} className="mrow ubar-row">
           <span className="ubar-label">{f.label}</span>
+          {f.source === "manual" && (
+            <span className="uplan-warn" data-tip={`Set by hand${f.setBy ? ` by ${personName(f.setBy)}` : ""} on ${new Date(f.setAt ?? 0).toLocaleDateString()}. Anthropic doesn't say which plan this account has, so it may have changed since (an upgrade or downgrade).`}>
+              set by hand · may have changed
+            </span>
+          )}
           <span className="mrow-fill" />
-          {s.feesEditable ? <FeeInput id={f.id} monthly={f.monthly} onSaved={onChange} /> : <span className="ubar-val">{f.monthly === null ? "not set" : `${money(f.monthly)} a month`}</span>}
-          <span className="ubar-val" data-tip={`Its part of the ${s.days} days`}>
-            {money(f.inPeriod)}
+          {f.source === "api" ? (
+            <span className="ubar-val" data-tip="Anthropic says this account is on this plan.">
+              {f.planName ?? f.plan}
+            </span>
+          ) : s.feesEditable && !broken ? (
+            <PlanPick id={f.id} plan={f.plan} plans={s.plans.list} onSaved={onChange} />
+          ) : (
+            <span className="ubar-val">{f.planName ?? (f.plan || "unknown")}</span>
+          )}
+          <span className="ubar-val" data-tip={f.monthly === null ? "" : `${money(f.monthly)} a month; its part of the ${s.days} days`}>
+            {f.monthly === null ? "–" : money(f.inPeriod)}
           </span>
         </div>
       ))}
@@ -89,32 +113,29 @@ function Subscriptions({ s, onChange }: { s: UsageSummary; onChange: () => void 
   );
 }
 
-function FeeInput({ id, monthly, onSaved }: { id: string; monthly: number | null; onSaved: () => void }) {
-  const [v, setV] = useState(monthly === null ? "" : String(monthly));
+function PlanPick({ id, plan, plans, onSaved }: { id: string; plan: string | null; plans: UsageSummary["plans"]["list"]; onSaved: () => void }) {
   const [err, setErr] = useState("");
-  useEffect(() => setV(monthly === null ? "" : String(monthly)), [monthly]);
-  const save = () => {
-    if (v.trim() === (monthly === null ? "" : String(monthly))) return;
-    api
-      .usageFee(id, v.trim() || null)
-      .then(() => (setErr(""), onSaved()))
-      .catch((e: Error) => setErr(e.message));
-  };
   return (
-    <span className="ufee" data-tip={err || "Dollars a month. Enter saves."}>
-      $
-      <input
-        className="set-input ufee-input"
-        inputMode="decimal"
-        value={v}
-        placeholder="a month"
-        onChange={(e) => setV(e.target.value)}
-        onBlur={save}
-        onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
-        aria-label="Fee a month in dollars"
-        aria-invalid={!!err}
-      />
-    </span>
+    <select
+      className="uplan-select"
+      value={plan ?? ""}
+      aria-label="Plan"
+      aria-invalid={!!err}
+      data-tip={err || "The plan this account is on"}
+      onChange={(e) =>
+        api
+          .usagePlan(id, e.target.value || null)
+          .then(() => (setErr(""), onSaved()))
+          .catch((x: Error) => setErr(x.message))
+      }
+    >
+      <option value="">Unknown</option>
+      {plans.map((p) => (
+        <option key={p.id} value={p.id}>
+          {p.name} · {money(p.monthly)} a month
+        </option>
+      ))}
+    </select>
   );
 }
 
@@ -169,9 +190,9 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
               <b>{money(s.total.cost)}</b>
               <span className="muted">list price · {s.scope === "all" ? "everyone" : "your tasks"}</span>
             </div>
-            <div data-tip={`Money really spent in these ${s.days} days: the subscriptions of the Claude accounts (their fee a month, spread over the days) ${money(s.total.subscriptions)} + calls paid per use (OpenRouter, an API key, a custom endpoint) ${money(s.total.perUse)}. Local models are free. ${priceNote(s)}`}>
+            <div data-tip={`Money really spent in these ${s.days} days: the subscriptions of the Claude accounts (their plan's list price, spread over the days; discounts not included) ${money(s.total.subscriptions)} + calls paid per use (OpenRouter, an API key, a custom endpoint) ${money(s.total.perUse)}. Local models are free. ${priceNote(s)}`}>
               <b>{money(s.total.paid)}</b>
-              <span className="muted">actually paid{s.fees.some((f) => f.monthly === null) ? " · fees missing" : ""}</span>
+              <span className="muted">actually paid{s.plans.error && s.fees.length ? " · plan prices unavailable" : s.fees.some((f) => !f.plan) ? " · some plans unknown" : ""}</span>
             </div>
             <div>
               <b>{s.total.calls.toLocaleString("en")}</b>
