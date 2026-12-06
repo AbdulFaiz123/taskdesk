@@ -98,6 +98,7 @@ export function has(f: Feature, c: Caps): boolean {
 const HELP_KEYS: Record<string, Feature> = {
   '⇧W': 'awake',
   '⇧D': 'mac',
+  '⇧D, C': 'mac',
   '⌥⌘L': 'tile',
   '⌥⌘P': 'private',
   '⇧I': 'iphone',

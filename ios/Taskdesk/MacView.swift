@@ -55,6 +55,16 @@ struct MacView: View {
                     Text("On: your agents' commands and moving a task to your computer run at once, without a card. While the computer is offline they wait and run when it is back. Every run is in the log (⇧D on the web).")
                 }
             }
+            if let m = mac, m.paired != nil, m.online == true {
+                Section {
+                    Button { Task { await closing() } } label: {
+                        Label("I'm closing my computer", systemImage: "laptopcomputer.slash")
+                    }
+                    .disabled(busy == "closing")
+                } footer: {
+                    Text("Every task on your computer finishes its current step, pushes its work to its branch and goes on on the server. No new tasks go there until it connects again.")
+                }
+            }
             if let g = guardState { guardSection(g) }
         }
         .navigationTitle("Your computer")
@@ -370,6 +380,18 @@ struct MacView: View {
                 Task { await addMacLogins(k) }
             }
         } catch { if !quiet { self.error = error.localizedDescription } }
+    }
+
+    private func closing() async {
+        guard let api = store.api else { return }
+        busy = "closing"
+        defer { busy = nil }
+        do {
+            let r = try await api.macClosing()
+            note = (true, r.moving == 0 ? "No task runs on your computer: close it whenever you like." : "Moving \(r.moving == 1 ? "1 task" : "\(r.moving) tasks") to the server\(r.working > 0 ? ": working ones finish their step, push and go on there (up to a minute)" : "").")
+        } catch {
+            note = (false, error.localizedDescription)
+        }
     }
 
     private func setMacAuto(on: Bool) async {

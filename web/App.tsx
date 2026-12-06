@@ -52,7 +52,7 @@ import { Avatar } from "./Team.tsx";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { UsagePage } from "./Usage.tsx";
 import { Logins } from "./Logins.tsx";
-import { MAC_EVENT, MacDialog, SITE_LOGINS_EVENT, SiteLoginRequests, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
+import { MAC_EVENT, MacDialog, SITE_LOGINS_EVENT, closingText, SiteLoginRequests, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
 import { PairPhone } from "./PairPhone.tsx";
 import { BugReport, type ReportOpen } from "./BugReport.tsx";
 import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
@@ -2485,6 +2485,19 @@ export function App() {
               keys: "⇧ D",
               hint: "Pair it, what ran",
               run: () => setMacOpen(true),
+            },
+            {
+              id: "closing-computer",
+              label: "I'm closing my computer",
+              group: "Taskdesk",
+              keys: "⇧ D, C",
+              hint: "Its tasks push their work and go on here",
+              run: () => {
+                api
+                  .macClosing()
+                  .then((r) => flash(closingText(r, "computer")))
+                  .catch((e) => flash((e as Error).message));
+              },
             },
             {
               id: "mac-auto",

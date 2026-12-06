@@ -1721,7 +1721,7 @@ export function Chat(props: {
         )}
         {!task.busy && task.status === "working" && (
           <div className="working">
-            <span className="muted">Waiting for the orchestrator…</span>
+            <span className="muted">{task.placeWait ? "Waiting for room…" : "Waiting for the orchestrator…"}</span>
           </div>
         )}
     </>

@@ -9,6 +9,9 @@ import { ACTIONS } from '../macactions.ts';
 import { forgetMacPhone, setMacGuard, unpairQueued } from '../macguard.ts';
 import { removeMacKey } from '../sitelogins.ts';
 import { dismissAllOnMac } from '../loginsonmac.ts';
+import { closeComputer } from '../runner.ts';
+import { MAC_PLACE } from '../macplace.ts';
+import { listTasks } from '../store.ts';
 
 /**
  * The Mac guard as the Mac said (its own setting): on, an iPhone paired, and whether it can switch it with Touch ID.
@@ -67,6 +70,17 @@ export function register(router: Router) {
         if (typeof body.mac !== 'string') return json(res, 400, { error: 'mac must be a Mac id' });
         setPrimaryMac(ctx.person, body.mac);
         return json(res, 200, macStatus(ctx.person));
+      }
+      // "I'm closing my computer": every task there moves to the server (closeComputer in runner.ts). Answers at once
+      // with how many; the moves go on behind (each task's chat shows its own).
+      if (parts[2] === 'closing') {
+        // The person's own click (the app, the menu, the mobile app): it stops agents and pushes their folders.
+        if (agent) return json(res, 403, { error: 'Only the person can do this: ⇧D › I\'m closing my computer.' });
+        const person = ctx.person;
+        const moving = listTasks().filter((t) => t.place === MAC_PLACE && (t.owner ?? null) === person && t.status !== 'archived' && !t.incognito);
+        const working = moving.filter((t) => t.status === 'working').length;
+        void closeComputer(person).catch((e) => console.error(`[closing] ${String(e)}`));
+        return json(res, 200, { moving: moving.length, working });
       }
       if (parts[2] === 'unpair') {
         unpair(ctx.person, typeof body.mac === 'string' ? body.mac : undefined);

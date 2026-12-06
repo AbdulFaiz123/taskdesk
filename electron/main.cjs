@@ -975,6 +975,9 @@ function menu() {
     item('Settings…', 'settings', 'Cmd+,'),
     item('Switch Claude Account…', 'account', 'Shift+A', true),
     item('WhatsApp…', 'whatsapp', 'Shift+H', true),
+    // Every task on this computer moves to the server before the lid closes (server/closing.ts). Only while the
+    // window shows a server (a Mac's own local service has no tasks elsewhere to move); the page's key is ⇧D, then C.
+    ...(MAC && !PRIVATE_URL ? [] : [{ label: 'I\'m Closing My Computer… (⇧D, C)', click: () => cmd('closing-computer') }]),
   ];
   const template = [
     ...(MAC ? [] : [{

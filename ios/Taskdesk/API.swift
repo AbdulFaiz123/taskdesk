@@ -138,6 +138,9 @@ struct TodosPage: Codable { var todos: [OwnTodo]; var groups: [TodoGroup] }
 /// kind "remind": hides the task until `at`, then it comes back (or the agent goes on with `reply`).
 struct NextStep: Codable, Hashable { var label: String; var description: String?; var kind: String; var reply: String?; var prompt: String?; var at: String? = nil }
 struct LinkItem: Codable, Hashable { var label: String; var url: String }
+/// What "I'm closing my computer" started: tasks moving to the server, and how many of them were working.
+struct MacClosing: Decodable { var moving: Int; var working: Int }
+
 /// "Run on my Mac without asking" (commands, shell syntax, file writes, moves to the Mac).
 struct MacAuto: Codable, Equatable { var on: Bool }
 /// The person's Mac as the server sees it (only what the app shows).
@@ -659,6 +662,10 @@ struct API {
     func mac() async throws -> MacPage { try JSONDecoder().decode(MacPage.self, from: await send("/api/mac", timeout: 15)) }
     func setMacAuto(on: Bool) async throws -> MacAuto {
         try JSONDecoder().decode(MacAuto.self, from: await send("/api/mac/auto", method: "POST", body: ["on": on], timeout: 15))
+    }
+    /// "I'm closing my computer" (server/closing.ts): every task there moves to the server; the answer says how many.
+    func macClosing() async throws -> MacClosing {
+        try JSONDecoder().decode(MacClosing.self, from: await send("/api/mac/closing", method: "POST", body: [:], timeout: 15))
     }
     /// "Working as its own chip", the person's own setting on the server (settings.ts).
     func setWorkingChip(on: Bool) async throws -> Bool {

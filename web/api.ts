@@ -440,6 +440,8 @@ export const api = {
   macUnpair: (mac?: string) => call<MacPage>('POST', '/api/mac/unpair', mac ? { mac } : {}),
   macPrimary: (mac: string) => call<MacPage>('POST', '/api/mac/primary', { mac }),
   macAuto: (on: boolean) => call<MacAuto>('POST', '/api/mac/auto', { on }),
+  /** "I'm closing my computer": every task there moves to the server (server/closing.ts). */
+  macClosing: () => call<{ moving: number; working: number }>('POST', '/api/mac/closing', {}),
   /** The Computer guard on or off: the Mac asks for Touch ID and decides; this waits for the person there. */
   /** Mac mode: Cua Driver's own macOS permissions (read-only), and its guide that walks through both switches. */
   macPermissions: () => call<CuaPermissions>('GET', '/api/mac-permissions'),

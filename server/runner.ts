@@ -26,7 +26,8 @@ import { ownerName, taskdeskTools } from './tools.ts';
 import { toolCallsOf } from './toolcalls.ts';
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { proxyServer } from './mcpproxy.ts';
-import { computerPlatform, liveComputerPlatform, macAuto, macAwayFor, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
+import { computerPlatform, execOnMac, liveComputerPlatform, macAuto, macAwayFor, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
+import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWip, wipLine, wipScript, type WipResult } from './closing.ts';
 import { browserExpected, browserFor, browserReady, macOnline, profileFor, sensitiveAfterTurn, setCallingTask } from './browser.ts';
 import { MCP_TOKEN_HEADER, mcpTokenFor, personHome } from './authz.ts';
 import { afterTurnHandover } from './handover.ts';
@@ -298,6 +299,7 @@ function resumeAfterMac(taskId: string) {
 }
 
 onMacReady((person) => {
+  clearClosing(person);
   for (const t of listTasks()) if (t.macWait && (t.owner ?? null) === person) setTimeout(() => resumeAfterMac(t.id), 3000).unref();
 });
 
@@ -323,7 +325,7 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
   if (mode === 'busy' && !busy && !task.placeWait) return { where: 'server', reason: 'the server has room' };
   const st = macStatus(person);
   const there = listTasks().filter((t) => t.place === MAC_PLACE && (t.owner ?? null) === person && t.status !== 'archived' && (t.busy || running.has(t.id))).length;
-  const noRoom = macRoom({ paired: true, online: st.online, canSpawn: macCanSpawn(person), memAvailableMb: st.info?.memAvailableMb, tasks: there });
+  const noRoom = closingNow(person) ? 'you are closing your computer' : macRoom({ paired: true, online: st.online, canSpawn: macCanSpawn(person), memAvailableMb: st.info?.memAvailableMb, tasks: there });
   const folder = await placementDeps.folder(person, task.cwd);
   const need = serverNeed(task, folder, !elsewhereProblem(getProvider(task.provider), mac.name, hubName()), text);
   return decide(mode, busy, noRoom, need, task.placeWait ? Date.now() - task.placeWait.since : 0);
@@ -395,6 +397,105 @@ export async function retryPlaceWaits() {
   } finally {
     retrying = false;
   }
+}
+
+// ---- "I'm closing my computer" (closing.ts) ----
+
+/** Tasks closeComputer is moving: their turn's end starts nothing, new turns wait (closeComputer goes on with them). */
+const closingTasks = new Set<string>();
+/** Turns that came while their task was moving: they start on the server after the move. */
+const closingHeld = new Map<string, Start[]>();
+/** One close at a time per person: a second request (a double click, the phone and the desktop app) joins it. */
+const closingRuns = new Map<string, Promise<Closed[]>>();
+export type Closed = { taskId: string; title: string; working: boolean; stopped: boolean; moved: boolean; wip: WipResult };
+
+/**
+ * The person closes their computer: every task of theirs there moves to the server. A working agent is told to
+ * finish its step, commit and push (`closingNote`) and gets CLOSE_WAIT_MS for it, else it is stopped; then Taskdesk
+ * pushes what is left in the folder there (`wipScript`) and the task goes on on the server at once when it was working
+ * (or when a message came meanwhile). A task whose session cannot be ended is not moved.
+ */
+export function closeComputer(person: string | null): Promise<Closed[]> {
+  const key = person ?? '';
+  const now = closingRuns.get(key);
+  if (now) return now;
+  markClosing(person);
+  const tasks = listTasks().filter((t) => t.place === MAC_PLACE && (t.owner ?? null) === person && t.status !== 'archived' && !t.incognito && !closingTasks.has(t.id));
+  const p = Promise.all(tasks.map((t) => closeOne(t.id, person))).finally(() => closingRuns.delete(key));
+  closingRuns.set(key, p);
+  return p;
+}
+
+async function closeOne(taskId: string, person: string | null): Promise<Closed> {
+  const t0 = getTask(taskId)!;
+  const title = t0.title;
+  // Read first: `t0` is the store's own object.
+  const working = running.has(taskId) || t0.status === 'working';
+  const sessionId = t0.sessionId;
+  const cwd = t0.cwd;
+  const name = ownerName(t0);
+  const server = hubName();
+  closingTasks.add(taskId);
+  let stopped = false;
+  let moved = false;
+  let wip: WipResult = { kind: 'clean' };
+  // Until the turn's end is settled too (settleTurn clears `busy`), so it starts nothing on the computer.
+  const live = () => running.has(taskId) || !!getTask(taskId)?.busy;
+  try {
+    if (running.has(taskId)) {
+      await send(taskId, closingNote(name, server), 'continue', 'system');
+      const end = Date.now() + CLOSE_WAIT_MS;
+      while (live() && Date.now() < end) await wait(500);
+      if (live()) {
+        stopped = true;
+        stop(taskId);
+        const hard = Date.now() + 30_000;
+        while (live() && Date.now() < hard) await wait(250);
+      }
+    }
+    if (live()) {
+      // The session would not end: it keeps its place, and the person sees why.
+      addEvent(taskId, { kind: 'status', text: `${name} is closing the computer, but this task's session there did not end, so it stays on the computer. Stop it (X) and move it with ⌘K › Run this task on….` });
+      return { taskId, title, working, stopped, moved, wip };
+    }
+    // The folder on the computer: what the agent did not push (or a task that was idle with work left there).
+    let dir = '';
+    if (macConnected(person) && sessionId) {
+      try {
+        dir = macCwd(person, cwd);
+        const r = await execOnMac(person, { script: wipScript(dir, taskId, `WIP: ${title} (Taskdesk, closing the computer)`), cwd: macStatus(person).info?.home ?? dir, taskId, label: 'Push work in progress', timeoutMs: 45_000 });
+        wip = parseWip(r.out.toString(), r.code);
+      } catch (e) {
+        wip = { kind: 'failed', reason: (e as Error).message };
+      }
+    } else if (sessionId) wip = { kind: 'failed', reason: 'the computer is not connected' };
+    macTries.delete(taskId);
+    const timer = failoverTimers.get(taskId);
+    if (timer) clearTimeout(timer);
+    failoverTimers.delete(taskId);
+    updateTask(taskId, { place: undefined, macWait: null });
+    moved = true;
+    const line = wipLine(wip, dir || 'the folder');
+    const goesOn = working || closingHeld.has(taskId);
+    activity(taskId, 'place', `Moved to ${server}: ${name} is closing the computer`);
+    addEvent(taskId, { kind: 'status', text: `${name} is closing the computer, so this task moved to ${server}.${stopped ? ' Its step there did not end within a minute and was stopped.' : ''}${line ? ` ${line}` : ''}${goesOn ? ' It goes on here now.' : ''}` });
+  } finally {
+    closingTasks.delete(taskId);
+  }
+  // On the server now: the continue note for a task that was working, with what came meanwhile.
+  const held = closingHeld.get(taskId) ?? [];
+  closingHeld.delete(taskId);
+  const now = getTask(taskId);
+  if (now && now.status !== 'archived' && !running.has(taskId) && (working || held.length)) {
+    const note = working ? continueNote(name, server, wipLine(wip, 'the folder'), stopped) : '';
+    const noteEv = note ? addEvent(taskId, { kind: 'user', text: note, by: 'system', mode: 'continue' }) : null;
+    const text = [note, ...held.map((h) => h.text)].filter(Boolean).join('\n\n');
+    const last = held[held.length - 1];
+    const by: UserBy = held.some((h) => h.by === 'person') ? 'person' : 'system';
+    if (by === 'person') placeOk.add(taskId); // the placement chose already: this server
+    void asPerson(now.owner ?? null, () => runTurn(now, text, last?.mode ?? 'continue', by, last?.askId, false, last?.who ?? name, [...(noteEv ? [noteEv.id] : []), ...held.flatMap((h) => h.evIds)])).catch((e) => console.error(`[${taskId}] go on after closing: ${String(e)}`));
+  }
+  return { taskId, title, working, stopped, moved, wip };
 }
 
 /** A message for the session and the chat events (user messages) it carries. */
@@ -908,6 +1009,13 @@ function stillOpen(taskId: string) {
 export const agentDevices = (task: Pick<Task, 'owner'>) => ({ computer: isServer() ? computerPlatform(task.owner ?? null) : null });
 
 async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?: string, redelivered = false, who = ownerName(task0), evIds: string[] = [], explain = false) {
+  // The person closes the computer and this task is moving (closeComputer): the turn waits and starts on the server.
+  if (closingTasks.has(task0.id) && !explain) {
+    const held = closingHeld.get(task0.id) ?? [];
+    held.push({ text, mode, by, askId, who, evIds });
+    closingHeld.set(task0.id, held);
+    return;
+  }
   // The service stops: no new session (it would be ended at once). The message waits for the restart (recover).
   if (draining) {
     // An answer (an option click, a reply) still answers its card now: else the card stays open at the bottom of the
@@ -2090,6 +2198,15 @@ async function settleTurn(taskId: string, run: Run) {
   // A turn on the account worked: a problem noted on it before is over (multiplayer).
   if (!outcome.error && !outcome.limit && !outcome.aborted && isServer() && getProvider(task.provider).kind === 'claude') accountWorked(run.account ?? null);
   if (task.status === 'archived') return;
+  // The person closes the computer (closeComputer): it moves the task and lets it go on, on the server; messages
+  // that came meanwhile are in the chat it hands over.
+  if (closingTasks.has(taskId)) {
+    // Messages the session did not read wait for the server, like the ones that come during the move.
+    const left = [...run.inbox.unread.values(), ...run.inbox.late];
+    run.inbox.settle();
+    if (left.length) closingHeld.set(taskId, [...(closingHeld.get(taskId) ?? []), ...left.map((p) => ({ text: p.text, mode: run.mode, by: 'person' as UserBy, who: ownerName(task), evIds: p.evIds }))]);
+    return;
+  }
 
   // "Send now" interrupted the step on purpose: the session's end is no error, the queued messages go in now.
   if (run.sendNow) {

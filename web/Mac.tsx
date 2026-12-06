@@ -425,6 +425,7 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
                 <input type="checkbox" role="switch" className="switch" checked={auto.on} onChange={(e) => setAuto(e.target.checked)} />
               </label>
               {rows.some((m) => (m.platform ?? "mac") !== "windows") && <UseMacRow cw={cw} />}
+              {rows.some((m) => m.online) && <ClosingRow cw={cw} />}
               <MacGuard guard={s.guard ?? null} online={s.online} />
               <MacLogins />
             </div>
@@ -457,6 +458,41 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
           <CloseButton onClose={onClose} />
         </div>
     </Surface>
+  );
+}
+
+/** What "I'm closing my computer" says it did. */
+export const closingText = (r: { moving: number; working: number }, cw: string) =>
+  r.moving === 0 ? `No task runs on your ${cw}: close it whenever you like.` : `Moving ${r.moving === 1 ? "1 task" : `${r.moving} tasks`} to this server${r.working ? `: ${r.working === 1 ? "the working one finishes its step" : `the ${r.working} working ones finish their step`}, pushes and goes on here (up to a minute)` : ""}.`;
+
+/** "I'm closing my computer" (server/closing.ts): every task there moves to this server. C. */
+function ClosingRow({ cw }: { cw: string }) {
+  const [note, setNote] = useState<string | null>(null);
+  const close = useCallback(() => {
+    setNote("Moving…");
+    api
+      .macClosing()
+      .then((r) => setNote(closingText(r, cw)))
+      .catch((e) => setNote((e as Error).message));
+  }, [cw]);
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.target as HTMLElement | null)?.closest("input, textarea") || e.key.toLowerCase() !== "c") return;
+      e.preventDefault();
+      close();
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [close]);
+  return (
+    <div className="mrow set-row" data-tip={`Every task on your ${cw} finishes its current step, pushes its work to its branch and goes on on this server. No new tasks go there until it connects again · C`}>
+      <span className="set-label">
+        {note ?? `Closing your ${cw}? Move its tasks here first`} <kbd>C</kbd>
+      </span>
+      <button type="button" className="btn sm" onClick={close}>
+        I'm closing my {cw}
+      </button>
+    </div>
   );
 }
 

@@ -6,12 +6,12 @@ const make = (over: Partial<Caps> = {}): Caps => ({ ...serverCaps(null), server:
 
 test('an older server without caps: everything shows as before', () => {
   const c = make({ server: true });
-  for (const k of ['⇧I', '⇧B', '⌃⌥R', '⇧D']) assert.equal(helpRowShown(k, c), true, k);
+  for (const k of ['⇧I', '⇧B', '⌃⌥R', '⇧D', '⇧D, C']) assert.equal(helpRowShown(k, c), true, k);
 });
 
 test('a plain Mac in a browser: no iPhone, no Taskdesk Chrome, no voice, no update, no Mac app keys', () => {
   const c = make({ ...serverCaps({ serverLinked: false, mobile: false, push: false, dictation: false, awakeReady: false }) });
-  for (const k of ['⇧I', '⇧B', '⌃⌥R', '⇧U', '⌥⌘L', '⌥⌘P', '⇧D']) assert.equal(helpRowShown(k, c), false, k);
+  for (const k of ['⇧I', '⇧B', '⌃⌥R', '⇧U', '⌥⌘L', '⌥⌘P', '⇧D', '⇧D, C']) assert.equal(helpRowShown(k, c), false, k);
   assert.equal(helpRowShown('⇧W', c), true);
   assert.equal(helpRowShown('⌘K', c), true);
 });
