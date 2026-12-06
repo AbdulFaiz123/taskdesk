@@ -37,7 +37,15 @@ const exists = p => {
 export function needsMigration() {
   // A config folder of its own (tests, a second install) has nothing of the old layout.
   if (process.env.TASKDESK_KIT_HOME) return false
-  return exists(OLD_DIR) || exists(OLD_LINK) || exists(OLD_BIN) || exists(OLD_CACHE) || (MAC && fs.existsSync(path.join(HOME, 'Library', 'LaunchAgents', `com.${OLD}.sync.plist`)))
+  const own = path.join(HOME, '.local', 'bin', 'taskdesk')
+  const staleOwn = (() => {
+    try {
+      return fs.readlinkSync(own).endsWith(`/bin/${OLD}`)
+    } catch {
+      return false
+    }
+  })()
+  return staleOwn || exists(OLD_DIR) || exists(OLD_LINK) || exists(OLD_BIN) || exists(OLD_CACHE) || (MAC && fs.existsSync(path.join(HOME, 'Library', 'LaunchAgents', `com.${OLD}.sync.plist`)))
 }
 
 /** A key name of the kit's own (CLAUDE_KIT_GATEWAY_TOKEN) under its new name; others stay. */
@@ -56,14 +64,14 @@ export function rewriteText(text, kitDir = KIT) {
     .split(OLD_ENV).join(NEW_ENV)
 }
 
-function rewriteFile(file, kitDir) {
+function rewriteFile(file, kitDir, command = false) {
   let text
   try {
     text = fs.readFileSync(file, 'utf8')
   } catch {
     return false
   }
-  const next = rewriteText(text, kitDir)
+  const next = command ? text.split(OLD).join('taskdesk') : rewriteText(text, kitDir)
   if (next === text) return false
   const mode = fs.statSync(file).mode & 0o777
   const tmp = `${file}.taskdesk.tmp`
@@ -220,6 +228,15 @@ function migrateLinks(kitDir, done) {
       }
     }
   } catch {}
+  // ~/.local/bin/taskdesk from the time it was an alias points to the old file name, which is gone now.
+  const own = path.join(HOME, '.local', 'bin', 'taskdesk')
+  try {
+    if (fs.lstatSync(own).isSymbolicLink() && fs.readlinkSync(own).endsWith(`/bin/${OLD}`)) {
+      fs.unlinkSync(own)
+      fs.symlinkSync(BIN, own)
+      done.push(`${own} → ${BIN}`)
+    }
+  } catch {}
   if (exists(OLD_BIN) && fs.lstatSync(OLD_BIN).isSymbolicLink()) {
     const own = path.join(path.dirname(OLD_BIN), 'taskdesk')
     if (!exists(own)) fs.symlinkSync(BIN, own)
@@ -249,6 +266,8 @@ export function migrate() {
   for (const f of [path.join(HOME, '.claude.json'), path.join(HOME, '.claude', 'settings.json'), path.join(HOME, '.claude', 'CLAUDE.md')]) {
     if (rewriteFile(f, kitDir)) done.push(`${f.replace(HOME, '~')}: paths updated`)
   }
+  // The person's own rules name the command too (`<old> secret get …`): today's name, so agents run what exists.
+  if (rewriteFile(path.join(HOME, '.claude', 'CLAUDE.md'), kitDir, true)) done.push('~/.claude/CLAUDE.md: command name updated')
   migrateKeychain(done)
   migrateLaunchd(done)
   migrateBackups()

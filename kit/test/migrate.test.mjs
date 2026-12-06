@@ -42,7 +42,7 @@ test('_migrate moves an old home and is a no-op the second time', () => {
   fs.symlinkSync(path.join(KIT, 'bin', 'taskdesk'), path.join(home, '.local', 'bin', OLD))
   fs.symlinkSync(path.join(home, 'Source', OLD, 'coordinator', 'skills', 'subagents'), path.join(home, '.claude', 'skills', 'subagents'))
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { x: { headersHelper: `'/usr/bin/node' '${KIT}/bin/${OLD}' headers x` } } }))
-  fs.writeFileSync(path.join(home, '.claude', 'CLAUDE.md'), `# Mine\n@~/Source/${OLD}/assets/server-claude.md\n`)
+  fs.writeFileSync(path.join(home, '.claude', 'CLAUDE.md'), `# Mine\n@~/Source/${OLD}/assets/server-claude.md\nConnectors: \`${OLD} add x\`\n`)
 
   const env = { ...process.env, HOME: home }
   delete env.TASKDESK_KIT_HOME
@@ -58,7 +58,7 @@ test('_migrate moves an old home and is a no-op the second time', () => {
   assert.equal(fs.readFileSync(path.join(cdir, 'gateway.env'), 'utf8'), 'TASKDESK_KIT_GATEWAY_PORT=7392\n')
   assert.ok(fs.existsSync(path.join(cdir, 'google', 'a@example.com.json')))
   assert.equal(JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8')).mcpServers.x.headersHelper, `'/usr/bin/node' '${KIT}/bin/taskdesk' headers x`)
-  assert.equal(fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8'), `# Mine\n@${KIT}/assets/server-claude.md\n`)
+  assert.equal(fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8'), `# Mine\n@${KIT}/assets/server-claude.md\nConnectors: \`taskdesk add x\`\n`)
   assert.equal(fs.readlinkSync(path.join(home, '.claude', 'skills', 'subagents')), path.join(KIT, 'coordinator', 'skills', 'subagents'))
   assert.equal(fs.existsSync(path.join(home, 'Source', OLD)), false)
   assert.equal(fs.existsSync(path.join(home, '.local', 'bin', OLD)), false)
