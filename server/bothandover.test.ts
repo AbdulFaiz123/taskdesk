@@ -132,3 +132,31 @@ test('routines pause on take-over; an offer ends when its person leaves the team
   assert.equal((await take(ctx('bob'), u.id)).status, 400);
   assert.equal(store.getTask(u.id)!.owner, 'ann');
 });
+
+test('an admin changes team and manager of someone else’s Bot, nothing else; others still may not', async () => {
+  const t = bot();
+  const set = (c: Parameters<typeof callApi>[0], body: Record<string, unknown>) => callApi(c, 'POST', `/api/tasks/${t.id}/bot`, body);
+  // Bob (on the team, no admin) may not.
+  assert.equal((await set(ctx('bob'), { team: ['bob', 'cid'] })).status, 403);
+  // Cid (admin) adds himself and becomes the manager; a full save from Bot settings with the rest unchanged passes.
+  const b = store.getTask(t.id)!.bot!;
+  const r = await set(ctx('cid'), { face: b.face, name: b.name, job: b.job, company: '', budget: b.budget, level: b.level, team: ['bob', 'cid'], manager: 'cid', notify: 'team' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const now = store.getTask(t.id)!;
+  assert.deepEqual(now.bot!.team, ['bob', 'cid']);
+  assert.equal(now.bot!.manager, 'cid');
+  assert.equal(now.bot!.notify, 'team');
+  assert.equal(now.owner, 'ann');
+  const row = store.getEvents(t.id).findLast((e) => e.kind === 'activity') as { text: string; who?: string };
+  assert.match(row.text, /team Bob, Cid/);
+  assert.equal(row.who, 'by Cid', 'the row names the admin who changed it');
+  // His agent may do the same (acting for the admin).
+  assert.equal((await set(agentOf('cid', 'some-task'), { team: ['bob'], manager: null })).status, 200);
+  assert.deepEqual(store.getTask(t.id)!.bot!.team, ['bob']);
+  // Anything else stays the owner's: budget, level, name, job, an offer, ending it.
+  for (const body of [{ budget: 50 }, { level: 0 }, { name: 'Mine' }, { job: 'Other.' }, { team: ['bob'], owner: 'bob' }, { off: true }, { metric: 'x' }]) {
+    assert.equal((await set(ctx('cid'), body)).status, 403, JSON.stringify(body));
+  }
+  assert.equal(store.getTask(t.id)!.bot!.budget, 0);
+  assert.equal(store.getTask(t.id)!.bot!.name, 'Credits');
+});

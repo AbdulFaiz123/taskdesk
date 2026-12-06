@@ -107,6 +107,18 @@ export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefi
   return { name, face, job, budget, level, dir, since: prev?.since ?? now, metric, spends, ...(company ? { company } : {}), ...(team.length ? { team } : {}), ...(manager ? { manager } : {}), ...(notify === 'team' ? { notify } : {}) };
 }
 
+/**
+ * An admin's change to someone else's Bot (Bot settings, or their agent through `api`): only team, manager and who it
+ * asks. True when the body changes nothing else (the other fields left out or equal to what the Bot has), so a full
+ * save from Bot settings passes as long as only those fields differ. Never an offer, a spend, a status line or `off`.
+ */
+export function onlyTeamChange(body: Record<string, unknown>, prev: Bot, taskId: string): boolean {
+  if (body.off !== undefined || body.owner || body.spend !== undefined || body.metric !== undefined) return false;
+  const next = botFrom(body, prev, taskId);
+  if ('error' in next) return true; // the handler refuses it with the reason
+  return next.name === prev.name && next.face === prev.face && next.job === prev.job && next.budget === prev.budget && next.level === prev.level && (next.company ?? '') === (prev.company ?? '');
+}
+
 /** Monday 00:00 local time of the week `now` is in. */
 export function weekStart(now = Date.now()): number {
   const d = new Date(now);

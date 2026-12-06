@@ -25,7 +25,7 @@ import { botsShown, currentPerson, getSettings, userName } from '../settings.ts'
 import { getPlace, listPlaces } from '../places.ts';
 import { AUTO, choosePlace } from '../auto.ts';
 import type { Ctx } from '../ctx.ts';
-import { actorPerson, can, ctxPerson, deniedMessage, dropMcpToken, insideHome, personHome, trackTerminal, type Action } from '../authz.ts';
+import { actorPerson, can, ctxPerson, deniedMessage, dropMcpToken, insideHome, isAdmin, personHome, trackTerminal, type Action } from '../authz.ts';
 import { getPerson, isMultiplayer, type Person } from '../people.ts';
 import { purgeBox, runAs, stopRunAs, unitForTask } from '../runas.ts';
 import { boxFor, incognitoAvailable, INCOGNITO_ONLY_HERE } from '../incognito.ts';
@@ -35,7 +35,7 @@ import { AUTO_FOLDER, aboutFolder, facts, makeRepo, projectsRoot, readChoice, ru
 import os from 'node:os';
 import { CHAT_WINDOW, FULL_WINDOW, compactWindow } from '../env.ts';
 import { activity, byOf, refOf } from '../activity.ts';
-import { botFrom, LEVELS, raisesBudget } from '../bots.ts';
+import { botFrom, LEVELS, onlyTeamChange, raisesBudget } from '../bots.ts';
 import { declineHandover, handoverOffer, takeHandover } from '../handover.ts';
 import { remindAtOf } from '../../web/when.ts';
 import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask } from '../voice.ts';
@@ -629,7 +629,9 @@ export function register(router: Router) {
       const action = parts[3];
       const body = method === 'POST' ? await readBody(req) : {};
       const act = actionOf(method, action, body);
-      if (act && !can(ctx, task, act)) return json(res, 403, { error: deniedMessage(task, act) });
+      // An admin may change the team, manager and who it asks of anyone's Bot (nothing else of it); docs/bots.md.
+      const adminTeam = action === 'bot' && method === 'POST' && !!task.bot && !task.channel && isAdmin(ctx) && onlyTeamChange(body, task.bot, task.id);
+      if (act && !adminTeam && !can(ctx, task, act)) return json(res, 403, { error: deniedMessage(task, act) });
       // Incognito (incognito.ts): the task stays in its box. No other place, no terminal or command in a folder of
       // the server, no fork (the session lives in the box).
       if (task.incognito && method !== 'GET' && ['place', 'fork', 'command', 'terminal', 'open-claude'].includes(action)) return json(res, 400, { error: action === 'place' ? INCOGNITO_ONLY_HERE : 'Not for an incognito task: it has no folder on this server.' });
