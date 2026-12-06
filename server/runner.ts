@@ -19,7 +19,7 @@ import { logRoute } from './routelog.ts';
 import { afterRun, gateDecision, isFailedEnd, isQuietEnd, jobConnectors, limitServers, quietNote, runGate, statePath, workflowEnd } from './schedgate.ts';
 import { uploadPaths } from './uploadpaths.ts';
 import { type AskEv, answerNote, closedNote, asksSomething, keptOpenNote, leftNote, sideQuestion, stateBefore } from './asks.ts';
-import { asPerson, currentPerson, getSettings, userName } from './settings.ts';
+import { asPerson, currentPerson, getSettings, useMacOf, userName } from './settings.ts';
 import { getPerson, isMultiplayer, type Person } from './people.ts';
 import { claudeSpawnerFor, runAs, stopRunAs, unitForTask } from './runas.ts';
 import { ownerName, taskdeskTools } from './tools.ts';
@@ -43,7 +43,8 @@ import { kitHome, kitText } from './kit.ts';
 import { CALLER, dropEngineServers, registerEngineServers, setTaskdeskHandler, type SdkServer } from './enginemcp.ts';
 import { limitIsAccountWide, noteRateLimit } from './accounts.ts';
 import { MAC, type Place, type PlaceSecrets, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteSpawner, syncMemory, syncMirror } from './places.ts';
-import { MAC_PLACE, macCwd, macSpawner, prepareMacFolder } from './macplace.ts';
+import { MAC_PLACE, macCwd, macPlace, macSpawner, prepareMacFolder } from './macplace.ts';
+import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, bridgeServer } from './antigravity.ts';
@@ -298,6 +299,102 @@ function resumeAfterMac(taskId: string) {
 onMacReady((person) => {
   for (const t of listTasks()) if (t.macWait && (t.owner ?? null) === person) setTimeout(() => resumeAfterMac(t.id), 3000).unref();
 });
+
+// ---- Server first, then the person's computer (placement.ts) ----
+
+type Start = { text: string; mode: Mode; by: UserBy; askId?: string; who: string; evIds: string[] };
+/** Turns that wait for room, by task (also in Task.placeWait, for a restart). */
+const placeStarts = new Map<string, Start>();
+/** Turns that already passed the placement (a wait that ended, Start now): runTurn runs them as they are. */
+const placeOk = new Set<string>();
+/** Turns whose placement is being decided now (it reads git): messages that come meanwhile, which go along. */
+const placing = new Map<string, Start[]>();
+
+/** Where this turn should run, or null when the placement does not apply (setting off, no computer, not on the server). */
+export async function placeDecision(task: Task, text: string): Promise<PlaceDecision | null> {
+  if (!isServer() || task.place || task.incognito || task.macWait || scheduledRuns.has(task.id)) return null;
+  const person = task.owner ?? null;
+  const mode = useMacOf(getSettings(person).useMac);
+  if (mode === 'off') return null;
+  const mac = macPlace(person);
+  if (!mac) return null;
+  const busy = busyReason(placementDeps.load());
+  if (mode === 'busy' && !busy && !task.placeWait) return { where: 'server', reason: 'the server has room' };
+  const st = macStatus(person);
+  const there = listTasks().filter((t) => t.place === MAC_PLACE && (t.owner ?? null) === person && t.status !== 'archived' && (t.busy || running.has(t.id))).length;
+  const noRoom = macRoom({ paired: true, online: st.online, canSpawn: macCanSpawn(person), memAvailableMb: st.info?.memAvailableMb, tasks: there });
+  const folder = await placementDeps.folder(person, task.cwd);
+  const need = serverNeed(task, folder, !elsewhereProblem(getProvider(task.provider), mac.name, hubName()), text);
+  return decide(mode, busy, noRoom, need, task.placeWait ? Date.now() - task.placeWait.since : 0);
+}
+
+/** Puts the task on the person's computer before its turn: the next session starts there with a handover of the chat. */
+function moveToMac(taskId: string, reason: string): Task | undefined {
+  const name = macPlace(getTask(taskId)?.owner ?? null)?.name ?? 'your computer';
+  updateTask(taskId, { place: MAC_PLACE });
+  activity(taskId, 'place', `Moved to ${name}: ${reason}`);
+  addEvent(taskId, { kind: 'status', text: `This task runs on your computer ${name}: ${reason}. It moves back to ${hubName()} by itself when your computer goes offline (work that is not pushed stays there), or with ⌘K › Run this task on….` });
+  return getTask(taskId);
+}
+
+/** The turn waits for room: kept (merged with what came before) until `retryPlaceWaits` or Start now starts it. */
+function holdStart(task: Task, start: Start, reason?: string) {
+  const prev = placeStarts.get(task.id) ?? fromPlaceWait(task);
+  const s: Start = prev ? { ...prev, text: `${prev.text}\n\n${start.text}`, mode: start.mode, askId: start.askId ?? prev.askId, evIds: [...prev.evIds, ...start.evIds] } : start;
+  placeStarts.set(task.id, s);
+  // Read before updateTask: `task` is the store's own object.
+  const first = !task.placeWait;
+  const since = task.placeWait?.since ?? Date.now();
+  const why = reason ?? task.placeWait?.reason ?? 'the server is busy';
+  updateTask(task.id, { placeWait: { since, reason: why, text: s.text, mode: s.mode, askId: s.askId ?? null, evIds: s.evIds }, status: 'working', pending: null });
+  if (first) addEvent(task.id, { kind: 'status', text: waitText(why) });
+}
+
+const fromPlaceWait = (t: Task): Start | null => (t.placeWait ? { text: t.placeWait.text, mode: t.placeWait.mode, by: 'person', askId: t.placeWait.askId ?? undefined, who: ownerName(t), evIds: t.placeWait.evIds ?? [] } : null);
+
+/** A waiting turn starts now: on the computer (`toMac`: the reason) or here. */
+export function startHeld(taskId: string, toMac: string | null = null, note?: string) {
+  const t = getTask(taskId);
+  if (!t?.placeWait || running.has(taskId)) return false;
+  const s = placeStarts.get(taskId) ?? fromPlaceWait(t)!;
+  placeStarts.delete(taskId);
+  updateTask(taskId, { placeWait: null });
+  if (toMac) moveToMac(taskId, toMac);
+  else if (note) addEvent(taskId, { kind: 'status', text: note });
+  placeOk.add(taskId);
+  void asPerson(t.owner ?? null, () => runTurn(getTask(taskId) ?? t, s.text, s.mode, s.by, s.askId, false, s.who, s.evIds)).catch((e) => console.error(`[${taskId}] start after wait: ${String(e)}`));
+  return true;
+}
+
+/** Stop or archive of a waiting task: the turn is dropped. */
+export function dropHeld(taskId: string) {
+  placeStarts.delete(taskId);
+  placeOk.delete(taskId);
+  placing.delete(taskId);
+  if (getTask(taskId)?.placeWait) updateTask(taskId, { placeWait: null });
+}
+
+let retrying = false;
+/** Every 20 s (and when a computer connects): waiting turns start where there is room now, oldest first. */
+export async function retryPlaceWaits() {
+  if (retrying) return;
+  retrying = true;
+  try {
+    const waiting = listTasks()
+      .filter((t) => t.placeWait && t.status !== 'archived' && !running.has(t.id))
+      .sort((a, b) => a.placeWait!.since - b.placeWait!.since);
+    for (const t of waiting) {
+      const d = await placeDecision(t, t.placeWait!.text).catch(() => null);
+      if (!getTask(t.id)?.placeWait) continue;
+      if (!d) startHeld(t.id, null, 'Starting on this server: the setting changed or no computer is paired any more.');
+      else if (d.where === 'mac') startHeld(t.id, d.reason);
+      else if (d.where === 'server') startHeld(t.id, null, `Starting on this server: ${d.reason}.`);
+      else if (d.reason !== t.placeWait!.reason) updateTask(t.id, { placeWait: { ...t.placeWait!, reason: d.reason } });
+    }
+  } finally {
+    retrying = false;
+  }
+}
 
 /** A message for the session and the chat events (user messages) it carries. */
 type Pushed = { text: string; evIds: string[] };
@@ -821,6 +918,29 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   if (rewinding.has(task0.id)) {
     await untilRewound(task0.id);
     task0 = getTask(task0.id) ?? task0;
+  }
+  // Server first, then the person's computer (placement.ts): a turn a person's message starts may go to their computer
+  // or wait for room. Never a turn in the middle of work (the orchestrator's, a restart's, a scheduled run's).
+  if (by === 'person' && !redelivered && !explain && !placeOk.delete(task0.id)) {
+    if (placeStarts.has(task0.id) || task0.placeWait) return holdStart(task0, { text, mode, by, askId, who, evIds });
+    // A message that comes while the placement is being decided (no session yet, so `deliver` sends it here again)
+    // goes along with this turn instead of starting a second one.
+    const along = placing.get(task0.id);
+    if (along) return void along.push({ text, mode, by, askId, who, evIds });
+    placing.set(task0.id, []);
+    const d = await placeDecision(task0, text).catch((e) => (console.error(`[${task0.id}] placement: ${String(e)}`), null));
+    const more = placing.get(task0.id);
+    placing.delete(task0.id);
+    if (!more) return; // stopped meanwhile (dropHeld)
+    if (more.length) {
+      text = [text, ...more.map((m) => m.text)].join('\n\n');
+      evIds = [...evIds, ...more.flatMap((m) => m.evIds)];
+      mode = more[more.length - 1].mode;
+      askId = more.findLast((m) => m.askId)?.askId ?? askId;
+    }
+    task0 = getTask(task0.id) ?? task0;
+    if (d?.where === 'wait') return holdStart(task0, { text, mode, by, askId, who, evIds }, d.reason);
+    if (d?.where === 'mac') task0 = moveToMac(task0.id, d.reason) ?? task0;
   }
   let task = task0;
   const run: Run = {
@@ -2546,6 +2666,7 @@ function stoppedRow(taskId: string) {
 }
 
 export function stop(taskId: string, by?: ActBy) {
+  dropHeld(taskId);
   if (by) stoppedBy.set(taskId, by);
   else stoppedBy.delete(taskId);
   // After a turn the orchestrator may be deciding (no run then): the stop ends it and afterTurn respects it.
@@ -2894,8 +3015,9 @@ export async function drain(maxMs: number): Promise<{ parked: number; forced: nu
 }
 
 /** A task in Working that never got a session or a turn: the start of a new task was cut off by a restart. */
-export function neverStarted(t: Pick<Task, 'status' | 'busy' | 'sessionId' | 'pending' | 'queue'>): boolean {
-  return t.status === 'working' && !t.busy && !t.sessionId && !t.pending && !t.queue.length;
+export function neverStarted(t: Pick<Task, 'status' | 'busy' | 'sessionId' | 'pending' | 'queue' | 'placeWait'>): boolean {
+  // A task that waits for room (placement.ts) started on purpose: retryPlaceWaits starts it.
+  return t.status === 'working' && !t.busy && !t.sessionId && !t.pending && !t.queue.length && !t.placeWait;
 }
 
 /** After a service restart: tasks that were mid-turn go on. */
@@ -3253,6 +3375,12 @@ export function startTimers() {
   tick();
   timer = setInterval(tick, 30_000);
   setInterval(() => void checkApprovals(approvalDeps), POLL_MS).unref();
+  // Server first, then the person's computer (placement.ts): the server's load, and turns that wait for room.
+  if (isServer()) {
+    startLoadSampler();
+    setInterval(() => void retryPlaceWaits(), 20_000).unref();
+    onMacReady(() => setTimeout(() => void retryPlaceWaits(), 5000).unref());
+  }
 }
 
 /** Approval cards (approval.ts): Taskdesk asks each open card's `check`; a yes answers the card and the agent goes on. */

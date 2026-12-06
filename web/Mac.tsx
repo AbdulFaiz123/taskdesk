@@ -3,7 +3,7 @@
 // An agent's run_on_mac asks on a card (Run on my computer / Always run on my computer / Don't run) unless the person switched on
 // "Run on my computer without asking" here (or with "Always run on my computer" on a card).
 import { useCallback, useEffect, useState } from "react";
-import { api, type Command, type ChatEvent, type MacGuardState, type MacPage, type SiteLoginsPage } from "./api.ts";
+import { api, type Command, type ChatEvent, type MacGuardState, type MacPage, type SiteLoginsPage, type UseMac } from "./api.ts";
 import { ago } from "./md.tsx";
 import { I } from "./icons.tsx";
 import { CloseButton, Surface } from './surface.tsx';
@@ -424,6 +424,7 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
                 </span>
                 <input type="checkbox" role="switch" className="switch" checked={auto.on} onChange={(e) => setAuto(e.target.checked)} />
               </label>
+              {rows.some((m) => (m.platform ?? "mac") !== "windows") && <UseMacRow cw={cw} />}
               <MacGuard guard={s.guard ?? null} online={s.online} />
               <MacLogins />
             </div>
@@ -456,5 +457,47 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
           <CloseButton onClose={onClose} />
         </div>
     </Surface>
+  );
+}
+
+export const USE_MAC: [UseMac, string, string][] = [
+  ["off", "Off", "New tasks always start on this server"],
+  ["busy", "When the server is busy", "A new task or a message to an idle task goes to your computer while the server is busy (CPU over 80 % for 5 min, under 6 GB free) and your computer has room (8 GB free, fewer than 3 tasks there)"],
+  ["prefer", "Prefer my computer", "New tasks and messages to idle tasks go to your computer whenever it has room"],
+];
+
+/** "Use my computer" (server/placement.ts): when new turns go to the paired computer. U steps through the choices. */
+function UseMacRow({ cw }: { cw: string }) {
+  const [mode, setMode] = useState<UseMac | null>(null);
+  useEffect(() => {
+    void api.settings().then((v) => setMode(v.useMac ?? "off")).catch(() => setMode("off"));
+  }, []);
+  const pick = useCallback((m: UseMac) => {
+    setMode(m);
+    void api.saveSettings({ useMac: m }).catch(() => {});
+  }, []);
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.target as HTMLElement | null)?.closest("input, textarea") || e.key.toLowerCase() !== "u" || !mode) return;
+      e.preventDefault();
+      pick(USE_MAC[(USE_MAC.findIndex(([m]) => m === mode) + 1) % USE_MAC.length][0]);
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [mode, pick]);
+  const tip = USE_MAC.find(([m]) => m === mode)?.[2] ?? "";
+  return (
+    <div className="mrow set-row" data-tip={`${tip}. Bots, workflows, browser work and folders with work that is not pushed stay on this server · U`}>
+      <span className="set-label">
+        Use my {cw} for tasks <kbd>U</kbd>
+      </span>
+      <span className="seg" role="radiogroup" aria-label={`Use my ${cw} for tasks`}>
+        {USE_MAC.map(([m, label]) => (
+          <button type="button" key={m} role="radio" aria-checked={mode === m} className={mode === m ? "on" : ""} onClick={() => pick(m)}>
+            {label}
+          </button>
+        ))}
+      </span>
+    </div>
   );
 }

@@ -72,6 +72,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['Z', 'Undo archive or reminder'],
     ['H', 'Remind: hide until a time'],
     ['X', 'Stop the agent'],
+    ['S', 'Start now on this server (a task waiting for room)'],
     ['⇧R', 'Rewind: code, conversation or both'],
     ['⇧K', 'Context window of this task: 400k or 1M'],
     ['⇧C', 'Compact the session: the agent summarizes and goes on from the summary'],

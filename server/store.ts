@@ -93,6 +93,9 @@ export type Task = {
   limitLogin?: boolean | null;
   /** On the person's Mac: since when the task waits for the Mac to connect again (runner.ts `waitForMac`). */
   macWait?: number | null;
+  /** Server first, then the person's computer (placement.ts): the turn a person's message started waits for room on
+   *  the server or their computer; `text` etc. are that turn (for a restart). Null or absent: not waiting. */
+  placeWait?: { since: number; reason: string; text: string; mode: 'wait' | 'continue'; askId?: string | null; evIds?: string[] } | null;
   /** Hidden until this time (Remind), then back in Needs input. */
   remindAt?: number | null;
   /** What happens when the reminder is due, besides coming back: the agent goes on with `reply` (a "remind" step or

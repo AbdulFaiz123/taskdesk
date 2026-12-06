@@ -11,7 +11,7 @@ import { expandHome, json, jsonGz, readBody, route } from './router.ts';
 import { modelFor } from './accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { GATE_MIN_GAP, minGap } from '../schedgate.ts';
-import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, send, stop, isRunning, summarize } from '../runner.ts';
+import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { engineOf, getProvider, runsElsewhere, inferProvider, listProviders, label as modelLabel } from '../providers.ts';
 import { unsupported } from '../engines.ts';
@@ -138,6 +138,9 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'remind':
     case 'stop':
     case 'resume':
+      return action;
+    case 'start-now': // a task that waits for room starts on this server: like resume
+      return 'resume';
     case 'rename':
     case 'delete':
     case 'command':
@@ -862,6 +865,12 @@ export function register(router: Router) {
           activity(task.id, 'place', `Moved to ${p.name}${isRunning(task.id) ? ' from the next message' : ''}`, { by: byOf(ctx, task.id) });
           // Every place runs with this Mac's account, so a move does not help at a usage limit: the task still waits.
           return json(res, 200, { ok: true, place: p.id });
+        }
+        if (action === 'start-now') {
+          // Waiting for room (placement.ts): the person starts it on this server now.
+          if (!task.placeWait) return json(res, 400, { error: 'This task is not waiting for room.' });
+          startHeld(task.id, null, `Started now on ${getPlace('mac').name}.`);
+          return json(res, 200, { ok: true });
         }
         if (action === 'brief') {
           void summarize(task.id);

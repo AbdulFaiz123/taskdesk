@@ -1154,6 +1154,10 @@ div.out-row { cursor: default; }
 .srow-time { display: inline-flex; align-items: center; gap: 6px; }
 .srow-time .avatar { margin-top: -1px; }
 .srow-owner { color: var(--ink-muted); }
+.srow-wait { color: var(--info); }
+.wait-chip { color: var(--info); gap: 6px; }
+.wait-start { border: 0; background: var(--info-soft); color: var(--info); border-radius: var(--radius-xs); padding: 0 6px; font: inherit; cursor: pointer; }
+.wait-start:hover { background: var(--surface-strong); }
 .srow-issue { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 4px; border: 1px solid var(--line-soft); font-size: var(--fs-2xs); line-height: 15px; color: var(--ink-muted); font-variant-numeric: tabular-nums; vertical-align: 1px; }
 .msg-author { display: flex; align-items: center; gap: 6px; margin: -1px 0 4px; font-size: var(--fs-xs); font-weight: 500; color: var(--ink-muted); }
 .card-by { margin-left: auto; font-weight: 400; letter-spacing: 0; color: var(--ink-faint); }

@@ -52,7 +52,7 @@ import { Avatar } from "./Team.tsx";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { UsagePage } from "./Usage.tsx";
 import { Logins } from "./Logins.tsx";
-import { MAC_EVENT, MacDialog, SITE_LOGINS_EVENT, SiteLoginRequests, refreshMac, useMac } from "./Mac.tsx";
+import { MAC_EVENT, MacDialog, SITE_LOGINS_EVENT, SiteLoginRequests, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
 import { PairPhone } from "./PairPhone.tsx";
 import { BugReport, type ReportOpen } from "./BugReport.tsx";
 import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
@@ -1156,6 +1156,14 @@ export function App() {
       });
   }, [showBots, flash]);
 
+  const startNow = useCallback(
+    (t: Task) =>
+      api
+        .startNow(t.id)
+        .then(() => flash("Started on this server."))
+        .catch((e) => flash((e as Error).message)),
+    [flash],
+  );
   const stopTask = useCallback(
     (t: Task) => mutate(t.id, patches.stop(), () => api.action(t.id, "stop")).catch((e) => flash((e as Error).message)),
     [mutate, flash],
@@ -2224,6 +2232,15 @@ export function App() {
         run: () => task && void stopTask(task),
       },
       {
+        id: "start-now",
+        label: "Start now on this server",
+        group: "This task",
+        keys: "S",
+        hint: "It waits for room on the server or your computer",
+        when: !!task?.placeWait,
+        run: () => task && void startNow(task),
+      },
+      {
         id: "rewind",
         label: "Rewind…",
         group: "This task",
@@ -2581,6 +2598,19 @@ export function App() {
         hint: "Straight on to the next task that needs you",
         run: toggleAutoNext,
       },
+      ...(server && macPage?.side === "server" && (macPage.macs?.length || macPage.paired)
+        ? USE_MAC.map(([m, label, hint]) => ({
+            id: `use-mac-${m}`,
+            label: `Use my computer for tasks: ${label}`,
+            group: "Taskdesk",
+            hint,
+            run: () =>
+              api
+                .saveSettings({ useMac: m })
+                .then(() => flash(`Use my computer for tasks: ${label}.`))
+                .catch((e) => flash((e as Error).message)),
+          }))
+        : []),
       {
         id: "same-task",
         label: sameTask ? "Follow-ups in the same task: off" : "Follow-ups in the same task: on",
@@ -3106,6 +3136,7 @@ export function App() {
       else if (k === "o" && mp && !onlyMine) act(() => setWho((w) => nextWho(w)));
       else if (k === "x" && task?.busy)
         act(() => void stopTask(task));
+      else if (k === "s" && task?.placeWait) act(() => void startNow(task));
       else if (k === "t") act(() => void openShell());
       else if (k === "l" && task && !creating) act(() => setLinkPicker(true));
       else if (k === "v" && task && !creating) act(togglePreview);
@@ -3746,6 +3777,8 @@ export function App() {
                       {theirs && <span className="srow-owner">{personName(t.owner)} · </span>}
                       {t.bot ? <span className="srow-botname">{t.bot.name}</span> : t.incognito ? "Incognito" : folderName(t.cwd)}
                       {shown.key && <span className="srow-issue" title={`Linear issue ${shown.key}`}>{shown.key}</span>}
+                      {t.place && t.place !== "mac" && <span className="srow-place" title={`Runs on ${placeLabel(hosts, t.place)}`}> · on {placeLabel(hosts, t.place)}</span>}
+                      {t.placeWait && <span className="srow-wait" title={t.placeWait.reason}> · Waiting for room</span>}
                       {v !== tab && <> · {TAB_NAME[v]}</>}
                       {v === "reminders" && t.remindAt && (
                         <> · back {whenText(t.remindAt)}</>
@@ -4294,6 +4327,11 @@ function gbShort(bytes: number) {
 
 /** The hosts under this machine's line: the SSH places, and every paired Mac (server mode) from GET /api/mac,
  *  online or not, each with its own numbers. Without that list (Mac mode, older server) the places' Mac as before. */
+/** Where a task runs, for its row: the place's name, else "your computer" for the paired one (while it is offline). */
+function placeLabel(places: Place[], id: string): string {
+  return places.find((p) => p.id === id)?.name ?? (id === "my-mac" ? "your computer" : id);
+}
+
 function sidebarHosts(places: Place[], mac: MacPage | null): Place[] {
   const macs = mac?.side === "server" ? mac.macs : undefined;
   if (!macs?.length) return places;

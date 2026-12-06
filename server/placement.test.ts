@@ -1,0 +1,90 @@
+// Server first, then the person's computer (placement.ts): when the server counts as busy, when the computer has
+// room, which tasks stay on the server, and the decision per setting.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { busyReason, cpuOver, decide, macRoom, parseFolder, readPsi, readStat, serverNeed, waitText, type Folder } from './placement.ts';
+
+const load = (o: Partial<Parameters<typeof busyReason>[0]> = {}) => ({ cpus: 8, cpuPct5: 30, memAvailableMb: 12_000, psiFull60: 0, ...o });
+
+test('busy: memory under 6 GB, high memory pressure, or CPU over 80 % for 5 minutes', () => {
+  assert.equal(busyReason(load()), null);
+  assert.match(busyReason(load({ memAvailableMb: 5000 }))!, /only 4\.9 GB of memory free/);
+  assert.match(busyReason(load({ psiFull60: 12 }))!, /memory pressure/);
+  assert.match(busyReason(load({ cpuPct5: 91 }))!, /91 % busy over the last 5 minutes/);
+  assert.equal(busyReason(load({ cpuPct5: null, psiFull60: null })), null, 'no samples yet: not busy');
+});
+
+test('CPU over 5 minutes from /proc/stat samples; null before 4 minutes of samples', () => {
+  const a = readStat('cpu  100 0 100 800 0 0 0 0 0 0\ncpu0 1 2 3')!;
+  assert.deepEqual(a, { idle: 800, total: 1000 });
+  const s = (at: number, idle: number, total: number) => ({ at, idle, total });
+  assert.equal(cpuOver([s(0, 0, 0), s(60_000, 50, 100)]), null);
+  assert.equal(cpuOver([s(0, 0, 0), s(150_000, 10, 100), s(300_000, 20, 200)]), 90);
+  // Older than 5 minutes is left out.
+  assert.equal(cpuOver([s(0, 0, 0), s(60_000, 0, 100), s(360_000, 100, 200)]), 0);
+});
+
+test('memory pressure: PSI full avg60', () => {
+  assert.equal(readPsi('some avg10=1.00 avg60=2.50 avg300=1.00 total=1\nfull avg10=0.50 avg60=11.20 avg300=3.00 total=2'), 11.2);
+  assert.equal(readPsi(''), null);
+});
+
+test('room on the computer: online, 8 GB free, fewer than 3 tasks', () => {
+  const m = { paired: true, online: true, canSpawn: true, memAvailableMb: 20_000, tasks: 0 };
+  assert.equal(macRoom(m), null);
+  assert.match(macRoom({ ...m, online: false })!, /offline/);
+  assert.match(macRoom({ ...m, memAvailableMb: 4096 })!, /only 4\.0 GB/);
+  assert.match(macRoom({ ...m, tasks: 3 })!, /3 tasks already work/);
+  assert.match(macRoom({ ...m, canSpawn: false })!, /cannot run tasks/);
+  assert.match(macRoom({ ...m, paired: false })!, /no computer/);
+  assert.match(macRoom({ ...m, online: false, canSpawn: false })!, /offline/);
+  assert.equal(macRoom({ ...m, memAvailableMb: undefined }), null, 'no stats yet: counts as room');
+});
+
+const clean: Folder = { git: true, origin: true, changed: 0, ahead: 0, upstream: true };
+const task = (o: Record<string, unknown> = {}) => ({ prompt: 'Fix the flaky test in server/foo.ts', sessionId: null, ...o }) as Parameters<typeof serverNeed>[0];
+
+test('what stays on the server', () => {
+  assert.equal(serverNeed(task(), clean, true), null);
+  assert.match(serverNeed(task({ bot: { name: 'x' } }), clean, true)!, /Bot/);
+  assert.match(serverNeed(task({ workflow: { jobs: [{}] } }), clean, true)!, /workflow/);
+  assert.match(serverNeed(task({ channel: 'whatsapp' }), clean, true)!, /chat/);
+  assert.match(serverNeed(task({ incognito: true }), clean, true)!, /incognito/);
+  assert.match(serverNeed(task(), clean, false)!, /model/);
+  assert.match(serverNeed(task({ prompt: 'Sign in to the Stripe dashboard and export invoices' }), clean, true)!, /server browser/);
+  assert.match(serverNeed(task(), clean, true, 'check it in the browser')!, /server browser/, 'the new message counts too');
+  assert.match(serverNeed(task(), { ...clean, origin: false }, true)!, /origin/);
+  assert.match(serverNeed(task(), { ...clean, git: false }, true)!, /origin/);
+  // A new task gets its own clone on the computer: changes others left in the server's folder do not hold it.
+  assert.equal(serverNeed(task(), { ...clean, changed: 4 }, true), null);
+  // A session's work must be pushed to go along.
+  assert.match(serverNeed(task({ sessionId: 's' }), { ...clean, changed: 1 }, true)!, /not pushed/);
+  assert.match(serverNeed(task({ sessionId: 's' }), { ...clean, ahead: 2 }, true)!, /not pushed/);
+  assert.match(serverNeed(task({ sessionId: 's' }), { ...clean, upstream: false }, true)!, /not pushed/);
+  assert.equal(serverNeed(task({ sessionId: 's' }), clean, true), null);
+});
+
+test('decide: Off, When the server is busy, Prefer my computer; the wait and its end', () => {
+  const busy = 'the server is busy';
+  const full = 'your computer is offline';
+  assert.equal(decide('off', busy, null, null).where, 'server');
+  assert.equal(decide('busy', null, null, null).where, 'server');
+  assert.deepEqual(decide('busy', busy, null, null), { where: 'mac', reason: busy });
+  assert.equal(decide('busy', busy, full, null, 0).where, 'wait');
+  assert.match(decide('busy', busy, full, null, 0).reason, /busy, and your computer is offline/);
+  assert.equal(decide('busy', busy, full, null, 31 * 60_000, 30 * 60_000).where, 'server');
+  assert.equal(decide('busy', busy, null, 'a Bot stays on the server').where, 'server', 'a task that needs the server never waits');
+  assert.equal(decide('prefer', null, null, null).where, 'mac');
+  assert.equal(decide('prefer', null, full, null).where, 'server');
+  assert.equal(decide('prefer', busy, full, null).where, 'wait');
+});
+
+test('folder state from git status --porcelain=v2 --branch', () => {
+  assert.deepEqual(parseFolder(null, null), { git: false, origin: false, changed: 0, ahead: 0, upstream: false });
+  assert.deepEqual(parseFolder('# branch.oid abc\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +2 -0\n1 .M N... a\n? b\n', 'https://example.com/r.git\n'), { git: true, origin: true, changed: 2, ahead: 2, upstream: true });
+  assert.deepEqual(parseFolder('# branch.head feat\n', ''), { git: true, origin: false, changed: 0, ahead: 0, upstream: false });
+});
+
+test('the wait note names the reason, the latest start and Start now', () => {
+  assert.match(waitText('the server is busy, and your computer is offline', 30 * 60_000), /^Waiting for room: the server is busy, and your computer is offline\. .*after 30 min.*Start now/);
+});

@@ -1,7 +1,7 @@
 // The person's settings: name, the welcome tour, keep awake.
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { getSettings, saveSettings } from '../settings.ts';
+import { getSettings, saveSettings, useMacOf } from '../settings.ts';
 import { awakeSettingChanged } from '../awake.ts';
 import { isAdmin } from '../authz.ts';
 import { ROUTE_MODES, type RouteMode } from '../modelroute.ts';
@@ -67,6 +67,11 @@ export function register(router: Router) {
         if (typeof body.routeMode === 'string' && Object.keys(body).length === 1) {
           if (!ROUTE_MODES.includes(body.routeMode as RouteMode)) return json(res, 400, { error: 'routeMode must be economy, balanced or quality' });
           return json(res, 200, saveSettings({ routeMode: body.routeMode as RouteMode }));
+        }
+        // When new turns go to the person's paired computer (placement.ts) is each person's own too.
+        if (typeof body.useMac === 'string' && Object.keys(body).length === 1) {
+          if (!['off', 'busy', 'prefer'].includes(body.useMac)) return json(res, 400, { error: 'useMac must be off, busy or prefer' });
+          return json(res, 200, saveSettings({ useMac: useMacOf(body.useMac) }));
         }
         // "Show Bots" is each person's own too (off hides Bots for them; their Bots keep waking up).
         if (typeof body.bots === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ bots: body.bots }));

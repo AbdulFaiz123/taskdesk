@@ -1837,6 +1837,14 @@ export function Chat(props: {
               </span>
             </span>
           )}
+          {task.placeWait && (
+            <span className="chip wait-chip" title={`Waiting for room: ${task.placeWait.reason}`}>
+              <span className="chip-text">Waiting for room</span>
+              <button type="button" className="wait-start" onClick={() => void api.startNow(task.id).catch(() => {})} data-tip="Start now on this server · S">
+                Start now
+              </button>
+            </span>
+          )}
           {isMultiplayer() && task.owner && !isMine(task) && (
             <span className="chip owner-chip" title={`${personName(task.owner)}’s task: you can read, reply, answer and stop it`}>
               <Avatar person={task.owner} size={16} />
