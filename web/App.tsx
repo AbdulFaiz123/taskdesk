@@ -2216,10 +2216,10 @@ export function App() {
                     id: "mac-guard",
                     label: macPage.guard.on ? "Turn the Computer guard off…" : "Turn the Computer guard on…",
                     group: "Taskdesk",
-                    hint: "Touch ID on the computer",
+                    hint: "Unlock on the computer",
                     run: () => {
                       const on = !(macPage.side === "server" && macPage.guard?.on);
-                      flash("Confirm with Touch ID on your computer…");
+                      flash("Confirm on your computer (fingerprint, face or password)…");
                       api
                         .macGuard(on)
                         .then(() => refreshMac())
@@ -2233,9 +2233,9 @@ export function App() {
                           id: "mac-guard-forget",
                           label: "Forget the paired phone…",
                           group: "Taskdesk",
-                          hint: "Touch ID on the computer",
+                          hint: "Unlock on the computer",
                           run: () => {
-                            flash("Confirm with Touch ID on your computer…");
+                            flash("Confirm on your computer (fingerprint, face or password)…");
                             api
                               .macGuardForget()
                               .then(() => refreshMac())
@@ -3091,7 +3091,7 @@ export function App() {
         return (
           <>
             <PairPhone onClose={closeSettings} serverHost={!server && macPage?.side === "mac" ? macPage.agent.server : null} />
-            <SetGroup title="Set on the phone" tip="These belong to the phone itself (its Face ID, its push, its screen)">
+            <SetGroup title="Set on the phone" tip="These belong to the phone itself (its fingerprint or face unlock, its push, its screen)">
               {caps.push && <SetRow label="Notifications">Settings › Notifications</SetRow>}
               {(caps.vault || caps.logins) && <SetRow label="Protected accounts and website logins">Settings › Protected</SetRow>}
               {server && <SetRow label="How long a computer approval lasts">Settings › Your computer</SetRow>}

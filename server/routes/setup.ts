@@ -62,7 +62,7 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
       place: { ok: platform === 'server', detail: platform === 'server' ? 'Runs on this server' : undefined },
       folders: { ok: true, detail: '12 folders' },
       connectors: { ok: true, detail: '5 connectors' },
-      desktop: { ok: true, detail: 'Mac app' },
+      desktop: { ok: true, detail: 'Desktop app' },
     };
   const s = setupBase(ctx);
   const others = listProviders().filter((p) => p.kind !== 'claude');
@@ -84,7 +84,7 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
     connectors: conns.length ? { ok: true, detail: plural(conns.length, 'connector') } : { ok: false },
     iphone: !ui.mobile ? { ok: false, na: 'The iPhone listener is not set up here' } : phones.length ? { ok: true, detail: phones.map((d) => d.name).filter(Boolean).join(', ') || plural(phones.length, 'phone') } : { ok: false },
     whatsapp: wa,
-    desktop: stored.desktopAt ? { ok: true, detail: 'Mac app seen' } : { ok: false },
+    desktop: stored.desktopAt ? { ok: true, detail: 'Desktop app seen' } : { ok: false },
     mail: mailState(person, s.connections),
   };
   if (platform === 'server') {

@@ -155,7 +155,7 @@ export function ConnectModel({ server, shared, onKeys }: { server: boolean; shar
           </div>
         ) : (
           <div className="tm-row">
-            <span className="tm-note">Get a key at openrouter.ai/keys. You paste it into a hidden prompt; it goes into the Keychain, never into Taskdesk.</span>
+            <span className="tm-note">Get a key at openrouter.ai/keys. You paste it into a hidden prompt; it goes into the key store, never into Taskdesk.</span>
             <button type="button" className="btn primary" disabled={busy} onClick={saveKey}>
               Paste the key
             </button>

@@ -1389,7 +1389,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
       >
         <h2>Taskdesk Chrome and the server</h2>
         <p className="hint">
-          A Chrome profile of its own, never your personal one. Sign in there to sites the server browser cannot sign in to (passkeys, Touch ID), then send that one site’s login to the server.
+          A Chrome profile of its own, never your personal one. Sign in there to sites the server browser cannot sign in to (passkeys, fingerprint), then send that one site’s login to the server.
         </p>
         <div className="fields">
           <label>

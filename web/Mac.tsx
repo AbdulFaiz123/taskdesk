@@ -43,7 +43,7 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
       .then((x) => setNote({ id, ok: x.ok, text: x.ok ? ok : bad }))
       .catch((e) => setNote({ id, ok: false, text: (e as Error).message }));
   const phoneButton = (id: string) => (
-    <button type="button" className="btn sm" data-tip="Send your phone a notification that opens this approval (Face ID)" onClick={() => run(id, () => api.siteLoginsAskPhone(id), "Sent to your phone: tap the notification, then Approve (Face ID).", "No iPhone got it: open Taskdesk on the phone (Settings → Protected).")}>
+    <button type="button" className="btn sm" data-tip="Send your phone a notification that opens this approval (fingerprint or face)" onClick={() => run(id, () => api.siteLoginsAskPhone(id), "Sent to your phone: tap the notification, then Approve (fingerprint or face).", "No iPhone got it: open Taskdesk on the phone (Settings → Protected).")}>
       <I.phone /> Open on phone
     </button>
   );
@@ -72,8 +72,8 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
           </span>
           <span className="login-request-actions">
             {r.onMac && (
-              <button type="button" className="btn sm primary" data-tip="Show the Touch ID dialog on your computer now" onClick={() => run(r.id, () => api.siteLoginsAskMac(r.id), "Sent to your computer: the Touch ID dialog opens there in a moment.", "The Mac is not connected or cannot approve this: use the phone.")}>
-                <I.fingerprint /> Approve with Touch ID
+              <button type="button" className="btn sm primary" data-tip="Show the unlock dialog on your computer now" onClick={() => run(r.id, () => api.siteLoginsAskMac(r.id), "Sent to your computer: the unlock dialog opens there in a moment.", "The Mac is not connected or cannot approve this: use the phone.")}>
+                <I.fingerprint /> Approve with fingerprint or face
               </button>
             )}
             {/* In the desktop app, Touch ID is the way: no iPhone button next to it. */}
@@ -119,16 +119,16 @@ function MacLogins() {
   };
   const missing = p.mac ? p.vaults.filter((v) => v.tier === "request" && !v.sealedMac) : [];
   const tip = p.mac
-    ? `Touch ID on ${p.mac.host} approves logins on request · key ${p.mac.code}${missing.length ? ` · not yet for ${missing.map((v) => v.name).join(", ")} (run the setup again)` : ""}`
+    ? `Unlock on ${p.mac.host} approves logins on request · key ${p.mac.code}${missing.length ? ` · not yet for ${missing.map((v) => v.name).join(", ")} (run the setup again)` : ""}`
     : p.macToAdd
-      ? "Open Taskdesk on your phone (Settings › Your computer) and confirm with Face ID"
-      : "Pair your phone with this computer (Mobile app › Settings › Your computer › Pair): then Touch ID here works too";
+      ? "Open Taskdesk on your phone (Settings › Your computer) and confirm with your fingerprint or face"
+      : "Pair your phone with this computer (Mobile app › Settings › Your computer › Pair): then approving on this computer works too";
   return (
     <div className="mrow" data-tip={tip}>
       <div className="mrow-main">
         <span className={`team-state ${p.mac ? "ok" : p.macToAdd ? "wait" : "bad"}`} />
         <span className="set-label">Website logins</span>
-        <span className={`badge ${p.mac ? (missing.length ? "bad" : "ok") : ""}`}>{p.mac ? (missing.length ? "Not all vaults" : "Touch ID") : p.macToAdd ? "Waits for your phone" : "Phone only"}</span>
+        <span className={`badge ${p.mac ? (missing.length ? "bad" : "ok") : ""}`}>{p.mac ? (missing.length ? "Not all vaults" : "On this computer") : p.macToAdd ? "Waits for your phone" : "Phone only"}</span>
         <RowMenu
           label="Website logins"
           items={p.mac ? [{ label: "Remove this computer", danger: true, confirm: "Click again: only the phone approves", run: () => void run(async () => (await api.siteLoginsRemoveMac(), "Removed: only the phone approves now. Pair again on the phone to add it back.")) }] : []}
@@ -275,7 +275,7 @@ function MacGuard({ guard, online }: { guard: MacGuardState | null; online: bool
   };
   const tip = !guard
     ? "Its state shows when the computer is connected"
-    : `${guard.on ? `Nothing runs on the computer for the server without your approval: Touch ID on the computer${guard.paired ? " or Face ID on your paired iPhone" : ""}` : "The server runs commands, sessions and tools on the computer without asking you"} · iPhone ${guard.paired ? "paired" : "not paired: Mobile app › Settings › Your computer › Pair this iPhone with your computer"}${guard.unpairQueued ? " (unpair waits for the computer)" : ""}`;
+    : `${guard.on ? `Nothing runs on the computer for the server without your approval: unlock on the computer${guard.paired ? " or on your paired phone" : ""}` : "The server runs commands, sessions and tools on the computer without asking you"} · iPhone ${guard.paired ? "paired" : "not paired: Mobile app › Settings › Your computer › Pair this iPhone with your computer"}${guard.unpairQueued ? " (unpair waits for the computer)" : ""}`;
   const can = !!guard && online && guard.setOnMac;
   return (
     <div className="mrow" data-tip={tip}>
@@ -284,13 +284,13 @@ function MacGuard({ guard, online }: { guard: MacGuardState | null; online: bool
         <span className="set-label">Computer guard</span>
         <span className={`badge ${guard?.on ? "ok" : ""}`}>{!guard ? "Computer offline" : `${guard.on ? "On" : "Off"}${guard.live === false ? " · offline" : ""}`}</span>
         {can && (
-          <button type="button" className={`btn sm ${guard.on ? "ghost" : "primary"}`} disabled={!!busy} onClick={() => void go(guard.on ? "off" : "on")} data-tip="Your computer asks for Touch ID; only then it changes">
+          <button type="button" className={`btn sm ${guard.on ? "ghost" : "primary"}`} disabled={!!busy} onClick={() => void go(guard.on ? "off" : "on")} data-tip="Your computer asks you to unlock (fingerprint, face or password); only then it changes">
             {busy === "on" || busy === "off" ? <span className="spin sm" /> : null} {guard.on ? "Turn off" : "Turn on"}
           </button>
         )}
         <RowMenu label="Computer guard" items={can && guard.paired ? [{ label: "Forget the phone", run: () => void go("forget") }] : []} />
       </div>
-      {busy && <div className="mrow-note">Confirm with Touch ID on your computer…</div>}
+      {busy && <div className="mrow-note">Confirm on your computer (fingerprint, face or password)…</div>}
       {error && <div className="mrow-note bad">{error}</div>}
       {guard && online && !guard.setOnMac && <div className="mrow-note">Update Taskdesk on your computer to switch the guard there.</div>}
     </div>

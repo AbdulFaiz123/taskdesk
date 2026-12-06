@@ -9,7 +9,7 @@ export function setupAgentPrompt(opts: { platform: Platform; items: SetupItem[];
   const list = opts.items
     .map((m, i) => `${i + 1}. **${m.title}** (id \`${m.id}\`)${m.optional ? ' (optional)' : ''}\n   - Do: ${m.agent.how}\n   - ${who} does: ${m.agent.you}\n   - Check: ${m.agent.check}`)
     .join('\n');
-  const where = opts.platform === 'server' ? 'on a server' : 'on this Mac';
+  const where = opts.platform === 'server' ? 'on a server' : 'on this computer';
   const start = opts.only || opts.items.length === 1
     ? `${who} asked for exactly ${opts.items.length === 1 ? 'this item' : 'these items'}: start at once with the first one, no welcome card.`
     : `Start with a short hello in the chat (two or three lines): you go through the setup with ${who} one step at a time, ${who} decides at each step, and every step can be skipped. Then begin with the first item. Do not list all items on a card.`;
@@ -34,9 +34,9 @@ ${start}
 
 For each item, as its own small step:
 
-1. **Propose.** One \`ask_user\` card for this item only (never several items on one card). The question: what you propose, in one line (for example "Run your agents on this Mac?"). The context: what the item gives ${who}, and what ${who} would have to do, in one or two short lines. The options:
+1. **Propose.** One \`ask_user\` card for this item only (never several items on one card). The question: what you propose, in one line (for example "Run your agents on this computer?"). The context: what the item gives ${who}, and what ${who} would have to do, in one or two short lines. The options:
    - your recommendation first, with "(Recommended)" in the label and a one-line description of what happens;
-   - the other real ways to do it, if there are any (for example this Mac or a server, Google or Microsoft), one option each;
+   - the other real ways to do it, if there are any (for example this computer or a server, Google or Microsoft), one option each;
    - "Later" (description: "Skip for now; it stays on the list") and "No, I don't need it" as the last two.
    Exception: the model account (id \`model\`) is mandatory. For it offer neither "Later" nor "No": only the ways to connect a model, and never mark it skipped or declined.
    Single choice, unless the item itself says to pick several (for example which services to connect: then \`multi: true\`, the most useful pick first). When an item has only one way, the options are just your recommendation, "Later" and "No, I don't need it". Recommend the full setup, the optional items included, but keep it ${who}'s choice.
