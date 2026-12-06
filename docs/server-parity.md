@@ -1,4 +1,4 @@
-# Server mode and the Mac app: what works where
+# Server mode and a local install: what works where
 
 Taskdesk runs on the Mac (default) or on a Linux server (`TASKDESK_MODE=server`, SETUP.md "Server"). This table lists
 every feature and how it behaves in server mode. "Before" is the state of the first server-mode commits; "Now" is

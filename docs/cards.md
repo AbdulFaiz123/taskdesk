@@ -21,9 +21,9 @@ used 2, 1 and 2 times; only 21 % of to-dos get ticked while open to-dos blocked 
 | Open to-dos of done cards, across tasks | **Your to-dos** |
 | Split / merge / move / Mac cards | **Taskdesk suggests** |
 
-## Web and Mac app: one stream
+## Web and desktop app: one stream
 
-On the web and in the Mac app a task is **one continuous stream**: everything shows in the chat, in the order it
+On the web and in the desktop app a task is **one continuous stream**: everything shows in the chat, in the order it
 happened. There is no dock and no Questions column; only past question cards fold (below). Where §1 and §2 below say otherwise,
 they describe the iPhone only.
 
@@ -99,7 +99,7 @@ The one place in a task that needs the person: pinned between the chat and the r
   scrolls inside. No "more"/"less" anywhere in a card: the question's context and the Done summary always show whole.
   Folded: one line ("Needs you · <question>", "Done · <summary>"); a click or tap opens it full again. Nothing in
   between. A new card comes in full.
-- Web and Mac app: a grab handle inside the card's top edge (a short bar, shows on hover): a click or a drag down folds
+- Web and desktop app: a grab handle inside the card's top edge (a short bar, shows on hover): a click or a drag down folds
   the card, F switches.
 - **iPhone: one scrolling pane, no sizes.** The open card is the chat's last item and scrolls with the messages (no
   separate dock pane, nothing to fold or drag). The chat opens at the card (its top when it is taller than the screen).
@@ -134,14 +134,14 @@ cannot sign itself; the page opens in a window of its own on the device the pers
 - Head "Needs your passkey" with a lock. A box: "<label> waits for your passkey", one button **Approve with passkey**
   (web: number key 1 after the commands) and the page's host. The card also gets an option **Approved** (not drawn as
   the recommendation): the fallback when there is no `check` or it is slow.
-- Where the page opens: web in a browser: a popup window (`web/approval.ts`); Mac app: a small Chrome app window
+- Where the page opens: web in a browser: a popup window (`web/approval.ts`); desktop app: a small Chrome app window
   (`electron/approval.cjs`: Electron has no iCloud Keychain passkeys for other sites, Chrome has; Apple's sign-in sheet,
   ASWebAuthenticationSession, hands the page to the default browser too). Chrome opens it behind the Taskdesk window,
   so the app raises it (`frontScript`) and first closes a window of the same request from an earlier click; iPhone: Safari's
   in-app view as a sheet (`ApprovalButton` in `Dock.swift`, SFSafariViewController: Safari's passkeys for that origin).
   The card shows on every device, so the person approves where they are.
 - Closes by itself: while the card is open Taskdesk asks `check` every 5 s (for 3 h); a 2xx answers the card
-  (`approval.done`), the agent gets a message and goes on, and the window this device opened closes again (Mac app: the
+  (`approval.done`), the agent gets a message and goes on, and the window this device opened closes again (desktop app: the
   Chrome window on that page; iPhone: the sheet). The folded card reads "✓ Approved with your passkey".
 - The lists show a "Passkey" badge (`Task.approval`, kept by `syncAsking`); the push says "<label> waits for your
   passkey" and has no one-tap answer. The orchestrator never answers such a card.
@@ -188,7 +188,7 @@ Answer cards are gone):
 ## 3. Inbox flow
 
 After a decision in a task (an option, a next step, a proposal, Archive, a reminder) every client stays in the task: the toast has a **Next task** button (web: →) that opens the next task that needs the person. The iPhone has
-a setting on the device, "Open the next task after a decision" (off by default), that opens it **at once** instead; the web and the Mac app have one for a task that is put away, "Open the next task after Archive or a reminder" (off by default, per device: Archive, a merge or a reminder opens it at once, a task that goes on stays open). Off is the default on every device, so the person sees what they just decided and can press Undo. The task's row leaves Needs you at once (only the chat stays open). The call never waits (no waiting bar, no waiting for the network: the call runs behind the screen). A toast
+a setting on the device, "Open the next task after a decision" (off by default), that opens it **at once** instead; the web and the desktop app have one for a task that is put away, "Open the next task after Archive or a reminder" (off by default, per device: Archive, a merge or a reminder opens it at once, a task that goes on stays open). Off is the default on every device, so the person sees what they just decided and can press Undo. The task's row leaves Needs you at once (only the chat stays open). The call never waits (no waiting bar, no waiting for the network: the call runs behind the screen). A toast
 says what happened ("Sent", "Archived", "Back Fri 9:35"), with **Undo** when the action has one (Archive, reminder).
 Next = the task in Needs you that waits longest (oldest `updatedAt`), not the current one. Nothing left: back to the
 list (iPhone) or stay (web), with "Nothing else needs you". A call that fails after the screen moved on shows as an

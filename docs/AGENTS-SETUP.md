@@ -5,17 +5,22 @@ person pastes one prompt; the agent follows this page from top to bottom and set
 service, the Mac app, a model account, and everything Taskdesk's own setup uses (passwords and payments with Face ID
 or Touch ID approvals, mail and calendar, the iPhone app, computer use, WhatsApp, notifications).
 
+**Use a server.** We strongly advise against running Taskdesk on the Mac itself: on your own computer there are far
+more knobs to turn than you will want, agents stop when it sleeps, and passwords, payments, protected mail and SMS codes
+need a server anyway. On a server the setup runs through in one go. For the full experience, pick "A server + this
+Mac" in section 1.
+
 ## The prompt (paste this into Claude Code or Codex on your Mac)
 
 ```text
 Set up Taskdesk for me: follow https://github.com/linedesk/taskdesk-oss/blob/master/docs/AGENTS-SETUP.md step by step.
-Recommend the full setup. Do every step yourself; stop only for my sign-ins, my keys (I type them into hidden
-prompts, never into this chat) and taps on my devices.
+Recommend a server over this Mac. Do every step yourself; stop only for my sign-ins, my keys (I type them into
+hidden prompts, never into this chat) and taps on my devices.
 ```
 
-You need: a Mac (Apple silicon or Intel), an account with one model provider (Claude recommended), and about 30
-minutes. For agents that keep working while the Mac sleeps: a fresh Ubuntu 24.04 VM (2 CPU, 4 GB RAM, 40 GB disk) with
-root SSH, and a free [Tailscale](https://tailscale.com) account.
+You need: a fresh Ubuntu 24.04 VM (2 CPU, 4 GB RAM, 40 GB disk) with root SSH, a free
+[Tailscale](https://tailscale.com) account, a Mac (Apple silicon or Intel) for the desktop app, an account with one
+model provider (Claude recommended), and about 30 minutes.
 
 ## Rules for the agent
 
@@ -25,6 +30,9 @@ root SSH, and a free [Tailscale](https://tailscale.com) account.
 - **No secrets in the chat.** Never ask for a token, key or password, never print, echo or log one, never put one on a
   command line. Keys go into the key store with `taskdesk secret set <NAME>` (hidden input; on a Mac the Keychain) or,
   on a server, into `/etc/taskdesk/env` with `sudoedit`, typed by the person. Check a key only by whether it works.
+- **Recommend a server.** Advise strongly against running the agents on the Mac itself (more knobs than the person
+  wants, agents stop when it sleeps, passwords, payments, protected mail and SMS codes need a server) and recommend
+  "A server + this Mac". Do "This Mac" only when the person insists after hearing why.
 - **Recommend the full setup.** At the start, show the person the list in "The full setup" with one line each on what
   it gives, recommend all of it, and let them leave out what they do not want. Optional parts stay optional.
 - **Idempotent.** Every script here is safe to run again. When a step fails, read the output, fix the cause, run it
@@ -35,10 +43,13 @@ root SSH, and a free [Tailscale](https://tailscale.com) account.
 
 ## 1. Where should the agents run? (ask once)
 
-- **This Mac** (simplest): agents run on the Mac; they stop when it sleeps (Taskdesk keeps it awake while they work).
-- **A server + this Mac** (recommended for daily use): agents run on a Linux server around the clock; the Mac app, the
-  web UI and the iPhone app connect to it over Tailscale; server agents can still run things on the Mac after the
-  person's OK. Passwords and payments from 1Password, protected mail and SMS codes need the server.
+- **A server + this Mac** (recommended, the full experience): agents run on a Linux server around the clock; the Mac
+  app, the web UI and the iPhone app connect to it over Tailscale; server agents can still run things on the person's computer after
+  the person's OK. The setup runs through in one go, and passwords and payments from 1Password, protected mail and SMS
+  codes need the server.
+- **This Mac** (not recommended): agents run on the Mac and stop when it sleeps (Taskdesk keeps it awake while they
+  work). On the person's own computer there are far more knobs to turn (permissions, sleep, Keychain, Chrome
+  profiles), and the parts above that need a server are missing. Say so plainly and recommend the server.
 
 Do section 2 for "This Mac", section 3 for "A server". Then section 4 for both.
 
@@ -130,7 +141,7 @@ Recommend all of these. Each line: what it gives, then what to do.
 | Item | What it gives | How |
 | --- | --- | --- |
 | **Model account** | The account the agents think with. | ⇧A: a Claude account (several to switch at a usage limit), or OpenRouter, Codex, Google Antigravity, Ollama, LM Studio. Keys: `taskdesk secret set <NAME>` (person types). |
-| **Desktop app** | The Mac app: its own window, keys, dictation, Chrome next to it. Recommended over the browser tab. | Done in section 2 or 3e. Ticks itself the first time the app talks to Taskdesk. |
+| **Desktop app** | The desktop app (Mac, Windows, Linux): its own window, keys, dictation, Chrome next to it. Recommended over the browser tab. | Done in section 2 or 3e. Ticks itself the first time the app talks to Taskdesk. |
 | **Folders and repos** | Where tasks start. | Ask which repos; `gh auth login` (person, once), then `gh repo clone <owner>/<repo> ~/Source/<repo>`. |
 | **Connectors** | GitHub, Linear, Slack, Notion, … for every agent. | `taskdesk search <service>`, `taskdesk add <name>`; keys with `taskdesk secret set`; browser sign-ins in ⇧M. Never `claude mcp add`, never claude.ai account connectors. |
 | **GitHub** | Agents clone, push and open pull requests as the person. | Checklist › GitHub › Sign in to GitHub: a terminal in the app runs `gh auth login --web` (the person types a one-time code at github.com/login/device), then `gh auth setup-git`. |
@@ -143,7 +154,7 @@ Recommend all of these. Each line: what it gives, then what to do.
 | **iPhone app** | Answer cards, approve sign-ins, payments and Mac jobs with Face ID, push when a task needs you. | Not in the App Store: build it on the Mac with the person's own Apple ID, step by step in [iphone.md](iphone.md). Xcode with the iOS platform (`xcodebuild -downloadPlatform iOS`), `brew install xcodegen`; person: Apple ID in Xcode › Settings › Accounts, iPhone on the cable, Developer Mode on. Then `pnpm mobile:install` in `~/Source/taskdesk` (`TASKDESK_TEAM=<team id>`, `TASKDESK_BUNDLE_ID=<your bundle id>` if the default is taken; for a server add `TASKDESK_PAIR=skip` and pair with the QR code of ⇧I). A free Apple ID works for 7 days at a time; push needs a paid team and an APNs key (`scripts/push-key.sh`, person types it). |
 | **WhatsApp** (optional) | Talk to an agent on WhatsApp, on a number of the person's own. | Settings › WhatsApp (⇧H): link the number with its QR code. The allowlist is the person's own step; never set it. See [whatsapp.md](whatsapp.md). |
 | **Keep awake** (Mac, optional) | The Mac does not sleep while a task works. | ⇧W; the person allows the one `pmset` sudo rule (`taskdesk setup --awake` prints it). |
-| **Notifications** | A notification when a task needs you. | Person: Settings › Notifications › Allow (browser or Mac app); on the iPhone, allow when the app asks. |
+| **Notifications** | A notification when a task needs you. | Person: Settings › Notifications › Allow (browser or desktop app); on the iPhone, allow when the app asks. |
 
 
 ## 5. Hand over

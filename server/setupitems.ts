@@ -47,10 +47,10 @@ export const SETUP_ITEMS: SetupItem[] = [
     id: 'place',
     title: 'Where agents run',
     optional: true,
-    about: 'This computer, or a server that keeps working while this computer sleeps.',
+    about: 'A server (recommended: the full experience, keeps working while this computer sleeps), or this computer.',
     manual: { open: 'places', label: 'Open places', steps: ['Settings › Places (⇧P)', 'Keep this computer, or add a server over SSH. For a server of its own, see docs/AGENTS-SETUP.md.'] },
     agent: {
-      how: 'Mac: ask once whether this Mac is enough or a server should run the agents; for a server, give the person the prompt of docs/AGENTS-SETUP.md (or run it with SSH access you were given) and add the place (`POST /api/places`). Server: nothing to do.',
+      how: 'Mac: recommend a server strongly and advise against running the agents on this Mac (far more knobs to turn, they stop when it sleeps, passwords, payments, protected mail and SMS codes need a server); ask once; for a server, give the person the prompt of docs/AGENTS-SETUP.md (or run it with SSH access you were given) and add the place (`POST /api/places`). Server: nothing to do.',
       you: 'Choose; for a server: rent a VM and sign in to Tailscale',
       check: '`GET /api/places`: the place is online',
     },
@@ -59,7 +59,7 @@ export const SETUP_ITEMS: SetupItem[] = [
     id: 'desktop',
     title: 'Desktop app',
     optional: true,
-    about: 'The Taskdesk desktop app for Mac and Windows: its own window, keys and Chrome next to it. Recommended over the browser tab.',
+    about: 'The Taskdesk desktop app for Mac, Windows and Linux: its own window, keys and Chrome next to it. Recommended over the browser tab.',
     manual: {
       label: 'Show steps',
       steps: [

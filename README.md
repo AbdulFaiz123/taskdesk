@@ -33,7 +33,7 @@
 
 Agents in a terminal stop all the time ("should I continue?"), need you to watch them and end when you close the
 laptop. Taskdesk runs each task as a real agent session in the background (Claude Code, Codex, Antigravity or a model of your
-choice), on your own server or your Mac.
+choice), on your own server (recommended) or your Mac.
 After every stop an orchestrator decides: go on, answer the agent itself, or ask you. What reaches you is a card with
 buttons, in one inbox on the web, the desktop app, your phone and WhatsApp.
 
@@ -58,16 +58,21 @@ Or paste [deploy/cloud-init.yaml](deploy/cloud-init.yaml) into the "user data" f
 it sets itself up on first boot. Then open the address it gives you; a welcome tour connects your model account,
 GitHub and the rest. Step by step, per hosting provider: [docs/deploy.md](docs/deploy.md).
 
-### On your Mac
+### On your Mac (not recommended)
 
-Paste this prompt into Claude Code (or Codex). The agent installs Taskdesk and the desktop app, connects a model and
+We strongly advise against running Taskdesk on your own Mac. On your own computer there are far more knobs to turn
+than you will want (permissions, sleep, Keychain, Chrome profiles), agents stop when it sleeps, and several parts only
+work on a server (passwords and payments from your password manager, protected mail, SMS codes, the server browser).
+A server runs through the whole setup in one go. For the full experience, use [your own server](#your-own-server-about-10-minutes-recommended).
+
+Still want to try it on the Mac? Paste this prompt into Claude Code (or Codex). The agent installs Taskdesk and the desktop app, connects a model and
 walks you through the optional parts. It stops only for your sign-ins, keys typed into hidden prompts, and taps on
 your devices.
 
 ```text
 Set up Taskdesk for me: follow https://github.com/linedesk/taskdesk-oss/blob/master/docs/AGENTS-SETUP.md step by step.
-Recommend the full setup. Do every step yourself; stop only for my sign-ins, my keys (I type them into hidden
-prompts, never into this chat) and taps on my devices.
+Recommend a server over this Mac. Do every step yourself; stop only for my sign-ins, my keys (I type them into
+hidden prompts, never into this chat) and taps on my devices.
 ```
 
 By hand: `git clone https://github.com/linedesk/taskdesk-oss.git && cd taskdesk-oss && ./scripts/install.sh`
@@ -77,7 +82,7 @@ By hand: `git clone https://github.com/linedesk/taskdesk-oss.git && cd taskdesk-
 
 | | |
 | --- | --- |
-| Web | Every server and Mac install serves the full app in the browser. |
+| Web | Every Taskdesk service (a Linux server or a Mac) serves the full app in the browser, so any device can use it, Windows included. Only the service itself needs Linux or macOS. |
 | macOS | Built and installed by `./scripts/install.sh`; it can also open your server instead of the local service. |
 | Windows | [TaskdeskSetup.exe](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/TaskdeskSetup.exe), updates itself. Connects to your server. |
 | Linux desktop | [Taskdesk-x86_64.AppImage](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/Taskdesk-x86_64.AppImage) (also [arm64](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/Taskdesk-aarch64.AppImage)), updates itself; or [.deb](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/taskdesk_amd64.deb) / [.rpm](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/taskdesk-x86_64.rpm). Connects to your server. |
