@@ -12,7 +12,7 @@ const { spawn } = require('node:child_process');
 
 const REPO = 'linedesk/taskdesk-oss';
 const TAG = /^desktop-v(\d+)\.(\d+)\.(\d+)$/;
-const EVERY = 4 * 60 * 60 * 1000; // a check every 4 h (GitHub allows 60 API calls an hour without a login)
+const EVERY = 5 * 60 * 1000; // a check every 5 min, like the Mac app's update job (scripts/install.sh StartInterval 300)
 
 /** The Squirrel event this start is for (Setup.exe and Update.exe start the app with one), else null. */
 function squirrelEvent(argv) {
@@ -132,6 +132,7 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, rep
   let version = null;
   let installWhenReady = false;
   let busy = false;
+  let etag = null; // GitHub answers 304 to an unchanged list, and a 304 does not count against its rate limit
   const set = (s, v) => {
     state = s;
     if (v) version = v;
@@ -161,8 +162,14 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, rep
     busy = true;
     set('checking');
     try {
-      const res = await net.fetch(`https://api.github.com/repos/${repo}/releases?per_page=30`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'Taskdesk' } });
+      const res = await net.fetch(`https://api.github.com/repos/${repo}/releases?per_page=30`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'Taskdesk', ...(etag ? { 'if-none-match': etag } : {}) } });
+      if (res.status === 304) {
+        busy = false;
+        set('latest');
+        return false;
+      }
       if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+      etag = res.headers.get('etag');
       const pick = pickRelease(await res.json(), app.getVersion(), repo);
       if (!pick) {
         busy = false;

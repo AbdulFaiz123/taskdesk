@@ -146,7 +146,7 @@ desktop shortcut; Apps & features uninstalls it. While the app is not code signe
 Run anyway. The first page asks for your server's address (or start it once with `--server=https://…`; File › Change
 Server… changes it later).
 
-**Updates:** the installed app checks GitHub Releases a minute after it starts and every 4 hours, downloads a new
+**Updates:** the installed app checks GitHub Releases a minute after it starts and every 5 minutes (like the Mac app), downloads a new
 version in the background and starts it the next time the app starts (it starts at sign-in). File › Update Now (⇧U, or
 ⌘K "Update Taskdesk", Settings › General) gets it at once and restarts into it. A release is made by CI whenever the
 app changes on master (`.github/workflows/desktop-release.yml`, releases `desktop-v<version>`; `electron/updater.cjs`).
