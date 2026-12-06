@@ -293,6 +293,7 @@ export const api = {
     return t;
   }),
   usage: (days: number) => call<UsageSummary>('GET', `/api/usage?days=${days}`),
+  usageFee: (account: string, monthly: number | string | null) => call<{ ok: true }>('POST', '/api/usage/fees', { account, monthly }),
   /** How this server updates itself (server mode; server/serverupdate.ts). */
   serverUpdate: () => call<ServerUpdate>('GET', '/api/server-update'),
   /** An admin: update now, switch the channel or automatic updates (the server's timer does it within seconds). */
@@ -562,8 +563,12 @@ export type UsageSummary = {
   to: number;
   days: number;
   scope: 'all' | 'mine';
-  /** `paid`: what the calls really cost (paid per use); `cost`: the list price of all of them. */
-  total: { cost: number; paid: number; calls: number; tokens: number };
+  /** `paid`: what was really paid in the days shown, `perUse` (calls paid per use) + `subscriptions` (the accounts' monthly
+   *  fees, spread over the days); `cost`: the list price of all calls. */
+  total: { cost: number; paid: number; perUse: number; subscriptions: number; calls: number; tokens: number };
+  /** The Claude accounts and their fee a month (null: not set), with the part in the days shown. */
+  fees: { id: string; label: string; monthly: number | null; inPeriod: number; owner?: string }[];
+  feesEditable: boolean;
   /** What was paid per use, per model. */
   paid: UsageShare[];
   /** The price list in use: fetched at (0: built-in Claude prices) and its source. */

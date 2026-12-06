@@ -3,7 +3,8 @@
 // (coding, ops, …: a small model on OpenRouter sorts each task) and per model, the reasons the limits fill fast, and
 // the tasks that cost most. Cost is the list price of the tokens (a price list the service fetches every 12 hours,
 // server/prices.ts): for Claude accounts it measures how fast the limits fill, not money. "Actually paid" is the money:
-// the calls paid per use (OpenRouter, an API key, a custom endpoint); a subscription covers the Claude account calls.
+// the calls paid per use (OpenRouter, an API key, a custom endpoint) plus the Claude accounts' monthly fees, spread over
+// the days shown (server/fees.ts; the fees are set in the Subscriptions group).
 import { useEffect, useState } from "react";
 import { api, type UsageShare, type UsageSummary } from "./api.ts";
 import { SetGroup, SetTitle } from "./Settings.tsx";
@@ -65,10 +66,63 @@ function Daily({ s }: { s: UsageSummary }) {
   );
 }
 
+/** The Claude accounts with their fee a month: what the subscriptions add to "actually paid" in the days shown. */
+function Subscriptions({ s, onChange }: { s: UsageSummary; onChange: () => void }) {
+  const total = s.fees.reduce((x, f) => x + (f.monthly ?? 0), 0);
+  return (
+    <SetGroup
+      title="Subscriptions"
+      tip={`What each Claude account costs a month. It counts into "actually paid", spread over the ${s.days} days shown.`}
+      note={s.fees.some((f) => f.monthly === null) ? (s.feesEditable ? "Enter what each account costs a month (e.g. 200 for Max 20x)." : "An admin enters what each account costs a month.") : `${money(total)} a month in total.`}
+    >
+      {s.fees.map((f) => (
+        <div key={f.id} className="mrow ubar-row">
+          <span className="ubar-label">{f.label}</span>
+          <span className="mrow-fill" />
+          {s.feesEditable ? <FeeInput id={f.id} monthly={f.monthly} onSaved={onChange} /> : <span className="ubar-val">{f.monthly === null ? "not set" : `${money(f.monthly)} a month`}</span>}
+          <span className="ubar-val" data-tip={`Its part of the ${s.days} days`}>
+            {money(f.inPeriod)}
+          </span>
+        </div>
+      ))}
+    </SetGroup>
+  );
+}
+
+function FeeInput({ id, monthly, onSaved }: { id: string; monthly: number | null; onSaved: () => void }) {
+  const [v, setV] = useState(monthly === null ? "" : String(monthly));
+  const [err, setErr] = useState("");
+  useEffect(() => setV(monthly === null ? "" : String(monthly)), [monthly]);
+  const save = () => {
+    if (v.trim() === (monthly === null ? "" : String(monthly))) return;
+    api
+      .usageFee(id, v.trim() || null)
+      .then(() => (setErr(""), onSaved()))
+      .catch((e: Error) => setErr(e.message));
+  };
+  return (
+    <span className="ufee" data-tip={err || "Dollars a month. Enter saves."}>
+      $
+      <input
+        className="set-input ufee-input"
+        inputMode="decimal"
+        value={v}
+        placeholder="a month"
+        onChange={(e) => setV(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
+        aria-label="Fee a month in dollars"
+        aria-invalid={!!err}
+      />
+    </span>
+  );
+}
+
 export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void }) {
   const [days, setDays] = useState(7);
   const [s, setS] = useState<UsageSummary | null>(null);
   const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
   const costParts: UsageShare[] = s
     ? COST_PARTS.map((p) => {
         const cost = s.stats.parts[p.id];
@@ -94,7 +148,7 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
       live = false;
       clearTimeout(timer);
     };
-  }, [days]);
+  }, [days, reload]);
   return (
     <>
       <SetTitle title="Usage">
@@ -115,9 +169,9 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
               <b>{money(s.total.cost)}</b>
               <span className="muted">list price · {s.scope === "all" ? "everyone" : "your tasks"}</span>
             </div>
-            <div data-tip={`Money the calls really cost: the ones paid per use (OpenRouter, an API key, a custom endpoint). Calls on Claude accounts are covered by the subscription, local models are free. ${priceNote(s)}`}>
+            <div data-tip={`Money really spent in these ${s.days} days: the subscriptions of the Claude accounts (their fee a month, spread over the days) ${money(s.total.subscriptions)} + calls paid per use (OpenRouter, an API key, a custom endpoint) ${money(s.total.perUse)}. Local models are free. ${priceNote(s)}`}>
               <b>{money(s.total.paid)}</b>
-              <span className="muted">actually paid · per use</span>
+              <span className="muted">actually paid{s.fees.some((f) => f.monthly === null) ? " · fees missing" : ""}</span>
             </div>
             <div>
               <b>{s.total.calls.toLocaleString("en")}</b>
@@ -140,6 +194,7 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
               <Bars rows={s.people} color={(id) => personColor(id)} />
             </SetGroup>
           )}
+          {s.fees.length > 0 && <Subscriptions s={s} onChange={() => setReload((n) => n + 1)} />}
           {s.paid.length > 0 && (
             <SetGroup title="Paid per use" tip={`What the calls paid per use cost, per model. ${priceNote(s)}`}>
               <Bars rows={s.paid} />
