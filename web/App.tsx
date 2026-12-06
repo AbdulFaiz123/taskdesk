@@ -68,7 +68,7 @@ import { NEW_TODO, TODOS_EVENT, TodosPage, YourTodos } from "./Todos.tsx";
 import { LaterPage, WorkflowsPage } from "./TaskPages.tsx";
 import { withFace } from "./botface.ts";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, HireBot, TEMPLATES, type BotTemplate, type Hire } from "./Bots.tsx";
-import { hirePrompt } from "./botdir.ts";
+import { builderPrompt, hirePrompt } from "./botdir.ts";
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
 import { BrowserNotify, LinkWhere, NameField, Settings, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
 import { patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
@@ -1438,6 +1438,14 @@ export function App() {
     await api.setBot(t.id, { name: h.name, face: h.face, job: h.job, ...(h.company ? { company: h.company } : {}), budget: h.budget, level: h.level });
     go({ page: "home" }, true);
     flash(`${h.face} ${h.name} is setting itself up.`);
+    openBot(t.id);
+  };
+  // Hire a Bot in words (the default): the new task's agent drafts the Bot, makes the task a Bot and sets it up.
+  const buildBot = async (want: string, start?: BotTemplate) => {
+    const id = newTaskId();
+    const t = await api.create({ id, prompt: builderPrompt(id, want, companiesOf(myBots), start), cwd: "~", model: "auto", provider: "auto" });
+    go({ page: "home" }, true);
+    flash("Your Bot is setting itself up: it picks its name and face and asks only what it can't find out.");
     openBot(t.id);
   };
   // The setup task shows the setup checklist in the details panel's column (SetupRail), whether or not details are on.
@@ -3364,7 +3372,7 @@ export function App() {
     },
   };
   const pageView = hire ? (
-    <HireBot key={hire.start?.id ?? "new"} start={hire.start} companies={companiesOf(myBots)} onClose={() => setHire(null)} onHire={hireBot} />
+    <HireBot key={hire.start?.id ?? "new"} start={hire.start} companies={companiesOf(myBots)} onClose={() => setHire(null)} onHire={hireBot} onBuild={buildBot} />
   ) : botEditTask ? (
     <BotSettings key={botEditTask.id} task={botEditTask} companies={companiesOf(myBots)} onClose={() => setBotEdit(null)} flash={flash} />
   ) : todosPage && !(phone && phoneTab === "todos") ? (

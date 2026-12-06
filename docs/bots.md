@@ -78,7 +78,7 @@ So a Bot is mostly **a workflow task with a face, a folder, a budget and the rig
 - A **Bots** section at the top of the sidebar, folded by default: one short row per Bot (face and name) to open it. An archived Bot whose wake-ups go on stays there (Archive only clears it from Needs you); End workflow fires it. What a Bot needs from you is in Needs you; its stats are on All Bots.
 - The Bot page: job, level, stats tiles (metric, shipped, budget, stuck), the feed (wake-ups that did something), open threads, workers, and the open card. "Talk" opens its desk chat.
 - Company: a Bot can belong to a company or area (Hire a Bot, Bot settings); All Bots and the sidebar then group by it.
-- "Hire a Bot": templates, one or more for every business function (Engineering, Sales, Marketing, Customers, Product, Finance, Operations, Legal; `TEMPLATES` in `web/Bots.tsx`) or "Turn this workflow into a Bot" in a workflow task's panel.
+- "Hire a Bot" (⇧N) starts in words, like a GPT builder: the person says what the Bot should own and its new task's agent drafts everything else itself (name, emoji face, job, company, level, budget, wake-ups; `builderPrompt` in `web/botdir.ts`), makes the task a Bot at once with `POST /api/tasks/<id>/bot`, asks at most 3 questions on one card only when it cannot decide, then sets itself up. Bot settings or a message in its chat change anything later. "Set it up by hand" keeps the form: templates, one or more for every business function (Engineering, Sales, Marketing, Customers, Product, Finance, Operations, Legal; `TEMPLATES` in `web/Bots.tsx`) or "Turn this workflow into a Bot" in a workflow task's panel.
 - iPhone: the same list as a segment next to Active · Later · Archive · Flows (Bots replaces Flows in the end).
 
 ## Rollout

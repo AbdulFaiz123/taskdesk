@@ -2,7 +2,7 @@
 // - BotsSide: the sidebar's Bots section, folded by default (one short row per Bot: face, name, a dot when it needs you).
 // - BotsBoard: All Bots, one card per Bot in the main pane (G B), with the templates when there is none yet.
 // - BotTiles: the stat tiles on top of a Bot's chat (outcome, shipped, budget, wake-ups).
-// - HireBot (⇧N): a new Bot from a template or from scratch. BotSettings (⇧G on a Bot): name, face, job, budget, level, end.
+// - HireBot (⇧N): a new Bot in words (its agent drafts and sets it up), or by hand from a template or from scratch. BotSettings (⇧G on a Bot): name, face, job, budget, level, end.
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { api, type BotStats, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
@@ -497,8 +497,103 @@ export const companiesOf = (bots: { bot: { company?: string } }[]) => [...new Se
 
 export type Hire = { name: string; face: string; job: string; company: string; cwd: string; wake: string; budget: number; level: 0 | 1 | 2 | 3 };
 
-/** Hire a Bot: a template (or Custom), then name, face, job, folder, wake-ups, budget and level. */
-export function HireBot({ start, companies, onClose, onHire }: { start?: BotTemplate; companies: string[]; onClose: () => void; onHire: (h: Hire) => Promise<void> }) {
+/** Hire a Bot. By default in words: the person says what it should own, and its agent drafts name, face, job,
+ *  level, budget and wake-ups itself (botdir.ts builderPrompt), like a GPT builder; templates only fill in the words.
+ *  "Set it up by hand" is the form: a template (or Custom), then name, face, job, folder, wake-ups, budget and level. */
+export function HireBot({ start, companies, onClose, onHire, onBuild }: { start?: BotTemplate; companies: string[]; onClose: () => void; onHire: (h: Hire) => Promise<void>; onBuild: (want: string, start?: BotTemplate) => Promise<void> }) {
+  const [byHand, setByHand] = useState(false);
+  if (!byHand) return <DescribeBot start={start} onClose={onClose} onBuild={onBuild} onByHand={() => setByHand(true)} />;
+  return <HireForm start={start} companies={companies} onClose={onClose} onHire={onHire} onDescribe={() => setByHand(false)} />;
+}
+
+/** Hire a Bot in words (the default): one field, the templates as starting words, and the way to the form. */
+function DescribeBot({ start, onClose, onBuild, onByHand }: { start?: BotTemplate; onClose: () => void; onBuild: (want: string, start?: BotTemplate) => Promise<void>; onByHand: () => void }) {
+  useEsc(onClose);
+  const [tpl, setTpl] = useState<BotTemplate | undefined>(start);
+  const [want, setWant] = useState(start?.job ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const pick = (t: BotTemplate) => {
+    const off = tpl?.id === t.id;
+    setTpl(off ? undefined : t);
+    setWant(off ? "" : t.job);
+    setTimeout(() => {
+      const el = document.querySelector<HTMLTextAreaElement>(".bot-ask textarea");
+      el?.focus();
+      el?.setSelectionRange(el.value.length, el.value.length);
+    }, 0);
+  };
+  const ok = !!want.trim() && !busy;
+  const go = async () => {
+    if (!ok) return;
+    setBusy(true);
+    setError(null);
+    try {
+      // A template whose words were rewritten is no start any more: the agent goes by the words alone.
+      await onBuild(want.trim(), tpl && want.includes(tpl.job.slice(0, 40)) ? tpl : undefined);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Page title="Hire a Bot" lede="Say what it should own. Its agent picks a name, a face, when it wakes up and how much it does alone, and asks only what it can't find out. You can change all of it later." onBack={onClose} className="bot-page">
+      <div className="bot-dialog">
+        <form
+          className="bot-ask"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void go();
+          }}
+        >
+          <textarea
+            autoFocus
+            rows={4}
+            value={want}
+            onChange={(e) => setWant(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void go();
+              }
+            }}
+            placeholder="e.g. Keep our CI green: when a build fails, find out why and open a fix PR"
+            aria-label="What should the Bot do?"
+          />
+          {error && <p className="bot-error">{error}</p>}
+          <div className="bot-actions">
+            <button type="button" className="btn ghost" onClick={onByHand} data-tip="Name, face, job, wake-ups, budget and level yourself">
+              Set it up by hand
+            </button>
+            <span style={{ flex: 1 }} />
+            <button type="submit" className="btn primary" disabled={!ok}>
+              {busy ? "Starting…" : `Create ${tpl ? `${tpl.face} ${tpl.name}` : "Bot"}`} <kbd>↵</kbd>
+            </button>
+          </div>
+        </form>
+        <div className="bot-tpls">
+          <div className="bot-tpl-head">Or start from</div>
+          {AREAS.map((area) => (
+            <div key={area} className="bot-tpl-area">
+              <small>{area}</small>
+              <span className="bot-tpl-chips">
+                {TEMPLATES.filter((t) => t.area === area).map((t) => (
+                  <button type="button" key={t.id} className={tpl?.id === t.id ? "on" : ""} onClick={() => pick(t)} title={t.job}>
+                    <span>{t.face}</span>
+                    {t.name}
+                  </button>
+                ))}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </Page>
+  );
+}
+
+/** Hire a Bot by hand: a template (or Custom), then name, face, job, folder, wake-ups, budget and level. */
+function HireForm({ start, companies, onClose, onHire, onDescribe }: { start?: BotTemplate; companies: string[]; onClose: () => void; onHire: (h: Hire) => Promise<void>; onDescribe: () => void }) {
   useEsc(onClose);
   const [tpl, setTpl] = useState<string>(start?.id ?? "");
   const [face, setFace] = useState(start?.face ?? "🤖");
@@ -613,6 +708,10 @@ export function HireBot({ start, companies, onClose, onHire }: { start?: BotTemp
             <Levels level={level} setLevel={setLevel} />
             {error && <p className="bot-error">{error}</p>}
             <div className="bot-actions">
+              <button type="button" className="btn ghost" onClick={onDescribe} data-tip="Say what it should do; its agent sets it up">
+                Describe it instead
+              </button>
+              <span style={{ flex: 1 }} />
               <button type="button" className="btn ghost" onClick={onClose}>
                 Cancel <kbd>esc</kbd>
               </button>

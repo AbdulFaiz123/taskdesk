@@ -2195,6 +2195,10 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .bot-tpls button { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 9px; border: 0; border-radius: 999px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); color: var(--ink); font-size: var(--fs-sm); }
 .bot-tpls button:hover { background: var(--surface-hover); }
 .bot-tpls button.on { background: var(--action); color: var(--on-action); box-shadow: none; }
+.bot-ask { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+.bot-ask textarea { border: 0; border-radius: var(--radius-md); box-shadow: 0 0 0 1px var(--line); background: var(--surface); padding: 12px 14px; font: inherit; font-size: var(--fs-base); line-height: 1.5; color: var(--ink); outline: none; resize: vertical; min-height: 104px; }
+.bot-ask textarea:focus { box-shadow: 0 0 0 1.5px var(--ink-muted); }
+.bot-tpl-head { color: var(--ink-muted); font-size: var(--fs-xs); margin-bottom: 2px; }
 .bot-form { display: flex; flex-direction: column; gap: 12px; }
 .bot-form label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-xs); color: var(--ink-muted); min-width: 0; flex: 1; }
 .bot-form-row label.narrow { flex: 0 0 130px; }
