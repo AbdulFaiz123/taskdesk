@@ -33,6 +33,10 @@ export function register(router: Router) {
     if (method !== 'POST') return false;
     const body = await readBody(req);
     try {
+      // Trusting a computer and letting agents run on it without asking are the person's own clicks, never an agent's
+      // (an agent could otherwise pair a machine it controls as "your computer").
+      const agent = ctx.actor.kind === 'agent' || !!ctx.via;
+      if (agent && ((parts[2] === 'pairing' && body.allow === true) || (parts[2] === 'auto' && body.on === true))) return json(res, 403, { error: 'Only the person can do this, in Settings › Your computer.' });
       if (parts[2] === 'pairing') {
         answerPairing(ctx.person, body.allow === true, typeof body.mac === 'string' ? body.mac : undefined);
         return json(res, 200, macStatus(ctx.person));

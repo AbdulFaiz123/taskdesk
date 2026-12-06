@@ -26,3 +26,20 @@ test("state lines say who did it", () => {
   assert.equal(stateLine(item("a", "todo", { optional: true })), "Optional");
   assert.equal(nextOpen([item("a", "todo"), item("b", "done"), item("c", "todo")], 0), 2);
 });
+
+test("forDevice: every computer can pair; this device's steps come first", async () => {
+  const { forDevice } = await import("./setupItems.ts");
+  const mac = item("mac", "todo", { manual: { label: "", steps: ["On your Mac: install"] } });
+  const desktop = item("desktop", "todo", { manual: { label: "", steps: ["Windows: run the installer", "Mac: install.sh", "Opens by itself"] } });
+  const phone = item("iphone", "todo", { manual: { label: "", steps: ["iPhone: TestFlight", "Android: the APK", "Scan the code"] } });
+  const win = forDevice([mac, desktop, phone], "windows");
+  assert.equal(win[0].state, "todo", "a Windows PC pairs through the desktop app");
+  assert.equal(win[1].manual.steps[0], "Windows: run the installer");
+  assert.deepEqual(win[2].manual.steps, ["Android: the APK", "iPhone: TestFlight", "Scan the code"]);
+  const onMac = forDevice([mac, desktop, phone], "mac");
+  assert.equal(onMac[0].state, "todo");
+  assert.deepEqual(onMac[1].manual.steps, ["Mac: install.sh", "Windows: run the installer", "Opens by itself"]);
+  assert.deepEqual(onMac[2].manual.steps, phone.manual.steps);
+  assert.equal(forDevice([item("mac", "done")], "linux")[0].state, "done", "a paired computer stays done");
+  assert.equal(forDevice([mac], "ios")[0].state, "todo");
+});

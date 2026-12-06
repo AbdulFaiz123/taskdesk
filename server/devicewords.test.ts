@@ -16,14 +16,21 @@ process.env.TASKDESK_MOBILE = '0';
 const { agentAppend, orchestratorSystem } = await import('./prompts.ts');
 
 test('no paired Mac: the server prompt names no Mac and no Mac tools', () => {
-  const p = agentAppend('Ann', false);
+  const p = agentAppend('Ann', { computer: null });
   assert.doesNotMatch(p, /run_on_mac|cua_mac|browser_mac/);
   assert.match(p, /your computer/);
   assert.doesNotMatch(p, /Ann's Mac/);
 });
 
 test('a paired Mac: the Mac tools are named', () => {
-  assert.match(agentAppend('Ann', true), /run_on_mac/);
+  assert.match(agentAppend('Ann', { computer: 'mac' }), /run_on_mac/);
+});
+
+test('a paired Windows PC: run_on_mac, no Mac-only tools', () => {
+  const p = agentAppend('Ann', { computer: 'windows' });
+  assert.match(p, /run_on_mac/);
+  assert.match(p, /Windows PC/);
+  assert.doesNotMatch(p, /cua_mac|browser_mac|Ann's Mac/);
 });
 
 test('the orchestrator does not assume a Mac', () => {

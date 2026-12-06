@@ -18,7 +18,7 @@ import { getPerson, isMultiplayer } from './people.ts';
 import { personHome } from './authz.ts';
 import { runAs } from './runas.ts';
 import { type Place, type PlaceStatus, httpsOrigin, setMacPlaces, sq } from './places.ts';
-import { execOnMac, macStatus, spawnOnMac } from './macchannel.ts';
+import { execOnMac, macCanSpawn, macStatus, spawnOnMac } from './macchannel.ts';
 
 /** The id of "my Mac" in every person's list of places (each person sees only their own). */
 export const MAC_PLACE = 'my-mac';
@@ -26,6 +26,8 @@ export const MAC_PLACE = 'my-mac';
 export function macPlace(person: string | null): Place | null {
   const st = macStatus(person);
   if (!st.paired) return null;
+  // A computer that runs commands only (Windows) is no place for task sessions.
+  if (st.online && !macCanSpawn(person)) return null;
   return { id: MAC_PLACE, name: st.host ?? st.paired.name, mac: true };
 }
 

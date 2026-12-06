@@ -1,0 +1,529 @@
+// "Run on your computer" for a Windows PC or a Linux desktop: the desktop app's end of the server's computer channel
+// (server/macchannel.ts), started by main.cjs while the app shows a Taskdesk server. A Mac does not use this file: its
+// local Taskdesk service runs server/macagent.ts, which has the Mac-only extras (Mac guard with Touch ID, website
+// logins, passkeys, Cua Driver, the kit). The protocol is the same, so the server needs nothing new for it:
+//
+//   - the app opens a WebSocket to <server>/macchannel (through `tailscale serve`; the server checks the device with
+//     `tailscale whois`) and says hello: platform, host name, home folder, what it can do (caps), memory and disk;
+//   - a new computer waits ("pending") until the person trusts it in Settings › Your computer (⇧D), then "ready";
+//   - jobs: `run` (a command in the person's shell: PowerShell on Windows, the login shell elsewhere), `action`
+//     (file.read / file.write; the kit's named actions need the Mac), and on Linux `spawn` (whole task sessions and
+//     Taskdesk's own short steps, the same POSIX scripts the Mac runs). Results are kept until the server acks them
+//     and go out again after a reconnect.
+//
+// Safety (no Touch ID here): the first job of a task asks on this computer itself, a dialog that names the task and
+// the exact command (`confirm`, main.cjs). Allowed, that task's jobs run for GRANT_MS; refused or unanswered, the job
+// fails and the agent hears why. Only when the person switched on "Run on my computer without asking" does the server
+// mark its jobs `auto`, and then nothing asks here (the server-side card is skipped too: the person's own choice).
+// Plain Node (global WebSocket, Node 22+ / Electron), no dependencies: the app ships only electron/. Pure parts are
+// exported for electron/computeragent.test.cjs.
+'use strict';
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn, execFile } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
+
+const OUTPUT_MAX = 20_000;
+const FILE_MAX = 200_000;
+const KEEP_MS = 30 * 60_000;
+/** One local OK lasts this long for its task (the Mac guard's default is 2 h; a task's working day here). */
+const GRANT_MS = 8 * 60 * 60_000;
+/** A local question nobody answers ends as "not allowed" after this long. */
+const ASK_MS = 3 * 60_000;
+
+/** 'mac' | 'windows' | 'linux' for a Node platform. */
+function platformName(p = process.platform) {
+  return p === 'darwin' ? 'mac' : p === 'win32' ? 'windows' : 'linux';
+}
+
+/** ws(s)://host/macchannel for the server's address. */
+const channelUrl = (server) => `${String(server).replace(/^http/, 'ws').replace(/\/+$/, '')}/macchannel`;
+
+/** A program on the PATH (Windows: with .exe), or null. */
+function onPath(name, env = process.env, exists = fs.existsSync, platform = process.platform) {
+  const win = platform === 'win32';
+  const sep = win ? ';' : ':';
+  const join = win ? path.win32.join : path.posix.join;
+  for (const dir of String(env.PATH || env.Path || '').split(sep).filter(Boolean)) {
+    const p = join(dir, win && !/\.exe$/i.test(name) ? `${name}.exe` : name);
+    if (exists(p)) return p;
+  }
+  return null;
+}
+
+/**
+ * How a command runs in the person's shell. Windows: PowerShell 7 (pwsh) when it is there, else Windows PowerShell,
+ * without the profile (a profile can prompt or be slow) and with UTF-8 output (else non-ASCII comes back garbled).
+ * Mac and Linux: the login shell, like the Mac's service (`$SHELL -lc`; bash when SHELL is not set).
+ */
+function shellFor(platform, command, env = process.env, exists = fs.existsSync) {
+  if (platform === 'windows') {
+    const pwsh = onPath('pwsh', env, exists, 'win32');
+    return { bin: pwsh || 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8; ${command}`] };
+  }
+  return { bin: env.SHELL || (platform === 'mac' ? '/bin/zsh' : '/bin/bash'), args: ['-lc', command] };
+}
+
+/** An absolute path from what the server sent: ~ and ~/… (also ~\… on Windows) are the home folder. */
+function expandPath(p, home = os.homedir(), platform = platformName()) {
+  const lib = platform === 'windows' ? path.win32 : path.posix;
+  const s = String(p);
+  const full = s === '~' ? home : /^~[\\/]/.test(s) && (platform === 'windows' || s[1] === '/') ? lib.join(home, s.slice(2)) : s;
+  if (!lib.isAbsolute(full) || (platform === 'windows' && !/^([a-zA-Z]:[\\/]|\\\\)/.test(full))) throw new Error('Use an absolute path (or ~/…).');
+  return lib.resolve(full);
+}
+
+/** The same file (links resolved, also for a file not there yet); case-insensitive on Windows and the Mac. */
+function samePath(a, b, platform = platformName()) {
+  const real = (p) => {
+    const abs = path.resolve(p);
+    try {
+      return fs.realpathSync.native(abs);
+    } catch {
+      try {
+        return path.join(fs.realpathSync.native(path.dirname(abs)), path.basename(abs));
+      } catch {
+        return abs;
+      }
+    }
+  };
+  const x = real(a), y = real(b);
+  return platform === 'linux' ? x === y : x.toLowerCase() === y.toLowerCase();
+}
+
+/** Inside one of these folders (or the file itself)? */
+function insideAny(file, dirs, platform = platformName()) {
+  const lib = platform === 'windows' ? path.win32 : path.posix;
+  const norm = (p) => (platform === 'linux' ? p : p.toLowerCase());
+  return dirs.some((d) => {
+    if (samePath(file, d, platform)) return true;
+    const rel = lib.relative(norm(lib.resolve(d)), norm(lib.resolve(file)));
+    return !!rel && !rel.startsWith('..') && !lib.isAbsolute(rel);
+  });
+}
+
+/** Memory, CPU and disk for the server's sidebar line (the same fields as the Mac's). */
+function machine(home = os.homedir()) {
+  const MB = 2 ** 20;
+  const out = { memTotalMb: Math.round(os.totalmem() / MB), memAvailableMb: Math.round(os.freemem() / MB), cpus: os.cpus().length, load: Math.round(os.loadavg()[0] * 100) / 100 };
+  try {
+    const s = fs.statfsSync(home);
+    out.diskFree = s.bavail * s.bsize;
+    out.diskTotal = s.blocks * s.bsize;
+  } catch {
+    // no disk numbers
+  }
+  return out;
+}
+
+/** What this computer can do for the server. `spawn` (task sessions, Taskdesk's own steps) only where the server's
+ *  POSIX scripts run as they are: Linux. Windows runs commands and file actions. */
+const capsFor = (platform) => (platform === 'windows' ? ['resume'] : ['spawn', 'resume']);
+
+/** The hello: who this computer is and what it can do. */
+function helloOf({ platform = platformName(), host = os.hostname(), version = '', agent, home = os.homedir() } = {}) {
+  return { t: 'hello', platform, host: String(host).replace(/\.local$/, ''), version, agent, caps: capsFor(platform), home, ...machine(home) };
+}
+
+/** A file action from the server, checked: file.read / file.write with a path (and content), else why not. */
+function checkFileAction(name, args) {
+  if (name !== 'file.read' && name !== 'file.write') return { error: `${name} needs Taskdesk on a Mac (this computer runs commands, file.read and file.write).` };
+  const a = args && typeof args === 'object' ? args : {};
+  if (typeof a.path !== 'string' || !a.path || a.path.length > 1000) return { error: `${name} needs path` };
+  if (name === 'file.write' && typeof a.content !== 'string') return { error: 'file.write needs content' };
+  return { name, path: a.path, content: a.content };
+}
+
+/** How a job reads in the local question and the log. */
+function jobText(m) {
+  if (m.t === 'run') return String(m.command || '');
+  if (m.t === 'action') return `${m.name} ${m.args?.path ?? ''}${m.name === 'file.write' ? ` (${Buffer.byteLength(String(m.args?.content ?? ''))} bytes)` : ''}`;
+  if (m.t === 'spawn') return typeof m.script === 'string' && m.script ? m.script : (Array.isArray(m.argv) ? m.argv : []).join(' ');
+  return String(m.t);
+}
+
+/** The task a job is for, as the server sent it ({id, title}); older servers send none. */
+function taskOf(m) {
+  const t = m.task && typeof m.task === 'object' ? m.task : {};
+  const env = m.env && typeof m.env === 'object' ? m.env : {};
+  const id = typeof t.id === 'string' ? t.id.slice(0, 80) : typeof env.TASKDESK_TASK === 'string' ? env.TASKDESK_TASK.slice(0, 80) : '';
+  return { id, title: typeof t.title === 'string' ? t.title.slice(0, 200) : '' };
+}
+
+/** Of the app's environment, never these into a session here (like the Mac's macagent.ts). */
+const DROP = /^(ANTHROPIC_[A-Z_]+|CLAUDE_CONFIG_DIR|CLAUDECODE|CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_CODE_ENTRYPOINT|TASKDESK_[A-Z_]+|npm_[a-z_]+|NODE_OPTIONS|ELECTRON_[A-Z_]+)$/;
+/** What the server may set for a process (macagent.ts ENV_OK). */
+const ENV_OK = /^(ANTHROPIC_MODEL|ANTHROPIC_API_KEY|CLAUDE_CODE_[A-Z_]+|CLAUDE_AGENT_SDK_VERSION|CLAUDE_AUTOCOMPACT_PCT_OVERRIDE|MAX_THINKING_TOKENS|TASKDESK_SESSION|TASKDESK_TASK|TASKDESK_BOT_LEVEL)$/;
+
+function baseEnv(home) {
+  const env = {};
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !DROP.test(k)) env[k] = v;
+  if (process.platform !== 'win32') env.PATH = [path.join(home, '.local', 'bin'), '/usr/local/bin', process.env.PATH || '/usr/bin:/bin'].join(':');
+  env.TASKDESK_MAC_CHANNEL_RUN = '1';
+  return env;
+}
+
+/** Ends a process and what it started: its group elsewhere, its tree on Windows. */
+function killTree(p, signal = 'SIGTERM') {
+  if (!p || !p.pid) return;
+  if (process.platform === 'win32') {
+    execFile('taskkill', ['/pid', String(p.pid), '/T', '/F'], { windowsHide: true }, () => {});
+    return;
+  }
+  try {
+    process.kill(-p.pid, signal);
+  } catch {
+    try {
+      p.kill(signal);
+    } catch {
+      // gone
+    }
+  }
+}
+
+/**
+ * The agent. `confirm({task, command, kind})` asks the person on this computer and resolves true (allowed for the
+ * task) or false; `refused` are files file.read/file.write never touch (the app's own data).
+ */
+function createAgent({ server, platform = platformName(), host = os.hostname(), version = '', home = os.homedir(), confirm = async () => false, refused = [], log = () => {}, WebSocketImpl = globalThis.WebSocket, onStatus = () => {} } = {}) {
+  const AGENT = randomUUID();
+  const status = { state: 'off', server: server || null, error: null, since: null, runs: 0 };
+  const jobs = new Map();
+  const procs = new Map();
+  const grants = new Map(); // task id → until
+  const asking = new Map(); // task id → Promise<boolean>
+  let ws = null;
+  let stopped = true;
+  let retry = 2_000;
+  let timer = null;
+
+  const setState = (s) => {
+    status.state = s;
+    onStatus({ ...status });
+  };
+  const sendOn = (sock, m) => {
+    try {
+      if (sock && sock.readyState === 1) sock.send(JSON.stringify(m));
+    } catch {
+      // closed meanwhile
+    }
+  };
+  const sendNow = (m) => sendOn(ws, m);
+
+  /** The local OK for this job's task: a live grant, the server's `auto`, or the person's answer here. */
+  async function allowedHere(m) {
+    if (m.auto === true) return { ok: true };
+    const task = taskOf(m);
+    const key = task.id || '?';
+    if (task.id && (grants.get(key) ?? 0) > Date.now()) return { ok: true };
+    let q = asking.get(key);
+    if (!q) {
+      q = Promise.resolve()
+        .then(() => confirm({ task, command: jobText(m), kind: m.t, timeoutMs: ASK_MS }))
+        .catch(() => false)
+        .finally(() => asking.delete(key));
+      asking.set(key, q);
+    }
+    const yes = await q;
+    // A job without a task (an older server) is allowed once, never for later jobs.
+    if (yes && task.id) grants.set(key, Date.now() + GRANT_MS);
+    return yes ? { ok: true } : { ok: false, error: 'The person did not allow this on their computer (the desktop app asked). Accept it; do not try another way.' };
+  }
+
+  function onJob(m) {
+    const id = m.id;
+    const known = jobs.get(id);
+    if (known) {
+      if (known.state === 'done') sendNow({ t: 'result', id, ...known.result });
+      return;
+    }
+    jobs.set(id, { state: 'running' });
+    status.runs++;
+    void (async () => {
+      const ok = await allowedHere(m);
+      const r = ok.ok ? await execute(m) : { exitCode: null, output: '', ms: 0, error: ok.error };
+      jobs.set(id, { state: 'done', result: r, at: Date.now() });
+      log(`${m.t} ${ok.ok ? `exit ${r.exitCode}` : 'not allowed here'}`);
+      sendNow({ t: 'result', id, ...r });
+    })();
+  }
+
+  /** One job: a command or a file action. */
+  async function execute(m) {
+    const started = Date.now();
+    const timeoutMs = Math.min(Math.max(Number(m.timeoutMs) || 600_000, 1_000), 600_000);
+    try {
+      if (m.t === 'run') {
+        if (typeof m.command !== 'string' || !m.command.trim()) return { exitCode: null, output: '', ms: 0, error: 'empty command' };
+        const sh = shellFor(platform, m.command);
+        return await run(sh.bin, sh.args, cwdOf(m.cwd), timeoutMs, started);
+      }
+      const a = checkFileAction(m.name, m.args);
+      if (a.error) return { exitCode: null, output: '', ms: 0, error: a.error };
+      const file = expandPath(a.path, home, platform);
+      if (insideAny(file, refused, platform)) return { exitCode: 1, output: '', ms: Date.now() - started, error: 'The desktop app’s own files stay on this computer.' };
+      if (a.name === 'file.read') {
+        const st = fs.statSync(file);
+        if (!st.isFile()) return { exitCode: 1, output: '', ms: Date.now() - started, error: 'not a file' };
+        const fd = fs.openSync(file, 'r');
+        const buf = Buffer.alloc(Math.min(st.size, FILE_MAX));
+        fs.readSync(fd, buf, 0, buf.length, 0);
+        fs.closeSync(fd);
+        return { exitCode: 0, output: buf.toString('utf8') + (st.size > FILE_MAX ? `\n… (${st.size - FILE_MAX} more bytes)` : ''), ms: Date.now() - started };
+      }
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, a.content);
+      return { exitCode: 0, output: `Wrote ${Buffer.byteLength(a.content)} bytes to ${file}`, ms: Date.now() - started };
+    } catch (e) {
+      return { exitCode: 1, output: '', ms: Date.now() - started, error: e.message };
+    }
+  }
+
+  function cwdOf(cwd) {
+    try {
+      const d = cwd ? expandPath(cwd, home, platform) : home;
+      return fs.statSync(d).isDirectory() ? d : home;
+    } catch {
+      return home;
+    }
+  }
+
+  function run(bin, args, cwd, timeoutMs, started) {
+    return new Promise((resolve) => {
+      const win = process.platform === 'win32';
+      // Its own process group (a timeout stops all of it); on Windows no console window of its own.
+      const p = spawn(bin, args, { cwd, env: baseEnv(home), stdio: ['ignore', 'pipe', 'pipe'], detached: !win, windowsHide: true });
+      let out = '';
+      let late = false;
+      const add = (d) => {
+        out = (out + d.toString()).slice(-OUTPUT_MAX * 2);
+      };
+      p.stdout.on('data', add);
+      p.stderr.on('data', add);
+      const t = setTimeout(() => {
+        late = true;
+        killTree(p, 'SIGTERM');
+      }, timeoutMs);
+      p.on('error', (e) => {
+        clearTimeout(t);
+        resolve({ exitCode: null, output: out.slice(-OUTPUT_MAX), ms: Date.now() - started, error: e.message });
+      });
+      p.on('close', (code, signal) => {
+        clearTimeout(t);
+        const cut = signal || late;
+        resolve({ exitCode: code ?? null, output: out.slice(-OUTPUT_MAX), ms: Date.now() - started, ...(cut ? { error: `stopped${signal ? ` (${signal})` : ''}${late ? ' after the time limit' : ''}` } : {}) });
+      });
+    });
+  }
+
+  /** spawn / stdin / stdin-end / kill (Linux: sessions and Taskdesk's own steps, like the Mac). */
+  function onProc(id, m, send) {
+    if (m.t === 'spawn') {
+      if (procs.has(id)) return;
+      if (!capsFor(platform).includes('spawn')) return send({ t: 'exit', id, code: null, error: 'This computer runs commands only, not task sessions.' });
+      const argv = Array.isArray(m.argv) ? m.argv.filter((a) => typeof a === 'string') : [];
+      const script = typeof m.script === 'string' ? m.script : null;
+      if (!script && !argv.length) return send({ t: 'exit', id, code: null, error: 'nothing to run' });
+      // Held until the local OK: stdin from the server waits in the meantime.
+      const held = [];
+      const entry = { p: null, held, ended: false };
+      procs.set(id, entry);
+      void allowedHere(m).then((ok) => {
+        if (entry.ended) return;
+        if (!ok.ok) {
+          procs.delete(id);
+          return send({ t: 'exit', id, code: null, error: ok.error });
+        }
+        const env = baseEnv(home);
+        if (m.env && typeof m.env === 'object') for (const [k, v] of Object.entries(m.env)) if (typeof v === 'string' && ENV_OK.test(k)) env[k] = v;
+        const shell = process.env.SHELL || '/bin/bash';
+        const args = script ? ['-lc', script] : ['-lc', 'c=$(command -v "$1" 2>/dev/null) || c="$HOME/.local/bin/$1"; shift; exec "$c" "$@"', 'taskdesk', ...argv];
+        let p;
+        try {
+          p = spawn(shell, args, { cwd: cwdOf(m.cwd), env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+        } catch (e) {
+          procs.delete(id);
+          return send({ t: 'exit', id, code: null, error: e.message });
+        }
+        entry.p = p;
+        p.stdout.on('data', (d) => send({ t: 'out', id, d: d.toString('base64') }));
+        p.stderr.on('data', (d) => send({ t: 'err', id, d: d.toString('base64') }));
+        p.stdin.on('error', () => {});
+        for (const h of held) h();
+        held.length = 0;
+        let failed = null;
+        p.on('error', (e) => (failed = e.message));
+        p.on('close', (code, signal) => {
+          procs.delete(id);
+          send({ t: 'exit', id, code, signal, ...(failed ? { error: failed } : {}) });
+        });
+      });
+      return;
+    }
+    const e = procs.get(id);
+    if (!e) return;
+    const act = () => {
+      if (m.t === 'stdin' && typeof m.d === 'string') e.p.stdin.write(Buffer.from(m.d, 'base64'));
+      else if (m.t === 'stdin-end') e.p.stdin.end();
+      else if (m.t === 'kill') killTree(e.p, m.signal === 'SIGKILL' || m.signal === 'SIGINT' ? m.signal : 'SIGTERM');
+    };
+    if (e.p) act();
+    else if (m.t === 'kill') {
+      e.ended = true;
+      procs.delete(id);
+      send({ t: 'exit', id, code: null, signal: 'SIGTERM' });
+    } else e.held.push(act);
+  }
+
+  function endProcs() {
+    for (const [id, e] of procs) {
+      if (!e.p) {
+        e.ended = true;
+        procs.delete(id);
+        continue;
+      }
+      killTree(e.p, 'SIGTERM');
+      setTimeout(() => killTree(e.p, 'SIGKILL'), 5_000).unref?.();
+    }
+  }
+
+  function connect() {
+    if (!WebSocketImpl) {
+      status.error = 'This app has no WebSocket: update the desktop app.';
+      return setState('offline');
+    }
+    setState('connecting');
+    let sock;
+    try {
+      // Node's WebSocket sends no Origin (the server refuses the channel with one) and takes headers.
+      sock = new WebSocketImpl(channelUrl(server), { headers: { 'x-taskdesk': '1' } });
+    } catch (e) {
+      status.error = e.message;
+      return scheduleRetry();
+    }
+    ws = sock;
+    const send = (m) => sendOn(sock, m);
+    let stats = null;
+    let beat = null;
+    // Anything from the server within a minute counts as alive (it sends `ping` every 25 s); else reconnect.
+    let heard = Date.now();
+    sock.addEventListener('open', () => {
+      retry = 2_000;
+      status.error = null;
+      send(helloOf({ platform, host, version, agent: AGENT, home }));
+      stats = setInterval(() => send({ t: 'stats', ...machine(home) }), 60_000);
+      beat = setInterval(() => {
+        if (Date.now() - heard > 60_000) sock.close();
+      }, 30_000);
+    });
+    sock.addEventListener('message', (ev) => {
+      heard = Date.now();
+      let m;
+      try {
+        m = JSON.parse(typeof ev.data === 'string' ? ev.data : Buffer.from(ev.data).toString());
+      } catch {
+        return;
+      }
+      if (!m || typeof m !== 'object') return;
+      if (m.t === 'ping') return send({ t: 'pong' });
+      if (m.t === 'pending') return setState('waiting-for-ok');
+      if (m.t === 'ready') {
+        status.since = Date.now();
+        setState('connected');
+        log(`connected to ${server}`);
+        for (const [id, j] of jobs) if (j.state === 'done' && Date.now() - j.at > KEEP_MS) jobs.delete(id);
+        for (const [id, j] of jobs) if (j.state === 'done') send({ t: 'result', id, ...j.result });
+        return;
+      }
+      if ((m.t === 'run' || m.t === 'action') && typeof m.id === 'string') return onJob(m);
+      if (m.t === 'ack' && typeof m.id === 'string') {
+        if (jobs.get(m.id)?.state === 'done') jobs.delete(m.id);
+        return;
+      }
+      // The Mac's extras (guard, logins, passkeys, items) are not asked of a computer without those caps.
+      if (status.state === 'connected' && typeof m.id === 'string' && ['spawn', 'stdin', 'stdin-end', 'kill'].includes(m.t)) onProc(m.id, m, send);
+    });
+    sock.addEventListener('error', (e) => {
+      status.error ??= e?.message || 'connection failed';
+    });
+    sock.addEventListener('close', (ev) => {
+      clearInterval(stats);
+      clearInterval(beat);
+      endProcs();
+      if (ws !== sock) return;
+      ws = null;
+      status.since = null;
+      if (ev?.code === 4403) status.error = 'The server did not allow this computer.';
+      setState(stopped ? 'off' : 'offline');
+      if (!stopped) scheduleRetry();
+    });
+  }
+
+  function scheduleRetry() {
+    if (stopped) return;
+    clearTimeout(timer);
+    timer = setTimeout(connect, retry);
+    timer.unref?.();
+    retry = Math.min(retry * 2, 60_000);
+  }
+
+  return {
+    start() {
+      if (!server || !stopped) return;
+      stopped = false;
+      connect();
+    },
+    stop() {
+      stopped = true;
+      clearTimeout(timer);
+      try {
+        ws?.close();
+      } catch {
+        // closed
+      }
+      ws = null;
+      setState('off');
+    },
+    /** Reconnect now (back from sleep, network back). */
+    retryNow() {
+      if (stopped || ws) return;
+      retry = 2_000;
+      clearTimeout(timer);
+      connect();
+    },
+    status: () => ({ ...status }),
+    /** The local OKs that are live (task id → until), for the menu. */
+    grants: () => new Map([...grants].filter(([, until]) => until > Date.now())),
+    forgetGrants: () => grants.clear(),
+    _jobs: jobs,
+    _execute: execute,
+    _onProc: onProc,
+  };
+}
+
+/** Whether the desktop app runs the agent: outside macOS, with a server (not the local service), not in the smoke test. */
+function shouldRun({ platform = process.platform, url, env = process.env } = {}) {
+  if (platform === 'darwin' || env.TASKDESK_COMPUTER_CHANNEL === 'off') return false;
+  // `on`: also with a local test instance (TASKDESK_DEMO=1 takes loopback connections as a computer).
+  if (env.TASKDESK_COMPUTER_CHANNEL === 'on') return true;
+  if (env.TASKDESK_SMOKE === '1') return false;
+  try {
+    const host = new URL(url).hostname;
+    return !['127.0.0.1', 'localhost', '[::1]', '::1'].includes(host);
+  } catch {
+    return false;
+  }
+}
+
+/** The local question's text (main.cjs shows it in a dialog). */
+function confirmText({ task, command, kind }) {
+  const what = kind === 'spawn' ? (/^claude\b/.test(command) ? 'start an agent session' : 'run a step') : kind === 'action' ? 'use a file' : 'run a command';
+  return {
+    message: `A Taskdesk agent wants to ${what} on this computer.`,
+    detail: `Task: ${task.title || task.id || 'unknown'}\n\n${command.length > 1500 ? `${command.slice(0, 1500)}…` : command}\n\nAllow lets this task's agent use this computer for the next ${GRANT_MS / 3_600_000} hours. "Run on my computer without asking" in Settings › Your computer turns these questions off.`,
+  };
+}
+
+module.exports = { platformName, channelUrl, onPath, shellFor, expandPath, samePath, insideAny, machine, capsFor, helloOf, checkFileAction, jobText, taskOf, createAgent, shouldRun, confirmText, GRANT_MS, ASK_MS };

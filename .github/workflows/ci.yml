@@ -74,7 +74,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: node node_modules/electron/install.js
       - name: Desktop app tests
-        run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs
+        run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs electron/computeragent.test.cjs
       - name: Build, start once, zip, installer
         run: node scripts/build-windows.mjs --out dist-desktop/a --version 0.0.1 --smoke --zip --installer
       - name: A second version for the update check

@@ -1,0 +1,238 @@
+// The desktop app's computer agent (computeragent.cjs): the shell per platform, paths, the hello, and the whole
+// round trip against a WebSocket server shaped like the server's /macchannel: pending, ready, a command that asks
+// once per task here, file actions, refused files, `auto`, and (Linux) a spawned process. Runs on Linux and in the
+// Windows CI job, where the command really goes through PowerShell.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { WebSocketServer } = require('ws');
+const a = require('./computeragent.cjs');
+
+const WIN = process.platform === 'win32';
+
+test('platform names', () => {
+  assert.equal(a.platformName('darwin'), 'mac');
+  assert.equal(a.platformName('win32'), 'windows');
+  assert.equal(a.platformName('linux'), 'linux');
+});
+
+test('Windows: PowerShell 7 when it is on the PATH, else Windows PowerShell; no profile, UTF-8 output', () => {
+  const env = { PATH: 'C:\\Windows\\System32;C:\\Program Files\\PowerShell\\7' };
+  const pwsh = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe';
+  const with7 = a.shellFor('windows', 'Get-Date', env, (f) => f === pwsh);
+  assert.equal(with7.bin, pwsh);
+  assert.deepEqual(with7.args.slice(0, 5), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command']);
+  assert.match(with7.args[5], /OutputEncoding = \[System\.Text\.Encoding\]::UTF8; .*Get-Date$/);
+  assert.equal(a.shellFor('windows', 'Get-Date', env, () => false).bin, 'powershell.exe');
+});
+
+test('Mac and Linux: the login shell; bash (Linux) or zsh (Mac) when SHELL is not set', () => {
+  assert.deepEqual(a.shellFor('linux', 'ls', { SHELL: '/usr/bin/fish' }), { bin: '/usr/bin/fish', args: ['-lc', 'ls'] });
+  assert.deepEqual(a.shellFor('linux', 'ls', {}), { bin: '/bin/bash', args: ['-lc', 'ls'] });
+  assert.deepEqual(a.shellFor('mac', 'ls', {}), { bin: '/bin/zsh', args: ['-lc', 'ls'] });
+});
+
+test('paths: ~ is the home folder, only absolute paths, Windows drive paths', () => {
+  assert.equal(a.expandPath('~/notes.txt', '/home/alice', 'linux'), '/home/alice/notes.txt');
+  assert.equal(a.expandPath('~', '/home/alice', 'linux'), '/home/alice');
+  assert.throws(() => a.expandPath('notes.txt', '/home/alice', 'linux'), /absolute/);
+  assert.equal(a.expandPath('~\\Desktop\\a.txt', 'C:\\Users\\alice', 'windows'), 'C:\\Users\\alice\\Desktop\\a.txt');
+  assert.equal(a.expandPath('~/Desktop/a.txt', 'C:\\Users\\alice', 'windows'), 'C:\\Users\\alice\\Desktop\\a.txt');
+  assert.equal(a.expandPath('D:\\work\\x.md', 'C:\\Users\\alice', 'windows'), 'D:\\work\\x.md');
+  assert.throws(() => a.expandPath('\\work\\x.md', 'C:\\Users\\alice', 'windows'), /absolute/);
+  assert.throws(() => a.expandPath('work\\x.md', 'C:\\Users\\alice', 'windows'), /absolute/);
+});
+
+test('the hello says the platform; only Linux offers task sessions (spawn)', () => {
+  const w = a.helloOf({ platform: 'windows', host: 'alice-pc', agent: 'x', home: os.homedir() });
+  assert.equal(w.t, 'hello');
+  assert.equal(w.platform, 'windows');
+  assert.deepEqual(w.caps, ['resume']);
+  assert.equal(w.host, 'alice-pc');
+  assert.ok(w.memTotalMb > 0 && w.cpus > 0);
+  assert.deepEqual(a.helloOf({ platform: 'linux', agent: 'x' }).caps, ['spawn', 'resume']);
+  assert.ok(!a.helloOf({ platform: 'linux' }).caps.includes('guard'), 'no Mac guard here');
+});
+
+test('file actions only; the kit\'s actions need the Mac', () => {
+  assert.match(a.checkFileAction('kit.doctor', {}).error, /needs Taskdesk on a Mac/);
+  assert.match(a.checkFileAction('file.write', { path: '/x' }).error, /content/);
+  assert.deepEqual(a.checkFileAction('file.read', { path: '/x' }), { name: 'file.read', path: '/x', content: undefined });
+});
+
+test('the agent runs only in the desktop app outside macOS, with a server', () => {
+  assert.equal(a.shouldRun({ platform: 'win32', url: 'https://box.tailxxxx.ts.net', env: {} }), true);
+  assert.equal(a.shouldRun({ platform: 'linux', url: 'https://box.tailxxxx.ts.net', env: {} }), true);
+  assert.equal(a.shouldRun({ platform: 'darwin', url: 'https://box.tailxxxx.ts.net', env: {} }), false, 'the Mac has its service');
+  assert.equal(a.shouldRun({ platform: 'win32', url: 'http://127.0.0.1:5270', env: {} }), false);
+  assert.equal(a.shouldRun({ platform: 'win32', url: 'https://box.tailxxxx.ts.net', env: { TASKDESK_SMOKE: '1' } }), false);
+  assert.equal(a.shouldRun({ platform: 'win32', url: 'https://box.tailxxxx.ts.net', env: { TASKDESK_COMPUTER_CHANNEL: 'off' } }), false);
+  assert.equal(a.shouldRun({ platform: 'linux', url: 'http://127.0.0.1:5271', env: { TASKDESK_COMPUTER_CHANNEL: 'on' } }), true, 'a local test instance');
+});
+
+test('the local question names the task and the exact command', () => {
+  const t = a.confirmText({ task: { id: 't1', title: 'Fix the printer' }, command: 'Get-Printer', kind: 'run' });
+  assert.match(t.message, /run a command on this computer/);
+  assert.match(t.detail, /Task: Fix the printer/);
+  assert.match(t.detail, /Get-Printer/);
+  assert.match(a.confirmText({ task: { id: 't1' }, command: 'claude -p', kind: 'spawn' }).message, /agent session/);
+});
+
+// ------------------------------------------------------------------------------------------------------------------
+// Round trip against a fake /macchannel.
+
+async function channel() {
+  const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  await new Promise((r) => wss.on('listening', r));
+  const got = [];
+  const waiters = [];
+  let sock = null;
+  let headers = null;
+  wss.on('connection', (s, req) => {
+    sock = s;
+    headers = req.headers;
+    s.on('message', (raw) => {
+      const m = JSON.parse(String(raw));
+      got.push(m);
+      for (const w of [...waiters]) if (w.fn(m)) (waiters.splice(waiters.indexOf(w), 1), w.resolve(m));
+    });
+  });
+  const next = (fn, ms = 20_000) => {
+    const have = got.find(fn);
+    if (have) return Promise.resolve(have);
+    return new Promise((resolve, reject) => {
+      const w = { fn, resolve };
+      waiters.push(w);
+      setTimeout(() => reject(new Error('timed out')), ms).unref();
+    });
+  };
+  return { url: `http://127.0.0.1:${wss.address().port}`, send: (m) => sock.send(JSON.stringify(m)), next, got, headers: () => headers, close: () => wss.close(), sock: () => sock };
+}
+
+test('round trip: pending, ready, one local OK per task, auto, file actions, refused files', async () => {
+  const ch = await channel();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-computer-'));
+  const appData = path.join(home, 'AppData', 'Taskdesk');
+  fs.mkdirSync(appData, { recursive: true });
+  fs.writeFileSync(path.join(appData, 'server.json'), '{}');
+  const asked = [];
+  let answer = true;
+  const agent = a.createAgent({ server: ch.url, host: 'test-pc', home, refused: [appData], confirm: async (q) => (asked.push(q), answer) });
+  agent.start();
+  try {
+    const hello = await ch.next((m) => m.t === 'hello');
+    assert.equal(hello.platform, a.platformName());
+    assert.equal(hello.home, home);
+    assert.equal(ch.headers()['x-taskdesk'], '1');
+    assert.equal(ch.headers().origin, undefined, 'the server refuses the channel with an Origin');
+    ch.send({ t: 'pending' });
+    await until(() => agent.status().state === 'waiting-for-ok');
+    ch.send({ t: 'ready', person: 'alice' });
+    await until(() => agent.status().state === 'connected');
+
+    // The first command of a task asks here; Allow covers the task's next command.
+    ch.send({ t: 'run', id: 'j1', command: 'echo hello-from-the-computer', task: { id: 't1', title: 'Check the PC' } });
+    const r1 = await ch.next((m) => m.t === 'result' && m.id === 'j1');
+    assert.equal(r1.exitCode, 0, r1.error);
+    assert.match(r1.output, /hello-from-the-computer/);
+    assert.equal(asked.length, 1);
+    assert.deepEqual(asked[0].task, { id: 't1', title: 'Check the PC' });
+    assert.equal(asked[0].command, 'echo hello-from-the-computer');
+    ch.send({ t: 'ack', id: 'j1' });
+    ch.send({ t: 'run', id: 'j2', command: 'echo again', task: { id: 't1', title: 'Check the PC' } });
+    assert.equal((await ch.next((m) => m.t === 'result' && m.id === 'j2')).exitCode, 0);
+    assert.equal(asked.length, 1, 'one OK per task');
+
+    // Another task asks again; Don't allow fails the job with why.
+    answer = false;
+    ch.send({ t: 'run', id: 'j3', command: 'echo nope', task: { id: 't2', title: 'Other' } });
+    const r3 = await ch.next((m) => m.t === 'result' && m.id === 'j3');
+    assert.equal(r3.exitCode, null);
+    assert.match(r3.error, /did not allow/);
+    assert.equal(asked.length, 2);
+
+    // "Run on my computer without asking": the server marks the job auto and nothing asks here.
+    ch.send({ t: 'run', id: 'j4', command: 'echo auto', task: { id: 't3', title: 'Auto' }, auto: true });
+    assert.equal((await ch.next((m) => m.t === 'result' && m.id === 'j4')).exitCode, 0);
+    assert.equal(asked.length, 2);
+
+    // A non-zero exit code comes back as it is.
+    ch.send({ t: 'run', id: 'j5', command: 'exit 3', auto: true });
+    assert.equal((await ch.next((m) => m.t === 'result' && m.id === 'j5')).exitCode, 3);
+
+    // file.write then file.read (with ~), in the person's home.
+    ch.send({ t: 'action', id: 'f1', name: 'file.write', args: { path: '~/notes/a.txt', content: 'Grüße' }, auto: true });
+    const w = await ch.next((m) => m.t === 'result' && m.id === 'f1');
+    assert.equal(w.exitCode, 0, w.error);
+    assert.equal(fs.readFileSync(path.join(home, 'notes', 'a.txt'), 'utf8'), 'Grüße');
+    ch.send({ t: 'action', id: 'f2', name: 'file.read', args: { path: path.join(home, 'notes', 'a.txt') }, auto: true });
+    assert.equal((await ch.next((m) => m.t === 'result' && m.id === 'f2')).output, 'Grüße');
+
+    // The app's own files are never read or written, also with a path that differs in case on Windows.
+    const refusedFile = path.join(appData, 'server.json');
+    ch.send({ t: 'action', id: 'f3', name: 'file.read', args: { path: WIN ? refusedFile.toUpperCase() : refusedFile }, auto: true });
+    assert.match((await ch.next((m) => m.t === 'result' && m.id === 'f3')).error, /own files/);
+    ch.send({ t: 'action', id: 'f4', name: 'kit.doctor', args: {}, auto: true });
+    assert.match((await ch.next((m) => m.t === 'result' && m.id === 'f4')).error, /needs Taskdesk on a Mac/);
+
+    // A job sent again (after a reconnect) gets its kept result, it does not run twice.
+    const before = ch.got.filter((m) => m.t === 'result' && m.id === 'j2').length;
+    ch.send({ t: 'run', id: 'j2', command: 'echo again', task: { id: 't1' } });
+    await until(() => ch.got.filter((m) => m.t === 'result' && m.id === 'j2').length === before + 1);
+  } finally {
+    agent.stop();
+    ch.close();
+  }
+});
+
+test('Windows: the command runs in PowerShell, non-ASCII output intact', { skip: !WIN }, async () => {
+  const agent = a.createAgent({ server: 'http://127.0.0.1:1', home: os.homedir() });
+  const r = await agent._execute({ t: 'run', command: "$PSVersionTable.PSVersion.Major; Write-Output 'Grüße aus PowerShell'" });
+  assert.equal(r.exitCode, 0, r.error);
+  assert.match(r.output, /^\d+/);
+  assert.match(r.output, /Grüße aus PowerShell/);
+  const c = await agent._execute({ t: 'run', command: 'Get-Location', cwd: '~' });
+  assert.match(c.output, new RegExp(os.homedir().replace(/\\/g, '\\\\'), 'i'));
+});
+
+test('a command past its time limit is stopped, with why', async () => {
+  const agent = a.createAgent({ server: 'http://127.0.0.1:1', home: os.homedir() });
+  const r = await agent._execute({ t: 'run', command: WIN ? 'Start-Sleep -Seconds 30' : 'sleep 30', timeoutMs: 1_500 });
+  assert.match(r.error, /after the time limit/);
+});
+
+test('Linux: a spawned process waits for the local OK, takes stdin and ends with its exit code', { skip: WIN || process.platform === 'darwin' }, async () => {
+  const sent = [];
+  let ok;
+  const allowed = new Promise((r) => (ok = r));
+  const agent = a.createAgent({ server: 'http://127.0.0.1:1', home: os.homedir(), confirm: () => allowed });
+  agent._onProc('p1', { t: 'spawn', script: 'read x; echo "got $x"; exit 4', task: { id: 't9', title: 'Spawn' } }, (m) => sent.push(m));
+  // stdin before the OK is held, not lost
+  agent._onProc('p1', { t: 'stdin', d: Buffer.from('hello\n').toString('base64') }, (m) => sent.push(m));
+  agent._onProc('p1', { t: 'stdin-end' }, (m) => sent.push(m));
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(sent.length, 0, 'nothing runs before the OK');
+  ok(true);
+  await until(() => sent.some((m) => m.t === 'exit'));
+  const out = Buffer.concat(sent.filter((m) => m.t === 'out').map((m) => Buffer.from(m.d, 'base64'))).toString();
+  assert.equal(out.trim(), 'got hello');
+  assert.equal(sent.find((m) => m.t === 'exit').code, 4);
+});
+
+test('Linux: a spawn refused here ends at once with why', { skip: WIN || process.platform === 'darwin' }, async () => {
+  const sent = [];
+  const agent = a.createAgent({ server: 'http://127.0.0.1:1', home: os.homedir(), confirm: async () => false });
+  agent._onProc('p2', { t: 'spawn', argv: ['claude', '-p'], task: { id: 't10' } }, (m) => sent.push(m));
+  await until(() => sent.some((m) => m.t === 'exit'));
+  assert.match(sent[0].error, /did not allow/);
+});
+
+async function until(fn, ms = 20_000) {
+  const end = Date.now() + ms;
+  while (!fn()) {
+    if (Date.now() > end) throw new Error('timed out');
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}

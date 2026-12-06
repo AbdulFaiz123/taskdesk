@@ -1,0 +1,174 @@
+// A Windows PC and a Linux desktop on the computer channel: the desktop app's agent (electron/computeragent.cjs)
+// against the server's end (macchannel.ts) over a unix socket like the one `tailscale serve` forwards to, with a fake
+// `tailscale whois`. They pair like a Mac (pending, then the person's OK); the job carries the task and `auto` for the
+// app's own question; a Windows PC runs commands only (no task sessions, no "my computer" place); the server itself
+// and a phone are refused; only the person (never an agent) trusts a computer or turns on "without asking".
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { randomBytes } from 'node:crypto';
+import { WebSocket } from 'ws';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-computer-'));
+const data = path.join(dir, 'data');
+fs.mkdirSync(path.join(data, 'events'), { recursive: true });
+process.env.TASKDESK_DATA = data;
+process.env.HOME = dir;
+process.env.TASKDESK_MODE = 'server';
+process.env.TASKDESK_MOBILE = '0';
+process.env.SHELL = '/bin/sh';
+fs.writeFileSync(
+  path.join(data, 'people.json'),
+  JSON.stringify({ people: [{ id: 'ann', name: 'Ann', logins: ['ann@example.com'], linuxUser: 'td-ann', admin: true, git: { name: 'ann', email: 'ann@example.com' }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' }] }),
+);
+const sock = path.join(dir, 'serve.sock');
+
+const mc = await import('./macchannel.ts');
+const store = await import('./store.ts');
+const { macPlace } = await import('./macplace.ts');
+const computer = createRequire(import.meta.url)('../electron/computeragent.cjs');
+
+const devices: Record<string, { node: { id: string; name: string }; os: string; login: string }> = {
+  '100.64.0.211': { node: { id: 'nPC', name: 'anns-pc' }, os: 'windows', login: 'ann@example.com' },
+  '100.64.0.212': { node: { id: 'nLinux', name: 'anns-linux' }, os: 'linux', login: 'ann@example.com' },
+  '100.64.0.213': { node: { id: 'nBox', name: 'theserver' }, os: 'linux', login: 'ann@example.com' },
+  '100.64.0.214': { node: { id: 'nPhone', name: 'anns-phone' }, os: 'android', login: 'ann@example.com' },
+  '100.64.0.215': { node: { id: 'nTagged', name: 'prod' }, os: 'linux', login: 'tagged-devices' },
+};
+mc.setWhois(async (ip) => devices[ip] ?? null);
+mc.setSelfNode(async () => 'nBox');
+let from = '100.64.0.211';
+const { markSocketConn } = await import('./routes/router.ts');
+const server = http.createServer((_q, r) => r.end());
+server.on('connection', markSocketConn);
+server.on('upgrade', (req, socket, head) => {
+  req.headers['x-forwarded-for'] = from;
+  void mc.handleMacUpgrade(req, socket, head, { person: 'ann', actor: { kind: 'person', person: 'ann' } } as never);
+});
+await new Promise<void>((r) => server.listen(sock, r));
+
+const until = async (fn: () => boolean, what: string, ms = 8_000) => {
+  const end = Date.now() + ms;
+  while (!fn()) {
+    if (Date.now() > end) throw new Error(`timed out: ${what}`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+};
+
+const agents: { stop(): void }[] = [];
+after(() => {
+  for (const a of agents) a.stop();
+  server.close();
+});
+
+/** The desktop app's agent as on that platform (the command itself runs in this test's shell). */
+function startAgent(platform: string, asked: unknown[] = []) {
+  const a = computer.createAgent({ server: `ws+unix://${sock}:`, platform, host: platform === 'windows' ? 'ANNS-PC' : 'anns-linux', home: platform === 'windows' ? 'C:\\Users\\ann' : dir, WebSocketImpl: WebSocket, confirm: async (q: unknown) => (asked.push(q), true) });
+  agents.push(a);
+  a.start();
+  return a;
+}
+
+const task = store.createTask({ prompt: 'computer work', cwd: dir, model: 'opus', owner: 'ann', createdBy: { kind: 'person', person: 'ann' } } as never);
+
+test('the server itself, a tagged server and a phone are refused; a Windows PC and a Linux desktop may ask', async () => {
+  for (const ip of ['100.64.0.213', '100.64.0.214', '100.64.0.215']) {
+    from = ip;
+    const code = await new Promise<number>((resolve) => {
+      const req = http.request({ socketPath: sock, path: '/macchannel', headers: { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': randomBytes(16).toString('base64') } });
+      req.on('response', (res) => resolve(res.statusCode ?? 0));
+      req.on('upgrade', () => resolve(101));
+      req.on('error', () => resolve(-1));
+      req.end();
+    });
+    assert.notEqual(code, 101, `${ip} must not connect`);
+  }
+  assert.equal(mc.computerOs('macOS'), 'mac');
+  assert.equal(mc.computerOs('windows'), 'windows');
+  assert.equal(mc.computerOs('linux'), 'linux');
+  assert.equal(mc.computerOs('iOS'), null);
+});
+
+test('a Windows PC pairs like a Mac: it waits, the person trusts it; it runs commands only', async () => {
+  from = '100.64.0.211';
+  const pc = startAgent('windows');
+  await until(() => pc.status().state === 'waiting-for-ok', 'pending');
+  assert.equal(mc.macStatus('ann').pending?.name, 'anns-pc');
+  mc.answerPairing('ann', true, 'nPC');
+  await until(() => pc.status().state === 'connected', 'connected');
+  const st = mc.macStatus('ann');
+  assert.equal(st.online, true);
+  assert.equal(st.info?.home, 'C:\\Users\\ann', 'a Windows home folder is kept');
+  assert.deepEqual(st.info?.caps, ['resume']);
+  assert.equal(mc.liveComputerPlatform('ann'), 'windows');
+  // No task sessions or tools there: no "my computer" place, and a spawn ends with why.
+  assert.equal(mc.macCanSpawn('ann'), false);
+  assert.equal(macPlace('ann'), null);
+  const p = mc.spawnOnMac('ann', { argv: ['claude'], cwd: 'C:\\Users\\ann', taskId: task.id, label: 'session' });
+  const err = await new Promise<string>((resolve) => {
+    let s = '';
+    p.stderr.on('data', (d: Buffer) => (s += d));
+    p.on('error', () => {});
+    p.once('exit', () => resolve(s));
+  });
+  assert.match(err, /runs commands only/);
+  mc.unpair('ann', 'nPC');
+  pc.stop();
+});
+
+test('a Linux desktop runs a command after its own local OK, which names the task; auto skips it', async () => {
+  from = '100.64.0.212';
+  const asked: { task: { id: string; title: string }; command: string }[] = [];
+  const box = startAgent('linux', asked);
+  await until(() => box.status().state === 'waiting-for-ok', 'pending');
+  mc.answerPairing('ann', true, 'nLinux');
+  await until(() => box.status().state === 'connected', 'connected');
+  assert.equal(mc.liveComputerPlatform('ann'), 'linux');
+  assert.equal(mc.macCanSpawn('ann'), true);
+  assert.equal(macPlace('ann')?.id, 'my-mac');
+
+  const r = await mc.runOnMac('ann', task.id, { command: 'echo hi from linux' }, 'Ann');
+  assert.equal(r.exitCode, 0, r.error);
+  assert.match(r.output, /hi from linux/);
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].task.id, task.id);
+  assert.equal(asked[0].task.title, store.getTask(task.id)?.title);
+  assert.equal(asked[0].command, 'echo hi from linux');
+
+  // A session-style spawn of the same task: already allowed here.
+  const out = await mc.execOnMac('ann', { script: 'echo step', cwd: dir, taskId: task.id, label: 'step' });
+  assert.equal(out.code, 0);
+  assert.equal(out.out.toString().trim(), 'step');
+  assert.equal(asked.length, 1);
+
+  // "Run on my computer without asking": the job says auto, nothing asks on the computer.
+  mc.setMacAuto('ann', true);
+  const other = store.createTask({ prompt: 'other', cwd: dir, model: 'opus', owner: 'ann', createdBy: { kind: 'person', person: 'ann' } } as never);
+  const r2 = await mc.runOnMac('ann', other.id, { command: 'echo auto' }, 'Ann');
+  assert.equal(r2.exitCode, 0);
+  assert.equal(asked.length, 1);
+  mc.setMacAuto('ann', false);
+  box.stop();
+});
+
+test('only the person trusts a computer or turns on "without asking", never an agent', async () => {
+  const { register } = await import('./routes/mac.ts');
+  let handler: ((ctx: never, req: never, res: never, url: URL) => Promise<unknown>) | null = null;
+  register({ add: (h: never) => (handler = h) } as never);
+  const call = async (actor: unknown, p: string, body: unknown) => {
+    const req = Object.assign(new (await import('node:stream')).PassThrough(), { method: 'POST', url: p, headers: { 'content-type': 'application/json' } });
+    req.end(JSON.stringify(body));
+    let status = 0;
+    const res = { writeHead: (s: number) => ((status = s), res), setHeader: () => {}, end: () => {}, statusCode: 0 };
+    await handler!({ person: 'ann', actor } as never, req as never, res as never, new URL(`http://x${p}`));
+    return status || res.statusCode;
+  };
+  assert.equal(await call({ kind: 'agent', person: 'ann', taskId: task.id }, '/api/mac/auto', { on: true }), 403);
+  assert.equal(await call({ kind: 'agent', person: 'ann', taskId: task.id }, '/api/mac/pairing', { allow: true }), 403);
+  assert.equal(mc.macAuto('ann').on, false);
+  assert.equal(await call({ kind: 'agent', person: 'ann', taskId: task.id }, '/api/mac/auto', { on: false }), 200, 'turning it off is fine');
+});
