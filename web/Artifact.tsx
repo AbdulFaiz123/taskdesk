@@ -1,7 +1,8 @@
 // claude.ai artifacts: a card in the chat and a preview pane next to the chat.
 // The pane is an Electron <webview> with its own persistent claude.ai session. The person signs in there once,
-// or copies the claude.ai sign-in of a Chrome profile into it (Mac app only, through window.taskdeskApp).
-// claude.ai blocks iframes (CSP frame-ancestors), so outside the Mac app "View" opens Chrome.
+// or copies the claude.ai sign-in of a Chrome profile into it (desktop app, through window.taskdeskApp;
+// only the Mac's Chrome profiles can be read: Chrome on Windows binds its cookies to Chrome itself).
+// claude.ai blocks iframes (CSP frame-ancestors), so outside the desktop app "View" opens Chrome.
 import { createElement, useEffect, useRef, useState } from "react";
 import type { Link } from "./api.ts";
 import { I } from "./icons.tsx";

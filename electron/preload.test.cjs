@@ -1,0 +1,57 @@
+// The desktop app offers the page the same calls on every platform (preload.cjs). A call that exists only on some
+// platforms must be named in ONLY_ON with its reason; anything else fails here, so a new call cannot end up Mac-only
+// by accident (it happened to "Chrome on the right at start", #160 → #196).
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const SRC = fs.readFileSync(path.join(__dirname, 'preload.cjs'), 'utf8');
+
+function exposed(platform) {
+  let api = null;
+  const electron = {
+    contextBridge: { exposeInMainWorld: (_name, value) => (api = value) },
+    ipcRenderer: { invoke: () => Promise.resolve(), send: () => {}, on: () => {}, removeListener: () => {} },
+  };
+  const sandbox = {
+    require: (m) => (m === 'electron' ? electron : require(m)),
+    window: { addEventListener: () => {} },
+    process: { platform },
+  };
+  vm.runInNewContext(SRC, sandbox);
+  return Object.keys(api).sort();
+}
+
+const PLATFORMS = ['darwin', 'win32', 'linux'];
+// Calls allowed to differ, and where they exist. Keep it in step with ONLY_ON in preload.cjs: adding a line here is
+// a decision (is there really no way to have it everywhere?), not a way to make the test pass.
+const EXPECTED_ONLY_ON = {
+  permissions: ['darwin'],
+  askPermission: ['darwin'],
+  updateNow: ['darwin', 'win32'],
+  updateProgress: ['darwin', 'win32'],
+  onUpdateProgress: ['darwin', 'win32'],
+};
+
+test('every platform gets the same calls, except the named ones', () => {
+  const all = new Set(PLATFORMS.flatMap(exposed));
+  for (const platform of PLATFORMS) {
+    const has = new Set(exposed(platform));
+    for (const name of all) {
+      const only = EXPECTED_ONLY_ON[name];
+      const want = !only || only.includes(platform);
+      assert.equal(has.has(name), want, `${name} on ${platform}: ${want ? 'missing' : 'should not be there'}`);
+    }
+  }
+});
+
+test('the shared settings are there everywhere', () => {
+  for (const platform of PLATFORMS) {
+    const has = exposed(platform);
+    for (const name of ['chromeAtStart', 'setChromeAtStart', 'dictate', 'bringToFront', 'capture', 'openApproval']) {
+      assert.ok(has.includes(name), `${name} on ${platform}`);
+    }
+  }
+});

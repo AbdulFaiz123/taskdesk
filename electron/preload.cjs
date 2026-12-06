@@ -14,33 +14,35 @@ const updateProgress = {
   },
 };
 
-contextBridge.exposeInMainWorld('taskdeskApp', {
+// Every call is the same on the Mac, Windows and Linux. A call exists only on some platforms when there is really no way
+// to have it elsewhere; ONLY_ON names each one with the reason, and preload.test.cjs fails on any other difference.
+const ONLY_ON = {
+  // The first-start screen "Allow Taskdesk on this Mac": macOS' own privacy permissions (Accessibility, Microphone).
+  // Windows and Linux have no such per-app permissions.
+  permissions: ['darwin'],
+  askPermission: ['darwin'],
+  // Update Now: the Mac runs its update job, the installed Windows app updates itself from GitHub Releases
+  // (updater.cjs). The Linux desktop app has no updater yet; the page shows no Update Now there.
+  updateNow: ['darwin', 'win32'],
+  updateProgress: ['darwin', 'win32'],
+  onUpdateProgress: ['darwin', 'win32'],
+};
+
+const calls = {
   chromeProfiles: () => ipcRenderer.invoke('claude-session:profiles'),
   useChromeSignIn: (dir) => ipcRenderer.invoke('claude-session:import', String(dir)),
   // Start or stop dictation (the mic button in the reply box); the text goes where the cursor is.
   dictate: () => ipcRenderer.invoke('dictation:toggle'),
-  // Mac only (the page checks for the calls): the first-start permissions screen (Taskdesk's own macOS permissions,
-  // and ask for one: prompt or System Settings pane) and Update Now (⇧U, ⌘K, Taskdesk › Update Now: the newest
-  // Taskdesk for this Mac). On Linux the app is only a window on a server, which updates itself.
-  ...(process.platform === 'darwin'
-    ? {
-        permissions: () => ipcRenderer.invoke('permissions:status'),
-        askPermission: (kind) => ipcRenderer.invoke('permissions:ask', String(kind)),
-        updateNow: () => ipcRenderer.invoke('update:now'),
-        ...updateProgress,
-      }
-    : process.platform === 'win32'
-      ? // The installed Windows app updates itself from GitHub Releases (updater.cjs); Update Now gets the newest
-        // at once and restarts into it. Answers 'restarting', 'downloading', 'latest', 'error' or 'off'.
-        { updateNow: () => ipcRenderer.invoke('update:now'), ...updateProgress }
-      : {}),
-  // Settings › Behavior "Chrome on the right at start": on the Mac and on Windows, where Taskdesk puts Chrome next to itself.
-  ...(process.platform === 'darwin' || process.platform === 'win32'
-    ? {
-        chromeAtStart: () => ipcRenderer.invoke('chrome-at-start:get'),
-        setChromeAtStart: (on) => ipcRenderer.invoke('chrome-at-start:set', !!on),
-      }
-    : {}),
+  // The first-start permissions screen: Taskdesk's own macOS permissions, and ask for one (prompt or System Settings pane).
+  permissions: () => ipcRenderer.invoke('permissions:status'),
+  askPermission: (kind) => ipcRenderer.invoke('permissions:ask', String(kind)),
+  // Update Now (⇧U, ⌘K): the newest Taskdesk for this computer. Answers 'restarting', 'downloading', 'latest', 'error',
+  // 'off' (Windows) or true/false (Mac).
+  updateNow: () => ipcRenderer.invoke('update:now'),
+  ...updateProgress,
+  // Settings › Behavior "Chrome on the right at start".
+  chromeAtStart: () => ipcRenderer.invoke('chrome-at-start:get'),
+  setChromeAtStart: (on) => ipcRenderer.invoke('chrome-at-start:set', !!on),
   // A task newly needs the person: the window comes to the front (main.cjs 'window:front'); true when it did.
   bringToFront: () => ipcRenderer.invoke('window:front'),
   // A picture of this window for a bug report (main.cjs 'window:capture'): a JPEG data URL, or null.
@@ -48,4 +50,9 @@ contextBridge.exposeInMainWorld('taskdeskApp', {
   // Approval cards: open the passkey page of another site in a small window, and close it after the approval.
   openApproval: (url) => ipcRenderer.invoke('approval:open', String(url)),
   closeApproval: (url) => ipcRenderer.invoke('approval:close', String(url)),
-});
+};
+
+contextBridge.exposeInMainWorld(
+  'taskdeskApp',
+  Object.fromEntries(Object.entries(calls).filter(([name]) => !ONLY_ON[name] || ONLY_ON[name].includes(process.platform))),
+);
