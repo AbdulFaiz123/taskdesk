@@ -390,6 +390,17 @@ ipcMain.handle('permissions:ask', async (e, kind) => {
   return true;
 });
 
+// Behavior setting "Chrome on the right at start" (was in the Window menu).
+ipcMain.handle('chrome-at-start:get', () => readPrefs().chromeAtStart !== false);
+ipcMain.handle('chrome-at-start:set', (e, on) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  setPref('chromeAtStart', !!on);
+  // Turned off: Taskdesk takes the whole screen now; turned on: back to Taskdesk left, Chrome right.
+  if (on) void tile();
+  else win?.setBounds(halves().full);
+  return !!on;
+});
+
 ipcMain.handle('update:now', () => new Promise((resolve) => updateNow(resolve)));
 
 ipcMain.handle('dictation:toggle', (e) => {
@@ -861,17 +872,6 @@ function menu() {
       submenu: [
         { label: 'Taskdesk Left, Chrome Right', accelerator: platform.accel('Alt+Cmd+L'), click: () => tile() },
         ...(PRIVATE_URL ? [{ label: 'Private Sessions (Only This Computer)', accelerator: 'Alt+Cmd+P', click: () => openPrivate() }] : []),
-        {
-          label: 'Open Chrome on the Right at Start',
-          type: 'checkbox',
-          checked: readPrefs().chromeAtStart !== false,
-          click: (mi) => {
-            setPref('chromeAtStart', mi.checked);
-            // Turned off: Taskdesk takes the whole screen now; turned on: back to Taskdesk left, Chrome right.
-            if (mi.checked) void tile();
-            else win?.setBounds(halves().full);
-          },
-        },
         { type: 'separator' },
         { role: 'minimize' },
         { role: 'close' },

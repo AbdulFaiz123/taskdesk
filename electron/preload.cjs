@@ -16,7 +16,9 @@ contextBridge.exposeInMainWorld('taskdeskApp', {
     ? {
         permissions: () => ipcRenderer.invoke('permissions:status'),
         askPermission: (kind) => ipcRenderer.invoke('permissions:ask', String(kind)),
-        updateNow: () => ipcRenderer.invoke('update:now'),
+        chromeAtStart: () => ipcRenderer.invoke('chrome-at-start:get'),
+  setChromeAtStart: (on) => ipcRenderer.invoke('chrome-at-start:set', !!on),
+  updateNow: () => ipcRenderer.invoke('update:now'),
       }
     : process.platform === 'win32'
       ? // The installed Windows app updates itself from GitHub Releases (updater.cjs); Update Now gets the newest
