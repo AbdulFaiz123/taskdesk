@@ -1,45 +1,64 @@
-# Taskdesk
+<p align="center">
+  <img src="assets/Taskdesk.png" width="88" alt="Taskdesk logo">
+</p>
 
-**Your desk for AI agents.** Hand over a task, close the laptop, and hear back only when it is done or truly needs you. Taskdesk runs many Claude Code (and other) agents in the background, on your Mac or on a server, and turns everything they need from you into one calm inbox: on the Mac, in the browser, on the iPhone and in WhatsApp.
+<h1 align="center">Taskdesk</h1>
 
-> **Status: alpha.** Taskdesk is used every day by its makers, but it changes fast and expects a developer setup. A Mac, or a Linux server reached over Tailscale ([SETUP.md](SETUP.md), "Server").
+<p align="center">
+  <b>Hand it over. It gets done.</b><br>
+  Background AI agents with your tools, your logins and your connectors.<br>
+  They work until the task is done and bring you only what really needs you.
+</p>
 
-## Why Taskdesk
+<p align="center">
+  <a href="https://github.com/linedesk/taskdesk-oss/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/linedesk/taskdesk-oss/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <a href="https://github.com/linedesk/taskdesk-oss/releases"><img alt="Release" src="https://img.shields.io/github/v/tag/linedesk/taskdesk-oss?filter=v*&label=release"></a>
+  <img alt="Runs on" src="https://img.shields.io/badge/runs%20on-Linux%20server%20%7C%20macOS-lightgrey">
+  <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-orange">
+</p>
 
-Agents are good at long tasks, but in a terminal they stop all the time ("should I continue?"), they need you to watch them, and they end when you close the lid. Taskdesk fixes that:
+<p align="center">
+  <a href="https://linedesk.github.io/taskdesk-oss/">Website</a> ·
+  <a href="#get-started">Get started</a> ·
+  <a href="docs/README.md">Docs</a> ·
+  <a href="docs/security-model.md">Security model</a> ·
+  <a href="https://github.com/linedesk/taskdesk-oss/discussions">Discussions</a>
+</p>
 
-- **Delegate, don't babysit.** Each task is a real Claude Code session that works until it is done. After every stop an orchestrator decides: go on, answer the agent itself, or bring it to you. You see real decisions only, not "continue?".
-- **One inbox for all your agents.** Needs you, Working, Workflows, Later, Archive. A question arrives as a card with buttons, links and the commands to run; a finished task as a done card with a summary, screenshots or a video, and one-click next steps. Pick an option with `1–9`, archive with `E`, jump to the next task with `→`.
-- **Works while you are away.** On a server, agents keep working while your Mac sleeps, and resume after restarts. Push notifications reach your phone; the iPhone and iPad app (and WhatsApp) let you answer from anywhere.
-- **Agents that can finish real work.** A browser of their own with your saved sign-ins, logins and payment cards from 1Password that you approve with Face ID or Touch ID (they never see the password), SMS codes from your phone, mail and calendar that stay locked on your iPhone, computer use and commands on your Mac, and a terminal in every task.
-- **Recurring work without waste.** Workflows run on a schedule with a cheap gate in front (a script that says "nothing new"), so a quiet check costs no model call. Bots are long-running agents with a job, a budget and a team.
-- **Any model.** Claude through Claude Code, OpenAI Codex, OpenRouter, Ollama, LM Studio or any Anthropic-compatible endpoint. Per task, switchable at any time. A Claude account is optional.
-- **Your setup, your data.** Your CLAUDE.md files, skills, hooks and MCP servers keep working (`claude --resume <id>` opens any task). No telemetry, no service in between: Taskdesk talks only to the providers and tools you turn on. Open source under MIT.
-- **Built for teams.** One server for several people, each with their own Linux user, accounts and keys; shared Bots, a manager who gets their questions, and a usage page that shows where the limits go.
-- **Fast to use.** Keyboard first (`C` new task, `J/K` move, `↵` reply, `⌘K` for everything), voice messages with local dictation, rewind and fork like in Claude Code.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/shot-card-dark.png">
+  <img src="assets/readme/shot-card.png" alt="Taskdesk: an agent asks which branch its pull request should target, as a card with three options.">
+</picture>
 
-## What it runs on
+Agents in a terminal stop all the time ("should I continue?"), need you to watch them and end when you close the
+laptop. Taskdesk runs each task as a real Claude Code session in the background, on your own server or your Mac.
+After every stop an orchestrator decides: go on, answer the agent itself, or ask you. What reaches you is a card with
+buttons, in one inbox on the web, the desktop app, your phone and WhatsApp.
 
-- **Local (path A):** macOS only today (Apple silicon or Intel). Node 22.18 or newer, pnpm, Google Chrome; ffmpeg for the UI walkthrough videos.
-- **Claude Code** installed: it runs every provider but Codex. A Claude login is needed only for Claude models; OpenRouter, Ollama, LM Studio and custom endpoints use their own key (or none), and Codex brings its own CLI.
-- **Server (path B):** a Linux server (Ubuntu 24.04) in your [Tailscale](https://tailscale.com) tailnet, used from the web UI, the Mac app and the iPhone app. Agents keep working while your Mac sleeps.
-- **iPhone and iPad app:** not in the App Store yet; build it yourself with Xcode and your own Apple ID (a free one works): `TASKDESK_BUNDLE_ID=<your bundle id> pnpm mobile:install`. Push notifications are optional and need a paid Apple team and your own APNs key. Step by step: [docs/iphone.md](docs/iphone.md).
+## Get started
 
-## Model providers
+### Your own server, about 10 minutes (recommended)
 
-- **Claude** through [Claude Code](https://docs.claude.com/en/docs/claude-code) (your own Claude login or API key). This is the main engine and the best tested one. A Claude account is optional: one ready provider is enough (the welcome tour checks it).
-- **OpenAI Codex** (Codex SDK, your ChatGPT login or API key).
-- **OpenRouter**, **Ollama** and **LM Studio** (local models), and any **custom Anthropic-compatible endpoint**: these run through Claude Code with their own address and key.
+Agents keep working around the clock, also while your computer sleeps. You need an Ubuntu 24.04 machine (4 vCPU and
+8 GB RAM is a good start; DigitalOcean, Hetzner, Vultr, AWS or your own box) and a free
+[Tailscale](https://tailscale.com) account. The server opens no public port: you reach it over your tailnet only.
 
-You need your own account with each provider you use. Taskdesk adds no service of its own in between.
+On a fresh server, as root:
 
-## Privacy
+```bash
+curl -fsSL https://linedesk.github.io/taskdesk-oss/install.sh | sudo bash
+```
 
-Taskdesk sends **no telemetry** and no analytics, and the app does not upload crash reports. What it connects to (your model provider, GitHub for updates, Tailscale, and optional services you turn on) is listed in [docs/security-model.md](docs/security-model.md).
+Or paste [deploy/cloud-init.yaml](deploy/cloud-init.yaml) into the "user data" field when you create the server, and
+it sets itself up on first boot. Then open the address it gives you; a welcome tour connects your model account,
+GitHub and the rest. Step by step, per hosting provider: [docs/deploy.md](docs/deploy.md).
 
-## Install
+### On your Mac
 
-The easiest way: paste this one prompt into Claude Code (or Codex) on your Mac. The agent installs Taskdesk and the Mac app, connects a model, and sets up the rest: passwords and payment cards from 1Password with Face ID / Touch ID approvals, mail and calendar, the iPhone app, computer use, WhatsApp and notifications. It asks you only for sign-ins, keys (in hidden prompts) and taps on your devices.
+Paste this prompt into Claude Code (or Codex). The agent installs Taskdesk and the desktop app, connects a model and
+walks you through the optional parts. It stops only for your sign-ins, keys typed into hidden prompts, and taps on
+your devices.
 
 ```text
 Set up Taskdesk for me: follow https://github.com/linedesk/taskdesk-oss/blob/master/docs/AGENTS-SETUP.md step by step.
@@ -47,44 +66,86 @@ Recommend the full setup. Do every step yourself; stop only for my sign-ins, my 
 prompts, never into this chat) and taps on my devices.
 ```
 
-Agents on a server that keeps working while your Mac sleeps: the same prompt; the agent asks where agents should run ([docs/AGENTS-SETUP.md](docs/AGENTS-SETUP.md)).
+By hand: `git clone https://github.com/linedesk/taskdesk-oss.git && cd taskdesk-oss && ./scripts/install.sh`
+(macOS, Node 22.18+, pnpm, Claude Code). Every step and option: [SETUP.md](SETUP.md).
 
-By hand: `./scripts/install.sh` (Taskdesk then runs its own copy in `~/.taskdesk/app` and updates itself to each new release), then open `~/Applications/Taskdesk.app`. A welcome tour starts on the first open. [SETUP.md](SETUP.md) has every step, including the optional parts (Chrome, dictation, other providers, iPhone app, keep awake).
+### Apps
 
-- **Service:** launchd job `dev.taskdesk.service` on http://127.0.0.1:5270, log in `~/.taskdesk/service.log`. Working tasks resume after a restart.
-- **App:** `~/Applications/Taskdesk.app`, a thin Electron shell that sits on the left half of the screen. `⌥⌘L` puts Chrome on the right half; Window → "Open Chrome on the Right at Start" does it at every start (on by default; untick it and Taskdesk opens on the whole screen instead).
-- **Data:** `~/.taskdesk/tasks.json` and `~/.taskdesk/events/<task>.jsonl`.
-- **Updates:** channel `stable` (default) installs each new release tag `vX.Y.Z`; `trunk` follows every merge to `master` within minutes. Set it with `echo trunk > ~/.taskdesk/update-channel` (server: `/etc/taskdesk/update-channel`) or `TASKDESK_UPDATE_CHANNEL`. Taskdesk never goes back to an older version.
+| | |
+| --- | --- |
+| Web | Every server and Mac install serves the full app in the browser. |
+| macOS | Built and installed by `./scripts/install.sh`; it can also open your server instead of the local service. |
+| Windows | [TaskdeskSetup.exe](https://github.com/linedesk/taskdesk-oss/releases/download/desktop/TaskdeskSetup.exe), updates itself. Connects to your server. |
+| iPhone and iPad | Not in the App Store yet: build it with Xcode and your own Apple ID ([docs/iphone.md](docs/iphone.md)). |
+| Android | Preview APK on the [android-preview release](https://github.com/linedesk/taskdesk-oss/releases/tag/android-preview) ([docs/android.md](docs/android.md)). |
 
-All docs: [docs/README.md](docs/README.md).
+## What it does
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/shot-done-dark.png">
+  <img src="assets/readme/shot-done.png" alt="A done card: the summary of a finished task with next steps to pick.">
+</picture>
+
+**Delegate, don't babysit.** A task works until it is done. You see real decisions, as cards with options, links and
+the commands to run, and a done card with a summary, screenshots and one-click next steps. Keyboard first: `C` new
+task, `1–9` pick an option, `E` archive, `→` next task, `⌘K` for everything.
+
+**Agents that finish real work.** Each agent has its own browser with your saved sign-ins. Logins and payment cards
+come from 1Password, approved by you with your fingerprint or face; the agent never sees the secret. SMS codes from
+your phone, mail and calendar that stay locked until you approve, MCP connectors, commands on your computer, a
+terminal in every task.
+
+**Recurring work and Bots.** Workflows run on a schedule behind a cheap gate, so a quiet check costs no model call.
+Bots are long-running agents with a job, a budget and a team, like a coworker.
+
+**Any model.** Claude through Claude Code, OpenAI Codex, Google Antigravity, OpenRouter, Ollama, LM Studio or any
+Anthropic-compatible endpoint, per task and switchable at any time. When one runs out of quota, the task moves on to
+the next.
+
+**Your setup stays yours.** Your CLAUDE.md files, skills, hooks and MCP servers keep working; `claude --resume <id>`
+opens any task in the terminal. No telemetry, no service in between.
+
+**For teams.** One server for several people, each with their own Linux user, accounts and keys. Shared Bots, a
+manager who gets their questions, and a usage page that shows where the limits go.
+
+## FAQ
+
+**Is it safe?** Agents run with bypass permissions: they can change files and run commands as their user without
+asking. Run Taskdesk on a machine and with accounts you trust it with. On a server, the app is reachable over your
+tailnet only, every person's agents run as their own Linux user, secrets for logins, cards and protected mail need
+your approval per use, and production dashboards are wiped from the browser after each turn. Details:
+[docs/security-model.md](docs/security-model.md).
+
+**Which models, and what does it cost?** Taskdesk is free and open source. You bring your own model account: a
+Claude subscription or API key (the best-tested path), a ChatGPT plan for Codex, an OpenRouter key, or a local model
+at no cost. A server costs about 10 to 50 USD a month, depending on the provider and size.
+
+**Does it need a Mac?** No. A Linux server with the web app, the Windows app or the phones works on its own. A Mac
+adds the macOS app, computer use and Touch ID approvals.
+
+**Can my team use it?** Yes: one server, one Tailscale login per person. See "Several people" in
+[SETUP.md](SETUP.md#several-people).
+
+**Where does my data go?** Tasks, chats and keys stay on your machine. Taskdesk talks only to the model providers and
+services you turn on; the list is in [docs/security-model.md](docs/security-model.md).
 
 ## How it works
 
 ```
-Taskdesk.app (Electron) ──► service (Node, 127.0.0.1:5270) ──► Claude Agent SDK / Codex SDK ──► agent sessions
-        ▲                          │                                   │
-        └──── web UI (React) ◄─────┘◄──── taskdesk MCP tools ◄─────────┘
-                                   (ask_user, report_done, schedule, ui, …)
+apps (web, desktop, phone) ──► service (Node) ──► Claude Agent SDK / Codex SDK / ACP ──► agent sessions
+            ▲                       │                                                     │
+            └──── cards, live ◄─────┘◄────────── taskdesk MCP tools (ask_user, report_done, …) ◄┘
 ```
 
-- `server/runner.ts` runs a turn with the Claude Agent SDK and gives the agent the `taskdesk` MCP tools (`server/tools.ts`). After each stop, the orchestrator (`judge`) decides continue / answer / escalate (at most 8 automatic turns in a row).
-- `server/prompts.ts` holds all text the agents and the orchestrator read.
-- `server/index.ts` and `server/routes/` are the HTTP API, `web/` the React UI, `electron/` the app shell, `ios/` the SwiftUI iPhone app, `kit/` the Claude setup layer (the former claude-kit: accounts, connectors, keys).
-- [CLAUDE.md](CLAUDE.md) is the full map of the code.
+`server/` is the service (Node 22, runs TypeScript directly), `web/` the React app, `electron/` the desktop shell,
+`ios/` and `android/` the phone apps, `kit/` the connector and key layer. [CLAUDE.md](CLAUDE.md) is the full map of
+the code, written for coding agents and useful for people too.
 
-## Security
+## Contribute
 
-Taskdesk runs agents with **bypass permissions**: they can read and change files and run commands as your user, without asking. Use it only on a machine and with accounts you trust it with. The full picture: [docs/security-model.md](docs/security-model.md).
-
-- The API listens on `127.0.0.1` only and requires a `Host` check and an `x-taskdesk` header, so web pages cannot call it.
-- Keys stay in the macOS Keychain (on a server: `/etc/taskdesk/env`, root only); Taskdesk stores only their names.
-- The iPhone listener binds to the Tailscale address only and needs a token.
-
-Found a problem? See [SECURITY.md](SECURITY.md).
-
-## Develop
-
-After `TASKDESK_INSTALL_HERE=1 ./scripts/install.sh` (your checkout runs instead of the copy): `pnpm watch` (UI rebuilds on save, the app reloads), `pnpm restart` (service), `./scripts/install.sh` (app shell), `pnpm typecheck` and `pnpm test` before you commit. See [CONTRIBUTING.md](CONTRIBUTING.md).
+`TASKDESK_INSTALL_HERE=1 ./scripts/install.sh` runs your checkout, `pnpm watch` rebuilds the UI on save,
+`pnpm typecheck && pnpm test` before you commit. See [CONTRIBUTING.md](CONTRIBUTING.md). Questions and ideas:
+[Discussions](https://github.com/linedesk/taskdesk-oss/discussions). Security issues: [SECURITY.md](SECURITY.md).
 
 ## License
 

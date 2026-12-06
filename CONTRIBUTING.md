@@ -2,13 +2,14 @@
 
 Thanks for your interest. Bug reports, ideas and pull requests are welcome.
 
+- **Questions and setup help:** [Discussions](https://github.com/linedesk/taskdesk-oss/discussions).
 - **Bugs and ideas:** open an issue with the templates.
 - **Security issues:** do not open a public issue. See [SECURITY.md](SECURITY.md).
 - **Bigger changes:** open an issue first, so we can agree on the approach before you spend time on it.
 
 ## Develop
 
-You need macOS, Node 22.18 or newer, pnpm and Claude Code with a login. Set up once with `./scripts/install.sh` (see [SETUP.md](SETUP.md)). Taskdesk itself then runs its own copy of the trunk (`~/.taskdesk/app`, updated within minutes of a merge), so your checkout never changes what runs. To develop with live reload, run your checkout instead with `TASKDESK_INSTALL_HERE=1 ./scripts/install.sh` (back to the copy: `./scripts/update-mac.sh`), then:
+You need Node 22.18 or newer and pnpm (`pnpm install`, then `pnpm typecheck` and `pnpm test` work on Linux and macOS alike). For the full app with live reload you need macOS and Claude Code with a login. Set up once with `./scripts/install.sh` (see [SETUP.md](SETUP.md)). Taskdesk itself then runs its own copy of the trunk (`~/.taskdesk/app`, updated within minutes of a merge), so your checkout never changes what runs. To develop with live reload, run your checkout instead with `TASKDESK_INSTALL_HERE=1 ./scripts/install.sh` (back to the copy: `./scripts/update-mac.sh`), then:
 
 | You changed | Do this |
 | --- | --- |

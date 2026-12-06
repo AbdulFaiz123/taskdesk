@@ -4,10 +4,10 @@
 
 Pick one:
 
-- **A: this Mac only.** Taskdesk, its agents and your browser all run on your Mac. Nothing else to set up. Needs macOS, Node 22.18+, pnpm and Claude Code with a login (or another provider).
-- **B: a server, your Mac and your iPhone.** Taskdesk runs on a Linux server (Ubuntu 24.04) in your tailnet, agents keep working while your Mac sleeps, and you use it from the web UI, the Mac app and the iPhone app. Needs a server you control and Tailscale on every device.
+- **Your own server (recommended).** Taskdesk runs on a Linux server (Ubuntu 24.04) in your tailnet, agents keep working while your computer sleeps, and you use it from the web, the desktop app and your phone. One line or a cloud-init file: [deploy.md](deploy.md). Every detail: [SETUP.md](../SETUP.md), "Server".
+- **This Mac only.** Taskdesk, its agents and your browser all run on your Mac. Needs macOS, Node 22.18+, pnpm and Claude Code with a login (or another provider): [SETUP.md](../SETUP.md).
 
-Both paths are in [SETUP.md](../SETUP.md) (path B: "Server"). Let an agent do either from one prompt: [AGENTS-SETUP.md](AGENTS-SETUP.md). How each setup is protected: [security-model.md](security-model.md).
+Let a coding agent do either from one prompt: [AGENTS-SETUP.md](AGENTS-SETUP.md). How each setup is protected: [security-model.md](security-model.md).
 
 ## Concepts
 
@@ -25,6 +25,9 @@ Both paths are in [SETUP.md](../SETUP.md) (path B: "Server"). Let an agent do ei
 - [security-model.md](security-model.md): who can reach Taskdesk, what agents can see, what leaves the machine
 - [server-parity.md](server-parity.md): what works on a server compared with the Mac
 - [iphone.md](iphone.md): build the iPhone and iPad app with your own Apple ID, pair it, push (optional)
+- [android.md](android.md): the Android app (preview)
+- [logins.md](logins.md): website logins, payment cards and SMS codes for agents
+- [bots.md](bots.md), [whatsapp.md](whatsapp.md), [todos.md](todos.md)
 - [RELEASING.md](RELEASING.md): versions, update channels, releases
 - [CLAUDE.md](../CLAUDE.md): the map of the code (written for coding agents, useful for people too)
 - [CONTRIBUTING.md](../CONTRIBUTING.md), [SECURITY.md](../SECURITY.md)

@@ -39,7 +39,7 @@
           <h1>Hand it over. <span class="h-soft">It gets done.</span></h1>
           <p class="lede">Taskdesk gives your AI agents your tools, your logins and your connectors, so a task runs from start to finish. Bots take whole jobs off your plate, like coworkers. You hear back when it is done, or when only you can decide.</p>
           <div class="cta-row">
-            <a class="btn btn-primary" href="#install">Set it up in one prompt</a>
+            <a class="btn btn-primary" href="#install">Get started</a>
             <a class="btn btn-ghost" href="https://github.com/linedesk/taskdesk-oss">Read the code</a>
           </div>
           <p class="fine">Open source, MIT · Runs on your computer or your own server · Alpha, used daily by its makers</p>
@@ -167,8 +167,13 @@
 
   <section class="band" id="install">
     <div class="wrap">
-      <h2>Install it in one prompt.</h2>
-      <p class="sec-lede">Paste this into Claude Code or Codex. The agent installs Taskdesk and connects a model. It asks you only for sign-ins, keys in hidden prompts and taps on your devices.</p>
+      <h2>Get started.</h2>
+      <p class="sec-lede">On your own server: run one line on a fresh Ubuntu 24.04 machine, or paste <a href="https://github.com/linedesk/taskdesk-oss/blob/master/deploy/cloud-init.yaml">the cloud-init file</a> into your host's "user data" field. You reach it over your Tailscale network only. <a href="https://github.com/linedesk/taskdesk-oss/blob/master/docs/deploy.md">Step by step per host</a>.</p>
+      <div class="agent-box" style="margin-top:28px;max-width:720px">
+        <code id="oneline">curl -fsSL https://linedesk.github.io/taskdesk-oss/install.sh | sudo bash</code>
+        <button class="agent-copy" type="button" data-copy="#oneline">Copy</button>
+      </div>
+      <p class="sec-lede" style="margin-top:28px">On your Mac: paste this into Claude Code or Codex. The agent installs Taskdesk and connects a model. It asks you only for sign-ins, keys in hidden prompts and taps on your devices.</p>
       <div class="agent-box" style="margin-top:28px;max-width:720px">
         <code id="prompt2">Set up Taskdesk for me: follow https://github.com/linedesk/taskdesk-oss/blob/master/docs/AGENTS-SETUP.md step by step. Recommend the full setup. Do every step yourself; stop only for my sign-ins, my keys and taps on my devices.</code>
         <button class="agent-copy" type="button" data-copy="#prompt2">Copy</button>
@@ -177,7 +182,7 @@
         <a class="btn btn-primary" href="https://github.com/linedesk/taskdesk-oss">View on GitHub</a>
         <a class="btn btn-ghost" href="https://github.com/linedesk/taskdesk-oss/blob/master/SETUP.md">Manual setup</a>
       </div>
-      <p class="fine" style="margin-top:20px">Runs on a Mac, or on a Linux server in your Tailscale network.</p>
+      <p class="fine" style="margin-top:20px">Runs on a Linux server in your Tailscale network, or on a Mac. Apps for the web, Mac, Windows, iPhone and Android.</p>
     </div>
   </section>
 </main>
