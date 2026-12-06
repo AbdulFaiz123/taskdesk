@@ -7,6 +7,8 @@ name: TestFlight
 # requests never see them): ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_B64 (an App Store Connect API key with the Admin
 # role, base64 of the .p8), APPLE_TEAM_ID and IOS_BUNDLE_ID. Xcode signs with the key (no certificates anywhere).
 # Build numbers: 2000 + this workflow's run number (above every earlier build of the app).
+# Builds may go to external testers too (testFlightInternalTestingOnly false): the public beta group gets a build only
+# when someone adds it and Apple's beta review passed; internal testers (Team) still get every build at once.
 on:
   push:
     branches: [master]
@@ -90,7 +92,7 @@ jobs:
             <key>teamID</key><string>$TEAM</string>
             <key>signingStyle</key><string>automatic</string>
             <key>manageAppVersionAndBuildNumber</key><false/>
-            <key>testFlightInternalTestingOnly</key><true/>
+            <key>testFlightInternalTestingOnly</key><false/>
           </dict></plist>
           PLIST
           set -o pipefail
