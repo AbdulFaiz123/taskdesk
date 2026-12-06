@@ -343,6 +343,14 @@ if systemd_up; then
       "$APP/scripts/person-gateway.sh" "$u" || warn "Taskdesk for $u: see above"
     done <"$ETC/kit.people"
   fi
+  # Single person: the agents run as $USER_NAME and use its own gateway (its ~/.config/taskdesk/gateway.json). It runs
+  # as taskdesk-gateway@$USER_NAME too, so it comes back after a restart or a reboot like every person's gateway.
+  # Never on a server with several people: there the service user must not run connector code (it reads every
+  # person's data), and its gateway.json would hold the first person's port.
+  if [ -f "$HOME_DIR/.config/taskdesk/gateway.json" ] && [ ! -f "$DROPIN" ] && [ "${TASKDESK_MULTIPLAYER:-}" != 1 ] \
+    && [ ! -f "$DATA/people.json" ]; then
+    "$APP/scripts/person-gateway.sh" "$USER_NAME" || warn "Taskdesk for $USER_NAME: see above"
+  fi
   # New kit code: the running gateways load it with a restart (a few seconds without connectors).
   if [ "$kit_changes" != 0 ]; then
     for gu in $(systemctl list-units --plain --no-legend --state=active 'taskdesk-gateway@*' | awk '{print $1}'); do

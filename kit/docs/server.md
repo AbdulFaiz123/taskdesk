@@ -84,6 +84,8 @@ Each person is set up with `sudo scripts/person-gateway.sh td-<person>` (`add-pe
 - `~/.local/bin/taskdesk` points to the kit;
 - `taskdesk-gateway@td-<person>` is on once the person has a `gateway.json` (from `export-to`).
 
+On a single-person server the agents run as the service's own user `taskdesk` and use its gateway. Once `/home/taskdesk/.config/taskdesk/gateway.json` exists, every deploy runs the same script for that user, so `taskdesk-gateway@taskdesk` is enabled and comes back after a restart or a reboot.
+
 ## The gateway
 
 `taskdesk gateway serve` (lib/gateway.mjs, no dependencies) serves `http://<server>:<port>/u/<person>/mcp/<connector>` as a streamable-HTTP MCP server, for each connector of that person:
