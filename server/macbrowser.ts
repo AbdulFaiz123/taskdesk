@@ -166,35 +166,6 @@ function version(port: number): Promise<{ Browser: string; webSocketDebuggerUrl:
   });
 }
 
-/** The native messaging hosts of password managers: their extensions talk to the desktop app (1Password's unlock,
- *  its passkeys) only through them. */
-export const PASSWORD_MANAGER_HOSTS = ['com.1password.1password.json', 'com.8bit.bitwarden.json', 'org.keepassxc.keepassxc_browser.json', 'com.dashlane.dashlane.json', 'com.lastpass.nplastpass.json'];
-
-/**
- * Chrome looks up an extension's native messaging host in the user data folder it runs with, so a Chrome started with
- * its own --user-data-dir (the Taskdesk Chrome) never finds the ones the apps install for the person's Chrome: the
- * 1Password extension there stays "locked", and a passkey kept in 1Password never answers (Chrome's own dialog then asks
- * for a security key). Copies the password managers' manifests from the person's Chrome into the profile at each start
- * (only those, only the manifest: it names the app's own helper and the extension ids allowed to use it).
- */
-export function copyPasswordManagerHosts(dir: string, from = path.join(os.homedir(), 'Library/Application Support/Google/Chrome/NativeMessagingHosts')): string[] {
-  const to = path.join(dir, 'NativeMessagingHosts');
-  const copied: string[] = [];
-  for (const name of PASSWORD_MANAGER_HOSTS) {
-    try {
-      const text = fs.readFileSync(path.join(from, name), 'utf8');
-      const m = JSON.parse(text);
-      if (!m || typeof m.path !== 'string' || !Array.isArray(m.allowed_origins)) continue;
-      fs.mkdirSync(to, { recursive: true, mode: 0o700 });
-      fs.writeFileSync(path.join(to, name), text, { mode: 0o600 });
-      copied.push(name);
-    } catch {
-      // that manager is not installed (or its manifest is unreadable)
-    }
-  }
-  return copied;
-}
-
 /** Starts the Taskdesk Chrome (or finds it running). It stays open when the service restarts. */
 export async function openChrome(url?: string): Promise<number> {
   const dir = profileDir();
@@ -208,7 +179,6 @@ export async function openChrome(url?: string): Promise<number> {
   if (!fs.existsSync(bin)) throw new Error('Google Chrome is not installed (/Applications/Google Chrome.app).');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   fs.rmSync(path.join(dir, 'DevToolsActivePort'), { force: true });
-  copyPasswordManagerHosts(dir);
   const args = [
     `--user-data-dir=${dir}`,
     '--remote-debugging-port=0', // a free port, on 127.0.0.1 only (Chrome's default address)

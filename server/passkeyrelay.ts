@@ -84,7 +84,7 @@ export class PasskeyRelay {
     let a: RelayAnswer;
     try {
       const r = await this.o.relay({ origin, op: m.op, publicKey: m.publicKey }, relayTimeout(m.publicKey));
-      a = r.error ? { error: { name: 'NotAllowedError', message: r.error } } : parseAnswer(r.output ?? '', host);
+      a = r.error ? { error: { name: 'NotAllowedError', message: r.error } } : parseAnswer(r.output ?? '');
       this.o.onLog?.(`passkey ${m.op} for ${host}: ${'credential' in a ? 'confirmed' : `${a.error.name} ${a.error.message}`} (${relayLogLine(m.publicKey, r.output)})`);
       if ('error' in a) this.o.say(`The passkey for ${host} was not confirmed: ${a.error.message}`);
     } finally {

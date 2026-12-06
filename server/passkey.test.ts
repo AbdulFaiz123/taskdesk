@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
-import { macScript, noPasskeyHere, parseAnswer, parsePayload, relayOrigin, relayTimeout } from './passkey.ts';
+import { macScript, parseAnswer, parsePayload, relayOrigin, relayTimeout } from './passkey.ts';
 import { PasskeyRelay } from './passkeyrelay.ts';
 import { chromeBin, withChrome } from './testchrome.ts';
 
@@ -40,22 +40,6 @@ test('answers from the Mac are checked; error names stay DOMException names', ()
   assert.equal('error' in parseAnswer('{"credential":{"id":"a"}}'), true);
   assert.equal('credential' in parseAnswer('{"credential":{"id":"a","rawId":"a","response":{"clientDataJSON":"e30"}}}'), true);
   assert.equal('error' in parseAnswer(''), true);
-});
-
-test('Chrome\'s own refusal on the computer says the passkey is not there (1Password needs its extension)', () => {
-  // login.tailscale.com, 06.12.2026: the passkey lives in 1Password, the Taskdesk Chrome had no 1Password extension, so
-  // Chrome's own dialog (iCloud Keychain) refused and the page only showed "timed out or was not allowed".
-  const chrome = JSON.stringify({ diag: { origin: 'https://login.tailscale.com', native: true }, error: { name: 'NotAllowedError', message: 'The operation either timed out or was not allowed.' } });
-  const a = parseAnswer(chrome, 'login.tailscale.com');
-  assert.deepEqual(a, { error: { name: 'NotAllowedError', message: noPasskeyHere('login.tailscale.com') } });
-  assert.match(noPasskeyHere('login.tailscale.com'), /login\.tailscale\.com.*1Password.*extension/s);
-  // A password manager's own refusal (its override answered) and other errors keep their text.
-  const pm = JSON.stringify({ diag: { native: false }, error: { name: 'NotAllowedError', message: 'cancelled' } });
-  assert.deepEqual(parseAnswer(pm, 'login.tailscale.com'), { error: { name: 'NotAllowedError', message: 'cancelled' } });
-  // The check in the computer's script must keep its escapes: /[native code]/ would match any function.
-  assert.ok(macScript('get', { challenge: { $b: 'AA' } }).includes('/\\[native code\\]/.test('));
-  const abort = JSON.stringify({ diag: { native: true }, error: { name: 'AbortError', message: 'aborted' } });
-  assert.deepEqual(parseAnswer(abort, 'login.tailscale.com'), { error: { name: 'AbortError', message: 'aborted' } });
 });
 
 const b64u = (s: string) => Buffer.from(s, 'base64url');
