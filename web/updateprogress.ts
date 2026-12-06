@@ -48,6 +48,10 @@ export type UpdateView = {
 const ENDED: UpdatePhase[] = ['ready', 'latest', 'failed'];
 export const ended = (f: UpdateFeed | null | undefined) => !!f && ENDED.includes(f.phase);
 
+/** How long the panel stays after the update finished ("Updated", "Up to date"); null while it runs and after a failure (stays until closed). */
+export const AUTO_HIDE_MS = 2000;
+export const autoHideMs = (f: UpdateFeed | null | undefined): number | null => (f && ended(f) && f.phase !== 'failed' ? AUTO_HIDE_MS : null);
+
 // The steps of each kind, and which step each phase belongs to.
 const STEPS: Record<UpdateFeed['where'], { label: string; phases: UpdatePhase[] }[]> = {
   mac: [

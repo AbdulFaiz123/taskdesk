@@ -58,7 +58,7 @@ import { BugReport, type ReportOpen } from "./BugReport.tsx";
 import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
 import type { BugReportRow, ServerUpdate, VersionInfo } from "./api.ts";
 import { behindNotice, UPDATE_COMMAND } from "./behind.ts";
-import { ended, serverFeed, type UpdateFeed } from "./updateprogress.ts";
+import { autoHideMs, ended, serverFeed, type UpdateFeed } from "./updateprogress.ts";
 import { UpdatePanel } from "./UpdateProgress.tsx";
 import { AppsBox, appsToShow } from "./AppsBox.tsx";
 import { WhatsAppPage, waStateText } from "./WhatsApp.tsx";
@@ -860,11 +860,12 @@ export function App() {
       clearInterval(t);
     };
   }, [srvAsked]);
-  // "Up to date" closes by itself; "Updated" when the new version's banner takes over (or after a while); a failure
-  // stays until closed.
+  // "Up to date" and "Updated" close 2 s after the end (autoHideMs); a failure stays until closed. A new feed (a new
+  // update starting) or an unmount clears the timer.
   useEffect(() => {
-    if (!updFeed || !ended(updFeed) || updFeed.phase === "failed") return;
-    const t = setTimeout(() => setUpdFeed(null), updFeed.phase === "latest" ? 6000 : 60_000);
+    const ms = autoHideMs(updFeed);
+    if (ms === null) return;
+    const t = setTimeout(() => setUpdFeed(null), ms);
     return () => clearTimeout(t);
   }, [updFeed]);
   // ⇧U / ⌘K "Update Taskdesk now": a waiting new version loads at once; else the Mac or Windows app fetches the newest

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ended, mb, parseMacProgress, phasePercent, serverFeed, updateView } from "./updateprogress.ts";
+import { AUTO_HIDE_MS, autoHideMs, ended, mb, parseMacProgress, phasePercent, serverFeed, updateView } from "./updateprogress.ts";
 
 test("updateView: a Windows download shows its bytes and fills the download step", () => {
   const v = updateView({ where: "windows", phase: "downloading", received: 50 * 1024 * 1024, total: 100 * 1024 * 1024, version: "1.4.0" });
@@ -70,4 +70,53 @@ test("serverFeed: the server's update after an admin asked", () => {
   assert.equal(serverFeed({ state: "current", checkedAt: asked + 3000 }, asked).phase, "latest");
   assert.equal(serverFeed({ state: "failed", checkedAt: asked + 3000, message: "exit 1" }, asked).phase, "failed");
   assert.equal(serverFeed({ state: "failed", checkedAt: asked - 90_000 }, asked).phase, "starting"); // an old failure
+});
+
+test("autoHideMs: the panel hides 2 s after Updated / Up to date, never while it runs, never on a failure", () => {
+  assert.equal(AUTO_HIDE_MS, 2000);
+  for (const where of ["mac", "windows", "server"] as const) {
+    assert.equal(autoHideMs({ where, phase: "ready" }), 2000);
+    assert.equal(autoHideMs({ where, phase: "latest" }), 2000);
+    assert.equal(autoHideMs({ where, phase: "failed", message: "boom" }), null);
+    for (const phase of ["starting", "waiting", "downloading", "installing", "building", "restarting", "app"] as const) assert.equal(autoHideMs({ where, phase }), null);
+  }
+  assert.equal(autoHideMs(null), null);
+});
+
+test("autoHideMs: driven like App's effect, the timer fires at 2 s, is cleared by a new feed and by unmount", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let feed: ReturnType<typeof Object> | null = null;
+  let shown: unknown = null;
+  let cleanup: (() => void) | undefined;
+  const set = (f: Parameters<typeof autoHideMs>[0]) => {
+    cleanup?.();
+    cleanup = undefined;
+    shown = f;
+    feed = f;
+    const ms = autoHideMs(f);
+    if (ms === null) return;
+    const id = setTimeout(() => (shown = null), ms);
+    cleanup = () => clearTimeout(id);
+  };
+  set({ where: "mac", phase: "ready", version: "1" });
+  t.mock.timers.tick(1999);
+  assert.notEqual(shown, null);
+  t.mock.timers.tick(1);
+  assert.equal(shown, null);
+  // failure stays
+  set({ where: "mac", phase: "failed" });
+  t.mock.timers.tick(60_000);
+  assert.notEqual(shown, null);
+  // finished, then a new update starts before 2 s: the old timer must not hide the new one
+  set({ where: "mac", phase: "latest" });
+  t.mock.timers.tick(1500);
+  set({ where: "mac", phase: "downloading" });
+  t.mock.timers.tick(10_000);
+  assert.notEqual(shown, null);
+  // unmount clears
+  set({ where: "mac", phase: "ready" });
+  cleanup?.();
+  t.mock.timers.tick(5000);
+  assert.notEqual(shown, null);
+  void feed;
 });
