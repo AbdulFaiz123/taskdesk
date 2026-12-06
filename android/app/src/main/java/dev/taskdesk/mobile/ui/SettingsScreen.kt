@@ -59,6 +59,7 @@ fun SettingsScreen(
 ) {
     val p = LocalPalette.current
     var unpairing by remember { mutableStateOf(false) }
+    val demo = server.contains(dev.taskdesk.mobile.Demo.HOST)
     Scaffold(
         containerColor = p.bg,
         topBar = { TopAppBar(title = { Text("Settings", fontWeight = FontWeight.SemiBold) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg)) },
@@ -83,7 +84,7 @@ fun SettingsScreen(
             item {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                     Text("Paired with", style = MaterialTheme.typography.labelMedium, color = p.inkFaint)
-                    Text(server, color = p.ink)
+                    Text(if (demo) "The demo (sample tasks, nothing runs)" else server, color = p.ink)
                     if (me?.name != null) Text("Signed in as ${me.name}", style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
                 }
             }
@@ -91,7 +92,7 @@ fun SettingsScreen(
                 val ctx = androidx.compose.ui.platform.LocalContext.current
                 TextButton(onClick = { openPrivacy(ctx) }, modifier = Modifier.padding(horizontal = 4.dp)) { Text("Privacy policy") }
             }
-            item { TextButton(onClick = { unpairing = true }, modifier = Modifier.padding(horizontal = 4.dp)) { Text("Unpair this phone", color = p.danger) } }
+            item { TextButton(onClick = { if (demo) actions.unpair() else unpairing = true }, modifier = Modifier.padding(horizontal = 4.dp)) { Text(if (demo) "Leave the demo" else "Unpair this phone", color = p.danger) } }
         }
     }
     if (unpairing) AlertDialog(

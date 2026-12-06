@@ -139,8 +139,7 @@ push: set the four `taskdesk.fcm.*` values (android/gradle.properties says where
   changed since the last release tag, by hand (track, default `internal`; status `completed`, or `draft` while the
   app itself is still a draft in Play), or on a tag `android-v<version>` (versionName from the tag). versionCode =
   100 + the run number (1 was the first bundle, uploaded by hand); versionName = `android/VERSION` (major.minor) +
-  `.` + the versionCode, e.g. `0.2.143`. Raise `android/VERSION` for a bigger step (`1.0` for the first production
-  release). Builds `bundleRelease` (R8 on), keeps the AAB and `mapping.txt` as the run's artifact and uploads both to
+  `.` + the versionCode, e.g. `1.0.143`. Raise `android/VERSION` for a bigger step. Builds `bundleRelease` (R8 on), keeps the AAB and `mapping.txt` as the run's artifact and uploads both to
   Play (`r0adkll/upload-google-play`) with "What's new": the subjects of the `android/` commits since the last tag
   (at most 500 characters). Every completed upload is tagged `android-v<versionName>` on its commit, so the next run
   knows what is new.
@@ -155,6 +154,14 @@ push: set the four `taskdesk.fcm.*` values (android/gradle.properties says where
   <pool>/providers/<provider>`) and `PLAY_SERVICE_ACCOUNT` (its email). Without them the run only builds the signed AAB
   and says so. A fork sets up its own pool and service account (Google's org policy blocks service account keys by
   default, so this is also the path that works on new Google Cloud organizations).
+- The demo: "Try the demo" on the pairing screen (`Demo.kt`, tested in `DemoTest`): sample tasks answered inside the
+  app (`Api` hands every call of the demo pairing to `Demo.handle`; nothing leaves the phone), so people without a
+  Taskdesk and the Play review can use every screen. A reply or a picked step sets the task to work and it comes back
+  with a done card after a few seconds. Settings › Leave the demo goes back to pairing. Play Console › App content ›
+  Sign in details points the reviewers to it.
+- Push: the release build gets the app's Firebase values from the `play` environment's variables `FCM_APP_ID`,
+  `FCM_API_KEY`, `FCM_PROJECT_ID`, `FCM_SENDER_ID` (not secret: they end up in the APK); the server sends with the
+  project's service account key (`TASKDESK_SECRET_FCM_KEY`). A build without them runs without push and says so.
 - The app links the privacy policy (pairing screen and the list's ⋮ menu, `ui/Privacy.kt`), as Play requires.
 
 Files: `Pairing.kt` (link, tailnet check, Keystore token), `api/` (models, client), `ViewRule.kt` (the list rule),

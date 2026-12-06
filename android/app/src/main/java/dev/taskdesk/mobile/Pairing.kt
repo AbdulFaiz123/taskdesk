@@ -19,10 +19,13 @@ import javax.crypto.spec.GCMParameterSpec
  * leaves the phone (no backup: data_extraction_rules.xml).
  */
 data class Pairing(val host: String, val port: Int, val token: String) {
+    /** The demo ("Try the demo"): `Api` answers from `Demo`, nothing leaves the phone. */
+    val isDemo: Boolean get() = host == Demo.HOST
     val baseUrl: String get() = "http://${if (host.contains(':')) "[$host]" else host}:$port"
 
     companion object {
         const val DEFAULT_PORT = 5272
+        val demo = Pairing(Demo.HOST, DEFAULT_PORT, "demo")
 
         /** taskdesk://pair?host=100.x.y.z&port=5272&token=… (⇧I in the web UI). Only tailnet hosts. */
         fun parse(link: String): Pairing? {

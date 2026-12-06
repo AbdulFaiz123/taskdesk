@@ -92,8 +92,16 @@ jobs:
           TASKDESK_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
           TASKDESK_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
           TASKDESK_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          # Push (FCM): the app's Firebase values, not secret (they end up in the APK); without them no push.
+          FCM_APP_ID: ${{ vars.FCM_APP_ID }}
+          FCM_API_KEY: ${{ vars.FCM_API_KEY }}
+          FCM_PROJECT_ID: ${{ vars.FCM_PROJECT_ID }}
+          FCM_SENDER_ID: ${{ vars.FCM_SENDER_ID }}
         run: |
-          ./gradlew --no-daemon bundleRelease -Ptaskdesk.versionCode="$VERSION_CODE" -Ptaskdesk.versionName="$VERSION_NAME"
+          ./gradlew --no-daemon bundleRelease -Ptaskdesk.versionCode="$VERSION_CODE" -Ptaskdesk.versionName="$VERSION_NAME" \
+            -Ptaskdesk.fcm.appId="$FCM_APP_ID" -Ptaskdesk.fcm.apiKey="$FCM_API_KEY" \
+            -Ptaskdesk.fcm.projectId="$FCM_PROJECT_ID" -Ptaskdesk.fcm.senderId="$FCM_SENDER_ID"
+          [ -n "$FCM_APP_ID" ] && echo "Push: on" >> "$GITHUB_STEP_SUMMARY" || echo "::warning::No FCM_* variables in the environment play: this build has no push."
           jarsigner -verify app/build/outputs/bundle/release/app-release.aab > /dev/null
           echo "versionName $VERSION_NAME, versionCode $VERSION_CODE" >> "$GITHUB_STEP_SUMMARY"
       - name: Remove the upload key

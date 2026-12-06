@@ -92,9 +92,19 @@ class Store(app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    /** "Try the demo": sample tasks answered inside the app (Demo.kt), until the person leaves it in Settings. */
+    fun tryDemo() {
+        Demo.reset()
+        Pairing.demo.save(ctx)
+        pairing.value = Pairing.demo
+        tasks.value = emptyList()
+        loaded.value = false
+        refresh()
+    }
+
     fun unpair() {
         val p = pairing.value
-        if (p != null) viewModelScope.launch { Push.unregister(ctx, p) }
+        if (p != null && !p.isDemo) viewModelScope.launch { Push.unregister(ctx, p) }
         Pairing.clear(ctx)
         cache.clear()
         pairing.value = null

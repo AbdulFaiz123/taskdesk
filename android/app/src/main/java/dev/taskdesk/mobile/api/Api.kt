@@ -44,6 +44,10 @@ class Api(private val pairing: Pairing) {
         sendRaw(path, method, body?.let { encode(it).toString().toRequestBody(JSON_TYPE) })
 
     private suspend fun sendRaw(path: String, method: String, body: okhttp3.RequestBody?, slow: Boolean = false): String = withContext(Dispatchers.IO) {
+        if (pairing.isDemo) {
+            val text = body?.takeIf { it.contentType()?.subtype == "json" }?.let { b -> okio.Buffer().also { b.writeTo(it) }.readUtf8() }
+            return@withContext dev.taskdesk.mobile.Demo.handle(path, method, text)
+        }
         val b = Request.Builder().url(pairing.baseUrl + path).header("Authorization", "Bearer ${pairing.token}").method(method, body)
         try {
             (if (slow) slowClient else client).newCall(b.build()).execute().use { r ->

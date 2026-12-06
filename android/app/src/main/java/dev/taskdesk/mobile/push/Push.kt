@@ -21,7 +21,7 @@ object Push {
     /** Sends the current token, on every start and after pairing (tokens can change). */
     fun register(ctx: Context, token: String? = null) {
         if (!TaskdeskApp.pushBuilt) return
-        val pairing = Pairing.load(ctx) ?: return
+        val pairing = Pairing.load(ctx)?.takeUnless { it.isDemo } ?: return
         scope.launch {
             runCatching {
                 val t = token ?: fcmToken() ?: return@launch

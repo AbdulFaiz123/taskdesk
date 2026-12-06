@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalMedia provides media) {
                 Box(Modifier.fillMaxSize()) {
                     when {
-                        pairing == null -> PairScreen(onPair = store::pair)
+                        pairing == null -> PairScreen(onPair = store::pair, onDemo = store::tryDemo)
                         newTask -> {
                             val close = { newTask = false; store.shared.value = null }
                             BackHandler { close() }

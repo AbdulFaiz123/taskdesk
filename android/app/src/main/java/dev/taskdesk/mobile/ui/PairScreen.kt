@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,7 +27,7 @@ import androidx.compose.ui.unit.dp
  * Or paste the link.
  */
 @Composable
-fun PairScreen(onPair: (String) -> Boolean) {
+fun PairScreen(onPair: (String) -> Boolean, onDemo: () -> Unit) {
     val p = LocalPalette.current
     val clip = LocalClipboardManager.current
     val context = LocalContext.current
@@ -56,6 +57,12 @@ fun PairScreen(onPair: (String) -> Boolean) {
             bad = !onPair(text)
             if (!bad) link = ""
         }) { Text(if (link.isBlank()) "Paste and pair" else "Pair") }
+        Text(
+            "No Taskdesk yet? Try the app with sample tasks first. Nothing leaves this phone.",
+            color = p.inkMuted,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        OutlinedButton(onClick = onDemo) { Text("Try the demo") }
         TextButton(onClick = { openPrivacy(context) }) { Text("Privacy policy") }
     }
 }
