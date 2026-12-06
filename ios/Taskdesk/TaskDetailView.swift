@@ -143,8 +143,13 @@ struct TaskDetailView: View {
             if e.kind == "ask", e.answered == true, e.closed == nil { open.append(e) }
             else if e.kind == "user", e.by != "system", e.by != "orchestrator", e.explain != true, !open.isEmpty {
                 let t = Attachments.split(e.text ?? "").body
-                for a in open { out[a.id] = PastAnswer.read(eventId: e.id, options: a.options ?? [], text: t) }
-                open = []
+                // A side question the card stayed open for (stamped `asks`) answers no card: the pick after it does.
+                var left: [ChatEvent] = []
+                for a in open {
+                    if e.asks == true, PastAnswer.sideQuestion(card: a, text: t) { left.append(a); continue }
+                    out[a.id] = PastAnswer.read(eventId: e.id, options: a.options ?? [], text: t)
+                }
+                open = left
             }
         }
         return out

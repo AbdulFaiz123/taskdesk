@@ -306,7 +306,7 @@ type AskEv = Extract<ChatEvent, { kind: 'ask' }>;
 /** A Bot's folder exists from the start (docs/bots.md): its agent writes bot.md there in its first turn. Made here only
  *  when the task runs on this machine (as the owner in multiplayer: it is in their home); on another place the agent
  *  makes it itself (the wake-up note says so). Never fails the save. */
-function makeBotDir(task: Pick<Task, 'owner' | 'place'>, dir: string): void {
+export function makeBotDir(task: Pick<Task, 'owner' | 'place'>, dir: string): void {
   if (task.place && task.place !== 'mac') return;
   const owner = isMultiplayer() && task.owner ? getPerson(task.owner) : null;
   try {
@@ -314,7 +314,13 @@ function makeBotDir(task: Pick<Task, 'owner' | 'place'>, dir: string): void {
       const home = personHome(owner);
       const abs = expandHome(dir, home);
       if (!insideHome(owner, abs)) return;
-      runAs(owner, 'pty', ['-c', 'mkdir -p -- "$1"', 'taskdesk-bot-dir', abs], { cwd: home }).stdin?.end();
+      const child = runAs(owner, 'pty', ['-c', 'mkdir -p -- "$1"', 'taskdesk-bot-dir', abs], { cwd: home });
+      child.stdout?.resume();
+      child.stderr?.resume();
+      // A failed spawn (no sudo) must not end the service; a refused or failed mkdir only goes to the log.
+      child.once('error', (e) => console.error(`[bot] folder ${dir}: ${e.message}`));
+      child.once('exit', (code) => code && console.error(`[bot] folder ${dir}: mkdir exited ${code}`));
+      child.stdin?.end();
     } else fs.mkdirSync(expandHome(dir), { recursive: true });
   } catch (e) {
     console.error(`[bot] folder ${dir}: ${(e as Error).message}`);

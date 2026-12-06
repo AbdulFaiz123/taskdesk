@@ -126,6 +126,31 @@ class DockTest {
         assertNull(a["d3"])
     }
 
+    @Test fun sideQuestionAnswersNothing() {
+        val card = ask("Region?", options = listOf(Option("EU (Recommended)", reply = "EU"), Option("US"), Option("Later", kind = "remind", at = "+2h")))
+        assertEquals(true, Cards.sideQuestion(card, "What are the options again?"))
+        assertEquals(true, Cards.sideQuestion(card, "Explain option 2 first?"))
+        assertEquals(false, Cards.sideQuestion(card, "Go with US"))
+        assertEquals(false, Cards.sideQuestion(card, "EU"))
+        assertEquals(false, Cards.sideQuestion(card, "EU\n\nbut is it GDPR-safe?"))
+        assertEquals(false, Cards.sideQuestion(card, "Run `ls ?` first"))
+        assertEquals(false, Cards.sideQuestion(ask("Name?", input = InputField()), "Maybe \"Atlas\"?"))
+        assertEquals(false, Cards.sideQuestion(ask("Merge?", proposal = Proposal(kind = "merge")), "Why?"))
+    }
+
+    @Test fun sideQuestionIsNotTheCardsAnswerThePickAfterItIs() {
+        val q = ask("Region?", answered = true)
+        val side = user("What do they cost?", asks = true)
+        val pick = user("US")
+        val a = Cards.cardAnswers(listOf(q, side, said("EU is cheaper."), pick))
+        assertEquals(pick.id, a[q.id]?.evId)
+        assertEquals(listOf(1), a[q.id]?.picked)
+        // A card that wants text still takes the message as its answer, also when the agent only answered.
+        val t = ask("Name?", answered = true, input = InputField())
+        val named = user("Atlas?", asks = true)
+        assertEquals(named.id, Cards.cardAnswers(listOf(t, named))[t.id]?.evId)
+    }
+
     @Test fun voiceMessageOnItsWayAnswersTheCardBefore() {
         val a = ask("Region?")
         val pending = user("", voice = "pending")

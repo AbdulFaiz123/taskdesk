@@ -582,6 +582,22 @@ struct PastAnswer: Hashable {
         }
         return PastAnswer(eventId: eventId, text: text, picked: [], note: "")
     }
+
+    /// A side question while a choice card is open (web/dock.ts `sideQuestion`): the message asks something (a "?"
+    /// outside code and links), picks none of the card's options, and the card has options to click. It answers no
+    /// card: the card stays open for the pick after it.
+    static func sideQuestion(card: ChatEvent, text: String) -> Bool {
+        let options = card.options ?? []
+        let wantsText = card.input != nil || (options.allSatisfy(\.isRemind) && (card.commands ?? []).isEmpty && (card.browser ?? "").isEmpty)
+        if card.proposal != nil || wantsText { return false }
+        let bare = text.replacingOccurrences(of: "```[\\s\\S]*?```|`[^`]*`|https?://\\S+", with: "", options: .regularExpression)
+        if !bare.contains("?") { return false }
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A pick (also "option + note" with a "?" in the note) is an answer.
+        let replies = options.filter { !$0.isRemind }.map { ($0.reply ?? $0.label).trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        if replies.contains(where: { t == $0 || t.hasPrefix($0 + "\n") }) { return false }
+        return read(eventId: "", options: options, text: t).picked.isEmpty
+    }
 }
 
 /// Above the reply box while the open card is scrolled out of sight: what waits; a tap scrolls to the card's top.

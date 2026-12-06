@@ -96,6 +96,24 @@ object Cards {
         return emptyList<Int>() to ""
     }
 
+    private val NOT_ASKING = Regex("```[\\s\\S]*?```|`[^`]*`|https?://\\S+")
+
+    /** A question mark outside code and links: the message asks something (web/dock.ts `asksSomething`). */
+    fun asksSomething(text: String): Boolean = NOT_ASKING.replace(text, "").contains('?')
+
+    /**
+     * A side question while a choice card is open (web/dock.ts `sideQuestion`): it asks something, picks none of the
+     * card's options, and the card has options to click. It answers no card: the card stays open for the pick after it.
+     */
+    fun sideQuestion(card: ChatEvent, text: String): Boolean {
+        if (card.proposal != null || wantsText(card) || !asksSomething(text)) return false
+        val t = text.trim()
+        // A pick (also "option + note" with a "?" in the note) is an answer.
+        val replies = card.options.orEmpty().filter { !it.isRemind }.map { it.replyText.trim() }.filter { it.isNotEmpty() }
+        if (replies.any { t == it || t.startsWith("$it\n") }) return false
+        return readAnswer(card.options.orEmpty(), t).first.isEmpty()
+    }
+
     private fun byPerson(e: ChatEvent) = e.kind == "user" && (e.by == "person" || e.by == "coordinator") && e.explain != true
 
     /** The answers of the past question cards, by card id: the next message a person wrote after the card. */
@@ -106,11 +124,15 @@ object Cards {
             if (e.hidden != null) continue
             if (e.kind == "ask" && e.answered == true && e.closed == null && e.proposal == null) waiting += e
             else if (byPerson(e) && waiting.isNotEmpty()) {
+                // A side question the card stayed open for (stamped `asks`) answers no card: the pick after it does.
+                val left = mutableListOf<ChatEvent>()
                 for (a in waiting) {
+                    if (e.asks == true && sideQuestion(a, e.text.orEmpty())) { left += a; continue }
                     val (picked, note) = readAnswer(a.options.orEmpty(), e.text.orEmpty())
                     out[a.id] = Answer(e.id, e.text.orEmpty(), picked, note)
                 }
                 waiting.clear()
+                waiting += left
             }
         }
         return out
