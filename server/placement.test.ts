@@ -2,7 +2,7 @@
 // room, which tasks stay on the server, and the decision per setting.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { busyReason, cpuOver, decide, macRoom, parseFolder, readPsi, readStat, serverNeed, waitText, type Folder } from './placement.ts';
+import { busyReason, cpuOver, decide, macCpu, macRoom, parseFolder, readPsi, readStat, serverNeed, waitText, type Folder } from './placement.ts';
 
 const load = (o: Partial<Parameters<typeof busyReason>[0]> = {}) => ({ cpus: 8, cpuPct5: 30, memAvailableMb: 12_000, psiFull60: 0, ...o });
 
@@ -29,7 +29,7 @@ test('memory pressure: PSI full avg60', () => {
   assert.equal(readPsi(''), null);
 });
 
-test('room on the computer: online, 8 GB free, fewer than 3 tasks', () => {
+test('room on the computer: online, 8 GB free (total unknown), fewer than 3 tasks', () => {
   const m = { paired: true, online: true, canSpawn: true, memAvailableMb: 20_000, tasks: 0 };
   assert.equal(macRoom(m), null);
   assert.match(macRoom({ ...m, online: false })!, /offline/);
@@ -39,6 +39,20 @@ test('room on the computer: online, 8 GB free, fewer than 3 tasks', () => {
   assert.match(macRoom({ ...m, paired: false })!, /no computer/);
   assert.match(macRoom({ ...m, online: false, canSpawn: false })!, /offline/);
   assert.equal(macRoom({ ...m, memAvailableMb: undefined }), null, 'no stats yet: counts as room');
+});
+
+test('room on the computer: up to 80 % CPU and 80 % memory in use, so the person can still use it', () => {
+  const m = { paired: true, online: true, canSpawn: true, memTotalMb: 36_864, memAvailableMb: 18_000, cpuPct: 40, tasks: 1 };
+  assert.equal(macRoom(m), null);
+  assert.match(macRoom({ ...m, cpuPct: 85 })!, /CPU is 85 % busy/);
+  assert.equal(macRoom({ ...m, cpuPct: 79 }), null);
+  assert.match(macRoom({ ...m, memAvailableMb: 7000 })!, /uses 81 % of its memory/);
+  assert.equal(macRoom({ ...m, memAvailableMb: 7600 }), null, '7.4 GB free of 36 GB is under 80 % in use');
+  // Linux: the load average per core; Windows says load 0, which counts as unknown.
+  assert.equal(macCpu({ load: 9, cpus: 10 }), 90);
+  assert.equal(macCpu({ load: 0, cpus: 8 }), null);
+  assert.equal(macCpu({ cpuPct: 12, load: 30, cpus: 8 }), 12, 'its own CPU number wins');
+  assert.match(macRoom({ ...m, cpuPct: undefined, load: 8, cpus: 8 })!, /CPU is 100 % busy/);
 });
 
 const clean: Folder = { git: true, origin: true, changed: 0, ahead: 0, upstream: true };

@@ -498,7 +498,7 @@ function ClosingRow({ cw }: { cw: string }) {
 
 export const USE_MAC: [UseMac, string, string][] = [
   ["off", "Off", "New tasks always start on this server"],
-  ["busy", "When the server is busy", "A new task or a message to an idle task goes to your computer while the server is busy (CPU over 80 % for 5 min, under 6 GB free) and your computer has room (8 GB free, fewer than 3 tasks there)"],
+  ["busy", "When the server is busy", "A new task or a message to an idle task goes to your computer while the server is busy (CPU over 80 % for 5 min, under 6 GB free) and your computer has room (its CPU and memory under 80 %, fewer than 3 tasks there)"],
   ["prefer", "Prefer my computer", "New tasks and messages to idle tasks go to your computer whenever it has room"],
 ];
 

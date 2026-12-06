@@ -64,7 +64,9 @@ const until = async (fn: () => boolean, what: string, ms = 10_000) => {
 let busy = true;
 placement.placementDeps.load = () => ({ cpus: 8, cpuPct5: busy ? 95 : 10, memAvailableMb: 16_000, psiFull60: 0 });
 placement.placementDeps.folder = async () => ({ git: true, origin: true, changed: 0, ahead: 0, upstream: true });
-placement.LIMITS.macMemMb = 0; // the test machine's free memory must not decide
+placement.LIMITS.macMemMb = 0; // the test machine's load must not decide
+placement.LIMITS.macMemPct = 101;
+placement.LIMITS.macCpuPct = 101;
 const cwd = path.join(dir, 'homes', 'td-ann', 'repo');
 fs.mkdirSync(cwd, { recursive: true });
 const newTask = (prompt = 'Fix the failing unit test') => store.createTask({ prompt, cwd, model: 'claude-sonnet-4-5', owner: 'ann', createdBy: { kind: 'person', person: 'ann' } } as Parameters<typeof store.createTask>[0]);
