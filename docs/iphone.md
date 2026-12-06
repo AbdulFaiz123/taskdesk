@@ -1,11 +1,14 @@
 # The iPhone and iPad app: build it with your own Apple team
 
-The app is not in the App Store. You build it on your Mac with Xcode and your own Apple ID, and pair it with your own
-Taskdesk (on your Mac or on your server). Nothing in it talks to us: it reaches only the Taskdesk you pair it with,
+The app is in a public beta on TestFlight: install TestFlight on the iPhone and open https://testflight.apple.com/join/5MjGPRa6. Its first
+screen has Try the demo (sample tasks, nothing leaves the phone) next to the pairing. That build cannot get push
+notifications from your own Taskdesk (they need Apple's push key of the app's team), so for push, build the app on your
+Mac with Xcode and your own Apple ID as below, and pair it with your own Taskdesk (on your computer or on your server).
+Nothing in it talks to us: it reaches only the Taskdesk you pair it with,
 over Tailscale.
 
 What you get: the task lists, the chat with question and done cards, replies (typed or dictated), new tasks, and the
-approvals (website logins, payments, Mac jobs) with Face ID. With a paid Apple developer team, push notifications too.
+approvals (website logins, payments, jobs on your computer) with Face ID. With a paid Apple developer team, push notifications too.
 
 ## What you need
 

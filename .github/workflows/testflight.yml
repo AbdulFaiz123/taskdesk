@@ -7,8 +7,9 @@ name: TestFlight
 # requests never see them): ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_B64 (an App Store Connect API key with the Admin
 # role, base64 of the .p8), APPLE_TEAM_ID and IOS_BUNDLE_ID. Xcode signs with the key (no certificates anywhere).
 # Build numbers: 2000 + this workflow's run number (above every earlier build of the app).
-# Builds may go to external testers too (testFlightInternalTestingOnly false): the public beta group gets a build only
-# when someone adds it and Apple's beta review passed; internal testers (Team) still get every build at once.
+# Builds go to external testers too (testFlightInternalTestingOnly false): after the upload the step "Public beta" adds
+# each build to the external group "Public Beta" (the public TestFlight link) and submits it to Apple's beta review;
+# internal testers (Team) still get every build at once.
 on:
   push:
     branches: [master]
@@ -37,7 +38,7 @@ jobs:
     env:
       TEAM: ${{ secrets.APPLE_TEAM_ID }}
       BUNDLE_ID: ${{ secrets.IOS_BUNDLE_ID }}
-    timeout-minutes: 60
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Newest Xcode
@@ -104,7 +105,20 @@ jobs:
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-        run: node scripts/testflight-testers.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+          ASC_BUNDLE_ID: ${{ secrets.IOS_BUNDLE_ID }}
+        run: |
+          set -o pipefail
+          node scripts/testflight-testers.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Public beta
+        # Waits until App Store Connect has processed the build, adds it to the external group "Public Beta" (the public
+        # TestFlight link) and submits it to Apple's beta review (scripts/testflight-public.mjs).
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_BUNDLE_ID: ${{ secrets.IOS_BUNDLE_ID }}
+        run: |
+          set -o pipefail
+          node scripts/testflight-public.mjs | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Remove the key
         if: always()
         run: rm -rf "$RUNNER_TEMP/asc"
