@@ -37,6 +37,9 @@ choice), on your own server or your Mac.
 After every stop an orchestrator decides: go on, answer the agent itself, or ask you. What reaches you is a card with
 buttons, in one inbox on the web, the desktop app, your phone and WhatsApp.
 
+> **Alpha.** Taskdesk is in testing and changes fast. Agents act with your real logins, files and money, so mistakes can
+> cost you. Try it on a machine and accounts you can afford to lose, and read the [security model](docs/security-model.md) first.
+
 ## Get started
 
 ### Your own server, about 10 minutes (recommended)

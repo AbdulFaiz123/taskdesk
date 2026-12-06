@@ -38,6 +38,10 @@ code, pre, kbd { font-family: var(--mono); }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--r-sm); }
 .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
 
+/* Alpha notice under the top bar */
+.notice { margin: 0; padding: 9px 20px; text-align: center; text-wrap: balance; font-size: var(--fs-small); color: var(--ink); background: var(--info-soft); border-bottom: 1px solid var(--line); }
+.notice a { text-underline-offset: 3px; }
+
 /* Top bar */
 .top { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: saturate(1.4) blur(10px); border-bottom: 1px solid transparent; }
 .top.scrolled { border-bottom-color: var(--line); }
