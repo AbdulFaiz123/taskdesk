@@ -1,7 +1,7 @@
-// Folder references in the reply box: "@" at the start of a word (or the folder button) opens a picker of the task
-// folder's subfolders and the other folders; a pick puts "@<path>/" into the text at the cursor, where the agent reads
-// it as a path. Subfolders are relative to the task's folder (the agent's working folder), other folders are full
-// paths with ~ for the home folder. Pure, tested in folderrefs.test.ts; the picker is FolderRefPicker in FolderRef.tsx.
+// Folder references in the reply box: "@" at the start of a word opens a picker of the task folder's subfolders and
+// the other folders; a pick puts "@<path>/" into the text at the cursor, where the agent reads it as a path.
+// Subfolders are relative to the task's folder (the agent's working folder), other folders are full paths with ~ for
+// the home folder. Pure, tested in folderrefs.test.ts; the picker is FolderRefPicker in FolderRef.tsx.
 
 /** Where an "@" just typed starts a folder reference: the index of the "@" when it stands right before `caret` at
  *  the start of the text or after a space or line break, else -1 (an e-mail address or "a@b" opens nothing). */
@@ -49,24 +49,4 @@ export function matchFolders(paths: string[], q: string, max = 60): string[] {
 /** A full path for the label: the home folder as ~ (macOS /Users/<name>, Linux /home/<name>). */
 export function homePath(p: string): string {
   return p.replace(/^\/(Users|home)\/[^/]+(?=\/|$)/, '~');
-}
-
-/** A file or folder picked in the desktop app's own Open dialog (electron/main.cjs 'pick:paths'). */
-export type PickedPath = { path: string; dir: boolean };
-
-/** The desktop app's Open dialog for files and folders, or null in a browser (then the built-in picker opens). The main
- *  window has it as taskdeskApp.pickPaths, the private window (activate-preload.cjs) as taskdeskPick. */
-export function nativePicker(): (() => Promise<PickedPath[] | null>) | null {
-  type Pick = () => Promise<PickedPath[] | null>;
-  const g = globalThis as { taskdeskApp?: { pickPaths?: Pick }; taskdeskPick?: Pick };
-  const pick = g.taskdeskApp?.pickPaths ?? g.taskdeskPick;
-  return pick ? () => pick() : null;
-}
-
-/** The text the Open dialog's picks put into the box: "@<path>/" for a folder, "@<path>" for a file, ~ for the home
- *  folder. On a server these paths are on the person's computer, not where the agent runs, so the text says so. */
-export function pickedLabels(picked: PickedPath[], onComputer: boolean): string {
-  if (!picked.length) return '';
-  const labels = picked.map((p) => (p.dir ? folderLabel(homePath(p.path)) : `@${homePath(p.path)}`));
-  return labels.join(' ') + (onComputer ? ` (on my computer)` : '');
 }
