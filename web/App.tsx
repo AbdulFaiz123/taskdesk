@@ -47,6 +47,7 @@ import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
 import { TerminalPane, type TermSpec } from "./Terminal.tsx";
 import { providerCan, refreshModels, useModels } from "./Models.tsx";
 import { needsPerson } from "./view.ts";
+import { RESYNC_MS, loadRetryMs, mergeLoaded } from "./tasksync.ts";
 import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
 import { Avatar } from "./Team.tsx";
 import { ModelsPage } from "./ModelsPage.tsx";
@@ -543,7 +544,7 @@ export function App() {
   const [phoneTab, setPhoneTab] = useState<"tasks" | "todos">("tasks");
   const models = useModels();
   // A short note at the bottom; `undo`: it gets an Undo button (the same as Z) and stays a little longer.
-  const [toast, setToast] = useState<{ text: string; undo?: boolean; next?: string } | null>(null);
+  const [toast, setToast] = useState<{ text: string; undo?: boolean; next?: string; open?: string } | null>(null);
   // The open task after a decision: its chat stays, its row leaves the tab it no longer belongs to (until another task opens).
   const [leftId, setLeftId] = useState<string | null>(null);
   const toastRef = useRef(toast);
@@ -738,11 +739,20 @@ export function App() {
   const composingRef = useRef(false);
   composingRef.current = composing;
 
-  const flashRef = useRef<(t: string, o?: { undo?: boolean; next?: string }) => void>(() => {});
-  const flash = useCallback((text: string, opts?: { undo?: boolean; next?: string }) => {
-    const note = { text: keyText(text), undo: opts?.undo, next: opts?.next };
+  const flashRef = useRef<(t: string, o?: { undo?: boolean; next?: string; open?: string }) => void>(() => {});
+  const flash = useCallback((text: string, opts?: { undo?: boolean; next?: string; open?: string }) => {
+    const note = { text: keyText(text), undo: opts?.undo, next: opts?.next, open: opts?.open };
     setToast(note);
-    setTimeout(() => setToast((t) => (t === note ? null : t)), opts?.undo || opts?.next ? 6000 : 2600);
+    setTimeout(() => setToast((t) => (t === note ? null : t)), opts?.undo || opts?.next || opts?.open ? 8000 : 2600);
+  }, []);
+  // The toast's "Open it" (an agent pointed to another task, `ui` select_task): that task, in its own list.
+  const toastOpen = useCallback(() => {
+    const id = toastRef.current?.open;
+    setToast(null);
+    const t = id ? tasksRef.current.find((x) => x.id === id) : undefined;
+    if (!t) return;
+    setTab(viewOf(t, Date.now()));
+    setSelected(t.id);
   }, []);
   // The toast's "Next task" (→): on to the task in Needs you that waits longest.
   const toastNext = useCallback(() => {
@@ -1340,6 +1350,32 @@ export function App() {
       setReconnect((r) => (r ? { ...r, nextAt: null } : r));
       now();
     };
+    // The whole task list again (web/tasksync.ts): after every (re)connect, every minute and when the window shows
+    // again. A load that fails tries again until it works; only then does a message lost on the way stop mattering.
+    let loadTry = 0;
+    let loadRetry: ReturnType<typeof setTimeout> | null = null;
+    let loading = false;
+    const loadTasks = () => {
+      if (closed || loading) return;
+      if (loadRetry) clearTimeout(loadRetry);
+      loadRetry = null;
+      loading = true;
+      const askedAt = Date.now();
+      api
+        .tasks()
+        .then((t) => {
+          loadTry = 0;
+          setTasks((live) => mergeLoaded(live, t, askedAt));
+          setLoaded(true);
+        })
+        .catch(() => {
+          if (closed || ws.readyState !== WebSocket.OPEN) return; // the next connect loads again
+          loadRetry = setTimeout(loadTasks, loadRetryMs(loadTry++));
+        })
+        .finally(() => {
+          loading = false;
+        });
+    };
     const connect = () => {
       if (retry) clearTimeout(retry);
       retry = null;
@@ -1354,13 +1390,7 @@ export function App() {
         setConnected(true);
         window.dispatchEvent(new Event("taskdesk:connected"));
         api.system().then(setSys).catch(() => {});
-        api
-          .tasks()
-          .then((t) => {
-            setTasks(t);
-            setLoaded(true);
-          })
-          .catch(() => {});
+        loadTasks();
         // Events may have come while offline: load the chats again, but keep showing the old ones meanwhile.
         for (const id of Object.keys(eventsRef.current)) loadEvents(id, id === selectedRef.current, true);
       };
@@ -1445,7 +1475,14 @@ export function App() {
           }
           if (msg.action === "command" && msg.id)
             window.dispatchEvent(new CustomEvent("taskdesk:cmd", { detail: String(msg.id) }));
-          else if (msg.action === "select_task" && msg.taskId) setSelected(msg.taskId);
+          else if (msg.action === "select_task" && msg.taskId) {
+            // Pointing to another task never takes the person away from this one: the asking task would leave the
+            // screen while its agent still works (it sits under Working) and look gone. A note with Open it instead.
+            const target = String(msg.taskId);
+            const other = tasksRef.current.find((t) => t.id === target);
+            if (!from || target === from || !other) setSelected(target);
+            else flashRef.current(`This task points you to “${other.title}”`, { open: target });
+          }
           else if (msg.action === "open_artifact" && msg.taskId && msg.url) {
             // The preview shows: the docked server browser would hide it.
             setBrowserOpen(null);
@@ -1466,16 +1503,26 @@ export function App() {
     const watchdog = setInterval(() => {
       if (heartbeats && ws.readyState === WebSocket.OPEN && Date.now() - lastMsg > 50_000) drop();
     }, 5000);
+    const resync = setInterval(() => {
+      if (ws.readyState === WebSocket.OPEN && document.visibilityState === "visible") loadTasks();
+    }, RESYNC_MS);
     const online = () => now();
     const offline = () => ws.readyState === WebSocket.OPEN && heartbeats && Date.now() - lastMsg > 25_000 && drop();
-    const visible = () => document.visibilityState === "visible" && now();
+    // Back in front (the desktop app after hours in the background, a laptop that woke up): connect, or load again.
+    const visible = () => {
+      if (document.visibilityState !== "visible") return;
+      if (ws.readyState === WebSocket.OPEN) loadTasks();
+      else now();
+    };
     window.addEventListener("online", online);
     window.addEventListener("offline", offline);
     document.addEventListener("visibilitychange", visible);
     return () => {
       closed = true;
       if (retry) clearTimeout(retry);
+      if (loadRetry) clearTimeout(loadRetry);
       clearInterval(watchdog);
+      clearInterval(resync);
       window.removeEventListener("online", online);
       window.removeEventListener("offline", offline);
       document.removeEventListener("visibilitychange", visible);
@@ -4281,6 +4328,11 @@ export function App() {
           {toast.undo && (
             <button type="button" className="toast-undo" onClick={() => { setToast(null); void undo(); }} data-tip="Undo · Z">
               Undo <kbd>Z</kbd>
+            </button>
+          )}
+          {toast.open && (
+            <button type="button" className="toast-btn go" onClick={toastOpen} data-tip="Open that task">
+              Open it
             </button>
           )}
           {toast.next && (
