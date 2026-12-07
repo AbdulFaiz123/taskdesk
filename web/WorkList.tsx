@@ -111,7 +111,7 @@ function RoutineRow({ task, j }: { task: Task; j: WorkflowJob }) {
             {j.tally ? `${j.tally.runs} runs, ${j.tally.quiet} quiet since ${new Date(j.tally.since).toLocaleDateString()}` : 'Double-click the title to rename'}
             <button
               type="button"
-              className="link-btn danger"
+              className="btn sm ghost danger"
               disabled={!mine}
               onClick={() => {
                 setGone(true);

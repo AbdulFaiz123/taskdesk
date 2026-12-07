@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import { api, type UsagePlanList, type UsageShare, type UsageSummary, type UsageVendor } from "./api.ts";
 import { SetGroup, SetTitle } from "./Settings.tsx";
+import { Select } from "./ui.tsx";
 import { personColor, personName } from "./team.ts";
 
 const money = (x: number) => (x >= 100 ? `$${Math.round(x).toLocaleString("en")}` : `$${x.toFixed(x >= 10 ? 0 : 2)}`);
@@ -141,26 +142,20 @@ function Subscriptions({ s, onChange }: { s: UsageSummary; onChange: () => void 
 function PlanPick({ id, plan, plans, onSaved }: { id: string; plan: string | null; plans: UsagePlanList["list"]; onSaved: () => void }) {
   const [err, setErr] = useState("");
   return (
-    <select
+    <Select
       className="uplan-select"
       value={plan ?? ""}
-      aria-label="Plan"
-      aria-invalid={!!err}
-      data-tip={err || "The plan this account is on"}
-      onChange={(e) =>
+      ariaLabel="Plan"
+      invalid={!!err}
+      tip={err || "The plan this account is on"}
+      onChange={(v) =>
         api
-          .usagePlan(id, e.target.value || null)
+          .usagePlan(id, v || null)
           .then(() => (setErr(""), onSaved()))
           .catch((x: Error) => setErr(x.message))
       }
-    >
-      <option value="">Unknown</option>
-      {plans.map((p) => (
-        <option key={p.id} value={p.id}>
-          {p.name} · {money(p.monthly)} a month
-        </option>
-      ))}
-    </select>
+      options={[{ value: "", label: "Unknown" }, ...plans.map((p) => ({ value: p.id, label: `${p.name} · ${money(p.monthly)} a month`, short: p.name }))]}
+    />
   );
 }
 

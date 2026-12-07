@@ -243,6 +243,11 @@ export const I = {
       <path d="m9 6 6 6-6 6" />
     </Svg>
   ),
+  chevronDown: () => (
+    <Svg size={14}>
+      <path d="m6 9 6 6 6-6" />
+    </Svg>
+  ),
   check: () => (
     <Svg size={14}>
       <path d="m5 12 5 5 9-10" />

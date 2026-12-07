@@ -6,6 +6,7 @@
 import { useState, type RefObject } from "react";
 import { CATALOG, CATALOG_GROUPS, HOW_TEXT, connectedAs, logoOf, type CatalogEntry, type CatalogGroup } from "./connectorCatalog.ts";
 import { I } from "./icons.tsx";
+import { Select } from "./ui.tsx";
 
 /** A key the page asks for right after Connect (a connector that waits for its API key). */
 export type KeyAsk = { entry: string; key: string; help?: string };
@@ -157,15 +158,18 @@ export function ConnectorCatalog({
             spellCheck={false}
           />
         </label>
-        <select className="plain cc-group-pick" value={group} onChange={(e) => setGroup(e.target.value as typeof group)} aria-label="Group" data-tip="Show one group">
-          <option value="all">All groups</option>
-          <option value="popular">Popular</option>
-          {CATALOG_GROUPS.map((g) => (
-            <option key={g.id} value={g.id}>
-              {g.title} ({CATALOG.filter((e) => e.group === g.id).length})
-            </option>
-          ))}
-        </select>
+        <Select
+          className="cc-group-pick"
+          value={group}
+          onChange={(v) => setGroup(v as typeof group)}
+          ariaLabel="Group"
+          tip="Show one group"
+          options={[
+            { value: "all", label: "All groups" },
+            { value: "popular", label: "Popular" },
+            ...CATALOG_GROUPS.map((g) => ({ value: g.id, label: `${g.title} (${CATALOG.filter((e) => e.group === g.id).length})`, short: g.title })),
+          ]}
+        />
       </div>
       {mine.length > 0 && !query && group === "all" && (
         <div className="cc-mine" aria-label="Connected">

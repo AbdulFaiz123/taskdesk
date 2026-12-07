@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { api, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
+import { Select } from "./ui.tsx";
 import { needsYou } from "./view.ts";
 import { LANES, LIST_ORDER, PRIORITY_NAMES, STATUS_NAMES, byDone, byPriority, dropInto, issueBack, issueChangeText, laneOf, matches, type LaneId } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
@@ -715,10 +716,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
           </button>
         </div>}
         {view === "list" && (
-          <select className="is-select" value={listBy} onChange={(e) => setListBy(e.target.value as "status" | "who")} aria-label="Group the list by">
-            <option value="status">By status</option>
-            <option value="who">By who</option>
-          </select>
+          <Select className="is-select" value={listBy} onChange={(v) => setListBy(v as "status" | "who")} ariaLabel="Group the list by" options={[{ value: "status", label: "By status" }, { value: "who", label: "By who" }]} />
         )}
         <span className="sp" />
         {onBeside && (
@@ -1023,43 +1021,23 @@ function Detail({
         <div className="is-props">
           <Prop label="Status">
             <StatusIcon s={i.status} />
-            <select value={i.status} onChange={(e) => void onEdit({ status: e.target.value as IssueStatus })} aria-label="Status">
-              {STATUS_ORDER.map((s) => (
-                <option key={s} value={s}>
-                  {STATUS_NAMES[s]}
-                </option>
-              ))}
-            </select>
+            <Select value={i.status} onChange={(v) => void onEdit({ status: v as IssueStatus })} ariaLabel="Status" options={STATUS_ORDER.map((s) => ({ value: s, label: STATUS_NAMES[s] }))} />
           </Prop>
           <Prop label="Who">
             <Avatar who={i.assignee} people={data.people} task={task} />
-            <select
+            <Select
               value={i.assignee ?? ""}
-              onChange={(e) => {
-                const v = e.target.value;
+              onChange={(v) => {
                 if (v === "agent") return onAgent();
                 void onEdit({ assignee: v || null, ...(v && i.status === "backlog" ? { status: "todo" as const } : {}) });
               }}
-              aria-label="Who does it"
-            >
-              <option value="">Nobody yet</option>
-              {data.people.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.id === data.me ? "You" : p.name}
-                </option>
-              ))}
-              <option value="agent">An agent</option>
-            </select>
+              ariaLabel="Who does it"
+              options={[{ value: "", label: "Nobody yet" }, ...data.people.map((p) => ({ value: p.id, label: p.id === data.me ? "You" : p.name })), { value: "agent", label: "An agent" }]}
+            />
           </Prop>
           <Prop label="Priority">
             <PriorityIcon p={i.priority} />
-            <select value={i.priority} onChange={(e) => void onEdit({ priority: Number(e.target.value) })} aria-label="Priority">
-              {[1, 2, 3, 4, 0].map((p) => (
-                <option key={p} value={p}>
-                  {PRIORITY_NAMES[p]}
-                </option>
-              ))}
-            </select>
+            <Select value={String(i.priority)} onChange={(v) => void onEdit({ priority: Number(v) })} ariaLabel="Priority" options={[1, 2, 3, 4, 0].map((p) => ({ value: String(p), label: PRIORITY_NAMES[p] }))} />
           </Prop>
           <Prop label="Group">
             {g && <span className="is-gdot" style={{ background: g.color }} />}
@@ -1089,22 +1067,15 @@ function Detail({
                 }}
               />
             ) : (
-              <select
+              <Select
                 value={i.group ?? ""}
-                onChange={(e) => {
-                  if (e.target.value === "+new") return setNewGroup(true);
-                  void onEdit({ group: e.target.value || null });
+                onChange={(v) => {
+                  if (v === "+new") return setNewGroup(true);
+                  void onEdit({ group: v || null });
                 }}
-                aria-label="Group"
-              >
-                <option value="">No group</option>
-                {data.groups.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.name}
-                  </option>
-                ))}
-                <option value="+new">New group…</option>
-              </select>
+                ariaLabel="Group"
+                options={[{ value: "", label: "No group" }, ...data.groups.map((x) => ({ value: x.id, label: x.name })), { value: "+new", label: "New group…" }]}
+              />
             )}
           </Prop>
           <Prop label="Tags" wrap>

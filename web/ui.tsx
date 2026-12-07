@@ -1,5 +1,5 @@
 // Shared UI parts in the app's shadcn-style look (docs/ui.md). Plain React and CSS, no component library.
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { I } from "./icons.tsx";
 
 /** An ⓘ next to a title: its help text shows in a small card on hover or keyboard focus, so the page keeps one short
@@ -19,3 +19,83 @@ export function InfoTip({ children, label = "More info", side = "start" }: { chi
 
 /** A note is short when it fits one line next to the title; longer ones go behind an ⓘ. */
 export const shortNote = (note: ReactNode) => typeof note === "string" && note.length <= 90;
+
+export type SelectOption = { value: string; label: ReactNode; /** shorter text for the closed button */ short?: string; disabled?: boolean };
+
+/** Our dropdown (docs/ui.md rule 2): a button with the current choice and a chevron, a list in a small card below.
+ *  Keys: Enter, Space or ↓ open it; ↑ ↓ move, Enter picks, Esc closes; typing a letter jumps to the next match. */
+export function Select({ value, options, onChange, ariaLabel, className = "", disabled, placeholder, tip, invalid }: { value: string; options: SelectOption[]; onChange: (v: string) => void; ariaLabel: string; className?: string; disabled?: boolean; placeholder?: string; tip?: string; invalid?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const box = useRef<HTMLSpanElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const cur = options.find((o) => o.value === value);
+  const enabled = options.map((o, i) => (o.disabled ? -1 : i)).filter((i) => i >= 0);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener("mousedown", away);
+    return () => document.removeEventListener("mousedown", away);
+  }, [open]);
+  useEffect(() => {
+    if (open) (list.current?.children[hi] as HTMLElement | undefined)?.scrollIntoView({ block: "nearest" });
+  }, [open, hi]);
+  const show = () => {
+    if (disabled) return;
+    const at = options.findIndex((o) => o.value === value);
+    setHi(at >= 0 ? at : (enabled[0] ?? 0));
+    setOpen(true);
+  };
+  const pick = (i: number) => {
+    const o = options[i];
+    if (!o || o.disabled) return;
+    setOpen(false);
+    if (o.value !== value) onChange(o.value);
+  };
+  const step = (d: 1 | -1) => {
+    const k = enabled.indexOf(hi);
+    setHi(enabled[Math.min(enabled.length - 1, Math.max(0, (k < 0 ? -1 : k) + d))] ?? hi);
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (!open) {
+      if (["Enter", " ", "ArrowDown", "ArrowUp"].includes(e.key)) {
+        e.preventDefault();
+        e.stopPropagation();
+        show();
+      }
+      return;
+    }
+    e.stopPropagation();
+    if (e.key === "Escape") { e.preventDefault(); setOpen(false); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); step(1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); step(-1); }
+    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(hi); }
+    else if (e.key === "Tab") setOpen(false);
+    else if (e.key.length === 1) {
+      const n = options.length;
+      for (let j = 1; j <= n; j++) {
+        const i = (hi + j) % n;
+        const t = options[i].short ?? (typeof options[i].label === "string" ? (options[i].label as string) : "");
+        if (!options[i].disabled && t.toLowerCase().startsWith(e.key.toLowerCase())) { setHi(i); break; }
+      }
+    }
+  };
+  return (
+    <span ref={box} className={`select ${open ? "open" : ""} ${className}`}>
+      <button type="button" className="select-btn" aria-haspopup="listbox" aria-expanded={open} aria-label={ariaLabel} aria-invalid={invalid || undefined} disabled={disabled} data-tip={open ? undefined : tip} onClick={() => (open ? setOpen(false) : show())} onKeyDown={onKey}>
+        <span className={`select-val ${cur ? "" : "ph"}`}>{cur ? (cur.short ?? cur.label) : (placeholder ?? "Choose…")}</span>
+        <I.chevronDown />
+      </button>
+      {open && (
+        <ul ref={list} className="select-list" role="listbox" aria-label={ariaLabel}>
+          {options.map((o, i) => (
+            <li key={o.value} role="option" aria-selected={o.value === value} aria-disabled={o.disabled || undefined} className={`${i === hi ? "hi" : ""} ${o.disabled ? "off" : ""}`} onMouseEnter={() => !o.disabled && setHi(i)} onMouseDown={(e) => { e.preventDefault(); pick(i); }}>
+              <span className="select-check">{o.value === value && <I.check />}</span>
+              {o.label}
+            </li>
+          ))}
+        </ul>
+      )}
+    </span>
+  );
+}

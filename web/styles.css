@@ -801,8 +801,7 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .cc-bar { display: flex; gap: 8px; align-items: center; }
 .cc-bar .cc-search { flex: 1; height: 32px; }
 .cc-bar .cc-search input { width: auto; flex: 1; min-width: 0; }
-.cc-group-pick { height: 32px; max-width: 40%; padding: 0 28px 0 10px; border: 0; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23888' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 10px center; appearance: none; -webkit-appearance: none; font: inherit; font-size: var(--fs-sm); color: var(--ink); cursor: pointer; }
-.cc-group-pick:focus-visible { outline: 2px solid var(--action); outline-offset: 1px; }
+.cc-group-pick { max-width: 40%; }
 .cc-how { flex: none; }
 .cc-n { color: var(--ink-faint); margin-left: 4px; }
 .cc-mine { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0; }
@@ -2230,8 +2229,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .ubar-line { flex: 1; height: 6px; border-radius: 3px; background: var(--surface-strong); overflow: hidden; }
 .ubar-line > span { display: block; height: 100%; border-radius: 3px; background: var(--ink); }
 .ubar-val { flex: none; margin-left: auto; min-width: 110px; text-align: right; font-variant-numeric: tabular-nums; }
-.uplan-select { height: var(--control-h-sm); border: 0; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); padding: 0 8px; }
-.uplan-select[aria-invalid="true"] { box-shadow: 0 0 0 1px var(--danger, #d33); }
 .uplan-warn { margin-left: 8px; font-size: var(--fs-xs); color: var(--warn, #b7791f); }
 .udaily { display: flex; align-items: flex-end; gap: 4px; height: 120px; padding: 12px 14px 8px; }
 .udaily-col { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; gap: 4px; }
@@ -2813,7 +2810,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .is-count { color: var(--ink-faint); font-size: var(--fs-sm); }
 .is-seg { margin: 0 0 0 6px; background: var(--surface-hover); }
 .is-seg button { padding: 0 12px; }
-.is-select { height: 28px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-xs); padding: 0 6px; }
+.is-select .select-btn { height: 28px; font-size: var(--fs-xs); }
 .is-search { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink-faint); width: 220px; }
 .is-search:focus-within { border-color: var(--line-soft); box-shadow: 0 0 0 3px rgb(var(--ink-rgb) / 0.06); }
 .is-search svg { width: 14px; height: 14px; flex: none; }
@@ -3243,7 +3240,7 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 .ib-src-head { display: flex; align-items: center; gap: 10px; }
 .ib-src-name { display: flex; flex-direction: column; line-height: 18px; min-width: 0; }
 .ib-src-name .muted { font-size: var(--fs-xs); }
-.ib-level select, .ib-add select, .ib-add input, .ib-pick select { height: 28px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); padding: 0 8px; font: inherit; font-size: var(--fs-sm); }
+.ib-add input { height: 28px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); padding: 0 8px; font: inherit; font-size: var(--fs-sm); }
 .ib-add input { flex: 1; min-width: 140px; }
 .ib-add .row { gap: 8px; }
 .ib-add p { margin: 0; font-size: var(--fs-xs); }
@@ -3313,3 +3310,38 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 .dialog.embedded > h2, .dialog.embedded > .dialog-title h2 { font-size: var(--fs-2xl); font-weight: 600; letter-spacing: -0.02em; }
 .dialog.embedded .dialog-lede { font-size: var(--fs-md); color: var(--ink-muted); }
 .acct-note { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm); color: var(--ink-muted); }
+
+/* Main app in the shadcn style (docs/ui.md). */
+/* Explain (?) beside a card's option: a round outline icon button, not a bare glyph. */
+.opt-explain { color: var(--ink-muted); }
+.opt-explain svg { width: 16px; height: 16px; }
+.dock-opt-wrap > .opt-explain { box-shadow: inset 0 0 0 1px var(--line-soft); background: var(--surface); }
+.dock-opt-wrap > .opt-explain:hover, .dock-opt-wrap > .opt-explain:focus-visible { box-shadow: inset 0 0 0 1px var(--line); background: var(--surface-hover); }
+.opt-explain.asked { color: var(--action); box-shadow: inset 0 0 0 1px var(--action); }
+/* Empty board lanes and lists: a dashed box, so "nothing here" reads as a place to fill. */
+.is-empty { margin: 4px; border: 1px dashed var(--line-soft); border-radius: var(--radius-md); color: var(--ink-muted); }
+/* Usage per day: slim bars in a softer ink, not one dark block. */
+.udaily-col { align-items: center; }
+.udaily-stack { width: 100%; max-width: 32px; border-radius: 4px 4px 2px 2px; background: color-mix(in srgb, var(--ink) 72%, transparent); }
+.bots-intro .infotip { margin-left: 4px; vertical-align: -2px; }
+/* Select (web/ui.tsx): our dropdown instead of the browser's list. */
+.select { position: relative; display: inline-flex; min-width: 0; vertical-align: middle; }
+.select-btn { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; height: var(--control-h-sm); padding: 0 10px 0 12px; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); box-shadow: 0 1px 2px rgb(var(--ink-rgb) / 0.04); cursor: pointer; text-align: left; }
+.select-btn:hover:not(:disabled) { background: var(--surface-hover); }
+.select-btn:disabled { opacity: 0.5; cursor: default; }
+.select-btn:focus-visible, .select.open .select-btn { outline: none; border-color: var(--ink-faint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink-faint) 22%, transparent); }
+.select-btn[aria-invalid] { border-color: var(--danger); }
+.select-val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select-val.ph { color: var(--ink-faint); }
+.select-btn > svg { flex: none; color: var(--ink-faint); }
+.select-list { position: absolute; z-index: 60; top: calc(100% + 4px); left: 0; min-width: max(100%, 180px); max-width: 360px; max-height: 300px; overflow: auto; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--line-soft); border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 8px 24px rgb(var(--ink-rgb) / 0.12), 0 2px 6px rgb(var(--ink-rgb) / 0.06); }
+.select-list li { display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 6px; border-radius: var(--radius-sm); font-size: var(--fs-sm); color: var(--ink); cursor: pointer; white-space: nowrap; }
+.select-list li.hi { background: var(--surface-hover); }
+.select-list li.off { color: var(--ink-faint); cursor: default; }
+.select-check { flex: none; width: 16px; display: grid; place-items: center; }
+.select.full, .select.full .select-btn { width: 100%; }
+/* An issue's properties: the Select stays flat until hovered, like the old inline list. */
+.is-prop-val .select-btn { height: 28px; border-color: transparent; box-shadow: none; background: none; padding: 0 6px; }
+.is-prop-val .select-btn:hover { background: var(--surface-hover); }
+.is-prop-val .select-btn > svg { opacity: 0; }
+.is-prop-val .select-btn:hover > svg, .is-prop-val .select.open .select-btn > svg { opacity: 1; }

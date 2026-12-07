@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api.ts";
 import { I } from "./icons.tsx";
+import { Select } from "./ui.tsx";
 import { ago, Md } from "./md.tsx";
 import {
   channelBadge,
@@ -286,19 +287,10 @@ function SetupCard({ bots, onSetup, onPick }: { bots: { id: string; name: string
           <I.plus /> Start an Inbox agent
         </button>
         {bots.length > 0 && (
-          <label className="ib-pick">
+          <span className="ib-pick">
             or use a Bot you have:
-            <select defaultValue="" onChange={(e) => e.target.value && onPick(e.target.value)}>
-              <option value="" disabled>
-                Pick a Bot…
-              </option>
-              {bots.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </label>
+            <Select value="" placeholder="Pick a Bot…" onChange={(v) => v && onPick(v)} ariaLabel="Pick a Bot" options={bots.map((b) => ({ value: b.id, label: b.name }))} />
+          </span>
         )}
       </div>
     </div>
@@ -340,18 +332,14 @@ function Channels({ sources, flash }: { sources: InboxSource[]; flash: (m: strin
               </span>
             </div>
             <span className="ib-sp" />
-            <label className="ib-level" data-tip="What the agent may do in this channel">
-              <select
-                value={s.level}
-                onChange={(e) => api.inboxEditSource(s.id, { level: Number(e.target.value) }).catch((er: Error) => flash(er.message))}
-              >
-                {LEVELS.map((l, i) => (
-                  <option key={l} value={i}>
-                    {i} · {l}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <Select
+              className="ib-level"
+              tip="What the agent may do in this channel"
+              ariaLabel="Level"
+              value={String(s.level)}
+              onChange={(v) => api.inboxEditSource(s.id, { level: Number(v) }).catch((er: Error) => flash(er.message))}
+              options={LEVELS.map((l, i) => ({ value: String(i), label: `${i} · ${l}` }))}
+            />
             <button
               type="button"
               className={`btn sm ${removing === s.id ? "danger" : "ghost"}`}
@@ -426,13 +414,7 @@ function Channels({ sources, flash }: { sources: InboxSource[]; flash: (m: strin
       <section className="ib-src ib-add">
         <b>Add a channel</b>
         <div className="row">
-          <select value={adding.channel} onChange={(e) => setAdding({ ...adding, channel: e.target.value })} aria-label="Channel">
-            {ADD_CHANNELS.map((c) => (
-              <option key={c} value={c}>
-                {channelName(c)}
-              </option>
-            ))}
-          </select>
+          <Select value={adding.channel} onChange={(v) => setAdding({ ...adding, channel: v })} ariaLabel="Channel" options={ADD_CHANNELS.map((c) => ({ value: c, label: channelName(c) }))} />
           <input placeholder="Account (address, workspace, number)" value={adding.account} onChange={(e) => setAdding({ ...adding, account: e.target.value })} onKeyDown={(e) => e.key === "Enter" && add()} />
           <input placeholder="Connector (optional)" value={adding.connector} onChange={(e) => setAdding({ ...adding, connector: e.target.value })} onKeyDown={(e) => e.key === "Enter" && add()} />
           <button type="button" className="btn primary sm" onClick={add}>

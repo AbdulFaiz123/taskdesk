@@ -665,7 +665,7 @@ export function ExplainBtn({ n, keys, what, asked, onExplain }: { n: number; key
   const tip = asked ? "Asked. The answer shows above this card" : `Explain this ${what} before you decide. Nothing is picked${keys && n <= 9 ? ` · ⌥${n}` : ""}`;
   return (
     <button type="button" className={`opt-explain${asked ? " asked" : ""}`} onClick={onExplain} data-tip={tip} aria-label={`Explain this ${what}`}>
-      ?
+      <I.question />
     </button>
   );
 }

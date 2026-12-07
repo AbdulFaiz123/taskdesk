@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { api, type PwItem, type PwLevel, type PwPage, type PwPreview, type PwSecrets } from "./api.ts";
 import { SetGroup, SetRow } from "./Settings.tsx";
+import { Select } from "./ui.tsx";
 import { SITE_LOGINS_EVENT } from "./Mac.tsx";
 import { PW_APPS, PwAppLogo, type PwApp } from "./pwapps.tsx";
 
@@ -360,14 +361,7 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
         )}
         {item && !free && !secrets && <span className="muted small">Shown only in the phone app ({LEVEL[vault.level].label.toLowerCase()})</span>}
         {item && free && all.length > 1 && (
-          <select className="plain" value="" onChange={(e) => e.target.value && move(e.target.value)} aria-label="Move to">
-            <option value="">Move to…</option>
-            {all.filter((x) => x.slug !== vault.slug).map((x) => (
-              <option key={x.slug} value={x.slug}>
-                {x.name}
-              </option>
-            ))}
-          </select>
+          <Select value="" placeholder="Move to…" onChange={(v) => v && move(v)} ariaLabel="Move to" options={all.filter((x) => x.slug !== vault.slug).map((x) => ({ value: x.slug, label: x.name }))} />
         )}
         {item && (
           <button type="button" className={`btn sm ${drop ? "danger" : "ghost"}`} onClick={remove} onBlur={() => setDrop(false)}>
@@ -555,13 +549,7 @@ function ImportFile({ page, onClose, flash, reload }: { page: Extract<PwPage, { 
       {error && <div className="field-error">{error}</div>}
       <div className="pw-actions">
         <span className="small">Into</span>
-        <select className="plain" value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Into vault">
-          {page.vaults.map((v) => (
-            <option key={v.slug} value={v.slug}>
-              {v.name} ({LEVEL[v.level].label})
-            </option>
-          ))}
-        </select>
+        <Select value={target} onChange={setTarget} ariaLabel="Into vault" options={page.vaults.map((v) => ({ value: v.slug, label: `${v.name} (${LEVEL[v.level].label})` }))} />
         <span className="mrow-fill" />
         <button type="button" className="btn sm ghost" onClick={onClose}>
           Cancel
@@ -592,21 +580,9 @@ function CopyConnected({ page, flash, reload }: { page: Extract<PwPage, { availa
   return (
     <SetGroup title="Copy a connected vault in" note="Reads every login of a connected vault that fills at once and stores it in one of your vaults. Kept in sync: copied again every 6 hours. Vaults that ask you each time cannot be read by the server: export them from the app and import the file.">
       <div className="pw-actions">
-        <select className="plain" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From">
-          {free.map((c) => (
-            <option key={c.slug} value={c.slug}>
-              {c.name} ({c.manager})
-            </option>
-          ))}
-        </select>
+        <Select value={from} onChange={setFrom} ariaLabel="From" options={free.map((c) => ({ value: c.slug, label: `${c.name} (${c.manager})` }))} />
         <span className="small">into</span>
-        <select className="plain" value={to} onChange={(e) => setTo(e.target.value)} aria-label="Into">
-          {page.vaults.map((v) => (
-            <option key={v.slug} value={v.slug}>
-              {v.name}
-            </option>
-          ))}
-        </select>
+        <Select value={to} onChange={setTo} ariaLabel="Into" options={page.vaults.map((v) => ({ value: v.slug, label: v.name }))} />
         <label className="small">
           <input type="checkbox" checked={sync} onChange={(e) => setSync(e.target.checked)} /> Keep in sync
         </label>

@@ -6,6 +6,7 @@
 import { createElement, useEffect, useRef, useState } from "react";
 import type { Link } from "./api.ts";
 import { I } from "./icons.tsx";
+import { Select } from "./ui.tsx";
 import { linkTarget } from "./mode.ts";
 import { openLink, PREVIEW_OK, previewNavKey } from "./links.ts";
 import { FrameHost, framePlace, frameShot, frameSrc, isFilePreview } from "./framehost.ts";
@@ -66,14 +67,7 @@ function ChromeSignIn({ onDone }: { onDone: (profile: string) => void }) {
   return (
     <span className="preview-signin">
       <span>Use the sign-in of Chrome profile</span>
-      <select value={dir} onChange={(e) => setDir(e.target.value)} disabled={busy} aria-label="Chrome profile">
-        {profiles.map((p) => (
-          <option key={p.dir} value={p.dir}>
-            {p.name}
-            {p.lastUsed ? " (last used)" : ""}
-          </option>
-        ))}
-      </select>
+      <Select value={dir} onChange={setDir} disabled={busy} ariaLabel="Chrome profile" options={profiles.map((p) => ({ value: p.dir, label: `${p.name}${p.lastUsed ? " (last used)" : ""}` }))} />
       <button type="button" className="btn sm primary" onClick={go} disabled={busy || !dir}>
         {busy ? "Copying…" : "Use Chrome sign-in"}
       </button>
