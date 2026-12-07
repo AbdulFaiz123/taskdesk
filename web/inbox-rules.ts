@@ -1,0 +1,199 @@
+// The Inbox's pure rules (docs/inbox.md), shared by the service (server/inbox.ts) and the page (web/InboxPage.tsx).
+// Not web/inbox.ts: that one is the "Up next" rule of the task list.
+
+export type ThreadState = "needs" | "draft" | "handled" | "fyi" | "done";
+export const THREAD_STATES: ThreadState[] = ["needs", "draft", "handled", "fyi", "done"];
+/** Autopilot level per channel: 0 read only, 1 drafts (default), 2 the agent sends routine replies itself (confirmations, scheduling, thanks), 3 it sends replies itself. */
+export type Level = 0 | 1 | 2 | 3;
+
+export const MAX_THREADS = 800;
+export const MAX_MESSAGES = 300;
+
+export type InboxMessage = {
+  id: string;
+  from: string;
+  fromMe?: boolean;
+  /** ms */
+  at: number;
+  text: string;
+  to?: string;
+  /** In a channel with sub-threads (Slack): the id of the message this one answers in its thread. */
+  reply?: string;
+  url?: string;
+  files?: string[];
+};
+
+export type InboxDraft = {
+  text: string;
+  at: number;
+  by: "agent" | "person";
+  state: "ready" | "sending" | "failed";
+  /** What the agent used or why (one line), shown under the draft. */
+  note?: string;
+  to?: string;
+  error?: string;
+};
+
+export type InboxThread = {
+  id: string;
+  source: string;
+  /** The channel's own id of the conversation. */
+  ext: string;
+  subject?: string;
+  people: string[];
+  url?: string;
+  summary?: string;
+  messages: InboxMessage[];
+  state: ThreadState;
+  draft?: InboxDraft;
+  unread?: boolean;
+  snoozeUntil?: number;
+  updatedAt: number;
+  /** The newest message's time (the list's order). */
+  lastAt?: number;
+};
+
+export type StyleProfile = { text: string; samples: number; at: number; by: "agent" | "person" };
+
+export type InboxSource = {
+  id: string;
+  /** email, slack, telegram, whatsapp, linkedin, discord, sms, … (one word). */
+  channel: string;
+  /** The address, workspace or number it reads. */
+  account: string;
+  label?: string;
+  /** The connector the agent reads it with (e.g. google-work). */
+  connector?: string;
+  level: Level;
+  addedAt: number;
+  styleState: "none" | "studying" | "ready" | "failed";
+  style?: StyleProfile;
+  styleError?: string;
+};
+
+export type InboxData = { agent?: string; sources: InboxSource[]; threads: InboxThread[] };
+
+export function cleanState(v: unknown): ThreadState {
+  if (typeof v === "string" && (THREAD_STATES as string[]).includes(v)) return v as ThreadState;
+  throw new Error(`state must be one of ${THREAD_STATES.join(", ")}`);
+}
+
+export function cleanLevel(v: unknown): Level {
+  if (v === undefined || v === null) return 1;
+  const n = Number(v);
+  if (n === 0 || n === 1 || n === 2 || n === 3) return n;
+  throw new Error("level must be 0, 1, 2 or 3");
+}
+
+export const lastAt = (t: Pick<InboxThread, "lastAt" | "updatedAt" | "messages">) => t.lastAt ?? t.messages.at(-1)?.at ?? t.updatedAt;
+
+/** Newest first. */
+export const sortThreads = <T extends Pick<InboxThread, "lastAt" | "updatedAt" | "messages">>(ts: T[]): T[] => [...ts].sort((a, b) => lastAt(b) - lastAt(a));
+
+/** The list's sections, in this order; Done and snoozed threads are in their own view. */
+export const GROUPS: { state: ThreadState; label: string }[] = [
+  { state: "needs", label: "Needs you" },
+  { state: "draft", label: "Drafts ready" },
+  { state: "handled", label: "Handled by the agent" },
+  { state: "fyi", label: "FYI" },
+];
+
+export type InboxView = "inbox" | "done" | "snoozed";
+
+/** The threads a view shows, grouped (Inbox) or flat (Done, Snoozed), newest first; `source`: one channel only. */
+export function viewThreads(threads: InboxThread[], view: InboxView, now: number, source?: string | null): InboxThread[] {
+  const mine = source ? threads.filter((t) => t.source === source) : threads;
+  const snoozed = (t: InboxThread) => !!t.snoozeUntil && t.snoozeUntil > now;
+  if (view === "snoozed") return sortThreads(mine.filter(snoozed));
+  if (view === "done") return sortThreads(mine.filter((t) => t.state === "done" && !snoozed(t)));
+  const open = mine.filter((t) => t.state !== "done" && !snoozed(t));
+  return GROUPS.flatMap((g) => sortThreads(open.filter((t) => t.state === g.state)));
+}
+
+/** The number the sidebar shows: threads that need the person (Needs you + Drafts ready), not unread ones. */
+export const needsCount = (threads: InboxThread[], now: number) =>
+  threads.filter((t) => (t.state === "needs" || t.state === "draft") && !(t.snoozeUntil && t.snoozeUntil > now)).length;
+
+/** The next thread after `id` in the list, else the one before it (after Done or Send). */
+export function neighbour(list: InboxThread[], id: string): string | null {
+  const i = list.findIndex((t) => t.id === id);
+  if (i < 0) return list[0]?.id ?? null;
+  return list[i + 1]?.id ?? list[i - 1]?.id ?? null;
+}
+
+const NAMES: Record<string, string> = { email: "Email", gmail: "Email", outlook: "Email", slack: "Slack", telegram: "Telegram", whatsapp: "WhatsApp", linkedin: "LinkedIn", discord: "Discord", sms: "SMS", teams: "Teams", x: "X" };
+export const channelName = (c: string) => NAMES[c] ?? c.charAt(0).toUpperCase() + c.slice(1);
+/** The letter on a channel's badge, and its colour class (styles.css `.ib-ch-<key>`). */
+export function channelBadge(c: string): { letter: string; key: string } {
+  const key = c === "gmail" || c === "outlook" ? "email" : c;
+  const letter: Record<string, string> = { email: "@", slack: "S", telegram: "T", whatsapp: "W", linkedin: "in", discord: "D", sms: "#", teams: "T", x: "X" };
+  return { letter: letter[key] ?? c.charAt(0).toUpperCase(), key: NAMES[key] ? key : "other" };
+}
+
+export const sourceName = (s: Pick<InboxSource, "channel" | "account" | "label">) => s.label || `${channelName(s.channel)} · ${s.account}`;
+
+/** Snooze choices (H): label and the time it ends. */
+export function snoozeChoices(now: number): { label: string; until: number }[] {
+  const d = new Date(now);
+  const at = (days: number, h: number) => {
+    const x = new Date(d);
+    x.setDate(x.getDate() + days);
+    x.setHours(h, 0, 0, 0);
+    return x.getTime();
+  };
+  const evening = at(0, 18);
+  const monday = (() => {
+    const x = new Date(d);
+    x.setDate(x.getDate() + ((8 - x.getDay()) % 7 || 7));
+    x.setHours(8, 0, 0, 0);
+    return x.getTime();
+  })();
+  return [
+    { label: "In 3 hours", until: now + 3 * 3600e3 },
+    ...(evening - now > 3600e3 ? [{ label: "This evening", until: evening }] : []),
+    { label: "Tomorrow 8:00", until: at(1, 8) },
+    { label: "Next week", until: monday },
+  ];
+}
+
+/** Slack-like channels: replies inside a sub-thread show under the message they answer. */
+export type ShownMessage = InboxMessage & { depth: 0 | 1 };
+export function threadOrder(messages: InboxMessage[]): ShownMessage[] {
+  const ids = new Set(messages.map((m) => m.id));
+  const roots = messages.filter((m) => !m.reply || !ids.has(m.reply) || m.reply === m.id);
+  const kids = new Map<string, InboxMessage[]>();
+  for (const m of messages) if (m.reply && ids.has(m.reply) && m.reply !== m.id) kids.set(m.reply, [...(kids.get(m.reply) ?? []), m]);
+  const out: ShownMessage[] = [];
+  for (const r of [...roots].sort((a, b) => a.at - b.at)) {
+    out.push({ ...r, depth: 0 });
+    for (const k of (kids.get(r.id) ?? []).sort((a, b) => a.at - b.at)) out.push({ ...k, depth: 1 });
+  }
+  return out;
+}
+
+// ---- Writing style ----
+
+/** The sections every style profile has, so drafts in every channel and for every person follow the same frame. */
+export const STYLE_SECTIONS = [
+  "Language (which language with whom; when it switches)",
+  "Form of address (du/Sie, first names, how people are greeted)",
+  "Greeting and sign-off (exact words, or none)",
+  "Length and structure (typical number of sentences, lists, paragraphs, one message or several)",
+  "Tone (direct, warm, formal, casual; humour)",
+  "Punctuation and spelling (capitals, dashes, exclamation marks, emoji, typical abbreviations)",
+  "Typical phrases the person uses",
+  "Never does (things that would not sound like them)",
+  "Examples (3 to 5 short real messages, private details removed)",
+];
+
+/** What the agent is told when a channel is added or its style is studied again (also shown to the person). */
+export function styleStudyPrompt(s: Pick<InboxSource, "id" | "channel" | "account" | "connector">, name: string): string {
+  return [
+    `[Taskdesk Inbox: study ${name}'s writing style in ${channelName(s.channel)} (${s.account}${s.connector ? `, connector ${s.connector}` : ""}), channel id ${s.id}.]`,
+    `Read ${name}'s own sent messages in exactly this channel and account: about 40 recent ones, to different people, written by ${name} (not forwarded, not automatic). Leave out messages written by an agent for ${name} where you can tell.`,
+    `Then write the style profile in English, with these sections (short bullet points each, concrete, quote ${name}'s real words):`,
+    ...STYLE_SECTIONS.map((x, i) => `${i + 1}. ${x}`),
+    `Save it: api POST /api/inbox/sources/${s.id}/style with {"style": "<the profile in markdown>", "samples": <number of messages read>}. If you cannot read sent messages there, save {"error": "<why, one sentence>"} instead.`,
+    `Every draft you write for this channel follows this profile. Say in one line what you found; no card.`,
+  ].join("\n");
+}

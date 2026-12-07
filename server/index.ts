@@ -60,6 +60,7 @@ import * as mobilePair from './routes/mobile.ts';
 import * as siteLogins from './routes/sitelogins.ts';
 import * as passwordRoutes from './routes/passwords.ts';
 import * as todosRoutes from './routes/todos.ts';
+import * as inboxRoutes from './routes/inbox.ts';
 import * as issuesRoutes from './routes/issues.ts';
 import * as whatsappRoutes from './routes/whatsapp.ts';
 import * as channelRoutes from './routes/channels.ts';
@@ -103,7 +104,7 @@ if (SOCKET && (await probeSocket(SOCKET)) === 'live') {
 }
 
 const router = new Router();
-for (const m of [tasks, system, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, reportRoutes, meshRoutes, memoryRoutes]) m.register(router);
+for (const m of [tasks, system, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, inboxRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, reportRoutes, meshRoutes, memoryRoutes]) m.register(router);
 
 /** Server-wide changes that are the admin's in multiplayer (in route modules that do not check it themselves). */
 const adminOnly = (method: string, parts: string[]) => parts[1] === 'places' && method !== 'GET';
@@ -416,6 +417,7 @@ server.listen(PORT, '127.0.0.1', () => {
   if (isServer() && !DEMO) planBrowsers();
   recover();
   startTimers();
+  inboxRoutes.startInboxTimer();
   // Model prices for Settings › Usage, fetched again every 12 hours (prices.ts).
   startPrices(DATA_DIR);
   startPlanPrices(DATA_DIR);

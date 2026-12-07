@@ -138,6 +138,7 @@ async function api(): Promise<Router> {
     import('./routes/sitelogins.ts'),
     import('./routes/passwords.ts'),
     import('./routes/todos.ts'),
+    import('./routes/inbox.ts'),
     import('./routes/issues.ts'),
     import('./routes/whatsapp.ts'),
     import('./routes/channels.ts'),

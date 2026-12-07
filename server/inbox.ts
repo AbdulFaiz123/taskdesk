@@ -1,0 +1,325 @@
+// The Inbox (docs/inbox.md): every message other people send the person, from every channel they connect (email,
+// Slack, Telegram, WhatsApp, LinkedIn, …), in one list, worked with an agent. Taskdesk itself talks to no mail or chat
+// service: the person's Inbox agent (one task, usually a Bot) reads each channel with its connectors and writes what it
+// finds here through the API (routes/inbox.ts): threads with their whole history as far as it knows it, a one-line
+// summary, a state (Needs you, Draft ready, Handled, FYI) and a reply draft. The person reads a thread in the Inbox
+// page, edits the draft and presses Send; Taskdesk then tells the agent to send exactly that text (`requestSend`), and
+// the agent reports back (`markSent`). So every channel works the same way, with any connector, for every person.
+//
+// Writing style per channel: people write differently in mail and in Slack. When a channel is added (`addSource`),
+// the agent is asked to study the person's own sent messages there and to save a style profile (`setStyle`); every
+// draft for that channel follows it (inboxNote in prompts.ts). The person can read and edit the profile, and study again.
+//
+// One file per person: <data>/inbox.json (single-user) or <data>/people/<id>/inbox.json. The pure rules (states,
+// order, groups, the profile's sections) are in web/inbox-rules.ts, shared with the page.
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { DATA_DIR, broadcast, getTask } from './store.ts';
+import { cleanLevel, cleanState, MAX_MESSAGES, MAX_THREADS, sortThreads, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type ThreadState } from '../web/inbox-rules.ts';
+
+export type { InboxData, InboxMessage, InboxSource, InboxThread } from '../web/inbox-rules.ts';
+
+const fileOf = (person: string | null) => (person ? path.join(DATA_DIR, 'people', person, 'inbox.json') : path.join(DATA_DIR, 'inbox.json'));
+const cache = new Map<string, InboxData>();
+const key = (person: string | null) => person ?? '';
+
+/** For tests: forget what was read. */
+export function resetInboxCache() {
+  cache.clear();
+}
+
+export function readInbox(person: string | null): InboxData {
+  const k = key(person);
+  const hit = cache.get(k);
+  if (hit) return hit;
+  let data: InboxData = { sources: [], threads: [] };
+  try {
+    const raw = JSON.parse(fs.readFileSync(fileOf(person), 'utf8')) as Partial<InboxData>;
+    data = { agent: typeof raw.agent === 'string' ? raw.agent : undefined, sources: Array.isArray(raw.sources) ? raw.sources : [], threads: Array.isArray(raw.threads) ? raw.threads : [] };
+  } catch (e) {
+    // Only a missing file starts empty; a file that does not read must not be overwritten by the next save.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`The inbox file does not read: ${(e as Error).message}`);
+  }
+  cache.set(k, data);
+  return data;
+}
+
+function save(person: string | null, data: InboxData) {
+  data.threads = sortThreads(data.threads).slice(0, MAX_THREADS);
+  cache.set(key(person), data);
+  const file = fileOf(person);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 1), { mode: 0o600 });
+  fs.renameSync(tmp, file);
+  broadcast({ type: 'inbox', person });
+}
+
+const str = (v: unknown, max = 400): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+const num = (v: unknown): number | undefined => {
+  if (typeof v === 'number' && Number.isFinite(v)) return v < 1e12 ? v * 1000 : v; // seconds (Slack, Telegram) or ms
+  if (typeof v === 'string' && v.trim()) {
+    const n = Number(v);
+    if (Number.isFinite(n)) return n < 1e12 ? n * 1000 : n;
+    const d = Date.parse(v);
+    if (Number.isFinite(d)) return d;
+  }
+  return undefined;
+};
+
+// ---- The agent ----
+
+/** Which task is the person's Inbox agent (null: none set up yet, or it was deleted). */
+export function inboxAgent(person: string | null): string | null {
+  const id = readInbox(person).agent;
+  return id && getTask(id) ? id : null;
+}
+
+export function setAgent(person: string | null, taskId: unknown): InboxData {
+  const id = str(taskId, 80);
+  if (!id || !getTask(id)) throw new Error('No such task');
+  const data = readInbox(person);
+  data.agent = id;
+  save(person, data);
+  return data;
+}
+
+/** Is this task someone's Inbox agent? Then it gets the Inbox note (prompts.ts). */
+export function isInboxAgent(task: { id: string; owner?: string | null }): boolean {
+  try {
+    return readInbox(task.owner ?? null).agent === task.id;
+  } catch {
+    return false;
+  }
+}
+
+// ---- Channels (sources) ----
+
+export function addSource(person: string | null, body: Record<string, unknown>): { source: InboxSource; created: boolean } {
+  const channel = str(body.channel, 40)?.toLowerCase();
+  const account = str(body.account, 200);
+  if (!channel) throw new Error('channel is missing (e.g. "email", "slack", "telegram")');
+  if (!account) throw new Error('account is missing (the address, workspace or number it reads)');
+  const data = readInbox(person);
+  const same = data.sources.find((s) => s.channel === channel && s.account.toLowerCase() === account.toLowerCase());
+  if (same) {
+    same.label = str(body.label, 80) ?? same.label;
+    same.connector = str(body.connector, 80) ?? same.connector;
+    if (body.level !== undefined) same.level = cleanLevel(body.level);
+    save(person, data);
+    return { source: same, created: false };
+  }
+  const source: InboxSource = { id: randomUUID().slice(0, 8), channel, account, label: str(body.label, 80), connector: str(body.connector, 80), level: cleanLevel(body.level), addedAt: Date.now(), styleState: 'none' };
+  data.sources.push(source);
+  save(person, data);
+  return { source, created: true };
+}
+
+export function updateSource(person: string | null, id: string, body: Record<string, unknown>): InboxSource {
+  const data = readInbox(person);
+  const s = data.sources.find((x) => x.id === id);
+  if (!s) throw new Error('No such channel');
+  if (body.label !== undefined) s.label = str(body.label, 80);
+  if (body.level !== undefined) s.level = cleanLevel(body.level);
+  if (body.style !== undefined) applyStyle(s, body.style, body.samples, 'person');
+  save(person, data);
+  return s;
+}
+
+export function removeSource(person: string | null, id: string) {
+  const data = readInbox(person);
+  data.sources = data.sources.filter((s) => s.id !== id);
+  data.threads = data.threads.filter((t) => t.source !== id);
+  save(person, data);
+}
+
+function applyStyle(s: InboxSource, text: unknown, samples: unknown, by: 'agent' | 'person') {
+  const t = typeof text === 'string' ? text.trim().slice(0, 8000) : '';
+  if (!t) throw new Error('style is empty');
+  s.style = { text: t, samples: typeof samples === 'number' && samples >= 0 ? Math.round(samples) : s.style?.samples ?? 0, at: Date.now(), by };
+  s.styleState = 'ready';
+  s.styleError = undefined;
+}
+
+/** The agent's study of the person's writing in one channel: the profile, or why it could not make one. */
+export function setStyle(person: string | null, id: string, body: Record<string, unknown>): InboxSource {
+  const data = readInbox(person);
+  const s = data.sources.find((x) => x.id === id);
+  if (!s) throw new Error('No such channel');
+  if (str(body.error)) {
+    s.styleState = 'failed';
+    s.styleError = str(body.error);
+  } else applyStyle(s, body.style, body.samples, 'agent');
+  save(person, data);
+  return s;
+}
+
+export function markStudying(person: string | null, id: string): InboxSource {
+  const data = readInbox(person);
+  const s = data.sources.find((x) => x.id === id);
+  if (!s) throw new Error('No such channel');
+  s.styleState = 'studying';
+  s.styleError = undefined;
+  save(person, data);
+  return s;
+}
+
+// ---- Threads ----
+
+function cleanMessage(m: Record<string, unknown>, i: number): InboxMessage | null {
+  const text = typeof m.text === 'string' ? m.text.slice(0, 20000) : '';
+  const at = num(m.at) ?? Date.now();
+  if (!text.trim() && !Array.isArray(m.files)) return null;
+  return {
+    id: str(m.id, 200) ?? `m${at}-${i}`,
+    from: str(m.from, 200) ?? 'Unknown',
+    fromMe: m.fromMe === true,
+    at,
+    text,
+    to: str(m.to, 400),
+    reply: str(m.reply, 200),
+    url: str(m.url, 1000),
+    files: Array.isArray(m.files) ? m.files.filter((f): f is string => typeof f === 'string').slice(0, 20) : undefined,
+  };
+}
+
+/**
+ * The agent writes what it knows about one conversation: new messages merge with the ones kept (by message id, oldest
+ * first), so a sync never loses history. `ext` is the channel's own id of the conversation (mail thread id, Slack
+ * channel + thread ts, Telegram chat id).
+ */
+export function upsertThread(person: string | null, body: Record<string, unknown>): InboxThread {
+  const data = readInbox(person);
+  const sourceId = str(body.source, 40);
+  const source = data.sources.find((s) => s.id === sourceId);
+  if (!source) throw new Error('source is missing or unknown: add the channel first (POST /api/inbox/sources)');
+  const ext = str(body.ext, 400);
+  if (!ext) throw new Error('ext is missing (the channel\'s own id of the conversation)');
+  let t = data.threads.find((x) => x.source === source.id && x.ext === ext);
+  const now = Date.now();
+  if (!t) {
+    t = { id: randomUUID().slice(0, 10), source: source.id, ext, people: [], messages: [], state: 'needs', updatedAt: now, unread: true };
+    data.threads.push(t);
+  }
+  if (body.subject !== undefined) t.subject = str(body.subject, 300);
+  if (body.title !== undefined) t.subject = str(body.title, 300);
+  if (body.url !== undefined) t.url = str(body.url, 1000);
+  if (body.summary !== undefined) t.summary = str(body.summary, 300);
+  if (Array.isArray(body.people)) t.people = body.people.filter((p): p is string => typeof p === 'string').map((p) => p.slice(0, 200)).slice(0, 30);
+  const before = t.messages.length;
+  if (Array.isArray(body.messages)) {
+    const byId = new Map(t.messages.map((m) => [m.id, m]));
+    body.messages.forEach((raw, i) => {
+      const m = raw && typeof raw === 'object' ? cleanMessage(raw as Record<string, unknown>, i) : null;
+      if (m) byId.set(m.id, m);
+    });
+    t.messages = [...byId.values()].sort((a, b) => a.at - b.at).slice(-MAX_MESSAGES);
+  }
+  const newOthers = t.messages.length > before && t.messages.slice(before).some((m) => !m.fromMe);
+  if (newOthers) t.unread = true;
+  if (body.state !== undefined) t.state = cleanState(body.state);
+  else if (newOthers && (t.state === 'done' || t.state === 'handled')) t.state = 'needs'; // a new message opens it again
+  if (body.draft !== undefined) setDraftOn(t, body.draft, 'agent');
+  if (!t.people.length) t.people = [...new Set(t.messages.filter((m) => !m.fromMe).map((m) => m.from))].slice(0, 10);
+  t.updatedAt = Math.max(now, t.updatedAt);
+  t.lastAt = t.messages.at(-1)?.at ?? t.lastAt ?? now;
+  save(person, data);
+  return t;
+}
+
+function setDraftOn(t: InboxThread, draft: unknown, by: 'agent' | 'person') {
+  if (draft === null || draft === '') {
+    t.draft = undefined;
+    if (t.state === 'draft') t.state = 'needs';
+    return;
+  }
+  const d = typeof draft === 'string' ? { text: draft } : (draft as Record<string, unknown>);
+  const text = typeof d?.text === 'string' ? d.text.slice(0, 20000) : '';
+  if (!text.trim()) throw new Error('draft text is empty');
+  // A draft the person edited is never overwritten by the agent's next sync, unless the agent says `replace`.
+  if (by === 'agent' && t.draft?.by === 'person' && t.draft.state === 'ready' && d.replace !== true) return;
+  t.draft = { text, at: Date.now(), by, state: 'ready', note: str(d.note, 300), to: str(d.to, 400) ?? t.draft?.to };
+  if (t.state === 'needs' || t.state === 'done') t.state = 'draft';
+}
+
+export function findThread(person: string | null, id: string): InboxThread | undefined {
+  return readInbox(person).threads.find((t) => t.id === id);
+}
+
+export function updateThread(person: string | null, id: string, body: Record<string, unknown>, by: 'agent' | 'person'): InboxThread {
+  const data = readInbox(person);
+  const t = data.threads.find((x) => x.id === id);
+  if (!t) throw new Error('No such thread');
+  if (body.state !== undefined) t.state = cleanState(body.state);
+  if (body.summary !== undefined) t.summary = str(body.summary, 300);
+  if (body.unread !== undefined) t.unread = body.unread === true;
+  if (body.snoozeUntil !== undefined) t.snoozeUntil = num(body.snoozeUntil) ?? undefined;
+  if (body.draft !== undefined) setDraftOn(t, body.draft, by);
+  t.updatedAt = Date.now();
+  save(person, data);
+  return t;
+}
+
+/** The person pressed Send: the draft waits for the agent, who sends exactly this text (`sendNote`). */
+export function requestSend(person: string | null, id: string, text?: unknown): { thread: InboxThread; source: InboxSource } {
+  const data = readInbox(person);
+  const t = data.threads.find((x) => x.id === id);
+  if (!t) throw new Error('No such thread');
+  const source = data.sources.find((s) => s.id === t.source);
+  if (!source) throw new Error('The channel of this thread was removed');
+  if (typeof text === 'string' && text.trim()) setDraftOn(t, text, 'person');
+  if (!t.draft?.text.trim()) throw new Error('There is no draft to send');
+  if (t.draft.state === 'sending') throw new Error('It is being sent already');
+  t.draft.state = 'sending';
+  t.draft.error = undefined;
+  t.updatedAt = Date.now();
+  save(person, data);
+  return { thread: t, source };
+}
+
+/** The agent's report after a send: sent (the thread is done, the text becomes the newest message) or failed. */
+export function markSent(person: string | null, id: string, body: Record<string, unknown>): InboxThread {
+  const data = readInbox(person);
+  const t = data.threads.find((x) => x.id === id);
+  if (!t) throw new Error('No such thread');
+  if (!t.draft) throw new Error('This thread has no draft');
+  const error = str(body.error, 500);
+  if (error) {
+    t.draft.state = 'failed';
+    t.draft.error = error;
+  } else {
+    const at = Date.now();
+    t.messages = [...t.messages, { id: str(body.messageId, 200) ?? `sent-${at}`, from: 'Me', fromMe: true, at, text: t.draft.text, url: str(body.url, 1000) }].slice(-MAX_MESSAGES);
+    t.draft = undefined;
+    t.state = 'done';
+    t.lastAt = at;
+  }
+  t.updatedAt = Date.now();
+  save(person, data);
+  return t;
+}
+
+export function removeThread(person: string | null, id: string) {
+  const data = readInbox(person);
+  data.threads = data.threads.filter((t) => t.id !== id);
+  save(person, data);
+}
+
+/** Threads whose snooze ended come back (Needs you, unread). Run by the timer in routes/inbox.ts. */
+export function wakeSnoozed(person: string | null, now = Date.now()): number {
+  const data = readInbox(person);
+  let n = 0;
+  for (const t of data.threads) {
+    if (t.snoozeUntil && t.snoozeUntil <= now) {
+      t.snoozeUntil = undefined;
+      t.unread = true;
+      if (t.state === 'done' || t.state === 'handled' || t.state === 'fyi') t.state = 'needs';
+      n++;
+    }
+  }
+  if (n) save(person, data);
+  return n;
+}
+
+export type { ThreadState };

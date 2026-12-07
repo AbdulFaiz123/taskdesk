@@ -5,6 +5,7 @@
 //   #/settings/<section>     Settings, one section (⌘,)
 //   #/welcome                the welcome tour
 //   #/todos                  To-dos (G T)
+//   #/inbox[/<thread id>]    the Inbox (G I), one conversation
 //   #/later                  Later: tasks put away until a time (G R)
 //   #/workflows              Workflows: tasks that run again and again (G F)
 //   #/bots                   All Bots (G B)
@@ -18,6 +19,7 @@ export type Route =
   | { page: "settings"; section: string }
   | { page: "welcome" }
   | { page: "todos" }
+  | { page: "inbox"; thread?: string }
   | { page: "later" }
   | { page: "workflows" }
   | { page: "bots" }
@@ -46,6 +48,7 @@ export function parseRoute(hash: string): Route {
   if (a === "settings") return { page: "settings", section: section(b || "general") };
   if (a === "welcome" && !b) return { page: "welcome" };
   if (a === "todos" && !b) return { page: "todos" };
+  if (a === "inbox" && !c) return b ? { page: "inbox", thread: b } : { page: "inbox" };
   if (a === "later" && !b) return { page: "later" };
   if (a === "workflows" && !b) return { page: "workflows" };
   if (a === "bots") {
@@ -66,6 +69,8 @@ export function routeHash(r: Route): string {
       return "#/welcome";
     case "todos":
       return "#/todos";
+    case "inbox":
+      return r.thread ? `#/inbox/${encodeURIComponent(r.thread)}` : "#/inbox";
     case "later":
       return "#/later";
     case "workflows":
@@ -90,6 +95,8 @@ export function routeTitle(r: Route): string | null {
       return "Welcome";
     case "todos":
       return "To-dos";
+    case "inbox":
+      return "Inbox";
     case "later":
       return "Later";
     case "workflows":

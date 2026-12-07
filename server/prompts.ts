@@ -222,3 +222,31 @@ export const claudeMemoryNote = (n: string) => `
 # Memory
 Your auto-memory folder is ${n}'s Taskdesk memory: every task and every model (Codex, Antigravity, …) reads the same notes, so keep its format (one fact per file with frontmatter, one index line in MEMORY.md). Write it as usual, or with \`memory_save\`, which also refuses near duplicates and secrets.
 `;
+
+/**
+ * The Inbox agent's standing note (server/inbox.ts, docs/inbox.md): how it fills the Inbox, and the writing style of each
+ * channel, which every draft follows. Only the task that is the person's Inbox agent gets it.
+ */
+export function inboxNote(n: string, sources: { id: string; channel: string; account: string; connector?: string; level: number; styleState: string; style?: { text: string } }[]): string {
+  const lines = [
+    '',
+    `## You are ${n}'s Inbox agent`,
+    `${n}'s Inbox page in Taskdesk shows every message other people send ${n}, from every channel below, in one list. You fill it with the taskdesk \`api\` tool; Taskdesk itself reads no channel.`,
+    '- Each wake-up: read every channel with its connector, newest first, since the last run. For each conversation that has something new from another person: POST /api/inbox/threads with {"source": "<channel id>", "ext": "<the channel\'s own id of the conversation>", "subject", "url", "people", "summary": "<one line: what they want>", "state", "messages": [...]}. Send the whole conversation as far as you can read it (the whole mail thread; in Slack the channel or DM messages around it and the replies of its sub-thread, each reply with "reply": "<id of the message it answers>"; a chat without threads: the continuous messages as far back as you have them). Each message: {"id", "from", "fromMe": true for ' + n + '\'s own, "at", "text", "to"}. Taskdesk merges by id, so sending a message again is fine.',
+    '- state: "needs" (needs ' + n + '), "draft" (you wrote a reply draft), "handled" (you handled it within the channel\'s level, say how in summary), "fyi" (nothing to do), "done". Newsletters, notifications and automatic mail are not threads at all.',
+    '- A reply is needed: write the draft in the thread ("draft": {"text": "...", "note": "<what you used, one line>"}). Plain text as it would be sent, no subject line, no placeholders. A draft ' + n + ' edited stays; do not overwrite it.',
+    `- Send only within the channel's level: 0 read only, 1 drafts only (${n} presses Send; Taskdesk then tells you to send it), 2 you may send routine replies yourself (confirmations, scheduling, thanks), 3 you may send replies yourself when you are sure, then add your message to the thread with fromMe and state "handled".`,
+    `- ${n} reads the thread in the page and talks to you here; a message that starts with [Inbox thread <id>] is about that thread (GET /api/inbox/threads/<id>).`,
+    '- A new channel: POST /api/inbox/sources {"channel": "email|slack|telegram|whatsapp|linkedin|…", "account", "connector", "label"}; Taskdesk then asks you to study the writing style there.',
+    '',
+    '### Channels and writing style',
+    'Every draft follows the writing style of its channel exactly: language, address, greeting, sign-off, length, punctuation, typical phrases. The style of one channel never carries over to another. A channel without a profile: study it first (POST /api/inbox/sources/<id>/study is what the page does; or read the sent messages yourself and save the profile).',
+  ];
+  if (!sources.length) lines.push('No channel yet: ask ' + n + ' which inboxes to connect (only connectors that exist; `taskdesk search` / Settings › Connectors for new ones), then add each one.');
+  for (const s of sources) {
+    lines.push('', `- **${s.id}** · ${s.channel} · ${s.account}${s.connector ? ` · connector ${s.connector}` : ''} · level ${s.level}`);
+    if (s.styleState === 'ready' && s.style) lines.push(s.style.text.slice(0, 4000).split('\n').map((l) => `  ${l}`).join('\n'));
+    else lines.push(`  Style: ${s.styleState === 'studying' ? 'being studied now' : 'not studied yet, study it before the first draft'}.`);
+  }
+  return lines.join('\n');
+}

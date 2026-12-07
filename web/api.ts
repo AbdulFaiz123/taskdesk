@@ -2,6 +2,7 @@
 import type { ComputerPlatform } from './device.ts';
 import { asList } from './lists.ts';
 import type { JobLast, WorkItem, WorkStatus } from './worklist.ts';
+import type { InboxSource, InboxThread } from './inbox-rules.ts';
 
 /** One of my devices on the Taskdesk network (server/mesh.ts). */
 export type MeshDevice = { id: string; name: string; ip: string | null; online: boolean; lastSeen: string | null };
@@ -431,6 +432,20 @@ export const api = {
   /** Due date, reminders, group or text of a done card's to-do (the to-do list's editor). */
   editCardTodo: (id: string, index: number, fields: Omit<TodoFields, 'notes' | 'taskId' | 'done'>) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/todo`, { index, ...fields }),
   /** The to-do list: own to-dos (with due date, reminders, group) and the groups. */
+  // The Inbox (server/inbox.ts, docs/inbox.md): the person's page and their Inbox agent use the same calls.
+  inbox: () => call<{ agent: string | null; sources: InboxSource[]; threads: (InboxThread & { count: number })[] }>('GET', '/api/inbox'),
+  inboxThread: (threadId: string) => call<InboxThread>('GET', `/api/inbox/threads/${threadId}`),
+  inboxSetAgent: (task: string) => call<{ agent: string }>('POST', '/api/inbox/agent', { task }),
+  inboxAddSource: (fields: { channel: string; account: string; label?: string; connector?: string; level?: number }) => call<{ source: InboxSource; created: boolean; studying: boolean }>('POST', '/api/inbox/sources', fields),
+  inboxEditSource: (sourceId: string, fields: { label?: string; level?: number; style?: string }) => call<InboxSource>('POST', `/api/inbox/sources/${sourceId}`, fields),
+  inboxRemoveSource: (sourceId: string) => call<{ ok: boolean }>('DELETE', `/api/inbox/sources/${sourceId}`),
+  inboxStudyStyle: (sourceId: string) => call<{ ok: boolean }>('POST', `/api/inbox/sources/${sourceId}/study`),
+  inboxSaveStyle: (sourceId: string, result: { style: string; samples: number } | { error: string }) => call<InboxSource>('POST', `/api/inbox/sources/${sourceId}/style`, result),
+  inboxUpsertThread: (thread: { source: string; ext: string; subject?: string; url?: string; people?: string[]; summary?: string; state?: string; draft?: { text: string; note?: string } | string | null; messages?: { id: string; from: string; fromMe?: boolean; at: number | string; text: string; to?: string; reply?: string; url?: string }[] }) => call<InboxThread>('POST', '/api/inbox/threads', thread),
+  inboxEditThread: (threadId: string, fields: { state?: string; draft?: string | null; unread?: boolean; snoozeUntil?: number | null; summary?: string }) => call<InboxThread>('POST', `/api/inbox/threads/${threadId}`, fields),
+  inboxSend: (threadId: string, text?: string) => call<InboxThread>('POST', `/api/inbox/threads/${threadId}/send`, { text }),
+  inboxSent: (threadId: string, result: { messageId?: string; url?: string } | { error: string }) => call<InboxThread>('POST', `/api/inbox/threads/${threadId}/sent`, result),
+  inboxRemoveThread: (threadId: string) => call<{ ok: boolean }>('DELETE', `/api/inbox/threads/${threadId}`),
   todos: () => call<{ todos: OwnTodo[]; groups: TodoGroup[] }>('GET', '/api/todos'),
   addTodo: (fields: TodoFields & { text: string }) => call<OwnTodo>('POST', '/api/todos', fields),
   editTodo: (todoId: string, fields: TodoFields) => call<OwnTodo>('POST', `/api/todos/${todoId}`, fields),

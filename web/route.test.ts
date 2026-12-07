@@ -8,6 +8,8 @@ test("every route survives a round trip through its address", () => {
     { page: "settings", section: "phone" },
     { page: "welcome" },
     { page: "todos" },
+    { page: "inbox" },
+    { page: "inbox", thread: "a1b2c3" },
     { page: "later" },
     { page: "workflows" },
     { page: "bots" },
@@ -32,5 +34,5 @@ test("Settings without a section opens General", () => {
 });
 
 test("unknown or odd addresses are home", () => {
-  for (const h of ["", "#", "#foo", "#/nope", "#/setup/x", "#/bots/a/b", "#/todos/x", "#/later/x", "#/workflows/x", "#/bots/%3Cscript%3E", "#/bots/%E0%A4%A"]) assert.deepEqual(parseRoute(h), { page: "home" }, h);
+  for (const h of ["", "#", "#foo", "#/nope", "#/setup/x", "#/bots/a/b", "#/todos/x", "#/inbox/a/b", "#/later/x", "#/workflows/x", "#/bots/%3Cscript%3E", "#/bots/%E0%A4%A"]) assert.deepEqual(parseRoute(h), { page: "home" }, h);
 });
