@@ -196,11 +196,11 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
           <h2>{task ? 'Where this task runs' : 'Places'}</h2>
           <span className="mrow-fill" />
           <button type="button" className="btn sm ghost" onClick={() => void reload(true)} data-tip="Check the places again · R">
-            ↻ Refresh
+            <I.refresh /> Refresh
           </button>
           {admin && !adding && (
             <button type="button" className="btn sm primary" onClick={() => setAdding(true)} data-tip="A machine you reach with SSH (key login), with Claude Code installed and signed in · A">
-              + Add
+              <I.plus /> Add
             </button>
           )}
         </div>

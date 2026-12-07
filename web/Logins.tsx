@@ -478,7 +478,7 @@ export function Logins({
         <h2>Connectors</h2>
         <span className="mrow-fill" />
         <button type="button" className="btn sm ghost" onClick={load} data-tip="Read again · R">
-          ↻ Refresh
+          <I.refresh /> Refresh
         </button>
         {onFolders && (
           <button type="button" className="btn sm ghost" onClick={onFolders} data-tip="Which connectors the sessions in a folder get · F">

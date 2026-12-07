@@ -76,35 +76,40 @@ export function OwnVaults({ flash }: { flash: (text: string) => void }) {
       <SetGroup
         title="Your vaults"
         note="Stored on this server, every password, code and card sealed to the vault's own key. The level decides who can open a vault: agents at once, only after your approval, or never."
+        actions={
+          <>
+            <button type="button" className="btn sm" disabled={!vaults.length} onClick={() => setImporting(true)} data-tip="Import an export file of another password manager · I">
+              Import <kbd>I</kbd>
+            </button>
+            <button type="button" className="btn sm primary" onClick={() => setCreating(true)} data-tip="A new vault · N">
+              New vault <kbd>N</kbd>
+            </button>
+          </>
+        }
       >
-        {vaults.length === 0 && !creating && <SetRow label="No vault yet">Make one, then import your passwords</SetRow>}
+        {vaults.length === 0 && !creating && <SetRow label="No vault yet" sub="Make one, then import your passwords" />}
         {vaults.map((v) => (
           <div key={v.slug}>
-            <SetRow label={v.name} tip={LEVEL[v.level].tip}>
-              <span className="muted small">
-                {LEVEL[v.level].label} · {v.logins} logins{v.cards ? ` · ${v.cards} cards` : ""}
-                {v.notes ? ` · ${v.notes} notes` : ""}
-                {v.from?.sync ? " · kept in sync" : ""}
-              </span>
-              <button type="button" className="btn sm ghost" onClick={() => setOpen(open === v.slug ? null : v.slug)} aria-expanded={open === v.slug}>
+            <SetRow
+              label={v.name}
+              tip={LEVEL[v.level].tip}
+              sub={
+                <>
+                  {v.logins} logins{v.cards ? ` · ${v.cards} cards` : ""}
+                  {v.notes ? ` · ${v.notes} notes` : ""}
+                  {v.from?.sync && <span className="live-word"> · kept in sync</span>}
+                </>
+              }
+            >
+              <span className={`badge ${v.level === "free" ? "" : "outline"}`}>{LEVEL[v.level].label}</span>
+              <button type="button" className="btn sm" onClick={() => setOpen(open === v.slug ? null : v.slug)} aria-expanded={open === v.slug}>
                 {open === v.slug ? "Close" : "Open"}
               </button>
             </SetRow>
             {open === v.slug && <VaultView key={v.slug} vault={v} all={vaults} flash={flash} reload={load} onGone={() => setOpen(null)} phone={page.phone} />}
           </div>
         ))}
-        {creating ? (
-          <NewVault phone={page.phone} onDone={(slug) => (setCreating(false), slug && (load(), setOpen(slug)))} flash={flash} />
-        ) : (
-          <div className="pw-actions">
-            <button type="button" className="btn sm" onClick={() => setCreating(true)} data-tip="A new vault · N">
-              New vault <kbd>N</kbd>
-            </button>
-            <button type="button" className="btn sm" disabled={!vaults.length} onClick={() => setImporting(true)} data-tip="Import an export file of another password manager · I">
-              Import <kbd>I</kbd>
-            </button>
-          </div>
-        )}
+        {creating && <NewVault phone={page.phone} onDone={(slug) => (setCreating(false), slug && (load(), setOpen(slug)))} flash={flash} />}
         {importing && vaults.length > 0 && <ImportFile page={page} onClose={() => setImporting(false)} flash={flash} reload={load} />}
       </SetGroup>
       {page.connected.some((c) => c.tier === "free") && vaults.length > 0 && <CopyConnected page={page} flash={flash} reload={load} />}

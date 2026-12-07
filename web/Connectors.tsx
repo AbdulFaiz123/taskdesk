@@ -161,7 +161,7 @@ export function Connectors({
           <h2>{onConnect ? "Connectors" : "Connectors per folder"}</h2>
           <span className="mrow-fill" />
           <button type="button" className="btn sm ghost" onClick={() => setRules((rs) => [...rs, { folder: '', servers: [] }])} data-tip="Give a folder only the connectors it needs; the longest matching folder wins">
-            + Add folder
+            <I.plus /> Add folder
           </button>
         </div>
         {error && <div className="field-error">{error}</div>}

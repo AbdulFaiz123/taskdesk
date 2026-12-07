@@ -2,6 +2,7 @@ import { keyText, modKey } from './keys.ts';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from './Logo.tsx';
 import { I } from './icons.tsx';
+import { InfoTip } from './ui.tsx';
 import { api, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
 import { record, recordCant } from './undo.ts';
 import { AUTO_PICK, ModelPicker, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
@@ -665,9 +666,12 @@ export function AccountSwitch({
             })()}
           {!providersOnly && accounts && accounts.length === 1 && others.length === 0 && (
             <p className="acct-note">
+              Several Claude accounts
+              <InfoTip>
               {server
                 ? 'To use several Claude accounts on this server, add one token per account as TASKDESK_ACCOUNT_<LABEL>_TOKEN in /etc/taskdesk/env (claude setup-token) and restart the service. At a usage limit new tasks then move to the next account.'
                 : 'To switch between several Claude accounts, add each one here (N); they then show here with their usage.'}
+              </InfoTip>
             </p>
           )}
           {accounts && !providersOnly && !others.length && <div className="acct-section">Other providers</div>}

@@ -285,16 +285,19 @@ export function Settings({
 
 /** A block of rows in one quiet box (the Models page's look): an optional head inside the box, an optional short
  *  note at its foot. `tip`: what the block is for, on hover of the head (no paragraphs on the page). */
-export function SetGroup({ title, tip, note, children }: { title?: ReactNode; tip?: string; note?: ReactNode; children: ReactNode }) {
+export function SetGroup({ title, tip, note, actions, children }: { title?: ReactNode; tip?: string; note?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
     <div className="mgroup set-group">
       {title && (
         <div className="mgroup-head" data-tip={tip}>
-          <span className="mgroup-title">
-            {title}
-            {note && !shortNote(note) && <InfoTip>{note}</InfoTip>}
+          <span className="mgroup-text">
+            <span className="mgroup-title">
+              {title}
+              {note && !shortNote(note) && <InfoTip>{note}</InfoTip>}
+            </span>
+            {note && shortNote(note) && <span className="mgroup-sub">{note}</span>}
           </span>
-          {note && shortNote(note) && <span className="mgroup-sub">{note}</span>}
+          {actions && <span className="mgroup-actions">{actions}</span>}
         </div>
       )}
       {children}
@@ -317,20 +320,33 @@ export function SetSwitch({ label, on, onChange, keys, disabled, tip }: { label:
 }
 
 /** A row with a value or a button on the right. */
-export function SetRow({ label, tip, children }: { label: ReactNode; tip?: string; children?: ReactNode }) {
+export function SetRow({ label, sub, tip, children }: { label: ReactNode; sub?: ReactNode; tip?: string; children?: ReactNode }) {
   return (
     <div className="mrow set-row" data-tip={tip}>
-      <span className="set-label">{label}</span>
+      {sub ? (
+        <span className="set-label set-label-2">
+          <span>{label}</span>
+          <span className="set-sub">{sub}</span>
+        </span>
+      ) : (
+        <span className="set-label">{label}</span>
+      )}
       <span className="set-value">{children}</span>
     </div>
   );
 }
 
 /** A section's head: its title, and the page's actions on the right (the one primary action last). */
-export function SetTitle({ title, children }: { title: string; children?: ReactNode }) {
+export function SetTitle({ title, sub, info, children }: { title: string; sub?: ReactNode; info?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="mpage-head">
-      <h2>{title}</h2>
+    <div className={`mpage-head ${sub ? "with-sub" : ""}`}>
+      <span className="mpage-text">
+        <h2>
+          {title}
+          {info && <InfoTip>{info}</InfoTip>}
+        </h2>
+        {sub && <p className="mpage-sub">{sub}</p>}
+      </span>
       <span className="mrow-fill" />
       {children}
     </div>

@@ -3273,3 +3273,24 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 .ib-agent .bot-tiles { display: none; }
 .ib-style-text .ib-profile { white-space: normal; }
 .ib-profile p { margin: 0 0 6px; }
+.mgroup-head { flex-direction: row; align-items: center; gap: 12px; }
+.mgroup-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mgroup-actions { flex: none; display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-md); font-weight: 500; letter-spacing: 0; }
+.set-label-2 { flex-direction: column; align-items: flex-start; gap: 1px; }
+.set-sub { font-size: var(--fs-sm); color: var(--ink-muted); }
+.live-word { color: var(--add); }
+.set-value { display: inline-flex; align-items: center; gap: 8px; }
+/* Row actions in settings groups are outline buttons, never bare text (docs/ui.md rule 1). */
+.mgroup .btn.ghost:not(.danger):not(.icon) { background: var(--surface); box-shadow: 0 0 0 1px var(--line-soft), 0 1px 2px rgb(var(--ink-rgb) / 0.05); }
+.mgroup .btn.ghost:not(.danger):not(.icon):hover:not(:disabled) { background: var(--surface-hover); }
+.mgroup > div + div > .mrow:first-child { border-top: 1px solid var(--line); }
+.mpage-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mpage-head h2 { display: inline-flex; align-items: center; gap: 8px; }
+.mpage-sub { margin: 0; color: var(--ink-muted); font-size: var(--fs-md); }
+.mpage-head.with-sub { align-items: flex-start; }
+.infotip-card ul { margin: 6px 0 0; padding-left: 18px; }
+/* Key legends stay in the pop-up dialogs; on a settings page the keys are in the tooltips and the ? help. */
+.dialog.embedded .dialog-bar .composer-hint { display: none; }
+.dialog.embedded > h2, .dialog.embedded > .dialog-title h2 { font-size: var(--fs-2xl); font-weight: 600; letter-spacing: -0.02em; }
+.dialog.embedded .dialog-lede { font-size: var(--fs-md); color: var(--ink-muted); }
+.acct-note { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm); color: var(--ink-muted); }

@@ -86,24 +86,27 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
   const linking = st.state === "linking";
   return (
     <>
-      <SetTitle title="WhatsApp">
+      <SetTitle
+        title="WhatsApp"
+        sub="Talk to your agent from WhatsApp, like a chat with an assistant."
+        info={
+          <>
+            Give Taskdesk a WhatsApp number of its own (a second SIM, an eSIM or a WhatsApp Business number) and link it here. Then you write to that number from your own WhatsApp: the agent answers
+            there, with the same access as your tasks.
+            <ul className="wa-points">
+              <li>Only the numbers you allow below reach your agent. Every other chat, group or status is ignored.</li>
+              <li>Voice notes work (Taskdesk writes them down), and so do photos and files.</li>
+              <li>
+                Commands: <b>/new</b> starts a fresh chat, <b>/stop</b> stops the agent, <b>/help</b> lists them.
+              </li>
+            </ul>
+          </>
+        }
+      >
         <span className={`badge ${state.tone}`} data-testid="wa-state">
           {state.text}
         </span>
       </SetTitle>
-      <SetGroup>
-        <p className="wa-intro">
-          Talk to your Taskdesk agent from WhatsApp, like to an assistant in a chat. You give Taskdesk a WhatsApp number of its own (a second SIM, an eSIM or a WhatsApp Business number) and link it here. Then you write to that number from your own WhatsApp:
-          the agent answers there, with the same access as your tasks.
-        </p>
-        <ul className="wa-points">
-          <li>Only the numbers you allow below reach your agent. Every other chat, group or status is ignored.</li>
-          <li>Voice notes work (Taskdesk writes them down), and so do photos and files.</li>
-          <li>
-            Commands: <b>/new</b> starts a fresh chat, <b>/stop</b> stops the agent, <b>/help</b> lists them.
-          </li>
-        </ul>
-      </SetGroup>
 
       {st.line ? (
         <SetGroup title="Your chat">
