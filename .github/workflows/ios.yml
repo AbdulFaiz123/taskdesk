@@ -16,8 +16,9 @@ concurrency:
 jobs:
   build:
     name: Build and screenshots
-    # GitHub's Xcode 27 image, the same SDK as the TestFlight upload (testflight.yml).
-    runs-on: xcode-27
+    # Depot's macOS 26 runner (Xcode 26.6) in the maintainers' repository, GitHub's macos-26 for fork PRs.
+    # The TestFlight upload stays on GitHub's Xcode 27 image (testflight.yml), so it still builds with the iOS 27 SDK.
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-macos-26' || 'macos-26' }}
     timeout-minutes: 40
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
