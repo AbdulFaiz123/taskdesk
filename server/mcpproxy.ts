@@ -34,7 +34,7 @@ const CACHE_TTL = 24 * 3600_000;
 const IDLE_MS = 15 * 60_000;
 const CALL_TIMEOUT = 30 * 60_000;
 
-type Cfg = McpServerConfig & { person?: string | null; command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string>; headersHelper?: string; type?: string };
+type Cfg = McpServerConfig & { person?: string | null; command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string>; headersHelper?: string; type?: string; /** type 'mac': the computer's platform when it is not a Mac (cua_pc). */ computer?: string };
 type Cached = { at: number; init?: { capabilities: unknown; serverInfo: unknown; instructions?: string }; lists: Record<string, unknown> };
 
 let cache: Record<string, Cached> | null = null;
@@ -146,8 +146,9 @@ function keychainAuth(name: string, url: string): OAuthClientProvider {
 }
 
 /**
- * A stdio MCP server that runs on the person's Mac (cua_mac: Cua Driver), its stdin and stdout over the Mac channel.
- * The Mac starts it through the login shell, so the Mac's PATH finds it.
+ * A stdio MCP server that runs on the person's computer (Cua Driver: cua_mac on a Mac, cua_pc on a Windows PC or a Linux
+ * desktop), its stdin and stdout over the computer channel. A Mac or a Linux desktop starts it through the login shell,
+ * so its PATH finds it; the Windows desktop app by the installed driver's full path (electron/computeragent.cjs).
  */
 export class MacStdioTransport implements Transport {
   onclose?: () => void;
@@ -279,6 +280,9 @@ function upstream(key: string, name: string, cfg: Cfg, cwd: string): Promise<Cli
   return u.client;
 }
 
+/** A connector that runs on the person's Mac (not on a Windows PC or a Linux desktop): macOS-only notes apply. */
+const macOs = (cfg: Cfg) => (cfg.type as string | undefined) === 'mac' && (!cfg.computer || cfg.computer === 'mac');
+
 type Req = { jsonrpc: '2.0'; id: string | number; method: string; params?: Record<string, unknown> };
 
 async function answer(key: string, name: string, cfg: Cfg, cwd: string, m: Req): Promise<{ result?: unknown; error?: { code: number; message: string; data?: unknown } }> {
@@ -288,8 +292,8 @@ async function answer(key: string, name: string, cfg: Cfg, cwd: string, m: Req):
   if (m.method === 'initialize') {
     if (!fresh(cached) || !cached?.init) await upstream(key, name, cfg, cwd);
     let init = loadCache()[key]!.init!;
-    // Cua Driver on the person's Mac: how to get through Open/Save panels in the background (macpointer.ts).
-    if ((cfg.type as string | undefined) === 'mac') init = { ...init, instructions: `${init.instructions ?? ''}\n\nTaskdesk: ${PANEL_NOTE}`.trim() };
+    // Cua Driver on the person's Mac: how to get through Open/Save panels in the background (macpointer.ts; macOS only).
+    if (macOs(cfg)) init = { ...init, instructions: `${init.instructions ?? ''}\n\nTaskdesk: ${PANEL_NOTE}`.trim() };
     return { result: { protocolVersion: (m.params?.protocolVersion as string) ?? '2025-06-18', ...init, ...(init.instructions ? {} : { instructions: undefined }) } };
   }
   const isList = m.method.endsWith('/list') && !m.params?.cursor;
@@ -353,10 +357,11 @@ export function proxyServer(name: string, config: McpServerConfig, cwd = os.home
         if (paged && call?.name && page !== null && paged.has(call.name) && call.name !== 'close_page' && call.arguments?.pageId === undefined) {
           m = { ...m, params: { ...m.params, arguments: { ...call.arguments, pageId: page } } };
         }
-        // Cua Driver on the person's Mac stays in the background: never their real pointer or focus.
+        // Cua Driver on the person's computer (Mac, Windows PC, Linux desktop) stays in the background: never their real
+        // pointer or focus.
         const why = (cfg.type as string | undefined) === 'mac' && call?.name ? realPointerUse(call.name, call.arguments) : null;
         if (why) {
-          void t.send({ jsonrpc: '2.0', id: m.id, result: realPointerRefusal(why, userName(cfg.person ?? null)) } as JSONRPCMessage).catch(() => {});
+          void t.send({ jsonrpc: '2.0', id: m.id, result: realPointerRefusal(why, userName(cfg.person ?? null), macOs(cfg)) } as JSONRPCMessage).catch(() => {});
           return;
         }
         const tabs = opts.tabs;
@@ -386,7 +391,7 @@ export function proxyServer(name: string, config: McpServerConfig, cwd = os.home
               else if (call.name === 'select_page' && typeof pid === 'number') page = pid;
               else if (call.name === 'close_page' && pid === page) page = null;
             }
-            if ((cfg.type as string | undefined) === 'mac' && call?.name && r.result) return { ...r, result: withPanelNote(call.name, r.result) };
+            if (macOs(cfg) && call?.name && r.result) return { ...r, result: withPanelNote(call.name, r.result) };
             return r;
           })
           .then((r) => t.send({ jsonrpc: '2.0', id: m.id, ...(r.error ? { error: r.error } : { result: r.result }) } as JSONRPCMessage))

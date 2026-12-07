@@ -1,5 +1,5 @@
 // Cua Driver must never take the person's real mouse, keyboard focus or window order while they work.
-// One rule for both guards: Taskdesk's proxy for `cua_mac` (server/macpointer.ts) and the kit hook
+// One rule for both guards: Taskdesk's proxy for `cua_mac` and `cua_pc` (server/macpointer.ts) and the kit hook
 // `cua-background` (hooks/cua-background.mjs) for sessions on the Mac itself (`cua-driver`). Pure.
 //
 // Refused:
@@ -73,9 +73,9 @@ export function frontingCommand(command) {
 }
 
 /** The text the agent reads instead of the call's result. */
-export function refusalText(why, who = 'the person') {
+export function refusalText(why, who = 'the person', where = 'the Mac') {
   return (
-    `Refused: ${why} would take ${who}'s real mouse pointer, keyboard focus or windows on the Mac while they work. ` +
+    `Refused: ${why} would take ${who}'s real mouse pointer, keyboard focus or windows on ${where} while they work. ` +
     'Stay in the background: element tokens (AX), background pixel clicks, set_value, invoke_menu, browser_* tools ' +
     'with their default delivery, browser_pointer, launch_app (it launches in the background; with `urls` it opens a page in the browser without fronting it). ' +
     'Open/Save panels: in list view (view menu button, then "List"), click a row\'s AXRow by element_token to select it, then press the panel\'s Open button; a sidebar place takes action "open" (it works even when it reports -25205). ' +

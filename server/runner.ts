@@ -30,7 +30,8 @@ import { ownerName, taskdeskTools } from './tools.ts';
 import { toolCallsOf } from './toolcalls.ts';
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { proxyServer } from './mcpproxy.ts';
-import { computerPlatform, execOnMac, liveComputerPlatform, macAuto, macAwayFor, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
+import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
+import { CUA_CONNECTORS } from './computercua.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
 import { browserExpected, browserFor, browserReady, macOnline, profileFor, sensitiveAfterTurn, setCallingTask } from './browser.ts';
 import { MCP_TOKEN_HEADER, mcpTokenFor, personHome } from './authz.ts';
@@ -1089,7 +1090,7 @@ function stillOpen(taskId: string) {
  *  `explain`: an "Explain this option" click: the person's question, but it answers no card. */
 /** What the agent's text names of the owner's devices: their paired computer by its platform, only when one is paired
  *  (server mode), so a person without one never gets "Run on your Mac" cards. */
-export const agentDevices = (task: Pick<Task, 'owner'>) => ({ computer: isServer() ? computerPlatform(task.owner ?? null) : null });
+export const agentDevices = (task: Pick<Task, 'owner'>) => ({ computer: isServer() ? computerPlatform(task.owner ?? null) : null, cua: isServer() ? computerCua(task.owner ?? null) : null });
 
 async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?: string, redelivered = false, who = ownerName(task0), evIds: string[] = [], explain = false) {
   // Messages queued after a "Send now" one: queued in this turn, right after its first message.
@@ -1437,22 +1438,25 @@ async function taskServers(task: Task, run: Run, owner: Person | null, remote: b
       const tabs = profile ? { task: task.id, mark: (t: string | null, tool?: string) => setCallingTask(profile, t, tool) } : undefined;
       servers[name] = proxyServer(owner ? `${name}@${owner.id}` : name, cfg, os.homedir(), { tabs });
     }
-    // Computer use on the person's Mac: its Cua Driver, started there through the Mac channel. For a paired Mac whose
-    // person lets agents run on it without asking (it acts at once, without a card). Also while the Mac is away for
-    // a moment (a session that starts right after a restart, before the Mac is back): its tool list comes from the
-    // cache, and a call then says the Mac is not connected.
+    // Computer use on the person's computer: its Cua Driver, started there through the computer channel, for a person
+    // who lets agents run on it without asking (it acts at once, without a card). A Mac: `cua_mac`, also while it is
+    // away for a moment (a session that starts right after a restart, before the Mac is back: its tool list comes from
+    // the cache, and a call then says the Mac is not connected). A Windows PC or a Linux desktop: `cua_pc`, while it is
+    // connected and has the driver (computercua.ts). The proxy keeps both in the background (macpointer.ts).
     const who = owner?.id ?? null;
-    // Cua Driver is a Mac program: not for a Windows PC or a Linux desktop.
-    const cuaHere = (liveComputerPlatform(who) ?? 'mac') === 'mac';
-    if (cuaHere && (macCanSpawn(who) || !!macStatus(who).paired) && macAuto(who).on) {
-      servers.cua_mac = proxyServer(owner ? `cua_mac@${owner.id}` : 'cua_mac', { type: 'mac', person: who, command: 'cua-driver', args: ['mcp'] } as unknown as McpServerConfig, os.homedir());
+    const cua = computerCua(who);
+    if (cua) {
+      const computer = cua === 'cua_mac' ? 'mac' : (liveComputerPlatform(who) ?? 'windows');
+      // The Mac's config stays as it was (its proxy key and tool cache); the others name their platform.
+      const cfg = { type: 'mac', person: who, command: 'cua-driver', args: ['mcp'], ...(computer === 'mac' ? {} : { computer }) };
+      servers[cua] = proxyServer(owner ? `${cua}@${owner.id}` : cua, cfg as unknown as McpServerConfig, os.homedir());
     }
   }
   // A fresh scheduled run whose job names its connectors gets only those (plus Taskdesk's tools): a quiet run then
   // starts with a short tool list instead of every connector's (WorkflowJob.connectors).
   const only = run.fresh && !onMac && !incog ? (getTask(task.id)?.freshRun?.connectors ?? null) : null;
   if (only) {
-    if (owner && personMcp && !personMcp.strict) Object.assign(servers, await personNamedServers(owner, only.filter((n) => n !== 'browser' && n !== 'cua_mac' && !n.startsWith('browser_'))));
+    if (owner && personMcp && !personMcp.strict) Object.assign(servers, await personNamedServers(owner, only.filter((n) => n !== 'browser' && !(CUA_CONNECTORS as readonly string[]).includes(n) && !n.startsWith('browser_'))));
     for (const name of Object.keys(servers)) if (!only.includes(name)) delete servers[name];
     mcp.servers = { ...(servers as Record<string, McpServerConfig>) };
   }

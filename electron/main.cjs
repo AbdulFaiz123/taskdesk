@@ -18,6 +18,7 @@ const perms = require('./permissions.cjs');
 const platform = require('./platform.cjs');
 const updater = require('./updater.cjs');
 const computerAgent = require('./computeragent.cjs');
+const cuaDriver = require('./cuadriver.cjs');
 const serverVersion = require('./serverversion.cjs');
 const linux = require('./linux.cjs');
 const mesh = require('./mesh.cjs');
@@ -973,9 +974,21 @@ async function confirmOnComputer({ task, command, kind, timeoutMs }) {
     if (parent && !parent.isDestroyed()) parent.flashFrame(false);
   }
 }
+// Cua Driver for the agents' computer use on this PC (cuadriver.cjs): installed and kept current on Windows, found on
+// Linux when the person installed it. Quiet; its steps go to the app's log.
+let cua = null;
 function startComputer() {
   if (!computerAgent.shouldRun({ url: URL, mesh: !!MESH })) return;
+  const where = computerAgent.platformName();
+  cua = cuaDriver.createKeeper({
+    platform: where,
+    stateFile: path.join(app.getPath('userData'), 'cua-driver.json'),
+    log: (...a) => console.log('[cua]', ...a),
+    onChange: () => computer?.refresh(),
+  });
+  cua.start();
   computer = computerAgent.createAgent({
+    cua: () => cua?.path() ?? null,
     server: URL,
     version: app.getVersion(),
     confirm: confirmOnComputer,
@@ -1362,7 +1375,7 @@ app.whenReady().then(() => {
     openProtocol(linux.protocolUrl(process.argv));
   }
 });
-app.on('before-quit', () => (dict?.quit(), computer?.stop(), stopMesh()));
+app.on('before-quit', () => (dict?.quit(), cua?.stop(), computer?.stop(), stopMesh()));
 // The GPU process restarted (sleep, display change): the window repaints, else it can stay white.
 app.on('child-process-gone', (_e, details) => {
   if (details.type === 'GPU') setTimeout(() => win?.webContents.invalidate(), 500);

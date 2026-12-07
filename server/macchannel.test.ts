@@ -133,6 +133,16 @@ test('computer words in the prompt by platform: Mac tools only for a Mac', async
   assert.match(pc, /Ann's computer \(a Windows PC\): `run_on_mac` for steps on that PC\./);
   assert.doesNotMatch(pc, /cua_mac|browser_mac|macOS/);
   assert.match(computerLine('Ann', { computer: 'linux' }), /a Linux computer\): `run_on_mac` for steps on that Linux computer\./);
+  // Cua Driver on a Windows PC or a Linux desktop: `cua_pc`, only when the task gets it.
+  const withCua = computerLine('Ann', { computer: 'windows', cua: 'cua_pc' });
+  assert.match(withCua, /`run_on_mac` for steps on that PC, `cua_pc` for the apps on that PC \(Cua Driver; background only.*without asking\)\.$/);
+  assert.doesNotMatch(withCua, /cua_mac|browser_mac|macOS/);
+  assert.doesNotMatch(computerLine('Ann', { computer: 'mac', cua: 'cua_mac' }), /cua_pc/);
+  const { realPointerRefusal } = await import('./macpointer.ts');
+  const onPc = realPointerRefusal('bring_to_front', 'Ann', false).content[0].text;
+  assert.match(onPc, /on their computer while/);
+  assert.doesNotMatch(onPc, /browser_mac|on the Mac while/);
+  assert.match(realPointerRefusal('bring_to_front', 'Ann').content[0].text, /on the Mac while.*browser_mac/);
 });
 
 test('a card command runs on the Mac after the click; the agent gets output and exit code', async () => {

@@ -36,9 +36,14 @@ export function pickUpdate(releases, installed, now = Date.now()) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const installed = (process.argv[2] ?? '').replace(/^cua-driver\s+/, '')
   try {
-    const res = await fetch('https://api.github.com/repos/trycua/cua/releases?per_page=100', { headers: { accept: 'application/vnd.github+json', 'user-agent': 'taskdesk-install' }, signal: AbortSignal.timeout(15_000) })
-    if (!res.ok) process.exit(0)
-    const v = pickUpdate(await res.json(), installed)
-    if (v) process.stdout.write(v)
+    // trycua's monorepo publishes many kinds of releases (100 are about 10 days): up to 5 pages back.
+    for (let page = 1; page <= 5; page++) {
+      const res = await fetch(`https://api.github.com/repos/trycua/cua/releases?per_page=100&page=${page}`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'taskdesk-install' }, signal: AbortSignal.timeout(15_000) })
+      if (!res.ok) process.exit(0)
+      const list = await res.json()
+      const v = pickUpdate(list, installed)
+      if (v) { process.stdout.write(v); break }
+      if (!Array.isArray(list) || list.length < 100) break
+    }
   } catch { /* offline: try again tomorrow */ }
 }

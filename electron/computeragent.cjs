@@ -1,15 +1,17 @@
 // "Run on your computer" for a Windows PC or a Linux desktop: the desktop app's end of the server's computer channel
 // (server/macchannel.ts), started by main.cjs while the app shows a Taskdesk server. A Mac does not use this file: its
 // local Taskdesk service runs server/macagent.ts, which has the Mac-only extras (Mac guard with Touch ID, website
-// logins, passkeys, Cua Driver, the kit). The protocol is the same, so the server needs nothing new for it:
+// logins, passkeys, the kit). The protocol is the same as the Mac's:
 //
 //   - the app opens a WebSocket to <server>/macchannel (through `tailscale serve`; the server checks the device with
 //     `tailscale whois`) and says hello: platform, host name, home folder, what it can do (caps), memory and disk;
 //   - a new computer waits ("pending") until the person trusts it in Settings › Your computer (⇧D), then "ready";
 //   - jobs: `run` (a command in the person's shell: PowerShell on Windows, the login shell elsewhere), `action`
 //     (file.read / file.write; the kit's named actions need the Mac), and on Linux `spawn` (whole task sessions and
-//     Taskdesk's own short steps, the same POSIX scripts the Mac runs). Results are kept until the server acks them
-//     and go out again after a reconnect.
+//     Taskdesk's own short steps, the same POSIX scripts the Mac runs). Windows spawns one thing only: Cua Driver's
+//     MCP server (`cua-driver mcp`, cap `cua`, toolSpawn) for the agents' computer use (`cua_pc`; the desktop app
+//     installs and updates the driver, cuadriver.cjs). Results are kept until the server acks them and go out again
+//     after a reconnect.
 //
 // Safety (no Touch ID here): the first job of a task asks on this computer itself, a dialog that names the task and
 // the exact command (`confirm`, main.cjs). Allowed, that task's jobs run for GRANT_MS; refused or unanswered, the job
@@ -119,12 +121,20 @@ function machine(home = os.homedir()) {
 }
 
 /** What this computer can do for the server. `spawn` (task sessions, Taskdesk's own steps) only where the server's
- *  POSIX scripts run as they are: Linux. Windows runs commands and file actions. */
-const capsFor = (platform) => (platform === 'windows' ? ['resume'] : ['spawn', 'resume']);
+ *  POSIX scripts run as they are: Linux. Windows runs commands and file actions. `cua`: Cua Driver is here
+ *  (cuadriver.cjs), so the server may start its MCP server (`cua-driver mcp`, and on Windows only that) for computer use. */
+const capsFor = (platform, cua = false) => [...(platform === 'windows' ? ['resume'] : ['spawn', 'resume']), ...(cua ? ['cua'] : [])];
 
 /** The hello: who this computer is and what it can do. */
-function helloOf({ platform = platformName(), host = os.hostname(), version = '', agent, home = os.homedir() } = {}) {
-  return { t: 'hello', platform, host: String(host).replace(/\.local$/, ''), version, agent, caps: capsFor(platform), home, ...machine(home) };
+function helloOf({ platform = platformName(), host = os.hostname(), version = '', agent, home = os.homedir(), cua = false } = {}) {
+  return { t: 'hello', platform, host: String(host).replace(/\.local$/, ''), version, agent, caps: capsFor(platform, cua), home, ...machine(home) };
+}
+
+/** The one process a computer without `spawn` (Windows) starts for the server: Cua Driver's MCP server, by the full
+ *  path of the installed driver (no shell, no PATH lookup). Exactly argv ["cua-driver", "mcp"], no script; else null. */
+function toolSpawn(m, cuaPath) {
+  if (!cuaPath || (typeof m.script === 'string' && m.script) || !Array.isArray(m.argv)) return null;
+  return m.argv.length === 2 && m.argv[0] === 'cua-driver' && m.argv[1] === 'mcp' ? { bin: cuaPath, args: ['mcp'] } : null;
 }
 
 /** A file action from the server, checked: file.read / file.write with a path (and content), else why not. */
@@ -187,7 +197,7 @@ function killTree(p, signal = 'SIGTERM') {
  * The agent. `confirm({task, command, kind})` asks the person on this computer and resolves true (allowed for the
  * task) or false; `refused` are files file.read/file.write never touch (the app's own data).
  */
-function createAgent({ server, platform = platformName(), host = os.hostname(), version = '', home = os.homedir(), confirm = async () => false, refused = [], log = () => {}, WebSocketImpl = globalThis.WebSocket, onStatus = () => {}, headers = () => ({}) } = {}) {
+function createAgent({ server, platform = platformName(), host = os.hostname(), version = '', home = os.homedir(), confirm = async () => false, refused = [], log = () => {}, WebSocketImpl = globalThis.WebSocket, onStatus = () => {}, headers = () => ({}), cua = () => null } = {}) {
   const AGENT = randomUUID();
   const status = { state: 'off', server: server || null, error: null, since: null, runs: 0 };
   const jobs = new Map();
@@ -322,7 +332,10 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
   function onProc(id, m, send) {
     if (m.t === 'spawn') {
       if (procs.has(id)) return;
-      if (!capsFor(platform).includes('spawn')) return send({ t: 'exit', id, code: null, error: 'This computer runs commands only, not task sessions.' });
+      const general = capsFor(platform).includes('spawn');
+      // Windows: only Cua Driver's MCP server, and only while the driver is here.
+      const tool = general ? null : toolSpawn(m, cua());
+      if (!general && !tool) return send({ t: 'exit', id, code: null, error: 'This computer runs commands only, not task sessions.' });
       const argv = Array.isArray(m.argv) ? m.argv.filter((a) => typeof a === 'string') : [];
       const script = typeof m.script === 'string' ? m.script : null;
       if (!script && !argv.length) return send({ t: 'exit', id, code: null, error: 'nothing to run' });
@@ -338,11 +351,15 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
         }
         const env = baseEnv(home);
         if (m.env && typeof m.env === 'object') for (const [k, v] of Object.entries(m.env)) if (typeof v === 'string' && ENV_OK.test(k)) env[k] = v;
+        // Cua Driver sends no telemetry from Taskdesk's runs.
+        if (argv[0] === 'cua-driver' && !script) Object.assign(env, { CUA_DRIVER_RS_TELEMETRY_ENABLED: '0', DO_NOT_TRACK: '1' });
         const shell = process.env.SHELL || '/bin/bash';
         const args = script ? ['-lc', script] : ['-lc', 'c=$(command -v "$1" 2>/dev/null) || c="$HOME/.local/bin/$1"; shift; exec "$c" "$@"', 'taskdesk', ...argv];
         let p;
         try {
-          p = spawn(shell, args, { cwd: cwdOf(m.cwd), env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+          p = tool
+            ? spawn(tool.bin, tool.args, { cwd: cwdOf(m.cwd), env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+            : spawn(shell, args, { cwd: cwdOf(m.cwd), env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
         } catch (e) {
           procs.delete(id);
           return send({ t: 'exit', id, code: null, error: e.message });
@@ -413,8 +430,9 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     sock.addEventListener('open', () => {
       retry = 2_000;
       status.error = null;
-      send(helloOf({ platform, host, version, agent: AGENT, home }));
-      stats = setInterval(() => send({ t: 'stats', ...machine(home) }), 60_000);
+      send(helloOf({ platform, host, version, agent: AGENT, home, cua: !!cua() }));
+      // The caps go along: Cua Driver may come (or go) while the app runs.
+      stats = setInterval(() => send({ t: 'stats', caps: capsFor(platform, !!cua()), ...machine(home) }), 60_000);
       beat = setInterval(() => {
         if (Date.now() - heard > 60_000) sock.close();
       }, 30_000);
@@ -495,6 +513,10 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
       connect();
     },
     status: () => ({ ...status }),
+    /** Tell the server now what this computer can do (after Cua Driver was installed). */
+    refresh() {
+      if (status.state === 'connected') sendNow({ t: 'stats', caps: capsFor(platform, !!cua()), ...machine(home) });
+    },
     /** The local OKs that are live (task id → until), for the menu. */
     grants: () => new Map([...grants].filter(([, until]) => until > Date.now())),
     forgetGrants: () => grants.clear(),
@@ -522,11 +544,11 @@ function shouldRun({ platform = process.platform, url, env = process.env, mesh =
 
 /** The local question's text (main.cjs shows it in a dialog). */
 function confirmText({ task, command, kind }) {
-  const what = kind === 'spawn' ? (/^claude\b/.test(command) ? 'start an agent session' : 'run a step') : kind === 'action' ? 'use a file' : 'run a command';
+  const what = kind === 'spawn' ? (/^claude\b/.test(command) ? 'start an agent session' : command === 'cua-driver mcp' ? 'use the apps on this computer in the background (Cua Driver)' : 'run a step') : kind === 'action' ? 'use a file' : 'run a command';
   return {
     message: `A Taskdesk agent wants to ${what} on this computer.`,
     detail: `Task: ${task.title || task.id || 'unknown'}\n\n${command.length > 1500 ? `${command.slice(0, 1500)}…` : command}\n\nAllow lets this task's agent use this computer for the next ${GRANT_MS / 3_600_000} hours. "Run on my computer without asking" in Settings › Your computer turns these questions off.`,
   };
 }
 
-module.exports = { platformName, channelUrl, onPath, shellFor, expandPath, samePath, insideAny, machine, capsFor, helloOf, checkFileAction, jobText, taskOf, createAgent, shouldRun, confirmText, GRANT_MS, ASK_MS };
+module.exports = { platformName, channelUrl, onPath, shellFor, expandPath, samePath, insideAny, machine, capsFor, helloOf, toolSpawn, checkFileAction, jobText, taskOf, createAgent, shouldRun, confirmText, GRANT_MS, ASK_MS };

@@ -31,6 +31,7 @@ import { afterCardCommand } from './asks.ts';
 import { type MacAction, actionLabel } from './macactions.ts';
 import type { RelayRequest } from './passkey.ts';
 import { type GuardScope, scopeOf } from './macguardsig.ts';
+import { type CuaConnector, cuaConnector, spawnAllowed } from './computercua.ts';
 import { getSettings, saveSettings, userName } from './settings.ts';
 import { accountsForMac, loginForMac, macAccountReport } from './accounts.ts';
 
@@ -1356,6 +1357,18 @@ export const liveComputerPlatform = (person: string | null, macId?: string | nul
   return c?.ready ? (c.node.platform ?? 'mac') : null;
 };
 export const macCanSpawn = (person: string | null, macId?: string | null) => canSpawn(connFor(person, macId, false));
+/** The Cua Driver connector `person`'s tasks get on their default computer (computercua.ts), or null. */
+export function computerCua(person: string | null): CuaConnector | null {
+  const c = connFor(person, null, false);
+  const online = !!c?.ready;
+  return cuaConnector({
+    platform: online ? (c!.node.platform ?? 'mac') : computerPlatform(person),
+    present: canSpawn(c) || hasPairedMac(person) || (online && spawnAllowed(c!.info.caps, { argv: ['cua-driver', 'mcp'] })),
+    online,
+    caps: online ? c!.info.caps : [],
+    auto: macAuto(person).on,
+  });
+}
 /** Ready, and it runs processes for the server (a Mac, a Linux desktop; a Windows PC runs commands only). */
 const canSpawn = (c: Conn | undefined): boolean => !!c?.ready && c.info.caps.includes('spawn');
 /** What a computer that asks on its own screen (the desktop app on Windows, Linux) needs to know: the task, and
@@ -1449,7 +1462,8 @@ export type MacSpawn = {
 export function spawnOnMac(person: string | null, o: MacSpawn): MacProc {
   const conn = o.mac ? connFor(person, o.mac, false) : connFor(person, null, false);
   const id = randomUUID();
-  if (!conn || !canSpawn(conn)) {
+  // A Windows PC starts only Cua Driver's MCP server (cap `cua`); a Mac or a Linux desktop anything (`spawn`).
+  if (!conn || !conn.ready || !spawnAllowed(conn.info.caps, o)) {
     const p = new MacProc(id, null);
     const why = conn?.ready ? 'This computer runs commands only (run_on_mac), not task sessions or tools.' : 'The computer is not connected.';
     // After the caller's listeners are on (like a child process that fails to start).

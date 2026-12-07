@@ -1,0 +1,34 @@
+// Which Cua connector a task gets on the person's computer, and what a computer may start for it (computercua.ts).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { cuaConnector, spawnAllowed } from './computercua.ts';
+
+const base = { platform: null, present: true, online: true, caps: [] as string[], auto: true };
+
+test('a Mac gets cua_mac while the person lets it run without asking, also while it is away', () => {
+  assert.equal(cuaConnector({ ...base, platform: 'mac', caps: ['spawn', 'resume'] }), 'cua_mac');
+  assert.equal(cuaConnector({ ...base, platform: 'mac', online: false, caps: [] }), 'cua_mac');
+  assert.equal(cuaConnector({ ...base, platform: null, online: false }), 'cua_mac', 'older pairings are Macs');
+  assert.equal(cuaConnector({ ...base, platform: 'mac', auto: false }), null);
+  assert.equal(cuaConnector({ ...base, platform: 'mac', present: false }), null);
+});
+
+test('a Windows PC or a Linux desktop gets cua_pc only while connected with the driver there', () => {
+  assert.equal(cuaConnector({ ...base, platform: 'windows', caps: ['resume', 'cua'] }), 'cua_pc');
+  assert.equal(cuaConnector({ ...base, platform: 'linux', caps: ['spawn', 'resume', 'cua'] }), 'cua_pc');
+  assert.equal(cuaConnector({ ...base, platform: 'windows', caps: ['resume'] }), null, 'not installed yet');
+  assert.equal(cuaConnector({ ...base, platform: 'linux', caps: ['spawn', 'resume'] }), null);
+  assert.equal(cuaConnector({ ...base, platform: 'windows', caps: ['resume', 'cua'], online: false }), null, 'offline');
+  assert.equal(cuaConnector({ ...base, platform: 'windows', caps: ['resume', 'cua'], auto: false }), null, 'the person did not allow it without asking');
+});
+
+test('spawn: everything with `spawn`; with only `cua` exactly cua-driver mcp', () => {
+  assert.equal(spawnAllowed(['spawn', 'resume'], { argv: ['claude', '-p'] }), true);
+  assert.equal(spawnAllowed(['spawn'], { argv: [], script: 'echo hi' }), true);
+  assert.equal(spawnAllowed(['resume', 'cua'], { argv: ['cua-driver', 'mcp'] }), true);
+  assert.equal(spawnAllowed(['resume', 'cua'], { argv: ['cua-driver', 'mcp', '--socket', 'x'] }), false);
+  assert.equal(spawnAllowed(['resume', 'cua'], { argv: ['cua-driver', 'serve'] }), false);
+  assert.equal(spawnAllowed(['resume', 'cua'], { argv: ['powershell.exe'] }), false);
+  assert.equal(spawnAllowed(['resume', 'cua'], { argv: ['cua-driver', 'mcp'], script: 'calc.exe' }), false);
+  assert.equal(spawnAllowed(['resume'], { argv: ['cua-driver', 'mcp'] }), false, 'no driver, nothing');
+});

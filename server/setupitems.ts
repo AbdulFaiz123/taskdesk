@@ -174,7 +174,7 @@ export const SETUP_ITEMS: SetupItem[] = [
     id: 'cua',
     title: 'Computer use (Cua Driver)',
     optional: true,
-    about: 'Agents use the apps on this Mac in the background, without taking your mouse. Mac only for now.',
+    about: 'Agents use the apps on this Mac in the background, without taking your mouse. (On a Windows PC the desktop app installs it by itself.)',
     only: 'mac',
     manual: { label: 'Show steps', steps: ['Cua Driver comes with Taskdesk\'s install. If it is missing, run ./scripts/install.sh again.', 'In a terminal: cua-driver permissions grant. It walks you through Accessibility and Screen Recording for Cua Driver in System Settings › Privacy & Security.', 'Then: taskdesk add cua-driver.'] },
     agent: {

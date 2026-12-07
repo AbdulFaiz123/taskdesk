@@ -1,4 +1,5 @@
-// Cua Driver on the person's Mac (`cua_mac`) must never take their mouse, keyboard focus or windows while they work.
+// Cua Driver on the person's computer (`cua_mac` on a Mac, `cua_pc` on a Windows PC or a Linux desktop) must never take
+// their mouse, keyboard focus or windows while they work.
 // The rule lives in kit/lib/cuabackground.mjs, shared with the kit hook `cua-background` that guards sessions
 // on the Mac itself. The proxy refuses these calls before they reach the Mac (tested in macpointer.test.ts).
 import { realPointerUse as rule, refusalText, frontingCommand as fronting } from '../kit/lib/cuabackground.mjs';
@@ -8,9 +9,9 @@ export function realPointerUse(tool: string, args: unknown): string | null {
   return rule(tool, args);
 }
 
-/** The tool result the agent gets instead. */
-export function realPointerRefusal(why: string, who: string) {
-  const text = `${refusalText(why, who)} For a web page use the server browser (\`browser\`) or \`browser_mac\`; ask with ask_user.`;
+/** The tool result the agent gets instead (`mac`: the computer is a Mac, which has `browser_mac`). */
+export function realPointerRefusal(why: string, who: string, mac = true) {
+  const text = `${refusalText(why, who, mac ? 'the Mac' : 'their computer')} For a web page use the server browser (\`browser\`)${mac ? ' or \`browser_mac\`' : ''}; ask with ask_user.`;
   return { isError: true, content: [{ type: 'text', text: text.replace(/^Refused:/, 'Refused by Taskdesk:') }] };
 }
 

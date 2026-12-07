@@ -120,6 +120,55 @@ test('a Windows PC pairs like a Mac: it waits, the person trusts it; it runs com
   pc.stop();
 });
 
+test('a Windows PC with Cua Driver: cua_pc only with "without asking", and it starts only `cua-driver mcp`', { skip: process.platform === 'win32' }, async () => {
+  from = '100.64.0.211';
+  // The driver as the desktop app finds it once installed (here a script that answers on stdout).
+  const bin = path.join(dir, 'fake-cua-driver');
+  fs.writeFileSync(bin, '#!/bin/sh\necho "cua $1 $CUA_DRIVER_RS_TELEMETRY_ENABLED"\nread x\necho "got $x"\n', { mode: 0o755 });
+  let installed: string | null = null;
+  const pc = computer.createAgent({ server: `ws+unix://${sock}:`, platform: 'windows', host: 'ANNS-PC', home: dir, WebSocketImpl: WebSocket, confirm: async () => true, cua: () => installed });
+  agents.push(pc);
+  pc.start();
+  await until(() => pc.status().state === 'waiting-for-ok', 'pending');
+  mc.answerPairing('ann', true, 'nPC');
+  await until(() => pc.status().state === 'connected', 'connected');
+  mc.setMacAuto('ann', true);
+  // Not installed yet: no Cua tools.
+  assert.deepEqual(mc.macStatus('ann').info?.caps, ['resume']);
+  assert.equal(mc.computerCua('ann'), null);
+  // Installed: the app tells the server at once.
+  installed = bin;
+  pc.refresh();
+  await until(() => !!mc.macStatus('ann').info?.caps.includes('cua'), 'cua cap');
+  assert.equal(mc.computerCua('ann'), 'cua_pc');
+  assert.equal(mc.macCanSpawn('ann'), false, 'still no task sessions or places');
+  assert.equal(macPlace('ann'), null);
+  const p = mc.spawnOnMac('ann', { argv: ['cua-driver', 'mcp'], cwd: '~', taskId: 'mcp', label: 'cua_pc (MCP server)' });
+  let out = '';
+  p.stdout.on('data', (d: Buffer) => (out += d));
+  await until(() => out.includes('cua mcp 0'), 'the driver answers (no telemetry)');
+  p.stdin.write('hello\n');
+  const code = await new Promise<number | null>((resolve) => p.once('exit', (c: number | null) => resolve(c)));
+  assert.equal(code, 0);
+  assert.match(out, /got hello/);
+  // Anything else stays refused.
+  for (const o of [{ argv: ['cua-driver', 'mcp', '--x'] }, { argv: ['cmd.exe'] }, { argv: ['cua-driver', 'mcp'], script: 'whoami' }]) {
+    const q = mc.spawnOnMac('ann', { ...o, cwd: '~', taskId: task.id, label: 'x' });
+    const err = await new Promise<string>((resolve) => {
+      let s = '';
+      q.stderr.on('data', (d: Buffer) => (s += d));
+      q.on('error', () => {});
+      q.once('exit', () => resolve(s));
+    });
+    assert.match(err, /runs commands only/, JSON.stringify(o));
+  }
+  // "Without asking" off: no Cua tools for new sessions.
+  mc.setMacAuto('ann', false);
+  assert.equal(mc.computerCua('ann'), null);
+  mc.unpair('ann', 'nPC');
+  pc.stop();
+});
+
 test('a Linux desktop runs a command after its own local OK, which names the task; auto skips it', async () => {
   from = '100.64.0.212';
   const asked: { task: { id: string; title: string }; command: string }[] = [];
