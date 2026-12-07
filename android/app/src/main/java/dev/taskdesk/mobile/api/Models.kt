@@ -209,6 +209,43 @@ data class ChatEvent(
     val agentTask: String? = null,
     val at: Double = 0.0,
 )
+/** One issue (server/issues.ts `Issue`, GET /api/issues). `assignee`: a person id, "agent" or null (nobody yet). */
+@Serializable data class Issue(
+    val id: String = "",
+    /** "TD-12": the group's key and a number. */
+    val key: String = "",
+    val text: String = "",
+    val notes: String? = null,
+    /** backlog | todo | progress | review | done | canceled */
+    val status: String = "backlog",
+    /** 0 none, 1 urgent, 2 high, 3 medium, 4 low. */
+    val priority: Int = 0,
+    val labels: List<String> = emptyList(),
+    val group: String? = null,
+    val assignee: String? = null,
+    val creator: String = "",
+    val due: String? = null,
+    val doneAt: Double? = null,
+    /** The task it came from. */
+    val taskId: String? = null,
+    /** The task an agent does it in. */
+    val agentTask: String? = null,
+    val order: Double = 0.0,
+    val at: Double = 0.0,
+    val updatedAt: Double = 0.0,
+)
+@Serializable data class IssueGroup(val id: String = "", val name: String = "", val color: String = "", val key: String = "")
+@Serializable data class IssueLabel(val name: String = "", val color: String = "")
+@Serializable data class IssuePerson(val id: String = "", val name: String = "")
+/** GET /api/issues: the issues the person sees, their groups, the labels in use, the people and who "me" is. */
+@Serializable data class IssueList(
+    val issues: List<Issue> = emptyList(),
+    val groups: List<IssueGroup> = emptyList(),
+    val labels: List<IssueLabel> = emptyList(),
+    val people: List<IssuePerson> = emptyList(),
+    val me: String = "",
+)
+
 @Serializable data class TodosPage(val todos: List<OwnTodo> = emptyList(), val groups: List<TodoGroup> = emptyList())
 
 /** One Bot with its stats (GET /api/bots, server bots.ts). */

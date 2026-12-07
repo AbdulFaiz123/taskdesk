@@ -117,6 +117,18 @@ then the app installs as an APK from the GitHub Actions run and works without pu
   The task list and the last 30 chats (400 events each) are kept in the app's own files (`ChatCache.kt`, never backed
   up), so the app opens on them at once; Unpair deletes them.
 
+## Issues tab
+
+- The issue tracker (docs/todos.md, `GET /api/issues`) as its own tab between To-dos and Browser, shown only while the
+  phone listener answers it (a 404 or 403 hides it). The board shows one lane at a time (segments Backlog · You ·
+  Agents · Done; Done is the last 14 days with "Show older"), the second view is the list by status (Done and Canceled
+  folded); the view, the lane and Mine · Agents · All are kept on the phone. Group chips and search filter both.
+- A swipe to the right marks an issue done (Undo in the toast); a tap opens its page (title, notes, status, priority,
+  who does it, group, labels). "Agent" as who does it, or "Start with an agent", starts the agent's task through the
+  to-do call (`POST /api/tasks` with `todo: {id}`) and opens it; an Agents row shows that task's live state.
+- A new issue without group and labels goes with `tidy`, like the web's quick add. The rules are a port of
+  `web/issues.ts` (`IssueRules.kt`, tested in `IssueRulesTest`): change them together.
+
 ## Decisions taken in phase 4 (Protected)
 
 - One approval = the system prompt (`BiometricPrompt`: a strong fingerprint or face, or the screen lock; `secure/Keys.kt`,

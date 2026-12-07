@@ -125,6 +125,13 @@ class Api(private val pairing: Pairing) {
     suspend fun todoTask(todo: Map<String, Any?>, note: String? = null): TaskItem =
         json.decodeFromString(TaskItem.serializer(), send("/api/tasks", "POST", buildMap { put("todo", todo); if (!note.isNullOrBlank()) put("prompt", note.trim()) }))
 
+    /** The issue tracker (server/routes/issues.ts). A server without it answers 404 (or the listener 403). */
+    suspend fun issues(): IssueList = json.decodeFromString(IssueList.serializer(), send("/api/issues"))
+    /** `tidy`: a quick add without group or labels; a small model names, files and labels it (the web's quick add). */
+    suspend fun addIssue(body: Map<String, Any?>): Issue = json.decodeFromString(Issue.serializer(), send("/api/issues", "POST", body))
+    suspend fun editIssue(key: String, body: Map<String, Any?>): Issue =
+        json.decodeFromString(Issue.serializer(), send("/api/issues/" + java.net.URLEncoder.encode(key, "UTF-8"), "POST", body))
+
     suspend fun setWorkingChip(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/working-chip", "POST", mapOf("on" to on))).on
     suspend fun setVoice(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/voice", "POST", mapOf("on" to on))).on
 

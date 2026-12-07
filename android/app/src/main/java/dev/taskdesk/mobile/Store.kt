@@ -12,6 +12,8 @@ import dev.taskdesk.mobile.api.BotStats
 import dev.taskdesk.mobile.api.BugReportsPage
 import dev.taskdesk.mobile.api.ChatEvent
 import dev.taskdesk.mobile.api.Folder
+import dev.taskdesk.mobile.api.Issue
+import dev.taskdesk.mobile.api.IssueList
 import dev.taskdesk.mobile.api.Me
 import dev.taskdesk.mobile.api.Model
 import dev.taskdesk.mobile.api.Place
@@ -58,6 +60,15 @@ class Store(app: Application) : AndroidViewModel(app) {
     private var browserChecked = false
     val models = MutableStateFlow<List<Model>>(emptyList())
     val todos = MutableStateFlow(TodosPage())
+    /** The issue tracker (GET /api/issues); null: this Taskdesk has none for the phone (404/403), so no Issues tab. */
+    val issues = MutableStateFlow<IssueList?>(null)
+    private var issuesChecked = false
+    /** The Issues tab's choices, kept on this phone: Board or List, the board's lane, Mine · Agents · All. */
+    val issueView = MutableStateFlow(IssueView(
+        list = prefs.getBoolean("issueList", false),
+        lane = runCatching { IssueRules.Lane.valueOf(prefs.getString("issueLane", null) ?: "") }.getOrDefault(IssueRules.Lane.PEOPLE),
+        who = runCatching { IssueRules.Who.valueOf(prefs.getString("issueWho", null) ?: "") }.getOrDefault(IssueRules.Who.ALL),
+    ))
     val bots = MutableStateFlow<List<BotStats>>(emptyList())
     val accounts = MutableStateFlow<List<AccountUsage>>(emptyList())
     val providers = MutableStateFlow<List<ProviderUsage>>(emptyList())
@@ -87,7 +98,8 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** Who the phone acts as, for the team rules (single-user until /api/me answers). */
     val viewer: Viewer get() = Viewer.of(me.value)
 
-    enum class Tab { TASKS, TODOS, BROWSER, SETTINGS }
+    enum class Tab { TASKS, TODOS, ISSUES, BROWSER, SETTINGS }
+    data class IssueView(val list: Boolean, val lane: IssueRules.Lane, val who: IssueRules.Who)
     data class Shared(val text: String, val uris: List<Uri>)
     /** `task`: the report is about it; `offer`: an offered report (an offer card's "See it first"). */
     data class BugAsk(val task: String?, val offer: String?, val at: Long = System.currentTimeMillis())
@@ -98,6 +110,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         tab.value = t
         when (t) {
             Tab.TODOS -> loadTodos()
+            Tab.ISSUES -> loadIssues()
             Tab.SETTINGS -> { loadMe(); loadUsage(); loadBugReports() }
             Tab.TASKS, Tab.BROWSER -> Unit
         }
@@ -153,7 +166,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     private fun paired(p: Pairing) {
-        browserChecked = false; hasBrowser.value = false; if (tab.value == Tab.BROWSER) tab.value = Tab.TASKS
+        browserChecked = false; hasBrowser.value = false; issuesChecked = false; issues.value = null; if (tab.value == Tab.BROWSER || tab.value == Tab.ISSUES) tab.value = Tab.TASKS
         p.save(ctx)
         pairing.value = p
         tasks.value = emptyList()
@@ -164,7 +177,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     /** "Try the demo": sample tasks answered inside the app (Demo.kt), until the person leaves it in Settings. */
     fun tryDemo() {
-        browserChecked = false; hasBrowser.value = false; if (tab.value == Tab.BROWSER) tab.value = Tab.TASKS
+        browserChecked = false; hasBrowser.value = false; issuesChecked = false; issues.value = null; if (tab.value == Tab.BROWSER || tab.value == Tab.ISSUES) tab.value = Tab.TASKS
         Demo.reset()
         Pairing.demo.save(ctx)
         pairing.value = Pairing.demo
@@ -174,7 +187,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     fun unpair() {
-        browserChecked = false; hasBrowser.value = false; if (tab.value == Tab.BROWSER) tab.value = Tab.TASKS
+        browserChecked = false; hasBrowser.value = false; issuesChecked = false; issues.value = null; if (tab.value == Tab.BROWSER || tab.value == Tab.ISSUES) tab.value = Tab.TASKS
         val p = pairing.value
         if (p != null && !p.isDemo) viewModelScope.launch { Push.unregister(ctx, p) }
         vault.forgetAll()
@@ -221,6 +234,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             offline.value = false
             if (me.value == null) runCatching { me.value = api.me() }
             if (!browserChecked) runCatching { hasBrowser.value = api.hasBrowser() || me.value?.multiplayer == true; browserChecked = true }
+            // The Issues tab: checked once, then read with every poll while it is open.
+            if (!issuesChecked || tab.value == Tab.ISSUES) readIssues(api)
             // The Bots section: read every 20 s while the task list is in front.
             val now = System.currentTimeMillis()
             if (tab.value == Tab.TASKS && openTask.value == null && now - botsAt > 20_000) {
@@ -386,6 +401,112 @@ class Store(app: Application) : AndroidViewModel(app) {
                 error.value = ex.message
             } finally {
                 handingTodo.value = null
+            }
+        }
+    }
+
+    fun setIssueView(v: IssueView) {
+        issueView.value = v
+        prefs.edit().putBoolean("issueList", v.list).putString("issueLane", v.lane.name).putString("issueWho", v.who.name).apply()
+    }
+
+    fun loadIssues() {
+        val p = pairing.value ?: return
+        viewModelScope.launch { readIssues(Api(p)) }
+    }
+
+    /** A server without the tracker (404), or a phone listener that does not allow it (403), hides the tab. */
+    private suspend fun readIssues(api: Api) {
+        try {
+            issues.value = api.issues()
+            issuesChecked = true
+        } catch (e: ApiException) {
+            if (e.code == 404 || e.code == 403) {
+                issues.value = null
+                issuesChecked = true
+                if (tab.value == Tab.ISSUES) tab.value = Tab.TASKS
+            }
+            // Else offline or slow: keep what was there, and ask again at the next poll.
+        } catch (e: Exception) {
+            ErrorLog.add("Reading issues failed", e)
+        }
+    }
+
+    /** Shows the change at once, then the server's version (or the truth again on an error). */
+    private fun localIssue(id: String, change: (Issue) -> Issue) {
+        val l = issues.value ?: return
+        issues.value = l.copy(issues = l.issues.map { if (it.id == id) change(it) else it })
+    }
+
+    /** Changes an issue: `fields` as the web sends them (title, notes, status, priority, assignee, group, labels). */
+    fun editIssue(i: Issue, fields: Map<String, Any?>, then: (() -> Unit)? = null) {
+        val p = pairing.value ?: return
+        if (offline.value) return
+        localIssue(i.id) { x ->
+            var n = x
+            (fields["status"] as? String)?.let { s -> n = n.copy(status = s, doneAt = if (s == "done") System.currentTimeMillis().toDouble() else n.doneAt) }
+            (fields["title"] as? String)?.let { n = n.copy(text = it) }
+            (fields["priority"] as? Int)?.let { n = n.copy(priority = it) }
+            if ("assignee" in fields) n = n.copy(assignee = fields["assignee"] as String?)
+            if ("group" in fields) n = n.copy(group = fields["group"] as String?)
+            n
+        }
+        viewModelScope.launch {
+            val api = Api(p)
+            try { api.editIssue(i.key, fields); then?.invoke() } catch (e: Exception) { toast.value = Toast(e.message ?: "Not saved") }
+            readIssues(api)
+        }
+    }
+
+    /** Swipe or tick: done, with Undo (back to the status it had). */
+    fun issueDone(i: Issue) {
+        val was = i.status
+        editIssue(i, mapOf("status" to "done"))
+        toast.value = Toast("${i.key} done", undo = { editIssue(i.copy(status = "done"), mapOf("status" to was)) })
+    }
+
+    /** A new issue (the + button); `agent`: an agent starts on it right away. */
+    fun addIssue(body: Map<String, Any?>, agent: Boolean) {
+        val p = pairing.value ?: return
+        if (offline.value) return
+        viewModelScope.launch {
+            val api = Api(p)
+            try {
+                val i = api.addIssue(body)
+                readIssues(api)
+                if (agent) startAgent(i)
+                else toast.value = Toast(if (body["tidy"] == true) "${i.key} added: an agent files and labels it" else "${i.key} added")
+            } catch (e: Exception) {
+                toast.value = Toast(e.message ?: "Not added")
+            }
+        }
+    }
+
+    /** The issue an agent is being started on right now (its id; one at a time). */
+    val startingAgent = MutableStateFlow<String?>(null)
+
+    /** "Start with an agent" (web/Issues.tsx startAgent): a new task does the issue and marks it done when the agent is.
+     *  An agent already on it (its task not archived): that task opens instead. */
+    fun startAgent(i: Issue, note: String? = null) {
+        val p = pairing.value ?: return
+        val running = i.agentTask?.let { id -> tasks.value.firstOrNull { it.id == id } }?.takeIf { it.status != "archived" }
+        if (running != null) { setTab(Tab.TASKS); open(running.id); return }
+        if (offline.value || startingAgent.value != null) return
+        startingAgent.value = i.id
+        localIssue(i.id) { it.copy(assignee = "agent", status = "progress") }
+        viewModelScope.launch {
+            val api = Api(p)
+            try {
+                val t = api.todoTask(mapOf("id" to i.id), note)
+                readIssues(api)
+                toast.value = Toast("${i.key}: an agent started on it")
+                setTab(Tab.TASKS)
+                open(t.id)
+            } catch (e: Exception) {
+                toast.value = Toast(e.message ?: "The agent did not start")
+                readIssues(api)
+            } finally {
+                startingAgent.value = null
             }
         }
     }

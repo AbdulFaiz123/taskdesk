@@ -183,7 +183,7 @@ private fun TodoRow(e: TodoRules.Entry, group: TodoGroup?, enabled: Boolean, onT
 }
 
 @Composable
-private fun toneColor(t: TodoRules.Tone): Color {
+internal fun toneColor(t: TodoRules.Tone): Color {
     val p = LocalPalette.current
     return when (t) {
         TodoRules.Tone.OVERDUE -> p.danger

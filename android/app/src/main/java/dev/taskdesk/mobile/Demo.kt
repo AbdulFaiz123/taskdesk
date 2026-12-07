@@ -29,6 +29,11 @@ object Demo {
         val tasks = mutableListOf<Obj>()
         val events = mutableMapOf<String, MutableList<Obj>>()
         val todos = mutableListOf<Obj>()
+        val issues = mutableListOf<Obj>()
+        val issueGroups = listOf<Obj>(mutableMapOf("id" to "ig1", "name" to "Web app", "color" to "#2b6cb0", "key" to "WEB"), mutableMapOf("id" to "ig2", "name" to "API", "color" to "#9f7aea", "key" to "API"))
+        val issueLabels = listOf<Obj>(mutableMapOf("name" to "bug", "color" to "#e5484d"), mutableMapOf("name" to "ui", "color" to "#8b5cf6"),
+            mutableMapOf("name" to "docs", "color" to "#10b981"), mutableMapOf("name" to "infra", "color" to "#f59e0b"))
+        val issueSeq = mutableMapOf("WEB" to 9, "API" to 10, "I" to 0)
         val groups = listOf<Obj>(mutableMapOf("id" to "g1", "name" to "Home", "color" to "#2f855a"), mutableMapOf("id" to "g2", "name" to "Work", "color" to "#2b6cb0"))
         val me: Obj = mutableMapOf("person" to "demo", "name" to "Alice", "multiplayer" to false, "workingChip" to false, "voice" to false)
         val workUntil = mutableMapOf<String, Long>()
@@ -106,6 +111,25 @@ object Demo {
             todos.add(mutableMapOf("id" to "o2", "text" to "Call the bank", "at" to now - 4000))
             todos.add(mutableMapOf("id" to "o3", "text" to "Book flights", "at" to now - 3000, "notes" to "Lisbon in March"))
             for (id in listOf("t4", "t5")) workUntil[id] = now + 20_000
+            // The Issues tab: a small product's tracker, with agents on some issues (their tasks above).
+            val today = java.time.LocalDate.now()
+            var order = 0
+            fun issue(key: String, text: String, status: String, priority: Int, assignee: String?, labels: List<String>, ago: Long, vararg extra: Pair<String, Any?>) =
+                issues.add(mutableMapOf("id" to "i-$key", "key" to key, "text" to text, "status" to status, "priority" to priority, "assignee" to assignee,
+                    "labels" to labels, "group" to if (key.startsWith("WEB")) "ig1" else "ig2", "creator" to "me", "order" to (order++).toDouble(),
+                    "at" to now - ago, "updatedAt" to now - ago, "done" to (status == "done"), *extra))
+            issue("WEB-9", "Checkout shows the wrong currency for EU customers", "todo", 1, "me", listOf("bug"), 3_600_000L, "due" to today.toString())
+            issue("WEB-7", "Translate the pricing page", "todo", 4, "me", listOf("docs"), 26 * 3_600_000L, "due" to today.plusDays(3).toString(), "notes" to "German and French first.")
+            issue("API-10", "Upgrade to Postgres 17", "review", 2, "agent", listOf("infra"), 2 * 3_600_000L, "agentTask" to "t1")
+            issue("WEB-8", "Fix the flaky login test", "progress", 2, "agent", listOf("bug"), 40 * 60_000L, "agentTask" to "t4")
+            issue("API-9", "Rate limit the public API", "progress", 3, "agent", emptyList(), 50 * 60_000L, "agentTask" to "t5")
+            issue("WEB-6", "Dark mode for the settings page", "backlog", 3, null, listOf("ui"), 3 * 86_400_000L)
+            issue("API-8", "Retry webhooks with backoff", "backlog", 0, null, emptyList(), 5 * 86_400_000L)
+            issue("API-7", "Export invoices as CSV", "backlog", 4, null, emptyList(), 6 * 86_400_000L)
+            issue("WEB-5", "Move billing to Stripe Checkout", "done", 2, "agent", emptyList(), 86_400_000L, "agentTask" to "t2", "doneAt" to now - 3_600_000L)
+            issue("API-6", "Rotate the staging keys", "done", 3, "me", listOf("infra"), 3 * 86_400_000L, "doneAt" to now - 2 * 86_400_000L)
+            issue("WEB-4", "New landing page copy", "done", 0, "me", listOf("docs"), 40 * 86_400_000L, "doneAt" to now - 30 * 86_400_000L)
+            issue("API-5", "Drop the v1 endpoints", "canceled", 4, null, emptyList(), 30 * 86_400_000L, "doneAt" to now - 20 * 86_400_000L)
             (tasks.first { it["id"] == "t2" })["openTodos"] = listOf(mutableMapOf("i" to 0, "text" to "Turn on live mode in Stripe"))
         }
     }
@@ -126,6 +150,7 @@ object Demo {
                 url == "/api/me" -> encode(s.me)
                 url == "/api/models" -> encode(listOf(model("claude", "claude-opus-5-5", "Opus 5.5"), model("claude", "claude-sonnet-5-5", "Sonnet 5.5")))
                 url == "/api/todos" -> encode(mapOf("todos" to s.todos, "groups" to s.groups))
+                url == "/api/issues" -> encode(mapOf("issues" to s.issues, "groups" to s.issueGroups, "labels" to s.issueLabels, "people" to listOf(mapOf("id" to "me", "name" to "You")), "me" to "me"))
                 url == "/api/bots" -> "[]"
                 // The server browser: a profile, so the Browser tab shows; the live view itself is DemoLive.
                 url == "/api/browser" -> encode(mapOf("enabled" to true, "profiles" to listOf(mapOf("name" to "demo", "state" to "running"))))
@@ -171,13 +196,36 @@ object Demo {
                 }
                 return OK
             }
+            url == "/api/issues" -> {
+                val g = s.issueGroups.firstOrNull { it["id"] == b["group"] }
+                val prefix = (g?.get("key") as? String) ?: "I"
+                val key = "$prefix-${(s.issueSeq[prefix] ?: 0) + 1}".also { s.issueSeq[prefix] = (s.issueSeq[prefix] ?: 0) + 1 }
+                val i: Obj = mutableMapOf("id" to "i-$key", "key" to key, "text" to (b["title"] ?: b["text"] ?: ""), "notes" to b["notes"],
+                    "status" to (b["status"] ?: "backlog"), "priority" to (b["priority"] ?: 0), "assignee" to b["assignee"], "labels" to (b["labels"] ?: emptyList<String>()),
+                    "group" to g?.get("id"), "creator" to "me", "order" to -(s.issues.size.toDouble()), "at" to now, "updatedAt" to now)
+                s.issues.add(0, i)
+                return encode(i)
+            }
+            p.getOrNull(1) == "issues" && p.size == 3 -> {
+                val i = s.issues.firstOrNull { it["id"] == p[2] || it["key"] == p[2] } ?: throw dev.taskdesk.mobile.api.ApiException(404, "No such issue.")
+                for ((k, v) in b) when (k) {
+                    "title" -> i["text"] = v
+                    "status" -> { i["status"] = v; i["done"] = v == "done"; if (v == "done" || v == "canceled") i["doneAt"] = now }
+                    "notes", "priority", "assignee", "group", "labels" -> i[k] = v
+                }
+                i["updatedAt"] = now
+                return encode(i)
+            }
             url == "/api/tasks" -> {
-                val prompt = (b["prompt"] as? String).orEmpty().ifBlank { "New task" }
+                // "Start with an agent" on an issue (`todo: {id}`): the agent's task does it.
+                @Suppress("UNCHECKED_CAST") val issue = ((b["todo"] as? Map<String, Any?>)?.get("id"))?.let { id -> s.issues.firstOrNull { it["id"] == id } }
+                val prompt = (b["prompt"] as? String).orEmpty().ifBlank { (issue?.get("text") as? String) ?: "New task" }
                 val t: Obj = mutableMapOf("id" to "t${++s.n}", "title" to prompt.lineSequence().first().take(48), "cwd" to (b["cwd"] ?: S + "api"),
                     "status" to "working", "busy" to true, "pending" to null, "updatedAt" to now, "now" to mutableMapOf("text" to "Reading the code"))
                 s.tasks.add(0, t)
                 s.events[t["id"] as String] = mutableListOf(mutableMapOf("id" to "u${s.n}", "at" to now, "kind" to "user", "text" to prompt, "by" to "person", "mode" to "continue"))
                 s.workUntil[t["id"] as String] = now + WORK_MS
+                issue?.putAll(mapOf("assignee" to "agent", "status" to "progress", "agentTask" to t["id"], "updatedAt" to now))
                 return encode(t)
             }
         }

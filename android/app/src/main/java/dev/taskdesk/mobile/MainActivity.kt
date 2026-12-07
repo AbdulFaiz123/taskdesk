@@ -109,6 +109,9 @@ class MainActivity : ComponentActivity() {
                 var liveUrl by rememberSaveable { mutableStateOf<String?>(null) }
                 val todos by store.todos.collectAsState()
                 val handingTodo by store.handingTodo.collectAsState()
+                val issues by store.issues.collectAsState()
+                val issueView by store.issueView.collectAsState()
+                val startingAgent by store.startingAgent.collectAsState()
                 val bots by store.bots.collectAsState()
                 val accounts by store.accounts.collectAsState()
                 val providers by store.providers.collectAsState()
@@ -229,7 +232,9 @@ class MainActivity : ComponentActivity() {
                                     val needs = TeamRule.needsMe(tasks, Viewer.of(me)).size
                                     NavigationBarItem(selected = tab == Store.Tab.TASKS, onClick = { store.setTab(Store.Tab.TASKS) },
                                         icon = { BadgedBox(badge = { if (needs > 0) Badge { Text("$needs") } }) { Icon(Icons.AutoMirrored.Filled.List, null) } }, label = { Text("Tasks") })
-                                    NavigationBarItem(selected = tab == Store.Tab.TODOS, onClick = { store.setTab(Store.Tab.TODOS) },
+                                    // To-dos: the board (IssuesScreen) when this Taskdesk has it for the phone (GET /api/issues answers), else the plain list.
+                                    val todosTab = if (issues != null) Store.Tab.ISSUES else Store.Tab.TODOS
+                                    NavigationBarItem(selected = tab == Store.Tab.TODOS || tab == Store.Tab.ISSUES, onClick = { store.setTab(todosTab) },
                                         icon = { Icon(Icons.Filled.CheckCircle, null) }, label = { Text("To-dos") })
                                     if (hasBrowser) NavigationBarItem(selected = tab == Store.Tab.BROWSER, onClick = { store.setTab(Store.Tab.BROWSER) },
                                         icon = { Icon(dev.taskdesk.mobile.ui.Glyphs.Globe, null) }, label = { Text("Browser") })
@@ -239,7 +244,7 @@ class MainActivity : ComponentActivity() {
                             },
                         ) { pad ->
                             Box(Modifier.padding(bottom = pad.calculateBottomPadding()).consumeWindowInsets(androidx.compose.foundation.layout.PaddingValues(bottom = pad.calculateBottomPadding()))) {
-                                when (tab) {
+                                when (if (tab == Store.Tab.TODOS && issues != null) Store.Tab.ISSUES else tab) {
                                     Store.Tab.TASKS -> TaskListScreen(
                                         tasks, loaded, error, segment, store::setSegment, onOpen = store::open,
                                         onNew = { store.loadNewTask(); newTask = true },
@@ -258,6 +263,20 @@ class MainActivity : ComponentActivity() {
                                         agentStatus = { id -> tasks.firstOrNull { it.id == id }?.status },
                                         handing = handingTodo,
                                     )
+                                    Store.Tab.ISSUES -> issues?.let { list ->
+                                        dev.taskdesk.mobile.ui.IssuesScreen(
+                                            list, tasks, issueView, offline, startingAgent,
+                                            dev.taskdesk.mobile.ui.IssueActions(
+                                                view = store::setIssueView,
+                                                edit = { i, f -> store.editIssue(i, f) },
+                                                done = store::issueDone,
+                                                add = store::addIssue,
+                                                startAgent = { i -> store.startAgent(i) },
+                                                openTask = { tid -> store.setTab(Store.Tab.TASKS); store.open(tid) },
+                                                refresh = store::loadIssues,
+                                            ),
+                                        )
+                                    }
                                     // The live view holds a connection to the server browser only while its tab is open.
                                     Store.Tab.BROWSER -> dev.taskdesk.mobile.ui.LiveBrowserScreen(Api(pairing!!), pairing!!.isDemo, null) { store.setTab(Store.Tab.TASKS) }
                                     Store.Tab.SETTINGS -> SettingsScreen(
