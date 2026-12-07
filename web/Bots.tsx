@@ -4,7 +4,10 @@
 //   inside a company as a tree of teams and subteams (bot.unit), each with its count, what needs you and its spend.
 // - BotTiles: the stat tiles on top of a Bot's chat (outcome, shipped, budget, wake-ups).
 // - HireBot (⇧N): a new Bot in words (its agent drafts and sets it up), or by hand from a template or from scratch. BotSettings (⇧G on a Bot): name, face, job, budget, level, end.
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { useAttachments } from "./Attach.tsx";
+import { useVoice, VoiceBar, VoiceMic, isVoiceKey } from "./Voice.tsx";
+import type { Recording } from "./voice.ts";
 import { api, type BotStats, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Page } from "./Page.tsx";
@@ -637,15 +640,43 @@ export type Hire = { name: string; face: string; job: string; company: string; u
 /** Hire a Bot. By default in words: the person says what it should own, and its agent drafts name, face, job,
  *  level, budget and wake-ups itself (botdir.ts builderPrompt), like a GPT builder; templates only fill in the words.
  *  "Set it up by hand" is the form: a template (or Custom), then name, face, job, folder, wake-ups, budget and level. */
-export function HireBot({ start, companies, units, onClose, onHire, onBuild }: { start?: BotTemplate; companies: string[]; units: string[]; onClose: () => void; onHire: (h: Hire) => Promise<void>; onBuild: (want: string, start?: BotTemplate) => Promise<void> }) {
+/** What Hire a Bot's words come with, like a new task's: the attached files (`compose` lists them under the text) and a voice message. */
+export type BuildExtra = { compose: (text: string) => Promise<string>; rec?: Recording };
+
+export function HireBot({ start, companies, units, onClose, onHire, onBuild }: { start?: BotTemplate; companies: string[]; units: string[]; onClose: () => void; onHire: (h: Hire) => Promise<void>; onBuild: (want: string, start: BotTemplate | undefined, extra: BuildExtra) => Promise<void> }) {
   const [byHand, setByHand] = useState(false);
   if (!byHand) return <DescribeBot start={start} onClose={onClose} onBuild={onBuild} onByHand={() => setByHand(true)} />;
   return <HireForm start={start} companies={companies} units={units} onClose={onClose} onHire={onHire} onDescribe={() => setByHand(false)} />;
 }
 
 /** Hire a Bot in words (the default): one field, the templates as starting words, and the way to the form. */
-function DescribeBot({ start, onClose, onBuild, onByHand }: { start?: BotTemplate; onClose: () => void; onBuild: (want: string, start?: BotTemplate) => Promise<void>; onByHand: () => void }) {
-  useEsc(onClose);
+function DescribeBot({ start, onClose, onBuild, onByHand }: { start?: BotTemplate; onClose: () => void; onBuild: (want: string, start: BotTemplate | undefined, extra: BuildExtra) => Promise<void>; onByHand: () => void }) {
+  // Files and a voice message, as in a new task: drop, paste or pick files; the mic (or ⌃⌥R) records, ↵ sends it.
+  const files = useAttachments();
+  const voice = useVoice((rec) => rec && void go(rec));
+  const voiceRef = useRef(voice);
+  voiceRef.current = voice;
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  // Esc while recording deletes the recording; else it closes the page.
+  useEsc(() => (voiceRef.current.recording ? voiceRef.current.cancel() : closeRef.current()));
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const v = voiceRef.current;
+      if (v.recording && e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        v.toggle();
+        return;
+      }
+      if (!isVoiceKey(e) || !v.available) return;
+      e.preventDefault();
+      e.stopPropagation();
+      v.toggle();
+    };
+    window.addEventListener("keydown", on, true);
+    return () => window.removeEventListener("keydown", on, true);
+  }, []);
   const [tpl, setTpl] = useState<BotTemplate | undefined>(start);
   const [want, setWant] = useState(start?.job ?? "");
   const [busy, setBusy] = useState(false);
@@ -660,14 +691,15 @@ function DescribeBot({ start, onClose, onBuild, onByHand }: { start?: BotTemplat
       el?.setSelectionRange(el.value.length, el.value.length);
     }, 0);
   };
-  const ok = !!want.trim() && !busy;
-  const go = async () => {
-    if (!ok) return;
+  const ok = (!!want.trim() || voice.recording) && !busy;
+  const go = async (rec?: Recording) => {
+    if (!rec && voice.recording) return void voice.stop().then((r) => r && go(r));
+    if (busy || (!want.trim() && !rec)) return;
     setBusy(true);
     setError(null);
     try {
       // A template whose words were rewritten is no start any more: the agent goes by the words alone.
-      await onBuild(want.trim(), tpl && want.includes(tpl.job.slice(0, 40)) ? tpl : undefined);
+      await onBuild(want.trim(), tpl && want.includes(tpl.job.slice(0, 40)) ? tpl : undefined, { compose: files.settled(), ...(rec ? { rec } : {}) });
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -675,7 +707,8 @@ function DescribeBot({ start, onClose, onBuild, onByHand }: { start?: BotTemplat
   };
   return (
     <Page title="Hire a Bot" lede="Say what it should own. Its agent picks a name, a face, when it wakes up and how much it does alone, and asks only what it can't find out. You can change all of it later." onBack={onClose} className="bot-page">
-      <div className="bot-dialog">
+      <div className="bot-dialog" {...files.dropProps}>
+        {files.overlay}
         <form
           className="bot-ask"
           onSubmit={(e) => {
@@ -683,9 +716,12 @@ function DescribeBot({ start, onClose, onBuild, onByHand }: { start?: BotTemplat
             void go();
           }}
         >
+          {files.chips}
+          {files.picker}
           <textarea
             autoFocus
             rows={4}
+            onPaste={files.onPaste}
             value={want}
             onChange={(e) => setWant(e.target.value)}
             onKeyDown={(e) => {
@@ -697,8 +733,14 @@ function DescribeBot({ start, onClose, onBuild, onByHand }: { start?: BotTemplat
             placeholder="e.g. Keep our CI green: when a build fails, find out why and open a fix PR"
             aria-label="What should the Bot do?"
           />
+          {/* The typed words and the files stay in view while recording: they go with the voice message. */}
+          {voice.recording && <VoiceBar voice={voice} />}
           {error && <p className="bot-error">{error}</p>}
           <div className="bot-actions">
+            <button type="button" className="icon-btn sm" onClick={files.pick} data-tip="Attach files (or drop or paste them)" aria-label="Attach files">
+              <I.clip />
+            </button>
+            <VoiceMic voice={voice} />
             <button type="button" className="btn ghost" onClick={onByHand} data-tip="Name, face, job, wake-ups, budget and level yourself">
               Set it up by hand
             </button>

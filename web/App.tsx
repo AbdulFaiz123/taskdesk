@@ -72,7 +72,7 @@ import { connectPrompt } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, TodosPage, YourTodos } from "./Todos.tsx";
 import { LaterPage, WorkflowsPage } from "./TaskPages.tsx";
 import { withFace } from "./botface.ts";
-import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, HireBot, TEMPLATES, type BotTemplate, type Hire } from "./Bots.tsx";
+import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, HireBot, TEMPLATES, type BotTemplate, type BuildExtra, type Hire } from "./Bots.tsx";
 import { builderPrompt, hirePrompt } from "./botdir.ts";
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
 import { BrowserNotify, LinkWhere, NameField, Settings, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
@@ -1630,9 +1630,12 @@ export function App() {
     openBot(t.id);
   };
   // Hire a Bot in words (the default): the new task's agent drafts the Bot, makes the task a Bot and sets it up.
-  const buildBot = async (want: string, start?: BotTemplate) => {
+  // Its files are listed under the first message; a voice message's transcript comes at its end (like a new task's).
+  const buildBot = async (want: string, start: BotTemplate | undefined, extra: BuildExtra) => {
     const id = newTaskId();
-    const t = await api.create({ id, prompt: builderPrompt(id, want, companiesOf(myBots), start, unitsOf(myBots)), cwd: "~", model: "auto", provider: "auto" });
+    const voice = extra.rec ? (await api.voice(extra.rec.wav)).id : undefined;
+    const prompt = await extra.compose(builderPrompt(id, want, companiesOf(myBots), start, unitsOf(myBots), !!voice));
+    const t = await api.create({ id, prompt, cwd: "~", model: "auto", provider: "auto", ...(voice ? { voice } : {}) });
     go({ page: "home" }, true);
     flash("Your Bot is setting itself up: it picks its name and face and asks only what it can't find out.");
     openBot(t.id);

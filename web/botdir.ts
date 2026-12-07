@@ -33,12 +33,13 @@ export type HireStart = { name: string; face: string; job: string; wake: string;
  *  own words what they want; the agent drafts name, face, job, company, team, level, budget and wake-ups itself, makes the
  *  task a Bot at once (so it shows in Bots and Bot settings can change anything), asks only what it cannot decide,
  *  then sets itself up like a Bot made by hand. */
-export function builderPrompt(id: string, want: string, companies: string[], start?: HireStart, units: string[] = []): string {
+export function builderPrompt(id: string, want: string, companies: string[], start?: HireStart, units: string[] = [], voice = false): string {
+  const words = want.trim() ? [want.trim().split('\n').map((l) => `> ${l}`).join('\n'), ''] : [];
   return [
     `I want a new Bot: a standing teammate with a job that does not end, in this task. In my words:`,
     '',
-    want.trim().split('\n').map((l) => `> ${l}`).join('\n'),
-    '',
+    ...words,
+    ...(voice ? [`${words.length ? 'More in' : 'I said it in'} my voice message: its transcript is at the end of this message.`, ''] : []),
     ...(start ? [`I started from the template "${start.face} ${start.name}" (job: ${start.job} · wakes up ${start.wake} · level ${start.level} · $${start.budget} a month). Keep what fits my words.`, ''] : []),
     'Build the Bot yourself, like a GPT builder; I should not have to fill in a form:',
     `1. Draft it now from my words: a short name (2-3 words), one emoji as its face that fits the job, the job as the outcome it owns (1-3 sentences, concrete), a company only when clear${companies.length ? ` (mine: ${companies.join(', ')}, or "Personal" for my own matters)` : ' ("Personal" for my own matters)'}, a team in my org only when clear${units.length ? ` (teams in use: ${units.join(', ')}; "Team / Subteam" for a subteam)` : ' ("Team / Subteam" for a subteam)'}, a level (0 watch and tell, 1 propose: PRs and drafts I approve, 2 merge on green, 3 deploy; 1 unless my words say otherwise), a monthly budget for real company spend (0 unless the job clearly needs paid tools), and when it wakes up. Make this task the Bot at once: POST /api/tasks/${id}/bot with {"name", "face", "job", "level", "budget", "company", "unit"} ("unit" is its team). It then shows in my Bots; I can change anything later in its settings or by telling you here.`,
