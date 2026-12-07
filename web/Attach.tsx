@@ -3,7 +3,7 @@ import { api, type Upload } from './api.ts';
 import { I } from './icons.tsx';
 import { Lightbox, mediaSrc } from './Lightbox.tsx';
 import { dropSpot, fileLine, imageRef, moveRef, refParts, snapSelection } from './imagerefs.ts';
-import { pickBlock, type Picked } from './picker.ts';
+import { pickBlock, pickName, type Picked } from './picker.ts';
 
 /** `pick`: an element picked in the preview (picker.ts); the image is its screenshot. */
 type Item = { key: string; name: string; size: number; preview?: string; upload?: Upload; error?: string; pick?: Picked; pickOnly?: boolean };
@@ -183,6 +183,24 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
     <div className="attach-row">
       {items.map((it) => {
         const status = it.error ?? (it.upload ? kb(it.size) : 'Uploading…');
+        if (it.preview && it.pick) {
+          // An element picked in the preview reads as an element (its name), with its screenshot as the thumbnail.
+          const n = images.indexOf(it);
+          return (
+            <span key={it.key} className={`attach picked${it.error ? ' bad' : ''}`} data-tip={`Element from the preview: ${it.pick.selector}${it.error ? ` · ${it.error}` : it.upload ? '' : ' · Uploading…'}`}>
+              <button type="button" className="attach-thumb" onClick={(e) => setOpen({ i: n, from: e.currentTarget.getBoundingClientRect() })} aria-label={`Open the screenshot of ${it.pick.selector}`}>
+                <img src={it.preview} alt="" draggable={false} />
+              </button>
+              <span className="attach-text">
+                <span className="attach-name"><I.pick /> {it.pick.area ? `Area in ${pickName(it.pick.selector, 20)}` : pickName(it.pick.selector)}</span>
+                <span className="attach-meta">Element {n + 1}{it.pick.text ? ` · ${it.pick.text.slice(0, 40)}` : ''}</span>
+              </span>
+              <button type="button" className="attach-x" onClick={() => remove(it.key)} data-tip="Remove" aria-label="Remove the element">
+                <I.close />
+              </button>
+            </span>
+          );
+        }
         if (it.preview) {
           const n = images.indexOf(it);
           return (
@@ -209,8 +227,8 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
             <span key={it.key} className="attach picked" data-tip={`Element from the preview: ${it.pick.selector}`}>
               <span className="attach-icon"><I.pick /></span>
               <span className="attach-text">
-                <span className="attach-name">&lt;{it.pick.tag}&gt;{it.pick.text ? ` ${it.pick.text.slice(0, 40)}` : ''}</span>
-                <span className="attach-meta">Element, no screenshot</span>
+                <span className="attach-name">{it.pick.area ? `Area ${it.pick.area.width}×${it.pick.area.height}` : <>&lt;{it.pick.tag}&gt;{it.pick.text ? ` ${it.pick.text.slice(0, 40)}` : ''}</>}</span>
+                <span className="attach-meta">{it.pick.comment ? `“${it.pick.comment.slice(0, 60)}”` : 'Element, no screenshot'}</span>
               </span>
               <button type="button" className="attach-x" onClick={() => remove(it.key)} aria-label="Remove the element">
                 <I.close />
@@ -240,7 +258,9 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
   const overlay = dragging ? <div className="drop-overlay">Drop files to attach</div> : null;
 
   const previews = images.map((it) => it.preview!);
-  return { add, addPick, items, ready, uploading, compose, settled, clear, dropProps, onPaste, pick, picker, chips, overlay, previews };
+  // Per image number: the short name of the element it shows, when it is a pick (RefChips draws it as an element).
+  const pickNames = images.map((it) => (it.pick ? (it.pick.area ? "area" : pickName(it.pick.selector, 12)) : undefined));
+  return { add, addPick, items, ready, uploading, compose, settled, clear, dropProps, onPaste, pick, picker, chips, overlay, previews, pickNames };
 }
 
 /**
@@ -265,11 +285,12 @@ const MIRROR = ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpa
  * textarea (typing, the cursor, selection, undo, dictation work as before): while the text names an attached image, its
  * own text turns transparent and a copy of it lies on top (same place, same wrapping, clicks go through) that draws the
  * text and puts a chip over each label, exactly as wide as the label. A label split over two lines shows as tinted text.
- * `images`: the attached images' previews, in their numbers' order.
+ * `images`: the attached images' previews, in their numbers' order. `picks`: per number, the name of the element it
+ * shows when it is an element picked in the preview; its chip then reads as that element (pick icon + name).
  * A chip can be dragged with the mouse (or a pen) to another place in the text: the textarea's cursor shows where it
  * lands, Esc cancels, and `onMove` gets the new text (moveRef: it lands on a word edge). A click puts the cursor after it.
  */
-export function RefChips({ target, text, images, onMove }: { target: React.RefObject<HTMLTextAreaElement | null>; text: string; images: string[]; onMove?: (text: string, caret: number) => void }) {
+export function RefChips({ target, text, images, picks = [], onMove }: { target: React.RefObject<HTMLTextAreaElement | null>; text: string; images: string[]; picks?: (string | undefined)[]; onMove?: (text: string, caret: number) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const parts = refParts(text);
   const on = parts.some((p) => typeof p !== 'string' && images[p.n - 1]);
@@ -373,10 +394,17 @@ export function RefChips({ target, text, images, onMove }: { target: React.RefOb
         return (
           <mark key={i} data-at={at} data-len={label.length}>
             <span className="ref-label">{label}</span>
-            <span className="ref-chip">
-              <img src={src} alt="" />
-              {`image #${p.n}`}
-            </span>
+            {picks[p.n - 1] ? (
+              <span className="ref-chip pick">
+                <I.pick />
+                {picks[p.n - 1]}
+              </span>
+            ) : (
+              <span className="ref-chip">
+                <img src={src} alt="" />
+                {`image #${p.n}`}
+              </span>
+            )}
           </mark>
         );
       })}

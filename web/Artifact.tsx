@@ -16,7 +16,7 @@ import { pickScript, type Picked } from "./picker.ts";
 export const PICKED_EVENT = "taskdesk:picked";
 /** P, ⌘K "Pick an element in the preview": the shown preview starts or stops picking. */
 export const ELEMENT_PICK = "taskdesk:element-pick";
-export type PickedDetail = { taskId: string; pick: Picked; file: File | null };
+export type PickedDetail = { taskId: string; pick: Picked; file: File | null; note?: string };
 
 export const inElectron = navigator.userAgent.includes("Electron");
 
@@ -254,10 +254,17 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
   const [picking, setPicking] = useState(false);
   const run = useRef(0);
   const picked = useRef(0);
+  // After each pick: the comment field right at it (like a comment on a design). ↵ adds the pick with the comment to the
+  // reply box (the comment may stay empty), esc drops this pick. Picking goes on until Done, P or esc in the page.
+  const [ask, setAsk] = useState<{ pick: Picked; done: (note: string | null) => void } | null>(null);
+  const askRef = useRef(ask);
+  askRef.current = ask;
+  const askNote = (pick: Picked) => new Promise<string | null>((done) => setAsk({ pick, done: (note) => (setAsk(null), done(note)) }));
   const stopPick = () => {
     if (!run.current) return;
     run.current = 0;
     setPicking(false);
+    ask?.done(null);
     if (framed) host.current?.stop();
     else void ref.current?.executeJavaScript(pickScript({ stop: true })).catch(() => {});
   };
@@ -273,11 +280,15 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
       for (;;) {
         const got = (await wv.executeJavaScript(pickScript(), true)) as Picked | null;
         if (run.current !== mine || !got) break;
-        const file = await shotOf(wv, got, ++picked.current);
-        window.dispatchEvent(new CustomEvent<PickedDetail>(PICKED_EVENT, { detail: { taskId, pick: got, file } }));
-        if (!got.more) break;
-        // The reply box opens for the first pick and takes the keys: give them back to the page (↑ ↓, Enter, Esc).
-        setTimeout(() => run.current === mine && wv.focus(), 120);
+        const file = await shotOf(wv, got, picked.current + 1);
+        const note = await askNote(got);
+        if (run.current !== mine) break;
+        if (note !== null) {
+          picked.current++;
+          window.dispatchEvent(new CustomEvent<PickedDetail>(PICKED_EVENT, { detail: { taskId, pick: got, file, note } }));
+        }
+        // The keys go back to the page (↑ ↓, Enter, Esc) for the next pick.
+        setTimeout(() => run.current === mine && wv.focus(), 60);
       }
     } catch {
       // The page went away (navigated, closed): nothing was picked.
@@ -300,10 +311,15 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
       for (;;) {
         const got = await h.pick();
         if (run.current !== mine || !got) break;
-        const file = await frameShot(f, got, ++picked.current);
-        window.dispatchEvent(new CustomEvent<PickedDetail>(PICKED_EVENT, { detail: { taskId, pick: got, file } }));
-        if (!got.more) break;
-        setTimeout(() => run.current === mine && h.focus(), 120);
+        // The picture first: frameShot takes it from the window, the comment field must not be in it.
+        const file = await frameShot(f, got, picked.current + 1);
+        const note = await askNote(got);
+        if (run.current !== mine) break;
+        if (note !== null) {
+          picked.current++;
+          window.dispatchEvent(new CustomEvent<PickedDetail>(PICKED_EVENT, { detail: { taskId, pick: got, file, note } }));
+        }
+        setTimeout(() => run.current === mine && h.focus(), 60);
       }
     } finally {
       if (run.current === mine) {
@@ -360,7 +376,9 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      pickRef.current.stopPick();
+      // In the comment field: only that pick goes; picking goes on.
+      if (askRef.current) askRef.current.done(null);
+      else pickRef.current.stopPick();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -560,7 +578,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
       {picking && (
         <div className="preview-note pick-note">
           <span>
-            <b>Click an element</b> to add it to your reply. <kbd>⇧</kbd>-click: pick more · <kbd>↑</kbd> <kbd>↓</kbd>: parent, child · <kbd>esc</kbd>: stop
+            <b>Click an element or drag over an area</b>, then say what to change. <kbd>↑</kbd> <kbd>↓</kbd>: parent, child · <kbd>esc</kbd>: stop
           </span>
           <button type="button" className="btn sm" onClick={stopPick}>
             Done
@@ -623,6 +641,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
           }}
         />
       )}
+      {ask && <PickComment pick={ask.pick} view={(framed ? frameRef.current : ref.current) as HTMLElement | null} onDone={ask.done} />}
       {shown && !framed && createElement("webview", {
         ref,
         key: preview.url,
@@ -632,5 +651,59 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
         className: "preview-view",
       })}
     </aside>
+  );
+}
+
+/** The comment field at a pick in the preview: a dashed frame on what was picked and a field below it (above when
+ *  there is no room). ↵ adds the pick with the comment (empty is fine), esc or a click outside drops it. */
+function PickComment({ pick, view, onDone }: { pick: Picked; view: HTMLElement | null; onDone: (note: string | null) => void }) {
+  const [text, setText] = useState("");
+  const input = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    input.current?.focus();
+  }, []);
+  if (!view) return null;
+  const v = view.getBoundingClientRect();
+  const b = pick.area ?? pick.visible ?? pick.rect;
+  const x = v.left + Math.max(0, b.x);
+  const y = v.top + Math.max(0, b.y);
+  const w = Math.min(b.width, v.width - Math.max(0, b.x));
+  const h = Math.min(b.height, v.height - Math.max(0, b.y));
+  const W = Math.min(320, v.width - 16);
+  const left = Math.max(v.left + 8, Math.min(x, v.right - W - 8));
+  const below = y + h + 8 + 56 < v.bottom;
+  const top = below ? y + h + 8 : Math.max(v.top + 8, y - 8 - 56);
+  const what = pick.area ? "this area" : `<${pick.tag}>`;
+  const send = () => onDone(text.trim());
+  return (
+    <div className="pick-comment-layer" onMouseDown={(e) => e.target === e.currentTarget && onDone(null)}>
+      <div className="pick-comment-frame" style={{ left: x, top: y, width: w, height: h }} />
+      <div className="pick-comment" style={{ left, top, width: W }}>
+        <span className="pick-comment-icon" aria-hidden="true">
+          <I.pick />
+        </span>
+        <textarea
+          ref={input}
+          rows={1}
+          value={text}
+          placeholder={`Comment on ${what} (optional)`}
+          aria-label="Comment for the agent"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              send();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              onDone(null);
+            }
+          }}
+        />
+        <button type="button" className="pick-comment-send" onClick={send} data-tip="Add to your reply · ↵" aria-label="Add to your reply">
+          <I.arrowUp />
+        </button>
+      </div>
+    </div>
   );
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
-import { PICKED_HEAD, pickBlock, pickLines, pickScript, sourceOf, splitPicks, type Picked } from './picker.ts';
+import { PICKED_HEAD, pickBlock, pickLines, pickName, pickScript, sourceOf, splitPicks, type Picked } from './picker.ts';
 import { excerptOf } from './quote.ts';
 
 const pick = (over: Partial<Picked> = {}): Picked => ({
@@ -105,4 +105,25 @@ test('the shared cases of web/picker.cases.json', () => {
   };
   assert.ok(cases.length >= 5);
   for (const c of cases) assert.deepEqual(splitPicks(c.text), { body: c.body, picks: c.picks }, c.name);
+});
+
+test('pickName: the last step of the selector, short', () => {
+  assert.equal(pickName('div.card'), 'div.card');
+  assert.equal(pickName('main > section:nth-child(2) > button.btn.primary'), 'button.btn.primary');
+  assert.equal(pickName('ul > li:nth-of-type(3)'), 'li');
+  assert.equal(pickName('div.a-very-long-class-name-that-goes-on-and-on'), 'div.a-very-long-class-name-…');
+  assert.equal(pickName(''), '');
+});
+
+test('a marked area says so in the block, after the selector', () => {
+  const p = pick({ area: { x: 10, y: 20, width: 300, height: 120 } });
+  const lines = pickLines(p, 1);
+  const i = lines.findIndex((l) => l.startsWith('  area: '));
+  assert.ok(i > lines.findIndex((l) => l.startsWith('  selector: ')));
+  assert.match(lines[i], /marked 300×120 px at 10,20/);
+});
+
+test('a comment on an element without a screenshot stays with it in the block', () => {
+  const lines = pickLines(pick({ comment: 'Make it   bigger' }), 0);
+  assert.ok(lines.includes('  comment: Make it bigger'));
 });

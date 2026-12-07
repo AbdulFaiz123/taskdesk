@@ -37,6 +37,10 @@ export type Picked = {
   frame?: string;
   /** ⇧-click: the person picks more after this one. */
   more?: boolean;
+  /** The person's comment on it (the preview's comment field), when it has no screenshot to stand next to in the text. */
+  comment?: string;
+  /** An area the person marked by dragging (in the viewport). The element is the smallest one around it. */
+  area?: Box;
 };
 export type Box = { x: number; y: number; width: number; height: number };
 export type Component = {
@@ -55,8 +59,9 @@ export type Component = {
 export type PickOptions = { stop?: boolean; accent?: string };
 
 /**
- * Runs in the page. Resolves with the picked element when the person clicks one (⇧-click: `more`), or null when they
- * press Esc or Taskdesk stops it (`{stop: true}`). One pick runs at a time; a new one ends the old one.
+ * Runs in the page. Resolves with the picked element when the person clicks one (⇧-click: `more`), or the area they
+ * mark by dragging (`area`, with the smallest element around it), or null when they press Esc or Taskdesk stops it
+ * (`{stop: true}`). One pick runs at a time; a new one ends the old one.
  */
 export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
   type W = Window & { __taskdeskPick?: { cancel: () => void } };
@@ -81,7 +86,12 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
     background: accent, padding: '3px 6px', borderRadius: '4px', whiteSpace: 'nowrap', maxWidth: '70vw',
     overflow: 'hidden', textOverflow: 'ellipsis', boxShadow: '0 1px 4px rgba(0,0,0,.25)',
   });
-  root.append(box, tag);
+  // A marked area: a dashed frame while the person drags.
+  const mark = doc.createElement('div');
+  Object.assign(mark.style, {
+    position: 'fixed', border: `1.5px dashed ${accent}`, background: 'rgba(47,111,235,.06)', boxSizing: 'border-box', display: 'none',
+  });
+  root.append(box, tag, mark);
   doc.documentElement.append(host);
   // The crosshair over the whole page: a constructed sheet (allowed under a strict CSP, unlike an inline <style>).
   let cursor: CSSStyleSheet | null = null;
@@ -491,13 +501,68 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
       }
     }
     const onMove = (e: MouseEvent) => at(...topXY(e));
+    const onPointerMove = (e: PointerEvent) => {
+      onDrag(e);
+    };
     const swallow = (e: Event) => {
       e.preventDefault();
       e.stopImmediatePropagation();
     };
+    // Dragging marks an area: from the press, once the pointer moved more than a few pixels.
+    let press: { x: number; y: number } | null = null;
+    let area: Box | null = null;
+    let dragged = false;
+    // Pointer events: the page's pointerdown is cancelled, which also holds back its mouse events while pressed.
+    const onDown = (e: PointerEvent) => {
+      swallow(e);
+      if (e.button !== 0 || closing) return;
+      const [x, y] = topXY(e);
+      press = { x, y };
+      area = null;
+    };
+    const onDrag = (e: PointerEvent) => {
+      if (!press || !(e.buttons & 1)) return false;
+      swallow(e);
+      const [x, y] = topXY(e);
+      if (!area && Math.abs(x - press.x) < 6 && Math.abs(y - press.y) < 6) return false;
+      const x0 = Math.max(0, Math.min(press.x, x));
+      const y0 = Math.max(0, Math.min(press.y, y));
+      area = { x: x0, y: y0, width: Math.min(innerWidth, Math.max(press.x, x)) - x0, height: Math.min(innerHeight, Math.max(press.y, y)) - y0 };
+      box.style.display = tag.style.display = 'none';
+      Object.assign(mark.style, { display: 'block', left: `${area.x}px`, top: `${area.y}px`, width: `${area.width}px`, height: `${area.height}px` });
+      return true;
+    };
+    // The smallest element that holds the whole area (from the one under its middle, up).
+    const around = (a: Box): Element => {
+      const hit = deepest(a.x + a.width / 2, a.y + a.height / 2);
+      let el: Element | null = hit.el;
+      if (el) offsets.set(el, { dx: hit.dx, dy: hit.dy, frame: hit.frame });
+      while (el && el.parentElement && el.tagName !== 'BODY') {
+        const r = rectOf(el);
+        if (r.x <= a.x + 2 && r.y <= a.y + 2 && r.x + r.width >= a.x + a.width - 2 && r.y + r.height >= a.y + a.height - 2) break;
+        const up: Element = el.parentElement;
+        const o = offsets.get(el);
+        if (o) offsets.set(up, o);
+        el = up;
+      }
+      return el ?? doc.body;
+    };
+    const onUp = (e: PointerEvent) => {
+      swallow(e);
+      const a = area;
+      press = null;
+      area = null;
+      if (!a || closing) return;
+      dragged = true;
+      closing = true;
+      const r = { x: Math.round(a.x), y: Math.round(a.y), width: Math.round(a.width), height: Math.round(a.height) };
+      void describe(around(a), e.shiftKey).then((p) => finish({ ...p, area: r, visible: r }));
+    };
     const onClick = (e: MouseEvent) => {
       swallow(e);
       if (e.button !== 0) return;
+      // The click that ends a drag: the area is picked already.
+      if (dragged) return;
       at(...topXY(e));
       if (current && !closing) {
         closing = true;
@@ -526,12 +591,15 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
       }
     };
     const onScroll = () => (lastX >= 0 ? at(lastX, lastY) : draw());
-    const blocked = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'dblclick', 'contextmenu', 'auxclick', 'touchstart'];
+    const blocked = ['mousedown', 'mouseup', 'dblclick', 'contextmenu', 'auxclick', 'touchstart', 'dragstart', 'selectstart'];
     const finish = (out: Picked | null) => {
       for (const v of wins) {
         try {
           v.removeEventListener('mousemove', onMove, true);
           v.removeEventListener('click', onClick, true);
+          v.removeEventListener('pointerdown', onDown, true);
+          v.removeEventListener('pointermove', onPointerMove, true);
+          v.removeEventListener('pointerup', onUp, true);
           v.removeEventListener('keydown', onKey, true);
           v.removeEventListener('scroll', onScroll, true);
           for (const t of blocked) v.removeEventListener(t, swallow, true);
@@ -556,6 +624,9 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
     for (const v of wins) {
       v.addEventListener('mousemove', onMove, true);
       v.addEventListener('click', onClick, true);
+      v.addEventListener('pointerdown', onDown, true);
+      v.addEventListener('pointermove', onPointerMove, true);
+      v.addEventListener('pointerup', onUp, true);
       v.addEventListener('keydown', onKey, true);
       v.addEventListener('scroll', onScroll, true);
       for (const t of blocked) v.addEventListener(t, swallow, true);
@@ -600,6 +671,8 @@ export function pickLines(p: Picked, n: number): string[] {
     const where = src ? (c.compiled ? ` · at ${src} of the served, compiled module (its source map did not say; the source line differs)` : ` · written at ${src}`) : '';
     lines.push(`  ${c.framework}: ${names.length ? names.map((x) => `<${x}>`).join(' in ') : 'component'}${where}`);
   }
+  if (p.comment) lines.push(`  comment: ${one(p.comment, 600)}`);
+  if (p.area) lines.push(`  area: the person marked ${p.area.width}×${p.area.height} px at ${p.area.x},${p.area.y} (the screenshot shows it; the element is the smallest one around it)`);
   lines.push(`  path: ${p.path}`);
   lines.push(`  box: ${p.rect.width}×${p.rect.height} px at ${p.rect.x},${p.rect.y} in a ${p.viewport.width}×${p.viewport.height} viewport${p.dpr !== 1 ? ` @${p.dpr}x` : ''}${p.visible ? '' : ' (out of view)'}`);
   const styles = Object.entries(p.styles);
@@ -613,6 +686,12 @@ export function pickLines(p: Picked, n: number): string[] {
 export function pickBlock(picks: Array<{ pick: Picked; n: number }>): string {
   if (!picks.length) return '';
   return [PICKED_HEAD, ...picks.flatMap(({ pick, n }) => pickLines(pick, n))].join('\n');
+}
+
+/** A picked element's short name for a chip: the last step of its selector ("div.card", "button#save"), cut to `max`. */
+export function pickName(selector: string, max = 28): string {
+  const last = selector.split('>').pop()!.trim().replace(/:nth-(child|of-type)\(\d+\)/g, '') || selector.trim();
+  return last.length > max ? `${last.slice(0, max - 1)}…` : last;
 }
 
 /** One picked element read back from a sent message, for the chat (its first line, the source when there is one). */

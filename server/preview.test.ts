@@ -186,3 +186,16 @@ test('more secret names; ordinary design files pass', () => {
     assert.ok(pv.secretName(n), n);
   for (const n of ['design-tokens.json', 'tokens.css', 'report.json']) assert.ok(!pv.secretName(n), n);
 });
+
+test('fileTarget: path, file:// and a bare absolute path are files; web and Taskdesk addresses are not', async () => {
+  const { fileTarget } = await import('./preview.ts');
+  assert.equal(fileTarget(undefined, '/x/a.html'), '/x/a.html');
+  assert.equal(fileTarget('https://example.com', '/x/a.html'), '/x/a.html');
+  assert.equal(fileTarget('file:///x/a.html'), 'file:///x/a.html');
+  assert.equal(fileTarget('/home/alice/out/report.html'), '/home/alice/out/report.html');
+  assert.equal(fileTarget('/preview/abc/index.html'), undefined);
+  assert.equal(fileTarget('//example.com/a'), undefined);
+  assert.equal(fileTarget('http://localhost:5173'), undefined);
+  assert.equal(fileTarget('https://host.tailXXXX.ts.net:8443'), undefined);
+  assert.equal(fileTarget(undefined), undefined);
+});

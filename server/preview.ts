@@ -29,6 +29,16 @@ import { DATA_DIR } from './store.ts';
 export const PREVIEW_PREFIX = '/preview/';
 const FILE = () => path.join(DATA_DIR, 'previews.json');
 
+/** The file or folder an open_artifact call names: `path`, a `file://` url, or a bare absolute path given as the url
+ *  ("/home/me/x.html"; agents often pass that). An address of Taskdesk's own (`/preview/…`), `//host` or a web url is no file. */
+export function fileTarget(url?: string, p?: string): string | undefined {
+  if (p) return p;
+  if (!url) return undefined;
+  if (url.startsWith('file://')) return url;
+  if (url.startsWith('/') && !url.startsWith('//') && !url.startsWith(PREVIEW_PREFIX)) return url;
+  return undefined;
+}
+
 export type PreviewRoot = { token: string; task: string; owner?: string; root: string; at: number };
 
 const MIME: Record<string, string> = {
