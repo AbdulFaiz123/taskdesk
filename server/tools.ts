@@ -50,6 +50,7 @@ import { openPrs, prRefs } from './prcheck.ts';
 
 /** Open PRs report_done already turned back once, per task (in memory; a restart only asks once more). */
 const prRefused = new Map<string, Set<string>>();
+import { memoryChanged, memoryMode, memoryOp, whoOf } from './memory.ts';
 import { notDoneWhilePrOpen } from './prompts.ts';
 
 /** What a tool call changes of the running turn: the card it showed, or the done report. */
@@ -146,6 +147,7 @@ async function api(): Promise<Router> {
     import('./routes/update.ts'),
     import('./routes/mesh.ts'),
     import('./routes/reports.ts'),
+    import('./routes/memory.ts'),
   ]);
   for (const m of mods) m.register(r);
   router = r;
@@ -717,6 +719,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ...siteLoginTools(taskId, n),
     ...smsTools(taskId, n),
     ...chatTools(taskId, n),
+    ...memoryTools(taskId, n),
     def('set_title', 'Set the short task title shown in Taskdesk (3-7 words).', { title: z.string() }, async (args) => {
       updateTask(taskId, { title: args.title.slice(0, 90) });
       return text('Title set.');
@@ -732,6 +735,82 @@ export function parseWhen(v: string | undefined, end = false): number | undefine
   const [y, mo, d, h, mi] = m.slice(1).map((x) => (x === undefined ? undefined : Number(x)));
   if (h !== undefined) return new Date(y!, mo! - 1, d!, h, mi).getTime();
   return end ? new Date(y!, mo! - 1, d! + 1).getTime() - 1 : new Date(y!, mo! - 1, d!).getTime();
+}
+
+/** `memory_*`: the person's Taskdesk memory (memory.ts, docs/memory.md), the same store on every engine. Not in
+ *  incognito tasks (they get no taskdesk tools at all) and not when the person turned Taskdesk's memory off or native. */
+function memoryTools(taskId: string, n: string): ToolDef[] {
+  const task0 = getTask(taskId);
+  if (!task0 || task0.incognito) return [];
+  const who = whoOf(task0);
+  if (memoryMode(who.person) !== 'taskdesk') return [];
+  const fail = (e: unknown) => text((e as Error).message, true);
+  return [
+    def(
+      'memory_search',
+      `Search ${n}'s memory (every note, also those not in the index you got): words, best match first, each with its description and a piece of its text. Read a whole note with memory_read.`,
+      { query: z.string().min(1).describe('Words to look for (any order; more matching words rank higher)'), limit: z.number().int().min(1).max(50).optional() },
+      async (a) => {
+        try {
+          const hits = await memoryOp(who, 'search', { query: a.query, limit: a.limit, project: getTask(taskId)?.cwd ?? null });
+          return text(hits.length ? hits.map((h) => `- ${h.name} (${h.type ?? 'note'}${h.updated ? `, ${h.updated}` : ''}): ${h.description}\n  ${h.excerpt}`).join('\n') : 'No note matches. Try other words (both languages, other spellings).');
+        } catch (e) {
+          return fail(e);
+        }
+      },
+    ),
+    def('memory_read', `Read one note of ${n}'s memory in full (its name from the index or memory_search).`, { name: z.string().min(1) }, async (a) => {
+      try {
+        const note = await memoryOp(who, 'get', { name: a.name.replace(/\.md$/, '') });
+        return note ? text(note.text) : text(`No note named ${a.name}. memory_search finds notes by their words.`, true);
+      } catch (e) {
+        return fail(e);
+      }
+    }),
+    def(
+      'memory_save',
+      `Save one fact in ${n}'s memory, which every task and every model of ${n} shares. Use it when ${n} says to remember something, corrects you, confirms a non-obvious way of working, or tells you a lasting fact. One fact per note. Same name = update that note. A near duplicate of another note is refused with its name: update that one instead. Never secrets, never what the repository already records, never what only matters to this conversation.`,
+      {
+        name: z.string().max(60).optional().describe('Short kebab-case name; give an existing name to update that note. Default: made from the description.'),
+        title: z.string().max(80).optional().describe('Title of its index line (default: from the name)'),
+        type: z.enum(['user', 'feedback', 'project', 'reference']).describe(`user: who ${n} is, role, preferences. feedback: how you should work. project: ongoing work, goals, decisions. reference: where something is (URL, dashboard, ticket).`),
+        description: z.string().min(1).max(200).describe('One line that says what the note is and when it matters (agents decide from it whether to read the note)'),
+        body: z.string().min(1).max(4000).describe('The fact itself, in plain words. Dates as absolute dates.'),
+        why: z.string().max(400).optional().describe('feedback and project: the reason (required for them unless the body has a **Why:** line)'),
+        how: z.string().max(400).optional().describe('feedback and project: how to apply it'),
+        this_folder_only: z.boolean().optional().describe('true: the note only matters in this task\'s folder (its project)'),
+        new: z.boolean().optional().describe('true: save even though a similar note exists (it is really another fact)'),
+      },
+      async (a) => {
+        try {
+          const task = getTask(taskId);
+          const r = await memoryOp(who, 'save', {
+            name: a.name, title: a.title, type: a.type, description: a.description, body: a.body, why: a.why, how: a.how, new: a.new,
+            source: `task:${taskId}`,
+            ...(a.this_folder_only !== undefined ? { project: a.this_folder_only ? (task?.cwd ?? null) : null } : {}),
+          });
+          memoryChanged(who);
+          return text(`${r.created ? 'Saved' : 'Updated'} "${r.name}".`);
+        } catch (e) {
+          return fail(e);
+        }
+      },
+    ),
+    def(
+      'memory_forget',
+      `Remove a note from ${n}'s memory that turned out wrong or no longer holds (it goes to the trash; ${n} can bring it back in Settings › Memory).`,
+      { name: z.string().min(1), why: z.string().min(1).max(300).describe(`One sentence for ${n}: why it goes`) },
+      async (a) => {
+        try {
+          const r = await memoryOp(who, 'forget', { name: a.name.replace(/\.md$/, '') });
+          memoryChanged(who);
+          return text(`Forgot "${r.name}".`);
+        } catch (e) {
+          return fail(e);
+        }
+      },
+    ),
+  ];
 }
 
 /** `chat_search`, `chat_read`: the whole assistant chat (chatlog.ts, every messenger), only for the chat task. */

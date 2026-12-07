@@ -49,7 +49,10 @@ export function ensureRetro(): string[] {
     if (entry?.taskId) {
       // The person ended its workflow: they turned it off. (Archive only puts the card away; the retro goes on.)
       if (!hasRetroJob(getTask(entry.taskId))) state[id] = { taskId: entry.taskId, off: true };
-      else homeFix(getTask(entry.taskId), person);
+      else {
+        homeFix(getTask(entry.taskId), person);
+        promptFix(getTask(entry.taskId), owner ?? null);
+      }
       continue;
     }
     // A retro the person scheduled by hand before this existed: take it over.
@@ -81,6 +84,24 @@ export function ensureRetro(): string[] {
 export function retroHome(task: Pick<Task, 'cwd'>, person: { linuxUser: string } | undefined): string | null {
   if (!person || insideHome(person, task.cwd)) return null;
   return personHome(person);
+}
+
+/** The run prompt Taskdesk wrote before the Memory step (only a job with exactly this text is brought up to date). */
+export const retroRunPromptV1 = (person: string | null) => `Nightly retro run. Follow /opt/taskdesk/kit/retro/NIGHTLY.md exactly (report + PR mode)${person ? ` for person id "${person}"` : ''}. Get the interruptions since the last run with the taskdesk \`api\` tool: GET /api/retro/episodes?since=<lastRun from ~/.claude/retro/ledger.json, or 24 hours ago> (it returns { metrics, episodes } of your own tasks; save them as runs/<day>/metrics.json and episodes.jsonl). Label them with /opt/taskdesk/kit/retro/taxonomy.md (subagents on model sonnet for more than 150 episodes), update ~/.claude/retro/ledger.json, write ~/.claude/retro/reports/<day>.md, check what is already fixed, and open at most 3 new retro: PRs for recurring open patterns (do not merge them). Never loosen hard limits (production, money, messages to other people, prompt text the assistant reads, secrets, AI attribution). End with one ask_user card: metrics line and 7-day trend, top 5 open patterns, PR links, and the exact proposed memory/rule/access changes, options "Apply all (Recommended)", "Review one by one", "Skip tonight's changes". If there were no episodes, write a one-line report and end without a card.`;
+
+/** A retro job with a run prompt Taskdesk wrote gets the current one (a new step reaches existing retros); one a person or an agent changed stays. */
+export function promptFix(task: Task | undefined, owner: string | null): boolean {
+  const jobs = task?.workflow?.jobs;
+  if (!task || !jobs) return false;
+  const want = retroRunPrompt(owner);
+  let changed = false;
+  const next = jobs.map((j) => {
+    if (j.prompt === want || (j.prompt !== retroRunPromptV1(owner) && j.prompt !== retroRunPromptV1(null))) return j;
+    changed = true;
+    return { ...j, prompt: want };
+  });
+  if (changed) updateTask(task.id, { workflow: { ...task.workflow!, jobs: next } });
+  return changed;
 }
 
 function homeFix(task: Task | undefined, person: { linuxUser: string } | undefined) {

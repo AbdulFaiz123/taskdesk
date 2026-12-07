@@ -16,10 +16,20 @@ export const KEEP_BACKUPS = 30
 export const expandHome = d => d.replace(/^~(?=\/|$)/, os.homedir())
 const sha1 = b => crypto.createHash('sha1').update(b).digest('hex')
 
-/** { exists, files: { name: { mtimeMs, sha } } } */
+/** The tombstones of a folder (lib/memstore.mjs): { name.md: ms it was forgotten }. */
+export function readTombstones(dir) {
+  try {
+    const t = JSON.parse(fs.readFileSync(path.join(expandHome(dir), '.tombstones.json'), 'utf8'))
+    return t && typeof t === 'object' ? t : {}
+  } catch {
+    return {}
+  }
+}
+
+/** { exists, files: { name: { mtimeMs, sha } }, tombstones } */
 export function listMemory(dir) {
   dir = expandHome(dir)
-  if (!fs.existsSync(dir)) return { exists: false, files: {} }
+  if (!fs.existsSync(dir)) return { exists: false, files: {}, tombstones: {} }
   const files = {}
   for (const name of fs.readdirSync(dir)) {
     if (!MEMORY_NAME.test(name)) continue
@@ -28,7 +38,7 @@ export function listMemory(dir) {
     if (!st.isFile()) continue
     files[name] = { mtimeMs: Math.floor(st.mtimeMs), sha: sha1(fs.readFileSync(p)) }
   }
-  return { exists: true, files }
+  return { exists: true, files, tombstones: readTombstones(dir) }
 }
 
 /** { name: { content (base64), mtimeMs, sha } } for the names that exist. */
@@ -94,6 +104,45 @@ export function writeMemory(dir, { files, backup }) {
     results[f.name] = 'ok'
   }
   if (backupDir) pruneBackups(path.dirname(backupDir))
+  return results
+}
+
+/**
+ * A note forgotten on the other side (its tombstone is newer than this copy): moved to .trash here too, with a tombstone,
+ * as lib/memstore.mjs's forget does. Only when it is still the file the plan saw (sha1). Returns { name: 'ok'|'changed'|'gone' }.
+ */
+export function removeMemory(dir, { names, at }) {
+  dir = expandHome(dir)
+  const results = {}
+  const stones = readTombstones(dir)
+  for (const { name, expect } of names) {
+    if (!MEMORY_NAME.test(name) || name === 'MEMORY.md') throw new Error(`Not a memory file name: ${name}`)
+    const p = path.join(dir, name)
+    let current = null
+    try {
+      current = sha1(fs.readFileSync(p))
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e
+    }
+    if (current === null) {
+      results[name] = 'gone'
+      continue
+    }
+    if (current !== expect) {
+      results[name] = 'changed'
+      continue
+    }
+    const trash = path.join(dir, '.trash')
+    fs.mkdirSync(trash, { recursive: true })
+    fs.renameSync(p, path.join(trash, `${at}-${name}`))
+    stones[name] = at
+    results[name] = 'ok'
+  }
+  if (Object.values(results).includes('ok')) {
+    const tmp = path.join(dir, '.tombstones.json.memsync.tmp')
+    fs.writeFileSync(tmp, JSON.stringify(stones, null, 2), { mode: 0o600 })
+    fs.renameSync(tmp, path.join(dir, '.tombstones.json'))
+  }
   return results
 }
 

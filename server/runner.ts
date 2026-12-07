@@ -13,7 +13,8 @@ import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type 
 import { z } from 'zod';
 import { loadRows, observeUsage } from './usagelog.ts';
 import { botChatNote, botNote, budgetLine, familyOf, spentOf, weekStart } from './bots.ts';
-import { agentAppend, freshRunNote, orchestratorSystem, privateNote, whatsappNote } from './prompts.ts';
+import { agentAppend, claudeMemoryNote, freshRunNote, memoryNote, orchestratorSystem, privateNote, whatsappNote } from './prompts.ts';
+import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
 import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routeModeOf, routePrompt, routeSystemFor, runModelOf, sessionOptions, upgradeReason, upText } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
 import { afterRun, gateDecision, isFailedEnd, isQuietEnd, jobConnectors, limitServers, quietNote, runGate, statePath, workflowEnd } from './schedgate.ts';
@@ -1461,6 +1462,11 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
     run.stderrEnd = spawner.stderrEnd;
   }
   if (run.abort.signal.aborted) throw new Error('aborted');
+  // Taskdesk memory (memory.ts): here Claude Code's own memory is the store; on another place it has the index and tools.
+  const memWho = whoOf(task);
+  const memSettings = !incog && !remote && !onMac ? claudeMemorySettings(memWho) : null;
+  const memText = incog ? '' : remote || onMac ? await memoryText(task, memWho) : memSettings ? claudeMemoryNote(ownerName(task)) : '';
+  if (!incog) Object.assign(env, claudeMemoryEnv(memWho));
   const { advisorModel, ...sessionOpts } = sessionOptions(provider.kind, routeModeOf(getSettings().routeMode), task.model, !!task.route);
   const q = query({
     prompt: run.inbox,
@@ -1478,7 +1484,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
       settingSources: incog ? [] : ['user', 'project', 'local'],
       // Per mode (modelroute.ts): effort, Economy: Explore on Haiku and general-purpose on Sonnet, Sonnet fallback.
       ...(!incog ? sessionOpts : {}),
-      systemPrompt: incog ? { type: 'preset', preset: 'claude_code' } : { type: 'preset', preset: 'claude_code', append: agentAppend(ownerName(task), agentDevices(task)) + (remote || onMac ? placeNote(place, task.cwd, cwd, ownerName(task)) : '') + (priv ? privateNote(ownerName(task)) : '') + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : '') },
+      systemPrompt: incog ? { type: 'preset', preset: 'claude_code' } : { type: 'preset', preset: 'claude_code', append: agentAppend(ownerName(task), agentDevices(task)) + (remote || onMac ? placeNote(place, task.cwd, cwd, ownerName(task)) : '') + (priv ? privateNote(ownerName(task)) : '') + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : '') + memText },
       mcpServers: incog ? {} : { ...servers, ...(remote || onMac ? {} : limitServers(vaultServers(task), only)), taskdesk: taskdeskServer(task.id, run.outcome) },
       // SDK 0.3.333 sends the servers in the initialize request, which needs Claude Code 2.1.326+. The person's Mac and
       // SSH places run their own Claude Code (a Mac had 2.1.278): there the old --mcp-config flag, which every version reads.
@@ -1498,7 +1504,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
       ...(sessionHooks(task, !!run.fresh, !remote && !onMac && !incog) ? { hooks: sessionHooks(task, !!run.fresh, !remote && !onMac && !incog) } : {}),
       env,
       // Private sessions keep their memory in their own folder, which the kit's memory sync never copies.
-      ...(!incog && (settings || priv || advisorModel) ? { settings: { ...(settings ?? {}), ...(priv ? privateSettings() : {}), ...(advisorModel ? { advisorModel } : {}) } } : {}),
+      ...(!incog && (settings || priv || advisorModel || memSettings) ? { settings: { ...(settings ?? {}), ...(memSettings ?? {}), ...(priv ? privateSettings() : {}), ...(advisorModel ? { advisorModel } : {}) } } : {}),
       title: task.sessionId || incog ? undefined : `Taskdesk: ${task.title}${run.fresh ? ' (scheduled run)' : ''}`,
       stderr: (d) => {
         if (/error/i.test(d)) console.error(`[${task.id}] ${d.trim()}`);
@@ -1670,7 +1676,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   const headers = { 'x-taskdesk': '1' };
   const connectors = Object.fromEntries(names.map((n) => [n, { url: engineUrl(task.id, n), http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 30, default_tools_approval_mode: 'approve' }]));
   run.unit = unitForTask(task.id);
-  const instructions = agentAppend(ownerName(task), agentDevices(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : '') + CODEX_NOTE;
+  const instructions = agentAppend(ownerName(task), agentDevices(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : '') + (await memoryText(task, whoOf(task))) + CODEX_NOTE;
   if (shared && !task.sessionId) message = `<developer_instructions>\n${instructions}\n</developer_instructions>\n\n${message}`;
   const codex = codexClient(task, provider, {
     ...(shared ? {} : { developer_instructions: instructions }),
@@ -1730,6 +1736,13 @@ async function runAntigravity(task: Task, run: Run, provider: Provider, message:
   } finally {
     endEngineTurn(task);
   }
+}
+
+/** The memory part of a turn's prompt for an engine without the native memory: the index and the rules (taskdesk mode). */
+async function memoryText(task: Task, who: MemoryWho): Promise<string> {
+  if (task.incognito) return '';
+  const brief = await memoryBrief(who, task.cwd);
+  return brief ? memoryNote(ownerName(task), brief) : '';
 }
 
 /** One turn of a task, per engine (engines.ts says what each can do). A new engine is one entry here. */
@@ -1888,7 +1901,7 @@ async function agyTurn(task: Task, run: Run, provider: Provider, message: string
     // connectors first, then the taskdesk tools, then the task's connectors (agy shows only part of the tools, in order).
     const bridge = (n: string) => bridgeServer(process.execPath, engineUrl(task.id, n), token, n);
     const mcpServers = [...names.filter((n) => n === CALLER).map(bridge), bridgeServer(process.execPath, `http://127.0.0.1:${PORT}/mcp/${task.id}`, token), ...names.filter((n) => n !== CALLER).map(bridge)];
-    const append = agentAppend(ownerName(task), agentDevices(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : '') + AGY_NOTE;
+    const append = agentAppend(ownerName(task), agentDevices(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : '') + (await memoryText(task, whoOf(task))) + AGY_NOTE;
     const meta = { antigravity: { systemPrompt: { append } } };
     let resumed = false;
     if (task.sessionId && (task.sessionProvider ?? '') === provider.id) {
@@ -3642,6 +3655,8 @@ export function startTimers() {
     setInterval(() => void retryPlaceWaits(), 20_000).unref();
     onMacReady(() => setTimeout(() => void retryPlaceWaits(), 5000).unref());
   }
+  // Taskdesk memory: Claude Code's own memory folders into the store, at start and every 6 hours (memory.ts).
+  startMemoryImport();
   // Heavy-job slots: the lists show which task waits for one (heavy.ts).
   if (heavyOn()) heavyPoll(() => listTasks().filter((t) => t.busy || t.heavyWait), (id, w) => updateTask(id, { heavyWait: w }));
 }

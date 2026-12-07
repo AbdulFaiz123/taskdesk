@@ -6,6 +6,6 @@ The rules above come from the Mac (`taskdesk export-to` overwrites `~/.claude/CL
 - Linux server, usually inside Taskdesk. `/Users/<name>/Source` above means `~/Source`; clone a missing repo there with `gh repo clone`. No macOS: no Keychain, desktop app, `open` or launchd.
 - Keys: `"$(taskdesk secret get A --service S)"` inside the command that needs it (`taskdesk secret list --all` for names). Never print or log a value.
 - Browser: Taskdesk's server browser (`browser` tools). This replaces every rule above about the person's own Chrome, `chrome-devtools` or Claude in Chrome.
-- Memory (`~/.claude/memory`) is the main copy and syncs with the Mac every 10 minutes; deleting a note here does not delete the Mac's copy.
+- Memory: your Taskdesk memory (`~/.taskdesk/memory`, docs/memory.md) is the main copy and syncs with the person's computer every 10 minutes; a note forgotten with `memory_forget` (or in Settings › Memory) goes on both sides, a file deleted by hand does not.
 - Connectors run in the kit's gateway on this server. One that needs a login or a new key: the person uses "Log in again" / "Replace key" on Taskdesk's Connectors page.
 - Containers: Docker as installed on the server; the Colima rule above is for the Mac.

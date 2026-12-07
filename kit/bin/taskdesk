@@ -22,6 +22,7 @@ import { RESET_HINT, accountUsageLine, localTime } from '../lib/limits.mjs'
 import { appAccountUuid, appInstalled, quitApp, startApp, switchApp } from '../lib/app.mjs'
 import { blockedHint, chromeInstalled, extensionProfiles, isBlocked, switchChrome } from '../lib/chrome.mjs'
 import { sync } from '../lib/sync.mjs'
+import { runOp as runMemoryOp } from '../lib/memstore.mjs'
 import { memorySync, saveMemoryConfig, loadMemoryConfig, CONFIG_FILE as MEMORY_CONFIG, SERVER_MEMORY_DIR } from '../lib/memsync.mjs'
 import { watch } from '../lib/watch.mjs'
 import { afterFirstLogin, startFirstLoginWatch } from '../lib/first-login.mjs'
@@ -120,6 +121,8 @@ Accounts
                              wins, MEMORY.md merged, deletions only logged; the sync job runs it (docs/server.md)
   memory setup <ssh host> [--user u] [--remote dir] [--local dir] | memory off | memory
                              where it syncs to (export-to sets it); memory: show the setting
+  memory list|get|search|brief|save|forget|restore|reindex|lint|import [--adopt] [--json]
+                             the memory store every engine shares (~/.taskdesk/memory, docs/memory.md); input as JSON on stdin
 
 Setup
   setup [--profile a,b] [--profile-dir d,…] [--strict|--strict=all|--no-strict] [--focus|--no-focus] [--awake|--no-awake]
@@ -596,6 +599,25 @@ async function main() {
         if (!host) throw new Error('taskdesk memory setup <ssh host> [--user u] [--remote dir] [--local dir]')
         saveMemoryConfig({ host, user: opt('--user') ?? null, remote: opt('--remote') ?? SERVER_MEMORY_DIR, local: opt('--local') ?? null })
         console.log(`Memory syncs with ${host}${opt('--user') ? ` (${opt('--user')})` : ''} from now on (the sync job, every 10 minutes). Now: taskdesk memory sync --dry-run`)
+        return
+      }
+      // The store itself (lib/memstore.mjs), for Taskdesk's server (server/memory.ts) and by hand: JSON in, JSON out.
+      const OPS = ['list', 'get', 'search', 'brief', 'save', 'forget', 'restore', 'reindex', 'lint', 'import']
+      if (OPS.includes(sub)) {
+        let input = {}
+        if (!process.stdin.isTTY) {
+          const raw = fs.readFileSync(0, 'utf8').trim()
+          if (raw) input = JSON.parse(raw)
+        }
+        if (sub === 'import' && flag('--adopt')) input.adopt = true
+        try {
+          const out = runMemoryOp(sub, input, opt('--dir') ? { dir: opt('--dir') } : {})
+          console.log(flag('--json') ? JSON.stringify(out) : JSON.stringify(out, null, 2))
+        } catch (err) {
+          if (flag('--json')) console.log(JSON.stringify({ ok: false, error: err.message }))
+          else console.error(err.message)
+          process.exitCode = 1
+        }
         return
       }
       if (sub === 'off') {

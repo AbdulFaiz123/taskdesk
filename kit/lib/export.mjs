@@ -6,6 +6,7 @@
 // Keys travel only inside ssh's stdin, never as arguments and never on the screen. With --use-server the Mac then
 // reaches every connector through the gateway (useServer below), so only the server ever refreshes a login.
 // The server side is `taskdesk _import` (importBundle below): it writes everything, registers, and prints names.
+import { importClaude, STORE_SETTING, Store, storeDir } from './memstore.mjs'
 import { applyPluginServersQuietly } from './plugins.mjs'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -44,8 +45,8 @@ export function kitPath(p, kit = KIT) {
     return null
   }
 }
-/** The memory folder every session on the server shares (settings.autoMemoryDirectory). */
-export const SERVER_MEMORY = '~/.claude/memory'
+/** The memory folder every session on the server shares (settings.autoMemoryDirectory): the person's Taskdesk memory. */
+export const SERVER_MEMORY = STORE_SETTING
 
 /**
  * What goes to the server. Pure: everything it reads comes in as arguments.
@@ -238,11 +239,11 @@ export function gatherLocal({ withLogins = true, names: namesOnly = false } = {}
   }
 }
 
-/** The memory folder this Mac's sessions use: autoMemoryDirectory, else ~/Source's project (where the kit's sessions start), else the current folder's. */
-export function localMemory(settings, cwd = process.cwd()) {
-  if (settings.autoMemoryDirectory) return settings.autoMemoryDirectory.replace(/^~(?=\/|$)/, HOME)
-  const key = p => path.join(HOME, '.claude', 'projects', p.replace(/[^a-zA-Z0-9]/g, '-'), 'memory')
-  return [key(path.join(HOME, 'Source')), key(cwd)].find(d => fs.existsSync(d)) ?? null
+/** This Mac's memory: its Taskdesk memory (lib/memstore.mjs), with Claude Code's own memory folders imported first. */
+export function localMemory(_settings, _cwd = process.cwd()) {
+  const store = new Store(storeDir(HOME))
+  importClaude({ home: HOME, store })
+  return store.dir
 }
 
 /** The port of a person's own gateway: --port, else the one it has, else the first free from 7391 (pure). */
@@ -375,7 +376,7 @@ export async function exportTo(host, { user: askedUser, person: asked, port: ask
   // The server part of CLAUDE.md is an import of the server's own kit, so a kit update reaches it without an export.
   const addendum = SERVER_ADDENDUM
   const { bundle, report } = collect({ ...local, addendum })
-  const memDir = memory ?? localMemory(local.settings)
+  const memDir = memory ?? (dryRun ? storeDir(HOME) : localMemory(local.settings))
   const skillsDir = path.join(HOME, '.claude', 'skills')
   const allSkills = fs.existsSync(skillsDir) ? fs.readdirSync(skillsDir).filter(s => !s.startsWith('.') && !SKIP_SKILLS.includes(s)) : []
   const kitSkills = Object.fromEntries(allSkills.map(s => [s, kitPath(path.join(skillsDir, s))]).filter(([, rel]) => rel))

@@ -32,7 +32,7 @@ We did not try it ourselves: Bots need a paid Devin plan (Max $200/month or Team
 | --- | --- | --- |
 | Wake-ups | workflows: cron + `gate` (`schedgate.ts`), fresh runs, `run_input` | event triggers (webhooks) |
 | Job description | the workflow prompt | a file the person and the Bot both edit (`bot.md`) |
-| Memory | `~/.claude/memory` (shared, per person), 2 KB workflow state file | a folder per Bot: memory, journal, open threads |
+| Memory | the person's Taskdesk memory (`~/.taskdesk/memory`, shared by every model, docs/memory.md), 2 KB workflow state file | a folder per Bot: memory, journal, open threads |
 | Long chat with you | the WhatsApp chat task: one session per day, threads.md and the last days injected (`chatHooks`) | the same for every Bot |
 | Needs you | `ask_user` cards, push, iPhone dock | a "more budget" / "higher level" card kind is just an ask |
 | Cost | `usagelog.ts`: every model call per task, list-price $ | a cap per Bot, summed over its runs and workers |

@@ -13,17 +13,21 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { listMemory, readMemory, writeMemory } from './memory-io.mjs'
+import { listMemory, readMemory, removeMemory, writeMemory } from './memory-io.mjs'
 import { CONFIG_DIR, HOME, readJson, writeJson } from './util.mjs'
+import { importClaude, Store, storeDir } from './memstore.mjs'
 
 export const INDEX = 'MEMORY.md'
 export const CONFIG_FILE = () => path.join(CONFIG_DIR, 'memory-sync.json')
 export const STATE_FILE = () => path.join(CONFIG_DIR, 'memory-sync-state.json')
-/** The server's memory folder (settings.autoMemoryDirectory there, set by export-to). */
-export const SERVER_MEMORY_DIR = '~/.claude/memory'
+/** The server's memory folder: the person's Taskdesk memory (lib/memstore.mjs; settings.autoMemoryDirectory there). */
+export const SERVER_MEMORY_DIR = '~/.taskdesk/memory'
+/** Where the server's memory was before Taskdesk had its own store: a saved setting that names it means the store now. */
+export const LEGACY_SERVER_MEMORY_DIR = '~/.claude/memory'
+const remoteDirOf = cfg => (!cfg.remote || cfg.remote === LEGACY_SERVER_MEMORY_DIR ? SERVER_MEMORY_DIR : cfg.remote)
 const BACKUPS = '~/.claude/backups/memory-sync'
 /** Within this, two mtimes count as the same (copies can read back a little early). */
-const TOLERANCE_MS = 2000
+const TOLERANCE_MS = 2000 // below memstore's RESTORE_MARGIN_MS, so a restored note wins over its tombstone
 
 const sq = s => `'${String(s).replace(/'/g, `'\\''`)}'`
 
@@ -70,13 +74,15 @@ export function mergeIndex(serverText, macText, macNewer = false) {
 }
 
 /**
- * What to do (pure). local/remote: listMemory().files; state: { lastSync, known: [names] }.
- * → { pull, push, index: bool, deleted: [{ name, on: 'mac'|'server' }], conflicts }
+ * What to do (pure). local/remote: listMemory().files; state: { lastSync, known: [names] }; tombstones of each side
+ * ({ name: ms }, lib/memstore.mjs's forget): a note forgotten on one side after the other side's copy last changed is
+ * removed there too (`remove`), else copied back as before.
+ * → { pull, push, index: bool, deleted: [{ name, on: 'mac'|'server' }], remove: [{ name, on }], conflicts }
  */
-export function planSync(local, remote, state = {}) {
+export function planSync(local, remote, state = {}, localStones = {}, remoteStones = {}) {
   const known = new Set(state.known ?? [])
   const last = state.lastSync ?? 0
-  const plan = { pull: [], push: [], index: false, deleted: [], conflicts: [] }
+  const plan = { pull: [], push: [], index: false, deleted: [], remove: [], conflicts: [] }
   for (const name of [...new Set([...Object.keys(local), ...Object.keys(remote)])].sort()) {
     const L = local[name]
     const R = remote[name]
@@ -91,6 +97,11 @@ export function planSync(local, remote, state = {}) {
       continue
     }
     const [have, missingOn] = L ? [L, 'server'] : [R, 'mac']
+    const stone = (L ? remoteStones : localStones)[name]
+    if (stone && stone + TOLERANCE_MS >= have.mtimeMs) {
+      plan.remove.push({ name, on: L ? 'mac' : 'server' })
+      continue
+    }
     // Gone on one side since the last sync and not changed on the other since: a deletion; not copied back.
     if (known.has(name) && have.mtimeMs <= last + TOLERANCE_MS) plan.deleted.push({ name, on: missingOn })
     else (L ? plan.push : plan.pull).push(name)
@@ -104,7 +115,7 @@ export function sshRemote(host, user) {
   const main = `
 const [op, dir, backup] = process.argv.slice(1)
 const input = op === 'list' ? null : JSON.parse(fs.readFileSync(0, 'utf8'))
-const out = op === 'list' ? listMemory(dir) : op === 'read' ? readMemory(dir, input) : op === 'write' ? writeMemory(dir, { files: input, backup }) : null
+const out = op === 'list' ? listMemory(dir) : op === 'read' ? readMemory(dir, input) : op === 'write' ? writeMemory(dir, { files: input, backup }) : op === 'remove' ? removeMemory(dir, input) : null
 if (!out) throw new Error('unknown op ' + op)
 process.stdout.write(JSON.stringify(out))
 `
@@ -127,6 +138,7 @@ export function localSide(dir, backup = path.join(HOME, '.claude', 'backups', 'm
     list: () => listMemory(dir),
     read: names => readMemory(dir, names),
     write: (files, stamp) => writeMemory(dir, { files, backup: path.join(backup, stamp) }),
+    remove: (names, at) => removeMemory(dir, { names, at }),
   }
 }
 
@@ -143,6 +155,7 @@ export function remoteSide(runner, dir) {
     list: () => call('list'),
     read: names => call('read', names),
     write: (files, stamp) => call('write', files, `${BACKUPS}/${stamp}`),
+    remove: (names, at) => call('remove', { names, at }),
   }
 }
 
@@ -160,7 +173,7 @@ export function syncSides(mac, server, { stateFile = STATE_FILE(), target = null
   const state = saved.target === target ? saved : {}
   const L = mac.list()
   const R = server.list()
-  const plan = planSync(L.files, R.files, state)
+  const plan = planSync(L.files, R.files, state, L.tombstones ?? {}, R.tombstones ?? {})
   const out = []
   const stamp = stampOf(started)
   const toFiles = (read, names, other) => names.filter(n => read[n]).map(n => ({ name: n, content: read[n].content, mtimeMs: read[n].mtimeMs, expect: other[n]?.sha ?? null }))
@@ -172,6 +185,7 @@ export function syncSides(mac, server, { stateFile = STATE_FILE(), target = null
     if (plan.push.length) out.push(`Mac → server: ${plan.push.join(', ')}`)
     if (plan.index) out.push(`${INDEX}: merge`)
     for (const d of plan.deleted) out.push(`deleted on the ${d.on === 'mac' ? 'Mac' : 'server'}, kept on the other side: ${d.name}`)
+    for (const d of plan.remove) out.push(`forgotten on the ${d.on === 'mac' ? 'server' : 'Mac'}, to the trash on the ${d.on === 'mac' ? 'Mac' : 'server'}: ${d.name}`)
     return out
   }
 
@@ -185,14 +199,26 @@ export function syncSides(mac, server, { stateFile = STATE_FILE(), target = null
     if (said(r).length) out.push(`Mac → server: ${said(r).join(', ')}`)
     if (skipped(r).length) out.push(`changed on the server during the sync, next run: ${skipped(r).join(', ')}`)
   }
+  // Notes forgotten on one side go to the other side's trash too (memstore's forget; the index below drops their lines).
+  const removed = new Set()
+  for (const [side, on, files] of [[mac, 'mac', L.files], [server, 'server', R.files]]) {
+    const names = plan.remove.filter(d => d.on === on).map(d => ({ name: d.name, expect: files[d.name]?.sha ?? null }))
+    if (!names.length) continue
+    const r = side.remove ? side.remove(names, started.getTime()) : {}
+    const ok = Object.entries(r).filter(([, v]) => v === 'ok' || v === 'gone').map(([n]) => n)
+    for (const n of ok) removed.add(n)
+    if (ok.length) out.push(`forgotten on the ${on === 'mac' ? 'server' : 'Mac'}, now also on the ${on === 'mac' ? 'Mac' : 'server'}: ${ok.join(', ')}`)
+  }
+  if (removed.size) plan.index = true
   if (plan.conflicts.length) out.push(`changed on both sides, the newer one kept (the other in ~/.claude/backups/memory-sync/${stamp}): ${plan.conflicts.join(', ')}`)
   if (plan.index) {
     const s = server.read([INDEX])[INDEX]
     const m = mac.read([INDEX])[INDEX]
-    const merged = mergeIndex(Buffer.from(s.content, 'base64').toString('utf8'), Buffer.from(m.content, 'base64').toString('utf8'), m.mtimeMs > s.mtimeMs + TOLERANCE_MS)
+    const merged0 = mergeIndex(Buffer.from(s?.content ?? '', 'base64').toString('utf8'), Buffer.from(m?.content ?? '', 'base64').toString('utf8'), !!m && !!s && m.mtimeMs > s.mtimeMs + TOLERANCE_MS)
+    const merged = removed.size ? `${merged0.split('\n').filter(l => !removed.has(indexKey(l))).join('\n').replace(/\n*$/, '')}\n` : merged0
     const file = expect => [{ name: INDEX, content: Buffer.from(merged).toString('base64'), mtimeMs: started.getTime(), expect }]
-    const rs = server.write(file(s.sha), stamp)[INDEX]
-    const rm = mac.write(file(m.sha), stamp)[INDEX]
+    const rs = server.write(file(s?.sha ?? null), stamp)[INDEX]
+    const rm = mac.write(file(m?.sha ?? null), stamp)[INDEX]
     if (rs === 'changed' || rm === 'changed') out.push(`${INDEX} changed during the sync, next run`)
     else out.push(`${INDEX}: merged`)
   }
@@ -203,19 +229,18 @@ export function syncSides(mac, server, { stateFile = STATE_FILE(), target = null
     logged.add(key)
     out.push(`deleted on the ${d.on === 'mac' ? 'Mac' : 'server'}, NOT deleted on the other side (delete it there by hand, or copy it back): ${d.name}`)
   }
-  const after = new Set([...Object.keys(L.files), ...Object.keys(R.files)])
+  const after = new Set([...Object.keys(L.files), ...Object.keys(R.files)].filter(n => !removed.has(n)))
   // A deletion logged before and since done on both sides (or copied back) is forgotten.
   const pending = new Set(plan.deleted.map(d => `${d.on}:${d.name}`))
   writeJson(stateFile, { target, lastSync: started.getTime(), known: [...after].sort(), logged: [...logged].filter(k => pending.has(k)).sort() })
   return out
 }
 
-/** The memory folder this Mac's sessions use (settings.autoMemoryDirectory, else ~/Source's project folder). */
+/** This Mac's side: its Taskdesk memory (lib/memstore.mjs), unless memory-sync.json names another folder. Claude Code's
+ *  own memory folders of this Mac are imported into it before each sync (memorySync). */
 export function macMemoryDir(cfg) {
   if (cfg?.local) return cfg.local.replace(/^~(?=\/|$)/, HOME)
-  const settings = readJson(path.join(HOME, '.claude', 'settings.json'), {})
-  if (settings.autoMemoryDirectory) return settings.autoMemoryDirectory.replace(/^~(?=\/|$)/, HOME)
-  return path.join(HOME, '.claude', 'projects', path.join(HOME, 'Source').replace(/[^a-zA-Z0-9]/g, '-'), 'memory')
+  return storeDir(HOME)
 }
 
 /**
@@ -232,8 +257,18 @@ export function memorySync({ quiet = false, dryRun = false, host, user, local } 
   }
   const dir = macMemoryDir(cfg)
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
+  // What Claude Code on this computer wrote into its own folders comes in first. Pointing Claude Code at the store is
+  // the service's job (memory.ts, by the person's mode), never the sync's.
+  if (!cfg.local && !dryRun) {
+    try {
+      const r = importClaude({ home: HOME, store: new Store(dir) })
+      if (r.imported.length || r.updated.length) say(`imported from Claude Code: ${[...r.imported, ...r.updated].join(', ')}`)
+    } catch (e) {
+      say(`import from Claude Code failed: ${e.message}`)
+    }
+  }
   try {
-    const remote = cfg.remote ?? SERVER_MEMORY_DIR
+    const remote = remoteDirOf(cfg)
     const lines = syncSides(localSide(dir), remoteSide(sshRemote(cfg.host, cfg.user), remote), { dryRun, target: targetOf(cfg.host, cfg.user, remote, dir) })
     for (const l of lines) say(l)
     if (!lines.length && !quiet) say(`same on this Mac and ${cfg.host}${cfg.user ? ` (${cfg.user})` : ''}`)

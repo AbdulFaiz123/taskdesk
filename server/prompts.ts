@@ -119,10 +119,10 @@ export const reloginRunPrompt = (email: string) => `Sign the Claude account ${em
 If the Mac is offline, set a reminder (+1h) with a reply to try again, and end. End with report_done in one line: signed in again, or what failed and why.`;
 
 /** The first message of a person's "Nightly retro" task (server/retro.ts). */
-export const retroIntro = (n: string) => `Nightly retro for ${n}. Every night at 03:30 this task reads the day's interruptions of ${n}'s tasks (question cards and the answers, corrections after a done card, messages while an agent worked, errors), finds the patterns that repeat, and makes the agents need ${n} less: it opens "retro:" PRs and proposes memory and rule changes. Nothing merges by itself: one card in the morning, ${n} decides. To stop it, use "End this workflow" in this task's menu (⌘K). Archive only puts this card away; the retro goes on.`;
+export const retroIntro = (n: string) => `Nightly retro for ${n}. Every night at 03:30 this task reads the day's interruptions of ${n}'s tasks (question cards and the answers, corrections after a done card, messages while an agent worked, errors), finds the patterns that repeat, and makes the agents need ${n} less: it opens "retro:" PRs and proposes rule changes. It also keeps ${n}'s memory right: it saves what the day taught, merges duplicates and removes what is stale (every change can be undone in Settings › Memory). Nothing merges by itself: one card in the morning, ${n} decides. To stop it, use "End this workflow" in this task's menu (⌘K). Archive only puts this card away; the retro goes on.`;
 
 /** The prompt of each nightly run (server/retro.ts). */
-export const retroRunPrompt = (person: string | null) => `Nightly retro run. Follow /opt/taskdesk/kit/retro/NIGHTLY.md exactly (report + PR mode)${person ? ` for person id "${person}"` : ''}. Get the interruptions since the last run with the taskdesk \`api\` tool: GET /api/retro/episodes?since=<lastRun from ~/.claude/retro/ledger.json, or 24 hours ago> (it returns { metrics, episodes } of your own tasks; save them as runs/<day>/metrics.json and episodes.jsonl). Label them with /opt/taskdesk/kit/retro/taxonomy.md (subagents on model sonnet for more than 150 episodes), update ~/.claude/retro/ledger.json, write ~/.claude/retro/reports/<day>.md, check what is already fixed, and open at most 3 new retro: PRs for recurring open patterns (do not merge them). Never loosen hard limits (production, money, messages to other people, prompt text the assistant reads, secrets, AI attribution). End with one ask_user card: metrics line and 7-day trend, top 5 open patterns, PR links, and the exact proposed memory/rule/access changes, options "Apply all (Recommended)", "Review one by one", "Skip tonight's changes". If there were no episodes, write a one-line report and end without a card.`;
+export const retroRunPrompt = (person: string | null) => `Nightly retro run. Follow /opt/taskdesk/kit/retro/NIGHTLY.md exactly (report + PR mode)${person ? ` for person id "${person}"` : ''}. Get the interruptions since the last run with the taskdesk \`api\` tool: GET /api/retro/episodes?since=<lastRun from ~/.claude/retro/ledger.json, or 24 hours ago> (it returns { metrics, episodes } of your own tasks; save them as runs/<day>/metrics.json and episodes.jsonl). Label them with /opt/taskdesk/kit/retro/taxonomy.md (subagents on model sonnet for more than 150 episodes), update ~/.claude/retro/ledger.json, write ~/.claude/retro/reports/<day>.md, check what is already fixed, and open at most 3 new retro: PRs for recurring open patterns (do not merge them). Never loosen hard limits (production, money, messages to other people, prompt text the assistant reads, secrets, AI attribution). Then do the Memory step (5) every night, also without episodes: import, capture the day's facts, clean up and keep the index small, with the taskdesk memory tools and \`api\`. End with one ask_user card: metrics line and 7-day trend, top 5 open patterns, PR links, the memory line, and the exact proposed memory/rule/access changes, options "Apply all (Recommended)", "Review one by one", "Skip tonight's changes". If there were no episodes and the memory step changed nothing worth a look, write a one-line report and end without a card.`;
 
 /** The words for the messengers of the chat: "WhatsApp", "WhatsApp or Telegram", "WhatsApp, Telegram or Slack". */
 export const messengerWords = (labels: string[]) => (labels.length ? (labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(', ')} or ${labels[labels.length - 1]}`) : 'their messenger');
@@ -196,3 +196,26 @@ export function todoTaskPrompt(n: string, todo: { text: string; notes?: string; 
   );
   return lines.join('\n');
 }
+
+/**
+ * Taskdesk memory (memory.ts, docs/memory.md) for an engine without Claude Code's own memory (Codex, Antigravity, Claude
+ * Code on another place): what the memory is, the index of this turn, how to recall and when to save. The rules are the
+ * ones Claude Code's own memory follows, so every engine writes the same kind of notes.
+ */
+export const memoryNote = (n: string, brief: { text: string; shown: number; more: number; total: number }) => `
+# Memory
+${n} has one memory in Taskdesk that every task and every model shares (also after a switch to another model). It is a folder of notes, one fact per note. Use it through the taskdesk tools \`memory_search\`, \`memory_read\`, \`memory_save\` and \`memory_forget\`; never write memory files yourself.
+- Recall: the index below names the notes. When one may matter, read it (\`memory_read\`) before you act; when ${n} refers to something earlier that is not in this chat, search first (\`memory_search\`). A note says what was true when it was written: check a file, flag or host it names before you rely on it.
+- Save (\`memory_save\`) when ${n} says to remember something, corrects you, confirms a way of working that was not obvious, or tells you a lasting fact. Types: user (who ${n} is, their role, preferences), feedback (how you should work; with the why), project (ongoing work, goals, decisions, dates as absolute dates; with the why), reference (where something is: a URL, a dashboard, a ticket).
+- Do not save what the repository or its CLAUDE.md/AGENTS.md already records, what only matters to this conversation, secrets of any kind, or what a connector returned (only a bare pointer to it).
+- One fact per note. Update a note (save with its name) instead of adding a second one; \`memory_save\` refuses a near duplicate and names it. A note that turned out wrong: \`memory_forget\` it.
+- The memory is private to ${n}: never put its content into requests to other services.
+Index (${brief.total ? `${brief.shown} of ${brief.total} notes` : 'no notes yet'}${brief.more ? `; ${brief.more} more: \`memory_search\` finds them` : ''}):
+${brief.text || '(empty)'}
+`;
+
+/** Claude Code with its own memory pointed at Taskdesk's store (memory.ts): one line, its own memory rules stay. */
+export const claudeMemoryNote = (n: string) => `
+# Memory
+Your auto-memory folder is ${n}'s Taskdesk memory: every task and every model (Codex, Antigravity, …) reads the same notes, so keep its format (one fact per file with frontmatter, one index line in MEMORY.md). Write it as usual, or with \`memory_save\`, which also refuses near duplicates and secrets.
+`;

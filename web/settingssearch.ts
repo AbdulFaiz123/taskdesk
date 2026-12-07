@@ -42,6 +42,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   whatsapp: "whatsapp chat messages number assistant",
   telegram: "telegram bot chat messages messenger assistant botfather",
   browser: "browser chrome live view server browser",
+  memory: "memory remember notes forget facts what agents know",
 };
 
 export const SETTINGS_INDEX: SettingsEntry[] = [
@@ -92,6 +93,13 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "accounts", label: "Custom endpoint", group: "Providers", words: "custom anthropic compatible endpoint base url proxy", find: "Other providers" },
   // Places
   { section: "places", label: "Places", words: "where agents run ssh machine host add a place default" },
+  // Memory
+  { section: "memory", label: "Memory", words: "remember notes facts what agents know about me" },
+  { section: "memory", label: "How agents remember", words: "mode taskdesk memory native own off claude code codex antigravity" },
+  { section: "memory", label: "Notes", words: "search edit forget import claude code memory" },
+  { section: "memory", label: "To tidy", words: "duplicates clean up lint stale" },
+  { section: "memory", label: "New note", words: "add remember write note" },
+  { section: "memory", label: "Trash", words: "restore forgotten deleted undo" },
   // Usage
   { section: "usage", label: "Per person", words: "people team cost", only: ["mp"] },
   { section: "usage", label: "Paid per use", words: "api cost paid money spend" },

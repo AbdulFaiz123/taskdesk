@@ -21,6 +21,7 @@ export type SettingsId =
   | "mac"
   | "places"
   | "usage"
+  | "memory"
   | "notifications"
   | "phone"
   | "network"

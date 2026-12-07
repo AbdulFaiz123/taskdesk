@@ -1,0 +1,273 @@
+// Taskdesk memory (lib/memstore.mjs): the store every engine shares, its save rules, forget/restore, the import of
+// Claude Code's own memory and pointing Claude Code at the store; and the sync passing a forget to the other side.
+// Run: node --test test/*.test.mjs
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tdmem-')))
+process.env.HOME = root
+process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
+delete process.env.TASKDESK_MEMORY_DIR
+const { Store, parseNote, renderNote, secretIn, slugOf, importClaude, adoptClaude, unadoptClaude, projectPath, claudeFolders, storeDir, runOp, LIMITS } = await import('../lib/memstore.mjs')
+const { syncSides, localSide } = await import('../lib/memsync.mjs')
+
+let n = 0
+const fresh = () => {
+  const home = path.join(root, `h${++n}`)
+  fs.mkdirSync(home, { recursive: true })
+  return { home, store: new Store(path.join(home, '.taskdesk', 'memory'), home) }
+}
+const fb = { type: 'feedback', description: 'Merge Taskdesk PRs without asking after green CI', body: 'Merge and deploy after CI is green.', why: 'Tim said so on 2026-12-01.' }
+
+test('the store is ~/.taskdesk/memory unless TASKDESK_MEMORY_DIR names another', () => {
+  assert.equal(storeDir('/home/alice', {}), '/home/alice/.taskdesk/memory')
+  assert.equal(storeDir('/home/alice', { TASKDESK_MEMORY_DIR: '~/notes' }), '/home/alice/notes')
+})
+
+test('a note round-trips, and Claude Code notes (type at the top or under metadata) read the same', () => {
+  const text = renderNote({ name: 'a-b', description: 'Say: "hi"', type: 'user', updated: '2026-12-07', source: 'task:x' }, 'Body')
+  const { meta, body } = parseNote(text)
+  assert.deepEqual([meta.name, meta.description, meta.type, meta.updated, meta.source, body], ['a-b', 'Say: "hi"', 'user', '2026-12-07', 'task:x', 'Body'])
+  assert.equal(parseNote('---\nname: x\ndescription: d\ntype: reference\n---\nB').meta.type, 'reference')
+  assert.equal(parseNote('no frontmatter').body, 'no frontmatter')
+  assert.equal(slugOf('Größe & Über: Test!'), 'grosse-uber-test')
+})
+
+test('save: creates a note and its index line; the same name updates; the Why goes in', () => {
+  const { store } = fresh()
+  const r = store.save(fb, { now: Date.parse('2026-12-07T10:00:00Z') })
+  assert.deepEqual(r, { name: 'merge-taskdesk-prs-without-asking-after-green-ci', created: true, updated: false })
+  const note = store.get(r.name)
+  assert.match(note.body, /\*\*Why:\*\* Tim said so/)
+  assert.equal(note.updated, '2026-12-07')
+  assert.match(store.indexText(), /^- \[Merge taskdesk prs without asking after green ci\]\(merge-taskdesk-prs-without-asking-after-green-ci\.md\) — Merge Taskdesk PRs/)
+  const u = store.save({ ...fb, name: r.name, body: 'Merge after green CI, also deploy to the Mac.' })
+  assert.equal(u.updated, true)
+  assert.equal(store.notes().length, 1)
+  assert.equal(store.indexText().split('\n').filter(Boolean).length, 1)
+  store.save({ ...fb, name: r.name, title: 'Merge without asking' })
+  assert.match(store.indexText(), /^- \[Merge without asking\]/)
+})
+
+test('save refuses: wrong type, no why for feedback, secrets, near duplicates (unless new), too long, too many', () => {
+  const { store } = fresh()
+  assert.throws(() => store.save({ ...fb, type: 'misc' }), /type must be/)
+  assert.throws(() => store.save({ ...fb, why: undefined }), /needs a why/)
+  assert.throws(() => store.save({ type: 'reference', description: 'Stripe key', body: 'The key is sk-live-abcdefghijklmnopqrstuvwxyz123' }), /secret|API key/i)
+  assert.throws(() => store.save({ type: 'reference', description: 'x', body: 'x'.repeat(LIMITS.body + 1) }), /longer than/)
+  store.save(fb)
+  assert.throws(() => store.save({ ...fb, name: 'other-name', description: 'Merge Taskdesk PRs without asking once CI is green' }), /nearly the same: "merge-taskdesk-prs/)
+  assert.equal(store.save({ ...fb, name: 'other-name', description: 'Merge Taskdesk PRs without asking once CI is green', new: true }).created, true)
+  assert.equal(secretIn('Tokens live in 1Password, item "Sentry"'), null)
+  assert.ok(secretIn('password: hunter2hunter2'))
+})
+
+test('forget moves to the trash with a tombstone; restore brings it back', () => {
+  const { store } = fresh()
+  const { name } = store.save(fb)
+  store.forget(name, { now: 1000 })
+  assert.equal(store.get(name), null)
+  assert.equal(store.indexText(), '')
+  assert.deepEqual(store.tombstones(), { [`${name}.md`]: 1000 })
+  assert.deepEqual(store.trash().map((t) => t.name), [name])
+  store.restore(name)
+  assert.ok(store.get(name))
+  assert.deepEqual(store.tombstones(), {})
+  assert.match(store.indexText(), new RegExp(`${name}\\.md`))
+})
+
+test('search ranks title words over body words; brief puts this folder first and cuts at the budget', () => {
+  const { store } = fresh()
+  store.save({ type: 'reference', description: 'Cloudflare zone ids of linedesk', body: 'Zones are in the dash.' })
+  store.save({ type: 'user', description: 'Tim likes short answers', body: 'Mentions cloudflare once.' })
+  store.save({ type: 'reference', description: 'Repo build steps', body: 'pnpm build', project: '/home/a/Source/app' })
+  const hits = store.search('cloudflare zone')
+  assert.equal(hits[0].name, 'cloudflare-zone-ids-of-linedesk')
+  assert.equal(store.search('pnpm').length, 0, 'a note of another folder stays out')
+  assert.equal(store.search('pnpm', { project: '/home/a/Source/app/web' }).length, 1)
+  const b = store.brief({ project: '/home/a/Source/app' })
+  assert.match(b.text.split('\n')[0], /repo-build-steps/)
+  assert.equal(b.total, 3)
+  const small = store.brief({ project: null, budget: 80 })
+  assert.equal(small.total, 2)
+  assert.equal(small.shown + small.more, 2)
+  assert.ok(small.more >= 1)
+})
+
+test('lint finds duplicates, missing types, index drift and paths that are gone', () => {
+  const { store, home } = fresh()
+  fs.mkdirSync(store.dir, { recursive: true })
+  fs.writeFileSync(path.join(store.dir, 'a.md'), '---\nname: a\ndescription: Deploy the server with update-server.sh\n---\nSee `~/gone/file.sh`.\n')
+  fs.writeFileSync(path.join(store.dir, 'b.md'), '---\nname: b\ndescription: Deploy the server with update-server.sh script\nmetadata:\n  type: reference\n---\nx\n')
+  fs.writeFileSync(path.join(store.dir, 'MEMORY.md'), '- [A](a.md) — a\n- [Z](z.md) — z\n')
+  const l = store.lint({ home })
+  assert.deepEqual(l.duplicates.map((d) => [d.a, d.b]), [['a', 'b']])
+  assert.deepEqual(l.noType, ['a'])
+  assert.deepEqual(l.notInIndex, ['b'])
+  assert.deepEqual(l.indexWithoutNote, ['z.md'])
+  assert.deepEqual(l.gonePaths, [{ name: 'a', path: '~/gone/file.sh' }])
+  store.reindex()
+  assert.equal(store.indexText(), '- [A](a.md) — a\n- [B](b.md) — Deploy the server with update-server.sh script\n')
+})
+
+test('import: Claude Code memory folders come in once, changes again, forgotten ones stay forgotten, newer store wins', () => {
+  const { home, store } = fresh()
+  const legacy = path.join(home, '.claude', 'memory')
+  const proj = path.join(home, '.claude', 'projects', '-home-a-Source', 'memory')
+  fs.mkdirSync(legacy, { recursive: true })
+  fs.mkdirSync(proj, { recursive: true })
+  const t0 = Date.parse('2026-12-01T00:00:00Z')
+  const put = (dir, f, text, t) => {
+    fs.writeFileSync(path.join(dir, f), text)
+    fs.utimesSync(path.join(dir, f), new Date(t), new Date(t))
+  }
+  put(legacy, 'tado.md', '---\nname: tado\ndescription: tado CLI controls the heating\nmetadata:\n  type: reference\n---\n`tado status`\n', t0)
+  fs.writeFileSync(path.join(legacy, 'MEMORY.md'), '- [tado heating](tado.md) — heating CLI\n')
+  put(proj, 'build.md', '# Build\npnpm build\n', t0)
+  assert.deepEqual(claudeFolders(home, store.dir), [legacy, proj])
+  const r1 = importClaude({ home, store, now: t0 + 1 })
+  assert.deepEqual([r1.imported.sort(), r1.updated], [['build', 'tado'], []])
+  assert.equal(store.get('tado').type, 'reference')
+  assert.equal(store.get('build').source, 'claude-code:-home-a-Source')
+  assert.equal(store.get('build').description, 'Build')
+  assert.match(store.indexText(), /- \[tado heating\]\(tado\.md\) — heating CLI/)
+  assert.deepEqual(importClaude({ home, store }).imported, [], 'nothing new: nothing again')
+  // Changed in Claude Code after the import: comes in again (the old copy to the trash).
+  put(legacy, 'tado.md', '---\nname: tado\ndescription: tado CLI\nmetadata:\n  type: reference\n---\n`tado set 21`\n', t0 + 10_000)
+  assert.deepEqual(importClaude({ home, store, now: t0 + 20_000 }).updated, ['tado'])
+  assert.match(store.get('tado').body, /tado set 21/)
+  // Forgotten in the store: an unchanged source does not bring it back.
+  store.forget('build', { now: t0 + 30_000 })
+  put(proj, 'build.md', '# Build\npnpm build\n', t0)
+  fs.writeFileSync(path.join(store.dir, '.imported.json'), '{}')
+  assert.deepEqual(importClaude({ home, store }).imported, [])
+  assert.equal(store.get('build'), null)
+  // The store's own newer edit is kept.
+  store.save({ name: 'tado', type: 'reference', description: 'tado CLI', body: 'edited in Taskdesk' })
+  put(legacy, 'tado.md', '---\nname: tado\ndescription: tado CLI\n---\nold\n', t0 + 40_000)
+  importClaude({ home, store })
+  assert.match(store.get('tado').body, /edited in Taskdesk/)
+})
+
+test('adopt: Claude Code points at the store, but never away from a folder the person chose', () => {
+  const { home } = fresh()
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
+  const file = path.join(home, '.claude', 'settings.json')
+  fs.writeFileSync(file, JSON.stringify({ model: 'opus', autoMemoryDirectory: '~/.claude/memory' }))
+  assert.deepEqual(adoptClaude({ home }), { changed: true, from: '~/.claude/memory' })
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { model: 'opus', autoMemoryDirectory: '~/.taskdesk/memory' })
+  assert.ok(fs.existsSync(`${file}.before-taskdesk-memory`))
+  assert.equal(adoptClaude({ home }).changed, false)
+  fs.writeFileSync(file, JSON.stringify({ autoMemoryDirectory: '~/my-notes' }))
+  assert.equal(adoptClaude({ home }).changed, false)
+  fs.writeFileSync(file, '{}')
+  assert.equal(adoptClaude({ home }).changed, true)
+})
+
+test('runOp is what `taskdesk memory <op> --json` runs: save, search, list, forget', () => {
+  const { home } = fresh()
+  runOp('save', fb, { home })
+  assert.equal(runOp('search', { query: 'merge' }, { home })[0].type, 'feedback')
+  const list = runOp('list', {}, { home })
+  assert.equal(list.notes.length, 1)
+  assert.equal(list.notes[0].body, undefined, 'the list has no bodies')
+  assert.throws(() => runOp('nope', {}, { home }), /unknown memory operation/)
+})
+
+test('sync: a note forgotten on one side goes to the other side\'s trash and out of both indexes', () => {
+  const base = path.join(root, 'sync')
+  const mac = new Store(path.join(base, 'mac'))
+  const server = new Store(path.join(base, 'server'))
+  const state = path.join(base, 'state.json')
+  mac.save(fb)
+  mac.save({ type: 'user', description: 'Prefers English answers', body: 'Answer in English.' })
+  const sides = () => [localSide(mac.dir, path.join(base, 'mb')), localSide(server.dir, path.join(base, 'sb'))]
+  syncSides(...sides(), { stateFile: state, target: 't' })
+  assert.equal(server.notes().length, 2)
+  // Forgotten on the server later than the Mac's copy last changed.
+  server.forget('prefers-english-answers', { now: Date.now() + 5000 })
+  const lines = syncSides(...sides(), { stateFile: state, target: 't' })
+  assert.ok(lines.some((l) => /forgotten on the server, now also on the Mac: prefers-english-answers\.md/.test(l)), lines.join('\n'))
+  assert.equal(mac.get('prefers-english-answers'), null)
+  assert.equal(mac.trash()[0].name, 'prefers-english-answers')
+  assert.doesNotMatch(mac.indexText(), /prefers-english/)
+  assert.doesNotMatch(server.indexText(), /prefers-english/)
+  assert.deepEqual(syncSides(...sides(), { stateFile: state, target: 't' }), [])
+})
+
+test('import: the same name from two projects keeps both, a project note is scoped to its folder, secrets stay out', () => {
+  const { home, store } = fresh()
+  const appA = path.join(home, 'Source', 'app.a')
+  const appB = path.join(home, 'Source', 'b-app')
+  fs.mkdirSync(appA, { recursive: true })
+  fs.mkdirSync(appB, { recursive: true })
+  const enc = (p) => p.replace(/[/.]/g, '-')
+  assert.equal(projectPath(enc(appA), home), '~/Source/app.a')
+  assert.equal(projectPath(enc(appB), home), '~/Source/b-app')
+  assert.equal(projectPath('-no-such-place-here', home), null)
+  const a = path.join(home, '.claude', 'projects', enc(appA), 'memory')
+  const b = path.join(home, '.claude', 'projects', enc(appB), 'memory')
+  fs.mkdirSync(a, { recursive: true })
+  fs.mkdirSync(b, { recursive: true })
+  fs.writeFileSync(path.join(a, 'role.md'), '---\nname: role\ndescription: Role in app A\ntype: project\n---\nA lead\n')
+  fs.writeFileSync(path.join(b, 'role.md'), '---\nname: role\ndescription: Role in app B\ntype: project\n---\nB reviewer\n')
+  fs.writeFileSync(path.join(b, 'key.md'), '---\nname: key\ndescription: the key\n---\nsk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789\n')
+  const r = importClaude({ home, store })
+  assert.deepEqual(r.imported.sort(), ['role', `role--${slugOf(enc(appB))}`].sort())
+  assert.equal(r.secrets.length, 1)
+  assert.equal(store.get('key'), null)
+  assert.equal(store.get('role').project, '~/Source/app.a')
+  assert.deepEqual(store.search('role', { project: appA }).map((h) => h.name), ['role'])
+  assert.deepEqual(store.brief({ project: path.join(home, 'Elsewhere') }).total, 0, 'project notes stay out of other folders')
+  // B changes later: it updates its own copy, never A's.
+  fs.writeFileSync(path.join(b, 'role.md'), '---\nname: role\ndescription: Role in app B\ntype: project\n---\nB lead now\n')
+  const t = Date.now() + 60_000
+  fs.utimesSync(path.join(b, 'role.md'), new Date(t), new Date(t))
+  importClaude({ home, store })
+  assert.match(store.get('role').body, /A lead/)
+  assert.match(store.get(`role--${slugOf(enc(appB))}`).body, /B lead now/)
+})
+
+test('lint names notes with a secret (Claude Code can write them natively)', () => {
+  const { store } = fresh()
+  fs.mkdirSync(store.dir, { recursive: true })
+  fs.writeFileSync(path.join(store.dir, 'tok.md'), '---\nname: tok\ndescription: a token\ntype: reference\n---\nghp_abcdefghijklmnopqrstuvwxyz0123456789\n')
+  assert.deepEqual(store.lint().secrets, ['tok'])
+})
+
+test('adopt keeps a linked settings.json a link; unadopt gives Claude Code its folder back', () => {
+  const { home } = fresh()
+  const dot = path.join(home, 'dotfiles')
+  fs.mkdirSync(dot, { recursive: true })
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
+  fs.writeFileSync(path.join(dot, 'settings.json'), JSON.stringify({ model: 'opus', autoMemoryDirectory: '~/.claude/memory' }))
+  const file = path.join(home, '.claude', 'settings.json')
+  fs.symlinkSync(path.join(dot, 'settings.json'), file)
+  assert.equal(adoptClaude({ home }).changed, true)
+  assert.ok(fs.lstatSync(file).isSymbolicLink())
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dot, 'settings.json'), 'utf8')).autoMemoryDirectory, '~/.taskdesk/memory')
+  assert.deepEqual(unadoptClaude({ home }), { changed: true, to: '~/.claude/memory' })
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { model: 'opus', autoMemoryDirectory: '~/.claude/memory' })
+  assert.equal(unadoptClaude({ home }).changed, false, 'not ours any more: left alone')
+})
+
+test('sync: a note restored after a forget stays, on both sides', () => {
+  const base = path.join(root, 'sync2')
+  const mac = new Store(path.join(base, 'mac'))
+  const server = new Store(path.join(base, 'server'))
+  const state = path.join(base, 'state.json')
+  mac.save(fb)
+  const sides = () => [localSide(mac.dir, path.join(base, 'mb')), localSide(server.dir, path.join(base, 'sb'))]
+  syncSides(...sides(), { stateFile: state, target: 't' })
+  const name = mac.notes()[0].name
+  mac.forget(name)
+  syncSides(...sides(), { stateFile: state, target: 't' })
+  assert.equal(server.get(name), null)
+  server.restore(name)
+  syncSides(...sides(), { stateFile: state, target: 't' })
+  assert.ok(server.get(name), 'still there after the next sync')
+  assert.ok(mac.get(name), 'and back on the other side')
+})

@@ -114,6 +114,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
         ] as [string, string][])),
     ['⇧P', `Places: ${here()} or another machine`],
     ['⇧Y', 'Usage: where the Claude limits go'],
+    ['⇧J', 'Memory: what agents remember about you'],
     ['⇧D', 'Your computer'],
     ['⇧D, C', "I'm closing my computer: its tasks push their work and go on on this server"],
     ['⇧D, A', 'Run on my computer without asking (or ask again)'],

@@ -85,6 +85,7 @@ import { builderPrompt } from "./botdir.ts";
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
 import { catalogEntries, searchSettings, settingsRows } from "./settingssearch.ts";
 import { BrowserNotify, LinkWhere, NameField, Settings, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
+import { MemoryPage } from "./Memory.tsx";
 import { patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { upNext } from "./inbox.ts";
 
@@ -2566,6 +2567,14 @@ export function App() {
           ]
         : []),
       {
+        id: "memory",
+        label: "Memory: what agents remember about you…",
+        group: "Taskdesk",
+        keys: "⇧ J",
+        hint: undefined,
+        run: () => setSettings("memory"),
+      },
+      {
         id: "usage",
         label: "Usage: where the Claude limits go…",
         group: "Taskdesk",
@@ -3277,6 +3286,7 @@ export function App() {
       else if (e.key === "T") act(() => window.dispatchEvent(new Event(NEW_TODO)));
       else if (e.key === "A") act(() => setAccounts(true));
       else if (e.key === "Y") act(() => setSettings("usage"));
+      else if (e.key === "J") act(() => setSettings("memory"));
       else if (e.key === "M") act(() => setConnectors(true));
       else if (e.key === "L" && mp) act(() => setLoginsOpen(true));
       else if (e.key === "D" && server) act(() => setMacOpen(true));
@@ -3438,6 +3448,7 @@ export function App() {
     { id: "accounts", label: mp ? "AI models" : "Accounts and providers", group: "Accounts", keys: "⇧A" },
     ...(placesShown ? [{ id: "places" as const, label: "Places", group: "Accounts", keys: "⇧P" }] : []),
     { id: "usage", label: "Usage", group: "Accounts", keys: "⇧Y" },
+    { id: "memory", label: "Memory", group: "Taskdesk", keys: "⇧J" },
     ...(mp
       ? [
           { id: "logins" as const, label: "Connectors", group: "Access", keys: "⇧M", state: brokenLogins ? `${brokenLogins} need you` : undefined, warn: brokenLogins > 0 },
@@ -3597,6 +3608,8 @@ export function App() {
             </SetGroup>
           </>
         );
+      case "memory":
+        return <MemoryPage flash={(t) => flash(t)} />;
       case "usage":
         return (
           <UsagePage
