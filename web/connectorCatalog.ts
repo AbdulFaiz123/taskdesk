@@ -4,7 +4,7 @@
 // `how`: login = a browser sign-in, key = an API key into a hidden field, account = a Google/Microsoft account.
 
 export type CatalogGroup = "work" | "code" | "business";
-export type CatalogEntry = { id: string; title: string; about: string; add: string; how: "login" | "key" | "account"; group: CatalogGroup; popular?: boolean; color: string };
+export type CatalogEntry = { id: string; title: string; about: string; add: string; how: "login" | "key" | "account"; group: CatalogGroup; popular?: boolean; color: string; logo?: string };
 
 export const CATALOG_GROUPS: { id: CatalogGroup; title: string }[] = [
   { id: "work", title: "Mail, docs and tasks" },
@@ -31,13 +31,16 @@ export const CATALOG: CatalogEntry[] = [
   { id: "vercel", title: "Vercel", about: "Deployments, logs and domains", add: "com.vercel/vercel-mcp", how: "login", group: "code", color: "#000000" },
   { id: "cloudflare", title: "Cloudflare", about: "Workers, DNS and zones", add: "com.cloudflare.mcp/mcp", how: "login", group: "code", color: "#f38020" },
   { id: "supabase", title: "Supabase", about: "Databases, auth and storage", add: "com.supabase/mcp", how: "login", group: "code", color: "#3ecf8e" },
-  { id: "context7", title: "Context7", about: "Up-to-date docs for libraries", add: "https://mcp.context7.com/mcp", how: "login", group: "code", color: "#059669" },
+  { id: "context7", title: "Context7", about: "Up-to-date docs for libraries", add: "https://mcp.context7.com/mcp", how: "login", group: "code", color: "#059669", logo: "context7.png" },
   { id: "hubspot", title: "HubSpot", about: "Contacts, deals and companies", add: "hubspot", how: "key", group: "business", popular: true, color: "#ff7a59" },
   { id: "stripe", title: "Stripe", about: "Customers, payments and invoices", add: "com.stripe/mcp", how: "login", group: "business", color: "#635bff" },
   { id: "intercom", title: "Intercom", about: "Conversations and contacts", add: "https://mcp.intercom.com/mcp", how: "login", group: "business", color: "#1f8ded" },
   { id: "posthog", title: "PostHog", about: "Analytics, feature flags and experiments", add: "com.posthog/mcp", how: "login", group: "business", color: "#f54e00" },
   { id: "zapier", title: "Zapier", about: "Actions in 8,000+ other apps", add: "com.zapier/mcp", how: "login", group: "business", color: "#ff4f00" },
 ];
+
+/** The entry's logo under web/public/connectors (SOURCES.md there): `<id>.svg` unless the entry names its own file. */
+export const logoOf = (e: CatalogEntry) => `/connectors/${e.logo ?? `${e.id}.svg`}`;
 
 export const HOW_TEXT: Record<CatalogEntry["how"], string> = {
   login: "Sign in in the browser",

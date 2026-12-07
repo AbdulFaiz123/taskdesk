@@ -2,16 +2,25 @@
 // shared server) and on Connectors per folder (⇧M on a Mac). The page decides what Connect does (`onConnect`): on a
 // server the kit adds it and the sign-in or the key field follows at once; on a Mac a short agent task does it.
 import { useState } from "react";
-import { CATALOG, CATALOG_GROUPS, HOW_TEXT, connectedAs, type CatalogEntry } from "./connectorCatalog.ts";
+import { CATALOG, CATALOG_GROUPS, HOW_TEXT, connectedAs, logoOf, type CatalogEntry } from "./connectorCatalog.ts";
 import { I } from "./icons.tsx";
 
 /** A key the page asks for right after Connect (a connector that waits for its API key). */
 export type KeyAsk = { entry: string; key: string; help?: string };
 
+/** The service's own logo on a white tile (dark marks stay visible in the dark theme); its first letter on its brand
+ *  colour while the file is missing. */
 function Logo({ e }: { e: CatalogEntry }) {
+  const [broken, setBroken] = useState(false);
+  if (broken)
+    return (
+      <span className="cc-logo" style={{ background: e.color }} aria-hidden="true">
+        {e.title.replace(/^[^A-Za-z]*/, "").charAt(0).toUpperCase()}
+      </span>
+    );
   return (
-    <span className="cc-logo" style={{ background: e.color }} aria-hidden="true">
-      {e.title.replace(/^[^A-Za-z]*/, "").charAt(0).toUpperCase()}
+    <span className="cc-logo img" aria-hidden="true">
+      <img src={logoOf(e)} alt="" loading="lazy" draggable={false} onError={() => setBroken(true)} />
     </span>
   );
 }

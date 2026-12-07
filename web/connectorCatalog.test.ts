@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CATALOG, connectedAs, connectPrompt, newName } from "./connectorCatalog.ts";
+import { existsSync } from "node:fs";
+import { CATALOG, connectedAs, connectPrompt, logoOf, newName } from "./connectorCatalog.ts";
 
 const e = (id: string) => CATALOG.find((x) => x.id === id)!;
 
@@ -23,4 +24,8 @@ test("the new connector's name, and a prompt without secrets", () => {
 test("every entry has a unique id and an add input", () => {
   assert.equal(new Set(CATALOG.map((x) => x.id)).size, CATALOG.length);
   for (const x of CATALOG) assert.ok(x.add && x.title && x.about);
+});
+
+test("every service has its logo file", () => {
+  for (const e of CATALOG) assert.ok(existsSync(new URL(`./public${logoOf(e)}`, import.meta.url)), `${e.id}: web/public${logoOf(e)}`);
 });
