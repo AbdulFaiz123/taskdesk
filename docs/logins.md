@@ -220,7 +220,9 @@ tokens are sealed for the purpose `keep` and open only as that, never as an on-r
   their service accounts only 1,000 reads a day; a rate limit pauses the vault for an hour), and right after a change,
   the Mac sends each vault's list (title, URLs, username, a card's last 4; no secrets). Usernames and cards are read
   once per new or changed item (`getAll`, in batches). No secret goes to the server: the copies of items sealed to the
-  phone ("snapshots") of before are gone and dropped at the next sync.
+  phone ("snapshots") of before are gone and dropped at the next sync. An item added in 1Password since the last round
+  (up to an hour on a family account): `login_list {refresh: true}` (or `POST /api/site-logins/sync {vault?}`) asks the
+  Mac to read the item vaults' lists now (`items-sync-now`) and waits for them, without the phone.
 - **What agents see.** `login_list` shows item vaults with usernames and the vault slug, and searches title, site and
   username (`query`). `login_fill` on a site asks for exactly the items of that site (at most 5), never "any login".
 - **Approve on the iPhone.** The phone draws the whole request from the text it signs and from nothing else

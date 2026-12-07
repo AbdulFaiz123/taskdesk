@@ -1092,9 +1092,13 @@ function siteLoginTools(taskId: string, n: string): ToolDef[] {
     ),
     def(
       'login_list',
-      `List the website logins in ${n}'s password manager that you can use (title, site, username, vault, free or on request, item_id). Never shows a secret. Search by title, site or username with query.`,
-      { site: z.string().optional().describe('Only the logins for this site, e.g. github.com'), query: z.string().optional().describe('Only items whose title, site or username contains this, e.g. "krankenkasse"') },
-      async (args) => out(await loginList(flowCtx(), args.site, await deps(), args.query)),
+      `List the website logins in ${n}'s password manager that you can use (title, site, username, vault, free or on request, item_id). Never shows a secret. Search by title, site or username with query. A login ${n} added in 1Password lately is missing: call with refresh: true (the Mac reads its vaults' lists again now; waits up to 25 s).`,
+      {
+        site: z.string().optional().describe('Only the logins for this site, e.g. github.com'),
+        query: z.string().optional().describe('Only items whose title, site or username contains this, e.g. "krankenkasse"'),
+        refresh: z.boolean().optional().describe(`true: ${n}'s Mac reads the lists of the vaults it keeps again first (a login added in 1Password since its last sync)`),
+      },
+      async (args) => out(await loginList(flowCtx(), args.site, await deps(), args.query, args.refresh)),
     ),
     def(
       'login_change',

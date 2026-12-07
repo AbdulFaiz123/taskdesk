@@ -5,6 +5,7 @@ import type { CardRequest, CardResult } from './cardfill.ts';
 import type { TaskTab } from './browser.ts';
 import { type ItemMeta, type ItemSecrets, type OpRunner, parseTotp, runOp, totpCode, totpLeft } from './onepass.ts';
 import { type ItemChange, cleanChange } from './itemlogins.ts';
+import { syncItemVaultsNow } from './itemsonmac.ts';
 import {
   type LoginGrant,
   type Tier,
@@ -41,6 +42,10 @@ export type FlowDeps = {
   waitMs?: number;
   /** Told about every fill (activity rows); never a value. */
   onFill?: (taskId: string, line: string) => void;
+  /** login_list's refresh: asks the Mac to read its item vaults' lists now (itemsonmac.ts syncItemVaultsNow). */
+  resync?: (person: string, only?: string) => string[];
+  /** How long login_list's refresh waits for the new lists (ms). */
+  resyncMs?: number;
 };
 export type FlowCtx = { person: string; taskId: string; taskTitle: string; name: string };
 export type FlowOut = { text: string; isError?: boolean; waiting?: string };
@@ -90,15 +95,32 @@ export function listMatch<T extends { hosts: string[] }>(items: T[], want: strin
 }
 
 /** `login_list`: the items for a site (or all), without secrets. */
-export async function loginList(ctx: FlowCtx, site: string | undefined, deps: FlowDeps, query?: string): Promise<FlowOut> {
+export async function loginList(ctx: FlowCtx, site: string | undefined, deps: FlowDeps, query?: string, refresh?: boolean): Promise<FlowOut> {
   const run = deps.run ?? runOp;
-  const vaults = vaultsOf(ctx.person);
+  let vaults = vaultsOf(ctx.person);
   if (!vaults.length) return { text: `${ctx.name} has no password-manager vaults set up for website logins.`, isError: true };
+  const refreshNotes: string[] = [];
+  if (refresh) {
+    const items = vaults.filter((v) => v.tier === 'item');
+    const before = new Map(items.map((v) => [v.slug, v.indexedAt ?? 0]));
+    const asked = (deps.resync ?? syncItemVaultsNow)(ctx.person);
+    if (!items.length) refreshNotes.push('refresh: no vault here is read by the Mac (free vaults are read again by the server itself)');
+    else if (!asked.length) refreshNotes.push(`refresh: ${ctx.name}'s Mac is not connected, so the lists are as of its last sync`);
+    else {
+      // The Mac reads each vault (a few seconds) and sends its list (items-sync); wait for those.
+      const until = Date.now() + (deps.resyncMs ?? 25_000);
+      const fresh = () => asked.every((s) => (vaultsOf(ctx.person).find((v) => v.slug === s)?.indexedAt ?? 0) > (before.get(s) ?? 0));
+      while (!fresh() && Date.now() < until) await new Promise((r) => setTimeout(r, 500));
+      const late = asked.filter((s) => (vaultsOf(ctx.person).find((v) => v.slug === s)?.indexedAt ?? 0) <= (before.get(s) ?? 0));
+      if (late.length) refreshNotes.push(`refresh: no new list yet from the Mac for ${late.join(', ')} (1Password slow or not reachable there); call again in a minute`);
+    }
+    vaults = vaultsOf(ctx.person);
+  }
   const want = site?.trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
   const q = query?.trim().toLowerCase();
   const hit = (m: ItemMeta) => !q || `${m.title} ${m.hosts.join(' ')} ${m.user ?? ''}`.toLowerCase().includes(q);
   const rows: string[] = [];
-  const notes: string[] = [];
+  const notes: string[] = [...refreshNotes];
   for (const f of await freeItems(ctx.person, run)) {
     if (f.error) notes.push(`${f.vault.name}: ${f.error}`);
     for (const m of (want ? listMatch(f.items, want) : f.items).filter(hit)) rows.push(describe({ tier: 'free', vault: f.vault.slug, vaultName: f.vault.name, meta: m, score: 0 }));

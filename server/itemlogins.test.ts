@@ -941,3 +941,28 @@ test('vaultops: login_list and login_fill say up front that a passkey-only item 
     sl.setIndex(PERSON, { name: 'Privat', index: before });
   }
 });
+
+test('a login added in 1Password since the Mac\'s last sync: login_list refresh asks the Mac for the item vaults\' lists now', async () => {
+  const toMac: Record<string, unknown>[] = [];
+  onServer._setNotify((_p, m) => (toMac.push(m), true));
+  assert.deepEqual(onServer.syncItemVaultsNow(PERSON), ['privat', 'server-items'], 'every item vault');
+  assert.deepEqual(toMac, [{ t: 'items-sync-now', vault: 'privat' }, { t: 'items-sync-now', vault: 'server-items' }]);
+  assert.deepEqual(onServer.syncItemVaultsNow(PERSON, 'Privat'), ['privat'], 'one vault, by name');
+  assert.deepEqual(onServer.syncItemVaultsNow(PERSON, 'nope'), [], 'only the vault named');
+  // The Mac answers with the new list (items-sync); login_list waits for it and shows the new login.
+  const ctx = { person: PERSON, taskId: 'r1', taskTitle: 'x', name: 'Jo' };
+  const base = { tab: async () => null, fill: async () => ({ ok: false }) } as unknown as import('./loginflow.ts').FlowDeps;
+  const resync = (p: string) => {
+    setTimeout(() => sl.syncItemVaults(p, [{ name: 'Privat', account: 'my.1password.eu', index: [{ id: 'eeeeeeeeeeheroku01', title: 'id.heroku.com', hosts: ['id.heroku.com'], user: 'jo@example.org' }] }]), 50);
+    return ['privat'];
+  };
+  const r = await flow.loginList(ctx, 'id.heroku.com', { ...base, resync, resyncMs: 3_000 }, undefined, true);
+  assert.match(r.text, /eeeeeeeeeeheroku01/);
+  assert.doesNotMatch(r.text, /refresh:/);
+  // No Mac connected: the list as it was, and a note saying so.
+  const off = await flow.loginList(ctx, undefined, { ...base, resync: () => [], resyncMs: 100 }, undefined, true);
+  assert.match(off.text, /Mac is not connected/);
+  // The Mac was asked but sent nothing in time.
+  const slow = await flow.loginList(ctx, undefined, { ...base, resync: () => ['privat'], resyncMs: 600 }, undefined, true);
+  assert.match(slow.text, /no new list yet from the Mac for privat/);
+});

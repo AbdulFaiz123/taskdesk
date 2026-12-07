@@ -22,7 +22,7 @@ import { isMultiplayer } from '../people.ts';
 import { isServer } from '../mode.ts';
 import { checkFreeToken, denyLogin, getLoginGrant, macAskOf, setIndex, setPhoneToken, loginGrantsOf, onLoginGrantChange, overview, putVault, removeMacKey, removeVault } from '../sitelogins.ts';
 import { askOnMac, dismissAllOnMac } from '../loginsonmac.ts';
-import { askItemsOnMac, macCanAnswer, macNoteOf, onMacNote } from '../itemsonmac.ts';
+import { askItemsOnMac, macCanAnswer, macNoteOf, onMacNote, syncItemVaultsNow } from '../itemsonmac.ts';
 import { macGuardOf } from '../macchannel.ts';
 import { accountsOf, deny as denyVault, getGrant as getVaultGrant, grantsOf as vaultGrantsOf, onGrantChange as onVaultGrantChange } from '../vault.ts';
 import { denySms, getSms, onSmsChange, smsView } from '../smscode.ts';
@@ -77,6 +77,13 @@ export function register(router: Router) {
     if (method !== 'POST') return json(res, 404, { error: 'Not found' });
     const p = personOf(ctx, true);
     if (p === null) return json(res, 403, { error: 'Only the person themself sets up their vaults (the setup on their Mac).' });
+    // Read the lists again now (a login added in 1Password since the Mac's last round): it only asks the person's Mac to
+    // read its item vaults, nothing is set up or shown, so the person's agents may ask too.
+    if (what === 'sync' && parts.length === 3) {
+      const body = await readBody(req, 4096).catch(() => ({}) as Record<string, unknown>);
+      const asked = syncItemVaultsNow(p, typeof body.vault === 'string' ? body.vault : undefined);
+      return json(res, 200, { asked, mac: asked.length > 0 });
+    }
     // Not from this server itself: there every local user (any person's agents) would count as the node's owner.
     if (isMultiplayer() && fromThisMachine(req)) return json(res, 403, { error: 'The setup runs on your Mac, not on the server.' });
     try {

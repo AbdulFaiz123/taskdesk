@@ -38,6 +38,15 @@ let notifyMac = guardNotify;
 /** For tests: what goes to the Mac. */
 export const _setNotify = (fn: typeof guardNotify) => void (notifyMac = fn);
 
+/** Asks the person's Mac to read its item vaults' lists now (all of them, or the one named by slug or name), instead
+ *  of at its next round (a personal or family 1Password account syncs only once an hour). For an item just added in
+ *  1Password: login_list with refresh, or POST /api/site-logins/sync. Returns the slugs the Mac was asked for; empty when
+ *  no Mac that reads item vaults is connected. */
+export function syncItemVaultsNow(person: string, only?: string): string[] {
+  const vs = vaultsOf(person).filter((v) => v.tier === 'item' && (!only || v.slug === only || v.name === only));
+  return vs.map((v) => v.slug).filter((slug) => notifyMac(macPerson(person), { t: 'items-sync-now', vault: slug }, 'items'));
+}
+
 export async function approveOnPhone(person: string, grantId: string, body: Record<string, unknown>): Promise<LoginGrant> {
   const g = getLoginGrant(grantId);
   if (!g || g.person !== person) throw new Error('No such request.');
