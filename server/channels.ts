@@ -58,6 +58,8 @@ export interface Channel {
   /** Whether choices show as buttons. */
   buttons?: boolean;
   send(person: string | null, msg: OutMsg): Promise<void>;
+  /** The commands as the person types them here, for help (default: "/new …", "/stop …"; Slack refuses unknown slash commands). */
+  commands?: string;
   /** "typing…" while the agent works (called every 8 s). */
   typing?(person: string | null): void;
   /** One emoji on the person's message (`native`: the adapter's handle of it); '' removes it. */
@@ -184,6 +186,16 @@ export function linkCode(person: string | null, id: ChannelId, valid = 30 * 60_0
   const until = Date.now() + valid;
   codes.set(code, { person, channel: id, until });
   return { code, until };
+}
+
+/** Forgets the person's open codes for this messenger (Disconnect: an old code must not link the next bot). */
+export function dropCodes(person: string | null, id: ChannelId) {
+  for (const [k, v] of codes) if (v.person === person && v.channel === id) codes.delete(k);
+}
+
+/** Whether another person of this server already uses this bot (two connections to one bot split its messages). */
+export function botTaken<C>(st: { people(): string[]; read(p: string | null): C }, person: string | null, same: (c: C) => boolean): boolean {
+  return st.people().some((k) => k !== keyOf(person) && same(st.read(personOfKey(k))));
 }
 
 /** The person a code in this text links on this messenger (and forgets the code), else null. */
@@ -492,7 +504,7 @@ export async function deliver(person: string | null, text: string, voice?: strin
   const task = st.taskId ? getTask(st.taskId) : undefined;
   // The whole message is the command ("/new", Telegram's "/new@my_bot"); "/new idea: …" is a message.
   const cmd = !voice ? COMMANDS[text.trim().toLowerCase().replace(/@\w+$/, '')] : undefined;
-  if (cmd === 'help') return say(person, 'Write or speak to me like in any chat. Numbers answer my questions and pick next steps.\n/new: start a fresh chat\n/stop: stop what I am doing');
+  if (cmd === 'help') return say(person, `Write or speak to me like in any chat. Numbers answer my questions and pick next steps.\n${channel(ch)?.commands ?? '/new: start a fresh chat\n/stop: stop what I am doing'}`);
   if (cmd === 'new') {
     newChat(person);
     return say(person, 'OK, the next message starts a fresh chat.');

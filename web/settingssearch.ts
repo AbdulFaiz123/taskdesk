@@ -41,6 +41,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   network: "network vpn tailscale headscale devices join",
   whatsapp: "whatsapp chat messages number assistant",
   telegram: "telegram bot chat messages messenger assistant botfather",
+  slack: "slack app workspace direct message chat messenger assistant",
   browser: "browser chrome live view server browser",
   memory: "memory remember notes forget facts what agents know",
 };
@@ -153,6 +154,15 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "telegram", label: "Who may write to your agent", group: "Telegram", words: "allowlist allow telegram user id" },
   { section: "telegram", label: "Add an account by ID", group: "Who may write to your agent", words: "telegram user id allow" },
   { section: "telegram", label: "Privacy", group: "Telegram", words: "data privacy token log off" },
+  // Slack (Messenger.tsx)
+  { section: "slack", label: "Connect a Slack app", words: "slack app manifest tokens connect socket mode", find: "Connect a Slack app" },
+  { section: "slack", label: "Bot token", group: "Connect a Slack app", words: "xoxb bot user oauth token install" },
+  { section: "slack", label: "App-level token", group: "Connect a Slack app", words: "xapp app level token connections write socket" },
+  { section: "slack", label: "App", words: "slack app workspace connected disconnect" },
+  { section: "slack", label: "Link your account", words: "link code slack account direct message" },
+  { section: "slack", label: "Who may write to your agent", group: "Slack", words: "allowlist allow slack member id" },
+  { section: "slack", label: "Add an account by ID", group: "Who may write to your agent", words: "slack member id allow" },
+  { section: "slack", label: "Privacy", group: "Slack", words: "data privacy token log off" },
   // WhatsApp
   { section: "whatsapp", label: "Link a number", words: "link whatsapp qr code pairing code number", find: "Link a number" },
   { section: "whatsapp", label: "Privacy", group: "WhatsApp", words: "data privacy log stored off" },

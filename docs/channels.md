@@ -6,6 +6,7 @@ Your Taskdesk agent can be your assistant in a chat app. There is one assistant 
 | --- | --- | --- |
 | WhatsApp | A number of its own, linked as a WhatsApp linked device | [whatsapp.md](whatsapp.md) |
 | Telegram | A bot of your own (BotFather), long polling, no public address needed | below |
+| Slack | A Slack app of your own in your workspace, Socket Mode, no public address needed | below |
 
 ## Telegram
 
@@ -47,9 +48,49 @@ Messages go through Telegram's servers to your bot and from there to Taskdesk. B
 - `TASKDESK_TELEGRAM=off` turns Telegram off for the whole server.
 - One bot can be read by one program only. If you see "Another program reads this bot", stop the other program (a webhook, a second Taskdesk) or make a new bot.
 
+## Slack
+
+### What you need
+
+- A Slack workspace where you may add apps (a free workspace works).
+- `ffmpeg` on the machine that runs Taskdesk, for audio clips.
+
+### Set it up
+
+1. In Taskdesk: Settings › Slack (⌘K › "Add Slack"). Click **Create the Taskdesk app**: Slack opens with Taskdesk's app manifest. Pick your workspace, then **Next** and **Create**.
+2. In the app's settings: Basic Information › App-Level Tokens › **Generate Token and Scopes**. Any name, add the scope `connections:write`, **Generate**. Paste the `xapp-…` token into Taskdesk.
+3. Install App › **Install to <your workspace>** › **Allow**. Paste the Bot User OAuth Token (`xoxb-…`) into Taskdesk and click **Connect**.
+4. Click **Link my Slack**. Open the app's direct message (the link on the page) and send it the code `TD-…`. The page turns to **Linked** by itself. The code works for 30 minutes, once.
+
+Now write to the app in its direct message.
+
+### What works
+
+- Text with formatting (bold, italic, strike, code, links), long answers in several messages.
+- Questions come with buttons; tap one, or answer with a number or in your own words. The buttons go once a choice is taken; a button of a question that is closed already answers nothing.
+- Done reports list the next steps as buttons.
+- Audio clips are written down; photos and files reach the agent as files, and the agent can send pictures and files back.
+- The agent reacts to your message with an emoji.
+- Commands: `new` starts a fresh chat, `stop` stops the agent, `help` lists them, as a plain message or as `/taskdesk new|stop|help` (Slack refuses `/new`, so the slash command has the app's name).
+- What you type in the Taskdesk app in the assistant's chat also shows in Slack ("💻 In Taskdesk: …").
+
+Slack bots cannot show "typing…", so there is no typing line in Slack.
+
+### Who may write
+
+Only Slack users you linked with a code (or added by their member ID under **Who may write to your agent**; profile › ⋯ › Copy member ID) reach your agent, and only in the app's direct message. Channels, group messages, other users and other bots are ignored without an answer. Linking, the allowlist and Disconnect are the person's own: an agent cannot change them (`403`).
+
+### Privacy
+
+Messages go through Slack's servers to your app and from there to Taskdesk; your workspace's admins and retention rules apply to the direct message like to any other. Both tokens stay in Taskdesk's data folder (`<data>/channels/slack/<person>/secret.json`, readable only by the service). **Disconnect** forgets the tokens and the allowlist; delete the app in Slack (Basic Information › Delete App) to remove it there too.
+
+### For admins
+
+- `TASKDESK_SLACK=off` turns Slack off for the whole server.
+
 ## How it works (for developers)
 
 - `server/channels.ts` is the core: the one chat per person (`<data>/assistant/<person>.json`: its task, the messenger it answers on, the last message number), cards as numbered text (`cardAsk`, `cardDone`, `outgoingMd`), typed or tapped numbers as picks (`routeReply`), commands, link codes (`linkCode`, `claimCode`), the dispatcher that sends the chat's new events to the messenger (`startChannels`).
-- Each messenger is an adapter (`Channel`: `send`, `typing`, `react`, `format`, `maxLen`, `buttons`) that calls `inbound()` for every message it lets in. WhatsApp is `server/whatsapp.ts`, Telegram `server/telegram.ts` (plain `fetch` to the Bot API, no library).
+- Each messenger is an adapter (`Channel`: `send`, `typing`, `react`, `format`, `maxLen`, `buttons`) that calls `inbound()` for every message it lets in. WhatsApp is `server/whatsapp.ts`, Telegram `server/telegram.ts` (plain `fetch` to the Bot API, no library), Slack `server/slack.ts` (the Web API with plain `fetch`, Socket Mode over Node's own WebSocket, the app made from `SLACK_MANIFEST`).
 - The API: `GET /api/chat` (which messengers, which are linked), `POST /api/chat/send|react|new` for the agent; `GET /api/channels/<id>` and `POST /api/channels/<id>/setup|link|allow|unlink` for the Settings page (`server/routes/channels.ts`, `web/Messenger.tsx`).
-- Tests: `server/telegram.test.ts` runs the adapter against a fake Bot API (`TASKDESK_TELEGRAM_API`).
+- Tests: `server/telegram.test.ts` runs the adapter against a fake Bot API (`TASKDESK_TELEGRAM_API`), `server/slack.test.ts` against a fake Slack with a Socket Mode WebSocket (`TASKDESK_SLACK_API`), `server/channels.test.ts` the core with a fake messenger.

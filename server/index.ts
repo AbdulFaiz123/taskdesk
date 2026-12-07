@@ -64,6 +64,7 @@ import * as issuesRoutes from './routes/issues.ts';
 import * as whatsappRoutes from './routes/whatsapp.ts';
 import * as channelRoutes from './routes/channels.ts';
 import { startTelegram } from './telegram.ts';
+import { startSlack } from './slack.ts';
 import * as usageRoutes from './routes/usage.ts';
 import * as botRoutes from './routes/bots.ts';
 import * as setupRoutes from './routes/setup.ts';
@@ -436,6 +437,7 @@ server.listen(PORT, '127.0.0.1', () => {
   if (!DEMO) {
     startChannels();
     startTelegram();
+    startSlack();
   }
   // Scheduled jobs without a title get one (a small-model call each, once).
   if (!DEMO) setTimeout(() => void nameJobs().catch(() => {}), 30_000).unref();

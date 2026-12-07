@@ -9,23 +9,36 @@ import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 type Spec = {
   label: string;
   intro: string;
-  /** The key field of step 1 (the bot token). */
-  key: { name: string; label: string; placeholder: string };
-  /** How to get the key, one step per line. */
-  keySteps: React.ReactNode[];
+  /** The key fields of step 1 (the bot token; Slack has two). */
+  keys: { name: string; label: string; placeholder: string }[];
+  /** How to get the keys, one step per line (`manifest`: the server's link that creates the app, Slack). */
+  keySteps: (st: ChannelStatus) => React.ReactNode[];
+  /** What the link step asks: "tap Start" (a link that sends the code) or "send it the code" (Slack). */
+  linkTaps: boolean;
+  /** The commands as the person types them in this messenger. */
+  commands: React.ReactNode;
   /** The account Taskdesk writes as, for the "Connected as" row. */
   botWord: (bot: string) => string;
   /** One allowed sender as shown, and the hint for adding one by hand. */
   idWord: string;
   idPlaceholder: string;
+  /** The titles of step 1 and of the connected row ("Connect a bot" / "Bot"). */
+  connectTitle: string;
+  botTitle: string;
 };
 
 export const MESSENGERS: Partial<Record<ChannelId, Spec>> = {
   telegram: {
     label: "Telegram",
     intro: "Talk to your Taskdesk agent from Telegram, like to an assistant in a chat. You make a Telegram bot of your own (free, one minute with @BotFather), connect it here, and link your Telegram account to it. The agent answers there, with the same access as your tasks.",
-    key: { name: "token", label: "Bot token", placeholder: "123456789:AA…" },
-    keySteps: [
+    keys: [{ name: "token", label: "Bot token", placeholder: "123456789:AA…" }],
+    linkTaps: true,
+    commands: (
+      <>
+        <b>/new</b> starts a fresh chat, <b>/stop</b> stops the agent, <b>/help</b> lists them
+      </>
+    ),
+    keySteps: () => [
       <>
         In Telegram, open{" "}
         <a href="https://t.me/BotFather" target="_blank" rel="noreferrer">
@@ -39,6 +52,41 @@ export const MESSENGERS: Partial<Record<ChannelId, Spec>> = {
     botWord: (b) => `@${b}`,
     idWord: "Telegram user ID",
     idPlaceholder: "123456789",
+    connectTitle: "Connect a bot",
+    botTitle: "Bot",
+  },
+  slack: {
+    label: "Slack",
+    intro: "Talk to your Taskdesk agent in a direct message in Slack. You add a small Slack app of your own to your workspace (two minutes, from the link below), connect it here, and link your Slack account to it. The agent answers there, with the same access as your tasks.",
+    keys: [
+      { name: "app", label: "App-level token", placeholder: "xapp-1-…" },
+      { name: "bot", label: "Bot token", placeholder: "xoxb-…" },
+    ],
+    linkTaps: false,
+    commands: (
+      <>
+        <b>new</b> starts a fresh chat, <b>stop</b> stops the agent, <b>help</b> lists them (or <b>/taskdesk new</b> …)
+      </>
+    ),
+    keySteps: (st) => [
+      <>
+        <a href={st.manifest} target="_blank" rel="noreferrer" data-testid="ch-manifest">
+          Create the Taskdesk app
+        </a>{" "}
+        in Slack: pick your workspace, then Next and Create.
+      </>,
+      <>
+        Basic Information › App-Level Tokens › <b>Generate Token and Scopes</b>: any name, add the scope <span className="mono">connections:write</span>, Generate. Paste the <span className="mono">xapp-</span> token below.
+      </>,
+      <>
+        Install App › <b>Install to your workspace</b> › Allow. Paste the Bot User OAuth Token (<span className="mono">xoxb-</span>) below.
+      </>,
+    ],
+    botWord: (b) => `@${b}`,
+    idWord: "Slack member ID",
+    idPlaceholder: "U012AB3CD",
+    connectTitle: "Connect a Slack app",
+    botTitle: "App",
   },
 };
 
@@ -55,7 +103,8 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
   const [st, setSt] = useState<ChannelStatus | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [key, setKey] = useState("");
+  const [keys, setKeys] = useState<Record<string, string>>({});
+  const filled = spec.keys.every((k) => keys[k.name]?.trim());
   const [add, setAdd] = useState("");
   const live = useRef(true);
 
@@ -111,7 +160,7 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
       .finally(() => setBusy(false));
   };
   const connect = async () => {
-    if (await run(api.channelSetup(id, { [spec.key.name]: key.trim() }), `${spec.label} bot connected.`)) setKey("");
+    if (await run(api.channelSetup(id, Object.fromEntries(spec.keys.map((k) => [k.name, (keys[k.name] ?? "").trim()]))), `${spec.label} connected.`)) setKeys({});
   };
   const unlink = () => {
     if (!window.confirm(`Disconnect ${spec.label}? Taskdesk forgets the bot's token and who may write. Connect it again any time.`)) return;
@@ -142,41 +191,45 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
           <li>Only the accounts you link or allow below reach your agent. Every other chat is ignored.</li>
           <li>Voice notes work (Taskdesk writes them down), and so do photos and files. Questions come with buttons.</li>
           <li>
-            Commands: <b>/new</b> starts a fresh chat, <b>/stop</b> stops the agent, <b>/help</b> lists them.
+            Commands: {spec.commands}.
           </li>
         </ul>
       </SetGroup>
 
       {!st.bot ? (
-        <SetGroup title="Connect a bot">
+        <SetGroup title={spec.connectTitle}>
           <div className="mrow">
-            <ol className="wa-steps">
-              {spec.keySteps.map((s, i) => (
+            <ol className="wa-steps ch-steps">
+              {spec.keySteps(st).map((s, i) => (
                 <li key={i}>{s}</li>
               ))}
             </ol>
           </div>
-          <SetRow label={spec.key.label} tip="It stays on this server, readable only by Taskdesk">
-            <input
-              className="set-input mono"
-              type="password"
-              autoComplete="off"
-              value={key}
-              onChange={(e) => setKey(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && key.trim() && void connect()}
-              placeholder={spec.key.placeholder}
-              aria-label={spec.key.label}
-              spellCheck={false}
-              data-testid="ch-key"
-            />
-            <button type="button" className="btn sm primary" onClick={() => void connect()} disabled={busy || !key.trim()} data-testid="ch-connect">
-              {busy ? "Connecting…" : "Connect"}
-            </button>
-          </SetRow>
+          {spec.keys.map((k, i) => (
+            <SetRow key={k.name} label={k.label} tip="It stays on this server, readable only by Taskdesk">
+              <input
+                className="set-input mono"
+                type="password"
+                autoComplete="off"
+                value={keys[k.name] ?? ""}
+                onChange={(e) => setKeys((v) => ({ ...v, [k.name]: e.target.value }))}
+                onKeyDown={(e) => e.key === "Enter" && filled && void connect()}
+                placeholder={k.placeholder}
+                aria-label={k.label}
+                spellCheck={false}
+                data-testid={`ch-key-${k.name}`}
+              />
+              {i === spec.keys.length - 1 && (
+                <button type="button" className="btn sm primary" onClick={() => void connect()} disabled={busy || !filled} data-testid="ch-connect">
+                  {busy ? "Connecting…" : "Connect"}
+                </button>
+              )}
+            </SetRow>
+          ))}
         </SetGroup>
       ) : (
-        <SetGroup title="Bot">
-          <SetRow label={<span className="mono">{spec.botWord(st.bot)}</span>} tip={`The ${spec.label} bot Taskdesk answers as`}>
+        <SetGroup title={spec.botTitle}>
+          <SetRow label={<span className="mono">{spec.botWord(st.bot)}{st.team ? <span className="ch-id"> · {st.team}</span> : null}</span>} tip={`The ${spec.label} bot Taskdesk answers as`}>
             <span className={`badge ${st.state === "connected" ? "ok" : st.state === "error" ? "bad" : ""}`}>{st.state === "connected" ? "Connected" : st.state === "error" ? "Problem" : "Connecting…"}</span>
             <button type="button" className="btn sm" onClick={unlink} disabled={busy} data-tip="Forget the bot's token and who may write">
               Disconnect
@@ -192,7 +245,7 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
             <div className="mrow wa-code-box">
               <ol className="wa-steps">
                 <li>
-                  {st.link ? (
+                  {st.link && spec.linkTaps ? (
                     <>
                       Open{" "}
                       <a href={st.link} target="_blank" rel="noreferrer" data-testid="ch-open">
@@ -201,9 +254,19 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
                       in {spec.label} and tap Start,
                     </>
                   ) : (
-                    <>Send this code to {spec.botWord(st.bot)},</>
+                    <>
+                      Open{" "}
+                      {st.link ? (
+                        <a href={st.link} target="_blank" rel="noreferrer" data-testid="ch-open">
+                          {spec.botWord(st.bot)}
+                        </a>
+                      ) : (
+                        spec.botWord(st.bot)
+                      )}{" "}
+                      in {spec.label}
+                    </>
                   )}{" "}
-                  or send it this code:
+                  {spec.linkTaps ? "or send it this code:" : "and send it this code in a direct message:"}
                 </li>
                 <li>This page shows “Linked” by itself. The code works for {minutes} min.</li>
               </ol>
@@ -261,7 +324,7 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
 
       <SetGroup title="Privacy">
         <p className="wa-intro wa-privacy">
-            Messages go through {spec.label}'s servers to your bot, and from there to this server; the bot's token and the chat log stay in Taskdesk's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An
+            Messages go through {spec.label}'s servers to your {spec.botTitle.toLowerCase()}, and from there to this server; its {spec.keys.length > 1 ? "tokens" : "token"} and the chat log stay in Taskdesk's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An
             admin turns {spec.label} off for the whole server with <span className="mono">TASKDESK_{id.toUpperCase()}=off</span>.
         </p>
       </SetGroup>
