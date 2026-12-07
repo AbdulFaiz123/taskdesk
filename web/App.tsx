@@ -53,6 +53,7 @@ import { needsPerson } from "./view.ts";
 import { RESYNC_MS, loadRetryMs, mergeLoaded } from "./tasksync.ts";
 import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
 import { Avatar } from "./Team.tsx";
+import { AccountRow } from "./AccountRow.tsx";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { UsagePage } from "./Usage.tsx";
 import { Logins } from "./Logins.tsx";
@@ -3481,7 +3482,7 @@ export function App() {
               {!server && <SetSwitch label="Keep the computer awake while tasks work" keys="⇧W" tip={caps.awakeReady ? "No sleep, lid closed too, while a task works" : "No sleep, lid closed too, while a task works. This computer does not allow it yet: SETUP.md, “Keep awake”, has the one-time step"} on={keepAwake} onChange={toggleAwake} />}
               <SetRow label="Version" tip={updateReady ? "It also loads by itself when you step away" : macUpdater() ? (inMacApp ? "This computer updates by itself within 5 minutes of a change" : "The app updates itself; a new version starts with the app") : "Taskdesk loads a new version by itself"}>
                 {updateReady ? <span className="badge now">New version ready</span> : updBusy ? <span className="badge now">Updating…</span> : <span className="badge ok">Up to date</span>}
-                {(updateReady || macUpdater()) && (
+                {(updateReady || (macUpdater() && !(server && srvUpdate))) && (
                   <button type="button" className={`btn sm ${updateReady ? "primary" : ""}`} onClick={updateNow} data-tip={updBusy ? "Show the update's progress · ⇧U" : "Update now · ⇧U"}>
                     {updateReady ? "Load it now" : updBusy ? "Show progress" : "Update now"} <kbd>⇧U</kbd>
                   </button>
@@ -4124,69 +4125,26 @@ export function App() {
           </button>
         )}
         <div className="side-foot">
-          <button
-            type="button"
-            className={`acct-foot ${connected ? "" : "bad"}`}
-            onClick={() => setAccounts(true)}
-            data-tip={`${connected ? "Service on" : "Service offline"} · Accounts and providers · ⇧A`}
-          >
-            <span className={`svc ${connected ? "ok" : "bad"}`} />
-            {connected ? (
-              <span className="acct-foot-lines">
-                {mp && me && (
-                  <span className="acct-foot-email acct-foot-me">
-                    <span className="acct-foot-k">You</span>{" "}
-                    <Avatar person={me.person} size={14} /> {me.name}
-                    {me.admin && <span className="acct-foot-k-admin"> · admin</span>}
-                  </span>
-                )}
-                <span className="acct-foot-email">
-                  {(server || chromeOdd) && <><span className="acct-foot-k">Code</span>{" "}</>}
-                  {account?.code?.email ?? (server ? "no free account · ⇧A" : "not signed in")}
-                </span>
-                {!server && chromeOdd && (
-                  <span
-                    className={`acct-foot-email ${account?.kit && account?.chrome && account.code && account.chrome.email !== account.code.email ? "differs" : ""}`}
-                  >
-                    <span className="acct-foot-k">Chrome</span>{" "}
-                    {account?.chrome
-                      ? account.chrome.email || account.chrome.profile
-                      : "not found"}
-                    {account?.chrome && !account.chrome.extension && (
-                      <span className="acct-foot-warn"> · no Claude extension</span>
-                    )}
-                  </span>
-                )}
-                {models.use && (
-                  <span className="acct-foot-email differs">
-                    <span className="acct-foot-k">Tasks</span>{" "}
-                    {models.label(models.use)}
-                  </span>
-                )}
-              </span>
-            ) : (
-              <span className="acct-foot-email">Service offline</span>
-            )}
-          </button>
-          <button
-            type="button"
-            className="link-btn settings-btn"
-            onClick={() => setSettings("general")}
-            data-tip="Settings · ⌘,"
-            aria-label="Settings"
-          >
-            <I.gear />
-          </button>
-          <button
-            type="button"
-            className="link-btn keys-btn"
-            onClick={() => setHelp(true)}
-            data-tip="All keys · ?"
-            data-hint="help"
-            aria-label="All keys"
-          >
-            <kbd>?</kbd>
-          </button>
+          <AccountRow
+            person={mp && me ? me.person : null}
+            name={me?.name || "You"}
+            admin={!!(mp && me?.admin)}
+            connected={connected}
+            lines={[
+              { k: "Code", v: account?.code?.email ?? (server ? "no free account · ⇧A" : "not signed in") },
+              ...(!server && chromeOdd
+                ? [{
+                    k: "Chrome",
+                    v: account?.chrome ? account.chrome.email || account.chrome.profile : "not found",
+                    warn: account?.chrome && !account.chrome.extension ? "no Claude extension" : undefined,
+                  }]
+                : []),
+              ...(models.use ? [{ k: "Tasks", v: models.label(models.use), strong: true }] : []),
+            ]}
+            onAccounts={() => setAccounts(true)}
+            onSettings={() => setSettings("general")}
+            onHelp={() => setHelp(true)}
+          />
         </div>
         {phone && (
           <nav className="phone-tabs" aria-label="Places">

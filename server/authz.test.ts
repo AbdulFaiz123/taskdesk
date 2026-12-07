@@ -654,8 +654,9 @@ describe('service: single-user stays as before', () => {
 
   test('TCP works, /api/me says single-user, every action allowed', async () => {
     const h = { host: '127.0.0.1', 'x-taskdesk': '1' };
-    const { caps, ...me } = (await req({ port: svc.port }, 'GET', '/api/me', h)).json();
+    const { caps, name, ...me } = (await req({ port: svc.port }, 'GET', '/api/me', h)).json();
     assert.deepEqual(me, { person: null, multiplayer: false, workingChip: false, voice: true });
+    assert.equal(typeof name, 'string', 'the sidebar names the single person too');
     assert.equal(caps.admin, true);
     assert.equal(caps.multiplayer, false);
     assert.deepEqual((await req({ port: svc.port }, 'GET', '/api/people', h)).json(), []);
