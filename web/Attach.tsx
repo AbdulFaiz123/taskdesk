@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { api, type Upload } from './api.ts';
 import { I } from './icons.tsx';
 import { Lightbox, mediaSrc } from './Lightbox.tsx';
-import { dropSpot, fileLine, imageRef, moveRef, refParts } from './imagerefs.ts';
+import { dropSpot, fileLine, imageRef, moveRef, refParts, snapSelection } from './imagerefs.ts';
 
 type Item = { key: string; name: string; size: number; preview?: string; upload?: Upload; error?: string };
 
@@ -247,6 +247,8 @@ export function RefChips({ target, text, images, onMove }: { target: React.RefOb
   const live = useRef({ text, onMove });
   live.current = { text, onMove };
   useChipDrag(target, box, on && !!onMove, live);
+  // Where the moving end of the selection was, and whether a key moved it last (else the mouse): for snapSelection.
+  const caret = useRef<{ focus: number | null; key: boolean }>({ focus: null, key: false });
   useLayoutEffect(() => {
     const ta = target.current;
     const el = box.current;
@@ -275,19 +277,53 @@ export function RefChips({ target, text, images, onMove }: { target: React.RefOb
         m.classList.toggle('sel', a !== b && at < b && at + Number(m.dataset.len) > a);
       }
     };
+    // A chip is one unit for the cursor too: arrow keys jump over it, a click or drag never leaves the cursor inside it.
+    const snap = (key: boolean) => {
+      if (document.activeElement !== ta) return;
+      const back = ta.selectionDirection === 'backward';
+      const r = snapSelection(ta.value, ta.selectionStart, ta.selectionEnd, back, key ? caret.current.focus : null);
+      if (r) ta.setSelectionRange(r.start, r.end, ta.selectionDirection);
+      caret.current.focus = ta.selectionDirection === 'backward' ? ta.selectionStart : ta.selectionEnd;
+    };
+    const onSelect = () => {
+      mark();
+      if (caret.current.key) snap(true);
+      else if (!dragging) caret.current.focus = null;
+    };
+    let dragging = false;
+    const onKey = () => {
+      if (!caret.current.key) caret.current.focus = ta.selectionDirection === 'backward' ? ta.selectionStart : ta.selectionEnd;
+      caret.current.key = true;
+    };
+    const onDown = () => {
+      caret.current.key = false;
+      dragging = true;
+    };
+    // After a mouse click or drag ends (setting the selection while the mouse still drags would break the drag).
+    const onUp = () => {
+      if (!dragging) return;
+      dragging = false;
+      snap(false);
+    };
     place();
     mark();
     const ro = new ResizeObserver(place);
     ro.observe(ta);
     const onScroll = () => (el.scrollTop = ta.scrollTop);
     ta.addEventListener('scroll', onScroll);
-    ta.addEventListener('selectionchange', mark);
-    document.addEventListener('selectionchange', mark);
+    ta.addEventListener('selectionchange', onSelect);
+    document.addEventListener('selectionchange', onSelect);
+    ta.addEventListener('keydown', onKey);
+    ta.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointerup', onUp);
     return () => {
       ro.disconnect();
       ta.removeEventListener('scroll', onScroll);
-      ta.removeEventListener('selectionchange', mark);
-      document.removeEventListener('selectionchange', mark);
+      ta.removeEventListener('selectionchange', onSelect);
+      document.removeEventListener('selectionchange', onSelect);
+      ta.removeEventListener('keydown', onKey);
+      ta.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointerup', onUp);
       ta.classList.remove('refs-on');
     };
   });

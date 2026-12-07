@@ -93,3 +93,40 @@ export function moveRef(text: string, from: number, to: number): { text: string;
   const r = insertRef(rest, at, Number(m[1]));
   return r.text === text ? null : r;
 }
+
+/** The label around `pos` when `pos` lies strictly inside it (the cursor never may), else null. */
+function labelAround(text: string, pos: number): [number, number] | null {
+  for (const m of text.matchAll(REF)) {
+    const a = m.index;
+    const b = a + m[0].length;
+    if (pos > a && pos < b) return [a, b];
+    if (a >= pos) break;
+  }
+  return null;
+}
+
+/**
+ * A chip is one unit for the cursor: a selection end inside a label moves out of it. `focus` is the end that moved
+ * (`backward`: the start), `prev` where it was before: a key that moved it left (or up) lands before the label, right
+ * (or down) after it. Without `prev` (a mouse click or drag) a cursor goes to the nearer edge and a selection grows to
+ * hold the whole label. Null when nothing changes.
+ */
+export function snapSelection(text: string, start: number, end: number, backward: boolean, prev: number | null): { start: number; end: number } | null {
+  const snap = (pos: number, isFocus: boolean, grow: 'start' | 'end' | 'near') => {
+    const r = labelAround(text, pos);
+    if (!r) return pos;
+    const [a, b] = r;
+    if (isFocus && prev !== null && prev !== pos) return pos < prev ? a : b;
+    if (grow === 'start') return a;
+    if (grow === 'end') return b;
+    return pos - a <= b - pos ? a : b;
+  };
+  let s: number;
+  let e: number;
+  if (start === end) s = e = snap(start, true, 'near');
+  else {
+    s = snap(start, backward, 'start');
+    e = snap(end, !backward, 'end');
+  }
+  return s === start && e === end ? null : { start: s, end: e };
+}

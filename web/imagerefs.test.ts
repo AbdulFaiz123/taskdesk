@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deleteRef, dropRef, dropSpot, fileLine, insertRef, moveRef, parseFileLine, refParts } from './imagerefs.ts';
+import { deleteRef, dropRef, dropSpot, fileLine, insertRef, moveRef, parseFileLine, refParts, snapSelection } from './imagerefs.ts';
 
 test('insertRef puts the label at the cursor with spaces around it', () => {
   assert.deepEqual(insertRef('', 0, 1), { text: '[image #1] ', caret: 11 });
@@ -86,4 +86,26 @@ test('moveRef with several labels, line breaks and a label at the very end', () 
   assert.equal(moveRef(t, 0, 16)?.text, 'first [image #1] \nsecond [image #2]');
   // Moving keeps the numbers: the label of a moved image does not change.
   assert.match(moveRef(t, 0, t.length)!.text, /\[image #2\] \[image #1\]/);
+});
+
+test('snapSelection: the cursor jumps over a label as one unit', () => {
+  const t = 'ab [image #1] cd'; // label 3..13
+  assert.deepEqual(snapSelection(t, 5, 5, false, 4), { start: 13, end: 13 });
+  assert.deepEqual(snapSelection(t, 12, 12, false, 13), { start: 3, end: 3 }); // ArrowLeft from after the chip
+  assert.deepEqual(snapSelection(t, 4, 4, false, 3), { start: 13, end: 13 }); // ArrowRight from before it
+  assert.deepEqual(snapSelection(t, 11, 11, false, null), { start: 13, end: 13 }); // click: nearer edge
+  assert.deepEqual(snapSelection(t, 4, 4, false, null), { start: 3, end: 3 });
+  assert.equal(snapSelection(t, 3, 3, false, 2), null); // at an edge: nothing changes
+  assert.equal(snapSelection(t, 13, 13, false, 14), null);
+  assert.equal(snapSelection(t, 1, 1, false, 2), null);
+});
+
+test('snapSelection: selections take the whole label', () => {
+  const t = 'ab [image #1] cd [image #2]'; // labels 3..13, 17..27
+  assert.deepEqual(snapSelection(t, 12, 16, true, 13), { start: 3, end: 16 }); // Shift+ArrowLeft into the chip
+  assert.deepEqual(snapSelection(t, 0, 4, false, 3), { start: 0, end: 13 }); // Shift+ArrowRight into it
+  assert.deepEqual(snapSelection(t, 0, 12, false, 13), { start: 0, end: 3 }); // Shift+ArrowLeft shrinking back over it
+  assert.deepEqual(snapSelection(t, 5, 20, false, null), { start: 3, end: 27 }); // a mouse drag grows over both
+  assert.equal(snapSelection(t, 0, t.length, false, null), null); // select all
+  assert.equal(snapSelection('[image #1][image #2]', 10, 10, false, 0), null); // between two chips: an edge, stays
 });
