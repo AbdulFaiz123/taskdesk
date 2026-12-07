@@ -322,7 +322,7 @@ export function App() {
   const routeRef = useRef(route);
   routeRef.current = route;
   useEffect(() => {
-    // An old link (#settings=iphone) or an unknown one gets its own address.
+    // An old link (#settings=iphone, #/settings/iphone) or an unknown one gets its own address.
     const on = () => {
       const r = parseRoute(location.hash);
       if (location.hash && routeHash(r) !== location.hash) history.replaceState(history.state, "", location.pathname + location.search + routeHash(r));
@@ -480,9 +480,9 @@ export function App() {
   const macOpen = settings === "mac";
   const setMacOpen = useMemo(() => opener("mac"), []); // eslint-disable-line react-hooks/exhaustive-deps
   const macPage = useMac();
-  // ⇧I: pair the iPhone app (a QR code of my pairing link), from any browser.
-  const pairOpen = settings === "iphone";
-  const setPairOpen = useMemo(() => opener("iphone"), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // ⇧I: pair the phone app, iPhone or Android (a QR code of my pairing link), from any browser.
+  const pairOpen = settings === "phone";
+  const setPairOpen = useMemo(() => opener("phone"), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [brokenLogins, setBrokenLogins] = useState(0);
   // A connector sign-in came back (/?connectorLogin=<name>&ok=1 or &error=…): say how it went, in ⇧M.
   const [connectorNotice, setConnectorNotice] = useState<{ ok: boolean; text: string } | null>(null);
@@ -2721,7 +2721,7 @@ export function App() {
       },
       {
         id: "pair-iphone",
-        label: "Pair the mobile app…",
+        label: "Pair phone…",
         group: "Taskdesk",
         keys: "⇧ I",
         when: has("iphone", caps),
@@ -3275,7 +3275,7 @@ export function App() {
       : [{ id: "connectors" as const, label: "Connectors per folder", group: "Access", keys: "⇧M" }]),
     ...(server ? [{ id: "passwords" as const, label: "Passwords", group: "Access" }] : []),
     ...(server ? [{ id: "mac" as const, label: "Your computer", group: "Devices", keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending }] : []),
-    ...(has("iphone", caps) ? [{ id: "iphone" as const, label: "Mobile app", group: "Devices", keys: "⇧I" }] : []),
+    ...(has("iphone", caps) ? [{ id: "phone" as const, label: "Phone app", group: "Devices", keys: "⇧I" }] : []),
     ...(waOn ? [{ id: "whatsapp" as const, label: "WhatsApp", group: "Devices", keys: "⇧H", state: wa ? waStateText(wa).text : undefined, warn: !!wa?.linked && wa.state !== "connected" && wa.state !== "connecting" }] : []),
     ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? "Server browser" : "Taskdesk Chrome", group: "Devices", keys: "⇧B" }] : []),
   ];
@@ -3412,8 +3412,8 @@ export function App() {
                 <BrowserNotify onChange={setNotifyOn} />
               )}
               {caps.push && (
-                <SetRow label="Mobile app" tip="Push notifications go to the mobile app; it has its own switch">
-                  <span className="muted">Mobile app › Settings › Notifications</span>
+                <SetRow label="Phone app" tip="Push notifications go to the phone app; it has its own switch">
+                  <span className="muted">Phone app › Settings › Notifications</span>
                 </SetRow>
               )}
             </SetGroup>
@@ -3481,7 +3481,7 @@ export function App() {
         return <PasswordsPage flash={flash} onBrowser={() => (closeSettings(), setBrowserOpen({}))} />;
       case "mac":
         return <MacDialog onClose={closeSettings} />;
-      case "iphone":
+      case "phone":
         return (
           <>
             <PairPhone onClose={closeSettings} serverHost={!server && macPage?.side === "mac" ? macPage.agent.server : null} />

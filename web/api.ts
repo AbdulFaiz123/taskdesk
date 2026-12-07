@@ -502,7 +502,7 @@ export const api = {
   keys: () => call<KitKeys>('GET', '/api/connectors/keys'),
   setKey: (name: string, value: string) => call<KitKeys & { ok: boolean }>('POST', '/api/connectors/keys', { name, value }),
   deleteKey: (name: string) => call<KitKeys & { ok: boolean }>('DELETE', `/api/connectors/keys/${encodeURIComponent(name)}`),
-  // The iPhone app's pairing link for me (my own token): a QR code in ⇧I. Never stored or logged.
+  // The phone app's pairing link (iPhone and Android) for me (my own token): a QR code in ⇧I. Never stored or logged.
   mobilePair: () => call<{ url: string; host: string; port: number }>('GET', '/api/mobile/pair'),
   // Multiplayer: my logins (connector sign-ins and stored keys, names only) from any device.
   logins: () => call<LoginsPage>('GET', '/api/logins'),

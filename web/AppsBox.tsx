@@ -1,6 +1,6 @@
-// Bottom left of the sidebar: the Taskdesk apps the person does not use yet (the Mac app, the iPhone app), from the
+// Bottom left of the sidebar: the Taskdesk apps the person does not use yet (the desktop app, the phone app), from the
 // setup checklist's own checks (`desktop`: Taskdesk saw the Mac app; `iphone`: a phone is paired). A small card with one row
-// per app; Install starts a setup session that installs and opens the Mac app, Pair shows the iPhone's QR code
+// per app; Install starts a setup session that installs and opens the Mac app, Pair shows the phone app's QR code
 // (⇧I). Closing it hides it for good (`appsBoxClosed` in the person's settings).
 import type { SetupChecklist } from './api.ts';
 import { I } from './icons.tsx';
@@ -17,7 +17,7 @@ export function appsToShow(list: SetupChecklist | null, inDesktopApp: boolean): 
   return (['desktop', 'iphone'] as const).filter((id) => open(id) && !(id === 'desktop' && inDesktopApp));
 }
 
-const LABEL = { desktop: 'desktop app', iphone: 'mobile app' } as const;
+const LABEL = { desktop: 'desktop app', iphone: 'phone app' } as const;
 
 type Props = { rows: AppRow[]; onClose: () => void; onPair: () => void; onInstall: () => void };
 
@@ -27,7 +27,7 @@ export function AppsBox({ rows, onClose, onPair, onInstall }: Props) {
     <div className="apps-box">
       <div className="apps-head">
         <strong>Get the Taskdesk apps</strong>
-        <button type="button" className="apps-x" onClick={onClose} aria-label="Hide for good" data-tip="Hide for good (⌘K: Install the desktop app, Pair the mobile app)">
+        <button type="button" className="apps-x" onClick={onClose} aria-label="Hide for good" data-tip="Hide for good (⌘K: Install the desktop app, Pair phone)">
           <I.close />
         </button>
       </div>

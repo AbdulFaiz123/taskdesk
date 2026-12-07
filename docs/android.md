@@ -42,7 +42,7 @@ every platform: `web/view.cases.json` (which list a task is in) runs in `android
 - Every APNs send (`notifyTask`, `retractTask`, `notifyPerson`, `notifyVault`, `notifyTodo`, `notifyTest`) goes to FCM
   devices as a high-priority data message with the same fields (`taskId`, `askId`, `answer`, `category`, `open`,
   `clear`, `badge`, `kind`). `UNREGISTERED` / `INVALID_ARGUMENT` for the token forgets the device, like a 410 from Apple.
-- `pushConfigured()` is true with either key; the setup item "iPhone app" becomes "Phone app".
+- `pushConfigured()` is true with either key; the setup item is "Phone app" for both phones.
 
 ## Phases
 

@@ -28,7 +28,7 @@ const GROUPS: { id: LoginGroup; title: string; about: string }[] = [
   { id: 'login', title: 'Browser logins', about: 'You signed in once in the browser; the server renews the login by itself. When one breaks: Sign in again.' },
   { id: 'key', title: 'API keys', about: 'Sign in with a key you made at the service. When it expires or was revoked: Replace, with a new one from the service.' },
   { id: 'account', title: 'Google and Microsoft accounts', about: "The connector keeps the account's sign-in on the server. When it runs out, an agent signs in again and sends you the link." },
-  { id: 'protected', title: 'Protected', about: 'Private accounts. Their sign-in stays on your phone; every task asks you there first, with your fingerprint or face (mobile app: Settings → Protected).' },
+  { id: 'protected', title: 'Protected', about: 'Private accounts. Their sign-in stays on your phone; every task asks you there first, with your fingerprint or face (phone app: Settings → Protected).' },
   { id: 'server', title: 'Without sign-in', about: 'Run on the server and need no login.' },
 ];
 const groupOf = (c: LoginConnector): LoginGroup => c.group ?? (c.kind === 'login' ? 'login' : c.kind === 'key' ? 'key' : 'server');

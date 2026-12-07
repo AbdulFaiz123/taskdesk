@@ -141,12 +141,12 @@ export const SETUP_ITEMS: SetupItem[] = [
       steps: [
         'In your password manager: a vault (Bitwarden: a folder or collection, KeePassXC: a group) with the logins agents may use. Keep your payment cards in another vault.',
         'Settings › Passwords: pick 1Password, Bitwarden or KeePassXC and add the vault with its read-only credential (1Password: a service-account token, Bitwarden: an API key and the master password, KeePassXC: the .kdbx path and password). It fills at once (free).',
-        'Vaults that should ask you each time (and your cards): mobile app › Settings › Protected › Website logins. You approve each one with your fingerprint or face.',
+        'Vaults that should ask you each time (and your cards): phone app › Settings › Protected › Website logins. You approve each one with your fingerprint or face.',
         'Sites with "Sign in with Google" (or Microsoft, Apple): keep that account\'s login in a vault too, or sign in to it once in the server browser (⇧B).',
       ],
     },
     agent: {
-      how: 'Explain in one card what this gives: agents sign in to websites (login_fill, login_otp) and pay (card_fill) with items from their password manager (Bitwarden or Vaultwarden, 1Password, or a KeePass file); the agent never sees a password or card number. Two tiers, one sentence each: free vaults fill at once; on-request vaults ask the person on the phone or the computer each time (fingerprint or face). Payment cards only in an on-request vault. The quickest start is a free vault set up in the browser, Settings › Passwords, with the manager the person uses: 1Password (a read-only service account for one vault, 1Password › Developer › Service accounts, developer.1password.com/docs/service-accounts/get-started), Bitwarden or Vaultwarden (the account\'s API key and master password; best a separate account for agents; the vault is a folder or collection) or KeePassXC (a .kdbx on the server, its password, a group). The fields are hidden; never ask for a token or password in the chat. On-request vaults and cards: the mobile app (Settings › Protected › Website logins), or the setup command of docs/logins.md "Setup" on a Mac. Sites that sign in with Google, Microsoft or Apple need that provider\'s login: in a vault, or signed in once in the server browser (⇧B). No password manager wanted: manual sign-ins in the server browser (⇧B) need nothing now: say so and mark the item done.',
+      how: 'Explain in one card what this gives: agents sign in to websites (login_fill, login_otp) and pay (card_fill) with items from their password manager (Bitwarden or Vaultwarden, 1Password, or a KeePass file); the agent never sees a password or card number. Two tiers, one sentence each: free vaults fill at once; on-request vaults ask the person on the phone or the computer each time (fingerprint or face). Payment cards only in an on-request vault. The quickest start is a free vault set up in the browser, Settings › Passwords, with the manager the person uses: 1Password (a read-only service account for one vault, 1Password › Developer › Service accounts, developer.1password.com/docs/service-accounts/get-started), Bitwarden or Vaultwarden (the account\'s API key and master password; best a separate account for agents; the vault is a folder or collection) or KeePassXC (a .kdbx on the server, its password, a group). The fields are hidden; never ask for a token or password in the chat. On-request vaults and cards: the phone app (Settings › Protected › Website logins), or the setup command of docs/logins.md "Setup" on a Mac. Sites that sign in with Google, Microsoft or Apple need that provider\'s login: in a vault, or signed in once in the server browser (⇧B). No password manager wanted: manual sign-ins in the server browser (⇧B) need nothing now: say so and mark the item done.',
       you: 'Make a vault for agents in your password manager; type its read-only credential into hidden fields',
       check: '`login_list` lists at least one login and `card_list` the cards when there are some (never print a secret)',
     },
@@ -160,13 +160,13 @@ export const SETUP_ITEMS: SetupItem[] = [
       open: 'connectors',
       label: 'Open connectors',
       steps: [
-        'Server (recommended): mobile app › Settings › Protected › Add Google or Microsoft account. Pick read only or with writing.',
+        'Server (recommended): phone app › Settings › Protected › Add Google or Microsoft account. Pick read only or with writing.',
         'Or an open connector: taskdesk search google (or ms365), then taskdesk add <name>, and sign in.',
       ],
     },
     agent: {
       how: 'Ask which mail and calendar the person uses (Google or Microsoft, which addresses). Server with the phone paired: recommend protected connectors (the sign-in stays in the phone Keychain, each task asks once with fingerprint or face, read only or with writing): the person adds the account on the phone under Settings › Protected; nothing to install here. Else (a Mac, no phone, or they want it always on): an open connector through the kit (`taskdesk search google` / `ms365`, `taskdesk add <name> --account <a>`), sign-in in the browser.',
-      you: 'Sign in to the mail account (in the mobile app for the protected kind)',
+      you: 'Sign in to the mail account (in the phone app for the protected kind)',
       check: '`GET /api/setup-items`: mail done (a Google or Microsoft connector, or a protected account); one read-only call (list the calendars) works',
     },
   },
@@ -220,22 +220,22 @@ export const SETUP_ITEMS: SetupItem[] = [
   },
   {
     id: 'iphone',
-    title: 'Mobile app',
+    title: 'Phone app',
     optional: true,
     about: 'Answer cards from your phone, approve sign-ins, payments and jobs on your computer, and get a push when a task needs you.',
     manual: {
-      open: 'iphone',
+      open: 'phone',
       label: 'Show QR code',
       steps: [
         'iPhone: the app is not in the App Store yet. TestFlight, if your team offers it, or build it on a Mac with Xcode (SETUP.md, "iPhone and iPad app"): iPhone on the cable, then pnpm mobile:install in ~/Source/taskdesk.',
-        'Android: a preview APK on github.com/linedesk/taskdesk/releases/tag/android-preview (docs/android.md). Allow installs from that source, then open it.',
+        'Android: from Google Play (play.google.com/store/apps/details?id=dev.taskdesk.mobile), or without Play the APK on github.com/linedesk/taskdesk/releases/tag/android-preview (docs/android.md).',
         'Tailscale on the phone, in the same tailnet.',
-        'Settings › Mobile app (⇧I): scan the QR code with the phone\'s camera.',
+        'Settings › Phone app (⇧I) shows the QR code: scan it on the app\'s pairing screen, then confirm in the app. On the iPhone the Camera app opens it too; on Android scan it in the app, not with the camera app.',
       ],
     },
     agent: {
-      how: 'Android: point to the preview APK on the release android-preview (docs/android.md; Play Store comes later). iPhone: TestFlight when the team has it, else: Check that the Mac has Xcode with the iOS platform and xcodegen (`brew install xcodegen`); install what is missing (through `run_on_mac` on a server). The person plugs the phone in, unlocked, with Developer Mode on; then run `pnpm mobile:install` in their Taskdesk checkout on the Mac (`TASKDESK_TEAM=<their Apple team id>` and `TASKDESK_BUNDLE_ID=<a bundle id of theirs>` when the default one is taken; on a server add `TASKDESK_PAIR=skip`). Then get the pairing link (`GET /api/mobile/pair`) and show it as a QR code on a card (media). Push needs their own APNs key (`scripts/push-key.sh`, they type it).',
-      you: 'iPhone: TestFlight, or sign in to Xcode with your Apple ID, plug in the iPhone and allow Developer Mode; then scan the QR code',
+      how: 'Android: point to Google Play (dev.taskdesk.mobile), or without Play the APK on the release android-preview (docs/android.md). iPhone: TestFlight when the team has it, else: Check that the Mac has Xcode with the iOS platform and xcodegen (`brew install xcodegen`); install what is missing (through `run_on_mac` on a server). The person plugs the phone in, unlocked, with Developer Mode on; then run `pnpm mobile:install` in their Taskdesk checkout on the Mac (`TASKDESK_TEAM=<their Apple team id>` and `TASKDESK_BUNDLE_ID=<a bundle id of theirs>` when the default one is taken; on a server add `TASKDESK_PAIR=skip`). Then get the pairing link (`GET /api/mobile/pair`) and show it as a QR code on a card (media). Push needs their own APNs key (`scripts/push-key.sh`, they type it).',
+      you: 'Android: install the app from Google Play. iPhone: TestFlight, or sign in to Xcode with your Apple ID, plug in the iPhone and allow Developer Mode. Then scan the QR code on the app\'s pairing screen',
       check: 'The phone shows up (`GET /api/setup-items`: iphone done) and a test push arrives',
     },
   },
@@ -269,7 +269,7 @@ export const SETUP_ITEMS: SetupItem[] = [
     title: 'Notifications',
     optional: true,
     about: 'A notification when a task needs you.',
-    manual: { open: 'notifications', label: 'Open notifications', steps: ['Settings › Notifications: allow notifications in this browser or the desktop app.', 'On the phone: allow them when the mobile app asks.'] },
+    manual: { open: 'notifications', label: 'Open notifications', steps: ['Settings › Notifications: allow notifications in this browser or the desktop app.', 'On the phone: allow them when the phone app asks.'] },
     agent: {
       how: 'This needs a click in the person\'s browser: ask them to open Settings › Notifications and allow them. With the phone paired, send a test push (`POST /api/push/test`).',
       you: 'Click Allow once',

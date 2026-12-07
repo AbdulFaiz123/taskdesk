@@ -197,7 +197,7 @@ export function PasswordsPage({ flash, onBrowser }: { flash: (text: string) => v
 
       <SetGroup title="More">
         <SetRow label="Vaults that ask you each time, and cards" tip="Their tokens stay sealed to your phone (and your computer once paired): the server cannot open them alone">
-          Mobile app › Settings › Protected › Website logins
+          Phone app › Settings › Protected › Website logins
         </SetRow>
         <SetRow label="Sites with “Sign in with Google”" tip="Agents click that button and use your Google, Microsoft or Apple login on the provider's page">
           <span className="muted small">Keep that account’s login in a vault, or sign in once in the server browser</span>

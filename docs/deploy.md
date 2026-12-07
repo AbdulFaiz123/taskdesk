@@ -54,7 +54,7 @@ Add your SSH key as usual (you will not need the password). Prices change; check
 After 10 to 15 minutes the machine shows up in your [Tailscale machines](https://login.tailscale.com/admin/machines)
 as `taskdesk`. Open **https://taskdesk.\<your tailnet\>.ts.net/** on a device in your tailnet (the Machines page shows
 the full name). The welcome tour connects your model account and walks you through the rest: GitHub for your repos,
-the server browser for sign-ins, passwords from your password manager, the mobile app.
+the server browser for sign-ins, passwords from your password manager, the phone app.
 
 You are the server's first person and its admin (your Tailscale login). Others join with
 `sudo /srv/taskdesk/app/scripts/add-person.sh <id> --login <their Tailscale login>` ([SETUP.md](../SETUP.md),

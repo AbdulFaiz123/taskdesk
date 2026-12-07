@@ -11,7 +11,7 @@
 //   #/bots/new[/<template>]  Hire a Bot (⇧N)
 //   #/bots/<task id>         a Bot's settings (⇧G)
 //
-// Old links (#settings=iphone) still open their section.
+// Old links (#settings=iphone) still open their section; renamed sections (iphone → phone) keep their old address.
 
 export type Route =
   | { page: "home" }
@@ -25,11 +25,14 @@ export type Route =
   | { page: "bot"; id: string };
 
 const HOME: Route = { page: "home" };
+/** Settings sections that got a new id: the old one still opens them (links in docs, chats and older servers). */
+const RENAMED: Record<string, string> = { iphone: "phone" };
+const section = (s: string) => RENAMED[s] ?? s;
 const word = /^[A-Za-z0-9_-]+$/;
 
 export function parseRoute(hash: string): Route {
   const old = /^#settings=([a-z]+)$/.exec(hash);
-  if (old) return { page: "settings", section: old[1] };
+  if (old) return { page: "settings", section: section(old[1]) };
   if (!hash.startsWith("#/")) return HOME;
   const parts = hash.slice(2).split("/").map((p) => {
     try {
@@ -40,7 +43,7 @@ export function parseRoute(hash: string): Route {
   });
   if (parts.some((p) => p && !word.test(p))) return HOME;
   const [a, b, c] = parts;
-  if (a === "settings") return { page: "settings", section: b || "general" };
+  if (a === "settings") return { page: "settings", section: section(b || "general") };
   if (a === "welcome" && !b) return { page: "welcome" };
   if (a === "todos" && !b) return { page: "todos" };
   if (a === "later" && !b) return { page: "later" };

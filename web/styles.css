@@ -1300,7 +1300,7 @@ div.out-row { cursor: default; }
 .logins-warn .team-state { background: var(--danger); }
 .logins-warn kbd { margin-left: auto; }
 
-/* ⇧I: pair the iPhone app (web/PairPhone.tsx) */
+/* ⇧I: pair the phone app (web/PairPhone.tsx) */
 .pair-dialog { max-width: 400px; }
 .pair-qr { display: flex; justify-content: center; align-items: center; min-height: 240px; padding: 16px; }
 .pair-qr img { border-radius: var(--radius-sm); background: #fff; image-rendering: pixelated; }

@@ -57,8 +57,8 @@ when the iPhone is unlocked and on the same Wi-Fi as the Mac.
 
 - **Taskdesk on this Mac:** the install pairs it (`TASKDESK_PAIR=local`, the default). Again later: `pnpm mobile:pair`
   shows a QR code; the app's first screen scans it with the camera (or the iPhone's Camera app opens the link).
-- **Taskdesk on a server:** install with `TASKDESK_PAIR=skip`, then open the web UI, press `⇧I` (or ⌘K → "Pair iPhone
-  app") and scan the QR code on the app's first screen, or tap "Open in the app" in Safari on the iPhone. "Enter the
+- **Taskdesk on a server:** install with `TASKDESK_PAIR=skip`, then open the web UI, press `⇧I` (or ⌘K → "Pair phone",
+  Settings › Phone app) and scan the QR code on the app's first screen, or tap "Open in the app" in Safari on the iPhone. "Enter the
   details instead" there takes address, port and token (or the pasted link) by hand.
 
 The QR code holds your token: whoever has it controls your Taskdesk. Never share it or put it in a chat.

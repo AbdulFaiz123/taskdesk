@@ -274,7 +274,7 @@ test('closing mark: on until cleared or expired', () => {
   assert.equal(closingNow(null), false, 'expired');
 });
 
-test('the mobile app may press it (phone listener allowlist); pairing stays on the web', async () => {
+test('the phone app may press it (phone listener allowlist); pairing stays on the web', async () => {
   const { allowed } = await import('./mobile.ts');
   assert.equal(allowed('POST', ['api', 'mac', 'closing']), true);
   assert.equal(allowed('GET', ['api', 'mac', 'closing']), false);

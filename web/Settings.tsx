@@ -21,7 +21,7 @@ export type SettingsId =
   | "places"
   | "usage"
   | "notifications"
-  | "iphone"
+  | "phone"
   | "whatsapp"
   | "browser"
   | "reports"

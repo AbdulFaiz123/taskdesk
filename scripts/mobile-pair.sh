@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Pairs the Taskdesk iPhone app: shows a QR code with this machine's Tailscale address and the mobile token.
-# Scan it with the iPhone camera; it opens taskdesk://pair?… in the app. The token stays on your devices.
+# Pairs the Taskdesk phone app (iPhone and Android): shows a QR code with this machine's Tailscale address and the
+# mobile token. Scan it on the app's pairing screen (the iPhone's Camera app opens taskdesk://pair?… in the app too). The token stays on your devices.
 # Whoever has the token controls Taskdesk (and so this machine): never share the QR code or the link.
 # On a Linux server (server mode) run it as the service user: sudo -u taskdesk -H /srv/taskdesk/app/scripts/mobile-pair.sh
 set -euo pipefail
@@ -30,7 +30,7 @@ if [ "$LINUX" = 1 ]; then
   # A server has no screen: the QR code in this terminal (qrencode, installed by install-server.sh).
   command -v qrencode >/dev/null || { echo "qrencode is missing: sudo apt-get install qrencode" >&2; exit 1; }
   printf '%s' "$URL" | qrencode -t ansiutf8 -m 2
-  echo "Scan the QR code with the iPhone camera, then press Enter (the screen is cleared)."
+  echo "Scan the QR code on the phone app's pairing screen (iPhone: or with the Camera app), then press Enter (the screen is cleared)."
   read -r _
   clear
   exit 0
@@ -55,5 +55,5 @@ try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWith
 SWIFT
 printf '%s\n' "$URL" | swift "$DIR/qr.swift" "$DIR/pair.png"
 open "$DIR/pair.png"
-echo "Scan the QR code with the iPhone camera, then press Enter (the QR code is deleted)."
+echo "Scan the QR code on the phone app's pairing screen (iPhone: or with the Camera app), then press Enter (the QR code is deleted)."
 read -r _

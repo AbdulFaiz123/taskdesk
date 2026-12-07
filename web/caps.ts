@@ -62,7 +62,7 @@ export type Feature =
   | 'mac' // ⇧D your computer: a server
   | 'tile' // ⌥⌘L Taskdesk left, Chrome right: the desktop app
   | 'private' // ⌥⌘P private sessions: the desktop app showing a server
-  | 'iphone' // ⇧I Pair the mobile app: the phone listener (or the linked server)
+  | 'iphone' // ⇧I Pair phone: the phone listener (or the linked server)
   | 'browser' // ⇧B server browser, or the Taskdesk Chrome of a Mac linked to a server
   | 'voice' // ⌃⌥R voice messages: transcription is set up
   | 'update' // ⇧U update now

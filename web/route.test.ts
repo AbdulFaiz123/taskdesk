@@ -5,7 +5,7 @@ import { parseRoute, routeHash, type Route } from "./route.ts";
 test("every route survives a round trip through its address", () => {
   const all: Route[] = [
     { page: "home" },
-    { page: "settings", section: "iphone" },
+    { page: "settings", section: "phone" },
     { page: "welcome" },
     { page: "todos" },
     { page: "later" },
@@ -19,7 +19,12 @@ test("every route survives a round trip through its address", () => {
 });
 
 test("old #settings= links open their section", () => {
-  assert.deepEqual(parseRoute("#settings=iphone"), { page: "settings", section: "iphone" });
+  assert.deepEqual(parseRoute("#settings=accounts"), { page: "settings", section: "accounts" });
+});
+
+test("the old iPhone section address opens the phone app section", () => {
+  for (const h of ["#settings=iphone", "#/settings/iphone"]) assert.deepEqual(parseRoute(h), { page: "settings", section: "phone" }, h);
+  assert.equal(routeHash(parseRoute("#settings=iphone")), "#/settings/phone");
 });
 
 test("Settings without a section opens General", () => {

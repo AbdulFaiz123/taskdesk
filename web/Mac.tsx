@@ -123,7 +123,7 @@ function MacLogins() {
     ? `Unlock on ${p.mac.host} approves logins on request · key ${p.mac.code}${missing.length ? ` · not yet for ${missing.map((v) => v.name).join(", ")} (run the setup again)` : ""}`
     : p.macToAdd
       ? "Open Taskdesk on your phone (Settings › Your computer) and confirm with your fingerprint or face"
-      : "Pair your phone with this computer (Mobile app › Settings › Your computer › Pair): then approving on this computer works too";
+      : "Pair your phone with this computer (Phone app › Settings › Your computer › Pair): then approving on this computer works too";
   return (
     <div className="mrow" data-tip={tip}>
       <div className="mrow-main">
@@ -276,7 +276,7 @@ function MacGuard({ guard, online }: { guard: MacGuardState | null; online: bool
   };
   const tip = !guard
     ? "Its state shows when the computer is connected"
-    : `${guard.on ? `Nothing runs on the computer for the server without your approval: unlock on the computer${guard.paired ? " or on your paired phone" : ""}` : "The server runs commands, sessions and tools on the computer without asking you"} · Phone ${guard.paired ? "paired" : "not paired: Mobile app › Settings › Your computer › Pair this phone with your computer"}${guard.unpairQueued ? " (unpair waits for the computer)" : ""}`;
+    : `${guard.on ? `Nothing runs on the computer for the server without your approval: unlock on the computer${guard.paired ? " or on your paired phone" : ""}` : "The server runs commands, sessions and tools on the computer without asking you"} · Phone ${guard.paired ? "paired" : "not paired: Phone app › Settings › Your computer › Pair this phone with your computer"}${guard.unpairQueued ? " (unpair waits for the computer)" : ""}`;
   const can = !!guard && online && guard.setOnMac;
   return (
     <div className="mrow" data-tip={tip}>

@@ -32,8 +32,8 @@ after the parity work. Mac-only items are hidden in server mode, with no dead bu
 | Terminal | "Open in Claude Code" (the task's session in a terminal), `claude` in a terminal | broken (no Claude login in terminals) | terminals get the active account's token |
 | Notifications | Title count of Needs input | works | works |
 | Notifications | System notification when a task needs you | missing (the Mac app has none either) | browser notifications (⌘K → "Notifications in this browser"; HTTPS through `tailscale serve`) |
-| iPhone | iPhone app (listener on the Tailscale address, token) | works | works |
-| iPhone | Pairing | Mac-only script (Swift QR image) | web UI: `⇧I` / ⌘K "Pair iPhone app" shows the person's own QR code (`GET /api/mobile/pair`), no SSH; or `sudo -u taskdesk -H …/scripts/mobile-pair.sh` prints it in the terminal (qrencode) |
+| Phone app | Phone app, iPhone and Android (listener on the Tailscale address, token) | works | works |
+| Phone app | Pairing | Mac-only script (Swift QR image) | web UI: `⇧I` / ⌘K "Pair phone" (Settings › Phone app) shows the person's own QR code (`GET /api/mobile/pair`), no SSH; or `sudo -u taskdesk -H …/scripts/mobile-pair.sh` prints it in the terminal (qrencode) |
 | iPhone | Dictation from the iPhone (server transcribes when the phone does not) | missing (no whisper.cpp) | optional: `WITH_DICTATION=1 install-server.sh` builds whisper.cpp and sets `TASKDESK_DICTATION=1` |
 | Onboarding | Welcome tour | server variant | texts for several accounts and headless browsers |
 | Settings | Settings, demo mode (`TASKDESK_DEMO=1`) | works; demo showed Chrome | works; demo follows the server's capabilities |

@@ -513,7 +513,7 @@ export function mobileUpgrade(liveView: LiveViewUpgrade, whois: Whois = tailscal
 
 /** The Tailscale address the iPhone listener is bound to now (null: off, no Tailscale, or failed). */
 let bound: string | null = null;
-/** The iPhone can reach this service now (the UI shows Pair iPhone only then, caps.ts). */
+/** A phone can reach this service now (the UI shows Pair phone only then, caps.ts). */
 export const mobileListening = () => bound !== null;
 
 export function startMobile(api: ApiHandler, media: Handler, liveView?: LiveViewUpgrade) {
@@ -538,7 +538,7 @@ export function startMobile(api: ApiHandler, media: Handler, liveView?: LiveView
     }
     server.listen(MOBILE_PORT, ip, () => {
       bound = ip;
-      console.log(`Taskdesk for iPhone on http://${ip}:${MOBILE_PORT} (Tailscale only)`);
+      console.log(`Taskdesk for the phone app (iPhone, Android) on http://${ip}:${MOBILE_PORT} (Tailscale only)`);
     });
   };
   bind();

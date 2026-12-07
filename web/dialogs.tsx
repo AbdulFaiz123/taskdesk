@@ -106,7 +106,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧Y', 'Usage: where the Claude limits go'],
     ['⇧D', 'Your computer'],
     ['⇧D, C', "I'm closing my computer: its tasks push their work and go on on this server"],
-    ['⇧I', 'Pair the mobile app'],
+    ['⇧I', 'Pair phone'],
     ...(whatsapp ? ([['⇧H', 'WhatsApp: talk to your agent from WhatsApp']] as [string, string][]) : []),
     ['⇧B', server ? 'Server browser' : 'Taskdesk Chrome'],
     ...(server ? ([['⇧E', 'Server browser: docked / full screen']] as [string, string][]) : []),

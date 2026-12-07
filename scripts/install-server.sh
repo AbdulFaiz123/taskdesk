@@ -658,7 +658,7 @@ cat <<STEPS
        sudo -u $USER_NAME -H gh auth login
   6. Check everything:
        sudo $APP/scripts/doctor-server.sh
-  7. Optional, the iPhone app (after step 1):
+  7. Optional, the phone app for iPhone or Android (after step 1; or ⇧I in the web UI):
        sudo -u $USER_NAME -H $APP/scripts/mobile-pair.sh
   8. The server browser is on: open Taskdesk, press ⇧B (live view) and sign in where the agents need a login.
      Passkey sites: sign in on the Mac's Taskdesk Chrome and use "Send login to server" there (SETUP.md).
