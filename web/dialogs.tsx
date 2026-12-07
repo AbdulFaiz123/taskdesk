@@ -255,7 +255,7 @@ export function UsageBars({ usage }: { usage: NonNullable<Account['usage']> }) {
 
 const minutesAgo = (at: number) => {
   const m = Math.round((Date.now() - at) / 60_000);
-  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
 };
 
 export const KIND_INFO: { kind: ProviderKind; label: string; hint: string; baseUrl?: string; key?: string; keyOptional?: boolean }[] = [
@@ -592,7 +592,7 @@ export function AccountSwitch({
                 <span className="acct-head">
                   <Logo kind="claude" />
                   <span className="acct-email">{a.email}</span>
-                  {a.active && <span className={`badge ${use ? '' : 'now'}`}>{use ? 'Signed in · pick to use Claude again' : 'In use'}</span>}
+                  {a.active && <span className={`badge ${use ? '' : 'now'}`}>{use ? 'Signed in' : 'In use'}</span>}
                   {a.expired && <span className="badge bad">{server ? 'Token rejected' : 'Login expired'}</span>}
                   {!a.expired && a.limitedUntil && <span className="badge bad">Limited · {resetText(a.limitedUntil)}</span>}
                   {busy === a.email && <span className="badge">Switching…</span>}

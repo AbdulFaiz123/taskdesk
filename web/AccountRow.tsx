@@ -63,7 +63,7 @@ export function AccountRow({ person, name, admin, connected, lines, onAccounts, 
       )}
       <button
         type="button"
-        className={`acct-row ${open ? 'on' : ''}`}
+        className={`side-acct-row ${open ? 'on' : ''}`}
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"
         aria-expanded={open}

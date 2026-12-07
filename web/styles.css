@@ -586,15 +586,15 @@ button.pill:hover, button.pill.on { background: var(--surface-hover); color: var
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) { .skel-line, .skel-bar, .pick-list.refreshing .ubar-fill { animation: none; } }
 .acct-row > kbd { grid-row: span 3; align-self: start; margin-top: 1px; }
-.acct-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.acct-email { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acct-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.acct-email { font-weight: 500; min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .acct-sub { color: var(--ink-faint); font-size: var(--fs-xs); white-space: nowrap; }
 .badge { font-size: var(--fs-2xs); font-weight: 500; padding: 1px 7px; border-radius: 9px; background: var(--surface-strong); color: var(--ink-muted); white-space: nowrap; }
 .badge.now { background: var(--action); color: var(--on-action); }
 .badge.bad { background: var(--danger-soft); color: var(--danger); }
-.acct-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.acct-bars { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 16px; margin-top: 2px; }
 .ubar { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.ubar-top { display: flex; justify-content: space-between; gap: 6px; font-size: var(--fs-xs); color: var(--ink-muted); }
+.ubar-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; white-space: nowrap; font-size: var(--fs-xs); color: var(--ink-muted); }
 .ubar-top b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 .ubar-track { height: 5px; border-radius: 3px; background: var(--surface-strong); overflow: hidden; }
 .ubar-fill { height: 100%; background: var(--action); border-radius: 3px; }
@@ -2510,8 +2510,8 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 /* Footer: one row like Claude Code's desktop app: avatar, name · role, chevron; a click opens the menu above it */
 .side-foot { display: block; padding: 8px; }
 .acct-row-wrap { position: relative; }
-.acct-row { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px; border: 0; border-radius: var(--radius-sm); background: none; box-shadow: none; color: var(--ink); font-size: var(--fs-md); text-align: left; cursor: pointer; }
-.acct-row:hover, .acct-row.on { background: var(--sidebar-hover); }
+.side-acct-row { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px; border: 0; border-radius: var(--radius-sm); background: none; box-shadow: none; color: var(--ink); font-size: var(--fs-md); text-align: left; cursor: pointer; }
+.side-acct-row:hover, .side-acct-row.on { background: var(--sidebar-hover); }
 .acct-row-avatar { position: relative; flex: none; display: inline-flex; }
 .acct-row-avatar .avatar { vertical-align: 0; box-shadow: none; }
 .acct-row-off { position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px var(--sidebar); }
@@ -2519,7 +2519,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .acct-row-role { flex: none; margin-left: -4px; color: var(--ink-faint); font-size: var(--fs-sm); }
 .acct-row-role.bad { color: var(--danger); }
 .acct-row-chev { margin-left: auto; flex: none; display: inline-flex; color: var(--ink-faint); transform: rotate(90deg); transition: transform .15s; }
-.acct-row.on .acct-row-chev { transform: rotate(-90deg); }
+.side-acct-row.on .acct-row-chev { transform: rotate(-90deg); }
 .acct-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 40; display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.16); }
 .acct-menu button { box-shadow: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--ink); font-size: var(--fs-sm); text-align: left; white-space: nowrap; cursor: pointer; }
 .acct-menu button:hover { background: var(--surface-hover); }
