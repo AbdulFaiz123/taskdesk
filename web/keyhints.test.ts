@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LIMITS, OFF_KEY, isHintId, onKey, onMouse, readState } from './keyhints.ts';
+import { HINTS, LIMITS, OFF_KEY, isHintId, onKey, onMouse, readState } from './keyhints.ts';
 
 const mem = () => {
   const m = new Map<string, string>();
@@ -59,4 +59,21 @@ test('broken storage never throws', () => {
   onKey(bad, key('e'));
   assert.equal(isHintId('archive'), true);
   assert.equal(isHintId('toString'), false);
+});
+
+// The pill only shows for buttons that carry `data-hint`: every hint has at least one button, and the ones that are
+// easy to lose (the mic, both Stop buttons, Archive in the header, the card and the chat) keep theirs.
+test('every hint has its buttons in the UI', async () => {
+  const fs = await import('node:fs');
+  const read = (f: string) => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
+  const all = ['App.tsx', 'Chat.tsx', 'Dock.tsx', 'Voice.tsx'].map(read).join('\n');
+  const used = [...all.matchAll(/data-hint=(?:"(\w+)"|\{[^}]*"(\w+)"[^}]*\})/g)].map((m) => m[1] ?? m[2]);
+  for (const id of Object.keys(HINTS)) assert.ok(used.includes(id), `no button with data-hint="${id}"`);
+  for (const id of used) assert.ok(isHintId(id), `unknown data-hint "${id}"`);
+  const count = (src: string, id: string) => src.split(`data-hint="${id}"`).length - 1;
+  const mic = read('Voice.tsx').match(/export function VoiceMic[\s\S]*?\n}\n/)?.[0] ?? '';
+  assert.match(mic, /data-hint="voice"/, 'the mic button');
+  assert.ok(count(read('Chat.tsx'), 'stop') >= 2, 'both Stop buttons: the working line and the reply box');
+  assert.match(read('Chat.tsx'), /data-hint=\{task\.status === "archived" \? undefined : "archive"\}/, 'Archive in the header');
+  assert.ok(count(read('Chat.tsx'), 'archive') >= 1 && count(read('Dock.tsx'), 'archive') >= 1, 'Archive in the chat and the card');
 });
