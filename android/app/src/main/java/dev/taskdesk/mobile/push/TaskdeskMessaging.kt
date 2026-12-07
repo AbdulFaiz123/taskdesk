@@ -12,14 +12,15 @@ import dev.taskdesk.mobile.R
 import dev.taskdesk.mobile.TaskdeskApp
 
 /**
- * FCM data messages from server/fcm.ts (the same fields as the iPhone's APNs payload): the app builds the
- * notification itself; a tap opens the task. `clear` (a retraction: the task no longer needs you) removes them.
+ * FCM data messages from server/fcm.ts (the same fields as the iPhone's APNs payload), directly or sealed through
+ * the push relay (PushSeal): the app builds the notification itself; a tap opens the task. `clear` (a retraction: the task no longer needs you) removes them.
  */
 class TaskdeskMessaging : FirebaseMessagingService() {
     override fun onNewToken(token: String) = Push.register(this, token)
 
     override fun onMessageReceived(message: RemoteMessage) {
-        val d = message.data
+        // Through the push relay the data comes sealed (`e`, PushSeal): opened here with this phone's key.
+        val d = PushSeal.dataOf(this, message.data) ?: return
         val nm = NotificationManagerCompat.from(this)
         d["clear"]?.split(',')?.filter { it.isNotBlank() }?.forEach { nm.cancel(it, 1) }
         val title = d["title"] ?: return

@@ -3,15 +3,28 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeD1 } from './fake-d1.mjs';
 import { generateKeyPairSync } from 'node:crypto';
-import relay, { apnsPayload, checkSend, GENERIC, LIMITS } from './src/index.js';
+import relay, { apnsPayload, checkRegister, checkSend, fcmMessage, GENERIC, LIMITS } from './src/index.js';
 
 const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
-const env = (DB) => ({ DB, TOPIC: 'ai.example.app', PAUSED: '0', APNS_KEY: Buffer.from(pem).toString('base64'), APNS_KEY_ID: 'KEYIDXXXXX', APNS_TEAM_ID: 'TEAMIDXXXX' });
+const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' });
+const FCM_KEY = Buffer.from(JSON.stringify({ project_id: 'example-project', client_email: 'relay@example.com', private_key: rsa, token_uri: 'https://oauth2.example.com/token' })).toString('base64');
+const env = (DB, more = {}) => ({ DB, TOPIC: 'ai.example.app', PAUSED: '0', APNS_KEY: Buffer.from(pem).toString('base64'), APNS_KEY_ID: 'KEYIDXXXXX', APNS_TEAM_ID: 'TEAMIDXXXX', FCM_KEY, ...more });
 
 let apple = [];
+let google = [];
 let answer = () => ({ status: 200 });
+let googleAnswer = () => ({ status: 200 });
 globalThis.fetch = async (url, init) => {
+  if (url.startsWith('https://oauth2.example.com/')) {
+    google.push({ url, body: String(init.body) });
+    return new Response(JSON.stringify({ access_token: 'ya29.test', expires_in: 3600 }), { status: 200 });
+  }
+  if (url.startsWith('https://fcm.googleapis.com/')) {
+    google.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+    const a = googleAnswer(url);
+    return new Response(JSON.stringify(a.status === 200 ? { name: 'projects/x/messages/1' } : { error: { status: a.code, message: a.message ?? '', details: a.errorCode ? [{ errorCode: a.errorCode }] : [] } }), { status: a.status });
+  }
   apple.push({ url, headers: init.headers, body: JSON.parse(init.body) });
   const a = answer(url);
   return new Response(a.status === 200 ? '' : JSON.stringify({ reason: a.reason }), { status: a.status });
@@ -21,6 +34,7 @@ const call = (e, path, body, ip = '192.0.2.1') =>
   relay.fetch(new Request(`https://example.com/api/taskdesk-push/v1/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': ip }, body: JSON.stringify(body) }), e);
 
 const TOKEN = 'ab'.repeat(32);
+const FCM_TOKEN = `dQw4w9WgXcQ:APA91b${'Xy_-Z9'.repeat(25)}`;
 const SEALED = Buffer.alloc(80, 7).toString('base64');
 
 test('register, send: Apple gets only the fixed text, the blob and the badge', async () => {
@@ -94,4 +108,58 @@ test('input checks', () => {
   assert.equal(checkSend({ ...ok, type: 'badge' }).field, 'badge');
   assert.equal(checkSend({ ...ok, type: 'push' }).field, 'type');
   assert.deepEqual(apnsPayload({ type: 'background', sealed: SEALED }), { aps: { 'content-available': 1 }, e: SEALED });
+});
+
+test('Android: an FCM sign-up, and Google gets a data message with only the blob (no notification of its own)', async () => {
+  const e = env(fakeD1());
+  apple = [];
+  google = [];
+  googleAnswer = () => ({ status: 200 });
+  const reg = await (await call(e, 'register', { token: FCM_TOKEN, platform: 'fcm' })).json();
+  assert.equal(reg.ok, true);
+  assert.equal(e.DB.db.prepare('SELECT platform, token FROM devices').get().platform, 'fcm');
+  assert.equal(e.DB.db.prepare('SELECT token FROM devices').get().token, FCM_TOKEN); // the case of an FCM token stays
+  const r = await call(e, 'send', { handle: reg.handle, secret: reg.secret, type: 'alert', sealed: SEALED, badge: 3, collapse: 'abc123', urgent: true, title: 'leak?' });
+  assert.equal(r.status, 200);
+  assert.equal(apple.length, 0);
+  const sent = google.find((g) => g.url.includes('fcm.googleapis.com'));
+  assert.match(sent.url, /\/v1\/projects\/example-project\/messages:send$/);
+  assert.equal(sent.headers.authorization, 'Bearer ya29.test');
+  assert.deepEqual(sent.body, { message: { token: FCM_TOKEN, data: { e: SEALED }, android: { priority: 'high', ttl: '86400s', collapse_key: 'abc123' } } });
+  // The service account's assertion: RS256, the messaging scope, for the token address.
+  const assertion = new URLSearchParams(google[0].body).get('assertion');
+  const claims = JSON.parse(Buffer.from(assertion.split('.')[1], 'base64url').toString());
+  assert.equal(claims.scope, 'https://www.googleapis.com/auth/firebase.messaging');
+  assert.equal(claims.aud, 'https://oauth2.example.com/token');
+  // A badge-only push sends nothing to Android (the app counts its own notifications).
+  google = [];
+  assert.equal((await call(e, 'send', { handle: reg.handle, secret: reg.secret, type: 'badge', badge: 1 })).status, 200);
+  assert.equal(google.length, 0);
+});
+
+test('Android: a token Google no longer knows is deleted and the server hears 410', async () => {
+  const e = env(fakeD1());
+  const reg = await (await call(e, 'register', { token: FCM_TOKEN, platform: 'fcm' })).json();
+  googleAnswer = () => ({ status: 404, code: 'NOT_FOUND', errorCode: 'UNREGISTERED' });
+  const r = await call(e, 'send', { handle: reg.handle, secret: reg.secret, type: 'background', sealed: SEALED });
+  assert.equal(r.status, 410);
+  assert.equal(e.DB.db.prepare('SELECT COUNT(*) AS n FROM devices').get().n, 0);
+  googleAnswer = () => ({ status: 200 });
+});
+
+test('Android: without FCM_KEY the relay refuses Android sign-ups and says so', async () => {
+  const e = env(fakeD1(), { FCM_KEY: undefined });
+  assert.equal((await call(e, 'register', { token: FCM_TOKEN, platform: 'fcm' })).status, 501);
+  const info = await (await relay.fetch(new Request('https://example.com/api/taskdesk-push/v1'), e)).json();
+  assert.equal(info.fcm, null);
+  const withKey = await (await relay.fetch(new Request('https://example.com/api/taskdesk-push/v1'), env(fakeD1()))).json();
+  assert.equal(withKey.fcm, 'example-project');
+});
+
+test('Android input checks', () => {
+  assert.equal(checkRegister({ token: 'short', platform: 'fcm' }).field, 'token');
+  assert.equal(checkRegister({ token: `${FCM_TOKEN}<script>`, platform: 'fcm' }).field, 'token');
+  assert.deepEqual(checkRegister({ token: FCM_TOKEN, platform: 'fcm', env: 'development' }), { token: FCM_TOKEN, env: 'production', platform: 'fcm' });
+  assert.equal(fcmMessage({ type: 'badge', badge: 1 }, FCM_TOKEN), null);
+  assert.deepEqual(fcmMessage({ type: 'background', sealed: SEALED }, FCM_TOKEN).message.data, { e: SEALED });
 });

@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
 import com.google.firebase.messaging.FirebaseMessaging
+import dev.taskdesk.mobile.BuildConfig
 import dev.taskdesk.mobile.Pairing
 import dev.taskdesk.mobile.TaskdeskApp
 import dev.taskdesk.mobile.api.Api
@@ -25,7 +26,10 @@ object Push {
         scope.launch {
             runCatching {
                 val t = token ?: fcmToken() ?: return@launch
-                Api(pairing).registerPush(t, Build.MODEL ?: "Android", muted = !NotificationManagerCompat.from(ctx).areNotificationsEnabled())
+                Api(pairing).registerPush(
+                    t, Build.MODEL ?: "Android", muted = !NotificationManagerCompat.from(ctx).areNotificationsEnabled(),
+                    key = PushSeal.keyBase64(ctx), bundle = BuildConfig.APPLICATION_ID, project = BuildConfig.FCM_PROJECT_ID,
+                )
             }
         }
     }
@@ -39,7 +43,7 @@ object Push {
 
     suspend fun unregister(ctx: Context, pairing: Pairing) {
         if (!TaskdeskApp.pushBuilt) return
-        val t = fcmToken() ?: return
-        runCatching { Api(pairing).removePush(t) }
+        fcmToken()?.let { t -> runCatching { Api(pairing).removePush(t) } }
+        PushSeal.forget(ctx) // a new pairing gets a new key
     }
 }

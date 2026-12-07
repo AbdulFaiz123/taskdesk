@@ -179,9 +179,13 @@ class Api(private val pairing: Pairing) {
         return Request.Builder().url(pairing.baseUrl + path).header("Authorization", "Bearer ${pairing.token}").build()
     }
 
-    /** The phone's FCM token (server push.ts registerDevice, platform "fcm"). */
-    suspend fun registerPush(token: String, name: String, muted: Boolean) {
-        send("/api/push", "POST", mapOf("token" to token, "platform" to "fcm", "env" to "production", "name" to name, "muted" to muted))
+    /** The phone's FCM token (server push.ts registerPhone, platform "fcm"), with what the server needs to reach a public
+     *  build through the push relay: the app's id, its Firebase project and the phone's key for sealed notifications. */
+    suspend fun registerPush(token: String, name: String, muted: Boolean, key: String?, bundle: String, project: String) {
+        send("/api/push", "POST", buildMap {
+            put("token", token); put("platform", "fcm"); put("env", "production"); put("name", name); put("muted", muted)
+            put("bundle", bundle); if (project.isNotEmpty()) put("project", project); if (key != null) put("key", key)
+        })
     }
 
     suspend fun removePush(token: String) {

@@ -1,34 +1,46 @@
 // Push through the Taskdesk push relay (push-relay/, a Cloudflare Worker run by the Taskdesk team) for the public
-// iPhone app: a self-hosted server has no Apple push key for its bundle, the relay has (and says which bundle it serves).
+// iPhone and Android apps: a self-hosted server has no Apple push key for the iPhone app's bundle and no Firebase key
+// for the Android app's project, the relay has both (and says which bundle and which Firebase project it serves).
 // End to end encrypted: the phone makes a random AES-256 key and gives it only to its own server (POST /api/push,
 // `key`); the server seals the whole notification (title, text, buttons, task id) with it, and the relay passes on
 // only that blob, the badge number and an opaque collapse id. The app's notification service extension
-// (ios/TaskdeskNotify) opens it on the phone; Apple and the relay see "Taskdesk / A task needs you".
+// (ios/TaskdeskNotify) opens it on the phone; Apple and the relay see "Taskdesk / A task needs you". Android: the blob
+// is the FCM data map (fcm.ts fcmData), sent as a data message with only `e`; the app (android push/PushSeal.kt)
+// opens it and shows the notification itself, so Google sees no text at all.
 // TASKDESK_PUSH_RELAY: the relay's address (default below), `off` = never use it. Spec: push-relay/README.md.
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
+import { fcmData } from './fcm.ts';
 
 export const DEFAULT_RELAY = 'https://linedesk.ai/api/taskdesk-push/v1';
-/** The app the relay can reach (its bundle id): TASKDESK_PUSH_RELAY_BUNDLE, else what the relay says (GET, cached 12 h). */
-const topics = new Map<string, { topic: string | null; at: number }>();
-export async function relayBundle(base: string, env: NodeJS.ProcessEnv = process.env): Promise<string | null> {
-  const set = env.TASKDESK_PUSH_RELAY_BUNDLE?.trim();
-  if (set) return set;
-  const have = topics.get(base);
-  if (have && Date.now() - have.at < (have.topic ? 12 * 3600_000 : 600_000)) return have.topic;
-  let topic: string | null = null;
+/** The apps the relay can reach: the iPhone app's bundle id (`topic`) and the Android app's Firebase project (`fcm`).
+ *  TASKDESK_PUSH_RELAY_BUNDLE / TASKDESK_PUSH_RELAY_FCM_PROJECT, else what the relay says (GET, cached 12 h). */
+type RelayInfo = { topic: string | null; fcm: string | null };
+const infos = new Map<string, RelayInfo & { at: number }>();
+async function relayInfo(base: string): Promise<RelayInfo> {
+  const have = infos.get(base);
+  // A relay that does not serve both apps (yet) is asked again after 10 minutes, so a new app reaches servers soon.
+  if (have && Date.now() - have.at < (have.topic && have.fcm ? 12 * 3600_000 : 600_000)) return have;
+  const info: RelayInfo = { topic: null, fcm: null };
   try {
     const r = await fetch(base, { headers: { 'user-agent': 'taskdesk-server' }, signal: AbortSignal.timeout(10_000) });
-    const o = (await r.json()) as { topic?: unknown };
-    if (typeof o.topic === 'string' && /^[A-Za-z0-9.-]{1,120}$/.test(o.topic)) topic = o.topic;
+    const o = (await r.json()) as { topic?: unknown; fcm?: unknown };
+    if (typeof o.topic === 'string' && /^[A-Za-z0-9.-]{1,120}$/.test(o.topic)) info.topic = o.topic;
+    if (typeof o.fcm === 'string' && /^[a-z0-9-]{1,64}$/.test(o.fcm)) info.fcm = o.fcm;
   } catch {
     // unreachable now: asked again in 10 minutes
   }
-  topics.set(base, { topic, at: Date.now() });
-  return topic;
+  infos.set(base, { ...info, at: Date.now() });
+  return info;
+}
+export async function relayBundle(base: string, env: NodeJS.ProcessEnv = process.env): Promise<string | null> {
+  return env.TASKDESK_PUSH_RELAY_BUNDLE?.trim() || (await relayInfo(base)).topic;
+}
+export async function relayFcmProject(base: string, env: NodeJS.ProcessEnv = process.env): Promise<string | null> {
+  return env.TASKDESK_PUSH_RELAY_FCM_PROJECT?.trim() || (await relayInfo(base)).fcm;
 }
 
 export const AAD = 'taskdesk-push/v1';
-/** The relay refuses longer blobs (Apple's 4 KB payload limit, with room for its own fields). */
+/** The relay refuses longer blobs (Apple's and Google's 4 KB payload limit, with room for their own fields). */
 export const MAX_SEALED = 3000;
 
 export function relayUrl(env: NodeJS.ProcessEnv = process.env): string | null {
@@ -69,29 +81,32 @@ export const opaqueId = (key: Buffer, id: string) => createHmac('sha256', key).u
 type Aps = { alert?: { title?: string; subtitle?: string; body?: string }; badge?: number; 'interruption-level'?: string; [k: string]: unknown };
 export type RelayBody = { type: 'alert' | 'background' | 'badge'; sealed?: string; badge?: number; collapse?: string; urgent?: boolean };
 
-/** What goes to the relay for one of push.ts's payloads (null: nothing to send). Too long a text is cut to fit. */
-export function relayBody(key: Buffer, payload: { aps?: Aps; [k: string]: unknown }, collapseId: string, type: 'alert' | 'background'): RelayBody | null {
+/** What goes to the relay for one of push.ts's payloads (null: nothing to send). Too long a text is cut to fit.
+ *  An Android phone (`fcm`) gets the sealed FCM data map, the same fields a direct FCM message has (fcm.ts). */
+export function relayBody(key: Buffer, payload: { aps?: Aps; [k: string]: unknown }, collapseId: string, type: 'alert' | 'background', platform?: 'fcm'): RelayBody | null {
   const aps = payload.aps ?? {};
-  if (type === 'background') return { type: 'background', sealed: fit(key, payload) };
-  if (!aps.alert) return typeof aps.badge === 'number' ? { type: 'badge', badge: aps.badge } : null;
+  const shape = platform === 'fcm' ? (p: { aps?: Aps; [k: string]: unknown }) => fcmData(p) : (p: object) => p;
+  if (type === 'background') return { type: 'background', sealed: fit(key, payload, shape) };
+  // A badge-only push is an APNs thing: the Android app sets its count from the notifications it shows.
+  if (!aps.alert) return typeof aps.badge === 'number' && platform !== 'fcm' ? { type: 'badge', badge: aps.badge } : null;
   return {
     type: 'alert',
-    sealed: fit(key, payload),
+    sealed: fit(key, payload, shape),
     ...(typeof aps.badge === 'number' ? { badge: aps.badge } : {}),
     collapse: opaqueId(key, collapseId),
     ...(aps['interruption-level'] === 'time-sensitive' ? { urgent: true } : {}),
   };
 }
 
-function fit(key: Buffer, payload: { aps?: Aps; [k: string]: unknown }): string {
-  let sealed = seal(key, payload);
+function fit(key: Buffer, payload: { aps?: Aps; [k: string]: unknown }, shape: (p: { aps?: Aps; [k: string]: unknown }) => object): string {
+  let sealed = seal(key, shape(payload));
   for (const max of [160, 60]) {
     if (sealed.length <= MAX_SEALED) return sealed;
     const cut = (s?: string) => (s && s.length > max ? `${s.slice(0, max - 1)}…` : s);
     const { answer, ...rest } = payload;
     const a = payload.aps?.alert;
     payload = { ...rest, ...(typeof answer === 'string' && answer.length <= max ? { answer } : {}), ...(a ? { aps: { ...payload.aps, alert: { ...a, title: cut(a.title), subtitle: cut(a.subtitle), body: cut(a.body) } } } : {}) };
-    sealed = seal(key, payload);
+    sealed = seal(key, shape(payload));
   }
   return sealed; // still too long: the relay refuses it (400), the task waits in the app
 }
@@ -110,8 +125,8 @@ async function post(url: string, body: object): Promise<{ status: number; data: 
 }
 
 /** Signs a phone up at the relay: its handle and the secret only this server keeps. */
-export async function relayRegister(base: string, token: string, env: 'production' | 'development'): Promise<{ handle: string; secret: string }> {
-  const { status, data } = await post(`${base}/register`, { token, env });
+export async function relayRegister(base: string, token: string, env: 'production' | 'development', platform?: 'fcm'): Promise<{ handle: string; secret: string }> {
+  const { status, data } = await post(`${base}/register`, { token, env, ...(platform ? { platform } : {}) });
   if (status !== 200 || typeof data.handle !== 'string' || typeof data.secret !== 'string') throw new Error(`push relay: ${status} ${String(data.error ?? '')}`.trim());
   return { handle: data.handle, secret: data.secret };
 }

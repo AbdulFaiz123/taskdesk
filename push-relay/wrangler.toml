@@ -1,5 +1,5 @@
 # Taskdesk push relay: lets self-hosted Taskdesk servers notify the public iPhone app (TestFlight / App Store build)
-# without the app's Apple push key. Content is end-to-end encrypted by the server for the phone; the relay only sees
+# and the public Android app (Google Play) without the apps' push keys. Content is end-to-end encrypted by the server for the phone; the relay only sees
 # a handle, an opaque blob, a badge number and an opaque collapse id. Spec: push-relay/README.md.
 name = "taskdesk-push-relay"
 main = "src/index.js"
@@ -23,7 +23,8 @@ crons = ["41 3 * * *"]  # daily: delete phones unused for 90 days and old counte
 PAUSED = "0"
 
 # Secrets (wrangler secret put): TOPIC (the app's bundle id), APNS_KEY (the .p8 key, base64 of the PEM), APNS_KEY_ID,
-# APNS_TEAM_ID. The bundle id stays out of the repository like the app's other identifiers.
+# APNS_TEAM_ID; for the Android app FCM_KEY (the Firebase project's service account JSON, base64; without it Android
+# sign-ups get 501). The bundle id stays out of the repository like the app's other identifiers.
 # No request logs: observability stays off, the code logs no payloads.
 [observability]
 enabled = false

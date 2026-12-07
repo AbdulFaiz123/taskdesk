@@ -262,6 +262,12 @@ push: set the four `taskdesk.fcm.*` values (android/gradle.properties says where
 - Push: the release build gets the app's Firebase values from the `play` environment's variables `FCM_APP_ID`,
   `FCM_API_KEY`, `FCM_PROJECT_ID`, `FCM_SENDER_ID` (not secret: they end up in the APK); the server sends with the
   project's service account key (`TASKDESK_SECRET_FCM_KEY`). A build without them runs without push and says so.
+- Push without the project's key on the server: a self-hosted server has no service account of our Firebase project,
+  so the Play build's notifications go through the push relay (`push-relay/README.md`), like the TestFlight app's. The
+  app sends its Firebase project (`project`, from `FCM_PROJECT_ID`) and a random AES-256 key of its own (`key`,
+  `push/PushSeal.kt`, kept like the pairing token) with its token; the server seals the FCM data map with it and the
+  relay sends a data message with only `e`. Google sees no text. A fork with its own Firebase project and key never
+  uses the relay.
 - The app links the privacy policy (pairing screen and the list's ⋮ menu, `ui/Privacy.kt`), as Play requires.
 
 ### The Play Console
