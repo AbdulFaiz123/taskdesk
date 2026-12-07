@@ -36,3 +36,16 @@ test('a paired Windows PC: run_on_mac, no Mac-only tools', () => {
 test('the orchestrator does not assume a Mac', () => {
   assert.doesNotMatch(orchestratorSystem('Ann'), /their Mac/);
 });
+
+test('where to work: server first, then the computer, there the browser connection, then Cua Driver', () => {
+  const p = agentAppend('Ann', { computer: 'mac' });
+  const m = p.match(/Where to work, in this order:[^\n]*/)?.[0] ?? '';
+  assert.ok(m, 'rule present');
+  assert.ok(m.indexOf('on this server') < m.indexOf('browser_mac'));
+  assert.ok(m.indexOf('browser_mac') < m.indexOf('cua_mac'));
+  assert.match(m, /never close or navigate a tab you did not open/);
+});
+
+test('where to work: no paired computer, no rule', () => {
+  assert.doesNotMatch(agentAppend('Ann', { computer: null }), /Where to work, in this order/);
+});
