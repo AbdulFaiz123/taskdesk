@@ -9,7 +9,7 @@ import type { Router } from './router.ts';
 import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, DIST, ROOT, expandHome, json, readBody, route } from './router.ts';
 import { modelFor } from './accounts.ts';
 import { claudeBin } from '../runner.ts';
-import { recentFolders } from '../folderpick.ts';
+import { recentFolders, subfolders } from '../folderpick.ts';
 import { getProvider, listProviders } from '../providers.ts';
 import { binInstalled, modelsReady } from '../modelready.ts';
 import { activeAccount, chromeProfiles, cliLogin, connections, hasKit } from '../accounts.ts';
@@ -316,7 +316,14 @@ export function register(router: Router) {
     if (parts[1] === 'people' && parts.length === 2 && method === 'GET') {
       return json(res, 200, isMultiplayer() ? listPeople().map((p) => ({ id: p.id, name: p.name, ...(p.color ? { color: p.color } : {}) })) : []);
     }
-    if (parts[1] === 'folders') return json(res, 200, folders(ctx));
+    if (parts[1] === 'folders' && parts.length === 2) return json(res, 200, folders(ctx));
+    // The reply box's folder picker: the subfolders of a task's folder (only inside the person's own home).
+    if (parts[1] === 'folders' && parts[2] === 'sub' && method === 'GET') {
+      const dir = expandHome(url.searchParams.get('dir') ?? '', homeOf(ctx));
+      const me = ctxPerson(ctx);
+      if (!dir || !path.isAbsolute(dir) || !fs.existsSync(dir) || (me && !insideHome(me, dir))) return json(res, 200, { dir, folders: [] });
+      return json(res, 200, { dir, folders: subfolders(dir) });
+    }
     if (parts[1] === 'folder-info') {
       const dir = expandHome(url.searchParams.get('cwd') ?? '', homeOf(ctx));
       const me = ctxPerson(ctx);

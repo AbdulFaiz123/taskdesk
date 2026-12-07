@@ -127,3 +127,35 @@ export function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
   });
   return Promise.race([p, late]).finally(() => clearTimeout(timer));
 }
+
+/** Folders that are never worth referencing: tool output, caches, dependencies. */
+const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', 'out', 'target', 'vendor', 'coverage', '__pycache__', 'venv', 'DerivedData', 'Pods', 'tmp']);
+
+/** The subfolders of `dir` for the reply box's folder picker (Chat.tsx `FolderRefPicker`): paths relative to `dir`,
+ *  breadth first (shallow folders first), at most `depth` levels and `max` folders; hidden folders and the ones in
+ *  SKIP_DIRS are left out. */
+export function subfolders(dir: string, depth = 4, max = 1500): string[] {
+  const out: string[] = [];
+  let level = [''];
+  for (let d = 0; d < depth && level.length && out.length < max; d++) {
+    const next: string[] = [];
+    for (const rel of level) {
+      let entries: fs.Dirent[] = [];
+      try {
+        entries = fs.readdirSync(path.join(dir, rel), { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      entries.sort((a, b) => a.name.localeCompare(b.name));
+      for (const e of entries) {
+        if (!e.isDirectory() || e.name.startsWith('.') || SKIP_DIRS.has(e.name)) continue;
+        const p = rel ? `${rel}/${e.name}` : e.name;
+        out.push(p);
+        next.push(p);
+        if (out.length >= max) return out;
+      }
+    }
+    level = next;
+  }
+  return out;
+}

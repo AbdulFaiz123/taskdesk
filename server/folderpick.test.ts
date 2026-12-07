@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { aboutFolder, facts, freePath, makeRepo, projectsRoot, readChoice, recentFolders, slug, within, type Candidate } from './folderpick.ts';
+import { aboutFolder, facts, freePath, makeRepo, projectsRoot, readChoice, recentFolders, slug, subfolders, within, type Candidate } from './folderpick.ts';
 
 const root = '/home/p/Source';
 const cands: Candidate[] = [
@@ -89,4 +89,15 @@ test('recent folders: newest first, once each, a gone folder of this machine lef
     { cwd: '/home/p/Source/a', updatedAt: 2 },
   ];
   assert.deepEqual(recentFolders(tasks, (p) => here.has(p)), ['/Users/p/Source/mac-only', '/home/p/Source/b', '/home/p/Source/a']);
+});
+
+test('subfolders: shallow first, relative, no hidden or build folders, capped', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-sub-'));
+  for (const d of ['web/components', 'web/node_modules/x', 'server/routes', '.git/objects', 'dist/assets', 'docs']) fs.mkdirSync(path.join(root, d), { recursive: true });
+  fs.writeFileSync(path.join(root, 'web/file.ts'), '');
+  assert.deepEqual(subfolders(root), ['docs', 'server', 'web', 'server/routes', 'web/components']);
+  assert.deepEqual(subfolders(root, 1), ['docs', 'server', 'web']);
+  assert.deepEqual(subfolders(root, 4, 2), ['docs', 'server']);
+  assert.deepEqual(subfolders(path.join(root, 'missing')), []);
+  fs.rmSync(root, { recursive: true, force: true });
 });

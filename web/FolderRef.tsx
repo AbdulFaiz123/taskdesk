@@ -1,0 +1,118 @@
+// The reply box's folder picker (folderrefs.ts): the task folder's subfolders, then the other folders; a pick puts
+// "@<path>/" into the text. Opens from the folder button or an "@" typed at the start of a word.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { api } from "./api.ts";
+import { I } from "./icons.tsx";
+import { folderLabel, homePath, matchFolders } from "./folderrefs.ts";
+
+type Row = { label: string; name: string; where: string; section: string };
+
+export function FolderRefPicker({ base, onPick, onClose }: { base: string; onPick: (label: string) => void; onClose: () => void }) {
+  const [q, setQ] = useState("");
+  const [active, setActive] = useState(0);
+  const [subs, setSubs] = useState<string[] | null>(null);
+  const [others, setOthers] = useState<string[]>([]);
+  const listRef = useRef<HTMLDivElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Open on the side of the text box with more room (the reply box sits at the bottom, the new-task box in the
+  // middle), and keep the list inside the window.
+  const [place, setPlace] = useState<{ up: boolean; max: number } | null>(null);
+  useLayoutEffect(() => {
+    const host = boxRef.current?.parentElement?.getBoundingClientRect();
+    if (!host) return;
+    const above = host.top - 14;
+    const below = window.innerHeight - host.bottom - 14;
+    const up = above >= below;
+    inputRef.current?.focus();
+    setPlace({ up, max: Math.max(120, Math.min(320, (up ? above : below) - 64)) });
+  }, []);
+  useEffect(() => {
+    let live = true;
+    // No folder yet (a new task on Automatic): only the other folders, as full paths.
+    if (base) api.subfolders(base).then((r) => live && setSubs(r.folders), () => live && setSubs([]));
+    else setSubs([]);
+    api.folders().then((f) => live && setOthers(f.map((x) => x.path).filter((p) => p !== base)), () => {});
+    return () => {
+      live = false;
+    };
+  }, [base]);
+  const baseName = base.split("/").filter(Boolean).pop() ?? base;
+  const rows = useMemo<Row[]>(() => {
+    const inside = matchFolders(subs ?? [], q).map((p) => {
+      const parts = p.split("/");
+      return { label: folderLabel(p), name: parts[parts.length - 1], where: parts.slice(0, -1).join("/"), section: `In ${baseName}` };
+    });
+    const out = matchFolders(others.map(homePath), q, 20).map((p) => {
+      const parts = p.split("/");
+      return { label: folderLabel(p), name: parts[parts.length - 1], where: parts.slice(0, -1).join("/"), section: "Other folders" };
+    });
+    return [...inside, ...out];
+  }, [subs, others, q, baseName]);
+  useEffect(() => setActive(0), [q]);
+  useEffect(() => {
+    listRef.current?.querySelector(".pick-row.on")?.scrollIntoView({ block: "nearest" });
+  }, [active]);
+
+  let lastSection = "";
+  return (
+    <>
+      <div className="pick-scrim" onMouseDown={onClose} />
+      <div ref={boxRef} className={`pick ${place?.up === false ? "" : "up"}`} style={place ? undefined : { opacity: 0 }} role="dialog" aria-label="Reference a folder">
+        <input
+          ref={inputRef}
+          autoFocus
+          className="pick-search"
+          placeholder="Reference a folder: type to search"
+          value={q}
+          spellCheck={false}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            // The picker owns its keys: none reaches the app's own keys (Enter there starts a new task or sends).
+            e.stopPropagation();
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setActive((a) => Math.min(rows.length - 1, a + 1));
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setActive((a) => Math.max(0, a - 1));
+            } else if (e.key === "Enter" || e.key === "Tab") {
+              const r = rows[active];
+              if (!r) return;
+              e.preventDefault();
+              onPick(r.label);
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              onClose();
+            }
+          }}
+        />
+        <div className="pick-list" ref={listRef} style={place ? { maxHeight: place.max } : undefined}>
+          {subs === null && <div className="pick-empty">Loading folders…</div>}
+          {subs !== null && rows.length === 0 && <div className="pick-empty">{q ? "No folder matches." : "No folders here."}</div>}
+          {rows.map((r, i) => {
+            const head = r.section !== lastSection ? r.section : null;
+            lastSection = r.section;
+            return (
+              <div key={r.label}>
+                {head && <div className="pick-section">{head}</div>}
+                <button
+                  type="button"
+                  className={`pick-row ${i === active ? "on" : ""}`}
+                  onMouseEnter={() => setActive(i)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => onPick(r.label)}
+                >
+                  <I.folder />
+                  <span className="pick-name">{r.name}</span>
+                  {r.where && <span className="pick-path">{r.where}</span>}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </>
+  );
+}

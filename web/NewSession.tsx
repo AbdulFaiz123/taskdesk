@@ -11,6 +11,8 @@ import type { Recording } from './voice.ts';
 import { folderName, tildify } from './md.tsx';
 import { PlacePicker, placeName, usePlaces } from './Places.tsx';
 import { myId } from './team.ts';
+import { FolderRefPicker } from './FolderRef.tsx';
+import { atTrigger, insertFolder } from './folderrefs.ts';
 import { isServerMode } from './mode.ts';
 
 /**
@@ -127,6 +129,25 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
   const [prompt, setPrompt] = useState(() => read('new-draft') ?? '');
   // Every new task starts on "Automatic"; a folder picked here is for this task only.
   const [cwd, setCwd] = useState(AUTO_FOLDER);
+  // The folder picker (FolderRef.tsx): "@" or the folder button puts @path/ into the text.
+  const [folderPick, setFolderPick] = useState<{ from: number; to: number } | null>(null);
+  const openFolderPick = () => {
+    const ta = textRef.current;
+    const at = ta ? (document.activeElement === ta ? ta.selectionStart : ta.value.length) : prompt.length;
+    setFolderPick({ from: at, to: at });
+  };
+  const pickFolder = (label: string) => {
+    const at = folderPick;
+    setFolderPick(null);
+    if (!at) return;
+    const r = insertFolder(prompt, at.from, at.to, label);
+    setPrompt(r.text);
+    requestAnimationFrame(() => {
+      const el = textRef.current;
+      el?.focus();
+      el?.setSelectionRange(r.caret, r.caret);
+    });
+  };
   // The default for new tasks (⇧A, "New tasks use"; Automatic unless the person picked another). A model picked here is
   // for this task only: a pick of OpenRouter at a usage limit must not stay the default after the limit is over.
   const { models, providers, use: defaultModel, label: modelLabelOf } = useModels();
@@ -314,6 +335,16 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
         <div className={`composer big ${incognito ? 'incognito' : privateOn ? 'private' : ''}`}>
           {files.chips}
           {files.picker}
+          {folderPick && (
+            <FolderRefPicker
+              base={cwd === AUTO_FOLDER ? '' : cwd}
+              onPick={pickFolder}
+              onClose={() => {
+                setFolderPick(null);
+                requestAnimationFrame(() => textRef.current?.focus());
+              }}
+            />
+          )}
           <textarea
             ref={textRef}
             onPaste={files.onPaste}
@@ -321,7 +352,13 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
             value={prompt}
             rows={Math.min(14, Math.max(3, prompt.split('\n').length + 1))}
             placeholder="Describe the task"
-            onChange={(e) => setPrompt(e.target.value)}
+            onChange={(e) => {
+              setPrompt(e.target.value);
+              // "@" at the start of a word opens the folder picker (folderrefs.ts), as in the reply box.
+              const ne = e.nativeEvent as InputEvent;
+              const at = ne.inputType === 'insertText' && ne.data === '@' ? atTrigger(e.target.value, e.target.selectionStart) : -1;
+              if (at >= 0) setFolderPick({ from: at, to: at + 1 });
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
@@ -335,6 +372,16 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
             <span className="bar-left">
               <button type="button" className="icon-btn sm" onClick={files.pick} data-tip="Attach files (or drop or paste them)" aria-label="Attach files">
                 <I.clip />
+              </button>
+              <button
+                type="button"
+                className="icon-btn sm"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={openFolderPick}
+                data-tip="Reference a folder · or type @"
+                aria-label="Reference a folder"
+              >
+                <I.folder />
               </button>
               {!privateOn && <VoiceMic voice={voice} />}
               {canPrivate() && (

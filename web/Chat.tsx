@@ -38,6 +38,8 @@ import { ChatFind } from "./ChatFind.tsx";
 import { planOf, showPlan } from "./plan.ts";
 import { StepStrip } from "./Steps.tsx";
 import { OPEN_FIND } from "./find.ts";
+import { FolderRefPicker } from "./FolderRef.tsx";
+import { atTrigger, insertFolder } from "./folderrefs.ts";
 import { DROP_QUOTE, QUOTE_MSG, excerptOf, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
 
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
@@ -1567,6 +1569,25 @@ export function Chat(props: {
   }, [files.items.length, composing, onOpenComposer]);
   // Files still uploading do not hold the message back: it shows at once, the send waits for them (deferSend).
   const canSend = !!draft.trim() || files.items.some((it) => !it.error);
+  // A folder reference (folderrefs.ts): the picker replaces text[from, to) (the typed "@", or nothing) with "@<path>/".
+  const [folderPick, setFolderPick] = useState<{ from: number; to: number } | null>(null);
+  const openFolderPick = () => {
+    const ta = composerRef.current;
+    const at = ta ? (document.activeElement === ta ? ta.selectionStart : ta.value.length) : draft.length;
+    setFolderPick({ from: at, to: at });
+  };
+  const pickFolder = (label: string) => {
+    const at = folderPick;
+    setFolderPick(null);
+    if (!at) return;
+    const r = insertFolder(draft, at.from, at.to, label);
+    setDraft(r.text);
+    requestAnimationFrame(() => {
+      const el = composerRef.current;
+      el?.focus();
+      el?.setSelectionRange(r.caret, r.caret);
+    });
+  };
 
   // A voice message: the mic (or ⌃⌥R) records, Send (↵ or ⌃⌥R) sends it at once with the typed text and files.
   const sendVoice = (rec: Recording | null) => {
@@ -2176,6 +2197,16 @@ export function Chat(props: {
             )}
             {files.chips}
             {files.picker}
+            {folderPick && (
+              <FolderRefPicker
+                base={task.cwd}
+                onPick={pickFolder}
+                onClose={() => {
+                  setFolderPick(null);
+                  requestAnimationFrame(() => composerRef.current?.focus());
+                }}
+              />
+            )}
             <textarea
               ref={composerRef}
               // On a phone the box is always there: no keyboard until it is tapped.
@@ -2203,7 +2234,13 @@ export function Chat(props: {
                         : "Reply"
               }
               rows={Math.min(10, Math.max(1, draft.split("\n").length))}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                // "@" at the start of a word opens the folder picker (folderrefs.ts).
+                const ne = e.nativeEvent as InputEvent;
+                const at = ne.inputType === "insertText" && ne.data === "@" ? atTrigger(e.target.value, e.target.selectionStart) : -1;
+                if (at >= 0) setFolderPick({ from: at, to: at + 1 });
+              }}
               onKeyDown={(e) => {
                 // A quote (quote.ts): ⌥↑ / ⌥↓ quote an older / newer message (esc drops it: DROP_QUOTE).
                 if (e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
@@ -2257,6 +2294,16 @@ export function Chat(props: {
                   aria-label="Attach files"
                 >
                   <I.clip />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={openFolderPick}
+                  data-tip="Reference a folder · or type @"
+                  aria-label="Reference a folder"
+                >
+                  <I.folder />
                 </button>
                 <VoiceMic voice={voice} />
                 <ModelLabel task={task} button />{" "}

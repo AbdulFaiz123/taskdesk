@@ -63,21 +63,15 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .hint { color: var(--ink-muted); font-size: var(--fs-xs); }
 :focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
 
-/* Tooltip: dark pill with the action and its key, after ~550 ms. */
+/* Tooltip: dark pill with the action and its key, after ~550 ms. One fixed pill for the whole page (web/tooltip.ts):
+   it is placed from the element's box, opens above when there is no room below and stays inside the window. */
 [data-tip] { position: relative; }
-/* A hovered element with a tip sits above its siblings, so its tip is never covered by a later button. */
-[data-tip]:hover { z-index: 80; }
-/* …but never above an open dialog: a row still hovered when ⇧T opened one would show through the scrim. */
-body:has(.scrim) [data-tip]:hover:not(.scrim [data-tip]) { z-index: auto; }
-body:has(.scrim) [data-tip]:hover:not(.scrim [data-tip])::after { display: none; }
-[data-tip]:hover::after {
-  content: attr(data-tip); position: absolute; top: calc(100% + 6px); right: 0; z-index: 80; white-space: nowrap;
-  padding: 4px 8px; border-radius: var(--radius-xs); background: #1c1917; color: #fafaf8; font-size: var(--fs-xs); font-weight: 400; line-height: 16px;
-  pointer-events: none; opacity: 0; animation: tip 120ms ease-out 550ms forwards;
+.tip-pill {
+  position: fixed; z-index: 1000; max-width: min(320px, calc(100vw - 16px)); width: max-content;
+  padding: 4px 8px; border-radius: var(--radius-xs); background: #1c1917; color: #fafaf8; font-family: var(--font-sans); font-size: var(--fs-xs); font-weight: 400; line-height: 16px;
+  white-space: normal; overflow-wrap: anywhere; pointer-events: none; opacity: 0; transition: opacity 120ms ease-out;
 }
-.side [data-tip]:hover::after { right: auto; left: 0; }
-/* The sidebar's footer sits at the window's bottom edge: its tips open upward, inside the sidebar. */
-@keyframes tip { to { opacity: 1; } }
+.tip-pill.on { opacity: 1; }
 
 /* Controls */
 .btn { display: inline-flex; align-items: center; gap: 6px; height: var(--control-h); padding: 0 12px; border-radius: var(--radius-sm); border: 0; background: var(--surface); box-shadow: 0 0 0 1px var(--line); color: var(--ink); font-weight: 500; white-space: nowrap; }
@@ -555,6 +549,7 @@ button.pill:hover, button.pill.on { background: var(--surface-hover); color: var
 .pick-path { flex: 1; min-width: 0; color: var(--ink-faint); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pick-check { margin-left: auto; display: inline-grid; color: var(--ink); }
 .pick-empty { padding: 14px; color: var(--ink-muted); font-size: var(--fs-sm); }
+.pick.up { top: auto; bottom: calc(100% + 6px); }
 
 .links-dialog { width: min(560px, calc(100vw - 32px)); gap: 10px; }
 .links-dialog .pick-list { padding: 0; max-height: 50vh; }
@@ -562,7 +557,6 @@ button.pill:hover, button.pill.on { background: var(--surface-hover); color: var
 .links-dialog .pick-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60%; }
 .links-dialog .composer-hint { padding: 2px 0 0; }
 .kbd-space { width: 18px; flex: none; }
-.links[data-tip]:hover::after { left: 0; right: auto; }
 
 /* Account switch (usage limit). */
 .mark.limit { border: 2px solid var(--danger); width: 10px; height: 10px; margin: 1px; }
@@ -1369,7 +1363,6 @@ div.out-row { cursor: default; }
 .md :not(pre) > code[data-tip] { cursor: copy; transition: background 120ms, color 120ms; }
 .md :not(pre) > code[data-tip]:hover { background: var(--line); }
 .md :not(pre) > code.done { color: var(--add); }
-.md :not(pre) > code[data-tip]:hover::after { font-family: var(--font-sans); left: 0; right: auto; }
 .code-copy:hover { color: var(--ink); }
 .code-copy.done { color: var(--add); opacity: 1; }
 
@@ -2255,7 +2248,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .sr-more .sc-actions { margin: 2px 0 2px; }
 .setup-rail h3 { display: flex; align-items: center; gap: 6px; }
 .sr-info { display: inline-flex; color: var(--ink-faint); cursor: help; font-weight: 400; }
-.sr-info[data-tip]:hover::after { right: auto; left: 0; white-space: normal; width: 210px; }
 .sr-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .sr-item { border-radius: 8px; }
 .sr-item:hover, .sr-item.open { background: var(--surface-strong); }
