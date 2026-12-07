@@ -26,7 +26,6 @@ import { kitJson, kitText } from './kit.ts';
 import { isSealed } from './sealed.ts';
 import { deleteItem, isOwnVault, itemView, phoneVaultsOf, putSealedItem, resealForPhone, restoreItem, setLevel } from './pwstore.ts';
 import { failLogin, retryLogin, approveLogin, checkFreeToken, checkOneVault, phoneKeyOf, slugOf, vaultsOf, denyLogin, endLogin, macKeyOf, notePairing, phoneView, putVault, removeMacKey, removeVault, setMacKey, setPhoneKey, setPhoneList, setPhoneToken, vaultInfo } from './sitelogins.ts';
-import { isOwnVault } from './pwstore.ts';
 import { dismissAllOnMac } from './loginsonmac.ts';
 import { approveSms, denySms, smsView } from './smscode.ts';
 import { approveOnPhone } from './itemsonmac.ts';
