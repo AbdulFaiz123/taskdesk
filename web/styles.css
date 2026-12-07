@@ -585,7 +585,8 @@ button.pill:hover, button.pill.on { background: var(--surface-hover); color: var
 .skel-bar { height: 5px; margin-top: 14px; }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) { .skel-line, .skel-bar, .pick-list.refreshing .ubar-fill { animation: none; } }
-.acct-row > kbd { grid-row: span 3; align-self: start; margin-top: 1px; }
+.acct-row > kbd, .acct-row > .kbd-space { grid-row: span 3; align-self: start; margin-top: 1px; }
+.acct-row > :not(kbd):not(.kbd-space) { grid-column: 2; }
 .acct-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .acct-email { font-weight: 500; min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .acct-sub { color: var(--ink-faint); font-size: var(--fs-xs); white-space: nowrap; }
