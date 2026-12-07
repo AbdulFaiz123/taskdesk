@@ -423,8 +423,6 @@ export function App() {
   const [privateSide, setPrivateSide] = useState(false);
   // What is set up here (caps.ts): keys, commands and Settings rows show only with their prerequisite.
   const [srvCaps, setSrvCaps] = useState<ServerCaps>(getCaps());
-  // Claude in Chrome in any Chrome profile (the setup check): without it the footer's Chrome line stays quiet.
-  const [extensionAnywhere, setExtensionAnywhere] = useState(true);
   // The WhatsApp chat (⇧H, WhatsApp.tsx): only when the server runs it (/api/setup `whatsapp`), never on the private side.
   const [waOn, setWaOn] = useState(false);
   const [wa, setWa] = useState<WhatsAppSummary | null>(null);
@@ -445,7 +443,6 @@ export function App() {
         setPrivateSide(!!s.private);
         setCaps({ incognito: s.mode === "server", ...(s.incognito !== undefined ? { incognito: s.incognito } : {}), ...s.caps });
         setSrvCaps(getCaps());
-        setExtensionAnywhere(!!s.extension);
         setWaOn(!!s.whatsapp && !s.private);
       })
       .catch(() => {});
@@ -4202,8 +4199,6 @@ export function App() {
   );
   // The To-dos badge of the phone's bottom bar: the open to-dos of my done cards.
   const todoCount = tasks.reduce((n, t) => n + (!mp || isMine(t) ? (t.openTodos?.length ?? 0) : 0), 0);
-  // Claude in Chrome never set up (no profile has the extension): nothing to warn about, the line stays away.
-  const chromeOdd = extensionAnywhere && (!account?.chrome || !account.chrome.extension || (!!account.code && !!account.chrome.email && account.chrome.email !== account.code.email));
   return (
     <TaskActions.Provider value={taskActions}>
     <div
@@ -4563,20 +4558,12 @@ export function App() {
             name={me?.name || "You"}
             admin={!!(mp && me?.admin)}
             connected={connected}
-            lines={[
-              { k: "Code", v: privateSide ? "Server accounts, then this computer" : (account?.code?.email ?? (server ? "no free account · ⇧A" : "not signed in")) },
-              ...(!server && chromeOdd
-                ? [{
-                    k: "Chrome",
-                    v: account?.chrome ? account.chrome.email || account.chrome.profile : "not found",
-                    warn: account?.chrome && !account.chrome.extension ? "no Claude extension" : undefined,
-                  }]
-                : []),
-              ...(models.use ? [{ k: "Tasks", v: models.label(models.use), strong: true }] : []),
-            ]}
-            onAccounts={() => setAccounts(true)}
             onSettings={() => setSettings("general")}
-            onHelp={() => setHelp(true)}
+            onUsage={() => setAccounts(true)}
+            onShortcuts={() => setHelp(true)}
+            onTour={() => setTour(true)}
+            onReport={() => void openReport({ task: task?.id ?? null })}
+            onSignOut={inElectron && changeServerApp() ? changeServer : undefined}
           />
         </div>
         {phone && (

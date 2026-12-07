@@ -395,6 +395,24 @@ export const I = {
       <path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.3M12 17h.01" />
     </Svg>
   ),
+  keyboard: () => (
+    <Svg size={15}>
+      <rect x="2.5" y="6" width="19" height="12" rx="2" />
+      <path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M6.5 14h.01M17.5 14h.01M9.5 14h5" />
+    </Svg>
+  ),
+  gauge: () => (
+    <Svg size={15}>
+      <path d="M4.5 17a8.5 8.5 0 1 1 15 0" />
+      <path d="m12 13 3.5-4" />
+      <circle cx="12" cy="13.5" r="1" />
+    </Svg>
+  ),
+  signOut: () => (
+    <Svg size={15}>
+      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
+    </Svg>
+  ),
 };
 
 /** Status mark for a task row: spinner (working), filled dot (needs you), check (done), cross (error). */
