@@ -24,8 +24,17 @@ import (
 	"strings"
 	"time"
 
+	"tailscale.com/envknob"
+	"tailscale.com/logtail"
 	"tailscale.com/tsnet"
 )
+
+func init() {
+	// tsnet uploads its debug logs to log.tailscale.com by default. The Taskdesk network is the server's own: nothing
+	// of it goes to Tailscale's servers.
+	logtail.Disable()
+	envknob.SetNoLogsNoSupport()
+}
 
 // Header and cookie that carry the per-start secret.
 const SecretName = "X-Taskdesk-Net"

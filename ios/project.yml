@@ -30,6 +30,9 @@ targets:
         type: folder
         buildPhase: resources
     dependencies:
+      # The Taskdesk network (mesh/mobile, MeshNet.swift), built by scripts/mesh-ios.sh; static, so not embedded.
+      - framework: TaskdeskNet.xcframework
+        embed: false
       - target: TaskdeskNotify  # embedded: opens notifications sealed for the push relay (PushSeal.swift)
     scheme:
       testTargets: [TaskdeskTests, TaskdeskUITests]  # TaskdeskTests: the list rules (web/view.cases.json); UITests: the card's swipes in the simulator (SHOTS_ONLY=gestures scripts/ios-shots.sh)
@@ -44,7 +47,7 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"  # iPhone: portrait, landscape only in the media viewer (Orientation in MediaViewer.swift)
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: The app connects to Taskdesk over Tailscale.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: The app connects to Taskdesk over Tailscale or the Taskdesk network.
         INFOPLIST_KEY_NSFaceIDUsageDescription: Face ID unlocks a protected account or a website login when you approve an agent's request.
         INFOPLIST_KEY_NSCameraUsageDescription: Scan the pairing QR code from Taskdesk, and take photos to attach to a task.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Dictation records your voice and turns it into text, on this device or in Taskdesk.
@@ -59,6 +62,10 @@ targets:
             CFBundleURLSchemes: [taskdesk]
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true  # Tailscale IPs (100.64/10) are not "local" for ATS; Pairing.isTailnet limits the hosts, WireGuard encrypts
+          # The Taskdesk network: plain http only to the app's own node on this device (MeshNet.swift); WireGuard encrypts.
+          NSExceptionDomains:
+            127.0.0.1:
+              NSExceptionAllowsInsecureHTTPLoads: true
         UILaunchScreen: {}
         TDPushKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PUSH_GROUP)  # PushSeal.swift: the sealing key, shared with TaskdeskNotify
         UIBackgroundModes: [remote-notification]  # silent pushes: a task no longer waits, its notification goes (push.ts retractTask)

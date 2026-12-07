@@ -85,6 +85,7 @@ build_errors() { grep -E 'error:|BUILD FAILED' "$LOG" | sed 's/^.*error: /  /' |
 # Everything xcodebuild says goes into $LOG; a build that fails leaves no app behind.
 build() {
   "$(git rev-parse --show-toplevel)/scripts/onepassword-sdk-ios.sh"  # the 1Password SDK the app bundles
+  "$(git rev-parse --show-toplevel)/scripts/mesh-ios.sh"  # the Taskdesk network (gomobile, pinned Go)
   # With push also the notification extension's Keychain group (the sealing key, ios/Taskdesk/PushSeal.swift).
   TASKDESK_TEAM="$TEAM" TASKDESK_ENTITLEMENTS="$1" TASKDESK_NOTIFY_ENTITLEMENTS="${1:+TaskdeskNotify/TaskdeskNotify.entitlements}" xcodegen generate --quiet
   rm -rf "$APP"

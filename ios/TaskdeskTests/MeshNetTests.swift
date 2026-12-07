@@ -1,0 +1,89 @@
+import XCTest
+@testable import Taskdesk
+
+/// The Taskdesk network (MeshNet.swift, docs/mesh.md): the join code, the node's answer and where requests go.
+final class MeshNetTests: XCTestCase {
+    private let token = String(repeating: "t", count: 48)
+    private let key = String(repeating: "k", count: 48)
+
+    override func tearDown() { MeshNet.setCurrentForTests(nil) }
+
+    private func join(_ q: String) -> Pairing? { Pairing.from(url: URL(string: "taskdesk://join?\(q)")!) }
+
+    func testJoinCode() throws {
+        // As server/mesh.ts writes it (URLSearchParams: the control URL percent-encoded).
+        let p = try XCTUnwrap(join("control=https%3A%2F%2F192.0.2.10.sslip.io&target=taskdesk%3A5272&key=\(key)&token=\(token)"))
+        XCTAssertEqual(p.mesh, MeshServer(control: "https://192.0.2.10.sslip.io", target: "taskdesk:5272"))
+        XCTAssertEqual(p.host, "taskdesk")
+        XCTAssertEqual(p.port, 5272)
+        XCTAssertEqual(p.token, token)
+        XCTAssertEqual(p.joinKey, key)
+        XCTAssertEqual(p.label, "192.0.2.10.sslip.io (Taskdesk network)")
+        XCTAssertNotNil(join("control=https://mesh.example.com:8443&target=taskdesk.mesh.internal:5272&key=\(key)&token=\(token)"))
+    }
+
+    func testJoinCodeRefused() {
+        let ok = "target=taskdesk:5272&key=\(key)&token=\(token)"
+        XCTAssertNil(join("control=http://mesh.example.com&\(ok)"), "the control connection must be TLS")
+        XCTAssertNil(join("control=https://mesh.example.com/evil&\(ok)"), "no path")
+        XCTAssertNil(join("control=https://user@mesh.example.com&\(ok)"))
+        XCTAssertNil(join("\(ok)"), "no control")
+        XCTAssertNil(join("control=https://mesh.example.com&target=taskdesk&key=\(key)&token=\(token)"), "target needs a port")
+        XCTAssertNil(join("control=https://mesh.example.com&target=a/b:5272&key=\(key)&token=\(token)"))
+        XCTAssertNil(join("control=https://mesh.example.com&target=taskdesk:5272&token=\(token)"), "no key")
+        XCTAssertNil(join("control=https://mesh.example.com&target=taskdesk:5272&key=\(key)&token=short"), "short token")
+        XCTAssertNil(Pairing.from(url: URL(string: "https://join?control=https://mesh.example.com&\(ok)")!))
+    }
+
+    func testTailscaleLinkUnchanged() throws {
+        let p = try XCTUnwrap(Pairing.from(url: URL(string: "taskdesk://pair?host=100.64.0.1&port=5272&token=\(token)")!))
+        XCTAssertNil(p.mesh)
+        XCTAssertEqual(p.baseURL, URL(string: "http://100.64.0.1:5272"))
+        XCTAssertNil(Pairing.from(url: URL(string: "taskdesk://pair?host=192.0.2.1&token=\(token)")!), "Tailscale links stay tailnet only")
+        let r = try XCTUnwrap(API(pairing: p).request("/api/tasks"))
+        XCTAssertNil(r.value(forHTTPHeaderField: MeshNet.header))
+    }
+
+    func testNodeAnswer() {
+        let secret = String(repeating: "ab", count: 32)
+        XCTAssertEqual(MeshNet.endpoint(from: #"{"listen":"127.0.0.1:50123","secret":"\#(secret)","ip":"100.64.0.7"}"#),
+                       MeshNet.Endpoint(listen: "127.0.0.1:50123", secret: secret, ip: "100.64.0.7"))
+        XCTAssertNil(MeshNet.endpoint(from: #"{"listen":"0.0.0.0:50123","secret":"\#(secret)"}"#), "loopback only")
+        XCTAssertNil(MeshNet.endpoint(from: #"{"listen":"127.0.0.1:50123","secret":"x"}"#))
+        XCTAssertNil(MeshNet.endpoint(from: "not json"))
+    }
+
+    func testRequestsGoThroughTheNode() throws {
+        let p = try XCTUnwrap(join("control=https://mesh.example.com&target=taskdesk:5272&key=\(key)&token=\(token)"))
+        let api = API(pairing: p)
+        // Stopped: a placeholder on loopback, no secret.
+        let early = try XCTUnwrap(api.mediaRequest("/home/alice/a.png"))
+        XCTAssertEqual(early.url?.host, "127.0.0.1")
+        XCTAssertNil(early.value(forHTTPHeaderField: MeshNet.header))
+
+        let secret = String(repeating: "cd", count: 32)
+        MeshNet.setCurrentForTests(MeshNet.Endpoint(listen: "127.0.0.1:50123", secret: secret, ip: ""))
+        let r = try XCTUnwrap(api.request("/api/tasks"))
+        XCTAssertEqual(r.url?.absoluteString, "http://127.0.0.1:50123/api/tasks")
+        XCTAssertEqual(r.value(forHTTPHeaderField: MeshNet.header), secret)
+        XCTAssertEqual(r.value(forHTTPHeaderField: "Authorization"), "Bearer \(token)")
+        XCTAssertEqual(api.liveSocketRequest("/live/abc")?.url?.absoluteString, "ws://127.0.0.1:50123/live/abc")
+        XCTAssertEqual(api.liveSocketRequest("/live/abc")?.value(forHTTPHeaderField: MeshNet.header), secret)
+
+        // The node started again on another port: a request built before goes to the new one.
+        let fresh = api.fresh(early)
+        XCTAssertEqual(fresh.url?.host, "127.0.0.1")
+        XCTAssertEqual(fresh.url?.port, 50123)
+        XCTAssertEqual(fresh.url?.path, "/media")
+        XCTAssertTrue(fresh.url?.query?.contains("path=") == true)
+        XCTAssertEqual(fresh.value(forHTTPHeaderField: MeshNet.header), secret)
+    }
+
+    func testStateFolderPerServer() {
+        let a = MeshNet.stateDir(MeshServer(control: "https://a.example.com", target: "taskdesk:5272"))
+        let b = MeshNet.stateDir(MeshServer(control: "https://b.example.com:8443", target: "taskdesk:5272"))
+        XCTAssertNotEqual(a, b)
+        XCTAssertEqual(a.lastPathComponent, "a.example.com")
+        XCTAssertTrue(["iphone", "ipad"].contains(MeshNet.hostname))
+    }
+}

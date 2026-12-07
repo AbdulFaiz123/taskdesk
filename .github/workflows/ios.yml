@@ -4,7 +4,7 @@ name: iOS
 # (its server browser and the phone listener). Only when ios/ or the phone listener changes.
 on:
   pull_request:
-    paths: ['ios/**', 'web/view.cases.json', 'server/shown.cases.json', 'server/mobile.ts', 'server/browser.ts', 'scripts/ios-shots.sh', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'mesh/**', 'scripts/mesh-ios.sh', 'web/view.cases.json', 'server/shown.cases.json', 'server/mobile.ts', 'server/browser.ts', 'scripts/ios-shots.sh', '.github/workflows/ios.yml']
 
 permissions:
   contents: read
@@ -34,6 +34,7 @@ jobs:
         working-directory: ios
         run: |
           "$(git rev-parse --show-toplevel)/scripts/onepassword-sdk-ios.sh"  # the 1Password SDK the app bundles
+          "$(git rev-parse --show-toplevel)/scripts/mesh-ios.sh"  # the Taskdesk network (gomobile, pinned Go)
           TASKDESK_TEAM="" TASKDESK_ENTITLEMENTS="" TASKDESK_BUNDLE_ID=dev.taskdesk.mobile xcodegen generate --quiet
           xcodebuild -project Taskdesk.xcodeproj -scheme Taskdesk -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build -quiet

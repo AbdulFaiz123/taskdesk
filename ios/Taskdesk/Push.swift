@@ -92,7 +92,8 @@ final class Push: NSObject, ObservableObject {
         // Taskdesk push relay, end to end encrypted (PushSeal.swift, server/pushrelay.ts).
         if let bundle = Bundle.main.bundleIdentifier { body["bundle"] = bundle }
         if let key = PushSeal.keyForServer() { body["key"] = key }
-        guard let r = API(pairing: pairing).request("/api/push", method: "POST", body: body) else { return }
+        let api = API(pairing: pairing)
+        guard (try? await api.ready()) != nil, let r = api.request("/api/push", method: "POST", body: body) else { return }
         do {
             let (data, resp) = try await URLSession.shared.data(for: r)
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return }
@@ -120,12 +121,15 @@ final class Push: NSObject, ObservableObject {
     }
 
     /// Before unpairing: the old Taskdesk stops sending to this device.
-    func forget(_ pairing: Pairing) {
+    /// The returned task ends when the server was told (or could not be): the Taskdesk network's node stays up until then.
+    @discardableResult
+    func forget(_ pairing: Pairing) -> Task<Void, Never>? {
         defer { PushSeal.forget() } // the next server gets a new sealing key
-        guard let token, let r = API(pairing: pairing).request("/api/push/remove", method: "POST", body: ["token": token]) else { return }
+        let api = API(pairing: pairing)
+        guard let token, let r = api.request("/api/push/remove", method: "POST", body: ["token": token]) else { return nil }
         sentFor = nil
         serverReady = nil
-        Task { _ = try? await URLSession.shared.data(for: r) }
+        return Task { _ = try? await URLSession.shared.data(for: api.fresh(r)) }
     }
 
     /// The app came to the front: every request that waits for a decision pops up at once (ApprovalPrompt.swift), also
@@ -142,7 +146,10 @@ final class Push: NSObject, ObservableObject {
     /// A test notification to this person's phones. Returns what to show.
     func test() async -> String {
         await send(force: true)
-        guard let pairing = Pairing.load(), let r = API(pairing: pairing).request("/api/push/test", method: "POST", body: [:]) else { return "Not paired." }
+        guard let pairing = Pairing.load() else { return "Not paired." }
+        let api = API(pairing: pairing)
+        try? await api.ready()
+        guard let r = api.request("/api/push/test", method: "POST", body: [:]) else { return "Not paired." }
         guard let reply = try? await URLSession.shared.data(for: r),
               let o = try? JSONSerialization.jsonObject(with: reply.0) as? [String: Any] else { return "Taskdesk is not reachable." }
         if o["configured"] as? Bool == false { return "Taskdesk cannot reach this phone: no Apple push key and no push relay. On the server: sudo ./scripts/push-key.sh, or leave TASKDESK_PUSH_RELAY on." }
@@ -190,7 +197,9 @@ final class Push: NSObject, ObservableObject {
                 return
             }
             await clear([id])
+            await stopNetInBackground()
         } catch {
+            await stopNetInBackground()
             // Not sent: say so, so the answer is not silently lost (a tap opens the task).
             let c = UNMutableNotificationContent()
             c.title = "Not sent"
@@ -198,6 +207,11 @@ final class Push: NSObject, ObservableObject {
             c.userInfo = ["taskId": id]
             try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "failed-\(id)", content: c, trigger: nil))
         }
+    }
+
+    /// A button run while the app stays in the background started the Taskdesk network's node: end it again.
+    private nonisolated static func stopNetInBackground() async {
+        await MainActor.run { if UIApplication.shared.applicationState == .background { MeshNet.stop() } }
     }
 
     // MARK: Take back notifications of tasks that no longer wait

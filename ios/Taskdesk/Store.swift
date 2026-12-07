@@ -106,8 +106,8 @@ final class Store: ObservableObject {
     }
 
     func unpair() {
-        if let pairing, !pairing.isDemo { Push.shared.forget(pairing) }
-        Pairing.clear()
+        let told = pairing.flatMap { $0.isDemo ? nil : Push.shared.forget($0) }
+        Pairing.clear(after: told)
         pairing = nil
         server = []; local = [:]; tasks = []
         me = nil; people = [:]

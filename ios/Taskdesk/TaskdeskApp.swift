@@ -32,7 +32,7 @@ struct TaskdeskApp: App {
                 Button("Pair") { store.pair(p) }
                 Button("Cancel", role: .cancel) {}
             } message: { p in
-                Text("Taskdesk at \(p.host):\(p.port). Pair only with your own Taskdesk or your team's server.")
+                Text("Taskdesk at \(p.label). Pair only with your own Taskdesk or your team's server.")
             }
             .onChange(of: phase, initial: true) { _, p in
                 if p == .active {
@@ -48,6 +48,8 @@ struct TaskdeskApp: App {
                 } else {
                     store.stop()
                     ApprovalCenter.shared.stop()
+                    // The Taskdesk network's node ends in the background (the next request starts it again).
+                    if p == .background { MeshNet.stop() }
                 }
             }
         }
@@ -72,7 +74,7 @@ struct PairView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("On your computer, open Taskdesk and press **⇧I** (or ⌘K › Pair the phone app), then point the camera at the QR code. Tailscale must be on, on this \(Device.name) too.")
+                    Text("On your computer, open Taskdesk and press **⇧I** (or ⌘K › Pair the phone app), then point the camera at the QR code. Tailscale must be on, on this \(Device.name) too. A server with its own Taskdesk network needs no Tailscale: scan the code of Settings › Taskdesk network › Add a phone.")
                         .font(.callout)
                     scanner
                         .listRowInsets(EdgeInsets())
@@ -88,7 +90,7 @@ struct PairView: View {
                         .disabled(!Pairing.isTailnet(host.trimmingCharacters(in: .whitespaces)) || token.count < 32)
                         Button("Paste the pairing link") { pasteLink() }
                         if badLink {
-                            Text("The clipboard holds no pairing link of a Taskdesk on your tailnet.")
+                            Text("The clipboard holds no pairing link of a Taskdesk on your tailnet or a Taskdesk network.")
                                 .font(.footnote).foregroundStyle(Palette.danger)
                         }
                     }

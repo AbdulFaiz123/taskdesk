@@ -433,8 +433,20 @@ struct Pairing: Equatable {
     var host: String
     var port: Int
     var token: String
+    /// A server on the Taskdesk network (a `taskdesk://join` code): requests go through the app's own node
+    /// (MeshNet), host and port are only its name there. nil: Tailscale, straight to host:port.
+    var mesh: MeshServer? = nil
+    /// The join code's one-time key, only between the scan and `save()` (then the Keychain until the first start).
+    var joinKey: String? = nil
 
-    var baseURL: URL? { URL(string: "http://\(host):\(port)") }
+    /// Tailscale: the server itself. The Taskdesk network: the node's proxy on 127.0.0.1 (nil while it is stopped;
+    /// `API.ready()` starts it).
+    var baseURL: URL? {
+        if mesh != nil { return MeshNet.current?.baseURL }
+        return URL(string: "http://\(host):\(port)")
+    }
+    /// Where the phone is paired, for texts ("100.64.0.1:5272", or the network's host).
+    var label: String { mesh.map { "\($0.controlHost) (Taskdesk network)" } ?? "\(host):\(port)" }
     /// The demo ("Try the demo"): `DemoURLProtocol` answers every call from Demo.swift, nothing leaves the phone.
     var isDemo: Bool { host == Demo.host }
 
@@ -445,28 +457,48 @@ struct Pairing: Equatable {
         guard let host = d.string(forKey: "host"), !host.isEmpty else { return nil }
         let port = d.integer(forKey: "port")
         guard let token = readToken() else { return nil }
-        return Pairing(host: host, port: port == 0 ? 5272 : port, token: token)
+        let mesh = d.data(forKey: "mesh").flatMap { try? JSONDecoder().decode(MeshServer.self, from: $0) }
+        return Pairing(host: host, port: port == 0 ? 5272 : port, token: token, mesh: mesh)
     }
 
     func save() {
-        UserDefaults.standard.set(host, forKey: "host")
-        UserDefaults.standard.set(port, forKey: "port")
+        let d = UserDefaults.standard
+        // A new pairing leaves the old network's node (its keys) behind; pairing with a Tailscale link too.
+        if let old = d.data(forKey: "mesh").flatMap({ try? JSONDecoder().decode(MeshServer.self, from: $0) }), old != mesh || joinKey != nil {
+            MeshNet.forget(old)
+        }
+        d.set(host, forKey: "host")
+        d.set(port, forKey: "port")
+        if let mesh, let data = try? JSONEncoder().encode(mesh) { d.set(data, forKey: "mesh") } else { d.removeObject(forKey: "mesh") }
+        if mesh != nil, let joinKey { MeshNet.saveKey(joinKey) }
         Pairing.writeToken(token)
     }
 
-    static func clear() {
+    /// `after`: the server is told first (push off) while the Taskdesk network's node still runs.
+    static func clear(after: Task<Void, Never>? = nil) {
+        if let old = UserDefaults.standard.data(forKey: "mesh").flatMap({ try? JSONDecoder().decode(MeshServer.self, from: $0) }) { MeshNet.forget(old, after: after) }
+        UserDefaults.standard.removeObject(forKey: "mesh")
         UserDefaults.standard.removeObject(forKey: "host")
         Host.isServer = false
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
         SecItemDelete(q as CFDictionary)
     }
 
-    /// taskdesk://pair?host=100.x.y.z&port=5272&token=…
+    /// taskdesk://pair?host=100.x.y.z&port=5272&token=… (Tailscale), or
+    /// taskdesk://join?control=https://…&target=<name>:5272&key=…&token=… (the Taskdesk network: Settings ›
+    /// Taskdesk network › Add a phone; server/routes/mesh.ts).
     static func from(url: URL) -> Pairing? {
-        guard url.scheme == "taskdesk", url.host == "pair",
+        guard url.scheme == "taskdesk", url.host == "pair" || url.host == "join",
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
         let get = { (k: String) in items.first { $0.name == k }?.value }
-        guard let host = get("host"), let token = get("token"), isTailnet(host), token.count >= 32 else { return nil }
+        guard let token = get("token"), token.count >= 32 else { return nil }
+        if url.host == "join" {
+            guard let control = get("control"), MeshServer.validControl(control), let target = get("target"), MeshServer.validTarget(target),
+                  let key = get("key"), key.count >= 16 else { return nil }
+            let m = MeshServer(control: control, target: target)
+            return Pairing(host: m.targetHost, port: m.targetPort, token: token, mesh: m, joinKey: key)
+        }
+        guard let host = get("host"), isTailnet(host) else { return nil }
         return Pairing(host: host, port: Int(get("port") ?? "") ?? 5272, token: token)
     }
 
@@ -498,12 +530,13 @@ struct Pairing: Equatable {
 // MARK: - Client
 
 enum APIError: LocalizedError {
-    case notPaired, http(Int, String), offline(String), viewOnly
+    case notPaired, http(Int, String), offline(String), viewOnly, mesh(String)
     var errorDescription: String? {
         switch self {
         case .notPaired: return "Not paired yet."
         case let .http(code, msg): return code == 401 ? "The pairing token is wrong. Pair again." : msg.isEmpty ? "Error \(code)" : msg
-        case let .offline(msg): return "Cannot reach \(Host.name). Is Tailscale on? (\(msg))"
+        case let .offline(msg): return Pairing.load()?.mesh != nil ? "Cannot reach \(Host.name) over the Taskdesk network. (\(msg))" : "Cannot reach \(Host.name). Is Tailscale on? (\(msg))"
+        case let .mesh(msg): return "Cannot join the Taskdesk network: \(msg)"
         case .viewOnly: return "Offline: view only. Nothing is sent until \(Host.name) is reachable again."
         }
     }
@@ -543,10 +576,14 @@ struct API {
     }
 
     func request(_ path: String, method: String = "GET", body: [String: Any]? = nil) -> URLRequest? {
-        guard let base = pairing.baseURL, let url = URL(string: path, relativeTo: base) else { return nil }
+        // The Taskdesk network while its node is stopped: a placeholder on loopback, which `fresh` points at the node
+        // once it runs (a picture's request is built before `data` starts it).
+        let placeholder = pairing.mesh != nil ? URL(string: "http://127.0.0.1") : nil
+        guard let base = pairing.baseURL ?? placeholder, let url = URL(string: path, relativeTo: base) else { return nil }
         var r = URLRequest(url: url)
         r.httpMethod = method
         r.setValue("Bearer \(pairing.token)", forHTTPHeaderField: "Authorization")
+        if pairing.mesh != nil, let e = MeshNet.current { r.setValue(e.secret, forHTTPHeaderField: MeshNet.header) }
         if let body {
             r.setValue("application/json", forHTTPHeaderField: "content-type")
             r.httpBody = try? JSONSerialization.data(withJSONObject: body)
@@ -554,7 +591,30 @@ struct API {
         return r
     }
 
+    /// The Taskdesk network: starts the app's node when it is stopped (the app came back, a notification button).
+    /// Tailscale: nothing to do.
+    func ready() async throws {
+        guard let m = pairing.mesh else { return }
+        do { _ = try await MeshNet.ensure(m) } catch {
+            ErrorLog.add("Taskdesk network: \(error.localizedDescription)")
+            throw error
+        }
+    }
+
+    /// A request built earlier (a picture's, before the node restarted) against the node's current port and secret.
+    func fresh(_ r: URLRequest) -> URLRequest {
+        guard pairing.mesh != nil, let e = MeshNet.current, let url = r.url, var c = URLComponents(url: url, resolvingAgainstBaseURL: true),
+              let base = e.baseURL, let b = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return r }
+        c.host = b.host
+        c.port = b.port
+        var out = r
+        out.url = c.url
+        out.setValue(e.secret, forHTTPHeaderField: MeshNet.header)
+        return out
+    }
+
     func send(_ path: String, method: String = "GET", body: [String: Any]? = nil, timeout: TimeInterval? = nil) async throws -> Data {
+        try await ready()
         guard var r = request(path, method: method, body: body) else { throw APIError.notPaired }
         if method != "GET", API.viewOnly, !direct, !API.decidesHere(path) { throw APIError.viewOnly }
         if let timeout { r.timeoutInterval = timeout }
@@ -644,6 +704,7 @@ struct API {
 
     func upload(_ data: Data, name: String) async throws -> Upload {
         let q = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+?#"))) ?? "file"
+        try await ready()
         guard var r = request("/api/upload?name=\(q)", method: "POST") else { throw APIError.notPaired }
         if API.viewOnly { throw APIError.viewOnly }
         r.timeoutInterval = 300
@@ -741,6 +802,7 @@ struct API {
 
     /// The AI clean-up in Taskdesk (filler words, self-corrections, punctuation).
     func cleanup(_ text: String) async throws -> String {
+        try await ready()
         guard var r = request("/api/dictate/cleanup", method: "POST", body: ["text": text]) else { throw APIError.notPaired }
         r.timeoutInterval = 10
         let data = try await API.session.data(for: r).0
@@ -759,11 +821,15 @@ struct API {
         var c = URLComponents()
         c.path = "/media"
         c.queryItems = [URLQueryItem(name: "voice", value: id)]
+        try await ready()
         guard let r = c.string.flatMap({ request($0) }) else { throw APIError.notPaired }
         let (data, res) = try await API.session.data(for: r)
         guard (res as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.fileDoesNotExist) }
         return data
     }
 
-    func data(_ r: URLRequest) async throws -> Data { try await API.session.data(for: r).0 }
+    func data(_ r: URLRequest) async throws -> Data {
+        try await ready()
+        return try await API.session.data(for: fresh(r)).0
+    }
 }

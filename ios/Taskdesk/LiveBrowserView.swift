@@ -42,6 +42,7 @@ extension API {
         guard let u = URL(string: path, relativeTo: c.url) else { return nil }
         var r = URLRequest(url: u)
         r.setValue("Bearer \(pairing.token)", forHTTPHeaderField: "Authorization")
+        if pairing.mesh != nil, let e = MeshNet.current { r.setValue(e.secret, forHTTPHeaderField: MeshNet.header) }
         r.timeoutInterval = 20
         return r
     }

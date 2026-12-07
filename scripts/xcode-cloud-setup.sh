@@ -5,6 +5,7 @@
 set -eu
 cd "$(dirname "$0")/../ios"
 "$(git rev-parse --show-toplevel)/scripts/onepassword-sdk-ios.sh"  # the 1Password SDK the app bundles
+"$(git rev-parse --show-toplevel)/scripts/mesh-ios.sh"  # the Taskdesk network (gomobile, pinned Go)
 : "${TASKDESK_TEAM:?Set TASKDESK_TEAM (your Apple team id)}" "${TASKDESK_BUNDLE_ID:?Set TASKDESK_BUNDLE_ID (the bundle id of the app)}"
 TASKDESK_ENTITLEMENTS=Taskdesk/Taskdesk.entitlements TASKDESK_NOTIFY_ENTITLEMENTS=TaskdeskNotify/TaskdeskNotify.entitlements xcodegen generate --quiet
 open Taskdesk.xcodeproj

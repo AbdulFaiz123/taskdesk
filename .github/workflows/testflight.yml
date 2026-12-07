@@ -17,6 +17,8 @@ on:
       - 'ios/**'
       - 'server/vaultops.cjs'
       - 'scripts/onepassword-sdk-ios.sh'
+      - 'scripts/mesh-ios.sh'
+      - 'mesh/**'
       - '.github/workflows/testflight.yml'
   workflow_dispatch:
 
@@ -59,6 +61,7 @@ jobs:
         run: |
           brew install xcodegen >/dev/null
           "$(git rev-parse --show-toplevel)/scripts/onepassword-sdk-ios.sh"  # the 1Password SDK the app bundles
+          "$(git rev-parse --show-toplevel)/scripts/mesh-ios.sh"  # the Taskdesk network (gomobile, pinned Go)
           TASKDESK_TEAM="$TEAM" TASKDESK_BUNDLE_ID="$BUNDLE_ID" TASKDESK_ENTITLEMENTS=Taskdesk/Taskdesk.entitlements TASKDESK_NOTIFY_ENTITLEMENTS=TaskdeskNotify/TaskdeskNotify.entitlements xcodegen generate --quiet
       - name: Old signing certificates
         env:

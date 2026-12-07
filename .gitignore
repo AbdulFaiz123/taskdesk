@@ -6,5 +6,6 @@ ios/build
 ios/Taskdesk.xcodeproj
 ios-shots/
 ios/OnePasswordSDK
+ios/TaskdeskNet.xcframework
 scripts/update-channel.default
 dist-desktop
