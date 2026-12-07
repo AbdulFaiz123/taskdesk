@@ -32,7 +32,7 @@ import { type MacAction, actionLabel } from './macactions.ts';
 import type { RelayRequest } from './passkey.ts';
 import { type GuardScope, scopeOf } from './macguardsig.ts';
 import { getSettings, saveSettings, userName } from './settings.ts';
-import { loginForMac, macAccountReport } from './accounts.ts';
+import { accountsForMac, loginForMac, macAccountReport } from './accounts.ts';
 
 const FILE = path.join(DATA_DIR, 'mac.json');
 const LOG = path.join(DATA_DIR, 'mac-log.jsonl');
@@ -639,6 +639,16 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
           if (l) given.add(l.account);
           send({ t: 'answer', id, ...(l ?? {}) });
         });
+      return;
+    }
+    if (m.t === 'claude-accounts' && typeof m.id === 'string' && conn.ready) {
+      let accounts: ReturnType<typeof accountsForMac> = [];
+      try {
+        accounts = accountsForMac(conn.person);
+      } catch {
+        // an unreadable registry: the private window shows none
+      }
+      send({ t: 'answer', id: m.id, accounts });
       return;
     }
     if (m.t === 'claude-account' && conn.ready) {

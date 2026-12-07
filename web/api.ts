@@ -165,6 +165,8 @@ export type Account = {
   /** Server mode: the account hit its usage limit; new tasks skip it until then (ms). */
   limitedUntil?: number | null;
 };
+/** Private window: a Claude account of the Taskdesk server its sessions use first (server/accounts.ts MacAccountView). */
+export type ServerAccount = { id: string; name: string; plan: string; usage: Account['usage']; state: 'ok' | 'limited' | 'problem'; until: number | null; problem: string | null };
 export type Model = { provider: string; id: string; label: string };
 /** What an agent engine can do: the same shape as server/engines.ts `EngineCaps`. */
 export type EngineCaps = { label: string; rewind: boolean; forkSession: boolean; compact: boolean; liveMessages: boolean; incognito: boolean; elsewhere: boolean; sharedServer: boolean; contextSize: boolean };
@@ -346,6 +348,7 @@ export const api = {
   folderInfo: (cwd: string) => call<GitInfo & { exists: boolean }>('GET', `/api/folder-info?cwd=${encodeURIComponent(cwd)}`),
   build: () => call<{ build: string }>('GET', '/api/build'),
   accounts: () => list<Account>('/api/accounts', 'account list'),
+  serverAccounts: () => call<{ on: boolean; reachable: boolean; accounts: ServerAccount[] }>('GET', '/api/accounts/server'),
   switchAccount: (email: string, chrome: boolean) => call<{ ok: boolean; message: string; resumed: number }>('POST', '/api/accounts/switch', { email, chrome }),
   loginAccount: (email: string) => call<{ terminalId: string }>('POST', '/api/accounts/login', { email }),
   models: () => list<Model>('/api/models', 'model list'),

@@ -1230,6 +1230,37 @@ export async function loginForMac(person: string | null, now = Date.now()): Prom
   return a ? { account: a.id, email: accountName(a), token: a.token } : null;
 }
 
+/** What the private window on the Mac shows of the server's Claude accounts (no tokens). */
+export type MacAccountView = { id: string; name: string; plan: string; usage: Usage | null; state: 'ok' | 'limited' | 'problem'; until: number | null; problem: string | null };
+
+/**
+ * The Claude accounts of this server a person's private sessions can use, in the order loginForMac picks them: their
+ * usage as this server knows it, and whether the server or their Mac's reports keep one out for now. No tokens.
+ */
+export function accountsForMac(person: string | null, now = Date.now()): MacAccountView[] {
+  if (!isServer()) return [];
+  const skip = (id: string) => macSkips.get(skipKey(person))?.get(id) ?? 0;
+  if (mp()) {
+    if (!person || !getPerson(person)) return [];
+    const r = registry();
+    return orderFor(r, person, accountOrderOf(person))
+      .filter((a) => mayUse(a, person) && !!tokenOf(a))
+      .map((a) => {
+        const limited = Math.max((a.limited ?? 0) > now ? a.limited! : 0, skip(a.id) > now ? skip(a.id) : 0);
+        const problem = a.rejected ? 'Claude rejected its token.' : (a.problem?.reason ?? null);
+        return { id: a.id, name: accountName(a), plan: a.plan, usage: a.usage ? shownUsage(resetPassed(a.usage), a.plan) : null, state: problem ? 'problem' : limited ? 'limited' : 'ok', until: limited || null, problem };
+      });
+  }
+  const { accounts, state } = srv();
+  return accounts
+    .filter((a) => a.token)
+    .map((a) => {
+      const limited = Math.max(isLimited(state, a.id, now) ? state.limited[a.id] : 0, skip(a.id) > now ? skip(a.id) : 0);
+      const problem = state.rejected[a.id] ? 'Claude rejected its token.' : null;
+      return { id: a.id, name: accountName(a), plan: a.plan, usage: null, state: problem ? 'problem' : limited ? 'limited' : 'ok', until: limited || null, problem };
+    });
+}
+
 /**
  * A private session on the Mac hit a usage limit or a problem with an account loginForMac gave to that Mac. It counts
  * only for this person's private sessions (macSkips): the Mac's word is not checked here, so it never marks the

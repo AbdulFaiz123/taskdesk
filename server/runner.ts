@@ -2399,8 +2399,16 @@ async function settleTurn(taskId: string, run: Run) {
         await runTurn(task, text, 'continue', 'system');
         return;
       }
+      // None left on the server: this computer's own Claude login goes on (the server never blocks a private session).
+      if (!next && claudeConfigured(null) && !providerLimits.limited(null, 'claude')) {
+        activity(taskId, 'account', `Account switched from ${from} to this computer's Claude login: ${limited ? 'usage limit' : problem!.reason}`);
+        const text = 'The Claude account was switched after a problem with the account. Continue where you stopped.';
+        addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+        await runTurn(task, text, 'continue', 'system');
+        return;
+      }
       const why = limited ? limited.text.replace(/[.!]?$/, '.') : `${from}: ${problem!.reason.replace(/[.!]?$/, '.')}`;
-      addEvent(taskId, { kind: 'status', text: `${why} No other Claude account of your Taskdesk server is usable right now. Reply to try again (this computer's own Claude login is used when the server has none), or switch the account or provider (⇧A).` });
+      addEvent(taskId, { kind: 'status', text: `${why} No other Claude account of your Taskdesk server or of this computer is usable right now. Add or switch an account or provider (⇧A), then reply to go on.` });
       updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: limited?.resetsAt ?? null });
       run.keepFresh = true;
       return;
@@ -2669,6 +2677,8 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
   // Multiplayer: the session runs as another user; only the wrapper can end its unit.
   const onAbort = () => spawner && stopRunAs(spawner.unit).catch(() => {});
   o.abort?.signal.addEventListener('abort', onAbort, { once: true });
+  // A private session: an account of the Taskdesk server first (privatelogin.ts), like its turns.
+  const fromServer = owner || isServer() || p.kind !== 'claude' ? null : await privateServerLogin();
   const q = query({
     prompt: o.prompt,
     options: {
@@ -2687,7 +2697,7 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
       extraArgs: { 'strict-mcp-config': null },
       maxTurns: o.maxTurns,
       persistSession: false,
-      env: owner ? sdkEnv() : providerEnv(p, model),
+      env: owner ? sdkEnv() : providerEnv(p, model, fromServer?.env),
       ...(settings ? { settings } : {}),
       ...(o.abort ? { abortController: o.abort } : {}),
     },
@@ -3763,8 +3773,10 @@ export async function askSmall(system: string, prompt: string, task?: Task): Pro
       clearTimeout(t);
     }
   }
+  // A private session: an account of the Taskdesk server first (privatelogin.ts), like its turns.
+  const fromServer = isServer() ? null : await privateServerLogin();
   // No Claude login at all: no answer (the callers have a rule for that), instead of a Claude Code that fails.
-  if (!isMultiplayer() && !claudeConfigured(null)) return '';
+  if (!fromServer && !isMultiplayer() && !claudeConfigured(null)) return '';
   const p = getProvider('claude');
   const mp = isMultiplayer();
   const owner = mp && task ? taskOwner(task) : null;
@@ -3779,7 +3791,7 @@ export async function askSmall(system: string, prompt: string, task?: Task): Pro
     if (!login) return '';
     env = providerEnv(p, 'haiku', login.secrets);
   } else {
-    env = providerEnv(p, 'haiku');
+    env = providerEnv(p, 'haiku', fromServer?.env);
   }
   let text = '';
   const ac = new AbortController();

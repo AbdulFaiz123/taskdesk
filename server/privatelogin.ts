@@ -5,8 +5,9 @@
 // tasks now and gets its token for that one session. Nothing of the task goes to the server: only "a login, please"
 // and, when a turn hits a usage limit or a problem with that account, which account and when it resets.
 // The token is kept nowhere on the Mac (not in a file, not in the Keychain): it lives only in the session's env.
-// Without the server (offline, not paired, no usable account) the session uses the Mac's own Claude login as before.
-// TASKDESK_PRIVATE_SERVER_LOGINS=0 turns this off.
+// The server's accounts come first; the accounts of this computer (added here, they stay here) come after them: when
+// the server has none free or is not reachable, the session uses this computer's own Claude login. The server never
+// blocks a private session. TASKDESK_PRIVATE_SERVER_LOGINS=0 turns the server's accounts off.
 import { askServer, tellServer } from './macagent.ts';
 import { privateMode } from './private.ts';
 
@@ -36,4 +37,11 @@ export function reportServerAccount(account: string, what: { limit: { resetsAt: 
   const id = account.slice(PREFIX.length);
   if ('limit' in what) tellServer({ t: 'claude-account', kind: 'limit', account: id, resetsAt: what.limit.resetsAt });
   else tellServer({ t: 'claude-account', kind: 'problem', account: id });
+}
+
+/** The server's Claude accounts as the private window shows them (accounts.ts accountsForMac): none without the server. */
+export async function serverAccountsHere(): Promise<{ on: boolean; reachable: boolean; accounts: unknown[] }> {
+  if (process.env.TASKDESK_PRIVATE_SERVER_LOGINS === '0' || !privateMode()) return { on: false, reachable: false, accounts: [] };
+  const r = await askServer({ t: 'claude-accounts' });
+  return { on: true, reachable: !!r, accounts: Array.isArray(r?.accounts) ? r.accounts.slice(0, 50) : [] };
 }

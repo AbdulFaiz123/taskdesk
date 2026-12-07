@@ -539,6 +539,10 @@ test('a private session on the Mac gets a login of the server; what its Mac repo
   // A problem with the last one: no account left for this person's private sessions.
   agent.tellServer({ t: 'claude-account', kind: 'problem', account: 'two' });
   assert.deepEqual(Object.keys((await agent.askServer({ t: 'claude-login' })) ?? {}).sort(), ['id', 't']);
+  // The private window's list: both accounts, in pick order, out for now as the Mac reported; no tokens.
+  const list = (await agent.askServer({ t: 'claude-accounts' }))?.accounts as { id: string; name: string; state: string; until: number | null }[];
+  assert.deepEqual(list.map((a) => [a.id, a.name, a.state]), [['one', 'one@example.com', 'limited'], ['two', 'TWO', 'limited']]);
+  assert.ok(!JSON.stringify(list).includes('sk-ant-'));
   // The Mac's word counts only there: the person's tasks on the server still get the first account.
   const accounts = await import('./accounts.ts');
   assert.equal((await accounts.loginFor('ann'))?.accountId, 'one');

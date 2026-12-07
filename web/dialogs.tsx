@@ -2,7 +2,7 @@ import { keyText, modKey } from './keys.ts';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from './Logo.tsx';
 import { I } from './icons.tsx';
-import { api, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type Task, type Use, type UsageWindow } from './api.ts';
+import { api, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
 import { AUTO_PICK, ModelPicker, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
 import { here, isServerMode, linkTarget } from './mode.ts';
 import { amAdmin, isMultiplayer } from './team.ts';
@@ -268,8 +268,11 @@ export function AccountSwitch({
   onStartTerminal,
   server = false,
   providersOnly = false,
+  privateSide = false,
 }: {
   server?: boolean;
+  /** The private window: the Taskdesk server's Claude accounts come first (shown, not picked); this computer's own after them. */
+  privateSide?: boolean;
   /** Shared server: the Claude accounts have their own page (Team.tsx); this one shows only the other providers. */
   providersOnly?: boolean;
   waiting: number;
@@ -282,6 +285,7 @@ export function AccountSwitch({
   onStartTerminal?: (label: string, call: () => Promise<{ terminalId: string }>) => void;
 }) {
   const [accounts, setAccounts] = useState<Account[] | null>(null);
+  const [fromServer, setFromServer] = useState<{ on: boolean; reachable: boolean; accounts: ServerAccount[] } | null>(null);
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
   const [use, setUse] = useState<Use>(null);
   const [models, setModels] = useState<Model[]>([]);
@@ -323,6 +327,7 @@ export function AccountSwitch({
     setError(null);
     setLoading(true);
     loadProviders();
+    if (privateSide) api.serverAccounts().then(setFromServer).catch(() => setFromServer(null));
     api
       .accounts()
       .finally(() => setLoading(false))
@@ -528,7 +533,31 @@ export function AccountSwitch({
               ))}
             </>
           )}
-          {shownAccounts.length > 0 && <div className="acct-section">Claude</div>}
+          {privateSide && fromServer?.on && !providersOnly && (
+            <>
+              <div className="acct-section">From your Taskdesk server</div>
+              {!fromServer.reachable ? (
+                <p className="acct-note acct-server-note">The server is not reachable right now. Private sessions use this computer's accounts below until it is back.</p>
+              ) : !fromServer.accounts.length ? (
+                <p className="acct-note acct-server-note">The server has no Claude account for you. Private sessions use this computer's accounts below.</p>
+              ) : (
+                fromServer.accounts.map((a) => (
+                  <div key={a.id} className="acct-row server-acct" aria-disabled>
+                    <span className="kbd-space" />
+                    <span className="acct-head">
+                      <Logo kind="claude" />
+                      <span className="acct-email">{a.name}</span>
+                      {a.state === 'problem' && <span className="badge bad" data-tip={a.problem ?? undefined}>Not usable</span>}
+                      {a.state === 'limited' && <span className="badge bad">Limited{a.until ? ` · ${resetText(a.until)}` : ''}</span>}
+                      <span className="acct-sub">{a.plan}</span>
+                    </span>
+                    {a.usage ? <UsageBars usage={a.usage} /> : <span className="acct-note">Usage shows after its first session</span>}
+                  </div>
+                ))
+              )}
+            </>
+          )}
+          {shownAccounts.length > 0 && <div className="acct-section">{privateSide && fromServer?.on ? 'On this computer' : 'Claude'}</div>}
           {shownAccounts.map((a) => {
             const i = num() - 1;
             return (

@@ -3453,6 +3453,7 @@ export function App() {
   const accountSwitch = (
         <AccountSwitch
           server={server}
+          privateSide={privateSide}
           waiting={limited.length}
           loginExpired={limited.filter((t) => t.limitLogin).length}
           onClose={() => setSettings(null)}
@@ -4204,7 +4205,7 @@ export function App() {
             admin={!!(mp && me?.admin)}
             connected={connected}
             lines={[
-              { k: "Code", v: account?.code?.email ?? (server ? "no free account · ⇧A" : "not signed in") },
+              { k: "Code", v: privateSide ? "Server accounts, then this computer" : (account?.code?.email ?? (server ? "no free account · ⇧A" : "not signed in")) },
               ...(!server && chromeOdd
                 ? [{
                     k: "Chrome",

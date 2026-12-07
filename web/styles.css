@@ -1070,6 +1070,8 @@ kbd.keycap { min-width: 48px; height: 48px; padding: 0 12px; font-size: var(--fs
 .acct-actions .link { cursor: pointer; }
 .acct-actions .link:hover { color: var(--ink); }
 .acct-row.add .acct-email { color: var(--ink-muted); }
+.acct-row.server-acct { cursor: default; }
+.acct-server-note { margin: 2px 0 6px; padding: 0 12px; }
 .acct-dialog { position: relative; }
 .acct-models { position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--surface) 70%, transparent); border-radius: var(--radius-md); z-index: 5; }
 .acct-models .pick { position: static; width: min(460px, calc(100% - 40px)); }
