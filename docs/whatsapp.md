@@ -13,7 +13,7 @@ Talk to your Taskdesk agent from WhatsApp, like to an assistant in a chat. You w
 1. Open Taskdesk › Settings › WhatsApp (key `⇧H`, or ⌘K › "Add WhatsApp").
 2. Choose **QR code** (or **Code by phone number** when you cannot scan this screen).
 3. On the phone with the Taskdesk number: WhatsApp › Settings › Linked devices › Link a device. Scan the QR code, or tap "Link with phone number instead" and type the 8-character code.
-4. The page turns to **Linked**. A "WhatsApp · Linked" pill shows at the top of the sidebar.
+4. The page turns to **Linked**, and the WhatsApp row in Settings shows the same state.
 5. Under **Who may write to your agent**, add your own WhatsApp number with its country code (e.g. `+1 555 0100`).
 
 Now write to the Taskdesk number from your own WhatsApp.
@@ -24,11 +24,11 @@ Now write to the Taskdesk number from your own WhatsApp.
 - Questions come with numbered choices: answer `2`, or `1, 3`, or in words.
 - `/new` starts a fresh chat, `/stop` stops the agent, `/help` lists the commands.
 - The agent can set up routines with you (a morning briefing, reminders before appointments). They are ordinary Taskdesk schedules of the chat task; you can end them there.
-- The chat task does not show in the task lists: you see it in WhatsApp only.
+- The chat task does not show in the task lists or in Needs you. In the app it is the Personal Assistant under Bots (the sidebar's Bots list and All Bots); a click opens its chat, and what you type there goes to WhatsApp too.
 
 ## Who can reach your agent
 
-Only the numbers on your allowlist. Every other sender, every group, status and channel is ignored without an answer. Only you change the allowlist, in the app; an agent cannot. On a shared server another person can share your number: Taskdesk makes a one-time code (`POST /api/whatsapp/invite {person}`, valid 24 h) that they send from their WhatsApp; from then on their messages go to their own agent, never to yours.
+Only the numbers on your allowlist. Every other sender, every group, status and channel is ignored without an answer. You change the allowlist in the app; your own agent can too (`POST /api/whatsapp/allow`). On a shared server another person can share your number: Taskdesk makes a one-time code (`POST /api/whatsapp/invite {person}`, valid 24 h) that they send from their WhatsApp; from then on their messages go to their own agent, never to yours.
 
 ## Where the data is
 

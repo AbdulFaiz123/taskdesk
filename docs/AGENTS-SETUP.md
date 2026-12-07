@@ -2,8 +2,8 @@
 
 This page is written for a coding agent (Claude Code, Codex, or any agent with a shell) on the person's Mac. The
 person pastes one prompt; the agent follows this page from top to bottom and sets up the whole of Taskdesk: the
-service, the Mac app, a model account, and everything Taskdesk's own setup uses (passwords and payments with Face ID
-or Touch ID approvals, mail and calendar, the iPhone app, computer use, WhatsApp, notifications).
+service, the desktop app, a model account, and everything Taskdesk's own setup uses (passwords and payments with Face ID
+or Touch ID approvals, mail and calendar, the phone app, computer use, WhatsApp, notifications).
 
 **Use a server.** We strongly advise against running Taskdesk on the Mac itself: on your own computer there are far
 more knobs to turn than you will want, agents stop when it sleeps, and passwords, payments, protected mail and SMS codes
@@ -44,7 +44,7 @@ model provider (Claude recommended), and about 30 minutes.
 ## 1. Where should the agents run? (ask once)
 
 - **A server + this Mac** (recommended, the full experience): agents run on a Linux server around the clock; the Mac
-  app, the web UI and the iPhone app connect to it over Tailscale; server agents can still run things on the person's computer after
+  app, the web UI and the phone app connect to it over Tailscale; server agents can still run things on the person's computer after
   the person's OK. The setup runs through in one go, and passwords and payments from 1Password, protected mail and SMS
   codes need the server.
 - **This Mac** (not recommended): agents run on the Mac and stop when it sleeps (Taskdesk keeps it awake while they
@@ -114,7 +114,7 @@ sudo /srv/taskdesk/app/scripts/doctor-server.sh   # ✓ / ! / ✗ per check; tri
 Fix every `✗` and run it again; list the `!` lines for the person. Logs: `journalctl -u taskdesk -n 100`. The address
 `https://<machine>.<tailnet>.ts.net/` opens only from a device in the tailnet (on the server itself it answers 403).
 
-### 3e. The Mac app, connected to the server (agent, on the Mac)
+### 3e. The desktop app, connected to the server (agent, on the Mac)
 
 Tools as in section 2 (Node, pnpm, git), then:
 
@@ -123,7 +123,7 @@ git clone https://github.com/linedesk/taskdesk.git ~/Source/taskdesk
 cd ~/Source/taskdesk && TASKDESK_URL=https://<machine>.<tailnet>.ts.net ./scripts/install.sh
 ```
 
-The Mac app now opens the server. In the app: ⇧D › Pair this Mac, and **Person** trusts it (one click, the same code
+The desktop app now opens the server. In the app: ⇧D › Pair this Mac, and **Person** trusts it (one click, the same code
 on both sides). From then on, server agents run Mac steps (Xcode builds, the 1Password CLI, Cua Driver) through
 `run_on_mac`, after the person's OK.
 
@@ -145,14 +145,14 @@ Recommend all of these. Each line: what it gives, then what to do.
 | **Folders and repos** | Where tasks start. | Ask which repos; `gh auth login` (person, once), then `gh repo clone <owner>/<repo> ~/Source/<repo>`. |
 | **Connectors** | GitHub, Linear, Slack, Notion, … for every agent. | `taskdesk search <service>`, `taskdesk add <name>`; keys with `taskdesk secret set`; browser sign-ins in ⇧M. Never `claude mcp add`, never claude.ai account connectors. |
 | **GitHub** | Agents clone, push and open pull requests as the person. | Checklist › GitHub › Sign in to GitHub: a terminal in the app runs `gh auth login --web` (the person types a one-time code at github.com/login/device), then `gh auth setup-git`. |
-| **Passwords** (server) | One password manager holds every login and payment card agents may use. Agents sign in (`login_fill`, `login_otp`) and pay (`card_fill`) without seeing a password or card number. Free vaults fill at once; on-request vaults ask the person each time, and **every payment** needs Face ID (iPhone) or Touch ID (Mac). Sites with "Sign in with Google / Microsoft / Apple" use that provider's login. | 1Password recommended. Quickest start, in the browser: the person makes a read-only service account for one vault in 1Password and pastes its token in Settings › Passwords (hidden field; never in the chat). On-request vaults and cards ([logins.md](logins.md) "Setup"): Website logins on the iPhone (Settings › Protected), and `node ~/.taskdesk/app/scripts/logins-setup.ts --item "<account>:<vault>"` in the person's own Mac Terminal (you prepare the Mac: 1Password app with Settings › Developer › "Integrate with 1Password CLI", `brew install 1password-cli`). For "Sign in with Google" sites: the provider's login in a vault, or the person signs in to it once in the server browser (⇧B). |
+| **Passwords** (server) | One password manager holds every login and payment card agents may use. Agents sign in (`login_fill`, `login_otp`) and pay (`card_fill`) without seeing a password or card number. Free vaults fill at once; on-request vaults ask the person each time, and **every payment** needs Face ID (iPhone) or Touch ID (Mac). Sites with "Sign in with Google / Microsoft / Apple" use that provider's login. | Default: Taskdesk's own vaults ([passwords.md](passwords.md)): Settings › Passwords, make a vault with a level (free, approval or never) and import the export file of the person's old manager. 1Password, Bitwarden (or Vaultwarden) or KeePassXC are the other way. Quickest 1Password start, in the browser: the person makes a read-only service account for one vault in 1Password and pastes its token in Settings › Passwords (hidden field; never in the chat). On-request vaults and cards ([logins.md](logins.md) "Setup"): Website logins on the iPhone (Settings › Protected), and `node ~/.taskdesk/app/scripts/logins-setup.ts --item "<account>:<vault>"` in the person's own Mac Terminal (you prepare the Mac: 1Password app with Settings › Developer › "Integrate with 1Password CLI", `brew install 1password-cli`). For "Sign in with Google" sites: the provider's login in a vault, or the person signs in to it once in the server browser (⇧B). |
 | **Mail and calendar** (optional) | Gmail and Google Calendar or Microsoft 365 for the agents. | Server: **protected** connectors (recommended): the person adds the account on the iPhone (Settings › Protected › Add); the sign-in lives only in the iPhone Keychain and each task asks once with Face ID, read only or with writing. On a Mac only: `taskdesk add google` / `taskdesk add ms365` (`--account <a>` for a second one). |
 | **Chrome for agents** (Mac) | Agents check their work in the person's real Chrome, with their tabs and sign-ins. | Chrome installed; `taskdesk add chrome-devtools`. **Person:** switch on `chrome://inspect/#remote-debugging` once, click Allow when Chrome asks (SETUP.md section 4). |
 | **Computer use** (Mac) | Agents use Mac apps in the background, without taking the mouse. | `install.sh` installs Cua Driver (official installer, stable channel, no extension) and adds its connector (`taskdesk add cua-driver`); `TASKDESK_CUA=0` skips it. Person: switch on Accessibility and Screen Recording for Cua Driver. Read them with `cua-driver permissions status --json`; `cua-driver permissions grant` opens a guide. The welcome tour ("Allow Taskdesk on this Mac") asks for these and Taskdesk's own: Accessibility, Input Monitoring, Microphone, Notifications. |
 | **Dictation** (Mac, optional) | Hold fn and speak; the text is typed where the cursor is. Runs on the Mac. | `install.sh` sets it up (whisper.cpp, clean-up model); check `GET /api/dictate`. **Person:** 🌐 key → Do Nothing in System Settings › Keyboard (SETUP.md section 5). |
 | **Pair your computer** (server) | Server agents run things on your computer after an OK. | Section 3e. |
-| **Phone app** | Answer cards, approve sign-ins, payments and computer jobs with the phone's face or fingerprint unlock, push when a task needs you. | Android: Google Play (or the APK, [android.md](android.md)); pair with `⇧I`, scanned on the app's pairing screen. iPhone: not in the App Store: build it on the Mac with the person's own Apple ID, step by step in [iphone.md](iphone.md). Xcode with the iOS platform (`xcodebuild -downloadPlatform iOS`), `brew install xcodegen`; person: Apple ID in Xcode › Settings › Accounts, iPhone on the cable, Developer Mode on. Then `pnpm mobile:install` in `~/Source/taskdesk` (`TASKDESK_TEAM=<team id>`, `TASKDESK_BUNDLE_ID=<your bundle id>` if the default is taken; for a server add `TASKDESK_PAIR=skip` and pair with the QR code of ⇧I). A free Apple ID works for 7 days at a time; push needs a paid team and an APNs key (`scripts/push-key.sh`, person types it). |
-| **WhatsApp** (optional) | Talk to an agent on WhatsApp, on a number of the person's own. | Settings › WhatsApp (⇧H): link the number with its QR code. The allowlist is the person's own step; never set it. See [whatsapp.md](whatsapp.md). |
+| **Phone app** | Answer cards, approve sign-ins, payments and computer jobs with the phone's face or fingerprint unlock, push when a task needs you. | Android: Google Play (or the APK, [android.md](android.md)); pair with `⇧I`, scanned on the app's pairing screen. iPhone: TestFlight first (public beta, the link is at the top of [iphone.md](iphone.md); push works through the relay). Only to use the person's own Apple team and push key, build it on the Mac with their Apple ID, step by step in [iphone.md](iphone.md). Xcode with the iOS platform (`xcodebuild -downloadPlatform iOS`), `brew install xcodegen`; person: Apple ID in Xcode › Settings › Accounts, iPhone on the cable, Developer Mode on. Then `pnpm mobile:install` in `~/Source/taskdesk` (`TASKDESK_TEAM=<team id>`, `TASKDESK_BUNDLE_ID=<your bundle id>` if the default is taken; for a server add `TASKDESK_PAIR=skip` and pair with the QR code of ⇧I). A free Apple ID works for 7 days at a time; push needs a paid team and an APNs key (`scripts/push-key.sh`, person types it). |
+| **WhatsApp** (optional) | Talk to an agent on WhatsApp, on a number of the person's own. | Settings › WhatsApp (⇧H): link the number with its QR code. The allowlist (`POST /api/whatsapp/allow`) is the person's choice: ask which numbers, then set it. See [whatsapp.md](whatsapp.md). |
 | **Keep awake** (Mac, optional) | The Mac does not sleep while a task works. | ⇧W; the person allows the one `pmset` sudo rule (`taskdesk setup --awake` prints it). |
 | **Notifications** | A notification when a task needs you. | Person: Settings › Notifications › Allow (browser or desktop app); on the iPhone, allow when the app asks. |
 

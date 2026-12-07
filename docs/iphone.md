@@ -4,7 +4,7 @@ The app is in a public beta on TestFlight: install TestFlight on the iPhone and 
 screen has Try the demo (sample tasks, nothing leaves the phone) next to the pairing. Paired with your own Taskdesk, it
 gets push notifications through the Taskdesk push relay. They are end-to-end encrypted: the relay and Apple only see
 "A task needs you", and the app decrypts the real text on the phone ([push-relay/README.md](../push-relay/README.md);
-`TASKDESK_PUSH_RELAY=off` turns it off). The app itself reaches only the Taskdesk you pair it with, over Tailscale.
+`TASKDESK_PUSH_RELAY=off` turns it off). The app itself reaches only the Taskdesk you pair it with, over Tailscale or the Taskdesk network ([mesh.md](mesh.md)).
 The rest of this page is for building the app yourself on a Mac with Xcode and your own Apple ID. A build of your own
 uses your own push key and never the relay.
 
@@ -23,8 +23,8 @@ approvals (website logins, payments, jobs on your computer) with Face ID. With a
 - Your Apple ID in Xcode › Settings › Accounts (a free one works).
 - On the iPhone: Developer Mode on (Settings › Privacy & Security › Developer Mode; it shows after the first cable
   connection with Xcode).
-- Tailscale on the iPhone and where Taskdesk runs, in the same tailnet. The app works only over Tailscale; there is no
-  other way in.
+- Tailscale on the iPhone and where Taskdesk runs, in the same tailnet, or the Taskdesk network ([mesh.md](mesh.md)) instead.
+  The app works only over one of these two; there is no other way in.
 - This repository on the Mac (`~/Source/taskdesk`), with `pnpm install` done.
 
 ## Build and install

@@ -114,7 +114,7 @@ Secrets the workflows need live in the environment `testflight` (deployments fro
 
 Baileys is an unofficial WhatsApp client. Using it breaks WhatsApp's terms and a linked number can be banned; [security-model.md](security-model.md) tells users so. The Geist fonts are under the SIL Open Font License (OFL-1.1), which allows bundling them.
 
-## Before the first public release
+## Public release checklist
 
 1. The tree is clean (the scans above), including a review of `kit/` for people's names, company material and hosts.
 2. README, SETUP.md and CONTRIBUTING.md work for a stranger: a fresh clone on a Mac without the maintainers' setup installs and runs, and installs on the `stable` channel.

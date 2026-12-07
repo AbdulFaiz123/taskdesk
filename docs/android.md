@@ -19,14 +19,14 @@ every platform: `web/view.cases.json` (which list a task is in) runs in `android
 | `API.swift` (models, `Pairing`, client) | `api/` (kotlinx.serialization models, OkHttp client) | Same JSON, unknown fields ignored. |
 | Keychain token (`Pairing.writeToken`) | Android Keystore AES key + an encrypted file | Token never in plain preferences or backups. |
 | `taskdesk://pair?host&port&token` (QR from ⇧I) | Same link: the pairing screen scans it (CameraX + ZXing, `ui/QrScanner.kt`), intent filter on `taskdesk://pair`, "Enter the details instead" (fields or pasted link) | Scanned in the app first; the camera app can open it too. Only tailnet hosts (`isTailnet`). |
-| `Store.swift` (poll every 4 s, optimistic) | `Store` (ViewModel + StateFlow, poll every 4 s while in front) | Same rules, `Optimistic.swift` → `optimistic.kt`. |
-| `TaskListView.swift` (TabView, segments Active · Later · Archive · Flows) | `NavigationBar` Tasks · To-dos · Browser · Settings, segmented buttons | Material 3; two panes on wide screens (`ListDetailPaneScaffold`). |
+| `Store.swift` (poll every 4 s, optimistic) | `Store` (ViewModel + StateFlow, poll every 4 s while in front) | Same rules; the optimistic changes live in `Store.kt` (no file of their own), sends in order (`Store.inOrder`, like web/sendorder.ts). |
+| `TaskListView.swift` (TabView, segments Active · Later · Archive · Flows) | `NavigationBar` Tasks · To-dos · Browser (only when the server has a server browser) · Settings, segmented buttons | Material 3; one pane at a time, no two-pane layout yet. |
 | `TaskDetailView.swift` (chat), `Markdown.swift` | `ChatScreen`, a small Markdown renderer | Same events as `slimEvents`. |
 | `Dock.swift` (question card, done card, "?", remind chips, commands) | `Dock.kt` | docs/cards.md is the spec for both. |
 | `Todos.swift` | `TodosScreen` | `/api/todos`. |
-| `VoiceNote.swift`, `VoiceOutbox.swift`, `Dictation.swift` | `AudioRecord` 16 kHz mono WAV → `/api/voice`, outbox in a Room table | Same server side (voice.ts). |
+| `VoiceNote.swift`, `VoiceOutbox.swift`, `Dictation.swift` | `AudioRecord` 16 kHz mono WAV (`Voice.kt`) → `/api/voice`; later sends wait for it (`Store.inOrder`), the chat's offline cache is `ChatCache.kt` | Same server side (voice.ts). |
 | `Push.swift` (APNs, categories, actions, retract) | `FirebaseMessagingService`, notification channels per kind, actions | Data-only messages: the app builds the notification itself. |
-| `MediaViewer.swift`, `AttachmentDraft.swift`, `FilePaste.swift` | Coil + a zoomable pager; Photo Picker; share target | `/media`, `/api/upload`. |
+| `MediaViewer.swift`, `AttachmentDraft.swift`, `FilePaste.swift` | `MediaLoader` (no image library) + a zoomable pager; Photo Picker; share target | `/media`, `/api/upload`. |
 | `UsageView.swift`, `BotSheet.swift`, Behavior settings | Same screens | Read only, as on the iPhone. |
 | `LiveBrowserView.swift`, `LiveVideo.swift` | `LiveBrowser.kt` (WebSocket `/browser/<profile>` with a ticket), `LiveVideo.kt`, `ui/LiveBrowserScreen.kt`, `ui/LiveKeys.kt`, pure rules in `Live.kt` | Same listener upgrade (`mobileUpgrade`), no new server rights. |
 | Protected: `VaultView`, `ApprovalPrompt`, `ApproveActions`, `MacGuard`, `WebLogins`, `OnePassword`, `SMSCodes` | Keystore (StrongBox when there) P-256 keys bound to `BiometricPrompt` | ECDSA P-256 / SHA-256 DER and the ECIES of `sealed.ts` work with Keystore (ECDH from API 31). The 1Password SDK and the Mac guard pairing are the biggest pieces. |
@@ -66,7 +66,7 @@ then the app installs as an APK from the GitHub Actions run and works without pu
 - Package `dev.taskdesk.mobile` (like the iPhone's default bundle id); forks change `applicationId`.
 - Firebase values come from Gradle properties (`taskdesk.fcm.*`), not a checked-in `google-services.json`: a build
   without them runs without push, like an iPhone build without the push entitlement.
-- Polling every 4 s like the iPhone; no WebSocket to the phone listener (it has none).
+- Polling every 4 s like the iPhone; no WebSocket for the task lists (the phone listener has none). Only the server browser's live view uses a WebSocket (phase 5).
 - Every dependency pinned to an exact version that is at least 3 days old (the repo's supply-chain rule), Gradle wrapper
   with its checksum.
 - Cleartext HTTP is allowed in the network security config, because a Tailscale IP range cannot be listed there; the
@@ -90,7 +90,7 @@ then the app installs as an APK from the GitHub Actions run and works without pu
 
 ## Decisions taken in phase 3
 
-- Three tabs at the bottom: Tasks, To-dos, Settings. Usage lives in Settings, next to Behavior and this phone (Unpair
+- Three tabs at the bottom: Tasks, To-dos, Settings (phase 5 added Browser as a fourth, shown only when the server has a server browser). Usage lives in Settings, next to Behavior and this phone (Unpair
   moved there from the list's menu).
 - Model: New task has a Model picker (Default, Automatic, every model of `GET /api/models` as "Provider · Model"); a
   task's ⋮ menu has Model…, which posts the `model` action (`provider: "auto"` for Automatic). The phone listener allows

@@ -101,7 +101,7 @@ the commands to run, and a done card with a summary, screenshots and one-click n
 task, `1–9` pick an option, `E` archive, `→` next task, `⌘K` for everything.
 
 **Agents that finish real work.** Each agent has its own browser with your saved sign-ins. Logins and payment cards
-come from your password manager (1Password, Bitwarden or KeePassXC), approved by you with your fingerprint or face; the agent never sees the secret. SMS codes from
+come from your password manager (Taskdesk's own vaults, 1Password, Bitwarden or KeePassXC), approved by you with your fingerprint or face; the agent never sees the secret. SMS codes from
 your phone, mail and calendar that stay locked until you approve, MCP connectors, commands on your computer, a
 terminal in every task.
 

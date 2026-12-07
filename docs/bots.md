@@ -26,9 +26,9 @@ We did not try it ourselves: Bots need a paid Devin plan (Max $200/month or Team
 **What we take:** outcome instead of task, a fresh session per wake-up with instructions and memory read at start, child sessions for real work, one Needs-you inbox, a $ cap per Bot, evidence with every change.
 **What we leave:** org charts, Bot marketplaces, enterprise roles, cloud machines per child (we use worktrees and places).
 
-## Taskdesk already has most of the parts
+## The starting point (written before the build; most of the gaps are built now)
 
-| Bot part | What exists today | What is missing |
+| Bot part | What existed then | What was missing then |
 | --- | --- | --- |
 | Wake-ups | workflows: cron + `gate` (`schedgate.ts`), fresh runs, `run_input` | event triggers (webhooks) |
 | Job description | the workflow prompt | a file the person and the Bot both edit (`bot.md`) |
@@ -80,7 +80,7 @@ So a Bot is mostly **a workflow task with a face, a folder, a budget and the rig
 - Company: a Bot can belong to a company or area (Hire a Bot, Bot settings); All Bots and the sidebar then group by it.
 - Teams and subteams (`bot.unit`, e.g. `"Engineering / Platform"`, up to 3 levels; "Team" in Hire a Bot and Bot settings): inside a company All Bots shows a tree, the Bots without a team first, then each team with its subteams indented. A team's heading sums up its Bots and subteams: how many, how many need you or are stuck, spend of its budget this month; a click folds it (remembered per device). The sidebar lists the Bots under small team headings. A Bot's wake-up note names its team and the other Bots on it (same company and team), so they keep out of each other's jobs. The people who work with a Bot (`bot.team`) are "People" in its settings.
 - "Hire a Bot" (⇧N, `web/HireBot.tsx`) starts from a Blank Bot or a template (a ready-made Bot with a clear name, a one-line promise and its usual setup; Popular first, then Engineering, Growth, Customers, Finance; `TEMPLATES` in `web/Bots.tsx`). Each template names what it works with (`needs`, `NEEDS`): "Ready" when those connectors (or the GitHub sign-in) are there, "Needs …" when not; the Bot then helps connect them in its chat. On a wide window it is a catalog: the templates as a searchable list on the left (⌥↑ ⌥↓ move through it), the chosen Bot on the right; on a narrow one two steps: Blank Bot and the template cards, then one page for the chosen Bot. The page asks only for the job and, optionally, where it works: Company, Team and Folder as three pickers (⌥C ⌥T ⌥F; search, Automatic, the names in use, suggestions, or a new name). Name, face, wake-ups, level and budget are not asked there: the new task's agent drafts them (`builderPrompt` in `web/botdir.ts`), makes the task a Bot at once with `POST /api/tasks/<id>/bot`, and its first card shows its plan and asks when to wake up and how much to do alone, its suggestion first so one tap takes it (a template's usual setup is that suggestion). Company and team set on the page the agent keeps as they are (`chosenLine`). Bot settings or a message in its chat change anything later. A workflow task becomes a Bot with "Turn this workflow into a Bot" in its panel.
-- iPhone: the same list as a segment next to Active · Later · Archive · Flows (Bots replaces Flows in the end).
+- iPhone: a Bots section under Active, grouped by company (read only; `BotTiles` on a Bot's page). The Bot settings and Hire a Bot are on the web.
 
 ## Work list
 
@@ -101,7 +101,7 @@ One list per Bot of what it works on, so the person sees at one glance what it d
 
 ## Open questions
 
-- Budget unit: $ list-price equivalent (clear, but subscriptions do not bill $) or share of the weekly limit (what really runs out)? Proposal: show both, cap in $.
+- Budget unit (decided): the budget is real company spend in $ (domains, mailboxes, tools). Claude use is shown per Bot, never capped (see "Budget" and "Fresh wake-ups keep Claude use low" above).
 - How does a Bot wait for workers: a wake-up when a worker finishes (event) or the next scheduled wake-up? Proposal: the worker's done card wakes the Bot.
 - Where may workers run: always on this server, or Auto places? Proposal: same rules as tasks.
 - Do Bots replace workflows fully? Proposal: yes in the end; a workflow is a Bot without workers at level 0.

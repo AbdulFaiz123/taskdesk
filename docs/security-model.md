@@ -34,11 +34,11 @@ More about each:
 
 When a server can run commands on your Mac (`run_on_mac`, Mac as a place), the Mac guard makes the Mac refuse every job of the server unless you approved it: with Face ID on your paired iPhone (a grant signed by the iPhone's Secure Enclave key) or with Touch ID on the Mac. Grants are limited in time (at most 24 h) and checked by the Mac with its own clock. Turning the guard off, ending a grant and unpairing are signed too, so a taken-over server cannot create, extend or switch off the guard. Details: [CLAUDE.md](../CLAUDE.md), "Mac guard".
 
-## Website logins and payment cards (1Password)
+## Website logins and payment cards
 
-Agents never see passwords, one-time codes or card numbers. Taskdesk types them into the page itself (`login_fill`, `login_otp`, `card_fill`), only on the item's own site, and checks the page's address again just before it types.
+Taskdesk's own vaults ([passwords.md](passwords.md)) are the default; 1Password, Bitwarden (or Vaultwarden) and KeePassXC work the same way ([logins.md](logins.md)). Agents never see passwords, one-time codes or card numbers. Taskdesk types them into the page itself (`login_fill`, `login_otp`, `card_fill`), only on the item's own site, and checks the page's address again just before it types.
 
-- **Free vaults:** a 1Password service-account token that only the service can read. Fills from these vaults need no approval.
+- **Free vaults:** a vault key (for 1Password a service-account token) that only the service can read. Fills from these vaults need no approval.
 - **On-request vaults:** the token is sealed to the Secure Enclave key of your iPhone (or your Mac). The server cannot open it. Each use needs your Face ID or Touch ID for that task and site; the opened items stay in memory only, for at most 2 hours.
 - **Cards:** always on request, one approval for one fill.
 - **SMS codes:** forwarded from your iPhone only after a Face ID approval, kept 5 minutes, filled once.
@@ -55,7 +55,7 @@ The server browser forgets its cookies and storage for production dashboards (Cl
 
 ## What leaves the machine
 
-Taskdesk itself sends **no telemetry** and no analytics. The Electron app does not start Electron's crash reporter and has no auto-updater; nothing is uploaded when it crashes. Taskdesk connects to:
+Taskdesk itself sends **no telemetry** and no analytics. The desktop app does not start Electron's crash reporter; nothing is uploaded when it crashes. On Windows and Linux it updates itself from GitHub Releases (on a Mac the update job does it). Taskdesk connects to: 
 
 | To | When |
 | --- | --- |
@@ -63,8 +63,12 @@ Taskdesk itself sends **no telemetry** and no analytics. The Electron app does n
 | GitHub (or wherever your clone points) | the update job: `git fetch` every 5 minutes on a Mac, on each `update-server.sh` on a server |
 | Tailscale | the server, the iPhone app and the Mac channel use your tailnet; Tailscale's coordination server sees the devices, not the traffic. Not with the Taskdesk network ([mesh.md](mesh.md)): its coordination and relay run on your server |
 | Let's Encrypt, sslip.io | only with the Taskdesk network: the certificate for its public name, and (without a name of your own) the DNS name of the server's address |
-| 1Password | only when you set up website logins: the `op` CLI or the 1Password SDK reads the vaults you chose |
-| Apple Push Notification service | only with a paired iPhone and your own APNs key: a push when a task needs you (the task title and up to 240 characters of the question or summary, through Apple) |
+| 1Password, Bitwarden, KeePassXC | only when you connect one for website logins: the `op` CLI, the 1Password SDK, `bw` or `keepassxc-cli` reads the vaults you chose. Taskdesk's own vaults call nobody. |
+| Apple Push Notification service | only with a paired iPhone and your own APNs key: a push when a task needs you (the task title and up to 240 characters of the question or summary, through Apple). Without your own key the public app goes through the Taskdesk push relay instead: end-to-end sealed, it sees only "A task needs you" and a blob (`TASKDESK_PUSH_RELAY=off` turns it off; [push-relay/README.md](../push-relay/README.md)). The Android app uses Firebase the same way. |
+| The Taskdesk team's bug-report endpoint | only when you press Send on a bug report (never an agent, never by itself); the report is masked first, and you can see it before it leaves (`TASKDESK_REPORT_URL=off` keeps reports on this machine; [bug-reports.md](bug-reports.md)) |
+| GitHub's public API | the version check: how far the running code is behind the newest release (at most twice an hour; `TASKDESK_VERSION_CHECK=off`). Also the star prompt: only when you click Star, with your own `gh` login |
+| OpenRouter, Anthropic, OpenAI, Google (public pages and lists) | price lists for the Usage page: OpenRouter's public model list and the vendors' public pricing pages, every 12 hours (`TASKDESK_PRICES=off`). No account data is sent |
+| OpenRouter, OpenAI | voice messages: the audio goes to the transcription models with the person's own OpenRouter key (Voxtral) and an OpenAI key; turn voice input off in Settings › Behavior |
 | Google, Microsoft | only for protected connectors: the token exchange at sign-in and approval |
 | WhatsApp | only when you link a WhatsApp number (the WhatsApp chat). It uses the unofficial Baileys library, which WhatsApp does not allow: a linked number can be banned. Use a number you can lose. |
 | Hugging Face, npm, Homebrew, apt | at install time: the dictation models, packages |
