@@ -1,6 +1,6 @@
 // The conversation of one task, laid out like Claude Code desktop.
 import { withFace } from "./botface.ts";
-import { deferSend, RefChips, useAttachments } from "./Attach.tsx";
+import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
 import { deleteRef, dropRef, insertRef, parseFileLine, refParts } from "./imagerefs.ts";
 import { useVoice, VoiceBar, VoiceHead, VoiceMic, isVoiceKey } from "./Voice.tsx";
 import type { Recording } from "./voice.ts";
@@ -1590,7 +1590,7 @@ export function Chat(props: {
       });
     },
     onImageRemoved: (n) => setDraft((cur) => dropRef(cur, n)),
-  });
+  }, keptKey(task.id));
   // Dropped or pasted files need the reply box, so it opens for them.
   useEffect(() => {
     if (files.items.length && !composing) onOpenComposer();

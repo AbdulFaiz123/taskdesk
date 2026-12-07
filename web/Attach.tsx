@@ -1,7 +1,7 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, type Upload } from './api.ts';
 import { I } from './icons.tsx';
-import { Lightbox } from './Lightbox.tsx';
+import { Lightbox, mediaSrc } from './Lightbox.tsx';
 import { dropSpot, fileLine, imageRef, moveRef, refParts } from './imagerefs.ts';
 
 type Item = { key: string; name: string; size: number; preview?: string; upload?: Upload; error?: string };
@@ -11,14 +11,49 @@ const kb = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024)
 /** What the composer does when images come and go: put "[image #n]" into its text, take it out again (imagerefs.ts). */
 type RefHooks = { onImage?: (n: number) => void; onImageRemoved?: (n: number) => void };
 
+/** What the reply box keeps of its uploaded files (local storage, per task), so a reload or another task in between
+ *  does not lose them while the draft's "[image #n]" still names them. Files still uploading are not kept. */
+type Kept = { name: string; size: number; image: boolean; upload: Upload };
+export const keptKey = (taskId: string) => `files:${taskId}`;
+
+function readKept(key?: string): Item[] {
+  if (!key) return [];
+  try {
+    const list = JSON.parse(localStorage.getItem(key) ?? '[]') as Kept[];
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((k) => k && typeof k.upload?.path === 'string')
+      .map((k, i) => ({ key: `kept-${i}-${k.upload.path}`, name: k.name, size: k.size, upload: k.upload, preview: k.image ? mediaSrc(k.upload.path) : undefined }));
+  } catch {
+    return [];
+  }
+}
+
+function writeKept(key: string, items: Item[]) {
+  const list: Kept[] = items.filter((it) => it.upload).map((it) => ({ name: it.name, size: it.size, image: !!it.preview, upload: it.upload! }));
+  try {
+    if (list.length) localStorage.setItem(key, JSON.stringify(list));
+    else localStorage.removeItem(key);
+  } catch {
+    // storage blocked
+  }
+}
+
+const revoke = (url?: string) => url?.startsWith('blob:') && URL.revokeObjectURL(url);
+
 /** Files the person drops, pastes or picks for a message. They upload at once; the message then names their paths
  *  (images with their number, so "[image #2]" in the text names one file). */
-export function useAttachments(hooks: RefHooks = {}) {
+export function useAttachments(hooks: RefHooks = {}, keep?: string) {
   const hooksRef = useRef(hooks);
   hooksRef.current = hooks;
+  const [items, setItems] = useState<Item[]>(() => readKept(keep));
   // How many images are attached now: an image added gets the next number at once (before React renders).
-  const imageCount = useRef(0);
-  const [items, setItems] = useState<Item[]>([]);
+  const imageCount = useRef(-1);
+  if (imageCount.current < 0) imageCount.current = items.filter((it) => it.preview).length;
+  // `keep`: the uploaded files stay in local storage under this key until the message is sent or they are removed.
+  useEffect(() => {
+    if (keep) writeKept(keep, items);
+  }, [keep, items]);
   const [dragging, setDragging] = useState(false);
   // The composer's image open in the lightbox (its index among the images) and where its tile sits.
   const [open, setOpen] = useState<{ i: number; from: DOMRect } | null>(null);
@@ -51,7 +86,7 @@ export function useAttachments(hooks: RefHooks = {}) {
     }
     setItems((list) => {
       const it = list.find((x) => x.key === key);
-      if (it?.preview) URL.revokeObjectURL(it.preview);
+      revoke(it?.preview);
       uploads.current.delete(key);
       return list.filter((x) => x.key !== key);
     });
@@ -59,7 +94,7 @@ export function useAttachments(hooks: RefHooks = {}) {
   const clear = () => {
     setOpen(null);
     imageCount.current = 0;
-    items.forEach((it) => it.preview && URL.revokeObjectURL(it.preview));
+    items.forEach((it) => revoke(it.preview));
     uploads.current.clear();
     setItems([]);
   };
@@ -168,7 +203,7 @@ export function useAttachments(hooks: RefHooks = {}) {
         );
       })}
       {open && images[open.i] && (
-        <Lightbox paths={images.map((it) => it.preview!)} names={images.map((it) => it.name)} start={open.i} from={open.from} onClose={() => setOpen(null)} />
+        <Lightbox paths={images.map((it) => (it.preview!.startsWith('blob:') ? it.preview! : it.upload!.path))} names={images.map((it) => it.name)} start={open.i} from={open.from} onClose={() => setOpen(null)} />
       )}
     </div>
   ) : null;
@@ -231,14 +266,28 @@ export function RefChips({ target, text, images, onMove }: { target: React.RefOb
       el.scrollTop = ta.scrollTop;
       for (const m of el.querySelectorAll('mark')) m.classList.toggle('split', m.getClientRects().length > 1);
     };
+    // A chip lies over its label, so the textarea's selection is hidden under it: mark the chips inside the selection.
+    const mark = () => {
+      const a = ta.selectionStart;
+      const b = ta.selectionEnd;
+      for (const m of el.querySelectorAll<HTMLElement>('mark')) {
+        const at = Number(m.dataset.at);
+        m.classList.toggle('sel', a !== b && at < b && at + Number(m.dataset.len) > a);
+      }
+    };
     place();
+    mark();
     const ro = new ResizeObserver(place);
     ro.observe(ta);
     const onScroll = () => (el.scrollTop = ta.scrollTop);
     ta.addEventListener('scroll', onScroll);
+    ta.addEventListener('selectionchange', mark);
+    document.addEventListener('selectionchange', mark);
     return () => {
       ro.disconnect();
       ta.removeEventListener('scroll', onScroll);
+      ta.removeEventListener('selectionchange', mark);
+      document.removeEventListener('selectionchange', mark);
       ta.classList.remove('refs-on');
     };
   });

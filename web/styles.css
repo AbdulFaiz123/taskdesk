@@ -701,7 +701,9 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 /* "[image #n]" in the composer: while the text names an attached image, the textarea's own text is transparent and a
    copy on top draws it, with a chip (thumbnail + label) laid exactly over each label (RefChips in Attach.tsx). */
 .composer textarea.refs-on { color: transparent; caret-color: var(--ink); }
-.composer textarea.refs-on::selection { color: transparent; }
+.composer textarea.refs-on::selection { color: transparent; background: color-mix(in srgb, Highlight 40%, transparent); }
+/* A ::selection rule without a background draws no selection at all in Chrome; chips in the selection get a ring. */
+.ref-chips mark.sel .ref-chip { border-color: Highlight; box-shadow: 0 0 0 1px Highlight; background: color-mix(in srgb, Highlight 25%, var(--surface-strong)); }
 .ref-chips { position: absolute; z-index: 1; margin: 0; overflow: hidden; pointer-events: none; color: var(--ink); white-space: pre-wrap; overflow-wrap: break-word; box-sizing: border-box; }
 .ref-chips mark { position: relative; color: inherit; background: none; }
 .ref-chips .ref-label { color: transparent; }
