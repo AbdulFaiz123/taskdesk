@@ -17,6 +17,7 @@ import { DATA_DIR, getEvents, getTask, listTasks, shownTasks, type ChatEvent } f
 import { LOCAL_CTX, type Ctx } from './ctx.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
 import { isServer } from './mode.ts';
+import { meshConfig } from './mesh.ts';
 import { requestUrl } from './routes/router.ts';
 import { forgetPhoneSeen, notePhoneSeen, notifyTest, previewOf, registerPhone, removeDevice } from './push.ts';
 import { accountsOf, addAccount, approve, deny, end, fail as failGrant, grantsOf, providers, removeAccount, retry as retryGrant } from './vault.ts';
@@ -105,7 +106,9 @@ function readToken(file: string): string | null {
   }
 }
 
-const TAILSCALE_BINS = ['/usr/local/bin/tailscale', '/opt/homebrew/bin/tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale', '/usr/bin/tailscale', '/usr/sbin/tailscale'];
+// TASKDESK_TAILSCALE_BIN first: on a server with the Taskdesk network, scripts/server/mesh.sh points it at its shim
+// (taskdesk-tailscale), which asks both the Taskdesk network's node and the system Tailscale.
+const TAILSCALE_BINS = [...(process.env.TASKDESK_TAILSCALE_BIN ? [process.env.TASKDESK_TAILSCALE_BIN] : []), '/usr/local/bin/tailscale', '/opt/homebrew/bin/tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale', '/usr/bin/tailscale', '/usr/sbin/tailscale'];
 
 /** The Tailscale login of a peer address, or null when whois does not know it; undefined when whois cannot be asked
  *  (no tailscale binary here). */
@@ -544,4 +547,12 @@ export function startMobile(api: ApiHandler, media: Handler, liveView?: LiveView
   bind();
   // Tailscale may start after the service, or the address may change: check again every minute.
   setInterval(bind, 60_000).unref();
+  // The Taskdesk network (mesh.ts): its node is userspace (no address on this machine), and `tailscale serve` there
+  // forwards the phone port to 127.0.0.1. A loopback request needs the person's token, as before.
+  if (meshConfig()) {
+    const loop = http.createServer(mobileHandler(api, media));
+    if (liveView) loop.on('upgrade', mobileUpgrade(liveView));
+    loop.on('error', (err) => console.error(`Mobile listener on 127.0.0.1:${MOBILE_PORT} failed: ${err.message}`));
+    loop.listen(MOBILE_PORT, '127.0.0.1', () => console.log(`Taskdesk for the phone app on the Taskdesk network (127.0.0.1:${MOBILE_PORT} behind its node)`));
+  }
 }

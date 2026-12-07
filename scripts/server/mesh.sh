@@ -1,0 +1,240 @@
+#!/usr/bin/env bash
+# The Taskdesk network: this server's own network for its people's computers and phones, without a Tailscale account
+# (docs/mesh.md). Run as root on a Taskdesk server (after install-server.sh):
+#
+#   sudo ./scripts/server/mesh.sh                          # set up (or repair) the network
+#   sudo TASKDESK_MESH_HOST=mesh.example.com ./scripts/server/mesh.sh   # with your own name for it
+#   sudo ./scripts/server/mesh.sh --join <person id>        # a one-time join code for that person's first device
+#   sudo ./scripts/server/mesh.sh --dry-run                # show what it would do
+#
+# Safe to run again; each step is skipped when already done. What it does:
+#  1. Headscale (scripts/install-headscale.sh, pinned) as taskdesk-headscale.service, user `headscale`, public on
+#     443/tcp with a Let's Encrypt certificate (TLS-ALPN-01) for TASKDESK_MESH_HOST, its own relay (DERP) and STUN on
+#     3478/udp, no outside relay map: nothing goes through Tailscale's servers. TASKDESK_MESH_HOST defaults to
+#     <public IPv4 with dashes>.sslip.io (a public DNS name for the address, no domain needed); a name of your own
+#     must point at this server (A record). Kept in /etc/taskdesk/mesh.conf.
+#  2. The access rule: every person's devices may reach only this server (tag:taskdesk), never each other's.
+#  3. The server's own node: a second tailscaled in userspace (taskdesk-mesh.service; the system's Tailscale, if any,
+#     is not touched), logged in with a tagged key, with `serve` on port 80 (the web UI, to /run/taskdesk/http.sock,
+#     forwarding the device's person as Tailscale-User-Login) and 5272 (the phone listener).
+#  4. /etc/taskdesk/env: TASKDESK_MESH_CONTROL, TASKDESK_MESH_NAME, TASKDESK_TAILSCALE_BIN (the shim that asks both
+#     networks), the server's mesh name in TASKDESK_PUBLIC_HOSTS; the service joins group headscale (its CLI socket)
+#     and restarts.
+#  5. ufw (when active): 443/tcp and 3478/udp open.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib.sh
+. "$HERE/lib.sh"
+parse_dry "$@"
+set -- "${ARGS[@]+"${ARGS[@]}"}"
+JOIN=""
+case "${1:-}" in
+  "") ;;
+  --join) JOIN="${2:-}"; [ -n "$JOIN" ] || die "--join needs a person id (or 'owner' on a server without people.json)" ;;
+  -h | --help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  *) die "unknown option $1 (--join <person>, --dry-run)" ;;
+esac
+need_root
+
+ETC=/etc/taskdesk
+ENV_FILE=$ETC/env
+SETTINGS=$ETC/mesh.conf
+HS_ETC=/etc/headscale
+HS_LIB=/var/lib/headscale
+SOCK=/run/taskdesk/http.sock
+MOBILE_PORT="${TASKDESK_MOBILE_PORT:-5272}"
+BASE_DOMAIN=mesh.internal
+NODE_NAME=taskdesk
+MESH_NAME="$NODE_NAME.$BASE_DOMAIN"
+NODE_SOCK=/run/taskdesk-mesh/tailscaled.sock
+NODE="tailscale --socket=$NODE_SOCK"
+
+missing() { if dry; then warn "$1"; else die "$1"; fi; }
+have tailscale || missing "tailscale is missing: run scripts/install-server.sh first (the network uses its client for the server's node)"
+have jq || missing "jq is missing: apt-get install -y jq"
+[ -x /usr/sbin/tailscaled ] || missing "/usr/sbin/tailscaled is missing: run scripts/install-server.sh first"
+
+public_v4() {
+  local ip
+  ip="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -1)"
+  case "$ip" in "" | 10.* | 192.168.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].* | 100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].* | 127.*) return 1 ;; esac
+  printf '%s\n' "$ip"
+}
+PUBLIC_IP="$(public_v4 || true)"
+DEFAULT_HOST=""
+[ -n "$PUBLIC_IP" ] && DEFAULT_HOST="${PUBLIC_IP//./-}.sslip.io"
+MESH_HOST="$(keep_setting "$SETTINGS" TASKDESK_MESH_HOST "$DEFAULT_HOST")"
+[ -n "$MESH_HOST" ] || die "no public IPv4 address found: set TASKDESK_MESH_HOST=<a name that points at this server>"
+printf '%s' "$MESH_HOST" | grep -Eq '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$' || die "TASKDESK_MESH_HOST must be a plain host name, not $MESH_HOST"
+CONTROL="https://$MESH_HOST"
+
+hs() { headscale -c "$HS_ETC/config.yaml" "$@"; }
+
+# --join: a one-time code for a person's first device (the app's Settings › Taskdesk network makes the next ones).
+if [ -n "$JOIN" ]; then
+  printf '%s' "$JOIN" | grep -Eq '^[a-z0-9][a-z0-9-]{0,62}$' || die "not a person id: $JOIN"
+  user="$JOIN@taskdesk.invalid"
+  id="$(hs users list -o json | jq -r --arg u "$user" '.[]? | select(.name == $u) | .id')"
+  [ -n "$id" ] || id="$(hs users create "$user" -o json | jq -r .id)"
+  key="$(hs preauthkeys create --user "$id" --expiration 30m -o json | jq -r .key)"
+  name="$(sed -n 's/^TASKDESK_MESH_NAME=//p' "$ENV_FILE" | tail -1)"
+  code="taskdesk://join?control=$(jq -rn --arg v "$CONTROL" '$v|@uri')&target=$(jq -rn --arg v "${name:-$MESH_NAME}:80" '$v|@uri')&key=$key"
+  printf '\nJoin code for %s (one device, valid 30 minutes). Paste it into the desktop app\x27s start page:\n\n  %s\n\n' "$JOIN" "$code"
+  if have qrencode; then qrencode -t ANSIUTF8 "$code"; fi
+  exit 0
+fi
+
+step "1. Headscale ($CONTROL)"
+run "$ROOT/scripts/install-headscale.sh"
+if ! id headscale >/dev/null 2>&1; then run useradd --system --home-dir "$HS_LIB" --shell /usr/sbin/nologin headscale && { dry || ok "user headscale"; }; fi
+dry || install -d -m 0750 -o root -g headscale "$HS_ETC"
+V4_LINE=""
+[ -n "$PUBLIC_IP" ] && V4_LINE="    ipv4: $PUBLIC_IP"
+write_file "$HS_ETC/config.yaml" 0640 root:headscale <<EOF
+# Written by Taskdesk's scripts/server/mesh.sh (docs/mesh.md). Run the script again instead of editing.
+server_url: $CONTROL
+listen_addr: 0.0.0.0:443
+metrics_listen_addr: 127.0.0.1:9098
+grpc_listen_addr: 127.0.0.1:50443
+grpc_allow_insecure: false
+noise:
+  private_key_path: $HS_LIB/noise_private.key
+prefixes:
+  v4: 100.88.0.0/16  # private-scan: allow the network's own address range, not a host
+  v6: fd7a:115c:a1e0:7a5d::/64
+  allocation: random
+derp:
+  server:
+    enabled: true
+    region_id: 999
+    region_code: taskdesk
+    region_name: Taskdesk
+    verify_clients: true
+    stun_listen_addr: 0.0.0.0:3478
+    private_key_path: $HS_LIB/derp_server_private.key
+    automatically_add_embedded_derp_region: true
+$V4_LINE
+  urls: []
+  paths: []
+  auto_update_enabled: false
+disable_check_updates: true
+node:
+  expiry: 0
+database:
+  type: sqlite
+  sqlite:
+    path: $HS_LIB/db.sqlite
+    write_ahead_log: true
+acme_url: https://acme-v02.api.letsencrypt.org/directory
+acme_email: ""
+tls_letsencrypt_hostname: $MESH_HOST
+tls_letsencrypt_cache_dir: $HS_LIB/cache
+tls_letsencrypt_challenge_type: TLS-ALPN-01
+log:
+  level: info
+policy:
+  mode: file
+  path: $HS_ETC/policy.hujson
+dns:
+  magic_dns: true
+  base_domain: $BASE_DOMAIN
+  override_local_dns: false
+  nameservers:
+    global: []
+unix_socket: /run/headscale/headscale.sock
+unix_socket_permission: "0770"
+logtail:
+  enabled: false
+EOF
+CONF_CHANGED=$CHANGED
+
+step "2. Access rule: each device reaches only this server"
+write_file "$HS_ETC/policy.hujson" 0640 root:headscale <<'EOF'
+// Written by Taskdesk's scripts/server/mesh.sh. People's devices reach the Taskdesk server only (tag:taskdesk), never
+// one another. Tags come only from keys Taskdesk makes.
+{
+  "tagOwners": { "tag:taskdesk": [] },
+  "acls": [
+    { "action": "accept", "src": ["autogroup:member"], "dst": ["tag:taskdesk:*"] }
+  ]
+}
+EOF
+[ "$CHANGED" = 1 ] && CONF_CHANGED=1
+install_copy "$ROOT/deploy/taskdesk-headscale.service" /etc/systemd/system/taskdesk-headscale.service
+if systemd_up; then
+  run systemctl daemon-reload
+  run systemctl enable --quiet taskdesk-headscale.service
+  if [ "$CONF_CHANGED" = 1 ] || [ "$CHANGED" = 1 ]; then run systemctl restart taskdesk-headscale.service; else run systemctl start taskdesk-headscale.service; fi
+  if ! dry; then
+    for _ in $(seq 40); do hs users list >/dev/null 2>&1 && break; sleep 0.5; done
+    hs users list >/dev/null 2>&1 || die "Headscale did not start: journalctl -u taskdesk-headscale -n 50"
+  fi
+  ok "taskdesk-headscale.service running"
+fi
+
+step "3. The server's own node ($MESH_NAME)"
+install_copy "$ROOT/deploy/taskdesk-mesh.service" /etc/systemd/system/taskdesk-mesh.service
+if systemd_up; then
+  run systemctl daemon-reload
+  run systemctl enable --quiet --now taskdesk-mesh.service
+  dry || for _ in $(seq 40); do [ -S "$NODE_SOCK" ] && break; sleep 0.5; done
+fi
+state="$($NODE status --json 2>/dev/null | jq -r '.BackendState // "NoState"' 2>/dev/null || echo NoState)"
+if [ "$state" = Running ]; then
+  ok "already on the network ($($NODE ip -4 2>/dev/null | head -1))"
+elif dry; then
+  info "would log the node in with a tagged one-time key"
+else
+  sid="$(hs users list -o json | jq -r '.[]? | select(.name == "taskdesk") | .id')"
+  [ -n "$sid" ] || sid="$(hs users create taskdesk -o json | jq -r .id)"
+  key="$(hs preauthkeys create --user "$sid" --tags tag:taskdesk --expiration 10m -o json | jq -r .key)"
+  keyf="$(mktemp)"; chmod 600 "$keyf"; printf '%s' "$key" >"$keyf"
+  rc=0
+  $NODE up --login-server="$CONTROL" --auth-key="file:$keyf" --hostname="$NODE_NAME" --accept-dns=false --timeout=90s || rc=$?
+  rm -f "$keyf"
+  [ "$rc" = 0 ] || die "the node could not join (is $MESH_HOST reachable on 443 from here? journalctl -u taskdesk-headscale)"
+  ok "on the network ($($NODE ip -4 | head -1))"
+fi
+if dry; then
+  info "would serve :80 → $SOCK and :$MOBILE_PORT → 127.0.0.1:$MOBILE_PORT on the node"
+else
+  $NODE serve --bg --http=80 "unix:$SOCK" >/dev/null && ok "web UI on http://$MESH_NAME (the network only)"
+  $NODE serve --bg --http="$MOBILE_PORT" "http://127.0.0.1:$MOBILE_PORT" >/dev/null && ok "phone listener on $MESH_NAME:$MOBILE_PORT"
+fi
+
+step "4. Taskdesk settings"
+install_copy "$HERE/taskdesk-tailscale" /usr/local/bin/taskdesk-tailscale 0755
+dry || install -d -m 0700 "$ETC"
+touch_env=0
+set_env "$ENV_FILE" TASKDESK_MESH_CONTROL "$CONTROL" && touch_env=1
+set_env "$ENV_FILE" TASKDESK_MESH_NAME "$MESH_NAME" && touch_env=1
+set_env "$ENV_FILE" TASKDESK_TAILSCALE_BIN /usr/local/bin/taskdesk-tailscale && touch_env=1
+hosts="$(sed -n 's/^TASKDESK_PUBLIC_HOSTS=//p' "$ENV_FILE" 2>/dev/null | tail -1 || true)"
+case ",$hosts," in
+  *",$MESH_NAME,"*) ;;
+  *) set_env "$ENV_FILE" TASKDESK_PUBLIC_HOSTS "${hosts:+$hosts,}$MESH_NAME" && touch_env=1 ;;
+esac
+write_file /etc/systemd/system/taskdesk.service.d/mesh.conf 0644 <<'EOF'
+# Written by scripts/server/mesh.sh: the service makes join codes through Headscale's CLI socket (group headscale).
+[Service]
+SupplementaryGroups=headscale
+EOF
+[ "$CHANGED" = 1 ] && touch_env=1
+if [ "$touch_env" = 1 ] && systemd_up; then
+  run systemctl daemon-reload
+  run systemctl restart taskdesk.service && ok "taskdesk.service restarted"
+else
+  ok "unchanged"
+fi
+
+step "5. Firewall"
+if have ufw && ufw status 2>/dev/null | grep -q "Status: active"; then
+  run ufw allow 443/tcp comment 'Taskdesk network (Headscale)' >/dev/null && ok "443/tcp open"
+  run ufw allow 3478/udp comment 'Taskdesk network (STUN)' >/dev/null && ok "3478/udp open"
+else
+  info "ufw is not active: make sure 443/tcp and 3478/udp reach this server"
+fi
+
+printf '\nThe Taskdesk network is up: %s\n' "$CONTROL"
+printf 'First device of a person: sudo %s --join <person id>; then Settings › Taskdesk network in the app.\n' "$0"

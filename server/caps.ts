@@ -28,6 +28,8 @@ export type UiCaps = {
   incognito: boolean;
   /** Bots (docs/bots.md) for this person: a feature flag while they are new (`TASKDESK_BOTS`, botsOn in bots.ts). */
   bots: boolean;
+  /** The Taskdesk network (mesh.ts, docs/mesh.md) is set up on this server: Settings › Devices › Taskdesk network. */
+  mesh: boolean;
 };
 
 export type CapsInput = {
@@ -48,6 +50,7 @@ export type CapsInput = {
   sudoersReady: () => boolean;
   incognito: boolean;
   bots: boolean;
+  mesh?: boolean;
 };
 
 export function uiCaps(i: CapsInput): UiCaps {
@@ -66,5 +69,6 @@ export function uiCaps(i: CapsInput): UiCaps {
     awakeReady: mac && i.sudoersReady(),
     incognito: !mac && i.incognito,
     bots: i.bots,
+    mesh: !mac && i.mesh === true,
   };
 }

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
+import { meshConfig } from '../mesh.ts';
 import type { Router } from './router.ts';
 import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, DIST, ROOT, expandHome, json, readBody, route } from './router.ts';
 import { modelFor } from './accounts.ts';
@@ -133,6 +134,7 @@ export function capsFor(ctx: Ctx) {
     sudoersReady,
     incognito: incognitoAvailable(),
     bots: botsShown(mp ? (p?.id ?? null) : null),
+    mesh: meshConfig() !== null,
   });
 }
 

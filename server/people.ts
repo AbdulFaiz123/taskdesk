@@ -148,7 +148,12 @@ export const publicPeople = (): { id: PersonId; name: string; color?: string; ad
 
 export function personByLogin(login: string): Person | undefined {
   if (typeof login !== 'string' || !LOGIN.test(login)) return undefined;
-  return current().byLogin.get(login.toLowerCase());
+  const lower = login.toLowerCase();
+  // The Taskdesk network (mesh.ts): Taskdesk itself made the Headscale user `<id>@taskdesk.invalid` for that person,
+  // so the name is the person. Only while the network is set up here (`.invalid` is never a real login anyway).
+  const mesh = process.env.TASKDESK_MESH_CONTROL ? /^([a-z0-9][a-z0-9-]{0,62})@taskdesk\.invalid$/.exec(lower) : null;
+  if (mesh) return current().byId.get(mesh[1]);
+  return current().byLogin.get(lower);
 }
 /** Reads people.json again (after it was edited). */
 export function reloadPeople(): void {

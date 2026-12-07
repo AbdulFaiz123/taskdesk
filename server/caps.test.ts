@@ -21,7 +21,7 @@ const base: CapsInput = {
 test('a plain Mac without anything set up: only what needs nothing', () => {
   assert.deepEqual(uiCaps(base), {
     multiplayer: false, admin: true, serverLinked: false, mobile: false, push: false, dictation: false, voice: true,
-    logins: false, vault: false, awakeReady: false, incognito: false, bots: false,
+    logins: false, vault: false, awakeReady: false, incognito: false, bots: false, mesh: false,
   });
 });
 
@@ -47,7 +47,7 @@ test('a shared server with everything set up (our own setup)', () => {
   });
   assert.deepEqual(c, {
     multiplayer: true, admin: true, serverLinked: false, mobile: true, push: true, dictation: true, voice: true,
-    logins: true, vault: true, awakeReady: false, incognito: true, bots: false,
+    logins: true, vault: true, awakeReady: false, incognito: true, bots: false, mesh: false,
   });
 });
 

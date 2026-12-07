@@ -13,12 +13,13 @@ Everything below is the boundary around the agents: who can reach Taskdesk, and 
 | Setup | Who the agents run as | Who can reach the UI and API |
 | --- | --- | --- |
 | **Single-user Mac** (path A) | your own macOS user | only this Mac: `127.0.0.1:5270`, `Host` check and an `x-taskdesk` header, so web pages cannot call it |
-| **Single-user server** (path B, one person) | the service's Unix user `taskdesk`; all agents share it, its files and its keys | only your tailnet, through `tailscale serve` on a unix socket |
-| **Multiplayer server** (`people.json`) | one Linux user per person (`td-<person>`), started through the root wrapper `taskdesk-as`; a person's agents cannot read another person's home | only the tailnet; each request acts as the Tailscale login that `tailscale serve` names |
+| **Single-user server** (path B, one person) | the service's Unix user `taskdesk`; all agents share it, its files and its keys | only your tailnet, through `tailscale serve` on a unix socket (or the Taskdesk network, same rule) |
+| **Multiplayer server** (`people.json`) | one Linux user per person (`td-<person>`), started through the root wrapper `taskdesk-as`; a person's agents cannot read another person's home | only the tailnet or the Taskdesk network; each request acts as the login that `tailscale serve` names |
 
 More about each:
 
 - **Tailscale only.** A server never listens on a public address. The web UI and the API go through `tailscale serve`; a request that starts on the server itself (no forwarded Tailscale login, or one of the server's own addresses) acts as nobody and gets 403, so a local process cannot act as a person. Agents reach Taskdesk only through their own task's MCP endpoint on `127.0.0.1` with a token per task. Do not use Tailscale Funnel for Taskdesk.
+- **The Taskdesk network** ([mesh.md](mesh.md), optional) replaces the Tailscale account with the server's own Headscale. Then the server does listen publicly, but only Headscale (control and relay, 443/tcp, 3478/udp); the web UI and the API stay behind the network's node and its `tailscale serve`, with the same identity rule. People's devices reach only the server, never each other; a join code is one device for 30 minutes, made only by the person's own click or by root.
 - **Incognito tasks** (multiplayer server) run in a box of their own: an empty home, their own uid, no `/home`, `/opt`, `/var`, `/run`, `/usr/local`, no localhost and no tailnet, no connectors, no Taskdesk tools, no memory or CLAUDE.md. Deleting the task deletes the box.
 - **The iPhone listener** binds to the Tailscale address only, needs a bearer token and allows a fixed list of calls (no terminals, commands, accounts or settings).
 - **A single-user server is not a multi-user boundary.** All agents there share one Unix user. Use the multiplayer setup when more than one person uses the server.
@@ -60,7 +61,8 @@ Taskdesk itself sends **no telemetry** and no analytics. The Electron app does n
 | --- | --- |
 | Your model provider: Anthropic (Claude), OpenAI (Codex), OpenRouter, or the endpoint you added | every agent turn and every orchestrator decision. Ollama and LM Studio stay on your machine. |
 | GitHub (or wherever your clone points) | the update job: `git fetch` every 5 minutes on a Mac, on each `update-server.sh` on a server |
-| Tailscale | the server, the iPhone app and the Mac channel use your tailnet; Tailscale's coordination server sees the devices, not the traffic |
+| Tailscale | the server, the iPhone app and the Mac channel use your tailnet; Tailscale's coordination server sees the devices, not the traffic. Not with the Taskdesk network ([mesh.md](mesh.md)): its coordination and relay run on your server |
+| Let's Encrypt, sslip.io | only with the Taskdesk network: the certificate for its public name, and (without a name of your own) the DNS name of the server's address |
 | 1Password | only when you set up website logins: the `op` CLI or the 1Password SDK reads the vaults you chose |
 | Apple Push Notification service | only with a paired iPhone and your own APNs key: a push when a task needs you (the task title and up to 240 characters of the question or summary, through Apple) |
 | Google, Microsoft | only for protected connectors: the token exchange at sign-in and approval |

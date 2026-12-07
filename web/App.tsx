@@ -57,6 +57,7 @@ import { UsagePage } from "./Usage.tsx";
 import { Logins } from "./Logins.tsx";
 import { MAC_EVENT, MacDialog, SITE_LOGINS_EVENT, closingText, SiteLoginRequests, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
 import { PairPhone } from "./PairPhone.tsx";
+import { NetworkPage } from "./Network.tsx";
 import { BugReport, type ReportOpen } from "./BugReport.tsx";
 import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
 import type { BugReportRow, ServerUpdate, VersionInfo } from "./api.ts";
@@ -2796,6 +2797,15 @@ export function App() {
         run: () => setPairOpen(true),
       },
       {
+        id: "mesh",
+        label: "Add a device to the Taskdesk network…",
+        group: "Taskdesk",
+        keys: undefined,
+        when: !!caps.mesh,
+        hint: "This server's own network: your computers and phones reach it without Tailscale (Settings › Taskdesk network, C or P there)",
+        run: () => setSettings("network"),
+      },
+      {
         id: "whatsapp",
         label: wa?.linked ? "WhatsApp…" : "Add WhatsApp…",
         group: "Taskdesk",
@@ -3345,6 +3355,7 @@ export function App() {
     ...(server ? [{ id: "passwords" as const, label: "Passwords", group: "Access" }] : []),
     ...(server ? [{ id: "mac" as const, label: "Your computer", group: "Devices", keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending }] : []),
     ...(has("iphone", caps) ? [{ id: "phone" as const, label: "Phone app", group: "Devices", keys: "⇧I" }] : []),
+    ...(caps.mesh ? [{ id: "network" as const, label: "Taskdesk network", group: "Devices" }] : []),
     ...(waOn ? [{ id: "whatsapp" as const, label: "WhatsApp", group: "Devices", keys: "⇧H", state: wa ? waStateText(wa).text : undefined, warn: !!wa?.linked && wa.state !== "connected" && wa.state !== "connecting" }] : []),
     ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? "Server browser" : "Taskdesk Chrome", group: "Devices", keys: "⇧B" }] : []),
   ];
@@ -3551,6 +3562,8 @@ export function App() {
         return <PasswordsPage flash={flash} onBrowser={() => (closeSettings(), setBrowserOpen({}))} />;
       case "mac":
         return <MacDialog onClose={closeSettings} />;
+      case "network":
+        return <NetworkPage flash={flash} />;
       case "phone":
         return (
           <>

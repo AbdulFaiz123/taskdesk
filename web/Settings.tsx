@@ -22,6 +22,7 @@ export type SettingsId =
   | "usage"
   | "notifications"
   | "phone"
+  | "network"
   | "whatsapp"
   | "browser"
   | "reports"

@@ -1,0 +1,71 @@
+# The Taskdesk network
+
+Taskdesk's own replacement for a Tailscale account. A Taskdesk server can run its own private network for its people's computers and phones: nobody needs a Tailscale account, the Tailscale app or a VPN profile. The desktop app and the phone apps carry the network inside them, and a device joins with a one-time code from Settings › Taskdesk network.
+
+It is an option next to Tailscale, not instead of it. A server can run both; a person's devices can be on either.
+
+## How it works
+
+```
+ desktop app / phone app                         Taskdesk server
+ ┌──────────────────────────┐                    ┌─────────────────────────────────────────────────────┐
+ │ page / native calls      │                    │ taskdesk-headscale  (public 443/tcp, 3478/udp)      │
+ │   → http://127.0.0.1:N   │   WireGuard        │   coordination + relay (DERP), Let's Encrypt cert   │
+ │ taskdesk-net (mesh/, Go) │ ═════════════════► │ taskdesk-mesh  (tailscaled, userspace, tag:taskdesk)│
+ │   userspace node + proxy │   direct or relay  │   serve :80   → /run/taskdesk/http.sock (web + API) │
+ └──────────────────────────┘                    │   serve :5272 → 127.0.0.1:5272 (phone listener)     │
+                                                 └─────────────────────────────────────────────────────┘
+```
+
+- **Coordination server:** [Headscale](https://github.com/juanfont/headscale) (BSD-3), one pinned version (`scripts/install-headscale.sh`, SHA-256 checked), run as `taskdesk-headscale.service`. Its own relay (DERP) and STUN; no outside relay map, so no traffic or metadata goes to Tailscale's servers. Public on 443/tcp (control and relay over HTTPS, the certificate from Let's Encrypt by TLS-ALPN-01) and 3478/udp. The name is `TASKDESK_MESH_HOST`, by default `<public IPv4 with dashes>.sslip.io` (no domain needed).
+- **The server's node:** a second `tailscaled` in userspace (`taskdesk-mesh.service`, socket `/run/taskdesk-mesh/tailscaled.sock`). It has no network interface, so the system's own Tailscale (if any) is untouched. `tailscale serve` there forwards port 80 to Taskdesk's unix socket and names the caller's person in `Tailscale-User-Login`, exactly as `tailscale serve` on a tailnet does: `identity.ts` needs no change.
+- **People:** each person is one Headscale user `<person id>@taskdesk.invalid`. Only Taskdesk makes these users (through Headscale's CLI socket, root and group `headscale` only), so the name is the person: `personByLogin` (`people.ts`) maps it while `TASKDESK_MESH_CONTROL` is set. `.invalid` can never be a real email domain, so no Tailscale login can look like one.
+- **Access rule:** every person's devices may reach only the server (`tag:taskdesk`), never each other's devices (`/etc/headscale/policy.hujson`).
+- **Devices:** `mesh/` (Go module, `tailscale.com/tsnet`): a userspace node and a local proxy on `127.0.0.1`. No system VPN, no VPN entitlement on iOS, no root: it carries only the app's own traffic.
+
+## Joining
+
+Settings › Taskdesk network (server only, `caps.mesh`) lists the person's devices and makes join codes: **C** a computer, **P** a phone (`POST /api/mesh/join`, the person's own click only, never an agent). A code is good for one device for 30 minutes:
+
+```
+taskdesk://join?control=https%3A%2F%2Fmesh.example.com&target=taskdesk.mesh.internal%3A80&key=hskey-auth-…
+```
+
+The phone's code also carries the person's phone-listener token (`&token=…`), so one scan does both. The very first device of a server without any other way in: `sudo scripts/server/mesh.sh --join <person id>` prints a code (and a QR code with `qrencode`).
+
+A device leaves with Remove on that page (`DELETE /api/mesh/devices/:id`, own devices only).
+
+## The client contract (desktop and phone apps)
+
+All apps use the same Go code (`mesh/meshclient`):
+
+1. Keep one state folder per server (the node's keys; the join key is needed only the first time).
+2. Start the node: the desktop app runs `taskdesk-net --control <control> --state <dir> --target <target> --hostname <device> --authkey-stdin` and writes the key as the first line of its stdin; the phone apps call `mobile.Start(control, key, stateDir, hostname, target)` (gomobile). Both answer `{"listen":"127.0.0.1:<port>","secret":"<hex>","ip":"100.x.y.z"}`.
+3. Talk to `http://127.0.0.1:<port>`. Every request carries the secret: the header `X-Taskdesk-Net`, or for the desktop app's page a cookie the proxy sets once the app opens `/?taskdesk-net=<secret>`. Without it the proxy answers 403, with another `Host` 421: another program on the device or a web page in the browser cannot use the person's identity. `http://127.0.0.1` is a secure context, so passkeys, the microphone and notifications work in the desktop app without a certificate.
+4. The proxy rewrites `Host`, an `Origin`/`Referer` of its own address and `Location` headers to the server's name, drops any `Tailscale-*` header and the secret, and streams (server-sent events, WebSockets).
+
+What each app still needs (separate pieces of work):
+
+- **Desktop app:** build `taskdesk-net` per platform into the app (the CI job here already builds all six), the start page takes a join code (paste, or the `taskdesk://join` link), starts the helper on launch and loads the proxy address; the computer channel (`computeragent.cjs`) connects through it too.
+- **iPhone app:** the gomobile `.xcframework` of `mesh/mobile`, the pairing screen takes `taskdesk://join` with `token`, URLSession and the live view's WebSocket go to the proxy with the header; the node stops in the background and starts again in the foreground.
+- **Android app:** the same as an `.aar`.
+
+## Server setup
+
+```bash
+sudo ./scripts/server/mesh.sh                       # public name <ip>.sslip.io
+sudo TASKDESK_MESH_HOST=mesh.example.com ./scripts/server/mesh.sh
+sudo ./scripts/server/mesh.sh --join alice          # first device of a person
+```
+
+It also writes `TASKDESK_MESH_CONTROL`, `TASKDESK_MESH_NAME`, the mesh name in `TASKDESK_PUBLIC_HOSTS`, and `TASKDESK_TAILSCALE_BIN=/usr/local/bin/taskdesk-tailscale` (a shim: `whois` asks both networks and refuses an address both know, since both pick from 100.64.0.0/10; `ip`/`status` prefer the system Tailscale) into `/etc/taskdesk/env`, adds the service to group `headscale` (a drop-in) and opens the ports in ufw.
+
+## Security
+
+- The server is no longer tailnet-only: Headscale listens publicly. It serves only the control protocol (Noise, inside TLS), the relay (WireGuard packets it cannot read) and STUN; its admin API is only on its unix socket. The web UI and the API stay behind the mesh node (`serve`), never public.
+- A join key is one device, 30 minutes, made only by the person's own click or by root. The key is never logged or put into a task event.
+- Devices see only the server. Another person's device cannot reach yours.
+- On the device, the proxy listens on loopback only and requires the per-start secret on every request.
+- What changes against Tailscale: you trust this server's Headscale instead of Tailscale's coordination server. Whoever is root on the server can add nodes; they can already read everything Taskdesk has.
+
+Tests: `server/mesh.test.ts` (join codes, devices, logins), `mesh/meshclient/e2e_test.go` (a real Headscale, a server node, a client: identity, the secret, Host, forged headers, the access rule; CI job "Taskdesk network (Go)").

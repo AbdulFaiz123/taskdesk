@@ -1,6 +1,10 @@
 // Client side of the Taskdesk service.
 import type { ComputerPlatform } from './device.ts';
 import { asList } from './lists.ts';
+
+/** One of my devices on the Taskdesk network (server/mesh.ts). */
+export type MeshDevice = { id: string; name: string; ip: string | null; online: boolean; lastSeen: string | null };
+
 export type Status = 'working' | 'input' | 'archived';
 export type Pending = 'ask' | 'done' | 'reply' | 'stopped' | 'error' | 'limit' | null;
 /** The Now line of a working task: a wait for a heavy-job slot comes first (it explains why nothing moves). */
@@ -509,6 +513,10 @@ export const api = {
   deleteKey: (name: string) => call<KitKeys & { ok: boolean }>('DELETE', `/api/connectors/keys/${encodeURIComponent(name)}`),
   // The phone app's pairing link (iPhone and Android) for me (my own token): a QR code in ⇧I. Never stored or logged.
   mobilePair: () => call<{ url: string; host: string; port: number }>('GET', '/api/mobile/pair'),
+  // The Taskdesk network (server/mesh.ts): my devices, and a one-time join code for a new one (the person only).
+  mesh: () => call<{ on: boolean; control: string | null; devices: MeshDevice[] }>('GET', '/api/mesh'),
+  meshJoin: (kind: 'desktop' | 'phone') => call<{ code: string; control: string; target: string; expires: string }>('POST', '/api/mesh/join', { kind }),
+  meshRemove: (id: string) => call<{ ok: boolean }>('DELETE', `/api/mesh/devices/${encodeURIComponent(id)}`),
   // Multiplayer: my logins (connector sign-ins and stored keys, names only) from any device.
   logins: () => call<LoginsPage>('GET', '/api/logins'),
   loginsSummary: () => call<{ broken: number; at: string }>('GET', '/api/logins/summary'),

@@ -1,0 +1,21 @@
+# The Taskdesk server's own node on the Taskdesk network (docs/mesh.md): a second tailscaled, userspace (no network
+# interface, nothing changes for the system's own Tailscale), logged in to this server's Headscale. Its `serve` hands
+# the web UI (port 80, to Taskdesk's unix socket) and the phone listener (5272) to devices with the person's login.
+# Written by scripts/server/mesh.sh.
+[Unit]
+Description=Taskdesk network node
+After=network-online.target taskdesk-headscale.service
+Wants=network-online.target taskdesk-headscale.service
+
+[Service]
+Type=notify
+ExecStart=/usr/sbin/tailscaled --tun=userspace-networking --statedir=/var/lib/taskdesk-mesh --socket=/run/taskdesk-mesh/tailscaled.sock --port=41642 --no-logs-no-support
+Restart=always
+RestartSec=5
+RuntimeDirectory=taskdesk-mesh
+RuntimeDirectoryMode=0755
+StateDirectory=taskdesk-mesh
+StateDirectoryMode=0700
+
+[Install]
+WantedBy=multi-user.target

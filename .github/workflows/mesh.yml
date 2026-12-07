@@ -1,0 +1,48 @@
+name: Taskdesk network
+
+# The Taskdesk network's client (mesh/, Go; docs/mesh.md): vet, the end-to-end test against a real Headscale (the
+# pinned one of scripts/install-headscale.sh), and the desktop helper built for every desktop platform.
+on:
+  push:
+    branches: [master]
+    paths: ['mesh/**', 'scripts/install-headscale.sh', 'scripts/server/mesh.sh', '.github/workflows/mesh.yml']
+  pull_request:
+    paths: ['mesh/**', 'scripts/install-headscale.sh', 'scripts/server/mesh.sh', '.github/workflows/mesh.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mesh-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mesh:
+    name: Taskdesk network (Go)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: mesh/go.mod
+          cache-dependency-path: mesh/go.sum
+      - name: Headscale (pinned)
+        run: sudo ./scripts/install-headscale.sh
+      - name: Vet
+        working-directory: mesh
+        run: go vet ./...
+      - name: Test (end to end)
+        working-directory: mesh
+        env:
+          HEADSCALE_BIN: /usr/local/bin/headscale
+        run: go test -count=1 -timeout 5m ./...
+      - name: Build the desktop helper (Mac, Windows, Linux)
+        working-directory: mesh
+        run: |
+          for t in darwin/arm64 darwin/amd64 windows/amd64 windows/arm64 linux/amd64 linux/arm64; do
+            GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "/tmp/taskdesk-net-${t%/*}-${t#*/}" ./cmd/taskdesk-net
+          done
+          ls -la /tmp/taskdesk-net-*
+      - name: Setup script (dry run)
+        run: sudo TASKDESK_MESH_HOST=mesh.example.com ./scripts/server/mesh.sh --dry-run
