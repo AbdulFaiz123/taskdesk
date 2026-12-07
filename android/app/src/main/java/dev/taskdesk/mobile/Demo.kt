@@ -22,6 +22,19 @@ object Demo {
     const val HOST = "demo.taskdesk.invalid"
     private const val S = "/home/alice/Source/"
     private const val WORK_MS = 6_000L
+    /** The demo's task files (`/preview/…`) load from the app itself under this address; nothing goes out. */
+    const val PREVIEW_BASE = "https://demo.taskdesk.invalid"
+
+    /** A demo task file's page (the preview), or null for an address the demo does not have. */
+    fun previewHtml(url: String): String? = if (!url.startsWith("/preview/demo/")) null else """
+        <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Checkout preview</title>
+        <style>body{font:16px system-ui,sans-serif;margin:0;background:#f6f5f2;color:#1c1917}main{max-width:420px;margin:32px auto;padding:24px;background:#fff;border-radius:14px;box-shadow:0 1px 4px #0002}
+        h1{font-size:22px;margin:0 0 4px}p{color:#645d57}.row{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid #eee}
+        button{margin-top:20px;width:100%;padding:14px;border:0;border-radius:10px;background:#635bff;color:#fff;font-size:17px;font-weight:600}</style></head>
+        <body><main><h1>Pro plan</h1><p>Billed monthly, cancel any time.</p>
+        <div class="row"><span>Pro · 5 seats</span><b>€ 49.00</b></div><div class="row"><span>VAT</span><b>€ 9.31</b></div>
+        <div class="row"><span>Total</span><b>€ 58.31</b></div><button>Pay with Stripe</button></main></body></html>
+    """.trimIndent()
 
     private var state: State? = null
 
@@ -85,6 +98,10 @@ object Demo {
             events["t2"] = mutableListOf(
                 user("c1", "Move billing to Stripe Checkout and remove the old card form."),
                 said("c2", "Checkout, the customer portal and the webhooks are wired up. I ran the full payment flow against Stripe test mode."),
+                // A message from the desktop app with an element picked in the preview (web/picker.ts pickBlock).
+                user("c2b", "Make this button bigger\n\n${Picks.HEAD}\n- [image #1]: <button class=\"pay\"> \"Pay with Stripe\"\n" +
+                    "  page: Checkout preview · /preview/demo/checkout.html\n  selector: main > button.pay\n  react: <PayButton> in <Checkout> · written at web/Checkout.tsx:42:7\n" +
+                    "  html: <button class=\"pay\">Pay with Stripe</button>"),
                 mutableMapOf(
                     "id" to "c3", "at" to 4, "kind" to "done",
                     "summary" to "**Checkout runs on Stripe now.** 14 tests pass, and the old billing page redirects to Checkout.",
@@ -111,6 +128,10 @@ object Demo {
             todos.add(mutableMapOf("id" to "o2", "text" to "Call the bank", "at" to now - 4000))
             todos.add(mutableMapOf("id" to "o3", "text" to "Book flights", "at" to now - 3000, "notes" to "Lisbon in March"))
             for (id in listOf("t4", "t5")) workUntil[id] = now + 20_000
+            (tasks.first { it["id"] == "t2" })["previews"] = listOf(
+                mutableMapOf("url" to "/preview/demo/checkout.html", "label" to "Checkout page", "at" to now - 4 * 60_000),
+                mutableMapOf("url" to "http://localhost:5173/billing", "label" to "Billing dev server", "at" to now - 50 * 60_000),
+            )
             // The Issues tab: a small product's tracker, with agents on some issues (their tasks above).
             val today = java.time.LocalDate.now()
             var order = 0

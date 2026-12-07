@@ -8,6 +8,14 @@ import type { Link } from "./api.ts";
 import { I } from "./icons.tsx";
 import { linkTarget } from "./mode.ts";
 import { openLink, PREVIEW_OK, previewNavKey } from "./links.ts";
+import { FrameHost, framePlace, frameShot, frameSrc, isFilePreview } from "./framehost.ts";
+import { pickScript, type Picked } from "./picker.ts";
+
+/** A picked element for a task's reply box (Chat listens): `{ taskId, pick, file }`, `file` its screenshot or null. */
+export const PICKED_EVENT = "taskdesk:picked";
+/** P, ⌘K "Pick an element in the preview": the shown preview starts or stops picking. */
+export const ELEMENT_PICK = "taskdesk:element-pick";
+export type PickedDetail = { taskId: string; pick: Picked; file: File | null };
 
 export const inElectron = navigator.userAgent.includes("Electron");
 
@@ -82,8 +90,14 @@ const URL_RE =
 
 export const isArtifact = (url: string) => ARTIFACT_RE.test(url);
 
-/** Outside the Mac app nothing loads in the pane (links.ts `PREVIEW_OK`). */
-export const canPreview = (url: string) => inElectron && PREVIEW_OK.test(url);
+/** A tailnet page over https: a browser can show it in an <iframe> too (claude.ai refuses frames; localhost is not
+ *  this device's, and an https page cannot frame http). */
+const TAILNET = /^https:\/\/[\w-]+\.[\w-]+\.ts\.net(:\d+)?(\/|$)/;
+/** In an <iframe> (not the desktop app's webview): a task's files everywhere, tailnet pages in a browser. */
+const inFrame = (url: string) => isFilePreview(url) || (!inElectron && TAILNET.test(url));
+/** A task's files (/preview/…) show in every client, tailnet pages in a browser too; the rest only in the desktop
+ *  app's webview (links.ts `PREVIEW_OK`). */
+export const canPreview = (url: string) => inFrame(url) || (inElectron && PREVIEW_OK.test(url));
 
 const shortId = (url: string) =>
   url.replace(/[?#].*$/, "").split("/").filter(Boolean).pop() ?? "";
@@ -106,7 +120,7 @@ export type Preview = Link;
 
 /** Opens the preview pane (App listens). Outside the Mac app the artifact opens in Chrome. */
 export function viewArtifact(l: Link) {
-  if (!inElectron) {
+  if (!inElectron && !inFrame(l.url)) {
     openLink(l.url);
     return;
   }
@@ -165,14 +179,46 @@ type WebviewEl = HTMLElement & {
   canGoForward: () => boolean;
   goForward: () => void;
   loadURL: (url: string) => Promise<void>;
+  executeJavaScript: (code: string, userGesture?: boolean) => Promise<unknown>;
+  capturePage: (rect?: { x: number; y: number; width: number; height: number }) => Promise<{ toDataURL: () => string; isEmpty: () => boolean }>;
+  focus: () => void;
 };
+
+/** The screenshot of a picked element: what is in view of it, with a little room around, as a PNG file. */
+async function shotOf(wv: WebviewEl, p: Picked, n: number): Promise<File | null> {
+  const v = p.visible;
+  if (!v) return null;
+  try {
+    // The page took its overlay away; let it paint once more before the picture.
+    await wv.executeJavaScript("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))");
+    const pad = 6;
+    const x = Math.max(0, v.x - pad);
+    const y = Math.max(0, v.y - pad);
+    const rect = { x, y, width: Math.min(p.viewport.width - x, v.width + pad * 2), height: Math.min(p.viewport.height - y, v.height + pad * 2) };
+    if (rect.width < 1 || rect.height < 1) return null;
+    const img = await wv.capturePage(rect);
+    if (img.isEmpty()) return null;
+    const blob = await (await fetch(img.toDataURL())).blob();
+    return new File([blob], `element-${n}.png`, { type: "image/png" });
+  } catch {
+    return null;
+  }
+}
 
 
 /** `onFail`: whether the page failed to load (App forgets such a preview on close, so no chip points to a dead page). */
-export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Preview; onClose: () => void; hidden?: boolean; onFail?: (failed: boolean) => void }) {
+export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { preview: Preview; onClose: () => void; hidden?: boolean; onFail?: (failed: boolean) => void; taskId: string }) {
   const ref = useRef<WebviewEl | null>(null);
   const [title, setTitle] = useState(preview.label || "Claude artifact");
   const shown = canPreview(preview.url);
+  // A task's files: an <iframe> that talks with the page's own script (framehost.ts), not a webview.
+  const framed = inFrame(preview.url);
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const [frameUrl, setFrameUrl] = useState("");
+  const [frameKey, setFrameKey] = useState(0);
+  const host = useRef<FrameHost | null>(null);
+  // The page has Taskdesk's script (an HTML page; not a PDF or an image): only then can it pick.
+  const [talks, setTalks] = useState(false);
   const [loading, setLoading] = useState(shown);
   const [signIn, setSignIn] = useState(false);
   const [account, setAccount] = useState(false);
@@ -186,6 +232,13 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
   const [ready, setReady] = useState(false);
   const pending = useRef(false);
   const reload = () => {
+    if (framed) {
+      // The sandboxed page is another origin: load its address again (the iframe anew when it is the start page).
+      const f = frameRef.current;
+      if (f && frameUrl && frameUrl !== new URL(frameSrc(preview.url), location.href).href) f.src = frameUrl;
+      else setFrameKey((k) => k + 1);
+      return;
+    }
     const wv = ref.current;
     if (!wv) return;
     if (!ready) {
@@ -202,14 +255,145 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
     onFail?.(!!failed);
   }, [failed, onFail]);
 
+  // The element picker (picker.ts): P or the pointer button; a click in the page puts the element into the reply box.
+  // Each run has its number: a page that navigates away mid-pick never answers, and a late answer of an old run is dropped.
+  const [picking, setPicking] = useState(false);
+  const run = useRef(0);
+  const picked = useRef(0);
+  const stopPick = () => {
+    if (!run.current) return;
+    run.current = 0;
+    setPicking(false);
+    if (framed) host.current?.stop();
+    else void ref.current?.executeJavaScript(pickScript({ stop: true })).catch(() => {});
+  };
+  const startPick = async () => {
+    if (framed) return startFramePick();
+    const wv = ref.current;
+    if (!wv || !ready || run.current) return;
+    const mine = Date.now();
+    run.current = mine;
+    setPicking(true);
+    try {
+      wv.focus();
+      for (;;) {
+        const got = (await wv.executeJavaScript(pickScript(), true)) as Picked | null;
+        if (run.current !== mine || !got) break;
+        const file = await shotOf(wv, got, ++picked.current);
+        window.dispatchEvent(new CustomEvent<PickedDetail>(PICKED_EVENT, { detail: { taskId, pick: got, file } }));
+        if (!got.more) break;
+        // The reply box opens for the first pick and takes the keys: give them back to the page (↑ ↓, Enter, Esc).
+        setTimeout(() => run.current === mine && wv.focus(), 120);
+      }
+    } catch {
+      // The page went away (navigated, closed): nothing was picked.
+    } finally {
+      if (run.current === mine) {
+        run.current = 0;
+        setPicking(false);
+      }
+    }
+  };
+  const startFramePick = async () => {
+    const h = host.current;
+    const f = frameRef.current;
+    if (!h || !f || !ready || !talks || run.current) return;
+    const mine = Date.now();
+    run.current = mine;
+    setPicking(true);
+    try {
+      h.focus();
+      for (;;) {
+        const got = await h.pick();
+        if (run.current !== mine || !got) break;
+        const file = await frameShot(f, got, ++picked.current);
+        window.dispatchEvent(new CustomEvent<PickedDetail>(PICKED_EVENT, { detail: { taskId, pick: got, file } }));
+        if (!got.more) break;
+        setTimeout(() => run.current === mine && h.focus(), 120);
+      }
+    } finally {
+      if (run.current === mine) {
+        run.current = 0;
+        setPicking(false);
+      }
+    }
+  };
+  // The iframe's talk: its title and address; a new page ends a running pick (its answer never comes).
   useEffect(() => {
+    if (!framed) return;
+    const h = new FrameHost(() => frameRef.current, {
+      onPage: (t, said) => {
+        // The page says where it is; it could say anything (a javascript: address for Reload or Open). Only an
+        // address under this preview's own token counts.
+        const u = framePlace(preview.url, said);
+        if (!u) return;
+        setTalks(true);
+        if (t) setTitle(t.slice(0, 200));
+        setFrameUrl((old) => {
+          if (old && old.split("#")[0] !== u.split("#")[0] && run.current) {
+            run.current = 0;
+            setPicking(false);
+            h.stop();
+          }
+          return u;
+        });
+      },
+    });
+    host.current = h;
+    return () => {
+      h.dispose();
+      host.current = null;
+    };
+  }, [framed, preview.url]);
+  useEffect(() => {
+    if (!framed) return;
+    setNav({ back: false, forward: false, away: !!frameUrl && frameUrl.split("#")[0] !== new URL(frameSrc(preview.url), location.href).href.split("#")[0] });
+  }, [framed, frameUrl, preview.url]);
+
+  const pickRef = useRef({ startPick, stopPick });
+  pickRef.current = { startPick, stopPick };
+  const togglePick = () => (run.current ? pickRef.current.stopPick() : void pickRef.current.startPick());
+  // P (App) toggles it on the shown preview; Esc in Taskdesk's own page stops it too (in the page the picker has its own).
+  useEffect(() => {
+    if (hidden || !shown) return;
+    const onToggle = () => (run.current ? pickRef.current.stopPick() : void pickRef.current.startPick());
+    window.addEventListener(ELEMENT_PICK, onToggle);
+    return () => window.removeEventListener(ELEMENT_PICK, onToggle);
+  }, [hidden, shown]);
+  useEffect(() => {
+    if (!picking) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      pickRef.current.stopPick();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [picking]);
+  // Hidden (another task) or another page: the pick ends.
+  useEffect(() => {
+    if (hidden) pickRef.current.stopPick();
+  }, [hidden]);
+  useEffect(() => () => pickRef.current.stopPick(), [preview.url]);
+
+  // A new page starts with its label; the same page with a new label keeps the title its page told (a file preview).
+  const lastUrl = useRef("");
+  useEffect(() => {
+    const same = lastUrl.current === preview.url;
+    lastUrl.current = preview.url;
+    if (same && framed && talks) return;
     setTitle(preview.label || "Claude artifact");
-    setLoading(canPreview(preview.url));
+    if (!same) setLoading(canPreview(preview.url));
   }, [preview.url, preview.label]);
 
   useEffect(() => {
     setReady(false);
     pending.current = false;
+    if (framed) {
+      setFrameUrl("");
+      return;
+    }
     const wv = ref.current;
     if (!wv) return;
     const onReady = () => {
@@ -231,6 +415,11 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
     const onStart = () => {
       setLoading(true);
       setFailed("");
+      // A new page: a running pick is gone with the old one.
+      if (run.current) {
+        run.current = 0;
+        setPicking(false);
+      }
     };
     const sync = () => {
       try {
@@ -269,6 +458,10 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
   }, [preview.url]);
 
   const go = (to: "back" | "forward" | "start") => {
+    if (framed) {
+      if (to === "start") setFrameKey((k) => k + 1);
+      return;
+    }
     const wv = ref.current;
     if (!wv) return;
     try {
@@ -296,6 +489,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
   }, [hidden, shown]);
 
   const current = () => {
+    if (framed) return frameUrl || new URL(frameSrc(preview.url), location.href).href;
     try {
       return ref.current?.getURL() || preview.url;
     } catch {
@@ -329,7 +523,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
         >
           <I.home />
         </button>
-        {desktop && (
+        {desktop && !framed && (
           <button
             type="button"
             className={`icon-btn${account ? " on" : ""}`}
@@ -338,6 +532,19 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
             aria-label="Change claude.ai account"
           >
             <I.user />
+          </button>
+        )}
+        {shown && (
+          <button
+            type="button"
+            className={`icon-btn${picking ? " on" : ""}`}
+            disabled={!ready || (framed && !talks)}
+            onClick={togglePick}
+            data-tip={picking ? "Stop picking · esc" : "Pick an element for your reply · P"}
+            aria-label={picking ? "Stop picking" : "Pick an element for your reply"}
+            aria-pressed={picking}
+          >
+            <I.pick />
           </button>
         )}
         <button type="button" className="icon-btn" disabled={!ready} onClick={() => reload()} data-tip="Reload" aria-label="Reload">
@@ -356,6 +563,16 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
           <I.close />
         </button>
       </div>
+      {picking && (
+        <div className="preview-note pick-note">
+          <span>
+            <b>Click an element</b> to add it to your reply. <kbd>⇧</kbd>-click: pick more · <kbd>↑</kbd> <kbd>↓</kbd>: parent, child · <kbd>esc</kbd>: stop
+          </span>
+          <button type="button" className="btn sm" onClick={stopPick}>
+            Done
+          </button>
+        </div>
+      )}
       {(signIn || account) && (
         <div className="preview-note">
           {signIn && !desktop && "Sign in to claude.ai once here. Taskdesk keeps this sign-in for all artifacts."}
@@ -395,7 +612,24 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
           </button>
         </div>
       )}
-      {shown && createElement("webview", {
+      {shown && framed && (
+        <iframe
+          ref={frameRef}
+          key={`${preview.url}#${frameKey}`}
+          src={frameSrc(preview.url)}
+          className="preview-view preview-frame"
+          title={title}
+          allow="clipboard-write; fullscreen"
+          onLoad={() => {
+            // A page with the script says so right after this (its own load); anything else stays without picking.
+            setTalks(false);
+            setLoading(false);
+            setReady(true);
+            setFailed("");
+          }}
+        />
+      )}
+      {shown && !framed && createElement("webview", {
         ref,
         key: preview.url,
         src: preview.url,

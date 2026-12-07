@@ -141,6 +141,8 @@ class MainActivity : ComponentActivity() {
                     else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                 }
                 var newTask by rememberSaveable { mutableStateOf(false) }
+                // A page of a task's preview, open full screen over the chat.
+                var preview by remember { mutableStateOf<dev.taskdesk.mobile.api.TaskItem.PreviewRef?>(null) }
                 var usageReport by rememberSaveable { mutableStateOf(false) }
                 // Something shared from another app starts a new task with it.
                 LaunchedEffect(shared) { if (shared != null && pairing != null) { store.loadNewTask(); newTask = true } }
@@ -155,6 +157,7 @@ class MainActivity : ComponentActivity() {
                             val joinError by store.joinError.collectAsState()
                             PairScreen(onPair = store::pair, onDemo = store::tryDemo, joining = joining, joinError = joinError)
                         }
+                        preview != null && pairing != null -> dev.taskdesk.mobile.ui.PreviewScreen(preview!!, pairing!!.baseUrl, pairing!!.isDemo, pairing!!.mesh != null) { preview = null }
                         liveUrl != null -> dev.taskdesk.mobile.ui.LiveBrowserScreen(Api(pairing!!), pairing!!.isDemo, liveUrl!!.ifEmpty { null }) { liveUrl = null }
                         bugSheet != null -> {
                             BackHandler { store.closeBugReport() }
@@ -198,6 +201,7 @@ class MainActivity : ComponentActivity() {
                                 tasks.firstOrNull { it.id == id }, events, sending, error,
                                 cards = cardActions(id) { u -> liveUrl = u.orEmpty() },
                                 openBrowser = if (hasBrowser) ({ liveUrl = "" }) else null,
+                                openPreview = { pv -> preview = pv },
                                 actions = TaskActions(
                                     later = { store.remind(id, it) },
                                     archive = { store.archive(id) },

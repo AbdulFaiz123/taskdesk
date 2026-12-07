@@ -3,8 +3,10 @@ import { api, type Upload } from './api.ts';
 import { I } from './icons.tsx';
 import { Lightbox, mediaSrc } from './Lightbox.tsx';
 import { dropSpot, fileLine, imageRef, moveRef, refParts, snapSelection } from './imagerefs.ts';
+import { pickBlock, type Picked } from './picker.ts';
 
-type Item = { key: string; name: string; size: number; preview?: string; upload?: Upload; error?: string };
+/** `pick`: an element picked in the preview (picker.ts); the image is its screenshot. */
+type Item = { key: string; name: string; size: number; preview?: string; upload?: Upload; error?: string; pick?: Picked; pickOnly?: boolean };
 
 const kb = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
@@ -13,7 +15,7 @@ type RefHooks = { onImage?: (n: number) => void; onImageRemoved?: (n: number) =>
 
 /** What the reply box keeps of its uploaded files (local storage, per task), so a reload or another task in between
  *  does not lose them while the draft's "[image #n]" still names them. Files still uploading are not kept. */
-type Kept = { name: string; size: number; image: boolean; upload: Upload };
+type Kept = { name: string; size: number; image: boolean; upload: Upload; pick?: Picked };
 export const keptKey = (taskId: string) => `files:${taskId}`;
 
 function readKept(key?: string): Item[] {
@@ -23,14 +25,14 @@ function readKept(key?: string): Item[] {
     if (!Array.isArray(list)) return [];
     return list
       .filter((k) => k && typeof k.upload?.path === 'string')
-      .map((k, i) => ({ key: `kept-${i}-${k.upload.path}`, name: k.name, size: k.size, upload: k.upload, preview: k.image ? mediaSrc(k.upload.path) : undefined }));
+      .map((k, i) => ({ key: `kept-${i}-${k.upload.path}`, name: k.name, size: k.size, upload: k.upload, preview: k.image ? mediaSrc(k.upload.path) : undefined, ...(k.pick ? { pick: k.pick } : {}) }));
   } catch {
     return [];
   }
 }
 
 function writeKept(key: string, items: Item[]) {
-  const list: Kept[] = items.filter((it) => it.upload).map((it) => ({ name: it.name, size: it.size, image: !!it.preview, upload: it.upload! }));
+  const list: Kept[] = items.filter((it) => it.upload).map((it) => ({ name: it.name, size: it.size, image: !!it.preview, upload: it.upload!, ...(it.pick ? { pick: it.pick } : {}) }));
   try {
     if (list.length) localStorage.setItem(key, JSON.stringify(list));
     else localStorage.removeItem(key);
@@ -62,11 +64,11 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
   // Each upload's promise: a message can be sent before its uploads end (see `settled`).
   const uploads = useRef(new Map<string, Promise<Upload | null>>());
 
-  const add = useCallback((files: FileList | File[] | null) => {
+  const add = useCallback((files: FileList | File[] | null, opts: { pick?: Picked } = {}) => {
     for (const file of Array.from(files ?? [])) {
       const key = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const preview = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined;
-      setItems((list) => [...list, { key, name: file.name || 'Pasted image', size: file.size, preview }]);
+      setItems((list) => [...list, { key, name: file.name || 'Pasted image', size: file.size, preview, ...(opts.pick ? { pick: opts.pick } : {}) }]);
       if (preview) hooksRef.current.onImage?.(++imageCount.current);
       const p = api.upload(file).then(
         (u) => (setItems((list) => list.map((it) => (it.key === key ? { ...it, upload: u } : it))), u),
@@ -74,6 +76,12 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
       );
       uploads.current.set(key, p);
     }
+  }, []);
+
+  /** An element picked without a screenshot (out of view, or a page Taskdesk cannot take a picture of): a chip only. */
+  const addPick = useCallback((pick: Picked) => {
+    const key = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    setItems((list) => [...list, { key, name: pick.selector, size: 0, pick, pickOnly: true }]);
   }, []);
 
   const remove = (key: string) => {
@@ -99,16 +107,22 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
     setItems([]);
   };
 
-  const uploading = items.some((it) => !it.upload && !it.error);
+  const uploading = items.some((it) => !it.upload && !it.error && !it.pickOnly);
   const ready = items.filter((it) => it.upload);
 
   /** The message text with the uploaded files listed for the agent. */
   // An image's number is its place among the images, as on its tile.
   const numberOf = (it: Item) => (it.preview ? items.filter((x) => x.preview).indexOf(it) + 1 : undefined);
+  // The picked elements' block (picker.ts), between the text and the file list; an element whose screenshot did not
+  // upload is still described, without an image number.
+  const picksOf = (list: Item[], uploaded: (it: Item) => boolean) =>
+    pickBlock(list.filter((it) => it.pick).map((it) => ({ pick: it.pick!, n: uploaded(it) ? (numberOf(it) ?? 0) : 0 })));
+  const withPicks = (text: string, block: string) => (block ? `${text}\n\n${block}`.trim() : text);
   const compose = (text: string) => {
-    if (!ready.length) return text;
+    const withBlock = withPicks(text, picksOf(items, (it) => !!it.upload));
+    if (!ready.length) return withBlock;
     const list = ready.map((it) => fileLine(it.upload!.path, numberOf(it))).join('\n');
-    return `${text}\n\nAttached files (open them with the Read tool):\n${list}`.trim();
+    return `${withBlock}\n\nAttached files (open them with the Read tool):\n${list}`.trim();
   };
 
   /**
@@ -116,16 +130,16 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
    * end: the UI moves on at once, the send waits for this in the background.
    */
   const settled = () => {
-    const pending = items
-      .filter((it) => !it.error)
-      .map((it) => {
-        const n = numberOf(it);
-        return Promise.resolve(it.upload ?? uploads.current.get(it.key) ?? null).then((u) => (u ? fileLine(u.path, n) : null));
-      });
+    const live = items.filter((it) => !it.error && !it.pickOnly);
+    const pending = live.map((it) => Promise.resolve(it.upload ?? uploads.current.get(it.key) ?? null));
+    const snapshot = items;
     return async (text: string) => {
-      const done = (await Promise.all(pending)).filter((l): l is string => !!l);
-      if (!done.length) return text;
-      return `${text}\n\nAttached files (open them with the Read tool):\n${done.join('\n')}`.trim();
+      const got = await Promise.all(pending);
+      const up = new Map(live.map((it, i) => [it.key, got[i]] as const));
+      const withBlock = withPicks(text, picksOf(snapshot, (it) => !!up.get(it.key)));
+      const done = live.map((it) => (up.get(it.key) ? fileLine(up.get(it.key)!.path, numberOf(it)) : null)).filter((l): l is string => !!l);
+      if (!done.length) return withBlock;
+      return `${withBlock}\n\nAttached files (open them with the Read tool):\n${done.join('\n')}`.trim();
     };
   };
 
@@ -172,18 +186,33 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
         if (it.preview) {
           const n = images.indexOf(it);
           return (
-            <span key={it.key} className={`attach-tile${it.error ? ' bad' : ''}${it.upload || it.error ? '' : ' busy'}`}>
+            <span key={it.key} className={`attach-tile${it.error ? ' bad' : ''}${it.upload || it.error ? '' : ' busy'}${it.pick ? ' picked' : ''}`}>
               <button
                 type="button"
                 className="attach-tile-open"
                 onClick={(e) => setOpen({ i: n, from: e.currentTarget.getBoundingClientRect() })}
-                data-tip={`${it.name} · ${status}`}
+                data-tip={it.pick ? `Element from the preview: ${it.pick.selector}${it.upload || it.error ? '' : ' · Uploading…'}` : `${it.name} · ${status}`}
                 aria-label={`Open ${it.name} full size`}
               >
                 <img src={it.preview} alt="" draggable={false} />
               </button>
               <span className="attach-tile-n" aria-hidden="true">{n + 1}</span>
+              {it.pick && <span className="attach-tile-pick" aria-hidden="true"><I.pick /></span>}
               <button type="button" className="attach-tile-x" onClick={() => remove(it.key)} data-tip="Remove" aria-label={`Remove ${it.name}`}>
+                <I.close />
+              </button>
+            </span>
+          );
+        }
+        if (it.pickOnly && it.pick) {
+          return (
+            <span key={it.key} className="attach picked" data-tip={`Element from the preview: ${it.pick.selector}`}>
+              <span className="attach-icon"><I.pick /></span>
+              <span className="attach-text">
+                <span className="attach-name">&lt;{it.pick.tag}&gt;{it.pick.text ? ` ${it.pick.text.slice(0, 40)}` : ''}</span>
+                <span className="attach-meta">Element, no screenshot</span>
+              </span>
+              <button type="button" className="attach-x" onClick={() => remove(it.key)} aria-label="Remove the element">
                 <I.close />
               </button>
             </span>
@@ -211,7 +240,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
   const overlay = dragging ? <div className="drop-overlay">Drop files to attach</div> : null;
 
   const previews = images.map((it) => it.preview!);
-  return { add, items, ready, uploading, compose, settled, clear, dropProps, onPaste, pick, picker, chips, overlay, previews };
+  return { add, addPick, items, ready, uploading, compose, settled, clear, dropProps, onPaste, pick, picker, chips, overlay, previews };
 }
 
 /**

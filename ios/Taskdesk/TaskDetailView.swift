@@ -17,6 +17,8 @@ struct TaskDetailView: View {
     @State private var topicOpen = Self.demoTopicOpen
     /// The globe in the toolbar: the server browser's live view, on the tab it has open.
     @State private var showBrowser = false
+    /// The pages the agent opened in the preview (Previews.swift): the one page, or their list.
+    @State private var showPreviews = false
     /// Two pages on screen (TaskListView): the browser opens on the right page, this chat moves to the left one.
     @Environment(\.browserBeside) private var browserBeside
     /// Sent replies that the chat from the Mac does not show yet: they show at once, marked "Sending…".
@@ -434,6 +436,13 @@ struct TaskDetailView: View {
                     }
                 }
             }
+            // The pages the agent opened in the preview (on the web: the pane next to the chat).
+            if let p = task?.previews, !p.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showPreviews = true } label: { Label(p.count == 1 ? "Preview" : "Previews (\(p.count))", systemImage: "macwindow") }
+                        .keyboardShortcut("v", modifiers: [.command, .shift])
+                }
+            }
             if store.hasBrowser {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { if let browserBeside { browserBeside(nil) } else { showBrowser = true } } label: { Label("Server browser", systemImage: "globe") }
@@ -455,8 +464,18 @@ struct TaskDetailView: View {
         // A card that asks for a written answer: the reply box is its field (its placeholder says so). No keyboard by
         // itself: on a phone it would cover the dock and the options.
         // Leaving the task stops the pending "Up next" (it would open another task later).
+        .fullScreenCover(isPresented: $showPreviews) { PreviewsSheet(previews: task?.previews ?? [], api: store.api) }
         .fullScreenCover(isPresented: $showBrowser) { if let api = store.api { LiveBrowserView(api: api, url: nil) } }
         .task { await load(); await store.loadPlaces() }
+        #if DEBUG
+        // Screenshots: `-demoPreviews 1` opens the task's previews once they are in (`-demoPreviewPage <n>` one of them).
+        .task {
+            guard UserDefaults.standard.bool(forKey: "demoPreviews") else { return }
+            var tries = 0
+            while (task?.previews ?? []).isEmpty, tries < 40 { try? await Task.sleep(for: .milliseconds(250)); tries += 1 }
+            if !(task?.previews ?? []).isEmpty { showPreviews = true }
+        }
+        #endif
         .onAppear {
             poll = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: true) { _ in Task { @MainActor in await load() } }
             #if DEBUG
@@ -1391,7 +1410,10 @@ struct EventView: View {
                     if event.by == "orchestrator" { Text("Orchestrator").font(.caption2).foregroundStyle(Palette.inkFaint) }
                     if event.by == "coordinator" { Label("from Coordinator", systemImage: "safari").font(.caption2.weight(.semibold)).foregroundStyle(Palette.info) }
                     if let author { Text(author).font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkMuted) }
-                    let msg = Attachments.split(event.text ?? "")
+                    let whole = Attachments.split(event.text ?? "")
+                    // Elements picked in the preview (Previews.swift): a short list under the text, never the block the agent reads.
+                    let picked = PickedBlock.split(whole.body)
+                    let msg = (body: picked.body, files: whole.files, refs: whole.refs)
                     let media = Media.unique(msg.files.filter(Media.isMedia) + Media.inText(msg.body))
                     if let v = event.voice {
                         VoiceBubble(voice: v, text: msg.body, fill: userFill)
@@ -1404,6 +1426,7 @@ struct EventView: View {
                             .foregroundStyle(userInk)
                             .background(userFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
+                    if !picked.picks.isEmpty { PickedList(picks: picked.picks) }
                     MediaList(paths: media)
                     ForEach(msg.files.filter { !Media.isMedia($0) }, id: \.self) { f in
                         Label((f as NSString).lastPathComponent, systemImage: "doc").font(.caption).foregroundStyle(Palette.inkMuted)

@@ -17,6 +17,7 @@ import { DATA_DIR, getEvents, getTask, listTasks, shownTasks, type ChatEvent } f
 import { can } from './authz.ts';
 import { LOCAL_CTX, type Ctx } from './ctx.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
+import { PREVIEW_PREFIX, servePreview } from './preview.ts';
 import { isServer } from './mode.ts';
 import { meshConfig } from './mesh.ts';
 import { requestUrl } from './routes/router.ts';
@@ -479,12 +480,30 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
   }
 }
 
+/** Whether this phone may open this /preview/ address: single-user always (the tailnet and the token), multiplayer a
+ *  person of this server, like the web (everyone there sees every task; whois names them; no whois: the token alone). */
+async function previewAllowed(req: http.IncomingMessage, url: URL, whois: Whois): Promise<boolean> {
+  if (!isMultiplayer()) return true;
+  const ip = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
+  if (ip === '127.0.0.1' || ip === '::1') return true;
+  const login = await whois(ip);
+  if (login === undefined) return true;
+  return !!login && !!personByLogin(login);
+}
+
 /** The listener's request handler (exported for tests). */
 export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = tailscaleWhois): http.RequestListener {
   return (req, res) => {
     if (!fromTailnet(req)) return void req.socket.destroy();
     const url = requestUrl(req);
     if (!url) return void res.writeHead(400).end();
+    // A task's files in the phone's web view (preview.ts): a web view cannot send the bearer token with a page's
+    // pictures and scripts, so the preview's own token is the key here, as on the web. On a shared server the phone's
+    // Tailscale login must be a person of this server, when whois knows it.
+    if (url.pathname.startsWith(PREVIEW_PREFIX)) {
+      void previewAllowed(req, url, whois).then((ok) => (ok ? servePreview(req, res, url) : json(res, 404, { error: 'Not found' })));
+      return;
+    }
     mobileCtxFor(req, whois)
       .then((ctx) => {
         if (!ctx) return json(res, 401, { error: 'Unauthorized' });

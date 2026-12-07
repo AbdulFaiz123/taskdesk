@@ -770,8 +770,24 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .preview-hint { flex-basis: 100%; color: var(--ink-faint); }
 .preview-error { flex-basis: 100%; color: var(--danger, #c0392b); }
 .preview-note.ok { animation: preview-note-out 4s forwards; }
+/* The element picker (picker.ts): its button lit while on, a bar that says how it works, the pick on tiles and in the chat. */
+.preview-head .icon-btn[aria-pressed="true"] { background: #2f6feb; color: #fff; }
+.preview-note.pick-note { display: flex; align-items: center; gap: 10px; justify-content: space-between; color: var(--ink); background: rgb(47 111 235 / .09); }
+.pick-note kbd { font: 600 10px/1 var(--font-mono); padding: 2px 4px; border-radius: 4px; box-shadow: 0 0 0 1px var(--line); background: var(--surface); }
+.attach-tile.picked { box-shadow: 0 0 0 2px rgb(47 111 235 / .55); }
+.attach-tile.picked .attach-tile-open img { object-fit: contain; object-position: center; background: repeating-conic-gradient(var(--surface-hover) 0 25%, var(--surface) 0 50%) 0 0 / 12px 12px; }
+.attach-tile-pick { position: absolute; z-index: 81; right: 6px; bottom: 6px; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; color: #fff; background: #2f6feb; pointer-events: none; }
+.attach-tile-pick svg { width: 12px; height: 12px; }
+.attach.picked .attach-icon { color: #2f6feb; }
+.msg-picks { margin-top: 6px; display: flex; flex-direction: column; gap: 3px; }
+.msg-pick { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-xs); color: var(--ink-muted); }
+.msg-pick svg { flex: none; width: 13px; height: 13px; color: #2f6feb; }
+.msg-pick-n { flex: none; font-weight: 600; color: var(--ink); }
+.msg-pick-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg-pick-src { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-2xs); }
 @keyframes preview-note-out { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
 .preview-view { flex: 1; min-height: 0; width: 100%; display: flex; background: #fff; }
+.preview-frame { border: 0; display: block; }
 /* The server browser docked right of the chat: its own width (drag the left edge), like a browser's side panel. */
 .app.with-preview.with-browser { grid-template-columns: 268px minmax(360px, 1fr) minmax(0, var(--dock-w, 1.25fr)); }
 /* Details panel and docked browser together: chat · panel · browser (the panel is placed before the browser). */
@@ -879,6 +895,7 @@ body.dock-dragging .bp-stage { pointer-events: none; }
 .media-tile { flex: none; display: block; width: 160px; height: 96px; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); cursor: zoom-in; transition: transform .18s cubic-bezier(.2,.8,.2,1), box-shadow .18s ease, border-color .18s ease; }
 video.media-tile { width: 240px; height: 135px; object-fit: cover; background: #000; cursor: auto; }
 .media-tile img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; }
+.media-tile.picked img { object-fit: contain; object-position: center; background: repeating-conic-gradient(var(--surface-hover) 0 25%, var(--surface) 0 50%) 0 0 / 12px 12px; }
 button.media-tile:hover { transform: translateY(-1px); border-color: var(--ink-faint); box-shadow: 0 8px 22px -12px rgb(var(--ink-rgb) / .4); }
 button.media-tile:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .media-tile { transition: none; } button.media-tile:hover { transform: none; } }

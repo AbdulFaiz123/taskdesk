@@ -13,6 +13,7 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT=
 # SHOTS_ONLY=workingchip for the list with Working as its own chip (the person's setting `workingChip`).
 # SHOTS_ONLY=issues for the Issues tab (on the in-app demo: the Agents and You lanes, the list, and one issue's page).
 # SHOTS_ONLY=imagerefs for a sent message whose "[image #n]" labels show as chips with thumbnails.
+# SHOTS_ONLY=preview for the pages an agent opened in the preview, and elements picked in it (Previews.swift).
 mkdir -p "$OUT" "$DATA/events"
 [ "${SHOTS_ONLY:-}" = workingchip ] && echo '{"workingChip":true}' > "$DATA/settings.json"
 # The phone listener binds to a Tailscale address only: give the loopback one.
@@ -202,6 +203,42 @@ PY
 tasks_add='{"id":"demo-imgref","title":"Fix the signup layout","cwd":"'"$HOME"'/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":null,"sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":'$NOW',"updatedAt":'$((NOW - 9990))',"queue":[],"lastMode":"continue"}'
 python3 -c 'import json,sys; p=sys.argv[1]; t=json.load(open(p)); t.append(json.loads(sys.argv[2])); json.dump(t, open(p, "w"))' "$DATA/tasks.json" "$tasks_add"
 python3 -c 'import json,sys; d=sys.argv[1]; print(json.dumps({"id":"r1","at":int(sys.argv[2]),"kind":"user","by":"person","text":"The button in [image #1] is cut off, and on the phone [image #2] the form is too wide.\n\nAttached files (open them with the Read tool):\n- "+d+"/signup.png (image #1)\n- "+d+"/mobile.png (image #2)"}))' "$DATA/uploads/demo" $((NOW - 60000)) > "$DATA/events/demo-imgref.jsonl"
+# The preview (Previews.swift): a task with three pages the agent opened (Taskdesk's own file preview, a web page,
+# a dev server on the person's computer) and a message with two elements picked in the preview (web/picker.ts).
+PV_TOKEN=demoPreviewToken0123456
+mkdir -p "$DATA/preview-demo"
+cat > "$DATA/preview-demo/index.html" <<'HTML'
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pricing page v2</title>
+<style>body{font:16px -apple-system,system-ui;margin:0;background:#fafaf8;color:#1c1917}header{padding:28px 20px 8px}h1{font-size:26px;margin:0 0 6px}
+p{color:#645d57;margin:0}.plans{display:grid;gap:14px;padding:20px}.plan{background:#fff;border:1px solid #e7e4de;border-radius:14px;padding:18px}
+.plan b{font-size:28px}.plan.pro{border:2px solid #1c1917}a.btn{display:inline-block;margin-top:12px;padding:10px 18px;border-radius:10px;background:#1c1917;color:#fff;text-decoration:none}</style></head>
+<body><header><h1>Simple pricing</h1><p>Start free. Upgrade when your team grows.</p></header><div class="plans">
+<div class="plan"><div>Starter</div><b>$0</b><p>One project, community support.</p><a class="btn" href="#">Start free</a></div>
+<div class="plan pro"><div>Team</div><b>$24</b> / month<p>Unlimited projects, SSO, priority support.</p><a class="btn" href="#">Try Team</a></div>
+</div></body></html>
+HTML
+python3 -c 'import json,sys; p=sys.argv[1]; json.dump([{"token":sys.argv[2],"task":"demo-preview","root":sys.argv[3],"at":int(sys.argv[4])}], open(p,"w"))' "$DATA/previews.json" "$PV_TOKEN" "$DATA/preview-demo" "$NOW"
+tasks_add='{"id":"demo-preview","title":"Redesign the pricing page","cwd":"'"$HOME"'/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"reply","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":'$NOW',"updatedAt":'$((NOW - 9980))',"queue":[],"lastMode":"continue","previews":[{"url":"/preview/'$PV_TOKEN'/index.html","label":"Pricing page v2","at":'$((NOW - 120000))'},{"url":"https://example.com/","label":"","at":'$((NOW - 3600000))'},{"url":"http://localhost:5173/pricing","label":"Dev server","at":'$((NOW - 172800000))'}]}'
+python3 -c 'import json,sys; p=sys.argv[1]; t=json.load(open(p)); t.append(json.loads(sys.argv[2])); json.dump(t, open(p, "w"))' "$DATA/tasks.json" "$tasks_add"
+python3 - "$DATA/uploads/demo" "$NOW" "$PV_TOKEN" > "$DATA/events/demo-preview.jsonl" <<'PY'
+import json, sys
+d, now, tok = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+page = "Pricing page v2 · http://100.64.0.1:5272/preview/" + tok + "/index.html"
+block = "\n".join([
+  "Elements picked in the preview (each one's screenshot is the image named):",
+  '- [image #1]: <a class="btn"> "Try Team"', "  page: " + page, "  selector: div.plan.pro > a.btn",
+  "  react: <PlanCard> in <Pricing> · written at web/Pricing.tsx:42:9", "  path: body > div.plans > div.plan.pro > a.btn",
+  "  box: 96×40 px at 20,310 in a 390×844 viewport @3x", '  html: <a class="btn" href="#">Try Team</a>',
+  '- [image #2]: <div class="plan"> "Starter $0 One project, community support."', "  page: " + page, "  selector: div.plans > div.plan",
+  "  path: body > div.plans > div.plan", "  box: 350×160 px at 20,120 in a 390×844 viewport @3x", '  html: <div class="plan">…</div>',
+])
+text = "Make [image #1] the same width as the button in [image #2], and give the Team plan a small badge.\n\n" + block + \
+  "\n\nAttached files (open them with the Read tool):\n- " + d + "/signup.png (image #1)\n- " + d + "/mobile.png (image #2)"
+print(json.dumps({"id":"pv1","at":now - 300000,"kind":"user","by":"person","text":"Redesign the pricing page: two plans, the Team plan stands out."}))
+print(json.dumps({"id":"pv2","at":now - 200000,"kind":"assistant","text":"The new pricing page is ready. I opened it in the preview."}))
+print(json.dumps({"id":"pv3","at":now - 60000,"kind":"user","by":"person","text":text}))
+print(json.dumps({"id":"pv4","at":now - 30000,"kind":"assistant","text":"Done: both buttons are 120 px wide now, and the Team plan has a **Popular** badge."}))
+PY
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 TASKDESK_MODE=server TASKDESK_BOTS=on TASKDESK_DATA="$DATA" TASKDESK_PORT=5290 TASKDESK_MOBILE_PORT=$PORT TASKDESK_MOBILE_HOST=$IP \
   TASKDESK_ACCOUNT_USAGE=off TASKDESK_BROWSER_BIN="$CHROME" node "$ROOT/server/index.ts" > "$OUT/server.log" 2>&1 &
@@ -342,6 +379,13 @@ if [ "${SHOTS_ONLY:-}" = workingchip ]; then
   shot 50-chips-needs-you 8
   shot 51-chips-working 8 -demoSection working
   shot 52-settings-working-chip 8 -demoSettings 1 -demoBehavior 1
+  kill %1 2>/dev/null || true; exit 0
+fi
+if [ "${SHOTS_ONLY:-}" = preview ]; then
+  shot 80-preview-chat 10 -demoOpen demo-preview
+  shot 81-preview-list 10 -demoOpen demo-preview -demoPreviews 1
+  shot 82-preview-page 12 -demoOpen demo-preview -demoPreviews 1 -demoPreviewPage 0
+  shot 83-preview-computer 10 -demoOpen demo-preview -demoPreviews 1 -demoPreviewPage 2
   kill %1 2>/dev/null || true; exit 0
 fi
 if [ "${SHOTS_ONLY:-}" = imagerefs ]; then shot 40-image-refs 10 -demoOpen demo-imgref; kill %1 2>/dev/null || true; exit 0; fi

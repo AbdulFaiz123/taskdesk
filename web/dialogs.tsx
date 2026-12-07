@@ -105,6 +105,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ...(isServerMode() ? [['Click a link', 'Server browser; ⌘-click opens it on this device'] as [string, string]] : []),
     ...(isServerMode() ? [['Click a link chip', 'Choose where it opens; ⌥-click asks again'] as [string, string]] : []),
     ['V', 'Artifact preview'],
+    ['P', 'Pick an element in the preview (desktop app)'],
     ['⌘[ / ⌘]   or   ⌘← / ⌘→', 'Preview: back / forward'],
     ['⌘↑', 'Preview: back to the page the agent opened'],
     ['Click an image', 'Full size: ← / → move, + / − / 0 zoom'],

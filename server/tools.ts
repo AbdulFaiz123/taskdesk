@@ -8,7 +8,8 @@
 import os from 'node:os';
 import { activity } from './activity.ts';
 import { noteToolCall } from './toolcalls.ts';
-import { listPlaces } from './places.ts';
+import { getPlace, isMacPlace, isRemote, listPlaces } from './places.ts';
+import { previewUrlFor } from './preview.ts';
 import { getProvider } from './providers.ts';
 import type http from 'node:http';
 import { Readable } from 'node:stream';
@@ -28,7 +29,7 @@ import { approvedOption, parseApproval } from './approval.ts';
 import { closableAsks, closeAsk, nameJobs, nextCron, openAsks, orchestrate, placeMedia, send } from './runner.ts';
 import { GATE_MIN_GAP, jobConnectors, minGap } from './schedgate.ts';
 import { workText } from './worklist.ts';
-import { can, deniedMessage, isAdmin } from './authz.ts';
+import { can, deniedMessage, isAdmin, personHome } from './authz.ts';
 import { proposeSplit } from './streams.ts';
 import { readChat, renderChat, searchChat } from './chatlog.ts';
 import { MAX_MS, approveCardCommand, askMacCard, autoBy, computerPlatform, macAutoRuns, macStatus, resolveMac, resultText, runOnMac, waitsForComputer } from './macchannel.ts';
@@ -696,11 +697,12 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     def(
       'ui',
-      `Drive the Taskdesk window like ${n} does. It acts only while ${n} has this task open (it never takes ${n} away from another task). action: "select_task" (taskId: another task shows ${n} a note with an Open it button, it never switches the window away from this task, so name the task in your answer too), "open_artifact" (taskId default this task, url, label: opens the artifact preview next to the chat in the desktop app, the way to show ${n} a page you built (before your card or report); it shows claude.ai artifacts, pages on ${n}'s computer (http://localhost:<port>) and tailnet pages (https://<host>.<tailnet>.ts.net); other pages get an "Open in Chrome" note; it stays when ${n} switches tasks; when ${n} closes it, a Preview chip in the task's header and V open the same page again until the next open_artifact), "close_artifact" (taskId), "open_browser" (url optional, taskId default this task: shows the server browser docked right of the chat, with this task's tab on that address; ${n} watches and uses it there; only for pages the preview cannot show, like outside sites and sign-ins), "close_browser", "set_view" (view: input|working|workflows|reminders|archived), "panel" (show: true|false, the details panel), "command" (id: any command of the ⌘K palette or the app menu, e.g. new, search, reply, remind, unremind, undo, archive, stop, unschedule, links, artifact, terminal, rename, tile, panel, next, prev, account, help, palette).`,
+      `Drive the Taskdesk window like ${n} does. It acts only while ${n} has this task open (it never takes ${n} away from another task). action: "select_task" (taskId: another task shows ${n} a note with an Open it button, it never switches the window away from this task, so name the task in your answer too), "open_artifact" (taskId default this task, url or path, label: opens the preview next to the chat, the way to show ${n} a page you built (before your card or report); \`path\`: a file or folder of yours (HTML, SVG, PDF, images, Markdown, text; a folder opens its index.html): Taskdesk serves it itself with the files next to it, no server or port needed; \`url\`: claude.ai artifacts, pages on ${n}'s computer (http://localhost:<port>) and tailnet pages (https://<host>.<tailnet>.ts.net); other pages get an "Open in Chrome" note; it stays when ${n} switches tasks; when ${n} closes it, a Preview chip in the task's header and V open the same page again until the next open_artifact), "close_artifact" (taskId), "open_browser" (url optional, taskId default this task: shows the server browser docked right of the chat, with this task's tab on that address; ${n} watches and uses it there; only for pages the preview cannot show, like outside sites and sign-ins), "close_browser", "set_view" (view: input|working|workflows|reminders|archived), "panel" (show: true|false, the details panel), "command" (id: any command of the ⌘K palette or the app menu, e.g. new, search, reply, remind, unremind, undo, archive, stop, unschedule, links, artifact, terminal, rename, tile, panel, next, prev, account, help, palette).`,
       {
         action: z.enum(['select_task', 'open_artifact', 'close_artifact', 'open_browser', 'close_browser', 'set_view', 'panel', 'command']),
         taskId: z.string().optional(),
         url: z.string().optional(),
+        path: z.string().optional(),
         label: z.string().optional(),
         view: z.enum(['input', 'working', 'workflows', 'reminders', 'archived']).optional(),
         show: z.boolean().optional(),
@@ -711,6 +713,15 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const owner = getTask(taskId)?.owner;
         // Kept on the task (also the person's own other tasks), so a closed preview opens again from the details panel.
         const target = getTask(args.taskId ?? taskId);
+        if (args.action === 'open_artifact' && (args.path || args.url?.startsWith('file://'))) {
+          // A file of the agent's: Taskdesk serves it (preview.ts), at an address of its own origin.
+          try {
+            args.url = await filePreviewUrl(taskId, args.path || args.url!);
+          } catch (e) {
+            return text((e as Error).message, true);
+          }
+          if (!args.label) args.label = path.basename((args.path || args.url).replace(/\/$/, ''));
+        }
         if (args.action === 'open_artifact' && args.url && target && (!multi || target.owner === owner)) updateTask(target.id, { previews: addPreview(target.previews, args.url, args.label ?? '') });
         broadcast({ type: 'ui', ...args, taskId: args.taskId ?? taskId, from: taskId, ...(multi && owner ? { person: owner } : {}) });
         return text(`Sent to the Taskdesk window. It acts only while ${n} has this task open; otherwise ${n} sees a short notice and nothing moves.`);
@@ -1304,4 +1315,22 @@ function smsTools(taskId: string, n: string): ToolDef[] {
 function freshMark(taskId: string): { freshSession?: string } {
   const s = getTask(taskId)?.freshRun?.sessionId;
   return s ? { freshSession: s } : {};
+}
+
+/** The preview address of a file or folder of a task (preview.ts). A task on another computer: its single file is
+ *  copied here first (like card media); a folder there cannot be shown. */
+export async function filePreviewUrl(taskId: string, file: string): Promise<string> {
+  const t = getTask(taskId);
+  if (!t) throw new Error('No such task.');
+  const place = getPlace(t.sessionPlace ?? t.place, t.owner ?? null);
+  let local = file.replace(/^file:\/\//, '');
+  if (isRemote(place) || isMacPlace(place)) {
+    if (!path.isAbsolute(local)) throw new Error('This task runs on another computer: give the absolute path of one file (HTML, PDF, image, Markdown); folders cannot be shown from there.');
+    const [got] = await placeMedia(taskId, [local]);
+    if (!got || got === local) throw new Error(`Could not copy ${local} from ${place.name}. Show it with a URL instead.`);
+    local = got;
+  }
+  const owner = t.owner ? getPerson(t.owner) : undefined;
+  const homes = [os.homedir(), ...(owner ? [personHome(owner)] : [])];
+  return previewUrlFor({ id: t.id, owner: t.owner, cwd: t.cwd }, local, homes);
 }

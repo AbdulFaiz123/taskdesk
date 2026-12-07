@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import dev.taskdesk.mobile.Attachments
 import dev.taskdesk.mobile.Cards
 import dev.taskdesk.mobile.Media
+import dev.taskdesk.mobile.Picks
 import dev.taskdesk.mobile.api.Model
 import dev.taskdesk.mobile.RemindTimes
 import dev.taskdesk.mobile.View
@@ -111,6 +113,8 @@ fun ChatScreen(
     approvals: (@Composable () -> Unit)? = null,
     /** The server browser's live view (only when the server has one). */
     openBrowser: (() -> Unit)? = null,
+    /** Opens a page of the preview (the task's `previews`) full screen. */
+    openPreview: ((TaskItem.PreviewRef) -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     val archived = task?.status == "archived"
@@ -151,6 +155,7 @@ fun ChatScreen(
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
+                    if (task != null && openPreview != null) PreviewsButton(task.previews.orEmpty(), openPreview)
                     openBrowser?.let { IconButton(onClick = it) { Icon(Glyphs.Globe, "Server browser") } }
                     if (task != null) {
                         if (archived) TextButton(onClick = actions.unarchive) { Text("Unarchive") } else IconButton(onClick = actions.archive) { Icon(Glyphs.Archive, "Archive") }
@@ -244,7 +249,9 @@ private fun EventRow(e: ChatEvent) {
     val p = LocalPalette.current
     when (e.kind) {
         "user" -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            val (body, attached) = Attachments.split(e.text.orEmpty())
+            val (withPicks, attached) = Attachments.split(e.text.orEmpty())
+            // Elements picked in the desktop app's preview: a short list under the text, never the block the agent reads.
+            val (body, picked) = remember(withPicks) { Picks.split(withPicks) }
             val refs = remember(e.text) { Attachments.imageRefs(e.text.orEmpty()) }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Column(Modifier.widthIn(max = 320.dp).background(p.bubble, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -256,6 +263,7 @@ private fun EventRow(e: ChatEvent) {
                     if (body.isNotBlank()) {
                         if (refs.isEmpty()) Text(body, color = p.ink) else RefText(body, refs, attached.filter(Media::isMedia), p.ink)
                     }
+                    if (picked.isNotEmpty()) PickedList(picked)
                     attached.filterNot(Media::isMedia).forEach { Text("📎 " + it.substringAfterLast('/'), style = MaterialTheme.typography.labelMedium, color = p.inkMuted) }
                     if (e.queued == true) Text("Queued", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
                 }
@@ -316,3 +324,26 @@ private fun ModelRow(label: String, sub: String?, selected: Boolean, onClick: ()
 }
 
 private fun v0(e: ChatEvent) = e.voice?.state
+
+/** The elements a message picked in the desktop app's preview (web/Chat.tsx `PickedList`): one row each. */
+@Composable
+private fun PickedList(picks: List<Picks.Shown>) {
+    val p = LocalPalette.current
+    Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        picks.forEach { pk ->
+            Row(Modifier.background(p.surface, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.Top) {
+                androidx.compose.material3.Icon(Glyphs.Picked, "Picked element", tint = p.inkMuted, modifier = Modifier.padding(end = 6.dp).size(16.dp))
+                Column {
+                    Text(
+                        (if (pk.n > 0) "image #${pk.n} · " else "") + pk.what,
+                        style = MaterialTheme.typography.labelMedium, color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (pk.source.isNotBlank()) Text(
+                        pk.source, style = MaterialTheme.typography.labelSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                        color = p.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}

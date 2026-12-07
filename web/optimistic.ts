@@ -133,7 +133,7 @@ const isEcho = (e: ChatEvent, l: LocalMsg) =>
   l.ev.voice ? e.kind === "user" && !!e.voice && !l.seen.has(e.id) :
   e.kind === "user" &&
   e.by === "person" &&
-  (e.text === l.ev.text || e.text.startsWith(`${l.ev.text}\n\nAttached files`)) &&
+  (e.text === l.ev.text || e.text.startsWith(`${l.ev.text}\n\nAttached files`) || e.text.startsWith(`${l.ev.text}\n\nElements picked in the preview`)) &&
   !l.seen.has(e.id);
 
 const empty = (l: LocalChat) => !l.msgs.length && !Object.keys(l.patches).length;

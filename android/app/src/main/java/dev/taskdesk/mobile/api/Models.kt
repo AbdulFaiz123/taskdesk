@@ -37,7 +37,11 @@ data class TaskItem(
     override val followers: List<String>? = null,
     /** A Bot's work list (web/worklist.ts): its one-off work; the routines are `workflow`. */
     val work: List<WorkItem>? = null,
+    /** The pages an agent opened in the preview (server Task.previews, newest first, at most 8): Previews.kt. */
+    val previews: List<PreviewRef>? = null,
 ) : ViewTask, PeopleTask {
+    /** One page of the preview: a task's file (`/preview/…`) or a web address, the agent's label, when (ms). */
+    @Serializable data class PreviewRef(val url: String = "", val label: String = "", val at: Double = 0.0)
     /** One item of a Bot's work list. `status`: backlog | doing | done. */
     @Serializable data class WorkItem(val id: String = "", val title: String = "", val status: String = "backlog", val note: String? = null, val from: String? = null, val url: String? = null, val createdAt: Double = 0.0, val updatedAt: Double = 0.0, val doneAt: Double? = null)
     @Serializable data class OpenTodo(val i: Int = 0, val text: String = "", val due: String? = null, val group: String? = null, val agentTask: String? = null)

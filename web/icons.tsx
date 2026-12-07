@@ -115,6 +115,13 @@ export const I = {
       <path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M12 18v-6M9.5 14.5L12 12l2.5 2.5" />
     </Svg>
   ),
+  // The preview's element picker: a mouse pointer on a dashed box (like the Claude desktop app's).
+  pick: () => (
+    <Svg>
+      <path d="M9 3H5a2 2 0 0 0-2 2v4M3 13v2M13 3h2M19 3a2 2 0 0 1 2 2v2M3 19a2 2 0 0 0 2 2h4"/>
+      <path d="M12 12l3.6 9 1.4-3.9 3.9-1.4z" />
+    </Svg>
+  ),
   artifact: () => (
     <Svg>
       <rect x="3" y="4" width="18" height="16" rx="2" />
