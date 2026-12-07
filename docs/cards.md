@@ -219,15 +219,18 @@ alert (iPhone) or a toast (web).
 - Web at phone width (≤ 700 px, `phone` in App.tsx): the same layout, one page at a time: the list with a large title,
   segmented **Needs you · Working · Archive · Later · Flows**, grouped rows and the bottom bar; the chat with a back
   chevron, Later and Archive top right, and the reply box with the mic below.
-- Two columns (regular width: the open iPhone Duo, an iPad): a standard `NavigationSplitView`, the list in the first
-  column, the open task's chat in the second; while the Duo is partly folded the system keeps the columns clear of the
-  fold. The server browser opens in the second column and the chat moves to the first; Done brings the list and the
-  chat back. The closed Duo and an iPhone are one page: the chat is pushed over the list, the tab bar stays (it does
-  not shrink on scroll: on the closed Duo that left empty glass capsules under the reply box). Folding or unfolding
-  the Duo builds the task pages again shortly after the pose change (`poseGen`): otherwise the chat's bar buttons
-  (back, menu) stayed as empty glass circles under the reply box instead of moving to the side strip.
+- One standard `NavigationSplitView` for every width. Two columns (regular width: the open iPhone Duo, an iPad): the
+  list in the first column, the open task's chat in the second; while the Duo is partly folded the system keeps the
+  columns clear of the fold. The server browser opens in the second column and the chat moves to the first; Done
+  brings the list and the chat back. The closed Duo and an iPhone: the system collapses the same split view to one
+  page, the chat pushed over the list; the tab bar stays (it does not shrink on scroll). Never two different
+  navigation views swapped by width or pose: each swap threw away the bars that own the chat's buttons, and on the
+  Duo they were left behind as empty glass circles at the bottom (#464 brought the swap; #546 and #563 patched single
+  triggers and it came back). `scripts/duo-poses.sh` (Mac, Duo simulator) folds, unfolds and partly folds around an
+  open task and the ways it closes, and checks that nothing is left behind: run it after every change to the task
+  pages' navigation or bars.
 - iPad: the same two columns, and one page in a narrow window (Slide Over, a third of Split View, a small Stage
-  Manager window); a window that crosses the size-class line builds the pages again like the Duo (`poseGen`). The chat
+  Manager window); the same split view collapses and expands as the window crosses the size-class line. The chat
   and its reply box keep a readable width (`Readable.width`, 820 pt) in the middle of a wider column. A keyboard:
   ⌘1–⌘4 the tabs, ⌘N new task (new to-do in To-dos), ⌘R refresh, ⌃⌘S show or hide the list, ⌘↵ send, ⌃⌘A
   archive (holding ⌘ lists them). A pointer: the app's own buttons highlight under it, and a right click on a task row
