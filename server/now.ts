@@ -1,9 +1,9 @@
 // The "Now" line of a working task: what the agent does right now, from its plan (TodoWrite, or TaskCreate/TaskUpdate)
 // or else its last step. Shown in the task lists and the header on the web and the iPhone. Pure, tested in now.test.ts.
 import type { ChatEvent } from './store.ts';
-import { applyPlan, isPlanTool, type PlanItem } from '../web/plan.ts';
+import { applyPlan, isPlanTool, planOf, type PlanItem } from '../web/plan.ts';
 
-export { applyPlan, isPlanTool, type PlanItem };
+export { applyPlan, isPlanTool, planOf, type PlanItem };
 
 export type Now = { text: string; step?: number; of?: number };
 
@@ -48,7 +48,7 @@ export function stepLabel(ev: ToolEv): string {
 /** The Now line from the plan (its item in progress, "step n of m") or else the last step. */
 export function nowOf(plan: PlanItem[] | null, last: ToolEv | null): Now | null {
   if (plan?.length) {
-    const i = plan.findIndex((p) => p.status === 'in_progress');
+    const i = plan.findLastIndex((p) => p.status === 'in_progress');
     if (i >= 0) return { text: (plan[i].activeForm || plan[i].content).slice(0, 120), step: i + 1, of: plan.length };
   }
   if (last) {

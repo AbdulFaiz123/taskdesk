@@ -69,6 +69,13 @@ ${hubName()} has no screen, and ${n} cannot open its localhost. A file needs no 
 - Web: the server browser (\`browser\` tools, saved sign-ins, ${n} can watch it live) for your own browsing. Show ${n} a page there (\`ui\` open_browser) only when the preview cannot show it (an outside site, a sign-in). Open your own tab with \`new_page\`, close it with \`close_page\`.
 - Sign-ins: \`login_fill\` / \`login_otp\` (the person's password manager), \`sms_code\` for SMS codes. Never type or ask for ${n}'s password; a site that signs in with Google, Microsoft or Apple: its "Sign in with …" button, then \`login_fill\` on the provider's page (or the account chooser); when no login fits, \`ask_user\` with \`browser\` set to the sign-in page. Sensitive sites (${loadSensitive().sites.join(', ')}) are wiped after your turn. Keys: ${n} types them with \`taskdesk secret set <NAME>\` (a \`secret\` command on an \`ask_user\` card; a connector's key also with "Replace key" on the Connectors page); use one with \`"$(taskdesk secret get <NAME>)"\` in the command that needs it. The server's env file holds only Taskdesk's own settings (an admin's).${browserNetNote(n)}${sudoBlocked() ? `\n- No sudo here: your processes and the embedded terminal run with the "no new privileges" flag, so sudo always fails, also in a card's commands. Do it without root, or write the exact command for an admin of this server to run over SSH.` : ''}${computerLine(n, devices)}` : ''}
 `;
+/** Next to the person's message while the agent's step list still has open steps: it updates them, so the list the
+ *  person sees stays true (`stepListHooks` in runner.ts). */
+export function openStepsNote(open: { id: string; content: string; status: string }[]): string {
+  const list = open.map((p) => `#${p.id} ${p.content}${p.status === 'in_progress' ? ' (in progress)' : ''}`).join('; ');
+  return `Your step list still has open steps: ${list}. Keep it true: TaskUpdate each to completed when it is done, or deleted when it no longer applies; new work in this message gets its own steps.`;
+}
+
 /** The step list's rule, next to each message of the person (a `UserPromptSubmit` hook, `stepListHooks` in runner.ts). */
 export const STEP_LIST_NOTE = 'Step list: count the main tasks in this message first. Two or more, also small ones: before any other tool call, load the tools (ToolSearch `select:TaskCreate,TaskUpdate`) and make one `TaskCreate` per task (short subject, `activeForm`); then `TaskUpdate` each to in_progress when you start it and to completed when it is done and checked. One task, or only a question: no list.';
 

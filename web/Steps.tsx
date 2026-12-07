@@ -1,21 +1,27 @@
 // The agent's step list (Claude Code's TaskCreate/TaskUpdate, rules in plan.ts): one line above the reply box while
-// steps are open (a click shows them all), and the whole list in the details panel. Both only from two steps on.
+// the agent works on an open step (a click shows them all), and the whole list in the details panel. Both only from
+// two steps on. Only a working task spins: a step in progress of an idle task (waiting for the person, done, archived)
+// is a still dot.
 import { useState } from 'react';
 import { I } from './icons.tsx';
 import { planHead, stepText, type PlanItem } from './plan.ts';
 
 const OPEN_KEY = 'stepsOpen';
 
-function Mark({ p }: { p: PlanItem }) {
-  return <span className={`step-mark ${p.status}`}>{p.status === 'completed' ? <I.check /> : p.status === 'in_progress' ? <span className="spin sm" /> : null}</span>;
+function Mark({ p, live }: { p: PlanItem; live: boolean }) {
+  return (
+    <span className={`step-mark ${p.status}${live ? '' : ' still'}`}>
+      {p.status === 'completed' ? <I.check /> : p.status === 'in_progress' ? live ? <span className="spin sm" /> : <span className="step-dot" /> : null}
+    </span>
+  );
 }
 
-function StepRows({ plan }: { plan: PlanItem[] }) {
+function StepRows({ plan, live }: { plan: PlanItem[]; live: boolean }) {
   return (
     <ol className="step-rows">
       {plan.map((p, i) => (
         <li key={`${p.id}-${i}`} className={p.status} data-testid="step">
-          <Mark p={p} />
+          <Mark p={p} live={live} />
           <span className="step-text">{stepText(p)}</span>
         </li>
       ))}
@@ -23,7 +29,8 @@ function StepRows({ plan }: { plan: PlanItem[] }) {
   );
 }
 
-/** Above the reply box: "Step 2 of 4 · Writing the README", a click opens the whole list (kept per device). */
+/** Above the reply box while the agent works: "Step 2 of 4 · Writing the README", a click opens the whole list (kept
+ *  per device). */
 export function StepStrip({ plan }: { plan: PlanItem[] }) {
   const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) === '1');
   const { done, of, current, index } = planHead(plan);
@@ -35,7 +42,7 @@ export function StepStrip({ plan }: { plan: PlanItem[] }) {
   return (
     <div className={`step-strip ${open ? 'open' : ''}`} data-testid="step-strip">
       <button type="button" className="step-head" aria-expanded={open} data-tip={open ? 'Hide the steps' : 'Show all steps'} onClick={toggle}>
-        <Mark p={current} />
+        <Mark p={current} live />
         <span className="step-count">
           Step {index + 1} of {of}
         </span>
@@ -45,20 +52,20 @@ export function StepStrip({ plan }: { plan: PlanItem[] }) {
           <I.chevron />
         </span>
       </button>
-      {open && <StepRows plan={plan} />}
+      {open && <StepRows plan={plan} live />}
     </div>
   );
 }
 
 /** The details panel's Steps section. */
-export function StepsPanel({ plan }: { plan: PlanItem[] }) {
+export function StepsPanel({ plan, live }: { plan: PlanItem[]; live: boolean }) {
   const { done, of } = planHead(plan);
   return (
     <section className="steps" data-testid="steps-panel">
       <h3>
         Steps <span className="pcount">{done === of ? 'all done' : `${done} of ${of} done`}</span>
       </h3>
-      <StepRows plan={plan} />
+      <StepRows plan={plan} live={live} />
     </section>
   );
 }

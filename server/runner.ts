@@ -13,7 +13,8 @@ import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type 
 import { z } from 'zod';
 import { loadRows, observeUsage } from './usagelog.ts';
 import { botChatNote, botNote, budgetLine, familyOf, spentOf, weekStart } from './bots.ts';
-import { agentAppend, claudeMemoryNote, freshRunNote, inboxNote, memoryNote, orchestratorSystem, privateNote, STEP_LIST_NOTE, whatsappNote } from './prompts.ts';
+import { agentAppend, claudeMemoryNote, freshRunNote, inboxNote, memoryNote, openStepsNote, orchestratorSystem, privateNote, STEP_LIST_NOTE, whatsappNote } from './prompts.ts';
+import { planOf } from '../web/plan.ts';
 import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
 import { isInboxAgent, readInbox } from './inbox.ts';
 import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routeModeOf, routePrompt, routeSystemFor, runModelOf, sessionOptions, upgradeReason, upText } from './modelroute.ts';
@@ -722,8 +723,14 @@ function chatHooks(task: Task, fresh: boolean): Options['hooks'] | undefined {
 
 /** The step list's rule next to each message: the same rule in the long system prompt (`agentAppend`) alone was not
  *  enough, Sonnet made no list for any of four messages with 2–3 tasks; with this line beside the message it did. */
-function stepListHooks(): NonNullable<Options['hooks']>['UserPromptSubmit'] {
-  return [{ hooks: [async () => ({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: STEP_LIST_NOTE } })] }];
+function stepListHooks(taskId: string): NonNullable<Options['hooks']>['UserPromptSubmit'] {
+  return [{ hooks: [async () => ({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: stepListNote(taskId) } })] }];
+}
+
+/** The rule, plus the steps still open in the task's list (also a list the person no longer sees, so the agent closes it). */
+export function stepListNote(taskId: string): string {
+  const open = (planOf(getEvents(taskId), { stale: true }) ?? []).filter((p) => p.status !== 'completed');
+  return open.length ? `${STEP_LIST_NOTE}\n${openStepsNote(open)}` : STEP_LIST_NOTE;
 }
 
 /** The hooks of a session: the chat's (above), the step list's rule (not in the WhatsApp chat, which has no step list)
@@ -731,7 +738,7 @@ function stepListHooks(): NonNullable<Options['hooks']>['UserPromptSubmit'] {
 function sessionHooks(task: Task, fresh: boolean, here: boolean): Options['hooks'] | undefined {
   const chat = chatHooks(task, fresh);
   const heavy = here && heavyOn() ? heavyHooks() : null;
-  const steps = isChat(task) || task.incognito ? null : stepListHooks();
+  const steps = isChat(task) || task.incognito ? null : stepListHooks(task.id);
   if (!heavy && !steps) return chat;
   return { ...(chat ?? {}), ...(steps ? { UserPromptSubmit: steps } : {}), ...(heavy ? { PreToolUse: heavy } : {}) };
 }

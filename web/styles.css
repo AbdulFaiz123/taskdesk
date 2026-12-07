@@ -404,6 +404,8 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .step-mark.completed { border-color: var(--live); background: var(--live); }
 .step-mark.completed svg { width: 9px; height: 9px; }
 .step-mark.in_progress { border: 0; }
+.step-mark.in_progress.still { border: 1.5px solid var(--live); }
+.step-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--live); }
 .steps .step-rows { padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface); box-shadow: var(--shadow-card); gap: 6px; }
 .composer { position: relative; background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); padding: 12px 12px 8px 16px; }
 .composer:focus-within { box-shadow: 0 0 0 1.5px var(--action), var(--shadow-card); }

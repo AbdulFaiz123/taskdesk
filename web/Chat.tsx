@@ -2228,7 +2228,7 @@ export function Chat(props: {
       </div>
       <div className="chat-foot">
       <div className="chat-foot-main">
-        {showPlan(steps) && <StepStrip key={task.id} plan={steps} />}
+        {task.busy && showPlan(steps) && <StepStrip key={task.id} plan={steps} />}
         {composing && (
           <div className="composer">
             {quote && (
