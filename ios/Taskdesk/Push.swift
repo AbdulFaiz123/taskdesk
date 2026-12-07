@@ -22,7 +22,7 @@ final class Push: NSObject, ObservableObject {
     /// A tap on a to-do reminder: open the To-dos list.
     @Published var openTodos = false
     @Published private(set) var permission: UNAuthorizationStatus = .notDetermined
-    /// nil until the server answered; false: Taskdesk has no Apple push key (TASKDESK_APNS_*).
+    /// nil until the server answered; false: neither an Apple push key (TASKDESK_APNS_*) nor the push relay reaches this phone.
     @Published private(set) var serverReady: Bool?
     @Published private(set) var problem: String?
     /// This build was signed without the push entitlement (a free Apple team, or `TASKDESK_PUSH=off` in
@@ -87,7 +87,12 @@ final class Push: NSObject, ObservableObject {
         guard let token, let pairing = Pairing.load() else { return }
         let key = "\(pairing.host):\(pairing.port):\(token):\(enabled):\(off.sorted().joined(separator: ","))"
         if sentFor == key && !force { return }
-        guard let r = API(pairing: pairing).request("/api/push", method: "POST", body: ["token": token, "env": Self.environment, "name": UIDevice.current.name, "muted": !enabled, "off": off.sorted()]) else { return }
+        var body: [String: Any] = ["token": token, "env": Self.environment, "name": UIDevice.current.name, "muted": !enabled, "off": off.sorted()]
+        // The bundle and this phone's sealing key: a server without Apple's key for this bundle sends through the
+        // Taskdesk push relay, end to end encrypted (PushSeal.swift, server/pushrelay.ts).
+        if let bundle = Bundle.main.bundleIdentifier { body["bundle"] = bundle }
+        if let key = PushSeal.keyForServer() { body["key"] = key }
+        guard let r = API(pairing: pairing).request("/api/push", method: "POST", body: body) else { return }
         do {
             let (data, resp) = try await URLSession.shared.data(for: r)
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return }
@@ -116,6 +121,7 @@ final class Push: NSObject, ObservableObject {
 
     /// Before unpairing: the old Taskdesk stops sending to this device.
     func forget(_ pairing: Pairing) {
+        defer { PushSeal.forget() } // the next server gets a new sealing key
         guard let token, let r = API(pairing: pairing).request("/api/push/remove", method: "POST", body: ["token": token]) else { return }
         sentFor = nil
         serverReady = nil
@@ -139,7 +145,7 @@ final class Push: NSObject, ObservableObject {
         guard let pairing = Pairing.load(), let r = API(pairing: pairing).request("/api/push/test", method: "POST", body: [:]) else { return "Not paired." }
         guard let reply = try? await URLSession.shared.data(for: r),
               let o = try? JSONSerialization.jsonObject(with: reply.0) as? [String: Any] else { return "Taskdesk is not reachable." }
-        if o["configured"] as? Bool == false { return "Taskdesk has no Apple push key yet. On the server: sudo ./scripts/push-key.sh" }
+        if o["configured"] as? Bool == false { return "Taskdesk cannot reach this phone: no Apple push key and no push relay. On the server: sudo ./scripts/push-key.sh, or leave TASKDESK_PUSH_RELAY on." }
         let sent = o["sent"] as? Int ?? 0
         return sent > 0 ? "Sent. It arrives in a few seconds." : "Not sent: no device registered or Apple refused it. See the Taskdesk log."
     }
@@ -230,7 +236,7 @@ extension Push: UNUserNotificationCenterDelegate {
     /// The app is open: still show it, unless that task is on screen anyway.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         // A request for an approval while the app is open: the approval popup opens at once, no banner needed.
-        let open = notification.request.content.userInfo["open"] as? String
+        let open = PushSeal.opened(notification.request.content.userInfo)["open"] as? String
         if open == "vault" || open == "mac" {
             await ApprovalCenter.shared.refresh(force: true)
             return [.list]
@@ -239,24 +245,24 @@ extension Push: UNUserNotificationCenterDelegate {
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let info = response.notification.request.content.userInfo
+        let info = PushSeal.opened(response.notification.request.content.userInfo)
         if response.actionIdentifier != UNNotificationDefaultActionIdentifier && response.actionIdentifier != UNNotificationDismissActionIdentifier {
             await Push.perform(response.actionIdentifier, info: info, text: (response as? UNTextInputNotificationResponse)?.userText)
             return
         }
-        if ["vault", "mac"].contains(response.notification.request.content.userInfo["open"] as? String) {
+        if ["vault", "mac"].contains(info["open"] as? String) {
             await Push.shared.checkVault()
             return
         }
-        if response.notification.request.content.userInfo["open"] as? String == "todos" {
+        if info["open"] as? String == "todos" {
             await MainActor.run { Push.shared.openTodos = true }
             return
         }
-        if response.notification.request.content.userInfo["open"] as? String == "logins" {
+        if info["open"] as? String == "logins" {
             await MainActor.run { Push.shared.openLogins = true }
             return
         }
-        guard let id = response.notification.request.content.userInfo["taskId"] as? String else { return }
+        guard let id = info["taskId"] as? String else { return }
         await MainActor.run { Push.shared.openTask = id }
     }
 }
@@ -272,7 +278,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     }
 
     /// A silent push (server push.ts retractTask): a task no longer waits, so its notification goes and the badge is set.
-    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
+    func application(_ application: UIApplication, didReceiveRemoteNotification sealedInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
+        let userInfo = PushSeal.opened(sealedInfo) // through the push relay: sealed (PushSeal.swift)
         guard let ids = userInfo["clear"] as? [String] else { return .noData }
         await Push.clear(ids)
         if let badge = userInfo["badge"] as? Int { try? await UNUserNotificationCenter.current().setBadgeCount(badge) }

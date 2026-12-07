@@ -26,6 +26,7 @@ import { linkedServer, privateMode } from '../private.ts';
 import { uiCaps } from '../caps.ts';
 import { mobileListening } from '../mobile.ts';
 import { pushConfigured } from '../push.ts';
+import { relayUrl } from '../pushrelay.ts';
 import { providers as vaultProviders } from '../vault.ts';
 import { hasVaults } from '../sitelogins.ts';
 import { incognitoAvailable } from '../incognito.ts';
@@ -124,7 +125,7 @@ export function capsFor(ctx: Ctx) {
     person: p ? { admin: !!p.admin } : null,
     linkedServer: isServer() ? null : linkedServer(),
     mobileListening: mobileListening(),
-    pushConfigured: pushConfigured(),
+    pushConfigured: pushConfigured() || relayUrl() !== null, // the public phone app can always go through the push relay
     dictationInstalled: dictationStatus().installed,
     voice: getSettings().voice,
     loginVaults: isServer() && hasVaults(mp ? (p?.id ?? '') : ''),

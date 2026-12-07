@@ -8,6 +8,8 @@
 //   TASKDESK_APNS_KEY_ID    the key's id (10 characters)
 //   TASKDESK_APNS_TEAM_ID   the Apple developer team id
 //   TASKDESK_APNS_TOPIC     optional, the app's bundle id (default dev.taskdesk.mobile)
+// Without that key, the public iPhone app (TestFlight / App Store) gets its notifications through the Taskdesk push
+// relay, end to end encrypted with a key only the phone and this server know (pushrelay.ts, push-relay/README.md).
 import { viewOf, type View, needsPerson, type PeopleTask } from '../web/view.ts';
 import fs from 'node:fs';
 import http2 from 'node:http2';
@@ -16,6 +18,7 @@ import { createPrivateKey, sign, type KeyObject } from 'node:crypto';
 import { DATA_DIR, getEvents, getTask, listTasks, onChange, type Task } from './store.ts';
 import { whatsappLive } from './whatsapp.ts';
 import { FCM_TOKEN_RE, fcmConfig, fcmData, fcmSend, type FcmConfig } from './fcm.ts';
+import { keyOf, relayBody, relayBundle, relayRegister, relaySend, relayUnregister, relayUrl, tokenHash } from './pushrelay.ts';
 
 export type ApnsEnv = 'development' | 'production';
 /** What a notification is about. Each phone can turn single kinds off (Settings › Notifications on the iPhone, `off`):
@@ -27,8 +30,10 @@ export type NotifyKind = (typeof NOTIFY_KINDS)[number];
 
 /** muted: the phone's own switch (Settings › Notifications) is off; nothing is sent to it, also no badge.
  *  off: the kinds this phone does not want (the rest still come). */
-/** platform: where the token is from (no field: an iPhone, APNs; `fcm`: an Android phone). */
-export type Device = { token: string; env: ApnsEnv; person: string | null; name?: string; at: number; muted?: boolean; off?: NotifyKind[]; platform?: 'fcm' };
+/** platform: where the token is from (no field: an iPhone, APNs; `fcm`: an Android phone).
+ *  bundle: the app's bundle id (newer builds send it). key: the phone's AES key for sealed notifications (base64).
+ *  relay: the phone is reached through the push relay (pushrelay.ts); `token` is then only the SHA-256 of its token. */
+export type Device = { token: string; env: ApnsEnv; person: string | null; name?: string; at: number; muted?: boolean; off?: NotifyKind[]; platform?: 'fcm'; bundle?: string; key?: string; relay?: { url: string; handle: string; secret: string } };
 
 /** A token of its platform: APNs tokens are hex (lower case), FCM tokens keep their case. */
 const validToken = (d: Pick<Device, 'token' | 'platform'>) => (d.platform === 'fcm' ? FCM_TOKEN_RE.test(d.token) : TOKEN_RE.test(d.token));
@@ -99,23 +104,70 @@ function saveDevices(list: Device[]) {
 
 /** A phone tells us its device token (on every start: tokens can change) and whether its notifications are on (its
  *  own switch; `muted: true` = off). One entry per token. */
-export function registerDevice(input: { token?: unknown; env?: unknown; name?: unknown; muted?: unknown; off?: unknown; platform?: unknown }, person: string | null): Device {
+export function registerDevice(input: { token?: unknown; env?: unknown; name?: unknown; muted?: unknown; off?: unknown; platform?: unknown }, person: string | null, more: Pick<Device, 'bundle' | 'key' | 'relay'> = {}): Device {
   const fcm = input.platform === 'fcm';
   const token = fcm ? String(input.token ?? '') : String(input.token ?? '').toLowerCase();
   if (!validToken({ token, platform: fcm ? 'fcm' : undefined })) throw new Error('Bad device token');
   const env: ApnsEnv = input.env === 'production' ? 'production' : 'development';
   const name = typeof input.name === 'string' ? input.name.slice(0, 80) : undefined;
   const off = Array.isArray(input.off) ? NOTIFY_KINDS.filter((k) => (input.off as unknown[]).includes(k)) : [];
-  const d: Device = { token, env, person, ...(name ? { name } : {}), at: Date.now(), ...(input.muted === true ? { muted: true } : {}), ...(off.length ? { off } : {}), ...(fcm ? { platform: 'fcm' as const } : {}) };
+  const d: Device = { token, env, person, ...(name ? { name } : {}), at: Date.now(), ...(input.muted === true ? { muted: true } : {}), ...(off.length ? { off } : {}), ...(fcm ? { platform: 'fcm' as const } : {}), ...(more.bundle ? { bundle: more.bundle } : {}), ...(more.key ? { key: more.key } : {}), ...(more.relay ? { relay: more.relay } : {}) };
   saveDevices([...loadDevices().filter((x) => x.token !== token), d]);
   return d;
 }
 
-/** The phone was unpaired (or Apple says the token is gone). */
+/** Whether this phone should go through the relay: the relay's app (`topic`), no Apple key here for it, the relay on. */
+export function wantsRelay(input: { platform?: unknown; bundle?: unknown; key?: unknown }, topic: string | null, own: { topic: string } | null = config(), env: NodeJS.ProcessEnv = process.env): boolean {
+  if (input.platform === 'fcm' || typeof input.bundle !== 'string' || !keyOf(input.key) || !relayUrl(env) || !topic) return false;
+  return input.bundle === topic && own?.topic !== input.bundle;
+}
+
+/**
+ * POST /api/push from a phone (mobile.ts): registers it, through the relay when it needs one (signed up there once per
+ * token; the relay's handle is kept, the token itself only as its hash). `configured`: notifications can reach it.
+ */
+export async function registerPhone(input: Parameters<typeof registerDevice>[0] & { bundle?: unknown; key?: unknown }, person: string | null): Promise<{ device: Device; configured: boolean; problem?: string }> {
+  const bundle = typeof input.bundle === 'string' && /^[A-Za-z0-9.-]{1,120}$/.test(input.bundle) ? input.bundle : undefined;
+  const key = keyOf(input.key) ? (input.key as string) : undefined;
+  const url = relayUrl();
+  const relayable = url && bundle && key && input.platform !== 'fcm' && config()?.topic !== bundle;
+  if (!relayable || !wantsRelay(input, await relayBundle(url))) {
+    const device = registerDevice(input, person, { bundle, key });
+    return { device, configured: canDeliver(device) };
+  }
+  const raw = String(input.token ?? '').toLowerCase();
+  if (!TOKEN_RE.test(raw)) throw new Error('Bad device token');
+  const hash = tokenHash(raw);
+  const env: ApnsEnv = input.env === 'production' ? 'production' : 'development';
+  const have = loadDevices().find((d) => d.token === hash && d.relay?.url === url);
+  let relay = have?.relay;
+  let problem: string | undefined;
+  if (!relay) {
+    try {
+      relay = { url, ...(await relayRegister(url, raw, env)) };
+    } catch (e) {
+      problem = (e as Error).message;
+      console.error(`[push] ${problem}`);
+    }
+  }
+  const device = registerDevice({ ...input, token: hash }, person, { bundle, key, relay });
+  return { device, configured: canDeliver(device), ...(problem ? { problem } : {}) };
+}
+
+/** A notification can reach this phone from here. */
+export function canDeliver(d: Device): boolean {
+  if (d.relay) return !!keyOf(d.key);
+  return d.platform === 'fcm' ? fcm() !== null : config() !== null;
+}
+
+/** The phone was unpaired (or Apple says the token is gone). A relay phone is signed off there too. */
 export function removeDevice(token: string) {
   const list = loadDevices();
-  const rest = list.filter((d) => d.token !== token && d.token !== token.toLowerCase());
-  if (rest.length !== list.length) saveDevices(rest);
+  const hash = tokenHash(token);
+  const gone = list.filter((d) => d.token === token || d.token === token.toLowerCase() || d.token === hash);
+  if (!gone.length) return;
+  saveDevices(list.filter((d) => !gone.includes(d)));
+  for (const d of gone) if (d.relay) void relayUnregister(d.relay.url, d.relay);
 }
 
 /** The phones of the person a task belongs to. Single-user: every phone. */
@@ -245,8 +297,8 @@ function fcm(): FcmConfig | null {
   return cachedFcm;
 }
 
-/** Either transport is set up (an iPhone build needs APNs, an Android build FCM). */
-export const pushConfigured = () => config() !== null || fcm() !== null;
+/** Some transport is set up (an iPhone build needs APNs or the relay, an Android build FCM). */
+export const pushConfigured = () => config() !== null || fcm() !== null || loadDevices().some((d) => d.relay);
 
 function readOrNull(file: string): string | null {
   try {
@@ -324,6 +376,7 @@ function post(c: Config, env: ApnsEnv, token: string, payload: object, collapseI
 
 /** Sends to one phone. A token from the other environment (a development build vs. TestFlight) is tried there once. */
 async function sendTo(d: Device, payload: object, collapseId: string, type: 'alert' | 'background' = 'alert'): Promise<boolean> {
+  if (d.relay) return sendViaRelay(d, d.relay, payload, collapseId, type);
   if (d.platform === 'fcm') {
     const f = fcm();
     if (!f) return false;
@@ -351,6 +404,21 @@ async function sendTo(d: Device, payload: object, collapseId: string, type: 'ale
   // The app was deleted or the token is gone: forget the phone.
   if (r.status === 410 || (r.status === 400 && (r.reason === 'BadDeviceToken' || r.reason === 'DeviceTokenNotForTopic'))) removeDevice(d.token);
   console.error(`[push] ${d.name ?? d.token.slice(0, 8)}: ${r.status} ${r.reason ?? ''}`.trim());
+  return false;
+}
+
+/** Through the push relay, sealed with the phone's key (pushrelay.ts). */
+async function sendViaRelay(d: Device, relay: NonNullable<Device['relay']>, payload: object, collapseId: string, type: 'alert' | 'background'): Promise<boolean> {
+  const key = keyOf(d.key);
+  if (!key) return false;
+  const body = relayBody(key, payload as Parameters<typeof relayBody>[1], collapseId, type);
+  if (!body) return true;
+  const r = await relaySend(relay.url, relay, body);
+  if (r.ok) return true;
+  if (r.gone) removeDevice(d.token);
+  // The relay forgot the phone (unused for 90 days): it signs up again at the app's next start.
+  else if (r.unknown) saveDevices(loadDevices().map((x) => (x.token === d.token ? { ...x, relay: undefined } : x)));
+  console.error(`[push] ${d.name ?? d.token.slice(0, 8)}: relay ${r.status} ${r.reason ?? ''}`.trim());
   return false;
 }
 
@@ -435,7 +503,7 @@ export async function notifyTodo(n: { person: string | null; key: string; title:
 /** A test notification to the phones of one person (the "Send a test" button in the app). */
 export async function notifyTest(person: string | null): Promise<{ sent: number; devices: number; configured: boolean }> {
   const devices = liveDevices().filter((d) => person === null || d.person === null || d.person === person);
-  if (!pushConfigured()) return { sent: 0, devices: devices.length, configured: false };
+  if (!devices.some(canDeliver) && !pushConfigured()) return { sent: 0, devices: devices.length, configured: false };
   let sent = 0;
   for (const d of devices) {
     if (await sendTo(d, { aps: { alert: { title: 'Taskdesk', body: 'Notifications work.' }, sound: 'default' } }, 'test')) sent++;
@@ -450,7 +518,7 @@ export function startPush() {
   if (started || process.env.TASKDESK_PUSH === '0') return;
   started = true;
   if (!config()) {
-    console.log('[push] iPhone notifications off: no Apple push key (server: sudo ./scripts/push-key.sh; Mac: TASKDESK_APNS_KEY_FILE, _KEY_ID, _TEAM_ID).');
+    console.log(relayUrl() ? `[push] no Apple push key: the public iPhone app gets its notifications through the push relay (${relayUrl()}), end to end encrypted.` : '[push] iPhone notifications off: no Apple push key (server: sudo ./scripts/push-key.sh; Mac: TASKDESK_APNS_KEY_FILE, _KEY_ID, _TEAM_ID) and the push relay is off.');
   }
   const views = new Map<string, View>();
   for (const t of listTasks()) views.set(t.id, viewOf(t));

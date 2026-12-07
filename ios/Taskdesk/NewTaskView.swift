@@ -335,7 +335,7 @@ struct SettingsView: View {
                     Text(testResult ?? (push.buildHasNoPush
                         ? "This build of the app has no push notifications (it was built without a paid Apple developer team). Everything else works: open the app to see what needs you. For push, build it with a paid team and give Taskdesk an Apple push key (docs/iphone.md)."
                         : push.serverReady == false && push.enabled
-                        ? "Taskdesk has no Apple push key yet, so it cannot send notifications. Its admin adds one with scripts/push-key.sh (docs/iphone.md). Open the app to see what needs you."
+                        ? "Taskdesk cannot reach this phone: it has no Apple push key for this app and its push relay is off or not reachable. Its admin adds a key with scripts/push-key.sh or leaves TASKDESK_PUSH_RELAY on (docs/iphone.md). Open the app to see what needs you."
                         : push.enabled ? "Choose which ones reach this \(Device.name). A tap opens the task or the request. What you turn off still waits in the app." : "Off: Taskdesk sends this \(Device.name) no notifications. Requests for your computer and protected accounts still wait in the app."))
                 }
                 if store.pairing != nil { BugReportsSection() }

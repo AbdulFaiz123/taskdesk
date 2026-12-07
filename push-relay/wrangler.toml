@@ -1,0 +1,29 @@
+# Taskdesk push relay: lets self-hosted Taskdesk servers notify the public iPhone app (TestFlight / App Store build)
+# without the app's Apple push key. Content is end-to-end encrypted by the server for the phone; the relay only sees
+# a handle, an opaque blob, a badge number and an opaque collapse id. Spec: push-relay/README.md.
+name = "taskdesk-push-relay"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+
+routes = [
+  { pattern = "linedesk.ai/api/taskdesk-push/*", zone_name = "linedesk.ai" },
+]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "taskdesk-push-relay"
+database_id = "2a67a027-3221-443d-b40e-a9feae3561fe"
+migrations_dir = "migrations"
+
+[triggers]
+crons = ["41 3 * * *"]  # daily: delete phones unused for 90 days and old counters
+
+[vars]
+PAUSED = "0"
+
+# Secrets (wrangler secret put): TOPIC (the app's bundle id), APNS_KEY (the .p8 key, base64 of the PEM), APNS_KEY_ID,
+# APNS_TEAM_ID. The bundle id stays out of the repository like the app's other identifiers.
+# No request logs: observability stays off, the code logs no payloads.
+[observability]
+enabled = false

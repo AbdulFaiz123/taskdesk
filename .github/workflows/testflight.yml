@@ -59,7 +59,7 @@ jobs:
         run: |
           brew install xcodegen >/dev/null
           "$(git rev-parse --show-toplevel)/scripts/onepassword-sdk-ios.sh"  # the 1Password SDK the app bundles
-          TASKDESK_TEAM="$TEAM" TASKDESK_BUNDLE_ID="$BUNDLE_ID" TASKDESK_ENTITLEMENTS=Taskdesk/Taskdesk.entitlements xcodegen generate --quiet
+          TASKDESK_TEAM="$TEAM" TASKDESK_BUNDLE_ID="$BUNDLE_ID" TASKDESK_ENTITLEMENTS=Taskdesk/Taskdesk.entitlements TASKDESK_NOTIFY_ENTITLEMENTS=TaskdeskNotify/TaskdeskNotify.entitlements xcodegen generate --quiet
       - name: Old signing certificates
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}

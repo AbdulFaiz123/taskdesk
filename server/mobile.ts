@@ -18,7 +18,7 @@ import { LOCAL_CTX, type Ctx } from './ctx.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
 import { isServer } from './mode.ts';
 import { requestUrl } from './routes/router.ts';
-import { forgetPhoneSeen, notePhoneSeen, notifyTest, previewOf, pushConfigured, registerDevice, removeDevice } from './push.ts';
+import { forgetPhoneSeen, notePhoneSeen, notifyTest, previewOf, registerPhone, removeDevice } from './push.ts';
 import { accountsOf, addAccount, approve, deny, end, fail as failGrant, grantsOf, providers, removeAccount, retry as retryGrant } from './vault.ts';
 import { readableConnectorError } from './vaulterrors.ts';
 import { kitJson, kitText } from './kit.ts';
@@ -297,11 +297,11 @@ async function pushRoute(ctx: Ctx, req: http.IncomingMessage, res: http.ServerRe
   const body = await readJson(req);
   if (action === undefined) {
     try {
-      registerDevice(body, ctx.person);
+      const r = await registerPhone(body, ctx.person);
+      return json(res, 200, { ok: true, configured: r.configured, ...(r.device.relay ? { relay: true } : {}), ...(r.problem ? { problem: r.problem } : {}) });
     } catch (e) {
       return json(res, 400, { error: (e as Error).message });
     }
-    return json(res, 200, { ok: true, configured: pushConfigured() });
   }
   if (action === 'remove') {
     if (typeof body.token === 'string') removeDevice(body.token);

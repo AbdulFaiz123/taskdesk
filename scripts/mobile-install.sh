@@ -85,7 +85,8 @@ build_errors() { grep -E 'error:|BUILD FAILED' "$LOG" | sed 's/^.*error: /  /' |
 # Everything xcodebuild says goes into $LOG; a build that fails leaves no app behind.
 build() {
   "$(git rev-parse --show-toplevel)/scripts/onepassword-sdk-ios.sh"  # the 1Password SDK the app bundles
-  TASKDESK_TEAM="$TEAM" TASKDESK_ENTITLEMENTS="$1" xcodegen generate --quiet
+  # With push also the notification extension's Keychain group (the sealing key, ios/Taskdesk/PushSeal.swift).
+  TASKDESK_TEAM="$TEAM" TASKDESK_ENTITLEMENTS="$1" TASKDESK_NOTIFY_ENTITLEMENTS="${1:+TaskdeskNotify/TaskdeskNotify.entitlements}" xcodegen generate --quiet
   rm -rf "$APP"
   local built=0 udid
   for udid in $(printf '%s\n' "$DEVICES" | cut -f3); do
@@ -126,6 +127,8 @@ sign_with_local_profile() {
   xcodebuild -project Taskdesk.xcodeproj -scheme Taskdesk -configuration Release -destination 'generic/platform=iOS' \
     -derivedDataPath "$ROOT/ios/build" build -quiet CODE_SIGNING_ALLOWED=NO >>"$LOG" 2>&1 && [ -d "$APP" ] || return 1
   cp "${files[$P_FILE]}" "$APP/embedded.mobileprovision"
+  # No push in this build, and that profile does not cover the notification extension: leave it out.
+  rm -rf "$APP/PlugIns/TaskdeskNotify.appex"
   for f in "$APP"/Frameworks/* "$APP"/PlugIns/*; do
     [ -e "$f" ] && codesign -f -s "$identity" "$f" >>"$LOG" 2>&1
   done

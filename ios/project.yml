@@ -15,6 +15,10 @@ settings:
     # AppIntentsSSUTraining step fails ("Unable to parse Info.plist"). A set variable is written in by xcodegen and wins.
     TASKDESK_BUNDLE_ID: dev.taskdesk.mobile
     TASKDESK_ENTITLEMENTS: ""
+    TASKDESK_NOTIFY_ENTITLEMENTS: ""
+    # The Keychain group the app shares with TaskdeskNotify (PushSeal.swift). Written in by xcodegen like the bundle id:
+    # a build setting $(TASKDESK_BUNDLE_ID) would be the default above, not the bundle id this build has.
+    TASKDESK_PUSH_GROUP: ${TASKDESK_BUNDLE_ID}.push
 targets:
   Taskdesk:
     type: application
@@ -25,6 +29,8 @@ targets:
       - path: OnePasswordSDK
         type: folder
         buildPhase: resources
+    dependencies:
+      - target: TaskdeskNotify  # embedded: opens notifications sealed for the push relay (PushSeal.swift)
     scheme:
       testTargets: [TaskdeskTests, TaskdeskUITests]  # TaskdeskTests: the list rules (web/view.cases.json); UITests: the card's swipes in the simulator (SHOTS_ONLY=gestures scripts/ios-shots.sh)
     settings:
@@ -54,8 +60,32 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true  # Tailscale IPs (100.64/10) are not "local" for ATS; Pairing.isTailnet limits the hosts, WireGuard encrypts
         UILaunchScreen: {}
+        TDPushKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PUSH_GROUP)  # PushSeal.swift: the sealing key, shared with TaskdeskNotify
         UIBackgroundModes: [remote-notification]  # silent pushes: a task no longer waits, its notification goes (push.ts retractTask)
         ITSAppUsesNonExemptEncryption: false  # only HTTPS/TLS: TestFlight then asks no export-compliance question per build
+  TaskdeskNotify:
+    # Notification service extension: opens notifications that came sealed through the Taskdesk push relay
+    # (server/pushrelay.ts, push-relay/README.md) and puts in the real text, buttons and task.
+    type: app-extension
+    platform: iOS
+    sources:
+      - TaskdeskNotify
+      - Taskdesk/PushSeal.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ${TASKDESK_BUNDLE_ID}.notify
+        CODE_SIGN_ENTITLEMENTS: ${TASKDESK_NOTIFY_ENTITLEMENTS}  # the Keychain group shared with the app; set with TASKDESK_ENTITLEMENTS
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Taskdesk
+    info:
+      path: TaskdeskNotify/Info.plist
+      properties:
+        CFBundleDisplayName: Taskdesk
+        TDPushKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PUSH_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
   TaskdeskUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -75,6 +105,8 @@ targets:
       - path: ../web/view.cases.json  # the same cases as web/view.test.ts
         buildPhase: resources
       - path: ../server/shown.cases.json  # signed approval texts and their lines (server/itemlogins.test.ts)
+        buildPhase: resources
+      - path: ../server/pushseal.cases.json  # a notification sealed by server/pushrelay.ts (server/pushrelay.test.ts)
         buildPhase: resources
       - path: ../server/sealed.cases.json  # boxes sealed by server/sealed.ts, one per purpose (server/sealed.test.ts)
         buildPhase: resources

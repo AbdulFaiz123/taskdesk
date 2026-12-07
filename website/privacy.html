@@ -40,14 +40,22 @@
     <div class="prose">
 
     <h2>The short version</h2>
-    <p>Taskdesk is software you run yourself. The apps talk only to the Taskdesk server you pair them with, on your own computer or your own server, through your Tailscale network. We, the publisher, receive none of your tasks, messages, files or account data (only a bug report when you choose to send one), and the apps contain no analytics, ads or tracking.</p>
+    <p>Taskdesk is software you run yourself. The apps talk only to the Taskdesk server you pair them with, on your own computer or your own server, through your Tailscale network. We, the publisher, receive none of your tasks, messages, files or account data (only a bug report when you choose to send one), and the apps contain no analytics, ads or tracking. To send notifications to the public iPhone app, your server goes through our push relay. The notifications are encrypted on your server, so we cannot read them (below).</p>
 
     <h2>What the apps store and send</h2>
     <ul>
       <li><strong>Pairing:</strong> the address of your Taskdesk server and an access token. The token is kept encrypted on the device (Android Keystore, iOS Keychain).</li>
       <li><strong>Camera:</strong> the pairing screen uses the camera to read the QR code shown by your Taskdesk. The picture is processed only on the device and is neither stored nor sent anywhere. Photos you take to attach to a task are sent to your own server like any other file.</li>
       <li><strong>Your work:</strong> tasks, messages, voice messages, photos and files you send go directly to your own server. What happens there (for example which AI provider your agents use) is set up by you or whoever runs that server.</li>
-      <li><strong>Notifications:</strong> to show notifications, the Android app registers with Firebase Cloud Messaging (Google) and the iPhone app with Apple Push Notification service. The resulting device token is sent to your own server, which uses it to send notifications. Google or Apple deliver them; their privacy policies apply to that delivery. Firebase Analytics is turned off.</li>
+      <li><strong>Notifications:</strong> to show notifications, the Android app registers with Firebase Cloud Messaging (Google) and the iPhone app with Apple Push Notification service. The resulting device token is sent to your own server, which uses it to send notifications. Google or Apple deliver them; their privacy policies apply to that delivery. Firebase Analytics is turned off. The public iPhone app (TestFlight, App Store) may also get them through our push relay, see <a href="#push-relay">Push relay</a>.</li>
+    </ul>
+
+    <h2 id="push-relay">Push relay for the iPhone app</h2>
+    <p>Apple delivers notifications for the public iPhone app only when they come from the app's publisher. A Taskdesk server you run yourself does not have that publisher's key, so it sends them through a small relay that we run on Cloudflare. Your server and your phone set it up by themselves. It works like this:</p>
+    <ul>
+      <li><strong>End-to-end encrypted:</strong> the app makes a random key and gives it only to your own server. Your server encrypts every notification with it: the task title, the question or summary, the buttons and which task it is about. The relay and Apple only see a sealed blob. The text they pass to your phone is always the same: "Taskdesk: A task needs you". The app's notification extension decrypts the blob on your phone and shows the real notification.</li>
+      <li><strong>What the relay keeps:</strong> per phone, the push token Apple gave the app, its environment, a hash of a secret only your server knows, and when the phone signed up and was last sent something. This stays until the phone gets no notification for 90 days, the app is removed or the phone is unpaired. Per notification it passes on the blob, the number on the app icon and an id that groups repeats of the same task without saying which task it is. None of this is stored. For the abuse limits it counts sends per phone and sign-ups per network address (hashed). The counts are deleted within two days. It writes no request logs.</li>
+      <li><strong>Your choice:</strong> whoever runs the server can turn the relay off (<code>TASKDESK_PUSH_RELAY=off</code>). The app then still shows everything when you open it. A build of the app you sign yourself, or a server with its own Apple key, never uses the relay. The relay's code is public: <a href="https://github.com/linedesk/taskdesk/tree/master/push-relay">push-relay</a>.</li>
     </ul>
 
     <h2>Bug reports</h2>
@@ -57,7 +65,7 @@
     <p>This website is hosted on GitHub Pages; GitHub receives your IP address when your browser loads it, as with any website, and its privacy statement applies to that. To know how many people visit, the website uses Cloudflare Web Analytics. It sets no cookies, uses no fingerprinting and does not store your IP address; it records the page you visited, the page you came from, your country, browser, operating system and type of device, and how fast the page loaded. We only see these numbers added up, never single visitors. Cloudflare processes them for us under its data processing terms. The apps contain none of this.</p>
 
     <h2>What we do not do</h2>
-    <p>We run no server for the apps, keep no user accounts, and do not collect, sell or share personal data beyond the bug reports you choose to send. There are no third-party SDKs for analytics or advertising in the apps.</p>
+    <p>We keep no user accounts and do not collect, sell or share personal data beyond the bug reports you choose to send and the push relay's delivery data above. The only server we run for the apps is that relay, and it cannot read your notifications. There are no third-party SDKs for analytics or advertising in the apps.</p>
 
     <h2>Deleting your data</h2>
     <p>Unpair or uninstall the app to remove its data from the device. Data on your Taskdesk server is under your control and can be deleted there.</p>

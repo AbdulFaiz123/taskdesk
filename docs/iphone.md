@@ -1,11 +1,12 @@
 # The iPhone and iPad app: build it with your own Apple team
 
 The app is in a public beta on TestFlight: install TestFlight on the iPhone and open https://testflight.apple.com/join/5MjGPRa6. Its first
-screen has Try the demo (sample tasks, nothing leaves the phone) next to the pairing. That build cannot get push
-notifications from your own Taskdesk (they need Apple's push key of the app's team), so for push, build the app on your
-Mac with Xcode and your own Apple ID as below, and pair it with your own Taskdesk (on your computer or on your server).
-Nothing in it talks to us: it reaches only the Taskdesk you pair it with,
-over Tailscale.
+screen has Try the demo (sample tasks, nothing leaves the phone) next to the pairing. Paired with your own Taskdesk, it
+gets push notifications through the Taskdesk push relay. They are end-to-end encrypted: the relay and Apple only see
+"A task needs you", and the app decrypts the real text on the phone ([push-relay/README.md](../push-relay/README.md);
+`TASKDESK_PUSH_RELAY=off` turns it off). The app itself reaches only the Taskdesk you pair it with, over Tailscale.
+The rest of this page is for building the app yourself on a Mac with Xcode and your own Apple ID. A build of your own
+uses your own push key and never the relay.
 
 What you get: the task lists, the chat with question and done cards, replies (typed or dictated), new tasks, and the
 approvals (website logins, payments, jobs on your computer) with Face ID. With a paid Apple developer team, push notifications too.
@@ -64,8 +65,9 @@ The QR code holds your token: whoever has it controls your Taskdesk. Never share
 
 ## Push
 
-Push notifications need two things: a build signed by a **paid** team, and that team's **APNs key** on the Taskdesk
-side. Apple only takes a notification for an app from the key of the team that signed it, so each person or team who
+The TestFlight app needs nothing here: it gets its notifications through the push relay (above). For a build of your
+own, push notifications need two things: a build signed by a **paid** team, and that team's **APNs key** on the
+Taskdesk side. Apple only takes a notification for an app from the key of the team that signed it, so each person or team who
 builds the app uses their own key.
 
 1. Build with your paid team: `pnpm mobile:install` tries a build with push first (`TASKDESK_PUSH=auto`, the
@@ -81,7 +83,7 @@ builds the app uses their own key.
 4. In the app: Settings › Notifications › Send a test notification.
 
 Without push the app still works fully: Settings › Notifications says why there is none ("Not in this build", or
-"Taskdesk has no Apple push key"), and every question, approval and done card waits in the app until you open it.
+"Taskdesk cannot reach this phone"), and every question, approval and done card waits in the app until you open it.
 The web UI and the Mac app can notify you too (⌘K → "Notifications in this browser").
 
 ## Optional parts

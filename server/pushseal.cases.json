@@ -1,0 +1,21 @@
+{
+ "aad": "taskdesk-push/v1",
+ "key": "QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI=",
+ "payload": {
+  "aps": {
+   "alert": {
+    "title": "Fix the login",
+    "subtitle": "Recommended: Yes",
+    "body": "Merge the PR?"
+   },
+   "sound": "default",
+   "badge": 1,
+   "thread-id": "t-123",
+   "category": "td-ask-option"
+  },
+  "taskId": "t-123",
+  "askId": "a-1",
+  "answer": "Yes"
+ },
+ "sealed": "BwcHBwcHBwcHBwcHA8A83MbTSIABNYBVry8ERo54e1SJuS1nWlZ5OmINbBxKyHa/E9obb2vUNv246wkh6gqdEw6LmCLvaDhLfHxArFq19LvL+6IF27oZLbg2dFhCT1c2dAwxn48nTfmyHdd0hN7ivhU60Kw61fGwYJ7VFJXVaoYg+L5FRj1dspvZ2iRWn+V/sYLMtsvbBuBF38ud2Q7i9p24yB9j9HckwMLbgslUl/1nPhws6UaVIZvOjJKRuPmq+kHWTJ+ECzX7m6Oty0Wxn6A/uUy0cmgBZJLh3Tj0QLYBnZLFriRtXOhvPTDdEhyPoHj+tao="
+}
