@@ -3887,8 +3887,10 @@ export function returnFromLimit(): number {
     }
     // The Mac goes back after the reset it was told (`until`); a move by hand there (no `until`) stays.
     if (isServer() ? !claudeReadyFor(t.owner ?? null) : !(t.limitFrom.until && Date.now() >= t.limitFrom.until)) continue;
-    updateTask(t.id, { provider: back.id === 'claude' ? undefined : back.id, model: t.limitFrom.model, limitFrom: null });
-    activity(t.id, 'provider', `Back on ${back.name} (${t.limitFrom.model}): a Claude account has room again`);
+    // updateTask can change `t` in place: read the model before limitFrom is cleared.
+    const model = t.limitFrom.model;
+    updateTask(t.id, { provider: back.id === 'claude' ? undefined : back.id, model, limitFrom: null });
+    activity(t.id, 'provider', `Back on ${back.name} (${model}): a Claude account has room again`);
     // It waited for a limit on the other provider too: it goes on now.
     if (t.pending === 'limit') {
       updateTask(t.id, { limitResetsAt: null });
