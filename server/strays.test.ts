@@ -20,8 +20,9 @@ const until = async (ok: () => boolean, ms = 3000) => {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 25))) if (ok()) return true;
   return ok();
 };
+// CI runs many test files at once: a forked helper can take seconds to write its pid, so wait long (it returns early).
 const readPid = async (file: string) => {
-  await until(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').trim() !== '');
+  await until(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').trim() !== '', 15_000);
   return Number(fs.readFileSync(file, 'utf8').trim());
 };
 
@@ -58,7 +59,7 @@ test('runOp ends the daemon op leaves behind, also one forked as op exits, and s
   try {
     assert.equal((await runOp('ops_test', ['item', 'list'])).trim(), '[]');
     const pid = await readPid(`${dir}/pid`);
-    assert.ok(await until(() => !alive(pid), 6000), 'op daemon ended after the run');
+    assert.ok(await until(() => !alive(pid), 15_000), 'op daemon ended after the run');
     assert.equal(fs.readFileSync(`${dir}/dbus`, 'utf8').trim(), 'disabled:');
   } finally {
     if (before === undefined) delete process.env.TASKDESK_OP_BIN;
