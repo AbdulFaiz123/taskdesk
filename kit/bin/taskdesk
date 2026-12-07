@@ -35,7 +35,7 @@ import { plansCommand } from '../lib/plans.mjs'
 import { doctorLine as leftoversLine, leftoversCommand } from '../lib/leftovers.mjs'
 import { doctorLine as partnerLine, partnerCommand } from '../lib/partner.mjs'
 import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net'
-import { migrate, migrateQuietly } from '../lib/migrate.mjs'
+import { ensureCompat, migrate, migrateQuietly } from '../lib/migrate.mjs'
 
 // Node gives each address only 250 ms to connect before it tries the next one; on a slow network (a phone hotspot)
 // every attempt runs out and fetch fails although curl gets through. A longer attempt keeps fast networks fast.
@@ -203,7 +203,7 @@ async function main() {
   if (cmd !== '_migrate') migrateQuietly()
   switch (cmd) {
     case '_migrate': {
-      const lines = migrate()
+      const lines = [...migrate(), ...ensureCompat()]
       if (lines.length) console.log(lines.join('\n'))
       return
     }

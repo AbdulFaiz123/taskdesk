@@ -2,6 +2,9 @@
 // names, links, launchd jobs) to today's. Runs at every start of `taskdesk` (cheap: one stat when there is nothing
 // to move) and as `taskdesk _migrate` from install.sh / person-gateway.sh. This is the only place that still knows
 // the old name; delete this file once every install has moved.
+// It also leaves the old names working for people's own scripts (`ensureCompat`): ~/.config/claude-kit is a link to
+// ~/.config/taskdesk and ~/.local/bin/claude-kit a small shim that runs `taskdesk`, until COMPAT_UNTIL; after that
+// date the next start removes both (only when they are still ours).
 import fs from 'node:fs'
 import path from 'node:path'
 import { BIN, CACHE_DIR, CONFIG_DIR, HOME, KIT, tryRun } from './util.mjs'
@@ -23,6 +26,9 @@ const OLD_CACHE = path.join(HOME, '.cache', OLD)
 const OLD_LINK = path.join(HOME, 'Source', OLD)
 const OLD_BIN = path.join(HOME, '.local', 'bin', OLD)
 const MAC = process.platform === 'darwin'
+/** The old names keep working until this day (a few releases); then `ensureCompat` takes them away again. */
+export const COMPAT_UNTIL = '2027-06-30'
+const SHIM_MARK = 'taskdesk-compat-shim'
 
 const exists = p => {
   try {
@@ -31,6 +37,68 @@ const exists = p => {
   } catch {
     return false
   }
+}
+
+/** ~/.config/claude-kit as our compat link to today's folder (not an old folder of its own). */
+const isCompatDir = (p = OLD_DIR) => {
+  try {
+    return fs.lstatSync(p).isSymbolicLink() && path.resolve(path.dirname(p), fs.readlinkSync(p)) === path.resolve(CONFIG_DIR)
+  } catch {
+    return false
+  }
+}
+
+/** ~/.local/bin/claude-kit as our shim (a file we wrote, not an old link). */
+const isShim = (p = OLD_BIN) => {
+  try {
+    return fs.lstatSync(p).isFile() && fs.readFileSync(p, 'utf8').includes(SHIM_MARK)
+  } catch {
+    return false
+  }
+}
+
+/** The shim's text: runs the taskdesk next to it, else the one on the PATH, else this kit's. Pure. */
+export function shimText(bin = BIN, until = COMPAT_UNTIL) {
+  const q = `'${bin.replace(/'/g, `'\\''`)}'`
+  return `#!/bin/sh
+# ${SHIM_MARK}: the command is called taskdesk now (renamed from ${OLD}). This shim keeps old scripts working
+# until ${until}; after that Taskdesk removes it. Change your scripts to call taskdesk.
+d=$(dirname "$0")
+if [ -x "$d/taskdesk" ]; then exec "$d/taskdesk" "$@"; fi
+if command -v taskdesk >/dev/null 2>&1; then exec taskdesk "$@"; fi
+exec ${q} "$@"
+`
+}
+
+/**
+ * The old names as links for people's own scripts: ~/.config/claude-kit → ~/.config/taskdesk and the
+ * ~/.local/bin/claude-kit shim. Never replaces anything that is not ours; after `until` removes ours.
+ * Returns what it did (one line each). Cheap: two lstat calls when everything is in place.
+ */
+export function ensureCompat(now = new Date(), until = COMPAT_UNTIL) {
+  const done = []
+  if (process.env.TASKDESK_KIT_HOME) return done
+  if (now.toISOString().slice(0, 10) > until) {
+    if (isCompatDir()) {
+      fs.unlinkSync(OLD_DIR)
+      done.push(`${OLD_DIR} removed (old name, kept until ${until})`)
+    }
+    if (isShim()) {
+      fs.unlinkSync(OLD_BIN)
+      done.push(`${OLD_BIN} removed (old name, kept until ${until})`)
+    }
+    return done
+  }
+  if (!exists(OLD_DIR) && exists(CONFIG_DIR)) {
+    fs.symlinkSync(CONFIG_DIR, OLD_DIR)
+    done.push(`${OLD_DIR} → ${CONFIG_DIR} (old name kept as a link until ${until})`)
+  }
+  if (!exists(OLD_BIN)) {
+    fs.mkdirSync(path.dirname(OLD_BIN), { recursive: true })
+    fs.writeFileSync(OLD_BIN, shimText(), { mode: 0o755 })
+    done.push(`${OLD_BIN} runs taskdesk (old name kept until ${until})`)
+  }
+  return done
 }
 
 /** True when something of the old layout is still there (the fast check before migrate). */
@@ -45,7 +113,9 @@ export function needsMigration() {
       return false
     }
   })()
-  return staleOwn || exists(OLD_DIR) || exists(OLD_LINK) || exists(OLD_BIN) || exists(OLD_CACHE) || (MAC && fs.existsSync(path.join(HOME, 'Library', 'LaunchAgents', `com.${OLD}.sync.plist`)))
+  const oldDir = exists(OLD_DIR) && !isCompatDir()
+  const oldBin = exists(OLD_BIN) && !isShim()
+  return staleOwn || oldDir || exists(OLD_LINK) || oldBin || exists(OLD_CACHE) || (MAC && fs.existsSync(path.join(HOME, 'Library', 'LaunchAgents', `com.${OLD}.sync.plist`)))
 }
 
 /** A key name of the kit's own (CLAUDE_KIT_GATEWAY_TOKEN) under its new name; others stay. */
@@ -96,7 +166,7 @@ export function renameStore(all) {
 }
 
 function moveDir(from, to, done) {
-  if (!exists(from) || process.env.TASKDESK_KIT_HOME) return
+  if (!exists(from) || process.env.TASKDESK_KIT_HOME || isCompatDir(from)) return
   if (fs.lstatSync(from).isSymbolicLink()) return fs.unlinkSync(from)
   if (!exists(to)) {
     fs.mkdirSync(path.dirname(to), { recursive: true })
@@ -275,12 +345,16 @@ export function migrate() {
   return done
 }
 
-/** At every start: moves quietly, a failure never stops the command (it is tried again next time). */
+/** At every start: moves quietly and keeps the old names as links, a failure never stops the command (tried again next time). */
 export function migrateQuietly() {
+  let done = []
   try {
-    return migrate()
+    done = migrate()
   } catch (err) {
     process.stderr.write(`taskdesk: moving the old settings failed (${err.message}); tried again next time\n`)
-    return []
   }
+  try {
+    done.push(...ensureCompat())
+  } catch {}
+  return done
 }

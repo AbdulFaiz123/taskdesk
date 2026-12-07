@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { renameStore, rewriteText } from '../lib/migrate.mjs'
+import { COMPAT_UNTIL, renameStore, rewriteText, shimText } from '../lib/migrate.mjs'
 
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const BIN = path.join(KIT, 'bin', 'taskdesk')
@@ -51,7 +51,7 @@ test('_migrate moves an old home and is a no-op the second time', () => {
   assert.match(r.stdout, /\.config\/taskdesk/)
 
   const cdir = path.join(home, '.config', 'taskdesk')
-  assert.equal(fs.existsSync(old), false, 'old folder gone')
+  assert.equal(fs.lstatSync(old).isSymbolicLink(), true, 'old folder moved (only the link is left)')
   assert.equal(fs.readFileSync(path.join(cdir, 'private-denylist.txt'), 'utf8'), 'x\n', 'what was there stays')
   assert.equal(JSON.parse(fs.readFileSync(path.join(cdir, 'connectors.json'), 'utf8')).g.env.DIR, '${HOME}/.config/taskdesk/google')
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(cdir, 'secrets.json'), 'utf8')), { taskdesk: { LINEAR_API_KEY: 'k', TASKDESK_KIT_GATEWAY_TOKEN: 'gw' }, acme: { x: 'y' } })
@@ -61,11 +61,58 @@ test('_migrate moves an old home and is a no-op the second time', () => {
   assert.equal(fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8'), `# Mine\n@${KIT}/assets/server-claude.md\nConnectors: \`taskdesk add x\`\n`)
   assert.equal(fs.readlinkSync(path.join(home, '.claude', 'skills', 'subagents')), path.join(KIT, 'coordinator', 'skills', 'subagents'))
   assert.equal(fs.existsSync(path.join(home, 'Source', OLD)), false)
-  assert.equal(fs.existsSync(path.join(home, '.local', 'bin', OLD)), false)
   assert.equal(fs.readlinkSync(path.join(home, '.local', 'bin', 'taskdesk')), BIN)
+  // The old names stay as links for people's own scripts: the folder as a link, the command as a shim.
+  assert.equal(fs.readlinkSync(old), cdir, 'old folder is a link to the new one')
+  assert.equal(fs.readFileSync(path.join(old, 'gateway.env'), 'utf8'), 'TASKDESK_KIT_GATEWAY_PORT=7392\n', 'old paths still read')
+  const shim = path.join(home, '.local', 'bin', OLD)
+  assert.equal(fs.lstatSync(shim).isFile(), true, 'old command is a shim, not the old link')
+  assert.match(fs.readFileSync(shim, 'utf8'), new RegExp(COMPAT_UNTIL))
 
   const again = spawnSync(process.execPath, [BIN, '_migrate'], { env, encoding: 'utf8' })
   assert.equal(again.status, 0, again.stderr)
   assert.equal(again.stdout, '', 'nothing left to move')
+  assert.equal(fs.readlinkSync(old), cdir, 'the link stays')
+
+  // The shim runs taskdesk (the one next to it), with the arguments.
+  const run = spawnSync('sh', [shim, 'help'], { env, encoding: 'utf8' })
+  assert.equal(run.status, 0, run.stderr)
+  assert.match(run.stdout, /taskdesk/)
   fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('an install that moved before the links existed gets them; none overwrites a file of the person; gone after the date', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-compat-'))
+  const cdir = path.join(home, '.config', 'taskdesk')
+  fs.mkdirSync(cdir, { recursive: true })
+  fs.mkdirSync(path.join(home, '.local', 'bin'), { recursive: true })
+  fs.symlinkSync(BIN, path.join(home, '.local', 'bin', 'taskdesk'))
+  const env = { ...process.env, HOME: home }
+  delete env.TASKDESK_KIT_HOME
+  const r = spawnSync(process.execPath, [BIN, '_migrate'], { env, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(fs.readlinkSync(path.join(home, '.config', OLD)), cdir)
+  assert.ok(fs.readFileSync(path.join(home, '.local', 'bin', OLD), 'utf8').includes('taskdesk-compat-shim'))
+
+  // A claude-kit of the person's own stays as it is.
+  const home2 = fs.mkdtempSync(path.join(os.tmpdir(), 'td-compat-'))
+  fs.mkdirSync(path.join(home2, '.config', 'taskdesk'), { recursive: true })
+  fs.mkdirSync(path.join(home2, '.local', 'bin'), { recursive: true })
+  fs.writeFileSync(path.join(home2, '.local', 'bin', OLD), '#!/bin/sh\necho mine\n', { mode: 0o755 })
+  spawnSync(process.execPath, [BIN, '_migrate'], { env: { ...env, HOME: home2 }, encoding: 'utf8' })
+  assert.equal(fs.readFileSync(path.join(home2, '.local', 'bin', OLD), 'utf8'), '#!/bin/sh\necho mine\n')
+
+  // After the date the next start takes ours away again.
+  const after = spawnSync(process.execPath, ['--input-type=module', '-e', `import { ensureCompat } from ${JSON.stringify(path.join(KIT, 'lib', 'migrate.mjs'))}; console.log(ensureCompat(new Date('2099-01-01')).length)`], { env, encoding: 'utf8' })
+  assert.equal(after.status, 0, after.stderr)
+  assert.equal(after.stdout.trim(), '2')
+  assert.equal(fs.existsSync(path.join(home, '.config', OLD)), false)
+  assert.equal(fs.existsSync(path.join(home, '.local', 'bin', OLD)), false)
+  assert.ok(fs.existsSync(cdir), 'the real folder stays')
+  fs.rmSync(home, { recursive: true, force: true })
+  fs.rmSync(home2, { recursive: true, force: true })
+})
+
+test('shimText quotes the path', () => {
+  assert.match(shimText("/opt/it's/bin/taskdesk", '2027-06-30'), /exec '\/opt\/it'\\''s\/bin\/taskdesk' "\$@"/)
 })

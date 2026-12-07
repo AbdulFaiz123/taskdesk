@@ -4,6 +4,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- Scripts that still call `claude-kit` or read `~/.config/claude-kit` work again: the old command runs `taskdesk` and the old folder is a link to `~/.config/taskdesk`, until 2027-06-30.
 - A task or Bot whose Antigravity or Codex sign-in expired moves on to the next ready provider (Claude first) by itself, like at a quota limit, instead of stopping with an error.
 
 ## 0.3.0 (2026-12-07)
