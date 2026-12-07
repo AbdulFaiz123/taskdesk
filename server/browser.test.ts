@@ -592,19 +592,37 @@ test('live view: opening an address for a task twice shows its tab again; "+" re
   const url = `${pageUrl}?open=1`;
   v.send({ t: 'newtab', open: true, url, task: 'tk1' });
   assert.ok(await until(() => tabs().some((t) => t.url === url && t.task === 'tk1')), 'the task got no tab on the address');
+  const last = () => v.got.filter((x) => x.t === 'state').pop() as { active?: string } | undefined;
+  const tk1 = () => tabs().find((t) => t.task === 'tk1')!.id;
+  // Wait until the tab list is stable (no change for 500 ms) before counting: Chrome reports targets late.
+  const settled = async () => {
+    let n = -1;
+    let since = Date.now();
+    return until(() => {
+      if (tabs().length !== n) { n = tabs().length; since = Date.now(); }
+      return Date.now() - since >= 500;
+    });
+  };
+  assert.ok(await settled(), 'tab list never settled');
+  assert.ok(await until(() => last()?.active === tk1()), 'the task tab is not shown');
   const count = tabs().length;
   // The same address again (another card, ui open_browser): the same tab, no new one.
   v.send({ t: 'newtab', open: true, url: `${pageUrl}?open=2`, task: 'tk1' });
   await new Promise((r) => setTimeout(r, 1_000));
   assert.equal(tabs().length, count, 'a second tab for the same site');
   // "+" twice: the second reuses the first empty tab when it is not the shown one.
+  const before = new Set(tabs().map((t) => t.id));
   v.send({ t: 'newtab' });
   assert.ok(await until(() => tabs().length === count + 1), '"+" opened no tab');
-  const shown = v.got.filter((x) => x.t === 'state').pop()?.active;
-  v.send({ t: 'tab', id: tabs().find((t) => t.task === 'tk1')!.id });
-  assert.ok(await until(() => v.got.filter((x) => x.t === 'state').pop()?.active !== shown));
+  const fresh = tabs().find((t) => !before.has(t.id))!.id;
+  // The new tab is shown only after Chrome reports it; selecting the task tab before that would change nothing.
+  assert.ok(await until(() => last()?.active === fresh), 'the new empty tab is not shown');
+  v.send({ t: 'tab', id: tk1() });
+  assert.ok(await until(() => last()?.active === tk1()), 'the task tab is not shown again');
   v.send({ t: 'newtab' });
-  await new Promise((r) => setTimeout(r, 1_000));
+  // Reused: the same empty tab is shown again.
+  assert.ok(await until(() => last()?.active === fresh), '"+" did not show the empty tab again');
+  await new Promise((r) => setTimeout(r, 500));
   assert.equal(tabs().length, count + 1, '"+" made another empty tab instead of reusing one');
   v.close();
 });
