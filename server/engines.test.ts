@@ -141,4 +141,8 @@ test('a Codex turn without a sign-in says how to sign in, not the raw transport 
   const { CODEX_SIGNED_OUT, codexSignedOut } = await import('./runner.ts');
   assert.ok(CODEX_SIGNED_OUT.test('Codex Exec exited with code 1: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header'));
   assert.match(codexSignedOut({ id: 'codex', kind: 'codex', name: 'OpenAI Codex', models: [''] }, 'Alice'), /not signed in for Alice\. Sign in with ChatGPT/);
+  const { agySignedOut } = await import('./runner.ts');
+  assert.match(agySignedOut({ id: 'agy', kind: 'antigravity', name: 'Google Antigravity', models: [''] } as never, 'Tim'), /not signed in for Tim: Tim signs in once/);
+  const { notABug } = await import('./bugreport.ts');
+  assert.ok(notABug(agySignedOut({ id: 'agy', kind: 'antigravity', name: 'Google Antigravity', models: [''] } as never, 'Tim')));
 });

@@ -1595,6 +1595,10 @@ export const CODEX_SIGNED_OUT = /401 Unauthorized|Missing bearer or basic authen
 export const codexSignedOut = (p: Provider, name: string) =>
   `${p.name} is not signed in for ${name}. Sign in with ChatGPT once (⇧A → ${p.name} → S, or Settings › Models), or add an OpenAI API key; then send the message again.`;
 
+/** Antigravity without a Google sign-in for the task's owner (the turn runs as the owner, so it is their sign-in). */
+export const agySignedOut = (p: Provider, name: string) =>
+  `${p.name} is not signed in for ${name}: ${name} signs in once (⇧A → ${p.name} → Sign in), then send the message again.`;
+
 /** The launcher that runs the Codex CLI as the task's owner (shared server). */
 const CODEX_AS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'codexas.ts');
 
@@ -1871,7 +1875,7 @@ async function agyTurn(task: Task, run: Run, provider: Provider, message: string
       return;
     }
     const text = `${(e as Error).message}${acp.stderr ? ` ${acp.stderr.slice(-300)}` : ''}`;
-    if (/authentication required|sign in|not signed in|log in/i.test(text)) run.outcome.error = `${provider.name} is not signed in for you: ⇧A → ${provider.name} → Sign in.`;
+    if (/authentication required|sign in|not signed in|log in/i.test(text)) run.outcome.error = agySignedOut(provider, ownerName(task));
     else if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || /quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED/i.test(text)) {
       const ms = resetsIn(text);
       run.outcome.limit = { text: text.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
