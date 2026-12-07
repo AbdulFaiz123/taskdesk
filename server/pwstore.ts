@@ -56,7 +56,9 @@ export type StoredItem = {
   updatedAt: number;
   fields: Partial<Record<Field, Sealed>>;
   /** The values before each change (newest first, at most 10): a change never loses a password, so agents may make one. */
-  history?: { at: number; fields: Partial<Record<Field, Sealed>> }[];
+  history?: { at: number; fields: Partial<Record<Field, Sealed>>; /** an agent set these values (login_change) */ agent?: true }[];
+  /** An agent set the current values (login_change): when they go into the history, they are the first to drop out. */
+  agentSet?: true;
   /** Deleted into the archive (restorable); left out of every list and of the website logins. */
   archivedAt?: number;
 };
@@ -169,7 +171,7 @@ function openField(person: string, v: StoredVault, priv: Buffer, it: StoredItem,
 
 // ---------- items ----------
 
-export type ItemInput = { kind?: unknown; title?: unknown; urls?: unknown; folder?: unknown; username?: unknown; password?: unknown; otp?: unknown; notes?: unknown; card?: unknown };
+export type ItemInput = { /** the change is an agent's (login_change), set only by agentChange */ agent?: boolean; kind?: unknown; title?: unknown; urls?: unknown; folder?: unknown; username?: unknown; password?: unknown; otp?: unknown; notes?: unknown; card?: unknown };
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : undefined);
 const cleanUrls = (v: unknown): string[] => [...new Set((Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[\s,]+/) : []).filter((u): u is string => typeof u === 'string').map((u) => u.trim()).filter((u) => u && hostOf(u)))].slice(0, 10).map((u) => u.slice(0, 500));
 const digits = (s: unknown) => (typeof s === 'string' ? s.replace(/\D/g, '') : '');
@@ -195,6 +197,14 @@ export function putItem(person: string, slug: unknown, input: ItemInput & { id?:
   return it;
 }
 
+/** At most 10 versions, newest first. Values an agent set drop out first (oldest first), so any number of agent
+ *  changes never push out a value the person set, nor the original. Pure, for tests. */
+export function trimHistory<T extends { agent?: true }>(all: T[], max = 10): T[] {
+  const out = [...all];
+  for (let i = out.length - 1; out.length > max && i >= 0; i--) if (out[i].agent) out.splice(i, 1);
+  return out.slice(0, max);
+}
+
 function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unknown }, source: string | undefined, now: number, newIdGiven?: string): StoredItem {
   const had = typeof input.id === 'string' ? v.items.find((i) => i.id === input.id) : source ? v.items.find((i) => i.source === source) : undefined;
   if (typeof input.id === 'string' && !had) throw new Error('No such item.');
@@ -215,7 +225,13 @@ function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unk
   if (title) it.title = title;
   // The old values go into the history before a secret changes.
   if (had && Object.keys(had.fields).length && (['username', 'password', 'otp', 'notes', 'card'] as const).some((f) => input[f] !== undefined && input[f] !== null)) {
-    it.history = [{ at: now, fields: { ...had.fields } }, ...(it.history ?? [])].slice(0, 10);
+    const all = [{ at: now, fields: { ...had.fields }, ...(had.agentSet ? { agent: true as const } : {}) }, ...(it.history ?? [])];
+    it.history = trimHistory(all);
+  }
+  const secret = (['username', 'password', 'otp', 'notes', 'card'] as const).some((f) => input[f] !== undefined && input[f] !== null);
+  if (secret) {
+    if (input.agent === true) it.agentSet = true;
+    else delete it.agentSet;
   }
   if (!it.title) it.title = it.hosts[0] ?? (typeof input.username === 'string' && input.username.trim() ? input.username.trim().slice(0, 120) : 'Untitled');
   for (const f of ['username', 'password', 'otp', 'notes'] as const) {
@@ -511,14 +527,20 @@ const sourceKey = (kind: string, parts: string[]) => `${kind}:${createHash('sha2
 
 /** Imported items (pwimport.ts) into a vault. The same item imported again (same source id, or the same title,
  *  websites and username) is updated, not added twice. */
-export function importItems(person: string, slug: unknown, items: ImportedItem[], origin: string): { added: number; updated: number; failed: number } {
+/** `addOnly` (an agent's import): items already in the vault stay as they are (counted as skipped), only new ones go in. */
+export function importItems(person: string, slug: unknown, items: ImportedItem[], origin: string, addOnly = false): { added: number; updated: number; failed: number; kept?: number } {
   const v = mustRead(person, slug);
   let added = 0;
   let updated = 0;
   let failed = 0;
+  let kept = 0;
   for (const it of items) {
     const key = it.sourceId ? sourceKey(origin, [it.sourceId]) : sourceKey('file', [it.kind, it.title, ...it.urls, it.username ?? '', it.card?.number.slice(-4) ?? '']);
     const had = v.items.some((x) => x.source === key);
+    if (had && addOnly) {
+      kept++;
+      continue;
+    }
     try {
       applyItem(person, v, { kind: it.kind, title: it.title, urls: it.urls, folder: it.folder ?? '', username: it.username ?? '', password: it.password ?? '', otp: it.totp ?? '', notes: it.notes ?? '', card: it.card ?? null }, key, Date.now());
       if (had) updated++;
@@ -529,7 +551,7 @@ export function importItems(person: string, slug: unknown, items: ImportedItem[]
   }
   write(person, v);
   publishIndex(person, v);
-  return { added, updated, failed };
+  return { added, updated, failed, ...(addOnly ? { kept } : {}) };
 }
 
 // ---------- copying in a connected vault ----------
@@ -684,7 +706,12 @@ export function agentChange(person: string, a: { op?: string; vault?: string; it
   const it = v.items.find((i) => i.id === a.item_id && !i.archivedAt);
   if (!it) throw new Error('No such item in that vault (item_id from login_list).');
   if (a.op === 'edit') {
-    putItem(person, v.slug, { id: it.id, ...input });
+    // Where a login is filled and what it is called stay the person's: an agent that moves "Bank" to another site
+    // could then fill the password there. And an agent never empties a field (the history would be all that is left).
+    if (input.urls !== undefined || input.title !== undefined) throw new Error(`Only the person changes the website or the title of a saved login (Settings › Passwords). Create a new login for another site.`);
+    const empty = (['username', 'password', 'otp', 'notes'] as const).filter((k) => input[k] === '');
+    if (empty.length) throw new Error(`Only the person empties a field (${empty.join(', ')}) in Settings › Passwords.`);
+    putItem(person, v.slug, { id: it.id, ...input, agent: true });
     const what = Object.entries(input).filter(([, x]) => x !== undefined).map(([k]) => (k === 'urls' ? 'url' : k));
     return { item: it.id, text: `Changed ${what.join(', ') || 'nothing'} of "${it.title}" in ${v.name}${generated ? ' (a new strong password)' : ''}. The old values stay in its history.`, line: `Changed ${what.join(', ')} of the login "${it.title}" in ${v.name}` };
   }

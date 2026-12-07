@@ -21,6 +21,8 @@ import type { Ctx } from '../ctx.ts';
 import { isMultiplayer } from '../people.ts';
 import { isServer } from '../mode.ts';
 import { checkFreeToken, denyLogin, getLoginGrant, macAskOf, setIndex, setPhoneToken, loginGrantsOf, onLoginGrantChange, overview, putVault, removeMacKey, removeVault } from '../sitelogins.ts';
+import { isOwnVault } from '../pwstore.ts';
+import { slugOf } from '../sitelogins.ts';
 import { askOnMac, dismissAllOnMac } from '../loginsonmac.ts';
 import { askItemsOnMac, macCanAnswer, macNoteOf, onMacNote, syncItemVaultsNow } from '../itemsonmac.ts';
 import { macGuardOf } from '../macchannel.ts';
@@ -103,6 +105,7 @@ export function register(router: Router) {
           const items = await checkFreeToken(body.token.trim(), String(body.name ?? ''));
           index = JSON.parse(JSON.stringify(items)) as unknown[];
         }
+        if (isOwnVault(p, slugOf(String(body.name ?? '').trim()))) return json(res, 409, { error: 'A Taskdesk vault already has that name. Pick another name for the connected vault.' });
         const v = putVault(p, { name: body.name, account: body.account, tier: body.tier, manager: body.manager, token: body.token, sealed: body.sealed, sealedMac: body.sealedMac, tokenHash: body.tokenHash, index, cards: body.cards });
         console.log(`[logins] ${p || 'single'}: vault "${v.name}" set up (${v.tier}, ${v.index?.length ?? '?'} logins)`);
         return json(res, 200, { vault: { slug: v.slug, name: v.name, tier: v.tier, items: v.index?.length ?? null } });

@@ -116,7 +116,7 @@ export function register(router: Router) {
         }
         case 'import': {
           const r = fileOf(body);
-          const done = importItems(p, body.slug, r.items, r.format);
+          const done = importItems(p, body.slug, r.items, r.format, byAgent(ctx)); // an agent's import only adds
           console.log(`[passwords] ${p || 'single'}: imported ${done.added} new, ${done.updated} updated from ${r.format} into ${String(body.slug)}`);
           changed(p);
           return json(res, 200, { ...done, skipped: r.skipped, format: r.format });

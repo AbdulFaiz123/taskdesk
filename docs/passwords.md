@@ -42,16 +42,18 @@ site and to list items.
 ## Items
 
 Logins, cards and notes. A change never loses a value: the old sealed fields go into the item's history (10
-versions). A delete goes to the archive (restorable); only the person deletes for good. Data:
+versions; the oldest always stays, so many changes in a row never push out the original). A delete goes to the archive (restorable); only the person deletes for good. Data:
 `<data>/passwords/<person>/<vault>.json` (0600).
 
 ## Agents
 
 - `login_list` names the person's Taskdesk vaults to save new logins in.
 - `login_change` on a Taskdesk vault runs at once, without an approval: create (with `generate: true` a strong
-  password is made on the server), edit (history kept), delete (to the archive), move (only out of a free vault and
+  password is made on the server), edit (history kept; never the website or the title of a saved login, so an agent
+  cannot send a password to another site, and never an empty field), delete (to the archive), move (only out of a free vault and
   never into a less protected one). The task shows an activity row for each change.
-- Through the `api` tool an agent may add items, import a file and generate a password. It can never read a secret:
+- Through the `api` tool an agent may add items, import a file (only adds: an item already there stays as it is) and
+  generate a password. It can never read a secret:
   revealing an item is the person's own click in the app only (refused for agents and for requests from the server
   itself in multiplayer).
 

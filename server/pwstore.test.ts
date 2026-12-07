@@ -118,6 +118,48 @@ test('a name a connected vault uses already is refused', () => {
   assert.throws(() => pw.createVault(P, { name: 'Work', level: 'free' }), /connected vault/);
 });
 
+test('agents: never the site, the title or an empty field of a saved login; the original stays in the history', () => {
+  const v = pw.createVault(P, { name: 'Guarded', level: 'free' });
+  const made = pw.agentChange(P, { op: 'create', vault: v.slug, fields: { url: 'https://bank.example', title: 'Bank', username: 'alice', password: PASSWORD } });
+  assert.throws(() => pw.agentChange(P, { op: 'edit', vault: v.slug, item_id: made.item, fields: { url: 'https://evil.example' } }), /website or the title/);
+  assert.throws(() => pw.agentChange(P, { op: 'edit', vault: v.slug, item_id: made.item, fields: { title: 'Other' } }), /website or the title/);
+  assert.throws(() => pw.agentChange(P, { op: 'edit', vault: v.slug, item_id: made.item, fields: { otp: '' } }), /empties a field/);
+  assert.deepEqual(pw.itemsOf(P, v.slug)[0].urls, ['https://bank.example']);
+  const original = pw.storedVaults(P).find((x) => x.slug === v.slug)!.items[0].fields.password;
+  for (let i = 0; i < 12; i++) pw.agentChange(P, { op: 'edit', vault: v.slug, item_id: made.item, fields: { generate: true } });
+  const stored = pw.storedVaults(P).find((x) => x.slug === v.slug)!.items[0];
+  assert.equal(stored.history?.length, 10);
+  assert.deepEqual(stored.history!.at(-1)!.fields.password, original, 'the password from before the first change is still there');
+});
+
+test('history: a value the person set is never pushed out by agent changes', () => {
+  const v = pw.createVault(P, { name: 'Person first', level: 'free' });
+  const it = pw.putItem(P, v.slug, { kind: 'login', title: 'Mail', urls: ['https://mail.example'], password: 'first' });
+  pw.putItem(P, v.slug, { id: it.id, password: PASSWORD }); // the person's own change: the value in real use
+  const mine = pw.storedVaults(P).find((x) => x.slug === v.slug)!.items[0].fields.password;
+  for (let i = 0; i < 15; i++) pw.agentChange(P, { op: 'edit', vault: v.slug, item_id: it.id, fields: { generate: true } });
+  const h = pw.storedVaults(P).find((x) => x.slug === v.slug)!.items[0].history!;
+  assert.equal(h.length, 10);
+  assert.ok(h.some((e) => !e.agent && JSON.stringify(e.fields.password) === JSON.stringify(mine)), "the person's value stays");
+  assert.equal(h.filter((e) => !e.agent).length, 2, 'both values the person set stay');
+  assert.deepEqual(pw.trimHistory([{ agent: true }, {}, { agent: true }, {}], 2), [{}, {}]);
+});
+
+test("an agent's import only adds: an item already there stays as it is", () => {
+  const v = pw.createVault(P, { name: 'Agent import', level: 'free' });
+  const items = [{ kind: 'login' as const, title: 'Shop', urls: ['https://shop.example.com'], username: 'alice', password: 'one' }];
+  pw.importItems(P, v.slug, items, 'chrome-csv');
+  assert.deepEqual(pw.importItems(P, v.slug, [{ ...items[0], password: 'two' }], 'chrome-csv', true), { added: 0, updated: 0, failed: 0, kept: 1 });
+  assert.equal(pw.revealItem(P, v.slug, pw.itemsOf(P, v.slug)[0].id).password, 'one');
+});
+
+test("the Mac's item-vault sync never takes a Taskdesk vault's name", () => {
+  pw.createVault(P, { name: 'Family', level: 'never' });
+  assert.ok(!sl.vaultsOf(P).some((x) => x.slug === 'family'), 'a never vault is not a website-login vault');
+  sl.syncItemVaults(P, [{ name: 'Family', account: 'x', index: [] }]);
+  assert.ok(!sl.vaultsOf(P).some((x) => x.slug === 'family' && x.tier === 'item'));
+});
+
 test('generated passwords have every kind of character', () => {
   for (let i = 0; i < 20; i++) {
     const s = pw.generatePassword(16);
