@@ -1,8 +1,8 @@
 // Server first, then the person's computer (server mode). When a task starts or an idle task gets a message, and the
-// server is busy (CPU over 80 % of its cores for 5 minutes, less than 6 GB of memory free, or high memory pressure),
-// the turn goes to the owner's paired computer ("my-mac", macplace.ts) when it is online and has room: its CPU under
-// 80 % over the last minute, under 80 % of its memory in use, and fewer than 3 Taskdesk tasks there, so the person can
-// still use it. Each person picks how (`useMac`, ⇧D): Off, When the server is busy, or Prefer my
+// server is busy (CPU over 80 % of its cores for 5 minutes, less than 20 % of its memory free (at least 1 GB), or high
+// memory pressure), the turn goes to the owner's paired computer ("my-mac", macplace.ts) when it is online and has
+// room: its CPU under 80 % over the last minute, under 80 % of its memory in use, and fewer than 3 Taskdesk tasks
+// there, so the person can still use it. Each person picks how (`useMac`, ⇧D): Off, When the server is busy, or Prefer my
 // computer. Tasks that need the server stay: Bots, workflows, the WhatsApp chat, incognito, browser work (the server
 // browser and its logins), another engine than Claude Code, a folder without an origin, and a session whose folder has
 // work that is not pushed (it would stay behind). A task never moves in the middle of a step: only before a turn that
@@ -25,8 +25,10 @@ export { type UseMac, useMacOf };
 export const LIMITS = {
   /** Busy: CPU percent of all cores over the last 5 minutes. */
   cpuPct: 80,
-  /** Busy: less memory free than this (MB). */
-  serverMemMb: 6 * 1024,
+  /** Busy: less of the server's memory free than this (percent of its total)... */
+  serverMemPct: 20,
+  /** ...or less than this (MB), whichever is more: a small server keeps room for one more session. */
+  serverMemMb: 1024,
   /** Busy: memory pressure, the share of time all tasks waited for memory over the last minute (PSI "full avg60"). */
   psiFull: 10,
   /** Room on the computer: its CPU (percent of all cores, last minute) under this. */
@@ -42,13 +44,16 @@ export const LIMITS = {
 /** How long a task waits for room before it starts on the server anyway (ms). */
 export const placeWaitMs = (env: NodeJS.ProcessEnv = process.env) => (Number(env.TASKDESK_PLACE_WAIT_MIN) || 30) * 60_000;
 
-export type ServerLoad = { cpus: number; cpuPct5: number | null; memAvailableMb: number; psiFull60: number | null };
+export type ServerLoad = { cpus: number; cpuPct5: number | null; memAvailableMb: number; memTotalMb: number; psiFull60: number | null };
+
+/** The free memory (MB) under which the server counts as busy: a share of its total, never under the floor. */
+export const serverMemLimit = (memTotalMb: number, lim = LIMITS) => Math.max(lim.serverMemMb, (memTotalMb * lim.serverMemPct) / 100);
 
 const gb = (mb: number) => (mb / 1024).toFixed(1);
 
 /** Why the server counts as busy now, in words; null when it has room. */
 export function busyReason(l: ServerLoad, lim = LIMITS): string | null {
-  if (l.memAvailableMb < lim.serverMemMb) return `the server has only ${gb(l.memAvailableMb)} GB of memory free`;
+  if (l.memAvailableMb < serverMemLimit(l.memTotalMb, lim)) return `the server has only ${gb(l.memAvailableMb)} GB of memory free`;
   if (l.psiFull60 !== null && l.psiFull60 >= lim.psiFull) return 'the server is short of memory (high memory pressure)';
   if (l.cpuPct5 !== null && l.cpuPct5 >= lim.cpuPct) return `the server's CPU was ${Math.round(l.cpuPct5)} % busy over the last 5 minutes`;
   return null;
@@ -166,7 +171,7 @@ export function serverLoad(): ServerLoad {
   } catch {
     // no PSI
   }
-  return { cpus: os.cpus().length, cpuPct5: cpuOver(samples), memAvailableMb: availableMb(), psiFull60: psi };
+  return { cpus: os.cpus().length, cpuPct5: cpuOver(samples), memAvailableMb: availableMb(), memTotalMb: Math.round(os.totalmem() / 2 ** 20), psiFull60: psi };
 }
 
 // ---- The folder on the server ----

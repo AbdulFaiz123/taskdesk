@@ -2,16 +2,33 @@
 // room, which tasks stay on the server, and the decision per setting.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { busyReason, cpuOver, decide, macCpu, macRoom, parseFolder, readPsi, readStat, serverNeed, waitText, type Folder } from './placement.ts';
+import { busyReason, cpuOver, serverMemLimit, decide, macCpu, macRoom, parseFolder, readPsi, readStat, serverNeed, waitText, type Folder } from './placement.ts';
 
-const load = (o: Partial<Parameters<typeof busyReason>[0]> = {}) => ({ cpus: 8, cpuPct5: 30, memAvailableMb: 12_000, psiFull60: 0, ...o });
+const load = (o: Partial<Parameters<typeof busyReason>[0]> = {}) => ({ cpus: 8, cpuPct5: 30, memAvailableMb: 12_000, memTotalMb: 32_768, psiFull60: 0, ...o });
 
-test('busy: memory under 6 GB, high memory pressure, or CPU over 80 % for 5 minutes', () => {
+test('busy: under 20 % of memory free, high memory pressure, or CPU over 80 % for 5 minutes', () => {
   assert.equal(busyReason(load()), null);
-  assert.match(busyReason(load({ memAvailableMb: 5000 }))!, /only 4\.9 GB of memory free/);
+  assert.match(busyReason(load({ memAvailableMb: 5000 }))!, /only 4\.9 GB of memory free/, '5 GB free of 32 GB');
   assert.match(busyReason(load({ psiFull60: 12 }))!, /memory pressure/);
   assert.match(busyReason(load({ cpuPct5: 91 }))!, /91 % busy over the last 5 minutes/);
   assert.equal(busyReason(load({ cpuPct5: null, psiFull60: null })), null, 'no samples yet: not busy');
+});
+
+test('busy memory scales with the server: 4 GB, 16 GB and 64 GB', () => {
+  // 4 GB: 20 % would be 0.8 GB, so the 1 GB floor counts.
+  assert.equal(serverMemLimit(4096), 1024);
+  assert.equal(busyReason(load({ memTotalMb: 4096, memAvailableMb: 2500 })), null, '2.4 GB free of 4 GB has room');
+  assert.match(busyReason(load({ memTotalMb: 4096, memAvailableMb: 900 }))!, /only 0\.9 GB of memory free/);
+  // 16 GB: busy under 3.2 GB free.
+  assert.equal(serverMemLimit(16_384), 3276.8);
+  assert.equal(busyReason(load({ memTotalMb: 16_384, memAvailableMb: 4000 })), null, '3.9 GB free of 16 GB has room');
+  assert.match(busyReason(load({ memTotalMb: 16_384, memAvailableMb: 3000 }))!, /only 2\.9 GB of memory free/);
+  // 64 GB: busy under 12.8 GB free.
+  assert.equal(serverMemLimit(65_536), 13_107.2);
+  assert.equal(busyReason(load({ memTotalMb: 65_536, memAvailableMb: 14_000 })), null, '13.7 GB free of 64 GB has room');
+  assert.match(busyReason(load({ memTotalMb: 65_536, memAvailableMb: 10_000 }))!, /only 9\.8 GB of memory free/);
+  // Memory pressure still counts when enough is free.
+  assert.match(busyReason(load({ memTotalMb: 65_536, memAvailableMb: 40_000, psiFull60: 15 }))!, /memory pressure/);
 });
 
 test('CPU over 5 minutes from /proc/stat samples; null before 4 minutes of samples', () => {

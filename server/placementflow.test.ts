@@ -62,7 +62,7 @@ const until = async (fn: () => boolean, what: string, ms = 10_000) => {
 
 // The server's load and the folder, as the runner reads them.
 let busy = true;
-placement.placementDeps.load = () => ({ cpus: 8, cpuPct5: busy ? 95 : 10, memAvailableMb: 16_000, psiFull60: 0 });
+placement.placementDeps.load = () => ({ cpus: 8, cpuPct5: busy ? 95 : 10, memAvailableMb: 16_000, memTotalMb: 32_000, psiFull60: 0 });
 placement.placementDeps.folder = async () => ({ git: true, origin: true, changed: 0, ahead: 0, upstream: true });
 placement.LIMITS.macMemMb = 0; // the test machine's load must not decide
 placement.LIMITS.macMemPct = 101;
