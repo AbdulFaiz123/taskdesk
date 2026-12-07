@@ -6,7 +6,7 @@ import { api, type Task, type WorkflowJob } from './api.ts';
 import { I } from './icons.tsx';
 import { ago } from './md.tsx';
 import { cronText, nextRunText, schedTitle } from './Panel.tsx';
-import { JobButtons, pausedTip } from './jobs.tsx';
+import { pausedTip, runJobNow, toggleJob } from './jobs.tsx';
 import { isMine } from './team.ts';
 import { STATUS_LABEL, sortWork, type WorkItem, type WorkStatus } from './worklist.ts';
 
@@ -59,50 +59,72 @@ function ItemRow({ task, w, onRemove }: { task: Task; w: WorkItem; onRemove: (w:
 const lastText = (j: WorkflowJob) =>
   !j.last ? (j.lastRunAt ? `Last run ${since(j.lastRunAt)}` : 'Not run yet') : `${since(j.last.at)}: ${j.last.text || (j.last.end === 'quiet' ? 'nothing new' : j.last.end === 'failed' ? 'failed' : 'reported')}`;
 
+/** One routine (a scheduled job): folded to its bold title, the last run's dot and two icon buttons; a click on the
+ *  title opens what it does, when it runs, how the last run ended, and Delete. */
 function RoutineRow({ task, j }: { task: Task; j: WorkflowJob }) {
   const [gone, setGone] = useState(false);
+  const [open, setOpen] = useState(false);
   if (gone) return null;
+  const mine = isMine(task);
+  const title = j.title || schedTitle(j.prompt);
   return (
-    <div className={`work-routine ${j.paused ? 'paused' : ''}`} data-testid="work-routine">
-      <div className="work-body">
-        <div
-          className="work-title"
-          title={[j.prompt, j.gate ? `Gate: ${j.gate}${j.skips ? ` (${j.skips} skipped)` : ''}` : '', j.tally ? `Since ${new Date(j.tally.since).toLocaleDateString()}: ${j.tally.checks} checks, ${j.tally.runs} runs, ${j.tally.quiet} quiet` : '', 'Double-click to rename'].filter(Boolean).join('\n')}
+    <div className={`work-routine ${j.paused ? 'paused' : ''} ${open ? 'open' : ''}`} data-testid="work-routine">
+      <div className="work-rhead">
+        <button
+          type="button"
+          className="work-rtoggle"
+          aria-expanded={open}
+          data-tip={open ? 'Hide the details' : 'Show what it does, when it runs and the last run'}
+          onClick={() => setOpen(!open)}
           onDoubleClick={() => {
-            if (!isMine(task)) return;
-            const t = window.prompt('Name of this scheduled job', j.title || schedTitle(j.prompt));
+            if (!mine) return;
+            const t = window.prompt('Name of this scheduled job', title);
             if (t !== null) void api.nameJob(task.id, j.id, t);
           }}
         >
-          <I.repeat /> {j.title || schedTitle(j.prompt)}
-        </div>
-        {j.about && <div className="work-note">{j.about}</div>}
-        <div className="work-facts">
-          <span data-tip={`Cron: ${j.cron}`}>{cronText(j.cron)}</span> · <span data-tip={j.paused ? pausedTip(j) : 'Next run'}>{j.paused ? 'paused' : `next ${nextRunText(j.nextRunAt)}`}</span>
-          {!j.paused && j.failures ? <span className="badge warn" data-tip="Runs in a row that ended with Failed:; at 3 the job pauses"> {j.failures} failed</span> : null}
-        </div>
-        <div className={`work-last ${j.last?.end ?? 'none'}`} data-tip="How the last run ended">
-          <span className="work-last-dot" />
-          {lastText(j)}
-        </div>
-        <JobButtons task={task} job={j} />
+          <I.chevron />
+          <span className={`work-last-dot ${j.last?.end ?? 'none'}`} data-tip={`Last run: ${lastText(j)}`} />
+          <span className="work-rtitle">{title}</span>
+          {j.paused ? <span className="work-rtag">paused</span> : j.failures ? <span className="work-rtag warn" data-tip="Runs in a row that ended with Failed:; at 3 the job pauses">{j.failures} failed</span> : null}
+        </button>
+        <span className="work-ricons">
+          <button type="button" className="icon-btn sm" aria-label="Run now" disabled={!mine || !!task.busy} data-tip={task.busy ? 'The agent is working' : 'Run now: a run at once, without the gate; the schedule stays · ⇧F'} onClick={() => runJobNow(task, j)}>
+            <I.play />
+          </button>
+          <button type="button" className={`icon-btn sm ${j.paused ? 'on' : ''}`} aria-label={j.paused ? 'Resume' : 'Pause'} aria-pressed={!!j.paused} disabled={!mine} data-tip={j.paused ? 'Resume: it runs on its schedule again · ⇧Z' : 'Pause: no runs until you resume it · ⇧Z'} onClick={() => toggleJob(task, j)}>
+            <I.pause />
+          </button>
+        </span>
       </div>
-      <button
-        type="button"
-        className="icon-btn sm work-x"
-        data-tip="Delete this scheduled run"
-        aria-label="Delete this scheduled run"
-        disabled={!isMine(task)}
-        onClick={() => {
-          setGone(true);
-          api.unscheduleJob(task.id, j.id).catch((e: Error) => {
-            setGone(false);
-            flash(e.message);
-          });
-        }}
-      >
-        <I.close />
-      </button>
+      {open && (
+        <div className="work-rdetails">
+          {j.about && <div className="work-note">{j.about}</div>}
+          <div className="work-facts">
+            <span data-tip={`Cron: ${j.cron}`}>{cronText(j.cron)}</span> · <span data-tip={j.paused ? pausedTip(j) : 'Next run'}>{j.paused ? 'paused' : `next ${nextRunText(j.nextRunAt)}`}</span>
+          </div>
+          <div className={`work-last ${j.last?.end ?? 'none'}`} data-tip="How the last run ended">
+            <span className="work-last-dot" />
+            {lastText(j)}
+          </div>
+          <div className="work-rmore" title={[j.prompt, j.gate ? `Gate: ${j.gate}${j.skips ? ` (${j.skips} skipped)` : ''}` : '', j.tally ? `Since ${new Date(j.tally.since).toLocaleDateString()}: ${j.tally.checks} checks, ${j.tally.runs} runs, ${j.tally.quiet} quiet` : ''].filter(Boolean).join('\n')}>
+            {j.tally ? `${j.tally.runs} runs, ${j.tally.quiet} quiet since ${new Date(j.tally.since).toLocaleDateString()}` : 'Double-click the title to rename'}
+            <button
+              type="button"
+              className="link-btn danger"
+              disabled={!mine}
+              onClick={() => {
+                setGone(true);
+                api.unscheduleJob(task.id, j.id).catch((e: Error) => {
+                  setGone(false);
+                  flash(e.message);
+                });
+              }}
+            >
+              Delete
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

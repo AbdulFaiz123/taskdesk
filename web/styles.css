@@ -2696,7 +2696,27 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .work-last.failed { color: var(--danger); }
 .work-x { opacity: 0; }
 .work-item:hover .work-x, .work-routine:hover .work-x, .work-x:focus-visible { opacity: 1; }
-.work-routine { grid-template-columns: 1fr auto; }
+.work-routine { display: block; padding: 3px 4px 3px 6px; }
+.work-rhead { display: flex; align-items: center; gap: 4px; }
+.work-rtoggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; border: 0; background: none; padding: 4px 2px; font: inherit; color: var(--ink); text-align: left; cursor: pointer; border-radius: var(--radius-sm); }
+.work-rtoggle > svg { width: 11px; height: 11px; flex: none; color: var(--ink-faint); transition: transform .12s; }
+.work-routine.open .work-rtoggle > svg { transform: rotate(90deg); }
+.work-rtitle { flex: 1; font-size: var(--fs-xs); font-weight: 650; line-height: 17px; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.work-rtoggle .work-last-dot { transform: none; }
+.work-last-dot.quiet { background: var(--live); }
+.work-last-dot.report { background: var(--info); }
+.work-last-dot.failed { background: var(--danger); }
+.work-rtag { font-size: var(--fs-2xs); color: var(--ink-faint); flex: none; }
+.work-rtag.warn { color: var(--danger); }
+.work-ricons { display: inline-flex; flex: none; }
+.work-ricons .icon-btn.sm { width: 24px; height: 24px; margin: 0; }
+.work-ricons .icon-btn.sm svg { width: 12px; height: 12px; }
+.work-ricons .icon-btn.on { color: var(--accent, var(--info)); }
+.work-routine.paused { opacity: 1; }
+.work-routine.paused .work-rtitle { color: var(--ink-muted); }
+.work-rdetails { padding: 0 6px 6px 18px; }
+.work-rmore { display: flex; justify-content: space-between; gap: 8px; font-size: var(--fs-2xs); color: var(--ink-faint); margin-top: 4px; }
+.work-rmore .link-btn { font-size: var(--fs-2xs); }
 .work .out-filters { margin-bottom: 8px; }
 .work-undo { display: flex; gap: 8px; align-items: center; font-size: var(--fs-xs); color: var(--ink-muted); margin-bottom: 6px; }
 .work-empty { font-size: var(--fs-xs); color: var(--ink-faint); padding: 2px 0 4px; }
@@ -2936,3 +2956,4 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .hire-list-sub { display: block; margin: 8px 0 2px 8px; font-size: var(--fs-2xs); color: var(--ink-faint); }
 .hire-none { margin: 8px; font-size: var(--fs-xs); color: var(--ink-muted); }
 .hire-blank:focus-visible, .hire-card:focus-visible, .hire-item:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+.work-rmore .link-btn.danger:hover { color: var(--danger); }
