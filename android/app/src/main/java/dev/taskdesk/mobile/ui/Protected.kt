@@ -62,6 +62,7 @@ import dev.taskdesk.mobile.vault.LoginsPage
 import dev.taskdesk.mobile.vault.MacGrant
 import dev.taskdesk.mobile.vault.Note
 import dev.taskdesk.mobile.vault.OAuth
+import dev.taskdesk.mobile.vault.Passwords
 import dev.taskdesk.mobile.vault.Pending
 import dev.taskdesk.mobile.vault.SmsCode
 import dev.taskdesk.mobile.vault.SmsConsent
@@ -85,23 +86,23 @@ private fun left(until: Double?, now: Long): String? {
 }
 
 @Composable
-private fun Head(text: String) {
+internal fun Head(text: String) {
     Text(text, style = MaterialTheme.typography.labelLarge, color = LocalPalette.current.inkFaint, modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 6.dp))
 }
 
 @Composable
-private fun Foot(text: String) {
+internal fun Foot(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = LocalPalette.current.inkFaint, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
 }
 
 @Composable
-private fun Panel(content: @Composable () -> Unit) {
+internal fun Panel(content: @Composable () -> Unit) {
     val p = LocalPalette.current
     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().background(p.surface, RoundedCornerShape(12.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
 }
 
 @Composable
-private fun NoteRow(n: Note?) {
+internal fun NoteRow(n: Note?) {
     n ?: return
     val p = LocalPalette.current
     Text(n.text, color = if (n.ok) p.live else p.danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -126,7 +127,7 @@ private fun ApproveRow(busy: Boolean, enabled: Boolean = true, label: String = "
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Page(title: String, onBack: () -> Unit, content: LazyListScope.() -> Unit) {
+internal fun Page(title: String, onBack: () -> Unit, content: LazyListScope.() -> Unit) {
     val p = LocalPalette.current
     Scaffold(
         containerColor = p.bg,
@@ -153,7 +154,15 @@ fun ProtectedScreen(vm: VaultModel, onBack: () -> Unit) {
     val now = Ticker()
     var adding by remember { mutableStateOf<VaultProvider?>(null) }
     var removing by remember { mutableStateOf<VaultAccount?>(null) }
+    var vault by remember { mutableStateOf<String?>(null) }
+    val passwords by Passwords.list.collectAsState()
     val p = LocalPalette.current
+    LaunchedEffect(Unit) { vm.loadPasswords() }
+    vault?.let { s ->
+        androidx.activity.compose.BackHandler { vault = null }
+        PasswordVaultScreen(vm, s) { vault = null }
+        return
+    }
     Page("Protected", onBack) {
         item { NoteRow(note) }
         error?.let { e -> item { Text(e, color = p.danger, modifier = Modifier.padding(16.dp)) } }
@@ -180,6 +189,7 @@ fun ProtectedScreen(vm: VaultModel, onBack: () -> Unit) {
         }
         smsSection(vm, pg.sms, busy)
         pg.logins?.let { l -> loginsSection(vm, l, busy, now) }
+        passwordsSection(passwords) { vault = it }
         item { Head("Protected accounts") }
         if (pg.accounts.isEmpty()) item { Text("None yet", color = p.inkFaint, modifier = Modifier.padding(horizontal = 16.dp)) }
         pg.accounts.forEach { a ->
@@ -402,7 +412,7 @@ private fun LoginsSetup(vm: VaultModel, page: LoginsPage, busy: String?) {
             Button(onClick = { vm.setUpLogins(replace = false) }, enabled = busy == null) { if (busy == "key") CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Set up") }
         }
         if (page.key != null && page.mac == null && page.macToAdd != null) Text("Open Settings › Your computer to let your computer approve too.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-        page.vaults.forEach { v ->
+        page.vaults.filter { it.manager != "taskdesk" }.forEach { v ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                     Text(v.name)

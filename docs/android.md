@@ -155,6 +155,13 @@ then the app installs as an APK from the GitHub Actions run and works without pu
   as a card in its chat (`ApprovalsCard`), and Settings has Access › Protected and Your computer (the latter on a
   server). A notification's `open: vault|mac` + `grant` opens the page with that request in front.
 
+- Taskdesk's own vaults (docs/passwords.md, "On the phone"): Settings › Protected › Passwords lists them; a vault
+  opens with one approval (its `keep` box, then the fields on the phone), shows logins, cards, notes and one-time
+  codes, and changes its level (less protection hands the key over once). Taskdesk is also the phone's autofill
+  service and, from Android 14, a Credential Manager provider (`autofill/`): locked suggestions from the cached vaults,
+  each fill behind the approval in `FillActivity`. Tests `PasswordsTest` (a vault the real `pwstore.ts` made,
+  `server/pwstore.cases.json` from `scripts/pwstore-cases.ts`).
+
 ### Security review (phase 4)
 
 A review of the phase 4 code from the threat model of docs/logins.md (a hacked server must not get the phone to sign,

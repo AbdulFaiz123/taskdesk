@@ -78,7 +78,7 @@ object Crypto {
     /** The domain-separated hash of a secret a change names (server/itemlogins.ts secretHash). */
     fun secretHash(kind: String, value: String): String = hex(sha256("taskdesk-logins/$kind/v1\n$value".toByteArray()))
 
-    private val p256: ECParameterSpec by lazy {
+    val p256: ECParameterSpec by lazy {
         AlgorithmParameters.getInstance("EC").apply { init(ECGenParameterSpec("secp256r1")) }.getParameterSpec(ECParameterSpec::class.java)
     }
 
@@ -153,9 +153,12 @@ object Crypto {
      * else fails its tag). `agree` does the ECDH with the recipient's private key (in the Keystore on the phone, a
      * software key in tests) and returns the shared secret.
      */
-    fun open(s: Sealed, recipientB64: String, purpose: SealPurpose, person: String, vault: String, agree: (ECPublicKey) -> ByteArray): ByteArray {
+    fun open(s: Sealed, recipientB64: String, purpose: SealPurpose, person: String, vault: String, agree: (ECPublicKey) -> ByteArray): ByteArray =
+        openAad(s, recipientB64, aad(purpose, person, vault), agree)
+
+    /** The same ECIES with the AAD given (a password vault's field, vault/Passwords.kt `PwKeys`). */
+    fun openAad(s: Sealed, recipientB64: String, aad: ByteArray, agree: (ECPublicKey) -> ByteArray): ByteArray {
         require(s.v == SEALED_V) { "A sealed token was made by an older Taskdesk. Set the vault up again." }
-        val aad = aad(purpose, person, vault)
         val rpk = unb64(recipientB64)
         val epkBytes = unb64(s.epk)
         val epk = publicKey(epkBytes)

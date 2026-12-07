@@ -32,8 +32,8 @@ ID on the phone, Touch ID on the Mac) work for them unchanged. An approval hands
 seconds it reads the approved items, exactly like an on-request 1Password vault.
 
 Moving up (free → approval → never) works on the server: it seals the key to the phone and forgets its own copy.
-Moving down needs the key, which only the phone holds (`setLevel` with the token the phone hands over; the phone UI
-for it is the next step). A free vault can be shown and edited in the web app; protected vaults show titles and
+Moving down needs the key, which only the phone holds: the phone app opens its `keep` copy after the person's
+approval and hands it over for that one change (`setLevel` with the token, see "On the phone"). A free vault can be shown and edited in the web app; protected vaults show titles and
 websites only, and their secret fields can be replaced but not read there.
 
 Stored in the clear: titles, websites, folders, a card's last 4 digits and expiry. The server needs them to match a
@@ -90,6 +90,29 @@ The extension works without the network: Face ID, the keep box, the vault key, t
 The person turns it on in iOS Settings › General › AutoFill & Passwords › Taskdesk. The crypto is tested on both
 ends with `server/pwfield.cases.json` (`server/pwstore.test.ts`, `ios/TaskdeskTests/PasswordVaultTests.swift`).
 
+Android (`android/app/src/main/java/dev/taskdesk/mobile/vault/Passwords.kt`, `ui/Passwords.kt`, `autofill/`) reads the
+same `GET /api/vault/passwords` and changes the level with the same `POST /api/vault/passwords/level`:
+
+- A vault opens with one approval (fingerprint, face or screen lock): the website-logins key in the Keystore opens the
+  `keep` box (purpose `keep`, never `release`), the token gives the vault's private key, and the phone opens each
+  field itself with the AAD above. The key stays in memory only: on the Passwords page while it is open (5 minutes at
+  most, closed when the app leaves the screen), for one fill elsewhere. Never on disk. Needs Android 12+ (key
+  agreement in the Keystore).
+- The list and the sealed items are cached on the phone (no-backup folder), so autofill answers at once and works
+  while the server is out of reach; a fill fetches the vaults again first when the server answers (a changed password
+  never fills the old one). Unpairing deletes the copy.
+- Filling other apps: an `AutofillService` and, from Android 14, a Credential Manager `CredentialProviderService`.
+  Suggestions come from the cache without opening anything and are locked; picking one opens the fill screen, which
+  asks for the approval and only then opens the vault. A page's address counts only from a known browser (any other
+  app could name any site in its views); an app fits only a login that names it as `androidapp://<package>`.
+  Everything else is the person's own pick from the list, which names the app. Same host rule as `login_fill`: the
+  same host, a subdomain, then the same registrable domain. A lone email field (a contact form) offers nothing. All
+  levels fill (they are the person's own devices; "never" is about agents). Nothing is saved from other apps.
+- Copying a password or code is the person's own tap; the clipboard entry is marked sensitive and cleared after a
+  minute. The Passwords pages and the fill screen are FLAG_SECURE.
+- The crypto is tested with `server/pwstore.cases.json` (written by `scripts/pwstore-cases.ts`, opened by
+  `PasswordsTest`).
+
 ## Password-manager role on the devices (assessment, 07.12.2026)
 
 Whether the phone and desktop apps can register with the system as a password manager, so other apps and browsers
@@ -98,7 +121,7 @@ can fill from Taskdesk:
 | Platform | System API | Verdict |
 | --- | --- | --- |
 | iPhone | AutoFill Credential Provider extension (`ASCredentialProviderViewController`, Settings › Passwords › AutoFill) | Built (see "On the phone" below). |
-| Android | `AutofillService` (Android 8+) and Credential Manager's `CredentialProviderService` (Android 14+) | Doable and fairly simple, the same design as the iPhone. After the iPhone. |
+| Android | `AutofillService` (Android 8+) and Credential Manager's `CredentialProviderService` (Android 14+) | Built (see "On the phone"): both, from the phone's cached vaults, each fill behind the approval. Needs Android 12+ (key agreement in the Keystore). |
 | Mac | the same AutoFill Credential Provider extension, inside a native app bundle | Not simple: the desktop app is Electron, so it would need a native app extension embedded, signed and provisioned with it. Left out for now. |
 | Windows | no system API for third-party password autofill (Windows 11's plugin API covers passkeys only) | Not possible without a browser extension. Left out. |
 

@@ -196,7 +196,7 @@ data class LoginGrant(
     }
 }
 
-@Serializable data class LoginVaultInfo(val slug: String, val name: String, val account: String? = null, val tier: String = "", val items: Int? = null, val indexedAt: Double? = null, val sealedTo: String? = null)
+@Serializable data class LoginVaultInfo(val slug: String, val name: String, val account: String? = null, val tier: String = "", val manager: String? = null, val items: Int? = null, val indexedAt: Double? = null, val sealedTo: String? = null)
 @Serializable data class LoginKeyInfo(val publicKey: String, val code: String = "")
 @Serializable data class LoginMacInfo(val publicKey: String, val host: String = "", val code: String = "")
 @Serializable data class LoginMacToAdd(val host: String = "")

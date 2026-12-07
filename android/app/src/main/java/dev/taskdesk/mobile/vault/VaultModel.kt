@@ -386,6 +386,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 val text = Signed.loginsKey(pub)
                 val signature = GuardKey.sign(text, "Set up website logins on this phone", "Only this phone opens your protected vaults")
                 a.call("/api/vault/logins/key", "POST", mapOf("publicKey" to pub, "text" to text, "signature" to signature, "replace" to replace))
+                runCatching { Passwords.refresh(app, a) }
                 note.value = Note(true, if (logins.paired == true) "Key ${Crypto.keyCode(pub)} is set. Your computer gives this phone its vaults by itself within a few minutes." else "Key ${Crypto.keyCode(pub)} is set. Now add a vault.")
             } catch (_: Cancelled) {
             } catch (e: Exception) {
@@ -456,7 +457,44 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
     }.getOrDefault("")
 
     /** Unpair this phone from Taskdesk: every protected secret and key goes (the Mac guard key too). */
+    // Taskdesk's own vaults (vault/Passwords.kt, docs/passwords.md "On the phone")
+
+    /** The vaults and their items again (the Passwords pages, and the copy autofill fills from). */
+    fun loadPasswords(quiet: Boolean = true) {
+        val a = api ?: return
+        scope.launch { runCatching { Passwords.refresh(app, a) }.onFailure { if (!quiet) note.value = Note(false, it.message ?: "Failed.") } }
+    }
+
+    /** Opens a vault on the Passwords page (the person's approval), held while the page is open. */
+    fun openPasswords(v: PwVault) {
+        if (busy.value != null) return
+        busy.value = "pw:" + v.slug
+        scope.launch {
+            try { Passwords.unlock(listOf(v.slug), "Open ${v.name}", "Taskdesk passwords on this phone") }
+            catch (_: Cancelled) {}
+            catch (e: Exception) { note.value = Note(false, e.message ?: "Failed.") }
+            finally { busy.value = null }
+        }
+    }
+
+    /** A vault's new level (less protection hands the vault's key over once, after the approval). */
+    fun setPasswordLevel(v: PwVault, to: String) {
+        val a = api ?: return
+        if (busy.value != null) return
+        busy.value = "pwlevel:" + v.slug
+        scope.launch {
+            try {
+                Passwords.setLevel(a, v, to)
+                note.value = Note(true, "${v.name}: ${PwLevel.label(to)}.")
+                runCatching { Passwords.refresh(app, a) }
+            } catch (_: Cancelled) {
+            } catch (e: Exception) { note.value = Note(false, e.message ?: "Failed.") }
+            finally { busy.value = null }
+        }
+    }
+
     fun forgetAll() {
+        Passwords.forget(app)
         SecretStore.clear(app)
         KnownLists.clear(app)
         ItemVaults.clear(app)

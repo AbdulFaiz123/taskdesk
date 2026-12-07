@@ -177,3 +177,23 @@ test('pwfield.cases.json (opened by the iPhone tests): the keep box gives the to
   const priv = Buffer.from(JSON.parse(Buffer.from(token.slice(4), 'base64url').toString('utf8')).k, 'base64url');
   assert.equal(sealed.open(priv, c.publicKey, c.sealed, pw.fieldAad(c.person, c.vault, c.item, c.field)), c.plain);
 });
+
+test('a vault key with a leading zero byte still opens (node drops it in getPrivateKey)', () => {
+  let e = createECDH('prime256v1');
+  e.generateKeys();
+  while (e.getPrivateKey().length === 32) {
+    e = createECDH('prime256v1');
+    e.generateKeys();
+  }
+  const v = pw.createVault(P, { name: 'Leading zero', level: 'free' });
+  const file = path.join(process.env.TASKDESK_DATA!, 'passwords', P, `${v.slug}.json`);
+  const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
+  stored.publicKey = e.getPublicKey().toString('base64');
+  fs.writeFileSync(file, JSON.stringify(stored));
+  // An old token with 31 bytes and a new one with 32 both open it.
+  const short = 'tdv_' + Buffer.from(JSON.stringify({ p: P, v: v.slug, k: e.getPrivateKey().toString('base64url') })).toString('base64url');
+  assert.equal(pw._keyOfToken(short).priv.length, 32);
+  const padded = pw._tokenOf(P, v.slug, e.getPrivateKey());
+  assert.equal(Buffer.from(JSON.parse(Buffer.from(padded.slice(4), 'base64url').toString()).k, 'base64url').length, 32);
+  assert.equal(pw._keyOfToken(padded).vault.slug, v.slug);
+});

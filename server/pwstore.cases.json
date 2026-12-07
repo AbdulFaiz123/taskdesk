@@ -1,0 +1,124 @@
+{
+ "d": "3f88190d9eb455cc5117720277172bad23d28a16277f40b815ff1e868fecbfed",
+ "publicKey": "BLd2gK8wH1pOcGiEqmawZ1V85IaXJFYBeIwpUWRPOlyQtwuwTozo8U+AmjsrVFrKG+KE9Oa5pAyduaZbdwaOwG0=",
+ "page": {
+  "person": "td-alice",
+  "vaults": [
+   {
+    "slug": "privat",
+    "name": "Privat",
+    "level": "approval",
+    "publicKey": "BEOZhpSu5cJJSg8P9INFkQw1CB9DDhknA7f4IZqfi0YPXm4xn/OeL5tt8Ync15AQGMoGRMEjzwlZWpVcTVTF548=",
+    "keep": {
+     "v": 2,
+     "epk": "BDeBfTbOkD/AW2oXPfdyxjLIWTuEW3hoM0loUibfrw7oOgYpCTcSVJXBuozvo6o6Orr7rdmcg44X54MZRYT8Wyc=",
+     "box": "Ry9ydKmcMUAXsiNT8tgEKYjsNngw7aMCGO8Qgj8eWZvqfWnIoxl2Q80DxU4USpzhc+ap0NVBAEY5a+EPy8/CEan7/MRvUA5x5a3VzlVggYH7iHtLwfrD+370d45g/7Sw1kLhZB/1TP902RzyZS4s1pYTMJqjWBFgtF+ayKUC0iHrBHqx3PUSZeBw",
+     "kid": "0634-69DE-F5C1-7029"
+    },
+    "from": null,
+    "items": [
+     {
+      "id": "2aw3b3qh0fldtnwo66u8giz7t6",
+      "kind": "login",
+      "title": "Example",
+      "urls": [
+       "https://login.example.com/"
+      ],
+      "hosts": [
+       "login.example.com"
+      ],
+      "folder": null,
+      "last4": null,
+      "exp": null,
+      "updatedAt": 1796659320640,
+      "archived": false,
+      "versions": 0,
+      "fields": {
+       "username": {
+        "v": 2,
+        "epk": "BN5f8XmejiTkvioU9Tbuf4V7FaZqIS+EX+KnkKy/eE09WbHZegX/tTDZ0inuupiukEvUf5LkAKRcPbWXl4mmtMw=",
+        "box": "RnbQTMXoQ6OA+PdBfjgYChy+CNA9oVMqOSQudOLWuEL/Yj5lwJBzy65q1TUf",
+        "kid": "BE24-391B-7840-94B1"
+       },
+       "password": {
+        "v": 2,
+        "epk": "BCSIJ4Jpue0MtE/Sj9LCo/V9gCbDSgW6Hs1ZetF0aV6Oij8yP7PSI9WCJx/hSDnRB5D9SFVB3aagScttgGWTSNg=",
+        "box": "inO9cdc0k3ScpQ0EtXH5lz7B5LmyS0gpbhBgS/xp79Vh2bYntAXj",
+        "kid": "BE24-391B-7840-94B1"
+       },
+       "otp": {
+        "v": 2,
+        "epk": "BI6NLmpMVN3OphpehfwJQnLFscDcpbiRX4UqxqvFtJJzB2BBczlyQcEnwsHyJo6kjY+VN/oYehFsMNmQQtZ5fco=",
+        "box": "n6q428aXKZ9X24jVM6sYYgXVczhLHvijS1RphKV0uqjvVQ8ipzX9wx3xOUA=",
+        "kid": "BE24-391B-7840-94B1"
+       },
+       "notes": {
+        "v": 2,
+        "epk": "BAbd1tlKQ9qghBNsfEf/2+ZyNjL/jwLEm3+KT/jh+Np2ydGX0MmWvmaoNjSsHo/l0dLnvKf+KgzNZqITf10nco0=",
+        "box": "DkwvvRgLXRCtvWbvHbH+ZloDWt6/R9cjdxR1vv0dIkxbASQ7/lvQnyiSl+OJ",
+        "kid": "BE24-391B-7840-94B1"
+       }
+      }
+     },
+     {
+      "id": "fr81xm4t3cgj68skra4epgzd29",
+      "kind": "card",
+      "title": "Visa",
+      "urls": [],
+      "hosts": [],
+      "folder": null,
+      "last4": "1111",
+      "exp": "07/2031",
+      "updatedAt": 1796659320642,
+      "archived": false,
+      "versions": 0,
+      "fields": {
+       "card": {
+        "v": 2,
+        "epk": "BEA1SIewRspPo08e7g7rigtn1ebGQMyt5thjehLV/55jcMISqbRqoTQYdgApT4E67LDg0l7++I/BamgnW4gzTjI=",
+        "box": "dTJl2TzdLZ9vt2KCkCsSOtkx0ur0rocBlhdKwyI2eYlB3rYFjQC2P6qXCqS5IUtlWNnuKGtbQk6YXwPHd43zEx+nfnA3ZTaQ9B3umh9+lcWUHUdQOiquRctEMO16zA9lGYglPpyfvJW+S9zXEgtJ+op93+DXw/Z8svLt6Md7o3nHE1aN33gELbYKxQ==",
+        "kid": "BE24-391B-7840-94B1"
+       }
+      }
+     },
+     {
+      "id": "tqfi4deykgzcb29bud3nel2c9p",
+      "kind": "login",
+      "title": "Old",
+      "urls": [
+       "https://old.example.com/"
+      ],
+      "hosts": [
+       "old.example.com"
+      ],
+      "folder": null,
+      "last4": null,
+      "exp": null,
+      "updatedAt": 1796659320643,
+      "archived": true,
+      "versions": 0,
+      "fields": {
+       "password": {
+        "v": 2,
+        "epk": "BEJY5RLJQ9VbUwfVMO6nLsWNWlBCHtrLvY16rSXNy7ExYEBb6ivHx7E06SrJt63A2NriTi9F601XWSjFkOIoSkw=",
+        "box": "5HRh0fi6OM98ZqKumRVl0yBNFAFj4Nhh15XDxOLm6NrV",
+        "kid": "BE24-391B-7840-94B1"
+       }
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "plain": {
+  "2aw3b3qh0fldtnwo66u8giz7t6": {
+   "username": "alice@example.com",
+   "password": "pässword-1",
+   "otp": "JBSWY3DPEHPK3PXP",
+   "notes": "Recovery: ask Bob"
+  },
+  "fr81xm4t3cgj68skra4epgzd29": {
+   "card": "{\"number\":\"4111111111111111\",\"name\":\"Alice Example\",\"expMonth\":\"07\",\"expYear\":\"2031\",\"cvc\":\"123\",\"zip\":\"10115\"}"
+  }
+ }
+}

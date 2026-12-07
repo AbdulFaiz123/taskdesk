@@ -1,0 +1,288 @@
+package dev.taskdesk.mobile.ui
+
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PersistableBundle
+import android.provider.Settings
+import android.view.autofill.AutofillManager
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
+import dev.taskdesk.mobile.autofill.TaskdeskCredentials
+import dev.taskdesk.mobile.secure.Auth
+import dev.taskdesk.mobile.vault.Passwords
+import dev.taskdesk.mobile.vault.PwItem
+import dev.taskdesk.mobile.vault.PwLevel
+import dev.taskdesk.mobile.vault.PwList
+import dev.taskdesk.mobile.vault.PwSecrets
+import dev.taskdesk.mobile.vault.PwVault
+import dev.taskdesk.mobile.vault.Totp
+import dev.taskdesk.mobile.vault.VaultModel
+import kotlinx.coroutines.delay
+
+/** What a vault holds, in one line. */
+internal fun counts(v: PwVault): String = listOfNotNull(
+    "${v.logins} login${if (v.logins == 1) "" else "s"}",
+    v.cards.takeIf { it > 0 }?.let { "$it card${if (it == 1) "" else "s"}" },
+    v.notes.takeIf { it > 0 }?.let { "$it note${if (it == 1) "" else "s"}" },
+).joinToString(" · ")
+
+/**
+ * Settings › Protected › Passwords: the person's Taskdesk vaults (docs/passwords.md). A tap opens one (its own page),
+ * and the last row turns Taskdesk on as this phone's password service for other apps and browsers.
+ */
+internal fun LazyListScope.passwordsSection(list: PwList?, onOpen: (String) -> Unit) {
+    if (list == null || !list.available) return
+    item { Head("Passwords") }
+    if (list.vaults.isEmpty()) item { Foot("No Taskdesk vaults yet. Make one in Settings › Passwords in the app on your computer.") }
+    list.vaults.forEach { v ->
+        item(key = "pw-" + v.slug) {
+            val p = LocalPalette.current
+            Row(Modifier.fillMaxWidth().clickable { onOpen(v.slug) }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(v.name)
+                    Text("${PwLevel.label(v.level)} · ${counts(v)}${if (v.keep == null) " · not on this phone" else ""}", style = MaterialTheme.typography.bodySmall, color = if (v.keep == null) p.danger else p.inkFaint)
+                }
+                Text("›", color = p.inkFaint)
+            }
+        }
+    }
+    item { FillServiceRow() }
+}
+
+private fun autofillOn(ctx: Context): Boolean = runCatching { ctx.getSystemService(AutofillManager::class.java)?.hasEnabledAutofillServices() == true }.getOrDefault(false)
+private fun credentialsOn(ctx: Context): Boolean = Build.VERSION.SDK_INT >= 34 && runCatching {
+    ctx.getSystemService(android.credentials.CredentialManager::class.java)?.isEnabledCredentialProviderService(ComponentName(ctx, TaskdeskCredentials::class.java)) == true
+}.getOrDefault(false)
+
+/** Where the person turns Taskdesk on as the phone's password service (autofill; Android 14+: passwords and passkeys). */
+private fun openFillSettings(ctx: Context, credentials: Boolean) {
+    val i = if (credentials && Build.VERSION.SDK_INT >= 34) Intent(Settings.ACTION_CREDENTIAL_PROVIDER).setData(Uri.parse("package:" + ctx.packageName))
+    else Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).setData(Uri.parse("package:" + ctx.packageName))
+    runCatching { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        .recoverCatching { ctx.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+@Composable
+private fun FillServiceRow() {
+    val ctx = LocalContext.current
+    val p = LocalPalette.current
+    var auto by remember { mutableStateOf(autofillOn(ctx)) }
+    var cred by remember { mutableStateOf(credentialsOn(ctx)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { auto = autofillOn(ctx); cred = credentialsOn(ctx) }
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Fill in other apps", fontWeight = FontWeight.SemiBold)
+        Text(
+            when {
+                !Passwords.usable() -> "Set up website logins above first: the vaults open with this phone's own key."
+                auto || cred -> "On${if (cred && !auto) " (passwords and passkeys)" else ""}. Apps and browsers suggest your Taskdesk logins; each fill asks for your ${Auth.NAME}."
+                else -> "Apps and browsers can fill from your Taskdesk vaults. Each fill asks for your ${Auth.NAME}."
+            },
+            style = MaterialTheme.typography.bodySmall, color = p.inkFaint,
+        )
+        if (Passwords.usable()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (Build.VERSION.SDK_INT >= 34) OutlinedButton(onClick = { openFillSettings(ctx, true) }) { Text(if (cred) "Passwords and passkeys" else "Use for passwords") }
+            if (!auto) OutlinedButton(onClick = { openFillSettings(ctx, false) }) { Text("Use for autofill") }
+        }
+    }
+}
+
+/** A Taskdesk vault on the phone: open it (the approval), its items, and its level. Closes again when the page goes. */
+@Composable
+fun PasswordVaultScreen(vm: VaultModel, slug: String, onBack: () -> Unit) {
+    val list by Passwords.list.collectAsState()
+    val all by Passwords.items.collectAsState()
+    val open by Passwords.open.collectAsState()
+    val busy by vm.busy.collectAsState()
+    val note by vm.note.collectAsState()
+    var query by remember { mutableStateOf("") }
+    var shown by remember { mutableStateOf<PwItem?>(null) }
+    var level by remember { mutableStateOf<String?>(null) }
+    val p = LocalPalette.current
+    DisposableEffect(slug) { onDispose { Passwords.lock() } }
+    // Leaving the app closes the vault too.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { Passwords.lock(); shown = null }
+    val v = list?.vaults?.firstOrNull { it.slug == slug }
+    if (v == null) { Page("Passwords", onBack) { item { Foot("This vault is gone.") } }; return }
+    val unlocked = slug in open && Passwords.key(slug) != null
+    val items = all[slug]?.items.orEmpty()
+    val q = query.trim().lowercase()
+    val hits = if (q.isEmpty()) items else items.filter { i -> i.title.lowercase().contains(q) || i.hosts.any { it.contains(q) } || (i.user ?: "").lowercase().contains(q) || (i.folder ?: "").lowercase().contains(q) }
+    Page(v.name, onBack) {
+        item { NoteRow(note) }
+        item {
+            Panel {
+                Text(PwLevel.label(v.level), fontWeight = FontWeight.SemiBold)
+                Text(PwLevel.about(v.level), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                Text(counts(v) + (v.from?.let { f -> " · copied from a connected vault${if (f.sync) ", kept in sync" else ""}" } ?: ""), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (v.keep == null) Text(Passwords.notHere(v.name), color = p.danger, style = MaterialTheme.typography.bodySmall)
+                    else if (!unlocked) Button(onClick = { vm.openPasswords(v) }, enabled = busy == null) {
+                        if (busy == "pw:" + slug) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Open")
+                    } else OutlinedButton(onClick = { Passwords.lock() }) { Text("Close") }
+                    OutlinedButton(onClick = { level = v.level }, enabled = busy == null) {
+                        if (busy == "pwlevel:" + slug) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Level")
+                    }
+                }
+            }
+        }
+        item {
+            OutlinedTextField(query, { query = it }, singleLine = true, label = { Text("Search") }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+        }
+        if (hits.isEmpty()) item { Foot(if (items.isEmpty()) "Nothing in this vault yet." else "No match.") }
+        hits.forEach { i ->
+            item(key = "pwi-" + i.id) {
+                Row(Modifier.fillMaxWidth().clickable { shown = i }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(i.title, maxLines = 1)
+                        Text(subtitle(i), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1)
+                    }
+                }
+            }
+        }
+        item { Foot("Open shows the logins on this phone after your ${Auth.NAME}; the vault closes when you leave this page or after 5 minutes. Add and change logins in Settings › Passwords on your computer, or let an agent save them.") }
+    }
+    shown?.let { i -> ItemDialog(vm, v, i, unlocked) { shown = null } }
+    level?.let { cur -> LevelDialog(v, cur, onDismiss = { level = null }) { to -> level = null; if (to != v.level) vm.setPasswordLevel(v, to) } }
+}
+
+private fun subtitle(i: PwItem): String = when (i.kind) {
+    "card" -> listOfNotNull(i.last4?.let { "•••• $it" }, i.exp).joinToString(" · ").ifEmpty { "Card" }
+    "note" -> "Note" + (i.folder?.let { " · $it" } ?: "")
+    else -> listOfNotNull(i.user?.takeIf { it.isNotEmpty() }, i.hosts.firstOrNull(), i.folder).joinToString(" · ")
+}
+
+/** Copies a secret: marked sensitive (Android 13+ hides it in the clipboard preview), cleared after a minute. */
+private fun copy(ctx: Context, label: String, value: String) {
+    val cm = ctx.getSystemService(ClipboardManager::class.java) ?: return
+    val clip = ClipData.newPlainText(label, value)
+    clip.description.extras = PersistableBundle().apply { putBoolean(if (Build.VERSION.SDK_INT >= 33) ClipDescription.EXTRA_IS_SENSITIVE else "android.content.extra.IS_SENSITIVE", true) }
+    cm.setPrimaryClip(clip)
+    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+        runCatching { if (cm.primaryClip?.getItemAt(0)?.text?.toString() == value) cm.clearPrimaryClip() }
+    }, 60_000)
+}
+
+@Composable
+private fun ItemDialog(vm: VaultModel, v: PwVault, i: PwItem, unlocked: Boolean, onDone: () -> Unit) {
+    val ctx = LocalContext.current
+    val p = LocalPalette.current
+    val secrets: PwSecrets? = remember(i.id, unlocked) { if (unlocked) runCatching { Passwords.secrets(v.slug, i) }.getOrNull() else null }
+    var reveal by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text(i.title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (i.hosts.isNotEmpty()) Text(i.hosts.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                i.folder?.let { Text("Folder: $it", style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
+                if (secrets == null) {
+                    Text(if (v.keep == null) Passwords.notHere(v.name) else "Open the vault to see ${i.has.joinToString(", ").ifEmpty { "its fields" }}.", style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                    if (v.keep != null) Button(onClick = { vm.openPasswords(v) }) { Text("Open") }
+                } else {
+                    secrets.username?.let { Field("Username", it, ctx) }
+                    secrets.password?.let { pw -> Field("Password", if (reveal) pw else "•".repeat(pw.length.coerceIn(8, 16)), ctx, copyValue = pw, mono = reveal, extra = { TextButton(onClick = { reveal = !reveal }) { Text(if (reveal) "Hide" else "Show") } }) }
+                    secrets.otp?.let { OtpField(it, ctx) }
+                    secrets.card?.let { c ->
+                        Field("Card number", if (reveal) c.number.chunked(4).joinToString(" ") else "•••• ${c.number.takeLast(4)}", ctx, copyValue = c.number, mono = true, extra = { TextButton(onClick = { reveal = !reveal }) { Text(if (reveal) "Hide" else "Show") } })
+                        c.name?.let { Field("Name on card", it, ctx) }
+                        if (c.expMonth != null && c.expYear != null) Field("Expires", "${c.expMonth}/${c.expYear}", ctx)
+                        c.cvc?.let { Field("Security code", if (reveal) it else "•••", ctx, copyValue = it, mono = true) }
+                        c.zip?.let { Field("ZIP", it, ctx) }
+                    }
+                    secrets.notes?.let { Field("Notes", it, ctx) }
+                    if (secrets == PwSecrets()) Text("This item has no secret fields.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDone) { Text("Done") } },
+    )
+}
+
+@Composable
+private fun Field(label: String, value: String, ctx: Context, copyValue: String = value, mono: Boolean = false, extra: (@Composable () -> Unit)? = null) {
+    val p = LocalPalette.current
+    Column {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = p.inkFaint)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(value, fontFamily = if (mono) FontFamily.Monospace else null, modifier = Modifier.weight(1f))
+            extra?.invoke()
+            TextButton(onClick = { copy(ctx, label, copyValue) }) { Text("Copy") }
+        }
+    }
+}
+
+@Composable
+private fun OtpField(secret: String, ctx: Context) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(secret) { while (true) { delay(1000); now = System.currentTimeMillis() } }
+    val code = runCatching { Totp.code(secret, now) }.getOrNull()
+    if (code == null) Field("One-time code", "Not a valid secret", ctx, copyValue = secret)
+    else Field("One-time code · ${Totp.secondsLeft(secret, now)} s", code.chunked(3).joinToString(" "), ctx, copyValue = code, mono = true)
+}
+
+@Composable
+private fun LevelDialog(v: PwVault, current: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    var pick by remember { mutableStateOf(current) }
+    val p = LocalPalette.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Level of ${v.name}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                PwLevel.all.forEach { l ->
+                    Row(Modifier.fillMaxWidth().clickable { pick = l }.padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
+                        RadioButton(pick == l, { pick = l })
+                        Column(Modifier.padding(top = 10.dp)) {
+                            Text(PwLevel.label(l), fontWeight = FontWeight.SemiBold)
+                            Text(PwLevel.about(l), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                        }
+                    }
+                }
+                Spacer(Modifier.size(4.dp))
+                if (PwLevel.rank(pick) < PwLevel.rank(current)) Text("Less protection: this phone opens the vault's key with your ${Auth.NAME} and hands it to your Taskdesk for this change.", style = MaterialTheme.typography.bodySmall, color = p.danger)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onPick(pick) }, enabled = pick != current) { Text("Change") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}

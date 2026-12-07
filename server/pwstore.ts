@@ -133,13 +133,16 @@ const publicOf = (priv: Buffer) => {
   e.setPrivateKey(priv);
   return e.getPublicKey().toString('base64');
 };
-const tokenOf = (person: string, slug: string, priv: Buffer) => encodeToken('taskdesk', { p: person, v: slug, k: priv.toString('base64url') });
+/** A P-256 private key as 32 bytes: node's getPrivateKey() drops leading zero bytes (about 1 key in 256 has 31). */
+const key32 = (priv: Buffer) => (priv.length >= 28 && priv.length < 32 ? Buffer.concat([Buffer.alloc(32 - priv.length), priv]) : priv);
+const tokenOf = (person: string, slug: string, priv: Buffer) => encodeToken('taskdesk', { p: person, v: slug, k: key32(priv).toString('base64url') });
 
 /** The person, vault and private key in a vault token, checked against the vault's public key. */
 function keyOfToken(token: string): { person: string; vault: StoredVault; priv: Buffer } {
   const c = decodeToken(token.trim(), 'taskdesk');
   if (!c || typeof c.p !== 'string' || typeof c.v !== 'string' || typeof c.k !== 'string') throw new Error('Not a Taskdesk vault token.');
-  const priv = Buffer.from(c.k, 'base64url');
+  // Tokens made before the padding may hold 31 bytes.
+  const priv = key32(Buffer.from(c.k, 'base64url'));
   const vault = c.p && !/^[a-z0-9][a-z0-9-]{0,62}$/.test(c.p) ? null : SLUG.test(c.v) ? read(c.p, c.v) : null;
   if (!vault || priv.length !== 32) throw new Error('No such vault.');
   let pub = '';

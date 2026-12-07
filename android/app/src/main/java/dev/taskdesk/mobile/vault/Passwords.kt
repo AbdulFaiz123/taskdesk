@@ -1,0 +1,407 @@
+package dev.taskdesk.mobile.vault
+
+import android.content.Context
+import dev.taskdesk.mobile.Pairing
+import dev.taskdesk.mobile.api.Api
+import dev.taskdesk.mobile.api.json
+import dev.taskdesk.mobile.secure.Auth
+import dev.taskdesk.mobile.secure.Crypto
+import dev.taskdesk.mobile.secure.LoginsKey
+import dev.taskdesk.mobile.secure.SealPurpose
+import dev.taskdesk.mobile.secure.Sealed
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.io.File
+import java.math.BigInteger
+import java.security.KeyFactory
+import java.security.spec.ECPrivateKeySpec
+import java.util.Base64
+import javax.crypto.KeyAgreement
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+// Taskdesk's own password manager on the phone (docs/passwords.md, "On the phone"): the person's vaults on their
+// Taskdesk server (server/pwstore.ts), read over the phone listener (GET /api/vault/passwords, server/mobile.ts). Every
+// secret field comes still sealed to its vault's key; the phone holds its own `keep` copy of each vault's key, sealed
+// to this phone's website-logins key in the Keystore (secure/Keys.kt LoginsKey). Opening a vault = the person's
+// fingerprint, face or screen lock, then that copy opens; the key stays in memory only (the Passwords page while it is
+// open, at most 5 minutes; one fill elsewhere), never on disk. The list and the sealed fields are cached on the phone
+// (no-backup folder) so autofill answers at once and works while the server is out of reach.
+
+@Serializable data class PwFrom(val vault: String = "", val sync: Boolean = false, val at: Double? = null, val error: String? = null, val count: Int? = null)
+
+/** A vault as the app shows it (made from GET /api/vault/passwords by [Passwords.parse]). `keep`: this phone's copy
+ *  of its key, null when it was sealed to another phone's key. */
+@Serializable
+data class PwVault(
+    val slug: String,
+    val name: String,
+    val level: String = "free",
+    val logins: Int = 0,
+    val cards: Int = 0,
+    val notes: Int = 0,
+    val archived: Int = 0,
+    val onPhone: Boolean = false,
+    val from: PwFrom? = null,
+    val createdAt: Double = 0.0,
+    val publicKey: String = "",
+    val keep: Sealed? = null,
+)
+
+@Serializable data class PwList(val available: Boolean = false, val person: String = "", val phone: String? = null, val vaults: List<PwVault> = emptyList())
+
+/** An item of GET /api/vault/passwords (pwstore.ts phoneVaultsOf): the list's fields in the clear, `fields` sealed. */
+@Serializable
+data class PwItem(
+    val id: String,
+    val kind: String = "login",
+    val title: String = "",
+    val urls: List<String> = emptyList(),
+    val hosts: List<String> = emptyList(),
+    val folder: String? = null,
+    val last4: String? = null,
+    val exp: String? = null,
+    val has: List<String> = emptyList(),
+    val updatedAt: Double = 0.0,
+    /** A free vault's username (the server reads those anyway); null for protected vaults until the phone opens them. */
+    val user: String? = null,
+    val archived: Boolean = false,
+    val fields: Map<String, Sealed> = emptyMap(),
+)
+
+/** GET /api/vault/passwords as the server sends it (pwstore.ts phoneVaultsOf, the same answer the iPhone reads). */
+@Serializable data class PwPageVault(
+    val slug: String,
+    val name: String = "",
+    val level: String = "free",
+    val publicKey: String = "",
+    val keep: Sealed? = null,
+    val from: PwFrom? = null,
+    val items: List<PwItem> = emptyList(),
+)
+@Serializable data class PwPage(val person: String = "", val vaults: List<PwPageVault> = emptyList())
+
+@Serializable data class PwVaultHead(val slug: String, val name: String = "", val level: String = "free", val publicKey: String = "")
+@Serializable data class PwItems(val vault: PwVaultHead, val items: List<PwItem> = emptyList())
+@Serializable data class PwCard(val name: String? = null, val number: String = "", val expMonth: String? = null, val expYear: String? = null, val cvc: String? = null, val zip: String? = null)
+
+/** An item's opened fields (only in memory). */
+data class PwSecrets(val username: String? = null, val password: String? = null, val otp: String? = null, val notes: String? = null, val card: PwCard? = null)
+
+/** The levels (pwstore.ts `Level`), lowest protection first. */
+object PwLevel {
+    val all = listOf("free", "approval", "never")
+    fun rank(l: String) = all.indexOf(l).coerceAtLeast(0)
+    fun label(l: String) = when (l) { "free" -> "Fills at once"; "approval" -> "Asks you"; else -> "Never for agents" }
+    fun about(l: String) = when (l) {
+        "free" -> "Agents fill these logins without asking. The server keeps the vault's key."
+        "approval" -> "Agents get a login only after your approval here (or on your computer), for that task and site."
+        else -> "Agents never get these logins. Only your own devices open the vault; agents can still save new logins into it."
+    }
+}
+
+/**
+ * The vault key and the sealed fields (pwstore.ts keyOfToken, fieldAad, openField), in plain JVM code: tested on the
+ * computer against a vault the real pwstore.ts made (PasswordsTest, server/pwstore.cases.json).
+ */
+object PwKeys {
+    /** A vault's key from its token `tdv_<base64url JSON {p, v, k}>`: the person, the vault and the 32-byte P-256 key. */
+    class VaultKey(val person: String, val vault: String, val token: String, internal val priv: ByteArray)
+
+    fun parse(token: String): VaultKey {
+        val t = token.trim()
+        require(t.startsWith("tdv_")) { "Not a Taskdesk vault key." }
+        val o = json.parseToJsonElement(String(Base64.getUrlDecoder().decode(t.removePrefix("tdv_")))).jsonObject
+        val p = o["p"]?.jsonPrimitive?.content ?: error("Not a Taskdesk vault key.")
+        val v = o["v"]?.jsonPrimitive?.content ?: error("Not a Taskdesk vault key.")
+        var k = Base64.getUrlDecoder().decode(o["k"]?.jsonPrimitive?.content ?: error("Not a Taskdesk vault key."))
+        // Keys made before pwstore.ts padded them may have lost a leading zero byte.
+        if (k.size in 28..31) k = ByteArray(32 - k.size) + k
+        require(k.size == 32) { "Not a Taskdesk vault key." }
+        return VaultKey(p, v, t, k)
+    }
+
+    /** "taskdesk-pw/v1\n<person>\n<vault>\n<item>\n<field>" (pwstore.ts fieldAad): a field opens only as itself. */
+    fun fieldAad(person: String, vault: String, item: String, field: String): ByteArray {
+        require(listOf(person, vault, item).none { s -> s.any { it == '\n' || it == '\r' } }) { "A line break in a field name." }
+        return "taskdesk-pw/v1\n$person\n$vault\n$item\n$field".toByteArray()
+    }
+
+    fun openField(key: VaultKey, publicKey: String, item: String, field: String, s: Sealed): String {
+        val priv = KeyFactory.getInstance("EC").generatePrivate(ECPrivateKeySpec(BigInteger(1, key.priv), Crypto.p256))
+        val plain = Crypto.openAad(s, publicKey, fieldAad(key.person, key.vault, item, field)) { epk ->
+            KeyAgreement.getInstance("ECDH").apply { init(priv); doPhase(epk, true) }.generateSecret()
+        }
+        return String(plain).also { plain.fill(0) }
+    }
+
+    fun secrets(key: VaultKey, publicKey: String, item: PwItem): PwSecrets {
+        fun f(name: String) = item.fields[name]?.let { openField(key, publicKey, item.id, name, it) }
+        return PwSecrets(f("username"), f("password"), f("otp"), f("notes"), f("card")?.let { json.decodeFromString(PwCard.serializer(), it) })
+    }
+}
+
+/** One-time codes (RFC 6238) from a stored secret: base32, or an otpauth:// link with its digits, period and algorithm. */
+object Totp {
+    private fun base32(s: String): ByteArray {
+        val abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+        val clean = s.uppercase().filter { it != ' ' && it != '=' && it != '-' }
+        val out = java.io.ByteArrayOutputStream()
+        var buf = 0; var bits = 0
+        for (c in clean) {
+            val v = abc.indexOf(c)
+            require(v >= 0) { "Not a one-time-code secret." }
+            buf = (buf shl 5) or v; bits += 5
+            if (bits >= 8) { out.write((buf shr (bits - 8)) and 0xff); bits -= 8 }
+        }
+        return out.toByteArray()
+    }
+
+    data class Spec(val secret: ByteArray, val digits: Int = 6, val period: Int = 30, val algorithm: String = "HmacSHA1")
+
+    fun spec(stored: String): Spec {
+        val s = stored.trim()
+        if (!s.startsWith("otpauth://", ignoreCase = true)) return Spec(base32(s))
+        val q = s.substringAfter('?', "").split('&').mapNotNull { p -> p.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0].lowercase() to java.net.URLDecoder.decode(it[1], "UTF-8") } }.toMap()
+        val alg = when (q["algorithm"]?.uppercase()) { "SHA256" -> "HmacSHA256"; "SHA512" -> "HmacSHA512"; else -> "HmacSHA1" }
+        return Spec(base32(q["secret"] ?: error("No secret in the link.")), q["digits"]?.toIntOrNull()?.coerceIn(6, 8) ?: 6, q["period"]?.toIntOrNull()?.coerceIn(10, 120) ?: 30, alg)
+    }
+
+    fun code(stored: String, now: Long = System.currentTimeMillis()): String {
+        val sp = spec(stored)
+        val counter = now / 1000 / sp.period
+        val mac = Mac.getInstance(sp.algorithm).apply { init(SecretKeySpec(sp.secret, sp.algorithm)) }
+        val h = mac.doFinal(java.nio.ByteBuffer.allocate(8).putLong(counter).array())
+        val o = h.last().toInt() and 0x0f
+        val bin = ((h[o].toInt() and 0x7f) shl 24) or ((h[o + 1].toInt() and 0xff) shl 16) or ((h[o + 2].toInt() and 0xff) shl 8) or (h[o + 3].toInt() and 0xff)
+        var mod = 1; repeat(sp.digits) { mod *= 10 }
+        return (bin % mod).toString().padStart(sp.digits, '0')
+    }
+
+    fun secondsLeft(stored: String, now: Long = System.currentTimeMillis()): Int = runCatching { spec(stored).period }.getOrDefault(30).let { p -> p - ((now / 1000) % p).toInt() }
+}
+
+/**
+ * Which items fit the app or page being filled (autofill and Credential Manager). The same host rule as the server's
+ * login_fill (loginflow.ts: the same host, a subdomain, then the same registrable domain).
+ * - A web page's address is trusted only from a known browser: any other app could name any site in its views.
+ * - An app fits only an item that names it as `androidapp://<package>` (how Bitwarden, 1Password and Google store
+ *   app logins; kept by the importers). Everything else is the person's own pick in the list, which names the app.
+ */
+object PwMatch {
+    val BROWSERS = setOf(
+        "com.android.chrome", "com.chrome.beta", "com.chrome.dev", "com.chrome.canary", "org.chromium.chrome",
+        "org.mozilla.firefox", "org.mozilla.firefox_beta", "org.mozilla.fenix", "org.mozilla.fennec_fdroid", "org.mozilla.focus", "org.mozilla.klar",
+        "com.sec.android.app.sbrowser", "com.sec.android.app.sbrowser.beta", "com.microsoft.emmx", "com.microsoft.emmx.beta",
+        "com.brave.browser", "com.brave.browser_beta", "com.opera.browser", "com.opera.browser.beta", "com.opera.mini.native", "com.opera.gx",
+        "com.vivaldi.browser", "com.duckduckgo.mobile.android", "com.kiwibrowser.browser", "app.vanadium.browser", "com.ecosia.android",
+        "org.torproject.torbrowser", "com.mi.globalbrowser", "com.huawei.browser", "com.yandex.browser",
+    )
+
+    private val SECOND = setOf("co", "com", "net", "org", "gov", "edu", "ac", "or", "ne", "go", "gob", "mil", "nom", "ltd", "plc", "gv", "sch")
+
+    fun cleanHost(h: String): String = h.trim().lowercase().removePrefix("www.").trimEnd('.')
+
+    /** The registrable domain, close to the Public Suffix List for the common cases (example.co.uk, example.com). */
+    fun registrable(host: String): String {
+        val h = cleanHost(host)
+        if (h.all { it.isDigit() || it == '.' } || h.contains(':')) return h
+        val l = h.split('.')
+        if (l.size <= 2) return h
+        val n = if (l.last().length == 2 && l[l.size - 2] in SECOND) 3 else 2
+        return l.takeLast(n).joinToString(".")
+    }
+
+    /** 3: the same host, 2: one is a subdomain of the other, 1: the same registrable domain, 0: no. */
+    fun hostScore(page: String, item: String): Int {
+        val p = cleanHost(page); val i = cleanHost(item)
+        if (p.isEmpty() || i.isEmpty()) return 0
+        return when {
+            p == i -> 3
+            p.endsWith(".$i") || i.endsWith(".$p") -> if (registrable(p) == registrable(i)) 2 else 0
+            registrable(p) == registrable(i) -> 1
+            else -> 0
+        }
+    }
+
+    fun appOf(urls: List<String>): List<String> = urls.mapNotNull { u -> u.trim().takeIf { it.startsWith("androidapp://", ignoreCase = true) }?.substring(13)?.substringBefore('/')?.lowercase() }
+
+    /** How well an item fits: a page in a known browser by its hosts, an app only by its own package. */
+    fun score(item: PwItem, pkg: String?, webDomain: String?): Int {
+        if (item.kind != "login") return 0
+        if (pkg != null && pkg in BROWSERS && !webDomain.isNullOrBlank()) return item.hosts.maxOfOrNull { hostScore(webDomain, it) } ?: 0
+        if (pkg != null && pkg !in BROWSERS && appOf(item.urls).contains(pkg.lowercase())) return 3
+        return 0
+    }
+
+    /** The page's host when it can be trusted (a known browser), else null. */
+    fun trustedDomain(pkg: String?, webDomain: String?): String? = if (pkg != null && pkg in BROWSERS) webDomain?.let(::cleanHost)?.takeIf { it.isNotEmpty() } else null
+}
+
+/** An item with its vault, for the lists and the fills. */
+data class PwRef(val vault: PwVault, val item: PwItem, val score: Int = 0)
+
+/** The phone's copy of the vaults (list and sealed items) and the vault keys opened now. */
+object Passwords {
+    @Serializable private data class Cache(val list: PwList, val items: Map<String, PwItems> = emptyMap(), val at: Long = 0)
+
+    val list = MutableStateFlow<PwList?>(null)
+    val items = MutableStateFlow<Map<String, PwItems>>(emptyMap())
+    val error = MutableStateFlow<String?>(null)
+    /** The vaults open now (their keys in memory), for the page to show. */
+    val open = MutableStateFlow<Set<String>>(emptySet())
+    private val keys = mutableMapOf<String, Pair<PwKeys.VaultKey, Long>>()
+    private val lock = Mutex()
+    private var loaded = false
+
+    /** The Passwords page holds an opened vault at most this long. */
+    const val HOLD_MS = 5 * 60_000L
+
+    private fun file(ctx: Context) = File(File(ctx.noBackupFilesDir, "passwords").apply { mkdirs() }, "vaults.json")
+
+    /** The phone can open vaults: Android 12+ (key agreement in the Keystore) and its website-logins key exists. */
+    fun usable(): Boolean = LoginsKey.supported && LoginsKey.existing() != null
+
+    /** The cached copy (once per process). */
+    fun load(ctx: Context) {
+        if (loaded) return
+        loaded = true
+        runCatching {
+            val c = json.decodeFromString(Cache.serializer(), file(ctx).readText())
+            list.value = c.list
+            items.value = c.items
+        }
+    }
+
+    private fun save(ctx: Context) {
+        val l = list.value ?: return
+        runCatching { file(ctx).writeText(json.encodeToString(Cache.serializer(), Cache(l, items.value, System.currentTimeMillis()))) }
+    }
+
+    /**
+     * The server's answer as the app keeps it: the vaults with their counts, and the live items of each (archived ones
+     * stay off the phone). `keep` only when it is sealed to this phone's key (`mine`, its key code); another phone's
+     * copy cannot open here. `has`: which fields an item holds (shown before the vault opens).
+     */
+    fun parse(page: PwPage, mine: String?): Pair<PwList, Map<String, PwItems>> {
+        val vaults = page.vaults.map { v ->
+            val live = v.items.filter { !it.archived }
+            PwVault(
+                slug = v.slug, name = v.name, level = v.level,
+                logins = live.count { it.kind == "login" }, cards = live.count { it.kind == "card" }, notes = live.count { it.kind == "note" },
+                archived = v.items.size - live.size, from = v.from, publicKey = v.publicKey,
+                keep = v.keep?.takeIf { mine != null && it.kid == mine },
+            )
+        }
+        val items = page.vaults.associate { v ->
+            v.slug to PwItems(
+                PwVaultHead(v.slug, v.name, v.level, v.publicKey),
+                v.items.filter { !it.archived }.map { it.copy(has = it.fields.keys.sorted()) }.sortedBy { it.title.lowercase() },
+            )
+        }
+        return PwList(available = true, person = page.person, vaults = vaults) to items
+    }
+
+    private fun mine(): String? = if (LoginsKey.supported) LoginsKey.existing()?.let { LoginsKey.code(it) } else null
+
+    /** The vaults and all their items from the server; the cache follows. Vaults the server no longer has go. */
+    suspend fun refresh(ctx: Context, api: Api) = lock.withLock {
+        load(ctx)
+        try {
+            val (l, got) = parse(json.decodeFromString(PwPage.serializer(), api.call("/api/vault/passwords")), mine())
+            list.value = l
+            items.value = got
+            error.value = null
+            withContext(Dispatchers.IO) { save(ctx) }
+        } catch (e: Exception) {
+            error.value = e.message
+            throw e
+        }
+    }
+
+    /** The vaults again before a fill (a changed password must not fill the old one). */
+    @Suppress("UNUSED_PARAMETER")
+    suspend fun refreshVault(ctx: Context, api: Api, slug: String) = refresh(ctx, api)
+
+    fun vault(slug: String): PwVault? = list.value?.vaults?.firstOrNull { it.slug == slug }
+    fun item(slug: String, id: String): PwItem? = items.value[slug]?.items?.firstOrNull { it.id == id }
+
+    /** Every login of the vaults this phone can open, the best fits first (then by title). */
+    fun logins(pkg: String?, webDomain: String?): List<PwRef> {
+        val vaults = list.value?.vaults.orEmpty().filter { it.keep != null }
+        return vaults.flatMap { v -> items.value[v.slug]?.items.orEmpty().filter { it.kind == "login" }.map { PwRef(v, it, PwMatch.score(it, pkg, webDomain)) } }
+            .sortedWith(compareByDescending<PwRef> { it.score }.thenBy { it.item.title.lowercase() })
+    }
+
+    /** Only the items that fit (the suggestions). */
+    fun matches(pkg: String?, webDomain: String?, max: Int = 5): List<PwRef> = logins(pkg, webDomain).filter { it.score > 0 }.take(max)
+
+    /** The key of an open vault, while it is held. */
+    fun key(slug: String): PwKeys.VaultKey? {
+        val k = keys[slug] ?: return null
+        if (System.currentTimeMillis() > k.second) { keys.remove(slug); open.value = keys.keys.toSet(); return null }
+        return k.first
+    }
+
+    /**
+     * Opens vaults with the person's approval: one prompt, then this phone's keep copy of each key. `holdMs`: how long
+     * the keys stay in memory (0: only for this call's result). Needs an activity in front (Auth.attach).
+     */
+    suspend fun unlock(slugs: List<String>, title: String, subtitle: String, holdMs: Long = HOLD_MS): Map<String, PwKeys.VaultKey> {
+        val l = list.value ?: throw IllegalStateException("The vaults are not loaded yet.")
+        check(LoginsKey.supported) { "Passwords on this phone need Android 12 or newer." }
+        val want = slugs.distinct().map { s -> l.vaults.firstOrNull { it.slug == s } ?: throw IllegalStateException("No such vault.") }
+        want.firstOrNull { it.keep == null }?.let { throw IllegalStateException(notHere(it.name)) }
+        Auth.confirm(title, subtitle)
+        val out = want.associate { v ->
+            val token = LoginsKey.open(v.keep!!, SealPurpose.KEEP, l.person, v.slug, v.name)
+            val k = PwKeys.parse(token)
+            check(k.person == l.person && k.vault == v.slug) { "This key belongs to another vault." }
+            v.slug to k
+        }
+        if (holdMs > 0) {
+            val until = System.currentTimeMillis() + holdMs
+            out.forEach { (s, k) -> keys[s] = k to until }
+            open.value = keys.keys.toSet()
+        }
+        return out
+    }
+
+    fun secrets(slug: String, item: PwItem, key: PwKeys.VaultKey? = key(slug)): PwSecrets {
+        val k = key ?: throw IllegalStateException("Open the vault first.")
+        val v = vault(slug) ?: throw IllegalStateException("No such vault.")
+        return PwKeys.secrets(k, v.publicKey, item)
+    }
+
+    /** Closes every open vault (leaving the page, the app going to the background). */
+    fun lock() { keys.clear(); open.value = emptySet() }
+
+    /**
+     * A new level. More protection needs nothing from the phone; less needs the vault's key, which only this phone
+     * holds: it is opened (with the approval) and handed to the server for this change (pwstore.ts setLevel).
+     */
+    suspend fun setLevel(api: Api, v: PwVault, to: String) {
+        val down = PwLevel.rank(to) < PwLevel.rank(v.level)
+        val token = if (down) (key(v.slug) ?: unlock(listOf(v.slug), "Less protection for ${v.name}?", "${PwLevel.label(v.level)} → ${PwLevel.label(to)}", holdMs = 0)[v.slug])!!.token else null
+        api.call("/api/vault/passwords/level", "POST", mapOf("vault" to v.slug, "level" to to, "token" to token))
+    }
+
+    /** Unpair: the copy and the keys go. */
+    fun forget(ctx: Context) {
+        lock()
+        list.value = null
+        items.value = emptyMap()
+        runCatching { File(ctx.noBackupFilesDir, "passwords").deleteRecursively() }
+    }
+
+    fun notHere(name: String) = "“$name” does not open on this phone: its key was handed to another phone. A vault that fills at once moves to this phone by itself; for the others, open them on that phone and lower their level once, then raise it again."
+
+    /** The API of the paired server (services and the fill screen run without the app's Store). */
+    fun api(ctx: Context): Api? = Pairing.load(ctx)?.takeIf { !it.isDemo }?.let(::Api)
+}

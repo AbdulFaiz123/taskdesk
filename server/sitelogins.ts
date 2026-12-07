@@ -1264,7 +1264,7 @@ export function overview(person: string) {
 }
 
 /** One vault for an answer (no token). */
-export const vaultInfo = (v: VaultCfg) => ({ slug: v.slug, name: v.name, account: v.account, tier: v.tier, items: v.index?.length ?? null, indexedAt: v.indexedAt ?? null });
+export const vaultInfo = (v: VaultCfg) => ({ slug: v.slug, name: v.name, account: v.account, tier: v.tier, manager: v.manager ?? 'onepassword', items: v.index?.length ?? null, indexedAt: v.indexedAt ?? null });
 
 /** For the phone: the same, the requests with what the phone needs to open their tokens (the sealed boxes). */
 export function phoneView(person: string) {

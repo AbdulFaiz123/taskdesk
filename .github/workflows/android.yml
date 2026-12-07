@@ -10,6 +10,8 @@ on:
       - 'server/push.ts'
       - 'server/fcm.ts'
       - 'server/mobile.ts'
+      - 'server/pwstore.ts'
+      - 'server/pwstore.cases.json'
       - 'server/vaultops.cjs'
       - 'scripts/onepassword-sdk-*.sh'
       - 'web/view.cases.json'
@@ -20,6 +22,7 @@ on:
       - 'android/**'
       - 'web/view.cases.json'
       - 'server/vaultops.cjs'
+      - 'server/pwstore.cases.json'
       - '.github/workflows/android.yml'
   workflow_dispatch:
 
