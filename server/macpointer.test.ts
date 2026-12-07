@@ -55,6 +55,7 @@ test('AXOpen -25205 gets the panel note; other results stay as they are', async 
   assert.equal(withPanelNote('click', { content: [{ type: 'text', text: 'ok' }] }).content.length, 1);
   assert.equal(withPanelNote('get_window_state', failed), failed);
   assert.match(PANEL_NOTE, /Cmd\+Shift\+G/);
+  assert.match(PANEL_NOTE, /AXRow by element_token/);
 });
 
 test('run_on_mac commands that bring a browser or app to the front are caught', () => {

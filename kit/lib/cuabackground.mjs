@@ -78,7 +78,7 @@ export function refusalText(why, who = 'the person') {
     `Refused: ${why} would take ${who}'s real mouse pointer, keyboard focus or windows on the Mac while they work. ` +
     'Stay in the background: element tokens (AX), background pixel clicks, set_value, invoke_menu, browser_* tools ' +
     'with their default delivery, browser_pointer, launch_app (it launches in the background; with `urls` it opens a page in the browser without fronting it). ' +
-    'Open/Save panels: click with action "open" on their rows by element_token (it works even when it reports -25205). ' +
+    'Open/Save panels: switch them to list view (view menu button, then "List"), then click with action "open" on their rows by element_token (it works even when it reports -25205); if the panel stays open, click the file\'s AXRow by token to select it, then press the panel\'s Open button. ' +
     `If a step truly needs the front window, ask ${who} to do that one step.`
   )
 }
