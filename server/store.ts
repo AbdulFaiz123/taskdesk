@@ -76,6 +76,11 @@ export type Task = {
   /** When the task was last archived (the Archived list sorts by it); absent while it is not archived. */
   archivedAt?: number;
   queue: { text: string; mode: 'wait' | 'continue' }[];
+  /** Server: the session went on in its unit's relay while the service restarted (`detach` in runner.ts); the next
+   *  start attaches again from `offset` (recover). `pending`: Claude Code's requests no service answered yet; `run`:
+   *  the turn's state (runner.ts RunSnap); `init`: Claude Code's answer to the SDK's first `initialize` (relaychild.ts).
+   *  Cleared once read. */
+  relay?: { unit: string; offset: number; pending: string[]; at: number; init?: unknown; run: Record<string, unknown> } | null;
   /** Taskdesk's notes for the agent's next turn (streams.ts: a part was split off while it was idle). */
   notes?: string[];
   lastMode: 'wait' | 'continue';

@@ -1,0 +1,221 @@
+// A Claude Code session behind the relay (deploy/taskdesk-relay.mjs), as the process the Agent SDK expects.
+//
+// On a shared server Claude Code runs in the task's unit under the relay, which holds its stdin and stdout; the service
+// talks to it through an attach process (the run-as wrapper's `attach`, or the `start … --relay` that starts it). This
+// file turns that attach process into the SDK's SpawnedProcess: it reads the relay's frames (stderr, the exit code,
+// "gone"), counts the offset of the stdout lines the SDK got, keeps the control requests Claude Code is still waiting
+// for, and can hold the stream and let go of the session without ending it (detach), so the service can restart
+// and attach again (runner.ts: detachAll on SIGTERM, reattach in recover()).
+import { EventEmitter } from 'node:events';
+import { PassThrough, Writable } from 'node:stream';
+import type { ChildProcess } from 'node:child_process';
+import type { SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
+
+/** Exit code of the attach process when the relay is gone or no longer has the offset. */
+export const RELAY_GONE = 75;
+
+export type RelayChildOpts = {
+  /** Offset of the relay's stdout the attach started at (0 for a new session). */
+  from: number;
+  /** Lines to give the SDK first: control requests Claude Code still waits for (a reattach after a detach). */
+  replay?: string[];
+  /** Claude Code's answer to the first `initialize` (a reattach): the new SDK's own `initialize` is answered with it here
+   *  and never reaches Claude Code, which would otherwise treat it as a reconnect and deny a hook that waits. */
+  initResponse?: unknown;
+  onStderr?: (d: string) => void;
+  /** Ends the session for good (the unit): kill() outside a detach. */
+  stopUnit: () => void;
+};
+
+/** A request Claude Code sent and the SDK has not answered yet (its line, as it came). */
+type Pending = { id: string; line: string };
+
+export class RelayChild extends EventEmitter implements SpawnedProcess {
+  readonly stdin: Writable;
+  readonly stdout = new PassThrough();
+  /** Offset after the last stdout line the SDK was given. */
+  offset: number;
+  exitCode: number | null = null;
+  signalCode: NodeJS.Signals | null = null;
+  killed = false;
+  /** The relay no longer has the session (or not this offset): the session cannot go on from here. */
+  gone = false;
+  /** Let go of the session without ending it (the service restarts). */
+  detached = false;
+  /** When the SDK last wrote to Claude Code (a detach waits until that went through). */
+  lastWriteAt = 0;
+  /** Claude Code's answer to `initialize` (kept for the next reattach). */
+  initResponse: unknown;
+  private initId: string | null = null;
+  private answerInit: boolean;
+  private held: Buffer[] | null = null;
+  private pending = new Map<string, Pending>();
+  private rest = Buffer.alloc(0);
+  private relayed: number | null = null;
+  private atLineStart = true;
+  private acked: number;
+  private proc: ChildProcess;
+  private opts: RelayChildOpts;
+
+  constructor(proc: ChildProcess, opts: RelayChildOpts) {
+    super();
+    this.proc = proc;
+    this.opts = opts;
+    this.offset = opts.from;
+    this.acked = opts.from;
+    this.initResponse = opts.initResponse;
+    this.answerInit = opts.initResponse !== undefined;
+    const self = this;
+    this.stdin = new Writable({
+      write(chunk: Buffer, _enc, cb) {
+        self.lastWriteAt = Date.now();
+        if (self.answerInit) chunk = self.takeInit(chunk);
+        if (!chunk.length) return cb();
+        self.watchOut(chunk);
+        self.atLineStart = chunk.length > 0 ? chunk[chunk.length - 1] === 10 : self.atLineStart;
+        if (!proc.stdin || proc.stdin.destroyed) return cb();
+        proc.stdin.write(chunk, () => cb());
+      },
+      // The SDK closed Claude Code's stdin: the relay ends it (the attach's own end is only a detach).
+      final(cb) {
+        if (self.detached || !proc.stdin || proc.stdin.destroyed) return cb();
+        proc.stdin.write(`${self.atLineStart ? '' : '\n'}\0eof\n`, () => {
+          proc.stdin?.end();
+          cb();
+        });
+      },
+    });
+    proc.stdin?.on('error', () => {});
+    for (const l of opts.replay ?? []) this.deliver(Buffer.from(l.endsWith('\n') ? l : `${l}\n`), false);
+    proc.stdout?.on('data', (d: Buffer) => this.read(d));
+    proc.stderr?.on('data', (d: Buffer) => opts.onStderr?.(d.toString()));
+    proc.on('error', (e) => this.emit('error', e));
+    proc.on('exit', (code, signal) => {
+      if (this.rest.length) this.read(Buffer.from('\n'));
+      if (this.detached) {
+        // Held lines stay in the relay: the next attach starts at this.offset.
+        this.exitCode = 0;
+        return;
+      }
+      if (this.held) this.release();
+      this.exitCode = this.relayed ?? (this.gone ? RELAY_GONE : (code ?? null));
+      this.signalCode = this.relayed !== null || this.gone ? null : signal;
+      this.stdout.end();
+      this.emit('exit', this.exitCode, this.signalCode);
+    });
+  }
+
+  /** The relay's bytes: stdout lines go to the SDK (or wait while held), frames are read here. */
+  private read(d: Buffer) {
+    let data = this.rest.length ? Buffer.concat([this.rest, d]) : d;
+    let at = 0;
+    for (let nl = data.indexOf(10); nl >= 0; nl = data.indexOf(10, at)) {
+      const line = data.subarray(at, nl + 1);
+      at = nl + 1;
+      if (line[0] === 0) this.frame(line.subarray(1, line.length - 1).toString());
+      else if (this.held) this.held.push(Buffer.from(line));
+      else this.deliver(line, true);
+    }
+    this.rest = Buffer.from(data.subarray(at));
+  }
+
+  private frame(f: string) {
+    if (f.startsWith('e ')) {
+      try {
+        this.opts.onStderr?.(JSON.parse(f.slice(2)) as string);
+      } catch {}
+    } else if (f.startsWith('x ')) this.relayed = Number(f.slice(2)) || 0;
+    else if (f === 'g') this.gone = true;
+  }
+
+  /** One stdout line to the SDK. `counted`: it came from the relay (a replayed request already had its offset). */
+  private deliver(line: Buffer, counted: boolean) {
+    if (counted) this.offset += line.length;
+    this.watchIn(line);
+    this.stdout.write(line);
+    // Frees the relay's copy of what the SDK has, now and then.
+    if (counted && this.offset - this.acked > 1 << 20 && this.atLineStart && this.proc.stdin && !this.proc.stdin.destroyed) {
+      this.acked = this.offset;
+      this.proc.stdin.write(`\0k ${this.acked}\n`);
+    }
+  }
+
+  /** Control requests of Claude Code (MCP calls of the in-process servers, hooks): open until the SDK answers. */
+  private watchIn(line: Buffer) {
+    if (line.indexOf('"control_') < 0) return;
+    try {
+      const m = JSON.parse(line.toString()) as { type?: string; request_id?: string; response?: { subtype?: string; request_id?: string; response?: unknown } };
+      if (m.type === 'control_response' && this.initId && m.response?.request_id === this.initId) {
+        if (m.response.subtype === 'success') this.initResponse = m.response.response ?? {};
+        this.initId = null;
+      } else if (m.type === 'control_request' && m.request_id) this.pending.set(m.request_id, { id: m.request_id, line: line.toString() });
+      else if (m.type === 'control_cancel_request' && m.request_id) this.pending.delete(m.request_id);
+    } catch {}
+  }
+  /** A reattach: the SDK's `initialize` is answered here with the first one's answer (Claude Code already is set up). */
+  private takeInit(chunk: Buffer): Buffer {
+    if (chunk.indexOf('"initialize"') < 0 || chunk[chunk.length - 1] !== 10) return chunk;
+    const keep: string[] = [];
+    for (const l of chunk.toString().split('\n').slice(0, -1)) {
+      let m: { type?: string; request_id?: string; request?: { subtype?: string } } | null = null;
+      try {
+        m = JSON.parse(l);
+      } catch {}
+      if (this.answerInit && m?.type === 'control_request' && m.request?.subtype === 'initialize' && m.request_id) {
+        this.answerInit = false;
+        const res = { type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: this.initResponse } };
+        setImmediate(() => this.stdout.write(`${JSON.stringify(res)}\n`));
+      } else keep.push(`${l}\n`);
+    }
+    return Buffer.from(keep.join(''));
+  }
+
+  private watchOut(chunk: Buffer) {
+    if (this.initId === null && this.initResponse === undefined && chunk.indexOf('"initialize"') >= 0) {
+      for (const l of chunk.toString().split('\n')) {
+        try {
+          const m = JSON.parse(l) as { type?: string; request_id?: string; request?: { subtype?: string } };
+          if (m.type === 'control_request' && m.request?.subtype === 'initialize' && m.request_id) this.initId = m.request_id;
+        } catch {}
+      }
+    }
+    if (!this.pending.size || chunk.indexOf('control_response') < 0) return;
+    for (const l of chunk.toString().split('\n')) {
+      if (!l.includes('control_response')) continue;
+      try {
+        const m = JSON.parse(l) as { type?: string; response?: { request_id?: string } };
+        if (m.type === 'control_response' && m.response?.request_id) this.pending.delete(m.response.request_id);
+      } catch {}
+    }
+  }
+
+  /** Requests the SDK has not answered yet. */
+  openRequests(): string[] {
+    return [...this.pending.values()].map((p) => p.line);
+  }
+
+  /** Stops giving the SDK new lines (they wait, here and in the relay). */
+  hold() {
+    this.held ??= [];
+  }
+  /** Gives the held lines to the SDK and goes on. */
+  release() {
+    const held = this.held ?? [];
+    this.held = null;
+    for (const l of held) this.deliver(l, true);
+  }
+
+  /** Lets go of the session: the attach ends, Claude Code goes on in the relay. Call after hold(). */
+  detach() {
+    this.detached = true;
+    this.proc.kill('SIGTERM');
+  }
+
+  kill(signal: NodeJS.Signals = 'SIGTERM'): boolean {
+    if (this.detached) return true;
+    this.killed = true;
+    this.opts.stopUnit();
+    this.proc.kill(signal);
+    return true;
+  }
+}

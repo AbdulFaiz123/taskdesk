@@ -467,8 +467,10 @@ server.listen(PORT, '127.0.0.1', () => {
   });
 });
 
-// Server mode: a stop or restart of the service (deploy, `systemctl restart`) lets each working agent finish its current
-// tool call first, then ends its session; recover() resumes it after the start. The web UI keeps answering meanwhile
+// Server mode: a stop or restart of the service (deploy, `systemctl restart`) lets go of each session that runs behind
+// the relay (deploy/taskdesk-relay.mjs): Claude Code goes on in its unit and recover() attaches to it again after the
+// start (`detach`/`reattach` in runner.ts). Other sessions (incognito, Codex, Antigravity, other places) finish their
+// current tool call first and end; recover() resumes them. The web UI keeps answering meanwhile
 // (new messages wait for the restart). TASKDESK_DRAIN_SECONDS (default 30) caps the wait; deploy/taskdesk.service
 // gives the service TimeoutStopSec on top of it. A second signal ends at once. The Mac keeps its old behavior.
 if (isServer()) {
@@ -479,7 +481,7 @@ if (isServer()) {
     const secs = Number(process.env.TASKDESK_DRAIN_SECONDS ?? 30);
     console.log(`${sig}: ending sessions after their current tool call (at most ${secs}s)`);
     void drain(Math.max(0, secs) * 1000)
-      .then((r) => console.log(`Stopped: ${r.parked} session(s) at a safe point, ${r.forced} in a tool call; they go on after the start.`))
+      .then((r) => console.log(`Stopped: ${r.detached} session(s) keep running in their unit and are attached again after the start; ${r.parked} at a safe point, ${r.forced} in a tool call go on after the start.`))
       .catch((e) => console.error(`drain: ${(e as Error).message}`))
       // Then the server browser closes properly (fresh sign-ins are written to the profile), at most 8 s.
       .then(() => Promise.race([stopBrowsers().catch(() => {}), new Promise((r) => setTimeout(r, 8_000))]))

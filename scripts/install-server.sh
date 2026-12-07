@@ -481,6 +481,8 @@ if [ "$MP" = 1 ] || { [ -z "$MP" ] && [ -f "$DROPIN" ]; }; then
   # The wrapper, its sudoers rule and the Keychain look-alike (only for several people).
   install -d -m 0755 /usr/local/libexec
   install -m 0755 -o root -g root "$APP/deploy/taskdesk-as" /usr/local/libexec/taskdesk-as
+  # The relay that keeps a session alive while the service restarts (a deploy); the wrapper runs it as the person.
+  install -m 0755 -o root -g root "$APP/deploy/taskdesk-relay.mjs" /usr/local/libexec/taskdesk-relay.mjs
   install -m 0755 -o root -g root "$APP/deploy/security-shim" /usr/local/bin/security
   visudo -cqf "$APP/deploy/sudoers-taskdesk-as" || fail "deploy/sudoers-taskdesk-as does not pass visudo"
   install -m 0440 -o root -g root "$APP/deploy/sudoers-taskdesk-as" /etc/sudoers.d/taskdesk-as

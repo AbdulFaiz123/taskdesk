@@ -4,7 +4,8 @@
 # The user taskdesk runs it through sudo (deploy/sudoers-taskdesk-as → /etc/sudoers.d/taskdesk-as, NOPASSWD, no
 # SETENV). scripts/add-person.sh adds people to /etc/taskdesk/people.allow (and people.sudo with --sudo).
 #
-#   taskdesk-as start <person> <mode> <unit> [--cwd DIR] [--env K=V]... [--secrets N] -- <argv...>
+#   taskdesk-as start <person> <mode> <unit> [--cwd DIR] [--env K=V]... [--secrets N] [--relay] -- <argv...>
+#   taskdesk-as attach <unit> <offset>
 #   taskdesk-as stop <unit> [--signal TERM|KILL]
 #   taskdesk-as status <unit>
 #   taskdesk-as purge <box>
@@ -23,6 +24,11 @@
 # --env   extra environment, keys ANTHROPIC_MODEL, CLAUDE_CODE_*, TASKDESK_*, MAX_THINKING_TOKENS,
 #         CLAUDE_AGENT_SDK_VERSION, CLAUDE_AUTOCOMPACT_PCT_OVERRIDE, FORCE_COLOR, NO_COLOR, and TERM, COLUMNS, LINES for
 #         terminals. HOME USER LOGNAME SHELL PATH TMPDIR LANG TERM XDG_RUNTIME_DIR DOCKER_HOST are set here.
+# --relay (mode claude) Claude Code runs under the relay (taskdesk-relay.mjs, installed next to this file), which
+#         holds its stdin and stdout in the unit: the unit is started on its own (no --wait/--pipe), then this process
+#         becomes an attach to it as the person. When the service restarts, the session keeps running, and
+#         `attach <unit> <offset>` connects again (everything the relay still has after <offset> comes first; exit 75:
+#         no relay there or the offset is gone). The relay's frames are described in taskdesk-relay.mjs.
 # --secrets N  the first N lines of stdin are K=V secrets (CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY, GH_TOKEN,
 #         CODEX_API_KEY, TASKDESK_MCP_TOKEN). They go into the child's environment only: never into argv or unit properties (`ps` and `systemctl show` are
 #         readable by every local user). The rest of stdin goes to the child.
@@ -34,11 +40,14 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 umask 077
 
 ALLOW=/etc/taskdesk/people.allow
+RELAY=/usr/local/libexec/taskdesk-relay.mjs
+RELAY_DIR=/run/taskdesk-relay
+NODE=/usr/bin/node
 SUDO_LIST=/etc/taskdesk/people.sudo
 
 die() { echo "taskdesk-as: $*" >&2; exit 2; }
 usage() {
-  die "usage: start <person> <mode> <unit> [--cwd DIR] [--env K=V]... [--secrets N] -- <argv...> | stop <unit> [--signal TERM|KILL] | status <unit>"
+  die "usage: start <person> <mode> <unit> [--cwd DIR] [--env K=V]... [--secrets N] [--relay] -- <argv...> | attach <unit> <offset> | stop <unit> [--signal TERM|KILL] | status <unit>"
 }
 valid_unit() { [[ $1 =~ ^td-[a-z0-9-]{1,60}$ ]]; }
 valid_box() { [[ $1 =~ ^[a-z0-9][a-z0-9-]{0,59}$ ]]; }
@@ -77,6 +86,23 @@ case "$cmd" in
     # stop: SIGTERM to every process in the unit's cgroup (setsid children included), SIGKILL after TimeoutStopSec.
     systemctl stop "$unit.service" 2>/dev/null || true
     exit 0
+    ;;
+
+  attach)
+    [ $# -eq 2 ] || usage
+    unit=$1 from=$2
+    valid_unit "$unit" || die "invalid unit: $unit"
+    [[ $from =~ ^[0-9]{1,15}$ ]] || die "invalid offset: $from"
+    [ "$(systemctl show -P Transient "$unit.service" 2>/dev/null)" = yes ] && [ "$(systemctl is-active "$unit.service" 2>/dev/null)" = active ] \
+      || { echo "taskdesk-relay: the session is gone" >&2; exit 75; }
+    # As the unit's own user (a person of people.allow), never as root: the socket's folder is theirs.
+    person=$(systemctl show -P User "$unit.service")
+    [[ $person =~ ^td-[a-z][a-z0-9-]{0,30}$ ]] && grep -qxF -- "$person" "$ALLOW" || die "unit $unit does not run as a person"
+    pw=$(getent passwd "$person") || die "no such user: $person"
+    IFS=: read -r _ _ uid gid _ _ _ <<<"$pw"
+    [ "$uid" -ge 1000 ] && [ "$uid" -lt 60000 ] || die "refusing uid $uid for $person"
+    exec setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- \
+      "$NODE" "$RELAY" attach "$RELAY_DIR/$unit/sock" "$from"
     ;;
 
   purge)
@@ -128,7 +154,7 @@ case "$mode" in incognito|incognito-put) incognito=1 ;; esac
 
 valid_unit "$unit" || die "invalid unit: $unit"
 
-cwd=$home secrets=0 term=xterm-256color box=
+cwd=$home secrets=0 term=xterm-256color box= relay=0
 [ "$incognito" = 1 ] && cwd=/home/user
 envs=()
 seen_dashdash=0
@@ -167,6 +193,12 @@ while [ $# -gt 0 ]; do
           [[ $k =~ ^(ANTHROPIC_MODEL|CLAUDE_CODE_[A-Z_]+|TASKDESK_[A-Z_]+|MAX_THINKING_TOKENS|CLAUDE_AGENT_SDK_VERSION|CLAUDE_AUTOCOMPACT_PCT_OVERRIDE|FORCE_COLOR|NO_COLOR)$ ]] || die "--env key not allowed: $k"
           envs+=(-E "$k=$v") ;;
       esac
+      ;;
+    --relay)
+      shift
+      [ "$mode" = claude ] || die "--relay is for mode claude"
+      [ -f "$RELAY" ] && [ -x "$NODE" ] || die "--relay: $RELAY or $NODE is missing"
+      relay=1
       ;;
     --secrets)
       [ $# -ge 2 ] || usage
@@ -328,6 +360,24 @@ child+=("$@")
 
 if [ "$secrets" -gt 0 ]; then
   child=(/bin/bash -c "$SECRET_SHIM" taskdesk-as-secrets "$secrets" "${child[@]}")
+fi
+
+if [ "$relay" = 1 ]; then
+  # The unit runs on its own: the relay inside holds Claude Code's stdin and stdout (no --wait/--pipe, so the end of
+  # this process or of the service does not end the session). Its socket folder is the unit's RuntimeDirectory (the
+  # person's, 0700, gone with the unit). Then this process becomes the first attach (as the person); stdin (secrets
+  # first) goes through the relay to the child.
+  unset 'run[3]' 'run[4]'   # systemd-run --quiet --collect, without --wait --pipe
+  run=("${run[@]}" -p "RuntimeDirectory=taskdesk-relay/$unit" -p RuntimeDirectoryMode=0700)
+  # The unit of the last session may still be stopping (its relay ends right after the exit went out).
+  for _ in $(seq 1 50); do
+    state=$(systemctl show -P ActiveState "$unit.service" 2>/dev/null || true)
+    [ "$state" = deactivating ] || break
+    sleep 0.1
+  done
+  "${run[@]}" -- "$NODE" "$RELAY" serve "$RELAY_DIR/$unit/sock" -- "${child[@]}" </dev/null
+  exec setpriv --reuid="$uid" --regid="$(id -g "$person")" --clear-groups --no-new-privs -- \
+    "$NODE" "$RELAY" attach "$RELAY_DIR/$unit/sock" 0
 fi
 
 # exec: the wrapper is replaced by systemd-run (stdin untouched, no pipeline), so the child runs exactly once and its

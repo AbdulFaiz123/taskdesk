@@ -4,6 +4,10 @@
 //
 //   sudo -n /usr/local/libexec/taskdesk-as start <user> <mode> <unit> --cwd DIR [--env K=V]... [--secrets N] -- <argv...>
 //   sudo -n /usr/local/libexec/taskdesk-as stop <unit> [--signal TERM|KILL]
+//   sudo -n /usr/local/libexec/taskdesk-as attach <unit> <offset>
+//
+// Claude Code sessions start with --relay where the wrapper has it: the relay in the unit holds the session's stdin and
+// stdout, so a restart of the service does not end it; the next service attaches again (relaychild.ts).
 //
 // Secrets (Claude token, API key, GitHub token) go in as the first N lines of stdin (K=V), never in argv (command
 // lines are readable by every user) and never in the environment of sudo. TASKDESK_RUNAS_SUDO and
@@ -12,17 +16,20 @@ import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import type { SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
+import { RelayChild } from './relaychild.ts';
 
 /** What runAs needs of a person (people.ts `Person` fits). */
 export type RunAsPerson = { linuxUser: string };
 export type RunAsMode = 'claude' | 'agy' | 'codex' | 'pty' | 'kit' | 'git' | 'incognito' | 'incognito-put';
 /** `box`: the incognito box (incognito.ts), only with the incognito modes; `cwd` is then a path inside the box. */
-export type RunAsOpts = { cwd: string; env?: Record<string, string>; secrets?: Record<string, string>; unit?: string; box?: string };
+/** `relay`: mode claude under the relay (the session outlives the service; attach with attachCommand). */
+export type RunAsOpts = { cwd: string; env?: Record<string, string>; secrets?: Record<string, string>; unit?: string; box?: string; relay?: boolean };
 /** The sudo process; `unit` is the systemd unit the command runs in (generated when opts.unit was not given). */
 export type RunAsChild = ChildProcess & { unit: string };
 
 const sudoPath = () => process.env.TASKDESK_RUNAS_SUDO || '/usr/bin/sudo';
 const wrapperPath = () => process.env.TASKDESK_RUNAS_WRAPPER || '/usr/local/libexec/taskdesk-as';
+const relayPath = () => process.env.TASKDESK_RUNAS_RELAY || '/usr/local/libexec/taskdesk-relay.mjs';
 
 const MODES = new Set<RunAsMode>(['claude', 'agy', 'codex', 'pty', 'kit', 'git', 'incognito', 'incognito-put']);
 const BOX = /^[a-z0-9][a-z0-9-]{0,59}$/;
@@ -55,6 +62,7 @@ export function runAsCommand(person: RunAsPerson, mode: RunAsMode, argv: string[
   const boxed = mode === 'incognito' || mode === 'incognito-put';
   if (boxed !== !!opts.box) throw new Error(boxed ? `runAs: ${mode} needs a box` : 'runAs: a box is only for the incognito modes');
   if (opts.box && !BOX.test(opts.box)) throw new Error(`runAs: bad box name ${opts.box}`);
+  if (opts.relay && mode !== 'claude') throw new Error('runAs: the relay is only for mode claude');
   const envArgs: string[] = [];
   for (const [k, v] of Object.entries(opts.env ?? {})) {
     if (SECRET_KEY.has(k) || SECRET_LIKE.test(k)) throw new Error(`runAs: ${k} is a secret: pass it in opts.secrets`);
@@ -70,6 +78,7 @@ export function runAsCommand(person: RunAsPerson, mode: RunAsMode, argv: string[
   }
   const args = ['-n', wrapperPath(), 'start', person.linuxUser, mode, unit, '--cwd', opts.cwd, ...(opts.box ? ['--box', opts.box] : []), ...envArgs];
   if (lines.length) args.push('--secrets', String(lines.length));
+  if (opts.relay) args.push('--relay');
   args.push('--', ...argv);
   return { file: sudoPath(), args, unit, stdinPrefix: lines.join('') };
 }
@@ -133,6 +142,25 @@ export function wrapperHasIncognito(file = wrapperPath()): boolean {
   }
 }
 
+/** The wrapper and the relay on this server can keep sessions across a restart (an older wrapper has no --relay). */
+export function wrapperHasRelay(file = wrapperPath(), relay = relayPath()): boolean {
+  try {
+    return fs.readFileSync(file, 'utf8').includes('--relay)') && fs.existsSync(relay);
+  } catch {
+    return false;
+  }
+}
+
+/** The sudo command line that attaches to a running session's relay from `offset` on. */
+export function attachCommand(unit: string, offset: number) {
+  if (!UNIT.test(unit)) throw new Error(`attach: bad unit name ${unit}`);
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new Error(`attach: bad offset ${offset}`);
+  return { file: sudoPath(), args: ['-n', wrapperPath(), 'attach', unit, String(offset)] };
+}
+
+/** How a relay session starts: new (`attach` false) or again on a running one from `from` on (after a restart). */
+export type RelayStart = { attach: boolean; from: number; replay?: string[]; initResponse?: unknown; onChild?: (c: RelayChild) => void };
+
 /** Env of a Claude Code session that may go along as plain env; everything else of the SDK's env stays here. */
 const CLAUDE_ENV = /^(ANTHROPIC_MODEL|CLAUDE_CODE_[A-Z_]+|TASKDESK_SESSION|TASKDESK_TASK|TASKDESK_BOT_LEVEL|FORCE_COLOR|NO_COLOR)$/;
 
@@ -145,18 +173,11 @@ type SdkSpawnOptions = { command: string; args: string[]; cwd?: string; env: Rec
  */
 export function claudeSpawnerFor(
   person: RunAsPerson,
-  opts: { cwd: string; unit: string; secrets: Record<string, string>; onStderr?: (d: string) => void; box?: string },
+  opts: { cwd: string; unit: string; secrets: Record<string, string>; onStderr?: (d: string) => void; box?: string; relay?: RelayStart | null },
 ) {
   return (o: SdkSpawnOptions): RunAsChild & SpawnedProcess => {
-    const env: Record<string, string> = {};
-    const secrets: Record<string, string> = {};
-    for (const [k, v] of Object.entries(o.env)) {
-      if (v == null) continue;
-      if (SECRET_KEY.has(k)) secrets[k] = v;
-      else if (CLAUDE_ENV.test(k) && !SECRET_LIKE.test(k) && !/[\0\n]/.test(v)) env[k] = v;
-    }
-    Object.assign(secrets, opts.secrets);
-    for (const [k, v] of Object.entries(secrets)) if (!v) delete secrets[k];
+    if (opts.relay && !opts.box) return relaySpawn(person, opts as typeof opts & { relay: RelayStart }, o) as unknown as RunAsChild & SpawnedProcess;
+    const { env, secrets } = splitEnv(o, opts.secrets);
     // An incognito box gets nothing of the service's env but the Claude Code switches, and no GitHub token.
     if (opts.box) {
       delete secrets.GH_TOKEN;
@@ -175,6 +196,50 @@ export function claudeSpawnerFor(
     }
     return child as RunAsChild & SpawnedProcess;
   };
+}
+
+/** Session env and secrets from the SDK's env (only what the wrapper lets through; tokens become secrets). */
+function splitEnv(o: SdkSpawnOptions, extra: Record<string, string>) {
+  const env: Record<string, string> = {};
+  const secrets: Record<string, string> = {};
+  for (const [k, v] of Object.entries(o.env)) {
+    if (v == null) continue;
+    if (SECRET_KEY.has(k)) secrets[k] = v;
+    else if (CLAUDE_ENV.test(k) && !SECRET_LIKE.test(k) && !/[\0\n]/.test(v)) env[k] = v;
+  }
+  Object.assign(secrets, extra);
+  for (const [k, v] of Object.entries(secrets)) if (!v) delete secrets[k];
+  return { env, secrets };
+}
+
+/**
+ * Claude Code under the relay: a new session (`start … --relay`, the secrets first on stdin) or an attach to a running
+ * one. The SDK gets a RelayChild; kill() and an abort end the unit, a detach only the attach process.
+ */
+function relaySpawn(person: RunAsPerson, opts: { cwd: string; unit: string; secrets: Record<string, string>; onStderr?: (d: string) => void; relay: RelayStart }, o: SdkSpawnOptions): RelayChild {
+  const { relay } = opts;
+  let proc: ChildProcess;
+  if (relay.attach) {
+    const cmd = attachCommand(opts.unit, relay.from);
+    proc = spawn(cmd.file, cmd.args, { stdio: ['pipe', 'pipe', 'pipe'], env: sudoEnv() });
+  } else {
+    const { env, secrets } = splitEnv(o, opts.secrets);
+    const cmd = runAsCommand(person, 'claude', o.args, { cwd: opts.cwd, env, secrets, unit: opts.unit, relay: true });
+    proc = spawn(cmd.file, cmd.args, { stdio: ['pipe', 'pipe', 'pipe'], env: sudoEnv() });
+    if (cmd.stdinPrefix) proc.stdin!.write(cmd.stdinPrefix);
+  }
+  const stop = () => stopRunAs(opts.unit).catch((e) => console.error(String(e)));
+  const child = new RelayChild(proc, { from: relay.attach ? relay.from : 0, replay: relay.replay, initResponse: relay.attach ? relay.initResponse : undefined, onStderr: opts.onStderr, stopUnit: stop });
+  relay.onChild?.(child);
+  const onAbort = () => {
+    if (!child.detached) stop();
+  };
+  if (o.signal.aborted) onAbort();
+  else {
+    o.signal.addEventListener('abort', onAbort, { once: true });
+    child.once('exit', () => o.signal.removeEventListener('abort', onAbort));
+  }
+  return child;
 }
 
 /**

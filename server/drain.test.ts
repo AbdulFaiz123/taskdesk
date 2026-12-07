@@ -121,7 +121,7 @@ test('drain: ends sessions after their tool call, cuts off one past the limit, k
   await until('both tool calls run', () => events(ua).includes('tool-start') && events(ub).includes('tool-start'));
   await wait(200);
 
-  let done: { parked: number; forced: number } | null = null;
+  let done: { parked: number; forced: number; detached: number } | null = null;
   const drained = drain(3000).then((r) => (done = r));
   await wait(800);
   assert.equal(done, null, 'drain waits while the tool calls run');
@@ -151,7 +151,7 @@ test('drain: ends sessions after their tool call, cuts off one past the limit, k
   assert.ok(!stops().includes(ub));
 
   await drained;
-  assert.deepEqual(done, { parked: 1, forced: 1 });
+  assert.deepEqual(done, { parked: 1, forced: 1, detached: 0 });
   await until('B ends', () => events(ub).includes('sigterm'));
   assert.deepEqual(events(ub), ['tool-start', 'sigterm'], 'B was cut off at the limit');
   await until('runs gone', () => !isRunning(a.id) && !isRunning(b.id));

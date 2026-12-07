@@ -204,6 +204,9 @@ if [ -f "$DATA/people.json" ] || [ -f "$UNITDIR/taskdesk.service.d/multiplayer.c
   if [ ! -x "$W" ]; then bad "no wrapper $W: sudo TASKDESK_MULTIPLAYER=1 $APP/scripts/install-server.sh"
   elif cmp -s "$W" "$APP/deploy/taskdesk-as"; then ok "wrapper $W is the one of this Taskdesk"
   else warn "wrapper $W differs from $APP/deploy/taskdesk-as: run install-server.sh (TASKDESK_MULTIPLAYER=1)"; fi
+  R=/usr/local/libexec/taskdesk-relay.mjs
+  if cmp -s "$R" "$APP/deploy/taskdesk-relay.mjs"; then ok "session relay $R is the one of this Taskdesk"
+  else warn "session relay $R missing or different: a deploy ends running sessions; run install-server.sh (TASKDESK_MULTIPLAYER=1)"; fi
   [ "$(stat -c '%U %a' "$W" 2>/dev/null)" = "root 755" ] || bad "$W is not root 0755"
   check "sudoers rule /etc/sudoers.d/taskdesk-as" "[ -f /etc/sudoers.d/taskdesk-as ] && visudo -cqf /etc/sudoers.d/taskdesk-as"
   if [ -f "$DATA/people.json" ]; then

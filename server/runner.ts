@@ -24,7 +24,8 @@ import { uploadPaths } from './uploadpaths.ts';
 import { type AskEv, answerNote, closedNote, asksSomething, keptOpenNote, leftNote, sideQuestion, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, useMacOf, userName } from './settings.ts';
 import { getPerson, isMultiplayer, type Person } from './people.ts';
-import { claudeSpawnerFor, runAs, stopRunAs, unitForTask, withRefusal, wrapperExit, wrapperRefusal } from './runas.ts';
+import { claudeSpawnerFor, runAs, stopRunAs, unitForTask, withRefusal, wrapperExit, wrapperHasRelay, wrapperRefusal, type RelayStart } from './runas.ts';
+import type { RelayChild } from './relaychild.ts';
 import { ownerName, taskdeskTools } from './tools.ts';
 import { toolCallsOf } from './toolcalls.ts';
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
@@ -574,6 +575,21 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
   left(): Pushed[] {
     return [...this.unread.values(), ...this.late, ...this.held];
   }
+  /** Takes out the messages the SDK has not taken yet (a detach: they wait in the task's queue). */
+  takeUnsent(): Pushed[] {
+    const out: Pushed[] = [];
+    for (const m of this.items.splice(0)) {
+      const uuid = (m as { uuid?: string }).uuid;
+      const p = uuid ? this.unread.get(uuid) : undefined;
+      if (uuid) this.unread.delete(uuid);
+      if (p) out.push(p);
+    }
+    return out;
+  }
+  /** A message an earlier service gave the CLI and the CLI has not acknowledged yet (a reattach). */
+  restore(uuid: string, p: Pushed) {
+    this.unread.set(uuid, p);
+  }
   /** The messages no session will read (a stop, an error): they lose their "Queued" mark. */
   settle() {
     if (!this.taskId) return;
@@ -638,6 +654,14 @@ type Run = {
   tools: Set<string>;
   /** The service stops (drain): the session was ended at a safe point and goes on after the restart (no afterTurn). */
   parked?: boolean;
+  /** Claude Code under the relay (multiplayer): the session outlives a restart of the service (detach, reattach). */
+  relay?: RelayChild;
+  /** The drain is letting go of this session (detach): it goes on in its relay and here after the restart. */
+  detaching?: boolean;
+  /** When readSession last got a message (the detach waits until the SDK has handed on what it read). */
+  lastMsgAt?: number;
+  /** Tool call ids → their chat events (kept by a detach, so a result after the restart finds its row). */
+  toolEvents?: Map<string, string>;
   /** "Send now" interrupted the turn: its end is not an error, the queued messages start the next turn at once. */
   sendNow?: boolean;
   /** The turn runs in a fresh scheduled run's own session (Task.freshRun), not the task's. */
@@ -1232,7 +1256,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   // A new session of the WhatsApp chat starts with its open threads and the last two days of the chat.
   if (isChat(task) && !fresh && !task.sessionId) message = `${chatContext(task.owner ?? null, chatNotesDir(task.owner ?? null, homeOf(task)), ownerName(task), 'new')}\n\n${message}`;
 
-  try {
+  await driveTurn(task, run, provider, async () => {
     providerOf(task);
     const place = placeOf(task);
     if (task.incognito) {
@@ -1254,6 +1278,14 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     // Engines that read new messages only between turns got this one whole: it is no longer queued.
     if (!can(engine, 'liveMessages')) for (const id of evIds) patchEvent(task.id, id, { queued: false });
     await ENGINE_TURNS[engine](task, run, provider, message, evIds);
+  });
+}
+
+/** Runs a turn (`go`) and what follows it: errors into the outcome, the session's last entry, afterTurn. Also the
+ *  second half of a turn a restart interrupted (reattach). */
+async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Promise<void>) {
+  try {
+    await go();
   } catch (err) {
     if (run.abort.signal.aborted) run.outcome.aborted = true;
     else {
@@ -1313,10 +1345,10 @@ async function turnLogin(owner: Person | null, task: Task): Promise<{ env: Recor
 const unitExits = new Map<string, Promise<void>>();
 
 /** spawnClaudeCodeProcess that runs Claude Code as the owner in a systemd unit (runas.ts). `unit`: default the task's. */
-async function ownerSpawner(owner: Person, taskId: string, cwd: string, secrets: Record<string, string>, onStderr?: (d: string) => void, unit = unitForTask(taskId), box?: string) {
+async function ownerSpawner(owner: Person, taskId: string, cwd: string, secrets: Record<string, string>, onStderr?: (d: string) => void, unit = unitForTask(taskId), box?: string, relay?: RelayStart | null) {
   const before = unitExits.get(unit);
   if (before) await Promise.race([before, new Promise((r) => setTimeout(r, 15_000).unref())]);
-  const make = claudeSpawnerFor(owner, { cwd, unit, secrets, onStderr, box });
+  const make = claudeSpawnerFor(owner, { cwd, unit, secrets, onStderr, box, relay });
   let stderrEnd: Promise<void> = Promise.resolve();
   const spawn: typeof make = (o) => {
     const child = make(o);
@@ -1433,16 +1465,31 @@ async function taskServers(task: Task, run: Run, owner: Person | null, remote: b
   return { servers, mcp, personMcp, only, priv };
 }
 
+/** A session that a restart of the service need not end: Claude Code runs under the relay and is still there. */
+const detachable = (run: Run) => !!run.relay && !run.relay.gone && run.relay.exitCode === null && !run.parked;
+
+/** The relay for a new session (where the server's wrapper has it), or the attach of a reattach. Incognito boxes and
+ *  everything off this server start as before. */
+function relayStart(run: Run, incog: boolean, attach?: RelaySnap): RelayStart | null {
+  const onChild = (c: RelayChild) => {
+    run.relay = c;
+  };
+  if (attach) return { attach: true, from: attach.offset, replay: attach.pending, initResponse: attach.init, onChild };
+  if (incog || process.env.TASKDESK_RELAY === 'off' || !wrapperHasRelay()) return null;
+  return { attach: false, from: 0, onChild };
+}
+
 /** Claude Code engine: the Claude account, or another Anthropic-compatible API (OpenRouter, Ollama, LM Studio, …). */
-async function runClaude(task: Task, run: Run, provider: Provider, message: string, evIds: string[] = []) {
+async function runClaude(task: Task, run: Run, provider: Provider, message: string, evIds: string[] = [], attach?: RelaySnap) {
   const owner = isMultiplayer() ? taskOwner(task) : null;
   // Incognito (incognito.ts): the session runs in the task's box, with nothing of Taskdesk or the person.
   const incog = !!task.incognito;
   // Server mode: the account is picked once per session (the active one); a switch later does not move this session.
-  // Multiplayer: an account of the owner (or one shared with them), recorded on the task.
-  const login = provider.kind === 'claude' ? await turnLogin(owner, task) : { env: {}, account: null };
+  // Multiplayer: an account of the owner (or one shared with them), recorded on the task. A reattach keeps the
+  // running session's account (nothing starts, so no login goes out).
+  const login = attach ? { env: {} as Record<string, string>, account: run.account ?? null } : provider.kind === 'claude' ? await turnLogin(owner, task) : { env: {}, account: null };
   run.account = login.account;
-  if (owner) updateTask(task.id, { account: login.account });
+  if (owner && !attach) updateTask(task.id, { account: login.account });
   // Multiplayer: the token goes to the session as a secret (stdin of the run-as wrapper), never in its env.
   // TASKDESK_TASK: everything the session starts carries it, so Taskdesk can end what the task leaves behind (cleanup.ts).
   const env = { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, ...botLevelEnv(task) };
@@ -1455,11 +1502,14 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   // A resumed session goes on from its last entry, or from the point the person rewound to.
   const resumeAt = task.sessionId && !run.fresh ? (getTask(task.id)?.resumeAt ?? null) : null;
   // undefined: a session from before Taskdesk tracked this (the parent of the next message is not known).
-  run.lastUuid = task.sessionId ? (run.fresh ? (task.lastUuid ?? undefined) : (resumeAt ?? getTask(task.id)?.lastUuid ?? undefined)) : null;
-  run.inbox.push(owner ? await shareUploads(owner, task.cwd, task.id, message, incog) : message, evIds, false);
-  // Messages queued after a "Send now" one stay queued: the agent reads them at its next step, as before.
-  for (const p of run.inbox.held.splice(0)) run.inbox.push(p.text, p.evIds);
-  const toolEvents = new Map<string, string>();
+  if (!attach) {
+    run.lastUuid = task.sessionId ? (run.fresh ? (task.lastUuid ?? undefined) : (resumeAt ?? getTask(task.id)?.lastUuid ?? undefined)) : null;
+    run.inbox.push(owner ? await shareUploads(owner, task.cwd, task.id, message, incog) : message, evIds, false);
+    // Messages queued after a "Send now" one stay queued: the agent reads them at its next step, as before.
+    for (const p of run.inbox.held.splice(0)) run.inbox.push(p.text, p.evIds);
+  }
+  const toolEvents = run.toolEvents ?? new Map<string, string>();
+  run.toolEvents = toolEvents;
   // Only the connectors the folder's rule allows; without a rule every connector Claude Code has here. Local ones
   // run once in this service for all sessions (mcpproxy.ts), not as a set of processes per session. On another place
   // every connector runs on this Mac (same logins, keys stay here; chrome-devtools is this Mac's Chrome). Claude in
@@ -1483,7 +1533,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   const spawner = owner && !onMac ? await ownerSpawner(owner, task.id, incog ? INCOGNITO_HOME : task.cwd, login.env, (d) => {
     run.refusal = wrapperRefusal(d) ?? run.refusal;
     if (/error|taskdesk-as:/i.test(d)) console.error(`[${task.id}@${owner.id}] ${d.trim()}`);
-  }, undefined, incog ? boxFor(task.id) : undefined) : null;
+  }, undefined, incog ? boxFor(task.id) : undefined, relayStart(run, incog, attach)) : null;
   if (spawner) {
     run.unit = spawner.unit;
     run.stderrEnd = spawner.stderrEnd;
@@ -1548,6 +1598,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
 
 async function readSession(task: Task, run: Run, provider: Provider, q: ReturnType<typeof query>, mcp: McpPick, place: Place, toolEvents: Map<string, string>) {
   for await (const m of q as AsyncIterable<SDKMessage>) {
+    run.lastMsgAt = Date.now();
     observeUsage({ task: task.id, person: task.owner, kind: run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', account: run.account ?? null, provider: provider.kind }, m);
     if (m.type === 'user' && 'isReplay' in m && m.isReplay && m.uuid) {
       run.inbox.ack(m.uuid, { parentUuid: run.lastUuid, sessionId: m.session_id || (run.fresh ? getTask(task.id)?.freshRun?.sessionId : getTask(task.id)?.sessionId) || null });
@@ -1572,8 +1623,9 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
     } else handleMessage(task.id, m, run, toolEvents, true, run.account ?? null);
     trackSubagents(task.id, m, run);
     trackTools(run.tools, m);
-    // The service stops: end the session as soon as no tool call runs (its result is in the session).
-    if (draining && !run.tools.size) {
+    // The service stops: end the session as soon as no tool call runs (its result is in the session). A session under
+    // the relay is not ended: the drain lets go of it (detach) and it goes on after the restart.
+    if (draining && !detachable(run) && !run.tools.size) {
       ends.push(park(task.id, run));
       break;
     }
@@ -3330,34 +3382,135 @@ async function park(taskId: string, run: Run): Promise<void> {
   if (run.unit) await stopRunAs(run.unit).catch((e) => console.error(String(e)));
 }
 
+/** The turn's state a detach keeps in `Task.relay.run`, for the reattach after the restart. */
+type RunSnap = {
+  mode: Mode;
+  lastUuid: string | null | undefined;
+  tools: string[];
+  live: string[];
+  idle: boolean;
+  account: string | null;
+  outcome: TurnOutcome;
+  toolEvents: [string, string][];
+  unread: [string, Pushed][];
+  reopen: string[];
+  scheduled: boolean;
+} & Pick<Run, 'before' | 'asked' | 'askedIds' | 'prior' | 'fresh' | 'keepFresh' | 'compact'>;
+type RelaySnap = Omit<NonNullable<Task['relay']>, 'run'> & { run: RunSnap };
+
+/** The state of a run for after the restart (all plain data). */
+export function snapshotRun(taskId: string, run: Run): RunSnap {
+  return {
+    mode: run.mode,
+    lastUuid: run.lastUuid,
+    tools: [...run.tools],
+    live: [...run.live],
+    idle: run.idle,
+    account: run.account ?? null,
+    outcome: run.outcome,
+    toolEvents: [...(run.toolEvents ?? new Map<string, string>())],
+    unread: [...run.inbox.unread],
+    reopen: run.reopen,
+    scheduled: scheduledRuns.has(taskId),
+    before: run.before,
+    asked: run.asked,
+    askedIds: run.askedIds,
+    prior: run.prior,
+    fresh: run.fresh,
+    keepFresh: run.keepFresh,
+    compact: run.compact,
+  };
+}
+
+/** A run again from its snapshot, with a new inbox (the messages the CLI has not acknowledged yet are still its). */
+export function runFromSnap(taskId: string, s: RunSnap): Run {
+  const run: Run = {
+    abort: new AbortController(),
+    inbox: new Inbox(taskId),
+    outcome: s.outcome,
+    mode: s.mode,
+    live: new Set(s.live),
+    idle: s.idle,
+    account: s.account,
+    reopen: s.reopen ?? [],
+    lastUuid: s.lastUuid,
+    tools: new Set(s.tools),
+    toolEvents: new Map(s.toolEvents),
+    before: s.before,
+    asked: s.asked,
+    askedIds: s.askedIds,
+    prior: s.prior,
+    fresh: s.fresh,
+    keepFresh: s.keepFresh,
+    compact: s.compact,
+  };
+  for (const [uuid, p] of s.unread ?? []) run.inbox.restore(uuid, p);
+  return run;
+}
+
 /**
- * The service stops (SIGTERM in server mode): no new turns start, and each running session ends as soon as no tool
- * call runs, so a build or a test the agent started finishes and its result is saved in the session. After `maxMs`
- * the rest end where they are (as before). The tasks stay busy: recover() resumes them after the restart. Turns
- * that end by themselves in the meantime finish as usual.
+ * Lets go of a session under the relay without ending it (the service stops): the SDK gets no new lines, answers what
+ * it already has (MCP calls, hooks; at most 15 s, the rest goes again to the next service), readSession takes in what
+ * the SDK handed on, then the turn's state and the relay's offset go into `Task.relay` and the attach ends. Claude Code
+ * keeps working; recover() attaches again after the start. Messages the SDK had not taken wait in the task's queue.
  */
-export async function drain(maxMs: number): Promise<{ parked: number; forced: number }> {
+async function detach(taskId: string, run: Run): Promise<void> {
+  const relay = run.relay;
+  if (!relay || run.detaching) return;
+  run.detaching = true;
+  relay.hold();
+  const until = Date.now() + 15_000;
+  while (Date.now() < until && relay.openRequests().length) await wait(100);
+  // Quiet for a moment: readSession has what the SDK read, and what the SDK wrote went through the attach.
+  const quiet = Date.now() + 3_000;
+  while (Date.now() < quiet && Date.now() - Math.max(run.lastMsgAt ?? 0, relay.lastWriteAt) < 300) await wait(50);
+  if (relay.exitCode !== null || relay.gone) {
+    // Ended meanwhile: the turn finishes as usual (or the restart resumes it).
+    run.detaching = false;
+    relay.release();
+    return;
+  }
+  const t = getTask(taskId);
+  const unsent = [...run.inbox.takeUnsent(), ...run.inbox.late, ...run.inbox.held];
+  run.inbox.late.length = 0;
+  run.inbox.held.length = 0;
+  const snap: RelaySnap = { unit: run.unit ?? unitForTask(taskId), offset: relay.offset, pending: relay.openRequests(), at: Date.now(), init: relay.initResponse, run: snapshotRun(taskId, run) };
+  if (t) updateTask(taskId, { busy: true, relay: snap as unknown as Task['relay'], queue: [...t.queue, ...unsent.map((p) => ({ text: p.text, mode: run.mode }))] });
+  run.parked = true;
+  relay.detach();
+}
+
+/**
+ * The service stops (SIGTERM in server mode): no new turns start. Sessions under the relay go on in their units
+ * (detach, at once); every other session ends as soon as no tool call runs, so a build or a test the agent started
+ * finishes and its result is saved in the session. After `maxMs` the rest end where they are. The tasks stay busy:
+ * recover() attaches again or resumes them after the restart. Turns that end by themselves meanwhile finish as usual.
+ */
+export async function drain(maxMs: number): Promise<{ parked: number; forced: number; detached: number }> {
   draining = true;
   if (timer) clearInterval(timer);
   timer = null;
   const all = running.size;
   let forced = 0;
   const end = (id: string, run: Run) => {
-    if (run.parked) return;
+    if (run.parked || run.detaching) return;
     if (run.tools.size) forced++;
     ends.push(park(id, run));
   };
+  const detaching = [...running].filter(([, run]) => detachable(run));
+  const detaches = Promise.all(detaching.map(([id, run]) => detach(id, run).catch((e) => console.error(`[${id}] detach: ${String(e)}`))));
   // Idle sessions (a turn ended, a background subagent works) and the ones between tool calls end now.
   for (const [id, run] of running) if (!run.tools.size) end(id, run);
   const deadline = Date.now() + maxMs;
-  while (Date.now() < deadline && [...running.values()].some((r) => !r.parked)) {
+  while (Date.now() < deadline && [...running.values()].some((r) => !r.parked && !r.detaching)) {
     // readSession parks a session at its next safe point; this only waits.
     for (const [id, run] of running) if (!run.parked && !run.tools.size) end(id, run);
     await wait(250);
   }
   for (const [id, run] of running) end(id, run);
-  await Promise.race([Promise.all(ends), new Promise((r) => setTimeout(r, 30_000).unref())]);
-  return { parked: all - forced, forced };
+  await Promise.race([Promise.all([...ends, detaches]), new Promise((r) => setTimeout(r, 30_000).unref())]);
+  const detached = detaching.filter(([, run]) => run.parked).length;
+  return { parked: all - forced - detached, forced, detached };
 }
 
 /** A task in Working that never got a session or a turn: the start of a new task was cut off by a restart. */
@@ -3402,25 +3555,82 @@ export function recover() {
       void send(t.id, t.prompt, 'continue', 'person', undefined, { person: t.createdBy?.kind === 'person' ? t.createdBy.person : (t.owner ?? null) });
       continue;
     }
+    const snap = (t.relay ?? null) as RelaySnap | null;
+    if (snap) updateTask(t.id, { relay: null });
     if (!t.busy) continue;
     updateTask(t.id, { busy: false });
     const queued = t.queue.map((q) => q.text);
     updateTask(t.id, { queue: [] });
-    // Multiplayer: the session's unit is not bound to the service. One left from a crash (the service died without a
-    // drain) ends first, so the old and the new session never run side by side.
-    const stale = isMultiplayer() && t.owner ? stopRunAs(unitForTask(t.id)).catch((e) => console.error(String(e))) : Promise.resolve();
-    // A busy task was in a turn, also when it already asked the person and kept working: it goes on where it stopped.
-    if (t.status === 'archived') continue;
     // Read before send(): the task object is live and send() sets it to working.
     const asked = t.status === 'input' && t.pending === 'ask' && openAsks(t.id).length > 0;
-    const note = `The Taskdesk service restarted while you were working. Check where you stopped and continue.${stillOpen(t.id)}`;
-    void stale.then(() => {
-      // Incognito: only the person's own words (or one neutral line) reach the agent.
-      if (t.incognito) void send(t.id, queued.length ? queued.join('\n\n') : INCOGNITO_CONTINUE, 'continue', 'system', undefined, { verbatim: true });
-      else void send(t.id, note + whileWorked(t, queued), 'continue', 'system');
-      // Its open question still waits for the person: keep the task under Needs input while it works.
-      if (asked) updateTask(t.id, { status: 'input', pending: 'ask' });
-    });
+    // The session went on in its relay while the service restarted: attach again, the turn goes on where it is.
+    if (snap && reattachable(t, snap)) {
+      void reattach(t, snap, queued, asked).catch((e) => console.error(`[${t.id}] reattach: ${String(e)}`));
+      continue;
+    }
+    resumeAfterRestart(t, queued, asked);
+  }
+}
+
+/** A snapshot this start can attach to: a Claude Code session of a person on this server, from the last few minutes. */
+function reattachable(t: Task, snap: RelaySnap): boolean {
+  if (!isMultiplayer() || !t.owner || t.incognito || t.status === 'archived') return false;
+  if (engineOf(getProvider(t.provider)) !== 'claude' || snap.unit !== unitForTask(t.id)) return false;
+  return Date.now() - snap.at < 30 * 60_000 && Number.isSafeInteger(snap.offset);
+}
+
+/** After a restart: the task's session ended with the old service; a new turn resumes it with a note. */
+function resumeAfterRestart(t: Task, queued: string[], asked: boolean) {
+  // Multiplayer: the session's unit is not bound to the service. One left from a crash (the service died without a
+  // drain) ends first, so the old and the new session never run side by side.
+  const stale = isMultiplayer() && t.owner ? stopRunAs(unitForTask(t.id)).catch((e) => console.error(String(e))) : Promise.resolve();
+  // A busy task was in a turn, also when it already asked the person and kept working: it goes on where it stopped.
+  if (t.status === 'archived') return;
+  const note = `The Taskdesk service restarted while you were working. Check where you stopped and continue.${stillOpen(t.id)}`;
+  void stale.then(() => {
+    // Incognito: only the person's own words (or one neutral line) reach the agent.
+    if (t.incognito) void send(t.id, queued.length ? queued.join('\n\n') : INCOGNITO_CONTINUE, 'continue', 'system', undefined, { verbatim: true });
+    else void send(t.id, note + whileWorked(t, queued), 'continue', 'system');
+    // Its open question still waits for the person: keep the task under Needs input while it works.
+    if (asked) updateTask(t.id, { status: 'input', pending: 'ask' });
+  });
+}
+
+/**
+ * The second half of a turn a restart interrupted: the session kept running in its relay (detach); a new SDK session
+ * attaches from the offset the old service had read, and the turn ends as usual (afterTurn, the orchestrator). The
+ * messages that came during the restart go in as live messages. When the relay is gone (the session ended, the
+ * server rebooted) before anything came, the task resumes the old way (resumeAfterRestart).
+ */
+async function reattach(t: Task, snap: RelaySnap, queued: string[], asked: boolean) {
+  const run = runFromSnap(t.id, snap.run);
+  if (snap.run.scheduled) scheduledRuns.add(t.id);
+  running.set(t.id, run);
+  updateTask(t.id, { busy: true });
+  for (const q of queued) run.inbox.push(q);
+  const provider = getProvider(t.provider);
+  let fellBack = false;
+  console.log(`[${t.id}] attaching again to its session (offset ${snap.offset}, ${snap.pending.length} open request(s))`);
+  await driveTurn(t, run, provider, async () => {
+    try {
+      await runClaude(getTask(t.id) ?? t, run, provider, '', [], snap);
+    } catch (e) {
+      if (!run.lastMsgAt && !run.abort.signal.aborted) {
+        console.error(`[${t.id}] reattach failed, resuming the session instead: ${String(e)}`);
+        fellBack = true;
+        run.parked = true;
+        return;
+      }
+      throw e;
+    }
+    if (!run.lastMsgAt && run.relay?.gone) {
+      fellBack = true;
+      run.parked = true;
+    }
+  });
+  if (fellBack) {
+    updateTask(t.id, { busy: false });
+    resumeAfterRestart(getTask(t.id) ?? t, queued, asked);
   }
 }
 

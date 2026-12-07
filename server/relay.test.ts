@@ -1,0 +1,232 @@
+// The relay (deploy/taskdesk-relay.mjs) and the service's end of it (relaychild.ts): a session keeps running while the
+// service lets go of it, and the next attach gets exactly what the last one had not read. Real processes, no root.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { fileURLToPath } from 'node:url';
+// @ts-expect-error plain .mjs without types
+import { Spool, Commands } from '../deploy/taskdesk-relay.mjs';
+import { RelayChild, RELAY_GONE } from './relaychild.ts';
+
+const RELAY = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'deploy', 'taskdesk-relay.mjs');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-relay-'));
+// A child like Claude Code in stream-json: one line out per line in, a stderr line, "bye" and exit 3 when stdin ends.
+const FAKE = `const rl=require('readline').createInterface({input:process.stdin});
+rl.on('line',(l)=>{process.stdout.write(JSON.stringify({echo:JSON.parse(l)})+'\\n'); if(l.includes('err')) process.stderr.write('oops\\n');});
+rl.on('close',()=>{process.stdout.write('{"bye":1}\\n',()=>process.exit(3));});`;
+
+const env = { ...process.env, RELAY_CONNECT_MS: '800' };
+function serve(sock: string, extra: Record<string, string> = {}) {
+  const p = spawn(process.execPath, [RELAY, 'serve', sock, '--', process.execPath, '-e', FAKE], { stdio: 'ignore', env: { ...env, ...extra } });
+  return p;
+}
+function attach(sock: string, from: number, replay?: string[]) {
+  const proc = spawn(process.execPath, [RELAY, 'attach', sock, String(from)], { stdio: ['pipe', 'pipe', 'pipe'], env });
+  const errs: string[] = [];
+  let stopped = 0;
+  const child = new RelayChild(proc, { from, replay, onStderr: (d) => errs.push(d), stopUnit: () => stopped++ });
+  return { child, errs, stopped: () => stopped };
+}
+function lines(child: RelayChild) {
+  const got: string[] = [];
+  let buf = '';
+  child.stdout.on('data', (d: Buffer) => {
+    buf += d.toString();
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      got.push(buf.slice(0, i));
+      buf = buf.slice(i + 1);
+    }
+  });
+  return got;
+}
+const until = async (f: () => boolean, ms = 5000) => {
+  const end = Date.now() + ms;
+  while (!f()) {
+    if (Date.now() > end) throw new Error('timed out');
+    await new Promise((r) => setTimeout(r, 20));
+  }
+};
+const exited = (c: RelayChild) => new Promise<number | null>((r) => c.once('exit', (code: number | null) => r(code)));
+
+test('Spool: lines with offsets, the oldest go past the limit, only line ends attach', () => {
+  const s = new Spool(30);
+  assert.deepEqual(s.write(Buffer.from('aaaa\nbb')).map((l: { end: number }) => l.end), [5]);
+  assert.deepEqual(s.write(Buffer.from('b\n')).map((l: { end: number }) => l.end), [9]);
+  assert.equal(s.after(5)?.length, 1);
+  assert.equal(s.after(0)?.length, 2);
+  assert.equal(s.after(9)?.length, 0);
+  assert.equal(s.after(3), null, 'not a line end');
+  assert.equal(s.after(10), null, 'beyond the end');
+  s.write(Buffer.from(`${'c'.repeat(25)}\n`));
+  assert.equal(s.after(0), null, 'dropped');
+  assert.equal(s.base, 5, 'only what is needed to stay under the limit goes');
+  assert.equal(s.after(5)?.length, 2);
+  s.drop(1000);
+  assert.equal(s.lines.length, 1, 'the newest line stays');
+});
+
+test('Commands: NUL lines only at a line start, split across chunks', () => {
+  const data: string[] = [];
+  const cmds: string[] = [];
+  const c = new Commands((d: Buffer) => data.push(d.toString()), (x: string) => cmds.push(x));
+  c.write(Buffer.from('{"a":1}\n\0k 1'));
+  c.write(Buffer.from('2\n{"b":'));
+  c.write(Buffer.from('"\0x"}\n\0eof\n'));
+  assert.deepEqual(cmds, ['k 12', 'eof']);
+  assert.equal(data.join(''), '{"a":1}\n{"b":"\0x"}\n');
+});
+
+test('relay: detach and attach again from the offset; stderr, eof, exit code', async () => {
+  const sock = path.join(dir, 'a.sock');
+  const relay = serve(sock);
+  const a = attach(sock, 0);
+  const gotA = lines(a.child);
+  a.child.stdin.write('{"n":1,"err":1}\n');
+  await until(() => gotA.length === 1);
+  assert.equal(gotA[0], '{"echo":{"n":1,"err":1}}');
+  await until(() => a.errs.join('').includes('oops'));
+  const first = a.child.offset;
+  assert.equal(first, Buffer.byteLength(`${gotA[0]}\n`));
+  // The service stops: hold, the session goes on (its output waits in the relay), let go.
+  a.child.hold();
+  a.child.stdin.write('{"n":2}\n');
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(gotA.length, 1, 'held lines do not reach the SDK');
+  a.child.detach();
+  a.child.stdin.end(); // the SDK's end after a detach: no eof to the session
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(a.stopped(), 0);
+  assert.equal(relay.exitCode, null, 'the relay and its child keep running');
+  // The next service attaches from where the old one was.
+  const b = attach(sock, first);
+  const gotB = lines(b.child);
+  await until(() => gotB.length === 1);
+  assert.equal(gotB[0], '{"echo":{"n":2}}');
+  const end = exited(b.child);
+  b.child.stdin.end(); // "\0eof": the session's stdin ends
+  assert.equal(await end, 3);
+  assert.deepEqual(gotB, ['{"echo":{"n":2}}', '{"bye":1}']);
+  await until(() => relay.exitCode !== null);
+});
+
+test('relay: an offset it no longer has, or no relay, is "gone" (exit 75)', async () => {
+  const sock = path.join(dir, 'g.sock');
+  const relay = serve(sock, { RELAY_KEEP: '40' });
+  const a = attach(sock, 0);
+  const gotA = lines(a.child);
+  for (let i = 0; i < 5; i++) a.child.stdin.write(`{"n":${i}}\n`);
+  await until(() => gotA.length === 5);
+  a.child.hold();
+  a.child.detach();
+  const b = attach(sock, 0);
+  assert.equal(await exited(b.child), RELAY_GONE);
+  assert.equal(b.child.gone, true);
+  relay.kill('SIGTERM');
+  await until(() => relay.exitCode !== null || relay.signalCode !== null);
+  const c = attach(path.join(dir, 'none.sock'), 0);
+  assert.notEqual(await exited(c.child), 0);
+});
+
+/** A fake attach process: the SDK side of RelayChild without any process. */
+function fakeProc() {
+  const p = new EventEmitter() as EventEmitter & { stdin: PassThrough; stdout: PassThrough; stderr: PassThrough; kill: (s?: string) => boolean; killedWith?: string };
+  p.stdin = new PassThrough();
+  p.stdout = new PassThrough();
+  p.stderr = new PassThrough();
+  p.kill = (s) => {
+    p.killedWith = s;
+    return true;
+  };
+  return p;
+}
+
+test('RelayChild: open control requests, replay first without moving the offset, kill ends the unit', async () => {
+  const p = fakeProc();
+  let stops = 0;
+  const replayed = '{"type":"control_request","request_id":"r0","request":{"subtype":"mcp_message"}}';
+  const c = new RelayChild(p as never, { from: 100, replay: [replayed], stopUnit: () => stops++ });
+  const got = lines(c);
+  const written: string[] = [];
+  p.stdin.on('data', (d: Buffer) => written.push(d.toString()));
+  await until(() => got.length === 1);
+  assert.equal(got[0], replayed);
+  assert.equal(c.offset, 100);
+  assert.deepEqual(c.openRequests(), [`${replayed}\n`]);
+  p.stdout.write('{"type":"control_request","request_id":"r1","request":{}}\n{"type":"assistant"}\n\0e "warn"\n');
+  await until(() => got.length === 3);
+  assert.equal(c.openRequests().length, 2);
+  c.stdin.write('{"type":"control_response","response":{"request_id":"r0","subtype":"success"}}\n');
+  await until(() => c.openRequests().length === 1);
+  p.stdout.write('{"type":"control_cancel_request","request_id":"r1"}\n');
+  await until(() => c.openRequests().length === 0);
+  // The SDK's end of stdin ends the session's stdin through the relay.
+  c.stdin.end();
+  await until(() => written.join('').endsWith('\0eof\n'));
+  c.kill('SIGTERM');
+  assert.equal(stops, 1);
+  const end = exited(c);
+  p.stdout.write('\0x 7\n');
+  p.emit('exit', 0, null);
+  assert.equal(await end, 7, 'the exit code of Claude Code, not of the attach');
+});
+
+test('RelayChild: a detach neither ends the unit nor sends eof; held lines are not counted', async () => {
+  const p = fakeProc();
+  let stops = 0;
+  const c = new RelayChild(p as never, { from: 0, stopUnit: () => stops++ });
+  const written: string[] = [];
+  p.stdin.on('data', (d: Buffer) => written.push(d.toString()));
+  p.stdout.write('{"a":1}\n');
+  await until(() => c.offset === 8);
+  c.hold();
+  p.stdout.write('{"b":2}\n');
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(c.offset, 8);
+  c.detach();
+  assert.equal(p.killedWith, 'SIGTERM');
+  c.kill('SIGTERM');
+  c.stdin.end();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(stops, 0);
+  assert.ok(!written.join('').includes('\0eof'));
+  let exitEvents = 0;
+  c.on('exit', () => exitEvents++);
+  p.emit('exit', 0, null);
+  assert.equal(exitEvents, 0, 'the SDK does not see an end');
+});
+
+test('RelayChild: keeps the answer to initialize; a reattach answers its own initialize with it', async () => {
+  // First session: the SDK's initialize goes to Claude Code, its answer is kept.
+  const p = fakeProc();
+  const c = new RelayChild(p as never, { from: 0, stopUnit: () => {} });
+  lines(c);
+  const sent: string[] = [];
+  p.stdin.on('data', (d: Buffer) => sent.push(d.toString()));
+  c.stdin.write('{"type":"control_request","request_id":"i1","request":{"subtype":"initialize","hooks":{}}}\n');
+  await until(() => sent.join('').includes('"i1"'));
+  p.stdout.write('{"type":"control_response","response":{"subtype":"success","request_id":"i1","response":{"commands":[1]}}}\n');
+  await until(() => c.initResponse !== undefined);
+  assert.deepEqual(c.initResponse, { commands: [1] });
+
+  // Reattach: Claude Code never sees the new initialize (it would deny a hook that waits), the SDK gets the old answer.
+  const q = fakeProc();
+  const r = new RelayChild(q as never, { from: 50, initResponse: c.initResponse, stopUnit: () => {} });
+  const got = lines(r);
+  const sent2: string[] = [];
+  q.stdin.on('data', (d: Buffer) => sent2.push(d.toString()));
+  r.stdin.write('{"type":"control_request","request_id":"i2","request":{"subtype":"initialize"}}\n{"type":"user","x":1}\n');
+  await until(() => got.length === 1 && sent2.length > 0);
+  assert.deepEqual(JSON.parse(got[0]), { type: 'control_response', response: { subtype: 'success', request_id: 'i2', response: { commands: [1] } } });
+  assert.equal(sent2.join(''), '{"type":"user","x":1}\n');
+  assert.equal(r.offset, 50, 'the made-up answer is not counted');
+  // Only the first one: a later initialize (none expected) goes through.
+  r.stdin.write('{"type":"control_request","request_id":"i3","request":{"subtype":"initialize"}}\n');
+  await until(() => sent2.join('').includes('"i3"'));
+  assert.deepEqual(r.initResponse, { commands: [1] });
+});
