@@ -21,6 +21,7 @@ const status = {
     { name: 'files', kind: 'login', signedIn: false },
     { name: 'tracker', kind: 'key' },
     { name: 'calendar', kind: 'local' },
+    { name: 'docs', kind: 'open' },
   ],
 };
 const secrets = [
@@ -38,6 +39,7 @@ test('summarize: broken logins first, keys and local connectors are fine, failed
       ['bank', 'error', true],
       ['files', 'needs-login', true],
       ['calendar', 'ok', false],
+      ['docs', 'ok', true],
       ['notes', 'ok', true],
       ['tracker', 'ok', false],
     ],

@@ -63,7 +63,7 @@ function connectorSub(c: LoginConnector, secrets: LoginSecret[]): string {
     case 'protected':
       return `${c.email ? `${c.email} · ` : ''}sign-in on your phone`;
     default:
-      return 'Runs on the server';
+      return c.kind === 'open' ? 'Works without a sign-in · Sign in is optional (menu)' : 'Runs on the server';
   }
 }
 
@@ -435,7 +435,7 @@ export function Logins({
     const formFor = keys.find((k) => replacing === k);
     const keyLabel = (k: string) => (keys.length > 1 ? `Replace ${keyName(k)}` : page.secrets.some((x) => keyOf(x) === k) ? 'Replace key' : 'Add key');
     // Never signed in on the server: "Sign in", not "again" (a Google sign-in that ran out was there before).
-    const signInLabel = c.state === 'needs-login' && !(c.maxAgeDays && c.expiresAt) ? 'Sign in' : 'Sign in again';
+    const signInLabel = c.kind === 'open' || (c.state === 'needs-login' && !(c.maxAgeDays && c.expiresAt)) ? 'Sign in' : 'Sign in again';
     // The one fix, right in the row, only when it is broken; the menu then leaves it out (no second button).
     const loginFix = bad && c.canLogin;
     const items: Item[] = [

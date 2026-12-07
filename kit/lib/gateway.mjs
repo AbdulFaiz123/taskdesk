@@ -94,6 +94,11 @@ export function tailnetAddresses(ifaces = os.networkInterfaces()) {
 }
 
 const isOAuth = c => (c.type === 'http' || c.type === 'sse') && !secretsOf(c).length
+/**
+ * An open server (it answered without a sign-in when it was added: Context7, Exa) goes without one, unless the person
+ * signed in anyway, or the server has since asked for a sign-in (`needsLogin`, set by passThrough on a 401).
+ */
+export const isOpen = (c, l) => c.login === 'open' && !l?.accessToken && !l?.needsLogin
 const send = (res, status, body, headers = {}) => {
   res.writeHead(status, { 'content-type': 'application/json', ...headers })
   res.end(typeof body === 'string' ? body : JSON.stringify(body))
@@ -344,8 +349,8 @@ async function passThrough(store, name, c, req, res, body, f = fetch) {
   const headers = {}
   for (const h of PASS_REQ) if (req.headers[h]) headers[h] = req.headers[h]
   for (const [k, v] of Object.entries(c.headers ?? {})) headers[k] = fill(v, n => store.secret(n) ?? '')
-  // An open server (it answers without a sign-in: Context7, Exa) goes without one, unless the person signed in anyway.
-  const oauth = isOAuth(c) && !(c.login === 'open' && !store.logins()[name]?.accessToken)
+  const open = isOAuth(c) && isOpen(c, store.logins()[name])
+  const oauth = isOAuth(c) && !open
   const go = async force => {
     if (oauth) headers.authorization = `Bearer ${await accessToken(store, name, c, { force, f })}`
     return f(c.url, { method: req.method, headers, body: ['GET', 'HEAD', 'DELETE'].includes(req.method) ? undefined : body, signal: AbortSignal.timeout(CALL_MS) })
@@ -363,6 +368,12 @@ async function passThrough(store, name, c, req, res, body, f = fetch) {
   // Never hand a 401 to the client: Claude Code would start an OAuth login against the gateway.
   if (r.status === 401) {
     if (oauth) noteError(store, name, "the service refused the server's login (401)")
+    // An open server that now wants a sign-in: from here on it is a login connector that is not signed in, so
+    // Connectors shows it under Needs you with Sign in (and the next call does not go out without one).
+    if (open) {
+      store.saveLogin(name, { ...store.logins()[name], needsLogin: true, error: 'the server now asks for a sign-in', errorAt: Date.now() })
+      return send(res, 502, rpcError(idOf(body), `${name}: the server now asks for a sign-in: Taskdesk › Connectors › Sign in`))
+    }
     return send(res, 502, rpcError(idOf(body), `${name}: the service refused the server's login: taskdesk gateway login ${name} --person ${store.name}`))
   }
   if (oauth && r.ok && store.logins()[name]?.error) {

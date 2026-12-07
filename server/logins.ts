@@ -72,7 +72,8 @@ export function summarize(status: GatewayStatus, secrets: SecretItem[], now = ne
         ...(c.expiresAt ? { expiresAt: c.expiresAt } : {}),
         ...(c.refreshedAt ? { refreshedAt: c.refreshedAt } : {}),
         ...(account && c.maxAgeDays ? { maxAgeDays: c.maxAgeDays } : {}),
-        canLogin: login || account,
+        // An open server (no sign-in needed) can still be signed in, e.g. for a higher rate limit: optional, never broken.
+        canLogin: login || account || c.kind === 'open',
         group: groupOf(c),
         ...(c.keys?.length ? { keys: c.keys.map((k) => `${KIT_SERVICE}/${k}`) } : {}),
         ...(c.email ? { email: c.email } : {}),
