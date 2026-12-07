@@ -14,6 +14,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import { DATA_DIR, getEvents, getTask, listTasks, shownTasks, type ChatEvent } from './store.ts';
+import { can } from './authz.ts';
 import { LOCAL_CTX, type Ctx } from './ctx.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
 import { isServer } from './mode.ts';
@@ -222,7 +223,7 @@ function slimEvents(list: ChatEvent[]) {
   return list.filter((e) => !(e as { hidden?: boolean }).hidden).map((e) => (e.kind === 'tool' ? { id: e.id, at: e.at, kind: e.kind, name: e.name, summary: e.summary, isError: e.isError } : e));
 }
 
-const TASK_ACTIONS = new Set(['reply', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'stop', 'resume', 'start-now', 'remind', 'unremind', 'place', 'card-command',
+const TASK_ACTIONS = new Set(['reply', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'stop', 'resume', 'start-now', 'compact', 'remind', 'unremind', 'place', 'card-command',
   // A Bot from the phone (docs/bots.md): its settings and End Bot, a rename, and its routines (pause, resume, run now).
   'bot', 'rename', 'pause-job', 'resume-job', 'run-job',
   // The model of a task (the Android app's model picker; the route checks the provider, as on the web).
@@ -493,7 +494,8 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         if (url.pathname === '/api/tasks' && method === 'GET') return json(res, 200, shownTasks().map((t) => { const preview = previewOf(t); return preview ? { ...t, preview } : t; }));
         if (parts[0] === 'api' && parts[1] === 'tasks' && parts[3] === 'events' && parts.length === 4 && method === 'GET') {
           const task = getTask(parts[2]);
-          if (!task) return json(res, 404, { error: 'No such task' });
+          // Same rule as the web's events route: the WhatsApp chat is its owner's alone (authz.ts `can`).
+          if (!task || !can(ctx, task, 'read')) return json(res, 404, { error: 'No such task' });
           return json(res, 200, slimEvents(getEvents(task.id)));
         }
         if (parts[0] === 'api' && parts[1] === 'push' && parts.length <= 3 && method === 'POST') return pushRoute(ctx, req, res, parts[2]);

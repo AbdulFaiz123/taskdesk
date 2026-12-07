@@ -287,8 +287,13 @@ export function whoWrites(cfg: WaConfig, owner: string | null, from: string, tex
 
 // ---------- the connection ----------
 
-type Conn = { sock: Socket | null; state: WaState; qr?: string; code?: string; error?: string; retry?: NodeJS.Timeout; tries: number; stopped?: boolean };
+type Conn = { sock: Socket | null; state: WaState; qr?: string; qrFile?: string; code?: string; error?: string; retry?: NodeJS.Timeout; tries: number; stopped?: boolean };
 const conns = new Map<string, Conn>();
+/** The link QR's file goes when the link ends (status() makes it while linking). */
+function dropQrFile(c: Conn) {
+  if (c.qrFile) fs.rmSync(c.qrFile, { force: true });
+  c.qrFile = undefined;
+}
 const sent = new Map<string, unknown>(); // message id → content, for WhatsApp's retry requests
 /** Per person: their recent messages by a short number ("[#12]" in the task), for `react` and quoted replies. */
 const inbox = new Map<string, { n: number; msgs: Map<number, WAMessage> }>();
@@ -353,8 +358,23 @@ export async function status(person: string | null): Promise<WaStatus> {
     // A file too, so an agent can show it on a card (media under <data>/uploads is servable).
     const dir = path.join(DATA_DIR, 'uploads', 'whatsapp');
     fs.mkdirSync(dir, { recursive: true });
-    out.qrFile = path.join(dir, `link-${keyOf(person)}.png`);
-    await QRCode.toFile(out.qrFile, c.qr, { margin: 2, width: 480 });
+    // An unguessable name, one per link: /media serves every file under <data>/uploads to every person of the server,
+    // and the link QR is a sign-in to this WhatsApp account. Each call overwrites it (temp file + rename), so a card's
+    // path stays valid; the link's end removes it (dropQrFile).
+    if (!c.qrFile) {
+      const own = `link-${keyOf(person)}-`;
+      const stale = (f: string) => f === `link-${keyOf(person)}.png` || (f.startsWith(own) && /^[0-9a-f]{24}\.png$/.test(f.slice(own.length)));
+      for (const f of fs.readdirSync(dir)) if (stale(f)) fs.rmSync(path.join(dir, f), { force: true });
+      c.qrFile = path.join(dir, `${own}${randomBytes(12).toString('hex')}.png`);
+    }
+    const target = c.qrFile;
+    const tmp = `${target}.${randomBytes(4).toString('hex')}.tmp`;
+    await QRCode.toFile(tmp, c.qr, { margin: 2, width: 480, type: 'png' });
+    // The link may have ended while it was written: then the file must not come back.
+    if (c.qrFile === target) {
+      fs.renameSync(tmp, target);
+      out.qrFile = target;
+    } else fs.rmSync(tmp, { force: true });
   }
   if (c?.state === 'linking' && c.code) out.code = c.code;
   return out;
@@ -385,6 +405,7 @@ export async function link(person: string | null, phone?: unknown): Promise<WaSt
   // WhatsApp refuse the connection, so the link starts clean.
   if (old) {
     old.stopped = true;
+    dropQrFile(old);
     clearTimeout(old.retry);
     old.sock?.end(undefined);
     conns.delete(keyOf(person));
@@ -406,6 +427,7 @@ export async function unlink(person: string | null): Promise<WaStatus> {
   const c = conns.get(key);
   if (c) {
     c.stopped = true;
+    dropQrFile(c);
     clearTimeout(c.retry);
     await c.sock?.logout().catch(() => {});
     c.sock?.end(undefined);
@@ -426,6 +448,7 @@ async function connect(person: string | null, opts: { pair?: string | null } = {
   const prev = conns.get(key);
   if (prev) {
     prev.stopped = true;
+    dropQrFile(prev);
     clearTimeout(prev.retry);
     prev.sock?.end(undefined);
   }
@@ -469,6 +492,7 @@ async function connect(person: string | null, opts: { pair?: string | null } = {
     if (u.connection === 'open') {
       conn.state = 'connected';
       conn.qr = undefined;
+      dropQrFile(conn);
       conn.code = undefined;
       conn.error = undefined;
       conn.tries = 0;
@@ -481,12 +505,14 @@ async function connect(person: string | null, opts: { pair?: string | null } = {
         console.log(`[whatsapp] ${key}: logged out on the phone; forgetting the link`);
         conn.state = 'off';
         conn.stopped = true;
+        dropQrFile(conn);
         fs.rmSync(authDir(person), { recursive: true, force: true });
         return;
       }
       // Linking ended without a scan (the QR codes ran out): stop until the person starts it again.
       if (!linked(person) && conn.state === 'linking' && code !== B.DisconnectReason.restartRequired) {
         conn.state = 'off';
+        dropQrFile(conn);
         conn.error = 'The QR code ran out. Start the link again.';
         return;
       }
