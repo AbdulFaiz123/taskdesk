@@ -8,6 +8,8 @@
 //     never this server (agents here have the same Tailscale login as the server's owner);
 //   - that node is the person's paired Mac: the first connection only asks, the person allows it once in the app
 //     (mac.json), and from then on only that node counts as their Mac.
+//     A computer that joined the Taskdesk network with a desktop code the person made is paired at once: the code was
+//     their OK (mesh.ts joinedWithOwnCode).
 // Only the person's own tasks run on their Mac. A command of their agents asks first on a card (Run on my Mac / Always
 // run on my Mac / Don't run), unless the person switched on "Run on my Mac without asking" (settings macAuto): then it
 // runs at once (file writes and shell syntax too). Every run is logged (mac-log.jsonl: task, command, who approved, exit code, time; never
@@ -49,8 +51,11 @@ const OUTPUT_MAX = 20_000;
 const keyOf = (person: string | null) => person ?? '';
 
 /** A paired computer. `platform`: from `tailscale whois` and its hello (missing = a Mac: every computer paired before was a Mac). */
-export type MacNode = { id: string; name: string; platform?: ComputerPlatform };
-export type PairedMac = MacNode & { pairedAt: number };
+/** `hostName`: the name the computer's own hello gives (the network's `name` may carry a "-2"). */
+export type MacNode = { id: string; name: string; platform?: ComputerPlatform; hostName?: string };
+/** `sameAs`: the paired computer this one is under another name (it joined the Taskdesk network with the person's own
+ *  code and was that computer by host name): whichever of the two is online is the default. */
+export type PairedMac = MacNode & { pairedAt: number; sameAs?: string };
 export type PendingMac = MacNode & { at: number };
 type Saved = {
   /** Legacy single paired Mac per person (kept in sync with the primary Mac). */
@@ -66,7 +71,7 @@ type Saved = {
   /** The guard as the Mac last said it (display only, for while it is offline; never used to decide anything). */
   lastGuard?: Record<string, LastGuard>;
   /** Refused Macs of each person that do not ask again (node id → name, when). "Forget" in ⇧D clears it. */
-  quiet?: Record<string, Record<string, { name: string; at: number }>>;
+  quiet?: Record<string, Record<string, { name: string; at: number; hostName?: string; platform?: ComputerPlatform }>>;
   /** Set once several Macs could be paired: the quiet list from before also held Macs replaced by a newer one, which
    *  may now pair next to it, so it was cleared once (a refused Mac asks one more time). */
   multi?: boolean;
@@ -546,6 +551,76 @@ export async function handleMacUpgrade(req: http.IncomingMessage, socket: Duplex
   wss.handleUpgrade(req, socket, head, (ws) => attach(ws, ctx.person, who));
 }
 
+/** Whether a mesh node joined with the person's own desktop code (mesh.ts). Tests swap it. */
+const meshOwnJoin = (person: string | null, nodeId: string): Promise<boolean> => import('./mesh.ts').then((m) => m.joinedWithOwnCode(person, nodeId));
+let ownJoin = meshOwnJoin;
+export const setOwnJoinForTest = (fn: typeof ownJoin | null) => void (ownJoin = fn ?? meshOwnJoin);
+
+/** A new computer waits for the person's OK: a push to their phones (a tap opens Your computer there). Tests swap it. */
+const pushPairing = (person: string | null, node: MacNode) => {
+  const name = node.hostName || node.name;
+  void import('./push.ts')
+    .then((p) => p.notifyVault(person, `${name} wants to connect`, 'Allow it to run your tasks, or refuse it.', `pair-${node.id}`, 'mac'))
+    .catch(() => {});
+};
+let pairingAsked = pushPairing;
+export const setPairingAskedForTest = (fn: typeof pairingAsked | null) => void (pairingAsked = fn ?? pushPairing);
+
+/** One computer under two names: the same host name, apart from case, ".local" and the "-2" a network adds to a
+ *  second device of the same name (a computer that moved from Tailscale to the Taskdesk network). */
+export function sameComputer(a: { name: string; hostName?: string }, b: { name: string; hostName?: string }): boolean {
+  const norm = (s: string) => s.toLowerCase().replace(/\.local$/, '').replace(/-\d+$/, '');
+  const na = new Set([a.name, a.hostName].filter((x): x is string => !!x).map(norm));
+  return [b.name, b.hostName].filter((x): x is string => !!x).some((x) => na.has(norm(x)));
+}
+
+/** Adds (or renews) a paired computer; the first one becomes the default. */
+function addPaired(d: Saved, key: string, node: MacNode) {
+  const list = pairedList(d, key);
+  if (d.quiet?.[key]) delete d.quiet[key][node.id];
+  const entry: PairedMac = { id: node.id, name: node.name, pairedAt: Date.now(), ...(node.hostName ? { hostName: node.hostName } : {}), ...(node.platform ? { platform: node.platform } : {}) };
+  const existing = list.findIndex((m) => m.id === node.id);
+  if (existing >= 0) list[existing] = { ...entry, ...(list[existing].sameAs ? { sameAs: list[existing].sameAs } : {}) };
+  else list.push(entry);
+  (d.all ??= {})[key] = list;
+  if (!d.primary?.[key]) (d.primary ??= {})[key] = node.id;
+  delete d.lastGuard?.[guardKey(key, node.id)];
+  if (d.primary[key] === node.id) delete d.lastGuard?.[key];
+}
+
+/** A paired computer's connection is ready: it replaces this computer's older connection, and when the default
+ *  computer is away and is this same computer under its other name (`sameAs`), this one becomes the default. */
+function markReady(conn: Conn) {
+  const { person, node } = conn;
+  const key = keyOf(person);
+  const map = connsOf(key);
+  const old = map.get(node.id);
+  if (old && old !== conn) old.ws.close(4000, 'replaced');
+  conn.ready = true;
+  map.set(node.id, conn);
+  const d = load();
+  const pid = primaryIdOf(d, key);
+  const list = pairedList(d, key);
+  const prim = list.find((m) => m.id === pid);
+  const me = list.find((m) => m.id === node.id);
+  if (prim && me && prim.id !== me.id && !map.get(prim.id)?.ready && (me.sameAs === prim.id || prim.sameAs === me.id)) {
+    (d.primary ??= {})[key] = me.id;
+    syncLegacy(d, key);
+    save(d);
+    console.log(`[mac] ${conn.host} is the default computer now (the same computer as ${prim.name})`);
+  }
+  const g = conn.info.guard;
+  rememberGuard(key, conn);
+  if (g?.on && g.grants) grantSync(person, g.mac, g.grants);
+  conn.ws.send(JSON.stringify({ t: 'ready', person }));
+  guardHello(person, node.id);
+  console.log(`[mac] ${conn.host} is connected${person ? ` (${person})` : ''}`);
+  macReady(person, node.id);
+  changed(person);
+  resumeJobs(conn);
+  void runQueued(person, node.id);
+}
+
 function attach(ws: WebSocket, person: string | null, node: MacNode) {
   const key = keyOf(person);
   const jk = jobKey(key, node.id);
@@ -603,35 +678,48 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
         save(d);
       }
       if (mine) {
-        // One channel per paired Mac: a new connection of this Mac replaces its old one, without disturbing other Macs.
-        const map = connsOf(key);
-        const old = map.get(node.id);
-        if (old && old !== conn) old.ws.close(4000, 'replaced');
-        conn.ready = true;
-        map.set(node.id, conn);
-        const g = conn.info.guard;
-        rememberGuard(key, conn);
-        if (g?.on && g.grants) grantSync(person, g.mac, g.grants);
-        send({ t: 'ready', person });
-        guardHello(person, node.id);
-        console.log(`[mac] ${conn.host} is connected${person ? ` (${person})` : ''}`);
-        macReady(person, node.id);
-        changed(person);
-        resumeJobs(conn);
-        void runQueued(person, node.id);
+        if (conn.host && mine.hostName !== conn.host) {
+          mine.hostName = conn.host;
+          syncLegacy(d, key);
+          save(d);
+        }
+        markReady(conn);
       } else if (d.quiet?.[key]?.[node.id]) {
-        // Refused earlier: no new question; the connection ends (the Mac retries slowly).
+        // Refused earlier: no new question; the connection ends (the Mac retries slowly). ⇧D lists it with "Allow".
         conn.ws.close(4403, 'not allowed');
       } else {
-        const pmap = pendingMap(d, key);
-        pmap[node.id] = { ...node, at: Date.now() };
-        (d.pendingAll ??= {})[key] = pmap;
-        syncLegacy(d, key);
-        save(d);
-        pendingConnsOf(key).set(node.id, conn);
-        send({ t: 'pending' });
-        console.log(`[mac] ${node.name} asks to be paired${person ? ` (${person})` : ''}`);
-        changed(person);
+        void (async () => {
+          // Joined the Taskdesk network with a desktop code the person made: that code was their OK (mesh.ts).
+          const own = await ownJoin(person, node.id).catch(() => false);
+          if (ws.readyState !== ws.OPEN) return;
+          const d2 = load();
+          if (own) {
+            addPaired(d2, key, { ...node, hostName: conn.host });
+            // The computer it was before the move (Tailscale): linked, so the default follows whichever is online.
+            const prev = pairedList(d2, key).find((m) => m.id !== node.id && sameComputer(m, { name: node.name, hostName: conn.host }));
+            const me = pairedList(d2, key).find((m) => m.id === node.id);
+            if (prev && me) me.sameAs = prev.id;
+            const pm = pendingMap(d2, key);
+            delete pm[node.id];
+            (d2.pendingAll ??= {})[key] = pm;
+            syncLegacy(d2, key);
+            save(d2);
+            console.log(`[mac] ${conn.host} joined with its person's own code: paired${person ? ` (${person})` : ''}`);
+            markReady(conn);
+            return;
+          }
+          const pmap = pendingMap(d2, key);
+          const fresh = !pmap[node.id];
+          pmap[node.id] = { ...node, hostName: conn.host, at: Date.now() };
+          (d2.pendingAll ??= {})[key] = pmap;
+          syncLegacy(d2, key);
+          save(d2);
+          pendingConnsOf(key).set(node.id, conn);
+          send({ t: 'pending' });
+          console.log(`[mac] ${node.name} asks to be paired${person ? ` (${person})` : ''}`);
+          changed(person);
+          if (fresh) pairingAsked(person, { ...node, hostName: conn.host });
+        })();
       }
       return;
     }
@@ -913,6 +1001,10 @@ export function macStatus(person: string | null) {
     primaryId: pid,
     macs,
     pendingList,
+    /** Computers the person refused: they do not ask again; Allow pairs them after all, Forget lets them ask again. */
+    refused: Object.entries(d.quiet?.[key] ?? {})
+      .map(([id, q]) => ({ id, ...q }))
+      .sort((a, b) => b.at - a.at),
   };
 }
 
@@ -922,7 +1014,10 @@ export function answerPairing(person: string | null, allow: boolean, macId?: str
   const key = keyOf(person);
   const pmap = pendingMap(d, key);
   const entries = Object.values(pmap).sort((a, b) => b.at - a.at);
-  const p = macId ? pmap[macId] : entries[0];
+  const quiet = (d.quiet ??= {})[key] ?? {};
+  // A computer refused earlier: Allow in ⇧D's "Refused" list pairs it after all (it connects again within a minute).
+  const refused = macId && !pmap[macId] && quiet[macId] ? { id: macId, name: quiet[macId].name, ...(quiet[macId].hostName ? { hostName: quiet[macId].hostName } : {}), ...(quiet[macId].platform ? { platform: quiet[macId].platform } : {}), at: quiet[macId].at } : null;
+  const p: PendingMac | null = (macId ? pmap[macId] : entries[0]) ?? refused;
   const who = person ?? 'the person';
   if (!p) {
     // A click that found nothing to answer (for example after a restart before the Mac asked again): visible in the log.
@@ -931,23 +1026,8 @@ export function answerPairing(person: string | null, allow: boolean, macId?: str
   }
   delete pmap[p.id];
   (d.pendingAll ??= {})[key] = pmap;
-  const quiet = (d.quiet ??= {})[key] ?? {};
-  const list = pairedList(d, key);
-  if (allow) {
-    delete quiet[p.id];
-    const now = Date.now();
-    const existing = list.findIndex((m) => m.id === p.id);
-    const entry: PairedMac = { id: p.id, name: p.name, pairedAt: now, ...(p.platform ? { platform: p.platform } : {}) };
-    if (existing >= 0) list[existing] = entry;
-    else list.push(entry);
-    (d.all ??= {})[key] = list;
-    if (!d.primary?.[key]) (d.primary ??= {})[key] = p.id;
-    delete d.lastGuard?.[guardKey(key, p.id)];
-    if (d.primary[key] === p.id) delete d.lastGuard?.[key];
-  } else {
-    quiet[p.id] = { name: p.name, at: Date.now() };
-  }
-  d.quiet[key] = quiet;
+  if (allow) addPaired(d, key, p);
+  else d.quiet[key] = { ...quiet, [p.id]: { name: p.name, at: Date.now(), ...(p.hostName ? { hostName: p.hostName } : {}), ...(p.platform ? { platform: p.platform } : {}) } };
   syncLegacy(d, key);
   save(d);
   const conn = pendingConns.get(key)?.get(p.id);
@@ -955,21 +1035,18 @@ export function answerPairing(person: string | null, allow: boolean, macId?: str
   if (pendingConns.get(key)?.size === 0) pendingConns.delete(key);
   const waiting = !conn ? 'no connection waiting (it pairs at its next connect)' : conn.node.id === p.id ? 'its connection was waiting' : `another device's connection was waiting (${conn.node.name})`;
   console.log(`[mac] ${who} ${allow ? 'allowed' : 'refused'} ${p.name} (${p.id}): ${waiting}`);
-  if (conn && allow && conn.node.id === p.id) {
-    const map = connsOf(key);
-    const old = map.get(p.id);
-    if (old && old !== conn) old.ws.close(4000, 'replaced');
-    conn.ready = true;
-    map.set(p.id, conn);
-    const g = conn.info.guard;
-    rememberGuard(key, conn);
-    if (g?.on && g.grants) grantSync(person, g.mac, g.grants);
-    conn.ws.send(JSON.stringify({ t: 'ready', person }));
-    guardHello(person, p.id);
-    resumeJobs(conn);
-    void runQueued(person, p.id);
-    macReady(person, p.id);
-  } else if (conn && !allow) conn.ws.close(4403, 'not allowed');
+  if (conn && allow && conn.node.id === p.id) markReady(conn);
+  else if (conn && !allow) conn.ws.close(4403, 'not allowed');
+  changed(person);
+}
+
+/** Forgets a refused computer without pairing it: it may ask again (⇧D's "Refused" list). */
+export function forgetRefused(person: string | null, macId: string) {
+  const d = load();
+  const key = keyOf(person);
+  if (!d.quiet?.[key]?.[macId]) throw new Error('No such refused computer.');
+  delete d.quiet[key][macId];
+  save(d);
   changed(person);
 }
 

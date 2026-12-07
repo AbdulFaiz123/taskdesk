@@ -70,6 +70,9 @@ const MESH_LIVE = path.join(app.getPath('userData'), 'mesh-live.json');
 // Private sessions: the Mac's own Taskdesk in a window of its own, while the main window shows a server (null: no server).
 // Only on the Mac: elsewhere there is no local service to be the private side.
 const PRIVATE_URL = MAC ? server.privateUrl(URL, !!MESH) : null;
+// Not on a Taskdesk network (any more): a proxy file left from before (a relaunch ends the helper without its exit
+// event) must not make this computer's service look for a proxy that is gone.
+if (MAC && !MESH) mesh.removeLive(MESH_LIVE);
 // App preferences of this Mac.
 const PREFS_FILE = path.join(app.getPath('userData'), 'prefs.json');
 function readPrefs() {

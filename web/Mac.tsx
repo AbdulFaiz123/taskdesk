@@ -316,7 +316,7 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
   });
   // Instant: a click shows its result at once (this overlay); the call and the refresh run in the background.
   // A failure drops the overlay (the old state shows again) and shows the error.
-  type Over = { auto?: boolean; pendingGone?: string; unpaired?: string };
+  type Over = { auto?: boolean; pendingGone?: string; unpaired?: string; refusedGone?: string };
   const [over, setOver] = useState<Over>({});
   useEffect(() => void refreshMac(), []);
   const act = useCallback(async (p: () => Promise<unknown>, o: Over) => {
@@ -350,6 +350,7 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
   // Several Macs can be paired; an older server sends only `paired` (one row).
   const rows = real ? (real.macs ?? (real.paired ? [{ ...real.paired, primary: true, online: real.online, host: real.host, since: real.since }] : [])).filter((m) => over.unpaired !== "*" && m.id !== over.unpaired) : [];
   const waiting = real ? (real.pendingList ?? (real.pending ? [real.pending] : [])).filter((p) => p.id !== over.pendingGone) : [];
+  const refused = real ? (real.refused ?? []).filter((p) => p.id !== over.refusedGone) : [];
   const s = real && { ...real, paired: rows[0] ?? null, online: rows.some((m) => m.online) };
   // Every desktop pairs the same way: the Taskdesk app (Mac: its local service; Windows, Linux: the desktop app).
   const pairHint = clientOs() === "mac" ? "Open Taskdesk on this Mac with this server set: it asks here once." : clientOs() === "windows" || clientOs() === "linux" ? "Keep the Taskdesk desktop app open on this computer with this server set (Tailscale on): it asks here once." : "Open the Taskdesk app on your computer (Mac, Windows or Linux) with this server set: it asks here once.";
@@ -381,7 +382,7 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
           <div className="mgroup">
             <div className="mrow set-row" data-tip="Pair it and see the log in Taskdesk on the server">
               <span className="set-label">Channel to {mac.agent.server ?? "a server"}</span>
-              <span className={`badge ${mac.agent.state === "connected" ? "ok" : ""}`}>{mac.agent.state}</span>
+              <span className={`badge ${mac.agent.state === "connected" ? "ok" : ""}`}>{mac.agent.state === "waiting-for-ok" ? "Waiting for your OK on the server" : mac.agent.state}</span>
             </div>
             {mac.agent.error && <div className="mrow mrow-note bad">{mac.agent.error}</div>}
           </div>
@@ -391,16 +392,37 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
             {waiting.map((p) => (
               <div className="mac-pending" key={p.id}>
                 <span>
-                  <b>{p.name}</b> wants to connect{rows.length ? " as another computer" : " as your computer"}.
+                  <b>{p.hostName ?? p.name}</b> waits for your OK to run your tasks{rows.length ? " (as another computer)" : ""}. Allow it if it is yours.
                 </span>
-                <button type="button" className="btn sm primary" onClick={() => void act(() => api.macPairing(true, p.id), { pendingGone: p.id })}>
+                <button type="button" className="btn sm primary" data-tip="Trust this computer: agents can run commands on it" onClick={() => void act(() => api.macPairing(true, p.id), { pendingGone: p.id })}>
                   Allow
                 </button>
-                <button type="button" className="btn sm" onClick={() => void act(() => api.macPairing(false, p.id), { pendingGone: p.id })}>
+                <button type="button" className="btn sm" data-tip="Not yours: it stops asking (you can still allow it below)" onClick={() => void act(() => api.macPairing(false, p.id), { pendingGone: p.id })}>
                   Refuse
                 </button>
               </div>
             ))}
+            {refused.length > 0 && (
+              <div className="mgroup">
+                {refused.map((p) => (
+                  <div className="mrow" key={p.id}>
+                    <div className="mrow-main">
+                      <span className="team-state bad" />
+                      <span className="set-label">{p.hostName ?? p.name}</span>
+                      <span className="badge">Refused</span>
+                      <span className="mrow-actions">
+                        <button type="button" className="btn sm" data-tip="Trust it after all: it connects within a minute" onClick={() => void act(() => api.macPairing(true, p.id), { refusedGone: p.id })}>
+                          Allow
+                        </button>
+                        <button type="button" className="btn sm" data-tip="Let it ask again next time it connects" onClick={() => void act(() => api.macForgetRefused(p.id), { refusedGone: p.id })}>
+                          Forget
+                        </button>
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="mgroup">
               {rows.length === 0 && (
                 <div className="mrow">

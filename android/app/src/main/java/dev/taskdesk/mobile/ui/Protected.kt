@@ -508,6 +508,35 @@ fun ComputerScreen(vm: VaultModel, onBack: () -> Unit) {
     Page("Your computer", onBack) {
         item { NoteRow(note) }
         error?.let { e -> item { Text(e, color = p.danger, modifier = Modifier.padding(16.dp)) } }
+        mac?.pendingList?.takeIf { it.isNotEmpty() }?.let { asking ->
+            item { Head("Waits for your OK") }
+            asking.forEach { c ->
+                item(key = "mp-" + c.id) {
+                    Panel {
+                        Text("${c.label} waits for your OK to run your tasks. Allow it if it is yours.")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { vm.pairing(c.id, true) }, modifier = Modifier.weight(1f)) { Text("Allow") }
+                            OutlinedButton(onClick = { vm.pairing(c.id, false) }) { Text("Refuse", color = p.danger) }
+                        }
+                    }
+                }
+            }
+        }
+        mac?.refused?.takeIf { it.isNotEmpty() }?.let { refused ->
+            item { Head("Refused") }
+            refused.forEach { c ->
+                item(key = "mx-" + c.id) {
+                    Panel {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(c.label, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { vm.pairing(c.id, true) }) { Text("Allow") }
+                            TextButton(onClick = { vm.forgetRefused(c.id) }) { Text("Forget") }
+                        }
+                    }
+                }
+            }
+            item { Foot("A refused computer cannot ask again. Forget lets it ask again.") }
+        }
         val g = page?.mac
         if (g != null) {
             val open = if (vm.pairedHere(g)) g.grants.filter { it.state == "pending" } else emptyList()

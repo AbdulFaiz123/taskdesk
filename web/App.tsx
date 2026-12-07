@@ -4541,7 +4541,7 @@ export function App() {
         {server && macPage?.side === "server" && macPage.pending && (
           <button type="button" className="logins-warn mac-warn" onClick={() => setMacOpen(true)} data-tip="Your computer · ⇧D">
             <span className="team-state" />
-            {macPage.pending.name} wants to connect as your computer
+            {macPage.pending.hostName ?? macPage.pending.name} waits for your OK to run your tasks
             <kbd>⇧D</kbd>
           </button>
         )}

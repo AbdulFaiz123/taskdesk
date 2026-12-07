@@ -274,9 +274,13 @@ test('closing mark: on until cleared or expired', () => {
   assert.equal(closingNow(null), false, 'expired');
 });
 
-test('the phone app may press it (phone listener allowlist); pairing stays on the web', async () => {
+test('the phone app may press it (phone listener allowlist); it may also answer a computer that waits, but not unpair', async () => {
   const { allowed } = await import('./mobile.ts');
   assert.equal(allowed('POST', ['api', 'mac', 'closing']), true);
   assert.equal(allowed('GET', ['api', 'mac', 'closing']), false);
-  assert.equal(allowed('POST', ['api', 'mac', 'pairing']), false);
+  // Only a computer of the person's own login ever waits there (macchannel.ts identify): Allow on the phone is theirs.
+  assert.equal(allowed('POST', ['api', 'mac', 'pairing']), true);
+  assert.equal(allowed('POST', ['api', 'mac', 'refused', 'forget']), true);
+  assert.equal(allowed('POST', ['api', 'mac', 'unpair']), false);
+  assert.equal(allowed('POST', ['api', 'mac', 'primary']), false);
 });

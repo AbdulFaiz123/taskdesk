@@ -8,7 +8,7 @@ import path from 'node:path';
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mesh-'));
 after(() => fs.rmSync(data, { recursive: true, force: true }));
 process.env.TASKDESK_DATA = data;
-const { joinCode, meshConfig, meshDevices, removeDevice, personOfMeshLogin, setHeadscaleForTest, meshLogin } = await import('./mesh.ts');
+const { joinCode, joinedWithOwnCode, meshConfig, meshDevices, removeDevice, personOfMeshLogin, setHeadscaleForTest, meshLogin } = await import('./mesh.ts');
 const { reloadPeople, personByLogin } = await import('./people.ts');
 
 const person = (id: string, logins: string[], port: number) => ({
@@ -35,10 +35,11 @@ const aliceAgent = { person: 'alice', actor: { kind: 'agent' as const, taskId: '
 /** A fake Headscale: users and nodes in memory, every call recorded. */
 function fakeHeadscale() {
   const calls: string[][] = [];
+  let nextKey = 42;
   const users: { id: number; name: string }[] = [{ id: 1, name: 'taskdesk' }];
   const nodes = [
     { id: 1, given_name: 'taskdesk', user: { name: 'tagged-devices' }, tags: ['tag:taskdesk'], ip_addresses: ['100.64.0.1'], online: true },
-    { id: 2, given_name: 'alice-mac', user: { name: 'alice@taskdesk.invalid' }, ip_addresses: ['100.64.0.2'], online: true, last_seen: { seconds: 1796650953 } },
+    { id: 2, given_name: 'alice-mac', user: { name: 'alice@taskdesk.invalid' }, ip_addresses: ['100.64.0.2'], online: true, last_seen: { seconds: 1796650953 }, pre_auth_key: { id: 42 } },
     { id: 3, given_name: 'bob-phone', user: { name: 'bob@taskdesk.invalid' }, ip_addresses: ['100.64.0.3'], online: false },
   ];
   setHeadscaleForTest(async (args) => {
@@ -50,7 +51,7 @@ function fakeHeadscale() {
       users.push(u);
       return u;
     }
-    if (what === 'preauthkeys' && verb === 'create') return { key: 'hskey-auth-TEST' };
+    if (what === 'preauthkeys' && verb === 'create') return { key: 'hskey-auth-TEST', id: nextKey++ };
     if (what === 'nodes' && verb === 'list') return nodes;
     if (what === 'nodes' && verb === 'delete') return {};
     throw new Error(`unexpected ${args.join(' ')}`);
@@ -147,4 +148,27 @@ test('single-user server: the one person is "owner"', async () => {
   assert.ok(r.ok);
   assert.equal(((await joinCode({ person: null, actor: { kind: 'agent', taskId: 't', person: null } } as never)) as { status: number }).status, 403);
   assert.ok(hs.users.some((x) => x.name === 'owner@taskdesk.invalid'));
+});
+
+test('a computer that joined with the person\'s own desktop code is known as theirs; nothing else is', async () => {
+  fs.rmSync(path.join(data, 'mesh-keys.json'), { force: true });
+  fakeHeadscale();
+  assert.equal(await joinedWithOwnCode('alice', '2'), false, 'no code made yet');
+  const r = await joinCode(alice, 'desktop');
+  assert.ok(r.ok);
+  assert.ok(!JSON.stringify(JSON.parse(fs.readFileSync(path.join(data, 'mesh-keys.json'), 'utf8'))).includes('hskey'), 'the key itself is never kept');
+  assert.equal(await joinedWithOwnCode('alice', '2'), true);
+  assert.equal(await joinedWithOwnCode('bob', '2'), false, 'another person');
+  assert.equal(await joinedWithOwnCode('alice', 'nTailscale'), false, 'not a mesh node');
+  assert.equal(await joinedWithOwnCode('alice', '3'), false, 'another person\'s node');
+  // A phone code never pairs a computer (the node's key 42 is a phone code this time).
+  fs.rmSync(path.join(data, 'mesh-keys.json'), { force: true });
+  fakeHeadscale();
+  assert.ok((await joinCode(alice, 'phone')).ok);
+  assert.equal(await joinedWithOwnCode('alice', '2'), false);
+  // Headscale away: no.
+  setHeadscaleForTest(async () => {
+    throw new Error('down');
+  });
+  assert.equal(await joinedWithOwnCode('alice', '2'), false);
 });

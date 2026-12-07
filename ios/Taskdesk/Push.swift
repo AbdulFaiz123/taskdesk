@@ -264,6 +264,11 @@ extension Push: UNUserNotificationCenterDelegate {
             await Push.perform(response.actionIdentifier, info: info, text: (response as? UNTextInputNotificationResponse)?.userText)
             return
         }
+        // A computer that asks to be paired (grant "pair-<id>", server macchannel.ts): Your computer, where Allow decides.
+        if info["open"] as? String == "mac", (info["grant"] as? String)?.hasPrefix("pair-") == true {
+            await MainActor.run { Push.shared.openMac = true }
+            return
+        }
         if ["vault", "mac"].contains(info["open"] as? String) {
             await Push.shared.checkVault()
             return

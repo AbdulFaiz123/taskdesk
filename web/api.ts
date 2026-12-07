@@ -140,7 +140,8 @@ export type PwPreview = { format: string; label: string; logins: number; cards: 
 /** `where: 'mac'`: runs on the person's Mac over the Mac channel after their click (server mode). */
 export type Command = { label: string; command: string; cwd?: string; secret?: boolean; where?: 'mac'; action?: { name: string; args?: Record<string, string> } };
 /** A paired computer; `platform` from its hello (missing = a Mac). */
-export type MacNode = { id: string; name: string; platform?: ComputerPlatform };
+/** `hostName`: the name the computer's own hello gives (the network's `name` may carry a "-2"). */
+export type MacNode = { id: string; name: string; platform?: ComputerPlatform; hostName?: string };
 export type MacLogEntry = { at: number; taskId: string; taskTitle?: string; command: string; mac?: string; approvedBy: string; exitCode: number | null; ms: number; secret?: boolean; error?: string };
 /** The Computer guard as the connected Mac says (its own setting, switched there with Touch ID): on, an iPhone paired, and
  *  whether this Mac can switch it (its Touch ID helper); null while the Mac is offline. */
@@ -152,7 +153,7 @@ export type MacAuto = { on: boolean };
 /** `info`: the Mac's own CPU, memory and disk (sent every minute while it is connected), null while offline. */
 export type PairedMacRow = MacNode & { pairedAt: number; primary: boolean; online: boolean; host: string | null; since: number | null; info?: { memTotalMb?: number; memAvailableMb?: number; cpus?: number; cpuPct?: number; diskFree?: number; diskTotal?: number } | null };
 export type MacPage =
-  | { side: 'server'; paired: (MacNode & { pairedAt: number }) | null; online: boolean; host: string | null; since: number | null; pending: (MacNode & { at: number }) | null; guard?: MacGuardState | null; auto: MacAuto; log: MacLogEntry[]; macs?: PairedMacRow[]; pendingList?: (MacNode & { at: number })[]; primaryId?: string | null; actions: { name: string; about: string; args: string[]; writes: boolean }[] }
+  | { side: 'server'; paired: (MacNode & { pairedAt: number }) | null; online: boolean; host: string | null; since: number | null; pending: (MacNode & { at: number }) | null; guard?: MacGuardState | null; auto: MacAuto; log: MacLogEntry[]; macs?: PairedMacRow[]; pendingList?: (MacNode & { at: number })[]; refused?: (MacNode & { at: number })[]; primaryId?: string | null; actions: { name: string; about: string; args: string[]; writes: boolean }[] }
   | { side: 'mac'; agent: { state: string; server: string | null; error: string | null; since: number | null; runs: number } };
 export type UsageWindow = { pct: number; resetsAt: number | null };
 export type Account = {
@@ -539,6 +540,7 @@ const rawApi = {
   siteLoginsAskPhone: (id: string) => call<{ ok: boolean; sent: number }>('POST', '/api/site-logins/ask-phone', { id }),
   macPairing: (allow: boolean, mac?: string) => call<MacPage>('POST', '/api/mac/pairing', { allow, ...(mac ? { mac } : {}) }),
   macUnpair: (mac?: string) => call<MacPage>('POST', '/api/mac/unpair', mac ? { mac } : {}),
+  macForgetRefused: (mac: string) => call<MacPage>('POST', '/api/mac/refused/forget', { mac }),
   macPrimary: (mac: string) => call<MacPage>('POST', '/api/mac/primary', { mac }),
   macAuto: (on: boolean) => call<MacAuto>('POST', '/api/mac/auto', { on }),
   /** "I'm closing my computer": every task there moves to the server (server/closing.ts). */

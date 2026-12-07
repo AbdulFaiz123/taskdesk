@@ -11,6 +11,9 @@
 // valid for 30 minutes. Only the person may get one (never an agent: an agent could add a machine it controls as the
 // person's device). The key never goes into a log or a task event.
 import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { Ctx } from './ctx.ts';
 import { isMultiplayer } from './people.ts';
 
@@ -87,11 +90,59 @@ export async function joinCode(ctx: Ctx, kind: 'desktop' | 'phone' = 'desktop', 
   const user = userFor(ctx);
   if (!user) return { ok: false, status: 403, error: 'Forbidden' };
   const id = await userId(user, true);
-  const key = (await headscale(['preauthkeys', 'create', '--user', String(id), '--expiration', '30m'])) as { key?: string };
+  const key = (await headscale(['preauthkeys', 'create', '--user', String(id), '--expiration', '30m'])) as { key?: string; id?: number | string };
   if (!key?.key) return { ok: false, status: 502, error: 'Headscale made no key.' };
+  if (key.id != null) rememberKey(String(key.id), { user, kind, at: now });
   const target = kind === 'phone' ? cfg.mobileTarget : cfg.target;
   const q = new URLSearchParams({ control: cfg.control, target, key: key.key });
   return { ok: true, code: `taskdesk://join?${q.toString()}`, control: cfg.control, target, expires: new Date(now + 30 * 60_000).toISOString() };
+}
+
+// Which keys the person made themselves (key id → user, kind, when; never the key). A computer that joins with one of
+// their desktop keys is theirs by their own click (the code is the person's only, never an agent's), so the channel to
+// it is paired at once instead of asking again (macchannel.ts ownJoin). Kept 30 days, far past a key's 30 minutes.
+type KeyNote = { user: string; kind: 'desktop' | 'phone'; at: number };
+const KEYS_FILE = () => path.join(process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk'), 'mesh-keys.json');
+const KEEP_MS = 30 * 24 * 3600_000;
+function readKeys(): Record<string, KeyNote> {
+  try {
+    return JSON.parse(fs.readFileSync(KEYS_FILE(), 'utf8')) as Record<string, KeyNote>;
+  } catch {
+    return {};
+  }
+}
+function rememberKey(id: string, note: KeyNote) {
+  const keys = readKeys();
+  for (const [k, v] of Object.entries(keys)) if (!(note.at - v.at < KEEP_MS)) delete keys[k];
+  keys[id] = note;
+  const file = KEYS_FILE();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify(keys, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, file);
+}
+
+/**
+ * The mesh node `nodeId` is a computer the person joined with a desktop code of their own: its Headscale user is the
+ * person's and the one-time key it registered with is one this server made for them as a desktop code. Anything else
+ * (a Tailscale node, a phone code, another person's key, a key made outside Taskdesk, Headscale away): false.
+ */
+export async function joinedWithOwnCode(person: string | null, nodeId: string): Promise<boolean> {
+  if (!meshConfig() || !/^\d+$/.test(nodeId)) return false;
+  const user = isMultiplayer() ? (person ? meshLogin(person) : null) : person === null ? meshLogin(SOLO_USER) : null;
+  if (!user) return false;
+  let nodes: (HsNode & { pre_auth_key?: { id?: number | string } | null; preAuthKey?: { id?: number | string } | null })[];
+  try {
+    nodes = ((await headscale(['nodes', 'list'])) as typeof nodes | null) ?? [];
+  } catch {
+    return false;
+  }
+  const n = nodes.find((x) => String(x.id) === nodeId);
+  if (!n || n.user?.name !== user || (n.tags ?? []).length) return false;
+  const keyId = (n.pre_auth_key ?? n.preAuthKey)?.id;
+  if (keyId == null) return false;
+  const note = readKeys()[String(keyId)];
+  return !!note && note.user === user && note.kind === 'desktop';
 }
 
 export type MeshDevice = { id: string; name: string; ip: string | null; online: boolean; lastSeen: string | null };

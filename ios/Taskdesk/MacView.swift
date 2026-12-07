@@ -32,6 +32,16 @@ struct MacView: View {
             if let error {
                 Section { Text(error).foregroundStyle(.red).font(.subheadline) }
             }
+            if let m = mac, let waiting = m.pendingList, !waiting.isEmpty {
+                Section("Waits for your OK") { ForEach(waiting) { c in pairingRow(c) } }
+            }
+            if let m = mac, let refused = m.refused, !refused.isEmpty {
+                Section {
+                    ForEach(refused) { c in refusedRow(c) }
+                } header: { Text("Refused") } footer: {
+                    Text("A refused computer cannot ask again. Forget lets it ask once more.")
+                }
+            }
             if let g = guardState {
                 let open = g.grants.filter { $0.state == "pending" }
                 if !open.isEmpty { Section("Asks for your computer") { ForEach(open) { r in macRequestRow(r) } } }
@@ -213,6 +223,61 @@ struct MacView: View {
             Button("End now", role: .destructive) { Task { await endMac(g) } }.buttonStyle(.bordered)
         }
         .padding(.vertical, 4)
+    }
+
+    private func pairingRow(_ c: MacPage.Asking) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("\(c.label) waits for your OK to run your tasks. Allow it if it is yours.").font(.subheadline)
+            HStack {
+                Button {
+                    Task { await pairing(c, allow: true) }
+                } label: {
+                    if busy == "pairing-\(c.id)" { ProgressView().frame(maxWidth: .infinity) } else { Label("Allow", systemImage: "checkmark").frame(maxWidth: .infinity) }
+                }
+                .buttonStyle(InkButtonStyle())
+                Button("Refuse", role: .destructive) { Task { await pairing(c, allow: false) } }.buttonStyle(.bordered)
+            }
+            .disabled(busy != nil)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func refusedRow(_ c: MacPage.Asking) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(c.label).font(.subheadline)
+            HStack {
+                Button("Allow") { Task { await pairing(c, allow: true) } }.buttonStyle(.bordered)
+                Button("Forget", role: .destructive) { Task { await forgetRefused(c) } }.buttonStyle(.bordered)
+            }
+            .disabled(busy != nil)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func pairing(_ c: MacPage.Asking, allow: Bool) async {
+        guard let api = store.api else { return }
+        busy = "pairing-\(c.id)"
+        defer { busy = nil }
+        do {
+            try await api.macPairing(allow: allow, mac: c.id)
+            note = (true, allow ? "\(c.label) is paired. It can run your tasks now." : "Refused. \(c.label) stops asking.")
+        } catch {
+            note = (false, error.localizedDescription)
+        }
+        await load()
+    }
+
+    private func forgetRefused(_ c: MacPage.Asking) async {
+        guard let api = store.api else { return }
+        busy = "pairing-\(c.id)"
+        defer { busy = nil }
+        do {
+            try await api.macForgetRefused(mac: c.id)
+            note = (true, "Forgotten. \(c.label) may ask again.")
+        } catch {
+            note = (false, error.localizedDescription)
+        }
+        await load()
     }
 
     /// One pairing for everything (commit, then reveal; server/macguardsig.ts pairCode): this iPhone sends a commitment

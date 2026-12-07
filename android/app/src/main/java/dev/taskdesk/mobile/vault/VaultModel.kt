@@ -146,7 +146,11 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
     fun putOff(id: String) { later.value = later.value + id }
     fun show(id: String) { later.value = later.value - id; front.value = id }
     /** A notification's request (its bare id): in front of the popup once it is loaded. */
-    fun showGrant(grant: String) { later.value = later.value.filterNot { it.substringAfter(':') == grant }.toSet(); front.value = grant }
+    fun showGrant(grant: String) {
+        // A computer asking to be paired (push.ts `grant: pair-<id>`) is no approval request: its page shows it.
+        if (grant.startsWith("pair-")) return
+        later.value = later.value.filterNot { it.substringAfter(':') == grant }.toSet(); front.value = grant
+    }
 
     private fun finish(id: String, n: Note?) {
         if (n != null) {
@@ -287,6 +291,20 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
             } finally {
                 if (busy.value == "closing") busy.value = null
             }
+        }
+    }
+
+    /** A computer that asks to be paired: allow it (also a refused one) or refuse it (it stops asking). POST /api/mac/pairing. */
+    fun pairing(id: String, allow: Boolean) = macCall("/api/mac/pairing", mapOf("allow" to allow, "mac" to id))
+
+    /** A refused computer may ask again. */
+    fun forgetRefused(id: String) = macCall("/api/mac/refused/forget", mapOf("mac" to id))
+
+    private fun macCall(path: String, body: Map<String, Any>) {
+        val a = api ?: return
+        scope.launch {
+            runCatching { a.call(path, "POST", body) }.onFailure { note.value = Note(false, it.message ?: "Failed.") }
+            mac.value = runCatching { json.decodeFromString(MacPage.serializer(), a.call("/api/mac")) }.getOrNull() ?: mac.value
         }
     }
 

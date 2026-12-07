@@ -103,9 +103,21 @@ data class VaultMac(
 
 /** GET /api/mac (the channel to the person's computer, ios MacPage). */
 @Serializable
-data class MacPage(val side: String = "", val paired: Node? = null, val online: Boolean? = null, val host: String? = null, val auto: Switch? = null) {
+data class MacPage(
+    val side: String = "",
+    val paired: Node? = null,
+    val online: Boolean? = null,
+    val host: String? = null,
+    val auto: Switch? = null,
+    /** Computers that wait for the person's OK to be paired, and the ones the person refused. */
+    val pendingList: List<Asking> = emptyList(),
+    val refused: List<Asking> = emptyList(),
+) {
     @Serializable data class Node(val name: String = "")
     @Serializable data class Switch(val on: Boolean = false)
+    @Serializable data class Asking(val id: String = "", val name: String = "", val hostName: String? = null) {
+        val label: String get() = hostName?.takeIf { it.isNotBlank() } ?: name.ifBlank { "A computer" }
+    }
 }
 
 @Serializable

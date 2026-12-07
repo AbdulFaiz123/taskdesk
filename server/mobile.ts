@@ -265,7 +265,8 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'bug-reports') return (parts.length === 2 && (method === 'GET' || method === 'POST')) || (parts.length === 3 && (parts[2] === 'preview' || parts[2] === 'github' ? method === 'POST' : parts[2] !== 'offer' && method === 'GET'));
   // The Mac channel: the paired computer, the log, "Run on my computer without asking" and "I'm closing my computer"
   // (pairing and unpairing stay on the web).
-  if (parts[1] === 'mac') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && (parts[2] === 'auto' || parts[2] === 'closing') && method === 'POST');
+  // The phone is the person's own: it may also allow or refuse a computer that waits, and undo a refusal.
+  if (parts[1] === 'mac') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && (parts[2] === 'auto' || parts[2] === 'closing' || parts[2] === 'pairing') && method === 'POST') || (parts.length === 4 && parts[2] === 'refused' && parts[3] === 'forget' && method === 'POST');
   // Logins: the person's connector logins and keys (names only), log in again, replace or check a key.
   if (parts[1] === 'logins') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && (parts[2] === 'summary' ? method === 'GET' : ['login', 'check', 'secret'].includes(parts[2]) && method === 'POST'));
   // Attachments for a new task or a reply (photos, files): saved like the Mac's, the message names their paths.

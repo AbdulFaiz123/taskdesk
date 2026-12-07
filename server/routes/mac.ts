@@ -3,7 +3,7 @@
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { isServer } from '../mode.ts';
-import { answerPairing, macAuto, macGuardShown, macLog, macStatus, setMacAuto, setPrimaryMac, unpair } from '../macchannel.ts';
+import { answerPairing, forgetRefused, macAuto, macGuardShown, macLog, macStatus, setMacAuto, setPrimaryMac, unpair } from '../macchannel.ts';
 import { macAgentStatus } from '../macagent.ts';
 import { ACTIONS } from '../macactions.ts';
 import { forgetMacPhone, setMacGuard, unpairQueued } from '../macguard.ts';
@@ -81,6 +81,12 @@ export function register(router: Router) {
         const working = moving.filter((t) => t.status === 'working').length;
         void closeComputer(person).catch((e) => console.error(`[closing] ${String(e)}`));
         return json(res, 200, { moving: moving.length, working });
+      }
+      // A refused computer may ask again (the person's or their agent's click: it pairs nothing).
+      if (parts[2] === 'refused' && parts[3] === 'forget') {
+        if (typeof body.mac !== 'string') return json(res, 400, { error: 'mac must be a computer id' });
+        forgetRefused(ctx.person, body.mac);
+        return json(res, 200, macStatus(ctx.person));
       }
       if (parts[2] === 'unpair') {
         unpair(ctx.person, typeof body.mac === 'string' ? body.mac : undefined);

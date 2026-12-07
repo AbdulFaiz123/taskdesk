@@ -35,6 +35,8 @@ The phone's code also carries the person's phone-listener token (`&token=…`), 
 
 A device leaves with Remove on that page (`DELETE /api/mesh/devices/:id`, own devices only).
 
+**A computer that joins is paired at once.** The channel to the person's computer (`server/macchannel.ts`, "Run on my computer") asks for the person's OK the first time a device connects. A computer that joined with a desktop code the person made needs no second OK: the code was it. `joinCode` keeps the id of each key it made (`<data>/mesh-keys.json`: key id, user, kind, time; never the key), and `joinedWithOwnCode` checks that the node's Headscale user is the person's and that it registered with one of their desktop keys; then the channel pairs it without a question. A phone code, another person's key or a key made outside Taskdesk never counts. When the computer was paired before on Tailscale under its host name, the two are linked (`sameAs`): the old pairing stays, so going back to Tailscale works without a new OK, and whichever of the two is online is the default computer. Any other computer still asks: the request shows in the sidebar, ⇧D and the phone apps' Your computer page (with a push), and a refused computer is listed there with Allow and Forget.
+
 ## The client contract (desktop and phone apps)
 
 All apps use the same Go code (`mesh/meshclient`):

@@ -528,6 +528,72 @@ test('a second Mac pairs next to the first; both stay paired, the first stays th
   mc.unpair('ann');
 });
 
+test('a computer that joined with the person\'s own code pairs at once and takes over as the default; a refusal can be undone', async () => {
+  const asked: string[] = [];
+  mc.setPairingAskedForTest((_p, node) => asked.push(node.id));
+  let own = true;
+  mc.setOwnJoinForTest(async (p, id) => own && p === 'ann' && id === '9');
+  devices['100.64.0.205'] = { node: { id: '9', name: 'anns-mac-2' }, os: 'macOS', login: 'ann@example.com' };
+  const reconnectFrom = async (ip: string) => {
+    agent.stopMacAgent();
+    await until(() => agent.macAgentStatus().state === 'off', 'agent stopped');
+    from = ip;
+    agent.startMacAgent();
+  };
+  try {
+    // Paired on its old network first (its hello's host name is kept).
+    await reconnectFrom('100.64.0.201');
+    await until(() => mc.macStatus('ann').pending?.id === 'nMac' || mc.macConnected('ann', 'nMac'), 'old network');
+    if (!mc.macConnected('ann', 'nMac')) mc.answerPairing('ann', true, 'nMac');
+    await until(() => mc.macConnected('ann', 'nMac'), 'old pairing');
+    assert.equal(mc.macStatus('ann').primaryId, 'nMac');
+    asked.length = 0;
+    // The same computer on the Taskdesk network, joined with the person's own desktop code: no question, paired, and
+    // the default now (its old name is away).
+    await reconnectFrom('100.64.0.205');
+    await until(() => mc.macConnected('ann', '9'), 'paired by its own code');
+    assert.equal(mc.macStatus('ann').pending, null);
+    assert.deepEqual(asked, [], 'nobody is asked');
+    assert.equal(mc.macStatus('ann').primaryId, '9');
+    assert.ok(mc.macStatus('ann').macs.some((m) => m.id === 'nMac'), 'the old pairing stays (it works again on the old network)');
+    // Back on the old network: that pairing still works and becomes the default again.
+    await reconnectFrom('100.64.0.201');
+    await until(() => mc.macConnected('ann', 'nMac'), 'old network again');
+    await until(() => mc.macStatus('ann').primaryId === 'nMac', 'default again');
+    // Without its own code the same node only asks, and the person hears of it once.
+    mc.unpair('ann', '9');
+    own = false;
+    await reconnectFrom('100.64.0.205');
+    await until(() => mc.macStatus('ann').pending?.id === '9', 'asks');
+    assert.deepEqual(asked, ['9']);
+    // Refused: it is listed, and Allow there pairs it after all.
+    mc.answerPairing('ann', false, '9');
+    assert.deepEqual(mc.macStatus('ann').refused.map((r) => r.id), ['9']);
+    mc.answerPairing('ann', true, '9');
+    assert.deepEqual(mc.macStatus('ann').refused, []);
+    await until(() => mc.macConnected('ann', '9'), 'allowed after the refusal', 15_000);
+    // Refused again, then forgotten: it may ask again.
+    mc.unpair('ann', '9');
+    await until(() => mc.macStatus('ann').pending?.id === '9', 'asks again');
+    mc.answerPairing('ann', false, '9');
+    mc.forgetRefused('ann', '9');
+    assert.deepEqual(mc.macStatus('ann').refused, []);
+    await until(() => mc.macStatus('ann').pending?.id === '9', 'asks after Forget', 15_000);
+  } finally {
+    agent.stopMacAgent();
+    mc.unpair('ann');
+    mc.setOwnJoinForTest(null);
+    mc.setPairingAskedForTest(null);
+    from = '100.64.0.201';
+  }
+});
+
+test('one computer under two names', () => {
+  assert.equal(mc.sameComputer({ name: 'janes-macbook-pro' }, { name: 'janes-macbook-pro-2', hostName: 'Janes-MacBook-Pro' }), true);
+  assert.equal(mc.sameComputer({ name: 'x', hostName: 'Janes-MacBook-Pro.local' }, { name: 'janes-macbook-pro-2' }), true);
+  assert.equal(mc.sameComputer({ name: 'janes-macbook-pro' }, { name: 'janes-macbook-air' }), false);
+});
+
 test('a private session on the Mac gets a login of the server; what its Mac reports moves only its own next picks', async () => {
   from = '100.64.0.201';
   login = 'ann@example.com';
