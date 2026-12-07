@@ -87,7 +87,7 @@ build() {
   "$(git rev-parse --show-toplevel)/scripts/onepassword-sdk-ios.sh"  # the 1Password SDK the app bundles
   "$(git rev-parse --show-toplevel)/scripts/mesh-ios.sh"  # the Taskdesk network (gomobile, pinned Go)
   # With push also the notification extension's Keychain group (the sealing key, ios/Taskdesk/PushSeal.swift).
-  TASKDESK_TEAM="$TEAM" TASKDESK_ENTITLEMENTS="$1" TASKDESK_NOTIFY_ENTITLEMENTS="${1:+TaskdeskNotify/TaskdeskNotify.entitlements}" xcodegen generate --quiet
+  TASKDESK_TEAM="$TEAM" TASKDESK_ENTITLEMENTS="$1" TASKDESK_NOTIFY_ENTITLEMENTS="${1:+TaskdeskNotify/TaskdeskNotify.entitlements}" TASKDESK_AUTOFILL_ENTITLEMENTS="${1:+TaskdeskAutoFill/TaskdeskAutoFill.entitlements}" xcodegen generate --quiet
   rm -rf "$APP"
   local built=0 udid
   for udid in $(printf '%s\n' "$DEVICES" | cut -f3); do

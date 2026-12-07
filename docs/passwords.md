@@ -71,6 +71,25 @@ Passwords › Copy a connected vault in). With "Keep in sync" it is copied again
 `TASKDESK_PASSWORD_SYNC=off` turns it off). Connected vaults that ask each time have no token on the server: export
 them from the app and import the file.
 
+## On the phone
+
+Settings › Protected › Passwords in the phone app (`ios/Taskdesk/PasswordVaults.swift`). The phone listener gives it
+`GET /api/vault/passwords` (every vault with its public key, its `keep` box and the items with their sealed fields;
+`phoneVaultsOf` in `pwstore.ts`) and `POST /api/vault/passwords/item|delete|restore|level`, only there, never in the app's
+API. One Face ID opens the phone's keep copy of every vault's key with its Secure Enclave key; the fields open on the
+phone. A change is sealed on the phone to the vault's public key (`putSealedItem`: the server checks each box names
+that key and keeps the old ones in the history), so no secret passes the server in the clear, also for "never" vaults.
+A new item's id comes from the phone (it is part of every field's AAD). Up a level works from anywhere; down needs the
+vault's key, so the phone hands the token it opened over for that one change. A new phone key reseals the free vaults'
+keep copies (`resealForPhone`); the other vaults stay readable only on the phone that had them.
+
+AutoFill (`ios/TaskdeskAutoFill`): the app saves the vaults as last seen (sealed fields only) and its Secure Enclave
+key's blob (usable only on that phone, only after Face ID) into a Keychain group it shares with the extension
+(`TASKDESK_PW_GROUP`), and after each unlock tells iOS the logins (site, username, `vault/item`) for the QuickType bar.
+The extension works without the network: Face ID, the keep box, the vault key, then that one username and password.
+The person turns it on in iOS Settings › General › AutoFill & Passwords › Taskdesk. The crypto is tested on both
+ends with `server/pwfield.cases.json` (`server/pwstore.test.ts`, `ios/TaskdeskTests/PasswordVaultTests.swift`).
+
 ## Password-manager role on the devices (assessment, 07.12.2026)
 
 Whether the phone and desktop apps can register with the system as a password manager, so other apps and browsers
@@ -78,7 +97,7 @@ can fill from Taskdesk:
 
 | Platform | System API | Verdict |
 | --- | --- | --- |
-| iPhone | AutoFill Credential Provider extension (`ASCredentialProviderViewController`, Settings › Passwords › AutoFill) | Doable and fairly simple: an app extension in `ios/project.yml` that shares the app's Keychain group, opens the `keep` copy of a vault key with the Secure Enclave key (Face ID) and reads the sealed items over the phone listener. The next step after this change. |
+| iPhone | AutoFill Credential Provider extension (`ASCredentialProviderViewController`, Settings › Passwords › AutoFill) | Built (see "On the phone" below). |
 | Android | `AutofillService` (Android 8+) and Credential Manager's `CredentialProviderService` (Android 14+) | Doable and fairly simple, the same design as the iPhone. After the iPhone. |
 | Mac | the same AutoFill Credential Provider extension, inside a native app bundle | Not simple: the desktop app is Electron, so it would need a native app extension embedded, signed and provisioned with it. Left out for now. |
 | Windows | no system API for third-party password autofill (Windows 11's plugin API covers passkeys only) | Not possible without a browser extension. Left out. |

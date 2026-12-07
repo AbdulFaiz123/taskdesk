@@ -16,9 +16,12 @@ settings:
     TASKDESK_BUNDLE_ID: dev.taskdesk.mobile
     TASKDESK_ENTITLEMENTS: ""
     TASKDESK_NOTIFY_ENTITLEMENTS: ""
+    TASKDESK_AUTOFILL_ENTITLEMENTS: ""
     # The Keychain group the app shares with TaskdeskNotify (PushSeal.swift). Written in by xcodegen like the bundle id:
     # a build setting $(TASKDESK_BUNDLE_ID) would be the default above, not the bundle id this build has.
     TASKDESK_PUSH_GROUP: ${TASKDESK_BUNDLE_ID}.push
+    # The Keychain group the app shares with TaskdeskAutoFill (PasswordShared.swift): the vaults as last seen, sealed.
+    TASKDESK_PW_GROUP: ${TASKDESK_BUNDLE_ID}.passwords
 targets:
   Taskdesk:
     type: application
@@ -34,6 +37,7 @@ targets:
       - framework: TaskdeskNet.xcframework
         embed: false
       - target: TaskdeskNotify  # embedded: opens notifications sealed for the push relay (PushSeal.swift)
+      - target: TaskdeskAutoFill  # embedded: Taskdesk as an iOS password manager (PasswordShared.swift)
     scheme:
       testTargets: [TaskdeskTests, TaskdeskUITests]  # TaskdeskTests: the list rules (web/view.cases.json); UITests: the card's swipes in the simulator (SHOTS_ONLY=gestures scripts/ios-shots.sh)
     settings:
@@ -68,6 +72,7 @@ targets:
               NSExceptionAllowsInsecureHTTPLoads: true
         UILaunchScreen: {}
         TDPushKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PUSH_GROUP)  # PushSeal.swift: the sealing key, shared with TaskdeskNotify
+        TDPasswordsKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PW_GROUP)  # PasswordShared.swift, shared with TaskdeskAutoFill
         UIBackgroundModes: [remote-notification]  # silent pushes: a task no longer waits, its notification goes (push.ts retractTask)
         ITSAppUsesNonExemptEncryption: false  # only HTTPS/TLS: TestFlight then asks no export-compliance question per build
   TaskdeskNotify:
@@ -93,6 +98,35 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+  TaskdeskAutoFill:
+    # AutoFill credential provider: Taskdesk's own vaults fill passwords in Safari and other apps (Face ID per fill).
+    type: app-extension
+    platform: iOS
+    sources:
+      - TaskdeskAutoFill
+      - Taskdesk/Sealing.swift
+      - Taskdesk/PasswordShared.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ${TASKDESK_BUNDLE_ID}.autofill
+        CODE_SIGN_ENTITLEMENTS: ${TASKDESK_AUTOFILL_ENTITLEMENTS}  # the AutoFill capability and the Keychain group shared with the app
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Taskdesk
+        INFOPLIST_KEY_NSFaceIDUsageDescription: Face ID opens the login you picked before Taskdesk fills it.
+    info:
+      path: TaskdeskAutoFill/Info.plist
+      properties:
+        CFBundleDisplayName: Taskdesk
+        TDPasswordsKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PW_GROUP)
+        NSFaceIDUsageDescription: Face ID opens the login you picked before Taskdesk fills it.
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).CredentialProviderViewController
+          NSExtensionAttributes:
+            ASCredentialProviderExtensionCapabilities:
+              ProvidesPasswords: true
+            ASCredentialProviderExtensionShowsConfigurationUI: true
   TaskdeskUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -116,6 +150,8 @@ targets:
       - path: ../server/pushseal.cases.json  # a notification sealed by server/pushrelay.ts (server/pushrelay.test.ts)
         buildPhase: resources
       - path: ../server/sealed.cases.json  # boxes sealed by server/sealed.ts, one per purpose (server/sealed.test.ts)
+        buildPhase: resources
+      - path: ../server/pwfield.cases.json  # a vault field the phone opens (server/pwstore.test.ts)
         buildPhase: resources
     dependencies:
       - target: Taskdesk

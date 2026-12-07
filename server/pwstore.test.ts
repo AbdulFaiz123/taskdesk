@@ -127,3 +127,53 @@ test('generated passwords have every kind of character', () => {
     assert.match(s, /[0-9]/);
   }
 });
+
+test('the phone reads and changes a vault itself: its keep copy opens the key, it seals the fields, nothing in the clear', () => {
+  sl.setPhoneKey(P, phonePub, undefined);
+  const v = pw.createVault(P, { name: 'Phone only', level: 'never' });
+  const it = pw.putItem(P, v.slug, { title: 'Router', urls: ['https://router.example.com'], username: 'admin', password: PASSWORD });
+  const shown = pw.phoneVaultsOf(P).find((x) => x.slug === v.slug)!;
+  // What the phone does (ios PasswordVaults.swift): the keep box → the vault token → its private key → the fields.
+  const token = sealed.open(phone.getPrivateKey(), phonePub, shown.keep!, sealed.aadFor('keep', P, v.slug));
+  const priv = Buffer.from(JSON.parse(Buffer.from(token.slice(4), 'base64url').toString('utf8')).k, 'base64url');
+  const item = shown.items.find((i) => i.id === it.id)!;
+  assert.equal(sealed.open(priv, shown.publicKey, item.fields.password!, pw.fieldAad(P, v.slug, it.id, 'password')), PASSWORD);
+  // A change sealed on the phone: the server stores the box, keeps the old one in the history.
+  const NEW = ['new', 'pass', 'two', '7'].join('-');
+  const made = pw.putSealedItem(P, v.slug, { id: it.id, title: 'Router 2', fields: { password: sealed.seal(shown.publicKey, NEW, pw.fieldAad(P, v.slug, it.id, 'password')), username: null } });
+  assert.equal(made.title, 'Router 2');
+  assert.equal(made.fields.username, undefined);
+  assert.equal(made.history?.length, 1);
+  assert.equal(sealed.open(priv, shown.publicKey, made.fields.password!, pw.fieldAad(P, v.slug, it.id, 'password')), NEW);
+  // A new item from the phone comes with its own id (the AAD names it); a box for another key is refused.
+  const id = 'abcdefghijklmnopqrstuvwxyz';
+  const added = pw.putSealedItem(P, v.slug, { id, title: 'NAS', urls: ['nas.example.com'], fields: { password: sealed.seal(shown.publicKey, NEW, pw.fieldAad(P, v.slug, id, 'password')) } });
+  assert.equal(added.id, id);
+  assert.deepEqual(added.hosts, ['nas.example.com']);
+  assert.throws(() => pw.putSealedItem(P, v.slug, { id: it.id, fields: { password: sealed.seal(phonePub, NEW, pw.fieldAad(P, v.slug, it.id, 'password')) } }), /not sealed to this vault/);
+  // Down to free only with the key the phone opened.
+  assert.throws(() => pw.setLevel(P, v.slug, 'free'), /Only your phone/);
+  assert.equal(pw.setLevel(P, v.slug, 'free', token).level, 'free');
+  assert.equal(pw.revealItem(P, v.slug, it.id).password, NEW);
+  // The cases the iPhone's own tests open with CryptoKit (ios/TaskdeskTests/PasswordVaultTests.swift).
+});
+
+test('pwfield.cases.json (opened by the iPhone tests): the keep box gives the token, its key opens the field', () => {
+  const file = path.join(import.meta.dirname, 'pwfield.cases.json');
+  if (!fs.existsSync(file)) {
+    // Made once (then fixed, like sealed.cases.json): a vault of its own, read the phone's way.
+    const Q = 'casey';
+    sl.setPhoneKey(Q, phonePub, undefined);
+    const v = pw.createVault(Q, { name: 'Cases', level: 'approval' });
+    const it = pw.putItem(Q, v.slug, { title: 'Example', urls: ['https://example.com'], username: 'casey', password: PASSWORD });
+    const shown = pw.phoneVaultsOf(Q).find((x) => x.slug === v.slug)!;
+    const item = shown.items.find((i) => i.id === it.id)!;
+    const cases = { person: Q, vault: v.slug, item: it.id, field: 'password', plain: PASSWORD, publicKey: shown.publicKey, phonePrivate: phone.getPrivateKey().toString('base64'), phonePublic: phonePub, keep: shown.keep, sealed: item.fields.password };
+    fs.writeFileSync(file, `${JSON.stringify(cases, null, 2)}\n`);
+  }
+  const c = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const token = sealed.open(Buffer.from(c.phonePrivate, 'base64'), c.phonePublic, c.keep, sealed.aadFor('keep', c.person, c.vault));
+  assert.match(token, /^tdv_/);
+  const priv = Buffer.from(JSON.parse(Buffer.from(token.slice(4), 'base64url').toString('utf8')).k, 'base64url');
+  assert.equal(sealed.open(priv, c.publicKey, c.sealed, pw.fieldAad(c.person, c.vault, c.item, c.field)), c.plain);
+});

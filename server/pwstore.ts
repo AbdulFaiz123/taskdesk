@@ -192,12 +192,12 @@ export function putItem(person: string, slug: unknown, input: ItemInput & { id?:
   return it;
 }
 
-function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unknown }, source: string | undefined, now: number): StoredItem {
+function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unknown }, source: string | undefined, now: number, newIdGiven?: string): StoredItem {
   const had = typeof input.id === 'string' ? v.items.find((i) => i.id === input.id) : source ? v.items.find((i) => i.source === source) : undefined;
   if (typeof input.id === 'string' && !had) throw new Error('No such item.');
   if (!had && v.items.length >= MAX_ITEMS) throw new Error(`A vault holds at most ${MAX_ITEMS} items.`);
   const kind: Kind = input.kind === 'card' || input.kind === 'note' ? input.kind : input.kind === 'login' || !had ? 'login' : had.kind;
-  const it: StoredItem = had ?? { id: newId(), kind, title: '', urls: [], hosts: [], createdAt: now, updatedAt: now, fields: {} };
+  const it: StoredItem = had ?? { id: newIdGiven ?? newId(), kind, title: '', urls: [], hosts: [], createdAt: now, updatedAt: now, fields: {} };
   it.kind = kind;
   if (input.urls !== undefined) {
     it.urls = cleanUrls(input.urls);
@@ -240,6 +240,54 @@ function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unk
   it.updatedAt = now;
   if (!had) v.items.push(it);
   return it;
+}
+
+/** The phone's own change (ios PasswordVaults.swift): it sealed the secret fields itself to the vault's public key
+ *  (`fieldAad`), so a vault's secrets never pass the server in the clear, also for "never" vaults. `fields`: a sealed
+ *  box sets a field, null removes it, a field left out stays. The rest (title, websites, folder) as in `putItem`. */
+export function putSealedItem(person: string, slug: unknown, input: { id?: unknown; kind?: unknown; title?: unknown; urls?: unknown; folder?: unknown; last4?: unknown; exp?: unknown; fields?: unknown }, now = Date.now()): StoredItem {
+  const v = mustRead(person, slug);
+  const fields = (input.fields && typeof input.fields === 'object' ? input.fields : {}) as Record<string, unknown>;
+  for (const [f, s] of Object.entries(fields)) {
+    if (!FIELDS.includes(f as Field)) throw new Error(`Unknown field ${f}.`);
+    if (s !== null && !isSealed(s, v.publicKey)) throw new Error(`${f} is not sealed to this vault.`);
+  }
+  // The item's id is in every field's AAD: a new item's id comes from the phone, which sealed with it.
+  if (typeof input.id === 'string' && !ID.test(input.id)) throw new Error('Bad item id.');
+  const known = typeof input.id === 'string' && v.items.some((i) => i.id === input.id);
+  const it = applyItem(person, v, { kind: input.kind, title: input.title, urls: input.urls, folder: input.folder, ...(known ? { id: input.id } : {}) }, undefined, now, typeof input.id === 'string' && !known ? input.id : undefined);
+  const changes = Object.keys(fields).length > 0;
+  if (known && changes && Object.keys(it.fields).length) it.history = [{ at: now, fields: { ...it.fields } }, ...(it.history ?? [])].slice(0, 10);
+  for (const [f, s] of Object.entries(fields)) {
+    if (s === null) delete it.fields[f as Field];
+    else it.fields[f as Field] = s as Sealed;
+  }
+  if (it.kind === 'card') {
+    const l4 = digits(input.last4);
+    if (l4.length === 4) it.last4 = l4;
+    if (typeof input.exp === 'string' && /^\d{2}\/\d{4}$/.test(input.exp)) it.exp = input.exp;
+    if (fields.card === null) {
+      delete it.last4;
+      delete it.exp;
+    }
+  }
+  write(person, v);
+  publishIndex(person, v);
+  return it;
+}
+
+/** Everything the phone needs to read and change the vaults itself: the sealed fields and its own "keep" copy of each
+ *  vault's key (never the key itself). The history stays on the server. */
+export function phoneVaultsOf(person: string) {
+  return storedVaults(person).map((v) => ({
+    slug: v.slug,
+    name: v.name,
+    level: v.level,
+    publicKey: v.publicKey,
+    keep: v.keep ?? null,
+    from: v.from ?? null,
+    items: v.items.map((i) => ({ id: i.id, kind: i.kind, title: i.title, urls: i.urls, hosts: i.hosts, folder: i.folder ?? null, last4: i.last4 ?? null, exp: i.exp ?? null, updatedAt: i.updatedAt, archived: !!i.archivedAt, versions: i.history?.length ?? 0, fields: i.fields })),
+  }));
 }
 
 /** Deletes an item: into the archive (restorable), or for good with `archive: false`. */

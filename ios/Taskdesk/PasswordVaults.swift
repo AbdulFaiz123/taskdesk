@@ -1,0 +1,308 @@
+import CryptoKit
+import LocalAuthentication
+import SwiftUI
+
+/// Taskdesk's own vaults on the phone (server/pwstore.ts, docs/passwords.md): Settings › Protected › Passwords. One Face ID
+/// opens this phone's keep copy of every vault's key; then the vaults read and change here, and the secrets never pass
+/// the server in the clear (the phone seals every changed field itself). A lower level needs the vault's key, so only
+/// this phone can make a vault less protected. Opening also hands the logins to iOS AutoFill (TaskdeskAutoFill).
+@MainActor final class PwSession: ObservableObject {
+    @Published var page: PwPage?
+    @Published var error: String?
+    @Published var busy = false
+    /// Opened vaults: slug → (token, key). Only in memory, gone when the screen goes.
+    @Published private(set) var opened: [String: (token: String, key: P256.KeyAgreement.PrivateKey)] = [:]
+    /// Opened fields: "<slug>/<item>/<field>" → value.
+    private var plain: [String: String] = [:]
+
+    var unlocked: Bool { !opened.isEmpty }
+
+    func load(_ api: API?) async {
+        guard let api else { return }
+        do {
+            page = try JSONDecoder().decode(PwPage.self, from: await api.send("/api/vault/passwords", timeout: 15))
+            error = nil
+            if let page { PwShared.save(page, keyBlob: LoginsKey.secureEnclaveBlob()) }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    /// One Face ID, every vault this phone holds a keep copy for.
+    func unlock() async {
+        guard let page, let blob = LoginsKey.secureEnclaveBlob() else { error = PwCrypto.Failure.noKey.localizedDescription; return }
+        let ctx = LAContext()
+        ctx.touchIDAuthenticationAllowableReuseDuration = 10
+        do {
+            try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Open your Taskdesk vaults")
+        } catch { return }
+        var out: [String: (String, P256.KeyAgreement.PrivateKey)] = [:]
+        var problems: [String] = []
+        for v in page.vaults {
+            do {
+                let token = try PwCrypto.openKeep(v, person: page.person, blob: blob, context: ctx)
+                out[v.slug] = (token, try PwCrypto.key(fromToken: token, person: page.person, vault: v))
+            } catch { problems.append("\(v.name): \(error.localizedDescription)") }
+        }
+        opened = out.mapValues { (token: $0.0, key: $0.1) }
+        plain = [:]
+        error = problems.isEmpty ? nil : problems.joined(separator: "\n")
+        publishAutoFill()
+    }
+
+    func lock() {
+        opened = [:]
+        plain = [:]
+    }
+
+    func value(_ v: PwVault, _ it: PwItem, _ field: String) -> String? {
+        let k = "\(v.slug)/\(it.id)/\(field)"
+        if let s = plain[k] { return s }
+        guard let page, let key = opened[v.slug]?.key, let s = it.fields[field] else { return nil }
+        let got = try? PwCrypto.open(s, key: key, person: page.person, vault: v.slug, item: it.id, field: field)
+        plain[k] = got
+        return got
+    }
+
+    /// The usernames for the logins iOS offers above the keyboard (only after an unlock: they are sealed).
+    private func publishAutoFill() {
+        guard let page else { return }
+        var entries: [(host: String, user: String, record: String)] = []
+        for v in page.vaults where opened[v.slug] != nil {
+            for it in v.items where !it.archived && it.kind == "login" && it.fields["password"] != nil {
+                let user = value(v, it, "username") ?? ""
+                for h in it.hosts { entries.append((h, user, "\(v.slug)/\(it.id)")) }
+            }
+        }
+        PwShared.publish(entries)
+    }
+
+    /// Saves an item: only the changed fields go, each sealed here to the vault's key.
+    func save(_ api: API?, vault v: PwVault, item: PwItem?, title: String, url: String, values: [String: String]) async -> Bool {
+        guard let api, let page else { return false }
+        let id = item?.id ?? PwCrypto.newId()
+        var fields: [String: Any] = [:]
+        do {
+            for (f, val) in values {
+                let was = item.flatMap { value(v, $0, f) } ?? ""
+                if val == was { continue }
+                if val.isEmpty { fields[f] = NSNull() } else {
+                    let s = try PwCrypto.seal(val, vault: v, person: page.person, item: id, field: f)
+                    fields[f] = ["v": s.v, "epk": s.epk, "box": s.box, "kid": s.kid]
+                }
+                plain["\(v.slug)/\(id)/\(f)"] = val
+            }
+            var body: [String: Any] = ["vault": v.slug, "id": id, "title": title, "fields": fields]
+            if item?.urls.first ?? "" != url { body["urls"] = url.isEmpty ? [] : [url] }
+            if item == nil { body["kind"] = "login" }
+            busy = true
+            defer { busy = false }
+            _ = try await api.send("/api/vault/passwords/item", method: "POST", body: body)
+            await load(api)
+            publishAutoFill()
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+
+    func delete(_ api: API?, vault v: PwVault, item: PwItem) async {
+        guard let api else { return }
+        do {
+            _ = try await api.send("/api/vault/passwords/delete", method: "POST", body: ["vault": v.slug, "id": item.id])
+            await load(api)
+            publishAutoFill()
+        } catch { self.error = error.localizedDescription }
+    }
+
+    /// A new level. Up works without the key; down hands the key this phone opened over for this one change.
+    func setLevel(_ api: API?, vault v: PwVault, level: String) async {
+        guard let api else { return }
+        var body: [String: Any] = ["vault": v.slug, "level": level]
+        if PwLevel.rank(level) < PwLevel.rank(v.level) {
+            guard let token = opened[v.slug]?.token else { error = "Open the vaults with \(Biometry.name) first: only this phone can make a vault less protected."; return }
+            body["token"] = token
+        }
+        do {
+            _ = try await api.send("/api/vault/passwords/level", method: "POST", body: body)
+            await load(api)
+        } catch { self.error = error.localizedDescription }
+    }
+}
+
+enum PwLevel {
+    static let all = ["free", "approval", "never"]
+    static func rank(_ l: String) -> Int { all.firstIndex(of: l) ?? 0 }
+    static func name(_ l: String) -> String { l == "free" ? "Free for agents" : l == "approval" ? "Agents ask first" : "Never for agents" }
+    static func icon(_ l: String) -> String { l == "free" ? "lock.open" : l == "approval" ? "faceid" : "hand.raised" }
+    static func detail(_ l: String) -> String {
+        l == "free" ? "Agents fill its logins at once." : l == "approval" ? "Agents ask, you approve here with \(Biometry.name)." : "Only you, here and in Taskdesk; agents never get them."
+    }
+}
+
+/// The row in Settings › Protected.
+struct PasswordVaultsLink: View {
+    var body: some View {
+        Section {
+            NavigationLink { PasswordVaultsView() } label: { Label("Passwords", systemImage: "key.horizontal") }
+        } footer: {
+            Text("Your vaults in Taskdesk: open, change, and set how much agents may use them.")
+        }
+    }
+}
+
+struct PasswordVaultsView: View {
+    @EnvironmentObject var store: Store
+    @StateObject private var s = PwSession()
+
+    var body: some View {
+        List {
+            if let e = s.error { Section { Text(e).foregroundStyle(.red).font(.subheadline) } }
+            if let page = s.page {
+                Section {
+                    if page.vaults.isEmpty { Text("No vaults yet. Make one in Taskdesk: Settings › Passwords.").foregroundStyle(.secondary) }
+                    ForEach(page.vaults) { v in
+                        NavigationLink { PwVaultView(s: s, slug: v.slug) } label: {
+                            HStack {
+                                Image(systemName: PwLevel.icon(v.level)).frame(width: 24).foregroundStyle(v.level == "free" ? Color.secondary : Color.green)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(v.name).font(.subheadline.weight(.medium))
+                                    Text("\(PwLevel.name(v.level)) · \(v.items.filter { !$0.archived }.count) items\(v.from?.sync == true ? " · synced" : "")").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                } footer: {
+                    Text(s.unlocked ? "Open until you leave this page." : "To fill passwords in Safari and other apps: iOS Settings › General › AutoFill & Passwords › turn on Taskdesk.")
+                }
+                Section {
+                    if s.unlocked {
+                        Button("Lock") { s.lock() }
+                    } else {
+                        Button { Task { await s.unlock() } } label: { Label("Open with \(Biometry.name)", systemImage: "faceid") }
+                    }
+                }
+            } else if s.error == nil {
+                ProgressView()
+            }
+        }
+        .navigationTitle("Passwords")
+        .task { await s.load(store.api) }
+        .refreshable { await s.load(store.api) }
+        .onDisappear { s.lock() }
+    }
+}
+
+struct PwVaultView: View {
+    @EnvironmentObject var store: Store
+    @ObservedObject var s: PwSession
+    let slug: String
+    @State private var query = ""
+    @State private var editing: PwItem?
+    @State private var adding = false
+
+    private var vault: PwVault? { s.page?.vaults.first { $0.slug == slug } }
+
+    var body: some View {
+        List {
+            if let v = vault {
+                Section {
+                    Picker(selection: Binding(get: { v.level }, set: { l in Task { await s.setLevel(store.api, vault: v, level: l) } })) {
+                        ForEach(PwLevel.all, id: \.self) { l in Label(PwLevel.name(l), systemImage: PwLevel.icon(l)).tag(l) }
+                    } label: { Text("Agents") }
+                } footer: { Text(PwLevel.detail(v.level) + (s.unlocked ? "" : " Making it less protected needs the vault open.")) }
+                let items = v.items.filter { !$0.archived && (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.hosts.contains { $0.localizedCaseInsensitiveContains(query) }) }.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+                Section {
+                    ForEach(items) { it in
+                        Button { editing = it } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(it.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
+                                Text(s.value(v, it, "username") ?? it.hosts.first ?? (it.kind == "card" ? "•••• \(it.last4 ?? "")" : it.kind)).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .swipeActions { Button("Delete", role: .destructive) { Task { await s.delete(store.api, vault: v, item: it) } } }
+                    }
+                }
+            }
+        }
+        .searchable(text: $query)
+        .navigationTitle(vault?.name ?? "")
+        .toolbar {
+            if s.unlocked { Button { adding = true } label: { Image(systemName: "plus") } }
+        }
+        .sheet(item: $editing) { it in if let v = vault { PwItemEditor(s: s, vault: v, item: it) } }
+        .sheet(isPresented: $adding) { if let v = vault { PwItemEditor(s: s, vault: v, item: nil) } }
+    }
+}
+
+struct PwItemEditor: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var s: PwSession
+    let vault: PwVault
+    let item: PwItem?
+    @State private var title = ""
+    @State private var url = ""
+    @State private var username = ""
+    @State private var password = ""
+    @State private var otp = ""
+    @State private var notes = ""
+    @State private var show = false
+    @State private var loaded = false
+
+    private var canRead: Bool { s.unlocked }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Title", text: $title)
+                    TextField("Website", text: $url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                }
+                if item?.kind == "card" {
+                    Section { Text("Cards: •••• \(item?.last4 ?? "")\(item?.exp.map { " · \($0)" } ?? ""). Change cards in Taskdesk.").font(.caption).foregroundStyle(.secondary) }
+                } else if canRead {
+                    Section {
+                        TextField("Username", text: $username).textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.username)
+                        HStack {
+                            if show { TextField("Password", text: $password).textInputAutocapitalization(.never).autocorrectionDisabled().font(.body.monospaced()) } else { SecureField("Password", text: $password) }
+                            Button { show.toggle() } label: { Image(systemName: show ? "eye.slash" : "eye") }.buttonStyle(.borderless)
+                            Button { UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: password]], options: [.expirationDate: Date().addingTimeInterval(90), .localOnly: true]) } label: { Image(systemName: "doc.on.doc") }.buttonStyle(.borderless)
+                        }
+                        Button("Generate a strong password") { password = PwCrypto.generate(); show = true }
+                        TextField("One-time code secret", text: $otp).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    }
+                    Section("Notes") { TextField("Notes", text: $notes, axis: .vertical).lineLimit(3 ... 10) }
+                } else {
+                    Section { Text("Open the vaults with \(Biometry.name) to see and change the secrets.").font(.caption).foregroundStyle(.secondary) }
+                }
+                if let n = item?.versions, n > 0 { Section { Text("\(n) earlier version\(n == 1 ? "" : "s") kept in Taskdesk.").font(.caption).foregroundStyle(.secondary) } }
+            }
+            .navigationTitle(item == nil ? "New login" : item!.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        Task {
+                            let values = canRead && item?.kind != "card" ? ["username": username, "password": password, "otp": otp, "notes": notes] : [:]
+                            if await s.save(store.api, vault: vault, item: item, title: title, url: url, values: values) { dismiss() }
+                        }
+                    }
+                    .disabled(s.busy || title.trimmingCharacters(in: .whitespaces).isEmpty && url.isEmpty && username.isEmpty)
+                }
+            }
+            .onAppear {
+                guard !loaded else { return }
+                loaded = true
+                title = item?.title ?? ""
+                url = item?.urls.first ?? ""
+                if let item {
+                    username = s.value(vault, item, "username") ?? ""
+                    password = s.value(vault, item, "password") ?? ""
+                    otp = s.value(vault, item, "otp") ?? ""
+                    notes = s.value(vault, item, "notes") ?? ""
+                }
+            }
+        }
+    }
+}

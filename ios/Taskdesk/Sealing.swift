@@ -44,7 +44,11 @@ enum Sealing {
 
     /// Seals `plain` to `recipient` (x9.63). Returns the ephemeral public key and the combined box.
     static func seal(_ plain: Data, to recipient: P256.KeyAgreement.PublicKey, _ purpose: SealPurpose, person: String, vault: String) throws -> (epk: Data, box: Data) {
-        let aad = try aad(purpose, person: person, vault: vault)
+        try sealRaw(plain, to: recipient, aad: try aad(purpose, person: person, vault: vault))
+    }
+
+    /// The same ECIES with any AAD: the fields of Taskdesk's own vaults (PasswordShared.swift `PwCrypto`).
+    static func sealRaw(_ plain: Data, to recipient: P256.KeyAgreement.PublicKey, aad: Data) throws -> (epk: Data, box: Data) {
         let eph = P256.KeyAgreement.PrivateKey()
         let epk = eph.publicKey.x963Representation
         let k = key(try eph.sharedSecretFromKeyAgreement(with: recipient), epk: epk, recipient: recipient.x963Representation)
@@ -55,9 +59,13 @@ enum Sealing {
     /// Opens a box sealed to `recipient` (x9.63 of the key `agree` uses) for exactly this purpose, person and vault.
     /// Throws a CryptoKitError when the box was made for anything else.
     static func open(v: Int, epk: String, box: String, recipient: Data, _ purpose: SealPurpose, person: String, vault: String, agree: (P256.KeyAgreement.PublicKey) throws -> SharedSecret) throws -> Data {
+        try openRaw(v: v, epk: epk, box: box, recipient: recipient, aad: try aad(purpose, person: person, vault: vault), agree: agree)
+    }
+
+    /// The same with any AAD (PasswordShared.swift `PwCrypto`).
+    static func openRaw(v: Int, epk: String, box: String, recipient: Data, aad: Data, agree: (P256.KeyAgreement.PublicKey) throws -> SharedSecret) throws -> Data {
         guard v == version else { throw Failure.oldBox }
         guard let epkData = Data(base64Encoded: epk), let boxData = Data(base64Encoded: box) else { throw Failure.damaged }
-        let aad = try aad(purpose, person: person, vault: vault)
         let shared = try agree(try P256.KeyAgreement.PublicKey(x963Representation: epkData))
         let sealed = try AES.GCM.SealedBox(combined: boxData)
         return try AES.GCM.open(sealed, using: key(shared, epk: epkData, recipient: recipient), authenticating: aad)

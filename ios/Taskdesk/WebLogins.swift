@@ -14,6 +14,9 @@ enum LoginsKey {
     private static let account = "secure-enclave-key"
 
     private static func blob() -> Data? { KeychainNames.data(service, account: account) }
+    /// The Secure Enclave key's blob for the AutoFill extension (PasswordShared.swift): usable only on this phone, only
+    /// after Face ID.
+    static func secureEnclaveBlob() -> Data? { blob() }
 
     /// The public key (x9.63, base64), or nil before the setup.
     static func existing() -> String? {

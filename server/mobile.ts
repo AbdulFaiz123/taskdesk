@@ -24,6 +24,7 @@ import { accountsOf, addAccount, approve, deny, end, fail as failGrant, grantsOf
 import { readableConnectorError } from './vaulterrors.ts';
 import { kitJson, kitText } from './kit.ts';
 import { isSealed } from './sealed.ts';
+import { deleteItem, itemView, phoneVaultsOf, putSealedItem, resealForPhone, restoreItem, setLevel } from './pwstore.ts';
 import { failLogin, retryLogin, approveLogin, checkFreeToken, checkOneVault, phoneKeyOf, slugOf, vaultsOf, denyLogin, endLogin, macKeyOf, notePairing, phoneView, putVault, removeMacKey, removeVault, setMacKey, setPhoneKey, setPhoneList, setPhoneToken, vaultInfo } from './sitelogins.ts';
 import { dismissAllOnMac } from './loginsonmac.ts';
 import { approveSms, denySms, smsView } from './smscode.ts';
@@ -332,8 +333,22 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
       const platform = new URL(req.url ?? '/', 'http://x').searchParams.get('platform') === 'android' ? 'android' : 'ios';
       return json(res, 200, { providers: providers(process.env, platform), accounts: accountsOf(person), grants: grantsOf(person), logins: isServer() ? phoneView(person) : null, sms: isServer() ? smsView(person) : [], mac: { connected: macStatus(ctx.person).online, paired: (g?.paired ?? false) && !(queued && !g?.live), on: g?.on ?? false, phone: g?.phone ?? null, unpairQueued: queued, setOnMac: macHasCap(ctx.person, 'guard-set'), id: g?.mac ?? null, grants: macGrantsOf(ctx.person), pair2: macHasCap(ctx.person, 'guard-pair2'), loginsMac: isServer() ? (macKeyOf(person)?.publicKey ?? null) : null } });
     }
+    // Taskdesk's own vaults (pwstore.ts): the phone reads them itself (its keep copy of each vault's key, Face ID).
+    if (parts.length === 3 && parts[2] === 'passwords' && method === 'GET') return json(res, 200, { person, vaults: phoneVaultsOf(person) });
     if (method !== 'POST') return json(res, 404, { error: 'Not found' });
     const body = await readJson(req);
+    // Changes from the phone: the secret fields come sealed to the vault's key; a lower level needs the vault's key,
+    // which only the phone can open (its keep copy), handed over for this one change.
+    if (parts[2] === 'passwords' && parts.length === 4) {
+      if (parts[3] === 'item') return json(res, 200, { item: itemView(putSealedItem(person, body.vault, body)) });
+      if (parts[3] === 'delete') return json(res, 200, { ok: deleteItem(person, body.vault, body.id, body.archive !== false) });
+      if (parts[3] === 'restore') return json(res, 200, { ok: restoreItem(person, body.vault, body.id) });
+      if (parts[3] === 'level') {
+        const v = setLevel(person, body.vault, body.level, typeof body.token === 'string' ? body.token : undefined);
+        return json(res, 200, { vault: { slug: v.slug, level: v.level } });
+      }
+      return json(res, 404, { error: 'Not found' });
+    }
     // Mac guard (macguard.ts): pairing (confirmed on the Mac itself) and the grants the phone signed.
     if (parts[2] === 'mac' && parts[3] === 'pair') console.log(`[mac guard] ${person || 'single'}: the phone sent ${parts[4] === 'begin' ? 'pairing step 1' : 'pairing step 2'}`);
     if (parts[2] === 'mac') {
@@ -375,7 +390,12 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
     // Website logins (sitelogins.ts): the phone's key for the sealed tokens, and the decisions on login requests (the
     // approval carries the tokens the phone opened after Face ID; they are used for that request's items only).
     if (parts[2] === 'logins') {
-      if (parts.length === 4 && parts[3] === 'key') return json(res, 200, { key: setPhoneKey(person, body.publicKey, { text: body.text, signature: body.signature }, body.replace === true) });
+      if (parts.length === 4 && parts[3] === 'key') {
+        const key = setPhoneKey(person, body.publicKey, { text: body.text, signature: body.signature }, body.replace === true);
+        // The free Taskdesk vaults' keep copies follow the new key (the others need the old phone's copy).
+        resealForPhone(person);
+        return json(res, 200, { key });
+      }
       // The paired Mac's logins key (right after the pairing): the phone signed it (Face ID) and sealed the on-request
       // tokens to it itself.
       if (parts.length === 5 && parts[3] === 'mac' && parts[4] === 'approve') return json(res, 200, { mac: setMacKey(person, { publicKey: body.publicKey, text: body.text, signature: body.signature, sealed: body.sealed }) });

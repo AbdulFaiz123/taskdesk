@@ -14,7 +14,7 @@ brew install xcodegen >/dev/null
 TEAM="${TASKDESK_TEAM:-${CI_TEAM_ID:-}}"
 BUNDLE="${TASKDESK_BUNDLE_ID:-${CI_BUNDLE_ID:-}}"
 if [ -z "$TEAM" ] || [ -z "$BUNDLE" ]; then echo "Set TASKDESK_TEAM and TASKDESK_BUNDLE_ID in the Xcode Cloud workflow's environment." >&2; exit 1; fi
-TASKDESK_TEAM="$TEAM" TASKDESK_BUNDLE_ID="$BUNDLE" TASKDESK_ENTITLEMENTS=Taskdesk/Taskdesk.entitlements TASKDESK_NOTIFY_ENTITLEMENTS=TaskdeskNotify/TaskdeskNotify.entitlements xcodegen generate --quiet
+TASKDESK_TEAM="$TEAM" TASKDESK_BUNDLE_ID="$BUNDLE" TASKDESK_ENTITLEMENTS=Taskdesk/Taskdesk.entitlements TASKDESK_NOTIFY_ENTITLEMENTS=TaskdeskNotify/TaskdeskNotify.entitlements TASKDESK_AUTOFILL_ENTITLEMENTS=TaskdeskAutoFill/TaskdeskAutoFill.entitlements xcodegen generate --quiet
 mkdir -p Taskdesk.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
 # No packages right now; when project.yml gets one again, commit its Package.resolved next to it.
 if [ -f Package.resolved ]; then cp Package.resolved Taskdesk.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved; fi

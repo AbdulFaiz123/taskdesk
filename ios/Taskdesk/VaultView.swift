@@ -48,6 +48,7 @@ struct VaultView: View {
                     }
                 }
                 SMSSections(requests: page.sms ?? [], reload: { await load(quiet: true) })
+                PasswordVaultsLink()
                 if let logins { WebLoginsSections(page: logins, reload: { await load(quiet: true) }) }
                 Section {
                     if page.accounts.isEmpty { Text("None yet").foregroundStyle(.secondary) }
