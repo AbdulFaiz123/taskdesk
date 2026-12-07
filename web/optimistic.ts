@@ -2,6 +2,7 @@
 // The local change stays on top of the service's list until the service shows it (or after 15 s, or when the call fails).
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isViewOnly, VIEW_ONLY, type ChatEvent, type Task, type VoiceMeta } from "./api.ts";
+import { afterPrevious } from "./sendorder.ts";
 
 export type TaskPatch = Partial<Pick<Task, "status" | "pending" | "remindAt" | "busy" | "title" | "workflow" | "archivedAt">> & { deleted?: true };
 type Local = { patch: TaskPatch; at: number; seq: number };
@@ -145,6 +146,9 @@ const empty = (l: LocalChat) => !l.msgs.length && !Object.keys(l.patches).length
 export function useOptimisticEvents(server: Record<string, ChatEvent[]>) {
   const [local, setLocal] = useState<Record<string, LocalChat>>({});
   const seq = useRef(0);
+  // One task's sends go one after the other (like WhatsApp): a text typed while a voice message or files still
+  // upload reaches the service after them, so the chat's order is the order things were sent.
+  const chains = useRef(new Map<string, Promise<unknown>>());
   const serverRef = useRef(server);
   serverRef.current = server;
 
@@ -234,8 +238,14 @@ export function useOptimisticEvents(server: Record<string, ChatEvent[]>) {
         return { ...all, [taskId]: { ...l, msgs: [...l.msgs, msg] } };
       });
       const withAnswer = askId ? () => patch(taskId, askId, { answered: true }, call) : call;
+      const run = afterPrevious(chains.current.get(taskId), withAnswer);
+      chains.current.set(taskId, run);
+      void run.then(
+        () => chains.current.get(taskId) === run && chains.current.delete(taskId),
+        () => chains.current.get(taskId) === run && chains.current.delete(taskId),
+      );
       try {
-        return await withAnswer();
+        return await run;
       } catch (e) {
         setLocal((all) => {
           const l = all[taskId];

@@ -4,6 +4,26 @@ import os
 
 private let log = Logger(subsystem: "dev.taskdesk.mobile", category: "voice")
 
+/// One task's sends go one after the other, as in WhatsApp: a text typed while a voice message or a file still uploads
+/// reaches Taskdesk after it, so the chat's order is always the order things were sent (web/optimistic.ts
+/// afterPrevious, Android Store.inOrder). A failed send lets the next one go.
+@MainActor
+enum SendOrder {
+    private static var tails: [String: Task<Void, Never>] = [:]
+
+    static func run(_ taskId: String, _ body: @escaping @MainActor () async throws -> Void) async throws {
+        let prev = tails[taskId]
+        let job = Task { @MainActor () async throws -> Void in
+            await prev?.value
+            try await body()
+        }
+        let tail = Task { @MainActor in _ = try? await job.value }
+        tails[taskId] = tail
+        defer { if tails[taskId] == tail { tails[taskId] = nil } }
+        try await job.value
+    }
+}
+
 /// Voice messages on their way to Taskdesk, as in WhatsApp: the person taps Send and is done. The recording uploads
 /// (POST /api/voice), then goes out as a reply or as a new task with its id; Taskdesk transcribes it afterwards, and the
 /// chat's voice bubble shows the text when it is ready (server voice.ts).
@@ -116,29 +136,10 @@ final class VoiceOutbox: ObservableObject {
     private func run(_ id: String, store: Store, onFail: (@MainActor (String) -> Void)?) async {
         guard let api = store.api else { fail(id, APIError.notPaired.errorDescription ?? "Not paired yet.", store: store, onFail: onFail); return }
         do {
-            guard var it = items.first(where: { $0.id == id }) else { return }
-            if it.voiceId == nil {
-                let wav = try Data(contentsOf: Self.dir.appendingPathComponent(it.file))
-                let up = try await Self.retrying { try await api.voice(wav: wav) }
-                it.voiceId = up.id
-                update(id) { $0.voiceId = up.id }
-            }
-            guard let voiceId = it.voiceId else { return }
-            if let n = it.newTask {
-                let typed = it.typed, taskId = it.taskId
-                _ = try await Self.retrying {
-                    try await api.newTask(prompt: typed, cwd: n.incognito ? "" : n.cwd, place: n.place, id: taskId, incognito: n.incognito, voice: voiceId)
-                }
-                _ = await store.refresh()
-            } else {
-                let typed = it.typed, taskId = it.taskId, askId = it.askId
-                try await Self.retrying {
-                    try await store.mutate(taskId, .reply("continue")) {
-                        try await api.reply(taskId, text: typed, mode: "continue", askId: askId, voice: voiceId)
-                    }
-                }
-                await store.refresh()
-            }
+            guard let first = items.first(where: { $0.id == id }) else { return }
+            // In the task's send order: a message typed after this one waits for its upload (SendOrder).
+            try await SendOrder.run(first.taskId) { try await self.deliver(id, api: api, store: store) }
+            guard let it = items.first(where: { $0.id == id }) else { return }
             // Taskdesk has the recording and the message: the local copy of the audio is no longer needed.
             try? FileManager.default.removeItem(at: Self.dir.appendingPathComponent(it.file))
             update(id) { $0.sent = true }
@@ -147,6 +148,33 @@ final class VoiceOutbox: ObservableObject {
         } catch {
             log.error("Voice message not sent: \(error.localizedDescription, privacy: .public)")
             fail(id, error.localizedDescription, store: store, onFail: onFail)
+        }
+    }
+
+    /// The upload and the reply (or the new task) of one item.
+    private func deliver(_ id: String, api: API, store: Store) async throws {
+        guard var it = items.first(where: { $0.id == id }) else { return }
+        if it.voiceId == nil {
+            let wav = try Data(contentsOf: Self.dir.appendingPathComponent(it.file))
+            let up = try await Self.retrying { try await api.voice(wav: wav) }
+            it.voiceId = up.id
+            update(id) { $0.voiceId = up.id }
+        }
+        guard let voiceId = it.voiceId else { return }
+        if let n = it.newTask {
+            let typed = it.typed, taskId = it.taskId
+            _ = try await Self.retrying {
+                try await api.newTask(prompt: typed, cwd: n.incognito ? "" : n.cwd, place: n.place, id: taskId, incognito: n.incognito, voice: voiceId)
+            }
+            _ = await store.refresh()
+        } else {
+            let typed = it.typed, taskId = it.taskId, askId = it.askId
+            try await Self.retrying {
+                try await store.mutate(taskId, .reply("continue")) {
+                    try await api.reply(taskId, text: typed, mode: "continue", askId: askId, voice: voiceId)
+                }
+            }
+            await store.refresh()
         }
     }
 

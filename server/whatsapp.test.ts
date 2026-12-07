@@ -155,3 +155,21 @@ test('GET /api/whatsapp summary: cheap, masked, with the allow count; off when T
     delete process.env.TASKDESK_WHATSAPP;
   }
 });
+
+test('incoming messages of one line go one after the other: a voice note is not overtaken by a text after it', async () => {
+  const got: string[] = [];
+  const voice = wa.inOrder('line-a', async () => {
+    await new Promise((r) => setTimeout(r, 40)); // the download and the WAV
+    got.push('voice');
+  });
+  const text = wa.inOrder('line-a', async () => void got.push('text'));
+  const other = wa.inOrder('line-b', async () => void got.push('other line'));
+  await Promise.all([voice, text, other]);
+  assert.deepEqual(got, ['other line', 'voice', 'text']);
+  // A failed one lets the next go; a hung one only for a while.
+  await assert.rejects(wa.inOrder('line-c', async () => Promise.reject(new Error('download failed'))));
+  await wa.inOrder('line-c', async () => void got.push('after failure'));
+  void wa.inOrder('line-d', () => new Promise(() => {}));
+  await wa.inOrder('line-d', async () => void got.push('after hung'), 20);
+  assert.deepEqual(got.slice(-2), ['after failure', 'after hung']);
+});

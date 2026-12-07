@@ -150,18 +150,19 @@ export function voiceForAgent(typed: string, r: VoiceResult, id: string): string
   return typed.trim();
 }
 
-// One task's messages reach the agent in the order they were sent: a message waits for the voice messages before it.
+// One task's messages reach the agent in the order they were sent: a message waits for the voice messages before it,
+// and for a first message Taskdesk still holds back (`hold`: the folder or place of a new task is being chosen).
 const gates = new Map<string, Promise<void>>();
 
-/** Call when a message to the task is sent. Returns what to await before the agent reads it, and (voice) the result. */
-export function voiceGate(taskId: string, voiceId?: string): { before: Promise<void> | undefined; result: Promise<VoiceResult> | undefined } {
-  const before = gates.get(taskId);
-  if (!voiceId) return { before, result: undefined };
-  const result = voiceResult(voiceId);
-  const g: Promise<void> = Promise.all([before, result]).then(
-    () => undefined,
-    () => undefined,
-  );
+/** Call when a message to the task is sent. Returns what to await before the agent reads it, and (voice) the result.
+ *  `hold`: this message itself waits for it too (and so does every message sent after it). */
+export function voiceGate(taskId: string, voiceId?: string, hold?: Promise<unknown>): { before: Promise<void> | undefined; result: Promise<VoiceResult> | undefined } {
+  const prev = gates.get(taskId);
+  if (!voiceId && !hold) return { before: prev, result: undefined };
+  const settle = (p: Promise<unknown>) => p.then(() => undefined, () => undefined);
+  const before = hold ? settle(Promise.all([prev, hold])) : prev;
+  const result = voiceId ? voiceResult(voiceId) : undefined;
+  const g: Promise<void> = settle(Promise.all([before, result]));
   gates.set(taskId, g);
   void g.then(() => {
     if (gates.get(taskId) === g) gates.delete(taskId);

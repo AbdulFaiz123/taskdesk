@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 /**
  * The app's state, like ios/Taskdesk/Store.swift: the pairing, the task list and the open task's chat, read every 4 s
@@ -196,10 +197,14 @@ class Store(app: Application) : AndroidViewModel(app) {
         sending.value = true
         viewModelScope.launch {
             try {
-                val api = Api(p)
-                val paths = files.map { upload(api, it) }
-                val v = voice?.let { api.voice(it).id }
-                api.reply(id, Attachments.compose(text, paths), askId = askId, voice = v)
+                // In the task's send order (like WhatsApp): a text sent while a voice message or files still upload
+                // reaches Taskdesk after them (web/optimistic.ts afterPrevious, iPhone SendOrder).
+                inOrder(id) {
+                    val api = Api(p)
+                    val paths = files.map { upload(api, it) }
+                    val v = voice?.let { api.voice(it).id }
+                    api.reply(id, Attachments.compose(text, paths), askId = askId, voice = v)
+                }
                 refreshNow()
             } catch (e: Exception) {
                 if (e !is ApiException) ErrorLog.add("Reply failed", e)
@@ -210,6 +215,11 @@ class Store(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /** One task's sends, one after the other (a fair Mutex: in the order they were sent). */
+    private val sendOrder = mutableMapOf<String, kotlinx.coroutines.sync.Mutex>()
+    private suspend fun <T> inOrder(taskId: String, block: suspend () -> T): T =
+        sendOrder.getOrPut(taskId) { kotlinx.coroutines.sync.Mutex() }.withLock { block() }
 
     /** Saves one shared or picked file on the Taskdesk; its path goes into the message. */
     private suspend fun upload(api: Api, uri: Uri): String {

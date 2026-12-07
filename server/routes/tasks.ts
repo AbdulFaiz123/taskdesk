@@ -181,8 +181,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
  * A person's message to a task. Multiplayer: the event records who wrote it (`by: 'person'`, `person`), so the chat
  * can say "answered by …"; a message from an agent or the system counts as the task owner's, as before.
  */
-export function sendAs(ctx: Ctx, taskId: string, text: string, mode: 'wait' | 'continue', askId?: string, explain?: string, voice?: { id: string; seconds: number }) {
-  return send(taskId, text, mode, 'person', askId, { person: actorPerson(ctx) ?? null, explain, ...(voice ? { voice } : {}) });
+export function sendAs(ctx: Ctx, taskId: string, text: string, mode: 'wait' | 'continue', askId?: string, explain?: string, voice?: { id: string; seconds: number }, hold?: Promise<unknown>) {
+  return send(taskId, text, mode, 'person', askId, { person: actorPerson(ctx) ?? null, explain, ...(voice ? { voice } : {}), ...(hold ? { hold } : {}) });
 }
 
 const found0 = (taskId: string, askId: string) => getEvents(taskId).find((e): e is AskEv => e.id === askId && e.kind === 'ask');
@@ -603,7 +603,7 @@ export function register(router: Router) {
         }
         if (autoFolder) addEvent(task.id, { kind: 'status', text: 'Taskdesk is choosing the folder…' });
         else addEvent(task.id, { kind: 'status', text: 'Taskdesk is choosing where this task runs…' });
-        void (async () => {
+        const chosen = (async () => {
           let dir = cwd;
           await told;
           if (autoFolder) {
@@ -620,8 +620,10 @@ export function register(router: Router) {
             updateTask(task.id, { place: c.place.id === 'mac' ? undefined : c.place.id });
             addEvent(task.id, { kind: 'status', text: `Taskdesk chose ${c.place.name}: ${c.reason}.` });
           }
-          void sendAs(ctx, task.id, prompt, 'continue', undefined, undefined, voice ?? undefined);
         })();
+        // The first message shows now and is the first thing the agent reads, after the choice: a message sent
+        // meanwhile (typed, a voice message, files) shows below it and waits for it (runner.ts send, `hold`).
+        void sendAs(ctx, task.id, prompt, 'continue', undefined, undefined, voice ?? undefined, chosen);
         void told.then(() => summarize(task.id));
         return json(res, 200, task);
       }

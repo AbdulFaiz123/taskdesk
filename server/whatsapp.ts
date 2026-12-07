@@ -499,8 +499,29 @@ async function connect(person: string | null, opts: { pair?: string | null } = {
   });
   sock.ev.on('messages.upsert', ({ messages, type }) => {
     if (type !== 'notify') return;
-    for (const m of messages) void incoming(person, sock, m).catch((e) => console.error(`[whatsapp] ${key}: ${(e as Error).message}`));
+    for (const m of messages) void inOrder(key, () => incoming(person, sock, m)).catch((e) => console.error(`[whatsapp] ${key}: ${(e as Error).message}`));
   });
+}
+
+/** Incoming messages of one line, one after the other: a text written after a voice note or a photo (whose download
+ *  takes a while) reaches the agent after it, like the order in WhatsApp. A hung one holds the rest for 2 min at most. */
+const inQueues = new Map<string, Promise<unknown>>();
+export function inOrder<T>(key: string, run: () => Promise<T>, waitMs = 120_000): Promise<T> {
+  const prev = inQueues.get(key);
+  const next = (async () => {
+    if (prev) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([prev.then(() => undefined, () => undefined), new Promise<void>((ok) => (timer = setTimeout(ok, waitMs)))]);
+      clearTimeout(timer);
+    }
+    return run();
+  })();
+  inQueues.set(key, next);
+  void next.then(
+    () => inQueues.get(key) === next && inQueues.delete(key),
+    () => inQueues.get(key) === next && inQueues.delete(key),
+  );
+  return next;
 }
 
 /** The Taskdesk icon as the agent number's profile picture, once per link (`avatar` in the config). */

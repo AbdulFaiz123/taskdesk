@@ -152,3 +152,47 @@ test('a recording can be played back by its id, nothing else', () => {
   assert.equal(voice.voiceAudio('../../etc/passwd'), null);
   assert.equal(voice.voiceAudio('00000000-0000-0000-0000-000000000000'), null);
 });
+
+test('a held first message and every message after it wait; the chat keeps the order they were sent', async () => {
+  voice._resetVoice(async () => 'x');
+  const order: string[] = [];
+  let choose!: () => void;
+  const chosen = new Promise<void>((r) => (choose = r));
+  const first = voice.voiceGate('task-h', undefined, chosen);
+  void Promise.resolve(first.before).then(() => order.push('first'));
+  const second = voice.voiceGate('task-h');
+  void Promise.resolve(second.before).then(() => order.push('second'));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(order, []);
+  choose();
+  await until(() => order.length === 2);
+  assert.deepEqual(order, ['first', 'second']);
+});
+
+test('a new task with a voice message: a text sent while it is held shows below it', async () => {
+  let release!: () => void;
+  const slow = new Promise<void>((r) => (release = r));
+  voice._resetVoice(async () => {
+    await slow;
+    return 'Bitte den Header grün machen.';
+  });
+  const task = store.createTask({ prompt: '', cwd: dir, model: 'sonnet' });
+  const v = voice.saveVoice(wav(2), null);
+  let choose!: () => void;
+  const chosen = new Promise<void>((r) => (choose = r));
+  void send(task.id, '', 'continue', 'person', undefined, { voice: v, hold: chosen });
+  await until(() => store.getEvents(task.id).some((e) => e.kind === 'user'));
+  void send(task.id, 'Für Taskdesk', 'continue', 'person');
+  await until(() => store.getEvents(task.id).filter((e) => e.kind === 'user').length === 2);
+  const users = () => store.getEvents(task.id).filter((e) => e.kind === 'user');
+  assert.equal(users()[0].kind === 'user' && !!users()[0].voice, true);
+  assert.equal(users()[1].kind === 'user' && users()[1].text, 'Für Taskdesk');
+  release();
+  choose();
+  await until(() => {
+    const e = users()[0];
+    return e.kind === 'user' && e.voice?.state === 'done';
+  });
+  assert.equal(users()[0].kind === 'user' && users()[0].text, 'Bitte den Header grün machen.');
+  assert.equal(users()[1].kind === 'user' && users()[1].text, 'Für Taskdesk');
+});

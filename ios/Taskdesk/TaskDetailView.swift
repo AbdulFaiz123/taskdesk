@@ -1211,7 +1211,8 @@ struct TaskDetailView: View {
         let st = store, id = taskId, reply = note == nil ? t : typed
         Task {
             do {
-                try await st.mutate(id, .reply(mode)) { try await api.reply(id, text: reply, mode: mode, askId: askId, note: note) }
+                // In the task's send order: it waits for a voice message sent before it (SendOrder in VoiceOutbox.swift).
+                try await SendOrder.run(id) { try await st.mutate(id, .reply(mode)) { try await api.reply(id, text: reply, mode: mode, askId: askId, note: note) } }
                 if let i = outbox.firstIndex(where: { $0.id == local.id }) { outbox[i].accepted = true }
                 for f in sentFiles { files.remove(f) }
                 await load()
