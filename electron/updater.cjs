@@ -15,7 +15,7 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 
-const REPO = 'linedesk/taskdesk';
+const REPO = 'taskdeskdev/taskdesk';
 const TAG = /^desktop-v(\d+)\.(\d+)\.(\d+)$/;
 const EVERY = 5 * 60 * 1000; // a check every 5 min, like the Mac app's update job (scripts/install.sh StartInterval 300)
 

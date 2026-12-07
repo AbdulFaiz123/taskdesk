@@ -92,7 +92,7 @@ object BugReports {
         body(form.copy(screenshot = false), client, errors, task, null, offer)
 
     /** The default repository when an older server does not name one (`repo` of GET /api/bug-reports). */
-    const val REPO = "linedesk/taskdesk"
+    const val REPO = "taskdeskdev/taskdesk"
 
     /** The sheet's line above its buttons: why GitHub is the preferred way. `github`: the person's GitHub login. */
     fun githubNote(repo: String?, github: String?): String {

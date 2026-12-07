@@ -4,7 +4,7 @@ People report bugs and ideas to the Taskdesk team from every client, in a few se
 when it hits an error. Same feature on the web, the desktop app (Mac, Windows, Linux), the iPhone and Android.
 
 **GitHub is the preferred way.** Taskdesk is open source and built by agents, so a report works best as an issue in
-`linedesk/taskdesk` (`TASKDESK_REPORT_REPO`) and, when the cause is in reach, a pull request with the fix: the
+`taskdeskdev/taskdesk` (`TASKDESK_REPORT_REPO`) and, when the cause is in reach, a pull request with the fix: the
 project then improves itself. "Take it to GitHub" (the report sheet's main button) and "Fix it on GitHub" (the first
 option of an offer card, `bug-github`) start a new task of the person (`startGithubReport` in `routes/tasks.ts`,
 prompt `githubReportPrompt` in `prompts.ts`) with the masked report (no screenshot) and the person's words. Its agent

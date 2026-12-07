@@ -51,7 +51,7 @@ Connectors
 ## Quick start
 
 ```bash
-gh repo clone linedesk/taskdesk ~/Source/taskdesk
+gh repo clone taskdeskdev/taskdesk ~/Source/taskdesk
 ```
 
 ```bash

@@ -4,5 +4,5 @@ contact_links:
     url: https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability
     about: Please report vulnerabilities privately through the Security tab, not as an issue.
   - name: Questions and ideas
-    url: https://github.com/linedesk/taskdesk/discussions
+    url: https://github.com/taskdeskdev/taskdesk/discussions
     about: Setup help, questions and ideas go to Discussions.

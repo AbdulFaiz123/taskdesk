@@ -22,7 +22,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/linedesk/taskdesk/mesh/meshclient"
+	"github.com/taskdeskdev/taskdesk/mesh/meshclient"
 )
 
 func main() {

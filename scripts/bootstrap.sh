@@ -9,7 +9,7 @@
 #   curl -fsSL https://taskdesk.dev/install.sh | TS_AUTHKEY=tskey-auth-… bash
 #
 # What it does (safe to run again; a second run updates):
-#  1. git, curl and jq; clones linedesk/taskdesk to /opt/taskdesk-deploy (TASKDESK_DEPLOY_DIR), on the newest
+#  1. git, curl and jq; clones taskdeskdev/taskdesk to /opt/taskdesk-deploy (TASKDESK_DEPLOY_DIR), on the newest
 #     release vX.Y.Z (channel stable) or the newest trunk commit (TASKDESK_UPDATE_CHANNEL=trunk).
 #  2. Tailscale, and joins your tailnet first (TS_AUTHKEY, else a sign-in link when you run it in a terminal), so the
 #     hardening below can close password and root SSH without locking you out (you reach the machine over Tailscale SSH).
@@ -25,7 +25,7 @@
 # /var/log/taskdesk-bootstrap.log.
 set -euo pipefail
 
-REPO="${TASKDESK_REPO:-https://github.com/linedesk/taskdesk.git}"
+REPO="${TASKDESK_REPO:-https://github.com/taskdeskdev/taskdesk.git}"
 DIR="${TASKDESK_DEPLOY_DIR:-/opt/taskdesk-deploy}"
 LOG=/var/log/taskdesk-bootstrap.log
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1

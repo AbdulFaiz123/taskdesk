@@ -9,7 +9,7 @@ name: Desktop release (Windows, Linux)
 #            taskdesk_arm64.deb, taskdesk-x86_64.rpm, taskdesk-aarch64.rpm;
 #   SHA256SUMS of every file (the AppImage's updater checks its download against it, electron/updater.cjs).
 # The release `desktop` always has the newest of these under the same names, so one link stays the download:
-# https://github.com/linedesk/taskdesk/releases/download/desktop/<file>
+# https://github.com/taskdeskdev/taskdesk/releases/download/desktop/<file>
 # Versions: major.minor of package.json, then this workflow's run number (always higher than the one before).
 # Package repositories (Linux): the publish job signs the .rpm files, SHA256SUMS (SHA256SUMS.asc) and the indexes with
 # the secret LINUX_SIGNING_KEY of the environment "desktop-release" (an armored private key without passphrase; its
@@ -60,7 +60,7 @@ concurrency:
 jobs:
   decide:
     # Publishes to the maintainers' repository only, never from a fork.
-    if: contains(fromJSON('["taskdeskdev/taskdesk", "linedesk/taskdesk", "linedesk/taskdesk-oss"]'), github.repository)
+    if: github.repository == 'taskdeskdev/taskdesk'
     name: Changed since the newest release?
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
     timeout-minutes: 10

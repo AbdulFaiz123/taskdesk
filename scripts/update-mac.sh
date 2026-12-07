@@ -76,13 +76,19 @@ EXISTING=0
 [ -d "$APP_DIR/.git" ] && EXISTING=1
 if [ ! -d "$APP_DIR/.git" ]; then
   [ "$AUTO" = 1 ] && { say "no copy in $APP_DIR yet: run scripts/update-mac.sh once by hand"; exit 0; }
-  URL="${UPDATE_FROM:-$(git -C "$HERE" remote get-url origin 2>/dev/null || echo https://github.com/linedesk/taskdesk.git)}"
+  URL="${UPDATE_FROM:-$(git -C "$HERE" remote get-url origin 2>/dev/null || echo https://github.com/taskdeskdev/taskdesk.git)}"
   echo "Creating Taskdesk's own copy in $APP_DIR (from $URL)"
   mkdir -p "$(dirname "$APP_DIR")"
   git clone --quiet "$URL" "$APP_DIR"
   FIRST=1
 fi
 g() { git -C "$APP_DIR" "$@"; }
+# The repository moved from github.com/linedesk/taskdesk to github.com/taskdeskdev/taskdesk (07.12.2026). GitHub forwards
+# the old address; this points the copy at the new one. Remove after 2027-06-30.
+case "$(g remote get-url origin 2>/dev/null)" in
+  https://github.com/linedesk/taskdesk | https://github.com/linedesk/taskdesk.git) g remote set-url origin https://github.com/taskdeskdev/taskdesk.git ;;
+  git@github.com:linedesk/taskdesk.git) g remote set-url origin git@github.com:taskdeskdev/taskdesk.git ;;
+esac
 
 if [ -n "$(g status --porcelain --untracked-files=no)" ]; then
   fail_say "$APP_DIR has local changes. It only runs merged code: work in your own checkout, then git -C \"$APP_DIR\" checkout -- . and run this again."

@@ -27,7 +27,7 @@
       <a href="deploy.html">Your server</a>
     </nav>
     <div class="spacer"></div>
-    <a class="btn btn-sm btn-ghost" href="https://github.com/linedesk/taskdesk">GitHub</a>
+    <a class="btn btn-sm btn-ghost" href="https://github.com/taskdeskdev/taskdesk">GitHub</a>
     <a class="btn btn-sm btn-primary" href="./#install">Get started</a>
   </div>
 </header>
@@ -55,7 +55,7 @@
     <ul>
       <li><strong>End-to-end encrypted:</strong> the app makes a random key and gives it only to your own server. Your server encrypts every notification with it: the task title, the question or summary, the buttons and which task it is about. The relay and Apple or Google only see a sealed blob. On the iPhone the text Apple passes to your phone is always the same: "Taskdesk: A task needs you", and the app's notification extension decrypts the blob on your phone and shows the real notification. On Android, Google passes only the blob, with no text at all; the app decrypts it on your phone and shows the notification itself.</li>
       <li><strong>What the relay keeps:</strong> per phone, the push token Apple or Google gave the app, its environment, which of the two it is, a hash of a secret only your server knows, and when the phone signed up and was last sent something. This stays until the phone gets no notification for 90 days, the app is removed or the phone is unpaired. Per notification it passes on the blob, the number on the app icon and an id that groups repeats of the same task without saying which task it is. None of this is stored. For the abuse limits it counts sends per phone and sign-ups per network address (hashed). The counts are deleted within two days. It writes no request logs.</li>
-      <li><strong>Your choice:</strong> whoever runs the server can turn the relay off (<code>TASKDESK_PUSH_RELAY=off</code>). The app then still shows everything when you open it. A build of the app you sign yourself, or a server with its own Apple or Firebase key for the app, never uses the relay. The relay's code is public: <a href="https://github.com/linedesk/taskdesk/tree/master/push-relay">push-relay</a>.</li>
+      <li><strong>Your choice:</strong> whoever runs the server can turn the relay off (<code>TASKDESK_PUSH_RELAY=off</code>). The app then still shows everything when you open it. A build of the app you sign yourself, or a server with its own Apple or Firebase key for the app, never uses the relay. The relay's code is public: <a href="https://github.com/taskdeskdev/taskdesk/tree/master/push-relay">push-relay</a>.</li>
     </ul>
 
     <h2>Bug reports</h2>
@@ -85,8 +85,9 @@
     <a href="security.html">Security</a>
     <a href="deploy.html">Your server</a>
     <a href="privacy.html">Privacy</a>
-    <a href="https://github.com/linedesk/taskdesk">GitHub</a>
-    <a href="https://github.com/linedesk/taskdesk/blob/master/LICENSE">MIT license</a>
+    <a href="https://github.com/taskdeskdev/taskdesk">GitHub</a>
+    <a href="https://github.com/taskdeskdev/taskdesk/blob/master/LICENSE">MIT license</a>
+    <a href="https://linedesk.ai" title="Linedesk, the open-source AI receptionist">Also from us: Linedesk</a>
   </div>
 </footer>
 

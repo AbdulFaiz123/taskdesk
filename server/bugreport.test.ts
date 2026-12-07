@@ -132,8 +132,8 @@ test('offerReport: a card once per error, not for limits, not when off; Send car
 
 test('githubReportPrompt: the repo, the guide, the masked report, a card before posting', async () => {
   const { githubReportPrompt } = await import('./prompts.ts');
-  const p = githubReportPrompt({ n: 'Alice', repo: 'linedesk/taskdesk', kind: 'bug', note: 'It broke\nafter Archive', report: '{"x":1}', fromTask: 'abc123' });
-  assert.match(p, /linedesk\/taskdesk/);
+  const p = githubReportPrompt({ n: 'Alice', repo: 'taskdeskdev/taskdesk', kind: 'bug', note: 'It broke\nafter Archive', report: '{"x":1}', fromTask: 'abc123' });
+  assert.match(p, /taskdeskdev\/taskdesk/);
   assert.match(p, /CONTRIBUTING\.md/);
   assert.match(p, /> It broke\n> after Archive/);
   assert.match(p, /gh auth login/);
@@ -141,6 +141,6 @@ test('githubReportPrompt: the repo, the guide, the masked report, a card before 
   assert.doesNotMatch(p, /git commit -s/);
   assert.match(p, /Do not merge/);
   assert.match(githubReportPrompt({ n: 'A', repo: 'r/r', kind: 'idea', note: '', report: '{}' }), /feature request/);
-  assert.equal(br.reportRepo({}), 'linedesk/taskdesk');
+  assert.equal(br.reportRepo({}), 'taskdeskdev/taskdesk');
   assert.equal(br.reportRepo({ TASKDESK_REPORT_REPO: 'me/fork' }), 'me/fork');
 });

@@ -190,7 +190,7 @@ export function StarPrompt() {
  *  the click. Ticked, the sign-in stars the repository once it worked (`api.githubLogin(star)`). */
 export function StarTick({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
   return (
-    <label className="star-tick" data-tip="Once you are signed in, your GitHub login stars linedesk/taskdesk. Untick to skip">
+    <label className="star-tick" data-tip="Once you are signed in, your GitHub login stars taskdeskdev/taskdesk. Untick to skip">
       <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} /> Star Taskdesk on GitHub
     </label>
   );

@@ -63,8 +63,8 @@ export function BugReport({
     if (!onGithub) return;
     void api
       .bugReports()
-      .then((r) => setGh({ repo: r.repo ?? "linedesk/taskdesk", login: r.github ?? null }))
-      .catch(() => setGh({ repo: "linedesk/taskdesk", login: null }));
+      .then((r) => setGh({ repo: r.repo ?? "taskdeskdev/taskdesk", login: r.github ?? null }))
+      .catch(() => setGh({ repo: "taskdeskdev/taskdesk", login: null }));
   }, [onGithub]);
 
   useEffect(() => {
@@ -296,7 +296,7 @@ export function BugReport({
         {onGithub && (
           <p className="bug-github">
             <b>Preferred: GitHub.</b> A new task opens a public issue in{" "}
-            <code>{gh?.repo ?? "linedesk/taskdesk"}</code> and, when it can, a pull request with the fix; you see
+            <code>{gh?.repo ?? "taskdeskdev/taskdesk"}</code> and, when it can, a pull request with the fix; you see
             the text first{gh && !gh.login ? " and sign in to GitHub" : ""}. The screenshot only goes along privately.
           </p>
         )}

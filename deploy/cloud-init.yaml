@@ -4,7 +4,7 @@
 # (https://login.tailscale.com/admin/settings/keys: Generate auth key, "Pre-approved" on, "Ephemeral" off).
 # After about 10 to 15 minutes Taskdesk is at https://taskdesk.<your tailnet>.ts.net/ (tailnet only); open it on a
 # device in your tailnet. Progress: ssh in over Tailscale (ssh root@taskdesk) and `tail -f /var/log/taskdesk-bootstrap.log`.
-# The guide: https://github.com/linedesk/taskdesk/blob/master/docs/deploy.md
+# The guide: https://github.com/taskdeskdev/taskdesk/blob/master/docs/deploy.md
 write_files:
   - path: /root/.taskdesk-bootstrap.env
     permissions: '0600'

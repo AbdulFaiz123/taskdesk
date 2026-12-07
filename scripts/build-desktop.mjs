@@ -236,7 +236,7 @@ if (args.includes('--installer')) {
     setupExe: 'TaskdeskSetup.exe',
     setupIcon: path.join(root, 'assets', 'Taskdesk.ico'),
     // Apps & features shows this icon; Squirrel fetches it at install time (an https address, no file).
-    iconUrl: 'https://raw.githubusercontent.com/linedesk/taskdesk/master/assets/Taskdesk.ico',
+    iconUrl: 'https://raw.githubusercontent.com/taskdeskdev/taskdesk/master/assets/Taskdesk.ico',
     noMsi: true,
     noDelta: true, // every update is the full package: simpler, and no older package needed at build time
   });

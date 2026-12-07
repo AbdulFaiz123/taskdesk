@@ -141,7 +141,7 @@ Check: the app shows the same tasks as the desktop app.
 
 `android/` holds the native Android app (Kotlin + Jetpack Compose, Android 9 and newer) with everything the iPhone app has: the task lists, cards, replies, new tasks, to-dos, voice, attachments, Bots, protected connectors and approvals, website logins, SMS codes, and the server browser's live view (a Browser tab, and the card's "Open server browser" button). It talks to the same phone listener (Tailscale only, port 5272, the same token and allowlist) and gets push through Firebase Cloud Messaging. On a server with the Taskdesk network (docs/mesh.md) it needs no Tailscale: pair it with the code of Settings › Taskdesk network › Add a phone.
 
-1. Install it from [Google Play](https://play.google.com/store/apps/details?id=dev.taskdesk.mobile) (`dev.taskdesk.mobile`), or without Play the APK on the [android-preview release](https://github.com/linedesk/taskdesk/releases/tag/android-preview). Tailscale on the phone, same tailnet as the server or Mac.
+1. Install it from [Google Play](https://play.google.com/store/apps/details?id=dev.taskdesk.mobile) (`dev.taskdesk.mobile`), or without Play the APK on the [android-preview release](https://github.com/taskdeskdev/taskdesk/releases/tag/android-preview). Tailscale on the phone, same tailnet as the server or Mac.
 2. Pair: in the web UI `⇧I` (or `⌘K` → "Pair phone") shows your QR code; the app's pairing screen scans it (or paste the pairing link). Settings › Unpair this phone forgets it again.
 3. Push needs the server's `TASKDESK_SECRET_FCM_KEY` (docs/android.md, "Push"); without it the app works and says that notifications are off.
 
@@ -152,7 +152,7 @@ Check: the app shows the same tasks as the desktop app.
 The desktop app also runs on Windows (and Linux, 6b3), as a window on a Taskdesk server: the service itself runs on a
 Mac or a Linux server, not on Windows.
 
-**Install:** download [TaskdeskSetup.exe](https://github.com/linedesk/taskdesk/releases/download/desktop/TaskdeskSetup.exe)
+**Install:** download [TaskdeskSetup.exe](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe)
 and run it. It installs Taskdesk for you alone (no admin) into `%LOCALAPPDATA%\taskdesk`, with a Start menu and a
 desktop shortcut; Apps & features uninstalls it. It is code-signed; while the certificate is still new to
 SmartScreen, it may ask once: More info › Run anyway. The first page asks for your server's address (or start it once with `--server=https://…`; File › Change
@@ -208,8 +208,8 @@ The same desktop app for a Linux desktop (x86_64 and arm64; GNOME, KDE and the o
 server. Three packages, all in every release `desktop-v<version>` and, under fixed names, on the release `desktop`:
 
 - **AppImage** (recommended, updates itself):
-  [Taskdesk-x86_64.AppImage](https://github.com/linedesk/taskdesk/releases/download/desktop/Taskdesk-x86_64.AppImage)
-  or [Taskdesk-aarch64.AppImage](https://github.com/linedesk/taskdesk/releases/download/desktop/Taskdesk-aarch64.AppImage).
+  [Taskdesk-x86_64.AppImage](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-x86_64.AppImage)
+  or [Taskdesk-aarch64.AppImage](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-aarch64.AppImage).
   Put it where it stays (for example `~/Applications`), `chmod +x` it and start it. On its first start it adds itself
   to the app menu (`~/.local/share/applications/taskdesk.desktop`, with the icon and the `taskdesk://` handler) and to
   the sign-in start (`~/.config/autostart/taskdesk.desktop`); both follow the file when you move it. It needs FUSE
@@ -223,8 +223,8 @@ server. Three packages, all in every release `desktop-v<version>` and, under fix
   sudo apt update && sudo apt install taskdesk
   ```
 
-  Or download [taskdesk_amd64.deb](https://github.com/linedesk/taskdesk/releases/download/desktop/taskdesk_amd64.deb)
-  ([arm64](https://github.com/linedesk/taskdesk/releases/download/desktop/taskdesk_arm64.deb)) and
+  Or download [taskdesk_amd64.deb](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/taskdesk_amd64.deb)
+  ([arm64](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/taskdesk_arm64.deb)) and
   `sudo apt install ./taskdesk_amd64.deb`: the package brings the same two files, so the repository is set up either way.
 - **dnf** (Fedora, RHEL and the like; x86_64 and aarch64):
 
@@ -235,8 +235,8 @@ server. Three packages, all in every release `desktop-v<version>` and, under fix
   ```
 
   Or `sudo dnf install ./taskdesk-x86_64.rpm` from
-  [taskdesk-x86_64.rpm](https://github.com/linedesk/taskdesk/releases/download/desktop/taskdesk-x86_64.rpm)
-  ([aarch64](https://github.com/linedesk/taskdesk/releases/download/desktop/taskdesk-aarch64.rpm)), which brings
+  [taskdesk-x86_64.rpm](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/taskdesk-x86_64.rpm)
+  ([aarch64](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/taskdesk-aarch64.rpm)), which brings
   the repository too. openSUSE: `sudo zypper addrepo https://taskdesk.dev/linux/taskdesk.repo`
   after `sudo rpm --import https://taskdesk.dev/linux/taskdesk.asc`.
 
@@ -249,7 +249,7 @@ address (or `--server=https://…` once; File › Change Server…, Settings ›
 (`InRelease`), dnf's `repomd.xml` and every .rpm, and `SHA256SUMS` of each release (`SHA256SUMS.asc`; `gpg --verify
 SHA256SUMS.asc SHA256SUMS` after importing the key). The packages themselves are the files of the GitHub release
 `desktop-v<version>`: apt's index sits on the release `desktop` and points into it (a flat repository,
-`https://github.com/linedesk/taskdesk/releases/download/ desktop/`), dnf's repodata is on GitHub Pages
+`https://github.com/taskdeskdev/taskdesk/releases/download/ desktop/`), dnf's repodata is on GitHub Pages
 (`https://taskdesk.dev/rpm/`) and points there too. The repository file the package installs is yours to
 change: an update keeps your version (a conffile, `%config(noreplace)`).
 
@@ -335,7 +335,7 @@ What is different in server mode:
 Install by hand (**Person:** has root on the server; the agent may run the steps over SSH when the person allows it):
 
 ```bash
-git clone https://github.com/linedesk/taskdesk.git taskdesk && cd taskdesk
+git clone https://github.com/taskdeskdev/taskdesk.git taskdesk && cd taskdesk
 sudo ./scripts/install-server.sh
 ```
 

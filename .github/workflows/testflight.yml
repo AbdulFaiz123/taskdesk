@@ -33,7 +33,7 @@ concurrency:
 jobs:
   testflight:
     # Needs the maintainers' App Store Connect key: only in their repository, never in forks.
-    if: contains(fromJSON('["taskdeskdev/taskdesk", "linedesk/taskdesk", "linedesk/taskdesk-oss"]'), github.repository)
+    if: github.repository == 'taskdeskdev/taskdesk'
     name: Build and upload
     environment: testflight
     # The Xcode 27 image: App Store uploads need the iOS 27 SDK from April 2027 (ITMS-90725).

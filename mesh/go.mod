@@ -1,4 +1,4 @@
-module github.com/linedesk/taskdesk/mesh
+module github.com/taskdeskdev/taskdesk/mesh
 
 go 1.27.4
 

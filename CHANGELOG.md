@@ -19,7 +19,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 - Bots: teams and subteams, admins manage every Bot, Hire a Bot in words, to-dos an agent can do.
 - Images: tiles, a preview strip and `[image #n]` labels in your message. Cards: a side question keeps the open choice card. The code copy button stays pinned.
 - Safer: sealed tokens bound to their purpose, a live unix socket is never taken over, sudo commands in the server terminal are refused instead of ending in a card that can only fail.
-- The repository is `linedesk/taskdesk`; contributions need no sign-off (MIT under GitHub's terms).
+- The repository is `taskdeskdev/taskdesk`; contributions need no sign-off (MIT under GitHub's terms).
 
 ## 0.2.0 (2026-12-06)
 

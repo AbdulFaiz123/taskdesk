@@ -1,4 +1,4 @@
-# Taskdesk desktop app (https://github.com/linedesk/taskdesk, SETUP.md 6b3). The signed index is on GitHub Pages,
+# Taskdesk desktop app (https://github.com/taskdeskdev/taskdesk, SETUP.md 6b3). The signed index is on GitHub Pages,
 # the packages on GitHub Releases. `sudo dnf upgrade` updates it.
 [taskdesk]
 name=Taskdesk desktop app

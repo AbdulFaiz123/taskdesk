@@ -28,7 +28,7 @@ import { getProvider } from './providers.ts';
 export const SCHEMA = 'taskdesk.bug-report/1';
 export const DEFAULT_REPORT_URL = 'https://linedesk.ai/api/taskdesk-reports';
 /** Where an agent takes a report on GitHub (the preferred way): issues and pull requests of the open-source repo. */
-export const reportRepo = (env: Record<string, string | undefined> = process.env) => env.TASKDESK_REPORT_REPO?.trim() || 'linedesk/taskdesk';
+export const reportRepo = (env: Record<string, string | undefined> = process.env) => env.TASKDESK_REPORT_REPO?.trim() || 'taskdeskdev/taskdesk';
 export const TEXT_MAX = 5000;
 export const SCREENSHOT_MAX_BYTES = 1_500_000;
 const PER_HOUR = 10;
