@@ -1,0 +1,653 @@
+// Taskdesk's own password manager (docs/passwords.md): vaults of logins, cards and notes that live on this server.
+// The default way to keep website logins; 1Password, Bitwarden and KeePassXC stay as connected managers
+// (pwmanagers.ts), and their vaults can be copied in once or kept in sync.
+//
+// Every vault has a P-256 key pair. Each secret field of an item (username, password, one-time-code secret, notes, a
+// card) is sealed on its own to the vault's PUBLIC key (sealed.ts, ECIES), with an AAD that names the person, the
+// vault, the item and the field. So anyone with the public key can write (an import, a new item, a change of one
+// field) without being able to read; reading needs the vault's PRIVATE key, which is the vault's "token"
+// (`tdv_…`, pwmanagers.ts) and is kept by the vault's level:
+//
+//   free      the token is in the service-only store (tokenstore.ts), like a free 1Password vault: agents fill at once.
+//   approval  the token is only sealed to the person's phone (and paired Mac) for "release", like an on-request vault:
+//             every use needs Face ID / Touch ID, and the server holds it only for the seconds of an approval.
+//   never     the token is only sealed to the phone for "keep": agents can never use it; only the person's own
+//             devices read it.
+//
+// Free and approval vaults are website-login vaults of sitelogins.ts (manager "taskdesk"), so login_fill,
+// login_otp, login_list, card_fill and every approval work for them exactly as for the other managers; a never vault
+// is not one. The phone also gets a "keep" copy of every vault's token, so its own app can read all of them.
+//
+// Moving down (approval → free, never → anything) needs the token, so only the phone can do it; moving up and every
+// write work here. Item titles, websites, folders and a card's last 4 digits are stored in the clear (the server
+// needs them to match a site and to list them); everything else is sealed.
+import fs from 'node:fs';
+import path from 'node:path';
+import { createECDH, createHash, randomBytes, randomInt } from 'node:crypto';
+import { DATA_DIR } from './store.ts';
+import { type Sealed, aadFor, isSealed, open, seal } from './sealed.ts';
+import { type Manager, decodeToken, encodeToken, managerFor } from './pwmanagers.ts';
+import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, hostOf, slugOf } from './onepass.ts';
+import { macKeyOf, phoneKeyOf, putVault, removeVault as removeLoginVault, setIndex, tokenHashOf, vaultsOf as loginVaultsOf } from './sitelogins.ts';
+import { readLoginToken as readVaultToken } from './tokenstore.ts';
+import type { ImportedItem } from './pwimport.ts';
+
+export type Level = 'free' | 'approval' | 'never';
+export const LEVELS: Level[] = ['free', 'approval', 'never'];
+const RANK: Record<Level, number> = { free: 0, approval: 1, never: 2 };
+export type Kind = 'login' | 'card' | 'note';
+export type Field = 'username' | 'password' | 'otp' | 'notes' | 'card';
+const FIELDS: Field[] = ['username', 'password', 'otp', 'notes', 'card'];
+
+export type StoredItem = {
+  id: string;
+  kind: Kind;
+  title: string;
+  /** The websites as given (https://…), and their hosts for the site match. */
+  urls: string[];
+  hosts: string[];
+  folder?: string;
+  /** Cards: the last 4 digits and MM/YYYY (not secret; the approval shows them). */
+  last4?: string;
+  exp?: string;
+  /** Where it came from (an import or a connected vault): updating the same item again instead of adding a copy. */
+  source?: string;
+  createdAt: number;
+  updatedAt: number;
+  fields: Partial<Record<Field, Sealed>>;
+  /** The values before each change (newest first, at most 10): a change never loses a password, so agents may make one. */
+  history?: { at: number; fields: Partial<Record<Field, Sealed>> }[];
+  /** Deleted into the archive (restorable); left out of every list and of the website logins. */
+  archivedAt?: number;
+};
+/** A connected vault (1Password, Bitwarden, KeePassXC) copied in; `sync`: copied again every few hours. */
+export type SyncFrom = { vault: string; sync: boolean; at?: number; error?: string; count?: number };
+export type StoredVault = {
+  v: 1;
+  slug: string;
+  name: string;
+  level: Level;
+  /** x9.63, base64. */
+  publicKey: string;
+  createdAt: number;
+  /** The token sealed to the phone for "keep" (the phone's own reading; never handed back to the server). */
+  keep?: Sealed;
+  from?: SyncFrom;
+  items: StoredItem[];
+};
+
+const ID = /^[a-z0-9]{26}$/;
+const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const MAX_ITEMS = 20_000;
+
+// ---------- files ----------
+
+let rootOverride: string | null = null;
+const root = () => rootOverride ?? path.join(DATA_DIR, 'passwords');
+const dirOf = (person: string) => path.join(root(), person || '_single');
+const fileOf = (person: string, slug: string) => {
+  if (!SLUG.test(slug)) throw new Error('Bad vault id.');
+  return path.join(dirOf(person), `${slug}.json`);
+};
+
+function read(person: string, slug: string): StoredVault | null {
+  try {
+    const v = JSON.parse(fs.readFileSync(fileOf(person, slug), 'utf8')) as StoredVault;
+    return v && v.v === 1 && Array.isArray(v.items) ? v : null;
+  } catch {
+    return null;
+  }
+}
+function write(person: string, v: StoredVault) {
+  fs.mkdirSync(dirOf(person), { recursive: true, mode: 0o700 });
+  const f = fileOf(person, v.slug);
+  const tmp = `${f}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(v), { mode: 0o600 });
+  fs.renameSync(tmp, f);
+}
+function mustRead(person: string, slug: unknown): StoredVault {
+  const v = typeof slug === 'string' && SLUG.test(slug) ? read(person, slug) : null;
+  if (!v) throw new Error('No such vault.');
+  return v;
+}
+export function storedVaults(person: string): StoredVault[] {
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(dirOf(person)).filter((n) => n.endsWith('.json'));
+  } catch {
+    return [];
+  }
+  return names.map((n) => read(person, n.slice(0, -5))).filter((v): v is StoredVault => !!v).sort((a, b) => a.createdAt - b.createdAt);
+}
+
+// ---------- keys and fields ----------
+
+const newId = () => {
+  const abc = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  let s = '';
+  for (let i = 0; i < 26; i++) s += abc[randomInt(abc.length)];
+  return s;
+};
+const publicOf = (priv: Buffer) => {
+  const e = createECDH('prime256v1');
+  e.setPrivateKey(priv);
+  return e.getPublicKey().toString('base64');
+};
+const tokenOf = (person: string, slug: string, priv: Buffer) => encodeToken('taskdesk', { p: person, v: slug, k: priv.toString('base64url') });
+
+/** The person, vault and private key in a vault token, checked against the vault's public key. */
+function keyOfToken(token: string): { person: string; vault: StoredVault; priv: Buffer } {
+  const c = decodeToken(token.trim(), 'taskdesk');
+  if (!c || typeof c.p !== 'string' || typeof c.v !== 'string' || typeof c.k !== 'string') throw new Error('Not a Taskdesk vault token.');
+  const priv = Buffer.from(c.k, 'base64url');
+  const vault = c.p && !/^[a-z0-9][a-z0-9-]{0,62}$/.test(c.p) ? null : SLUG.test(c.v) ? read(c.p, c.v) : null;
+  if (!vault || priv.length !== 32) throw new Error('No such vault.');
+  let pub = '';
+  try {
+    pub = publicOf(priv);
+  } catch {
+    /* not a key */
+  }
+  if (pub !== vault.publicKey) throw new Error('This key does not open the vault.');
+  return { person: c.p, vault, priv };
+}
+
+/** The AAD of one sealed field: no field may hold a line break (two different tuples could give the same text). */
+export function fieldAad(person: string, vault: string, item: string, field: Field): Buffer {
+  for (const f of [person, vault, item]) if (/[\r\n]/.test(f)) throw new Error('A line break in a field name.');
+  return Buffer.from(`taskdesk-pw/v1\n${person}\n${vault}\n${item}\n${field}`, 'utf8');
+}
+const sealField = (person: string, v: StoredVault, id: string, f: Field, plain: string) => seal(v.publicKey, plain, fieldAad(person, v.slug, id, f));
+function openField(person: string, v: StoredVault, priv: Buffer, it: StoredItem, f: Field): string | undefined {
+  const s = it.fields[f];
+  if (!s) return undefined;
+  return open(priv, v.publicKey, s, fieldAad(person, v.slug, it.id, f));
+}
+
+// ---------- items ----------
+
+export type ItemInput = { kind?: unknown; title?: unknown; urls?: unknown; folder?: unknown; username?: unknown; password?: unknown; otp?: unknown; notes?: unknown; card?: unknown };
+const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : undefined);
+const cleanUrls = (v: unknown): string[] => [...new Set((Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[\s,]+/) : []).filter((u): u is string => typeof u === 'string').map((u) => u.trim()).filter((u) => u && hostOf(u)))].slice(0, 10).map((u) => u.slice(0, 500));
+const digits = (s: unknown) => (typeof s === 'string' ? s.replace(/\D/g, '') : '');
+
+type Card = { name?: string; number: string; expMonth?: string; expYear?: string; cvc?: string; zip?: string };
+function cleanCard(v: unknown): Card | null {
+  if (!v || typeof v !== 'object') return null;
+  const c = v as Record<string, unknown>;
+  const number = digits(c.number);
+  if (number.length < 12 || number.length > 19) throw new Error('A card number has 12 to 19 digits.');
+  const m = digits(c.expMonth).padStart(2, '0');
+  let y = digits(c.expYear);
+  if (y.length === 2) y = `20${y}`;
+  return { number, ...(str(c.name, 100) ? { name: str(c.name, 100) } : {}), ...(m !== '00' && +m <= 12 ? { expMonth: m } : {}), ...(y.length === 4 ? { expYear: y } : {}), ...(digits(c.cvc) ? { cvc: digits(c.cvc).slice(0, 4) } : {}), ...(str(c.zip, 20) ? { zip: str(c.zip, 20) } : {}) };
+}
+
+/** Adds an item, or changes the given parts of one (`id`). A secret field set to "" is removed; one left out stays. */
+export function putItem(person: string, slug: unknown, input: ItemInput & { id?: unknown }, source?: string, now = Date.now()): StoredItem {
+  const v = mustRead(person, slug);
+  const it = applyItem(person, v, input, source, now);
+  write(person, v);
+  publishIndex(person, v);
+  return it;
+}
+
+function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unknown }, source: string | undefined, now: number): StoredItem {
+  const had = typeof input.id === 'string' ? v.items.find((i) => i.id === input.id) : source ? v.items.find((i) => i.source === source) : undefined;
+  if (typeof input.id === 'string' && !had) throw new Error('No such item.');
+  if (!had && v.items.length >= MAX_ITEMS) throw new Error(`A vault holds at most ${MAX_ITEMS} items.`);
+  const kind: Kind = input.kind === 'card' || input.kind === 'note' ? input.kind : input.kind === 'login' || !had ? 'login' : had.kind;
+  const it: StoredItem = had ?? { id: newId(), kind, title: '', urls: [], hosts: [], createdAt: now, updatedAt: now, fields: {} };
+  it.kind = kind;
+  if (input.urls !== undefined) {
+    it.urls = cleanUrls(input.urls);
+    it.hosts = [...new Set(it.urls.map((u) => hostOf(u)).filter((h): h is string => !!h))];
+  }
+  if (input.folder !== undefined) {
+    const f = str(input.folder, 100)?.trim();
+    if (f) it.folder = f;
+    else delete it.folder;
+  }
+  const title = str(input.title, 120)?.trim();
+  if (title) it.title = title;
+  // The old values go into the history before a secret changes.
+  if (had && Object.keys(had.fields).length && (['username', 'password', 'otp', 'notes', 'card'] as const).some((f) => input[f] !== undefined && input[f] !== null)) {
+    it.history = [{ at: now, fields: { ...had.fields } }, ...(it.history ?? [])].slice(0, 10);
+  }
+  if (!it.title) it.title = it.hosts[0] ?? (typeof input.username === 'string' && input.username.trim() ? input.username.trim().slice(0, 120) : 'Untitled');
+  for (const f of ['username', 'password', 'otp', 'notes'] as const) {
+    const val = input[f];
+    if (val === undefined || val === null) continue;
+    if (typeof val !== 'string') throw new Error(`${f} must be text.`);
+    const max = f === 'notes' ? 10_000 : 2_000;
+    if (val === '') delete it.fields[f];
+    else it.fields[f] = sealField(person, v, it.id, f, val.slice(0, max));
+  }
+  if (input.card !== undefined) {
+    const c = input.card === null || input.card === '' ? null : cleanCard(input.card);
+    if (c) {
+      it.fields.card = sealField(person, v, it.id, 'card', JSON.stringify(c));
+      it.last4 = c.number.slice(-4);
+      if (c.expMonth && c.expYear) it.exp = `${c.expMonth}/${c.expYear}`;
+      else delete it.exp;
+    } else {
+      delete it.fields.card;
+      delete it.last4;
+      delete it.exp;
+    }
+  }
+  if (source) it.source = source;
+  it.updatedAt = now;
+  if (!had) v.items.push(it);
+  return it;
+}
+
+/** Deletes an item: into the archive (restorable), or for good with `archive: false`. */
+export function deleteItem(person: string, slug: unknown, id: unknown, archive = true): boolean {
+  const v = mustRead(person, slug);
+  const it = v.items.find((i) => i.id === id);
+  if (!it) return false;
+  if (archive) it.archivedAt = Date.now();
+  else v.items = v.items.filter((i) => i !== it);
+  write(person, v);
+  publishIndex(person, v);
+  return true;
+}
+
+/** What the person sees of an item without opening it (no secrets). `user`: a free vault's username. */
+export function restoreItem(person: string, slug: unknown, id: unknown): boolean {
+  const v = mustRead(person, slug);
+  const it = v.items.find((i) => i.id === id && i.archivedAt);
+  if (!it) return false;
+  delete it.archivedAt;
+  write(person, v);
+  publishIndex(person, v);
+  return true;
+}
+
+export function itemView(it: StoredItem, user?: string) {
+  return { id: it.id, archived: !!it.archivedAt, versions: it.history?.length ?? 0, kind: it.kind, title: it.title, urls: it.urls, hosts: it.hosts, folder: it.folder ?? null, last4: it.last4 ?? null, exp: it.exp ?? null, has: FIELDS.filter((f) => it.fields[f]), updatedAt: it.updatedAt, ...(user !== undefined ? { user } : {}) };
+}
+
+/** An item's secrets: only for the person themself, only with the vault's token (a free vault, or one handed over). */
+export function revealItem(person: string, slug: unknown, id: unknown, token?: string): { username?: string; password?: string; otp?: string; notes?: string; card?: Card } {
+  const v = mustRead(person, slug);
+  const priv = privOf(person, v, token);
+  const it = v.items.find((i) => i.id === id);
+  if (!it) throw new Error('No such item.');
+  const out: Record<string, unknown> = {};
+  for (const f of FIELDS) {
+    const s = openField(person, v, priv, it, f);
+    if (s !== undefined) out[f] = f === 'card' ? JSON.parse(s) : s;
+  }
+  return out as ReturnType<typeof revealItem>;
+}
+
+/** The private key of a vault: from the token given, else (free vaults) the service-only store. */
+function privOf(person: string, v: StoredVault, token?: string): Buffer {
+  const t = token ?? (v.level === 'free' ? readVaultToken(person, v.slug) : null);
+  if (!t) throw new Error(v.level === 'free' ? 'The key of this vault is missing on the server.' : `${v.name} only opens on your phone (Face ID).`);
+  const k = keyOfToken(t);
+  if (k.person !== person || k.vault.slug !== v.slug) throw new Error('This key belongs to another vault.');
+  return k.priv;
+}
+
+/** Moves (or copies) an item into another vault: it is read with the source's key, so only out of a free vault here. */
+export function moveItem(person: string, from: unknown, id: unknown, to: unknown, copy = false): StoredItem {
+  const src = mustRead(person, from);
+  const dst = mustRead(person, to);
+  if (src.slug === dst.slug) throw new Error('That is the same vault.');
+  const it = src.items.find((i) => i.id === id);
+  if (!it) throw new Error('No such item.');
+  const s = revealItem(person, src.slug, it.id);
+  const made = putItem(person, dst.slug, { kind: it.kind, title: it.title, urls: it.urls, folder: it.folder ?? '', ...s, card: s.card ?? undefined });
+  if (!copy) deleteItem(person, src.slug, it.id);
+  return made;
+}
+
+// ---------- vaults ----------
+
+export function createVault(person: string, input: { name: unknown; level: unknown }, now = Date.now()): StoredVault {
+  const name = String(input.name ?? '').trim();
+  if (!name || name.length > 100) throw new Error('A vault name is needed.');
+  if (!LEVELS.includes(input.level as Level)) throw new Error('level must be "free", "approval" or "never".');
+  const level = input.level as Level;
+  const slug = slugOf(name);
+  if (!SLUG.test(slug)) throw new Error('Bad vault name.');
+  if (read(person, slug)) throw new Error(`There is a vault called ${name} already.`);
+  // One name space with the connected vaults: a website-login vault of another manager may not be overwritten.
+  const other = loginVaultsOf(person).find((x) => x.slug === slug);
+  if (other) throw new Error(`${other.name} is a connected vault already: pick another name.`);
+  if (level !== 'free' && !phoneKeyOf(person)) throw new Error('A vault that needs your approval opens on your phone: set up the phone app first (Settings › Protected › Website logins).');
+  const e = createECDH('prime256v1');
+  e.generateKeys();
+  const priv = e.getPrivateKey();
+  const v: StoredVault = { v: 1, slug, name, level, publicKey: e.getPublicKey().toString('base64'), createdAt: now, items: [] };
+  write(person, v);
+  try {
+    publish(person, v, tokenOf(person, slug, priv));
+  } catch (err) {
+    fs.rmSync(fileOf(person, slug), { force: true });
+    throw err;
+  }
+  return read(person, slug)!;
+}
+
+/** Puts a vault's token where its level says (see the top) and its list into the website logins. */
+function publish(person: string, v: StoredVault, token: string) {
+  const phone = phoneKeyOf(person);
+  v.keep = phone ? seal(phone.publicKey, token, aadFor('keep', person, v.slug)) : undefined;
+  write(person, v);
+  const had = loginVaultsOf(person).find((x) => x.slug === v.slug);
+  const tier = v.level === 'free' ? 'free' : v.level === 'approval' ? 'request' : null;
+  if (had && (had.manager !== 'taskdesk' || had.tier !== tier)) removeLoginVault(person, v.slug);
+  if (!tier) return;
+  const index = indexOf(person, v, v.level === 'free' ? keyOfToken(token).priv : null);
+  if (tier === 'free') putVault(person, { name: v.name, account: 'Taskdesk', tier, manager: 'taskdesk', token, index });
+  else {
+    const mac = macKeyOf(person);
+    putVault(person, {
+      name: v.name,
+      account: 'Taskdesk',
+      tier,
+      manager: 'taskdesk',
+      sealed: seal(phone!.publicKey, token, aadFor('release', person, v.slug)),
+      ...(mac?.at ? { sealedMac: seal(mac.publicKey, token, aadFor('release', person, v.slug)) } : {}),
+      tokenHash: tokenHashOf(token),
+      index,
+    });
+  }
+}
+
+/** The website-login list of a vault (no secrets; a free vault's usernames as a hint). */
+function indexOf(person: string, v: StoredVault, priv: Buffer | null): ItemMeta[] {
+  return live(v)
+    .filter((i) => i.kind === 'login' && i.hosts.length)
+    .map((i) => {
+      const user = priv ? openField(person, v, priv, i, 'username') : undefined;
+      const fill = i.fields.username || i.fields.password || i.fields.otp;
+      return { id: i.id, title: i.title, hosts: i.hosts, ...(user ? { user } : {}), ...(fill ? {} : { fill: false as const }) };
+    });
+}
+const live = (v: StoredVault) => v.items.filter((i) => !i.archivedAt);
+const cardsOf = (v: StoredVault): CardMeta[] => live(v).filter((i) => i.kind === 'card' && i.last4).map((i) => ({ id: i.id, title: i.title, last4: i.last4!, ...(i.exp ? { exp: i.exp } : {}) }));
+
+/** The website logins learn the new list (after every write). */
+function publishIndex(person: string, v: StoredVault) {
+  if (v.level === 'never' || !loginVaultsOf(person).some((x) => x.slug === v.slug && x.manager === 'taskdesk')) return;
+  const priv = v.level === 'free' ? (() => {
+    const t = readVaultToken(person, v.slug);
+    return t ? keyOfToken(t).priv : null;
+  })() : null;
+  setIndex(person, { name: v.name, index: indexOf(person, v, priv), cards: cardsOf(v) });
+}
+
+/** A new level. Up (free → approval → never) works here; down needs the vault's key, so only with a token the phone
+ *  handed over (`token`). */
+export function setLevel(person: string, slug: unknown, level: unknown, token?: string): StoredVault {
+  const v = mustRead(person, slug);
+  if (!LEVELS.includes(level as Level)) throw new Error('level must be "free", "approval" or "never".');
+  const to = level as Level;
+  if (to === v.level) return v;
+  if (to !== 'free' && !phoneKeyOf(person)) throw new Error('Set up the phone app first: a vault that needs your approval opens there.');
+  const t = token ?? (v.level === 'free' ? readVaultToken(person, v.slug) : null);
+  if (!t) {
+    if (RANK[to] < RANK[v.level]) throw new Error(`Only your phone can make ${v.name} less protected (it holds the key).`);
+    // approval → never: the key is not on the server; dropping the release boxes is all it takes.
+    v.level = to;
+    write(person, v);
+    removeLoginVault(person, v.slug);
+    return v;
+  }
+  const k = keyOfToken(t);
+  if (k.person !== person || k.vault.slug !== v.slug) throw new Error('This key belongs to another vault.');
+  v.level = to;
+  publish(person, v, t);
+  return read(person, v.slug)!;
+}
+
+export function deleteVault(person: string, slug: unknown): boolean {
+  const v = mustRead(person, slug);
+  if (loginVaultsOf(person).some((x) => x.slug === v.slug && x.manager === 'taskdesk')) removeLoginVault(person, v.slug);
+  fs.rmSync(fileOf(person, v.slug), { force: true });
+  return true;
+}
+
+/** The phone got a new key (a new phone, a reinstall): the keep copies of the free vaults follow (others need the old
+ *  phone or stay unreadable there; the server cannot open them). */
+export function resealForPhone(person: string): number {
+  let n = 0;
+  for (const v of storedVaults(person)) {
+    if (v.level !== 'free') continue;
+    const t = readVaultToken(person, v.slug);
+    if (!t) continue;
+    publish(person, v, t);
+    n++;
+  }
+  return n;
+}
+
+// ---------- overview ----------
+
+export function overviewOf(person: string) {
+  return storedVaults(person).map((v) => ({
+    slug: v.slug,
+    name: v.name,
+    level: v.level,
+    logins: live(v).filter((i) => i.kind === 'login').length,
+    cards: live(v).filter((i) => i.kind === 'card').length,
+    notes: live(v).filter((i) => i.kind === 'note').length,
+    archived: v.items.length - live(v).length,
+    onPhone: !!v.keep,
+    from: v.from ?? null,
+    createdAt: v.createdAt,
+  }));
+}
+
+export function itemsOf(person: string, slug: unknown) {
+  const v = mustRead(person, slug);
+  let priv: Buffer | null = null;
+  if (v.level === 'free') {
+    const t = readVaultToken(person, v.slug);
+    priv = t ? keyOfToken(t).priv : null;
+  }
+  return v.items.map((i) => itemView(i, priv ? (openField(person, v, priv, i, 'username') ?? '') : undefined)).sort((a, b) => a.title.localeCompare(b.title));
+}
+
+// ---------- import ----------
+
+const sourceKey = (kind: string, parts: string[]) => `${kind}:${createHash('sha256').update(parts.join('\u0000')).digest('hex').slice(0, 24)}`;
+
+/** Imported items (pwimport.ts) into a vault. The same item imported again (same source id, or the same title,
+ *  websites and username) is updated, not added twice. */
+export function importItems(person: string, slug: unknown, items: ImportedItem[], origin: string): { added: number; updated: number; failed: number } {
+  const v = mustRead(person, slug);
+  let added = 0;
+  let updated = 0;
+  let failed = 0;
+  for (const it of items) {
+    const key = it.sourceId ? sourceKey(origin, [it.sourceId]) : sourceKey('file', [it.kind, it.title, ...it.urls, it.username ?? '', it.card?.number.slice(-4) ?? '']);
+    const had = v.items.some((x) => x.source === key);
+    try {
+      applyItem(person, v, { kind: it.kind, title: it.title, urls: it.urls, folder: it.folder ?? '', username: it.username ?? '', password: it.password ?? '', otp: it.totp ?? '', notes: it.notes ?? '', card: it.card ?? null }, key, Date.now());
+      if (had) updated++;
+      else added++;
+    } catch {
+      failed++;
+    }
+  }
+  write(person, v);
+  publishIndex(person, v);
+  return { added, updated, failed };
+}
+
+// ---------- copying in a connected vault ----------
+
+/** Copies every login of a connected free vault (1Password, Bitwarden, KeePassXC on this server) into a Taskdesk
+ *  vault; `sync` copies it again every few hours. Only free connected vaults: an on-request or item vault has no
+ *  token here, so it is imported from a file instead. */
+export async function copyConnected(person: string, from: unknown, to: unknown, sync: boolean): Promise<{ added: number; updated: number; failed: number }> {
+  const src = loginVaultsOf(person).find((x) => x.slug === from);
+  if (!src || src.manager === 'taskdesk') throw new Error('No such connected vault.');
+  if (src.tier !== 'free') throw new Error(`${src.name} asks you for each use, so the server cannot read it: export it from the app and import the file.`);
+  const v = mustRead(person, to);
+  const token = readVaultToken(person, src.slug);
+  if (!token) throw new Error(`The token of ${src.name} is missing on the server.`);
+  const m = await managerFor(src.manager);
+  const list = await m.listItems(token, src.name);
+  const items: ImportedItem[] = [];
+  let failed = 0;
+  for (const meta of list.slice(0, 5000)) {
+    try {
+      const { meta: full, secrets: s } = await m.getItem(token, src.name, meta.id);
+      if (!full) continue;
+      items.push({ kind: 'login', title: full.title, urls: full.hosts.map((h) => `https://${h}`), username: s.username, password: s.password, totp: s.otp, sourceId: `${src.slug}/${full.id}`, folder: src.name });
+    } catch {
+      failed++;
+    }
+  }
+  const r = importItems(person, v.slug, items, `connected:${src.manager}`);
+  const after = mustRead(person, v.slug);
+  after.from = { vault: src.slug, sync, at: Date.now(), count: items.length, ...(failed ? { error: `${failed} items could not be read` } : {}) };
+  write(person, after);
+  return { ...r, failed: r.failed + failed };
+}
+
+export function stopSync(person: string, slug: unknown) {
+  const v = mustRead(person, slug);
+  if (v.from) v.from.sync = false;
+  write(person, v);
+}
+
+const SYNC_MS = 6 * 3600_000;
+/** Every vault that keeps a connected one in sync, copied again when due (a timer of the service). */
+export async function syncDue(now = Date.now()): Promise<number> {
+  let n = 0;
+  let people: string[] = [];
+  try {
+    people = fs.readdirSync(root());
+  } catch {
+    return 0;
+  }
+  for (const dir of people) {
+    const person = dir === '_single' ? '' : dir;
+    for (const v of storedVaults(person)) {
+      if (!v.from?.sync || now - (v.from.at ?? 0) < SYNC_MS) continue;
+      try {
+        await copyConnected(person, v.from.vault, v.slug, true);
+        n++;
+      } catch (e) {
+        const again = read(person, v.slug);
+        if (again?.from) {
+          again.from = { ...again.from, at: now, error: (e as Error).message.slice(0, 200) };
+          write(person, again);
+        }
+      }
+    }
+  }
+  return n;
+}
+
+// ---------- passwords ----------
+
+/** A strong password: letters, digits and a few symbols, at least one of each kind. */
+export function generatePassword(length = 24, symbols = true): string {
+  const n = Math.min(Math.max(length, 12), 128);
+  const sets = ['abcdefghijkmnopqrstuvwxyz', 'ABCDEFGHJKLMNPQRSTUVWXYZ', '23456789', ...(symbols ? ['-_.!@#%+='] : [])];
+  const all = sets.join('');
+  for (;;) {
+    let s = '';
+    for (let i = 0; i < n; i++) s += all[randomInt(all.length)];
+    if (sets.every((set) => [...s].some((c) => set.includes(c)))) return s;
+  }
+}
+
+// ---------- the manager (pwmanagers.ts) ----------
+
+function itemOf(token: string, id: string) {
+  const { person, vault, priv } = keyOfToken(token);
+  const it = ID.test(id) ? live(vault).find((i) => i.id === id) : undefined;
+  return { person, vault, priv, it };
+}
+
+/** Taskdesk's own vaults as a password manager: the token is the vault's key, the scope its name. */
+export const taskdeskManager: Manager = {
+  id: 'taskdesk',
+  label: 'Taskdesk',
+  async listItems(token) {
+    const { person, vault, priv } = keyOfToken(token);
+    return indexOf(person, vault, priv);
+  },
+  async getItem(token, _scope, id) {
+    const { person, vault, priv, it } = itemOf(token, id);
+    if (!it || it.kind !== 'login') return { meta: null, secrets: {} };
+    const s: ItemSecrets = {};
+    for (const f of ['username', 'password', 'otp'] as const) {
+      const val = openField(person, vault, priv, it, f);
+      if (val) s[f] = val;
+    }
+    return { meta: { id: it.id, title: it.title, hosts: it.hosts }, secrets: s };
+  },
+  async listCards(token) {
+    return cardsOf(keyOfToken(token).vault);
+  },
+  async getCard(token, _scope, id) {
+    const { person, vault, priv, it } = itemOf(token, id);
+    if (!it || it.kind !== 'card' || !it.last4) return { meta: null, secrets: null };
+    const raw = openField(person, vault, priv, it, 'card');
+    if (!raw) return { meta: null, secrets: null };
+    const c = JSON.parse(raw) as Card;
+    const s: CardSecrets = { number: c.number, ...(c.name ? { name: c.name } : {}), ...(c.expMonth ? { expMonth: c.expMonth } : {}), ...(c.expYear ? { expYear: c.expYear } : {}), ...(c.cvc ? { cvc: c.cvc } : {}), ...(c.zip ? { zip: c.zip } : {}), changedAt: new Date(it.updatedAt).toISOString() };
+    return { meta: { id: it.id, title: it.title, last4: it.last4, ...(it.exp ? { exp: it.exp } : {}) }, secrets: s };
+  },
+};
+
+/** For tests: keep the vaults in another folder. */
+export function _setRoot(dir: string | null) {
+  rootOverride = dir;
+}
+export const _tokenOf = tokenOf;
+export const _keyOfToken = keyOfToken;
+export { isSealed };
+
+// ---------- agents (login_change on a Taskdesk vault) ----------
+
+export const isOwnVault = (person: string, slug: unknown) => typeof slug === 'string' && SLUG.test(slug) && !!read(person, slug);
+
+/** An agent's change in a Taskdesk vault, made at once: nothing is lost (a change keeps the old values in the
+ *  history, a delete goes to the archive) and nothing is shown (the agent gets the item id, never a secret). So it
+ *  needs no approval; the task's activity row tells the person. A move goes only out of a free vault (the server can
+ *  read only those) and never into a less protected one. */
+export function agentChange(person: string, a: { op?: string; vault?: string; item_id?: string; to?: string; archive?: boolean; fields?: Record<string, unknown> }): { text: string; item?: string; line: string } {
+  const v = mustRead(person, a.vault);
+  const f = a.fields ?? {};
+  const pick = (k: string) => (typeof f[k] === 'string' ? (f[k] as string) : undefined);
+  const generated = f.generate === true && !pick('password') ? generatePassword() : undefined;
+  const input: ItemInput = { title: pick('title'), username: pick('username'), password: pick('password') ?? generated, otp: pick('otp'), notes: pick('notes'), ...(pick('url') !== undefined ? { urls: [pick('url')!] } : {}) };
+  if (a.op === 'create') {
+    if (!pick('url') && !pick('title')) throw new Error('create needs at least fields.url or fields.title.');
+    const it = putItem(person, v.slug, { kind: 'login', ...input });
+    const can = v.level === 'never' ? ` ${v.name} is never used by agents, so you cannot fill it.` : ' Fill it with login_fill.';
+    return { item: it.id, text: `Created "${it.title}" in ${v.name} (item_id ${it.id})${generated ? ' with a new strong password' : ''}.${can}`, line: `Saved the login "${it.title}" in ${v.name}${generated ? ' (new password)' : ''}` };
+  }
+  const it = v.items.find((i) => i.id === a.item_id && !i.archivedAt);
+  if (!it) throw new Error('No such item in that vault (item_id from login_list).');
+  if (a.op === 'edit') {
+    putItem(person, v.slug, { id: it.id, ...input });
+    const what = Object.entries(input).filter(([, x]) => x !== undefined).map(([k]) => (k === 'urls' ? 'url' : k));
+    return { item: it.id, text: `Changed ${what.join(', ') || 'nothing'} of "${it.title}" in ${v.name}${generated ? ' (a new strong password)' : ''}. The old values stay in its history.`, line: `Changed ${what.join(', ')} of the login "${it.title}" in ${v.name}` };
+  }
+  if (a.op === 'delete') {
+    if (a.archive === false) throw new Error(`Only the person deletes an item for good (Settings › Passwords). Without archive: false it goes to the archive.`);
+    deleteItem(person, v.slug, it.id, true);
+    return { item: it.id, text: `"${it.title}" is in the archive of ${v.name} now (restorable in Settings › Passwords).`, line: `Moved the login "${it.title}" of ${v.name} to the archive` };
+  }
+  if (a.op === 'move') {
+    const to = mustRead(person, a.to);
+    if (v.level !== 'free') throw new Error(`Only the person moves an item out of ${v.name} (it is protected; the server cannot read it).`);
+    if (RANK[to.level] < RANK[v.level]) throw new Error(`${to.name} is less protected than ${v.name}.`);
+    const made = moveItem(person, v.slug, it.id, to.slug);
+    return { item: made.id, text: `Moved "${it.title}" to ${to.name} (item_id ${made.id}).`, line: `Moved the login "${it.title}" from ${v.name} to ${to.name}` };
+  }
+  throw new Error('op must be create, edit, delete or move.');
+}

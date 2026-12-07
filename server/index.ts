@@ -57,6 +57,7 @@ import * as reportRoutes from './routes/reports.ts';
 import { startReportTimers } from './bugreport.ts';
 import * as mobilePair from './routes/mobile.ts';
 import * as siteLogins from './routes/sitelogins.ts';
+import * as passwordRoutes from './routes/passwords.ts';
 import * as todosRoutes from './routes/todos.ts';
 import * as whatsappRoutes from './routes/whatsapp.ts';
 import * as usageRoutes from './routes/usage.ts';
@@ -94,7 +95,7 @@ if (SOCKET && (await probeSocket(SOCKET)) === 'live') {
 }
 
 const router = new Router();
-for (const m of [tasks, system, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, todosRoutes, whatsappRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, reportRoutes, meshRoutes]) m.register(router);
+for (const m of [tasks, system, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, whatsappRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, reportRoutes, meshRoutes]) m.register(router);
 
 /** Server-wide changes that are the admin's in multiplayer (in route modules that do not check it themselves). */
 const adminOnly = (method: string, parts: string[]) => parts[1] === 'places' && method !== 'GET';

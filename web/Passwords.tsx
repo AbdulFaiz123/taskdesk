@@ -1,10 +1,12 @@
-// Settings › Passwords (server): website logins and payment cards from the person's password manager (docs/logins.md):
-// 1Password, Bitwarden / Vaultwarden or a KeePass file (server/pwmanagers.ts). The vaults the person set up, and the
-// quickest start without a Mac: a free vault from a read-only credential typed into hidden fields (checked and stored on
-// the server, never shown or sent back). Vaults that ask each time, and cards, are set up on the phone or the computer,
-// where their tokens stay sealed.
+// Settings › Passwords (server): Taskdesk's own password manager first (server/pwstore.ts, docs/passwords.md: vaults
+// with a level each, items, import from every common password manager, copying a connected vault in), then the
+// connected password managers (docs/logins.md): 1Password, Bitwarden / Vaultwarden or a KeePass file
+// (server/pwmanagers.ts), the quickest of which is a free vault from a read-only credential typed into hidden fields
+// (checked and stored on the server, never shown or sent back). Vaults that ask each time are set up on the phone or the
+// computer, where their tokens stay sealed.
 import { useRef, useState } from "react";
 import { api } from "./api.ts";
+import { OwnVaults } from "./PasswordVaults.tsx";
 import { useSiteLogins } from "./Mac.tsx";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 
@@ -121,15 +123,17 @@ export function PasswordsPage({ flash, onBrowser }: { flash: (text: string) => v
   };
 
   const tierText = (t: string) => (t === "free" ? "Fills at once" : t === "request" ? "Asks you each time" : "Asks you per item");
+  const connected = page.vaults.filter((v) => v.manager !== "taskdesk");
   return (
     <>
       <SetTitle title="Passwords" />
+      <OwnVaults flash={flash} />
       <SetGroup
-        title="Vaults"
-        note="Agents never see a password or a card number: Taskdesk types them into the page. Payment cards only work from a vault that asks you."
+        title="Connected password managers"
+        note="Logins stay in that app and Taskdesk reads them from there. Agents never see a password or a card number: Taskdesk types them into the page. Copy a connected vault into one of yours above to stop depending on it."
       >
-        {page.vaults.length === 0 && <SetRow label="No vault yet">Add one below</SetRow>}
-        {page.vaults.map((v) => (
+        {connected.length === 0 && <SetRow label="None connected">Optional: add one below</SetRow>}
+        {connected.map((v) => ({ ...v, manager: (v.manager ?? "onepassword") as Manager })).map((v) => (
           <SetRow key={v.slug} label={v.name} tip={v.tier === "free" ? "Free: agents use these logins without asking you" : "On request: you approve on your phone or computer (fingerprint or face)"}>
             <span className="muted small">
               {LABEL[v.manager ?? "onepassword"]} · {tierText(v.tier)}
@@ -143,7 +147,7 @@ export function PasswordsPage({ flash, onBrowser }: { flash: (text: string) => v
       </SetGroup>
 
       <SetGroup
-        title="Add a vault that fills at once"
+        title="Connect a vault that fills at once"
         note={
           <>
             {HOW[manager]} Put only logins there that agents may use without asking you. Passwords and keys are checked, kept on this server only, and never shown or sent back.

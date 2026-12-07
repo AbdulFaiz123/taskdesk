@@ -1,5 +1,8 @@
 # Website logins from 1Password
 
+Taskdesk's own vaults are the default way now (docs/passwords.md); they plug into everything below as the manager
+`taskdesk`. This page covers the connected password managers and the approvals both share.
+
 Agents in the server browser sign in to websites with logins from the person's 1Password. Taskdesk types the
 username, password and one-time code into the form of the agent's own tab; the agent never sees them. This is the
 way to give agents website logins (the Proton Pass extension was removed from the server browser on 28.11.2026;

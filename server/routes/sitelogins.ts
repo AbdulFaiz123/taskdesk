@@ -93,7 +93,7 @@ export function register(router: Router) {
         if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person sets up a vault (Settings › Passwords, or the setup on their Mac).' });
         let index = Array.isArray(body.index) ? body.index : undefined;
         // Settings › Passwords sends a Bitwarden or KeePassXC credential as its fields; it becomes the manager's token here.
-        if (body.tier === 'free' && isManagerId(body.manager) && body.manager !== 'onepassword' && body.fields && typeof body.fields === 'object') {
+        if (body.tier === 'free' && isManagerId(body.manager) && body.manager !== 'onepassword' && body.manager !== 'taskdesk' && body.fields && typeof body.fields === 'object') {
           const f = Object.fromEntries(Object.entries(body.fields as Record<string, unknown>).filter(([, v]) => typeof v === 'string' && v.trim()).map(([k, v]) => [k, String(v).trim()]));
           body.token = encodeToken(body.manager, f);
         }

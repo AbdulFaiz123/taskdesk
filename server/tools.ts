@@ -129,6 +129,7 @@ async function api(): Promise<Router> {
     import('./routes/notify.ts'),
     import('./routes/mobile.ts'),
     import('./routes/sitelogins.ts'),
+    import('./routes/passwords.ts'),
     import('./routes/todos.ts'),
     import('./routes/whatsapp.ts'),
     import('./routes/usage.ts'),
@@ -1113,7 +1114,7 @@ function siteLoginTools(taskId: string, n: string): ToolDef[] {
     ),
     def(
       'login_list',
-      `List the website logins in ${n}'s password manager that you can use (title, site, username, vault, free or on request, item_id). Never shows a secret. Search by title, site or username with query. A login ${n} added in 1Password lately is missing: call with refresh: true (the Mac reads its vaults' lists again now; waits up to 25 s).`,
+      `List the website logins in ${n}'s password manager that you can use (title, site, username, vault and its manager, free or on request, item_id). Never shows a secret. Search by title, site or username with query. A login ${n} added in 1Password lately is missing: call with refresh: true (the Mac reads its vaults' lists again now; waits up to 25 s).`,
       {
         site: z.string().optional().describe('Only the logins for this site, e.g. github.com'),
         query: z.string().optional().describe('Only items whose title, site or username contains this, e.g. "krankenkasse"'),
@@ -1123,7 +1124,7 @@ function siteLoginTools(taskId: string, n: string): ToolDef[] {
     ),
     def(
       'login_change',
-      `Propose one change to ${n}'s 1Password (1Password only: Bitwarden and KeePassXC vaults cannot be changed by agents) in a vault ${n}'s Mac keeps (one item per approval): create a login (e.g. after a sign-up), edit one (title, url, username, a new password, the one-time-code secret, notes), move it to another vault or delete it. ${n} sees exactly this change (old → new, never the password) and approves it on the phone or the Mac; then the Mac makes it. The call waits up to 90 s; still open, end your turn with one short line, Taskdesk tells you the result. For a new password prefer generate: true (the Mac makes a strong one; fill it with login_fill afterwards) over a password you typed yourself.`,
+      `Save or change a login in ${n}'s password manager: create one (e.g. after a sign-up), edit one (title, url, username, a new password, the one-time-code secret, notes), move it to another vault or delete it. In a Taskdesk vault (manager Taskdesk in login_list) it is made at once, no approval: an edit keeps the old values in the item's history, a delete goes to the archive, and ${n} sees it as an activity row. In a 1Password vault ${n}'s Mac keeps (one item per approval; Bitwarden and KeePassXC cannot be changed) ${n} sees exactly this change (old → new, never the password) and approves it on the phone or the Mac; then the Mac makes it: the call waits up to 90 s; still open, end your turn with one short line, Taskdesk tells you the result. For a new password prefer generate: true (a strong one is made for you; fill it with login_fill afterwards) over a password you typed yourself.`,
       {
         reason: z.string().describe(`One short sentence for ${n}: why this change`),
         op: z.enum(['create', 'edit', 'delete', 'move']),

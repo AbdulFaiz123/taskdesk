@@ -10,6 +10,8 @@
 //                password, through the `bw` CLI (bitwarden.ts). A "vault" is a folder, collection or organization.
 //   keepassxc    A KeePass database file (.kdbx) the server can read, its password (and key file), through
 //                `keepassxc-cli` (keepassxc.ts). A "vault" is a group.
+//   taskdesk     Taskdesk's own vaults (pwstore.ts, docs/passwords.md): the items live on this server, each field
+//                sealed to the vault's public key; the token (`tdv_…`) is the vault's private key. The default way.
 //
 // A token says its manager: 1Password's start with `ops_`, the others are `<prefix>_` + base64url of a small JSON
 // object (`bw_…`, `kpx_…`), one line without spaces like 1Password's, so the token store, the sealing and the iPhone
@@ -20,8 +22,8 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, type OpRunner, getCard as opGetCard, getItem as opGetItem, listCards as opListCards, listItems as opListItems, runOp } from './onepass.ts';
 
-export type ManagerId = 'onepassword' | 'bitwarden' | 'keepassxc';
-export const MANAGER_IDS: ManagerId[] = ['onepassword', 'bitwarden', 'keepassxc'];
+export type ManagerId = 'onepassword' | 'bitwarden' | 'keepassxc' | 'taskdesk';
+export const MANAGER_IDS: ManagerId[] = ['onepassword', 'bitwarden', 'keepassxc', 'taskdesk'];
 
 /** What every manager does. `scope` is the vault as the person named it at the setup (a 1Password vault, a Bitwarden
  *  folder/collection/organization, a KeePass group); a manager never returns an item outside it. */
@@ -34,8 +36,8 @@ export type Manager = {
   getCard(token: string, scope: string, id: string): Promise<{ meta: CardMeta | null; secrets: CardSecrets | null }>;
 };
 
-export const LABELS: Record<ManagerId, string> = { onepassword: '1Password', bitwarden: 'Bitwarden', keepassxc: 'KeePassXC' };
-const PREFIX: Record<Exclude<ManagerId, 'onepassword'>, string> = { bitwarden: 'bw', keepassxc: 'kpx' };
+export const LABELS: Record<ManagerId, string> = { onepassword: '1Password', bitwarden: 'Bitwarden', keepassxc: 'KeePassXC', taskdesk: 'Taskdesk' };
+const PREFIX: Record<Exclude<ManagerId, 'onepassword'>, string> = { bitwarden: 'bw', keepassxc: 'kpx', taskdesk: 'tdv' };
 
 export const isManagerId = (v: unknown): v is ManagerId => typeof v === 'string' && (MANAGER_IDS as string[]).includes(v);
 /** The manager a vault's config names (older configs have none: 1Password). */
@@ -120,8 +122,8 @@ let loaded: Partial<Record<ManagerId, Manager>> | null = null;
 
 async function others(): Promise<Partial<Record<ManagerId, Manager>>> {
   if (!loaded) {
-    const [bw, kpx] = await Promise.all([import('./bitwarden.ts'), import('./keepassxc.ts')]);
-    loaded = { bitwarden: bw.bitwarden, keepassxc: kpx.keepassxc };
+    const [bw, kpx, own] = await Promise.all([import('./bitwarden.ts'), import('./keepassxc.ts'), import('./pwstore.ts')]);
+    loaded = { bitwarden: bw.bitwarden, keepassxc: kpx.keepassxc, taskdesk: own.taskdeskManager };
   }
   return loaded;
 }

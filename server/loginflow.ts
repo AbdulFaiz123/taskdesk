@@ -6,6 +6,8 @@ import type { TaskTab } from './browser.ts';
 import { type ItemMeta, type ItemSecrets, type OpRunner, parseTotp, runOp, totpCode, totpLeft } from './onepass.ts';
 import { type ItemChange, cleanChange } from './itemlogins.ts';
 import { syncItemVaultsNow } from './itemsonmac.ts';
+import { agentChange, isOwnVault, overviewOf } from './pwstore.ts';
+import { activity } from './activity.ts';
 import {
   type LoginGrant,
   type Tier,
@@ -129,6 +131,8 @@ export async function loginList(ctx: FlowCtx, site: string | undefined, deps: Fl
     if (!v.index) notes.push(`${v.name} (on request): its list is not known yet; a fill on a site asks the phone anyway`);
     for (const m of (want ? listMatch(v.index ?? [], want) : (v.index ?? [])).filter(hit)) rows.push(describe({ tier: 'request', vault: v.slug, vaultName: v.name, meta: m, score: 0 }));
   }
+  const own = overviewOf(ctx.person);
+  if (own.length) notes.push(`Taskdesk vaults to save logins in with login_change (made at once): ${own.map((v) => `${v.slug} (${v.level === 'free' ? 'fills at once' : v.level === 'approval' ? 'asks first' : 'never for agents'})`).join(', ')}`);
   const head = rows.length ? `Logins${want ? ` for ${want}` : ''}${q ? ` matching "${q}"` : ''} (${rows.length}):\n${rows.slice(0, 200).join('\n')}` : `No login${want ? ` for ${want}` : ''} in ${ctx.name}'s vaults.${want ? ` ${noItemHint(ctx.name, want)}` : ''}`;
   return { text: `${head}${notes.length ? `\nNotes: ${notes.join('; ')}` : ''}\nFree ones fill at once; passkey-only ones have nothing to fill (use the site's passkey or its "Sign in with …" button, no approval); on-request ones need ${ctx.name}'s approval on the phone or the computer (one approval covers this task and that site for a while; items of vaults ${ctx.name}'s Mac keeps are handed over one by one). Propose a new login, a change, a move or a delete with login_change.` };
 }
@@ -431,6 +435,16 @@ export function cardLackingText(lacking: string[], name: string, read = ''): str
 /** `login_change`: proposes one change of an item vault (create, edit, delete, move); the Mac makes it after an
  *  approval of exactly that change (phone or computer). Waits up to 90 s for the answer. */
 export async function loginChange(ctx: FlowCtx, args: { reason?: string; op?: string; vault?: string; item_id?: string; to?: string; archive?: boolean; fields?: Record<string, unknown> }): Promise<FlowOut> {
+  // A Taskdesk vault (pwstore.ts): made at once, nothing is lost or shown; the activity row tells the person.
+  if (isOwnVault(ctx.person, args.vault)) {
+    try {
+      const r = agentChange(ctx.person, args);
+      activity(ctx.taskId, 'access', `${r.line}${args.reason ? `: ${args.reason}` : ''}`);
+      return { text: r.text };
+    } catch (e) {
+      return { text: (e as Error).message, isError: true };
+    }
+  }
   let change: ItemChange;
   try {
     change = cleanChange({ op: args.op, vault: args.vault, item: args.item_id, to: args.to, archive: args.archive, fields: args.fields });

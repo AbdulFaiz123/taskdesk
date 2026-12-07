@@ -123,7 +123,14 @@ export type SiteLoginRequest = { id: string; taskId: string; taskTitle: string; 
 export type PhoneOnlyRequest = { id: string; kind: 'protected' | 'sms'; taskId: string; taskTitle: string; reason: string; what: string; createdAt: number };
 export type SiteLoginsPage =
   | { available: false }
-  | { available: true; minutes: number; key: { code: string } | null; mac: { code: string; host: string; at: number | null } | null; macToAdd: { host: string } | null; vaults: { slug: string; name: string; tier: 'free' | 'request'; items: number | null; sealedMac: boolean; manager?: 'onepassword' | 'bitwarden' | 'keepassxc' }[]; requests: SiteLoginRequest[]; phoneOnly?: PhoneOnlyRequest[] };
+  | { available: true; minutes: number; key: { code: string } | null; mac: { code: string; host: string; at: number | null } | null; macToAdd: { host: string } | null; vaults: { slug: string; name: string; tier: 'free' | 'request'; items: number | null; sealedMac: boolean; manager?: 'onepassword' | 'bitwarden' | 'keepassxc' | 'taskdesk' }[]; requests: SiteLoginRequest[]; phoneOnly?: PhoneOnlyRequest[] };
+/** Taskdesk's own password manager (server/routes/passwords.ts). */
+export type PwLevel = 'free' | 'approval' | 'never';
+export type PwVault = { slug: string; name: string; level: PwLevel; logins: number; cards: number; notes: number; archived: number; onPhone: boolean; from: { vault: string; sync: boolean; at?: number; error?: string; count?: number } | null; createdAt: number };
+export type PwItem = { id: string; archived: boolean; versions: number; kind: 'login' | 'card' | 'note'; title: string; urls: string[]; hosts: string[]; folder: string | null; last4: string | null; exp: string | null; has: string[]; updatedAt: number; user?: string };
+export type PwSecrets = { username?: string; password?: string; otp?: string; notes?: string; card?: { name?: string; number: string; expMonth?: string; expYear?: string; cvc?: string; zip?: string } };
+export type PwPage = { available: false } | { available: true; vaults: PwVault[]; formats: { id: string; label: string; how: string }[]; phone: boolean; connected: { slug: string; name: string; manager: string; tier: string; items: number | null }[] };
+export type PwPreview = { format: string; label: string; logins: number; cards: number; notes: number; skipped: number; warnings: string[]; folders: string[] };
 /** `where: 'mac'`: runs on the person's Mac over the Mac channel after their click (server mode). */
 export type Command = { label: string; command: string; cwd?: string; secret?: boolean; where?: 'mac'; action?: { name: string; args?: Record<string, string> } };
 /** A paired computer; `platform` from its hello (missing = a Mac). */
@@ -430,6 +437,24 @@ export const api = {
   /** A free Bitwarden/Vaultwarden or KeePassXC vault: the credential's fields, made into the manager's token on the server. */
   siteLoginsAddFreeOther: (manager: 'bitwarden' | 'keepassxc', name: string, account: string, fields: Record<string, string>) => call<{ vault: { slug: string; name: string; tier: string; items: number | null } }>('POST', '/api/site-logins/vault', { name, account, tier: 'free', manager, fields }),
   siteLoginsRemove: (slug: string) => call<{ ok: boolean }>('POST', '/api/site-logins/remove', { slug }),
+  /** Taskdesk's own vaults (Settings › Passwords). */
+  passwords: () => call<PwPage>('GET', '/api/passwords'),
+  passwordItems: (slug: string) => call<{ items: PwItem[] }>('GET', `/api/passwords/${encodeURIComponent(slug)}/items`),
+  passwordVault: (name: string, level: PwLevel) => call<{ vault: { slug: string; name: string; level: PwLevel } }>('POST', '/api/passwords/vault', { name, level }),
+  passwordLevel: (slug: string, level: PwLevel) => call<{ vault: { slug: string; level: PwLevel } }>('POST', '/api/passwords/level', { slug, level }),
+  passwordDeleteVault: (slug: string) => call<{ ok: boolean }>('POST', '/api/passwords/delete-vault', { slug }),
+  /** Adds an item (no id) or changes the given fields of one; a secret field set to "" is removed. */
+  passwordItem: (slug: string, item: Record<string, unknown>) => call<{ item: { id: string; title: string } }>('POST', '/api/passwords/item', { slug, ...item }),
+  passwordDeleteItem: (slug: string, id: string, archive = true) => call<{ ok: boolean }>('POST', '/api/passwords/delete-item', { slug, id, archive }),
+  passwordRestoreItem: (slug: string, id: string) => call<{ ok: boolean }>('POST', '/api/passwords/restore-item', { slug, id }),
+  passwordMove: (slug: string, id: string, to: string) => call<{ item: { id: string } }>('POST', '/api/passwords/move', { slug, id, to }),
+  /** The secrets of a free vault's item: the person's own click only. */
+  passwordReveal: (slug: string, id: string) => call<{ secrets: PwSecrets }>('POST', '/api/passwords/reveal', { slug, id }),
+  passwordPreview: (fileName: string, data: string, format?: string) => call<PwPreview>('POST', '/api/passwords/preview', { fileName, data, format }),
+  passwordImport: (slug: string, fileName: string, data: string, format?: string) => call<{ added: number; updated: number; failed: number; skipped: number }>('POST', '/api/passwords/import', { slug, fileName, data, format }),
+  passwordCopy: (from: string, to: string, sync: boolean) => call<{ added: number; updated: number; failed: number }>('POST', '/api/passwords/copy', { from, to, sync }),
+  passwordStopSync: (slug: string) => call<{ ok: boolean }>('POST', '/api/passwords/stop-sync', { slug }),
+  passwordGenerate: (length = 24) => call<{ password: string }>('POST', '/api/passwords/generate', { length }),
   /** The GitHub sign-in (device code) in a terminal, as the person; `star`: star Taskdesk with that login once it worked
    *  (the tickbox next to the button, `StarTick`). */
   githubLogin: (star = false) => {
