@@ -1,7 +1,8 @@
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
 import { isAuto, ROUTE_START } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
-import { cardTodoFields, getTodo, updateTodo } from '../todos.ts';
+import { cardTodoFields, getTodo } from '../todos.ts';
+import { issueForTask, startedByAgent } from '../issues.ts';
 import { todoTaskPrompt } from '../prompts.ts';
 import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, previewOf, reportRepo, saveStored, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
@@ -481,7 +482,7 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
   return { status: 200, body: { ok: true, newTaskId: next.id } };
 }
 
-type TodoSource = { todo: { text: string; notes?: string; due?: string }; tick: { path: string; body: string }; from?: Task; link: (taskId: string) => void };
+type TodoSource = { todo: { text: string; notes?: string; due?: string; key?: string }; tick: { path: string; body: string }; from?: Task; link: (taskId: string) => void };
 
 /** The to-do a new task does (`todo` on `POST /api/tasks`): an own one (`{ id }`) or one of a done card
  *  (`{ task, index }`, the task's newest done card). `link` marks it with the task that does it. */
@@ -490,13 +491,13 @@ function todoSource(ctx: Ctx, raw: unknown): TodoSource | { error: string } {
   if (typeof t.id === 'string') {
     const own = getTodo(ctx.person, t.id);
     if (!own) return { error: 'No such to-do.' };
-    if (own.done) return { error: 'This to-do is already done.' };
+    if (own.done || own.status === 'canceled') return { error: 'This issue is closed already.' };
     const from = own.taskId ? getTask(own.taskId) : undefined;
     return {
-      todo: { text: own.text, notes: own.notes, due: own.due ?? undefined },
-      tick: { path: `/api/todos/${own.id}`, body: '{"done": true}' },
+      todo: { text: own.text, notes: own.notes, due: own.due ?? undefined, key: own.key },
+      tick: { path: `/api/issues/${own.key}`, body: '{"status": "done"}' },
       from: from && can(ctx, from, 'read') ? from : undefined,
-      link: (taskId) => void updateTodo(ctx.person, own.id, { agentTask: taskId }),
+      link: (taskId) => startedByAgent(ctx.person, own.id, taskId),
     };
   }
   const from = typeof t.task === 'string' ? getTask(t.task) : undefined;
@@ -591,10 +592,18 @@ export function register(router: Router) {
         if (again) return again.prompt === prompt && again.owner === origin(ctx).owner ? json(res, 200, again) : json(res, 409, { error: 'This task id is taken.' });
         // The WhatsApp chat (whatsapp.ts) starts its task here too: it is marked, so the agent knows where it writes.
         const channel = body.channel === 'whatsapp' ? ({ channel: 'whatsapp', title: 'WhatsApp' } as const) : {};
-        const task = createTask({ id: asked, prompt, cwd, provider, model, ...(auto ? { route: { pick: 'pending' } as const } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...channel, ...origin(ctx) });
+        const task = createTask({ id: asked, prompt, cwd, provider, model, ...(auto ? { route: { pick: 'pending' } as const } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...(fromTodo ? { title: fromTodo.todo.text.slice(0, 90) } : {}), ...channel, ...origin(ctx) });
         if (fromTodo) {
           fromTodo.link(task.id);
           if (fromTodo.from) activity(task.id, 'split', 'To-do handed over from', { ref: refOf(fromTodo.from.id) });
+        }
+        // A task a person starts is an issue too (issues.ts): its agent does it; not the WhatsApp chat, not a task an agent starts.
+        else if (body.channel !== 'whatsapp' && ctx.actor.kind !== 'agent' && !ctx.via) {
+          try {
+            issueForTask(ctx.person, task);
+          } catch (e) {
+            console.error(`[issues] ${(e as Error).message}`);
+          }
         }
         if (voice) claimVoice(voice.id, task.id);
         // With a voice message the summary, the folder and the place wait for its transcript (the task's text).

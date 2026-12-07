@@ -1,0 +1,1270 @@
+// Issues (docs/todos.md): the person's to-dos grown into an issue tracker like Linear, shared with the team. One page
+// (#/todos, G T, the sidebar's Issues row) with two views: Board (the default) with four lanes, Backlog · You do it ·
+// Agents · Done, and List, by status or by who. A card dropped on Agents starts an agent's task on it; the Agents lane
+// shows each task live (working with its Now line, needs you). The quick add on top takes one line; a small model then
+// names, files and labels it in the background (server/issuetidy.ts). A click opens the details pane on the right:
+// everything edits in place, no dialogs. Keys on this page: C new issue, J/K move, ↵ open, S status, P priority,
+// A start with an agent, M mine, X done, ⌫ delete (Z undo), V board/list, / search, Esc close.
+// The open to-dos of done cards show in "You do it" too (their task's card keeps them).
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { api, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
+import { I } from "./icons.tsx";
+import { needsYou } from "./view.ts";
+import { LANES, LIST_ORDER, PRIORITY_NAMES, STATUS_NAMES, byDone, byPriority, dropInto, laneOf, matches, type LaneId } from "./issues.ts";
+import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
+import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
+
+const store = {
+  get: (k: string) => {
+    try {
+      return localStorage.getItem(k);
+    } catch {
+      return null;
+    }
+  },
+  set: (k: string, v: string) => {
+    try {
+      localStorage.setItem(k, v);
+    } catch {
+      // private mode
+    }
+  },
+};
+
+/** A done card's open to-do, shown in "You do it" like an issue. */
+type CardTodo = { task: Task; i: number; text: string; due?: string; group?: string };
+type Row = { issue: Issue; card?: undefined } | { issue?: undefined; card: CardTodo };
+
+
+const STATUS_ORDER: IssueStatus[] = ["backlog", "todo", "progress", "review", "done", "canceled"];
+const DAY = 86_400_000;
+
+export function StatusIcon({ s, size = 14 }: { s: IssueStatus; size?: number }) {
+  const c = { backlog: "var(--ink-disabled)", todo: "var(--ink-muted)", progress: "#d97706", review: "#16a34a", done: "var(--info)", canceled: "var(--ink-disabled)" }[s];
+  return (
+    <svg className="is-st" width={size} height={size} viewBox="0 0 14 14" aria-label={STATUS_NAMES[s]} role="img">
+      {s === "backlog" && <circle cx="7" cy="7" r="5.5" fill="none" stroke={c} strokeWidth="1.5" strokeDasharray="2.2 2" />}
+      {s === "todo" && <circle cx="7" cy="7" r="5.5" fill="none" stroke={c} strokeWidth="1.5" />}
+      {s === "progress" && (
+        <>
+          <circle cx="7" cy="7" r="5.5" fill="none" stroke={c} strokeWidth="1.5" />
+          <path d="M7 3.5A3.5 3.5 0 0 1 7 10.5Z" fill={c} />
+        </>
+      )}
+      {s === "review" && (
+        <>
+          <circle cx="7" cy="7" r="5.5" fill="none" stroke={c} strokeWidth="1.5" />
+          <path d="M7 3.5A3.5 3.5 0 1 1 3.5 7H7Z" fill={c} />
+        </>
+      )}
+      {s === "done" && (
+        <>
+          <circle cx="7" cy="7" r="6.25" fill={c} />
+          <path d="M4.5 7.2l1.8 1.8 3.3-3.6" fill="none" stroke="var(--surface)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      )}
+      {s === "canceled" && (
+        <>
+          <circle cx="7" cy="7" r="6.25" fill={c} />
+          <path d="M5 5l4 4M9 5l-4 4" stroke="var(--surface)" strokeWidth="1.5" strokeLinecap="round" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+export function PriorityIcon({ p }: { p: number }) {
+  if (p === 1)
+    return (
+      <svg className="is-prio urgent" width="14" height="14" viewBox="0 0 14 14" role="img" aria-label="Urgent">
+        <rect x="1" y="1" width="12" height="12" rx="3" fill="var(--danger)" />
+        <path d="M7 3.8v4M7 10v.2" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
+    );
+  if (!p)
+    return (
+      <svg className="is-prio" width="14" height="14" viewBox="0 0 14 14" role="img" aria-label="No priority">
+        <path d="M3 7h1.5M6.25 7h1.5M9.5 7H11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+    );
+  return (
+    <svg className="is-prio" width="14" height="14" viewBox="0 0 14 14" role="img" aria-label={PRIORITY_NAMES[p]}>
+      {[0, 1, 2].map((i) => (
+        <rect key={i} x={2 + i * 3.7} y={9 - i * 3} width="2.6" height={3 + i * 3} rx=".8" fill="currentColor" opacity={i < 5 - p ? 1 : 0.25} />
+      ))}
+    </svg>
+  );
+}
+
+function Avatar({ who, people, task }: { who: string | null; people: IssueList["people"]; task?: Task }) {
+  if (who === "agent") {
+    const state = task ? (task.status === "archived" ? "" : task.busy || task.status === "working" ? "working" : needsYou(task) ? "needs" : "") : "";
+    return (
+      <span className={`is-av agent ${state}`} data-tip="An agent does it">
+        <I.orchestrator />
+      </span>
+    );
+  }
+  if (!who) return <span className="is-av none" data-tip="Nobody yet" />;
+  const name = people.find((p) => p.id === who)?.name ?? who;
+  return (
+    <span className="is-av person" data-tip={name === "You" ? "You do it" : name}>
+      {(name === "You" ? "Y" : name[0] ?? "?").toUpperCase()}
+    </span>
+  );
+}
+
+/** The live state of an agent's task: working (with its Now line), needs you, or done. */
+function AgentState({ task }: { task?: Task }) {
+  if (!task) return null;
+  if (task.status === "archived") return <span className="is-pill done">Archived</span>;
+  if (needsYou(task)) return <span className="is-pill needs"><i />{task.pending === "done" ? "Done · check it" : "Needs you"}</span>;
+  if (task.busy || task.status === "working") return <span className="is-pill working"><i />Working</span>;
+  return <span className="is-pill idle">Idle</span>;
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const dayOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+function Due({ due, done }: { due?: string; done?: boolean }) {
+  if (!due) return null;
+  const l = dueLabel(due);
+  return <span className={`is-due ${done ? "" : l.tone}`}>{l.text}</span>;
+}
+
+type Props = {
+  tasks: Task[];
+  /** Tasks with open to-dos on their done card (mine). */
+  cardTasks: Task[];
+  multi: boolean;
+  onOpenTask: (t: Task) => void;
+  onTick: (t: Task, i: number, done?: boolean) => Promise<unknown>;
+  flash: (m: string) => void;
+  onBack: () => void;
+};
+
+export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash, onBack }: Props) {
+  const [data, setData] = useState<IssueList | null>(null);
+  const [view, setView] = useState<"board" | "list">(() => (store.get("issues:view") === "list" ? "list" : "board"));
+  const [group, setGroup] = useState<string>(() => store.get("issues:group") ?? "all");
+  const [mine, setMine] = useState(() => store.get("issues:mine") === "1");
+  const [listBy, setListBy] = useState<"status" | "who">(() => (store.get("issues:listBy") === "who" ? "who" : "status"));
+  const [q, setQ] = useState("");
+  const [sel, setSel] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [showOldDone, setShowOldDone] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [groupsOpen, setGroupsOpen] = useState(false);
+  const [undo, setUndo] = useState<{ text: string; run: () => void } | null>(null);
+  const [importing, setImporting] = useState(false);
+  const addRef = useRef<HTMLInputElement>(null);
+  const undoRef = useRef<{ text: string; run: () => void } | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  const load = useCallback(() => {
+    api
+      .issues()
+      .then(setData)
+      .catch((e: Error) => flash(e.message));
+  }, [flash]);
+  useEffect(() => {
+    load();
+    const on = () => load();
+    window.addEventListener(TODOS_EVENT, on);
+    return () => window.removeEventListener(TODOS_EVENT, on);
+  }, [load]);
+  useEffect(() => {
+    const on = () => setTimeout(() => addRef.current?.focus(), 0);
+    // ⇧T (App.tsx) while this page shows: the quick add, not the sidebar's editor (YourTodos does not listen then).
+    window.addEventListener(NEW_TODO, on);
+    return () => window.removeEventListener(NEW_TODO, on);
+  }, []);
+  useEffect(() => store.set("issues:view", view), [view]);
+  useEffect(() => store.set("issues:group", group), [group]);
+  useEffect(() => store.set("issues:mine", mine ? "1" : "0"), [mine]);
+  useEffect(() => store.set("issues:listBy", listBy), [listBy]);
+  useEffect(() => {
+    undoRef.current = undo;
+    if (!undo) return;
+    const t = setTimeout(() => setUndo(null), 6000);
+    return () => clearTimeout(t);
+  }, [undo]);
+
+  const me = data?.me ?? "me";
+  const people = data?.people ?? [];
+  const groups = data?.groups ?? [];
+  const taskOf = useCallback((id?: string) => (id ? tasks.find((t) => t.id === id) : undefined), [tasks]);
+  // A group that is gone (removed, or made private by someone else): back to all.
+  useEffect(() => {
+    if (data && group !== "all" && group !== "none" && !groups.some((g) => g.id === group)) setGroup("all");
+  }, [data, group, groups]);
+
+  /** Change an issue at once on screen, then on the server; on an error load the truth again. */
+  const edit = useCallback(
+    (i: Issue, fields: IssueFields) => {
+      setData((d) => (d ? { ...d, issues: d.issues.map((x) => (x.id === i.id ? optimistic(x, fields) : x)) } : d));
+      return api.editIssue(i.id, fields).then(
+        (n) => setData((d) => (d ? { ...d, issues: d.issues.map((x) => (x.id === n.id ? n : x)) } : d)),
+        (e: Error) => {
+          flash(e.message);
+          load();
+        },
+      );
+    },
+    [flash, load],
+  );
+
+  const startAgent = useCallback(
+    (i: Issue, note?: string) => {
+      if (i.agentTask && taskOf(i.agentTask) && taskOf(i.agentTask)!.status !== "archived") {
+        onOpenTask(taskOf(i.agentTask)!);
+        return;
+      }
+      setData((d) => (d ? { ...d, issues: d.issues.map((x) => (x.id === i.id ? { ...x, assignee: "agent", status: "progress" } : x)) } : d));
+      api.todoTask({ id: i.id }, note).then(
+        (t) => {
+          flash(`${i.key}: an agent started on it`);
+          load();
+          void t;
+        },
+        (e: Error) => {
+          flash(e.message);
+          load();
+        },
+      );
+    },
+    [flash, load, onOpenTask, taskOf],
+  );
+
+  const remove = useCallback(
+    (i: Issue) => {
+      setData((d) => (d ? { ...d, issues: d.issues.filter((x) => x.id !== i.id) } : d));
+      if (open === i.id) setOpen(null);
+      api.deleteIssue(i.id).then(
+        () =>
+          setUndo({
+            text: `Deleted ${i.key}`,
+            run: () =>
+              api.restoreIssue(i).then(
+                () => load(),
+                (e: Error) => flash(e.message),
+              ),
+          }),
+        (e: Error) => {
+          flash(e.message);
+          load();
+        },
+      );
+    },
+    [flash, load, open],
+  );
+
+  // What shows: the group filter, "mine", the search.
+  const shown = useMemo(() => {
+    const all = data?.issues ?? [];
+    return all.filter((i) => {
+      if (group === "none" ? !!i.group : group !== "all" && i.group !== group) return false;
+      if (mine && i.assignee !== me && i.creator !== me) return false;
+      return matches(i, q);
+    });
+  }, [data, group, mine, me, q]);
+  const cards = useMemo<CardTodo[]>(() => {
+    if (group !== "all" && group !== "none") return cardTasks.flatMap((t) => (t.openTodos ?? []).filter((x) => x.group === group).map((x) => ({ task: t, i: x.i, text: x.text, due: x.due, group: x.group })));
+    return cardTasks.flatMap((t) => (t.openTodos ?? []).filter((x) => group !== "none" || !x.group).map((x) => ({ task: t, i: x.i, text: x.text, due: x.due, group: x.group }))).filter((c) => matches({ key: "", text: c.text, labels: [] }, q));
+  }, [cardTasks, group, q]);
+
+  // The board's lanes, in order.
+  const lanes = useMemo(() => {
+    const by: Record<LaneId, Issue[]> = { backlog: [], people: [], agents: [], done: [] };
+    for (const i of shown) by[laneOf(i)].push(i);
+    const manual = (a: Issue, b: Issue) => (a.order ?? 0) - (b.order ?? 0) || b.at - a.at;
+    by.backlog.sort(manual);
+    by.people.sort((a, b) => (a.due && b.due ? a.due.localeCompare(b.due) : a.due ? -1 : b.due ? 1 : manual(a, b)));
+    by.agents.sort(manual);
+    by.done.sort(byDone);
+    return by;
+  }, [shown]);
+  const recentDone = (i: Issue) => Date.now() - (i.doneAt ?? i.updatedAt) < 14 * DAY;
+  const doneShown = showOldDone ? lanes.done : lanes.done.filter(recentDone);
+
+  // The list's sections.
+  const sections = useMemo(() => {
+    if (listBy === "status")
+      return LIST_ORDER.map((s) => ({ id: s, title: STATUS_NAMES[s], icon: <StatusIcon s={s} />, items: shown.filter((i) => i.status === s).sort(s === "done" || s === "canceled" ? byDone : byPriority) }));
+    const who = [{ id: "agent", name: "Agents" }, ...people.map((p) => ({ id: p.id, name: p.id === me ? "You" : p.name })), { id: "", name: "Nobody yet" }];
+    return who.map((w) => ({ id: w.id || "none", title: w.name, icon: <Avatar who={w.id || null} people={people} />, items: shown.filter((i) => (i.assignee ?? "") === w.id && i.status !== "done" && i.status !== "canceled").sort(byPriority) }));
+  }, [listBy, shown, people, me]);
+  const [folded, setFolded] = useState<Record<string, boolean>>({ done: true, canceled: true });
+
+  // The order J/K walks: what is on screen, top to bottom, lane by lane.
+  const order = useMemo(() => {
+    if (view === "board") return [...lanes.backlog, ...lanes.people, ...lanes.agents, ...doneShown].map((i) => i.id);
+    return sections.flatMap((s) => (folded[s.id] ? [] : s.items)).map((i) => i.id);
+  }, [view, lanes, doneShown, sections, folded]);
+  const byId = useCallback((id: string | null) => (id ? data?.issues.find((x) => x.id === id) : undefined), [data]);
+  const current = byId(open);
+
+  const add = (raw: string, how: "backlog" | "me" | "agent") => {
+    const title = raw.trim();
+    if (!title) return;
+    const g = group !== "all" && group !== "none" ? group : undefined;
+    const fields: IssueFields & { title: string } = { title, tidy: true, ...(g ? { group: g } : {}), assignee: how === "me" ? me : null, status: how === "me" ? "todo" : "backlog" };
+    api.addIssue(fields).then(
+      (i) => {
+        setData((d) => (d ? { ...d, issues: [...d.issues.filter((x) => x.id !== i.id), i] } : d));
+        setSel(i.id);
+        if (how === "agent") startAgent(i);
+        else flash(`${i.key} added${how === "me" ? " for you" : " to the backlog"}: an agent files and labels it`);
+      },
+      (e: Error) => flash(e.message),
+    );
+  };
+
+  // Page keys: before the app's own (capture), only when not typing and no dialog is open.
+  const keyState = useRef({ order, sel, open, view, data });
+  keyState.current = { order, sel, open, view, data };
+  useEffect(() => {
+    const typing = () => {
+      const el = document.activeElement as HTMLElement | null;
+      return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
+    };
+    const on = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector(".scrim")) return;
+      const s = keyState.current;
+      const take = () => {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      };
+      if (e.key === "Escape") {
+        if (typing()) {
+          if (document.activeElement?.closest(".issues-pg")) {
+            take();
+            (document.activeElement as HTMLElement).blur();
+          }
+          return;
+        }
+        if (menu || groupsOpen) return take(), setMenu(false), setGroupsOpen(false);
+        if (s.open) return take(), setOpen(null);
+        return;
+      }
+      if (typing()) return;
+      const i = s.data?.issues.find((x) => x.id === s.sel);
+      const k = e.key;
+      const move = (d: number) => {
+        take();
+        const idx = s.sel ? s.order.indexOf(s.sel) : -1;
+        const next = s.order[Math.max(0, Math.min(s.order.length - 1, idx + d))];
+        if (next) {
+          setSel(next);
+          if (s.open) setOpen(next);
+          document.querySelector(`[data-issue="${next}"]`)?.scrollIntoView({ block: "nearest" });
+        }
+      };
+      if (k === "j" || k === "ArrowDown") return move(1);
+      if (k === "k" || k === "ArrowUp") return move(-1);
+      if (k === "c") return take(), addRef.current?.focus();
+      if (k === "/") return take(), searchRef.current?.focus();
+      if (k === "v") return take(), setView((v) => (v === "board" ? "list" : "board"));
+      if (k === "z" && undoRef.current) {
+        take();
+        undoRef.current.run();
+        return setUndo(null);
+      }
+      if (!i) return;
+      if (k === "Enter") return take(), setOpen(i.id);
+      if (k === "s") return take(), void edit(i, { status: STATUS_ORDER[(STATUS_ORDER.indexOf(i.status) + 1) % 5] });
+      if (k === "p") return take(), void edit(i, { priority: (i.priority + 1) % 5 });
+      if (k === "x") return take(), void edit(i, { status: i.status === "done" ? "todo" : "done" });
+      if (k === "m") return take(), void edit(i, { assignee: me, ...(i.status === "backlog" ? { status: "todo" as const } : {}) });
+      if (k === "a") return take(), startAgent(i);
+      if (k === "Backspace" || k === "Delete") return take(), remove(i);
+    };
+    window.addEventListener("keydown", on, true);
+    return () => window.removeEventListener("keydown", on, true);
+  }, [edit, startAgent, remove, me, menu, groupsOpen]);
+
+  // Drag and drop on the board.
+  const [drag, setDrag] = useState<string | null>(null);
+  const [over, setOver] = useState<{ lane: LaneId; before: string | null } | null>(null);
+  const drop = (lane: LaneId, before: string | null) => {
+    const i = byId(drag);
+    setDrag(null);
+    setOver(null);
+    if (!i) return;
+    const list = (lane === "done" ? doneShown : lanes[lane]).filter((x) => x.id !== i.id);
+    const at = before ? list.findIndex((x) => x.id === before) : list.length;
+    const prev = list[at - 1]?.order;
+    const next = list[at]?.order;
+    const ord = prev === undefined && next === undefined ? i.order : prev === undefined ? next! - 1 : next === undefined ? prev + 1 : (prev + next) / 2;
+    if (lane === laneOf(i)) {
+      if (lane !== "done" && lane !== "people") void edit(i, { order: ord });
+      return;
+    }
+    if (lane === "agents") {
+      void edit(i, { order: ord }).then(() => startAgent(i));
+      return;
+    }
+    void edit(i, { ...dropInto(lane, i, me), order: ord });
+  };
+
+  const groupOf = (id?: string) => (id ? groups.find((g) => g.id === id) : undefined);
+  const counts = useMemo(() => ({ open: (data?.issues ?? []).filter((i) => i.status !== "done" && i.status !== "canceled").length }), [data]);
+
+  const card = (i: Issue) => {
+    const g = groupOf(i.group);
+    const t = taskOf(i.agentTask);
+    return (
+      <div
+        key={i.id}
+        data-issue={i.id}
+        className={`is-card ${sel === i.id ? "sel" : ""} ${open === i.id ? "open" : ""} ${drag === i.id ? "dragging" : ""} ${over?.before === i.id ? "drop-before" : ""}`}
+        draggable
+        onDragStart={(e) => {
+          e.dataTransfer.setData("text/plain", i.key);
+          e.dataTransfer.effectAllowed = "move";
+          setDrag(i.id);
+        }}
+        onDragEnd={() => {
+          setDrag(null);
+          setOver(null);
+        }}
+        onDragOver={(e) => {
+          if (!drag) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          const lane = laneOfEl(e.currentTarget as HTMLElement);
+          if (lane) setOver({ lane, before: e.clientY < r.top + r.height / 2 ? i.id : nextIdIn(lane, i.id) });
+        }}
+        onClick={() => {
+          setSel(i.id);
+          setOpen(i.id);
+        }}
+      >
+        <div className="is-card-top">
+          {g && <span className="is-gdot" style={{ background: g.color }} />}
+          <span className="is-key">{i.key}</span>
+          <span className="sp" />
+          {i.priority > 0 && <PriorityIcon p={i.priority} />}
+          <Avatar who={i.assignee} people={people} task={t} />
+        </div>
+        <div className="is-card-title">{i.text}</div>
+        {i.assignee === "agent" && t && i.status !== "done" && (
+          <div className="is-card-now">
+            <AgentState task={t} />
+            {t.now?.text && (t.busy || t.status === "working") && <span className="is-now">{t.now.text}</span>}
+          </div>
+        )}
+        {(i.labels.length > 0 || i.due || (i.status !== "backlog" && i.status !== "todo" && i.status !== "done" && i.assignee !== "agent")) && (
+          <div className="is-card-meta">
+            {i.status === "review" || (i.status === "progress" && i.assignee !== "agent") ? (
+              <span className="is-stchip">
+                <StatusIcon s={i.status} size={12} />
+                {STATUS_NAMES[i.status]}
+              </span>
+            ) : null}
+            {i.labels.map((l) => (
+              <Lbl key={l} name={l} labels={data?.labels} />
+            ))}
+            <Due due={i.due} done={i.status === "done"} />
+          </div>
+        )}
+      </div>
+    );
+  };
+  const laneOfEl = (el: HTMLElement) => (el.closest("[data-lane]") as HTMLElement | null)?.dataset.lane as LaneId | undefined;
+  const nextIdIn = (lane: LaneId, id: string) => {
+    const l = lane === "done" ? doneShown : lanes[lane];
+    const k = l.findIndex((x) => x.id === id);
+    return l[k + 1]?.id ?? null;
+  };
+  const cardTodo = (c: CardTodo) => (
+    <div key={`${c.task.id}#${c.i}`} className="is-card from-card" onClick={() => onOpenTask(c.task)} data-tip="Open its task">
+      <div className="is-card-top">
+        {groupOf(c.group) && <span className="is-gdot" style={{ background: groupOf(c.group)!.color }} />}
+        <span className="is-key">From a task</span>
+        <span className="sp" />
+        <button
+          type="button"
+          className="is-tick"
+          aria-label="Done"
+          data-tip="Done"
+          onClick={(e) => {
+            e.stopPropagation();
+            onTick(c.task, c.i, true).catch((err: Error) => flash(err.message));
+          }}
+        />
+      </div>
+      <div className="is-card-title">{c.text}</div>
+      <div className="is-card-meta">
+        <span className="is-from">{c.task.title}</span>
+        <Due due={c.due} />
+      </div>
+    </div>
+  );
+
+  const laneTitle: Record<LaneId, ReactNode> = {
+    backlog: (
+      <>
+        <StatusIcon s="backlog" /> Backlog
+      </>
+    ),
+    people: (
+      <>
+        <I.user /> {multi ? "People do it" : "You do it"}
+      </>
+    ),
+    agents: (
+      <>
+        <I.orchestrator /> Agents
+      </>
+    ),
+    done: (
+      <>
+        <StatusIcon s="done" /> Done
+      </>
+    ),
+  };
+  const laneHint: Record<LaneId, string> = { backlog: "not started", people: "by due date", agents: "live", done: showOldDone ? "all" : "last 14 days" };
+
+  const board = (
+    <div className="is-board">
+      {LANES.map((l) => {
+        const items = l.id === "done" ? doneShown : lanes[l.id];
+        const n = items.length + (l.id === "people" ? cards.length : 0);
+        return (
+          <section
+            key={l.id}
+            className={`is-lane ${l.id} ${over?.lane === l.id ? "over" : ""}`}
+            data-lane={l.id}
+            onDragOver={(e) => {
+              if (!drag) return;
+              e.preventDefault();
+              if (over?.lane !== l.id || over.before !== null) {
+                const target = e.target as HTMLElement;
+                if (!target.closest(".is-card")) setOver({ lane: l.id, before: null });
+              }
+            }}
+            onDragLeave={(e) => {
+              if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setOver((o) => (o?.lane === l.id ? null : o));
+            }}
+            onDrop={(e: DragEvent) => {
+              e.preventDefault();
+              drop(l.id, over?.lane === l.id ? over.before : null);
+            }}
+          >
+            <header className="is-lane-head">
+              {laneTitle[l.id]}
+              <span className="n">{n}</span>
+              <span className="hint">{laneHint[l.id]}</span>
+            </header>
+            <div className="is-lane-body">
+              {items.map(card)}
+              {l.id === "people" && cards.map(cardTodo)}
+              {l.id === "agents" && <div className={`is-drophint ${drag && laneOf(byId(drag)!) !== "agents" ? "on" : ""}`}>Drop here: an agent starts on it</div>}
+              {l.id === "done" && lanes.done.length > doneShown.length && (
+                <button type="button" className="is-more" onClick={() => setShowOldDone(true)}>
+                  Show {lanes.done.length - doneShown.length} older
+                </button>
+              )}
+              {l.id === "done" && showOldDone && lanes.done.some((i) => !recentDone(i)) && (
+                <button type="button" className="is-more" onClick={() => setShowOldDone(false)}>
+                  Only the last 14 days
+                </button>
+              )}
+              {!n && l.id !== "agents" && !(l.id === "done" && lanes.done.length) && <div className="is-empty">{l.id === "backlog" ? "Nothing waiting. Add one above." : l.id === "people" ? "Nothing for you to do." : "Nothing done lately."}</div>}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+
+  const row = (i: Issue) => {
+    const g = groupOf(i.group);
+    const t = taskOf(i.agentTask);
+    return (
+      <div
+        key={i.id}
+        data-issue={i.id}
+        className={`is-row ${sel === i.id ? "sel" : ""} ${open === i.id ? "open" : ""}`}
+        onClick={() => {
+          setSel(i.id);
+          setOpen(i.id);
+        }}
+      >
+        <PriorityIcon p={i.priority} />
+        <span className="is-key">{i.key}</span>
+        <button
+          type="button"
+          className="is-st-btn"
+          data-tip="Next status · S"
+          onClick={(e) => {
+            e.stopPropagation();
+            void edit(i, { status: STATUS_ORDER[(STATUS_ORDER.indexOf(i.status) + 1) % 5] });
+          }}
+        >
+          <StatusIcon s={i.status} />
+        </button>
+        <span className="is-row-title">{i.text}</span>
+        {i.assignee === "agent" && t && i.status !== "done" && <AgentState task={t} />}
+        <span className="is-row-meta">
+          {i.labels.map((l) => (
+            <Lbl key={l} name={l} labels={data?.labels} />
+          ))}
+          {g && (
+            <span className="is-gchip">
+              <span className="is-gdot" style={{ background: g.color }} />
+              {g.name}
+            </span>
+          )}
+          <Due due={i.due} done={i.status === "done"} />
+        </span>
+        {!i.assignee && i.status !== "done" && i.status !== "canceled" && (
+          <button
+            type="button"
+            className="is-go"
+            data-tip="Start with an agent · A"
+            onClick={(e) => {
+              e.stopPropagation();
+              startAgent(i);
+            }}
+          >
+            <I.play /> Agent
+          </button>
+        )}
+        <Avatar who={i.assignee} people={people} task={t} />
+      </div>
+    );
+  };
+
+  const list = (
+    <div className="is-list">
+      {sections.map((s) =>
+        s.items.length || (s.id === "todo" && cards.length) ? (
+          <section key={s.id} className="is-sec">
+            <button type="button" className="is-sec-head" onClick={() => setFolded((f) => ({ ...f, [s.id]: !f[s.id] }))} aria-expanded={!folded[s.id]}>
+              <span className={`chev ${folded[s.id] ? "" : "down"}`}>
+                <I.chevron />
+              </span>
+              {s.icon}
+              {s.title}
+              <span className="n">{s.items.length + (s.id === "todo" ? cards.length : 0)}</span>
+            </button>
+            {!folded[s.id] && (
+              <>
+                {s.items.map(row)}
+                {s.id === "todo" &&
+                  cards.map((c) => (
+                    <div key={`${c.task.id}#${c.i}`} className="is-row from-card" onClick={() => onOpenTask(c.task)}>
+                      <PriorityIcon p={0} />
+                      <span className="is-key">Task</span>
+                      <button
+                        type="button"
+                        className="is-st-btn"
+                        data-tip="Done"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onTick(c.task, c.i, true).catch((err: Error) => flash(err.message));
+                        }}
+                      >
+                        <StatusIcon s="todo" />
+                      </button>
+                      <span className="is-row-title">{c.text}</span>
+                      <span className="is-row-meta">
+                        <span className="is-from">{c.task.title}</span>
+                        <Due due={c.due} />
+                      </span>
+                    </div>
+                  ))}
+              </>
+            )}
+          </section>
+        ) : null,
+      )}
+      {!shown.length && !cards.length && data && <div className="is-empty big">{q ? `Nothing matches “${q}”.` : "No issues here yet. Add one above."}</div>}
+    </div>
+  );
+
+  return (
+    <section className={`page issues-pg ${current ? "with-detail" : ""}`} aria-label="Issues">
+      <header className="is-top">
+        <button type="button" className="page-back" onClick={onBack} data-tip="Back · esc">
+          <I.back />
+        </button>
+        <h1>Issues</h1>
+        <span className="is-count">{counts.open} open</span>
+        <div className="seg is-seg" role="tablist" aria-label="View">
+          <button type="button" role="tab" aria-selected={view === "board"} className={view === "board" ? "on" : ""} onClick={() => setView("board")} data-tip="Board · V">
+            Board
+          </button>
+          <button type="button" role="tab" aria-selected={view === "list"} className={view === "list" ? "on" : ""} onClick={() => setView("list")} data-tip="List · V">
+            List
+          </button>
+        </div>
+        {view === "list" && (
+          <select className="is-select" value={listBy} onChange={(e) => setListBy(e.target.value as "status" | "who")} aria-label="Group the list by">
+            <option value="status">By status</option>
+            <option value="who">By who</option>
+          </select>
+        )}
+        <span className="sp" />
+        <label className="is-search">
+          <I.search />
+          <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search issues" />
+          {!q && <kbd>/</kbd>}
+        </label>
+        {multi && (
+          <button type="button" className={`is-toggle ${mine ? "on" : ""}`} onClick={() => setMine((m) => !m)} data-tip="Only mine: I do it or made it">
+            Mine
+          </button>
+        )}
+        <div className="is-menu-wrap">
+          <button type="button" className="icon-btn" aria-label="More" data-tip="More" onClick={() => setMenu((m) => !m)}>
+            <I.more />
+          </button>
+          {menu && (
+            <div className="is-menu" role="menu" onMouseLeave={() => setMenu(false)}>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenu(false);
+                  setGroupsOpen(true);
+                }}
+              >
+                Groups…
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={importing}
+                onClick={() => {
+                  setMenu(false);
+                  setImporting(true);
+                  api.importLinear().then(
+                    (r) => {
+                      setImporting(false);
+                      flash(r.added ? `Imported ${r.added} open issue${r.added === 1 ? "" : "s"} from Linear${r.groups.length ? ` into ${r.groups.join(", ")}` : ""}${r.skipped ? ` (${r.skipped} were here already)` : ""}.` : r.skipped ? "Every open Linear issue is here already." : "Linear has no open issues.");
+                      load();
+                    },
+                    (e: Error) => {
+                      setImporting(false);
+                      flash(e.message);
+                    },
+                  );
+                }}
+              >
+                {importing ? "Importing from Linear…" : "Import from Linear"}
+              </button>
+            </div>
+          )}
+        </div>
+      </header>
+      <div className="is-filters" role="tablist" aria-label="Groups">
+        <GroupChip on={group === "all"} onClick={() => setGroup("all")} label="All" />
+        {groups.map((g) => (
+          <GroupChip key={g.id} on={group === g.id} onClick={() => setGroup(g.id)} label={g.name} color={g.color} tip={`${g.key}${g.shared ? (multi ? " · shared with the team" : "") : " · only you"}`} />
+        ))}
+        {(data?.issues ?? []).some((i) => !i.group) && <GroupChip on={group === "none"} onClick={() => setGroup("none")} label="No group" />}
+        <NewGroup onDone={(g) => g && setGroup(g.id)} onError={flash} multi={multi} />
+      </div>
+      <QuickAdd inputRef={addRef} onAdd={add} groupName={groupOf(group)?.name} />
+      <div className="is-body">
+        <div className="is-main">{!data ? <div className="is-empty big">Loading…</div> : view === "board" ? board : list}</div>
+        {current && (
+          <Detail
+            key={current.id}
+            issue={current}
+            data={data!}
+            task={taskOf(current.agentTask)}
+            from={taskOf(current.taskId)}
+            onEdit={(f) => edit(current, f)}
+            onAgent={(note) => startAgent(current, note)}
+            onOpenTask={onOpenTask}
+            onDelete={() => remove(current)}
+            onClose={() => setOpen(null)}
+            onReload={load}
+            flash={flash}
+          />
+        )}
+      </div>
+      {groupsOpen && data && <GroupsPanel data={data} multi={multi} onClose={() => setGroupsOpen(false)} onReload={load} flash={flash} />}
+      {undo && (
+        <div className="is-undo" role="status">
+          {undo.text}
+          <button
+            type="button"
+            onClick={() => {
+              undo.run();
+              setUndo(null);
+            }}
+          >
+            Undo <kbd>Z</kbd>
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** The issue with the fields applied, as the server will have it (shown at once). */
+function optimistic(i: Issue, f: IssueFields): Issue {
+  const n: Issue = { ...i };
+  if (f.title !== undefined) n.text = f.title;
+  if (f.notes !== undefined) n.notes = f.notes || undefined;
+  if (f.status) {
+    n.status = f.status;
+    n.done = f.status === "done" || undefined;
+    if (f.status === "done") n.doneAt = Date.now();
+  }
+  if (f.priority !== undefined) n.priority = f.priority;
+  if (f.labels) n.labels = f.labels;
+  if (f.group !== undefined) n.group = f.group ?? undefined;
+  if (f.assignee !== undefined) n.assignee = f.assignee;
+  if (f.due !== undefined) n.due = f.due ?? undefined;
+  if (f.remind) n.remind = f.remind;
+  if (f.order !== undefined) n.order = f.order;
+  return n;
+}
+
+function Lbl({ name, labels }: { name: string; labels?: { name: string; color: string }[] }) {
+  const c = labels?.find((l) => l.name === name)?.color ?? "var(--ink-disabled)";
+  return (
+    <span className="is-lbl">
+      <i style={{ background: c }} />
+      {name}
+    </span>
+  );
+}
+
+function GroupChip({ on, onClick, label, color, tip }: { on: boolean; onClick: () => void; label: string; color?: string; tip?: string }) {
+  return (
+    <button type="button" role="tab" aria-selected={on} className={`is-chip ${on ? "on" : ""}`} onClick={onClick} data-tip={tip}>
+      {color && <span className="is-gdot" style={{ background: color }} />}
+      {label}
+    </button>
+  );
+}
+
+function NewGroup({ onDone, onError, multi }: { onDone: (g: IssueGroup | null) => void; onError: (m: string) => void; multi: boolean }) {
+  const [on, setOn] = useState(false);
+  const [name, setName] = useState("");
+  if (!on)
+    return (
+      <button type="button" className="is-chip add" onClick={() => setOn(true)} data-tip={multi ? "New group, shared with the team" : "New group"} aria-label="New group">
+        <I.plus />
+      </button>
+    );
+  const save = () => {
+    const n = name.trim();
+    setOn(false);
+    setName("");
+    if (!n) return onDone(null);
+    api.addIssueGroup({ name: n }).then(onDone, (e: Error) => onError(e.message));
+  };
+  return (
+    <input
+      className="is-chip-input"
+      autoFocus
+      placeholder="Group name"
+      value={name}
+      onChange={(e) => setName(e.target.value)}
+      onBlur={save}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") save();
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          setOn(false);
+          setName("");
+        }
+      }}
+    />
+  );
+}
+
+function QuickAdd({ inputRef, onAdd, groupName }: { inputRef: React.RefObject<HTMLInputElement | null>; onAdd: (t: string, how: "backlog" | "me" | "agent") => void; groupName?: string }) {
+  const [v, setV] = useState("");
+  const go = (how: "backlog" | "me" | "agent") => {
+    if (!v.trim()) return;
+    onAdd(v, how);
+    setV("");
+  };
+  return (
+    <div className="is-add">
+      <I.plus />
+      <input
+        ref={inputRef}
+        value={v}
+        onChange={(e) => setV(e.target.value)}
+        placeholder={`New issue${groupName ? ` in ${groupName}` : ""}… an agent names, files and labels it`}
+        aria-label="New issue"
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            go(e.metaKey || e.ctrlKey ? "agent" : e.shiftKey ? "me" : "backlog");
+          }
+        }}
+      />
+      {v.trim() ? (
+        <span className="is-add-acts">
+          <button type="button" onClick={() => go("backlog")} data-tip="To the backlog · ↵">
+            Backlog <kbd>↵</kbd>
+          </button>
+          <button type="button" onClick={() => go("me")} data-tip="I do it · ⇧↵">
+            I do it <kbd>⇧↵</kbd>
+          </button>
+          <button type="button" className="primary" onClick={() => go("agent")} data-tip="An agent starts now · ⌘↵">
+            <I.play /> Agent now <kbd>⌘↵</kbd>
+          </button>
+        </span>
+      ) : (
+        <kbd className="is-add-key">C</kbd>
+      )}
+    </div>
+  );
+}
+
+function Detail({
+  issue: i,
+  data,
+  task,
+  from,
+  onEdit,
+  onAgent,
+  onOpenTask,
+  onDelete,
+  onClose,
+  onReload,
+  flash,
+}: {
+  issue: Issue;
+  data: IssueList;
+  task?: Task;
+  from?: Task;
+  onEdit: (f: IssueFields) => Promise<unknown>;
+  onAgent: (note?: string) => void;
+  onOpenTask: (t: Task) => void;
+  onDelete: () => void;
+  onClose: () => void;
+  onReload: () => void;
+  flash: (m: string) => void;
+}) {
+  const [title, setTitle] = useState(i.text);
+  const [notes, setNotes] = useState(i.notes ?? "");
+  const [label, setLabel] = useState("");
+  const [note, setNote] = useState("");
+  const [newGroup, setNewGroup] = useState(false);
+  useEffect(() => setTitle(i.text), [i.text]);
+  useEffect(() => setNotes(i.notes ?? ""), [i.notes]);
+  const g = data.groups.find((x) => x.id === i.group);
+  const nameOf = (by: string) => (by === "agent" ? "Agent" : by === "taskdesk" ? "Taskdesk" : by === data.me ? "You" : data.people.find((p) => p.id === by)?.name ?? by);
+  const due = i.due ?? "";
+  const dueDay = due.slice(0, 10);
+  const dueTime = hasTime(due) ? due.slice(11, 16) : "";
+  const setDue = (day: string, time: string) => void onEdit({ due: day ? (time ? `${day}T${time}` : day) : null });
+  const saveTitle = () => {
+    const t = title.trim();
+    if (!t) return setTitle(i.text);
+    if (t !== i.text) void onEdit({ title: t });
+  };
+  const addLabel = () => {
+    const l = label.trim();
+    setLabel("");
+    if (l && !i.labels.includes(l)) void onEdit({ labels: [...i.labels, l] });
+  };
+  const live = task && task.status !== "archived";
+  return (
+    <aside className="is-detail" aria-label={`Issue ${i.key}`}>
+      <header className="is-d-top">
+        {g && <span className="is-gdot" style={{ background: g.color }} />}
+        <span className="is-d-crumb">
+          {g ? `${g.name} › ` : ""}
+          {i.key}
+        </span>
+        <span className="sp" />
+        {i.ext?.url && (
+          <a className="icon-btn" href={i.ext.url} target="_blank" rel="noreferrer" data-tip="Open in Linear" aria-label="Open in Linear">
+            <I.external />
+          </a>
+        )}
+        <button type="button" className="icon-btn" onClick={onDelete} data-tip="Delete · ⌫" aria-label="Delete">
+          <I.trash />
+        </button>
+        <button type="button" className="icon-btn" onClick={onClose} data-tip="Close · esc" aria-label="Close">
+          <I.close />
+        </button>
+      </header>
+      <div className="is-d-scroll">
+        <textarea
+          className="is-d-title"
+          value={title}
+          rows={1}
+          onChange={(e) => setTitle(e.target.value.replace(/\n/g, " "))}
+          onBlur={saveTitle}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              (e.target as HTMLTextAreaElement).blur();
+            }
+          }}
+          aria-label="Title"
+        />
+        <textarea className="is-d-notes" value={notes} placeholder="Add notes…" onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== (i.notes ?? "") && void onEdit({ notes })} aria-label="Notes" />
+        <div className="is-props">
+          <Prop label="Status">
+            <StatusIcon s={i.status} />
+            <select value={i.status} onChange={(e) => void onEdit({ status: e.target.value as IssueStatus })} aria-label="Status">
+              {STATUS_ORDER.map((s) => (
+                <option key={s} value={s}>
+                  {STATUS_NAMES[s]}
+                </option>
+              ))}
+            </select>
+          </Prop>
+          <Prop label="Who">
+            <Avatar who={i.assignee} people={data.people} task={task} />
+            <select
+              value={i.assignee ?? ""}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v === "agent") return onAgent();
+                void onEdit({ assignee: v || null, ...(v && i.status === "backlog" ? { status: "todo" as const } : {}) });
+              }}
+              aria-label="Who does it"
+            >
+              <option value="">Nobody yet</option>
+              {data.people.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.id === data.me ? "You" : p.name}
+                </option>
+              ))}
+              <option value="agent">An agent</option>
+            </select>
+          </Prop>
+          <Prop label="Priority">
+            <PriorityIcon p={i.priority} />
+            <select value={i.priority} onChange={(e) => void onEdit({ priority: Number(e.target.value) })} aria-label="Priority">
+              {[1, 2, 3, 4, 0].map((p) => (
+                <option key={p} value={p}>
+                  {PRIORITY_NAMES[p]}
+                </option>
+              ))}
+            </select>
+          </Prop>
+          <Prop label="Group">
+            {g && <span className="is-gdot" style={{ background: g.color }} />}
+            {newGroup ? (
+              <input
+                autoFocus
+                className="is-inline-input"
+                placeholder="Group name"
+                onBlur={(e) => {
+                  setNewGroup(false);
+                  const n = e.target.value.trim();
+                  if (n)
+                    api.addIssueGroup({ name: n }).then(
+                      (ng) => {
+                        onReload();
+                        void onEdit({ group: ng.id });
+                      },
+                      (err: Error) => flash(err.message),
+                    );
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                  if (e.key === "Escape") {
+                    e.stopPropagation();
+                    setNewGroup(false);
+                  }
+                }}
+              />
+            ) : (
+              <select
+                value={i.group ?? ""}
+                onChange={(e) => {
+                  if (e.target.value === "+new") return setNewGroup(true);
+                  void onEdit({ group: e.target.value || null });
+                }}
+                aria-label="Group"
+              >
+                <option value="">No group</option>
+                {data.groups.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.name}
+                  </option>
+                ))}
+                <option value="+new">New group…</option>
+              </select>
+            )}
+          </Prop>
+          <Prop label="Labels" wrap>
+            {i.labels.map((l) => (
+              <span key={l} className="is-lbl removable">
+                <i style={{ background: data.labels.find((x) => x.name === l)?.color ?? "var(--ink-disabled)" }} />
+                {l}
+                <button type="button" aria-label={`Remove ${l}`} onClick={() => void onEdit({ labels: i.labels.filter((x) => x !== l) })}>
+                  ×
+                </button>
+              </span>
+            ))}
+            <input
+              className="is-inline-input small"
+              list="is-labels"
+              value={label}
+              placeholder="+ label"
+              onChange={(e) => setLabel(e.target.value)}
+              onBlur={addLabel}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") addLabel();
+                if (e.key === "Escape") {
+                  e.stopPropagation();
+                  setLabel("");
+                  (e.target as HTMLInputElement).blur();
+                }
+              }}
+              aria-label="Add a label"
+            />
+            <datalist id="is-labels">
+              {data.labels.filter((l) => !i.labels.includes(l.name)).map((l) => (
+                <option key={l.name} value={l.name} />
+              ))}
+            </datalist>
+          </Prop>
+          <Prop label="Due">
+            <input type="date" className="is-inline-input" value={dueDay} onChange={(e) => setDue(e.target.value, dueTime)} aria-label="Due day" />
+            {dueDay && <input type="time" className="is-inline-input" value={dueTime} onChange={(e) => setDue(dueDay, e.target.value)} aria-label="Due time" />}
+            {dueDay && (
+              <button type="button" className="is-mini" onClick={() => setDue("", "")} aria-label="No due date">
+                ×
+              </button>
+            )}
+            {!dueDay && (
+              <span className="is-quickdue">
+                <button type="button" onClick={() => setDue(dayOf(new Date()), "")}>Today</button>
+                <button type="button" onClick={() => setDue(dayOf(new Date(Date.now() + DAY)), "")}>Tomorrow</button>
+              </span>
+            )}
+          </Prop>
+          {dueDay && (
+            <Prop label="Remind" wrap>
+              {REMIND_STEPS.map((s) => {
+                const on = (i.remind ?? []).includes(s.min);
+                return (
+                  <button key={s.min} type="button" className={`is-rchip ${on ? "on" : ""}`} aria-pressed={on} onClick={() => void onEdit({ remind: on ? (i.remind ?? []).filter((x) => x !== s.min) : [...(i.remind ?? []), s.min] })}>
+                    {remindLabel(s.min)}
+                  </button>
+                );
+              })}
+            </Prop>
+          )}
+        </div>
+        <div className="is-session">
+          {live ? (
+            <>
+              <div className="is-session-head">
+                <Avatar who="agent" people={data.people} task={task} />
+                Agent session
+                <AgentState task={task} />
+              </div>
+              <p>{task.now?.text && (task.busy || task.status === "working") ? task.now.text : task.title}</p>
+              <button type="button" className="btn" onClick={() => onOpenTask(task)}>
+                Open the session
+              </button>
+            </>
+          ) : i.status === "done" || i.status === "canceled" ? (
+            <>
+              <div className="is-session-head">{STATUS_NAMES[i.status]}</div>
+              {task && (
+                <button type="button" className="btn" onClick={() => onOpenTask(task)}>
+                  Open its session
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="is-session-head">
+                <I.play /> Start with an agent
+              </div>
+              <p>An agent works on it in a new session: the issue moves to In progress and shows its state here, live.</p>
+              <textarea className="is-agent-note" value={note} placeholder="Anything to add for the agent? (optional)" onChange={(e) => setNote(e.target.value)} rows={2} />
+              <button type="button" className="btn primary" onClick={() => onAgent(note.trim() || undefined)} data-tip="A">
+                <I.play /> Start with an agent
+              </button>
+            </>
+          )}
+          {from && from.id !== task?.id && (
+            <button type="button" className="is-link" onClick={() => onOpenTask(from)}>
+              Came from: {from.title}
+            </button>
+          )}
+        </div>
+        {!!i.activity?.length && (
+          <ol className="is-activity" aria-label="Activity">
+            {[...i.activity].reverse().map((a, k) => (
+              <li key={k}>
+                <b>{nameOf(a.by)}</b> {a.text} <span>{ago(a.at)}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+function Prop({ label, children, wrap }: { label: string; children: ReactNode; wrap?: boolean }) {
+  return (
+    <div className={`is-prop ${wrap ? "wrap" : ""}`}>
+      <span className="is-prop-label">{label}</span>
+      <span className="is-prop-val">{children}</span>
+    </div>
+  );
+}
+
+function ago(at: number): string {
+  const s = Math.round((Date.now() - at) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  const d = new Date(at);
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+/** Groups: rename, colour, key, shared with the team or only me, remove. A panel on the page, no dialog. */
+function GroupsPanel({ data, multi, onClose, onReload, flash }: { data: IssueList; multi: boolean; onClose: () => void; onReload: () => void; flash: (m: string) => void }) {
+  const save = (g: IssueGroup, f: { name?: string; color?: string; shared?: boolean; key?: string }) => api.editIssueGroup(g.id, f).then(onReload, (e: Error) => flash(e.message));
+  return (
+    <div className="is-groups" role="region" aria-label="Groups">
+      <header>
+        <b>Groups</b>
+        <span className="hint">{multi ? "The projects of the team (Bots' companies too). A shared group shows to everyone of this server." : "Your projects (Bots' companies too)."}</span>
+        <span className="sp" />
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close" data-tip="Close · esc">
+          <I.close />
+        </button>
+      </header>
+      {data.groups.map((g) => (
+        <div key={g.id} className="is-grow">
+          <span className="is-colors">
+            {GROUP_COLORS.map((c) => (
+              <button key={c} type="button" className={c === g.color ? "on" : ""} style={{ background: c }} aria-label={`Colour ${c}`} onClick={() => void save(g, { color: c })} />
+            ))}
+          </span>
+          <input className="is-inline-input" defaultValue={g.name} aria-label="Name" onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== g.name && void save(g, { name: e.target.value })} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
+          <input className="is-inline-input key" defaultValue={g.key} aria-label="Key" maxLength={6} onBlur={(e) => e.target.value.trim().toUpperCase() !== g.key && void save(g, { key: e.target.value.trim().toUpperCase() })} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
+          {multi && (
+            <label className="is-share">
+              <input type="checkbox" checked={g.shared} onChange={(e) => void save(g, { shared: e.target.checked })} /> Shared
+            </label>
+          )}
+          <span className="n">{data.issues.filter((i) => i.group === g.id && i.status !== "done" && i.status !== "canceled").length} open</span>
+          <button type="button" className="icon-btn" aria-label={`Remove ${g.name}`} data-tip="Remove the group (its issues stay)" onClick={() => api.deleteIssueGroup(g.id).then(onReload, (e: Error) => flash(e.message))}>
+            <I.trash />
+          </button>
+        </div>
+      ))}
+      {!data.groups.length && <div className="is-empty">No groups yet: + next to the group chips adds one.</div>}
+    </div>
+  );
+}

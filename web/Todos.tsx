@@ -221,9 +221,9 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
     <div className={mode === "side" ? "todos-side" : "todos-page"}>
       {mode === "side" && (
         <div className="todos-head-row">
-          <button type="button" className={`side-item todos-head${sel ? " sel" : ""}`} onClick={onPage} data-tip="To-dos · G T">
+          <button type="button" className={`side-item todos-head${sel ? " sel" : ""}`} onClick={onPage} data-tip="Issues · G T">
             <I.check />
-            <span>To-dos</span>
+            <span>Issues</span>
             {overdue > 0 && (
               <span className="count overdue" title="Overdue">
                 {overdue}

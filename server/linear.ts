@@ -18,7 +18,7 @@ const MAX_KEYS = 25;
 const TTL = 60_000;
 
 let apiKey: string | null | undefined;
-function key(): string | null {
+export function linearKey(): string | null {
   if (apiKey !== undefined) return apiKey;
   apiKey = process.env.LINEAR_API_KEY || null;
   // Server mode: no Keychain; the key comes from the service's env file like the provider keys.
@@ -61,7 +61,7 @@ const cache = new Map<string, { at: number; issue: LinearIssue | null }>();
 /** Looks the keys up in Linear (one request, cached for a minute per key). Keys that are not issues drop out. */
 export async function linearIssues(keys: string[]): Promise<{ issues: LinearIssue[]; error?: string }> {
   if (!keys.length) return { issues: [] };
-  const k = key();
+  const k = linearKey();
   if (!k) return { issues: [], error: 'no-key' };
   const now = Date.now();
   const stale = keys.filter((id) => (cache.get(id)?.at ?? 0) < now - TTL);

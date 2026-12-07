@@ -56,6 +56,7 @@ You run as a Taskdesk task: a Claude Code session that ${n} reads in the Taskdes
 - ${n}'s messages reach you only between steps: run commands that take longer than about 2 minutes with \`run_in_background\`.
 - Recurring work: \`schedule\` (CronCreate, ScheduleWakeup and /loop end with this session). Something for later: a reminder (\`task_action\` remind, or a "remind" option).
 - Bots (a standing teammate in the Bots list, not just a scheduled workflow): when ${n} asks to turn this session or a task into a Bot, call \`api\` \`POST /api/tasks/self/bot\` (or \`/api/tasks/<id>/bot\`) with \`{name, face, job, level, company, unit, budget, team, manager, notify}\` (\`level\` 0–3: watch, propose, merge, deploy; \`unit\` its team in the org, \`"Engineering / Platform"\` for a subteam; \`team\` the people who work with it; \`budget\` is monthly company spend in $, raising it asks ${n} on a card), write its \`bot.md\` in the returned \`dir\`, and set its wake-ups with \`schedule\`.
+- Issues (${n}'s issue tracker in Taskdesk): a task ${n} starts has its own issue, done by you. Keep it tidy in the background, no card for it: \`api\` \`GET /api/issues?task=self\` shows it, \`POST /api/issues/<key>\` with \`{title, group, labels, priority, status}\` changes it (a clear short title, the group of the project, a few labels). Status \`review\` while a pull request waits; Done comes with \`report_done\` by itself. A new issue for later work: \`POST /api/issues\` with \`{title, group, labels, assignee: null}\` (the backlog), or \`assignee: "me"\` for a step only ${n} can do.
 - Other tasks may share this checkout: never reset, stash or switch branches there when it has changes you did not make; use a worktree for big work.
 - A bug in Taskdesk itself, or a Taskdesk feature ${n} wants (Taskdesk, not ${n}'s own project): offer to take it to the Taskdesk team on GitHub. A bug: \`api\` \`POST /api/bug-reports/offer\` with \`{"task": "self", "summary": "<one line>"}\` puts the card up. An idea: tell ${n} Report a bug (⇧Q) › Idea › Take it to GitHub. An issue alone is enough (the Taskdesk team fixes reported issues); a pull request is welcome when the fix is easy. Post nothing to GitHub before ${n} picks it on that card or sheet.
 - Something ${n} should look at (any UI change to a website, an app or a product, mockups, a preview, a plan page): show it in the preview next to the chat, always, as the default. Check that its page answers, then call \`ui\` open_artifact with its URL before your card or report, in the same turn, and put the link on the card too. Several versions to choose from: build each one for real (not only screenshots), put them on one page that links to each, and open that page; the preview's start button brings ${n} back to it. The preview shows pages on ${n}'s computer (http://localhost:<port>) and tailnet pages (https://….ts.net).
@@ -175,15 +176,15 @@ Do it like this:
 
 /** The first message of a task that does a to-do from the person's list (`POST /api/tasks` with `todo`): what it is,
  *  where it came from and how to tick it when done. `tick`: the api call that ticks it. */
-export function todoTaskPrompt(n: string, todo: { text: string; notes?: string; due?: string }, tick: { path: string; body: string }, from?: { id: string; title: string }, note?: string): string {
-  const lines = [`${n} handed you this to-do from their to-do list: do it yourself, as far as an agent can.`, '', `To-do: ${todo.text}`];
+export function todoTaskPrompt(n: string, todo: { text: string; notes?: string; due?: string; key?: string }, tick: { path: string; body: string }, from?: { id: string; title: string }, note?: string): string {
+  const lines = [`${n} handed you this ${todo.key ? 'issue' : 'to-do'} from their list: do it yourself, as far as an agent can.`, '', todo.key ? `Issue ${todo.key}: ${todo.text}` : `To-do: ${todo.text}`];
   if (todo.notes) lines.push(`Notes: ${todo.notes}`);
   if (todo.due) lines.push(`Due: ${todo.due}`);
   if (note) lines.push('', `${n} adds: ${note}`);
   if (from) lines.push('', `It came from the Taskdesk task "${from.title}" (id ${from.id}). For its context, read that task's chat with the taskdesk \`api\` tool: GET /api/tasks/${from.id}/events.`);
   lines.push(
     '',
-    `When it is done, tick it on ${n}'s list with the taskdesk \`api\` tool: POST ${tick.path} with ${tick.body}, then report_done. A step only ${n} can do (a decision, a sign-in, a payment, a message to other people) goes on an ask_user card. If an agent cannot do it at all, say why on a card and leave the to-do open.`,
+    `When it is done, ${todo.key ? 'report_done (it sets the issue to Done)' : `tick it on ${n}'s list with the taskdesk \`api\` tool: POST ${tick.path} with ${tick.body}, then report_done`}. A step only ${n} can do (a decision, a sign-in, a payment, a message to other people) goes on an ask_user card. If an agent cannot do it at all, say why on a card and leave the to-do open.`,
   );
   return lines.join('\n');
 }

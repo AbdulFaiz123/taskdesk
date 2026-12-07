@@ -208,6 +208,13 @@ export type Todo = { text: string; done?: boolean; doneAt?: number; due?: string
  *  `remind`: minutes before the due time (the due time itself always reminds). */
 export type TodoGroup = { id: string; name: string; color: string };
 export type OwnTodo = { id: string; text: string; notes?: string; group?: string; due?: string; remind?: number[]; done?: boolean; doneAt?: number; taskId?: string; agentTask?: string; at: number; updatedAt: number };
+/** Issues (server/issues.ts, docs/todos.md): the to-dos grown into an issue tracker, shared with the team. */
+export type IssueStatus = 'backlog' | 'todo' | 'progress' | 'review' | 'done' | 'canceled';
+export type Issue = { id: string; key: string; aliases?: string[]; text: string; notes?: string; status: IssueStatus; priority: number; labels: string[]; group?: string; assignee: string | null; creator: string; due?: string; remind?: number[]; done?: boolean; doneAt?: number; taskId?: string; agentTask?: string; auto?: boolean; order: number; ext?: { linear?: string; url?: string }; activity?: { at: number; by: string; text: string }[]; at: number; updatedAt: number };
+export type IssueGroup = { id: string; name: string; color: string; key: string; owner: string; shared: boolean };
+export type IssueLabel = { name: string; color: string };
+export type IssueList = { issues: Issue[]; groups: IssueGroup[]; labels: IssueLabel[]; people: { id: string; name: string }[]; me: string };
+export type IssueFields = { title?: string; notes?: string; status?: IssueStatus; priority?: number; labels?: string[]; group?: string | null; assignee?: string | null; due?: string | null; remind?: number[]; order?: number; taskId?: string | null; tidy?: boolean };
 export type TodoFields = { text?: string; notes?: string; group?: string | null; due?: string | null; remind?: number[]; done?: boolean; taskId?: string | null };
 /** 'coordinator': the removed Coordinator session wrote it (old chats only). */
 export type UserBy = 'person' | 'orchestrator' | 'system' | 'agent' | 'coordinator';
@@ -426,6 +433,20 @@ export const api = {
   addTodoGroup: (name: string) => call<TodoGroup>('POST', '/api/todos/groups', { name }),
   editTodoGroup: (groupId: string, fields: { name?: string; color?: string }) => call<TodoGroup>('POST', `/api/todos/groups/${groupId}`, fields),
   deleteTodoGroup: (groupId: string) => call<{ ok: boolean }>('DELETE', `/api/todos/groups/${groupId}`),
+  /** Issues (server/issues.ts): the list with groups, labels and people; one issue by id or key. */
+  issues: () => call<IssueList>('GET', '/api/issues'),
+  addIssue: (fields: IssueFields & { title: string }) => call<Issue>('POST', '/api/issues', fields),
+  editIssue: (ref: string, fields: IssueFields) => call<Issue>('POST', `/api/issues/${encodeURIComponent(ref)}`, fields),
+  deleteIssue: (ref: string) => call<{ ok: boolean }>('DELETE', `/api/issues/${encodeURIComponent(ref)}`),
+  /** Undo of a delete: the issue as it was. */
+  restoreIssue: (issue: Issue) => call<Issue>('POST', '/api/issues/restore', { issue }),
+  addIssueGroup: (fields: { name: string; color?: string; shared?: boolean; key?: string }) => call<IssueGroup>('POST', '/api/issues/groups', fields),
+  editIssueGroup: (groupId: string, fields: { name?: string; color?: string; shared?: boolean; key?: string }) => call<IssueGroup>('POST', `/api/issues/groups/${groupId}`, fields),
+  deleteIssueGroup: (groupId: string) => call<{ ok: boolean }>('DELETE', `/api/issues/groups/${groupId}`),
+  setIssueLabel: (fields: { name: string; color?: string; was?: string }) => call<IssueLabel>('POST', '/api/issues/labels', fields),
+  deleteIssueLabel: (name: string) => call<{ ok: boolean }>('DELETE', `/api/issues/labels/${encodeURIComponent(name)}`),
+  /** Every open Linear issue, once (again: only the new ones). The person only. */
+  importLinear: (teams?: string[]) => call<{ added: number; skipped: number; groups: string[] }>('POST', '/api/issues/import/linear', teams ? { teams } : {}),
   /** The WhatsApp chat with the agent (server/whatsapp.ts): state, the link's QR code or pairing code, who may write. */
   whatsapp: () => call<WhatsAppSummary>('GET', '/api/whatsapp'),
   whatsappStatus: () => call<WhatsAppStatus>('GET', '/api/whatsapp/status'),

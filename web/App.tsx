@@ -71,7 +71,8 @@ import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
 import { PasswordsPage } from "./Passwords.tsx";
 import { SETUP_ITEMS_EVENT, progress, showSetup } from "./setupItems.ts";
 import { connectPrompt } from "./connectorCatalog.ts";
-import { NEW_TODO, TODOS_EVENT, TodosPage, YourTodos } from "./Todos.tsx";
+import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
+import { IssuesPage } from "./Issues.tsx";
 import { LaterPage, WorkflowsPage } from "./TaskPages.tsx";
 import { withFace } from "./botface.ts";
 import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
@@ -1624,6 +1625,11 @@ export function App() {
     setCreating(false);
     setBotsBoard(true);
   };
+  const [groupNames, setGroupNames] = useState<string[]>([]);
+  useEffect(() => {
+    if (!hire && !botEdit) return;
+    api.issues().then((d) => setGroupNames(d.groups.map((g) => g.name)), () => {});
+  }, [hire, botEdit]);
   const showTodos = () => {
     (document.activeElement as HTMLElement | null)?.blur?.();
     setCreating(false);
@@ -2227,14 +2233,14 @@ export function App() {
       },
       {
         id: "todos",
-        label: "To-dos",
+        label: "Issues (board and list)",
         group: "Tasks",
         keys: "G T",
         run: () => showTodos(),
       },
       {
         id: "new-todo",
-        label: "New to-do",
+        label: "New issue",
         group: "Tasks",
         keys: "⇧T",
         run: () => window.dispatchEvent(new Event(NEW_TODO)),
@@ -3641,6 +3647,8 @@ export function App() {
   })();
   // A page with an address (#/bots/new, #/bots/<id>) takes the main column's place (web/Page.tsx).
   const botEditTask = botEdit ? tasks.find((t) => t.id === botEdit && t.bot) : undefined;
+  // A Bot's company is an issue group (one list for both): the suggestions are both.
+  const companyChoices = [...new Set([...companiesOf(myBots), ...groupNames])].sort((a, b) => a.localeCompare(b));
   // The to-dos (web/Todos.tsx): the sidebar's row and the page share these.
   const todoProps = {
     tasks: tasks.filter((t) => (t.openTodos?.length || t.doneTodos?.length) && (!mp || isMine(t))),
@@ -3675,11 +3683,11 @@ export function App() {
     },
   };
   const pageView = hire ? (
-    <HireBot key={hire.start?.id ?? "new"} start={hire.start} companies={companiesOf(myBots)} units={unitsOf(myBots)} onClose={() => setHire(null)} onHire={hireBot} onBuild={buildBot} />
+    <HireBot key={hire.start?.id ?? "new"} start={hire.start} companies={companyChoices} units={unitsOf(myBots)} onClose={() => setHire(null)} onHire={hireBot} onBuild={buildBot} />
   ) : botEditTask ? (
-    <BotSettings key={botEditTask.id} task={botEditTask} companies={companiesOf(myBots)} units={unitsOf(myBots)} onClose={() => setBotEdit(null)} flash={flash} />
+    <BotSettings key={botEditTask.id} task={botEditTask} companies={companyChoices} units={unitsOf(myBots)} onClose={() => setBotEdit(null)} flash={flash} />
   ) : todosPage && !(phone && phoneTab === "todos") ? (
-    <TodosPage {...todoProps} onBack={() => closePage("todos")} />
+    <IssuesPage tasks={tasks} cardTasks={todoProps.tasks.filter((t) => t.openTodos?.length)} multi={mp} onOpenTask={todoProps.onOpen} onTick={todoProps.onTick} flash={flash} onBack={() => closePage("todos")} />
   ) : laterPage ? (
     <LaterPage {...taskPageProps} tasks={byTab.reminders} onBack={() => closePage("later")} onBackNow={(t) => {
       mutate(t.id, patches.unremind(), () => api.action(t.id, "unremind")).then(() => flash(`Back in Needs you: ${t.title}`), (e) => flash((e as Error).message));

@@ -55,6 +55,8 @@ test('an agent renames its own Bot and changes its job; a higher budget waits fo
 test('a session can turn itself into a Bot through the api tool using /api/tasks/self/bot', async () => {
   assert.equal(resolveSelfPath('/api/tasks/self/bot', 'abc123'), '/api/tasks/abc123/bot');
   assert.equal(resolveSelfPath('/api/tasks/this/bot', 'abc123'), '/api/tasks/abc123/bot');
+  assert.equal(resolveSelfPath('/api/issues/self', 'abc123'), '/api/issues/task:abc123');
+  assert.equal(resolveSelfPath('/api/issues?task=self', 'abc123'), '/api/issues?task=abc123');
   assert.equal(resolveSelfPath('/api/tasks/self', 'abc123'), '/api/tasks/abc123');
   assert.equal(resolveSelfPath('/api/tasks/self?x=1', 'abc123'), '/api/tasks/abc123?x=1');
   assert.equal(resolveSelfPath('/api/tasks/selfie/bot', 'abc123'), '/api/tasks/selfie/bot');

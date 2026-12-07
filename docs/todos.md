@@ -1,19 +1,32 @@
-# To-dos
+# Issues and to-dos
 
-The person's to-do list ("Your to-dos"): their own to-dos plus the open to-dos of their done cards, in one list.
+Taskdesk's issue tracker: the person's to-dos grown into issues like Linear's, shared with the team, and linked to the agents' tasks. One store, `server/issues.ts` (`<data>/issues.json`); the old to-do calls (`/api/todos`, the phone apps) read and write the same issues.
+
+## Issues
+
+- **Fields.** Key (`TAS-12`: the group's key and a number; old keys stay as `aliases` after a key change), title (`text`), notes, status (Backlog, Todo, In progress, In review, Done, Canceled), priority (0 none, 1 urgent … 4 low), labels, group, who does it (`assignee`: a person, `"agent"`, or nobody), due date and reminders (below), the task an agent does it in (`agentTask`), the task it came from (`taskId`), and an activity log (who changed what: a person, `agent` or `taskdesk`).
+- **Groups.** One list for to-do groups and Bots' companies: a Bot's company is a group (made at start and when a Bot gets a new company; "Personal" is not). A group is shared with everyone of the server or only its owner's (`shared`); without a group only the maker and the assignee see an issue. The single person sees everything.
+- **Board** (the default) and **List** (V). The board's lanes: Backlog (nobody does it), You do it (a person does it, by due date), Agents (an agent does it, with its task live: Working with the Now line, Needs you, Idle), Done (last 14 days, older on a click). Drag between lanes: into Agents starts an agent's task on it, into Backlog takes it from whoever had it. The list groups by status or by who. The open to-dos of done cards show in You do it too. Rules in `web/issues.ts` (tested in `server/issues.test.ts`), the page in `web/Issues.tsx`.
+- **Quick add.** One line: ↵ to the backlog, ⇧↵ for me, ⌘↵ an agent starts now. A small model then names, files and labels it in the background (`server/issuetidy.ts`, `tidy: true`; it changes nothing the person changed since; `TASKDESK_ISSUE_TIDY=off`).
+- **Tasks are issues.** A task a person starts gets its own issue (`issueForTask`: In progress, done by an agent, `auto`; not for WhatsApp, incognito, Bots, workflows). The issue follows its task: title, group from the folder, `report_done` sets Done, Archive too; deleting the task deletes an `auto` issue and puts a handed-over one back into the backlog. The agent keeps it tidy through `api` (`GET /api/issues?task=self`, `POST /api/issues/<key>`; `agentAppend` in `server/prompts.ts`).
+- **Import from Linear.** ⋯ › Import from Linear (`POST /api/issues/import/linear`, a person only): the open issues of every team the server's Linear key sees, with their keys, priorities, labels and assignees (matched by login or git email); again later adds only new ones (`server/issueimport.ts`).
+- **API.** `GET/POST /api/issues`, `GET/POST/DELETE /api/issues/:idOrKey`, `POST /api/issues/restore` (Undo), groups and labels (`server/routes/issues.ts`, the header lists every call).
+
+## To-dos (the phone apps, reminders)
+
+A to-do is an issue the person does themselves (`assignee` = them). `/api/todos` lists exactly those, so the phone apps' To-dos tab keeps working.
 
 - **Fields.** Text, notes (own to-dos), a group, a due date (`"YYYY-MM-DD"` or `"YYYY-MM-DDTHH:MM"`, local time; a day without a time is due at 09:00) and reminder steps (`remind`: minutes before the due time). The due time itself always reminds.
 - **Order.** Overdue, Today, Next 7 days, Later, No date; inside a heading by due time. The rules are pure in `web/todos.ts` (tested in `server/todos.test.ts`), shared by the server and the web.
-- **Groups.** Each person's own (for example Work, Side project, Private): add, rename, recolour, remove. Removing a group keeps its to-dos.
 - **Reminders.** `server/todos.ts` checks every 30 s. A due reminder goes as a push to the person's phones (`notifyTodo` in `push.ts`, `open: "todos"`; the one at the due time is time-sensitive), and the open web app shows a note (`todo-due`). Each reminder fires once; ones already past when a due date is set never fire late; after a long downtime only the latest goes out.
-- **Storage.** `<data>/todos.json`, in multiplayer `<data>/people/<id>/todos.json`. Card to-dos keep their fields on the done card (`todo` action with `due`, `remind`, `group`, `text`).
+- **Storage.** `<data>/issues.json` (the old `todos.json` files move in once at start and stay as they were). Card to-dos keep their fields on the done card (`todo` action with `due`, `remind`, `group`, `text`).
 - **API.** `GET/POST /api/todos`, `POST/DELETE /api/todos/:id`, `POST /api/todos/groups`, `POST/DELETE /api/todos/groups/:id` (`server/routes/todos.ts`; also on the phone listener). Agents reach it with the `api` tool (`addTodo` etc. in `web/api.ts`); a group can be given by its name.
 - **Let an agent do it.** A to-do an agent could do goes to a new task: the ▷ button on a row (on hover) or "Let an agent do it" in the editor (⌘⇧↵; the notes typed there go along). `POST /api/tasks` with `todo: { id }` (own) or `todo: { task, index }` (a done card's), the person's text as `prompt` (a note): the server writes the task's first message (`todoTaskPrompt` in `server/prompts.ts`: the to-do, its notes and due date, the task it came from, the `api` call that ticks it), runs it in the folder of the task it came from (else Auto) and marks the to-do with `agentTask`. The row then says "Agent on it" and its button opens that task; the agent ticks the to-do when it is done. The phone apps do the same: iPhone (`ios/Taskdesk/Todos.swift`, `handTodoToAgent`) and Android (`TodosScreen.kt`, `Store.todoToAgent`) show ▷ on a row and "Let an agent do it" in the editor, then open the new task; the phone listener already allows `POST /api/tasks`.
-- **Web.** `web/Todos.tsx`: the To-dos page (`#/todos`, G T, the sidebar's To-dos row with the counts opens it) with group chips, the editor (click a row, or New to-do / + / ⇧T) and the groups dialog. The phone's To-dos tab shows the same list.
+- **Web.** The sidebar's Issues row (`web/Todos.tsx`, with the counts of my to-dos; ⇧T outside the page opens its editor) opens the Issues page (`#/todos`, G T). The phone's To-dos tab shows my to-dos.
 
 ## What goes where (no new features: to-dos, Later, Workflows)
 
-- **To-do**: only what the person must do themselves (pay, decide, sign, a personal message, an appointment in person). One-off, with a due date and reminders when there is a deadline.
+- **To-do** (an issue for me): only what the person must do themselves (pay, decide, sign, a personal message, an appointment in person). One-off, with a due date and reminders when there is a deadline.
 - **Done by an agent at once**: anything an agent can do (check a mailbox, look up a status, draft or send a reply, fill a form). Drafts in the person's name go on one approval card, never into the to-dos.
 - **Later**: an agent's task that must wait until a time (a reply, a payout, a date) gets a reminder (H, or a `remind` step with a `reply`), and the agent goes on by itself when it is due.
 - **Workflow**: everything that repeats (the daily mail check, a weekly digest, a quarterly deadline). A workflow that needs the person creates the next to-do itself, with its due date; to-dos have no repeat of their own.

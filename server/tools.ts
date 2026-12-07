@@ -36,6 +36,7 @@ import { type ComputerPlatform, computerName } from '../web/device.ts';
 import { ACTIONS, actionLabel, actionsHelp, checkAction } from './macactions.ts';
 import { remindAtOf } from '../web/when.ts';
 import { cardTodoFields, listTodos } from './todos.ts';
+import { issuesDone } from './issues.ts';
 import { type Grant, accountsOf, onGrantChange, waitFor } from './vault.ts';
 import { askAhead, taskVaults } from './vaultmcp.ts';
 import { type MacGrant, macGrantWaited, onMacGrantChange } from './macguard.ts';
@@ -69,9 +70,11 @@ const PREVIEW_LINKS = (n: string) => `A tailnet page (https://….ts.net) or a p
 /** A workflow task gets no reminder of its own: later work is split off, and that needs the work in words. */
 const WORKFLOW_REMIND_NEEDS_TEXT = 'This is a workflow task: it keeps only its recurring runs and gets no reminder of its own. Give the reminder a `text` that stands on its own (what to do then, with the background it needs); Taskdesk then puts it into a task of its own that waits until then and starts with that text.';
 
-/** Rewrites `/api/tasks/self` or `/api/tasks/this` to the caller's own task id, so a session can act on itself without looking up its id first. */
+/** Rewrites `/api/tasks/self` or `/api/tasks/this` (and `?task=self`, the issues of this task; `/api/issues/self`, this task's own issue) to the caller's own task id, so a session can act on itself without looking up its id first. */
 export const resolveSelfPath = (apiPath: string, taskId: string) =>
-  apiPath.replace(/^\/api\/tasks\/(?:self|this)(?=\/|\?|$)/, `/api/tasks/${taskId}`);
+  apiPath
+    .replace(/^\/api\/tasks\/(?:self|this)(?=\/|\?|$)/, `/api/tasks/${taskId}`)
+    .replace(/^\/api\/issues\/(?:self|this)(?=\/|\?|$)/, `/api/issues/task:${taskId}`).replace(/([?&]task=)(?:self|this)(?=&|$)/, `$1${taskId}`);
 
 /** A cron that fires on one date only (a fixed day of the month in a fixed month): a one-off timer, not a recurring run. */
 export const isOneDateCron = (cron: string) => {
@@ -132,6 +135,7 @@ async function api(): Promise<Router> {
     import('./routes/sitelogins.ts'),
     import('./routes/passwords.ts'),
     import('./routes/todos.ts'),
+    import('./routes/issues.ts'),
     import('./routes/whatsapp.ts'),
     import('./routes/usage.ts'),
     import('./routes/bots.ts'),
@@ -462,6 +466,8 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         if (more) return text(`Not done yet. The orchestrator says:\n${more}\nContinue the task.`);
         outcome().done = ev;
         updateTask(taskId, { status: 'input', pending: 'done' });
+        // The task's issue (issues.ts) is done with it.
+        issuesDone(taskId);
         // Done means no question is left: open cards from before would show an outdated "Needs you" next to it.
         const stale = closableAsks(taskId);
         for (const a of stale) closeAsk(taskId, a.id, 'Closed with the done report.');

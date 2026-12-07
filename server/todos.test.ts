@@ -70,7 +70,7 @@ test('own to-dos and groups: add, find a group by name, edit, remove a group', (
   assert.equal(todos.addGroup(null, 'acme').id, g.id, 'same name: the same group');
   const p = todos.addGroup(null, 'Privat');
   assert.notEqual(p.color, g.color);
-  assert.throws(() => todos.addTodo(null, { text: '' }), /needs a text/);
+  assert.throws(() => todos.addTodo(null, { text: '' }), /needs a (text|title)/);
   assert.throws(() => todos.addTodo(null, { text: 'x', group: 'Nope' }), /No group/);
   assert.throws(() => todos.addTodo(null, { text: 'x', due: 'tomorrow' }), /due must be/);
   const t = todos.addTodo(null, { text: 'Physio-Rezept holen', group: 'privat', due: '2099-01-10', remind: [1440] });
