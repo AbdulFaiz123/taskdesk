@@ -34,6 +34,8 @@ test('a helper in a session of its own is found by its environment and ended', {
   await new Promise((r) => p.on('close', r));
   const pid = await readPid(`${dir}/pid`);
   assert.ok(alive(pid), 'the daemon outlives its command');
+  // Until setsid has exec'd sleep, /proc/<pid>/environ can read empty: wait for it (the real sweep runs again too).
+  assert.ok(await until(() => pidsWithEnv((e) => e === mark).includes(pid)), 'found by its environment');
   assert.deepEqual(pidsWithEnv((e) => e === mark), [pid]);
   assert.equal(pidsWithEnv((e) => e === `${mark}-other`).length, 0);
   assert.equal(killWithEnv((e) => e === mark), 1);
