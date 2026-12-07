@@ -179,14 +179,21 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
   const [nav, setNav] = useState({ back: false, forward: false, away: false });
   // The page did not load (its server is down, a wrong port): say so instead of a blank pane.
   const [failed, setFailed] = useState("");
-  // Electron throws when reload() runs before the webview emitted dom-ready: wait for it then.
+  // Electron throws when reload() runs before the webview emitted dom-ready. Each new webview (a new address) starts
+  // not ready; a Reload before then waits (only one) and runs at dom-ready, and the Reload button is off until then.
+  const [ready, setReady] = useState(false);
+  const pending = useRef(false);
   const reload = () => {
     const wv = ref.current;
     if (!wv) return;
+    if (!ready) {
+      pending.current = true;
+      return;
+    }
     try {
       wv.reload();
     } catch {
-      wv.addEventListener("dom-ready", () => wv.reload(), { once: true });
+      pending.current = true;
     }
   };
   useEffect(() => {
@@ -199,8 +206,20 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
   }, [preview.url, preview.label]);
 
   useEffect(() => {
+    setReady(false);
+    pending.current = false;
     const wv = ref.current;
     if (!wv) return;
+    const onReady = () => {
+      setReady(true);
+      if (!pending.current) return;
+      pending.current = false;
+      try {
+        wv.reload();
+      } catch {
+        // detached again
+      }
+    };
     const onTitle = (e: Event) => {
       const t = String((e as Event & { title?: string }).title ?? "");
       const login = /anmeld|log ?in|sign ?in/i.test(t);
@@ -229,6 +248,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
       if (f.isMainFrame === false || f.errorCode === -3) return;
       setFailed(f.errorDescription || "the page did not load");
     };
+    wv.addEventListener("dom-ready", onReady);
     wv.addEventListener("page-title-updated", onTitle);
     wv.addEventListener("did-start-loading", onStart);
     wv.addEventListener("did-stop-loading", onStop);
@@ -236,6 +256,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
     wv.addEventListener("did-navigate", sync);
     wv.addEventListener("did-navigate-in-page", sync);
     return () => {
+      wv.removeEventListener("dom-ready", onReady);
       wv.removeEventListener("did-navigate", sync);
       wv.removeEventListener("did-navigate-in-page", sync);
       wv.removeEventListener("page-title-updated", onTitle);
@@ -317,7 +338,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail }: { preview: Pr
             <I.user />
           </button>
         )}
-        <button type="button" className="icon-btn" onClick={() => reload()} data-tip="Reload" aria-label="Reload">
+        <button type="button" className="icon-btn" disabled={!ready} onClick={() => reload()} data-tip="Reload" aria-label="Reload">
           <I.reload />
         </button>
         <button
