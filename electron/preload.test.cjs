@@ -30,6 +30,8 @@ const PLATFORMS = ['darwin', 'win32', 'linux'];
 const EXPECTED_ONLY_ON = {
   permissions: ['darwin'],
   askPermission: ['darwin'],
+  chromeProfiles: ['darwin'],
+  useChromeSignIn: ['darwin'],
 };
 
 test('every platform gets the same calls, except the named ones', () => {

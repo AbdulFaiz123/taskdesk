@@ -18,7 +18,7 @@ test('a plain Mac in a browser: no iPhone, no Taskdesk Chrome, no voice, no upda
 
 test('our shared server: everything it has shows', () => {
   const c = make({ server: true, electron: true, updater: true, multiplayer: true, incognito: true });
-  for (const k of ['⇧I', '⇧B', '⇧E', '⌃⌥R', '⇧U', '⌥⌘L', '⌥⌘P', '⇧D']) assert.equal(helpRowShown(k, c), true, k);
+  for (const k of ['⇧I', '⇧B', '⇧V', '⌃⌥R', '⇧U', '⌥⌘L', '⌥⌘P', '⇧D']) assert.equal(helpRowShown(k, c), true, k);
   assert.equal(helpRowShown('⇧W', c), false);
   assert.equal(has('incognito', c), true);
   assert.equal(has('logins', c), true);

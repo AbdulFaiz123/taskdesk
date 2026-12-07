@@ -1,7 +1,8 @@
 /**
  * The list a task shows in: one rule for the web and Mac app (App.tsx), the server's push and badge logic (push.ts),
- * and, written again in Swift, the iPhone app (`TaskItem.view` in ios/Taskdesk/API.swift). Change all of them together;
- * the cases are in view.test.ts.
+ * and, written again, the iPhone app (`TaskItem.view` in ios/Taskdesk/API.swift) and the Android app (`ViewRule.kt`).
+ * Change all of them together; the cases are in view.cases.json, run by view.test.ts, the iOS ViewTests and Android's
+ * ViewRuleTest.
  */
 export type View = 'input' | 'working' | 'workflows' | 'reminders' | 'archived';
 

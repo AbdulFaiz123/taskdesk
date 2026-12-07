@@ -69,7 +69,9 @@ export type Feature =
   | 'voice' // ⌃⌥R voice messages: transcription is set up
   | 'update' // ⇧U update now
   | 'incognito' // ⇧⌘U incognito tasks
-  | 'logins'; // ⇧L connector logins: multiplayer
+  | 'logins' // ⇧L connector logins: multiplayer
+  | 'passwords' // Settings › Passwords (N, I): a server
+  | 'mesh'; // Settings › Taskdesk network (C, P): the server runs it
 
 export function has(f: Feature, c: Caps): boolean {
   switch (f) {
@@ -93,6 +95,10 @@ export function has(f: Feature, c: Caps): boolean {
       return c.incognito;
     case 'logins':
       return c.multiplayer;
+    case 'passwords':
+      return c.server;
+    case 'mesh':
+      return c.mesh === true;
   }
 }
 
@@ -101,13 +107,19 @@ const HELP_KEYS: Record<string, Feature> = {
   '⇧W': 'awake',
   '⇧D': 'mac',
   '⇧D, C': 'mac',
+  '⇧D, A': 'mac',
+  '⇧D, U': 'mac',
   '⌥⌘L': 'tile',
   '⌥⌘P': 'private',
   '⇧I': 'iphone',
   '⇧B': 'browser',
-  '⇧E': 'browser',
+  '⇧V': 'browser',
   '⌃⌥R': 'voice',
   '⇧U': 'update',
+  'N  (Passwords)': 'passwords',
+  'I  (Passwords)': 'passwords',
+  'C  (Taskdesk network)': 'mesh',
+  'P  (Taskdesk network)': 'mesh',
 };
 
 /** Whether a `?` help row shows (by its key column). */

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { api, type ConnectorSettings, type McpRule } from './api.ts';
 import { I } from './icons.tsx';
 import { here } from './mode.ts';
+import { isMultiplayer } from './team.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { ConnectorCatalog } from './ConnectorCatalog.tsx';
 import type { CatalogEntry } from './connectorCatalog.ts';
@@ -36,8 +37,9 @@ function Chips({ all, on, onToggle }: { all: ConnectorSettings['servers']; on: s
 
 const toggle = (list: string[], name: string) => (list.includes(name) ? list.filter((n) => n !== name) : [...list, name]);
 
-/** Server mode: connectors that need a browser sign-in. Claude Code runs /mcp in a terminal on the server; the browser
- * (on the Mac or iPhone) ends on a localhost page that does not load there, and its address finishes the sign-in here. */
+/** Server mode: connectors that need a browser sign-in. The Connectors page (⇧L) signs in with one click; else
+ * `taskdesk login <name>` runs in a terminal on the server, the browser (on the person's computer or phone) ends on a
+ * localhost page that does not load there, and its address finishes the sign-in here. */
 function ServerSignIn({ onTerminal }: { onTerminal: (terminalId: string, label: string) => void }) {
   const [url, setUrl] = useState('');
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -59,20 +61,25 @@ function ServerSignIn({ onTerminal }: { onTerminal: (terminalId: string, label: 
       <div className="mcp-rule-head">
         <span className="mcp-folder-label">Sign in to a connector</span>
       </div>
+      {isMultiplayer() && (
+        <p className="acct-note">
+          Easiest: the Connectors page (<kbd>⇧L</kbd>), then Sign in or Sign in again on the connector. Or in a terminal:
+        </p>
+      )}
       <ol className="mcp-steps">
         <li>
           <span className="mcp-step-row">
-            <button type="button" className="btn sm mcp-open" onClick={() => api.openTerminal('~', true).then((r) => onTerminal(r.terminalId, 'Claude Code: /mcp → the connector → Authenticate. Keep it open; ⇧M again to paste the address'))}>
-              <I.terminal /> Open Claude Code on this server
+            <button type="button" className="btn sm mcp-open" onClick={() => api.openTerminal('~').then((r) => onTerminal(r.terminalId, 'taskdesk login <name>. Keep it open; ⇧M again to paste the address'))}>
+              <I.terminal /> Open a terminal on this server
             </button>
             <span>
-              then type <code>/mcp</code>, pick the connector and choose Authenticate.
+              then run <code>taskdesk login &lt;name&gt;</code> with the connector's name.
             </span>
           </span>
         </li>
         <li>Open the link it shows on this device and sign in.</li>
         <li>
-          The browser ends on a <code>localhost</code> page that does not load. Keep Claude Code open, press <kbd>⇧M</kbd> again and paste that address:
+          The browser ends on a <code>localhost</code> page that does not load. Keep the terminal open, press <kbd>⇧M</kbd> again and paste that address:
           <span className="mcp-callback">
             <input
               value={url}
@@ -205,7 +212,7 @@ export function Connectors({
         </div>
         {server && data && all.length === 0 && (
           <p className="acct-note">
-            No connectors on this server yet. Add them in a terminal on the server with <code>claude mcp add --scope user …</code>; they show here after that.
+            No connectors on this server yet. Add them with <code>taskdesk add &lt;name&gt;</code> in a terminal on the server (<code>taskdesk search</code> lists them); they show here after that.
           </p>
         )}
         {server && onTerminal && <ServerSignIn onTerminal={onTerminal} />}

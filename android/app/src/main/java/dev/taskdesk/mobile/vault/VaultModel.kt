@@ -361,7 +361,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                     ok && (o["queued"] as? JsonPrimitive)?.booleanOrNull == true -> Note(true, "Unpaired here. Your computer forgets this phone as soon as it is online again.")
                     ok -> Note(true, if (keep) "Unpaired. Your Computer guard stays as it is: ${if (g.on == true) "requests now ask on the computer" else "off"}." else "Computer guard is off and this phone is unpaired.")
                     signed == null -> Note(true, "Unpaired here.")
-                    else -> Note(false, "Unpaired here, but your computer did not take it (${o["error"]?.jsonPrimitive?.contentOrNull ?: "no answer"}). On the computer: Taskdesk ⇧D › Computer guard › Forget iPhone. Pairing again also replaces it.")
+                    else -> Note(false, "Unpaired here, but your computer did not take it (${o["error"]?.jsonPrimitive?.contentOrNull ?: "no answer"}). On the computer: Taskdesk ⇧D › Computer guard › Forget the phone. Pairing again also replaces it.")
                 }
             } catch (_: Cancelled) {
             } catch (e: Exception) {

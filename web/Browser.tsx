@@ -512,7 +512,7 @@ export function ServerBrowser({
       if (t?.closest?.('.bp-pickbox, .bp-overlay')) return; // the note box and the banners handle their own keys
       if (!inStage) {
         const typing = !!t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
-        if (e.key === 'E' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !typing && onDock) {
+        if (e.key === 'V' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !typing && onDock) {
           e.preventDefault();
           onDock(!docked);
           return;
@@ -821,7 +821,7 @@ export function ServerBrowser({
           {coarse ? (fit ? 'Desktop site' : 'Mobile site') : 'Fit'}
         </button>
         {onDock && (
-          <button type="button" className="icon-btn" onClick={() => onDock(!docked)} data-tip={docked ? 'Full screen · ⇧E' : 'Dock right of the chat · ⇧E'} aria-label={docked ? 'Full screen' : 'Dock'}>
+          <button type="button" className="icon-btn" onClick={() => onDock(!docked)} data-tip={docked ? 'Full screen · ⇧V' : 'Dock right of the chat · ⇧V'} aria-label={docked ? 'Full screen' : 'Dock'}>
             {docked ? <I.expand /> : <I.dock />}
           </button>
         )}

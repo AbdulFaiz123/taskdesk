@@ -164,6 +164,8 @@ function PlanPick({ id, plan, plans, onSaved }: { id: string; plan: string | nul
   );
 }
 
+const DAYS = [7, 14, 30];
+
 export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void }) {
   const [days, setDays] = useState(7);
   // A calendar month (YYYY-MM) instead of the last N days; null = the last N days.
@@ -198,31 +200,52 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
       clearTimeout(timer);
     };
   }, [days, month, reload]);
+  // Keys on this page: D steps through 7 / 14 / 30 days, M the month view, ← / → the month before / after, T this month.
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || t?.closest("input, textarea, select, [contenteditable]")) return;
+      const k = e.key.toLowerCase();
+      if (k === "d") {
+        // From the month view D goes back to the last N days; there it steps to the next span.
+        if (!month) setDays((d) => DAYS[(DAYS.indexOf(d) + 1) % DAYS.length]);
+        setMonth(null);
+      }
+      else if (k === "m") setMonth((m) => m ?? thisMonth);
+      else if (k === "t" && month) setMonth(thisMonth);
+      else if (e.key === "ArrowLeft" && month) setMonth(shiftMonth(month, -1));
+      else if (e.key === "ArrowRight" && month && month < thisMonth) setMonth(shiftMonth(month, 1));
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [month, thisMonth]);
   return (
     <>
       <SetTitle title="Usage">
         <span className="seg">
-          {[7, 14, 30].map((d) => (
-            <button key={d} className={!month && d === days ? "on" : ""} onClick={() => (setMonth(null), setDays(d))}>
+          {DAYS.map((d) => (
+            <button key={d} className={!month && d === days ? "on" : ""} onClick={() => (setMonth(null), setDays(d))} data-tip={`The last ${d} days · D`}>
               {d} days
             </button>
           ))}
-          <button className={month ? "on" : ""} onClick={() => setMonth(month ?? thisMonth)}>
+          <button className={month ? "on" : ""} onClick={() => setMonth(month ?? thisMonth)} data-tip="One calendar month · M">
             Month
           </button>
         </span>
       </SetTitle>
       {month && (
         <div className="umonth">
-          <button className="icon-btn" aria-label="Previous month" data-tip="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}>
+          <button className="icon-btn" aria-label="Previous month" data-tip="Previous month · ←" onClick={() => setMonth(shiftMonth(month, -1))}>
             ‹
           </button>
           <b>{monthName(month)}</b>
-          <button className="icon-btn" aria-label="Next month" data-tip="Next month" disabled={month >= thisMonth} onClick={() => setMonth(shiftMonth(month, 1))}>
+          <button className="icon-btn" aria-label="Next month" data-tip="Next month · →" disabled={month >= thisMonth} onClick={() => setMonth(shiftMonth(month, 1))}>
             ›
           </button>
           {month !== thisMonth && (
-            <button className="link-btn" onClick={() => setMonth(thisMonth)}>
+            <button className="link-btn" onClick={() => setMonth(thisMonth)} data-tip="Back to this month · T">
               This month
             </button>
           )}

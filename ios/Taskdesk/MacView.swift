@@ -323,7 +323,7 @@ struct MacView: View {
             } else if signed == nil {
                 note = (true, "Unpaired here.")
             } else {
-                note = (false, "Unpaired here, but your computer did not take it (\((o["error"] as? String) ?? "no answer")). On the computer: Taskdesk ⇧D › Computer guard › Forget iPhone (Touch ID). Pairing again also replaces it.")
+                note = (false, "Unpaired here, but your computer did not take it (\((o["error"] as? String) ?? "no answer")). On the computer: Taskdesk ⇧D › Computer guard › Forget the phone (Touch ID). Pairing again also replaces it.")
             }
         } catch MacGuardKey.Failure.cancelled {
             return

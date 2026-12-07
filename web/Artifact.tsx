@@ -12,11 +12,13 @@ import { openLink, PREVIEW_OK, previewNavKey } from "./links.ts";
 export const inElectron = navigator.userAgent.includes("Electron");
 
 type ChromeProfile = { dir: string; name: string; lastUsed: boolean };
-type TaskdeskApp = {
+type ChromeImport = {
   chromeProfiles: () => Promise<ChromeProfile[]>;
   useChromeSignIn: (dir: string) => Promise<{ ok: boolean; count?: number; error?: string }>;
 };
-const desktop = (window as Window & { taskdeskApp?: TaskdeskApp }).taskdeskApp;
+// Only the desktop app on macOS has these two calls (electron/preload.cjs ONLY_ON): elsewhere the pane shows no Chrome row.
+const app = (window as Window & { taskdeskApp?: Partial<ChromeImport> }).taskdeskApp;
+const desktop: ChromeImport | undefined = app?.chromeProfiles && app.useChromeSignIn ? (app as ChromeImport) : undefined;
 
 /** Copy the claude.ai sign-in of a Chrome profile into the preview session. */
 function ChromeSignIn({ onDone }: { onDone: (profile: string) => void }) {

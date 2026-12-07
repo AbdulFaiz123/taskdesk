@@ -69,6 +69,7 @@ import { AppsBox, appsToShow } from "./AppsBox.tsx";
 import { WhatsAppPage, waStateText } from "./WhatsApp.tsx";
 import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
 import { PasswordsPage } from "./Passwords.tsx";
+import { vaultAction } from "./PasswordVaults.tsx";
 import { SETUP_ITEMS_EVENT, progress, showSetup } from "./setupItems.ts";
 import { connectPrompt } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
@@ -543,7 +544,7 @@ export function App() {
   /** The task the person opened the browser on (⇧B, a card): it shows there also without a tab of that task. */
   const [browserManual, setBrowserManual] = useState<string | null>(null);
   // Wide screens with a mouse dock the server browser right of the chat (like a browser's side panel);
-  // the phone, or "Expand" (⇧E), shows it full screen. Full screen is for this time only: every open starts docked
+  // the phone, or "Expand" (⇧V), shows it full screen. Full screen is for this time only: every open starts docked
   // again (a kept choice made ⇧B open full screen long after one Expand).
   const [browserDock, setBrowserDock] = useState(true);
   const dockable = useMedia("(min-width: 900px) and (pointer: fine)");
@@ -2492,7 +2493,7 @@ export function App() {
               id: "browser-dock",
               label: browserDock ? "Server browser: full screen" : "Server browser: docked",
               group: "Taskdesk",
-              keys: "⇧ E",
+              keys: "⇧ V",
               hint: "While it is open",
               run: () => {
                 setBrowserDock(!browserDock);
@@ -2536,6 +2537,20 @@ export function App() {
               label: "Passwords: your vaults, import, logins for agents…",
               group: "Taskdesk",
               run: () => setSettings("passwords"),
+            },
+            {
+              id: "vault-new",
+              label: "New vault",
+              group: "Taskdesk",
+              hint: "A vault of your own on this server (Settings › Passwords, N there)",
+              run: () => (setSettings("passwords"), vaultAction("new")),
+            },
+            {
+              id: "vault-import",
+              label: "Import passwords",
+              group: "Taskdesk",
+              hint: "An export file of another password manager (Settings › Passwords, I there)",
+              run: () => (setSettings("passwords"), vaultAction("import")),
             },
           ]
         : []),
@@ -2711,6 +2726,7 @@ export function App() {
             id: `use-mac-${m}`,
             label: `Use my computer for tasks: ${label}`,
             group: "Taskdesk",
+            keys: "⇧ D, U",
             hint,
             run: () =>
               api
@@ -2828,7 +2844,7 @@ export function App() {
         group: "Taskdesk",
         keys: undefined,
         when: !!caps.mesh,
-        hint: "This server's own network: your computers and phones reach it without Tailscale (Settings › Taskdesk network, C or P there)",
+        hint: "This server's own network: your computers and iPhones reach it without Tailscale (Settings › Taskdesk network, C or P there)",
         run: () => setSettings("network"),
       },
       {

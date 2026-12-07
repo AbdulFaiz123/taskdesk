@@ -258,7 +258,9 @@ final class Store: ObservableObject {
             if b.notify == "team" { return inTeam }
             return (b.manager ?? o) == person
         }()
-        return t.bot != nil && t.view == .input ? asksMe : !isTeammates(t)
+        // A task without an owner is the admin's (web/team.ts isMine).
+        let mine = t.owner.map { $0 == person } ?? (me?.admin == true)
+        return t.bot != nil && t.view == .input ? asksMe : mine
     }
 
     /// One open to-do in "Your to-dos": the task it belongs to and its index on the done card.

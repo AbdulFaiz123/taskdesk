@@ -21,6 +21,11 @@ const ONLY_ON = {
   // Windows and Linux have no such per-app permissions.
   permissions: ['darwin'],
   askPermission: ['darwin'],
+  // Copy the claude.ai sign-in of a Chrome profile into the preview (chrome-session.cjs): it reads only macOS Chrome's
+  // profile folder and its Keychain key. Chrome on Windows binds its cookies to Chrome itself (app-bound encryption),
+  // so the copy cannot work there; Linux Chrome keeps its key elsewhere (the desktop's keyring), not read yet.
+  chromeProfiles: ['darwin'],
+  useChromeSignIn: ['darwin'],
 };
 
 const calls = {

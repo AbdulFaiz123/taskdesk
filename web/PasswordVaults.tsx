@@ -28,6 +28,15 @@ const typing = (e: KeyboardEvent) => {
   return !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
 };
 
+/** ⌘K "New vault" / "Import passwords": opens Settings › Passwords and starts that action there. The page may mount
+ *  only after the call, so the wish waits here until it does. */
+const VAULT_ACTION = "taskdesk:vault-action";
+let pendingAction: "new" | "import" | null = null;
+export function vaultAction(kind: "new" | "import") {
+  pendingAction = kind;
+  window.dispatchEvent(new Event(VAULT_ACTION));
+}
+
 export function OwnVaults({ flash }: { flash: (text: string) => void }) {
   const [page, setPage] = useState<PwPage | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -47,6 +56,16 @@ export function OwnVaults({ flash }: { flash: (text: string) => void }) {
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
+  }, []);
+  useEffect(() => {
+    const take = () => {
+      if (pendingAction === "new") setCreating(true);
+      else if (pendingAction === "import") setImporting(true);
+      pendingAction = null;
+    };
+    take();
+    window.addEventListener(VAULT_ACTION, take);
+    return () => window.removeEventListener(VAULT_ACTION, take);
   }, []);
 
   if (!page?.available) return null;

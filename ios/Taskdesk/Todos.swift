@@ -28,6 +28,7 @@ enum TodoRules {
         let cal = Calendar.current
         let days = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: d)).day ?? 0
         let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX") // English day and month names, like the web and Android (TodoRules.kt)
         f.dateFormat = "HH:mm"
         let time = hasTime(due) ? " \(f.string(from: d))" : ""
         let overdue = hasTime(due) ? d < now : days < 0

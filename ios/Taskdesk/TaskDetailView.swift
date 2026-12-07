@@ -145,7 +145,7 @@ struct TaskDetailView: View {
         var out: [String: PastAnswer] = [:]
         var open: [ChatEvent] = []
         for e in events {
-            if e.kind == "ask", e.answered == true, e.closed == nil { open.append(e) }
+            if e.kind == "ask", e.answered == true, e.closed == nil, e.proposal == nil { open.append(e) }
             else if e.kind == "user", e.by != "system", e.by != "orchestrator", e.explain != true, !open.isEmpty {
                 let t = Attachments.split(e.text ?? "").body
                 // A side question the card stayed open for (stamped `asks`) answers no card: the pick after it does.
