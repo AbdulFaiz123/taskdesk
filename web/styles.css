@@ -218,6 +218,20 @@ body:has(.scrim) [data-tip]:hover:not(.scrim [data-tip])::after { display: none;
 .voice-tip { font-size: var(--fs-xs); color: var(--ink-faint); white-space: nowrap; }
 .voice-error { font-size: var(--fs-xs); color: var(--danger); padding: 0 0 6px; }
 .msg-user.voice { min-width: 220px; }
+/* A reply's quote (quote.ts), like WhatsApp's: a bar on the left, whose message, its first lines. In a message a click
+   jumps to the quoted message; in the reply box it has an × (esc). */
+.msg-quote { display: flex; align-items: flex-start; gap: 4px; margin: 2px 0 6px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--ink) 5%, transparent); border-left: 3px solid var(--ink-faint); overflow: hidden; }
+.msg-quote .quote-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 5px 10px 6px; text-align: left; border: 0; background: none; color: inherit; font: inherit; }
+.msg-quote button.quote-main { cursor: pointer; }
+.msg-quote button.quote-main:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.msg-quote .quote-who { font-size: var(--fs-xs); font-weight: 600; color: var(--ink-muted); }
+.msg-quote .quote-text { font-size: var(--fs-sm); line-height: 1.4; color: var(--ink-muted); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.msg-quote.in-composer { margin: -2px 0 8px -4px; }
+.msg-quote .quote-x { margin: 4px 4px 0 0; flex: none; }
+/* The quoted message, after a click on its quote. */
+@keyframes quote-flash { 0%, 40% { background: color-mix(in srgb, var(--ink) 9%, transparent); } 100% { background: transparent; } }
+.quote-flash { animation: quote-flash 1.6s ease-out; border-radius: var(--radius-bubble); }
+.quote-flash .msg-user { animation: quote-flash 1.6s ease-out; }
 .voice-head { display: flex; align-items: center; gap: 9px; margin: 1px 0 6px; }
 .voice-head:last-child { margin-bottom: 1px; }
 .voice-icon { width: 26px; height: 26px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--action); color: var(--on-action); }

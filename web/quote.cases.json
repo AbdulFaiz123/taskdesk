@@ -1,0 +1,101 @@
+{
+  "split": [
+    {
+      "name": "plain message",
+      "text": "Fix the login",
+      "quote": null,
+      "body": "Fix the login"
+    },
+    {
+      "name": "reply to the agent",
+      "text": "[Replying to the agent's message]\n> Shall I merge PR 12?\n\nYes, merge it",
+      "quote": {
+        "who": "the agent's message",
+        "excerpt": "Shall I merge PR 12?"
+      },
+      "body": "Yes, merge it"
+    },
+    {
+      "name": "several lines",
+      "text": "[Replying to my message]\n> one\n> two\n\nthree",
+      "quote": {
+        "who": "my message",
+        "excerpt": "one\ntwo"
+      },
+      "body": "three"
+    },
+    {
+      "name": "teammate",
+      "text": "[Replying to Alice's message]\n> Can you check?\n\nDone",
+      "quote": {
+        "who": "Alice's message",
+        "excerpt": "Can you check?"
+      },
+      "body": "Done"
+    },
+    {
+      "name": "quote only, files after",
+      "text": "[Replying to the agent's message]\n> Here is the plan\n\n\n\nAttached files (open them with the Read tool):\n- /tmp/a.png (image #1)",
+      "quote": {
+        "who": "the agent's message",
+        "excerpt": "Here is the plan"
+      },
+      "body": "\n\nAttached files (open them with the Read tool):\n- /tmp/a.png (image #1)"
+    },
+    {
+      "name": "a markdown quote of my own is no reply",
+      "text": "> a quote I typed\n\nmy text",
+      "quote": null,
+      "body": "> a quote I typed\n\nmy text"
+    },
+    {
+      "name": "head not at the start",
+      "text": "Hi\n[Replying to the agent's message]\n> x\n\ny",
+      "quote": null,
+      "body": "Hi\n[Replying to the agent's message]\n> x\n\ny"
+    },
+    {
+      "name": "head without quoted lines",
+      "text": "[Replying to the agent's message]\nno quote",
+      "quote": null,
+      "body": "[Replying to the agent's message]\nno quote"
+    }
+  ],
+  "excerpt": [
+    {
+      "name": "short",
+      "text": "Shall I merge PR 12?",
+      "excerpt": "Shall I merge PR 12?"
+    },
+    {
+      "name": "spaces collapse, blank lines go",
+      "text": "One   two\n\n\nthree",
+      "excerpt": "One two\nthree"
+    },
+    {
+      "name": "more than four lines",
+      "text": "a\nb\nc\nd\ne",
+      "excerpt": "a\nb\nc\nd …"
+    },
+    {
+      "name": "code fences go",
+      "text": "Run this:\n```bash\nls\n```",
+      "excerpt": "Run this:\nls"
+    },
+    {
+      "name": "a reply quotes only its own text",
+      "text": "[Replying to the agent's message]\n> old\n\nnew text",
+      "excerpt": "new text"
+    },
+    {
+      "name": "no file list",
+      "text": "See this\n\nAttached files (open them with the Read tool):\n- /tmp/a.png",
+      "excerpt": "See this"
+    },
+    {
+      "name": "long text is cut at a word",
+      "text": "alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha",
+      "excerpt": "alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha …"
+    }
+  ]
+}

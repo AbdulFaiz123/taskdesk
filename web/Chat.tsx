@@ -36,6 +36,7 @@ import { OpenCards } from "./Dock.tsx";
 import { closeAnswered } from "./approval.ts";
 import { ChatFind } from "./ChatFind.tsx";
 import { OPEN_FIND } from "./find.ts";
+import { DROP_QUOTE, QUOTE_MSG, excerptOf, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
 
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
 const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, action) ? tip : onlyText(task, action));
@@ -340,9 +341,39 @@ function withRefChips(body: string, refs: Map<number, string>) {
     .join("");
 }
 
+/** A quoted earlier message (quote.ts): whose and its first lines, with a bar on the left, like WhatsApp's reply. */
+export function QuoteBlock({ quote, onClick, onRemove }: { quote: Quote; onClick?: () => void; onRemove?: () => void }) {
+  const who = quote.who === "the agent's message" ? "Agent" : quote.who === "my message" ? "You" : quote.who.replace(/'s message$/, "");
+  const inner = (
+    <>
+      <span className="quote-who">{who}</span>
+      <span className="quote-text">{quote.excerpt}</span>
+    </>
+  );
+  return (
+    <div className={`msg-quote${onRemove ? " in-composer" : ""}`}>
+      {onClick ? (
+        <button type="button" className="quote-main" onClick={onClick} data-tip="Show this message">
+          {inner}
+        </button>
+      ) : (
+        <div className="quote-main">{inner}</div>
+      )}
+      {onRemove && (
+        <button type="button" className="icon-btn sm quote-x" onClick={onRemove} data-tip="Remove the quote · esc" aria-label="Remove the quote">
+          <I.close />
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** The person's message: the text, then attached images and videos as previews, other files as names. */
-function UserMsg({ text, author, label, voice, children }: { text: string; author?: string; label?: string; voice?: VoiceMeta; children?: ReactNode }) {
-  const { body, files, refs } = splitAttachments(text);
+function UserMsg({ text, author, label, voice, children, onQuote }: { text: string; author?: string; label?: string; voice?: VoiceMeta; children?: ReactNode; onQuote?: (q: Quote) => void }) {
+  const { body: whole, files, refs } = splitAttachments(text);
+  // A reply to an earlier message (quote.ts): the quote shows as a block above the text; a click jumps to that message.
+  const { quote, body: rest } = splitQuote(whole);
+  const body = quote ? rest.trim() : whole;
   const media = files.filter((f) => /\.(png|jpe?g|gif|webp|mp4|webm|mov)$/i.test(f));
   // A click on a chip in the text opens its image like a click on its tile.
   const openRef = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -366,6 +397,7 @@ function UserMsg({ text, author, label, voice, children }: { text: string; autho
         <div className="msg-author">{label}</div>
       )}
       {voice && <VoiceHead voice={voice} />}
+      {quote && <QuoteBlock quote={quote} onClick={onQuote ? () => onQuote(quote) : undefined} />}
       {body && (
         <div className="msg-body" onClick={openRef}>
           <Md text={withRefChips(body, refs)} />
@@ -1415,6 +1447,25 @@ export function Chat(props: {
     }
   }, [draft, task.id]);
 
+  // Reply to one earlier message (quote.ts, like WhatsApp): the quote sits above the reply box until it is sent or
+  // removed, and is kept per task like the draft.
+  const [quote, setQuote] = useState<(Quote & { id: string }) | null>(() => {
+    try {
+      const q = JSON.parse(localStorage.getItem(`quote:${task.id}`) ?? "null");
+      return q && typeof q.excerpt === "string" && typeof q.who === "string" ? q : null;
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    try {
+      if (quote) localStorage.setItem(`quote:${task.id}`, JSON.stringify(quote));
+      else localStorage.removeItem(`quote:${task.id}`);
+    } catch {
+      // storage blocked
+    }
+  }, [quote, task.id]);
+
   useEffect(() => {
     if (!task.busy) return;
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -1436,6 +1487,81 @@ export function Chat(props: {
     () => new Set([...Object.values(answers).filter((a) => a.picked.length).map((a) => a.evId), ...Object.values(dones).map((a) => a.evId)]),
     [answers, dones],
   );
+  // The messages a reply can quote: the agent's and the people's, as the chat shows them (no picks, no system lines).
+  const quotable = useMemo(
+    () =>
+      (events ?? []).filter(
+        (e): e is Ev<"user"> | Ev<"assistant"> =>
+          !e.hidden && (e.kind === "assistant" || (e.kind === "user" && e.by !== "system" && !picks.has(e.id) && !e.local)) && !!excerptOf(e.text),
+      ),
+    [events, picks],
+  );
+  const quoteIds = useMemo(() => new Set(quotable.map((e) => e.id)), [quotable]);
+  const canQuote = (ev: { id: string }) => quoteIds.has(ev.id);
+  const quoteOf = (ev: Ev<"user"> | Ev<"assistant">) => ({ id: ev.id, who: whoOf(ev, myId() ?? undefined, personName), excerpt: excerptOf(ev.text) });
+  const startQuote = (ev: Ev<"user"> | Ev<"assistant">) => {
+    setQuote(quoteOf(ev));
+    // The box at once when it is open (no typed key is lost), else as soon as it opened.
+    composerRef.current?.focus();
+    if (!props.composing) props.onOpenComposer();
+    requestAnimationFrame(() => composerRef.current?.focus());
+  };
+  const startQuoteRef = useRef(startQuote);
+  startQuoteRef.current = startQuote;
+  const quotableRef = useRef(quotable);
+  quotableRef.current = quotable;
+  // A (App) and ⌘K: quote the agent's last message (else the last message at all).
+  useEffect(() => {
+    const on = () => {
+      const all = quotableRef.current;
+      const last = [...all].reverse().find((e) => e.kind === "assistant") ?? all[all.length - 1];
+      if (last) startQuoteRef.current(last);
+      else flashNote("No message to reply to yet");
+    };
+    window.addEventListener(QUOTE_MSG, on);
+    return () => window.removeEventListener(QUOTE_MSG, on);
+  }, []);
+  // Esc in the open reply box drops the quote first; the box stays open (App asks with DROP_QUOTE).
+  const dropQuoteRef = useRef<() => boolean>(() => false);
+  dropQuoteRef.current = () => {
+    if (!quote || voiceRef.current.recording) return false;
+    setQuote(null);
+    return true;
+  };
+  useEffect(() => {
+    const on = (e: Event) => {
+      if (dropQuoteRef.current()) e.preventDefault();
+    };
+    window.addEventListener(DROP_QUOTE, on);
+    return () => window.removeEventListener(DROP_QUOTE, on);
+  }, []);
+  // ⌥↑ / ⌥↓ in the reply box: quote an older / newer message instead.
+  const moveQuote = (step: -1 | 1) => {
+    const at = quote ? quotable.findIndex((e) => e.id === quote.id) : quotable.length;
+    const next = quotable[Math.max(0, Math.min(quotable.length - 1, (at < 0 ? quotable.length : at) + step))];
+    if (!next) return;
+    setQuote(quoteOf(next));
+    scrollToEvent(next.id, false);
+  };
+  // A click on a quote: the chat scrolls to that message and marks it for a moment.
+  const scrollToEvent = (id: string, mark = true) => {
+    const el = scrollRef.current?.querySelector<HTMLElement>(`[data-ev="${CSS.escape(id)}"]`);
+    if (!el) return false;
+    const fold = el.closest("details");
+    if (fold && !fold.open) fold.open = true;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (mark) {
+      el.classList.remove("quote-flash");
+      void el.offsetWidth;
+      el.classList.add("quote-flash");
+      window.setTimeout(() => el.classList.remove("quote-flash"), 1600);
+    }
+    return true;
+  };
+  const jumpToQuote = (q: Quote) => {
+    const src = sourceOf(quotable, q);
+    if (!src || !scrollToEvent(src.id)) flashNote("That message is no longer in this chat");
+  };
   // A long chat paints its end first, so the task opens at once; the rest follows right after the first frame.
   const [full, setFull] = useState(false);
   const loaded = !!events;
@@ -1557,9 +1683,10 @@ export function Chat(props: {
   // A voice message: the mic (or ⌃⌥R) records, Send (↵ or ⌃⌥R) sends it at once with the typed text and files.
   const sendVoice = (rec: Recording | null) => {
     if (!rec) return;
-    const typed = draft.trim();
+    const typed = withQuote(draft.trim(), quote);
     props.onCloseComposer();
     setDraft("");
+    setQuote(null);
     stick.current = true;
     const mode = asking ? "wait" : "continue";
     const askId = asking ? undefined : focused?.id;
@@ -1607,10 +1734,11 @@ export function Chat(props: {
   const send = () => {
     if (voice.recording) return void voice.stop().then(sendVoice);
     if (!canSend) return;
-    const typed = draft.trim();
+    const typed = withQuote(draft.trim(), quote);
     // Sending closes the reply box, so the single-key shortcuts work again.
     props.onCloseComposer();
     setDraft("");
+    setQuote(null);
     stick.current = true;
     // A question (Q) only gets an answer: the task stays where it is. Else the reply answers the focused card, never
     // silently the newest one.
@@ -1730,7 +1858,7 @@ export function Chat(props: {
   const renderItem = (it: Item): ReactNode => {
   if (it.type === "echo")
     return (
-      <details key={it.ev.id} className="echo">
+      <details key={it.ev.id} className="echo" data-ev={it.ev.id}>
         <summary>
           More from the agent
           <span className="chev">
@@ -1759,8 +1887,9 @@ export function Chat(props: {
           </div>
         );
       return (
-        <div key={ev.id} className="msg-row user">
+        <div key={ev.id} className="msg-row user" data-ev={ev.id}>
         <UserMsg
+          onQuote={jumpToQuote}
           text={ev.explain ? explainText(ev.text) : ev.text}
           voice={ev.voice}
           author={isMultiplayer() && ev.by === "person" ? authorOf(ev, task) : undefined}
@@ -1788,7 +1917,12 @@ export function Chat(props: {
               )}
             </>
           )}
-          <CopyBtn text={bodyOf(ev.text)} />
+          <CopyBtn text={splitQuote(bodyOf(ev.text)).body.trim()} />
+          {canQuote(ev) && (
+            <button type="button" className="msg-act" data-hint="quote" onClick={() => startQuote(ev)} data-tip="Reply to this message (A quotes the agent's last)" aria-label="Reply to this message">
+              <I.reply />
+            </button>
+          )}
           {live && canRewind(task, ev) && (
             <button type="button" className="msg-act" onClick={() => setRewindAt(ev.id)} data-tip="Rewind to before this message (⇧R)" aria-label="Rewind">
               <I.rewind />
@@ -1804,7 +1938,7 @@ export function Chat(props: {
       );
     case "assistant":
       return (
-        <div key={ev.id} className="msg-agent-wrap">
+        <div key={ev.id} className="msg-agent-wrap" data-ev={ev.id}>
           <Md text={ev.text} className="msg-agent" />
           <ArtifactCards items={artifactsIn([], ev.text)} />
           {ev.id === replyArchiveId && (
@@ -1814,6 +1948,11 @@ export function Chat(props: {
           )}
           <div className="msg-actions agent">
             <CopyBtn text={ev.text} />
+            {canQuote(ev) && (
+              <button type="button" className="msg-act" data-hint="quote" onClick={() => startQuote(ev)} data-tip="Reply to this message · A" aria-label="Reply to this message">
+                <I.reply />
+              </button>
+            )}
           </div>
         </div>
       );
@@ -1857,7 +1996,11 @@ export function Chat(props: {
           onRestored={(text, conversation) => {
             if (!conversation) return;
             // The rewound message comes back into the box; text already there stays below it.
-            setDraft((cur) => (cur.trim() ? `${bodyOf(text)}\n\n${cur}` : bodyOf(text)));
+            // A reply's quote comes back above the box, not as text in it (quote.ts).
+            const { quote: q, body } = splitQuote(bodyOf(text));
+            if (q) setQuote({ ...q, id: sourceOf(quotable, q)?.id ?? "" });
+            const restored = q ? body.trim() : bodyOf(text);
+            setDraft((cur) => (cur.trim() ? `${restored}\n\n${cur}` : restored));
             onOpenComposer();
           }}
         />
@@ -2151,6 +2294,16 @@ export function Chat(props: {
         )}
         {composing && (
           <div className="composer">
+            {quote && (
+              <QuoteBlock
+                quote={quote}
+                onClick={() => scrollToEvent(quote.id) || flashNote("That message is no longer in this chat")}
+                onRemove={() => {
+                  setQuote(null);
+                  composerRef.current?.focus();
+                }}
+              />
+            )}
             {files.chips}
             {files.picker}
             <textarea
@@ -2182,6 +2335,12 @@ export function Chat(props: {
               rows={Math.min(10, Math.max(1, draft.split("\n").length))}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
+                // A quote (quote.ts): ⌥↑ / ⌥↓ quote an older / newer message (esc drops it: DROP_QUOTE).
+                if (e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+                  e.preventDefault();
+                  moveQuote(e.key === "ArrowUp" ? -1 : 1);
+                  return;
+                }
                 // An image label goes as a whole, like a chip (imagerefs.ts).
                 const ta = e.currentTarget;
                 if ((e.key === "Backspace" || e.key === "Delete") && ta.selectionStart === ta.selectionEnd && !e.altKey && !e.metaKey && !e.ctrlKey) {

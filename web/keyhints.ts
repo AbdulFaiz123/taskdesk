@@ -5,7 +5,7 @@
 // "Shortcut hints" or ⌘K (this device). Buttons opt in with `data-hint="<id>"` (and `data-hint-key` for a key that
 // varies, like a card option's number). Pure rules here, tested in keyhints.test.ts; the pill is web/KeyHint.tsx.
 
-export type HintId = 'archive' | 'later' | 'voice' | 'new' | 'reply' | 'ask' | 'stop' | 'option' | 'undo' | 'next' | 'help';
+export type HintId = 'archive' | 'later' | 'voice' | 'new' | 'reply' | 'ask' | 'quote' | 'stop' | 'option' | 'undo' | 'next' | 'help';
 
 type KeyEv = { key: string; code?: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean };
 
@@ -19,6 +19,7 @@ export const HINTS: Record<HintId, { key: string; say: string; used: (e: KeyEv) 
   new: { key: 'C', say: 'for a new task', used: (e) => plain(e) && !e.shiftKey && e.key.toLowerCase() === 'c' },
   reply: { key: '↵', say: 'to reply', used: (e) => plain(e) && !e.shiftKey && e.key === 'Enter' },
   ask: { key: 'Q', say: 'to ask', used: (e) => plain(e) && e.key.toLowerCase() === 'q' },
+  quote: { key: 'A', say: 'to reply to the last message', used: (e) => plain(e) && e.key.toLowerCase() === 'a' },
   stop: { key: 'X', say: 'to stop', used: (e) => plain(e) && e.key.toLowerCase() === 'x' },
   option: { key: '1', say: 'to pick it', used: (e) => plain(e) && /^[1-9]$/.test(e.key) },
   undo: { key: 'Z', say: 'to undo', used: (e) => plain(e) && e.key.toLowerCase() === 'z' },

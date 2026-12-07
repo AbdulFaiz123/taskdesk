@@ -60,6 +60,8 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['↵', 'Write a reply'],
     ['↵  (in reply)', 'Send'],
     ['Q', 'Ask a question: the agent only answers, the task stays'],
+    ['A', 'Reply to the agent\'s last message (quote it, like WhatsApp)'],
+    ['⌥↑ / ⌥↓  (in reply)', 'Quote an older / newer message; esc drops the quote'],
     ['⌃⌥R', 'Voice message: ↵ sends, esc deletes'],
     ['#Cards', ''],
     ['1 – 9', 'Pick an option, next step or command'],

@@ -15,6 +15,7 @@ import {
   type Task,
 } from "./api.ts";
 import { Chat, EXPLAIN, PICK_SEND, PICK_TOGGLE, type CardRef } from "./Chat.tsx";
+import { DROP_QUOTE, QUOTE_MSG } from "./quote.ts";
 import { OPEN_FIND } from "./find.ts";
 import {
   AccountSwitch,
@@ -2247,6 +2248,15 @@ export function App() {
         run: () => window.dispatchEvent(new Event("taskdesk:ask")),
       },
       {
+        id: "quote",
+        label: "Reply to a message",
+        group: "This task",
+        keys: "A",
+        hint: "Quotes the agent's last message; ⌥↑ ⌥↓ pick another",
+        when: !!task,
+        run: () => window.dispatchEvent(new Event(QUOTE_MSG)),
+      },
+      {
         id: "voice",
         label: "Record a voice message",
         group: "This task",
@@ -3114,6 +3124,8 @@ export function App() {
         else if (taskModel) setTaskModel(false);
         else if (document.activeElement === searchRef.current && query)
           setQuery("");
+        else if (composing && !document.activeElement?.closest(".term") && !window.dispatchEvent(new Event(DROP_QUOTE, { cancelable: true })))
+          return; // the reply box's quote went; the box stays open (quote.ts)
         else if (composing && !document.activeElement?.closest(".term"))
           setComposing(false);
         else if (isTyping() && !document.activeElement?.closest(".term"))
@@ -3221,6 +3233,7 @@ export function App() {
       else if ((k === "r" || e.key === "Enter") && task) act(openComposer);
       else if (k === "e") act(() => void archive());
       else if (k === "q" && task) act(() => window.dispatchEvent(new Event("taskdesk:ask")));
+      else if (k === "a" && task) act(() => window.dispatchEvent(new Event(QUOTE_MSG)));
       else if (k === "z") act(() => void undo());
       else if (e.key === "ArrowRight" && toastRef.current?.next) act(toastNext);
       else if (k === "h" && task && task.status !== "archived")

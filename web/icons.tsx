@@ -295,6 +295,12 @@ export const I = {
       <path d="M3 3v5h5" />
     </Svg>
   ),
+  reply: () => (
+    <Svg size={13}>
+      <path d="M9 14 4 9l5-5" />
+      <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5V20" />
+    </Svg>
+  ),
   fork: () => (
     <Svg size={13}>
       <circle cx="6" cy="5" r="2" />
