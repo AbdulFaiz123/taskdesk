@@ -792,6 +792,20 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .cc { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 12px; }
 .cc-head { display: flex; align-items: center; gap: 10px; }
 .cc-head .mgroup-head { flex: 1; }
+.cc-bar { display: flex; gap: 8px; align-items: center; }
+.cc-bar .cc-search { flex: 1; height: 32px; }
+.cc-bar .cc-search input { width: auto; flex: 1; min-width: 0; }
+.cc-group-pick { height: 32px; max-width: 40%; padding: 0 28px 0 10px; border: 0; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23888' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 10px center; appearance: none; -webkit-appearance: none; font: inherit; font-size: var(--fs-sm); color: var(--ink); cursor: pointer; }
+.cc-group-pick:focus-visible { outline: 2px solid var(--action); outline-offset: 1px; }
+.cc-how { flex: none; }
+.cc-n { color: var(--ink-faint); margin-left: 4px; }
+.cc-mine { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0; }
+.cc-mine-label { font-size: var(--fs-xs); color: var(--ink-faint); margin-right: 2px; }
+.cc-pill { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px 0 3px; border-radius: 13px; box-shadow: 0 0 0 1px var(--line); background: var(--surface); font-size: var(--fs-xs); }
+.cc-pill .cc-logo { width: 20px; height: 20px; border-radius: 10px; font-size: var(--fs-2xs); }
+.cc-pill .cc-logo.img img { width: 12px; height: 12px; }
+.logins-found { display: flex; align-items: center; justify-content: space-between; }
+.cc-more { display: flex; align-items: center; gap: 10px; padding: 4px 0; font-size: var(--fs-sm); color: var(--ink-muted); }
 .cc-search { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); background: var(--surface); color: var(--ink-faint); }
 .cc-search input { border: 0; background: none; font: inherit; font-size: var(--fs-sm); color: var(--ink); width: 150px; outline: none; }
 .cc-logo { display: inline-grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 8px; color: #fff; font-size: var(--fs-sm); font-weight: 650; }

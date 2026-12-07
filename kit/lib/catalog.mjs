@@ -40,11 +40,13 @@ export async function directory({ refresh = false } = {}) {
       cursor = data.metadata?.nextCursor
       if (!cursor) break
     }
+    // An empty answer is an outage of the directory, not an empty directory: keep the last list.
+    if (!entries.length) throw new Error('directory: empty answer')
     writeJson(CACHE, { fetchedAt: Date.now(), entries }, { indent: 0, mode: 0o644 })
     return entries
-  } catch (err) {
-    if (cached) return cached.entries
-    throw err
+  } catch {
+    // Unreachable or empty: the last list, else none (recipes and the MCP Registry still answer).
+    return cached?.entries?.length ? cached.entries : []
   }
 }
 

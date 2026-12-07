@@ -110,8 +110,12 @@ export function Logins({ onClose, notice, onFolders }: { onClose: () => void; no
       setBusy(null);
     }
   };
-  const looksLikeUrl = /^https?:\/\//i.test(q.trim());
-  const search = () => q.trim() && run('search', () => api.kitSearch(q.trim()).then((r) => setHits(r.results)));
+  // The catalog's search box: Enter searches every connector, or adds a pasted URL.
+  const searchAll = (text: string) => {
+    setQ(text);
+    if (/^https?:\/\//i.test(text)) return void add(text);
+    void run('search', () => api.kitSearch(text).then((r) => setHits(r.results)));
+  };
   const add = (input: string) =>
     run(`add:${input}`, async () => {
       await api.kitAdd(input);
@@ -339,41 +343,14 @@ export function Logins({ onClose, notice, onFolders }: { onClose: () => void; no
           </button>
         )}
       </div>
-      {data?.available !== false && (
-        <div className="team-search" data-tip="Connectors give your agents access to services. They are yours alone; values never show · /">
-          <I.search />
-          <input
-            ref={searchRef}
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              if (!e.target.value) setHits(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                if (looksLikeUrl) void add(q.trim());
-                else void search();
-              }
-            }}
-            placeholder="Add a connector: search, or paste a URL"
-            spellCheck={false}
-            aria-label="Search connectors to add"
-          />
-          {looksLikeUrl ? (
-            <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => void add(q.trim())}>
-              {busy?.startsWith('add:') ? 'Adding…' : 'Add'} <kbd>↵</kbd>
-            </button>
-          ) : (
-            <button type="button" className="btn sm primary" disabled={!q.trim() || !!busy} onClick={() => void search()}>
-              {busy === 'search' ? 'Searching…' : 'Search'} <kbd>↵</kbd>
-            </button>
-          )}
-        </div>
-      )}
       {hits && (
         <div className="mgroup">
-          <div className="mgroup-head">Found for “{q.trim()}”</div>
+          <div className="mgroup-head logins-found">
+            <span>Found for “{q.trim()}”</span>
+            <button type="button" className="icon-btn sm" data-tip="Close · esc" aria-label="Close the results" onClick={() => setHits(null)}>
+              <I.close />
+            </button>
+          </div>
           {hits.length === 0 && <div className="mrow muted">Nothing found. A connector's URL works too.</div>}
           {hits.slice(0, 8).map((h) => {
             const have = (data?.connectors ?? []).some((c) => c.name === h.id);
@@ -396,8 +373,11 @@ export function Logins({ onClose, notice, onFolders }: { onClose: () => void; no
       )}
       {note && <div className={note.ok ? 'note' : 'field-error'}>{note.text}</div>}
       {error && <div className="field-error">{error}</div>}
-      {data?.available && !hits && (
+      {busy === 'search' && <div className="mrow muted">Searching all connectors…</div>}
+      {data?.available && (
         <ConnectorCatalog
+          onSearchAll={searchAll}
+          searchRef={searchRef}
           connected={data.connectors.map((c) => c.name)}
           busy={busy && !busy.includes(':') && busy !== 'search' && busy !== 'new' ? busy : null}
           onConnect={(e) => void connect(e)}
@@ -555,7 +535,7 @@ export function Logins({ onClose, notice, onFolders }: { onClose: () => void; no
       )}
       <div className="dialog-bar">
         <span className="composer-hint">
-          <span className="hint-item"><kbd>/</kbd> add</span>
+          <span className="hint-item"><kbd>/</kbd> search</span>
           <span className="hint-item"><kbd>Y</kbd> key</span>
           <span className="hint-item"><kbd>R</kbd> refresh</span>
           {onFolders && <span className="hint-item"><kbd>F</kbd> per folder</span>}

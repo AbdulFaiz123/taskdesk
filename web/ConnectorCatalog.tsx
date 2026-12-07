@@ -1,8 +1,8 @@
 // The common services with one Connect button each (web/connectorCatalog.ts), on the Connectors page (⇧L on a
 // shared server) and on Connectors per folder (⇧M on a Mac). The page decides what Connect does (`onConnect`): on a
 // server the kit adds it and the sign-in or the key field follows at once; on a Mac a short agent task does it.
-import { useState } from "react";
-import { CATALOG, CATALOG_GROUPS, HOW_TEXT, connectedAs, logoOf, type CatalogEntry } from "./connectorCatalog.ts";
+import { useState, type RefObject } from "react";
+import { CATALOG, CATALOG_GROUPS, HOW_TEXT, connectedAs, logoOf, type CatalogEntry, type CatalogGroup } from "./connectorCatalog.ts";
 import { I } from "./icons.tsx";
 
 /** A key the page asks for right after Connect (a connector that waits for its API key). */
@@ -25,6 +25,8 @@ function Logo({ e }: { e: CatalogEntry }) {
   );
 }
 
+const SHORT_HOW: Record<CatalogEntry["how"], string> = { login: "Sign-in", key: "API key", account: "Account", none: "No sign-in" };
+
 export function ConnectorCatalog({
   connected,
   busy,
@@ -32,6 +34,8 @@ export function ConnectorCatalog({
   keyAsk,
   onKey,
   onKeyCancel,
+  onSearchAll,
+  searchRef,
 }: {
   connected: string[];
   busy: string | null;
@@ -39,14 +43,22 @@ export function ConnectorCatalog({
   keyAsk?: KeyAsk | null;
   onKey?: (value: string) => void;
   onKeyCancel?: () => void;
+  /** Search every connector (the kit's search), or add a pasted URL: the page's own search; without it the box only filters. */
+  onSearchAll?: (q: string) => void;
+  searchRef?: RefObject<HTMLInputElement | null>;
 }) {
   const [q, setQ] = useState("");
+  const [group, setGroup] = useState<"all" | "popular" | CatalogGroup>("all");
   const [value, setValue] = useState("");
-  const match = (e: CatalogEntry) => !q.trim() || `${e.title} ${e.about}`.toLowerCase().includes(q.trim().toLowerCase());
-  const state = (e: CatalogEntry) => (busy === e.id ? "busy" : connectedAs(e, connected) ? "on" : "off");
+  const query = q.trim().toLowerCase();
+  const isUrl = /^https?:\/\//i.test(q.trim());
+  const match = (e: CatalogEntry) => !query || `${e.title} ${e.about}`.toLowerCase().includes(query);
+  const inGroup = (e: CatalogEntry) => group === "all" || (group === "popular" ? !!e.popular : e.group === group);
+  const isOn = (e: CatalogEntry) => !!connectedAs(e, connected);
+  const shown = CATALOG.filter((e) => match(e) && inGroup(e));
+  const mine = CATALOG.filter(isOn);
   const button = (e: CatalogEntry) => {
-    const s = state(e);
-    if (s === "on")
+    if (isOn(e))
       return (
         <span className="cc-on">
           <I.check /> Connected
@@ -54,7 +66,7 @@ export function ConnectorCatalog({
       );
     return (
       <button type="button" className="btn sm primary cc-connect" disabled={!!busy} onClick={() => onConnect(e)} data-tip={HOW_TEXT[e.how]}>
-        {s === "busy" ? "Connecting…" : "Connect"}
+        {busy === e.id ? "Connecting…" : "Connect"}
       </button>
     );
   };
@@ -85,42 +97,91 @@ export function ConnectorCatalog({
         </span>
       </div>
     );
-
-  const search = (
-    <div className="cc-search">
-      <I.search />
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter services" aria-label="Filter services" spellCheck={false} />
+  const row = (e: CatalogEntry) => (
+    <div className="mrow" key={e.id}>
+      <div className="mrow-main">
+        <Logo e={e} />
+        <span className="cc-text">
+          <b>{e.title}</b>
+          <span>{e.about}</span>
+        </span>
+        <span className="badge cc-how" data-tip={HOW_TEXT[e.how]}>
+          {SHORT_HOW[e.how]}
+        </span>
+        {button(e)}
+      </div>
+      {keyRow(e)}
     </div>
   );
+  // One list: grouped while nothing narrows it, else one block of results.
+  const blocks: [string, CatalogEntry[]][] =
+    group === "all" && !query
+      ? CATALOG_GROUPS.map((g) => [g.title, shown.filter((e) => e.group === g.id)])
+      : [[query ? `Results for “${q.trim()}”` : group === "popular" ? "Popular" : (CATALOG_GROUPS.find((g) => g.id === group)?.title ?? ""), shown]];
+  const searchAll = () => q.trim() && onSearchAll?.(q.trim());
 
   return (
     <div className="cc cc-list">
       <div className="cc-head">
         <div className="mgroup-head">Connect a service</div>
-        {search}
       </div>
-      {CATALOG_GROUPS.map((g) => {
-        const items = CATALOG.filter((e) => e.group === g.id && match(e));
-        if (!items.length) return null;
-        return (
-          <div className="mgroup" key={g.id}>
-            <div className="cc-group">{g.title}</div>
-            {items.map((e) => (
-              <div className="mrow" key={e.id}>
-                <div className="mrow-main">
-                  <Logo e={e} />
-                  <span className="cc-text">
-                    <b>{e.title}</b>
-                    <span>{e.about}</span>
-                  </span>
-                  {button(e)}
-                </div>
-                {keyRow(e)}
-              </div>
-            ))}
+      <div className="cc-bar">
+        <label className="cc-search">
+          <I.search />
+          <input
+            ref={searchRef}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && q) (e.preventDefault(), e.stopPropagation(), setQ(""));
+              if (e.key === "Enter" && onSearchAll) (e.preventDefault(), searchAll());
+            }}
+            placeholder={onSearchAll ? `Search ${CATALOG.length} services, or paste a connector URL` : `Search ${CATALOG.length} services`}
+            aria-label="Search services"
+            spellCheck={false}
+          />
+        </label>
+        <select className="plain cc-group-pick" value={group} onChange={(e) => setGroup(e.target.value as typeof group)} aria-label="Group" data-tip="Show one group">
+          <option value="all">All groups</option>
+          <option value="popular">Popular</option>
+          {CATALOG_GROUPS.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.title} ({CATALOG.filter((e) => e.group === g.id).length})
+            </option>
+          ))}
+        </select>
+      </div>
+      {mine.length > 0 && !query && group === "all" && (
+        <div className="cc-mine" aria-label="Connected">
+          <span className="cc-mine-label">Connected</span>
+          {mine.map((e) => (
+            <span className="cc-pill" key={e.id}>
+              <Logo e={e} />
+              {e.title}
+            </span>
+          ))}
+        </div>
+      )}
+      {blocks
+        .filter(([, l]) => l.length)
+        .map(([title, l]) => (
+          <div className="mgroup" key={title}>
+            <div className="cc-group">
+              {title} <span className="cc-n">{l.length}</span>
+            </div>
+            {l.map(row)}
           </div>
-        );
-      })}
+        ))}
+      {(query || isUrl) && (
+        <div className="cc-more">
+          {!shown.length && <span>No service in the list matches.</span>}
+          {onSearchAll && (
+            <button type="button" className="btn sm" onClick={searchAll}>
+              {isUrl ? "Add this URL" : `Search all connectors for “${q.trim()}”`} <kbd>↵</kbd>
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
