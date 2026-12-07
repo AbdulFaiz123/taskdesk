@@ -4,6 +4,20 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+## 0.3.0 (2026-12-07)
+
+- Server first, then your computer: a busy server (CPU, memory) sends new turns to your paired computer while it has room (under 80 % CPU and memory); "I'm closing my computer" pushes every checkout a task worked in and moves its tasks to the server.
+- Heavy-job slots: at most N heavy commands (type checks, tests, builds) run at once on a shared server, so one task cannot stall the others.
+- iPhone app: a public TestFlight beta, "Try the demo", push through an end-to-end encrypted relay, and a Usage page on the phones. iPad: readable chat width, keyboard shortcuts, pointer hover. Pairing says "phone app" for iPhone and Android.
+- Android: live view of the server browser, Protected (connectors, logins, SMS codes) and a demo with sample tasks.
+- Linux desktop app: AppImage, .deb and .rpm, signed, updating through apt, dnf or by itself. Windows: signed app, "Run on your computer" works on Windows and Linux too.
+- Usage: "actually paid" counts Claude, Codex and Antigravity subscriptions with plans and prices; Refresh checks the accounts again.
+- Updates: servers update themselves and admins update from the app without a root shell; Update Now shows its steps and progress on every computer; a server that runs a clearly older version tells you.
+- Bots: teams and subteams, admins manage every Bot, Hire a Bot in words, to-dos an agent can do.
+- Images: tiles, a preview strip and `[image #n]` labels in your message. Cards: a side question keeps the open choice card. The code copy button stays pinned.
+- Safer: sealed tokens bound to their purpose, a live unix socket is never taken over, sudo commands in the server terminal are refused instead of ending in a card that can only fail.
+- The repository is `linedesk/taskdesk`; contributions need no sign-off (MIT under GitHub's terms).
+
 ## 0.2.0 (2026-12-06)
 
 - Desktop app for Windows (installer, updates itself), an Android app (preview) next to the iPhone app, and a website with a guide for your own server.
