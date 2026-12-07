@@ -127,6 +127,8 @@ export function register(router: Router) {
           changed(p);
           return json(res, 200, { ok: true });
         case 'item': {
+          // An agent only adds an item here; it changes one through login_change (pwstore.ts agentChange), which keeps its rules.
+          if (byAgent(ctx) && body.id !== undefined) return json(res, 403, { error: 'Agents change an item with login_change, not here.' });
           const it = putItem(p, body.slug, body);
           changed(p);
           return json(res, 200, { item: { id: it.id, title: it.title } });

@@ -402,12 +402,15 @@ export function createVault(person: string, input: { name: unknown; level: unkno
 
 /** Puts a vault's token where its level says (see the top) and its list into the website logins. */
 function publish(person: string, v: StoredVault, token: string) {
+  const had = loginVaultsOf(person).find((x) => x.slug === v.slug);
+  // Never remove a vault of another password manager that has the same slug (it would lose its setup and token).
+  // Checked before anything is written.
+  if (had && had.manager !== 'taskdesk') throw new Error(`A vault "${had.name}" from another password manager uses the same name; rename one of them.`);
   const phone = phoneKeyOf(person);
   v.keep = phone ? seal(phone.publicKey, token, aadFor('keep', person, v.slug)) : undefined;
   write(person, v);
-  const had = loginVaultsOf(person).find((x) => x.slug === v.slug);
   const tier = v.level === 'free' ? 'free' : v.level === 'approval' ? 'request' : null;
-  if (had && (had.manager !== 'taskdesk' || had.tier !== tier)) removeLoginVault(person, v.slug);
+  if (had && had.tier !== tier) removeLoginVault(person, v.slug);
   if (!tier) return;
   const index = indexOf(person, v, v.level === 'free' ? keyOfToken(token).priv : null);
   if (tier === 'free') putVault(person, { name: v.name, account: 'Taskdesk', tier, manager: 'taskdesk', token, index });
@@ -463,7 +466,7 @@ export function setLevel(person: string, slug: unknown, level: unknown, token?: 
     // approval → never: the key is not on the server; dropping the release boxes is all it takes.
     v.level = to;
     write(person, v);
-    removeLoginVault(person, v.slug);
+    if (loginVaultsOf(person).some((x) => x.slug === v.slug && x.manager === 'taskdesk')) removeLoginVault(person, v.slug);
     return v;
   }
   const k = keyOfToken(t);
@@ -488,8 +491,12 @@ export function resealForPhone(person: string): number {
     if (v.level !== 'free') continue;
     const t = readVaultToken(person, v.slug);
     if (!t) continue;
-    publish(person, v, t);
-    n++;
+    try {
+      publish(person, v, t);
+      n++;
+    } catch (e) {
+      console.error(`[passwords] ${person || 'single'}: ${v.slug} not resealed: ${(e as Error).message}`);
+    }
   }
   return n;
 }

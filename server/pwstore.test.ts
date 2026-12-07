@@ -118,6 +118,13 @@ test('a name a connected vault uses already is refused', () => {
   assert.throws(() => pw.createVault(P, { name: 'Work', level: 'free' }), /connected vault/);
 });
 
+test("another manager's vault never takes a Taskdesk vault's name, and the Taskdesk vault keeps working", () => {
+  const v = pw.createVault(P, { name: 'Shared', level: 'free' });
+  assert.throws(() => sl.putVault(P, { name: 'Shared', account: 'x', tier: 'free', token: `ops_${'S'.repeat(60)}` }), /already set up/);
+  assert.equal(sl.vaultsOf(P).find((x) => x.slug === v.slug)?.manager, 'taskdesk');
+  assert.ok(readLoginToken(P, v.slug));
+});
+
 test('agents: never the site, the title or an empty field of a saved login; the original stays in the history', () => {
   const v = pw.createVault(P, { name: 'Guarded', level: 'free' });
   const made = pw.agentChange(P, { op: 'create', vault: v.slug, fields: { url: 'https://bank.example', title: 'Bank', username: 'alice', password: PASSWORD } });

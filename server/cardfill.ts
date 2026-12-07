@@ -82,7 +82,9 @@ export const CARD_FN = `function (req) {
     if (!anc.length) return Object.assign(out, { error: 'host' });
     const top = new URL(anc[anc.length - 1]);
     if (top.protocol !== 'https:' || !onSite(top.hostname)) return Object.assign(out, { error: 'host' });
-    for (const a of anc) if (!a.startsWith('https://')) return Object.assign(out, { error: 'host' });
+    // Every frame between this one and the top too: a third-party frame on the shop's page (an ad, a widget) that
+    // mounts its own processor field must never get the card.
+    for (const a of anc) if (!a.startsWith('https://') || !(onSite(new URL(a).hostname) || isProc(new URL(a).hostname))) return Object.assign(out, { error: 'host' });
   }
   const vis = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !e.disabled && !e.readOnly; };
   const fields = [...document.querySelectorAll('input, select')].filter(vis).filter((e) => !['hidden', 'submit', 'button', 'checkbox', 'radio', 'email', 'file'].includes(e.type));

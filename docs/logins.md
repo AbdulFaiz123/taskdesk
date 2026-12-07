@@ -308,7 +308,7 @@ and a cross-origin payment iframe).
   js/frames.checkout.com, Square, Chargebee, Mollie, Spreedly, Worldpay, Paddle, Chargify, Authorize.net, CyberSource,
   PayPal; never a whole parent domain, since merchants have pages on subdomains of some processors); cross-origin iframes are their own targets (found by `parentId`) and get an
   isolated world there. Inside each frame the function checks its own address and the top page's
-  (`location.ancestorOrigins`, all https, the top on the site) again. Fields by `autocomplete` (cc-name, cc-number,
+  (`location.ancestorOrigins`, all https, the top on the site, and every frame in between on the site or a processor: a third-party frame on the shop's page never gets the card; a checkout hosted by another company inside the shop opens as its own top page and is approved for its own site) again. Fields by `autocomplete` (cc-name, cc-number,
   cc-exp, cc-exp-month/-year, cc-csc, postal-code, address-line1, address-level2) and then by name/id/placeholder/
   data attributes (Stripe, Braintree, Adyen, Recurly); a field with any other `autocomplete` (tel, email, one-time-code)
   never gets card data, and a bare "number" counts only inside a processor's frame. MM/YY or MM/YYYY in one field, month and year as fields or

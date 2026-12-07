@@ -383,6 +383,8 @@ export function putVault(person: string, input: { name: unknown; account: unknow
     if (input.manager !== undefined && of !== manager) throw new Error('The token belongs to another password manager.');
     manager = of;
   }
+  // A vault of Taskdesk's own password manager keeps its slug: another manager's vault of that name never replaces it.
+  if (had && (had.manager === 'taskdesk') !== (manager === 'taskdesk')) throw new Error(`A vault named "${had.name}" is already set up from ${had.manager === 'taskdesk' ? "Taskdesk's own password manager" : 'another password manager'}; give this one another name.`);
   const v: VaultCfg = { slug, name, account, tier, addedAt: Date.now(), ...(manager !== 'onepassword' ? { manager } : {}) };
   if (tier === 'free') {
     writeLoginToken(person, slug, input.token as string);
