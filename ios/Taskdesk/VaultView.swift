@@ -73,7 +73,7 @@ struct VaultView: View {
                         .disabled(busy != nil)
                     }
                 } header: { Text("Protected accounts") } footer: {
-                    Text(page.providers.isEmpty
+                    HelpText(page.providers.isEmpty
                         ? "Taskdesk on the server has no sign-in set up for protected accounts yet."
                         : "Each one is a connector like the others, with all its tools. The sign-in stays on this phone, behind \(Biometry.name); every task needs your approval here first.")
                 }
@@ -106,10 +106,10 @@ struct VaultView: View {
                 Section {
                     Toggle("Allow writing", isOn: $addWrite)
                         .tint(Palette.live) // the global tint (ink) is near white in dark mode: the white knob would vanish
-                } footer: { Text(addWrite ? "Tasks can then ask to send mail, edit files or calendars, too. You still approve each task, and you see read and write apart." : "Tasks can only read. You can add it again later with writing.") }
+                } footer: { HelpText(addWrite ? "Tasks can then ask to send mail, edit files or calendars, too. You still approve each task, and you see read and write apart." : "Tasks can only read. You can add it again later with writing.") }
                 Section {
                     TextField("e.g. private", text: $addLabel).textInputAutocapitalization(.never).autocorrectionDisabled()
-                } header: { Text("Name (optional)") } footer: { Text("The connector's name is \(p.id)-<name>; empty: from the address.") }
+                } header: { Text("Name (optional)") } footer: { HelpText("The connector's name is \(p.id)-<name>; empty: from the address.") }
             }
             .navigationTitle("Add \(p.name)")
             .navigationBarTitleDisplayMode(.inline)

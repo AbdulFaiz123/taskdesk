@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -89,7 +91,7 @@ fun SettingsScreen(
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Head("Usage", Modifier.weight(1f))
-                    TextButton(onClick = actions.refreshUsage, enabled = !offline && !usageRefreshing, modifier = Modifier.padding(top = 16.dp, end = 8.dp)) { Text(if (usageRefreshing) "Checking…" else "Refresh") }
+                    OutlinedButton(onClick = actions.refreshUsage, enabled = !offline && !usageRefreshing, modifier = Modifier.padding(top = 16.dp, end = 16.dp).height(32.dp), contentPadding = PaddingValues(horizontal = 12.dp), shape = RoundedCornerShape(8.dp)) { Text(if (usageRefreshing) "Checking…" else "Refresh", style = MaterialTheme.typography.labelLarge) }
                 }
             }
             actions.usageReport?.let { u -> item { NavRow("Cost", "List price, actually paid, subscriptions, and where it went: per day, kind, category and task.", u) } }
@@ -142,9 +144,9 @@ private fun SwitchRow(title: String, sub: String, on: Boolean, enabled: Boolean,
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, color = p.ink)
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+            HelpText(sub)
         }
-        Switch(checked = on, onCheckedChange = onChange, enabled = enabled)
+        Switch(checked = on, onCheckedChange = onChange, enabled = enabled, colors = tdSwitchColors())
     }
 }
 
@@ -237,6 +239,6 @@ private fun NavRow(title: String, sub: String, onClick: () -> Unit) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text(title, color = p.ink)
-        Text(sub, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+        HelpText(sub)
     }
 }

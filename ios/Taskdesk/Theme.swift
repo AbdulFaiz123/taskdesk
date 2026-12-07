@@ -260,3 +260,44 @@ struct OfflineNote: View {
             .background(Palette.surfaceStrong, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
+
+/// Help under a settings section (docs/ui.md rule 3): a short text shows whole; a long one shows its first sentence and
+/// an ⓘ that opens the rest in a small popover. Markdown in the text still works.
+struct HelpText: View {
+    let text: String
+    @State private var open = false
+
+    init(_ text: String) { self.text = text }
+
+    /// One line on a phone: about 90 characters.
+    static let short = 90
+
+    /// The first sentence (up to ". "), or the whole text when it has only one.
+    static func lead(_ text: String) -> String {
+        guard let r = text.range(of: ". ") else { return text }
+        return String(text[..<r.lowerBound]) + "."
+    }
+
+    var body: some View {
+        if text.count <= Self.short || Self.lead(text) == text {
+            Text(.init(text))
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(.init(Self.lead(text)))
+                Button { open = true } label: {
+                    Image(systemName: "info.circle").imageScale(.medium)
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(Palette.inkMuted)
+                .accessibilityLabel("More info")
+                .popover(isPresented: $open) {
+                    ScrollView {
+                        Text(.init(text)).font(.footnote).foregroundStyle(Palette.ink).padding(16).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(idealWidth: 320, maxHeight: 360)
+                    .presentationCompactAdaptation(.popover)
+                }
+            }
+        }
+    }
+}

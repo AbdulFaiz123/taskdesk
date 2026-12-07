@@ -42,7 +42,7 @@ struct LoginsView: View {
                     if !rows.isEmpty {
                         Section {
                             ForEach(rows) { c in connectorRow(c, page) }
-                        } header: { Text(g.title) } footer: { Text(g.about) }
+                        } header: { Text(g.title) } footer: { HelpText(g.about) }
                     }
                 }
                 let other = otherKeys(page)
@@ -50,7 +50,7 @@ struct LoginsView: View {
                     Section {
                         ForEach(other) { s in secretRow(s, page) }
                     } header: { Text("Other keys") } footer: {
-                        Text("Keys your agents use in scripts and deploys, not through a connector. Only names show; a new value goes straight into your key store on the server.")
+                        HelpText("Keys your agents use in scripts and deploys, not through a connector. Only names show; a new value goes straight into your key store on the server.")
                     }
                 }
             } else {
@@ -83,7 +83,7 @@ struct LoginsView: View {
                 }
             }
         } header: { Text(page.broken.isEmpty ? "Status" : "Needs you") } footer: {
-            Text("Connectors give your agents access to services: mail, payments, code, files. Each signs in one of the ways below.")
+            HelpText("Connectors give your agents access to services: mail, payments, code, files. Each signs in one of the ways below.")
         }
     }
 
@@ -177,7 +177,7 @@ struct LoginsView: View {
                 Section {
                     SecureField("New value", text: $value).textInputAutocapitalization(.never).autocorrectionDisabled()
                 } header: { Text(s.label) } footer: {
-                    Text("Paste the new key from the service. It is stored on the server and checked; it never shows again. Agents use it from their next step.")
+                    HelpText("Paste the new key from the service. It is stored on the server and checked; it never shows again. Agents use it from their next step.")
                 }
             }
             .navigationTitle(s.updatedAt == nil && s.check == nil ? "Add key" : "Replace key")

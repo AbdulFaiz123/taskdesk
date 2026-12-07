@@ -158,7 +158,7 @@ struct SMSSections: View {
                 ForEach(open) { r in row(r) }
                 if let note { Label(note.text, systemImage: note.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(note.ok ? Color.green : Color.red).font(.subheadline) }
             } header: { Text("Asks for an SMS code") } footer: {
-                Text("The code goes to Taskdesk only for this request, once, and is typed into the agent's tab; the agent never sees it.")
+                HelpText("The code goes to Taskdesk only for this request, once, and is typed into the agent's tab; the agent never sees it.")
             }
         }
         Section {
@@ -172,7 +172,7 @@ struct SMSSections: View {
             Button { showSetup.toggle() } label: { Label(showSetup ? "Hide the setup" : "Set up the Shortcuts automation", systemImage: "gearshape.2") }
             if showSetup { setup }
         } header: { Text("SMS codes") } footer: {
-            Text("Agents can ask for a code that comes by SMS (smsTAN, bank TAN, sign-in code). With the automation the code is ready here when you open the request; without it, tap the code iOS suggests above the keyboard.")
+            HelpText("Agents can ask for a code that comes by SMS (smsTAN, bank TAN, sign-in code). With the automation the code is ready here when you open the request; without it, tap the code iOS suggests above the keyboard.")
         }
         .onAppear { fill(open) }
         .onChange(of: requests.map(\.id)) { _, _ in fill(requests.filter { $0.state == "pending" }) }

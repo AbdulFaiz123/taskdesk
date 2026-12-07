@@ -57,7 +57,7 @@ struct NewTaskView: View {
                     Section {
                         ForEach(voiceOutbox.unsentNewTasks) { it in unsentRow(it) }
                     } header: { Text("Not started") } footer: {
-                        Text("These voice tasks could not start. The recordings are kept on this \(Device.name) until you send or delete them.")
+                        HelpText("These voice tasks could not start. The recordings are kept on this \(Device.name) until you send or delete them.")
                     }
                 }
                 if store.me?.incognito == true {
@@ -65,7 +65,7 @@ struct NewTaskView: View {
                         Toggle(isOn: $incognito) { Label("Incognito", systemImage: "eyeglasses") }
                             .tint(Palette.live) // the global tint (ink) is near white in dark mode: the white knob would vanish
                     } footer: {
-                        Text(incognito ? "The agent runs in an empty box. It knows nothing of you, your files, memory or connectors, and nothing of the server." : "An agent that knows nothing of you.")
+                        HelpText(incognito ? "The agent runs in an empty box. It knows nothing of you, your files, memory or connectors, and nothing of the server." : "An agent that knows nothing of you.")
                     }
                 }
                 if !incognito {
@@ -79,7 +79,7 @@ struct NewTaskView: View {
                     .pickerStyle(.navigationLink)
                     if !cwd.isEmpty && cwd != "auto" { Text(cwd).font(.caption).foregroundStyle(.secondary) }
                 } footer: {
-                    if cwd == "auto" { Text("Taskdesk picks the folder from the task, or makes a new one.") }
+                    if cwd == "auto" { HelpText("Taskdesk picks the folder from the task, or makes a new one.") }
                 }
                 }
                 if store.places.count > 1 && !incognito {
@@ -94,7 +94,7 @@ struct NewTaskView: View {
                         }
                         .pickerStyle(.navigationLink)
                     } header: { Text("Place") } footer: {
-                        Text("Every place has the same account, connectors and logins.")
+                        HelpText("Every place has the same account, connectors and logins.")
                     }
                 }
                 if let error { Text(error).foregroundStyle(.red) }
@@ -263,7 +263,7 @@ struct SettingsView: View {
                     }
                     .foregroundStyle(Palette.ink)
                 } footer: {
-                    Text("How Taskdesk acts for you: cards, the list, questions, links.")
+                    HelpText("How Taskdesk acts for you: cards, the list, questions, links.")
                 }
                 if store.multiplayer || store.showProtected {
                 Section {
@@ -280,7 +280,7 @@ struct SettingsView: View {
                         NavigationLink { VaultView() } label: { Label("Protected", systemImage: "lock.shield") }
                     }
                 } header: { Text("Access") } footer: {
-                    Text(store.multiplayer
+                    HelpText(store.multiplayer
                         ? "Connectors: everything your agents use on the server (mail, payments, code), by how it signs in. Fix a login or replace a key here." + (store.showProtected ? " Protected: your private accounts. Nothing reaches them without your \(Biometry.name)." : "")
                         : store.showProtected ? "Protected: your private accounts. Nothing reaches them without your \(Biometry.name)." : "")
                 }
@@ -296,13 +296,13 @@ struct SettingsView: View {
                             }
                         }
                     } footer: {
-                        Text("Connection, Run on my computer without asking, and the Computer guard: pairing this phone with your computer and its approvals.")
+                        HelpText("Connection, Run on my computer without asking, and the Computer guard: pairing this phone with your computer and its approvals.")
                     }
                 }
                 if store.me?.voice != false { Section {
                     Picker("Live text", selection: $liveText.language) { ForEach(LiveText.languages, id: \.id) { Text($0.name).tag($0.id) } }
                 } header: { Text("Dictation") } footer: {
-                    Text("What you say is transcribed and cleaned up \(Host.on). While you speak, this \(Device.name) shows a quick preview in this language; the final text replaces it.")
+                    HelpText("What you say is transcribed and cleaned up \(Host.on). While you speak, this \(Device.name) shows a quick preview in this language; the final text replaces it.")
                 } }
                 Section {
                     Toggle("Notifications", isOn: Binding(get: { push.enabled && push.permission != .denied }, set: { on in
@@ -332,7 +332,7 @@ struct SettingsView: View {
                         Button("Send a test notification") { Task { testResult = await push.test() } }
                     }
                 } header: { Text("Notifications") } footer: {
-                    Text(testResult ?? (push.buildHasNoPush
+                    HelpText(testResult ?? (push.buildHasNoPush
                         ? "This build of the app has no push notifications (it was built without a paid Apple developer team). Everything else works: open the app to see what needs you. For push, build it with a paid team and give Taskdesk an Apple push key (docs/iphone.md)."
                         : push.serverReady == false && push.enabled
                         ? "Taskdesk cannot reach this phone: it has no Apple push key for this app and its push relay is off or not reachable. Its admin adds a key with scripts/push-key.sh or leaves TASKDESK_PUSH_RELAY on (docs/iphone.md). Open the app to see what needs you."
@@ -344,7 +344,7 @@ struct SettingsView: View {
                         Text("The demo: sample tasks, nothing runs.")
                         Button("Leave the demo", role: .destructive) { store.unpair(); dismiss() }
                     } header: { Text("Demo") } footer: {
-                        Text("To use your own Taskdesk, leave the demo and pair with it: press ⇧I in Taskdesk on your computer and scan the code.")
+                        HelpText("To use your own Taskdesk, leave the demo and pair with it: press ⇧I in Taskdesk on your computer and scan the code.")
                     }
                 } else if let p = store.pairing {
                     Section(Host.isServer ? "Paired server" : "Paired Taskdesk") {
@@ -414,26 +414,26 @@ struct BehaviorView: View {
                 Toggle("Open the next task after a decision", isOn: $autoNext)
                     .tint(Palette.live)
             } header: { Text("After a decision") } footer: {
-                Text("Off (default): after an answer, Archive or a reminder the chat stays open, and the note has a Next button. On: the next task that needs you opens by itself. This device only.")
+                HelpText("Off (default): after an answer, Archive or a reminder the chat stays open, and the note has a Next button. On: the next task that needs you opens by itself. This device only.")
             }
             Section {
                 Toggle("Chat full width by default", isOn: $chatFullscreen)
                     .tint(Palette.live)
             } header: { Text("Wide screen") } footer: {
-                Text("On a wide screen (the Duo opened or turned, an iPad) a task opens with the chat over the full width and the list hidden. The button at the top left of the chat shows the list again. Off (default): list and chat side by side. This device only.")
+                HelpText("On a wide screen (the Duo opened or turned, an iPad) a task opens with the chat over the full width and the list hidden. The button at the top left of the chat shows the list again. Off (default): list and chat side by side. This device only.")
             }
             if store.me != nil {
                 Section {
                     Toggle("Working as its own chip", isOn: Binding(get: { store.me?.workingChip == true }, set: { on in Task { await setWorkingChip(on: on) } }))
                         .tint(Palette.live)
                 } header: { Text("List") } footer: {
-                    Text(chipError ?? "On: the list has the chips Needs you and Working. Off (default): one chip, Active, with Working below Needs you. Your own setting, on all your devices.")
+                    HelpText(chipError ?? "On: the list has the chips Needs you and Working. Off (default): one chip, Active, with Working below Needs you. Your own setting, on all your devices.")
                 }
                 Section {
                     Toggle("Voice input", isOn: Binding(get: { store.me?.voice != false }, set: { on in Task { await setVoice(on: on) } }))
                         .tint(Palette.live)
                 } header: { Text("Voice") } footer: {
-                    Text(voiceError ?? "The mic in the reply box and in New task, ⌃⌥R and hold fn in the desktop app. Off when you dictate with another tool, e.g. Wispr Flow or the keyboard's own mic. Your own setting, on all your devices.")
+                    HelpText(voiceError ?? "The mic in the reply box and in New task, ⌃⌥R and hold fn in the desktop app. Off when you dictate with another tool, e.g. Wispr Flow or the keyboard's own mic. Your own setting, on all your devices.")
                 }
             }
             if store.me != nil { BugOffersSection() }
@@ -443,12 +443,12 @@ struct BehaviorView: View {
                     Text("In the app").tag(true)
                 }
             } header: { Text("Links") } footer: {
-                Text("Links on cards and in messages. In your browser (default): they open in your default browser, e.g. Safari or Chrome. In the app: they open above the chat, with an X at the top to close them again. Hold a link on a card to open it the other way once. This device only.")
+                HelpText("Links on cards and in messages. In your browser (default): they open in your default browser, e.g. Safari or Chrome. In the app: they open above the chat, with an X at the top to close them again. Hold a link on a card to open it the other way once. This device only.")
             }
             Section {
                 TextField("https://…", text: $quickLink).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
             } header: { Text("Quick link") } footer: {
-                Text("A page one tap away in the list (the building icon), e.g. your intranet. It opens here in the app, not in the server browser. Empty: no button.")
+                HelpText("A page one tap away in the list (the building icon), e.g. your intranet. It opens here in the app, not in the server browser. Empty: no button.")
             }
         }
         .navigationTitle("Behavior")

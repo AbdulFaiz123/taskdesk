@@ -236,7 +236,7 @@ struct BugReportSheet: View {
                         .lineLimit(4 ... 10)
                         .focused($textFocused)
                 } footer: {
-                    if request.offer != nil { Text("Optional: the error is in the report already.") }
+                    if request.offer != nil { HelpText("Optional: the error is in the report already.") }
                 }
                 Section {
                     TextField("Email for a reply (optional)", text: $contact)
@@ -269,7 +269,7 @@ struct BugReportSheet: View {
                     }
                     .disabled(busy)
                 } header: { Text("Sent along") } footer: {
-                    Text(error ?? (sending
+                    HelpText(error ?? (sending
                         ? "Keys, emails, names, addresses and hosts are masked before it leaves. The task's steps are tool names and errors, never what you or the agent wrote."
                         : "Sending is off \(Host.on): the report is kept there."))
                         .foregroundStyle(error == nil ? Color.secondary : Palette.danger)
@@ -298,7 +298,7 @@ struct BugReportSheet: View {
                     Text(BugReport.githubNote(repo: repo, signedIn: github != nil))
                         .textCase(nil)
                 } footer: {
-                    Text(request.shot != nil
+                    HelpText(request.shot != nil
                         ? "Send privately goes to the Taskdesk team only. The screenshot only goes along with Send privately."
                         : "Send privately goes to the Taskdesk team only.")
                 }
@@ -483,7 +483,7 @@ struct BugReportsSection: View {
                 }
             }
         } header: { Text("Bug reports") } footer: {
-            Text("A bug or an idea: best taken to GitHub, where an agent opens the issue and, when it can, the fix. Or sent privately to the Taskdesk team. You see what leaves before it does.")
+            HelpText("A bug or an idea: best taken to GitHub, where an agent opens the issue and, when it can, the fix. Or sent privately to the Taskdesk team. You see what leaves before it does.")
         }
         .task { await load() }
         .sheet(item: $request, onDismiss: { Task { await load() } }) { r in
@@ -561,7 +561,7 @@ struct BugOffersSection: View {
                 HStack { Text("Offer bug reports on errors"); Spacer(); ProgressView().controlSize(.small) }
             }
         } header: { Text("Bug reports") } footer: {
-            Text(error ?? "On (default): when a task ends in an error of Taskdesk itself, a card asks whether to send a report to the Taskdesk team. Nothing leaves without your tap. Your own setting, on all your devices.")
+            HelpText(error ?? "On (default): when a task ends in an error of Taskdesk itself, a card asks whether to send a report to the Taskdesk team. Nothing leaves without your tap. Your own setting, on all your devices.")
         }
         .task { await load() }
     }

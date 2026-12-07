@@ -412,7 +412,7 @@ struct WebLoginsSections: View {
                     Button("Remove", role: .destructive) { if let v = removing { Task { await remove(v) } } }
                 } message: { Text("Agents can no longer use its logins. The vault and its entries stay in your password manager.") }
         } footer: {
-            Text("Agents in the server browser get logins from your password manager (1Password, Bitwarden or KeePassXC) without seeing them. Protected vaults open only with your approval: here with \(Biometry.name)\(page.paired == true ? ", or on your computer (fingerprint or face)" : ""); one approval covers that task and site for \(page.minutes / 60) hours. \(page.paired == true ? "Your computer sets the vaults up and gives this phone its own access to them, so it works on its own while the computer is offline." : "Without a Mac, add the vaults here with a 1Password service-account token.")")
+            HelpText("Agents in the server browser get logins from your password manager (1Password, Bitwarden or KeePassXC) without seeing them. Protected vaults open only with your approval: here with \(Biometry.name)\(page.paired == true ? ", or on your computer (fingerprint or face)" : ""); one approval covers that task and site for \(page.minutes / 60) hours. \(page.paired == true ? "Your computer sets the vaults up and gives this phone its own access to them, so it works on its own while the computer is offline." : "Without a Mac, add the vaults here with a 1Password service-account token.")")
         }
     }
 
@@ -585,7 +585,7 @@ struct AddVaultSheet: View {
                     SecureField("ops_…", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .onChange(of: token) { _, _ in found = []; pick = ""; error = nil }
                 } header: { Text("Service-account token") } footer: {
-                    Text("Make one in 1Password (Developer › Service accounts) with access to the vault. It stays sealed to this phone's key; only this phone opens it, with \(Biometry.name).")
+                    HelpText("Make one in 1Password (Developer › Service accounts) with access to the vault. It stays sealed to this phone's key; only this phone opens it, with \(Biometry.name).")
                 }
                 if !found.isEmpty {
                     Section("Vault") { Text(pick) }
@@ -596,13 +596,13 @@ struct AddVaultSheet: View {
                         }
                         .pickerStyle(.segmented)
                     } footer: {
-                        Text(free ? "Agents get these logins without asking." : "Each login needs your approval here with \(Biometry.name). The server never sees the token.")
+                        HelpText(free ? "Agents get these logins without asking." : "Each login needs your approval here with \(Biometry.name). The server never sees the token.")
                     }
                     if free {
                         Section {
                             SecureField("ops_…", text: $readOnly).textInputAutocapitalization(.never).autocorrectionDisabled()
                         } header: { Text("Read-only token for the server") } footer: {
-                            Text("A second service account for this vault that can only read: the server keeps it to fill without asking. The token above stays on this phone for changes.")
+                            HelpText("A second service account for this vault that can only read: the server keeps it to fill without asking. The token above stays on this phone for changes.")
                         }
                     }
                 }

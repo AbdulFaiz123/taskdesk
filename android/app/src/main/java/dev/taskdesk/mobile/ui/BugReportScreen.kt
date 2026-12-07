@@ -171,6 +171,6 @@ private fun Part(title: String, sub: String, on: Boolean, onChange: (Boolean) ->
             Text(title, color = p.ink)
             Text(sub, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
         }
-        Switch(checked = on, onCheckedChange = onChange)
+        Switch(checked = on, onCheckedChange = onChange, colors = tdSwitchColors())
     }
 }
