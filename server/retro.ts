@@ -9,7 +9,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR, addEvent, createTask, getEvents, getTask, listTasks, updateTask, type Task } from './store.ts';
 import { isMultiplayer, listPeople, getPerson } from './people.ts';
-import { personHome } from './authz.ts';
+import { insideHome, personHome } from './authz.ts';
 import { nextCron } from './runner.ts';
 import { retroIntro, retroRunPrompt } from './prompts.ts';
 import { userName } from './settings.ts';
@@ -45,15 +45,16 @@ export function ensureRetro(): string[] {
     const owner = id === SINGLE ? undefined : id;
     const entry = state[id];
     if (entry?.off) continue;
+    const person = owner ? getPerson(owner) : undefined;
     if (entry?.taskId) {
       // The person ended its workflow: they turned it off. (Archive only puts the card away; the retro goes on.)
       if (!hasRetroJob(getTask(entry.taskId))) state[id] = { taskId: entry.taskId, off: true };
+      else homeFix(getTask(entry.taskId), person);
       continue;
     }
     // A retro the person scheduled by hand before this existed: take it over.
     const own = listTasks().find((t) => (t.owner ?? undefined) === owner && hasRetroJob(t));
-    if (own) { state[id] = { taskId: own.id }; continue; }
-    const person = owner ? getPerson(owner) : undefined;
+    if (own) { homeFix(own, person); state[id] = { taskId: own.id }; continue; }
     const name = person?.name ?? userName();
     const cwd = person ? personHome(person) : os.homedir();
     // On Claude (Opus); on an install without Claude on the person's default provider.
@@ -69,6 +70,24 @@ export function ensureRetro(): string[] {
   }
   save(state);
   return made;
+}
+
+/**
+ * The folder a person's retro task must run in, when its own one cannot work: a retro made while the server was
+ * still single-user sits in the service's home, and the move to several people gave it an owner but kept that folder.
+ * The run-as wrapper only starts a person's sessions inside their own home, so every run failed ("exited with code 2").
+ * null: the folder is fine (or nobody owns the task).
+ */
+export function retroHome(task: Pick<Task, 'cwd'>, person: { linuxUser: string } | undefined): string | null {
+  if (!person || insideHome(person, task.cwd)) return null;
+  return personHome(person);
+}
+
+function homeFix(task: Task | undefined, person: { linuxUser: string } | undefined) {
+  const home = task ? retroHome(task, person) : null;
+  if (!task || !home) return;
+  console.error(`retro: task ${task.id} ran in ${task.cwd}, outside its owner's home: moved to ${home}`);
+  updateTask(task.id, { cwd: home });
 }
 
 /** The interruptions of one person's own tasks since a time (the retro's first step). */

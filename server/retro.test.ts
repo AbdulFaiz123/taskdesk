@@ -14,7 +14,7 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
 
 const store = await import('./store.ts');
-const { ensureRetro, retroEpisodes, isRetroJob, RETRO_CRON } = await import('./retro.ts');
+const { ensureRetro, retroEpisodes, retroHome, isRetroJob, RETRO_CRON } = await import('./retro.ts');
 const retroTasks = () => store.listTasks().filter((t) => t.workflow?.jobs?.some((j) => isRetroJob(j.prompt)));
 
 test('one retro task with the nightly job, made once', () => {
@@ -64,4 +64,14 @@ test('episodes: a card and the answer', () => {
   assert.equal(ep?.type, 'ask');
   assert.equal(ep?.reply, 'Merge it.');
   assert.ok((r.metrics.asks as number) >= 1);
+});
+
+test('a retro from single-user days, owned by a person now, moves into their home (the wrapper refuses any other folder)', () => {
+  const alice = { linuxUser: 'td-alice' };
+  const home = path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', 'td-alice');
+  assert.equal(retroHome({ cwd: '/home/taskdesk' }, alice), home);
+  assert.equal(retroHome({ cwd: '/home/td-alicex' }, alice), home);
+  assert.equal(retroHome({ cwd: home }, alice), null);
+  assert.equal(retroHome({ cwd: path.join(home, 'Source') }, alice), null);
+  assert.equal(retroHome({ cwd: '/home/taskdesk' }, undefined), null, 'single-user: the service home is right');
 });
