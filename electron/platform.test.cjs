@@ -19,9 +19,7 @@ test('Chrome on Linux comes from the PATH', () => {
   assert.equal(p.findChrome('linux', { PATH: '/usr/local/bin:/usr/bin' }, (f) => f === '/usr/bin/chromium'), '/usr/bin/chromium');
 });
 
-test('a new Chrome window on the right half, and the approval window without open -a', () => {
-  assert.deepEqual(p.chromeWindowArgs({ x: 960, y: 0, width: 960.4, height: 1040 }), ['--new-window', '--window-position=960,0', '--window-size=960,1040']);
-  assert.deepEqual(p.chromeWindowArgs(null, 'https://example.com'), ['--new-window', 'https://example.com']);
+test('the approval window without open -a', () => {
   assert.deepEqual(p.chromeAppArgs(['-na', 'Google Chrome', '--args', '--app=https://example.com/', '--window-size=460,720']), ['--app=https://example.com/', '--window-size=460,720']);
 });
 
@@ -37,12 +35,7 @@ test('--server=… from the command line', () => {
   assert.equal(p.serverArg(['Taskdesk.exe']), null);
 });
 
-test('Windows: the Chrome window goes on the half without the invisible border, PowerShell runs it encoded', () => {
-  const s = p.moveChromeScript({ x: 960.4, y: 0, width: 960, height: 1040 });
-  assert.match(s, /SetProcessDPIAware/);
-  assert.match(s, /SetWindowPos\(\$h, \[IntPtr\]::Zero, 960, 0, 960, 1040, 0x0044\)/);
-  assert.match(s, /DwmGetWindowAttribute\(\$h, 9,/, 'DWMWA_EXTENDED_FRAME_BOUNDS');
-  assert.match(s, /'none'; exit 0/);
+test('Windows: PowerShell runs a script encoded', () => {
   const args = p.powershellArgs(p.PASTE_SCRIPT);
   assert.deepEqual(args.slice(0, 2), ['-NoProfile', '-NonInteractive']);
   assert.equal(Buffer.from(args.at(-1), 'base64').toString('utf16le'), p.PASTE_SCRIPT);

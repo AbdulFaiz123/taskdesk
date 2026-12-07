@@ -113,8 +113,6 @@ jobs:
       - name: Install, start, update
         shell: pwsh
         run: ./scripts/windows-install-check.ps1 -A dist-desktop/a/installer -VersionA 0.0.1 -B dist-desktop/b/installer -VersionB 0.0.2
-      - name: Taskdesk left, Chrome right (moves a real Chrome window)
-        run: node scripts/windows-chrome-check.mjs
       - name: Window, taskbar and shortcut show our icon
         shell: pwsh
         run: ./scripts/windows-icon-check.ps1 -Out dist-desktop/icons -Portable dist-desktop/a/Taskdesk-win32-x64/Taskdesk.exe

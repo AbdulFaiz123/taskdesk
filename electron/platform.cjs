@@ -24,14 +24,6 @@ function findChrome(platform = process.platform, env = process.env, exists = req
   return null;
 }
 
-/** Chrome arguments for a new window on `bounds` ({x, y, width, height}), optionally with one address. */
-function chromeWindowArgs(bounds, url) {
-  const args = ['--new-window'];
-  if (bounds) args.push(`--window-position=${Math.round(bounds.x)},${Math.round(bounds.y)}`, `--window-size=${Math.round(bounds.width)},${Math.round(bounds.height)}`);
-  if (url) args.push(url);
-  return args;
-}
-
 /** Chrome arguments for the small app window of an approval card (approval.cjs has the why), like `openArgs` there. */
 function chromeAppArgs(macArgs) {
   // approval.openArgs gives `open` arguments: ['-na', 'Google Chrome', '--args', ...chromeArgs].
@@ -57,43 +49,6 @@ function serverArg(argv) {
   return null;
 }
 
-/**
- * Windows: a PowerShell script that puts the first open Chrome window on `rect` (physical pixels, from
- * screen.dipToScreenRect) and brings it forward; it prints "moved", or "none" when no Chrome window is open. Windows
- * 10/11 windows have an invisible resize border, so the window is made larger by it (DWM's extended frame bounds):
- * the visible edge then sits exactly on the half, without a gap. The process is DPI aware, so the numbers are pixels.
- */
-function moveChromeScript(rect) {
-  const r = { x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.width), h: Math.round(rect.height) };
-  return `$ErrorActionPreference = 'Stop'
-Add-Type @"
-using System;
-using System.Runtime.InteropServices;
-public static class TdWin {
-  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
-  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
-  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int hh, uint f);
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
-  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out RECT r, int s);
-}
-"@
-[TdWin]::SetProcessDPIAware() | Out-Null
-$p = Get-Process -Name chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-if (-not $p) { 'none'; exit 0 }
-$h = $p.MainWindowHandle
-[TdWin]::ShowWindow($h, 9) | Out-Null
-[TdWin]::SetWindowPos($h, [IntPtr]::Zero, ${r.x}, ${r.y}, ${r.w}, ${r.h}, 0x0044) | Out-Null
-$o = New-Object TdWin+RECT; $v = New-Object TdWin+RECT
-if ([TdWin]::GetWindowRect($h, [ref]$o) -and [TdWin]::DwmGetWindowAttribute($h, 9, [ref]$v, 16) -eq 0) {
-  $l = $v.L - $o.L; $t = $v.T - $o.T; $rr = $o.R - $v.R; $b = $o.B - $v.B
-  [TdWin]::SetWindowPos($h, [IntPtr]::Zero, ${r.x} - $l, ${r.y} - $t, ${r.w} + $l + $rr, ${r.h} + $t + $b, 0x0044) | Out-Null
-}
-[TdWin]::SetForegroundWindow($h) | Out-Null
-'moved'`;
-}
-
 /** Windows: the PowerShell script that presses Ctrl+V in the app in front (dictated text into another app). */
 const PASTE_SCRIPT = "(New-Object -ComObject WScript.Shell).SendKeys('^v')";
 
@@ -102,4 +57,4 @@ function powershellArgs(script) {
   return ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')];
 }
 
-module.exports = { chromeCandidates, findChrome, chromeWindowArgs, chromeAppArgs, accel, serverArg, moveChromeScript, PASTE_SCRIPT, powershellArgs };
+module.exports = { chromeCandidates, findChrome, chromeAppArgs, accel, serverArg, PASTE_SCRIPT, powershellArgs };
