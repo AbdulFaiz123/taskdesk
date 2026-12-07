@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
-import { attachCommand, claudeSpawnerFor, runAs, runAsCommand, stopRunAs, unitForTask, withRefusal, wrapperHasRelay, wrapperRefusal } from './runas.ts';
+import { attachCommand, claudeSpawnerFor, freeUnit, runAs, runAsCommand, stopRunAs, unitForTask, withRefusal, wrapperHasRelay, wrapperRefusal } from './runas.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-runas-'));
 const log = path.join(dir, 'log');
@@ -217,6 +217,27 @@ test('wrapperRefusal / withRefusal: only the line of the wrapper, only for exit 
   assert.equal(withRefusal('Claude Code process exited with code 1', 'x'), 'Claude Code process exited with code 1');
   assert.equal(withRefusal('Claude Code process exited with code 2', null), 'Claude Code process exited with code 2');
   assert.match(withRefusal('Claude Code process exited with code 2.', 'person not allowed: td-bob'), /refused to start it \(person not allowed: td-bob\)\.$/);
+});
+
+test('freeUnit: waits for the session before; one that keeps running is stopped, so the name is free for the next', async () => {
+  const keep = setInterval(() => {}, 1000); // freeUnit's timers are unref'd: keep the test's event loop alive
+  let stops = 0;
+  const stop = async () => void stops++;
+  assert.equal(await freeUnit(undefined, stop, 20), false, 'no session before: nothing to wait for');
+  assert.equal(await freeUnit(Promise.resolve(), stop, 20), false, 'ended in time: no stop');
+  assert.equal(stops, 0);
+  // Claude Code keeps its session alive after its run ended (a background shell): the stop ends it.
+  let end!: () => void;
+  const before = new Promise<void>((r) => (end = r));
+  const stopping = async () => {
+    stops++;
+    end();
+  };
+  assert.equal(await freeUnit(before, stopping, 20), true);
+  assert.equal(stops, 1);
+  // A stop that fails does not hang the next turn.
+  assert.equal(await freeUnit(new Promise<void>(() => {}), () => Promise.reject(new Error('no')), 20), true);
+  clearInterval(keep);
 });
 
 test('relay: --relay only for mode claude, right before argv; attach takes a unit and an offset; the wrapper check', () => {

@@ -262,3 +262,18 @@ export function withRefusal(error: string, refusal: string | null): string {
   if (!refusal || !wrapperExit(error)) return error;
   return `${error.trim().replace(/\.$/, '')}: the server's run-as wrapper refused to start it (${refusal}).`;
 }
+
+/**
+ * Before a new session starts in a unit: waits up to `ms` for the unit's last process to end (`before`, null when none
+ * is known). Still running after that, the unit is stopped and waited for once more: the run that started it is over,
+ * but Claude Code can keep its session alive after its input closed (a background shell still runs), and a new start
+ * in the same unit name then fails at once ("already loaded", a bare "exited with code 1"). True when it had to stop it.
+ */
+export async function freeUnit(before: Promise<void> | null | undefined, stopUnit: () => Promise<void>, ms = 15_000): Promise<boolean> {
+  if (!before) return false;
+  const timeout = () => new Promise<false>((r) => setTimeout(() => r(false), ms).unref());
+  if (await Promise.race([before.then(() => true), timeout()])) return false;
+  await stopUnit().catch((e) => console.error(String(e)));
+  await Promise.race([before, timeout()]);
+  return true;
+}

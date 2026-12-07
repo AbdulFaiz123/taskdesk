@@ -24,7 +24,7 @@ import { uploadPaths } from './uploadpaths.ts';
 import { type AskEv, answerNote, closedNote, asksSomething, keptOpenNote, leftNote, sideQuestion, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, useMacOf, userName } from './settings.ts';
 import { getPerson, isMultiplayer, type Person } from './people.ts';
-import { claudeSpawnerFor, runAs, stopRunAs, unitForTask, withRefusal, wrapperExit, wrapperHasRelay, wrapperRefusal, type RelayStart } from './runas.ts';
+import { claudeSpawnerFor, freeUnit, runAs, stopRunAs, unitForTask, withRefusal, wrapperExit, wrapperHasRelay, wrapperRefusal, type RelayStart } from './runas.ts';
 import type { RelayChild } from './relaychild.ts';
 import { ownerName, taskdeskTools } from './tools.ts';
 import { toolCallsOf } from './toolcalls.ts';
@@ -1346,9 +1346,16 @@ const unitExits = new Map<string, Promise<void>>();
 
 /** spawnClaudeCodeProcess that runs Claude Code as the owner in a systemd unit (runas.ts). `unit`: default the task's. */
 async function ownerSpawner(owner: Person, taskId: string, cwd: string, secrets: Record<string, string>, onStderr?: (d: string) => void, unit = unitForTask(taskId), box?: string, relay?: RelayStart | null) {
-  const before = unitExits.get(unit);
-  if (before) await Promise.race([before, new Promise((r) => setTimeout(r, 15_000).unref())]);
-  const make = claudeSpawnerFor(owner, { cwd, unit, secrets, onStderr, box, relay });
+  // The old session still runs after 15 s (its run is over, Claude Code kept it alive): stop it, the name must be free.
+  if (await freeUnit(unitExits.get(unit), () => stopRunAs(unit))) console.error(`[${taskId}] ${unit}: the session before was still running, stopped it`);
+  // A unit Taskdesk does not know of (left from before a restart of the service) holds the name: systemd-run refuses
+  // the start ("already loaded", a bare exit 1). Stop it, so the retry of the crash starts in a free unit.
+  const busy = (d: string) => {
+    if (!UNIT_BUSY.test(d)) return;
+    console.error(`[${taskId}] ${unit} was still running from before: stopping it`);
+    stopRunAs(unit).catch((e) => console.error(String(e)));
+  };
+  const make = claudeSpawnerFor(owner, { cwd, unit, secrets, onStderr: (d) => (busy(d), onStderr?.(d)), box, relay });
   let stderrEnd: Promise<void> = Promise.resolve();
   const spawn: typeof make = (o) => {
     const child = make(o);
