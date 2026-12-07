@@ -18,6 +18,9 @@ enum Demo {
         var tasks: [Obj] = []
         var events: [String: [Obj]] = [:]
         var todos: [Obj] = []
+        var issues: [Obj] = []
+        let issueGroups: [Obj] = [["id": "ig1", "name": "Web app", "color": "#2b6cb0", "key": "WA", "shared": true], ["id": "ig2", "name": "Infra", "color": "#c05621", "key": "INF", "shared": true]]
+        let issueLabels: [Obj] = [["name": "bug", "color": "#e53e3e"], ["name": "ui", "color": "#2b6cb0"], ["name": "ios", "color": "#d69e2e"]]
         let groups: [Obj] = [["id": "g1", "name": "Home", "color": "#2f855a"], ["id": "g2", "name": "Work", "color": "#2b6cb0"]]
         var me: Obj = ["person": "demo", "name": "Alice", "multiplayer": false, "workingChip": false, "voice": false,
                        "caps": ["vault": false, "logins": false, "bots": false]]
@@ -80,6 +83,20 @@ enum Demo {
             todos = [["id": "o1", "text": "Sign the lease", "at": now - 5000, "group": "g1"],
                      ["id": "o2", "text": "Call the bank", "at": now - 4000],
                      ["id": "o3", "text": "Book flights", "at": now - 3000, "notes": "Lisbon in March"]]
+            func issue(_ id: String, _ key: String, _ text: String, _ status: String, _ priority: Int, _ group: String, _ assignee: Any, _ labels: [String], _ ago: Double, _ extra: Obj = [:]) {
+                var i: Obj = ["id": id, "key": key, "text": text, "status": status, "priority": priority, "group": group, "assignee": assignee, "labels": labels, "creator": "demo", "at": now - ago, "updatedAt": now - ago, "order": -ago]
+                i.merge(extra) { _, x in x }
+                issues.append(i)
+            }
+            issue("i1", "WA-12", "The login test fails about once in ten runs", "progress", 1, "ig1", "agent", ["bug"], 9000, ["agentTask": "t4"])
+            issue("i2", "INF-4", "Rate limiting for the public API", "progress", 2, "ig2", "agent", [], 8000, ["agentTask": "t5"])
+            issue("i3", "WA-11", "Dark mode for the settings page", "review", 3, "ig1", "demo", ["ui"], 7000)
+            issue("i4", "WA-10", "Translate the pricing page", "todo", 2, "ig1", "demo", ["ui"], 6000, ["due": TodoRules.dayString(Date(timeIntervalSince1970: (now + 86_400_000) / 1000))])
+            issue("i5", "INF-3", "Move backups to the new bucket", "todo", 4, "ig2", "demo", [], 5000)
+            issue("i6", "WA-9", "Share button on the phone app", "backlog", 0, "ig1", NSNull(), ["ios"], 4000)
+            issue("i8", "INF-5", "Upgrade to Postgres 17", "progress", 2, "ig2", "agent", [], 8500, ["agentTask": "t1"])
+            issue("i7", "INF-2", "Rotate the staging keys", "done", 3, "ig2", "agent", [], 3000, ["doneAt": now - 3000])
+            issue("i9", "WA-7", "Fix the broken footer links", "done", 4, "ig1", "demo", [], 20 * 86_400_000, ["doneAt": now - 20 * 86_400_000])
             for id in ["t4", "t5"] { workUntil[id] = now + 20_000 }
         }
 
@@ -110,6 +127,7 @@ enum Demo {
             case "/api/me": return encode(s.me)
             case "/api/models": return encode([["provider": "claude", "id": "claude-opus-5-5", "label": "Opus 5.5"], ["provider": "claude", "id": "claude-sonnet-5-5", "label": "Sonnet 5.5"]])
             case "/api/todos": return encode(["todos": s.todos, "groups": s.groups])
+            case "/api/issues": return encode(["issues": s.issues, "groups": s.issueGroups, "labels": s.issueLabels, "people": [["id": "demo", "name": "Alice"]], "me": "demo"])
             case "/api/bots": return encode([Any]())
             // No server browser in the demo: its live view needs a real server.
             case "/api/browser": return encode(["enabled": false, "profiles": [Any]()])
@@ -149,11 +167,34 @@ enum Demo {
         case "/api/upload": return encode(["path": "/home/alice/.taskdesk/uploads/" + (q("name") ?? "file"), "name": q("name") ?? "file", "size": 0])
         case "/api/voice", "/api/dictate", "/api/dictate/cleanup": throw Failure(code: 400, message: "Voice is off in the demo.")
         case "/api/tasks":
+            if let todo = b["todo"] as? Obj, let id = todo["id"] as? String, let i = s.issues.firstIndex(where: { $0["id"] as? String == id }) {
+                let t = newTask(s, now, s.issues[i]["text"] as? String ?? "New task", b["cwd"])
+                s.issues[i].merge(["assignee": "agent", "status": "progress", "agentTask": t["id"] ?? NSNull()]) { _, x in x }
+                return encode(t)
+            }
             if let todo = b["todo"] as? Obj, let id = todo["id"] as? String, let i = s.todos.firstIndex(where: { $0["id"] as? String == id }) {
                 return encode(newTask(s, now, s.todos[i]["text"] as? String ?? "New task", b["cwd"]))
             }
             return encode(newTask(s, now, (b["prompt"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "New task", b["cwd"]))
         default: break
+        }
+        // Issues: a new one goes into the backlog (or to the person); changes merge in, "title" is the text.
+        if p.count >= 2, p[1] == "issues" {
+            var f = b
+            if let t = f.removeValue(forKey: "title") { f["text"] = t }
+            f["tidy"] = nil
+            if p.count == 2 {
+                s.n += 1
+                var i: Obj = ["id": "i\(s.n)", "key": "WA-\(s.n)", "status": "backlog", "priority": 0, "labels": [String](), "group": "ig1", "assignee": NSNull(), "creator": "demo", "at": now, "updatedAt": now, "order": -now]
+                i.merge(f) { _, x in x }
+                s.issues.append(i)
+                return encode(i)
+            }
+            guard let i = s.issues.firstIndex(where: { $0["key"] as? String == p[2] || $0["id"] as? String == p[2] }) else { throw Failure(code: 404, message: "No such issue.") }
+            if f["status"] as? String == "done" { f["doneAt"] = now }
+            f["updatedAt"] = now
+            s.issues[i].merge(f) { _, x in x }
+            return encode(s.issues[i])
         }
         if p.count >= 2, p[1] == "todos" {
             let id = p.count > 2 ? p[2] : nil

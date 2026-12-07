@@ -270,6 +270,9 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'tasks' && parts.length === 4 && method === 'POST') return TASK_ACTIONS.has(parts[3]);
   // The to-do list: the person's own to-dos and groups (todos.ts), all of it, as on the web.
   if (parts[1] === 'todos') return parts.length <= 4 && (method === 'GET' ? parts.length === 2 : ['POST', 'DELETE'].includes(method));
+  // Issues (routes/issues.ts): the list, one issue, a new one and changes to one; groups, labels, delete and the
+  // Linear import stay on the web.
+  if (parts[1] === 'issues') return parts.length === 2 ? method === 'GET' || method === 'POST' : parts.length === 3 && !['groups', 'labels', 'restore', 'import'].includes(parts[2]) && (method === 'GET' || method === 'POST');
   // The server browser: its status (is there one, which profiles) and a live view ticket. The route itself allows only
   // the person's own profile (ownedProfile), like on the web.
   if (parts[1] === 'browser') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'ticket' && method === 'POST');

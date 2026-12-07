@@ -43,6 +43,9 @@ final class Store: ObservableObject {
     /// The to-do list's own to-dos and groups (server/todos.ts), loaded with the task list.
     @Published var ownTodos: [OwnTodo] = []
     @Published var todoGroups: [TodoGroup] = []
+    /// The issue tracker (server/issues.ts), loaded with the task list; nil while the server has none (an older
+    /// server answers 404 or the phone listener refuses): then the Issues tab hides.
+    @Published var issueList: IssueList?
     /// A background call that failed after the screen already showed it (a new task that did not start).
     @Published var failure: String?
     /// The text of a new task that did not start: the New task sheet opens with it again.
@@ -216,6 +219,7 @@ final class Store: ObservableObject {
             withAnimation(.snappy) { fetched = true; publish() }
             ChatCache.prefetch(list, api: api)
             if let page = try? await api.todos(), page.todos != ownTodos || page.groups != todoGroups { ownTodos = page.todos; todoGroups = page.groups }
+            await loadIssues()
             if me?.caps?.bots == true, let b = try? await api.bots(), b != bots { withAnimation(.snappy) { bots = b } }
             error = nil
             if offline { offline = false }

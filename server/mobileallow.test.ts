@@ -82,3 +82,20 @@ test('the phone may read the Usage page, not pick a plan', () => {
 test('the phone may compact a task (the iPhone\'s Compact session)', () => {
   assert.equal(ok('POST', '/api/tasks/abc12345/compact'), true);
 });
+
+test('the phone reads, adds and changes issues; groups, labels, delete and the Linear import stay on the web', () => {
+  assert.equal(ok('GET', '/api/issues'), true);
+  assert.equal(ok('POST', '/api/issues'), true);
+  assert.equal(ok('GET', '/api/issues/TAS-2'), true);
+  assert.equal(ok('POST', '/api/issues/TAS-2'), true);
+  for (const [m, p] of [
+    ['DELETE', '/api/issues/TAS-2'],
+    ['POST', '/api/issues/groups'],
+    ['POST', '/api/issues/groups/g1'],
+    ['POST', '/api/issues/labels'],
+    ['DELETE', '/api/issues/labels/bug'],
+    ['POST', '/api/issues/restore'],
+    ['POST', '/api/issues/import/linear'],
+    ['GET', '/api/issues/TAS-2/extra'],
+  ]) assert.equal(ok(m, p), false, `${m} ${p}`);
+});
