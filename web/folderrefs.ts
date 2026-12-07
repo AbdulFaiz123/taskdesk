@@ -54,10 +54,13 @@ export function homePath(p: string): string {
 /** A file or folder picked in the desktop app's own Open dialog (electron/main.cjs 'pick:paths'). */
 export type PickedPath = { path: string; dir: boolean };
 
-/** The desktop app's Open dialog for files and folders, or null in a browser (then the built-in picker opens). */
+/** The desktop app's Open dialog for files and folders, or null in a browser (then the built-in picker opens). The main
+ *  window has it as taskdeskApp.pickPaths, the private window (activate-preload.cjs) as taskdeskPick. */
 export function nativePicker(): (() => Promise<PickedPath[] | null>) | null {
-  const app = (globalThis as { taskdeskApp?: { pickPaths?: () => Promise<PickedPath[] | null> } }).taskdeskApp;
-  return app?.pickPaths ? () => app.pickPaths!() : null;
+  type Pick = () => Promise<PickedPath[] | null>;
+  const g = globalThis as { taskdeskApp?: { pickPaths?: Pick }; taskdeskPick?: Pick };
+  const pick = g.taskdeskApp?.pickPaths ?? g.taskdeskPick;
+  return pick ? () => pick() : null;
 }
 
 /** The text the Open dialog's picks put into the box: "@<path>/" for a folder, "@<path>" for a file, ~ for the home

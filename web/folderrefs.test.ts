@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { atTrigger, folderLabel, homePath, insertFolder, matchFolders, pickedLabels } from './folderrefs.ts';
+import { atTrigger, folderLabel, homePath, insertFolder, matchFolders, nativePicker, pickedLabels } from './folderrefs.ts';
 
 test('atTrigger: only an @ at the start of a word', () => {
   assert.equal(atTrigger('@', 1), 0);
@@ -45,4 +45,15 @@ test('pickedLabels: folders end with /, files not, home as ~', () => {
 
 test('pickedLabels: on a server the paths are on the computer', () => {
   assert.equal(pickedLabels([{ path: '/Users/alice/Desktop', dir: true }], true), '@~/Desktop/ (on my computer)');
+});
+
+test('nativePicker: the main window, the private window, or none', async () => {
+  const g = globalThis as Record<string, unknown>;
+  assert.equal(nativePicker(), null);
+  g.taskdeskPick = async () => [{ path: '/Users/alice/a', dir: true }];
+  assert.deepEqual(await nativePicker()!(), [{ path: '/Users/alice/a', dir: true }]);
+  g.taskdeskApp = { pickPaths: async () => [] };
+  assert.deepEqual(await nativePicker()!(), []);
+  delete g.taskdeskPick;
+  delete g.taskdeskApp;
 });

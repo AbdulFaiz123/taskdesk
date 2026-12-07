@@ -9,3 +9,5 @@ window.addEventListener('mousedown', () => ipcRenderer.send('window:clicked'), t
 // The private window comes to the front too when one of its tasks newly needs the person (main.cjs 'window:front').
 // Its own name: the page treats a window.taskdeskApp as the main window's full set of calls (Artifact.tsx, approval.ts).
 contextBridge.exposeInMainWorld('taskdeskFront', () => ipcRenderer.invoke('window:front'));
+// The folder button (web/folderrefs.ts): this computer's own Open dialog for files and folders (main.cjs 'pick:paths').
+contextBridge.exposeInMainWorld('taskdeskPick', () => ipcRenderer.invoke('pick:paths'));
