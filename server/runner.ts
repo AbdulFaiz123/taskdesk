@@ -21,7 +21,7 @@ import { uploadPaths } from './uploadpaths.ts';
 import { type AskEv, answerNote, closedNote, asksSomething, keptOpenNote, leftNote, sideQuestion, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, useMacOf, userName } from './settings.ts';
 import { getPerson, isMultiplayer, type Person } from './people.ts';
-import { claudeSpawnerFor, runAs, stopRunAs, unitForTask } from './runas.ts';
+import { claudeSpawnerFor, runAs, stopRunAs, unitForTask, withRefusal, wrapperExit, wrapperRefusal } from './runas.ts';
 import { ownerName, taskdeskTools } from './tools.ts';
 import { toolCallsOf } from './toolcalls.ts';
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
@@ -601,6 +601,10 @@ type Run = {
   account?: string | null;
   /** Multiplayer: the systemd unit the session runs in (stop goes through the run-as wrapper). */
   unit?: string;
+  /** Multiplayer: why the run-as wrapper refused to start the session (its "taskdesk-as: …" line), and when its
+   *  stderr ended (the SDK may report the exit before the last stderr line came in). */
+  refusal?: string | null;
+  stderrEnd?: () => Promise<void>;
   /** The task's state before the person's message that started this turn: a turn that only answered questions
    *  goes back to it. */
   before?: { status: Task['status']; pending: Task['pending'] };
@@ -1205,7 +1209,12 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     await ENGINE_TURNS[engine](task, run, provider, message, evIds);
   } catch (err) {
     if (run.abort.signal.aborted) run.outcome.aborted = true;
-    else run.outcome.error = err instanceof Error ? err.message : String(err);
+    else {
+      const error = err instanceof Error ? err.message : String(err);
+      // A refusal of the run-as wrapper (exit 2): its reason, so the error names the cause and is not retried.
+      if (run.stderrEnd && !run.refusal && wrapperExit(error)) await Promise.race([run.stderrEnd(), new Promise((r) => setTimeout(r, 1000).unref())]);
+      run.outcome.error = withRefusal(error, run.refusal ?? null);
+    }
   } finally {
     // Also after a stop or an error (no result came): the next message's parent is the session's last entry.
     if (run.lastUuid && can(engineOf(provider), 'rewind') && (run.fresh ? getTask(task.id)?.freshRun?.sessionId : getTask(task.id)?.sessionId)) saveSession(task.id, { lastUuid: run.lastUuid });
@@ -1247,14 +1256,16 @@ async function ownerSpawner(owner: Person, taskId: string, cwd: string, secrets:
   const before = unitExits.get(unit);
   if (before) await Promise.race([before, new Promise((r) => setTimeout(r, 15_000).unref())]);
   const make = claudeSpawnerFor(owner, { cwd, unit, secrets, onStderr, box });
+  let stderrEnd: Promise<void> = Promise.resolve();
   const spawn: typeof make = (o) => {
     const child = make(o);
+    stderrEnd = new Promise<void>((r) => (child.stderr ? child.stderr.once('close', () => r()) : r()));
     const gone = new Promise<void>((r) => child.once('exit', () => r()));
     unitExits.set(unit, gone);
     void gone.then(() => unitExits.get(unit) === gone && unitExits.delete(unit));
     return child;
   };
-  return { unit, spawn };
+  return { unit, spawn, stderrEnd: () => stderrEnd };
 }
 
 /** A session Claude Code saved as the service user (before multiplayer): the owner's user cannot resume it. */
@@ -1405,8 +1416,14 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   if (onMac) cwd = await prepareMacFolder(owner?.id ?? null, task.id, task.cwd, log);
   if (run.abort.signal.aborted) throw new Error('aborted');
   if (incog) cwd = INCOGNITO_HOME;
-  const spawner = owner && !onMac ? await ownerSpawner(owner, task.id, incog ? INCOGNITO_HOME : task.cwd, login.env, (d) => /error/i.test(d) && console.error(`[${task.id}@${owner.id}] ${d.trim()}`), undefined, incog ? boxFor(task.id) : undefined) : null;
-  if (spawner) run.unit = spawner.unit;
+  const spawner = owner && !onMac ? await ownerSpawner(owner, task.id, incog ? INCOGNITO_HOME : task.cwd, login.env, (d) => {
+    run.refusal = wrapperRefusal(d) ?? run.refusal;
+    if (/error|taskdesk-as:/i.test(d)) console.error(`[${task.id}@${owner.id}] ${d.trim()}`);
+  }, undefined, incog ? boxFor(task.id) : undefined) : null;
+  if (spawner) {
+    run.unit = spawner.unit;
+    run.stderrEnd = spawner.stderrEnd;
+  }
   if (run.abort.signal.aborted) throw new Error('aborted');
   const { advisorModel, ...sessionOpts } = sessionOptions(provider.kind, routeModeOf(getSettings().routeMode), task.model, !!task.route);
   const q = query({

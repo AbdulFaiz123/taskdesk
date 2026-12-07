@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
-import { claudeSpawnerFor, runAs, runAsCommand, stopRunAs, unitForTask } from './runas.ts';
+import { claudeSpawnerFor, runAs, runAsCommand, stopRunAs, unitForTask, withRefusal, wrapperRefusal } from './runas.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-runas-'));
 const log = path.join(dir, 'log');
@@ -43,6 +43,7 @@ case "$1" in
   echo) shift; echo "$*"; echo "to stderr" >&2 ;;
   cat) exec cat ;;
   exit) exit "$2" ;;
+  refuse) echo "taskdesk-as: $2" >&2; exit 2 ;;
   sleep) sleep 30 & echo $! > "$L/$unit.pid"; wait ;;
 esac
 `,
@@ -192,4 +193,28 @@ test('incognito: the box goes to the wrapper; a box only with the incognito mode
   await new Promise((r) => e.on('close', r));
   assert.deepEqual(read('td-task-box2.args').trim().split('\n'), ['td-alice', 'incognito', 'td-task-box2', '--cwd', '/home/user', '--box', 'task-box2', '--env', 'CLAUDE_CODE_ENTRYPOINT=sdk-ts']);
   assert.equal(read('td-task-box2.secrets'), 'CLAUDE_CODE_OAUTH_TOKEN=tok\n');
+});
+
+test('a refusal of the wrapper (exit 2) keeps its reason, and the turn error names it', async () => {
+  let err = '';
+  const spawn = claudeSpawnerFor(person, { cwd: '/home/td-alice', unit: 'td-task-refused', secrets: {}, onStderr: (d) => (err += d) });
+  const child = spawn({ command: 'claude', args: ['refuse', '--cwd does not exist: /home/td-alice/gone'], env: {}, signal: new AbortController().signal });
+  const code = await new Promise<number | null>((r) => child.once('close', (c) => r(c)));
+  assert.equal(code, 2);
+  assert.equal(wrapperRefusal(err), '--cwd does not exist: /home/td-alice/gone');
+  const error = withRefusal('Claude Code process exited with code 2', wrapperRefusal(err));
+  assert.equal(error, "Claude Code process exited with code 2: the server's run-as wrapper refused to start it (--cwd does not exist: /home/td-alice/gone).");
+  // Not a bare crash any more: Taskdesk does not try the same refusal again.
+  const { crashRetryDelay } = await import('./runner.ts');
+  assert.equal(crashRetryDelay('Claude Code process exited with code 2', 1, 2), 30);
+  assert.equal(crashRetryDelay(error, 1, 2), null);
+});
+
+test('wrapperRefusal / withRefusal: only the line of the wrapper, only for exit code 2', () => {
+  assert.equal(wrapperRefusal(''), null);
+  assert.equal(wrapperRefusal('some Claude Code output\n'), null);
+  assert.equal(wrapperRefusal('x\ntaskdesk-as: first\ntaskdesk-as: --env key not allowed: FOO\n'), '--env key not allowed: FOO');
+  assert.equal(withRefusal('Claude Code process exited with code 1', 'x'), 'Claude Code process exited with code 1');
+  assert.equal(withRefusal('Claude Code process exited with code 2', null), 'Claude Code process exited with code 2');
+  assert.match(withRefusal('Claude Code process exited with code 2.', 'person not allowed: td-bob'), /refused to start it \(person not allowed: td-bob\)\.$/);
 });

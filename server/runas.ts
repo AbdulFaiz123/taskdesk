@@ -176,3 +176,24 @@ export function claudeSpawnerFor(
     return child as RunAsChild & SpawnedProcess;
   };
 }
+
+/**
+ * The reason the run-as wrapper gave when it refused to start a command: its last "taskdesk-as: …" line on stderr
+ * (it exits 2 then, before Claude Code ever ran). null when stderr has none.
+ */
+export function wrapperRefusal(stderr: string): string | null {
+  const lines = stderr.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('taskdesk-as: '));
+  const last = lines.pop();
+  return last ? last.slice('taskdesk-as: '.length).slice(0, 300) || null : null;
+}
+
+/**
+ * A turn's error with the wrapper's reason in it. The Agent SDK only says "Claude Code process exited with code 2":
+ * without the reason the person sees a bare crash, Taskdesk retries it (the same refusal again) and offers a bug
+ * report that says nothing. With it the error names the cause and is not retried (crashRetryDelay).
+ */
+export const wrapperExit = (error: string) => /^Claude Code process exited with code 2\.?$/.test(error.trim());
+export function withRefusal(error: string, refusal: string | null): string {
+  if (!refusal || !wrapperExit(error)) return error;
+  return `${error.trim().replace(/\.$/, '')}: the server's run-as wrapper refused to start it (${refusal}).`;
+}
