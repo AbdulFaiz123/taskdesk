@@ -4,7 +4,8 @@ import type { Router } from './router.ts';
 import { json, route } from './router.ts';
 import { isAdmin } from '../authz.ts';
 import { getEvents, getTask, listTasks } from '../store.ts';
-import { readConfig, summary, whatsappAvailable } from '../whatsapp.ts';
+import { readConfig, summary } from '../whatsapp.ts';
+import { chatTaskId, linkedLabels } from '../channels.ts';
 import { readChat } from '../chatlog.ts';
 import { inBotTeam } from '../../web/view.ts';
 import { loadRows } from '../usagelog.ts';
@@ -34,13 +35,13 @@ export function register(router: Router) {
 /** The person's WhatsApp chat task, if they have one: its stats for the Bots views (read only; nothing changes in
  *  how the chat works). */
 function assistantOf(person: string | null): ((aiCost: number, now: number) => BotStats) & { task: { id: string } } | null {
-  if (!whatsappAvailable()) return null;
   const cfg = readConfig(person);
-  const t = cfg.taskId ? getTask(cfg.taskId) : undefined;
+  const id = chatTaskId(person);
+  const t = id ? getTask(id) : undefined;
   if (!t || t.channel !== 'whatsapp' || t.status === 'archived' || (person !== null && t.owner !== person)) return null;
   const s = summary(person);
   const chat = readChat(person, Date.now() - 8 * 86_400_000);
   const fn = (aiCost: number, now: number) =>
-    assistantStats(t, chat, { linked: s.linked, state: s.state, number: s.number, allowed: s.allowed, guests: Object.keys(cfg.guests ?? {}).length }, aiCost, now);
+    assistantStats(t, chat, { linked: linkedLabels(person).length > 0, via: linkedLabels(person), state: s.state, number: s.number, allowed: s.allowed, guests: Object.keys(cfg.guests ?? {}).length }, aiCost, now);
   return Object.assign(fn, { task: { id: t.id } });
 }

@@ -17,7 +17,7 @@ import http2 from 'node:http2';
 import path from 'node:path';
 import { createPrivateKey, sign, type KeyObject } from 'node:crypto';
 import { DATA_DIR, getEvents, getTask, listTasks, onChange, type Task } from './store.ts';
-import { whatsappLive } from './whatsapp.ts';
+import { chatLive } from './channels.ts';
 import { FCM_TOKEN_RE, fcmConfig, fcmData, fcmSend, type FcmConfig } from './fcm.ts';
 import { keyOf, relayBody, relayBundle, relayFcmProject, relayRegister, relaySend, relayUnregister, relayUrl, tokenHash } from './pushrelay.ts';
 
@@ -582,8 +582,8 @@ export function startPush() {
         due.delete(t.id);
         const now = getTask(t.id);
         if (!now || viewOf(now) !== 'input') return;
-        // The WhatsApp chat (whatsapp.ts) already reached the person in WhatsApp: no second notification.
-        if (now.channel === 'whatsapp' && whatsappLive(now.owner ?? null)) return;
+        // The assistant chat (channels.ts) already reached the person in their messenger: no second notification.
+        if (now.channel === 'whatsapp' && chatLive(now.owner ?? null)) return;
         notifyTask(now, from).catch((e) => console.error(`[push] ${(e as Error).message}`));
       }, 2000).unref(),
     );

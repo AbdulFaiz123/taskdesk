@@ -2237,6 +2237,8 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .wa-qr-box .pair-qr { min-height: 0; padding: 0; }
 .wa-steps { margin: 0; padding-left: 18px; font-size: var(--fs-sm); line-height: 1.6; color: var(--ink); max-width: 340px; }
 .wa-code { font-size: var(--fs-3xl); font-weight: 600; letter-spacing: 0.12em; padding: 8px 14px; border-radius: var(--radius-sm); background: var(--surface-strong); }
+.wa-privacy { padding-bottom: 12px; color: var(--ink-muted); }
+.ch-id { color: var(--ink-muted); font-size: var(--fs-sm); }
 
 /* The setup checklist next to the setup task (SetupRail in SetupChecklist.tsx), in the details panel's column. */
 .setup-rail { gap: 14px; }

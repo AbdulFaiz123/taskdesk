@@ -40,6 +40,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   phone: "iphone android mobile phone app pair qr",
   network: "network vpn tailscale headscale devices join",
   whatsapp: "whatsapp chat messages number assistant",
+  telegram: "telegram bot chat messages messenger assistant botfather",
   browser: "browser chrome live view server browser",
 };
 
@@ -136,6 +137,14 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   // Taskdesk network
   { section: "network", label: "Add a device", group: "Taskdesk network", words: "join code add computer add phone", find: "Taskdesk network" },
   { section: "network", label: "My devices", words: "devices network remove" },
+  // Telegram (Messenger.tsx)
+  { section: "telegram", label: "Connect a bot", words: "telegram bot token botfather connect", find: "Connect a bot" },
+  { section: "telegram", label: "Bot token", group: "Connect a bot", words: "token key botfather" },
+  { section: "telegram", label: "Bot", words: "telegram bot connected disconnect" },
+  { section: "telegram", label: "Link your account", words: "link code telegram account start" },
+  { section: "telegram", label: "Who may write to your agent", group: "Telegram", words: "allowlist allow telegram user id" },
+  { section: "telegram", label: "Add an account by ID", group: "Who may write to your agent", words: "telegram user id allow" },
+  { section: "telegram", label: "Privacy", group: "Telegram", words: "data privacy token log off" },
   // WhatsApp
   { section: "whatsapp", label: "Link a number", words: "link whatsapp qr code pairing code number", find: "Link a number" },
   { section: "whatsapp", label: "Privacy", group: "WhatsApp", words: "data privacy log stored off" },

@@ -25,6 +25,7 @@ export type SettingsId =
   | "phone"
   | "network"
   | "whatsapp"
+  | "telegram"
   | "browser"
   | "reports"
   | "general";

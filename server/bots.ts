@@ -206,6 +206,8 @@ export type BotStats = {
 /** What the Bots views show of the personal assistant (the WhatsApp chat). */
 export type AssistantInfo = {
   linked: boolean;
+  /** The messengers it talks on (labels). */
+  via?: string[];
   state: string;
   /** The linked number, masked. */
   number: string | null;
@@ -224,7 +226,7 @@ export type AssistantInfo = {
 export function assistantStats(
   t: Task,
   chat: { at: number; from: 'person' | 'agent' }[],
-  wa: { linked: boolean; state: string; number: string | null; allowed: number; guests: number },
+  wa: { linked: boolean; via?: string[]; state: string; number: string | null; allowed: number; guests: number },
   aiCost: number,
   now = Date.now(),
 ): BotStats {
@@ -236,7 +238,8 @@ export function assistantStats(
   const fromYou = week.filter((e) => e.from === 'person').length;
   const fromAssistant = week.length - fromYou;
   const lastAt = chat.length ? Math.max(...chat.map((e) => e.at)) : null;
-  const job = 'Your personal assistant in WhatsApp: travel and bookings, reminders, mails and the daily summary. You talk to it in WhatsApp; it runs there.';
+  const where = wa.via?.length ? wa.via.join(', ') : 'WhatsApp';
+  const job = `Your personal assistant in ${where}: travel and bookings, reminders, mails and the daily summary. You talk to it there; it runs there.`;
   return {
     id: t.id,
     title: t.title,
@@ -249,7 +252,7 @@ export function assistantStats(
     lastWake: lastAt,
     nextWake: next.length ? Math.min(...next) : null,
     needsYou: false,
-    stuck: wa.linked ? null : { why: 'WhatsApp is not linked', since: t.updatedAt },
+    stuck: wa.linked ? null : { why: 'No messenger is linked', since: t.updatedAt },
     working: t.status === 'working',
     status: t.status,
     channel: 'whatsapp',

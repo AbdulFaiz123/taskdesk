@@ -138,6 +138,7 @@ async function api(): Promise<Router> {
     import('./routes/todos.ts'),
     import('./routes/issues.ts'),
     import('./routes/whatsapp.ts'),
+    import('./routes/channels.ts'),
     import('./routes/usage.ts'),
     import('./routes/bots.ts'),
     import('./routes/setup.ts'),
@@ -732,7 +733,7 @@ export function parseWhen(v: string | undefined, end = false): number | undefine
   return end ? new Date(y!, mo! - 1, d! + 1).getTime() - 1 : new Date(y!, mo! - 1, d!).getTime();
 }
 
-/** `chat_search`, `chat_read`: the whole WhatsApp chat (chatlog.ts), only for the chat task. */
+/** `chat_search`, `chat_read`: the whole assistant chat (chatlog.ts, every messenger), only for the chat task. */
 function chatTools(taskId: string, n: string): ToolDef[] {
   const task0 = getTask(taskId);
   if (!task0 || task0.channel !== 'whatsapp' || task0.incognito) return [];
@@ -741,7 +742,7 @@ function chatTools(taskId: string, n: string): ToolDef[] {
   return [
     def(
       'chat_search',
-      `Search the whole WhatsApp chat with ${n} (every message in and out since the start, also from earlier sessions you no longer have in context). Words must all be in a message, in any order; case and accents do not count; "a|b" means either word. Try both languages and other spellings (Flug|flight) when a search finds nothing. Newest hits first, each with the messages around it.`,
+      `Search the whole chat with ${n} (every message in and out since the start, also from earlier sessions you no longer have in context). Words must all be in a message, in any order; case and accents do not count; "a|b" means either word. Try both languages and other spellings (Flug|flight) when a search finds nothing. Newest hits first, each with the messages around it.`,
       {
         query: z.string().describe('Words (all must match; "a|b" = either), or a regular expression with regex: true'),
         regex: z.boolean().optional(),
@@ -761,7 +762,7 @@ function chatTools(taskId: string, n: string): ToolDef[] {
     ),
     def(
       'chat_read',
-      `Read the WhatsApp chat with ${n} in full for a time range (oldest first), e.g. one day. Long ranges keep the newest messages; read in smaller pieces then.`,
+      `Read the chat with ${n} in full for a time range (oldest first), e.g. one day. Long ranges keep the newest messages; read in smaller pieces then.`,
       {
         since: z.string().describe('From this day or time, e.g. 2026-12-01'),
         until: z.string().optional().describe('Up to this day (inclusive) or time; default: the same day as since when it is a day, else now'),

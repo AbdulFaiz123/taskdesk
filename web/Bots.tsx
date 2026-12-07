@@ -399,14 +399,20 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
   );
   const wa = b.wa;
   if (b.channel === "whatsapp" && wa) {
+    // Older servers send no `via`: the chat was WhatsApp only then.
+    const via = wa.via ?? (wa.linked ? ["WhatsApp"] : []);
     const next = wa.routines.filter((r) => r.nextRunAt).sort((x, y) => x.nextRunAt! - y.nextRunAt!)[0];
     return (
       <div className="bot-tiles" data-testid="bot-tiles">
-        {tile("WhatsApp", <span className={b.stuck ? "bad" : ""}>{wa.linked ? (wa.state === "connected" ? "Connected" : wa.state) : "Not linked"}</span>, `${wa.number ?? "no number"} · this chat is also in WhatsApp`)}
+        {tile(
+          via.length ? via.join(" · ") : "Messenger",
+          <span className={b.stuck ? "bad" : ""}>{!wa.linked ? "Not linked" : via.includes("WhatsApp") && wa.state !== "connected" ? wa.state : "Connected"}</span>,
+          `${wa.number && via.includes("WhatsApp") ? `${wa.number} · ` : ""}this chat is also in ${via.length ? via.join(" and ") : "your messenger"}`,
+        )}
         {tile("Messages · this week", `${wa.fromYou + wa.fromAssistant}`, `${wa.fromYou} from you · ${wa.fromAssistant} from it${wa.lastAt ? ` · last ${ago(wa.lastAt, now)}` : ""}`)}
         {tile("Routines", `${wa.routines.length}`, next ? `next: ${next.what.slice(0, 40)} ${whenText(next.nextRunAt!, now)}` : "none scheduled")}
         {tile("Claude use · this week", money(b.aiCost), "information only")}
-        <button type="button" className="link-btn bot-tiles-gear" onClick={onSettings} aria-label="WhatsApp settings" data-tip="WhatsApp settings · ⇧H">
+        <button type="button" className="link-btn bot-tiles-gear" onClick={onSettings} aria-label="Messenger settings" data-tip={via.includes("WhatsApp") || !via.length ? "WhatsApp settings · ⇧H" : `${via[0]} settings`}>
           <I.gear />
         </button>
       </div>

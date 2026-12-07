@@ -19,6 +19,7 @@ const SECTIONS: { id: SettingsId; label: string }[] = [
   { id: "phone", label: "Phone app" },
   { id: "network", label: "Taskdesk network" },
   { id: "whatsapp", label: "WhatsApp" },
+  { id: "telegram", label: "Telegram" },
   { id: "browser", label: "Server browser" },
 ];
 const SERVER: SearchCtx = { server: true, mp: true, electron: true };

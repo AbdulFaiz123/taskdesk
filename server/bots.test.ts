@@ -204,7 +204,7 @@ test('assistantStats: the WhatsApp chat as a read-only Bot (messages this week, 
   assert.equal(s.stuck, null);
   assert.match(s.bot.metric?.text ?? '', /3 messages this week · 2 routines/);
   const off = bots.assistantStats(store.getTask(t.id)!, [], { linked: false, state: 'off', number: null, allowed: 0, guests: 0 }, 0, now);
-  assert.equal(off.stuck?.why, 'WhatsApp is not linked');
+  assert.equal(off.stuck?.why, 'No messenger is linked');
 });
 
 test('runJobNow: Run now wakes a Bot at once, skips the gate, keeps the schedule; refuses a busy one', () => {

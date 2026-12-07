@@ -26,7 +26,8 @@ import { DATA_DIR, broadcast, getTask, isHiddenTask, onChange } from './store.ts
 import { attachTerminal } from './terminal.ts';
 import { startMobile } from './mobile.ts';
 import { notifyPerson, notifyTodo, startPush } from './push.ts';
-import { notifyWhatsApp, startWhatsApp } from './whatsapp.ts';
+import { startWhatsApp } from './whatsapp.ts';
+import { notifyChat, startChannels } from './channels.ts';
 import { startAwake } from './awake.ts';
 import { startSystem } from './system.ts';
 import { startCleanup } from './cleanup.ts';
@@ -61,6 +62,8 @@ import * as passwordRoutes from './routes/passwords.ts';
 import * as todosRoutes from './routes/todos.ts';
 import * as issuesRoutes from './routes/issues.ts';
 import * as whatsappRoutes from './routes/whatsapp.ts';
+import * as channelRoutes from './routes/channels.ts';
+import { startTelegram } from './telegram.ts';
 import * as usageRoutes from './routes/usage.ts';
 import * as botRoutes from './routes/bots.ts';
 import * as setupRoutes from './routes/setup.ts';
@@ -97,7 +100,7 @@ if (SOCKET && (await probeSocket(SOCKET)) === 'live') {
 }
 
 const router = new Router();
-for (const m of [tasks, system, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, issuesRoutes, whatsappRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, reportRoutes, meshRoutes]) m.register(router);
+for (const m of [tasks, system, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, reportRoutes, meshRoutes]) m.register(router);
 
 /** Server-wide changes that are the admin's in multiplayer (in route modules that do not check it themselves). */
 const adminOnly = (method: string, parts: string[]) => parts[1] === 'places' && method !== 'GET';
@@ -428,6 +431,11 @@ server.listen(PORT, '127.0.0.1', () => {
   if (!DEMO) startPush();
   // WhatsApp chats (whatsapp.ts): the links saved before connect again. Off with TASKDESK_WHATSAPP=off.
   if (!DEMO && process.env.TASKDESK_WHATSAPP !== 'off') startWhatsApp(isMultiplayer() ? listPeople().map((p) => p.id) : [null]);
+  // The assistant chat on every messenger (channels.ts): the other adapters connect again too.
+  if (!DEMO) {
+    startChannels();
+    startTelegram();
+  }
   // Scheduled jobs without a title get one (a small-model call each, once).
   if (!DEMO) setTimeout(() => void nameJobs().catch(() => {}), 30_000).unref();
   // Issues follow their tasks (issues.ts): title, Done on Archive, the Bots' companies as groups.
@@ -439,7 +447,7 @@ server.listen(PORT, '127.0.0.1', () => {
       notifyTodo(n).catch((e) => console.error(`[push] ${(e as Error).message}`));
     });
   if (!DEMO) {
-    setLoginsIo({ push: notifyPerson, chat: notifyWhatsApp });
+    setLoginsIo({ push: notifyPerson, chat: notifyChat });
     startLogins();
   }
   startAwake();

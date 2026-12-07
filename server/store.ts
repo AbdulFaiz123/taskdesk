@@ -562,7 +562,8 @@ export function patchEvent(taskId: string, eventId: string, fields: Record<strin
   }
   Object.assign(ev, fields);
   appendEventLine(taskId, `${JSON.stringify({ patch: eventId, fields })}\n`);
-  emit({ type: 'event', taskId, event: ev });
+  // `patch`: an update of an event already sent (a card answered or closed), not a new one (channels.ts sends only new ones).
+  emit({ type: 'event', taskId, event: ev, patch: true });
   if (ev.kind === 'ask') syncAsking(taskId);
   if (ev.kind === 'done' || 'hidden' in fields) syncTodos(taskId);
   if (ev.kind === 'tool' && isPlanTool(ev.name)) plans.delete(taskId);

@@ -316,7 +316,8 @@ export type SetupItemView = {
 export type Bot = { name: string; face: string; job: string; budget: number; level: 0 | 1 | 2 | 3; dir: string; /** The company it works for; All Bots and the sidebar group by it. */ company?: string; /** Its team in the org, "Engineering / Platform" for a subteam; All Bots shows a company as a tree of teams. */ unit?: string; since: number; metric?: { text: string; at: number } | null; spends?: { at: number; usd: number; what: string }[]; /** Multiplayer: the other people on its team, who it asks (default the owner), and whether it asks everyone on the team. */ team?: string[]; manager?: string | null; notify?: 'manager' | 'team' };
 /** One row of GET /api/bots. */
 export type BotStats = { id: string; title: string; bot: Bot; spent: number; budget: number; budgetState: 'ok' | 'near' | 'over'; /** Claude use this week, information only */ aiCost: number; shipped: number; tally?: { checks: number; runs: number; quiet: number }; lastWake: number | null; nextWake: number | null; needsYou: boolean; stuck: { why: string; since: number } | null; working: boolean; status: Status; /** The personal assistant (the WhatsApp chat): shown like a Bot, run from WhatsApp. */ channel?: 'whatsapp'; wa?: AssistantInfo };
-export type AssistantInfo = { linked: boolean; state: string; number: string | null; allowed: number; guests: number; fromYou: number; fromAssistant: number; lastAt: number | null; routines: { cron: string; what: string; nextRunAt: number | null; paused: boolean }[] };
+/** `via`: the messengers the chat is linked on ("WhatsApp", "Telegram"); `state` and `number` are WhatsApp's. */
+export type AssistantInfo = { linked: boolean; via?: string[]; state: string; number: string | null; allowed: number; guests: number; fromYou: number; fromAssistant: number; lastAt: number | null; routines: { cron: string; what: string; nextRunAt: number | null; paused: boolean }[] };
 export type SetupChecklist = { platform: 'mac' | 'server'; items: SetupItemView[]; open: number; agentTask: string | null; setupTask?: string | null };
 
 export const api = {
@@ -448,6 +449,14 @@ export const api = {
   /** Every open Linear issue, once (again: only the new ones). The person only. */
   importLinear: (teams?: string[]) => call<{ added: number; skipped: number; groups: string[] }>('POST', '/api/issues/import/linear', teams ? { teams } : {}),
   /** The WhatsApp chat with the agent (server/whatsapp.ts): state, the link's QR code or pairing code, who may write. */
+  /** The assistant chat on every messenger (server/channels.ts): which messengers this server offers, which are linked. */
+  chat: () => call<ChatSummary>('GET', '/api/chat'),
+  /** One messenger besides WhatsApp (routes/channels.ts): state, keys, the link code, who may write. */
+  channel: (id: ChannelId) => call<ChannelStatus>('GET', `/api/channels/${id}`),
+  channelSetup: (id: ChannelId, body: Record<string, string>) => call<ChannelStatus>('POST', `/api/channels/${id}/setup`, body),
+  channelLink: (id: ChannelId) => call<ChannelStatus>('POST', `/api/channels/${id}/link`),
+  channelAllow: (id: ChannelId, ids: string[]) => call<ChannelStatus>('POST', `/api/channels/${id}/allow`, { ids }),
+  channelUnlink: (id: ChannelId) => call<ChannelStatus>('POST', `/api/channels/${id}/unlink`),
   whatsapp: () => call<WhatsAppSummary>('GET', '/api/whatsapp'),
   whatsappStatus: () => call<WhatsAppStatus>('GET', '/api/whatsapp/status'),
   whatsappLink: (phone?: string) => call<WhatsAppStatus>('POST', '/api/whatsapp/link', { phone }),
@@ -785,4 +794,9 @@ export type SensitiveSites = { sites: string[]; canEditSites: boolean };
 
 export type WhatsAppStatus = { available: boolean; state: 'off' | 'linking' | 'connecting' | 'connected'; number: string | null; allow: string[]; taskId: string | null; notes: string; line?: string | null; qr?: string; qrFile?: string; code?: string; error?: string };
 /** GET /api/whatsapp: the cheap state (sidebar, setup checklist); the own number masked. */
+/** The messengers of the assistant chat (server/channels.ts). */
+export type ChannelId = 'whatsapp' | 'telegram' | 'slack' | 'discord' | 'email' | 'imessage';
+export type ChatSummary = { taskId: string | null; via: ChannelId | null; channels: { id: ChannelId; label: string; linked: boolean; live: boolean }[] };
+/** A messenger's state: `bot` is the account Taskdesk writes as (the bot's username, the mailbox); `code`/`link` only right after a link request. */
+export type ChannelStatus = { available: boolean; state: 'off' | 'connecting' | 'connected' | 'error'; bot: string | null; allow: string[]; /** How each allowed account calls itself, when known. */ names?: Record<string, string>; linked: boolean; error?: string; code?: string; link?: string; until?: number };
 export type WhatsAppSummary = { available: boolean; linked: boolean; state: WhatsAppStatus['state']; number: string | null; allowed: number };
