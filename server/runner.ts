@@ -50,7 +50,7 @@ import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, bridgeServer } from './antigravity.ts';
 import { type Provider, KINDS, providerStatus, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
-import { LimitBook, firstLive, flatRate, quotaText, rankFallbacks, resetsIn } from './fallback.ts';
+import { LimitBook, firstLive, flatRate, quotaText, rankFallbacks, resetsIn, signedOutError } from './fallback.ts';
 import { looksReady } from './modelready.ts';
 import {
   type ChatEvent,
@@ -102,7 +102,7 @@ type TurnOutcome = {
   error: string | null;
   aborted: boolean;
   /** The account hit its usage limit: the text Claude Code showed, and when it resets (ms), if known. */
-  limit: { text: string; resetsAt: number | null; /** a limit of one model or extra usage only: the account itself is not limited */ partial?: boolean } | null;
+  limit: { text: string; resetsAt: number | null; /** a limit of one model or extra usage only: the account itself is not limited */ partial?: boolean; /** another provider's sign-in expired (not a quota): moves on like a limit */ signedOut?: boolean } | null;
 };
 
 const LIMIT_TEXT = /you['’]ve hit your .*limit|usage limit reached/i;
@@ -2312,6 +2312,12 @@ async function settleTurn(taskId: string, run: Run) {
       ? { text: 'The Claude login expired and could not renew itself. Sign in again: ⇧A, then S on the account.', resetsAt: null }
       : { text: 'There is no Claude login on this machine. Sign in to Claude (⇧A), or move this task to another model (⌘K → Change the model of this task).', resetsAt: null };
   }
+  // Another provider's sign-in expired (Antigravity, Codex): like a quota hit, the task (also a bot's scheduled run)
+  // moves on to the next ready provider, Claude first, instead of stopping with an error until the owner signs in.
+  if (!outcome.limit && !outcome.aborted && getProvider(task.provider).kind !== 'claude' && signedOutError(outcome.error)) {
+    outcome.limit = { text: outcome.error!, resetsAt: null, signedOut: true };
+    outcome.error = null;
+  }
   if (outcome.limit && !outcome.aborted && getProvider(task.provider).kind !== 'claude' && TRANSIENT_LIMIT.test(outcome.limit.text)) {
     const tries = (transientTries.get(taskId) ?? 0) + 1;
     if (tries <= TRANSIENT_RETRIES) {
@@ -2366,8 +2372,11 @@ async function settleTurn(taskId: string, run: Run) {
         const model = to.kind === 'claude' ? (cur.limitFrom?.model ?? (cur.route?.pick === 'sonnet' ? 'sonnet' : 'opus')) : (to.models[0] ?? KINDS[to.kind].models[0] ?? '');
         const back = from.kind === 'claude' ? (cur.limitFrom ?? { provider: cur.provider || 'claude', model: cur.model, ...(isServer() ? {} : { until }) }) : to.kind === 'claude' ? null : cur.limitFrom;
         updateTask(taskId, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, limitFrom: back ?? null });
-        activity(taskId, 'provider', `Moved from ${from.name} to ${to.name}${model ? ` (${model})` : ''}: ${from.name} is out of quota${from.kind === 'claude' ? '; back to Claude when an account has room' : ''}`);
-        const text = `${from.name} ran out of quota (${outcome.limit.text.replace(/\.?$/, '')}). Taskdesk moved this task to ${to.name}. Continue where you stopped.`;
+        const why = outcome.limit.signedOut ? 'is signed out' : 'is out of quota';
+        activity(taskId, 'provider', `Moved from ${from.name} to ${to.name}${model ? ` (${model})` : ''}: ${from.name} ${why}${from.kind === 'claude' ? '; back to Claude when an account has room' : ''}`);
+        const text = outcome.limit.signedOut
+          ? `${from.name} is signed out (${outcome.limit.text.replace(/\.?$/, '')}). Taskdesk moved this task to ${to.name}. Continue where you stopped.`
+          : `${from.name} ran out of quota (${outcome.limit.text.replace(/\.?$/, '')}). Taskdesk moved this task to ${to.name}. Continue where you stopped.`;
         addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
         await runTurn(getTask(taskId) ?? cur, text, 'continue', 'system');
         return;

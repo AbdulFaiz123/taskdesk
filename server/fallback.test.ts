@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LimitBook, firstLive, flatRate, pickFallback, quotaText, rankFallbacks, resetsIn } from './fallback.ts';
+import { LimitBook, firstLive, flatRate, pickFallback, quotaText, rankFallbacks, resetsIn, signedOutError } from './fallback.ts';
 
 const c = (id: string, kind: any, ready = true) => ({ id, kind, ready });
 const none = () => false;
@@ -78,4 +78,11 @@ test('firstLive: skips a provider whose live check fails, throws or hangs', asyn
   assert.equal(pick, 'ol');
   assert.deepEqual(seen, ['codex', 'agy', 'hang', 'ol']);
   assert.equal(await firstLive(['a'], () => false, 50), null);
+});
+
+test('signedOutError: an expired Antigravity or Codex sign-in, not other errors', () => {
+  assert.equal(signedOutError('Antigravity is not signed in for Tim: Tim signs in once (⇧A → Antigravity → Sign in), then send the message again.'), true);
+  assert.equal(signedOutError('Codex is not signed in for Tim. Sign in with ChatGPT once (⇧A → Codex → S, or Settings › Models), or add an OpenAI API key; then send the message again.'), true);
+  assert.equal(signedOutError('Claude Code process exited with code 1'), false);
+  assert.equal(signedOutError(null), false);
 });

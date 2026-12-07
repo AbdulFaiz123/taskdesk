@@ -4,6 +4,8 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- A task or Bot whose Antigravity or Codex sign-in expired moves on to the next ready provider (Claude first) by itself, like at a quota limit, instead of stopping with an error.
+
 ## 0.3.0 (2026-12-07)
 
 - Server first, then your computer: a busy server (CPU, memory) sends new turns to your paired computer while it has room (under 80 % CPU and memory); "I'm closing my computer" pushes every checkout a task worked in and moves its tasks to the server.

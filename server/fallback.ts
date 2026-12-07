@@ -72,6 +72,12 @@ export function quotaText(text: string | undefined): boolean {
   return t.length > 0 && t.length < 500 && /quota (reached|exceeded|exhausted)|out of (credits|quota)|upgrade your (subscription|plan) to increase|RESOURCE_EXHAUSTED/i.test(t);
 }
 
+/**
+ * The turn failed because the task's provider (Antigravity, Codex) is signed out for its owner (agySignedOut,
+ * codexSignedOut in runner.ts). Like a quota hit, the task then moves on to the next ready provider (Claude first).
+ */
+export const signedOutError = (error: string | null | undefined): boolean => !!error && / is not signed in for /.test(error);
+
 /** Providers that hit their limit, per person, until when (ms). */
 export class LimitBook {
   private map = new Map<string, number>();
