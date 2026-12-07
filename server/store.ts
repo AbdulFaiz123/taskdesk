@@ -304,8 +304,9 @@ function writeFailed(e: unknown) {
 /** Why the last write failed, while it still fails (disk.ts shows it). */
 export const writeProblem = () => lastWriteError || null;
 
-/** Writes what is still unsaved; true when everything is on disk. */
-function flush(): boolean {
+/** Writes what is still unsaved; true when everything is on disk. `withTasks: false`: only the event lines (an event
+ *  append), tasks.json waits for save()'s timer, so a busy turn does not rewrite the whole task list per event. */
+function flush(withTasks = true): boolean {
   try {
     for (const [taskId, lines] of unwritten) {
       // A failed append may have left half a line: start on a new line, the loader skips the broken one.
@@ -315,7 +316,7 @@ function flush(): boolean {
       broken.delete(taskId);
       unwritten.delete(taskId);
     }
-    if (tasksDirty) {
+    if (tasksDirty && withTasks) {
       const tmp = `${TASKS_FILE}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(tasks, null, 2));
       fs.renameSync(tmp, TASKS_FILE);
@@ -333,7 +334,7 @@ function flush(): boolean {
 /** Events of a task go to disk in order: a line waits behind the ones that could not be written yet. */
 function appendEventLine(taskId: string, line: string) {
   unwritten.set(taskId, (unwritten.get(taskId) ?? '') + line);
-  flush();
+  flush(false);
 }
 
 let saveTimer: NodeJS.Timeout | null = null;
