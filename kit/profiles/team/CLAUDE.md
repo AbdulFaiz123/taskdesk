@@ -45,12 +45,13 @@ When compacting, keep: running agents and background tasks with their ids, task 
 
 ## Usage limit
 
-- Near the usage limit (about 97–98% of the 5-hour or weekly window, or the grace notice): refresh the handoff file, finish only the current step, then point the human to the switch dialog. The human clicks. Never run `taskdesk use` yourself.
+- Near the usage limit (about 97–98% of the 5-hour or weekly window, or the grace notice): refresh the handoff file, finish only the current step, then point the human to the switch dialog. The human clicks. Never run the `taskdesk use` command yourself.
+- Inside a Taskdesk task, switch with Taskdesk's `switch_account` tool instead (the same as the person's click in the account switcher): when the person asks, or when the account is at or near its limit. A Taskdesk server also moves tasks to the next free account by itself.
 
 ## Tools
 
 - Connectors (MCP servers) only through taskdesk: `taskdesk add <name>`. No claude.ai account connectors, no `claude mcp add`.
-- Keys only through `taskdesk secret set <NAME>` (macOS Keychain). Never in files, `.env`, chat or commands.
+- Keys only through `taskdesk secret set <NAME>`, typed by the person (on a Mac the Keychain, on a Linux server the kit's file store). Use one with `"$(taskdesk secret get <NAME>)"` inside the command that needs it. Never a value in files, `.env`, chat or a command line.
 - Cloudflare: use the `cf` CLI.
 - Containers: Colima, not Docker Desktop. Start it only when needed (`colima start`), `colima stop` afterwards; no `brew services start colima`. Never start Docker Desktop (`open -a Docker`, `docker desktop start`), also not when `docker info` fails: run `colima status || colima start`. The `no-docker-desktop` hook blocks it.
 - Documents and pages: do not create new Claude Docs and do not publish claude.ai artifacts; they belong to one claude.ai account and are lost or unreachable after an account switch. Reading existing ones is fine. Put pages on a place the team owns (the project's intranet, a static page on localhost, a file in the repo) and documents in a Google Doc or a DOCX.

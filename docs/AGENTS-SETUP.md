@@ -28,8 +28,9 @@ model provider (Claude recommended), and about 30 minutes.
   a key typed into a hidden prompt, a QR scan, Face ID / Touch ID, a click in System Settings, plugging in the iPhone.
   Ask for one step at a time, with the exact command or click, and wait until it is done.
 - **No secrets in the chat.** Never ask for a token, key or password, never print, echo or log one, never put one on a
-  command line. Keys go into the key store with `taskdesk secret set <NAME>` (hidden input; on a Mac the Keychain) or,
-  on a server, into `/etc/taskdesk/env` with `sudoedit`, typed by the person. Check a key only by whether it works.
+  command line. Keys go into the key store with `taskdesk secret set <NAME>` (hidden input; on a Mac the Keychain, on a
+  server the kit's file store), typed by the person; only Taskdesk's own settings on a server (account tokens, push
+  keys) go into `/etc/taskdesk/env` with `sudoedit`. Check a key only by whether it works.
 - **Recommend a server.** Advise strongly against running the agents on the Mac itself (more knobs than the person
   wants, agents stop when it sleeps, passwords, payments, protected mail and SMS codes need a server) and recommend
   "A server + this Mac". Do "This Mac" only when the person insists after hearing why.

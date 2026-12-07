@@ -394,7 +394,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
               kind: z
                 .enum(['here', 'new', 'remind'])
                 .describe(
-                  `"here": you do it in this session (it continues with \`reply\`). "new": archive this task and start a new task in the same folder with \`prompt\` (for a separate topic). "remind": the task waits on someone outside (a support ticket, a review, a reply): the click hides it until \`at\`, then it comes back to ${n}, or you go on with \`reply\` (e.g. "Check the Telnyx ticket again").`,
+                  `"here": you do it in this session (it continues with \`reply\`). "new": archive this task and start a new task in the same folder with \`prompt\` (for a separate topic); when ${n} keeps follow-ups in the same task (their setting), it becomes a "here" step with \`prompt\` as its message. "remind": the task waits on someone outside (a support ticket, a review, a reply): the click hides it until \`at\`, then it comes back to ${n}, or you go on with \`reply\` (e.g. "Check the Telnyx ticket again").`,
                 ),
               reply: z.string().optional().describe('kind "here": the message you get when clicked; default: the label. kind "remind": the message you get when the reminder is due; leave it out to only bring the task back'),
               prompt: z.string().optional().describe('kind "new": the full prompt of the new task. It must stand on its own: background, files, links, what done means.'),
@@ -635,7 +635,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     def(
       'propose_split',
-      `Propose to split a part off into its own Taskdesk task. Shows ${n} a "Split?" card with Split / Keep together; Taskdesk starts the task only when ${n} clicks Split (same folder, your brief). Use it when part of this task is meaningfully different work (another repository, area or goal), or when ${n} asks for a new task. You never start tasks yourself. Do not wait for the click: go on with the rest.`,
+      `Propose to split a part off into its own Taskdesk task. Shows ${n} a "Split?" card with Split / Keep together; Taskdesk starts the task only when ${n} clicks Split (same folder, your brief). Use it when part of this task is meaningfully different work (another repository, area or goal). Never start a task on your own; only when ${n} asks for a new task, start it with \`api\` POST /api/tasks {prompt, cwd}. When ${n} keeps follow-ups in the same task (their setting), no card shows: do that part here. Do not wait for the click: go on with the rest.`,
       {
         title: z.string().min(1).max(90).describe('Title of the new task, a few words'),
         brief: z.string().min(1).describe('The new task\'s prompt, standing on its own: goal, background, files and links, what done means. Concise.'),
@@ -654,7 +654,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     }),
     def(
       'switch_account',
-      `Switch the Claude account${multi ? ` of ${n}` : ''} (same as the account switcher). Limited tasks resume after the switch.`,
+      `Switch the Claude account${multi ? ` of ${n}` : ''} (same as the account switcher). Use it when ${n} asks, or when the account is at or near its usage limit; never the \`taskdesk use\` command. Limited tasks resume after the switch.`,
       { email: z.string(), chrome: z.boolean().optional().describe('Also switch Chrome; default true') },
       async (args) => {
         const r = await callApi(ctx(), 'POST', '/api/accounts/switch', args);

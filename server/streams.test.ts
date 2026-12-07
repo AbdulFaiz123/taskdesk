@@ -1,6 +1,6 @@
 // Work streams: the old Coordinator tasks are archived (never deleted); two tasks that collide get one "Merge?"
 // card (no spam, "Keep separate" is remembered); Merge hands the state over and archives; a split goes only through
-// the "Split?" card (agents start no tasks themselves); "Keep together" is remembered. No Claude Code runs: every turn
+// the "Split?" card (agents start no tasks on their own); "Keep together" is remembered. No Claude Code runs: every turn
 // ends at once with an error.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -173,7 +173,7 @@ test('Keep separate: that pair never gets a card again', async () => {
   store.updateTask(b.id, { status: 'archived' });
 });
 
-test('agents start no tasks themselves: no new_task tool, a split goes through the card', () => {
+test('agents start no tasks on their own: no new_task tool, a split goes through the card', () => {
   const t = work('Website and billing');
   const tools = taskdeskTools(t.id, () => ({ ask: null, done: null }));
   const names = tools.map((x) => x.name);
