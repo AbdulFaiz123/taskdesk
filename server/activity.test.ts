@@ -114,3 +114,19 @@ test('schedule: fresh with no connectors by default, a gate for more than hourly
   assert.deepEqual(store.getTask(t.id)!.workflow!.jobs.map((j) => j.cron), ['*/10 * * * *']);
   assert.match(((await own.run_input({})) as { content: { text: string }[] }).content[0].text, /No scheduled run/);
 });
+
+test('undo (restore) leaves its own row: Archive then Undo shows Unarchived (undo)', async () => {
+  const t = task('Undo me');
+  const own = tools(t.id);
+  assert.ok(!(await own.task_action({ taskId: t.id, action: 'archive' })).isError);
+  const r = await own.task_action({ taskId: t.id, action: 'restore', status: 'input', pending: 'reply' });
+  assert.ok(!r.isError, r.content[0].text);
+  assert.equal(store.getTask(t.id)?.status, 'input');
+  assert.deepEqual(acts(t.id).map((x) => x[0]), ['archive', 'unarchive']);
+  assert.match(acts(t.id)[1][1], /^Unarchived \(undo\)/);
+  // and the other way: undo of an unarchive archives it again
+  assert.ok(!(await own.task_action({ taskId: t.id, action: 'unarchive' })).isError);
+  store.updateTask(t.id, { status: 'input' });
+  assert.ok(!(await own.task_action({ taskId: t.id, action: 'restore', status: 'archived' })).isError);
+  assert.match(acts(t.id).at(-1)![1], /^Archived again \(undo\)/);
+});

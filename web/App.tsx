@@ -4194,6 +4194,16 @@ export function App() {
         ) : (
           <div className="center-empty">
             <div className="drag-strip" />
+            {/* Phone: the chat view can be left without a task (archived, deleted, or Back from New task); without this
+                bar the page has no way back to the list. */}
+            {phone && (
+              <header className="phone-new-head phone-empty-head">
+                <button type="button" className="phone-back" onClick={() => setPhoneChat(false)} aria-label="Back to the tasks">
+                  <I.back />
+                  <span>Tasks</span>
+                </button>
+              </header>
+            )}
             <h2>{EMPTY[tab][0]}</h2>
             <p className="muted">{EMPTY[tab][1]}</p>
             {(tab === "input" || tab === "working") && (

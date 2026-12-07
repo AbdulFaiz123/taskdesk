@@ -903,10 +903,12 @@ export function register(router: Router) {
           if (!STATUSES.includes(String(body.status))) return json(res, 400, { error: 'Unknown status' });
           const pending = PENDINGS.includes(String(body.pending)) ? (body.pending as Task['pending']) : null;
           const remindAt = Number.isFinite(Number(body.remindAt)) && Number(body.remindAt) > Date.now() ? Number(body.remindAt) : null;
+          // The state before the undo, read before updateTask changes the task.
+          const was = { status: task.status, remindAt: task.remindAt };
           updateTask(task.id, { status: body.status as Task['status'], pending, remindAt });
-          if (task.status === 'archived' && body.status !== 'archived') activity(task.id, 'unarchive', 'Unarchived (undo)', { by: byOf(ctx, task.id) });
-          else if (body.status === 'archived' && task.status !== 'archived') activity(task.id, 'archive', 'Archived again (undo)', { by: byOf(ctx, task.id) });
-          else if (task.remindAt && !remindAt) activity(task.id, 'unremind', 'Reminder removed (undo)', { by: byOf(ctx, task.id) });
+          if (was.status === 'archived' && body.status !== 'archived') activity(task.id, 'unarchive', 'Unarchived (undo)', { by: byOf(ctx, task.id) });
+          else if (body.status === 'archived' && was.status !== 'archived') activity(task.id, 'archive', 'Archived again (undo)', { by: byOf(ctx, task.id) });
+          else if (was.remindAt && !remindAt) activity(task.id, 'unremind', 'Reminder removed (undo)', { by: byOf(ctx, task.id) });
           if (body.resume === true && !isRunning(task.id)) {
             void send(task.id, `${userName()} archived this task by mistake and took it back; that stopped you. Check where you stopped and continue.`, 'continue', 'system');
           }
