@@ -3002,3 +3002,28 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .is-new:hover { opacity: 0.88; }
 .is-new svg { width: 15px; height: 15px; }
 .is-card-group { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs, 12px); color: var(--ink-faint); }
+
+/* To-dos and Workflows beside a task (web/side.ts, web/Side.tsx): the whole page right of the chat; the divider
+   sets the two shares (--chat-col, --side-col; the side 30-70 %). */
+.app.with-split { grid-template-columns: 268px minmax(380px, var(--chat-col, 1fr)) minmax(420px, var(--side-col, 1fr)); }
+.side-split { position: relative; border-left: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.sl-head { display: flex; align-items: center; gap: 4px; height: 44px; flex: none; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
+.sl-head button { -webkit-app-region: no-drag; }
+.sl-head .sp { flex: 1; }
+.sl-title { font-weight: 600; }
+.sl-n { font-size: var(--fs-2xs); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.side-split-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.side-split-body > .page { flex: 1; min-height: 0; }
+.issues-pg.beside .is-top { padding-top: 12px; }
+/* Half a laptop screen: the sidebar steps aside, like next to a preview. Very narrow: the side takes the chat's place
+   until it is hidden (⇧J). */
+@media (max-width: 1180px) {
+  .app.with-split { grid-template-columns: 0 minmax(320px, var(--chat-col, 1fr)) minmax(360px, var(--side-col, 1fr)); }
+  .app.with-split > .side { visibility: hidden; overflow: hidden; }
+  .app.with-split .chat-head { padding-left: max(16px, var(--mac-buttons)); }
+}
+@media (max-width: 760px) {
+  .app.with-split { grid-template-columns: 0 0 minmax(0, 1fr); }
+  .app.with-split > main { visibility: hidden; overflow: hidden; }
+  .app.with-split .sl-head { padding-left: max(12px, var(--mac-buttons)); }
+}

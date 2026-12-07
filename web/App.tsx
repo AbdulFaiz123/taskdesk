@@ -3,7 +3,7 @@ import { StarPrompt, StarTick } from "./StarPrompt.tsx";
 import { noteSent } from "./star.ts";
 import { KeyHint } from "./KeyHint.tsx";
 import { OFF_KEY as KEY_HINTS_OFF } from "./keyhints.ts";
-import { cloneElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { cloneElement, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { runNextNow, runJobNow, toggleAllJobs, toggleJob } from "./jobs.tsx";
 import {
   api,
@@ -77,6 +77,8 @@ import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
 import { IssuesPage } from "./Issues.tsx";
 import { LaterPage, WorkflowsPage } from "./TaskPages.tsx";
+import { SidePane } from "./Side.tsx";
+import { clampShare, openTodoCount, readSide } from "./side.ts";
 import { withFace } from "./botface.ts";
 import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
@@ -616,6 +618,34 @@ export function App() {
     return pick ? pick === "1" : window.matchMedia("(min-width: 1440px)").matches;
   });
   const panelFirst = useRef(true);
+  // To-dos beside the task (web/side.ts): ⇧J, kept on this device across tasks and reloads.
+  const [side, setSide] = useState(() => readSide(store.get("side")));
+  useEffect(() => store.set("side", side ? "todos" : ""), [side]);
+  // The details panel and the side share the right: ⌘\\ (and the header's button) while the side shows hides the side
+  // and shows the panel; else it toggles the panel.
+  const sideRef = useRef(side);
+  sideRef.current = side;
+  const togglePanel = useCallback(() => {
+    if (sideRef.current) {
+      setSide(false);
+      setPanel(true);
+    } else setPanel((p) => !p);
+  }, []);
+  const [sideShare, setSideShare] = useState(() => clampShare(Number(store.get("sideWidth"))));
+  useEffect(() => store.set("sideWidth", String(sideShare)), [sideShare]);
+  // The To-dos count on the side's head (the same open to-dos the page counts, plus the done cards' ones).
+  const [sideTodoCount, setSideTodoCount] = useState<number | null>(null);
+  useEffect(() => {
+    if (!side) return;
+    const load = () =>
+      api.issues().then(
+        (d) => setSideTodoCount(openTodoCount(d.issues, d.me)),
+        () => {},
+      );
+    load();
+    window.addEventListener(TODOS_EVENT, load);
+    return () => window.removeEventListener(TODOS_EVENT, load);
+  }, [side]);
   // Artifact previews next to the chat: one per task, kept when the person switches to another task and back,
   // and kept over a reload. Other tasks' panes stay mounted (hidden), so scroll and page state survive.
   // Closing one keeps its address (`closed`), so V, ⌘K "Artifact preview" or the header's Preview chip opens it again;
@@ -1657,6 +1687,16 @@ export function App() {
     if (!hire && !botEdit) return;
     api.issues().then((d) => setGroupNames(d.groups.map((g) => g.name)), () => {});
   }, [hire, botEdit]);
+  /** ⇧J: the to-dos beside the task (again: hide). From a list page it goes back to the task with the to-dos beside it. */
+  const showSide = useCallback(() => {
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    if (LIST_PAGES.has(routeRef.current.page)) {
+      leaveListPage();
+      setSide(true);
+      return;
+    }
+    setSide((cur) => !cur);
+  }, [leaveListPage]);
   const showTodos = () => {
     (document.activeElement as HTMLElement | null)?.blur?.();
     setCreating(false);
@@ -2265,6 +2305,14 @@ export function App() {
         run: () => window.dispatchEvent(new Event(NEW_TODO)),
       },
       {
+        id: "side-todos",
+        label: side ? "Hide the to-dos beside the task" : "Show the to-dos beside the task",
+        group: "View",
+        keys: "⇧J",
+        run: () => showSide(),
+        when: !phone,
+      },
+      {
         id: "search",
         label: "Search tasks",
         group: "Tasks",
@@ -2519,7 +2567,7 @@ export function App() {
         label: panel ? "Hide details" : "Show details",
         group: "View",
         keys: "⌘ \\",
-        run: () => setPanel((p) => !p),
+        run: togglePanel,
       },
       ...TABS.map((t, i) => ({
         id: `tab-${t.id}`,
@@ -2994,6 +3042,8 @@ export function App() {
     return c.filter((x) => x.when !== false);
   }, [
     togglePreview,
+    side,
+    showSide,
     browserDock,
     setBrowserDock,
     dockable,
@@ -3037,6 +3087,7 @@ export function App() {
     waOn, wa, tg,
     notifyOn,
     stopTask,
+    phone,
   ]);
   const runCmd = useCallback(
     (id: string) => {
@@ -3156,7 +3207,7 @@ export function App() {
       }
       if (modKey(e) && e.key === "\\") {
         e.preventDefault();
-        setPanel((p) => !p);
+        togglePanel();
         return;
       }
       if (modKey(e) && e.key.toLowerCase() === "k") {
@@ -3284,6 +3335,7 @@ export function App() {
       else if (e.shiftKey && /^Digit[1-9]$/.test(e.code) && task) act(() => window.dispatchEvent(new CustomEvent(PICK_TOGGLE, { detail: Number(e.code.slice(5)) - 1 })));
       else if (e.shiftKey && e.key === "Enter" && task) act(() => window.dispatchEvent(new Event(PICK_SEND)));
       else if (e.key === "T") act(() => window.dispatchEvent(new Event(NEW_TODO)));
+      else if (e.key === "J" && !phone) act(() => showSide());
       else if (e.key === "A") act(() => setAccounts(true));
       else if (e.key === "Y") act(() => setSettings("usage"));
       else if (e.key === "J") act(() => setSettings("memory"));
@@ -3339,6 +3391,8 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [
     togglePreview,
+    showSide,
+    phone,
     toggleAwake,
     updateReady,
     srvCaps,
@@ -3745,12 +3799,15 @@ export function App() {
       setPhoneChat(true);
     },
   };
+  // To-dos beside the task (web/side.ts, web/Side.tsx): the whole To-dos page right of the chat.
+  const cardTodoTasks = todoProps.tasks.filter((t) => t.openTodos?.length);
+  const sideCount = sideTodoCount === null ? null : sideTodoCount + cardTodoTasks.reduce((n, t) => n + (t.openTodos?.length ?? 0), 0);
   const pageView = hire ? (
     <HireBot key={hire.start?.id ?? "new"} start={hire.start} companies={companyChoices} units={unitsOf(myBots)} onClose={() => setHire(null)} onBuild={buildBot} />
   ) : botEditTask ? (
     <BotSettings key={botEditTask.id} task={botEditTask} companies={companyChoices} units={unitsOf(myBots)} onClose={() => setBotEdit(null)} flash={flash} />
   ) : todosPage && !(phone && phoneTab === "todos") ? (
-    <IssuesPage tasks={tasks} cardTasks={todoProps.tasks.filter((t) => t.openTodos?.length)} multi={mp} onOpenTask={todoProps.onOpen} onTick={todoProps.onTick} flash={flash} onBack={() => closePage("todos")} />
+    <IssuesPage tasks={tasks} cardTasks={todoProps.tasks.filter((t) => t.openTodos?.length)} multi={mp} onOpenTask={todoProps.onOpen} onTick={todoProps.onTick} flash={flash} onBack={() => closePage("todos")} onBeside={() => showSide()} />
   ) : laterPage ? (
     <LaterPage {...taskPageProps} tasks={byTab.reminders} onBack={() => closePage("later")} onBackNow={(t) => {
       mutate(t.id, patches.unremind(), () => api.action(t.id, "unremind")).then(() => flash(`Back in Needs you: ${t.title}`), (e) => flash((e as Error).message));
@@ -3758,6 +3815,8 @@ export function App() {
   ) : flowsPage ? (
     <WorkflowsPage {...taskPageProps} tasks={flowTasks} onBack={() => closePage("workflows")} />
   ) : null;
+  const sideHere = !!side && !phone && !creating && !pageView && !showPreview && !browserDocked && !setupTaskOpen;
+  const sideSplit = sideHere;
   const searchCtx = { server, mp, electron: inElectron };
   // ⌘K finds settings rows too (web/settingssearch.ts): typed only, below the commands.
   const settingRows = settingsRows(settingsSections, searchCtx, catalogEntries(mp));
@@ -3783,7 +3842,8 @@ export function App() {
   return (
     <TaskActions.Provider value={taskActions}>
     <div
-      className={`${phone ? `phone ${phoneChat || creating || pageView ? "phone-chat" : `phone-list phone-${phoneTab}`} ` : ""}app ${browserDocked ? `with-preview with-browser${panelOn && task && !creating && !pageView ? " with-panel" : ""}` : showPreview ? "with-preview" : panelOn && task && !creating && !pageView ? "with-panel" : ""}`}
+      className={`${phone ? `phone ${phoneChat || creating || pageView ? "phone-chat" : `phone-list phone-${phoneTab}`} ` : ""}app ${browserDocked ? `with-preview with-browser${panelOn && task && !creating && !pageView ? " with-panel" : ""}` : showPreview ? "with-preview" : panelOn && task && !creating && !pageView && !sideSplit ? "with-panel" : ""}${sideSplit ? " with-split" : ""}`}
+      style={sideSplit ? ({ "--chat-col": `${1 - sideShare}fr`, "--side-col": `${sideShare}fr` } as CSSProperties) : undefined}
     >
       <aside className="side">
         <div className="side-top">
@@ -3885,7 +3945,7 @@ export function App() {
             mode={phone && phoneTab === "todos" ? "list" : "side"}
             onPage={showTodos}
             sel={todosPage && !creating}
-            listen={!todosPage || (phone && phoneTab === "todos")}
+            listen={(!todosPage || (phone && phoneTab === "todos")) && !sideSplit}
           />
         </div>
         {!phone && botsShown && (
@@ -4245,7 +4305,7 @@ export function App() {
             }
             }
             onShell={openShell}
-            onTogglePanel={() => setPanel((p) => !p)}
+            onTogglePanel={togglePanel}
             closedPreview={closedPreview && !browserDocked ? closedPreview : undefined}
             onReopenPreview={togglePreview}
             onServerBrowser={server ? () => setBrowserOpen({ url: task && isMine(task) ? openBrowserAsk(task, events) : undefined }) : undefined}
@@ -4369,7 +4429,7 @@ export function App() {
             return true;
           }}
         />}
-      {!showPreview && panel && task && !setupTaskOpen && !creating && !pageView && (
+      {!showPreview && panel && task && !setupTaskOpen && !creating && !pageView && !sideSplit && (
         <Panel
           task={task}
           events={events[task.id]}
@@ -4382,6 +4442,11 @@ export function App() {
         />
       )}
 
+      {sideSplit && (
+        <SidePane count={sideCount} onPage={showTodos} onClose={() => setSide(false)} onShare={setSideShare}>
+          <IssuesPage side tasks={tasks} cardTasks={cardTodoTasks} multi={mp} onOpenTask={todoProps.onOpen} onTick={todoProps.onTick} flash={flash} onBack={() => setSide(false)} />
+        </SidePane>
+      )}
       {help && <Help server={server} caps={caps} whatsapp={waOn} onClose={() => setHelp(false)} />}
       {report && (
         <BugReport

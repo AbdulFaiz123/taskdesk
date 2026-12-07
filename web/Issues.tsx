@@ -115,7 +115,7 @@ function Avatar({ who, people, task }: { who: string | null; people: IssueList["
 }
 
 /** The live state of an agent's task: working (with its Now line), needs you, or done. */
-function AgentState({ task }: { task?: Task }) {
+export function AgentState({ task }: { task?: Task }) {
   if (!task) return null;
   if (task.status === "archived") return <span className="is-pill done">Archived</span>;
   if (needsYou(task)) return <span className="is-pill needs"><i />{task.pending === "done" ? "Done · check it" : "Needs you"}</span>;
@@ -126,7 +126,7 @@ function AgentState({ task }: { task?: Task }) {
 const pad = (n: number) => String(n).padStart(2, "0");
 const dayOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
-function Due({ due, done }: { due?: string; done?: boolean }) {
+export function Due({ due, done }: { due?: string; done?: boolean }) {
   if (!due) return null;
   const l = dueLabel(due);
   return <span className={`is-due ${done ? "" : l.tone}`}>{l.text}</span>;
@@ -141,11 +141,27 @@ type Props = {
   onTick: (t: Task, i: number, done?: boolean) => Promise<unknown>;
   flash: (m: string) => void;
   onBack: () => void;
+  /** Beside a task (web/side.ts, the split version): always the list, the page keys only after a click into it. */
+  side?: boolean;
+  /** The full page: its button to show the to-dos beside the task instead (⇧J). */
+  onBeside?: () => void;
 };
 
-export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash, onBack }: Props) {
+export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash, onBack, side = false, onBeside }: Props) {
   const [data, setData] = useState<IssueList | null>(null);
-  const [view, setView] = useState<"board" | "list">(() => (store.get("issues:view") === "list" ? "list" : "board"));
+  const [savedView, setView] = useState<"board" | "list">(() => (store.get("issues:view") === "list" ? "list" : "board"));
+  const view = side ? "list" : savedView;
+  // Beside a task the page's keys work only while the person works in it (the last click was inside).
+  const rootRef = useRef<HTMLElement>(null);
+  const active = useRef(!side);
+  useEffect(() => {
+    if (!side) return;
+    const on = (e: PointerEvent) => {
+      active.current = !!rootRef.current?.contains(e.target as Node);
+    };
+    window.addEventListener("pointerdown", on, true);
+    return () => window.removeEventListener("pointerdown", on, true);
+  }, [side]);
   const [group, setGroup] = useState<string>(() => store.get("issues:group") ?? "all");
   const [mine, setMine] = useState(() => store.get("issues:mine") === "1");
   const [listBy, setListBy] = useState<"status" | "who">(() => (store.get("issues:listBy") === "who" ? "who" : "status"));
@@ -181,7 +197,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
     window.addEventListener(NEW_TODO, on);
     return () => window.removeEventListener(NEW_TODO, on);
   }, []);
-  useEffect(() => store.set("issues:view", view), [view]);
+  useEffect(() => store.set("issues:view", savedView), [savedView]);
   useEffect(() => store.set("issues:group", group), [group]);
   useEffect(() => store.set("issues:mine", mine ? "1" : "0"), [mine]);
   useEffect(() => store.set("issues:listBy", listBy), [listBy]);
@@ -333,6 +349,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
     };
     const on = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector(".scrim")) return;
+      if (!active.current && !rootRef.current?.contains(document.activeElement)) return;
       const s = keyState.current;
       const take = () => {
         e.preventDefault();
@@ -696,18 +713,18 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
   );
 
   return (
-    <section className={`page issues-pg ${current ? "with-detail" : ""}`} aria-label="To-dos">
+    <section ref={rootRef} className={`page issues-pg ${current ? "with-detail" : ""} ${side ? "beside" : ""}`} aria-label="To-dos">
       <header className="is-top">
-        <h1>To-dos</h1>
+        {!side && <h1>To-dos</h1>}
         <span className="is-count">{counts.open} open</span>
-        <div className="seg is-seg" role="tablist" aria-label="View">
+        {!side && <div className="seg is-seg" role="tablist" aria-label="View">
           <button type="button" role="tab" aria-selected={view === "board"} className={view === "board" ? "on" : ""} onClick={() => setView("board")} data-tip="Board · V">
             Board
           </button>
           <button type="button" role="tab" aria-selected={view === "list"} className={view === "list" ? "on" : ""} onClick={() => setView("list")} data-tip="List · V">
             List
           </button>
-        </div>
+        </div>}
         {view === "list" && (
           <select className="is-select" value={listBy} onChange={(e) => setListBy(e.target.value as "status" | "who")} aria-label="Group the list by">
             <option value="status">By status</option>
@@ -715,6 +732,11 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
           </select>
         )}
         <span className="sp" />
+        {onBeside && (
+          <button type="button" className="btn" onClick={onBeside} data-tip="Show the to-dos beside the task instead · ⇧J">
+            <I.panel /> Beside the task
+          </button>
+        )}
         <button type="button" className="is-new" onClick={() => addRef.current?.focus()} data-tip="New to-do · C">
           <I.plus /> New to-do
         </button>
