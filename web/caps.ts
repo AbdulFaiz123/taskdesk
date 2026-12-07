@@ -62,7 +62,6 @@ export const getCaps = () => current;
 export type Feature =
   | 'awake' // ⇧W keep awake: the computer
   | 'mac' // ⇧D your computer: a server
-  | 'tile' // ⌥⌘L Taskdesk left, Chrome right: the desktop app
   | 'private' // ⌥⌘P private sessions: the desktop app showing a server
   | 'iphone' // ⇧I Pair phone: the phone listener (or the linked server)
   | 'browser' // ⇧B server browser, or the Taskdesk Chrome of a Mac linked to a server
@@ -79,8 +78,6 @@ export function has(f: Feature, c: Caps): boolean {
       return !c.server;
     case 'mac':
       return c.server;
-    case 'tile':
-      return c.electron;
     case 'private':
       return c.electron && c.server;
     case 'iphone':
@@ -109,7 +106,6 @@ const HELP_KEYS: Record<string, Feature> = {
   '⇧D, C': 'mac',
   '⇧D, A': 'mac',
   '⇧D, U': 'mac',
-  '⌥⌘L': 'tile',
   '⌥⌘P': 'private',
   '⇧I': 'iphone',
   '⇧B': 'browser',

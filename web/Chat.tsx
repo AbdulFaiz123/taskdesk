@@ -1286,7 +1286,6 @@ export function Chat(props: {
   onShell: () => void;
   onOpenClaude: () => void;
   onTogglePanel: () => void;
-  onTile?: () => void;
   /** Server mode: a button for the server browser's live view (⇧B), like on the iPhone; the globe (Chrome next to Taskdesk) stays. */
   onServerBrowser?: () => void;
   next?: { keys: string; left: number; run: () => void };
@@ -2035,11 +2034,6 @@ export function Chat(props: {
                 <I.server />
               </button>
             )}
-            {props.onTile && (
-              <button type="button" className="icon-btn" onClick={props.onTile} data-tip="Taskdesk left, Chrome right · ⌥⌘L" aria-label="Taskdesk left, Chrome right">
-                <I.globe />
-              </button>
-            )}
             <button
               type="button"
               className={`icon-btn ${props.panelOpen ? "on" : ""}`}
@@ -2070,7 +2064,6 @@ export function Chat(props: {
                   ]
                 : []),
               ...(props.onServerBrowser ? [{ label: "Server browser", keys: "⇧B", run: props.onServerBrowser }] : []),
-              ...(props.onTile ? [{ label: "Taskdesk left, Chrome right", keys: "⌥⌘L", run: props.onTile }] : []),
               { label: "Rename", run: () => setRenaming(true), off: !canDo(task, "rename") },
             ]}
           />

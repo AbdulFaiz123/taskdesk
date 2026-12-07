@@ -12,7 +12,6 @@ import { CloseButton, Surface } from './surface.tsx';
 import { has, helpRowShown, serverCaps, type Caps } from './caps.ts';
 import { VENDORS, byVendor, providerLimit, providerWins, vendorOf } from './vendors.ts';
 
-// "Taskdesk left, Chrome right" (⌥⌘L) exists only in the desktop app (Mac, Windows, Linux).
 const inElectron = navigator.userAgent.includes('Electron');
 
 /** A key column text ("⇧1 – ⇧9, then ⇧↵") with its keys as keycaps; words between them stay text. */
@@ -127,7 +126,6 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧S', 'Setup session'],
     ['⇧U', 'Update Taskdesk'],
     ['⇧W', 'Keep awake'],
-    ['⌥⌘L', 'Taskdesk left, Chrome right'],
     ['⌥⌘P', 'Private sessions'],
     ['#Settings pages', ''],
     ['D  (Usage)', 'Last 7 / 14 / 30 days'],

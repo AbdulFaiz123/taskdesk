@@ -1,6 +1,6 @@
 // The desktop app offers the page the same calls on every platform (preload.cjs). A call that exists only on some
 // platforms must be named in ONLY_ON with its reason; anything else fails here, so a new call cannot end up Mac-only
-// by accident (it happened to "Chrome on the right at start", #160 → #196).
+// by accident (it has happened before).
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -49,7 +49,7 @@ test('every platform gets the same calls, except the named ones', () => {
 test('the shared settings are there everywhere', () => {
   for (const platform of PLATFORMS) {
     const has = exposed(platform);
-    for (const name of ['chromeAtStart', 'setChromeAtStart', 'dictate', 'bringToFront', 'capture', 'openApproval', 'updateNow', 'updateProgress', 'onUpdateProgress', 'changeServer']) {
+    for (const name of ['dictate', 'bringToFront', 'capture', 'openApproval', 'updateNow', 'updateProgress', 'onUpdateProgress', 'changeServer']) {
       assert.ok(has.includes(name), `${name} on ${platform}`);
     }
   }

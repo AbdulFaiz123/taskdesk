@@ -316,7 +316,7 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
   return (
     <Surface onClose={onClose} className="acct-dialog models-page">
       <div className="mpage-head">
-        <h2>Models</h2>
+        <h2>AI models</h2>
         <span className="mrow-fill" />
         <button type="button" className={`btn sm ghost ${loading ? 'busy' : ''}`} onClick={() => !loading && load(true)} data-tip="Check the usage again · R">
           {loading ? <span className="spin sm" /> : '↻'} Refresh

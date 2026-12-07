@@ -46,7 +46,7 @@ after the parity work. Mac-only items are hidden in server mode, with no dead bu
 | Feature | Why | On a server |
 |---|---|---|
 | macOS Keychain | no Keychain on Linux | `/etc/taskdesk/env` (root only): `TASKDESK_ACCOUNT_*`, `TASKDESK_SECRET_*`; the kit runs there too (`/opt/taskdesk/kit`, a gateway per person, `kit/docs/server.md`) |
-| Claude in Chrome, the chrome-devtools relay, "Taskdesk left, Chrome right" (⌥⌘L) | they drive the person's own Chrome next to the app | the server browser (⇧B) with its own sign-ins; headless Chromium for screenshots and videos; the menu items are hidden |
+| Claude in Chrome, the chrome-devtools relay | they drive the person's own Chrome next to the app | the server browser (⇧B) with its own sign-ins; headless Chromium for screenshots and videos; the menu items are hidden |
 | Chrome switch in ⇧A | switches Claude in Chrome's login | hidden |
 | Keep awake (⇧W) | a server does not sleep | hidden |
 | The desktop app: window, app menu, artifact preview pane with a Chrome sign-in, fn dictation | desktop app shell (the web UI in a browser has none of it) | the web UI in a browser; artifacts open in a new tab |

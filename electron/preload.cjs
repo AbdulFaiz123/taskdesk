@@ -43,9 +43,6 @@ const calls = {
   ...updateProgress,
   // Settings › General › Server › Change server… (also File › Change Server…): the start page with the address field.
   changeServer: () => ipcRenderer.invoke('server:change'),
-  // Settings › Behavior "Chrome on the right at start".
-  chromeAtStart: () => ipcRenderer.invoke('chrome-at-start:get'),
-  setChromeAtStart: (on) => ipcRenderer.invoke('chrome-at-start:set', !!on),
   // A task newly needs the person: the window comes to the front (main.cjs 'window:front'); true when it did.
   bringToFront: () => ipcRenderer.invoke('window:front'),
   // A picture of this window for a bug report (main.cjs 'window:capture'): a JPEG data URL, or null.

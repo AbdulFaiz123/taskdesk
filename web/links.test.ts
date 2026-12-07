@@ -22,7 +22,6 @@ test('web addresses go, Taskdesk pages, files and other schemes stay', () => {
   assert.equal(serverBrowserUrl(`${o}/api/media/x.png`, o), null);
   assert.equal(serverBrowserUrl('file:///Users/x/a.mp4', o), null);
   assert.equal(serverBrowserUrl('mailto:a@b.c', o), null);
-  assert.equal(serverBrowserUrl('taskdesk://tile', o), null);
   assert.equal(serverBrowserUrl('', o), null);
 });
 

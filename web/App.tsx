@@ -118,15 +118,10 @@ import { DOCK_KEY } from "./Dock.tsx";
 const inElectron = navigator.userAgent.includes("Electron");
 // The desktop app on a Mac: only there is there a local service for private sessions (Windows and Linux show a server).
 const inMacApp = inElectron && navigator.userAgent.includes("Macintosh");
-type ChromeAtStartApp = { chromeAtStart?: () => Promise<boolean>; setChromeAtStart?: (on: boolean) => Promise<boolean> };
-const chromeAtStartApp = () => (window as Window & { taskdeskApp?: ChromeAtStartApp }).taskdeskApp;
 // Change the server this app shows (File › Change Server…, every computer): the desktop app's start page with the address field.
 type ServerApp = { changeServer?: () => Promise<boolean> };
 const changeServerApp = () => (window as Window & { taskdeskApp?: ServerApp }).taskdeskApp?.changeServer;
 const changeServer = () => void changeServerApp()?.();
-const tileWindows = () => {
-  window.open("taskdesk://tile");
-};
 // Private sessions (⌥⌘P): the Mac app opens the Mac's own Taskdesk in a window of its own (electron/main.cjs).
 const openPrivate = () => {
   window.open("taskdesk://private");
@@ -480,15 +475,6 @@ export function App() {
   // "Only my tasks" (⇧O, the person's own setting): no Mine / Everyone switch, always only their tasks.
   const [onlyMine, setOnlyMine] = useState(false);
   const [sameTask, setSameTask] = useState(false);
-  const [chromeAtStart, setChromeAtStart] = useState(true);
-  useEffect(() => {
-    void chromeAtStartApp()?.chromeAtStart?.().then(setChromeAtStart).catch(() => {});
-  }, []);
-  const toggleChromeAtStart = useCallback(() => {
-    const next = !chromeAtStart;
-    setChromeAtStart(next);
-    void chromeAtStartApp()?.setChromeAtStart?.(next).catch(() => setChromeAtStart(!next));
-  }, [chromeAtStart]);
   // "Open the next task after Archive or a reminder" (this device, off by default): when a task is put away (Archive, a
   // merge, a reminder) the task in Needs you that waits longest opens at once. A task that goes on (an option, a next
   // step, a reply) stays open.
@@ -2491,17 +2477,6 @@ export function App() {
           !denied(task, "rename") &&
           document.querySelector<HTMLButtonElement>(".title-btn")?.click(),
       },
-      ...(inElectron
-        ? [
-            {
-              id: "tile",
-              label: "Taskdesk left, Chrome right",
-              group: "View",
-              keys: "⌥ ⌘ L",
-              run: tileWindows,
-            },
-          ]
-        : []),
       // The Mac app showing a server: private sessions run only on this Mac, never on or through the server.
       ...(inMacApp && server
         ? [
@@ -3460,7 +3435,7 @@ export function App() {
     { id: "behavior", label: "Behavior", group: "Taskdesk" },
     { id: "notifications", label: "Notifications", group: "Taskdesk" },
     { id: "reports", label: "Bug reports", group: "Taskdesk", keys: "⇧Q" },
-    { id: "accounts", label: mp ? "Models" : "Accounts and providers", group: "Accounts", keys: "⇧A" },
+    { id: "accounts", label: mp ? "AI models" : "Accounts and providers", group: "Accounts", keys: "⇧A" },
     ...(placesShown ? [{ id: "places" as const, label: "Places", group: "Accounts", keys: "⇧P" }] : []),
     { id: "usage", label: "Usage", group: "Accounts", keys: "⇧Y" },
     ...(mp
@@ -3518,11 +3493,6 @@ export function App() {
             )}
             {inElectron && (
               <SetGroup title="Windows">
-                <SetRow label="Taskdesk left, Chrome right">
-                  <button type="button" className="btn sm" onClick={tileWindows} data-tip="Arrange · ⌥⌘L">
-                    Arrange <kbd>⌥⌘L</kbd>
-                  </button>
-                </SetRow>
                 {server && (
                   <SetRow label="Private sessions, only on this computer">
                     <button type="button" className="btn sm" onClick={openPrivate} data-tip="Open · ⌥⌘P">
@@ -3551,7 +3521,6 @@ export function App() {
           <>
             <SetTitle title="Behavior" />
             <SetGroup>
-              {inElectron && chromeAtStartApp()?.setChromeAtStart && <SetSwitch label="Chrome on the right at start" tip="On: Taskdesk opens on the left and Chrome on the right at start; off: Taskdesk takes the whole screen" on={chromeAtStart} onChange={toggleChromeAtStart} />}
               {inElectron && <SetSwitch label="Bring Taskdesk to the front when a task needs you" tip="On a question, Done or an error, and it opens that task; nothing happens while Taskdesk is in front" on={bringToFront} onChange={toggleBringToFront} />}
               <SetSwitch label="Open the next task after Archive or a reminder" tip="After Archive, a merge or a reminder the task in Needs you that waits longest opens; a task that goes on stays open; this device" on={autoNext} onChange={toggleAutoNext} />
               <SetSwitch label="Shortcut hints" tip="After a click on a main action (Archive, Later, the mic, …) its key shows for a moment; rarely, and no more once you use the key; this device" on={keyHints} onChange={toggleKeyHints} />
@@ -3688,7 +3657,7 @@ export function App() {
       case "folders":
         return folderConnectors;
       case "passwords":
-        return <PasswordsPage flash={flash} onBrowser={() => (closeSettings(), setBrowserOpen({}))} />;
+        return <PasswordsPage flash={flash} />;
       case "mac":
         return <MacDialog onClose={closeSettings} />;
       case "network":
@@ -4266,7 +4235,6 @@ export function App() {
             onTogglePanel={() => setPanel((p) => !p)}
             closedPreview={closedPreview && !browserDocked ? closedPreview : undefined}
             onReopenPreview={togglePreview}
-            onTile={inElectron ? tileWindows : undefined}
             onServerBrowser={server ? () => setBrowserOpen({ url: task && isMine(task) ? openBrowserAsk(task, events) : undefined }) : undefined}
             next={
               nextInput

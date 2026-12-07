@@ -58,13 +58,11 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "general", label: "Connection", words: "server address connect disconnect sign out log out switch change", only: ["electron"] },
   { section: "general", label: "Server", group: "Connection", words: "server address connect disconnect sign out log out switch change url host", only: ["electron"] },
   { section: "general", label: "Windows", words: "window layout arrange", only: ["electron"] },
-  { section: "general", label: "Taskdesk left, Chrome right", group: "Windows", words: "arrange tile split screen side by side", only: ["electron"] },
   { section: "general", label: "Private sessions, only on this computer", group: "Windows", words: "private local incognito", only: ["electron", "server"] },
   { section: "general", label: "Help" },
   { section: "general", label: "Keyboard shortcuts", group: "Help", words: "keys hotkeys keybindings shortcuts cheat sheet" },
   { section: "general", label: "Welcome tour", group: "Help", words: "onboarding intro tutorial start" },
   // Behavior
-  { section: "behavior", label: "Chrome on the right at start", words: "startup launch window tile", only: ["electron"] },
   { section: "behavior", label: "Bring Taskdesk to the front when a task needs you", words: "focus raise window popup foreground", only: ["electron"] },
   { section: "behavior", label: "Open the next task after Archive or a reminder", words: "auto next inbox flow" },
   { section: "behavior", label: "Shortcut hints", words: "key hints tips keyboard" },

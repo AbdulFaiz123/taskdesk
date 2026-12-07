@@ -69,7 +69,6 @@ test("rows of a section or a mode not shown here stay out", () => {
   const mac = settingsRows(SECTIONS.filter((s) => s.id !== "passwords"), { server: false, mp: false, electron: false });
   assert.ok(!mac.some((r) => r.section === "passwords"));
   assert.ok(!mac.some((r) => r.label === "Only my tasks"));
-  assert.ok(!mac.some((r) => r.label === "Taskdesk left, Chrome right"));
   assert.ok(mac.some((r) => r.label === "Keep the computer awake while tasks work"));
   assert.ok(!rows.some((r) => r.label === "Keep the computer awake while tasks work"));
 });

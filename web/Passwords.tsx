@@ -54,7 +54,7 @@ const HOW: Record<Manager, React.ReactNode> = {
   keepassxc: <>A KeePass database (.kdbx) on this server, e.g. one you keep in sync with KeePassXC. Only entries in the group you name are ever read; the recycle bin and old versions never.</>,
 };
 
-export function PasswordsPage({ flash, onBrowser }: { flash: (text: string) => void; onBrowser: () => void }) {
+export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
   const [page, reload] = useSiteLogins();
   const [manager, setManager] = useState<Manager>("onepassword");
   const [vals, setVals] = useState<Record<string, string>>({});
@@ -202,12 +202,6 @@ export function PasswordsPage({ flash, onBrowser }: { flash: (text: string) => v
       <SetGroup title="More">
         <SetRow label="Vaults that ask you each time, and cards" tip="Their tokens stay sealed to your phone (and your computer once paired): the server cannot open them alone">
           Phone app › Settings › Protected › Website logins
-        </SetRow>
-        <SetRow label="Sites with “Sign in with Google”" tip="Agents click that button and use your Google, Microsoft or Apple login on the provider's page">
-          <span className="muted small">Keep that account’s login in a vault, or sign in once in the server browser</span>
-          <button type="button" className="btn sm" onClick={onBrowser} data-tip="Open the server browser · ⇧B">
-            Server browser <kbd>⇧B</kbd>
-          </button>
         </SetRow>
       </SetGroup>
     </>

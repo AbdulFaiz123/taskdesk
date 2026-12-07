@@ -9,7 +9,6 @@ import { isMultiplayer } from './team.ts';
 import { ConnectModel } from './TourModel.tsx';
 import { AllowMac, canAllowMac } from './AllowMac.tsx';
 
-// The Mac app (Electron) puts Chrome next to Taskdesk (⌥⌘L); a plain browser tab does not.
 const inElectron = navigator.userAgent.includes('Electron');
 
 type Screen = 'hello' | 'model' | 'access' | 'how' | 'practice' | 'ready';
@@ -263,11 +262,6 @@ export function Onboarding({
                 </li>
               ) : (
                 <>
-                  {inElectron && setup?.chrome !== false && (
-                    <li>
-                      <b>Chrome sits on the right.</b> Agents open and test your pages there. <kbd>⌥⌘L</kbd> puts both windows side by side again.
-                    </li>
-                  )}
                   <li>
                     <b>Bottom left</b> shows the Claude login{inElectron && setup?.chrome !== false ? ', the Chrome profile' : ''} and your connectors. <kbd>⇧A</kbd> shows the usage that is left.
                   </li>

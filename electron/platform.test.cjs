@@ -28,7 +28,6 @@ test('a new Chrome window on the right half, and the approval window without ope
 test('menu keys: ⌘ on the Mac, Ctrl elsewhere', () => {
   assert.equal(p.accel('Cmd+N', 'darwin'), 'Cmd+N');
   assert.equal(p.accel('Cmd+N', 'win32'), 'Ctrl+N');
-  assert.equal(p.accel('Alt+Cmd+L', 'win32'), 'Alt+Ctrl+L');
   assert.equal(p.accel('Shift+A', 'win32'), 'Shift+A');
   assert.equal(p.accel(undefined, 'win32'), undefined);
 });

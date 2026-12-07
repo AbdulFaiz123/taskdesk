@@ -163,8 +163,7 @@ version in the background and starts it the next time the app starts (it starts 
 ⌘K "Update Taskdesk", Settings › General) gets it at once and restarts into it. A release is made by CI whenever the
 app changes on master (`.github/workflows/desktop-release.yml`, releases `desktop-v<version>`; `electron/updater.cjs`).
 
-The app starts at sign-in, links open in Chrome (else the default browser), Ctrl+Alt+L puts a Chrome window on the right
-half, and the menu keys use Ctrl instead of ⌘. Mac only: private sessions, moving an already open Chrome window, the
+The app starts at sign-in, links open in Chrome (else the default browser), and the menu keys use Ctrl instead of ⌘. Mac only: private sessions, the
 claude.ai sign-in copy for the preview, and fn dictation (Ctrl+Alt+D works; for another app the text is left on the
 clipboard).
 
@@ -252,7 +251,7 @@ be writable by you. A .deb or .rpm updates with the system: `sudo apt update && 
 version is out (a notification; File › Download Taskdesk … and ⇧U open the release page).
 
 Everything else is as on Windows (6b2): it starts at sign-in (turn it off in your desktop's startup settings; Taskdesk
-keeps it off), links open in Chrome or Chromium (else the default browser), Ctrl+Alt+L tiles, and "Run on your
+keeps it off), links open in Chrome or Chromium (else the default browser), and "Run on your
 computer" (⇧D on the server) works through the app.
 
 **Build it yourself** on Linux with Node 22, pnpm, `squashfs-tools` and `dpkg-deb` (`rpm` for the .rpm):
@@ -286,7 +285,7 @@ Warning: with the lid closed the Mac keeps running, also in a bag. Turn it off w
 open ~/Applications/Taskdesk.app
 ```
 
-The welcome tour starts on the first open: it asks for the person's name (agents use it), checks this computer and makes them press each main key once. **Person:** go through it (about 3 minutes). Taskdesk sits on the left half of the screen, Chrome on the right.
+The welcome tour starts on the first open: it asks for the person's name (agents use it), checks this computer and makes them press each main key once. **Person:** go through it (about 3 minutes). 
 
 Check: the tour's "Your Mac" screen shows all green. Then start one small task (for example "Tell me which git repos are in ~/Source") and see that it ends with a done card.
 
