@@ -3806,7 +3806,7 @@ export function App() {
               )}
               {caps.push && (
                 <SetRow label="Phone app" tip="Push notifications go to the phone app; it has its own switch">
-                  <span className="muted">Phone app › Settings › Notifications</span>
+                  <span className="muted">Switch it on in the phone app: Settings › Notifications</span>
                 </SetRow>
               )}
             </SetGroup>

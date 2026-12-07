@@ -262,7 +262,7 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
             </div>
             <div data-tip={`Money really spent in these ${s.days} days: the subscriptions (Claude accounts, and the ChatGPT and Google AI plans behind Codex and Antigravity: each plan's list price, spread over the days; discounts not included) ${money(s.total.subscriptions)} + calls paid per use (OpenRouter, an API key, a custom endpoint) ${money(s.total.perUse)}. Local models are free. ${priceNote(s)}`}>
               <b>{money(s.total.paid)}</b>
-              <span className="muted">actually paid{s.fees.some((f) => s.plans[f.vendor ?? "claude"]?.error) ? " · plan prices unavailable" : s.fees.some((f) => !f.plan) ? " · some plans unknown" : ""}</span>
+              <span className="muted">actually paid{s.fees.some((f) => s.plans[f.vendor ?? "claude"]?.error) ? " · plan prices unavailable" : s.fees.some((f) => !f.plan) ? " · some plans not set" : ""}</span>
             </div>
             {month && (
               <div>
@@ -279,7 +279,7 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
                 <b>
                   {money(s.change.beforePerDay)} → {money(s.change.afterPerDay)}
                 </b>
-                <span className="muted">a day, before → since 3 Dec</span>
+                <span className="muted">a day: before → since 3 Dec</span>
               </div>
             )}
           </div>
