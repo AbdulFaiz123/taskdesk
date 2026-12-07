@@ -1,6 +1,7 @@
 // Right-hand details panel: the task's summary (when it says more than the title), running subagents, everything the
 // session made (artifacts, links, media, files), then the details (folder, branch, connectors, model, place).
 import { type ReactElement, useEffect, useMemo, useState } from 'react';
+import { record } from './undo.ts';
 import { api, type ChatEvent, type GitInfo, type LinearIssue, type Link, type Subagent, type Task } from './api.ts';
 import { I } from './icons.tsx';
 import { ModelLabel } from './Models.tsx';
@@ -467,7 +468,7 @@ function Scheduled({ task }: { task: Task }) {
               onDoubleClick={() => {
                 if (!isMine(task)) return;
                 const t = window.prompt('Name of this scheduled job', j.title || schedTitle(j.prompt));
-                if (t !== null) void api.nameJob(task.id, j.id, t);
+                if (t !== null) (record(`Renamed the job “${j.title || schedTitle(j.prompt)}”`, () => api.nameJob(task.id, j.id, j.title ?? '')), void api.nameJob(task.id, j.id, t));
               }}
               title={[j.prompt, j.fresh ? 'Each run is a short session of its own' : '', j.model ? `Model: ${j.model}` : '', j.gate ? `Gate: ${j.gate}${j.skips ? ` (${j.skips} skipped)` : ''}` : '', j.connectors?.length ? `Connectors: ${j.connectors.join(', ')}` : '', j.tally ? `Since ${new Date(j.tally.since).toLocaleDateString()}: ${j.tally.checks} checks, ${j.tally.runs} runs, ${j.tally.quiet} quiet` : '', 'Double-click to rename'].filter(Boolean).join('\n')}
             >

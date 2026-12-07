@@ -2,6 +2,7 @@
 // and what runs on a schedule, in tabs Now · Backlog · Schedule · Done. The Bot keeps the list itself through the api
 // tool; its owner and team change it here. Keys: ⇧E adds work (opens the panel on Backlog), ⌘K "Bot work: …" opens a tab.
 import { useEffect, useRef, useState } from 'react';
+import { history, quiet, record, undoable, type UndoStep } from './undo.ts';
 import { api, type Task, type WorkflowJob } from './api.ts';
 import { I } from './icons.tsx';
 import { ago } from './md.tsx';
@@ -33,7 +34,7 @@ function ItemRow({ task, w, onRemove }: { task: Task; w: WorkItem; onRemove: (w:
   const facts = [w.from && `from ${w.from}`, w.status === 'done' && w.doneAt ? `done ${since(w.doneAt)}` : since(w.createdAt)].filter(Boolean).join(' · ');
   return (
     <div className={`work-item ${w.status}`} data-testid="work-item">
-      <button type="button" className={`work-dot ${w.status}`} aria-label={`Move to ${STATUS_LABEL[next]}`} data-tip={`${STATUS_LABEL[w.status]} · click: ${STATUS_LABEL[next]}`} onClick={() => set(task, { id: w.id, status: next })}>
+      <button type="button" className={`work-dot ${w.status}`} aria-label={`Move to ${STATUS_LABEL[next]}`} data-tip={`${STATUS_LABEL[w.status]} · click: ${STATUS_LABEL[next]}`} onClick={() => (record(`Moved “${w.title.slice(0, 40)}” to ${STATUS_LABEL[next]}`, () => api.setWork(task.id, { id: w.id, status: w.status })), set(task, { id: w.id, status: next }))}>
         {w.status === 'done' ? <I.check /> : null}
       </button>
       <div className="work-body">
@@ -79,7 +80,7 @@ function RoutineRow({ task, j }: { task: Task; j: WorkflowJob }) {
           onDoubleClick={() => {
             if (!mine) return;
             const t = window.prompt('Name of this scheduled job', title);
-            if (t !== null) void api.nameJob(task.id, j.id, t);
+            if (t !== null) (record(`Renamed the job “${title}”`, () => api.nameJob(task.id, j.id, j.title ?? '')), void api.nameJob(task.id, j.id, t));
           }}
         >
           <I.chevron />
@@ -143,7 +144,7 @@ function AddItem({ task, status, focus }: { task: Task; status: WorkStatus; focu
         const t = text.trim();
         if (!t) return;
         setText('');
-        void set(task, { title: t, status });
+        void undoable(`Added “${t.slice(0, 40)}” to the work list`, () => api.setWork(task.id, { title: t, status }), (r) => r.item && api.setWork(task.id, { id: r.item.id, remove: true })).catch((e: Error) => flash(e.message));
       }}
     >
       <I.plus />
@@ -195,14 +196,18 @@ export function WorkPanel({ task }: { task: Task }) {
     const t = setTimeout(() => setRemoved(null), 6000);
     return () => clearTimeout(t);
   }, [removed]);
+  const removedStep = useRef<UndoStep | null>(null);
   const remove = (w: WorkItem) => {
     setRemoved(w);
-    void set(task, { id: w.id, remove: true });
+    removedStep.current = record(`Removed “${w.title.slice(0, 40)}” from the work list`, () => readd(w));
+    void quiet(() => set(task, { id: w.id, remove: true }));
   };
   const undo = (w: WorkItem) => {
     setRemoved(null);
-    void set(task, { title: w.title, status: w.status, ...(w.note ? { note: w.note } : {}), ...(w.from ? { from: w.from } : {}), ...(w.url ? { url: w.url } : {}) });
+    if (removedStep.current) history.drop(removedStep.current);
+    void readd(w);
   };
+  const readd = (w: WorkItem) => set(task, { title: w.title, status: w.status, ...(w.note ? { note: w.note } : {}), ...(w.from ? { from: w.from } : {}), ...(w.url ? { url: w.url } : {}) });
   const tabs = [
     ['doing', 'Now', lists.doing.length],
     ['backlog', 'Backlog', lists.backlog.length],

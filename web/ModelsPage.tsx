@@ -3,6 +3,7 @@
 // the plan reports one (Claude, Antigravity); everything else sits in the
 // row's ⋯ menu (order, sharing, key, edit, remove). One "Add" button adds a Claude account or a provider.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { record } from './undo.ts';
 import { api, urlEditable, type Model, type ProviderKind, type ProviderStatus, type RouteMode, type TeamAccount, type Use } from './api.ts';
 import { AddProvider, KIND_INFO, resetText } from './dialogs.tsx';
 import { Logo } from './Logo.tsx';
@@ -114,6 +115,10 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
     if (m === mode) return;
     const was = mode;
     setMode(m);
+    record(`Automatic: ${ROUTE_MODE_INFO[m].label}`, () => {
+      setMode(was);
+      return api.saveSettings({ routeMode: was });
+    });
     api.saveSettings({ routeMode: m }).then(() => onSaved(`Automatic: ${ROUTE_MODE_INFO[m].label}.`), (e) => (setMode(was), fail(e)));
   };
   useEffect(() => {
@@ -137,6 +142,8 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
       delta,
     );
     if (ids.join() === usable.map((a) => a.id).join()) return;
+    const before = usable.map((a) => a.id);
+    record('Changed the order of the Claude accounts', () => api.accountOrder(before).then(() => load()));
     setAccounts((all) => all && all.map((a) => (ids.includes(a.id) ? { ...a, rank: ids.indexOf(a.id) } : a)));
     api.accountOrder(ids).then(() => load(), fail);
   };

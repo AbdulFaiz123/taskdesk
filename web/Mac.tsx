@@ -2,7 +2,8 @@
 // or "Approve for later" while the Mac is away), the person's Mac state, and ⇧D: pair the Mac, the log of what ran.
 // An agent's run_on_mac asks on a card (Run on my computer / Always run on my computer / Don't run) unless the person switched on
 // "Run on my computer without asking" here (or with "Always run on my computer" on a card).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { record } from "./undo.ts";
 import { api, type Command, type ChatEvent, type MacGuardState, type MacPage, type SiteLoginsPage, type UseMac } from "./api.ts";
 import { ago } from "./md.tsx";
 import { I } from "./icons.tsx";
@@ -526,7 +527,15 @@ function UseMacRow({ cw }: { cw: string }) {
   useEffect(() => {
     void api.settings().then((v) => setMode(v.useMac ?? "off")).catch(() => setMode("off"));
   }, []);
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
   const pick = useCallback((m: UseMac) => {
+    const was = modeRef.current;
+    if (was && was !== m)
+      record(`Use my computer: ${m}`, () => {
+        setMode(was);
+        return api.saveSettings({ useMac: was });
+      });
     setMode(m);
     void api.saveSettings({ useMac: m }).catch(() => {});
   }, []);

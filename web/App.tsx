@@ -90,6 +90,7 @@ import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
 import { catalogEntries, searchSettings, settingsRows } from "./settingssearch.ts";
 import { BrowserNotify, LinkWhere, NameField, Settings, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
 import { MemoryPage } from "./Memory.tsx";
+import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
 import { patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { upNext } from "./inbox.ts";
 
@@ -233,6 +234,11 @@ export function App() {
   const [serverTasks, setTasks] = useState<Task[]>([]);
   // Every action shows at once; the service gets it in the background (web/optimistic.ts).
   const { tasks: tasksAll, mutate, add: addNow } = useOptimisticTasks(serverTasks);
+  // The newest mutate for undo steps that run long after the click (undo.ts).
+  const mutateRef = useRef(mutate);
+  mutateRef.current = mutate;
+  // The newest toggle functions: Z on a settings switch flips it back with today's state, not the click's.
+  const togglesRef = useRef<Record<string, () => unknown>>({});
   // The WhatsApp chat (the Personal Assistant) opens from Bots only: never in the lists, Needs you or counts.
   const tasks = useMemo(() => tasksAll.filter((t) => !t.channel), [tasksAll]);
   const [loaded, setLoaded] = useState(false);
@@ -1060,7 +1066,26 @@ export function App() {
       setTab("working");
       setSelected(t.id);
       noteSent();
-      sendNow(t.id, text, "continue", undefined, () => addNow(t, create), voice).catch((e: Error) => {
+      // Z: the agent stops, the task goes, and its text comes back into New task (Tim, 07.12.2026).
+      let made: Promise<unknown> = Promise.resolve();
+      record(`Started the new task ${quote(t.title || text)}`, async () => {
+        await made.catch(() => {});
+        if (!tasksRef.current.some((x) => x.id === t.id)) throw new Error("The task is gone already.");
+        await api.action(t.id, "stop").catch(() => {});
+        await api.action(t.id, "delete");
+        setTasks((l) => l.filter((x) => x.id !== t.id));
+        setSelected((s) => (s === t.id ? null : s));
+        if (text.trim()) {
+          try {
+            localStorage.setItem("new-draft", text);
+          } catch {
+            // storage blocked
+          }
+          setCreating(true);
+        }
+      });
+      made = sendNow(t.id, text, "continue", undefined, () => addNow(t, create), voice);
+      made.catch((e: Error) => {
         // Failed: the task goes, the draft comes back in the composer with the error.
         try {
           localStorage.setItem("new-draft", text);
@@ -1105,7 +1130,12 @@ export function App() {
       }
       setEvents((all) => ({ ...all, [id]: evs.slice(0, at).filter((e) => !("local" in e && e.local)) }));
       setSelected(id);
-      flash("Forked into a new task");
+      flash("Forked into a new task", { undo: true });
+      record(`Forked ${quote(from.title)}`, async () => {
+        await api.action(id, "delete");
+        setTasks((l) => l.filter((x) => x.id !== id));
+        setSelected((s) => (s === id ? from.id : s));
+      });
       addNow(t, async () => {
         await api.fork(from.id, evId, id);
         // The service's copy of the chat (its own event ids, the "Forked from" line).
@@ -1120,14 +1150,17 @@ export function App() {
   );
   const toggleAwake = useCallback(() => {
     const on = !keepAwake;
+    record(`Keep awake ${on ? "on" : "off"}`, () => togglesRef.current.toggleAwake());
+    // Taken back by Z: the toast says "Undone: …", not this switch's own note.
+    const say: typeof flash = isMuted() ? () => {} : flash;
     setKeepAwake(on);
     api
       .saveSettings({ keepAwake: on })
       .then(() => api.awake())
       .then((a) => {
-        if (!on) return flash("Keep awake off: the computer sleeps as usual.");
-        if (!a.ready) return flash("Keep awake on, but this computer does not let Taskdesk stop sleep yet. SETUP.md, “Keep awake”, has the one-time step.");
-        flash(a.working ? `Keep awake on: the computer stays awake while ${a.working} task${a.working === 1 ? "" : "s"} work, lid closed too.` : "Keep awake on: the computer stays awake while a task works, lid closed too.");
+        if (!on) return say("Keep awake off: the computer sleeps as usual.");
+        if (!a.ready) return say("Keep awake on, but this computer does not let Taskdesk stop sleep yet. SETUP.md, “Keep awake”, has the one-time step.");
+        say(a.working ? `Keep awake on: the computer stays awake while ${a.working} task${a.working === 1 ? "" : "s"} work, lid closed too.` : "Keep awake on: the computer stays awake while a task works, lid closed too.");
       })
       .catch((e) => {
         setKeepAwake(!on);
@@ -1137,11 +1170,14 @@ export function App() {
 
   const toggleOnlyMine = useCallback(() => {
     const on = !onlyMine;
+    record(`Only my tasks ${on ? "on" : "off"}`, () => togglesRef.current.toggleOnlyMine());
+    // Taken back by Z: the toast says "Undone: …", not this switch's own note.
+    const say: typeof flash = isMuted() ? () => {} : flash;
     setOnlyMine(on);
     if (!on) setWho("mine");
     api
       .saveSettings({ onlyMine: on })
-      .then(() => flash(on ? "Only your tasks: the Everyone tab is hidden (⇧O shows it again)." : "The Everyone tab is back (O switches)."))
+      .then(() => say(on ? "Only your tasks: the Everyone tab is hidden (⇧O shows it again)." : "The Everyone tab is back (O switches)."))
       .catch((e) => {
         setOnlyMine(!on);
         flash((e as Error).message);
@@ -1150,16 +1186,22 @@ export function App() {
 
   const toggleAutoNext = useCallback(() => {
     const on = !autoNextRef.current;
+    record(`Open the next task after Archive ${on ? "on" : "off"}`, () => togglesRef.current.toggleAutoNext());
+    // Taken back by Z: the toast says "Undone: …", not this switch's own note.
+    const say: typeof flash = isMuted() ? () => {} : flash;
     setAutoNext(on);
     store.set("autoNext", on ? "1" : "0");
-    flash(on ? "After Archive or a reminder the next task that needs you opens." : "After Archive or a reminder the task stays open; → opens the next one.");
+    say(on ? "After Archive or a reminder the next task that needs you opens." : "After Archive or a reminder the task stays open; → opens the next one.");
   }, [flash]);
 
   const toggleKeyHints = useCallback(() => {
     const on = store.get(KEY_HINTS_OFF) === "0";
+    record(`Shortcut hints ${on ? "on" : "off"}`, () => togglesRef.current.toggleKeyHints());
+    // Taken back by Z: the toast says "Undone: …", not this switch's own note.
+    const say: typeof flash = isMuted() ? () => {} : flash;
     setKeyHints(on);
     store.set(KEY_HINTS_OFF, on ? "1" : "0");
-    flash(on ? "Shortcut hints on: a click on a main action may show its key, now and then." : "No more shortcut hints.");
+    say(on ? "Shortcut hints on: a click on a main action may show its key, now and then." : "No more shortcut hints.");
   }, [flash]);
 
   // Taken to GitHub (docs/bug-reports.md): the new task that opens the issue and the fix opens at once.
@@ -1183,10 +1225,13 @@ export function App() {
   }, []);
   const toggleBugOffers = useCallback(async () => {
     const on = bugOffers === false;
+    record(`Bug report offers ${on ? "on" : "off"}`, () => togglesRef.current.toggleBugOffers());
+    // Taken back by Z: the toast says "Undone: …", not this switch's own note.
+    const say: typeof flash = isMuted() ? () => {} : flash;
     setBugOffers(on);
     try {
       await api.setBugOffers(on);
-      flash(on ? "Taskdesk offers a bug report when it hits an error." : "No more bug report offers. Report a bug (⇧Q) still works.");
+      say(on ? "Taskdesk offers a bug report when it hits an error." : "No more bug report offers. Report a bug (⇧Q) still works.");
     } catch (e) {
       setBugOffers(!on);
       flash((e as Error).message);
@@ -1197,10 +1242,13 @@ export function App() {
   }, [settings, loadBugReports]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleSameTask = useCallback(() => {
     const on = !sameTask;
+    record(`Follow-ups in the same task ${on ? "on" : "off"}`, () => togglesRef.current.toggleSameTask());
+    // Taken back by Z: the toast says "Undone: …", not this switch's own note.
+    const say: typeof flash = isMuted() ? () => {} : flash;
     setSameTask(on);
     api
       .saveSettings({ sameTask: on })
-      .then(() => flash(on ? "Follow-ups stay in the same task: agents offer no new-task buttons and no splits." : "Agents may offer follow-ups as new tasks again."))
+      .then(() => say(on ? "Follow-ups stay in the same task: agents offer no new-task buttons and no splits." : "Agents may offer follow-ups as new tasks again."))
       .catch((e) => {
         setSameTask(!on);
         flash((e as Error).message);
@@ -1209,10 +1257,13 @@ export function App() {
 
   const toggleBringToFront = useCallback(() => {
     const on = !bringToFront;
+    record(`Bring Taskdesk to the front ${on ? "on" : "off"}`, () => togglesRef.current.toggleBringToFront());
+    // Taken back by Z: the toast says "Undone: …", not this switch's own note.
+    const say: typeof flash = isMuted() ? () => {} : flash;
     setBringToFront(on);
     api
       .saveSettings({ bringToFront: on })
-      .then(() => flash(on ? "The desktop app comes to the front when a task needs you." : "The desktop app stays in the background when a task needs you."))
+      .then(() => say(on ? "The desktop app comes to the front when a task needs you." : "The desktop app stays in the background when a task needs you."))
       .catch((e) => {
         setBringToFront(!on);
         flash((e as Error).message);
@@ -1223,13 +1274,16 @@ export function App() {
   // dictates with another tool; the caps and the mic ask again at once, the Mac app within a few seconds.
   const toggleVoice = useCallback(() => {
     const on = !voiceOn;
+    record(`Voice input ${on ? "on" : "off"}`, () => togglesRef.current.toggleVoice());
+    // Taken back by Z: the toast says "Undone: …", not this switch's own note.
+    const say: typeof flash = isMuted() ? () => {} : flash;
     setVoiceOn(on);
     api
       .saveSettings({ voice: on })
       .then(() => {
         window.dispatchEvent(new Event(VOICE_SETTING));
         window.dispatchEvent(new Event("taskdesk:connected"));
-        flash(on ? "Voice input is on: the mic, ⌃⌥R and hold fn." : "Voice input is off on all your devices. Turn it back on in Settings › Behavior.");
+        say(on ? "Voice input is on: the mic, ⌃⌥R and hold fn." : "Voice input is off on all your devices. Turn it back on in Settings › Behavior.");
       })
       .catch((e) => {
         setVoiceOn(!on);
@@ -1240,12 +1294,15 @@ export function App() {
   // "Show Bots": each person's own; the caps are read again so the Bots UI comes or goes at once.
   const toggleShowBots = useCallback(() => {
     const on = !showBots;
+    record(`Show Bots ${on ? "on" : "off"}`, () => togglesRef.current.toggleShowBots());
+    // Taken back by Z: the toast says "Undone: …", not this switch's own note.
+    const say: typeof flash = isMuted() ? () => {} : flash;
     setShowBots(on);
     api
       .saveSettings({ bots: on })
       .then(() => {
         window.dispatchEvent(new Event("taskdesk:connected"));
-        flash(on ? "Bots are on." : "Bots are off for you. Your Bots keep waking up; turn them back on in Settings › Behavior.");
+        say(on ? "Bots are on." : "Bots are off for you. Your Bots keep waking up; turn them back on in Settings › Behavior.");
       })
       .catch((e) => {
         setShowBots(!on);
@@ -1253,6 +1310,7 @@ export function App() {
       });
   }, [showBots, flash]);
 
+  togglesRef.current = { toggleAwake, toggleOnlyMine, toggleAutoNext, toggleKeyHints, toggleBugOffers, toggleSameTask, toggleBringToFront, toggleVoice, toggleShowBots };
   const startNow = useCallback(
     (t: Task) =>
       api
@@ -1291,7 +1349,15 @@ export function App() {
     [flash, denied],
   );
   const renameTask = useCallback(
-    (t: Task, title: string) => denied(t, "rename") ? Promise.resolve() : mutate(t.id, patches.rename(title), () => api.rename(t.id, title)).catch((e) => flash((e as Error).message)),
+    (t: Task, title: string) => {
+      if (denied(t, "rename")) return Promise.resolve();
+      const old = t.title;
+      if (old !== title)
+        record(`Renamed ${quote(old)} to ${quote(title)}`, () =>
+          mutateRef.current(t.id, patches.rename(old), () => api.rename(t.id, old)),
+        );
+      return mutate(t.id, patches.rename(title), () => api.rename(t.id, title)).catch((e) => flash((e as Error).message));
+    },
     [mutate, flash, denied],
   );
   const taskActions = useMemo(() => ({ stop: stopTask, rename: renameTask }), [stopTask, renameTask]);
@@ -2002,55 +2068,30 @@ export function App() {
     if (task.incognito) return flash("An incognito task has no terminal: it runs in its own box.");
     void startTerm(`Terminal · ${folderName(task.cwd)}`, () => api.terminal(task.id));
   }, [task, denied, startTerm]);
-  // Undo (Z): each archive / reminder change keeps the task's state from before it.
-  type UndoEntry = {
-    id: string;
-    status: Task["status"];
-    pending: Task["pending"];
-    remindAt: number | null;
-    busy: boolean;
-  };
-  const undoStack = useRef<UndoEntry[]>([]);
-  const remember = useCallback((t: Task) => {
-    undoStack.current = [
-      ...undoStack.current.slice(-99),
-      {
-        id: t.id,
-        status: t.status,
-        pending: t.pending,
-        remindAt: t.remindAt ?? null,
-        busy: !!t.busy,
-      },
-    ];
+  // Undo (Z): one history for the whole app (undo.ts). An archive / reminder change keeps the task's state from before
+  // it; Z puts that back and opens the task where it then is.
+  const remember = useCallback((t: Task, what: string) => {
+    const before = { id: t.id, title: t.title, status: t.status, pending: t.pending, remindAt: t.remindAt ?? null, busy: !!t.busy };
+    // A reminder may rename the task for Later (server runner.ts); taking the reminder back takes that name back too.
+    const reminder = what.startsWith("Reminder");
+    record(`${what} ${quote(t.title)}`, async () => {
+      if (!tasksRef.current.some((x) => x.id === before.id)) throw new Error("The task is gone.");
+      const p = mutateRef.current(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt }, () =>
+        api.restore(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt, resume: before.busy }),
+      );
+      const now = tasksRef.current.find((x) => x.id === before.id);
+      if (reminder && now && now.title !== before.title) void api.rename(before.id, before.title).catch(() => {});
+      const back = { ...before, remindAt: before.remindAt ?? undefined } as unknown as Task;
+      setTab(before.busy ? "working" : viewOf(back, Date.now()));
+      setSelected(before.id);
+      await p;
+    });
   }, []);
   const undo = useCallback(async () => {
-    const last = undoStack.current.pop();
-    if (!last) return flash("Nothing to undo.");
-    try {
-      const p = mutate(
-        last.id,
-        { status: last.status, pending: last.pending, remindAt: last.remindAt },
-        () =>
-          api.restore(last.id, {
-            status: last.status,
-            pending: last.pending,
-            remindAt: last.remindAt,
-            resume: last.busy,
-          }),
-      );
-      p.catch((e) => flash((e as Error).message));
-    } catch (e) {
-      return flash((e as Error).message);
-    }
-    const back = {
-      ...last,
-      remindAt: last.remindAt ?? undefined,
-    } as unknown as Task;
-    const view = last.busy ? "working" : viewOf(back, Date.now());
-    setTab(view);
-    setSelected(last.id);
-    flash("Undone.");
-  }, [flash, mutate]);
+    const r = await undoLast();
+    // More steps left: the toast keeps its Undo button (and stays longer), so the next step is one more Z or click.
+    flash(r.text, { undo: undoHistory.size() > 0 });
+  }, [flash]);
   // Text from the reply box that was not sent (the call failed, offline): back into that task's box, in front of
   // what the person typed since. The box's text is never lost (Tim, 28.11.).
   const keepDraft = useCallback((taskId: string, text?: string) => {
@@ -2065,6 +2106,20 @@ export function App() {
     }
     window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId, text: t } }));
   }, []);
+  // Z on a message: a message the agent has not read yet (queued) is taken back and goes into the reply box again;
+  // one it read cannot be (undo.ts).
+  const patchNowRef = useRef(patchNow);
+  patchNowRef.current = patchNow;
+  const recordSent = useCallback(
+    (taskId: string, text: string, what: string) =>
+      record(what, async () => {
+        const ev = [...(eventsRef.current[taskId] ?? [])].reverse().find((e) => e.kind === "user" && (e as { queued?: boolean }).queued && e.text.trim() === text.trim());
+        if (!ev) throw new Error("The agent already read it.");
+        await patchNowRef.current(taskId, ev.id, { hidden: "cancelled" }, () => api.cancelQueued(taskId, ev.id));
+        keepDraft(taskId, text);
+      }),
+    [keepDraft],
+  );
   const whoRef = useRef(who);
   whoRef.current = who;
   // After a decision (an option, a next step, a proposal, Archive, a reminder) the task stays open. A toast says what
@@ -2087,7 +2142,7 @@ export function App() {
     if (!task || denied(task, task.status === "archived" ? "unarchive" : "archive")) return;
     const un = task.status === "archived";
     // Archive never asks about a workflow: its runs go on. "End workflow" (⌘K, panel) stops them.
-    remember(task);
+    remember(task, un ? "Unarchived" : task.workflow?.jobs.length ? "Put back in Workflows" : "Archived");
     if (!un) {
       // The task stays open; Undo and Next task in the toast.
       decided(task, task.workflow?.jobs.length ? "Back in Workflows" : "Archived", true, true);
@@ -2106,7 +2161,7 @@ export function App() {
       if (!task) return;
       setRemind(false);
       if (denied(task, "remind")) return;
-      remember(task);
+      remember(task, until === null ? "Removed the reminder of" : `Reminder ${whenText(until)} for`);
       if (until === null) {
         flash("Reminder removed", { undo: true });
         await mutate(task.id, patches.unremind(), () => api.action(task.id, "unremind")).catch((e) => flash((e as Error).message));
@@ -2191,6 +2246,7 @@ export function App() {
       }
       if (card?.kind === "ask" && card.proposal && card.options.some((o) => (o.reply ?? o.label) === text)) {
         const merge = card.proposal.kind === "merge" && text === "merge";
+        recordCant(merge ? `Merged ${quote(task.title)}` : `Answered “${card.question.slice(0, 40)}”`, merge ? "The state went to the other task; unarchive this one with Archive's Undo there." : "Taskdesk already acted on it.");
         await mutate(task.id, merge ? patches.archive() : {}, () => api.reply(task.id, text, mode, askId))
           .then(() => ((t: string) => decided(task, t.replace(/\.$/, ""), false, merge))(merge ? "Merged. This task is archived." : text === "split" ? "Split off into a new task." : text === "move" ? "It goes on on your computer." : text === "move-always" ? "It goes on on your computer. From now on your computer runs without asking (⇧D)." : text === "mac-run" ? "Runs on your computer." : text === "mac-always" ? "Runs on your computer. From now on without asking (⇧D to switch off)." : text === "mac-no" ? "Not run. The agent goes on without it." : text === "stay" ? "It stays here." : "Got it. Taskdesk won’t ask again."))
           .catch((e) => flash((e as Error).message));
@@ -2200,6 +2256,7 @@ export function App() {
       // Files still uploading: the typed text shows now, the reply with the file list goes when they are up.
       // A side question keeps its card open (server runner.ts markAnswered): it does not show as answered meanwhile.
       const keep = card?.kind === "ask" && sideQuestion(card, text);
+      recordSent(task.id, text, card?.kind === "ask" ? `Answered “${card.question.slice(0, 40)}”` : "Sent a message");
       const p = mutate(task.id, patches.reply(mode), () =>
         sendNow(task.id, text, mode, keep ? undefined : askId, async () => api.reply(task.id, full ? await full() : text, mode, askId)),
       );
@@ -2245,6 +2302,7 @@ export function App() {
       if (!task) return;
       const text = withNote(reply, note);
       decided(task, "Sent", false);
+      recordSent(task.id, text, `Picked “${reply.slice(0, 40)}”`);
       void mutate(task.id, patches.reply("continue"), () =>
         sendNow(task.id, text, "continue", askId, () => api.reply(task.id, reply, "continue", askId, note)),
       ).catch((e) => {
@@ -3074,7 +3132,15 @@ export function App() {
         label: "Make this task a Bot",
         group: "This task",
         when: botsShown && !!task && !task.bot && !task.incognito,
-        run: () => task && void api.setBot(task.id, { name: task.title.slice(0, 40), job: task.title }).then(() => setBotEdit(task.id), (e: Error) => flash(e.message)),
+        run: () =>
+          task &&
+          void api.setBot(task.id, { name: task.title.slice(0, 40), job: task.title }).then(
+            () => {
+              record(`Made ${quote(task.title)} a Bot`, () => api.endBot(task.id));
+              setBotEdit(task.id);
+            },
+            (e: Error) => flash(e.message),
+          ),
       },
       {
         id: "tour",
@@ -3312,6 +3378,12 @@ export function App() {
           (document.activeElement as HTMLElement).blur();
         return;
       }
+      // Z undoes in Settings too (a switch, a pick there), as long as no dialog is open over it.
+      if (e.key.toLowerCase() === "z" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && settings && !e.defaultPrevented && !isTyping() && !document.querySelector(".scrim")) {
+        e.preventDefault();
+        void undo();
+        return;
+      }
       // A key a component already handled (Enter that sent a reply and closed the box) is never also a shortcut.
       if (
         e.defaultPrevented ||
@@ -3419,7 +3491,8 @@ export function App() {
       else if (k === "k" || e.key === "ArrowUp") act(() => move(-1));
       // New task open: Enter or R goes into its text field (like the reply box of a task), never into the task behind it.
       else if ((k === "r" || e.key === "Enter") && creating) act(() => window.dispatchEvent(new Event(NEW_TASK_FOCUS)));
-      else if ((k === "r" || e.key === "Enter") && task) act(openComposer);
+      // Not on a list page (To-dos, Later, Workflows): the chat and its reply box are not on screen there.
+      else if ((k === "r" || e.key === "Enter") && task && !LIST_PAGES.has(routeRef.current.page)) act(openComposer);
       else if (k === "e") act(() => void archive());
       else if (k === "q" && task) act(() => window.dispatchEvent(new Event("taskdesk:ask")));
       else if (k === "a" && task) act(() => window.dispatchEvent(new Event(QUOTE_MSG)));
@@ -3972,6 +4045,7 @@ export function App() {
     <IssuesPage tasks={tasks} cardTasks={todoProps.tasks.filter((t) => t.openTodos?.length)} multi={mp} onOpenTask={todoProps.onOpen} onTick={todoProps.onTick} flash={flash} onBack={() => closePage("todos")} onBeside={() => showSide()} />
   ) : laterPage ? (
     <LaterPage {...taskPageProps} tasks={byTab.reminders} onBack={() => closePage("later")} onBackNow={(t) => {
+      remember(t, "Brought back");
       mutate(t.id, patches.unremind(), () => api.action(t.id, "unremind")).then(() => flash(`Back in Needs you: ${t.title}`), (e) => flash((e as Error).message));
     }} />
   ) : flowsPage ? (
@@ -4331,6 +4405,10 @@ export function App() {
             onInstall={installMacApp}
             onClose={() => {
               setAppsClosed(true);
+              record("Hid “Get the Taskdesk apps”", () => {
+                setAppsClosed(false);
+                return api.saveSettings({ appsBoxClosed: false });
+              });
               void api.saveSettings({ appsBoxClosed: true }).catch(() => {});
             }}
           />

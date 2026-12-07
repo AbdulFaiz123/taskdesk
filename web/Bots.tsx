@@ -6,6 +6,7 @@
 // - HireBot.tsx (⇧N): Hire a Bot, from a blank Bot or a template. BotSettings (⇧G on a Bot): name, face, job, budget, level, end.
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { api, type BotStats, type Task } from "./api.ts";
+import { quiet, record } from "./undo.ts";
 import { I } from "./icons.tsx";
 import { Page } from "./Page.tsx";
 import { whenText } from "./when.ts";
@@ -666,6 +667,8 @@ export function BotSettings({ task, companies, units, onClose, flash }: { task: 
     try {
       // Another owner: an offer, theirs once they take it over. Back to the owner: the offer is taken back.
       const offer = isMultiplayer() && !!owner && owner !== (task.ownerOffer?.to ?? task.owner);
+      const old = { face: bot.face, name: bot.name, job: bot.job, company: bot.company ?? "", unit: bot.unit ?? "", budget: bot.budget, level: bot.level, ...(isMultiplayer() ? { team: bot.team ?? [], manager: bot.manager ?? null, notify: bot.notify ?? "manager" } : {}) };
+      record(`Changed the Bot ${bot.name}`, () => api.setBot(task.id, old));
       await api.setBot(task.id, { face, name: name.trim(), job: job.trim(), company: company.trim(), unit: unit.trim(), budget, level, ...(isMultiplayer() ? { team, manager: manager && manager !== task.owner && team.includes(manager) ? manager : null, notify } : {}), ...(offer ? { owner } : {}) });
       flash(offer && owner !== task.owner ? `${face} ${name.trim()} is offered to ${personName(owner)}: theirs once they take it over.` : `${face} ${name.trim()} saved.`);
       onClose();
@@ -676,7 +679,9 @@ export function BotSettings({ task, companies, units, onClose, flash }: { task: 
   };
   const end = async () => {
     try {
-      await api.endBot(task.id);
+      await quiet(() => api.endBot(task.id));
+      const old = { face: bot.face, name: bot.name, job: bot.job, company: bot.company ?? "", unit: bot.unit ?? "", budget: bot.budget, level: bot.level, ...(isMultiplayer() ? { team: bot.team ?? [], manager: bot.manager ?? null, notify: bot.notify ?? "manager" } : {}) };
+      record(`Ended the Bot ${bot.name}`, () => api.setBot(task.id, old));
       flash(`${bot.name} is a normal task again. Its scheduled runs go on until you end the workflow.`);
       onClose();
     } catch (e) {

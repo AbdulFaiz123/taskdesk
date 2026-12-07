@@ -1,6 +1,7 @@
 // Issues (docs/todos.md): the pure rules shared by the server (server/issues.ts) and the web (Issues.tsx): statuses,
 // keys, labels, the board's lanes and the list's order. Tested in server/issues.test.ts.
 
+import type { Issue, IssueFields } from './api.ts';
 export const ISSUE_STATUSES = ['backlog', 'todo', 'progress', 'review', 'done', 'canceled'] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 export const STATUS_NAMES: Record<IssueStatus, string> = { backlog: 'Inbox', todo: 'To do', progress: 'Doing', review: 'To check', done: 'Done', canceled: "Won't do" };
@@ -72,4 +73,37 @@ export function matches(i: { key: string; text: string; notes?: string; labels: 
   if (!words.length) return true;
   const hay = `${i.key} ${i.text} ${i.notes ?? ''} ${i.labels.join(' ')}`.toLowerCase();
   return words.every((w) => hay.includes(w));
+}
+
+/** The fields that put an issue back as it was before `f` changed it (undo.ts). */
+export function issueBack(i: Issue, f: IssueFields): IssueFields {
+  const b: IssueFields = {};
+  if (f.title !== undefined) b.title = i.text;
+  if (f.notes !== undefined) b.notes = i.notes ?? '';
+  if (f.status !== undefined) b.status = i.status;
+  if (f.priority !== undefined) b.priority = i.priority;
+  if (f.labels !== undefined) b.labels = i.labels;
+  if (f.group !== undefined) b.group = i.group ?? null;
+  if (f.assignee !== undefined) b.assignee = i.assignee;
+  if (f.due !== undefined) b.due = i.due ?? null;
+  if (f.remind !== undefined) b.remind = i.remind ?? [];
+  if (f.order !== undefined) b.order = i.order;
+  if (f.taskId !== undefined) b.taskId = i.taskId ?? null;
+  return b;
+}
+
+/** What a change did, for the toast: "Moved “Buy milk” to Done". */
+export function issueChangeText(i: Issue, f: IssueFields): string {
+  const q = `“${i.text.length > 40 ? `${i.text.slice(0, 39)}…` : i.text}”`;
+  if (f.status !== undefined && f.status !== i.status) return `Moved ${q} to ${STATUS_NAMES[f.status]}`;
+  if (f.assignee !== undefined && f.assignee !== i.assignee) return `Changed who does ${q}`;
+  if (f.title !== undefined) return `Renamed ${q}`;
+  if (f.notes !== undefined) return `Changed the notes of ${q}`;
+  if (f.priority !== undefined) return `Changed the priority of ${q}`;
+  if (f.labels !== undefined) return `Changed the labels of ${q}`;
+  if (f.group !== undefined) return `Moved ${q} to another group`;
+  if (f.due !== undefined) return `Changed the due date of ${q}`;
+  if (f.remind !== undefined) return `Changed the reminders of ${q}`;
+  if (f.order !== undefined) return `Moved ${q}`;
+  return `Changed ${q}`;
 }

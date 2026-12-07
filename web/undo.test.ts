@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { makeHistory, quiet, quote, record, recordCant, history, undoable, undoLast, UNDO_MAX } from "./undo.ts";
+
+test("undo: Z takes steps back newest first, many in a row", async () => {
+  const h = makeHistory();
+  const back: string[] = [];
+  for (const n of ["a", "b", "c", "d", "e"]) h.push({ what: `Archived ${n}`, undo: () => back.push(n) });
+  for (let i = 0; i < 5; i++) assert.equal((await undoLast(h)).ok, true);
+  assert.deepEqual(back, ["e", "d", "c", "b", "a"]);
+  assert.deepEqual(await undoLast(h), { ok: null, text: "Nothing to undo." });
+});
+
+test("undo: keeps the newest UNDO_MAX steps", () => {
+  const h = makeHistory();
+  for (let i = 0; i < UNDO_MAX + 20; i++) h.push({ what: String(i), undo: () => {} });
+  assert.equal(h.size(), UNDO_MAX);
+  assert.equal(h.list()[0].what, "20");
+  assert.equal(h.peek()?.what, String(UNDO_MAX + 19));
+});
+
+test("undo: a step that cannot be undone says why, and the next Z goes on before it", async () => {
+  const h = makeHistory();
+  let undone = false;
+  h.push({ what: "Archived x", undo: () => (undone = true) });
+  h.push({ what: "Sent a message", cant: "The agent already read it." });
+  const r = await undoLast(h);
+  assert.equal(r.ok, false);
+  assert.match(r.text, /^Can't undo: Sent a message\. The agent already read it\./);
+  assert.equal((await undoLast(h)).ok, true);
+  assert.equal(undone, true);
+});
+
+test("undo: an inverse that fails shows its reason", async () => {
+  const h = makeHistory();
+  h.push({ what: "Renamed", undo: () => Promise.reject(new Error("Offline")) });
+  assert.deepEqual(await undoLast(h), { ok: false, text: "Can't undo: Renamed. Offline" });
+  h.push({ what: "Renamed", undo: () => { throw new Error("Gone"); } });
+  assert.deepEqual(await undoLast(h), { ok: false, text: "Can't undo: Renamed. Gone" });
+});
+
+test("undo: an undo and quiet() record nothing", async () => {
+  history.clear();
+  record("Toggle", () => record("Toggle again", () => {}));
+  assert.equal(history.size(), 1);
+  await undoLast();
+  assert.equal(history.size(), 0, "the inverse's own record is muted");
+  quiet(() => recordCant("x", "y"));
+  assert.equal(history.size(), 0);
+});
+
+test("undoable: the step goes when the action fails; the inverse gets the result", async () => {
+  history.clear();
+  await assert.rejects(undoable("Added", () => Promise.reject(new Error("no")), () => {}));
+  assert.equal(history.size(), 0);
+  let got = "";
+  await undoable("Added", () => Promise.resolve("id1"), (id) => (got = id));
+  assert.equal(history.size(), 1);
+  await undoLast();
+  assert.equal(got, "id1");
+});
+
+test("undoable: Z before the action finished waits for nothing and says so", async () => {
+  history.clear();
+  let done: (v: string) => void = () => {};
+  const p = undoable("Created", () => new Promise<string>((r) => (done = r)), () => {});
+  const r = await undoLast();
+  assert.equal(r.ok, false);
+  done("x");
+  await p;
+});
+
+test("quote: short, one line", () => {
+  assert.equal(quote("Fix\n the  login"), "“Fix the login”");
+  assert.equal(quote(""), "it");
+  assert.equal(quote("x".repeat(50), 10), `“${"x".repeat(9)}…”`);
+});

@@ -1,5 +1,6 @@
 // Places: where an agent runs. This Mac, another machine over SSH (same account, connectors and logins), or Auto (⇧P).
 import { useEffect, useRef, useState } from 'react';
+import { record } from './undo.ts';
 import { api, type Place, type Task } from './api.ts';
 import { I } from './icons.tsx';
 import { amAdmin } from './team.ts';
@@ -121,12 +122,15 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
       if (p.id !== current) api.setPlace(task.id, p.id).catch(fail);
     } else {
       onDone(`New tasks run on ${p.name}.`);
+      if (p.id !== current) record(`New tasks run on ${p.name}`, () => api.defaultPlace(current));
       api.defaultPlace(p.id).catch(fail);
     }
   };
   // Instant: the list shows the change at once; a failure takes it back (reload) and shows the error.
   const makeDefault = (p: Place) => {
     setError(null);
+    const was = places?.find((x) => x.default)?.id ?? 'mac';
+    if (was !== p.id) record(`New tasks run on ${p.name}`, () => api.defaultPlace(was).then(() => reload()));
     setPlaces((l) => l?.map((x) => ({ ...x, default: x.id === p.id })) ?? l);
     api
       .defaultPlace(p.id)

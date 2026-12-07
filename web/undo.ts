@@ -1,0 +1,131 @@
+// One undo history for the whole app (Tim, 07.12.2026): Z (and the toast's Undo) takes back the newest action, again
+// and again, newest first, up to UNDO_MAX steps. Every action a person takes puts one step here: with its inverse, or
+// with the reason it cannot be taken back (an agent already has the message, a key went to the server). Z on such a
+// step says so ("Can't undo: …") and the next Z goes on with the step before it, so Z never silently does nothing.
+//
+// Pure apart from the shared `history` instance; tested in undo.test.ts.
+
+export const UNDO_MAX = 100;
+
+export type UndoStep = {
+  /** What was done, in the person's words: "Archived “Fix login”". Shown as "Undone: …" or "Can't undo: …". */
+  what: string;
+  /** Takes the action back. A throw (or a rejected promise) shows as "Can't undo: what. <message>". */
+  undo?: () => unknown;
+  /** Set when the action cannot be taken back: why, in one short sentence. */
+  cant?: string;
+  at: number;
+};
+
+export type History = {
+  push(step: Omit<UndoStep, "at">): UndoStep;
+  /** The newest step, taken off the history. */
+  pop(): UndoStep | undefined;
+  peek(): UndoStep | undefined;
+  size(): number;
+  /** Takes one step (or every step that matches) off without running it: a failed action, a task that is gone. */
+  drop(which: UndoStep | ((s: UndoStep) => boolean)): void;
+  clear(): void;
+  list(): readonly UndoStep[];
+};
+
+export function makeHistory(max = UNDO_MAX, now: () => number = Date.now): History {
+  let steps: UndoStep[] = [];
+  return {
+    push(step) {
+      const s = { ...step, at: now() };
+      steps = [...steps, s].slice(-max);
+      return s;
+    },
+    pop: () => steps.pop(),
+    peek: () => steps[steps.length - 1],
+    size: () => steps.length,
+    drop(which) {
+      steps = steps.filter((s) => (typeof which === "function" ? !which(s) : s !== which));
+    },
+    clear() {
+      steps = [];
+    },
+    list: () => steps,
+  };
+}
+
+/** The app's one history. */
+export const history = makeHistory();
+
+// While an undo runs (and inside quiet()), actions record nothing: taking a step back must not add a new step.
+let muted = 0;
+export function isMuted() {
+  return muted > 0;
+}
+/** Runs fn without recording steps from its synchronous part (a call whose step the caller records itself). */
+export function quiet<T>(fn: () => T): T {
+  muted++;
+  try {
+    return fn();
+  } finally {
+    muted--;
+  }
+}
+
+/** An action that can be taken back. Returns the step (to drop it when the action fails), or null while muted. */
+export function record(what: string, undo: () => unknown): UndoStep | null {
+  if (muted) return null;
+  return history.push({ what, undo });
+}
+
+/** An action that cannot be taken back: Z says why instead of doing nothing. */
+export function recordCant(what: string, why: string): UndoStep | null {
+  if (muted) return null;
+  return history.push({ what, cant: why });
+}
+
+/** Runs an action and records its step; the step goes again when the action fails (nothing happened to take back). */
+export function undoable<T>(what: string, run: () => Promise<T>, inverse: (result: T) => unknown): Promise<T> {
+  let result: { v: T } | null = null;
+  const step = record(what, () => {
+    if (!result) throw new Error("It has not finished yet.");
+    return inverse(result.v);
+  });
+  return run().then(
+    (v) => {
+      result = { v };
+      return v;
+    },
+    (e) => {
+      if (step) history.drop(step);
+      throw e;
+    },
+  );
+}
+
+export type UndoOutcome = { ok: true; text: string } | { ok: false; text: string } | { ok: null; text: string };
+
+/** Z: takes the newest step off and runs it. The text is what the toast says. */
+export async function undoLast(h: History = history): Promise<UndoOutcome> {
+  const step = h.pop();
+  if (!step) return { ok: null, text: "Nothing to undo." };
+  if (step.cant || !step.undo) return { ok: false, text: `Can't undo: ${step.what}. ${step.cant ?? ""}`.trim() };
+  muted++;
+  let p: unknown;
+  try {
+    p = step.undo();
+  } catch (e) {
+    muted--;
+    return { ok: false, text: `Can't undo: ${step.what}. ${(e as Error).message}` };
+  }
+  muted--;
+  try {
+    await p;
+  } catch (e) {
+    return { ok: false, text: `Can't undo: ${step.what}. ${(e as Error).message}` };
+  }
+  return { ok: true, text: `Undone: ${step.what}` };
+}
+
+/** A short quote of a title for the toast: “Fix the login page”. */
+export function quote(s: string | undefined | null, max = 40): string {
+  const t = (s ?? "").replace(/\s+/g, " ").trim();
+  if (!t) return "it";
+  return `“${t.length > max ? `${t.slice(0, max - 1)}…` : t}”`;
+}

@@ -5,6 +5,7 @@
 // list, + adds one, ⋯ renames, recolours or removes them. Reminders fire on the server (server/todos.ts) as a push to
 // the phones; the open app shows a note (App.tsx `todo-due`).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { undoable } from "./undo.ts";
 import { api, type OwnTodo, type Task, type TodoFields, type TodoGroup } from "./api.ts";
 import { I } from "./icons.tsx";
 import { getCaps } from "./caps.ts";
@@ -31,6 +32,8 @@ const store = {
 
 /** Live updates: App.tsx fires this on the service's `todos` message; ⇧T and the palette fire NEW_TODO. */
 export const TODOS_EVENT = "taskdesk:todos";
+/** After an undo: every list of to-dos loads again (this one, the To-dos page). */
+const reload = () => void window.dispatchEvent(new Event(TODOS_EVENT));
 export const NEW_TODO = "taskdesk:new-todo";
 
 /** One row of the list: an own to-do or a card's to-do. */
@@ -143,7 +146,8 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
   };
   const flip = (r: Row, done: boolean) => {
     setFlipped((m) => new Map(m).set(r.key, done));
-    const call = r.own ? api.editTodo(r.own.id, { done }) : onTick(r.card!.task, r.card!.i, done);
+    const own = r.own;
+    const call = own ? undoable(`${done ? "Ticked" : "Unticked"} “${own.text.slice(0, 40)}”`, () => api.editTodo(own.id, { done }), () => api.editTodo(own.id, { done: !done }).then(reload)) : onTick(r.card!.task, r.card!.i, done);
     Promise.resolve(call)
       .then(() => r.own && load())
       .catch((e: Error) => {
@@ -161,8 +165,11 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
   const handOff = (r: Row, note?: string) => {
     if (handing) return;
     setHanding(r.key);
-    api
-      .todoTask(r.own ? { id: r.own.id } : { task: r.card!.task.id, index: r.card!.i }, note)
+    undoable(`Handed “${(r.own?.text ?? r.text ?? "").slice(0, 40)}” to an agent`, () => api.todoTask(r.own ? { id: r.own.id } : { task: r.card!.task.id, index: r.card!.i }, note), async (t) => {
+      await api.action(t.id, "stop").catch(() => {});
+      await api.action(t.id, "delete");
+      reload();
+    })
       .then((t) => {
         setEditing(null);
         load();
@@ -431,9 +438,12 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, onAgent, 
         g = made.id;
       }
       const fields: TodoFields = { text: text.trim(), group: g, due, remind: due ? remind : [] };
+      const own = row?.own;
       if (row?.card) await api.editCardTodo(row.card.task.id, row.card.i, fields);
-      else if (row?.own) await api.editTodo(row.own.id, { ...fields, notes });
-      else await api.addTodo({ ...fields, text: text.trim(), notes });
+      else if (own) {
+        const back: TodoFields = { text: own.text, notes: own.notes ?? "", group: own.group ?? null, due: own.due ?? null, remind: own.remind ?? [] };
+        await undoable(`Changed “${own.text.slice(0, 40)}”`, () => api.editTodo(own.id, { ...fields, notes }), () => api.editTodo(own.id, back).then(reload));
+      } else await undoable(`Added “${text.trim().slice(0, 40)}”`, () => api.addTodo({ ...fields, text: text.trim(), notes }), (t) => api.deleteTodo(t.id).then(reload));
       onSaved();
     } catch (e) {
       onError((e as Error).message);
@@ -443,7 +453,10 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, onAgent, 
   const remove = async () => {
     if (!row?.own) return;
     try {
-      await api.deleteTodo(row.own.id);
+      const own = row.own;
+      await undoable(`Deleted “${own.text.slice(0, 40)}”`, () => api.deleteTodo(own.id), () =>
+        api.addTodo({ text: own.text, notes: own.notes, group: own.group ?? null, due: own.due ?? null, remind: own.remind ?? [], done: own.done }).then(reload),
+      );
       onSaved();
     } catch (e) {
       onError((e as Error).message);
@@ -572,22 +585,19 @@ function GroupsDialog({ groups, onClose, onError }: { groups: TodoGroup[]; onClo
   useDialogKeys(onClose);
   const rename = (g: TodoGroup, name: string) => {
     if (!name.trim() || name.trim() === g.name) return;
-    api
-      .editTodoGroup(g.id, { name: name.trim() })
+    undoable(`Renamed the group “${g.name}”`, () => api.editTodoGroup(g.id, { name: name.trim() }), () => api.editTodoGroup(g.id, { name: g.name }).then(reload))
       .then((n) => setList((l) => l.map((x) => (x.id === g.id ? n : x))))
       .catch((e: Error) => onError(e.message));
   };
   const recolor = (g: TodoGroup) => {
     const color = GROUP_COLORS[(GROUP_COLORS.indexOf(g.color) + 1) % GROUP_COLORS.length];
-    api
-      .editTodoGroup(g.id, { color })
+    undoable(`Changed the color of “${g.name}”`, () => api.editTodoGroup(g.id, { color }), () => api.editTodoGroup(g.id, { color: g.color }).then(reload))
       .then((n) => setList((l) => l.map((x) => (x.id === g.id ? n : x))))
       .catch((e: Error) => onError(e.message));
   };
   const remove = (g: TodoGroup) => {
-    if (!window.confirm(`Remove the group “${g.name}”? Its to-dos stay, without a group.`)) return;
-    api
-      .deleteTodoGroup(g.id)
+    // No confirm: Z (and the toast's Undo) makes the group again.
+    undoable(`Removed the group “${g.name}”`, () => api.deleteTodoGroup(g.id), () => api.addTodoGroup(g.name).then((n) => api.editTodoGroup(n.id, { color: g.color })).then(reload))
       .then(() => setList((l) => l.filter((x) => x.id !== g.id)))
       .catch((e: Error) => onError(e.message));
   };

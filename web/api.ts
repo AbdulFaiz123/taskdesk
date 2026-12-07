@@ -1,4 +1,5 @@
 // Client side of the Taskdesk service.
+import { withUndo } from './undoapi.ts';
 import type { ComputerPlatform } from './device.ts';
 import { asList } from './lists.ts';
 import type { JobLast, WorkItem, WorkStatus } from './worklist.ts';
@@ -323,7 +324,7 @@ export type BotStats = { id: string; title: string; bot: Bot; spent: number; bud
 export type AssistantInfo = { linked: boolean; via?: string[]; state: string; number: string | null; allowed: number; guests: number; fromYou: number; fromAssistant: number; lastAt: number | null; routines: { cron: string; what: string; nextRunAt: number | null; paused: boolean }[] };
 export type SetupChecklist = { platform: 'mac' | 'server'; items: SetupItemView[]; open: number; agentTask: string | null; setupTask?: string | null };
 
-export const api = {
+const rawApi = {
   upload,
   voice,
   /** Whether this Taskdesk has speech to text (voice messages need it). */
@@ -633,6 +634,11 @@ export const api = {
   addAccountCode: (id: string, code: string) => call<AddFlow>('POST', `/api/accounts/add/${encodeURIComponent(id)}/code`, { code }),
   addAccountCancel: (id: string) => call<unknown>('POST', `/api/accounts/add/${encodeURIComponent(id)}/cancel`, {}),
 };
+
+/** The api with an undo step for each change that has none at the place of the click (undoapi.ts). */
+export const api: typeof rawApi = withUndo(rawApi);
+/** The calls without the undo wrapper: for inverses and background work. */
+export const plainApi = rawApi;
 
 export type KitConnector = {
   name: string;

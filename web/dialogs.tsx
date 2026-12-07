@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Logo } from './Logo.tsx';
 import { I } from './icons.tsx';
 import { api, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
+import { record, recordCant } from './undo.ts';
 import { AUTO_PICK, ModelPicker, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
 import { here, isServerMode, linkTarget } from './mode.ts';
 import { amAdmin, isMultiplayer } from './team.ts';
@@ -364,6 +365,14 @@ export function AccountSwitch({
     if (a.expired && !server) return signIn(a.email, false);
     if (!acctUsable(a)) return;
     if (a.active) setCachedUse(AUTO_PICK);
+    // Z switches back: to the account that was active, or to the provider that was the default.
+    const was = accounts?.find((x) => x.active && x.email !== a.email);
+    const wasUse = use;
+    if (a.active ? wasUse : was)
+      record(a.active ? 'New tasks back on Claude' : `Switched to ${a.email}`, () =>
+        a.active && wasUse ? api.use(wasUse.provider, wasUse.model) : was ? api.switchAccount(was.email, chrome && !server) : undefined,
+      );
+    else recordCant(a.active ? 'New tasks back on Claude' : `Switched to ${a.email}`, 'The account before it is not known here; switch with ⇧A.');
     const req = a.active ? api.use('auto', 'auto').then((r) => ({ message: `New tasks run on Claude again, Automatic (${a.email}).`, resumed: r.resumed })) : api.switchAccount(a.email, chrome && !server);
     onSwitched(a.active ? 'Switching new tasks back to Claude…' : `Switching to ${a.email}…`);
     onClose();
@@ -923,6 +932,8 @@ export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () =
             onPick={(m) => {
               // Instant: closes and says so at once; a failure is flashed.
               onDone(`Model: ${modelName(models, providers, m)}.`);
+              const was = task.route && !task.provider ? { provider: 'auto', model: 'auto' } : { provider: task.provider ?? 'claude', model: task.model };
+              record(`Model ${modelName(models, providers, m)} for “${task.title.slice(0, 40)}”`, () => api.setModel(task.id, was.provider, was.model));
               api.setModel(task.id, m.provider, m.model).catch((e) => onDone(`Could not change the model: ${(e as Error).message}`));
             }}
           />

@@ -1920,6 +1920,8 @@ export function Chat(props: {
               onBlur={() => setRenaming(false)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
+                  // Handled here: the app must not also open the reply box on this Enter.
+                  e.preventDefault();
                   actions.rename(task, e.currentTarget.value);
                   setRenaming(false);
                 }
