@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { api, type Upload } from './api.ts';
 import { I } from './icons.tsx';
 import { Lightbox } from './Lightbox.tsx';
-import { fileLine, refParts } from './imagerefs.ts';
+import { dropSpot, fileLine, imageRef, moveRef, refParts } from './imagerefs.ts';
 
 type Item = { key: string; name: string; size: number; preview?: string; upload?: Upload; error?: string };
 
@@ -202,11 +202,16 @@ const MIRROR = ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpa
  * own text turns transparent and a copy of it lies on top (same place, same wrapping, clicks go through) that draws the
  * text and puts a chip over each label, exactly as wide as the label. A label split over two lines shows as tinted text.
  * `images`: the attached images' previews, in their numbers' order.
+ * A chip can be dragged with the mouse (or a pen) to another place in the text: the textarea's cursor shows where it
+ * lands, Esc cancels, and `onMove` gets the new text (moveRef: it lands on a word edge). A click puts the cursor after it.
  */
-export function RefChips({ target, text, images }: { target: React.RefObject<HTMLTextAreaElement | null>; text: string; images: string[] }) {
+export function RefChips({ target, text, images, onMove }: { target: React.RefObject<HTMLTextAreaElement | null>; text: string; images: string[]; onMove?: (text: string, caret: number) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const parts = refParts(text);
   const on = parts.some((p) => typeof p !== 'string' && images[p.n - 1]);
+  const live = useRef({ text, onMove });
+  live.current = { text, onMove };
+  useChipDrag(target, box, on && !!onMove, live);
   useLayoutEffect(() => {
     const ta = target.current;
     const el = box.current;
@@ -238,15 +243,21 @@ export function RefChips({ target, text, images }: { target: React.RefObject<HTM
     };
   });
   if (!on) return null;
+  let pos = 0;
   return (
     <div ref={box} className="ref-chips" aria-hidden="true">
       {parts.map((p, i) => {
-        if (typeof p === 'string') return p;
-        const label = `[image #${p.n}]`;
+        const at = pos;
+        if (typeof p === 'string') {
+          pos += p.length;
+          return p;
+        }
+        const label = imageRef(p.n);
+        pos += label.length;
         const src = images[p.n - 1];
         if (!src) return label;
         return (
-          <mark key={i}>
+          <mark key={i} data-at={at} data-len={label.length}>
             <span className="ref-label">{label}</span>
             <span className="ref-chip">
               <img src={src} alt="" />
@@ -259,4 +270,198 @@ export function RefChips({ target, text, images }: { target: React.RefObject<HTM
       {text.endsWith('\n') ? ' ' : null}
     </div>
   );
+}
+
+/** The offset in the text under a point of the copy (`el`), from the browser's caret at that point; a chip counts as one
+ *  piece (its nearer edge). Null when the point is not over the text. */
+function offsetAt(el: HTMLElement, x: number, y: number): number | null {
+  el.style.pointerEvents = 'auto';
+  let node: Node | null = null;
+  let off = 0;
+  try {
+    const d = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null };
+    const p = d.caretPositionFromPoint?.(x, y);
+    if (p) [node, off] = [p.offsetNode, p.offset];
+    else {
+      const r = document.caretRangeFromPoint?.(x, y);
+      if (r) [node, off] = [r.startContainer, r.startOffset];
+    }
+  } finally {
+    el.style.pointerEvents = '';
+  }
+  if (!node || !el.contains(node)) return null;
+  const len = (n: Node) => (n instanceof HTMLElement && n.dataset.len ? Number(n.dataset.len) : (n.textContent ?? '').length);
+  const mark = node instanceof Element ? node.closest('mark') : node.parentElement?.closest('mark');
+  if (mark && el.contains(mark)) {
+    const r = mark.getBoundingClientRect();
+    const at = Number((mark as HTMLElement).dataset.at);
+    return x < r.left + r.width / 2 ? at : at + Number((mark as HTMLElement).dataset.len);
+  }
+  let top: Node = node;
+  if (node === el) {
+    let sum = 0;
+    for (let i = 0; i < off && i < el.childNodes.length; i++) sum += len(el.childNodes[i]);
+    return sum;
+  }
+  while (top.parentNode && top.parentNode !== el) top = top.parentNode;
+  let sum = 0;
+  for (const c of el.childNodes) {
+    if (c === top) break;
+    sum += len(c);
+  }
+  return sum + off;
+}
+
+/** Where offset `at` of the text is drawn in the copy (`el`): left, top and height in the copy's own coordinates. */
+function spotRect(el: HTMLElement, at: number): { left: number; top: number; height: number } | null {
+  const box = el.getBoundingClientRect();
+  const put = (r: { left: number; top: number; height: number }) => ({ left: r.left - box.left + el.scrollLeft, top: r.top - box.top + el.scrollTop, height: r.height });
+  let pos = 0;
+  for (const c of el.childNodes) {
+    if (c instanceof HTMLElement && c.dataset.len) {
+      const len = Number(c.dataset.len);
+      const rects = c.getClientRects();
+      if (at === pos && rects.length) return put(rects[0]);
+      if (at === pos + len && rects.length) {
+        const r = rects[rects.length - 1];
+        return put({ left: r.right, top: r.top, height: r.height });
+      }
+      pos += len;
+      continue;
+    }
+    const len = (c.textContent ?? '').length;
+    if (c.nodeType === Node.TEXT_NODE && at <= pos + len) {
+      const r = document.createRange();
+      r.setStart(c, at - pos);
+      r.collapse(true);
+      const rr = r.getClientRects()[0] ?? r.getBoundingClientRect();
+      return rr.height ? put(rr) : null;
+    }
+    pos += len;
+  }
+  return null;
+}
+
+/** Drag a chip to another place in the text (mouse and pen; a finger keeps scrolling and selecting as before). */
+function useChipDrag(
+  target: React.RefObject<HTMLTextAreaElement | null>,
+  box: React.RefObject<HTMLDivElement | null>,
+  enabled: boolean,
+  live: React.RefObject<{ text: string; onMove?: (text: string, caret: number) => void }>,
+) {
+  useLayoutEffect(() => {
+    const ta = target.current;
+    if (!ta || !enabled) return;
+    const chipAt = (x: number, y: number) => {
+      for (const m of box.current?.querySelectorAll<HTMLElement>('mark') ?? [])
+        for (const r of m.getClientRects()) if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return m;
+      return null;
+    };
+    const marker = document.createElement('i');
+    marker.className = 'ref-drop';
+    const showSpot = (at: number | null) => {
+      const el = box.current;
+      const r = el && at !== null ? spotRect(el, at) : null;
+      if (!el || !r) return marker.remove();
+      if (marker.parentNode !== el) el.appendChild(marker);
+      marker.style.left = `${r.left - 1}px`;
+      marker.style.top = `${r.top}px`;
+      marker.style.height = `${r.height}px`;
+    };
+    let drag: { id: number; mark: HTMLElement; from: number; len: number; x: number; y: number; moved: boolean; to: number | null } | null = null;
+    const end = (apply: boolean) => {
+      if (!drag) return;
+      const d = drag;
+      drag = null;
+      marker.remove();
+      d.mark.classList.remove('dragging');
+      ta.classList.remove('chip-dragging');
+      ta.style.cursor = '';
+      if (ta.hasPointerCapture(d.id)) ta.releasePointerCapture(d.id);
+      window.removeEventListener('keydown', onKey, true);
+      const { text, onMove } = live.current;
+      if (!d.moved) {
+        ta.focus();
+        ta.setSelectionRange(d.from + d.len, d.from + d.len);
+        return;
+      }
+      const r = apply && d.to !== null ? moveRef(text, d.from, d.to) : null;
+      if (r && onMove) onMove(r.text, r.caret);
+      else {
+        ta.focus();
+        ta.setSelectionRange(d.from + d.len, d.from + d.len);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || !drag) return;
+      e.preventDefault();
+      e.stopPropagation();
+      end(false);
+    };
+    const down = (e: PointerEvent) => {
+      if (e.button !== 0 || e.pointerType === 'touch' || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+      const mark = chipAt(e.clientX, e.clientY);
+      if (!mark) return;
+      e.preventDefault();
+      ta.focus();
+      try {
+        ta.setPointerCapture(e.pointerId);
+      } catch {
+        /* a pointer the browser no longer tracks: the moves still reach the textarea while over it */
+      }
+      drag = { id: e.pointerId, mark, from: Number(mark.dataset.at), len: Number(mark.dataset.len), x: e.clientX, y: e.clientY, moved: false, to: null };
+      window.addEventListener('keydown', onKey, true);
+    };
+    const move = (e: PointerEvent) => {
+      if (!drag) {
+        ta.style.cursor = e.pointerType !== 'touch' && chipAt(e.clientX, e.clientY) ? 'grab' : '';
+        return;
+      }
+      if (e.pointerId !== drag.id) return;
+      if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
+      if (!drag.moved) {
+        drag.moved = true;
+        drag.mark.classList.add('dragging');
+        ta.classList.add('chip-dragging');
+        ta.style.cursor = 'grabbing';
+      }
+      const el = box.current;
+      const r = ta.getBoundingClientRect();
+      // Near the top or bottom edge the text scrolls, so a drop can reach lines out of view.
+      if (e.clientY < r.top + 12) ta.scrollTop -= 8;
+      else if (e.clientY > r.bottom - 12) ta.scrollTop += 8;
+      const x = Math.max(r.left + 1, Math.min(e.clientX, r.right - 1));
+      const y = Math.max(r.top + 1, Math.min(e.clientY, r.bottom - 1));
+      const at = el ? offsetAt(el, x, y) : null;
+      if (at === null) return;
+      drag.to = at;
+      // A line shows where the chip lands (on a word edge); none on its own place, where a drop changes nothing.
+      const { text } = live.current;
+      const spot = dropSpot(text, at);
+      showSpot(moveRef(text, drag.from, at) ? spot : null);
+    };
+    const up = (e: PointerEvent) => {
+      if (drag && e.pointerId === drag.id) end(true);
+    };
+    const cancel = (e: PointerEvent) => {
+      if (drag && e.pointerId === drag.id) end(false);
+    };
+    const leave = () => {
+      if (!drag) ta.style.cursor = '';
+    };
+    ta.addEventListener('pointerdown', down);
+    ta.addEventListener('pointermove', move);
+    ta.addEventListener('pointerup', up);
+    ta.addEventListener('pointercancel', cancel);
+    ta.addEventListener('pointerleave', leave);
+    return () => {
+      end(false);
+      ta.style.cursor = '';
+      ta.removeEventListener('pointerdown', down);
+      ta.removeEventListener('pointermove', move);
+      ta.removeEventListener('pointerup', up);
+      ta.removeEventListener('pointercancel', cancel);
+      ta.removeEventListener('pointerleave', leave);
+    };
+  }, [target, box, enabled, live]);
 }

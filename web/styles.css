@@ -699,6 +699,11 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .ref-chips .ref-chip img { flex: none; width: 16px; height: 12px; border-radius: 3px; object-fit: cover; object-position: left top; }
 /* A label wrapped over two lines: no chip, just the text, tinted. */
 .ref-chips mark.split .ref-chip { display: none; }
+/* A chip being dragged (RefChips): faded in its old place; the textarea's cursor shows where it lands. */
+.ref-chips mark.dragging .ref-chip { opacity: 0.4; border-style: dashed; }
+.ref-chips mark.split.dragging .ref-label { opacity: 0.4; }
+.composer textarea.chip-dragging { user-select: none; caret-color: transparent; }
+.ref-chips .ref-drop { position: absolute; width: 2px; border-radius: 1px; background: var(--ink); pointer-events: none; }
 .ref-chips mark.split .ref-label { color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 4px; }
 /* The same label in a sent message: a chip with the image's thumbnail; a click opens it. */
 .img-ref { display: inline-flex; align-items: center; gap: 6px; vertical-align: -5px; height: 24px; padding: 0 8px 0 3px; margin: 0 1px; border: 1px solid var(--line-soft); border-radius: 7px; background: var(--surface); font-size: var(--fs-sm); line-height: 1; white-space: nowrap; cursor: zoom-in; transition: border-color .15s ease, background .15s ease; }

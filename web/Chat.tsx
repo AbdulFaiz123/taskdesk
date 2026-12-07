@@ -2362,7 +2362,18 @@ export function Chat(props: {
                 }
               }}
             />
-            <RefChips target={composerRef} text={draft} images={files.previews} />
+            <RefChips
+              target={composerRef}
+              text={draft}
+              images={files.previews}
+              onMove={(text, caret) => {
+                setDraft(text);
+                requestAnimationFrame(() => {
+                  composerRef.current?.focus();
+                  composerRef.current?.setSelectionRange(caret, caret);
+                });
+              }}
+            />
             {/* The typed text and the files stay in view while recording: they go with the voice message. */}
             {voice.recording && <VoiceBar voice={voice} />}
             {voice.error && !voice.recording && <div className="voice-error">{voice.error}</div>}

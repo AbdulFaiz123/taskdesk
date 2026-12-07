@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deleteRef, dropRef, fileLine, insertRef, parseFileLine, refParts } from './imagerefs.ts';
+import { deleteRef, dropRef, dropSpot, fileLine, insertRef, moveRef, parseFileLine, refParts } from './imagerefs.ts';
 
 test('insertRef puts the label at the cursor with spaces around it', () => {
   assert.deepEqual(insertRef('', 0, 1), { text: '[image #1] ', caret: 11 });
@@ -33,4 +33,57 @@ test('deleteRef takes a whole label next to the cursor, else leaves the key alon
   assert.deepEqual(deleteRef('see [image #12]', 4, false), { text: 'see ', caret: 4 });
   assert.equal(deleteRef('see [image #1] x', 15, true), null);
   assert.equal(deleteRef('plain', 5, true), null);
+});
+
+test('dropSpot lands on a word edge, never inside a word or a label', () => {
+  const t = 'see this [image #1] here';
+  assert.equal(dropSpot(t, 0), 0);
+  assert.equal(dropSpot(t, t.length), t.length);
+  assert.equal(dropSpot(t, 99), t.length);
+  assert.equal(dropSpot(t, -5), 0);
+  assert.equal(dropSpot(t, 3), 3); // right after "see"
+  assert.equal(dropSpot(t, 4), 4); // start of "this"
+  assert.equal(dropSpot(t, 5), 4); // "t|his": the nearer edge is before it
+  assert.equal(dropSpot(t, 7), 8); // "thi|s": after it
+  assert.equal(dropSpot(t, 11), 9); // inside the label: its start
+  assert.equal(dropSpot(t, 17), 19); // inside the label: its end
+  assert.equal(dropSpot('a\nbc', 3), 2); // a line break is an edge too
+});
+
+test('moveRef moves a label to another place and keeps the spaces tidy', () => {
+  const t = 'Look at [image #1] and fix the button';
+  // To the end.
+  assert.deepEqual(moveRef(t, 8, t.length), { text: 'Look at and fix the button [image #1] ', caret: 38 });
+  // To the start.
+  assert.deepEqual(moveRef(t, 8, 0), { text: '[image #1] Look at and fix the button', caret: 11 });
+  // Into the middle of a word: it lands on the nearer word edge.
+  assert.equal(moveRef(t, 8, t.indexOf('button') + 2)?.text, 'Look at and fix the [image #1] button');
+  // After a word in the middle.
+  assert.equal(moveRef(t, 8, t.indexOf(' the'))?.text, 'Look at and fix [image #1] the button');
+  // Before it in the text.
+  assert.equal(moveRef(t, 8, 4)?.text, 'Look [image #1] at and fix the button');
+});
+
+test('moveRef: no change for a drop onto itself or right next to it, or without a label', () => {
+  const t = 'Look at [image #1] and fix';
+  assert.equal(moveRef(t, 8, 8), null);
+  assert.equal(moveRef(t, 8, 12), null);
+  assert.equal(moveRef(t, 8, 18), null);
+  assert.equal(moveRef(t, 8, 19), null); // after the space that follows it
+  assert.equal(moveRef(t, 8, 7), null); // before the space in front of it
+  assert.equal(moveRef(t, 0, 20), null); // no label at 0
+  assert.equal(moveRef('[image #1]', 0, 10), null);
+  assert.equal(moveRef('[image #1]', 0, 0), null);
+});
+
+test('moveRef with several labels, line breaks and a label at the very end', () => {
+  const t = '[image #1] first\nsecond [image #2]';
+  // #2 to the start, before #1 (lands on the edge of #1, not inside it).
+  assert.equal(moveRef(t, 24, 3)?.text, '[image #2] [image #1] first\nsecond');
+  // #1 to after #2 at the end.
+  assert.equal(moveRef(t, 0, t.length)?.text, 'first\nsecond [image #2] [image #1] ');
+  // #1 onto the line break: after "first", before the newline.
+  assert.equal(moveRef(t, 0, 16)?.text, 'first [image #1] \nsecond [image #2]');
+  // Moving keeps the numbers: the label of a moved image does not change.
+  assert.match(moveRef(t, 0, t.length)!.text, /\[image #2\] \[image #1\]/);
 });

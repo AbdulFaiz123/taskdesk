@@ -55,3 +55,41 @@ export function deleteRef(text: string, caret: number, back: boolean): { text: s
   const m = /^\[image #\d+\]/.exec(text.slice(caret));
   return m ? { text: text.slice(0, caret) + text.slice(caret + m[0].length), caret } : null;
 }
+
+/** Where a dragged label lands in `text` near `at`: never inside a word or another label (the nearer edge wins). */
+export function dropSpot(text: string, at: number): number {
+  let i = Math.max(0, Math.min(at, text.length));
+  for (const m of text.matchAll(REF)) {
+    const a = m.index;
+    const b = a + m[0].length;
+    if (i > a && i < b) return i - a <= b - i ? a : b;
+  }
+  if (i === 0 || i === text.length || /\s/.test(text[i - 1]) || /\s/.test(text[i])) return i;
+  let a = i;
+  let b = i;
+  while (a > 0 && !/\s/.test(text[a - 1])) a--;
+  while (b < text.length && !/\s/.test(text[b])) b++;
+  i = i - a <= b - i ? a : b;
+  return i;
+}
+
+/**
+ * The text with the label that starts at `from` moved to `to` (both offsets in `text`, `to` from before the move): the
+ * label leaves with one space next to it, lands on a word edge (dropSpot) with spaces around it, like insertRef.
+ * `caret` is right after the label. Null when nothing changes (no label at `from`, a drop onto itself or next to it).
+ */
+export function moveRef(text: string, from: number, to: number): { text: string; caret: number } | null {
+  const m = /^\[image #(\d+)\]/.exec(text.slice(from));
+  if (!m) return null;
+  const end = from + m[0].length;
+  const spot = dropSpot(text, to);
+  let a = from;
+  let b = end;
+  if (text[b] === ' ') b++;
+  else if (a > 0 && text[a - 1] === ' ') a--;
+  if (spot >= a && spot <= b) return null;
+  const rest = text.slice(0, a) + text.slice(b);
+  const at = spot >= b ? spot - (b - a) : Math.min(spot, a);
+  const r = insertRef(rest, at, Number(m[1]));
+  return r.text === text ? null : r;
+}
