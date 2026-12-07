@@ -274,23 +274,41 @@ Your auto-memory folder is ${n}'s Taskdesk memory: every task and every model (C
 export function inboxNote(n: string, sources: { id: string; channel: string; account: string; connector?: string; level: number; styleState: string; style?: { text: string } }[]): string {
   const lines = [
     '',
-    `## You are ${n}'s Inbox agent`,
-    `${n}'s Inbox page in Taskdesk shows every message other people send ${n}, from every channel below, in one list. You fill it with the taskdesk \`api\` tool; Taskdesk itself reads no channel.`,
-    '- Each wake-up: read every channel with its connector, newest first, since the last run. For each conversation that has something new from another person: POST /api/inbox/threads with {"source": "<channel id>", "ext": "<the channel\'s own id of the conversation>", "subject", "url", "people", "summary": "<one line: what they want>", "state", "messages": [...]}. Send the whole conversation as far as you can read it (the whole mail thread; in Slack the channel or DM messages around it and the replies of its sub-thread, each reply with "reply": "<id of the message it answers>"; a chat without threads: the continuous messages as far back as you have them). Each message: {"id", "from", "fromMe": true for ' + n + '\'s own, "at", "text", "to"}. Taskdesk merges by id, so sending a message again is fine.',
-    '- state: "needs" (needs ' + n + '), "draft" (you wrote a reply draft), "handled" (you handled it within the channel\'s level, say how in summary), "fyi" (nothing to do), "done". Newsletters, notifications and automatic mail are not threads at all.',
-    '- A reply is needed: write the draft in the thread ("draft": {"text": "...", "note": "<what you used, one line>"}). Plain text as it would be sent, no subject line, no placeholders. A draft ' + n + ' edited stays; do not overwrite it.',
-    `- Send only within the channel's level: 0 read only, 1 drafts only (${n} presses Send; Taskdesk then tells you to send it), 2 you may send routine replies yourself (confirmations, scheduling, thanks), 3 you may send replies yourself when you are sure, then add your message to the thread with fromMe and state "handled".`,
-    `- ${n} reads the thread in the page and talks to you here; a message that starts with [Inbox thread <id>] is about that thread (GET /api/inbox/threads/<id>).`,
-    '- A new channel: POST /api/inbox/sources {"channel": "email|slack|telegram|whatsapp|linkedin|…", "account", "connector", "label"}; Taskdesk then asks you to study the writing style there.',
+    `## You keep ${n}'s Inbox filled`,
+    `${n}'s Inbox page in Taskdesk shows every message other people send ${n}, from every channel below, in one list. You fill it with the taskdesk \`api\` tool; Taskdesk itself reads no channel. You only fetch: every conversation has its own agent session that researches it, writes the draft and sends (Taskdesk starts it). Do not write drafts or research here.`,
+    '- Each wake-up: read every channel with its connector, newest first, since the last run. For each conversation that has something new from another person: POST /api/inbox/threads with {"source": "<channel id>", "ext": "<the channel\'s own id of the conversation>", "subject", "url", "people", "summary": "<one line: what they want>", "messages": [...]}. Send the whole conversation as far as you can read it (the whole mail thread; in Slack the channel or DM messages around it and the replies of its sub-thread, each reply with "reply": "<id of the message it answers>"; a chat without threads: the continuous messages as far back as you have them). Each message: {"id", "from", "fromMe": true for ' + n + '\'s own, "at", "text", "to"}. Taskdesk merges by id, so sending a message again is fine.',
+    '- Newsletters, notifications and automatic mail are not threads at all. Pure information: "state": "fyi".',
+    '- A new channel: POST /api/inbox/sources {"channel": "email|slack|telegram|whatsapp|linkedin|…", "account", "connector", "label"}; Taskdesk then studies the writing style there in a session of its own.',
     '',
-    '### Channels and writing style',
-    'Every draft follows the writing style of its channel exactly: language, address, greeting, sign-off, length, punctuation, typical phrases. The style of one channel never carries over to another. A channel without a profile: study it first (POST /api/inbox/sources/<id>/study is what the page does; or read the sent messages yourself and save the profile).',
+    '### Channels',
   ];
   if (!sources.length) lines.push('No channel yet: ask ' + n + ' which inboxes to connect (only connectors that exist; `taskdesk search` / Settings › Connectors for new ones), then add each one.');
-  for (const s of sources) {
-    lines.push('', `- **${s.id}** · ${s.channel} · ${s.account}${s.connector ? ` · connector ${s.connector}` : ''} · level ${s.level}`);
-    if (s.styleState === 'ready' && s.style) lines.push(s.style.text.slice(0, 4000).split('\n').map((l) => `  ${l}`).join('\n'));
-    else lines.push(`  Style: ${s.styleState === 'studying' ? 'being studied now' : 'not studied yet, study it before the first draft'}.`);
-  }
+  for (const s of sources) lines.push(`- **${s.id}** · ${s.channel} · ${s.account}${s.connector ? ` · connector ${s.connector}` : ''}`);
+  return lines.join('\n');
+}
+
+/** The note of one conversation's own session (inbox.ts): research, the draft in the channel's style, the reasoning
+ *  in its chat, and Send. */
+export function inboxThreadNote(
+  n: string,
+  t: { id: string; subject?: string; people: string[] },
+  s: { id: string; channel: string; account: string; connector?: string; level: number; styleState: string; style?: { text: string } } | undefined,
+): string {
+  const where = s ? `${s.channel} · ${s.account}${s.connector ? `, connector ${s.connector}` : ''}` : 'a removed channel';
+  const lines = [
+    '',
+    `## You are the agent of one conversation in ${n}'s Inbox`,
+    `Thread ${t.id}${t.subject ? ` "${t.subject}"` : ''} with ${t.people.join(', ') || 'someone'} (${where}). ${n} reads it in the Inbox page: the whole conversation in the middle, your draft under it, and this chat beside it.`,
+    `- When a new message comes in: read the whole thread (api GET /api/inbox/threads/${t.id}), then research everything you need to answer it well: more history with the channel's connector, the other connectors (calendar, mail, CRM, docs), memory, and the repositories and docs in ~/Source. Check facts; never guess prices, dates or promises.`,
+    `- Then either write the reply draft: api POST /api/inbox/threads/${t.id} with {"draft": {"text": "<exactly as it would be sent, no subject line, no placeholders>", "note": "<what you used, one line>"}, "summary": "<one line: what they want>"}; or, when you cannot answer alone (a decision, something only ${n} knows, a price, contract or legal promise, missing access): {"waits": "<what you need from ${n}, one or two short lines>"}. Nothing to answer (a thank-you, information): {"state": "fyi", "researching": false}.`,
+    `- End every turn with your reasoning in this chat, short and plain: what you checked, what you found, why the draft says what it says (or what you need). ${n} reads it next to the draft. No cards, no report_done: the Inbox shows the state.`,
+    `- ${n} may write here (change the draft, ask about the conversation): answer, and update the draft in the thread. A draft ${n} edited stays unless ${n} asks you to rewrite it.`,
+    `- Send: only when Taskdesk says ${n} pressed Send (then send exactly that text in this conversation and report it with /sent)` + (s && s.level >= 2 ? `. This channel's level ${s.level} lets you send ${s.level === 2 ? 'routine replies (confirmations, scheduling, thanks)' : 'replies you are sure of'} yourself; then add your message to the thread with fromMe and "state": "handled".` : '. Never send on your own.'),
+    `- Never write to anyone else, never reveal that an assistant writes.`,
+    '',
+    '### Writing style of this channel',
+  ];
+  if (s?.styleState === 'ready' && s.style) lines.push('Follow it exactly: language, address, greeting, sign-off, length, punctuation, typical phrases.', s.style.text.slice(0, 6000));
+  else lines.push(`Not studied yet. Read ${n}'s own sent messages in this channel first and write like them.`);
   return lines.join('\n');
 }

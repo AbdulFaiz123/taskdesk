@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR, broadcast, getTask } from './store.ts';
-import { cleanLevel, cleanState, MAX_MESSAGES, MAX_THREADS, sortThreads, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type ThreadState } from '../web/inbox-rules.ts';
+import { AUTO_DEFAULT, cleanLevel, cleanState, MAX_MESSAGES, MAX_THREADS, sortThreads, type AutoDraft, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type ThreadState } from '../web/inbox-rules.ts';
 
 export type { InboxData, InboxMessage, InboxSource, InboxThread } from '../web/inbox-rules.ts';
 
@@ -36,7 +36,7 @@ export function readInbox(person: string | null): InboxData {
   let data: InboxData = { sources: [], threads: [] };
   try {
     const raw = JSON.parse(fs.readFileSync(fileOf(person), 'utf8')) as Partial<InboxData>;
-    data = { agent: typeof raw.agent === 'string' ? raw.agent : undefined, sources: Array.isArray(raw.sources) ? raw.sources : [], threads: Array.isArray(raw.threads) ? raw.threads : [] };
+    data = { agent: typeof raw.agent === 'string' ? raw.agent : undefined, sources: Array.isArray(raw.sources) ? raw.sources : [], threads: Array.isArray(raw.threads) ? raw.threads : [], ...(raw.auto && typeof raw.auto === 'object' ? { auto: raw.auto } : {}) };
   } catch (e) {
     // Only a missing file starts empty; a file that does not read must not be overwritten by the next save.
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`The inbox file does not read: ${(e as Error).message}`);
@@ -92,6 +92,55 @@ export function isInboxAgent(task: { id: string; owner?: string | null }): boole
   } catch {
     return false;
   }
+}
+
+/** Drafts on their own (on by default) and the model they run on. */
+export function autoOf(person: string | null): AutoDraft {
+  return { ...AUTO_DEFAULT, ...(readInbox(person).auto ?? {}) };
+}
+
+export function setAuto(person: string | null, body: Record<string, unknown>): AutoDraft {
+  const data = readInbox(person);
+  const cur = { ...AUTO_DEFAULT, ...(data.auto ?? {}) };
+  if (body.on !== undefined) cur.on = body.on === true;
+  // An empty provider or model goes back to the default (the person's provider, its cheaper model).
+  if (body.provider !== undefined) cur.provider = str(body.provider, 80);
+  if (body.model !== undefined) cur.model = str(body.model, 120);
+  if (body.provider !== undefined && body.model === undefined) cur.model = undefined;
+  data.auto = cur;
+  save(person, data);
+  return cur;
+}
+
+// ---- One session per conversation ----
+
+/** The thread whose session this task is (its own conversation), if any. */
+export function threadOfTask(person: string | null, taskId: string): InboxThread | undefined {
+  try {
+    return readInbox(person).threads.find((t) => t.task === taskId);
+  } catch {
+    return undefined;
+  }
+}
+
+export function linkThreadTask(person: string | null, id: string, taskId: string) {
+  const data = readInbox(person);
+  const t = data.threads.find((x) => x.id === id);
+  if (!t) throw new Error('No such thread');
+  t.task = taskId;
+  save(person, data);
+}
+
+/** Its session starts researching a new message (shown as "Researching…" until it writes a draft or says it waits). */
+export function markResearching(person: string | null, id: string, on: boolean) {
+  const data = readInbox(person);
+  const t = data.threads.find((x) => x.id === id);
+  if (!t) return;
+  if (on) {
+    t.researching = Date.now();
+    t.waits = undefined;
+  } else t.researching = undefined;
+  save(person, data);
 }
 
 // ---- Channels (sources) ----
@@ -189,7 +238,7 @@ function cleanMessage(m: Record<string, unknown>, i: number): InboxMessage | nul
  * first), so a sync never loses history. `ext` is the channel's own id of the conversation (mail thread id, Slack
  * channel + thread ts, Telegram chat id).
  */
-export function upsertThread(person: string | null, body: Record<string, unknown>): InboxThread {
+export function upsertThread(person: string | null, body: Record<string, unknown>): InboxThread & { incoming?: boolean } {
   const data = readInbox(person);
   const sourceId = str(body.source, 40);
   const source = data.sources.find((s) => s.id === sourceId);
@@ -220,12 +269,17 @@ export function upsertThread(person: string | null, body: Record<string, unknown
   if (newOthers) t.unread = true;
   if (body.state !== undefined) t.state = cleanState(body.state);
   else if (newOthers && (t.state === 'done' || t.state === 'handled')) t.state = 'needs'; // a new message opens it again
-  if (body.draft !== undefined) setDraftOn(t, body.draft, 'agent');
+  if (body.draft !== undefined) {
+    setDraftOn(t, body.draft, 'agent');
+    t.researching = undefined;
+  }
   if (!t.people.length) t.people = [...new Set(t.messages.filter((m) => !m.fromMe).map((m) => m.from))].slice(0, 10);
   t.updatedAt = Math.max(now, t.updatedAt);
   t.lastAt = t.messages.at(-1)?.at ?? t.lastAt ?? now;
   save(person, data);
-  return t;
+  // `incoming`: someone else wrote something new and no draft answers it yet (routes/inbox.ts starts the research).
+  const newest = t.messages.at(-1);
+  return { ...t, incoming: newOthers && !!newest && !newest.fromMe && !(t.draft && t.draft.at >= now) };
 }
 
 function setDraftOn(t: InboxThread, draft: unknown, by: 'agent' | 'person') {
@@ -256,6 +310,13 @@ export function updateThread(person: string | null, id: string, body: Record<str
   if (body.unread !== undefined) t.unread = body.unread === true;
   if (body.snoozeUntil !== undefined) t.snoozeUntil = num(body.snoozeUntil) ?? undefined;
   if (body.draft !== undefined) setDraftOn(t, body.draft, by);
+  // The session's result: a draft, or what it needs from the person (it cannot answer alone).
+  if (body.waits !== undefined) {
+    t.waits = str(body.waits, 600);
+    if (t.waits && t.state !== 'done') t.state = 'needs';
+  }
+  if (by === 'agent' && (body.draft !== undefined || body.waits !== undefined || body.researching === false)) t.researching = undefined;
+  if (by === 'agent' && body.draft) t.waits = undefined;
   t.updatedAt = Date.now();
   save(person, data);
   return t;

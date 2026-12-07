@@ -3,7 +3,7 @@ import { withUndo } from './undoapi.ts';
 import type { ComputerPlatform } from './device.ts';
 import { asList } from './lists.ts';
 import type { JobLast, WorkItem, WorkStatus } from './worklist.ts';
-import type { InboxSource, InboxThread } from './inbox-rules.ts';
+import type { AutoDraft, InboxSource, InboxThread } from './inbox-rules.ts';
 import type { CareReports, CareStatus } from './care.ts';
 
 /** One of my devices on the Taskdesk network (server/mesh.ts). */
@@ -20,7 +20,7 @@ export function nowLine(t: Pick<Task, "busy" | "now" | "heavyWait">): { text: st
 
 export type Task = {
   /** "whatsapp": the person's WhatsApp chat (the Personal Assistant): its own chat, never in the task lists. */
-  channel?: 'whatsapp';
+  channel?: 'whatsapp' | 'inbox';
   /** Automatic model routing (server/modelroute.ts): on while set. */
   route?: { pick: 'pending' | 'opus' | 'sonnet'; reason?: string; up?: boolean } | null;
   id: string;
@@ -175,6 +175,9 @@ export type Model = { provider: string; id: string; label: string };
 /** What an agent engine can do: the same shape as server/engines.ts `EngineCaps`. */
 export type EngineCaps = { label: string; rewind: boolean; forkSession: boolean; compact: boolean; liveMessages: boolean; incognito: boolean; elsewhere: boolean; sharedServer: boolean; contextSize: boolean };
 export type ProviderKind = 'claude' | 'openrouter' | 'codex' | 'antigravity' | 'ollama' | 'lmstudio' | 'anthropic';
+/** Drafts on their own (server/routes/inbox.ts) and the model they really run on. */
+export type InboxAuto = AutoDraft & { resolved?: { provider: string; model: string } | null };
+
 export type ProviderStatus = {
   id: string;
   kind: ProviderKind;
@@ -440,7 +443,10 @@ const rawApi = {
   editCardTodo: (id: string, index: number, fields: Omit<TodoFields, 'notes' | 'taskId' | 'done'>) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/todo`, { index, ...fields }),
   /** The to-do list: own to-dos (with due date, reminders, group) and the groups. */
   // The Inbox (server/inbox.ts, docs/inbox.md): the person's page and their Inbox agent use the same calls.
-  inbox: () => call<{ agent: string | null; sources: InboxSource[]; threads: (InboxThread & { count: number })[] }>('GET', '/api/inbox'),
+  inbox: () => call<{ agent: string | null; sources: InboxSource[]; threads: (InboxThread & { count: number })[]; auto?: InboxAuto }>('GET', '/api/inbox'),
+  inboxSetAuto: (fields: { on?: boolean; provider?: string; model?: string }) => call<InboxAuto>('POST', '/api/inbox/auto', fields),
+  inboxResearch: (threadId: string) => call<{ task: string | null }>('POST', `/api/inbox/threads/${threadId}/research`),
+  inboxSession: (threadId: string) => call<{ task: string }>('POST', `/api/inbox/threads/${threadId}/session`),
   inboxThread: (threadId: string) => call<InboxThread>('GET', `/api/inbox/threads/${threadId}`),
   inboxSetAgent: (task: string) => call<{ agent: string }>('POST', '/api/inbox/agent', { task }),
   inboxAddSource: (fields: { channel: string; account: string; label?: string; connector?: string; level?: number }) => call<{ source: InboxSource; created: boolean; studying: boolean }>('POST', '/api/inbox/sources', fields),

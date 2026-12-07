@@ -15,10 +15,11 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const rules = await import('../web/inbox-rules.ts');
 const inbox = await import('./inbox.ts');
-const { sendNote } = await import('./routes/inbox.ts');
+const { sendNote, draftModel } = await import('./routes/inbox.ts');
+const { getTask, listTasks } = await import('./store.ts');
 const { callApi } = await import('./tools.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
-const { inboxNote } = await import('./prompts.ts');
+const { inboxNote, inboxThreadNote } = await import('./prompts.ts');
 
 const agentCtx = { ...LOCAL_CTX, via: 'agent-task' };
 const api = async (method: 'GET' | 'POST' | 'DELETE', p: string, body?: Record<string, unknown>, ctx = LOCAL_CTX) => {
@@ -34,7 +35,13 @@ test('a channel needs a kind and an account; the same one twice is one channel',
   assert.equal(r.body.created, true);
   assert.equal(r.body.source.channel, 'email');
   assert.equal(r.body.source.level, 1);
-  assert.equal(r.body.studying, false, 'no agent yet: nothing studies the style');
+  assert.equal(r.body.studying, true, 'a session of its own studies the style');
+  const studyTask = listTasks().find((t) => t.channel === 'inbox' && t.title.startsWith('Writing style'));
+  assert.ok(studyTask, 'the study runs in an Inbox session, out of the task lists');
+  assert.equal(studyTask!.model, 'sonnet', 'on the cheaper model');
+  // The rest of these tests write threads by hand: no sessions on their own.
+  assert.equal((await api('POST', '/api/inbox/auto', { on: false }, agentCtx)).status, 403, 'only the person turns it off');
+  assert.equal((await api('POST', '/api/inbox/auto', { on: false })).body.on, false);
   const again = await api('POST', '/api/inbox/sources', { channel: 'email', account: 'ME@example.com' });
   assert.equal(again.body.created, false);
   assert.equal(again.body.source.id, r.body.source.id);
@@ -70,11 +77,14 @@ test('a draft the person edited stays; Send goes through the agent, who reports 
   let full = (await api('GET', `/api/inbox/threads/${t.id}`)).body;
   assert.equal(full.draft.text, 'Sure, Friday 10:00?');
   assert.equal(full.draft.by, 'person');
-  // Without an agent, Send cannot go anywhere; an agent may never press Send itself.
-  assert.equal((await api('POST', `/api/inbox/threads/${t.id}/send`, {})).status, 409);
+  // An agent may never press Send itself. The person's Send goes to the conversation's own session (made now).
   assert.equal((await api('POST', `/api/inbox/threads/${t.id}/send`, {}, agentCtx)).status, 403);
-  const { thread, source } = inbox.requestSend(null, t.id);
+  const sent = await api('POST', `/api/inbox/threads/${t.id}/send`, {});
+  assert.equal(sent.status, 200);
+  const thread = inbox.findThread(null, t.id)!;
+  const source = inbox.readInbox(null).sources.find((x) => x.id === thread.source)!;
   assert.equal(thread.draft?.state, 'sending');
+  assert.equal(getTask(thread.task!)?.channel, 'inbox');
   assert.throws(() => inbox.requestSend(null, t.id), /being sent/);
   const note = sendNote(thread, source, 'Alex');
   assert.match(note, /Sure, Friday 10:00\?/);
@@ -101,11 +111,15 @@ test('the style profile: the agent saves it, the person edits it, the note carri
   assert.equal(r.body.styleState, 'failed');
   r = await api('POST', `/api/inbox/sources/${src.id}`, { style: '- Sie\n- Sign-off: VG' });
   assert.equal(r.body.style.by, 'person');
+  // The sync agent's note lists the channels; each conversation's session gets its own channel's style only.
   const note = inboxNote('Alex', inbox.readInbox(null).sources);
-  assert.match(note, /Sign-off: VG/);
   assert.match(note, new RegExp(`${slack.id}\\*\\* · slack`));
-  assert.match(note, /not studied yet/);
-  assert.equal((await api('POST', `/api/inbox/sources/${src.id}/study`)).status, 409, 'study needs the agent');
+  assert.doesNotMatch(note, /Sign-off/);
+  const fresh = inbox.readInbox(null).sources;
+  const conv = { id: 'x1', people: ['Ann'] };
+  assert.match(inboxThreadNote('Alex', conv, fresh.find((x) => x.id === src.id)), /Sign-off: VG/);
+  assert.match(inboxThreadNote('Alex', conv, fresh.find((x) => x.id === slack.id)), /Not studied yet/);
+  assert.equal((await api('POST', `/api/inbox/sources/${src.id}/study`)).status, 200, 'study runs in a session of its own');
   const prompt = rules.styleStudyPrompt(src, 'Alex');
   for (const s of rules.STYLE_SECTIONS) assert.ok(prompt.includes(s));
   assert.match(prompt, new RegExp(`/api/inbox/sources/${src.id}/style`));
@@ -144,4 +158,45 @@ test('snoozed threads come back when their time is up', async () => {
   assert.equal(full.state, 'needs');
   assert.equal(full.unread, true);
   assert.equal(full.snoozeUntil, undefined);
+});
+
+test('a new message from someone else: its own session researches it and drafts, on the cheaper model', async () => {
+  assert.deepEqual(await draftModel(null), { provider: 'claude', model: 'sonnet' });
+  await api('POST', '/api/inbox/auto', { on: true });
+  const src = inbox.readInbox(null).sources[0];
+  // Only my own message: nothing to answer, no session.
+  let t = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 'a1', messages: [{ id: 'm1', from: 'Me', fromMe: true, at: 1, text: 'Hi Ann' }] }, agentCtx)).body;
+  assert.equal(inbox.findThread(null, t.id)!.task, undefined);
+  // Ann answers: a session starts on the thread and researches.
+  t = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 'a1', messages: [{ id: 'm2', from: 'Ann', at: 2, text: 'Price for 12 months?' }] }, agentCtx)).body;
+  const full = inbox.findThread(null, t.id)!;
+  assert.ok(full.task && full.researching);
+  const task = getTask(full.task!)!;
+  assert.equal(task.channel, 'inbox');
+  assert.equal(task.model, 'sonnet');
+  assert.equal(inbox.threadOfTask(null, task.id)?.id, t.id);
+  // The same message again (a sync repeats itself) starts nothing new.
+  const count = listTasks().length;
+  await api('POST', '/api/inbox/threads', { source: src.id, ext: 'a1', messages: [{ id: 'm2', from: 'Ann', at: 2, text: 'Price for 12 months?' }] }, agentCtx);
+  assert.equal(listTasks().length, count);
+  // The session's result: what it needs, then a draft (either ends "Researching").
+  let r = await api('POST', `/api/inbox/threads/${t.id}`, { waits: 'Which discount may I offer?' }, agentCtx);
+  assert.equal(r.body.waits, 'Which discount may I offer?');
+  assert.equal(r.body.researching, undefined);
+  assert.equal(r.body.state, 'needs');
+  r = await api('POST', `/api/inbox/threads/${t.id}`, { draft: { text: '20% for 12 months.' } }, agentCtx);
+  assert.equal(r.body.waits, undefined);
+  assert.equal(r.body.state, 'draft');
+  // Its note: this thread, its channel's style, no cards.
+  await api('POST', `/api/inbox/sources/${src.id}`, { style: '- Sie\n- Sign-off: VG' });
+  const note = inboxThreadNote('Alex', full, inbox.readInbox(null).sources.find((x) => x.id === src.id));
+  assert.match(note, new RegExp(`Thread ${t.id}`));
+  assert.match(note, /Sign-off: VG/);
+  assert.match(note, /No cards/);
+  // A model of the person's choice wins; read-only channels get no drafts.
+  await api('POST', '/api/inbox/auto', { model: 'haiku' });
+  assert.deepEqual(await draftModel(null), { provider: 'claude', model: 'haiku' });
+  await api('POST', `/api/inbox/sources/${src.id}`, { level: 0 });
+  const quiet = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 'a2', messages: [{ id: 'q', from: 'Bo', at: 3, text: 'hi' }] }, agentCtx)).body;
+  assert.equal(inbox.findThread(null, quiet.id)!.task, undefined);
 });

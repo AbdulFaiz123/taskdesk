@@ -51,6 +51,12 @@ export type InboxThread = {
   updatedAt: number;
   /** The newest message's time (the list's order). */
   lastAt?: number;
+  /** This conversation's own agent session (a task): it researches, drafts, answers questions and sends. */
+  task?: string;
+  /** Since when its session researches a new message (cleared when it writes a draft or says it waits). */
+  researching?: number;
+  /** The session could not answer alone: what it needs from the person (one or two lines). */
+  waits?: string;
 };
 
 export type StyleProfile = { text: string; samples: number; at: number; by: "agent" | "person" };
@@ -71,7 +77,21 @@ export type InboxSource = {
   styleError?: string;
 };
 
-export type InboxData = { agent?: string; sources: InboxSource[]; threads: InboxThread[] };
+/** Drafts on their own: every new message from someone else gets its conversation's session, which researches it and
+ *  writes a draft (or says what it needs), on a cheaper model than the person's tasks (Sonnet on Claude). */
+export type AutoDraft = { on: boolean; provider?: string; model?: string };
+export const AUTO_DEFAULT: AutoDraft = { on: true };
+
+export type InboxData = { agent?: string; sources: InboxSource[]; threads: InboxThread[]; auto?: AutoDraft };
+
+/** The cheaper model of a provider for drafts: Sonnet on Claude, a mini/flash/haiku-class model elsewhere, else the
+ *  provider's first model. `cheapOpen` is OpenRouter's current cheap open model (openmodels.ts). */
+export function cheapModelOf(kind: string, models: string[], cheapOpen?: string): string | null {
+  if (kind === "claude") return "sonnet";
+  if (kind === "openrouter" && cheapOpen) return cheapOpen;
+  const pick = models.find((m) => /(^|[-_./])(mini|flash|haiku|small|lite|nano)([-_./]|$)/i.test(m));
+  return pick ?? models[0] ?? null;
+}
 
 export function cleanState(v: unknown): ThreadState {
   if (typeof v === "string" && (THREAD_STATES as string[]).includes(v)) return v as ThreadState;
@@ -128,6 +148,37 @@ export function channelBadge(c: string): { letter: string; key: string } {
   const key = c === "gmail" || c === "outlook" ? "email" : c;
   const letter: Record<string, string> = { email: "@", slack: "S", telegram: "T", whatsapp: "W", linkedin: "in", discord: "D", sms: "#", teams: "T", x: "X" };
   return { letter: letter[key] ?? c.charAt(0).toUpperCase(), key: NAMES[key] ? key : "other" };
+}
+
+/** The brand logo of a channel (web/public/channels/<file>.svg), or null for a letter badge. Mail shows Gmail or
+ *  Outlook when its connector or address says which (google-*, gmail.com; ms365, outlook, hotmail), else a letter. */
+export function channelLogo(channel: string, connector?: string, account?: string): string | null {
+  const c = channel.toLowerCase();
+  if (c === "gmail") return "gmail";
+  if (c === "outlook") return "outlook";
+  if (c === "email" || c === "mail") {
+    const hint = `${connector ?? ""} ${account ?? ""}`.toLowerCase();
+    if (/google|gmail|googlemail/.test(hint)) return "gmail";
+    if (/ms365|microsoft|outlook|hotmail|live\.com|office/.test(hint)) return "outlook";
+    return null;
+  }
+  return ["slack", "telegram", "whatsapp", "linkedin", "discord", "teams", "x"].includes(c) ? c : null;
+}
+
+/** Up to two initials of a name or address ("Jane Weber" → JW, "support@example.com" → SU). */
+export function initials(name: string): string {
+  const n = name.replace(/<.*?>/g, "").replace(/@.*/, "").replace(/[^\p{L}\p{N}\s._-]/gu, " ").trim();
+  const words = n.split(/[\s._-]+/).filter(Boolean);
+  if (!words.length) return "?";
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[words.length - 1][0]).toUpperCase();
+}
+
+/** A steady colour per person (the same name always gets the same one). */
+export function avatarHue(name: string): number {
+  let h = 0;
+  for (const ch of name.toLowerCase()) h = (h * 31 + ch.codePointAt(0)!) % 360;
+  return h;
 }
 
 export const sourceName = (s: Pick<InboxSource, "channel" | "account" | "label">) => s.label || `${channelName(s.channel)} · ${s.account}`;

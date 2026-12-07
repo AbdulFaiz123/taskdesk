@@ -78,7 +78,7 @@ import { SETUP_ITEMS_EVENT, progress, showSetup } from "./setupItems.ts";
 import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
 import { IssuesPage } from "./Issues.tsx";
-import { INBOX_EVENT, INBOX_SETUP_PROMPT, InboxList, InboxThreadPane, useInbox } from "./InboxPage.tsx";
+import { INBOX_EVENT, INBOX_SETUP_PROMPT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
 import { needsCount as inboxNeeds } from "./inbox-rules.ts";
 import { LaterPage, WorkflowsPage } from "./TaskPages.tsx";
 import { SidePane } from "./Side.tsx";
@@ -1758,8 +1758,10 @@ export function App() {
     out.workflows.sort((a, b) => (nextRun(a) ?? 0) - (nextRun(b) ?? 0));
     return out;
   }, [tasks, query, now, who, mp]); // eslint-disable-line react-hooks/exhaustive-deps
-  const inboxAgentTask = inboxThread && inbox?.agent ? tasksAll.find((t) => t.id === inbox.agent) ?? null : null;
-  const task = inboxAgentTask ?? tasksAll.find((t) => t.id === selected) ?? null;
+  // An open Inbox conversation shows its own session's chat on the right (its research, reasoning and your questions).
+  const inboxSessionId = inboxThread ? inbox?.threads.find((t) => t.id === inboxThread)?.task : undefined;
+  const inboxSession = inboxSessionId ? tasksAll.find((t) => t.id === inboxSessionId) ?? null : null;
+  const task = inboxSession ?? tasksAll.find((t) => t.id === selected) ?? null;
   // Bots (web/Bots.tsx): their stats from GET /api/bots, the All Bots board (G B), Hire (⇧N) and a Bot's settings (⇧G).
   const [bots, setBots] = useState<BotStats[]>([]);
   const botsBoard = route.page === "bots";
@@ -1972,12 +1974,14 @@ export function App() {
     if (!connected || !loaded) return;
     const want: string[] = [];
     if (selected) want.push(selected);
+    // The open Inbox thread's own session (its chat shows beside the thread).
+    if (task && task.id !== selected) want.unshift(task.id);
     for (const t of filterTasks(tasks, who)) if (viewOf(t, now) === "input") want.push(t.id);
     const i = list.findIndex((t) => t.id === selected);
     if (i >= 0) for (const d of [1, -1, 2, -2]) if (list[i + d]) want.push(list[i + d].id);
     for (const t of list.slice(0, PREFETCH_TOP)) want.push(t.id);
-    for (const id of want) if (!eventsRef.current[id]) loadEvents(id, id === selected);
-  }, [connected, loaded, selected, tasks, list, who]); // eslint-disable-line react-hooks/exhaustive-deps
+    for (const id of want) if (!eventsRef.current[id]) loadEvents(id, id === selected || id === task?.id);
+  }, [connected, loaded, selected, task?.id, tasks, list, who]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Git info of the open task: on open, and each time its agent starts or stops.
   const busy = task?.busy;
@@ -4154,7 +4158,6 @@ export function App() {
       now={now}
       bots={myBots.filter((b) => !b.channel).map((b) => ({ id: b.id, name: `${b.bot.face ?? ""} ${b.bot.name ?? b.title}`.trim() }))}
       onOpen={(id) => go({ page: "inbox", thread: id })}
-      onBack={() => closePage("inbox")}
       onSetup={() => {
         try {
           localStorage.setItem("new-draft", INBOX_SETUP_PROMPT);
@@ -4630,8 +4633,13 @@ export function App() {
         ) : botsBoard && botsShown ? (
           <BotsBoard bots={myBots} now={now} onOpen={openBot} onHire={(t) => setHire({ start: t })} onSettings={(id) => setBotEdit(id)} onAssistant={() => setSettings(assistantSection())} />
         ) : inboxThread && inbox && !task ? (
-          <div className="ib-split solo">
+          <div className={`ib-split ${inbox.threads.some((t) => t.id === inboxThread) ? "" : "solo"}`}>
             <InboxThreadPane id={inboxThread} data={inbox} now={now} flash={flash} onBack={() => go({ page: "inbox" }, true)} onOpen={(id) => go({ page: "inbox", thread: id }, true)} />
+            {inbox.threads.some((t) => t.id === inboxThread) && (
+              <div className="ib-agent">
+                <InboxNoSession id={inboxThread} data={inbox} flash={flash} />
+              </div>
+            )}
           </div>
         ) : task ? (
           inboxThread && inbox ? (

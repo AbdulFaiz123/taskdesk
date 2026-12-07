@@ -1,33 +1,104 @@
-// The Inbox (server/inbox.ts, docs/inbox.md). The person's page and their Inbox agent use the same calls.
-//   GET    /api/inbox                          { agent, sources, threads } (each thread without its older messages)
-//   POST   /api/inbox/agent                    { task } → this task is the Inbox agent
-//   POST   /api/inbox/sources                  { channel, account, label?, connector?, level? } → a new channel; the agent studies the style
+// The Inbox (server/inbox.ts, docs/inbox.md). The person's page, the sync agent and the conversations' sessions use the same calls.
+//   GET    /api/inbox                          { agent, sources, threads, auto } (each thread without its older messages)
+//   POST   /api/inbox/agent                    { task } → this task keeps the Inbox filled (the sync agent)
+//   POST   /api/inbox/auto                     { on?, provider?, model? } drafts on their own and their model (person only)
+//   POST   /api/inbox/sources                  { channel, account, label?, connector?, level? } → a new channel; a session studies the style
 //   POST   /api/inbox/sources/:id              { label?, level?, style? } (style: the person's own edit of the profile)
 //   DELETE /api/inbox/sources/:id              the channel and its threads
 //   POST   /api/inbox/sources/:id/study        study the writing style again
-//   POST   /api/inbox/sources/:id/style        { style, samples } | { error } (the agent's result)
-//   POST   /api/inbox/threads                  { source, ext, subject?, url?, people?, summary?, state?, draft?, messages? } → upsert
+//   POST   /api/inbox/sources/:id/style        { style, samples } | { error } (the study's result)
+//   POST   /api/inbox/threads                  { source, ext, subject?, url?, people?, summary?, state?, draft?, messages? } → upsert;
+//                                              a new message from someone else starts the thread's session (research + draft)
 //   GET    /api/inbox/threads/:id              the whole thread
-//   POST   /api/inbox/threads/:id              { state?, draft?, unread?, snoozeUntil?, summary? }
-//   POST   /api/inbox/threads/:id/send         { text? } → the agent sends the draft
-//   POST   /api/inbox/threads/:id/sent         { messageId?, url? } | { error } (the agent's report)
+//   POST   /api/inbox/threads/:id              { state?, draft?, waits?, researching?, unread?, snoozeUntil?, summary? }
+//   POST   /api/inbox/threads/:id/send         { text? } → the thread's session sends the draft
+//   POST   /api/inbox/threads/:id/sent         { messageId?, url? } | { error } (the session's report)
+//   POST   /api/inbox/threads/:id/research     research and draft now
+//   POST   /api/inbox/threads/:id/session      the thread's session (made when missing) → { task }
 //   DELETE /api/inbox/threads/:id
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { addSource, findThread, inboxAgent, markSent, markStudying, readInbox, removeSource, removeThread, requestSend, setAgent, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
-import { channelName, styleStudyPrompt } from '../../web/inbox-rules.ts';
+import { addSource, autoOf, findThread, inboxAgent, linkThreadTask, markResearching, markSent, markStudying, readInbox, setAuto, removeSource, removeThread, requestSend, setAgent, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
+import { channelName, cheapModelOf, styleStudyPrompt, type AutoDraft } from '../../web/inbox-rules.ts';
 import { send } from '../runner.ts';
 import { userName } from '../settings.ts';
-import { isMultiplayer, listPeople } from '../people.ts';
+import { getPerson, isMultiplayer, listPeople } from '../people.ts';
+import os from 'node:os';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createTask, getTask, type Task } from '../store.ts';
+import { getProvider, listProviders, providerModels } from '../providers.ts';
+import { defaultProvider } from '../modelready.ts';
+import { openModel } from '../openmodels.ts';
+import { personHome } from '../authz.ts';
 
 /** The list leaves out all but the newest message of each thread (a thread opens with GET /api/inbox/threads/:id). */
 const brief = (t: InboxThread) => ({ ...t, messages: t.messages.slice(-1), count: t.messages.length });
 
-function study(person: string | null, s: InboxSource): boolean {
-  const agent = inboxAgent(person);
-  if (!agent) return false;
+// ---- Sessions: one per conversation, one per style study ----
+
+/** The provider and the cheaper model drafts run on: the person's choice, else their default provider's cheaper model
+ *  (Sonnet on Claude). */
+export async function draftModel(person: string | null, auto: AutoDraft = autoOf(person)): Promise<{ provider: string; model: string }> {
+  const providers = listProviders();
+  const id = auto.provider && providers.some((p) => p.id === auto.provider) ? auto.provider : defaultProvider(person, providers).provider;
+  const p = getProvider(id);
+  if (auto.model && (!auto.provider || auto.provider === id)) return { provider: p.id, model: auto.model };
+  const listed = p.models.length ? p.models : await providerModels(p).then((m) => m.map((x) => x.id), () => [] as string[]);
+  return { provider: p.id, model: cheapModelOf(p.kind, listed, p.kind === 'openrouter' ? openModel('cheap') : undefined) ?? 'sonnet' };
+}
+
+/** Where the Inbox's sessions run: the person's ~/Source when there, else their home. */
+function homeFor(person: string | null): string {
+  const p = person ? getPerson(person) : undefined;
+  const home = p ? personHome(p) : os.homedir();
+  const src = path.join(home, 'Source');
+  return fs.existsSync(src) ? src : home;
+}
+
+const live = (id: string | undefined): Task | undefined => {
+  const t = id ? getTask(id) : undefined;
+  return t && t.status !== 'archived' ? t : undefined;
+};
+
+/** A new session of the Inbox (a task that stays out of the task lists; Inbox only), started with `text`. */
+async function startSession(person: string | null, title: string, text: string): Promise<Task> {
+  const m = await draftModel(person);
+  const task = createTask({ prompt: text, cwd: homeFor(person), provider: m.provider, model: m.model, channel: 'inbox', title: title.slice(0, 90), ...(person ? { owner: person } : {}) });
+  void send(task.id, text, 'continue', 'system').catch((e: Error) => console.error(`[inbox] ${task.id}: ${e.message}`));
+  return task;
+}
+
+/** Message the thread's own session, or start it. */
+async function toThread(person: string | null, t: InboxThread, text: string): Promise<string> {
+  const cur = live(t.task);
+  if (cur) {
+    void send(cur.id, text, 'continue', 'system').catch(() => {});
+    return cur.id;
+  }
+  const task = await startSession(person, t.subject || t.people.join(', ') || 'Conversation', text);
+  linkThreadTask(person, t.id, task.id);
+  return task.id;
+}
+
+const researchText = (t: InboxThread, s: InboxSource | undefined) =>
+  `[Taskdesk Inbox: new message in thread ${t.id}${t.subject ? ` "${t.subject}"` : ''} (${s ? `${channelName(s.channel)} · ${s.account}` : 'channel'}).] Research it and write the reply draft, or say what you need (your instructions say how). End with your reasoning.`;
+
+/** A new message from someone else: its session researches it and drafts (when drafts on their own are on). */
+export async function research(person: string | null, threadId: string, force = false): Promise<string | null> {
+  if (!force && !autoOf(person).on) return null;
+  const t = findThread(person, threadId);
+  if (!t) return null;
+  const s = readInbox(person).sources.find((x) => x.id === t.source);
+  if (!force && s && s.level === 0) return null; // read only: no drafts
+  markResearching(person, t.id, true);
+  return toThread(person, t, researchText(t, s));
+}
+
+/** Study the person's writing style in one channel, in a session of its own. */
+async function study(person: string | null, s: InboxSource): Promise<boolean> {
   markStudying(person, s.id);
-  void send(agent, styleStudyPrompt(s, userName(person) || 'the person'), 'continue', 'system').catch(() => {});
+  await startSession(person, `Writing style · ${s.label || `${channelName(s.channel)} ${s.account}`}`, styleStudyPrompt(s, userName(person) || 'the person'));
   return true;
 }
 
@@ -53,7 +124,12 @@ export function register(router: Router) {
     try {
       if (parts.length === 2 && method === 'GET') {
         const d = readInbox(person);
-        return json(res, 200, { agent: inboxAgent(person), sources: d.sources, threads: d.threads.map(brief) });
+        return json(res, 200, { agent: inboxAgent(person), sources: d.sources, threads: d.threads.map(brief), auto: { ...autoOf(person), resolved: await draftModel(person).catch(() => null) } });
+      }
+      if (parts[2] === 'auto' && parts.length === 3 && method === 'POST') {
+        if (by === 'agent') return json(res, 403, { error: 'Only the person changes how drafts are made.' });
+        const a = setAuto(person, await readBody(req));
+        return json(res, 200, { ...a, resolved: await draftModel(person, a).catch(() => null) });
       }
       if (parts[2] === 'agent' && parts.length === 3 && method === 'POST') {
         const want = (await readBody(req)).task;
@@ -65,7 +141,7 @@ export function register(router: Router) {
       if (parts[2] === 'sources') {
         if (parts.length === 3 && method === 'POST') {
           const { source, created } = addSource(person, await readBody(req));
-          const studying = created && study(person, source);
+          const studying = created && (await study(person, source));
           return json(res, 200, { source: readInbox(person).sources.find((s) => s.id === source.id) ?? source, created, studying });
         }
         const id = parts[3];
@@ -77,13 +153,17 @@ export function register(router: Router) {
         if (parts[4] === 'study' && method === 'POST') {
           const s = readInbox(person).sources.find((x) => x.id === id);
           if (!s) return json(res, 404, { error: 'No such channel' });
-          if (!study(person, s)) return json(res, 409, { error: 'Set up the Inbox agent first' });
+          await study(person, s);
           return json(res, 200, { ok: true });
         }
         if (parts[4] === 'style' && method === 'POST') return json(res, 200, setStyle(person, id, await readBody(req)));
       }
       if (parts[2] === 'threads') {
-        if (parts.length === 3 && method === 'POST') return json(res, 200, brief(upsertThread(person, await readBody(req))));
+        if (parts.length === 3 && method === 'POST') {
+          const { incoming, ...t } = upsertThread(person, await readBody(req));
+          if (incoming) await research(person, t.id).catch((e: Error) => console.error(`[inbox] research ${t.id}: ${e.message}`));
+          return json(res, 200, brief(findThread(person, t.id) ?? t));
+        }
         const id = parts[3];
         if (parts.length === 4 && method === 'GET') {
           const t = findThread(person, id);
@@ -96,13 +176,26 @@ export function register(router: Router) {
         }
         if (parts[4] === 'send' && method === 'POST') {
           if (by === 'agent') return json(res, 403, { error: 'Only the person sends a draft (their Send). Send it yourself with the connector, then report it with /sent.' });
-          const agent = inboxAgent(person);
-          if (!agent) return json(res, 409, { error: 'Set up the Inbox agent first' });
           const { thread, source } = requestSend(person, id, (await readBody(req)).text);
-          void send(agent, sendNote(thread, source, userName(person) || 'the person'), 'continue', 'system').catch(() => {});
-          return json(res, 200, thread);
+          await toThread(person, thread, sendNote(thread, source, userName(person) || 'the person'));
+          return json(res, 200, findThread(person, id) ?? thread);
         }
         if (parts[4] === 'sent' && method === 'POST') return json(res, 200, markSent(person, id, await readBody(req)));
+        // "Draft it for me", or research again: the thread's session works on it now (also when drafts on their own are off).
+        if (parts[4] === 'research' && method === 'POST') {
+          if (!findThread(person, id)) return json(res, 404, { error: 'No such thread' });
+          const task = await research(person, id, true);
+          return json(res, 200, { task, thread: findThread(person, id) });
+        }
+        // Open the thread's session (to ask about it) without researching: it is made when missing.
+        if (parts[4] === 'session' && method === 'POST') {
+          const t = findThread(person, id);
+          if (!t) return json(res, 404, { error: 'No such thread' });
+          const cur = live(t.task);
+          if (cur) return json(res, 200, { task: cur.id });
+          const task = await toThread(person, t, `[Taskdesk Inbox: ${userName(person) || 'the person'} opened thread ${t.id} to talk about it.] Read the thread (GET /api/inbox/threads/${t.id}) and wait for their message; say in one line that you are ready.`);
+          return json(res, 200, { task });
+        }
       }
     } catch (e) {
       return json(res, 400, { error: (e as Error).message });

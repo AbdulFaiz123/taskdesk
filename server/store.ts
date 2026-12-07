@@ -40,8 +40,9 @@ export type Task = {
   sessionProvider?: string | null;
   /** An incognito task (incognito.ts): its agent runs in a box of its own and knows nothing of the person or this server. */
   incognito?: boolean;
-  /** The person's chat from a messenger (whatsapp.ts): what the agent writes in this task goes there too. */
-  channel?: 'whatsapp';
+  /** 'whatsapp': the assistant chat (channels.ts). 'inbox': one conversation's own session in the Inbox (inbox.ts);
+   *  both stay out of the task lists. */
+  channel?: 'whatsapp' | 'inbox';
   /** The task "Fix it" on the disk/memory/CPU notice started (routes/system.ts): the notice opens it instead of starting another. */
   systemFix?: boolean;
   /** Where the agent runs (places.ts); missing = this Mac. */
@@ -366,8 +367,9 @@ function emit(msg: unknown) {
 }
 
 export const listTasks = () => tasks;
-/** Tasks the apps show: not the WhatsApp chat (whatsapp.ts), which the person sees only in WhatsApp. Agents still see all. */
-export const isHiddenTask = (t: Pick<Task, 'channel'> | undefined) => t?.channel === 'whatsapp';
+/** Tasks the apps show: not the WhatsApp chat (whatsapp.ts), which the person sees only in WhatsApp, and not the Inbox's
+ *  conversation sessions (inbox.ts), which show in the Inbox page. Agents still see all. */
+export const isHiddenTask = (t: Pick<Task, 'channel'> | undefined) => t?.channel === 'whatsapp' || t?.channel === 'inbox';
 export const shownTasks = () => tasks.filter((t) => !isHiddenTask(t));
 /** The tasks a person's app gets: all but someone else's WhatsApp chat (its owner opens it from Bots). */
 export const tasksFor = (person: string | null) => tasks.filter((t) => !isHiddenTask(t) || person === null || t.owner === person);
@@ -378,7 +380,7 @@ export const isTaskId = (id: unknown): id is string => typeof id === 'string' &&
 
 type TaskOrigin = Pick<Task, 'owner' | 'createdBy' | 'account' | 'accountPin' | 'parentTaskId' | 'mailHop'>;
 
-export function createTask(input: { id?: string; prompt: string; cwd: string; model: string; provider?: string; place?: string; title?: string; incognito?: boolean; channel?: 'whatsapp'; route?: Route; systemFix?: boolean } & TaskOrigin): Task {
+export function createTask(input: { id?: string; prompt: string; cwd: string; model: string; provider?: string; place?: string; title?: string; incognito?: boolean; channel?: 'whatsapp' | 'inbox'; route?: Route; systemFix?: boolean } & TaskOrigin): Task {
   const now = Date.now();
   const firstLine = input.prompt.trim().split('\n')[0] ?? '';
   const task: Task = {

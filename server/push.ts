@@ -584,6 +584,8 @@ export function startPush() {
         if (!now || viewOf(now) !== 'input') return;
         // The assistant chat (channels.ts) already reached the person in their messenger: no second notification.
         if (now.channel === 'whatsapp' && chatLive(now.owner ?? null)) return;
+        // An Inbox conversation's session (inbox.ts): the Inbox shows its draft; no notification per session.
+        if (now.channel === 'inbox') return;
         notifyTask(now, from).catch((e) => console.error(`[push] ${(e as Error).message}`));
       }, 2000).unref(),
     );
