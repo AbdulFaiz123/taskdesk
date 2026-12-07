@@ -1,5 +1,6 @@
 // Client side of the Taskdesk service.
 import type { ComputerPlatform } from './device.ts';
+import { asList } from './lists.ts';
 export type Status = 'working' | 'input' | 'archived';
 export type Pending = 'ask' | 'done' | 'reply' | 'stopped' | 'error' | 'limit' | null;
 /** The Now line of a working task: a wait for a heavy-job slot comes first (it explains why nothing moves). */
@@ -244,6 +245,11 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
   return data as T;
 }
 
+/** A GET that answers with a list: anything else throws (lists.ts). */
+function list<T>(url: string, what: string): Promise<T[]> {
+  return call<unknown>('GET', url).then((v) => asList<T>(v, what));
+}
+
 export type PlaceStatus = { ok: boolean; error?: string; claude?: string; account?: string | null; memTotalMb?: number; memAvailableMb?: number; cpus?: number; load?: number; cpuPct?: number; diskFree?: number; diskTotal?: number; git?: boolean; checkedAt: number };
 export type Place = { id: string; name: string; ssh?: string; home?: string; /** the person's own Mac, through Taskdesk there */ mac?: boolean; default: boolean; tasks: number; status: PlaceStatus };
 
@@ -298,11 +304,8 @@ export const api = {
   /** Whether this Taskdesk has speech to text (voice messages need it). */
   speech: () => call<{ installed: boolean }>('GET', '/api/dictate'),
   replyVoice: (id: string, text: string, mode: 'wait' | 'continue', askId: string | undefined, voice: string) => call('POST', `/api/tasks/${id}/reply`, { text, mode, askId, voice }),
-  // A reply that is not a list (an empty or HTML body while the service restarts) must never replace the list.
-  tasks: () => call<Task[]>('GET', '/api/tasks').then((t) => {
-    if (!Array.isArray(t)) throw new Error('The service sent no task list');
-    return t;
-  }),
+  // A reply that is not a list (an empty or HTML body while the service restarts) must never replace the list (lists.ts).
+  tasks: () => list<Task>('/api/tasks', 'task list'),
   usage: (days: number) => call<UsageSummary>('GET', `/api/usage?days=${days}`),
   usagePlan: (account: string, plan: string | null) => call<{ ok: true }>('POST', '/api/usage/plan', { account, plan }),
   /** How this server updates itself (server mode; server/serverupdate.ts). */
@@ -311,19 +314,19 @@ export const api = {
   setServerUpdate: (r: { now?: true; channel?: 'stable' | 'trunk'; auto?: boolean }) => call<ServerUpdate>('POST', '/api/server-update', r),
   /** The code this service runs and how far it is behind the newest Taskdesk (server/serverversion.ts). */
   version: () => call<VersionInfo & { mode: 'mac' | 'server' }>('GET', '/api/version'),
-  events: (id: string) => call<ChatEvent[]>('GET', `/api/tasks/${id}/events`),
+  events: (id: string) => list<ChatEvent>(`/api/tasks/${id}/events`, 'chat events'),
   retroEpisodes: (since: string) => call<{ metrics: Record<string, unknown>; episodes: Record<string, unknown>[] }>('GET', `/api/retro/episodes?since=${encodeURIComponent(since)}`),
   info: (id: string) => call<GitInfo>('GET', `/api/tasks/${id}/info`),
   linear: (id: string) => call<{ issues: LinearIssue[]; error?: string }>('GET', `/api/tasks/${id}/linear`),
   brief: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/brief`),
-  folders: () => call<{ path: string; recent: boolean }[]>('GET', '/api/folders'),
+  folders: () => list<{ path: string; recent: boolean }>('/api/folders', 'folder list'),
   folderInfo: (cwd: string) => call<GitInfo & { exists: boolean }>('GET', `/api/folder-info?cwd=${encodeURIComponent(cwd)}`),
   build: () => call<{ build: string }>('GET', '/api/build'),
-  accounts: () => call<Account[]>('GET', '/api/accounts'),
+  accounts: () => list<Account>('/api/accounts', 'account list'),
   switchAccount: (email: string, chrome: boolean) => call<{ ok: boolean; message: string; resumed: number }>('POST', '/api/accounts/switch', { email, chrome }),
   loginAccount: (email: string) => call<{ terminalId: string }>('POST', '/api/accounts/login', { email }),
-  models: () => call<Model[]>('GET', '/api/models'),
-  places: (fresh = false) => call<Place[]>('GET', `/api/places${fresh ? '?fresh=1' : ''}`),
+  models: () => list<Model>('/api/models', 'model list'),
+  places: (fresh = false) => list<Place>(`/api/places${fresh ? '?fresh=1' : ''}`, 'place list'),
   addPlace: (body: { name: string; ssh: string }) => call<Place>('POST', '/api/places', body),
   removePlace: (id: string) => call('POST', `/api/places/${id}/remove`, {}),
   defaultPlace: (place: string) => call('POST', '/api/places/default', { place }),
@@ -374,7 +377,7 @@ export const api = {
   /** The agent stops its current step and reads the queued messages now. */
   sendNow: (id: string, eventId: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/send-now`, { eventId }),
   /** The person's Bots with their stats (spent this week, shipped, wake-ups, needs you, stuck). */
-  bots: () => call<BotStats[]>('GET', '/api/bots'),
+  bots: () => list<BotStats>('/api/bots', 'Bot list'),
   /** One task's Bot settings with its folder (`dir`), or null when the task is no Bot. */
   bot: (id: string) => call<{ bot: Bot | null }>('GET', `/api/tasks/${id}/bot`),
   /** Make a task a Bot or change it (only the fields given): name, face (emoji), job, budget (USD a month of company spend, 0 = every payment is a card),
@@ -511,7 +514,7 @@ export const api = {
   checkLogin: (target: { connector: string } | { service: string; name: string }) => call<LoginsPage & { result: { ok: boolean | null; error?: string; detail?: string } }>('POST', '/api/logins/check', target),
   replaceSecret: (service: string, name: string, value: string) => call<LoginsPage & { ok: boolean; result?: { ok: boolean | null; detail: string } }>('POST', '/api/logins/secret', { service, name, value }),
   // Multiplayer: Claude accounts with owners and sharing.
-  teamAccounts: (refresh = false) => call<TeamAccount[]>('GET', refresh ? '/api/accounts?refresh=1' : '/api/accounts'),
+  teamAccounts: (refresh = false) => list<TeamAccount>(refresh ? '/api/accounts?refresh=1' : '/api/accounts', 'account list'),
   accountOrder: (order: string[]) => call<{ ok: boolean; order: string[] }>('POST', '/api/accounts/order', { order }),
   accountSharing: (id: string, change: { owner?: string; sharedWith?: string[] }) => call<{ ok: boolean; sharedWith: string[] }>('POST', `/api/accounts/${encodeURIComponent(id)}/sharing`, change),
   /** Sign the account in again by itself (server/relogin.ts): a run in the person's "Claude account re-login" task. */
