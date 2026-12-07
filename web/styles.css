@@ -125,8 +125,8 @@ body:has(.scrim) [data-tip]:hover:not(.scrim [data-tip])::after { display: none;
 
 /* Sidebar */
 .side { background: var(--sidebar); display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
-.side-top { height: 44px; flex: none; -webkit-app-region: drag; display: flex; align-items: center; justify-content: flex-end; padding: 0 12px; }
-.private-badge { -webkit-app-region: no-drag; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--info-soft); color: var(--info); font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; cursor: default; }
+.side-top { height: 44px; flex: none; -webkit-app-region: drag; display: flex; align-items: center; justify-content: flex-end; padding: 0 12px 0 max(12px, var(--mac-buttons)); min-width: 0; }
+.private-badge { -webkit-app-region: no-drag; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--info-soft); color: var(--info); font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; cursor: default; }
 .side-actions { padding: 0 8px 6px; display: flex; flex-direction: column; gap: 1px; }
 .side-item { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); text-align: left; }
 .side-item > span { flex: 1; }
