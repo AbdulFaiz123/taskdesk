@@ -64,6 +64,8 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: dev.taskdesk.pair
             CFBundleURLSchemes: [taskdesk]
+          - CFBundleURLName: dev.taskdesk.otpauth  # verification codes: a site's QR code or link (AddCodeSheet)
+            CFBundleURLSchemes: [otpauth]
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true  # Tailscale IPs (100.64/10) are not "local" for ATS; Pairing.isTailnet limits the hosts, WireGuard encrypts
           # The Taskdesk network: plain http only to the app's own node on this device (MeshNet.swift); WireGuard encrypts.
@@ -127,6 +129,8 @@ targets:
             ASCredentialProviderExtensionCapabilities:
               ProvidesPasswords: true
               SupportsSavePasswordCredentials: true  # iOS 26.2+: save new logins (SaveView), sealed on the phone
+              ProvidesOneTimeCodes: true  # iOS 18+: verification codes from a login's `otp` field
+              ProvidesTextToInsert: true  # iOS 18+: long-press a field › AutoFill › Passwords
             ASCredentialProviderExtensionShowsConfigurationUI: true
   TaskdeskUITests:
     type: bundle.ui-testing

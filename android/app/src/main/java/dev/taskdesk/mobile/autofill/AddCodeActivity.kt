@@ -1,0 +1,154 @@
+package dev.taskdesk.mobile.autofill
+
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import dev.taskdesk.mobile.secure.Auth
+import dev.taskdesk.mobile.secure.Cancelled
+import dev.taskdesk.mobile.ui.LocalPalette
+import dev.taskdesk.mobile.ui.TaskdeskTheme
+import dev.taskdesk.mobile.vault.Passwords
+import dev.taskdesk.mobile.vault.PwCode
+import dev.taskdesk.mobile.vault.PwItem
+import dev.taskdesk.mobile.vault.PwKeys
+import dev.taskdesk.mobile.vault.PwVault
+import dev.taskdesk.mobile.vault.Totp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Keeping a verification code (docs/passwords.md "Verification codes"): an otpauth://totp/… link (a site's QR code
+ * scanned with the camera, a tapped link) opens it. The approval (fingerprint, face or screen lock) opens the vaults
+ * this phone holds, the login the code belongs to comes first (PwCode.ranks), and the link is saved as that login's
+ * `otp` field, sealed here to the vault's key. Autofill then fills the code (FillActivity).
+ */
+class AddCodeActivity : ComponentActivity() {
+    private var code: PwCode? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        Auth.attach(this)
+        Passwords.load(this)
+        code = intent?.dataString?.let(PwCode::parse)
+        if (code == null) {
+            Toast.makeText(this, "Not a code Taskdesk can keep: only time-based one-time codes (TOTP) work.", Toast.LENGTH_LONG).show()
+            return finish()
+        }
+        setContent { TaskdeskTheme { Screen(code!!) } }
+    }
+
+    override fun onResume() { super.onResume(); Auth.attach(this) }
+    override fun onDestroy() { Auth.detach(this); super.onDestroy() }
+
+    @Composable
+    private fun Screen(c: PwCode) {
+        val p = LocalPalette.current
+        val scope = rememberCoroutineScope()
+        val list by Passwords.list.collectAsState()
+        val items by Passwords.items.collectAsState()
+        var keys by remember { mutableStateOf<Map<String, PwKeys.VaultKey>>(emptyMap()) }
+        var chosen by remember { mutableStateOf("") }  // "<vault>/<item>" or "new:<vault>"
+        var title by remember { mutableStateOf(c.issuer.ifEmpty { c.account }) }
+        var busy by remember { mutableStateOf(false) }
+        var error by remember { mutableStateOf<String?>(null) }
+        var now by remember { mutableStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(Unit) { Passwords.api(this@AddCodeActivity)?.let { a -> withTimeoutOrNull(4_000) { runCatching { Passwords.refresh(this@AddCodeActivity, a) } } } }
+        LaunchedEffect(Unit) { while (true) { delay(1_000); now = System.currentTimeMillis() } }
+        val vaults = list?.vaults.orEmpty().filter { it.keep != null }
+        val rows: List<Triple<PwVault, PwItem, String?>> = vaults.filter { keys.containsKey(it.slug) }.flatMap { v ->
+            items[v.slug]?.items.orEmpty().filter { it.kind == "login" }.map { i ->
+                Triple(v, i, i.fields["username"]?.let { s -> runCatching { PwKeys.openField(keys.getValue(v.slug), v.publicKey, i.id, "username", s) }.getOrNull() })
+            }
+        }
+        val ranked = c.ranks(rows)
+        val rest = rows.filter { r -> ranked.none { it.second.id == r.second.id } }.sortedBy { it.second.title.lowercase() }
+        Column(Modifier.fillMaxSize().background(p.bg).safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Verification code", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)
+                    Text(listOf(c.issuer, c.account).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { "Unknown site" }, style = MaterialTheme.typography.bodyMedium, color = p.inkMuted)
+                }
+                TextButton(onClick = ::finish) { Text("Cancel") }
+            }
+            Text("Code now: ${runCatching { Totp.code(c.uri, now) }.getOrDefault("—")}", fontFamily = FontFamily.Monospace)
+            Text("Saved into your vault, sealed on this phone. Taskdesk fills it like a password.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+            error?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodyMedium) }
+            if (!Passwords.usable()) { Text("Open Taskdesk › Settings › Protected and set up website logins first.", color = p.inkMuted); return@Column }
+            if (vaults.isEmpty()) { Text("No Taskdesk vault opens on this phone yet. Open Taskdesk › Settings › Protected once while your server is reachable.", color = p.inkMuted); return@Column }
+            if (keys.isEmpty()) {
+                Button(onClick = {
+                    scope.launch {
+                        try {
+                            keys = Passwords.unlock(vaults.map { it.slug }, "Add a verification code", c.issuer.ifEmpty { c.account }, holdMs = 0)
+                            error = null
+                        } catch (_: Cancelled) {} catch (e: Exception) { error = e.message ?: "Failed." }
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Open vaults") }
+                return@Column
+            }
+            if (chosen.isEmpty()) chosen = ranked.firstOrNull()?.let { "${it.first.slug}/${it.second.id}" } ?: "new:${vaults.first().slug}"
+            Text("Add to", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+            @Composable fun option(tag: String, head: String, sub: String) {
+                Row(Modifier.fillMaxWidth().clickable { chosen = tag }, verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = chosen == tag, onClick = { chosen = tag })
+                    Column { Text(head); Text(sub, style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
+                }
+            }
+            ranked.forEach { r -> option("${r.first.slug}/${r.second.id}", r.second.title, listOfNotNull(r.third?.takeIf { it.isNotBlank() }, r.first.name).joinToString(" · ")) }
+            vaults.filter { keys.containsKey(it.slug) }.forEach { v -> option("new:${v.slug}", "New login", "in ${v.name}") }
+            if (chosen.startsWith("new:")) OutlinedTextField(title, { title = it }, singleLine = true, label = { Text("Title") }, modifier = Modifier.fillMaxWidth())
+            rest.forEach { r -> option("${r.first.slug}/${r.second.id}", r.second.title, listOfNotNull(r.third?.takeIf { it.isNotBlank() }, r.first.name).joinToString(" · ")) }
+            val target = rows.firstOrNull { "${it.first.slug}/${it.second.id}" == chosen }
+            if (target?.second?.fields?.containsKey("otp") == true) Text("This login has a code already; it is replaced.", style = MaterialTheme.typography.bodySmall, color = p.danger)
+            if (busy) CircularProgressIndicator(Modifier.size(28.dp))
+            else Button(onClick = {
+                val person = list?.person ?: return@Button
+                val v = if (chosen.startsWith("new:")) vaults.firstOrNull { "new:${it.slug}" == chosen } else target?.first
+                v ?: return@Button
+                busy = true; error = null
+                scope.launch {
+                    try {
+                        val waits = Passwords.sendSave(this@AddCodeActivity, Passwords.api(this@AddCodeActivity), c.body(person, v, title, target?.second))
+                        Toast.makeText(this@AddCodeActivity, if (waits) "Saved on this phone. It goes to ${v.name} when your Taskdesk answers." else "Code saved to ${v.name}", Toast.LENGTH_SHORT).show()
+                        finish()
+                    } catch (e: Exception) { error = e.message ?: "Failed."; busy = false }
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Save") }
+        }
+    }
+}

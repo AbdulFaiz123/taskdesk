@@ -174,7 +174,7 @@ object Totp {
         if (!s.startsWith("otpauth://", ignoreCase = true)) return Spec(base32(s))
         val q = s.substringAfter('?', "").split('&').mapNotNull { p -> p.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0].lowercase() to java.net.URLDecoder.decode(it[1], "UTF-8") } }.toMap()
         val alg = when (q["algorithm"]?.uppercase()) { "SHA256" -> "HmacSHA256"; "SHA512" -> "HmacSHA512"; else -> "HmacSHA1" }
-        return Spec(base32(q["secret"] ?: error("No secret in the link.")), q["digits"]?.toIntOrNull()?.coerceIn(6, 8) ?: 6, q["period"]?.toIntOrNull()?.coerceIn(10, 120) ?: 30, alg)
+        return Spec(base32(q["secret"] ?: error("No secret in the link.")), q["digits"]?.toIntOrNull()?.coerceIn(6, 10) ?: 6, q["period"]?.toIntOrNull()?.coerceIn(10, 300) ?: 30, alg)
     }
 
     fun code(stored: String, now: Long = System.currentTimeMillis()): String {
@@ -184,8 +184,8 @@ object Totp {
         val h = mac.doFinal(java.nio.ByteBuffer.allocate(8).putLong(counter).array())
         val o = h.last().toInt() and 0x0f
         val bin = ((h[o].toInt() and 0x7f) shl 24) or ((h[o + 1].toInt() and 0xff) shl 16) or ((h[o + 2].toInt() and 0xff) shl 8) or (h[o + 3].toInt() and 0xff)
-        var mod = 1; repeat(sp.digits) { mod *= 10 }
-        return (bin % mod).toString().padStart(sp.digits, '0')
+        var mod = 1L; repeat(sp.digits) { mod *= 10 }
+        return (bin.toLong() % mod).toString().padStart(sp.digits, '0')
     }
 
     fun secondsLeft(stored: String, now: Long = System.currentTimeMillis()): Int = runCatching { spec(stored).period }.getOrDefault(30).let { p -> p - ((now / 1000) % p).toInt() }
@@ -512,5 +512,63 @@ object PwSave {
             put("password", seal("password", password))
         }
         return mapOf("vault" to vault.slug, "id" to id, "kind" to "login", "title" to title.trim().ifEmpty { url?.substringAfter("://") ?: username.trim() }, "urls" to listOfNotNull(url), "fields" to fields)
+    }
+}
+
+/**
+ * A verification code to keep (docs/passwords.md "Verification codes"): an otpauth://totp/<issuer>:<account>?secret=…
+ * link from a site's QR code or a tapped link. Taskdesk keeps the whole link as the login's `otp` field, sealed here to
+ * the vault's key, and fills the code like a password (FillActivity). Plain rules, tested in PasswordsTest; the
+ * iPhone's are PwOtpLink in PasswordShared.swift.
+ */
+data class PwCode(val uri: String, val issuer: String, val account: String) {
+    companion object {
+        /** Null for anything but a TOTP link Totp can read (digits 6–10, period 10–300, a secret of 10+ bytes). */
+        fun parse(s: String): PwCode? {
+            val t = s.trim()
+            val u = runCatching { java.net.URI(t) }.getOrNull() ?: return null
+            if (!u.scheme.equals("otpauth", true) || !u.host.equals("totp", true)) return null
+            val q = (u.rawQuery ?: "").split('&').mapNotNull { p -> p.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0].lowercase() to java.net.URLDecoder.decode(it[1], "UTF-8") } }.toMap()
+            val digits = q["digits"]?.toIntOrNull() ?: 6
+            val period = q["period"]?.toIntOrNull() ?: 30
+            if (digits !in 6..10 || period !in 10..300) return null
+            val sp = runCatching { Totp.spec(t) }.getOrNull() ?: return null
+            if (sp.secret.size < 10) return null
+            val label = (u.path ?: "").trimStart('/')
+            val parts = label.split(':', limit = 2).map { it.trim() }
+            val account = if (parts.size == 2) parts[1] else label
+            val issuer = q["issuer"]?.takeIf { it.isNotBlank() } ?: if (parts.size == 2) parts[0] else ""
+            return PwCode(t, issuer, account)
+        }
+    }
+
+    /** The logins this code likely belongs to, best first: the issuer in the title or a host, the account as the username. */
+    fun ranks(items: List<Triple<PwVault, PwItem, String?>>): List<Triple<PwVault, PwItem, String?>> {
+        val iss = issuer.lowercase().filterNot { it.isWhitespace() }
+        val acc = account.lowercase()
+        fun score(r: Triple<PwVault, PwItem, String?>): Int {
+            var s = 0
+            if (iss.isNotEmpty()) {
+                val t = r.second.title.lowercase().filterNot { it.isWhitespace() }
+                if (t.contains(iss) || (t.isNotEmpty() && iss.contains(t))) s += 2
+                if (r.second.hosts.any { h -> h.lowercase().replace(".", "").contains(iss) || h.lowercase().split('.').contains(iss) }) s += 2
+            }
+            if (acc.isNotEmpty() && r.third?.lowercase() == acc) s += 3
+            return s
+        }
+        return items.map { it to score(it) }.filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
+    }
+
+    /** The body of POST /api/vault/passwords/item: the code into `existing`, or a new login with the account and code. */
+    fun body(person: String, vault: PwVault, title: String, existing: PwItem? = null, id: String = existing?.id ?: PwSave.newId()): Map<String, Any?> {
+        fun seal(field: String, v: String) = PwKeys.sealField(vault.publicKey, person, vault.slug, id, field, v).toMap()
+        if (existing != null) return mapOf("vault" to vault.slug, "id" to id, "fields" to mapOf("otp" to seal("otp", uri)))
+        val host = issuer.trim().lowercase()
+        val fields = buildMap<String, Any?> {
+            if (account.isNotBlank()) put("username", seal("username", account.trim()))
+            put("otp", seal("otp", uri))
+        }
+        return mapOf("vault" to vault.slug, "id" to id, "kind" to "login", "title" to title.trim().ifEmpty { issuer.ifEmpty { "Verification code" } },
+            "urls" to listOfNotNull(host.takeIf { it.contains('.') && !it.contains(' ') }?.let { "https://$it" }), "fields" to fields)
     }
 }

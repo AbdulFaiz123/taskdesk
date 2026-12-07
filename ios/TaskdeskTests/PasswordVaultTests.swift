@@ -77,4 +77,45 @@ final class PasswordVaultTests: XCTestCase {
         XCTAssertEqual(p.count, 24)
         XCTAssertNotNil(p.rangeOfCharacter(from: .decimalDigits))
     }
+
+    /// RFC 6238's own vectors (the same as the server's onepass.ts and Android's Totp).
+    func testOneTimeCodes() throws {
+        let sha1 = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"  // "12345678901234567890"
+        let sha256 = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA"
+        let sha512 = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNA"
+        let at = { (t: Double) in Date(timeIntervalSince1970: t) }
+        XCTAssertEqual(try PwTotp.code(sha1, at: at(59)), "287082")
+        XCTAssertEqual(try PwTotp.code("otpauth://totp/x?secret=\(sha1)&digits=8", at: at(59)), "94287082")
+        XCTAssertEqual(try PwTotp.code("otpauth://totp/x?secret=\(sha1)&digits=8", at: at(1_111_111_109)), "07081804")
+        XCTAssertEqual(try PwTotp.code("otpauth://totp/x?secret=\(sha256)&digits=8&algorithm=SHA256", at: at(59)), "46119246")
+        XCTAssertEqual(try PwTotp.code("otpauth://totp/x?secret=\(sha512)&digits=8&algorithm=SHA512", at: at(59)), "90693936")
+        XCTAssertEqual(try PwTotp.code("otpauth://totp/x?secret=\(sha1)&digits=8", at: at(20_000_000_000)), "65353130")
+        XCTAssertEqual(PwTotp.secondsLeft(sha1, at: at(59)), 1)
+        XCTAssertThrowsError(try PwTotp.code("otpauth://hotp/x?secret=\(sha1)"))
+        XCTAssertThrowsError(try PwTotp.code("not base32 !"))
+        XCTAssertThrowsError(try PwTotp.code("JBSW"))  // too short
+    }
+
+    func testCodeLinks() throws {
+        let l = try XCTUnwrap(PwOtpLink("otpauth://totp/GitHub:alice%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"))
+        XCTAssertEqual(l.issuer, "GitHub")
+        XCTAssertEqual(l.account, "alice@example.com")
+        XCTAssertEqual(l.spec.digits, 6)
+        XCTAssertEqual(try XCTUnwrap(PwOtpLink("otpauth://totp/Acme%20Corp:bob?secret=JBSWY3DPEHPK3PXP")).issuer, "Acme Corp")
+        XCTAssertNil(PwOtpLink("otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&digits=4"))
+        XCTAssertNil(PwOtpLink("otpauth://hotp/x?secret=JBSWY3DPEHPK3PXP"))
+        XCTAssertNil(PwOtpLink("https://example.com"))
+
+        let v = PwVault(slug: "v", name: "V", level: "free", publicKey: "", keep: nil, from: nil, items: [])
+        func item(_ id: String, _ title: String, _ hosts: [String]) -> PwItem {
+            PwItem(id: id, kind: "login", title: title, urls: [], hosts: hosts, folder: nil, last4: nil, exp: nil, updatedAt: 0, archived: false, versions: 0, fields: [:])
+        }
+        let rows: [(vault: PwVault, item: PwItem, user: String?)] = [
+            (v, item("a", "Mail", ["mail.example.com"]), "alice@example.com"),
+            (v, item("b", "GitHub (work)", ["github.com"]), "bob"),
+            (v, item("c", "GitHub", ["github.com"]), "alice@example.com"),
+            (v, item("d", "Bank", ["bank.example"]), nil),
+        ]
+        XCTAssertEqual(l.ranks(rows).map(\.item.id), ["c", "b", "a"])
+    }
 }

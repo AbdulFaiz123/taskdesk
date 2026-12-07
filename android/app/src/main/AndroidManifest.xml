@@ -64,6 +64,20 @@
             </intent-filter>
         </activity>
 
+        <!-- Verification codes: an otpauth:// link (a site's QR code, a tapped link) to keep in a vault (docs/passwords.md). -->
+        <activity
+            android:name=".autofill.AddCodeActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.Taskdesk">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="otpauth" android:host="totp" />
+            </intent-filter>
+        </activity>
+
         <!-- A protected account's sign-in comes back here (PKCE, vault/OAuth.kt) and goes on in MainActivity. -->
         <activity
             android:name=".vault.OAuthRedirect"
@@ -112,6 +126,14 @@
         </service>
         <activity
             android:name=".autofill.FillActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize" />
+        <!-- Saving a login from another app (autofill's save, Credential Manager's create): started only by the system's
+             PendingIntents (SaveActivity.autofill / .credential). -->
+        <activity
+            android:name=".autofill.SaveActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:taskAffinity=""

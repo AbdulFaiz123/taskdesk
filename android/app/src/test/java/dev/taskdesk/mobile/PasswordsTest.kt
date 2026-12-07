@@ -6,6 +6,8 @@ import dev.taskdesk.mobile.autofill.Fields
 import dev.taskdesk.mobile.secure.Crypto
 import dev.taskdesk.mobile.secure.SealPurpose
 import dev.taskdesk.mobile.vault.PwCard
+import dev.taskdesk.mobile.vault.PwCode
+import dev.taskdesk.mobile.vault.PwVault
 import dev.taskdesk.mobile.vault.PwItem
 import dev.taskdesk.mobile.vault.PwPage
 import dev.taskdesk.mobile.vault.Passwords
@@ -154,6 +156,44 @@ class PasswordsTest {
         assertEquals("081804", Totp.code(secret, 1_111_111_109_000))
         assertEquals("94287082", Totp.code("otpauth://totp/x?secret=$secret&digits=8", 59_000))
         assertEquals(1, Totp.secondsLeft(secret, 59_000))
+    }
+
+    @Test
+    fun totpOtherAlgorithms() {
+        // RFC 6238 appendix B: SHA-256 and SHA-512 (their own longer secrets), and a time past 2^32 seconds.
+        val s256 = base32("12345678901234567890123456789012".toByteArray())
+        val s512 = base32("1234567890123456789012345678901234567890123456789012345678901234".toByteArray())
+        assertEquals("46119246", Totp.code("otpauth://totp/x?secret=$s256&digits=8&algorithm=SHA256", 59_000))
+        assertEquals("90693936", Totp.code("otpauth://totp/x?secret=$s512&digits=8&algorithm=SHA512", 59_000))
+        assertEquals("65353130", Totp.code("otpauth://totp/x?secret=${base32("12345678901234567890".toByteArray())}&digits=8", 20_000_000_000_000))
+    }
+
+    @Test
+    fun codeLinks() {
+        val c = PwCode.parse("otpauth://totp/GitHub:alice%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=GitHub")!!
+        assertEquals("GitHub", c.issuer)
+        assertEquals("alice@example.com", c.account)
+        assertEquals("Acme Corp", PwCode.parse("otpauth://totp/Acme%20Corp:bob?secret=JBSWY3DPEHPK3PXP")!!.issuer)
+        assertEquals(null, PwCode.parse("otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&digits=4"))
+        assertEquals(null, PwCode.parse("otpauth://hotp/x?secret=JBSWY3DPEHPK3PXP"))
+        assertEquals(null, PwCode.parse("otpauth://totp/x?secret=JBSW"))
+        assertEquals(null, PwCode.parse("https://example.com"))
+        val v = PwVault("v", "V")
+        fun item(id: String, title: String, host: String) = PwItem(id.repeat(26), title = title, hosts = listOf(host))
+        val rows = listOf(
+            Triple(v, item("a", "Mail", "mail.example.com"), "alice@example.com"),
+            Triple(v, item("b", "GitHub (work)", "github.com"), "bob"),
+            Triple(v, item("c", "GitHub", "github.com"), "alice@example.com"),
+            Triple(v, item("d", "Bank", "bank.example"), null),
+        )
+        assertEquals(listOf("c", "b", "a"), c.ranks(rows).map { it.second.id.take(1) })
+    }
+
+    @Test
+    fun autofillActivitiesAreDeclared() {
+        // The system starts these from PendingIntents and links: one missing from the manifest fails only on a phone.
+        val m = File("src/main/AndroidManifest.xml").readText()
+        for (a in listOf(".autofill.FillActivity", ".autofill.SaveActivity", ".autofill.AddCodeActivity")) assertTrue(a, m.contains("android:name=\"$a\""))
     }
 
     private fun login(vararg urls: String, hosts: List<String> = emptyList()) = PwItem("a".repeat(26), title = "x", urls = urls.toList(), hosts = hosts)

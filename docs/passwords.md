@@ -96,7 +96,13 @@ AutoFill (`ios/TaskdeskAutoFill`): the app saves the vaults as last seen (sealed
 key's blob (usable only on that phone, only after Face ID) into a Keychain group it shares with the extension
 (`TASKDESK_PW_GROUP`), and after each unlock tells iOS the logins (site, username, `vault/item`) for the QuickType bar.
 The extension works without the network: Face ID, the keep box, the vault key, then that one username and password.
-The person turns it on in iOS Settings › General › AutoFill & Passwords › Taskdesk. The crypto is tested on both
+The person turns it on in iOS Settings › General › AutoFill & Passwords › Taskdesk. It answers every way iOS asks:
+a suggestion above the keyboard (the request-based calls of iOS 17+), the list (also the passkey-capable list call,
+which gets the passwords), verification codes (iOS 18+, below) and long-press a field › AutoFill › Passwords (iOS 18+,
+`ProvidesTextToInsert`: pick a login, then its username, password or code to insert). Face ID starts only once the
+sheet is on screen (`viewDidAppear`), and a failure never closes the sheet: the list stays with the reason on top, so
+a cancelled Face ID can be tried again. The sheet's view is pinned with constraints (a frame copied before iOS sized
+the sheet left it blank). Passkeys are not in the vaults yet. The crypto is tested on both
 ends with `server/pwfield.cases.json` (`server/pwstore.test.ts`, `ios/TaskdeskTests/PasswordVaultTests.swift`).
 
 Android (`android/app/src/main/java/dev/taskdesk/mobile/vault/Passwords.kt`, `ui/Passwords.kt`, `autofill/`) reads the
@@ -153,6 +159,26 @@ and pairing token in that Keychain group, this device only); a server on the Tas
 the app's node, so there the app sends it when it opens. The new login fills at once on the iPhone (it joins the
 vaults as last seen and iOS's QuickType list). Tests: `server/pwstore.test.ts`, Android `PasswordsTest`, iOS
 `PasswordVaultTests`.
+
+## Verification codes
+
+A login's `otp` field (an otpauth://totp/… link or a bare base32 secret) gives its one-time codes, on every device
+the same way (RFC 6238, SHA-1/256/512, 6 to 10 digits, a period of 10 to 300 s): the server for agents
+(`parseTotp`/`totpCode` in `onepass.ts`), the iPhone (`PwTotp` in `PasswordShared.swift`) and Android (`Totp` in
+`vault/Passwords.kt`), each tested with RFC 6238's own vectors.
+
+- Filling: the iPhone's AutoFill extension is a verification-code provider (iOS 18+, `ProvidesOneTimeCodes`): after
+  an unlock the app tells iOS a code entry per login with a code (`ASOneTimeCodeCredentialIdentity`, label = title and
+  username), and the code field's suggestion or list opens the login with Face ID and fills the current code
+  (`completeOneTimeCodeRequest`). Android's autofill fills one-time-code fields of the same login.
+- Adding: Taskdesk is the phone's app for setting up codes. The iPhone app opens otpauth:// links (a site's QR code
+  scanned with the camera, a tapped link, and iOS Settings › General › AutoFill & Passwords › Set Up Verification
+  Codes Using › Taskdesk, which the provider capability puts it into): `AddCodeSheet` in `PasswordCodes.swift`.
+  Android: `autofill/AddCodeActivity.kt` takes `otpauth://totp` links. Both show the site, the account and the code
+  now, open the vaults with the approval, offer the login the code belongs to first (the issuer in the title or a
+  host, the account as the username; `PwOtpLink.ranks` / `PwCode.ranks`) or a new login, and save the link as the
+  `otp` field, sealed on the phone to the vault's key like every other field (`putSealedItem`). Only TOTP: an HOTP
+  link or odd settings are refused with a word why.
 
 ## Password-manager role on the devices (assessment, 07.12.2026)
 
