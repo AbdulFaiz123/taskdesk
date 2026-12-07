@@ -506,7 +506,7 @@ function scheduleRetry(reason) {
   clearTimeout(retryTimer);
   const wait = connect.backoff(attempt);
   attempt += 1;
-  showOffline(connect.pageState({ url: URL, reason, nextAt: Date.now() + wait, attempt, mac: MAC }));
+  showOffline(connect.pageState({ url: URL, reason, nextAt: Date.now() + wait, attempt, mac: MAC, privateSide: Boolean(PRIVATE_URL) }));
   retryTimer = setTimeout(load, wait);
   // The local service is not up after a few tries (a login where launchd started it before its files were there):
   // start it, at most once a minute. kickstart without -k only starts it when it is not running.
@@ -633,6 +633,12 @@ function createWindow() {
     if (url.startsWith(connect.SERVER_URL)) {
       e.preventDefault();
       setServer(url);
+      return;
+    }
+    // The server is down: the Mac's own Taskdesk (the private window) keeps the local tasks going.
+    if (url.startsWith(connect.LOCAL_URL)) {
+      e.preventDefault();
+      openPrivate();
       return;
     }
     if (!sameOrigin(url) && !url.startsWith('data:')) {

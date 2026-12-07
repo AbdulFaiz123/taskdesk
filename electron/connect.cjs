@@ -5,6 +5,8 @@
 const RETRY_URL = 'taskdesk-retry://now';
 /** The address the start page navigates to with a server address the person typed (?url=…); main.cjs catches it. */
 const SERVER_URL = 'taskdesk-server://set';
+/** The address the offline page navigates to when the person clicks "Use this Mac"; main.cjs opens the private window. */
+const LOCAL_URL = 'taskdesk-local://open';
 
 /** Wait before try number `attempt` (0 = first retry): 1 s, 2 s, 4 s … up to 15 s, with ±20 % jitter. */
 function backoff(attempt, random = Math.random) {
@@ -53,8 +55,9 @@ function textOf(state) {
   return { title: t.title, body: state.kind === 'error' && state.status ? `${t.body} (HTTP ${state.status})` : t.body };
 }
 
-/** The page state the offline page renders: everything it shows, as plain JSON. */
-function pageState({ url, reason, nextAt = null, attempt = 0, mac = true }) {
+/** The page state the offline page renders: everything it shows, as plain JSON. `privateSide`: this Mac has its own
+ *  Taskdesk service besides the server (the private window), so a server that is down need not stop the person. */
+function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privateSide = false }) {
   // Outside the Mac nothing starts a local service: ask for the server's address instead of waiting for one.
   if (!mac && reason.kind === 'starting') reason = { kind: 'noservice' };
   const { title, body } = textOf(reason);
@@ -73,6 +76,8 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true }) {
     // install script sets it).
     ask: !mac,
     server: url,
+    // The server is down or unreachable: the Mac's own Taskdesk still runs its local tasks, so offer it.
+    useMac: Boolean(mac && privateSide && !isLocal(url) && ['error', 'unreachable', 'offline'].includes(reason.kind)),
     nextAt,
     attempt,
   };
@@ -113,6 +118,8 @@ function offlinePage(state) {
   form { -webkit-app-region:no-drag; margin-top:16px; display:flex; gap:8px; justify-content:center }
   form input { flex:1; min-width:0; font:13px ui-monospace,Menlo,Consolas,monospace; padding:7px 10px; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--ink); user-select:text }
   form button { margin-top:0 }
+  .alt { margin-top:18px; font-size:12.5px }
+  button.alt-btn { margin-top:8px; background:transparent; color:var(--ink); border:1px solid var(--line) }
   body[data-kind=noservice] #r, body[data-kind=noservice] .next { display:none }
   body[data-kind=connecting] form,
   body[data-kind=connecting] button, body[data-kind=connecting] .host, body[data-kind=connecting] details { visibility:hidden }
@@ -123,6 +130,7 @@ function offlinePage(state) {
   <h1 id="t"></h1><p id="b"></p>
   <div class="next" id="n"></div>
   <button id="r" type="button">Retry now<kbd>↵</kbd></button>
+  <div id="m" hidden><p class="alt">Tasks on this Mac don’t need the server.</p><button id="mb" type="button" class="alt-btn">Use this Mac<kbd>M</kbd></button></div>
   <form id="f" hidden><input id="u" type="url" placeholder="https://taskdesk.example.com" spellcheck="false" autocomplete="url" aria-label="Taskdesk server address"><button type="submit">Connect</button></form>
   <div class="host" id="h"></div>
   <details id="d" hidden><summary>Still stuck?</summary>Restart the service in Terminal:<code>launchctl kickstart -k gui/$(id -u)/dev.taskdesk.service</code></details>
@@ -137,6 +145,7 @@ function offlinePage(state) {
     $('h').textContent = s.local ? '' : s.host;
     $('d').hidden = !(s.mac && s.local && s.attempt >= 4);
     $('f').hidden = !s.ask;
+    $('m').hidden = !s.useMac;
     const left = s.nextAt ? Math.max(0, Math.ceil((s.nextAt - Date.now()) / 1000)) : 0;
     $('n').innerHTML = retrying || s.kind === 'connecting' || !s.nextAt || left === 0
       ? '<span class="spin"></span>Connecting…'
@@ -144,8 +153,10 @@ function offlinePage(state) {
   }
   window.tdState = (next) => { s = next; retrying = false; render(); };
   $('r').onclick = retry;
+  const useMac = () => { location.href = ${JSON.stringify(LOCAL_URL)}; };
+  $('mb').onclick = useMac;
   $('f').onsubmit = (e) => { e.preventDefault(); const v = $('u').value.trim(); if (v) location.href = ${JSON.stringify(SERVER_URL)} + '?url=' + encodeURIComponent(v); };
-  addEventListener('keydown', (e) => { if (e.target === $('u')) return; if (e.key === 'Enter' || e.key === 'r') retry(); });
+  addEventListener('keydown', (e) => { if (e.target === $('u')) return; if (e.key === 'Enter' || e.key === 'r') retry(); if (s.useMac && e.key === 'm') useMac(); });
   addEventListener('online', retry);
   setInterval(render, 250);
   render();
@@ -155,4 +166,4 @@ function offlinePage(state) {
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
-module.exports = { RETRY_URL, SERVER_URL, backoff, isLocal, reasonOf, pageState, offlinePage };
+module.exports = { RETRY_URL, SERVER_URL, LOCAL_URL, backoff, isLocal, reasonOf, pageState, offlinePage };

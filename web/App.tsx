@@ -3987,6 +3987,16 @@ export function App() {
             })
           )}
         </div>
+        {!connected && (
+          // The service is not reachable: the same "offline" line as a phone or Mac that is away (HostLine).
+          <div className="sys-hosts">
+            <button type="button" className="sys-line sys-off" onClick={() => retryNowRef.current()} data-tip="Not reachable · click to reconnect">
+              <span className="sys-dot off" aria-label="offline" />
+              <span className="sys-host">{server ? "Server" : "Taskdesk"}</span>
+              <span className="bad">offline</span>
+            </button>
+          </div>
+        )}
         {connected && sys && (
           <SystemLine sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} server={server} fixTask={tasks.find((t) => t.systemFix && t.status !== "archived")} />
         )}
@@ -4433,7 +4443,7 @@ export function App() {
           onClose={() => setLinkPicker(false)}
         />
       )}
-      {reconnect && <ReconnectBanner state={reconnect} onRetry={() => retryNowRef.current()} />}
+      {reconnect && <ReconnectBanner key={reconnect.since} state={reconnect} onRetry={() => retryNowRef.current()} />}
       <StarPrompt />
       <KeyHint below={!!toast} />
       {toast && (
@@ -4717,28 +4727,34 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask }: { sy
   );
 }
 
-/** Lost the service for more than 3 s: what happened, the next try and Retry now (R while it shows is the reply key, so the button has no key of its own; Enter on it works). */
+/** Lost the service for more than 3 s: a small pill at the bottom right with the next try and Reconnect (R while it
+ *  shows is the reply key, so the button has no key of its own; Enter on it works). × hides it until the next outage;
+ *  the sidebar still shows the server as offline (click it to reconnect). */
 function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: number | null; attempt: number }; onRetry: () => void }) {
   const [now, setNow] = useState(Date.now());
+  const [hidden, setHidden] = useState(false);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(t);
   }, []);
-  if (now - state.since < 3000) return null;
+  if (hidden || now - state.since < 3000) return null;
   const offline = typeof navigator !== "undefined" && navigator.onLine === false;
   const left = state.nextAt ? Math.max(0, Math.ceil((state.nextAt - now) / 1000)) : 0;
   return (
     <div className={`reconnect ${offline ? "off" : ""}`} role="status" aria-live="polite">
       <span className="reconnect-orb" aria-hidden="true"><i /><i /><b /></span>
       <span className="reconnect-text">
-        <strong>{offline ? "You are offline" : "Connection to Taskdesk lost"} · view only</strong>
+        <strong>{offline ? "You are offline" : "Taskdesk offline"} · view only</strong>
         <span className="reconnect-sub">
           {offline ? "Reconnects when your network is back" : left > 0 ? `Trying again in ${left} s` : "Connecting…"}
           {state.attempt > 1 ? ` · attempt ${state.attempt}` : ""}
         </span>
       </span>
       <button type="button" className="reconnect-btn" onClick={onRetry} data-tip="Try to connect now">
-        Retry now
+        Reconnect
+      </button>
+      <button type="button" className="reconnect-x" onClick={() => setHidden(true)} aria-label="Hide" data-tip="Hide until the next time the connection drops">
+        ×
       </button>
     </div>
   );

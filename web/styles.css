@@ -1599,9 +1599,13 @@ div.out-row { cursor: default; }
 .bp-tab .bp-lock.filled { color: #7c3aed; }
 .bp-tab .bp-lock:hover { background: var(--bg); }
 
-/* Lost the service (App.tsx ReconnectBanner): a pill at the top with a pulsing dot, the next try and Retry now. */
-.reconnect { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 95; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; border-radius: 999px; background: var(--surface); box-shadow: var(--shadow-dialog); border: 1px solid var(--line); font-size: var(--fs-sm); white-space: nowrap; animation: reconnect-in 0.25s ease-out; }
-@keyframes reconnect-in { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translate(-50%, 0); } }
+/* Lost the service (App.tsx ReconnectBanner): a small pill at the bottom right with a pulsing dot, the next try, Reconnect and ×. */
+.reconnect { position: fixed; bottom: 16px; right: 16px; z-index: 95; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border-radius: 999px; background: var(--surface); box-shadow: var(--shadow-dialog); border: 1px solid var(--line); font-size: var(--fs-sm); white-space: nowrap; animation: reconnect-in 0.25s ease-out; }
+@keyframes reconnect-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.reconnect-x { all: unset; cursor: pointer; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; color: var(--ink-muted); font-size: 15px; line-height: 1; }
+.reconnect-x:hover { background: var(--bg); color: var(--ink); }
+.reconnect-x:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+.sys-off { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 10px; margin: 0 14px 6px; font-size: var(--fs-2xs); color: var(--ink-faint); }
 .reconnect-orb { position: relative; width: 18px; height: 18px; flex: none; color: #d97757; }
 .reconnect.off .reconnect-orb { color: var(--ink-faint); }
 .reconnect-orb b { position: absolute; inset: 5px; border-radius: 50%; background: currentColor; }

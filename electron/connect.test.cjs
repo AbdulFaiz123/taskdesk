@@ -54,3 +54,19 @@ test('outside the Mac: no local service to wait for, the page asks for the serve
   // The Mac never asks (install.sh sets the address).
   assert.equal(c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' } }).ask, false);
 });
+
+test('on a Mac with its own service, a server that is down offers "Use this Mac"', () => {
+  const server = 'https://host.tailXXXX.ts.net';
+  for (const reason of [{ kind: 'error', status: 502 }, { kind: 'unreachable' }, { kind: 'offline' }]) {
+    const s = c.pageState({ url: server, reason, privateSide: true });
+    assert.equal(s.useMac, true, reason.kind);
+    const page = decodeURIComponent(c.offlinePage(s).split(',')[1]);
+    assert.match(page, /Use this Mac/);
+    assert.ok(page.includes(JSON.stringify(c.LOCAL_URL)));
+  }
+  // Not while the server is only connecting, not for the local service itself, not outside the Mac.
+  assert.equal(c.pageState({ url: server, reason: { kind: 'connecting' }, privateSide: true }).useMac, false);
+  assert.equal(c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, privateSide: true }).useMac, false);
+  assert.equal(c.pageState({ url: server, reason: { kind: 'unreachable' }, mac: false, privateSide: true }).useMac, false);
+  assert.equal(c.pageState({ url: server, reason: { kind: 'unreachable' } }).useMac, false);
+});
