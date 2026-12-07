@@ -91,7 +91,7 @@ body:has(.scrim) [data-tip]:hover:not(.scrim [data-tip])::after { display: none;
 .btn.ghost { box-shadow: none; background: transparent; color: var(--ink-muted); }
 .btn.ghost:hover:not(:disabled) { color: var(--ink); }
 .btn.danger { color: var(--danger); }
-.icon-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-muted); }
+.icon-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-muted); }
 .icon-btn:hover, .icon-btn.on { background: var(--surface-hover); color: var(--ink); }
 .next-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; margin-right: 4px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font-size: var(--fs-xs); font-weight: 500; }
 .next-btn:hover { background: var(--surface-hover); }
@@ -228,6 +228,12 @@ body:has(.scrim) [data-tip]:hover:not(.scrim [data-tip])::after { display: none;
 .msg-quote .quote-text { font-size: var(--fs-sm); line-height: 1.4; color: var(--ink-muted); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .msg-quote.in-composer { margin: -2px 0 8px -4px; }
 .msg-quote .quote-x { margin: 4px 4px 0 0; flex: none; }
+.msg-quote .quote-img { display: inline-flex; align-items: center; gap: 4px; vertical-align: -2px; font-weight: 500; color: var(--ink-muted); }
+.msg-quote .quote-img svg { flex: none; opacity: .8; }
+.msg-quote .quote-thumb { position: relative; flex: none; align-self: center; width: 40px; height: 40px; margin: 4px 0 4px 4px; border-radius: 6px; overflow: hidden; background: var(--surface); }
+.msg-quote .quote-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.msg-quote .quote-more { position: absolute; inset: auto 0 0 auto; padding: 1px 4px; border-top-left-radius: 5px; background: rgb(0 0 0 / .55); color: #fff; font-size: 10px; font-weight: 600; line-height: 1.3; }
+.msg-quote:not(.in-composer) .quote-thumb { margin-right: 4px; }
 /* The quoted message, after a click on its quote. */
 @keyframes quote-flash { 0%, 40% { background: color-mix(in srgb, var(--ink) 9%, transparent); } 100% { background: transparent; } }
 .quote-flash { animation: quote-flash 1.6s ease-out; border-radius: var(--radius-bubble); }
@@ -2290,7 +2296,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .bots-head-btn { flex: 1; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border: 0; background: none; color: var(--ink); text-align: left; border-radius: var(--radius-sm); }
 .bots-head-btn > span:not(.count) { flex: 1; }
 .bots-head-btn svg { color: var(--ink-muted); }
-.bots-fold { width: 24px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; color: var(--ink-faint); opacity: 0; transition: opacity .12s; }
+.bots-fold { width: 24px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--ink-faint); opacity: 0; transition: opacity .12s; }
 .bots-head:hover .bots-fold, .bots-side.folded .bots-fold, .bots-fold:focus-visible { opacity: 1; }
 .bots-fold:hover { background: var(--surface); color: var(--ink); }
 .bots-fold svg { color: inherit; }
@@ -2600,6 +2606,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .page-back { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px 0 6px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .page-back:hover { background: var(--surface-hover); color: var(--ink); }
 .page-back svg { width: 16px; height: 16px; }
+.page-back:has(> svg:only-child) { width: 28px; padding: 0; justify-content: center; }
 .page-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .page-col { width: min(720px, 100%); margin: 0 auto; padding: 4px 24px 48px; display: flex; flex-direction: column; gap: 16px; }
 .page-head h1 { margin: 0; font-size: var(--fs-2xl); font-weight: 600; letter-spacing: -0.01em; }
