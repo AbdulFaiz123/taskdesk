@@ -174,6 +174,10 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
   const [sel, setSel] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [showOldDone, setShowOldDone] = useState(false);
+  /** Board columns folded to a thin strip (this device), e.g. Done. */
+  const [shutLanes, setShutLanes] = useState<LaneId[]>(() => (store.get("issues:folded") ?? "").split(",").filter((x): x is LaneId => LANES.some((l) => l.id === x)));
+  useEffect(() => store.set("issues:folded", shutLanes.join(",")), [shutLanes]);
+  const toggleFold = (id: LaneId) => setShutLanes((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]));
   const [menu, setMenu] = useState(false);
   const [groupsOpen, setGroupsOpen] = useState(false);
   // Undo (Z): every change here goes on the app's one history (undo.ts); App.tsx's Z takes them back, newest first.
@@ -545,14 +549,16 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
   const laneHint: Record<LaneId, string> = { backlog: "not started", people: "by due date", agents: "working on it", done: showOldDone ? "all" : "last 14 days" };
 
   const board = (
-    <div className="is-board">
+    <div className="is-board" style={{ gridTemplateColumns: LANES.map((l) => (shutLanes.includes(l.id) ? "44px" : "var(--lane-w)")).join(" ") }}>
       {LANES.map((l) => {
         const items = l.id === "done" ? doneShown : lanes[l.id];
         const n = items.length + (l.id === "people" ? cards.length : 0);
+        const shut = shutLanes.includes(l.id);
+        const name = LANES.find((x) => x.id === l.id)?.name ?? l.id;
         return (
           <section
             key={l.id}
-            className={`is-lane ${l.id} ${over?.lane === l.id ? "over" : ""}`}
+            className={`is-lane ${l.id} ${shut ? "folded" : ""} ${over?.lane === l.id ? "over" : ""}`}
             data-lane={l.id}
             onDragOver={(e) => {
               if (!drag) return;
@@ -570,12 +576,23 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
               drop(l.id, over?.lane === l.id ? over.before : null);
             }}
           >
+            {shut ? (
+              <button type="button" className="is-lane-strip" onClick={() => toggleFold(l.id)} aria-label={`Show the column ${name}`} data-tip={`Show ${name}`}>
+                <I.chevron />
+                <span className="n">{n}</span>
+                <span className="is-lane-vname">{laneTitle[l.id]}</span>
+              </button>
+            ) : (
             <header className="is-lane-head">
               {laneTitle[l.id]}
               <span className="n">{n}</span>
               <span className="hint">{laneHint[l.id]}</span>
+              <button type="button" className="is-lane-fold" onClick={() => toggleFold(l.id)} aria-label={`Fold the column ${name}`} data-tip="Fold this column">
+                <I.chevron />
+              </button>
             </header>
-            <div className="is-lane-body">
+            )}
+            {!shut && <div className="is-lane-body">
               {items.map(card)}
               {l.id === "people" && cards.map(cardTodo)}
               {l.id === "agents" && <div className={`is-drophint ${drag && laneOf(byId(drag)!) !== "agents" ? "on" : ""}`}>Drop here: an agent starts on it</div>}
@@ -590,7 +607,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
                 </button>
               )}
               {!n && l.id !== "agents" && !(l.id === "done" && lanes.done.length) && <div className="is-empty">{l.id === "backlog" ? "Nothing waiting. Add one above." : l.id === "people" ? "Nothing for you to do." : "Nothing done lately."}</div>}
-            </div>
+            </div>}
           </section>
         );
       })}
@@ -720,8 +737,8 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
         )}
         <span className="sp" />
         {onBeside && (
-          <button type="button" className="btn" onClick={onBeside} data-tip="Show the to-dos beside the task instead · ⇧J">
-            <I.panel /> Beside the task
+          <button type="button" className="btn sm is-beside" onClick={onBeside} data-tip="Show the to-dos beside the task instead · ⇧J">
+            <I.panel /> <span className="is-beside-lbl">Beside the task</span>
           </button>
         )}
         <button type="button" className="is-new" onClick={() => addRef.current?.focus()} data-tip="New to-do · C">
@@ -1020,10 +1037,13 @@ function Detail({
         <textarea className="is-d-notes" value={notes} placeholder="Add notes…" onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== (i.notes ?? "") && void onEdit({ notes })} aria-label="Notes" />
         <div className="is-props">
           <Prop label="Status">
+            <span className="is-pick">
             <StatusIcon s={i.status} />
             <Select value={i.status} onChange={(v) => void onEdit({ status: v as IssueStatus })} ariaLabel="Status" options={STATUS_ORDER.map((s) => ({ value: s, label: STATUS_NAMES[s] }))} />
+            </span>
           </Prop>
           <Prop label="Who">
+            <span className="is-pick">
             <Avatar who={i.assignee} people={data.people} task={task} />
             <Select
               value={i.assignee ?? ""}
@@ -1034,12 +1054,16 @@ function Detail({
               ariaLabel="Who does it"
               options={[{ value: "", label: "Nobody yet" }, ...data.people.map((p) => ({ value: p.id, label: p.id === data.me ? "You" : p.name })), { value: "agent", label: "An agent" }]}
             />
+            </span>
           </Prop>
           <Prop label="Priority">
+            <span className="is-pick">
             <PriorityIcon p={i.priority} />
             <Select value={String(i.priority)} onChange={(v) => void onEdit({ priority: Number(v) })} ariaLabel="Priority" options={[1, 2, 3, 4, 0].map((p) => ({ value: String(p), label: PRIORITY_NAMES[p] }))} />
+            </span>
           </Prop>
           <Prop label="Group">
+            <span className="is-pick">
             {g && <span className="is-gdot" style={{ background: g.color }} />}
             {newGroup ? (
               <input
@@ -1077,6 +1101,7 @@ function Detail({
                 options={[{ value: "", label: "No group" }, ...data.groups.map((x) => ({ value: x.id, label: x.name })), { value: "+new", label: "New group…" }]}
               />
             )}
+            </span>
           </Prop>
           <Prop label="Tags" wrap>
             {i.labels.map((l) => (
@@ -1148,7 +1173,7 @@ function Detail({
                 <AgentState task={task} />
               </div>
               <p>{task.now?.text && (task.busy || task.status === "working") ? task.now.text : task.title}</p>
-              <button type="button" className="btn" onClick={() => onOpenTask(task)}>
+              <button type="button" className="btn sm" onClick={() => onOpenTask(task)}>
                 Open the session
               </button>
             </>
@@ -1156,7 +1181,7 @@ function Detail({
             <>
               <div className="is-session-head">{STATUS_NAMES[i.status]}</div>
               {task && (
-                <button type="button" className="btn" onClick={() => onOpenTask(task)}>
+                <button type="button" className="btn sm" onClick={() => onOpenTask(task)}>
                   Open its session
                 </button>
               )}
@@ -1168,7 +1193,7 @@ function Detail({
               </div>
               <p>An agent works on it in a new chat. The to-do moves to Doing and you see here what the agent is doing.</p>
               <textarea className="is-agent-note" value={note} placeholder="Anything to add for the agent? (optional)" onChange={(e) => setNote(e.target.value)} rows={2} />
-              <button type="button" className="btn primary" onClick={() => onAgent(note.trim() || undefined)} data-tip="A">
+              <button type="button" className="btn sm primary" onClick={() => onAgent(note.trim() || undefined)} data-tip="A">
                 <I.play /> Start with an agent
               </button>
             </>

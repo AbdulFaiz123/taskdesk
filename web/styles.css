@@ -2854,7 +2854,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .is-add-acts svg { width: 12px; height: 12px; }
 .is-body { flex: 1; min-height: 0; display: flex; }
 .is-main { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 0 18px 24px; }
-.is-board { display: grid; grid-template-columns: repeat(4, minmax(220px, 1fr)); gap: 12px; min-height: 100%; align-items: start; }
+.is-board { --lane-w: minmax(220px, 1fr); display: grid; grid-template-columns: repeat(4, minmax(220px, 1fr)); gap: 12px; min-height: 100%; align-items: start; }
 .is-lane { display: flex; flex-direction: column; min-height: 240px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--surface-hover) 70%, transparent); padding: 4px; transition: box-shadow 0.12s; }
 .is-lane.over { box-shadow: inset 0 0 0 2px var(--line-soft); }
 .is-lane.agents { background: color-mix(in srgb, var(--info-soft) 80%, transparent); }
@@ -2977,10 +2977,10 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .is-undo { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 50; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; border-radius: var(--radius-sm); background: var(--action); color: var(--on-action); font-size: var(--fs-sm); box-shadow: var(--shadow-dialog); }
 .is-undo button { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: var(--radius-xs); background: color-mix(in srgb, var(--on-action) 14%, transparent); color: inherit; font: inherit; font-size: var(--fs-xs); padding: 4px 8px; }
 .is-undo kbd { background: transparent; color: inherit; border-color: color-mix(in srgb, var(--on-action) 30%, transparent); }
-.issues-pg.with-detail .is-board { grid-template-columns: repeat(4, minmax(170px, 1fr)); gap: 10px; }
+.issues-pg.with-detail .is-board { --lane-w: minmax(170px, 1fr); grid-template-columns: repeat(4, minmax(170px, 1fr)); gap: 10px; }
 @media (max-width: 1280px) { .is-detail { width: 340px; } }
 @media (max-width: 900px) {
-  .is-board { grid-template-columns: repeat(4, 78vw); overflow-x: auto; scroll-snap-type: x mandatory; }
+  .is-board { --lane-w: 78vw; grid-template-columns: repeat(4, 78vw); overflow-x: auto; scroll-snap-type: x mandatory; }
   .is-lane { scroll-snap-align: start; }
   .is-search { width: 140px; }
   .issues-pg.with-detail .is-main { display: none; }
@@ -3371,3 +3371,69 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 .pick-comment-send { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 50%; background: var(--ink); color: var(--surface); cursor: pointer; }
 .pick-comment-send svg { width: 14px; height: 14px; }
 .pick-comment-send:hover { opacity: .85; }
+
+/* To-dos fit their own width (web/Issues.tsx), not the window's: beside a task the page is half the room, so the
+   rules below use a container query on the page itself. */
+.issues-pg { container: todos / inline-size; }
+.is-top { flex-wrap: wrap; row-gap: 8px; }
+.is-count, .is-new { white-space: nowrap; flex: none; }
+.is-new { height: var(--control-h-sm); font-size: var(--fs-sm); }
+.is-add input { font-size: var(--fs-sm); }
+.is-row-title { flex: 1 1 120px; }
+.is-search { height: var(--control-h-sm); }
+.is-top > * { flex-shrink: 0; }
+.is-top > .is-search { flex-shrink: 1; min-width: 96px; }
+.is-row-meta { flex: 0 1 auto; min-width: 0; }
+@container todos (max-width: 900px) {
+  .with-detail .is-main { display: none; }
+  .is-detail { width: auto; flex: 1; margin: 0 12px 12px; }
+  .is-search { flex: 1 1 140px; width: auto; min-width: 0; }
+  .is-add-acts button kbd { display: none; }
+  .is-beside-lbl { display: none; }
+}
+@container todos (max-width: 560px) {
+  .is-row-meta .is-lbl, .is-row-meta .is-gchip { display: none; }
+  .is-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+}
+
+/* The details pane's fields: one column of labels, one of controls; every dropdown starts at the same line and has
+   the same width, its icon inside on the left. The dropdowns are the app's own Select (ui.tsx). */
+.is-prop { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 12px; min-height: 36px; }
+.is-prop-val { gap: 6px; }
+.is-pick { position: relative; display: flex; align-items: center; width: min(220px, 100%); }
+.is-pick > :first-child:not(.select):not(input) { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); pointer-events: none; z-index: 1; }
+.is-pick > .is-av { width: 18px; height: 18px; font-size: 9px; }
+.is-pick > .is-av.agent.working, .is-pick > .is-av.agent.needs { box-shadow: none; }
+.is-pick > .is-av.agent svg { width: 11px; height: 11px; }
+.is-pick > .select { width: 100%; }
+.is-pick > .select > .select-btn, .is-pick .is-inline-input {
+  width: 100%; height: var(--control-h-sm); min-height: var(--control-h-sm); padding-left: 34px;
+  border: 1px solid var(--line-soft); border-radius: var(--radius-sm); background-color: var(--surface); font-size: var(--fs-sm);
+}
+.is-pick:not(:has(> :first-child:not(.select):not(input))) > .select > .select-btn { padding-left: 12px; }
+.is-pick > .select > .select-btn > svg { opacity: 1; }
+.is-pick > .select > .select-btn:hover { background: var(--surface-hover); }
+.is-prop-val input[type="date"], .is-prop-val input[type="time"] { height: var(--control-h-sm); font-size: var(--fs-sm); }
+.is-prop-val input[type="date"] { width: min(220px, 100%); }
+.is-prop-label { font-size: var(--fs-sm); color: var(--ink-muted); }
+.is-prop.wrap .is-prop-label { padding-top: 6px; }
+
+/* One type scale in the pane: title 16, text 13, small print 12. */
+.is-d-title { font-size: var(--fs-lg); }
+.is-d-crumb { font-family: inherit; font-size: var(--fs-sm); }
+.is-session-head { font-size: var(--fs-sm); }
+.is-activity { font-size: var(--fs-xs); }
+
+/* Folded board column: a thin strip with the count and the name running down; a click opens it again. */
+.is-lane-fold { margin-left: 4px; display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--radius-xs); background: none; color: var(--ink-faint); cursor: pointer; opacity: 0; transition: opacity 0.12s; }
+.is-lane-fold svg { transform: rotate(180deg); }
+.is-lane:hover .is-lane-fold, .is-lane-fold:focus-visible { opacity: 1; }
+.is-lane-fold:hover { background: var(--surface-hover); color: var(--ink); }
+@media (hover: none) { .is-lane-fold { opacity: 1; } }
+.is-lane.folded { min-height: 240px; padding: 4px 0; }
+.is-lane-strip { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; padding: 8px 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.is-lane-strip:hover { background: var(--surface-hover); }
+.is-lane-strip > svg { width: 14px; height: 14px; color: var(--ink-faint); }
+.is-lane-strip .n { color: var(--ink-faint); font-weight: 500; }
+.is-lane-vname { display: inline-flex; align-items: center; gap: 7px; writing-mode: vertical-rl; white-space: nowrap; }
+.is-lane-vname svg { width: 14px; height: 14px; color: var(--ink-muted); transform: rotate(90deg); }
