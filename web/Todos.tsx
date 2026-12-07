@@ -221,9 +221,9 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
     <div className={mode === "side" ? "todos-side" : "todos-page"}>
       {mode === "side" && (
         <div className="todos-head-row">
-          <button type="button" className={`side-item todos-head${sel ? " sel" : ""}`} onClick={onPage} data-tip="Issues · G T">
+          <button type="button" className={`side-item todos-head${sel ? " sel" : ""}`} onClick={onPage} data-tip="To-dos · G T">
             <I.check />
-            <span>Issues</span>
+            <span>To-dos</span>
             {overdue > 0 && (
               <span className="count overdue" title="Overdue">
                 {overdue}
@@ -350,7 +350,7 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
 /** The To-dos page (#/todos, G T): the whole list in the main column; the sidebar stays. */
 export function TodosPage({ onBack, ...props }: TodosProps & { onBack: () => void }) {
   return (
-    <Page title="To-dos" lede="Your own to-dos and the open ones of your done cards, by due date." onBack={onBack} className="todos-pg">
+    <Page title="To-dos" lede="Your own to-dos and the open ones of your done cards, by due date." onBack={onBack} back={false} className="todos-pg">
       <YourTodos {...props} mode="list" />
     </Page>
   );

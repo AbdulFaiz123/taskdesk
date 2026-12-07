@@ -1951,7 +1951,7 @@ export function App() {
   const undoStack = useRef<UndoEntry[]>([]);
   const remember = useCallback((t: Task) => {
     undoStack.current = [
-      ...undoStack.current.slice(-19),
+      ...undoStack.current.slice(-99),
       {
         id: t.id,
         status: t.status,
@@ -2251,14 +2251,14 @@ export function App() {
       },
       {
         id: "todos",
-        label: "Issues (board and list)",
+        label: "To-dos (board and list)",
         group: "Tasks",
         keys: "G T",
         run: () => showTodos(),
       },
       {
         id: "new-todo",
-        label: "New issue",
+        label: "New to-do",
         group: "Tasks",
         keys: "⇧T",
         run: () => window.dispatchEvent(new Event(NEW_TODO)),

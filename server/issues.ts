@@ -317,7 +317,7 @@ function fieldsOf(f: File, me: string, body: Record<string, unknown>): { error?:
   return { set };
 }
 
-const STATUS_NAME: Record<IssueStatus, string> = { backlog: 'Backlog', todo: 'Todo', progress: 'In progress', review: 'In review', done: 'Done', canceled: 'Canceled' };
+const STATUS_NAME: Record<IssueStatus, string> = { backlog: 'Inbox', todo: 'To do', progress: 'Doing', review: 'To check', done: 'Done', canceled: "Won't do" };
 
 function log(i: Issue, by: string, t: string) {
   const a = [...(i.activity ?? []), { at: Date.now(), by, text: t }];
@@ -358,7 +358,7 @@ function apply(f: File, i: Issue, set: Partial<Issue>, by: string) {
   }
   if (set.labels) {
     ensureLabels(f, set.labels);
-    if (set.labels.join('\n') !== i.labels.join('\n')) log(i, by, set.labels.length ? `labelled it ${set.labels.join(', ')}` : 'removed the labels');
+    if (set.labels.join('\n') !== i.labels.join('\n')) log(i, by, set.labels.length ? `tagged it ${set.labels.join(', ')}` : 'removed the tags');
     i.labels = set.labels;
   }
   const timing = ('due' in set && set.due !== i.due) || ('remind' in set && JSON.stringify(set.remind ?? []) !== JSON.stringify(i.remind ?? []));

@@ -108,7 +108,7 @@ function Avatar({ who, people, task }: { who: string | null; people: IssueList["
   if (!who) return <span className="is-av none" data-tip="Nobody yet" />;
   const name = people.find((p) => p.id === who)?.name ?? who;
   return (
-    <span className="is-av person" data-tip={name === "You" ? "You do it" : name}>
+    <span className="is-av person" data-tip={name === "You" ? "I do it" : name}>
       {(name === "You" ? "Y" : name[0] ?? "?").toUpperCase()}
     </span>
   );
@@ -155,7 +155,9 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
   const [showOldDone, setShowOldDone] = useState(false);
   const [menu, setMenu] = useState(false);
   const [groupsOpen, setGroupsOpen] = useState(false);
+  // Undo (Z): every delete goes on a list, so Z takes back one after the other, newest first (no time limit).
   const [undo, setUndo] = useState<{ text: string; run: () => void } | null>(null);
+  const undoList = useRef<{ text: string; run: () => void }[]>([]);
   const [importing, setImporting] = useState(false);
   const addRef = useRef<HTMLInputElement>(null);
   const undoRef = useRef<{ text: string; run: () => void } | null>(null);
@@ -185,6 +187,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
   useEffect(() => store.set("issues:listBy", listBy), [listBy]);
   useEffect(() => {
     undoRef.current = undo;
+    if (undo) undoList.current = [...undoList.current.slice(-99), undo];
     if (!undo) return;
     const t = setTimeout(() => setUndo(null), 6000);
     return () => clearTimeout(t);
@@ -223,7 +226,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
       setData((d) => (d ? { ...d, issues: d.issues.map((x) => (x.id === i.id ? { ...x, assignee: "agent", status: "progress" } : x)) } : d));
       api.todoTask({ id: i.id }, note).then(
         (t) => {
-          flash(`${i.key}: an agent started on it`);
+          flash(`An agent started on "${i.text.slice(0, 40)}"`);
           load();
           void t;
         },
@@ -243,7 +246,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
       api.deleteIssue(i.id).then(
         () =>
           setUndo({
-            text: `Deleted ${i.key}`,
+            text: `Deleted "${i.text.slice(0, 40)}"`,
             run: () =>
               api.restoreIssue(i).then(
                 () => load(),
@@ -291,7 +294,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
   const sections = useMemo(() => {
     if (listBy === "status")
       return LIST_ORDER.map((s) => ({ id: s, title: STATUS_NAMES[s], icon: <StatusIcon s={s} />, items: shown.filter((i) => i.status === s).sort(s === "done" || s === "canceled" ? byDone : byPriority) }));
-    const who = [{ id: "agent", name: "Agents" }, ...people.map((p) => ({ id: p.id, name: p.id === me ? "You" : p.name })), { id: "", name: "Nobody yet" }];
+    const who = [{ id: "agent", name: "An agent" }, ...people.map((p) => ({ id: p.id, name: p.id === me ? "You" : p.name })), { id: "", name: "Nobody yet" }];
     return who.map((w) => ({ id: w.id || "none", title: w.name, icon: <Avatar who={w.id || null} people={people} />, items: shown.filter((i) => (i.assignee ?? "") === w.id && i.status !== "done" && i.status !== "canceled").sort(byPriority) }));
   }, [listBy, shown, people, me]);
   const [folded, setFolded] = useState<Record<string, boolean>>({ done: true, canceled: true });
@@ -314,7 +317,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
         setData((d) => (d ? { ...d, issues: [...d.issues.filter((x) => x.id !== i.id), i] } : d));
         setSel(i.id);
         if (how === "agent") startAgent(i);
-        else flash(`${i.key} added${how === "me" ? " for you" : " to the backlog"}: an agent files and labels it`);
+        else flash(`Added${how === "me" ? " to your to-dos" : " to the inbox"}. We sort and tag it for you.`);
       },
       (e: Error) => flash(e.message),
     );
@@ -365,10 +368,13 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
       if (k === "c") return take(), addRef.current?.focus();
       if (k === "/") return take(), searchRef.current?.focus();
       if (k === "v") return take(), setView((v) => (v === "board" ? "list" : "board"));
-      if (k === "z" && undoRef.current) {
+      if (k === "z" && undoList.current.length) {
         take();
-        undoRef.current.run();
-        return setUndo(null);
+        const last = undoList.current.pop()!;
+        last.run();
+        undoRef.current = null;
+        setUndo(null);
+        return flash(`Undone: ${last.text}`);
       }
       if (!i) return;
       if (k === "Enter") return take(), setOpen(i.id);
@@ -442,8 +448,12 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
         }}
       >
         <div className="is-card-top">
-          {g && <span className="is-gdot" style={{ background: g.color }} />}
-          <span className="is-key">{i.key}</span>
+          {g && (
+            <span className="is-card-group">
+              <span className="is-gdot" style={{ background: g.color }} />
+              {g.name}
+            </span>
+          )}
           <span className="sp" />
           {i.priority > 0 && <PriorityIcon p={i.priority} />}
           <Avatar who={i.assignee} people={people} task={t} />
@@ -506,17 +516,17 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
   const laneTitle: Record<LaneId, ReactNode> = {
     backlog: (
       <>
-        <StatusIcon s="backlog" /> Backlog
+        <StatusIcon s="backlog" /> Inbox
       </>
     ),
     people: (
       <>
-        <I.user /> {multi ? "People do it" : "You do it"}
+        <I.user /> {multi ? "We do it" : "I do it"}
       </>
     ),
     agents: (
       <>
-        <I.orchestrator /> Agents
+        <I.orchestrator /> Agent does it
       </>
     ),
     done: (
@@ -525,7 +535,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
       </>
     ),
   };
-  const laneHint: Record<LaneId, string> = { backlog: "not started", people: "by due date", agents: "live", done: showOldDone ? "all" : "last 14 days" };
+  const laneHint: Record<LaneId, string> = { backlog: "not started", people: "by due date", agents: "working on it", done: showOldDone ? "all" : "last 14 days" };
 
   const board = (
     <div className="is-board">
@@ -594,7 +604,6 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
         }}
       >
         <PriorityIcon p={i.priority} />
-        <span className="is-key">{i.key}</span>
         <button
           type="button"
           className="is-st-btn"
@@ -682,17 +691,14 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
           </section>
         ) : null,
       )}
-      {!shown.length && !cards.length && data && <div className="is-empty big">{q ? `Nothing matches “${q}”.` : "No issues here yet. Add one above."}</div>}
+      {!shown.length && !cards.length && data && <div className="is-empty big">{q ? `Nothing matches “${q}”.` : "Nothing here yet. Add a to-do above."}</div>}
     </div>
   );
 
   return (
-    <section className={`page issues-pg ${current ? "with-detail" : ""}`} aria-label="Issues">
+    <section className={`page issues-pg ${current ? "with-detail" : ""}`} aria-label="To-dos">
       <header className="is-top">
-        <button type="button" className="page-back" onClick={onBack} data-tip="Back · esc">
-          <I.back />
-        </button>
-        <h1>Issues</h1>
+        <h1>To-dos</h1>
         <span className="is-count">{counts.open} open</span>
         <div className="seg is-seg" role="tablist" aria-label="View">
           <button type="button" role="tab" aria-selected={view === "board"} className={view === "board" ? "on" : ""} onClick={() => setView("board")} data-tip="Board · V">
@@ -709,9 +715,12 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
           </select>
         )}
         <span className="sp" />
+        <button type="button" className="is-new" onClick={() => addRef.current?.focus()} data-tip="New to-do · C">
+          <I.plus /> New to-do
+        </button>
         <label className="is-search">
           <I.search />
-          <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search issues" />
+          <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search to-dos" />
           {!q && <kbd>/</kbd>}
         </label>
         {multi && (
@@ -745,7 +754,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
                   api.importLinear().then(
                     (r) => {
                       setImporting(false);
-                      flash(r.added ? `Imported ${r.added} open issue${r.added === 1 ? "" : "s"} from Linear${r.groups.length ? ` into ${r.groups.join(", ")}` : ""}${r.skipped ? ` (${r.skipped} were here already)` : ""}.` : r.skipped ? "Every open Linear issue is here already." : "Linear has no open issues.");
+                      flash(r.added ? `Imported ${r.added} open to-do${r.added === 1 ? "" : "s"} from Linear${r.groups.length ? ` into ${r.groups.join(", ")}` : ""}${r.skipped ? ` (${r.skipped} were here already)` : ""}.` : r.skipped ? "Every open Linear item is here already." : "Linear has nothing open.");
                       load();
                     },
                     (e: Error) => {
@@ -764,7 +773,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
       <div className="is-filters" role="tablist" aria-label="Groups">
         <GroupChip on={group === "all"} onClick={() => setGroup("all")} label="All" />
         {groups.map((g) => (
-          <GroupChip key={g.id} on={group === g.id} onClick={() => setGroup(g.id)} label={g.name} color={g.color} tip={`${g.key}${g.shared ? (multi ? " · shared with the team" : "") : " · only you"}`} />
+          <GroupChip key={g.id} on={group === g.id} onClick={() => setGroup(g.id)} label={g.name} color={g.color} tip={g.shared ? (multi ? "Shared with the team" : g.name) : "Only you"} />
         ))}
         {(data?.issues ?? []).some((i) => !i.group) && <GroupChip on={group === "none"} onClick={() => setGroup("none")} label="No group" />}
         <NewGroup onDone={(g) => g && setGroup(g.id)} onError={flash} multi={multi} />
@@ -796,6 +805,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
           <button
             type="button"
             onClick={() => {
+              undoList.current = undoList.current.filter((x) => x !== undo);
               undo.run();
               setUndo(null);
             }}
@@ -897,8 +907,8 @@ function QuickAdd({ inputRef, onAdd, groupName }: { inputRef: React.RefObject<HT
         ref={inputRef}
         value={v}
         onChange={(e) => setV(e.target.value)}
-        placeholder={`New issue${groupName ? ` in ${groupName}` : ""}… an agent names, files and labels it`}
-        aria-label="New issue"
+        placeholder={`New to-do${groupName ? ` in ${groupName}` : ""}… we sort and tag it for you`}
+        aria-label="New to-do"
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
@@ -908,8 +918,8 @@ function QuickAdd({ inputRef, onAdd, groupName }: { inputRef: React.RefObject<HT
       />
       {v.trim() ? (
         <span className="is-add-acts">
-          <button type="button" onClick={() => go("backlog")} data-tip="To the backlog · ↵">
-            Backlog <kbd>↵</kbd>
+          <button type="button" onClick={() => go("backlog")} data-tip="To the inbox · ↵">
+            Inbox <kbd>↵</kbd>
           </button>
           <button type="button" onClick={() => go("me")} data-tip="I do it · ⇧↵">
             I do it <kbd>⇧↵</kbd>
@@ -975,12 +985,11 @@ function Detail({
   };
   const live = task && task.status !== "archived";
   return (
-    <aside className="is-detail" aria-label={`Issue ${i.key}`}>
+    <aside className="is-detail" aria-label="To-do">
       <header className="is-d-top">
         {g && <span className="is-gdot" style={{ background: g.color }} />}
         <span className="is-d-crumb">
-          {g ? `${g.name} › ` : ""}
-          {i.key}
+          {g ? g.name : "No group"}
         </span>
         <span className="sp" />
         {i.ext?.url && (
@@ -1098,7 +1107,7 @@ function Detail({
               </select>
             )}
           </Prop>
-          <Prop label="Labels" wrap>
+          <Prop label="Tags" wrap>
             {i.labels.map((l) => (
               <span key={l} className="is-lbl removable">
                 <i style={{ background: data.labels.find((x) => x.name === l)?.color ?? "var(--ink-disabled)" }} />
@@ -1112,7 +1121,7 @@ function Detail({
               className="is-inline-input small"
               list="is-labels"
               value={label}
-              placeholder="+ label"
+              placeholder="+ tag"
               onChange={(e) => setLabel(e.target.value)}
               onBlur={addLabel}
               onKeyDown={(e) => {
@@ -1123,7 +1132,7 @@ function Detail({
                   (e.target as HTMLInputElement).blur();
                 }
               }}
-              aria-label="Add a label"
+              aria-label="Add a tag"
             />
             <datalist id="is-labels">
               {data.labels.filter((l) => !i.labels.includes(l.name)).map((l) => (
@@ -1186,7 +1195,7 @@ function Detail({
               <div className="is-session-head">
                 <I.play /> Start with an agent
               </div>
-              <p>An agent works on it in a new session: the issue moves to In progress and shows its state here, live.</p>
+              <p>An agent works on it in a new chat. The to-do moves to Doing and you see here what the agent is doing.</p>
               <textarea className="is-agent-note" value={note} placeholder="Anything to add for the agent? (optional)" onChange={(e) => setNote(e.target.value)} rows={2} />
               <button type="button" className="btn primary" onClick={() => onAgent(note.trim() || undefined)} data-tip="A">
                 <I.play /> Start with an agent
@@ -1252,14 +1261,13 @@ function GroupsPanel({ data, multi, onClose, onReload, flash }: { data: IssueLis
             ))}
           </span>
           <input className="is-inline-input" defaultValue={g.name} aria-label="Name" onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== g.name && void save(g, { name: e.target.value })} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
-          <input className="is-inline-input key" defaultValue={g.key} aria-label="Key" maxLength={6} onBlur={(e) => e.target.value.trim().toUpperCase() !== g.key && void save(g, { key: e.target.value.trim().toUpperCase() })} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
           {multi && (
             <label className="is-share">
               <input type="checkbox" checked={g.shared} onChange={(e) => void save(g, { shared: e.target.checked })} /> Shared
             </label>
           )}
           <span className="n">{data.issues.filter((i) => i.group === g.id && i.status !== "done" && i.status !== "canceled").length} open</span>
-          <button type="button" className="icon-btn" aria-label={`Remove ${g.name}`} data-tip="Remove the group (its issues stay)" onClick={() => api.deleteIssueGroup(g.id).then(onReload, (e: Error) => flash(e.message))}>
+          <button type="button" className="icon-btn" aria-label={`Remove ${g.name}`} data-tip="Remove the group (its to-dos stay)" onClick={() => api.deleteIssueGroup(g.id).then(onReload, (e: Error) => flash(e.message))}>
             <I.trash />
           </button>
         </div>

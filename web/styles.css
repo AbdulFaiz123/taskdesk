@@ -2976,3 +2976,9 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .hire-where-path { font-size: var(--fs-2xs); color: var(--ink-faint); }
 .hire-where-slot .pick { width: 340px; }
 .hire-next { margin: 0; font-size: var(--fs-xs); color: var(--ink-muted); }
+
+/* To-dos: the New to-do button, easy to find like a chat app's New chat. */
+.is-new { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border: 0; border-radius: 9px; background: var(--ink); color: var(--bg); font: inherit; font-weight: 600; cursor: pointer; }
+.is-new:hover { opacity: 0.88; }
+.is-new svg { width: 15px; height: 15px; }
+.is-card-group { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs, 12px); color: var(--ink-faint); }

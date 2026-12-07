@@ -3,7 +3,7 @@
 
 export const ISSUE_STATUSES = ['backlog', 'todo', 'progress', 'review', 'done', 'canceled'] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
-export const STATUS_NAMES: Record<IssueStatus, string> = { backlog: 'Backlog', todo: 'Todo', progress: 'In progress', review: 'In review', done: 'Done', canceled: 'Canceled' };
+export const STATUS_NAMES: Record<IssueStatus, string> = { backlog: 'Inbox', todo: 'To do', progress: 'Doing', review: 'To check', done: 'Done', canceled: "Won't do" };
 export const PRIORITY_NAMES = ['No priority', 'Urgent', 'High', 'Medium', 'Low'];
 
 /** A label's name: one line, at most 30 characters. */
@@ -28,9 +28,9 @@ export function groupKeyFor(name: string, taken: string[]): string {
 
 export type LaneId = 'backlog' | 'people' | 'agents' | 'done';
 export const LANES: { id: LaneId; name: string }[] = [
-  { id: 'backlog', name: 'Backlog' },
-  { id: 'people', name: 'You do it' },
-  { id: 'agents', name: 'Agents' },
+  { id: 'backlog', name: 'Inbox' },
+  { id: 'people', name: 'I do it' },
+  { id: 'agents', name: 'Agent does it' },
   { id: 'done', name: 'Done' },
 ];
 
