@@ -162,6 +162,24 @@ function staleOpDir(dir: string, now = Date.now()): boolean {
   }
 }
 
+/** Config folders of runs that never cleaned up (a crash, a kill): older than any run, removed. Runs here are skipped. */
+export function sweepOpDirs(now = Date.now(), base = opDirBase()): number {
+  let n = 0;
+  try {
+    const parent = path.dirname(base);
+    const prefix = path.basename(base);
+    for (const name of fs.readdirSync(parent)) {
+      const dir = path.join(parent, name);
+      if (!name.startsWith(prefix) || opDirs.has(dir) || !staleOpDir(dir, now)) continue;
+      fs.rmSync(dir, { recursive: true, force: true });
+      n++;
+    }
+  } catch {
+    // no folder to read: nothing to sweep
+  }
+  return n;
+}
+
 /**
  * End what op left behind: `op daemon`, which op forks into a session of its own (often only as it exits) and which
  * outlives op with the token in its environment (issue #249). Every such process carries its run's OP_CONFIG_DIR.
@@ -171,6 +189,7 @@ function staleOpDir(dir: string, now = Date.now()): boolean {
 export function endOpStrays(o: { all?: boolean } = {}): number {
   if (opDirs.size && !o.all) return 0;
   const base = opDirBase();
+  if (!o.all) sweepOpDirs();
   return killWithEnv((e) => {
     if (!e.startsWith('OP_CONFIG_DIR=')) return false;
     const dir = e.slice('OP_CONFIG_DIR='.length);

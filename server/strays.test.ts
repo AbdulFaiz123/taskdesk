@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { killWithEnv, pidsWithEnv } from './strays.ts';
-import { endOpStrays, runOp } from './onepass.ts';
+import { killWithEnv, parsePsEnv, pidsWithEnv } from './strays.ts';
+import { endOpStrays, runOp, sweepOpDirs } from './onepass.ts';
 
 const linux = process.platform === 'linux';
 const alive = (pid: number) => {
@@ -100,4 +100,26 @@ test('shutdown waits for connectors that take a moment to end, and kills one tha
   assert.equal(killed, 1, 'only the stuck one needed SIGKILL');
   assert.ok(Date.now() - t0 >= 1_400, 'it waited for the stuck one');
   assert.ok(await until(() => !alive(slow.pid!) && !alive(stuck.pid!)));
+});
+
+test('macOS: ps -E output is read into pids and environment entries', () => {
+  const out = ' 101 /usr/bin/op daemon PATH=/usr/bin OP_CONFIG_DIR=/var/folders/x/td-op-abc\n  202 sleep 5 HOME=/Users/a\nnoise\n';
+  const rows = parsePsEnv(out);
+  assert.deepEqual(rows.map((r) => r.pid), [101, 202]);
+  assert.ok(rows[0].entries.includes('OP_CONFIG_DIR=/var/folders/x/td-op-abc'));
+});
+
+test('old config folders of runs that never cleaned up are removed, young ones stay', () => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'td-sweep-'));
+  const base = path.join(parent, 'td-op-');
+  const old = `${base}old`;
+  const young = `${base}young`;
+  const other = path.join(parent, 'keep-me');
+  for (const d of [old, young, other]) fs.mkdirSync(d);
+  const t = new Date(Date.now() - 30 * 60_000);
+  fs.utimesSync(old, t, t);
+  fs.utimesSync(other, t, t);
+  assert.equal(sweepOpDirs(Date.now(), base), 1);
+  assert.ok(!fs.existsSync(old) && fs.existsSync(young) && fs.existsSync(other));
+  fs.rmSync(parent, { recursive: true, force: true });
 });

@@ -25,7 +25,7 @@ function gitState(cwd: string): { origin: boolean; changed: number } {
 // Server mode: "mac" is this server itself (no screen, no person's browser), so it is the default place.
 const SERVER_RULES = (n: string) => `You decide where a coding agent runs a new task. The places:
 - "mac": this server (${hubName()}), where Taskdesk runs around the clock. No screen and no browser of ${n}'s; headless browsers only. Pick it by default.
-- a remote place: another machine with the same Claude account and connectors. Pick it only when this server is low on memory (less than about 6 GB free) or the task needs that machine.
+- a remote place: another machine with the same Claude account and connectors. Pick it only when this server is low on memory (under a fifth of its memory free, at least 1 GB) or the task needs that machine.
 Reply with JSON only: {"place": "<id>", "reason": "<max 12 words, plain English, no he/she: use the name>"}`;
 
 const RULES = (n: string) => isServer() ? SERVER_RULES(n) : `You decide where a coding agent runs a new task. The places:
