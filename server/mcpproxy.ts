@@ -404,3 +404,41 @@ export function proxyServer(name: string, config: McpServerConfig, cwd = os.home
 export function closeProxies() {
   for (const key of [...ups.keys()]) closeUp(key);
 }
+
+const running = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Service shutdown: SIGTERM every local connector process and wait until they are gone, SIGKILL after `ms`.
+ * Some take a few seconds to shut down (chrome-devtools-mcp up to 5 s); a service that exits at once leaves them in its
+ * cgroup, where systemd finds them as left-over processes at the next start (issue #249). Resolves with how many had
+ * to be killed.
+ */
+export async function stopConnectors(ms = 6_000, set: Set<number> = pids): Promise<number> {
+  const live = [...set].filter(running);
+  for (const pid of live) {
+    try {
+      process.kill(pid, 'SIGTERM');
+    } catch {
+      // already gone
+    }
+  }
+  for (const end = Date.now() + ms; live.some(running) && Date.now() < end; ) await new Promise((r) => setTimeout(r, 50));
+  let killed = 0;
+  for (const pid of live.filter(running)) {
+    try {
+      process.kill(pid, 'SIGKILL');
+      killed++;
+    } catch {
+      // already gone
+    }
+  }
+  set.clear();
+  return killed;
+}

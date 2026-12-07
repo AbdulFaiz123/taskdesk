@@ -73,6 +73,8 @@ import { requestRelogin } from './relogin.ts';
 import { onAccountRejected, setReloginStarter } from './accounts.ts';
 import { send as sendToTask } from './runner.ts';
 import { noteClient } from './setupitems.ts';
+import { endOpStrays } from './onepass.ts';
+import { stopConnectors } from './mcpproxy.ts';
 import { claimSocketPath, probeSocket, socketFileState, socketIdOf, statOrNull, type SocketId } from './unixsocket.ts';
 
 // Many calls start work in the background (`void send(…)`, `void summarize(…)`). One that rejects must not end the
@@ -394,6 +396,11 @@ if (!isServer() && !DEMO) await startCleanup();
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`Taskdesk on http://127.0.0.1:${PORT}`);
+  // What 1Password's op left behind in an earlier run of the service (op daemon, dbus-daemon; issue #249).
+  if (isServer() && !DEMO) {
+    const n = endOpStrays();
+    if (n) console.log(`Ended ${n} process(es) an earlier 1Password call left behind.`);
+  }
   startStreams();
   // Sessions that resume now wait for the server browser (browserReady in runner.ts), so they keep their browser tools.
   if (isServer() && !DEMO) planBrowsers();
@@ -455,8 +462,12 @@ if (isServer()) {
       .catch((e) => console.error(`drain: ${(e as Error).message}`))
       // Then the server browser closes properly (fresh sign-ins are written to the profile), at most 8 s.
       .then(() => Promise.race([stopBrowsers().catch(() => {}), new Promise((r) => setTimeout(r, 8_000))]))
+      // Local connectors (chrome-devtools-mcp, …) end before the service does, not in its cgroup after it (issue #249).
+      .then(() => stopConnectors().catch(() => 0))
       .finally(() => {
         flushUsage();
+        // op's helpers are in sessions of their own; ended here, they cannot trip systemd's final kill (issue #249).
+        endOpStrays({ all: true });
         process.exit(0);
       });
   };

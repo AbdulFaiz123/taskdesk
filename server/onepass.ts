@@ -10,6 +10,7 @@ import path from 'node:path';
 import { createHmac } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { killWithEnv } from './strays.ts';
 
 /** One login item, no secrets: what the agent and the approval card see. */
 export type ItemMeta = { id: string; title: string; hosts: string[]; user?: string; /** false: the item holds nothing to type (no username, password or one-time code: a passkey or "Sign in with …" entry) */ fill?: false };
@@ -147,15 +148,47 @@ function opError(stderr: string, code: number | null): Error {
   return new Error(`1Password: ${line.replace(/^\[ERROR\]\s*[\d/: ]*/, '').slice(0, 200) || `op exited with ${code}`}`);
 }
 
+/** Where each run's own config folder goes: memory (/dev/shm) when there is one. */
+const opDirBase = () => path.join(fs.existsSync('/dev/shm') ? '/dev/shm' : os.tmpdir(), 'td-op-');
+/** The config folders of the op runs going on now. */
+const opDirs = new Set<string>();
+
+/** A run's folder no run uses any more: removed after the run, or older than any run (they end after 30 s). */
+function staleOpDir(dir: string, now = Date.now()): boolean {
+  try {
+    return fs.statSync(dir).mtimeMs < now - 10 * 60_000;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * End what op left behind: `op daemon`, which op forks into a session of its own (often only as it exits) and which
+ * outlives op with the token in its environment (issue #249). Every such process carries its run's OP_CONFIG_DIR.
+ * Only those of runs that are over (their folder is gone or old; at startup also an earlier instance's), and only
+ * while no run goes on here (one may still use the daemon). `all` (shutdown): this process's running ones too.
+ */
+export function endOpStrays(o: { all?: boolean } = {}): number {
+  if (opDirs.size && !o.all) return 0;
+  const base = opDirBase();
+  return killWithEnv((e) => {
+    if (!e.startsWith('OP_CONFIG_DIR=')) return false;
+    const dir = e.slice('OP_CONFIG_DIR='.length);
+    return dir.startsWith(base) && (opDirs.has(dir) || staleOpDir(dir));
+  });
+}
+
 /** Runs op with the token in its environment only. */
 export const runOp: OpRunner = (token, args) =>
   new Promise((resolve, reject) => {
     const bin = opBin();
     if (!bin) return reject(new Error('The 1Password CLI (op) is not installed on this server (scripts/install-op.sh).'));
-    const shm = fs.existsSync('/dev/shm') ? '/dev/shm' : os.tmpdir();
-    const cfg = fs.mkdtempSync(path.join(shm, 'td-op-'));
+    const cfg = fs.mkdtempSync(opDirBase());
     fs.chmodSync(cfg, 0o700);
-    const env: NodeJS.ProcessEnv = { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: cfg, OP_CONFIG_DIR: cfg, OP_SERVICE_ACCOUNT_TOKEN: token, OP_CACHE: 'false', OP_FORMAT: 'json' };
+    opDirs.add(cfg);
+    // DBUS_SESSION_BUS_ADDRESS: no session bus, so op does not autolaunch a dbus-daemon (which outlived every run);
+    // a service account token needs no keyring.
+    const env: NodeJS.ProcessEnv = { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: cfg, OP_CONFIG_DIR: cfg, OP_SERVICE_ACCOUNT_TOKEN: token, OP_CACHE: 'false', OP_FORMAT: 'json', DBUS_SESSION_BUS_ADDRESS: 'disabled:' };
     const p = spawn(bin, [...args, '--config', cfg], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
@@ -164,7 +197,11 @@ export const runOp: OpRunner = (token, args) =>
     p.stderr.on('data', (d: Buffer) => (err.length < 20_000 ? (err += d.toString('utf8')) : undefined));
     const clean = () => {
       clearTimeout(t);
+      opDirs.delete(cfg);
       fs.rmSync(cfg, { recursive: true, force: true });
+      endOpStrays();
+      // op often forks its daemon only as it exits; a second look a moment later ends that one too.
+      setTimeout(() => endOpStrays(), 3_000).unref();
     };
     p.on('error', (e) => {
       clean();
