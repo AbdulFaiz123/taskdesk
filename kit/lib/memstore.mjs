@@ -401,9 +401,12 @@ export class Store {
       }
     const gonePaths = []
     for (const n of notes) {
+      // A note of a project that is not on this machine (its folder is on the other one) is checked there.
+      if (n.project && !fs.existsSync(expand(n.project, home))) continue
       for (const m of n.body.matchAll(/`((?:~|\/(?:home|Users|opt|srv|etc|var))\/[^`\s*?]+)`/g)) {
-        const p = expand(m[1], home)
-        if (!fs.existsSync(p)) gonePaths.push({ name: n.name, path: m[1] })
+        const from = n.body.lastIndexOf('\n\n', m.index)
+        const to = n.body.indexOf('\n\n', m.index)
+        if (pathGone(m[1], n.body.slice(from < 0 ? 0 : from, to < 0 ? undefined : to), home)) gonePaths.push({ name: n.name, path: m[1] })
       }
     }
     const indexBytes = Buffer.byteLength(this.indexText())
@@ -422,6 +425,31 @@ export class Store {
       gonePaths,
       secrets: notes.filter((n) => secretIn(`${n.description}\n${n.body}`)).map((n) => n.name),
     }
+  }
+}
+
+/**
+ * A path a note names is gone only when it surely belongs to this machine and is missing here. The memory is shared
+ * between the person's computer and the server, so a path of the other machine is not gone: another OS's home
+ * (`/Users/…` on Linux, `/home/…` or `~/Library` checks the other way), a paragraph that says it is on the Mac (checked on
+ * Linux), or a home path whose top folder does not exist here at all. A path this user may not look at (a root-only
+ * file, EACCES) is not gone either.
+ */
+export const pathGone = (raw, text = '', home = os.homedir(), platform = process.platform) => {
+  const mac = platform === 'darwin'
+  if (!mac && (/^\/Users\//.test(raw) || /^~\/Library\//.test(raw))) return false
+  if (mac && /^\/home\//.test(raw)) return false
+  if (!mac && /\b(Mac|MacBook|macOS)\b/.test(text)) return false
+  const p = expand(raw, home)
+  if (raw.startsWith('~/')) {
+    const top = raw.slice(2).split('/')[0]
+    if (top && !fs.existsSync(path.join(home, top))) return false
+  }
+  try {
+    fs.statSync(p)
+    return false
+  } catch (e) {
+    return e.code === 'ENOENT' || e.code === 'ENOTDIR'
   }
 }
 
