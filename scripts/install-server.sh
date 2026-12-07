@@ -32,6 +32,8 @@
 #   WITH_AUTO_REBOOT=1  scripts/server/auto-reboot.sh: reboots for updates in a quiet window, never while agents work
 #   WITH_BACKUP=1       scripts/server/backup.sh: daily restic backup to a bucket (configured in /etc/taskdesk/backup.env)
 #   WITH_DICTATION=1    whisper.cpp for the iPhone app's dictation (below)
+# Always on (CPU_PRIORITY=0 skips it): scripts/server/cpu.sh, CPU and disk weights so the app stays quick while agents
+# build and test.
 # Browser exits (VPN or proxy for the server browser only) are added one by one: scripts/server/browser-exit.sh.
 set -euo pipefail
 
@@ -460,6 +462,12 @@ if [ "${WITH_LIMITS:-0}" = 1 ]; then
   step "Memory limits (WITH_LIMITS=1)"
   "$APP/scripts/server/limits.sh" 2>&1 | sed 's/^/  /'
   [ "${PIPESTATUS[0]}" = 0 ] || warn "scripts/server/limits.sh failed (see above)"
+fi
+
+if [ "${CPU_PRIORITY:-1}" != 0 ]; then
+  step "CPU priority"
+  "$APP/scripts/server/cpu.sh" 2>&1 | sed 's/^/  /'
+  [ "${PIPESTATUS[0]}" = 0 ] || warn "scripts/server/cpu.sh failed (see above)"
 fi
 
 step "Service"
