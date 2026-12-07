@@ -2,6 +2,8 @@
 
 Thanks for your interest. Bug reports, ideas and pull requests are welcome.
 
+You do not need to write code to help: **an issue is enough.** The Taskdesk team reads every issue and fixes the bugs and builds the ideas we agree on. A pull request is welcome when you (or your agent) can make the change, but never required.
+
 - **Questions and setup help:** [Discussions](https://github.com/linedesk/taskdesk/discussions).
 - **Bugs and ideas:** open an issue with the templates.
 - **Security issues:** do not open a public issue. See [SECURITY.md](SECURITY.md).
@@ -14,7 +16,7 @@ Taskdesk is built with coding agents, and the easiest way to report a bug or an 
 1. Search open and closed issues and pull requests first. Already there: add what is new as a comment instead of a new issue.
 2. Open the issue with the matching template (bug report or feature request), with the error, the stack trace and the versions.
 3. Post nothing private: issues are public. No names, emails, hosts, IP addresses, home paths, tokens, chat text or customer data.
-4. When you can fix it: a branch with the change and a test, `pnpm typecheck` and `pnpm test`, and a pull request that says `Fixes #<issue>`. Ideas bigger than a small change: the issue first.
+4. Optional, when you can fix it: a branch with the change and a test, `pnpm typecheck` and `pnpm test`, and a pull request that says `Fixes #<issue>`. Ideas bigger than a small change: the issue first.
 5. Leave the merge to the maintainers.
 
 Taskdesk can also send a report privately to the team (Send privately); use that for anything you do not want in public.

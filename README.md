@@ -153,6 +153,8 @@ the code, written for coding agents and useful for people too.
 
 ## Contribute
 
+Found a bug or want a feature? Open an [issue](https://github.com/linedesk/taskdesk/issues/new/choose): that is enough, the Taskdesk team fixes it. Pull requests are welcome too. In Taskdesk, Report a bug (⇧Q) › Take it to GitHub lets your agent write the issue.
+
 `TASKDESK_INSTALL_HERE=1 ./scripts/install.sh` runs your checkout, `pnpm watch` rebuilds the UI on save,
 `pnpm typecheck && pnpm test` before you commit. See [CONTRIBUTING.md](CONTRIBUTING.md). Questions and ideas:
 [Discussions](https://github.com/linedesk/taskdesk/discussions). Security issues: [SECURITY.md](SECURITY.md).
