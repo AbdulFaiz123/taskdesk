@@ -3074,7 +3074,8 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 }
 :where(input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="number"], input[type="tel"]).plain, .set-input { height: var(--control-h-sm); }
 textarea.plain { padding: 8px 10px; }
-:where(input, textarea, select):focus-visible { outline: none; border-color: var(--ink-faint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink-faint) 22%, transparent); }
+/* The focus ring only on fields that draw a box; borderless fields (the reply box, search boxes, the palette) stay plain. */
+:where(input, textarea).plain:focus-visible, .set-input:focus-visible, select:focus-visible { outline: none; border-color: var(--ink-faint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink-faint) 22%, transparent); }
 
 /* Select: the browser's control without its arrow, our chevron instead (works on every <select> of the app). */
 select:not([multiple]):not([size]) {
