@@ -32,6 +32,8 @@ const wrapperPath = () => process.env.TASKDESK_RUNAS_WRAPPER || '/usr/local/libe
 const relayPath = () => process.env.TASKDESK_RUNAS_RELAY || '/usr/local/libexec/taskdesk-relay.mjs';
 
 const MODES = new Set<RunAsMode>(['claude', 'agy', 'codex', 'pty', 'kit', 'git', 'incognito', 'incognito-put']);
+/** Modes that may run under the relay (the wrapper's --relay). */
+const RELAY_MODES = new Set<RunAsMode>(['claude', 'codex', 'agy']);
 const BOX = /^[a-z0-9][a-z0-9-]{0,59}$/;
 const UNIT = /^td-[a-z0-9-]{1,60}$/;
 const USER = /^td-[a-z0-9-]{1,30}$/;
@@ -62,7 +64,7 @@ export function runAsCommand(person: RunAsPerson, mode: RunAsMode, argv: string[
   const boxed = mode === 'incognito' || mode === 'incognito-put';
   if (boxed !== !!opts.box) throw new Error(boxed ? `runAs: ${mode} needs a box` : 'runAs: a box is only for the incognito modes');
   if (opts.box && !BOX.test(opts.box)) throw new Error(`runAs: bad box name ${opts.box}`);
-  if (opts.relay && mode !== 'claude') throw new Error('runAs: the relay is only for mode claude');
+  if (opts.relay && !RELAY_MODES.has(mode)) throw new Error(`runAs: no relay for mode ${mode}`);
   const envArgs: string[] = [];
   for (const [k, v] of Object.entries(opts.env ?? {})) {
     if (SECRET_KEY.has(k) || SECRET_LIKE.test(k)) throw new Error(`runAs: ${k} is a secret: pass it in opts.secrets`);
@@ -137,6 +139,15 @@ export function purgeBox(box: string): Promise<void> {
 export function wrapperHasIncognito(file = wrapperPath()): boolean {
   try {
     return fs.readFileSync(file, 'utf8').includes('incognito-put');
+  } catch {
+    return false;
+  }
+}
+
+/** The wrapper also runs Codex and agy under the relay (an older one has --relay only for mode claude). */
+export function wrapperHasEngineRelay(file = wrapperPath(), relay = relayPath()): boolean {
+  try {
+    return fs.readFileSync(file, 'utf8').includes('(relay-modes)') && fs.existsSync(relay);
   } catch {
     return false;
   }
@@ -240,6 +251,35 @@ function relaySpawn(person: RunAsPerson, opts: { cwd: string; unit: string; secr
     child.once('exit', () => o.signal.removeEventListener('abort', onAbort));
   }
   return child;
+}
+
+/**
+ * Codex or agy under the relay (the session outlives a restart of the service, like Claude Code's): a new session
+ * (`start … --relay`, the secrets first on stdin; `attach` unset) or an attach to the running one from `attach.from`
+ * on. kill() ends the unit, detach() only the attach process.
+ */
+export function engineRelay(
+  person: RunAsPerson,
+  mode: 'codex' | 'agy',
+  argv: string[],
+  opts: { cwd: string; unit: string; secrets?: Record<string, string>; onStderr?: (d: string) => void; attach?: { from: number; replay?: string[] } },
+): RelayChild {
+  let proc: ChildProcess;
+  if (opts.attach) {
+    const cmd = attachCommand(opts.unit, opts.attach.from);
+    proc = spawn(cmd.file, cmd.args, { stdio: ['pipe', 'pipe', 'pipe'], env: sudoEnv() });
+  } else {
+    const cmd = runAsCommand(person, mode, argv, { cwd: opts.cwd, secrets: opts.secrets, unit: opts.unit, relay: true });
+    proc = spawn(cmd.file, cmd.args, { stdio: ['pipe', 'pipe', 'pipe'], env: sudoEnv() });
+    if (cmd.stdinPrefix) proc.stdin!.write(cmd.stdinPrefix);
+  }
+  return new RelayChild(proc, {
+    proto: mode === 'agy' ? 'jsonrpc' : 'lines',
+    from: opts.attach?.from ?? 0,
+    replay: opts.attach?.replay,
+    onStderr: opts.onStderr,
+    stopUnit: () => void stopRunAs(opts.unit).catch((e) => console.error(String(e))),
+  });
 }
 
 /**

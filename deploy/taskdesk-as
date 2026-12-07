@@ -24,8 +24,8 @@
 # --env   extra environment, keys ANTHROPIC_MODEL, CLAUDE_CODE_*, TASKDESK_*, MAX_THINKING_TOKENS,
 #         CLAUDE_AGENT_SDK_VERSION, CLAUDE_AUTOCOMPACT_PCT_OVERRIDE, FORCE_COLOR, NO_COLOR, and TERM, COLUMNS, LINES for
 #         terminals. HOME USER LOGNAME SHELL PATH TMPDIR LANG TERM XDG_RUNTIME_DIR DOCKER_HOST are set here.
-# --relay (mode claude) Claude Code runs under the relay (taskdesk-relay.mjs, installed next to this file), which
-#         holds its stdin and stdout in the unit: the unit is started on its own (no --wait/--pipe), then this process
+# --relay (modes claude, codex, agy) the agent runs under the relay (taskdesk-relay.mjs, installed next to this file),
+#         which holds its stdin and stdout in the unit: the unit is started on its own (no --wait/--pipe), then this process
 #         becomes an attach to it as the person. When the service restarts, the session keeps running, and
 #         `attach <unit> <offset>` connects again (everything the relay still has after <offset> comes first; exit 75:
 #         no relay there or the offset is gone). The relay's frames are described in taskdesk-relay.mjs.
@@ -196,7 +196,7 @@ while [ $# -gt 0 ]; do
       ;;
     --relay)
       shift
-      [ "$mode" = claude ] || die "--relay is for mode claude"
+      case "$mode" in claude|codex|agy) ;; *) die "--relay is for the modes claude, codex and agy (relay-modes)" ;; esac
       [ -f "$RELAY" ] && [ -x "$NODE" ] || die "--relay: $RELAY or $NODE is missing"
       relay=1
       ;;

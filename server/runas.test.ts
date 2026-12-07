@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
-import { attachCommand, claudeSpawnerFor, freeUnit, runAs, runAsCommand, stopRunAs, unitForTask, withRefusal, wrapperHasRelay, wrapperRefusal } from './runas.ts';
+import { attachCommand, claudeSpawnerFor, freeUnit, runAs, runAsCommand, stopRunAs, unitForTask, withRefusal, wrapperHasEngineRelay, wrapperHasRelay, wrapperRefusal } from './runas.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-runas-'));
 const log = path.join(dir, 'log');
@@ -240,11 +240,13 @@ test('freeUnit: waits for the session before; one that keeps running is stopped,
   clearInterval(keep);
 });
 
-test('relay: --relay only for mode claude, right before argv; attach takes a unit and an offset; the wrapper check', () => {
+test('relay: --relay for the modes claude, codex and agy, right before argv; attach takes a unit and an offset; the wrapper check', () => {
   const cmd = runAsCommand(person, 'claude', ['-p'], { cwd: '/home/td-alice', unit: 'td-task-r1', secrets: { CLAUDE_CODE_OAUTH_TOKEN: 'tok' }, relay: true });
   assert.deepEqual(cmd.args.slice(-4), ['1', '--relay', '--', '-p']);
   assert.ok(!cmd.args.includes('tok'));
-  assert.throws(() => runAsCommand(person, 'pty', [], { cwd: '/home/td-alice', relay: true }), /only for mode claude/);
+  assert.throws(() => runAsCommand(person, 'pty', [], { cwd: '/home/td-alice', relay: true }), /no relay for mode pty/);
+  assert.deepEqual(runAsCommand(person, 'codex', ['exec'], { cwd: '/home/td-alice', unit: 'td-task-r1', relay: true }).args.slice(-3), ['--relay', '--', 'exec']);
+  assert.deepEqual(runAsCommand(person, 'agy', ['acp'], { cwd: '/home/td-alice', unit: 'td-task-r1', relay: true }).args.slice(-3), ['--relay', '--', 'acp']);
   assert.deepEqual(attachCommand('td-task-r1', 1234).args.slice(-3), ['attach', 'td-task-r1', '1234']);
   assert.throws(() => attachCommand('../x', 0), /bad unit/);
   assert.throws(() => attachCommand('td-task-r1', -1), /bad offset/);
@@ -256,4 +258,7 @@ test('relay: --relay only for mode claude, right before argv; attach takes a uni
   fs.writeFileSync(r, '');
   assert.equal(wrapperHasRelay(w, r), true);
   assert.equal(wrapperHasRelay(path.join(dir, 'taskdesk-as'), r), false, 'an older wrapper');
+  assert.equal(wrapperHasEngineRelay(w, r), false, 'a wrapper with --relay only for claude');
+  // The real wrapper of this checkout has it for Codex and agy.
+  assert.equal(wrapperHasEngineRelay(path.join(import.meta.dirname, '..', 'deploy', 'taskdesk-as'), r), true);
 });

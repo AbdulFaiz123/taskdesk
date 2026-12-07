@@ -483,8 +483,8 @@ server.listen(PORT, '127.0.0.1', () => {
 });
 
 // Server mode: a stop or restart of the service (deploy, `systemctl restart`) lets go of each session that runs behind
-// the relay (deploy/taskdesk-relay.mjs): Claude Code goes on in its unit and recover() attaches to it again after the
-// start (`detach`/`reattach` in runner.ts). Other sessions (incognito, Codex, Antigravity, other places) finish their
+// the relay (deploy/taskdesk-relay.mjs): Claude Code, Codex and Antigravity go on in their units and recover() attaches
+// to them again after the start (`detach`/`reattach` in runner.ts). Other sessions (incognito, other places) finish their
 // current tool call first and end; recover() resumes them. The web UI keeps answering meanwhile
 // (new messages wait for the restart). TASKDESK_DRAIN_SECONDS (default 30) caps the wait; deploy/taskdesk.service
 // gives the service TimeoutStopSec on top of it. A second signal ends at once. The Mac keeps its old behavior.

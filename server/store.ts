@@ -79,8 +79,9 @@ export type Task = {
   /** Server: the session went on in its unit's relay while the service restarted (`detach` in runner.ts); the next
    *  start attaches again from `offset` (recover). `pending`: Claude Code's requests no service answered yet; `run`:
    *  the turn's state (runner.ts RunSnap); `init`: Claude Code's answer to the SDK's first `initialize` (relaychild.ts).
+   *  A Codex or agy turn: `engine` (runner.ts EngineSnap) and `token`, the task's MCP token its CLI still sends.
    *  Cleared once read. */
-  relay?: { unit: string; offset: number; pending: string[]; at: number; init?: unknown; run: Record<string, unknown> } | null;
+  relay?: { unit: string; offset: number; pending: string[]; at: number; init?: unknown; run: Record<string, unknown>; engine?: Record<string, unknown>; token?: string } | null;
   /** Taskdesk's notes for the agent's next turn (streams.ts: a part was split off while it was idle). */
   notes?: string[];
   lastMode: 'wait' | 'continue';

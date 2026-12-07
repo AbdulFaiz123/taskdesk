@@ -230,3 +230,67 @@ test('RelayChild: keeps the answer to initialize; a reattach answers its own ini
   await until(() => sent2.join('').includes('"i3"'));
   assert.deepEqual(r.initResponse, { commands: [1] });
 });
+
+test('RelayChild jsonrpc (agy): requests of the agent stay open until the client answers them; no Claude init handling', async () => {
+  const p = fakeProc();
+  const c = new RelayChild(p as never, { from: 0, proto: 'jsonrpc', initResponse: { x: 1 }, stopUnit: () => {} });
+  const got = lines(c);
+  const sent: string[] = [];
+  p.stdin.on('data', (d: Buffer) => sent.push(d.toString()));
+  p.stdout.write('{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{}}\n');
+  p.stdout.write('{"jsonrpc":"2.0","method":"session/update","params":{}}\n{"jsonrpc":"2.0","id":3,"result":{}}\n');
+  await until(() => got.length === 3);
+  assert.equal(c.openRequests().length, 1, 'a notification and a response to the client are not open');
+  // A client request with the same id is not an answer.
+  c.stdin.write('{"jsonrpc":"2.0","id":7,"method":"session/prompt","params":{}}\n');
+  await until(() => sent.length === 1);
+  assert.equal(c.openRequests().length, 1);
+  c.stdin.write('{"jsonrpc":"2.0","id":7,"result":{"outcome":{}}}\n');
+  await until(() => c.openRequests().length === 0);
+  // An "initialize" goes through: only Claude Code's is answered locally.
+  c.stdin.write('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n');
+  await until(() => sent.join('').includes('"initialize"'));
+});
+
+test('RelayChild lines (Codex): no acks, so a later attach can read again from 0', async () => {
+  const p = fakeProc();
+  const c = new RelayChild(p as never, { from: 0, proto: 'lines', stopUnit: () => {} });
+  const got = lines(c);
+  const sent: string[] = [];
+  p.stdin.on('data', (d: Buffer) => sent.push(d.toString()));
+  const big = `{"type":"item.completed","x":"${'a'.repeat(1 << 20)}"}\n`;
+  p.stdout.write(big);
+  p.stdout.write(big);
+  await until(() => got.length === 2);
+  assert.ok(!sent.join('').includes('\0k'), 'no ack');
+  const q = fakeProc();
+  const d = new RelayChild(q as never, { from: 0, stopUnit: () => {} });
+  const sent2: string[] = [];
+  q.stdin.on('data', (b: Buffer) => sent2.push(b.toString()));
+  lines(d);
+  q.stdout.write(big);
+  q.stdout.write(big);
+  await until(() => sent2.join('').includes('\0k'));
+});
+
+test('relay with plain lines: a Codex-like child reads its prompt to eof; a new attach from 0 replays all and the exit', async () => {
+  const sock = path.join(dir, 'c.sock');
+  // Like codex exec --experimental-json: reads stdin to its end, then writes events and exits 0.
+  const CODEX = `let b='';process.stdin.on('data',(d)=>b+=d);process.stdin.on('end',()=>{let i=0;const t=setInterval(()=>{process.stdout.write(JSON.stringify({type:'item',n:i,p:b.trim()})+'\\n');if(++i===4){clearInterval(t);process.stdout.write('{"type":"turn.completed"}\\n',()=>process.exit(0));}},80);});`;
+  const relay = spawn(process.execPath, [RELAY, 'serve', sock, '--', process.execPath, '-e', CODEX], { stdio: 'ignore', env });
+  const proc = spawn(process.execPath, [RELAY, 'attach', sock, '0'], { stdio: ['pipe', 'pipe', 'pipe'], env });
+  const a = new RelayChild(proc, { from: 0, proto: 'lines', stopUnit: () => {} });
+  const gotA = lines(a);
+  a.stdin.end('the prompt\n');
+  await until(() => gotA.length >= 1);
+  a.hold();
+  a.detach();
+  const proc2 = spawn(process.execPath, [RELAY, 'attach', sock, '0'], { stdio: ['pipe', 'pipe', 'pipe'], env });
+  const b = new RelayChild(proc2, { from: 0, proto: 'lines', stopUnit: () => {} });
+  const gotB = lines(b);
+  assert.equal(await exited(b), 0);
+  assert.equal(gotB.length, 5, 'everything from the start');
+  assert.deepEqual(JSON.parse(gotB[0]), { type: 'item', n: 0, p: 'the prompt' });
+  assert.equal(gotB[4], '{"type":"turn.completed"}');
+  await until(() => relay.exitCode !== null);
+});

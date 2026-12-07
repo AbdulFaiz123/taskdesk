@@ -115,6 +115,12 @@ export function mcpTokenFor(taskId: string): string {
   return t;
 }
 
+/** A token an earlier service gave a session that outlived it (a Codex or agy turn under the relay, runner.ts
+ *  reattach): the session still sends it, so it stays the task's. */
+export function restoreMcpToken(taskId: string, token: string) {
+  if (/^[A-Za-z0-9_-]{40,}$/.test(token)) mcpTokens.set(taskId, token);
+}
+
 /** Forgets a task's token (the task was deleted). */
 export const dropMcpToken = (taskId: string) => void mcpTokens.delete(taskId);
 

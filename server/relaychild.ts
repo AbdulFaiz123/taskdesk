@@ -14,7 +14,13 @@ import type { SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 /** Exit code of the attach process when the relay is gone or no longer has the offset. */
 export const RELAY_GONE = 75;
 
+/** What the session speaks on stdio: Claude Code's stream-json with control requests, JSON-RPC 2.0 (agy acp: requests
+ *  of the agent wait for the client's answer), or plain lines that need no answer (codex exec --experimental-json). */
+export type RelayProto = 'claude' | 'jsonrpc' | 'lines';
+
 export type RelayChildOpts = {
+  /** Default 'claude'. */
+  proto?: RelayProto;
   /** Offset of the relay's stdout the attach started at (0 for a new session). */
   from: number;
   /** Lines to give the SDK first: control requests Claude Code still waits for (a reattach after a detach). */
@@ -56,15 +62,17 @@ export class RelayChild extends EventEmitter implements SpawnedProcess {
   private acked: number;
   private proc: ChildProcess;
   private opts: RelayChildOpts;
+  private proto: RelayProto;
 
   constructor(proc: ChildProcess, opts: RelayChildOpts) {
     super();
     this.proc = proc;
     this.opts = opts;
+    this.proto = opts.proto ?? 'claude';
     this.offset = opts.from;
     this.acked = opts.from;
     this.initResponse = opts.initResponse;
-    this.answerInit = opts.initResponse !== undefined;
+    this.answerInit = this.proto === 'claude' && opts.initResponse !== undefined;
     const self = this;
     this.stdin = new Writable({
       write(chunk: Buffer, _enc, cb) {
@@ -88,7 +96,7 @@ export class RelayChild extends EventEmitter implements SpawnedProcess {
     proc.stdin?.on('error', () => {});
     for (const l of opts.replay ?? []) this.deliver(Buffer.from(l.endsWith('\n') ? l : `${l}\n`), false);
     proc.stdout?.on('data', (d: Buffer) => this.read(d));
-    proc.stderr?.on('data', (d: Buffer) => opts.onStderr?.(d.toString()));
+    proc.stderr?.on('data', (d: Buffer) => this.stderrOut(d.toString()));
     proc.on('error', (e) => this.emit('error', e));
     proc.on('exit', (code, signal) => {
       if (this.rest.length) this.read(Buffer.from('\n'));
@@ -122,10 +130,16 @@ export class RelayChild extends EventEmitter implements SpawnedProcess {
   private frame(f: string) {
     if (f.startsWith('e ')) {
       try {
-        this.opts.onStderr?.(JSON.parse(f.slice(2)) as string);
+        this.stderrOut(JSON.parse(f.slice(2)) as string);
       } catch {}
     } else if (f.startsWith('x ')) this.relayed = Number(f.slice(2)) || 0;
     else if (f === 'g') this.gone = true;
+  }
+
+  /** Stderr of the session (and of the attach): to onStderr and as a 'stderr' event (Acp reads it there). */
+  private stderrOut(d: string) {
+    this.opts.onStderr?.(d);
+    this.emit('stderr', d);
   }
 
   /** One stdout line to the SDK. `counted`: it came from the relay (a replayed request already had its offset). */
@@ -134,7 +148,8 @@ export class RelayChild extends EventEmitter implements SpawnedProcess {
     this.watchIn(line);
     this.stdout.write(line);
     // Frees the relay's copy of what the SDK has, now and then.
-    if (counted && this.offset - this.acked > 1 << 20 && this.atLineStart && this.proc.stdin && !this.proc.stdin.destroyed) {
+    // Plain lines (Codex) are read again from 0 after a restart (the service counts lines, not bytes): no acks there.
+    if (counted && this.proto !== 'lines' && this.offset - this.acked > 1 << 20 && this.atLineStart && this.proc.stdin && !this.proc.stdin.destroyed) {
       this.acked = this.offset;
       this.proc.stdin.write(`\0k ${this.acked}\n`);
     }
@@ -142,7 +157,8 @@ export class RelayChild extends EventEmitter implements SpawnedProcess {
 
   /** Control requests of Claude Code (MCP calls of the in-process servers, hooks): open until the SDK answers. */
   private watchIn(line: Buffer) {
-    if (line.indexOf('"control_') < 0) return;
+    if (this.proto === 'jsonrpc') return this.rpcIn(line);
+    if (this.proto !== 'claude' || line.indexOf('"control_') < 0) return;
     try {
       const m = JSON.parse(line.toString()) as { type?: string; request_id?: string; response?: { subtype?: string; request_id?: string; response?: unknown } };
       if (m.type === 'control_response' && this.initId && m.response?.request_id === this.initId) {
@@ -170,7 +186,30 @@ export class RelayChild extends EventEmitter implements SpawnedProcess {
     return Buffer.from(keep.join(''));
   }
 
+  /** JSON-RPC: a request of the agent (method and id) is open until the client writes a response with its id. */
+  private rpcIn(line: Buffer) {
+    if (line.indexOf('"method"') < 0) return;
+    try {
+      const m = JSON.parse(line.toString()) as { id?: unknown; method?: unknown };
+      if (typeof m.method === 'string' && m.id !== undefined && m.id !== null) this.pending.set(JSON.stringify(m.id), { id: JSON.stringify(m.id), line: line.toString() });
+    } catch {}
+  }
+  private rpcOut(chunk: Buffer) {
+    for (const l of chunk.toString().split('\n')) {
+      if (!l.includes('"id"')) continue;
+      try {
+        const m = JSON.parse(l) as { id?: unknown; method?: unknown };
+        if (m.method === undefined && m.id !== undefined && m.id !== null) this.pending.delete(JSON.stringify(m.id));
+      } catch {}
+    }
+  }
+
   private watchOut(chunk: Buffer) {
+    if (this.proto === 'jsonrpc') {
+      if (this.pending.size) this.rpcOut(chunk);
+      return;
+    }
+    if (this.proto !== 'claude') return;
     if (this.initId === null && this.initResponse === undefined && chunk.indexOf('"initialize"') >= 0) {
       for (const l of chunk.toString().split('\n')) {
         try {

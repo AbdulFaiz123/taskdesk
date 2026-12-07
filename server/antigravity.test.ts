@@ -173,3 +173,53 @@ test('Antigravity shows only Google models and the Gemini limits', async () => {
   const usage = googleUsage(parseUsage('Gemini Models\tFive Hour Limit Remaining\t35%\t2026-12-05T15:50:54Z\nClaude and GPT models\tFive Hour Limit Remaining\t0%\t2026-12-05T15:43:30Z\n'));
   assert.deepEqual(usage.map((u) => [u.group, u.pct]), [['Gemini', 65]]);
 });
+
+test('Acp.adopt: a reattach waits for the answer to the prompt an earlier client sent; new ids come after it', async () => {
+  const { PassThrough } = await import('node:stream');
+  const { EventEmitter } = await import('node:events');
+  const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: null });
+  const sent: string[] = [];
+  child.stdin.on('data', (d: Buffer) => sent.push(d.toString()));
+  const acp = new Acp(child, () => {});
+  const prompt = acp.adopt<{ stopReason: string }>(5, 6);
+  void acp.request('session/cancel', {}).catch(() => {});
+  assert.equal(JSON.parse(sent[0]).id, 7);
+  child.emit('stderr', 'warn from the relay');
+  assert.match(acp.stderr, /warn from the relay/);
+  child.stdout.write('{"jsonrpc":"2.0","id":5,"result":{"stopReason":"end_turn"}}\n');
+  assert.deepEqual(await prompt, { stopReason: 'end_turn' });
+  const u = new Updates({ text: () => {}, tool: () => {}, context: () => {} });
+  u.on({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'world' } });
+  u.restore('hello ');
+  assert.equal(u.held, 'hello world');
+});
+
+test('the bridge waits for Taskdesk while it restarts: a refused connection and a 503 are tried again', async () => {
+  // A free port with nothing on it yet.
+  const probe = http.createServer();
+  await new Promise<void>((r) => probe.listen(0, '127.0.0.1', () => r()));
+  const port = (probe.address() as { port: number }).port;
+  await new Promise((r) => probe.close(r));
+  const def = bridgeServer(process.execPath, `http://127.0.0.1:${port}/mcp/task1`, null);
+  const child = spawn(def.command, def.args, { stdio: ['pipe', 'pipe', 'inherit'] });
+  let out = '';
+  child.stdout!.on('data', (d) => (out += d));
+  child.stdin!.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })}\n`);
+  child.stdin!.end();
+  // Taskdesk comes back after 1.5 s, answers 503 once, then the call.
+  await new Promise((r) => setTimeout(r, 1500));
+  let calls = 0;
+  const server = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      if (++calls === 1) return void res.writeHead(503).end();
+      res.writeHead(200).end('{"jsonrpc":"2.0","id":1,"result":{"ok":true}}');
+    });
+  });
+  await new Promise<void>((r) => server.listen(port, '127.0.0.1', () => r()));
+  const code = await new Promise((r) => child.on('exit', r));
+  server.close();
+  assert.equal(code, 0);
+  assert.equal(calls, 2);
+  assert.deepEqual(JSON.parse(out), { jsonrpc: '2.0', id: 1, result: { ok: true } });
+});

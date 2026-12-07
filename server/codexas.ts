@@ -4,7 +4,10 @@
 // codex: /usr/local/bin/codex in the owner's unit, their home, their ~/.codex sign-in) with the same argv, stdin, stdout
 // and exit code. Who and where come from TASKDESK_CODEX_USER / _UNIT / _CWD; an API key from CODEX_API_KEY (the SDK
 // sets it) and the task's connector token TASKDESK_MCP_TOKEN go in as secrets on stdin, never argv. A stop of this process stops the unit.
-import { runAs } from './runas.ts';
+// TASKDESK_CODEX_RELAY=1: the CLI runs under the relay (taskdesk-relay.mjs), so a restart of the service does not end
+// the turn: SIGUSR2 lets go of it (the service detaches, runner.ts reads the rest from the relay after its start),
+// SIGTERM still ends it with its unit.
+import { engineRelay, runAs, stopRunAs } from './runas.ts';
 
 const env = process.env;
 const user = env.TASKDESK_CODEX_USER ?? '';
@@ -16,19 +19,57 @@ const secrets: Record<string, string> = {
   ...(env.TASKDESK_MCP_TOKEN ? { TASKDESK_MCP_TOKEN: env.TASKDESK_MCP_TOKEN } : {}),
 };
 
-let child: ReturnType<typeof runAs>;
-try {
-  child = runAs({ linuxUser: user }, 'codex', process.argv.slice(2), { cwd, unit, secrets });
-} catch (e) {
-  process.stderr.write(`codexas: ${(e as Error).message}\n`);
-  process.exit(2);
+if (env.TASKDESK_CODEX_RELAY === '1' && unit) {
+  let rc: ReturnType<typeof engineRelay>;
+  try {
+    rc = engineRelay({ linuxUser: user }, 'codex', process.argv.slice(2), { cwd, unit, secrets, onStderr: (d) => process.stderr.write(d) });
+  } catch (e) {
+    process.stderr.write(`codexas: ${(e as Error).message}\n`);
+    process.exit(2);
+  }
+  process.stdin.pipe(rc.stdin);
+  rc.stdout.pipe(process.stdout);
+  let ending = false;
+  const stop = () => {
+    if (ending) return;
+    ending = true;
+    void stopRunAs(unit).catch((e) => process.stderr.write(`codexas: ${(e as Error).message}\n`)).finally(() => process.exit(143));
+  };
+  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(sig, stop);
+  process.on('SIGUSR2', () => {
+    ending = true;
+    rc.hold();
+    rc.detach();
+    process.exit(0);
+  });
+  rc.on('error', (e: Error) => {
+    process.stderr.write(`codexas: ${e.message}\n`);
+    process.exit(2);
+  });
+  // Claude-style exit: the CLI's own code (the relay's "\0x" frame), once its last lines went out.
+  rc.on('exit', (code: number | null) => {
+    if (ending) return;
+    const out = () => process.stdout.write('', () => process.exit(code ?? 1));
+    if (rc.stdout.readableEnded) out();
+    else rc.stdout.once('end', out);
+  });
+} else start();
+
+function start() {
+  let child: ReturnType<typeof runAs>;
+  try {
+    child = runAs({ linuxUser: user }, 'codex', process.argv.slice(2), { cwd, unit, secrets });
+  } catch (e) {
+    process.stderr.write(`codexas: ${(e as Error).message}\n`);
+    process.exit(2);
+  }
+  process.stdin.pipe(child.stdin!);
+  child.stdout!.pipe(process.stdout);
+  child.stderr!.pipe(process.stderr);
+  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(sig, () => child.kill(sig === 'SIGINT' ? 'SIGTERM' : sig));
+  child.on('error', (e) => {
+    process.stderr.write(`codexas: ${e.message}\n`);
+    process.exit(2);
+  });
+  child.on('close', (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
 }
-process.stdin.pipe(child.stdin!);
-child.stdout!.pipe(process.stdout);
-child.stderr!.pipe(process.stderr);
-for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(sig, () => child.kill(sig === 'SIGINT' ? 'SIGTERM' : sig));
-child.on('error', (e) => {
-  process.stderr.write(`codexas: ${e.message}\n`);
-  process.exit(2);
-});
-child.on('close', (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
