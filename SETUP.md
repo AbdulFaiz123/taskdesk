@@ -233,7 +233,7 @@ server. Three packages, all in every release `desktop-v<version>` and, under fix
 
 The packages install to `/opt/Taskdesk` with the menu entry, the icon, the `taskdesk://` handler and the launcher
 `taskdesk-desktop` (not `taskdesk`: that is the command line of section 3). The first page asks for your server's
-address (or `--server=https://…` once; File › Change Server… later).
+address (or `--server=https://…` once; File › Change Server…, Settings › General › Connection or ⌘K later; on every computer, the Mac too).
 
 **The repository and its key.** Everything is signed with one key, `taskdesk.asc`, fingerprint
 `1E1C 0183 C573 A490 D7CF  C87F 2BDB 2D4C B60A 0265` (check it with `gpg --show-keys taskdesk.asc`): apt's index

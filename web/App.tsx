@@ -119,6 +119,10 @@ const inElectron = navigator.userAgent.includes("Electron");
 const inMacApp = inElectron && navigator.userAgent.includes("Macintosh");
 type ChromeAtStartApp = { chromeAtStart?: () => Promise<boolean>; setChromeAtStart?: (on: boolean) => Promise<boolean> };
 const chromeAtStartApp = () => (window as Window & { taskdeskApp?: ChromeAtStartApp }).taskdeskApp;
+// Change the server this app shows (File › Change Server…, every computer): the desktop app's start page with the address field.
+type ServerApp = { changeServer?: () => Promise<boolean> };
+const changeServerApp = () => (window as Window & { taskdeskApp?: ServerApp }).taskdeskApp?.changeServer;
+const changeServer = () => void changeServerApp()?.();
 const tileWindows = () => {
   window.open("taskdesk://tile");
 };
@@ -2714,6 +2718,14 @@ export function App() {
         hint: updateReady ? "Ready to load" : undefined,
         run: updateNow,
       },
+      {
+        id: "change-server",
+        label: "Change server…",
+        hint: "Connect this app to another server, or sign out of this one",
+        group: "Taskdesk",
+        when: inElectron && !!changeServerApp(),
+        run: changeServer,
+      },
       ...(["economy", "balanced", "quality"] as const).map((m) => ({
         id: `route-${m}`,
         label: `Automatic leans to ${m[0].toUpperCase()}${m.slice(1)}`,
@@ -3477,6 +3489,16 @@ export function App() {
               </SetRow>
             </SetGroup>
             {server && srvUpdate && <ServerUpdates s={srvUpdate} onAsk={askSrvUpdate} onNow={updateServerNow} busy={updBusy} />}
+            {inElectron && changeServerApp() && (
+              <SetGroup title="Connection">
+                <SetRow label="Server" tip="The server this app shows. Change server… opens the start page with the address field; Cancel there keeps this one.">
+                  <span style={{ fontFamily: "var(--font-mono)" }}>{window.location.host}</span>
+                  <button type="button" className="btn sm" onClick={changeServer} data-tip="Connect to another server, or sign out of this one">
+                    Change server…
+                  </button>
+                </SetRow>
+              </SetGroup>
+            )}
             {inElectron && (
               <SetGroup title="Windows">
                 <SetRow label="Taskdesk left, Chrome right">

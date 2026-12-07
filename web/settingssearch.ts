@@ -55,6 +55,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "general", label: "Update now", group: "Server updates", words: "upgrade deploy install", only: ["server"] },
   { section: "general", label: "Update automatically", group: "Server updates", words: "auto updates timer automatic", only: ["server"] },
   { section: "general", label: "Channel", group: "Server updates", words: "stable trunk beta release channel", only: ["server"] },
+  { section: "general", label: "Connection", words: "server address connect disconnect sign out log out switch change", only: ["electron"] },
+  { section: "general", label: "Server", group: "Connection", words: "server address connect disconnect sign out log out switch change url host", only: ["electron"] },
   { section: "general", label: "Windows", words: "window layout arrange", only: ["electron"] },
   { section: "general", label: "Taskdesk left, Chrome right", group: "Windows", words: "arrange tile split screen side by side", only: ["electron"] },
   { section: "general", label: "Private sessions, only on this computer", group: "Windows", words: "private local incognito", only: ["electron", "server"] },

@@ -57,9 +57,10 @@ function textOf(state) {
 
 /** The page state the offline page renders: everything it shows, as plain JSON. `privateSide`: this Mac has its own
  *  Taskdesk service besides the server (the private window), so a server that is down need not stop the person. */
-function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privateSide = false }) {
+function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privateSide = false, changing = false }) {
   // Outside the Mac nothing starts a local service: ask for the server's address instead of waiting for one.
-  if (!mac && reason.kind === 'starting') reason = { kind: 'noservice' };
+  // File › Change Server… (every computer, the Mac too) asks the same way and has a Cancel back to the current server.
+  if ((!mac || changing) && reason.kind === 'starting') reason = { kind: 'noservice' };
   const { title, body } = textOf(reason);
   let host = url;
   try {
@@ -72,9 +73,11 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privat
     host,
     local: isLocal(url),
     mac,
-    // The field for the server's address: always outside the Mac (to change it later too), never on the Mac (its
-    // install script sets it).
-    ask: !mac,
+    // The field for the server's address: always outside the Mac (to change it later too); on the Mac only when the
+    // person chose File › Change Server… (otherwise its install script sets it).
+    ask: !mac || changing,
+    // Change Server… can be left again: Cancel goes back to the server this app showed.
+    cancel: Boolean(changing),
     server: url,
     // The server is down or unreachable: the Mac's own Taskdesk still runs its local tasks, so offer it.
     useMac: Boolean(mac && privateSide && !isLocal(url) && ['error', 'unreachable', 'offline'].includes(reason.kind)),
@@ -132,6 +135,7 @@ function offlinePage(state) {
   <button id="r" type="button">Retry now<kbd>↵</kbd></button>
   <div id="m" hidden><p class="alt">Tasks on this Mac don’t need the server.</p><button id="mb" type="button" class="alt-btn">Use this Mac<kbd>M</kbd></button></div>
   <form id="f" hidden><input id="u" type="url" placeholder="https://taskdesk.example.com" spellcheck="false" autocomplete="url" aria-label="Taskdesk server address"><button type="submit">Connect</button></form>
+  <button id="c" type="button" class="alt-btn" hidden>Cancel<kbd>Esc</kbd></button>
   <div class="host" id="h"></div>
   <details id="d" hidden><summary>Still stuck?</summary>Restart the service in Terminal:<code>launchctl kickstart -k gui/$(id -u)/dev.taskdesk.service</code></details>
 </div>
@@ -145,6 +149,7 @@ function offlinePage(state) {
     $('h').textContent = s.local ? '' : s.host;
     $('d').hidden = !(s.mac && s.local && s.attempt >= 4);
     $('f').hidden = !s.ask;
+    $('c').hidden = !s.cancel;
     $('m').hidden = !s.useMac;
     const left = s.nextAt ? Math.max(0, Math.ceil((s.nextAt - Date.now()) / 1000)) : 0;
     $('n').innerHTML = retrying || s.kind === 'connecting' || !s.nextAt || left === 0
@@ -155,8 +160,9 @@ function offlinePage(state) {
   $('r').onclick = retry;
   const useMac = () => { location.href = ${JSON.stringify(LOCAL_URL)}; };
   $('mb').onclick = useMac;
+  $('c').onclick = retry;
   $('f').onsubmit = (e) => { e.preventDefault(); const v = $('u').value.trim(); if (v) location.href = ${JSON.stringify(SERVER_URL)} + '?url=' + encodeURIComponent(v); };
-  addEventListener('keydown', (e) => { if (e.target === $('u')) return; if (e.key === 'Enter' || e.key === 'r') retry(); if (s.useMac && e.key === 'm') useMac(); });
+  addEventListener('keydown', (e) => { if (s.cancel && e.key === 'Escape') return retry(); if (e.target === $('u')) return; if (e.key === 'Enter' || e.key === 'r') retry(); if (s.useMac && e.key === 'm') useMac(); });
   addEventListener('online', retry);
   setInterval(render, 250);
   render();

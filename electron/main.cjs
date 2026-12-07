@@ -442,6 +442,12 @@ ipcMain.handle('chrome-at-start:set', (e, on) => {
   return !!on;
 });
 
+// Settings › General › Server › Change server…: the same as File › Change Server… (only from the Taskdesk window).
+ipcMain.handle('server:change', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  changeServer();
+  return true;
+});
 ipcMain.handle('update:now', () => new Promise((resolve) => updateNow(resolve)));
 // The window asks for the update's progress after a reload (the service restarts during an update on a Mac).
 ipcMain.handle('update:progress', (e) => (fromTaskdesk(e) ? updProgress : null));
@@ -1023,6 +1029,8 @@ function menu() {
         item('New Task', 'new', 'Cmd+N'),
         ...(PRIVATE_URL ? [{ label: 'New Private Task (Only This Computer)…', click: () => openPrivate() }] : []),
         item('Command Palette…', 'palette', 'Cmd+K'),
+        { type: 'separator' },
+        { label: 'Change Server…', click: () => changeServer() },
       ],
     }]),
     { role: 'editMenu' },
@@ -1141,13 +1149,14 @@ function keepServiceLoaded() {
   });
 }
 
-// File › Change Server… (Windows, Linux): the start page with the address field, the current address filled in.
+// File › Change Server… (every computer, also Settings › General): the start page with the address field, the current
+// address filled in, and a Cancel back to it.
 function changeServer() {
   if (!win) return;
   clearTimeout(retryTimer);
   retryTimer = null;
   showingOffline = false;
-  showOffline({ ...connect.pageState({ url: URL, reason: { kind: 'starting' }, mac: MAC }), body: 'Enter the address of your Taskdesk server. Taskdesk starts again on it.' });
+  showOffline({ ...connect.pageState({ url: URL, reason: { kind: 'starting' }, mac: MAC, changing: true }), body: 'Enter the address of your Taskdesk server. Taskdesk starts again on it.' });
 }
 
 // TASKDESK_SMOKE=1 (CI, scripts/build-desktop.mjs): start, draw the first page, quit. Exit code 0 when the window drew.

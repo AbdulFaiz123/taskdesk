@@ -55,6 +55,20 @@ test('outside the Mac: no local service to wait for, the page asks for the serve
   assert.equal(c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' } }).ask, false);
 });
 
+test('Change Server…: every computer, the Mac too, gets the address field and a Cancel', () => {
+  for (const mac of [true, false]) {
+    const s = c.pageState({ url: 'https://taskdesk.example.com', reason: { kind: 'starting' }, mac, changing: true });
+    assert.equal(s.kind, 'noservice');
+    assert.equal(s.ask, true);
+    assert.equal(s.cancel, true);
+    assert.equal(s.server, 'https://taskdesk.example.com');
+    const page = decodeURIComponent(c.offlinePage(s).split(',')[1]);
+    assert.ok(page.includes('id="c"') && page.includes('Cancel'));
+  }
+  // The normal start page has no Cancel.
+  assert.equal(c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, mac: false }).cancel, false);
+});
+
 test('on a Mac with its own service, a server that is down offers "Use this Mac"', () => {
   const server = 'https://host.tailXXXX.ts.net';
   for (const reason of [{ kind: 'error', status: 502 }, { kind: 'unreachable' }, { kind: 'offline' }]) {
