@@ -124,7 +124,7 @@ export function Onboarding({
       <div className="drag-strip" />
       <div className="tour-top">
         <span className="tour-brand">
-          <span className="tour-logo" /> Taskdesk
+          <svg className="tour-logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeDasharray="58 30" transform="rotate(-90 24 24)" /><circle cx="14.1" cy="14.1" r="4.5" fill="var(--live)" /></svg> Taskdesk
         </span>
         <span className="tour-dots" aria-label={`Step ${SCREENS.indexOf(screen) + 1} of ${SCREENS.length}`}>
           {SCREENS.map((s) => (

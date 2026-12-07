@@ -864,8 +864,7 @@ button.media-tile:focus-visible { outline: 2px solid var(--ink); outline-offset:
 @keyframes tour-in { from { opacity: 0; } to { opacity: 1; } }
 .tour-top { display: flex; align-items: center; justify-content: space-between; padding: 18px 28px 0 max(28px, calc(8px + var(--mac-buttons))); min-height: 52px; position: relative; z-index: 1; pointer-events: none; }
 .tour-brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: var(--fs-sm); }
-.tour-logo { width: 16px; height: 16px; border-radius: 5px; background: var(--action); position: relative; }
-.tour-logo::after { content: ""; position: absolute; left: 3px; top: 4px; width: 4px; height: 4px; border-radius: 50%; background: var(--live); }
+.tour-logo { width: 18px; height: 18px; color: var(--ink); }
 .tour-dots { display: inline-flex; gap: 6px; margin-left: auto; }
 .tour-skip { pointer-events: auto; -webkit-app-region: no-drag; background: none; border: 0; margin-left: 14px; padding: 4px 6px; font: inherit; font-size: var(--fs-2xs); color: var(--ink-faint); cursor: pointer; border-radius: 6px; }
 .tour-skip:hover { color: var(--ink-muted); background: var(--surface-strong); }
