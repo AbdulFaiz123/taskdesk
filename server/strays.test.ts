@@ -78,7 +78,8 @@ test('startup: strays of runs that are over end, a live run of another instance 
   };
   const [a, b] = [await start(gone), await start(live)];
   try {
-    assert.ok(endOpStrays() >= 1);
+    // The runOp test's delayed second look (3 s) may end this stray first, so count nothing here: check it is gone.
+    endOpStrays();
     assert.ok(await until(() => !alive(a)), 'stray of a finished run ended');
     assert.ok(alive(b), 'a run going on in another instance is left alone');
     fs.rmSync(live, { recursive: true, force: true }); // that run is over
