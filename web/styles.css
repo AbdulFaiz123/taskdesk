@@ -2502,6 +2502,8 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 
 /* Header: title + status badge + "…" menu */
 .chat-head { height: 48px; padding: 0 12px 0 20px; }
+/* The preview beside a session: its header line sits exactly in line with the session's. */
+.preview-head { height: 48px; }
 .chat-title .title-btn { font-weight: 600; }
 .status-badge { display: inline-flex; align-items: center; flex: none; height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-muted); font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; cursor: default; }
 .status-badge .now-dot { margin-right: 6px; }
