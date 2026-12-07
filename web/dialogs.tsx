@@ -80,7 +80,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['Q', 'Ask a question: the agent only answers, the task stays'],
     ['A', 'Reply to the agent\'s last message (quote it, like WhatsApp)'],
     ['⌥↑ / ⌥↓  (in reply)', 'Quote an older / newer message; esc drops the quote'],
-    ['@  (in reply)', 'Reference a folder: pick it, ↵ puts @path/ into the text'],
+    ['@  (in reply)', 'Reference a folder of the task: pick it, ↵ puts @path/ into the text; the folder button opens the desktop app\'s file dialog'],
     ['⌃⌥R', 'Voice message: ↵ sends, esc deletes'],
     ['#Cards', ''],
     ['1 – 9', 'Pick an option, next step or command'],

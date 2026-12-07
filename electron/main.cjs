@@ -337,6 +337,26 @@ ipcMain.handle('server:change', (e) => {
   changeServer();
   return true;
 });
+// The folder button of the reply box and the new-task box (web/folderrefs.ts): this computer's own Open dialog for files
+// and folders, from the Taskdesk window or the private one. Answers the picked paths, each with whether it is a folder.
+// macOS shows files and folders in one dialog; Windows and Linux cannot (Electron then shows a folder dialog there).
+ipcMain.handle('pick:paths', async (e) => {
+  const w = BrowserWindow.fromWebContents(e.sender);
+  if (!w || w.isDestroyed() || (w !== win && w !== privateWin) || !e.senderFrame || e.senderFrame.parent) return null;
+  const r = await dialog.showOpenDialog(w, {
+    title: 'Reference files or folders',
+    buttonLabel: 'Reference',
+    properties: ['openFile', 'openDirectory', 'multiSelections'],
+  });
+  if (r.canceled) return [];
+  return r.filePaths.map((p) => {
+    let dir = false;
+    try {
+      dir = fs.statSync(p).isDirectory();
+    } catch {}
+    return { path: p, dir };
+  });
+});
 ipcMain.handle('update:now', () => new Promise((resolve) => updateNow(resolve)));
 // The window asks for the update's progress after a reload (the service restarts during an update on a Mac).
 ipcMain.handle('update:progress', (e) => (fromTaskdesk(e) ? updProgress : null));

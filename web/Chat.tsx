@@ -40,7 +40,7 @@ import { planOf, showPlan } from "./plan.ts";
 import { StepStrip } from "./Steps.tsx";
 import { OPEN_FIND } from "./find.ts";
 import { FolderRefPicker } from "./FolderRef.tsx";
-import { atTrigger, insertFolder } from "./folderrefs.ts";
+import { atTrigger, insertFolder, nativePicker, pickedLabels } from "./folderrefs.ts";
 import { DROP_QUOTE, QUOTE_MSG, excerptOf, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
 
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
@@ -1608,22 +1608,30 @@ export function Chat(props: {
   const canSend = !!draft.trim() || files.items.some((it) => !it.error);
   // A folder reference (folderrefs.ts): the picker replaces text[from, to) (the typed "@", or nothing) with "@<path>/".
   const [folderPick, setFolderPick] = useState<{ from: number; to: number } | null>(null);
-  const openFolderPick = () => {
+  // The folder button: in the desktop app this computer's own Open dialog (files and folders), in a browser the
+  // built-in picker. A typed "@" always opens the built-in one (the task folder's subfolders).
+  const openFolderPick = async () => {
     const ta = composerRef.current;
     const at = ta ? (document.activeElement === ta ? ta.selectionStart : ta.value.length) : draft.length;
-    setFolderPick({ from: at, to: at });
+    const native = nativePicker();
+    if (!native) return setFolderPick({ from: at, to: at });
+    const label = pickedLabels((await native().catch(() => null)) ?? [], isServerMode());
+    if (label) putRef(at, at, label);
+    else ta?.focus();
   };
-  const pickFolder = (label: string) => {
-    const at = folderPick;
-    setFolderPick(null);
-    if (!at) return;
-    const r = insertFolder(draft, at.from, at.to, label);
+  const putRef = (from: number, to: number, label: string) => {
+    const r = insertFolder(composerRef.current?.value ?? draft, from, to, label);
     setDraft(r.text);
     requestAnimationFrame(() => {
       const el = composerRef.current;
       el?.focus();
       el?.setSelectionRange(r.caret, r.caret);
     });
+  };
+  const pickFolder = (label: string) => {
+    const at = folderPick;
+    setFolderPick(null);
+    if (at) putRef(at.from, at.to, label);
   };
 
   // A voice message: the mic (or ⌃⌥R) records, Send (↵ or ⌃⌥R) sends it at once with the typed text and files.
@@ -2339,8 +2347,8 @@ export function Chat(props: {
                   className="icon-btn sm"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={openFolderPick}
-                  data-tip="Reference a folder · or type @"
-                  aria-label="Reference a folder"
+                  data-tip="Reference files or folders · or type @ for the task folder"
+                  aria-label="Reference files or folders"
                 >
                   <I.folder />
                 </button>

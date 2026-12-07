@@ -50,3 +50,20 @@ export function matchFolders(paths: string[], q: string, max = 60): string[] {
 export function homePath(p: string): string {
   return p.replace(/^\/(Users|home)\/[^/]+(?=\/|$)/, '~');
 }
+
+/** A file or folder picked in the desktop app's own Open dialog (electron/main.cjs 'pick:paths'). */
+export type PickedPath = { path: string; dir: boolean };
+
+/** The desktop app's Open dialog for files and folders, or null in a browser (then the built-in picker opens). */
+export function nativePicker(): (() => Promise<PickedPath[] | null>) | null {
+  const app = (globalThis as { taskdeskApp?: { pickPaths?: () => Promise<PickedPath[] | null> } }).taskdeskApp;
+  return app?.pickPaths ? () => app.pickPaths!() : null;
+}
+
+/** The text the Open dialog's picks put into the box: "@<path>/" for a folder, "@<path>" for a file, ~ for the home
+ *  folder. On a server these paths are on the person's computer, not where the agent runs, so the text says so. */
+export function pickedLabels(picked: PickedPath[], onComputer: boolean): string {
+  if (!picked.length) return '';
+  const labels = picked.map((p) => (p.dir ? folderLabel(homePath(p.path)) : `@${homePath(p.path)}`));
+  return labels.join(' ') + (onComputer ? ` (on my computer)` : '');
+}
