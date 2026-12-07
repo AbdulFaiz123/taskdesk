@@ -101,7 +101,9 @@ export type LoginGrant = {
   rev: number;
   decidedAt?: number;
   until?: number;
-  endedBy?: 'phone' | 'mac' | 'time' | 'restart' | 'error' | 'used';
+  /** task: the task was archived, deleted or handed to another person while the request was open. replaced: a newer
+   *  request of the task took its place (a card fill with the current amount, or too many open requests). */
+  endedBy?: 'phone' | 'mac' | 'time' | 'restart' | 'error' | 'used' | 'task' | 'replaced';
   /** A card request (cardfill.ts): always on request, one fill, then over. A change (itemlogins.ts): one change of
    *  an item, run on the Mac after the approval. */
   kind?: 'card' | 'change';
@@ -136,10 +138,13 @@ export type LoginGrant = {
 export const DEFAULT_MINUTES = 120;
 /** Requests of one task within this window join the open request (one push, one card). */
 export const BUNDLE_MS = 2 * 60_000;
-/** An open request runs out after this. */
-export const PENDING_MS = 30 * 60_000;
+/** A failed approval may be tried again (the person's "Try again") within this time. An open request itself never runs
+ *  out: it stays until the person approves or denies it, or its task is archived, deleted or handed over. */
+export const RETRY_MS = 30 * 60_000;
 /** At most this many requests of one task in 10 minutes (no push spam). */
 export const MAX_REQUESTS_10MIN = 4;
+/** At most this many open requests per task (they never run out): a new one closes the oldest. */
+export const MAX_OPEN_PER_TASK = 10;
 export const tokenHashOf = (t: string) => createHash('sha256').update(t, 'utf8').digest('hex');
 /** The free vaults' item list is read again after this. */
 const INDEX_MS = 10 * 60_000;
@@ -243,12 +248,20 @@ function load(): Saved {
   } catch {
     saved = { people: {}, grants: [] };
   }
-  // A restart forgets every secret: what was open is over.
+  // A restart forgets every secret: what was approved is over. An open request holds none (task, reason, sites and
+  // item titles only), so it stays open until the person decides; one whose approval was being fetched (the opened
+  // tokens were in memory only) is open again and needs a new approval.
   for (const g of saved.grants) {
     g.rev ??= 1;
-    // An approved change waits for the Mac across a restart (it holds no secret, only the phone's signed text).
-    if (g.kind === 'change' && g.state === 'approving') continue;
-    if (g.state === 'active' || g.state === 'pending' || g.state === 'approving') Object.assign(g, { state: g.state === 'active' ? 'ended' : 'expired', endedBy: 'restart' });
+    // An approved change waits for the Mac across a restart, and an open one for the person: both keep the new
+    // password or one-time-code secret the agent proposed (this file is the service's own, 0600), never a vault's.
+    if (g.kind === 'change' && (g.state === 'approving' || g.state === 'pending')) continue;
+    if (g.state === 'approving') {
+      g.state = 'pending';
+      g.rev++;
+      delete g.by;
+    }
+    if (g.state === 'active') Object.assign(g, { state: 'ended', endedBy: 'restart' });
     // Files from before 02.12.2026 kept them after the decision too.
     dropChangeSecrets(g);
   }
@@ -570,6 +583,10 @@ export function loginGrantsOf(person: string): LoginGrant[] {
     .reverse();
 }
 export const getLoginGrant = (id: string) => load().grants.find((g) => g.id === id);
+/** The tasks with an open request or a live approval (for the check at start, taskapprovals.ts). */
+export const openLoginTaskIds = () => [...new Set(load().grants.filter((g) => g.state === 'pending' || g.state === 'approving' || g.state === 'active').map((g) => g.taskId))];
+/** The person's open requests (waiting for an approval), oldest first. */
+export const openLoginGrants = (person: string) => load().grants.filter((g) => g.person === person && g.state === 'pending');
 
 function finish(g: LoginGrant, state: LoginGrant['state'], by?: LoginGrant['endedBy']) {
   g.state = state;
@@ -582,13 +599,18 @@ function finish(g: LoginGrant, state: LoginGrant['state'], by?: LoginGrant['ende
   tell(g, 'decided');
 }
 
+/** Room for one more open request of the task: beyond MAX_OPEN_PER_TASK the oldest open ones close. */
+function capOpen(taskId: string) {
+  const open = load().grants.filter((g) => g.taskId === taskId && g.state === 'pending');
+  for (const g of open.slice(0, Math.max(0, open.length - MAX_OPEN_PER_TASK + 1))) finish(g, 'expired', 'replaced');
+}
+
 export function sweep(now = Date.now()) {
   let changed = false;
   for (const g of load().grants) {
     if (g.kind === 'change' && g.state === 'approving') {
       if (now - (g.decidedAt ?? g.createdAt) > CHANGE_WAIT_MS) (finish(g, 'expired'), (changed = true));
-    } else if ((g.state === 'pending' || g.state === 'approving') && now - g.createdAt > PENDING_MS) (finish(g, 'expired'), (changed = true));
-    else if (g.state === 'active' && (g.until ?? 0) <= now) (finish(g, 'ended', 'time'), (changed = true));
+    } else if (g.state === 'active' && (g.until ?? 0) <= now) (finish(g, 'ended', 'time'), (changed = true));
   }
   if (changed) save();
 }
@@ -638,23 +660,31 @@ export function requestLogin(input: { person: string; taskId: string; taskTitle:
   if (!input.item && !found.length && !tokenVaults.length) throw new Error(`No login for ${input.site} in the vaults on request.`);
   const wants: LoginGrant['items'] = input.item ? [{ vault: input.item.vault, id: input.item.id, title: input.item.title, host: input.host }] : [...found, ...(tokenVaults.length ? [{ vault: tokenVaults[0], title: `Any login for ${input.site}`, host: input.host }] : [])];
   const vaults = input.item ? [input.item.vault] : [...new Set([...found.map((f) => f.vault), ...tokenVaults])];
-  const open = load().grants.find((g) => g.person === input.person && g.taskId === input.taskId && g.state === 'pending' && !g.kind && now - g.createdAt <= BUNDLE_MS);
+  // Joins the task's open request from the last BUNDLE_MS, or its open request for this site however old (requests
+  // never run out, so asking again must not pile up new ones). Anything new is a new revision: the phone and the Mac
+  // show it again, and an approval of what they showed before is refused.
+  const mine = (g: LoginGrant) => g.person === input.person && g.taskId === input.taskId && g.state === 'pending' && !g.kind;
+  const open = load().grants.find((g) => mine(g) && now - g.createdAt <= BUNDLE_MS) ?? load().grants.find((g) => mine(g) && g.sites.includes(input.site));
   if (open) {
     const add = wants.filter((w) => !open.items.some((i) => i.vault === w.vault && i.id === w.id && i.host === w.host));
-    const dup = !add.length;
-    if (!dup) {
-      open.items.push(...add);
-      open.rev++;
-    }
-    if (!open.sites.includes(input.site)) open.sites.push(input.site);
-    for (const v of vaults) if (!open.vaults.includes(v)) open.vaults.push(v);
-    if (!open.reason.includes(reason)) open.reason = `${open.reason} · ${reason}`.slice(0, 600);
+    const newSite = !open.sites.includes(input.site);
+    const newVaults = vaults.filter((v) => !open.vaults.includes(v));
+    open.items.push(...add);
+    if (newSite) open.sites.push(input.site);
+    open.vaults.push(...newVaults);
+    // Only what the approval releases (items, sites, vaults) is a new revision. Another wording of the reason is not:
+    // it is added while there is room (the start the person saw first stays), and asks nothing again.
+    const more = `${open.reason} · ${reason}`;
+    if (!open.reason.includes(reason) && more.length <= 600) open.reason = more;
+    const changed = add.length > 0 || newSite || newVaults.length > 0;
+    if (changed) open.rev++;
     save();
-    if (!dup) tell(open, 'added');
+    if (changed) tell(open, 'added');
     return { grant: open, joined: true };
   }
   const recent = load().grants.filter((g) => g.taskId === input.taskId && now - g.createdAt < 10 * 60_000).length;
   if (recent >= MAX_REQUESTS_10MIN) throw new Error(`This task asked for logins ${recent} times in 10 minutes. Wait for the answers on the phone.`);
+  capOpen(input.taskId);
   const g: LoginGrant = {
     id: gid(),
     person: input.person,
@@ -684,9 +714,17 @@ export function requestCard(input: { person: string; taskId: string; taskTitle: 
   sweep(now);
   const reason = input.reason.trim().slice(0, 300);
   if (reason.length < 3) throw new Error('Say what you pay for (reason).');
+  const amount = input.amount?.trim().slice(0, 40);
+  const openHere = load().grants.filter((g) => g.kind === 'card' && g.taskId === input.taskId && (g.state === 'pending' || g.state === 'approving') && g.sites.includes(input.site));
+  // The same payment asked again (same card, amount and submit) waits for the request already shown.
+  const same = openHere.find((g) => g.card?.id === input.card.id && (g.submit === true) === input.submit && (g.amount ?? '') === (amount ?? ''));
+  if (same) return same;
   const recent = load().grants.filter((g) => g.taskId === input.taskId && now - g.createdAt < 10 * 60_000).length;
   if (recent >= MAX_REQUESTS_10MIN) throw new Error(`This task asked ${recent} times in 10 minutes. Wait for the answers.`);
-  const amount = input.amount?.trim().slice(0, 40);
+  // Another payment on this site replaces the task's open card request: a late approval must never pay an amount (or
+  // press a pay button) the person did not see.
+  for (const old of openHere.filter((g) => g.state === 'pending')) finish(old, 'expired', 'replaced');
+  capOpen(input.taskId);
   const g: LoginGrant = {
     id: gid(),
     person: input.person,
@@ -712,10 +750,14 @@ export function requestCard(input: { person: string; taskId: string; taskTitle: 
   return g;
 }
 
-/** The task's approved, unused card for this site (and this card), if any. */
-export function activeCard(taskId: string, site: string, cardId: string, submit: boolean): LoginGrant | undefined {
+/** The amount as a card request keeps it (what the approval showed). */
+export const cardAmount = (amount?: string) => amount?.trim().slice(0, 40) || '';
+
+/** The task's approved, unused card for this site, this card and exactly the payment approved: the same amount and
+ *  the same submit (a fill for another amount, or one that presses pay when the approval did not, asks again). */
+export function activeCard(taskId: string, site: string, cardId: string, submit: boolean, amount?: string): LoginGrant | undefined {
   sweep();
-  return load().grants.find((g) => g.kind === 'card' && g.taskId === taskId && g.state === 'active' && g.sites.includes(site) && g.card?.id === cardId && (!submit || g.submit === true) && cardSecrets.has(g.id));
+  return load().grants.find((g) => g.kind === 'card' && g.taskId === taskId && g.state === 'active' && g.sites.includes(site) && g.card?.id === cardId && (g.submit === true) === submit && (g.amount ?? '') === cardAmount(amount) && cardSecrets.has(g.id));
 }
 
 /** The card's secrets for its fill (only inside this process). */
@@ -763,6 +805,7 @@ export function requestChange(input: { person: string; taskId: string; taskTitle
   if ('item' in input.change && !before) throw new Error('No such item in that vault (item_id from login_list).');
   const recent = load().grants.filter((g) => g.taskId === input.taskId && now - g.createdAt < 10 * 60_000).length;
   if (recent >= MAX_REQUESTS_10MIN * 2) throw new Error(`This task asked ${recent} times in 10 minutes. Wait for the answers.`);
+  capOpen(input.taskId);
   const name = (s: string) => vaults.find((x) => x.slug === s)?.name ?? s;
   const host = before?.hosts[0] ?? ('fields' in input.change && input.change.fields.url ? new URL(input.change.fields.url).hostname : '');
   const g: LoginGrant = {
@@ -1048,10 +1091,11 @@ export function denyLogin(person: string, grantId: string, by: 'phone' | 'mac' =
   if (g.state === 'pending' || g.state === 'approving') ((g.by = by), finish(g, 'denied', by), save());
   return g;
 }
-/** A task handed over to another person (Bot settings › Owner): its logins, cards and changes of the old owner end. */
+/** The task is archived, deleted or handed over to another person (Bot settings › Owner): its open requests close and
+ *  its approved logins, cards and changes end. A change the Mac already got may be running there: it stays. */
 export function endTaskLogins(taskId: string): number {
-  const open = load().grants.filter((g) => g.taskId === taskId && (g.state === 'active' || g.state === 'pending' || g.state === 'approving'));
-  for (const g of open) finish(g, g.state === 'active' ? 'ended' : 'expired', 'time');
+  const open = load().grants.filter((g) => g.taskId === taskId && (g.state === 'active' || g.state === 'pending' || (g.state === 'approving' && !g.sentAt)));
+  for (const g of open) finish(g, g.state === 'active' ? 'ended' : 'expired', 'task');
   if (open.length) save();
   return open.length;
 }
@@ -1118,7 +1162,7 @@ export function retryLogin(person: string, grantId: string, now = Date.now()): L
   const g = getLoginGrant(grantId);
   if (!g || g.person !== person) throw new Error('No such request.');
   if (g.kind === 'change') throw new Error('A change is asked for again by the agent: it was told that it failed.');
-  if (g.state !== 'ended' || g.endedBy !== 'error' || now - g.createdAt > PENDING_MS) throw new Error('This request cannot be tried again: the agent asks again if it still needs it.');
+  if (g.state !== 'ended' || g.endedBy !== 'error' || now - (g.decidedAt ?? g.createdAt) > RETRY_MS) throw new Error('This request cannot be tried again: the agent asks again if it still needs it.');
   const paused = pausedNote(person, g.vaults, now);
   if (paused) throw new Error(paused);
   const open = load().grants.find((x) => x.retryOf === g.id && (x.state === 'pending' || x.state === 'approving'));
@@ -1325,6 +1369,13 @@ function itemTokensOf(g: LoginGrant): Record<string, Sealed> {
 /** For tests. */
 export function _reset() {
   saved = { people: {}, grants: [] };
+  secrets.clear();
+  cardSecrets.clear();
+  waiters.clear();
+}
+/** For tests: what a restart does (memory gone, the file read again). */
+export function _restart() {
+  saved = null;
   secrets.clear();
   cardSecrets.clear();
   waiters.clear();

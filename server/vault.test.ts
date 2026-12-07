@@ -71,13 +71,32 @@ test('the access ends at the shorter of the request and the token lifetime', () 
   assert.equal(v.getGrant(g.id)?.state, 'ended');
 });
 
-test('a restart forgets every token: open grants are over', async () => {
+test('a restart forgets every token: approved grants are over, open requests stay open', async () => {
   const acc = fresh();
   const g = v.request({ person: 'alice', taskId: 't1', taskTitle: 'x', account: acc, reason: 'read one mail' });
   v.approve('alice', g.id, TOKEN, 3600);
+  const open = v.request({ person: 'alice', taskId: 't2', taskTitle: 'y', account: acc, reason: 'read another mail' });
   const again = await import(`./vault.ts?again=${Date.now()}`);
   assert.equal(again.getGrant(g.id)?.state, 'ended');
   assert.equal(again.getGrant(g.id)?.endedBy, 'restart');
+  assert.equal(again.getGrant(open.id)?.state, 'pending');
+  // Approved after the restart: the access works as always.
+  again.approve('alice', open.id, TOKEN, 3600);
+  assert.equal(again.accessOf(open.id)?.token, TOKEN);
+});
+
+test('an open request never runs out; it closes when its task is archived, deleted or handed over', () => {
+  const acc = fresh();
+  const g = v.request({ person: 'alice', taskId: 't1', taskTitle: 'x', account: acc, reason: 'read one mail' });
+  v.sweep(Date.now() + 12 * 3600_000);
+  assert.equal(v.getGrant(g.id)?.state, 'pending');
+  assert.equal(v.pendingGrant('t1', acc.id, 'read')?.id, g.id);
+  const other = v.request({ person: 'alice', taskId: 't2', taskTitle: 'y', account: acc, reason: 'read another mail' });
+  assert.equal(v.endTaskGrants('t1'), 1);
+  assert.equal(v.getGrant(g.id)?.state, 'expired');
+  assert.equal(v.getGrant(g.id)?.endedBy, 'task');
+  assert.throws(() => v.approve('alice', g.id, TOKEN, 3600), /expired already/);
+  assert.equal(v.getGrant(other.id)?.state, 'pending');
 });
 
 test('providers: sign-in scopes per mode, personal Microsoft accounts on the consumers authority', () => {

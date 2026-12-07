@@ -477,7 +477,8 @@ type Ask = { grant: string; rev: number; person: string; taskTitle: string; reas
 /** What the dialog shows: drawn from this Mac's own reads (the items as 1Password has them, the vaults as this Mac
  *  names them), never from the server's words, except the task, the reason and a card's amount. */
 export type AskShown = { kind: string; taskTitle: string; reason: string; minutes: number; items: Shown[]; lines?: string[]; amount?: string | null; submit?: boolean };
-const shown = new Map<string, { kill: () => void }>();
+/** The open dialogs by request id, with the revision each shows (a newer one replaces it). */
+const shown = new Map<string, { kill: () => void; rev: number }>();
 
 function confirm(title: string, info: string, onStart: (kill: () => void) => void): Promise<boolean> {
   return new Promise((resolve) => {
@@ -523,8 +524,17 @@ const APPROVED_MS = 10 * 60_000;
  *  (items-local), or for a change claims it (items-local claim) and runs it on items-run. */
 export async function onAsk(m: Record<string, unknown>, send: Send) {
   const a = m as unknown as Ask;
-  if (typeof a.grant !== 'string' || shown.has(a.grant) || !config || a.person !== config.person) return;
-  shown.set(a.grant, { kill: () => {} });
+  if (typeof a.grant !== 'string' || !config || a.person !== config.person) return;
+  const rev = Number(a.rev) || 1;
+  const had = shown.get(a.grant);
+  // The same revision is shown already; a newer one (an item joined, the reason changed) replaces the dialog.
+  if (had && had.rev >= rev) return;
+  if (had) dismissAsk(a.grant);
+  // This call's own entry: a newer ask for the same request replaces it, and then this call answers nothing.
+  const mine = { kill: () => {}, rev };
+  shown.set(a.grant, mine);
+  const isMine = () => shown.get(a.grant) === mine;
+  const drop = () => void (isMine() && shown.delete(a.grant));
   let view: AskShown;
   let change: ItemChange | null = null;
   let secrets: Record<string, ItemSecrets | CardSecrets> = {};
@@ -534,13 +544,13 @@ export async function onAsk(m: Record<string, unknown>, send: Send) {
     try {
       change = cleanChange(a.change);
     } catch {
-      shown.delete(a.grant);
+      drop();
       return;
     }
     const names: Record<string, string> = {};
     for (const slug of [change.vault, ...(change.op === 'move' ? [change.to] : [])]) {
       const { v, error } = await vaultOf(slug);
-      if (!v) return (shown.delete(a.grant), console.log(`[items] ${a.grant}: not shown (${error})`));
+      if (!v) return (drop(), console.log(`[items] ${a.grant}: not shown (${error})`));
       names[slug] = v.name;
     }
     if ('item' in change) {
@@ -550,7 +560,7 @@ export async function onAsk(m: Record<string, unknown>, send: Send) {
         if (!got || got.kind !== 'login') throw new Error('no such login');
         before = { title: got.meta.title, ...(got.meta.hosts[0] ? { url: got.meta.hosts[0] } : {}), ...(got.secrets.username ? { username: got.secrets.username } : {}) };
       } catch (e) {
-        shown.delete(a.grant);
+        drop();
         const error = (e as Error).message.slice(0, 160);
         // The item is gone (archived or deleted already): neither device can make this change, so the server ends it
         // with the reason instead of leaving it open on the iPhone only.
@@ -564,7 +574,7 @@ export async function onAsk(m: Record<string, unknown>, send: Send) {
     const r = await readItems(want);
     secrets = r.items;
     if (!Object.keys(secrets).length) {
-      shown.delete(a.grant);
+      drop();
       // Tell the server why, so the app says it instead of "the dialog is open" (a 1Password rate limit, most often).
       const error = r.errors.join('; ').slice(0, 300);
       send({ t: 'items-cannot', grant: a.grant, error, ...(r.errors.some((x) => limited(new Error(x))) ? { limited: true } : {}) });
@@ -572,11 +582,11 @@ export async function onAsk(m: Record<string, unknown>, send: Send) {
     }
     view = { ...base, items: Object.values(r.shown), ...(a.kind === 'card' ? { amount: typeof a.amount === 'string' ? a.amount.slice(0, 40) : null, submit: a.submit === true } : {}) };
   }
-  if (!shown.has(a.grant)) return; // dismissed while reading
+  if (!isMine()) return; // dismissed or replaced while reading
   const t = askText(view);
-  const ok = await confirmer(t.title, t.info, (kill) => shown.set(a.grant, { kill }));
-  const gone = !shown.has(a.grant);
-  shown.delete(a.grant);
+  const ok = await confirmer(t.title, t.info, (kill) => void (mine.kill = kill));
+  const gone = !isMine();
+  drop();
   if (gone) return;
   if (!ok) return send({ t: 'items-local', grant: a.grant, rev: a.rev, ok: false });
   if (change) {

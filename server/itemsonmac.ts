@@ -8,7 +8,7 @@
 // - items-ask (here → Mac): the request shown on the Mac too; Touch ID there, then the Mac reads or changes itself and
 //   answers with items-local. First answer wins (phone or Mac), deny wins, the other side's dialog closes
 //   (logins-dismiss, the same as loginsonmac.ts).
-import { type LoginGrant, approveLogin, approvingChange, changeDone, changesWaiting, denyLogin, getLoginGrant, markSent, failChange, pauseVaults, onLoginGrantChange, unmarkSent, phoneKeyOf, setMacVaults, syncItemVaults, vaultsOf, phoneNeeds, setPhoneToken } from './sitelogins.ts';
+import { type LoginGrant, approveLogin, approvingChange, changeDone, changesWaiting, denyLogin, getLoginGrant, markSent, failChange, pauseVaults, onLoginGrantChange, openLoginGrants, unmarkSent, phoneKeyOf, setMacVaults, syncItemVaults, vaultsOf, phoneNeeds, setPhoneToken } from './sitelogins.ts';
 import { guardNotify, itemsCall, macDoesItems, macGuardOf, setItemsEvent } from './macchannel.ts';
 import { changeLines, changeSecretsOf } from './itemlogins.ts';
 
@@ -188,6 +188,8 @@ export async function onItemsEvent(person: string | null, m: Record<string, unkn
   if (m.t === 'items-hello') {
     sendConfig(person, p);
     for (const g of changesWaiting(p)) void runChange(g);
+    // Open requests never run out: the Mac shows them again (after its own restart it lost its dialogs).
+    for (const g of openLoginGrants(p)) askItemsOnMac(g);
     return;
   }
   if (m.t === 'items-sync') {

@@ -76,6 +76,7 @@ import { startPrices } from './prices.ts';
 import { startPlanPrices } from './fees.ts';
 import { startTodoReminders } from './todos.ts';
 import { watchTasks } from './issues.ts';
+import { watchTaskApprovals } from './taskapprovals.ts';
 import { startStreams } from './streams.ts';
 import { ensureRetro } from './retro.ts';
 import { requestRelogin } from './relogin.ts';
@@ -443,6 +444,7 @@ server.listen(PORT, '127.0.0.1', () => {
   if (!DEMO) setTimeout(() => void nameJobs().catch(() => {}), 30_000).unref();
   // Issues follow their tasks (issues.ts): title, Done on Archive, the Bots' companies as groups.
   watchTasks();
+  watchTaskApprovals();
   // To-do reminders (todos.ts): a push to the person's phones and a note in the open apps.
   if (!DEMO)
     startTodoReminders((n) => {

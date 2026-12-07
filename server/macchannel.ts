@@ -435,6 +435,12 @@ export function macGuardShown(person: string | null, macId?: string | null): (La
   return last ? { ...last, live: false } : null;
 }
 /** Saves the ready Mac's guard when it changed (hello, a guard answer). */
+/** The guard ids (`mac`) of the person's paired Macs, as they last said them: a request for any other Mac can never
+ *  be answered (the Mac was removed). Only for closing such requests, never to allow anything. */
+export function pairedGuardMacs(person: string | null): Set<string> {
+  const key = keyOf(person);
+  return new Set(Object.entries(load().lastGuard ?? {}).filter(([k]) => k === key || k.startsWith(`${key}:`)).map(([, g]) => g.mac));
+}
 function rememberGuard(key: string, conn: Conn) {
   const g = conn.ready ? conn.info.guard : undefined;
   if (!g) return;

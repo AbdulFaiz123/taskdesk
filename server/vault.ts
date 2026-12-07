@@ -8,7 +8,8 @@
 // short-lived access token at the provider, read only or read and write, and posts it to the phone listener. The
 // token stays in this process's memory (never on disk, in an API response, a task event or the agent's context) and
 // goes to the person's gateway with each call of that task; it ends after the approved minutes, on End now on the
-// phone, or on a restart. Every call is logged for the phone.
+// phone, or on a restart. Every call is logged for the phone. A request (no token yet) stays open until the person
+// approves or denies it, also across a restart, or until its task is archived, deleted or handed over.
 //
 // Approve, deny and end exist only on the phone listener (mobile.ts, `vaultRoute`), not in the app's API router, so
 // neither the web app nor an agent's `api` tool can reach them. Without the phone's refresh token an approval is
@@ -146,7 +147,8 @@ export type Grant = {
   decidedAt?: number;
   /** End of the access (the shorter of the requested minutes and the token's lifetime). */
   until?: number;
-  endedBy?: 'phone' | 'time' | 'restart' | 'error' | 'team';
+  /** task: the task was archived, deleted or handed to another person; replaced: too many open requests of the task. */
+  endedBy?: 'phone' | 'time' | 'restart' | 'error' | 'team' | 'task' | 'replaced';
   /** The phone could not make the access after Face ID (the provider refused the sign-in, no network): ended, not
    *  denied; the agent may ask again. */
   error?: string;
@@ -189,15 +191,19 @@ function load(): Saved {
       const status = typeof old.status === 'number' ? (old.status >= 200 && old.status < 300 ? 'ok' : 'error') : (c.status ?? 'ok');
       return { at: c.at, tool: c.tool ?? old.path ?? '?', status, ...(c.detail ? { detail: c.detail } : {}) } as Call;
     });
-    // A restart forgets every token: what was open is over.
-    if (g.state === 'active' || g.state === 'pending') Object.assign(g, { state: g.state === 'active' ? 'ended' : 'expired', endedBy: 'restart' });
+    // A restart forgets every token: what was approved is over. An open request holds none: it stays for the person.
+    if (g.state === 'active') Object.assign(g, { state: 'ended', endedBy: 'restart' });
   }
   return saved;
 }
 
 function save() {
   const s = load();
-  s.grants = s.grants.slice(-200);
+  // The last 200, and every open request (they wait for the person, however old).
+  if (s.grants.length > 200) {
+    const old = s.grants.slice(0, -200).filter((g) => g.state === 'pending');
+    s.grants = [...old, ...s.grants.slice(-200)];
+  }
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.writeFileSync(FILE + '.tmp', JSON.stringify(s, null, 1), { mode: 0o600 });
   fs.renameSync(FILE + '.tmp', FILE);
@@ -299,6 +305,9 @@ export function request(input: { person: string; taskId: string; taskTitle: stri
   const mode: Mode = input.mode === 'write' ? 'write' : 'read';
   if (mode === 'write' && !input.account.write) throw new Error(`${input.account.email} may only be read: writing was not allowed when it was added on the phone. The person can add it again on the phone with writing on.`);
   const minutes = Math.max(5, Math.min(60, Math.round(input.minutes ?? 30)));
+  // Open requests never run out: at most MAX_OPEN_PER_TASK per task, a new one closes the oldest.
+  const open = load().grants.filter((x) => x.taskId === input.taskId && x.state === 'pending');
+  for (const x of open.slice(0, Math.max(0, open.length - MAX_OPEN_PER_TASK + 1))) finish(x, 'expired', 'replaced');
   const g: Grant = {
     id: id('grant'),
     person: input.person,
@@ -318,8 +327,13 @@ export function request(input: { person: string; taskId: string; taskTitle: stri
   return g;
 }
 
-/** A pending request runs out after 30 minutes. */
-const PENDING_MS = 30 * 60_000;
+/** At most this many open requests per task. */
+export const MAX_OPEN_PER_TASK = 10;
+/** The tasks with an open request or a live access (for the check at start, taskapprovals.ts). */
+export const openGrantTaskIds = () => [...new Set(load().grants.filter((g) => g.state === 'pending' || g.state === 'active').map((g) => g.taskId))];
+
+/** A failed approval may be tried again (the phone's "Try again") within this time. An open request never runs out. */
+const RETRY_MS = 30 * 60_000;
 
 function finish(g: Grant, state: Grant['state'], by?: Grant['endedBy']) {
   g.state = state;
@@ -330,14 +344,11 @@ function finish(g: Grant, state: Grant['state'], by?: Grant['endedBy']) {
   listener(g);
 }
 
-/** Ends what ran out: pending requests after 30 minutes, active grants at their end. */
+/** Ends what ran out: active grants at their end (open requests wait for the person). */
 export function sweep(now = Date.now()) {
   let changed = false;
   for (const g of load().grants) {
-    if (g.state === 'pending' && now - g.createdAt > PENDING_MS) {
-      finish(g, 'expired');
-      changed = true;
-    } else if (g.state === 'active' && (g.until ?? 0) <= now) {
+    if (g.state === 'active' && (g.until ?? 0) <= now) {
       finish(g, 'ended', 'time');
       changed = true;
     }
@@ -416,7 +427,7 @@ export function fail(person: string, grantId: string, error: unknown): Grant {
 export function retry(person: string, grantId: string, now = Date.now()): Grant {
   const g = getGrant(grantId);
   if (!g || g.person !== person) throw new Error('No such request.');
-  if (g.state !== 'ended' || g.endedBy !== 'error' || now - g.createdAt > PENDING_MS) throw new Error('This request cannot be tried again: the agent asks again if it still needs it.');
+  if (g.state !== 'ended' || g.endedBy !== 'error' || now - (g.decidedAt ?? g.createdAt) > RETRY_MS) throw new Error('This request cannot be tried again: the agent asks again if it still needs it.');
   const open = load().grants.find((x) => x.retryOf === g.id && x.state === 'pending');
   if (open) return open;
   const account = accountsOf(person).find((a) => a.id === g.account);
@@ -467,10 +478,10 @@ export function logCall(grantId: string, call: Omit<Call, 'at'>) {
   listener(g);
 }
 
-/** A task handed over to another person: its protected-connector access of the old owner ends. */
+/** The task is archived, deleted or handed over to another person: its open requests close, its accesses end. */
 export function endTaskGrants(taskId: string): number {
   const open = load().grants.filter((g) => g.taskId === taskId && (g.state === 'active' || g.state === 'pending'));
-  for (const g of open) finish(g, g.state === 'active' ? 'ended' : 'expired', 'time');
+  for (const g of open) finish(g, g.state === 'active' ? 'ended' : 'expired', 'task');
   if (open.length) save();
   return open.length;
 }

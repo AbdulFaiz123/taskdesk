@@ -338,7 +338,7 @@ export async function cardFill(ctx: FlowCtx, args: { reason?: string; item_id?: 
   if (pick.vault.tier === 'free') return { text: `${pick.card.title} is in ${pick.vault.name}, a free vault: cards fill only from on-request vaults (one approval per payment). Ask ${ctx.name} to move it.`, isError: true };
   const submit = args.submit === true;
   const card = { vault: pick.vault.slug, id: pick.card.id, title: pick.card.title, last4: pick.card.last4 };
-  const ready = activeCard(ctx.taskId, site, card.id, submit);
+  const ready = activeCard(ctx.taskId, site, card.id, submit, args.amount);
   if (ready) return doCard(ctx, tab, ready, site, submit, deps);
   if (!args.reason || args.reason.trim().length < 3) return { text: `A card fill needs ${ctx.name}'s approval. Call again with a reason: one short sentence for ${ctx.name}'s lock screen (what you pay for), and the amount if you know it.`, isError: true };
   const paused = pausedNote(ctx.person, [card.vault]);
@@ -362,7 +362,7 @@ export async function cardFill(ctx: FlowCtx, args: { reason?: string; item_id?: 
   }
   if (after?.state === 'denied') return { text: `${ctx.name} denied this payment. Accept it; do not try another way to pay.` };
   if (after && after.state !== 'pending') return { text: endedText(ctx, after, 'card_fill'), isError: true };
-  return { text: `Waiting for ${ctx.name}'s approval on the phone or the Mac (Touch ID) (card for ${site}). End your turn now with one short line saying so; Taskdesk sends you a message when ${ctx.name} decides, then call card_fill again (same card, same submit) within ${10} minutes.`, waiting: g.id };
+  return { text: `Waiting for ${ctx.name}'s approval on the phone or the Mac (Touch ID) (card for ${site}). End your turn now with one short line saying so; Taskdesk sends you a message when ${ctx.name} decides, then call card_fill again (same card, same amount, same submit). A call with another amount asks again.`, waiting: g.id };
 }
 
 async function doCard(ctx: FlowCtx, tab: TaskTab, g: LoginGrant, site: string, submit: boolean, deps: FlowDeps): Promise<FlowOut> {

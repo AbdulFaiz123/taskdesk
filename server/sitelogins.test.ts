@@ -433,14 +433,45 @@ test('bundling: requests of one task within the window become one request; later
   assert.deepEqual(b.grant.vaults, ['privat-auf-anfrage', 'server-prod-freigabe']);
   // Another task: its own request.
   assert.notEqual(sl.requestLogin({ person: 'alice', taskId: 't8', taskTitle: 'y', reason: 'three', site: 'mybank.de', host: 'mybank.de', vaults: ['privat-auf-anfrage'] }, now + 11_000).grant.id, a.grant.id);
-  // After the window: a new request.
+  // After the window, the same site again: the open request is reused (a new revision with the new reason), not a
+  // second one; another site: a new request.
+  const rev = a.grant.rev;
   const c = sl.requestLogin({ person: 'alice', taskId: 't9', taskTitle: 'x', reason: 'four', site: 'mybank.de', host: 'mybank.de', vaults: ['privat-auf-anfrage'] }, now + sl.BUNDLE_MS + 1);
-  assert.equal(c.joined, false);
+  assert.equal(c.joined, true);
+  assert.equal(c.grant.id, a.grant.id);
+  assert.equal(c.grant.rev, rev + 1);
+  assert.match(c.grant.reason, /four$/);
+  // The same ask in other words: no new revision (an approval in progress still counts), the first reason stays.
+  const c2 = sl.requestLogin({ person: 'alice', taskId: 't9', taskTitle: 'x', reason: 'four again', site: 'mybank.de', host: 'mybank.de', vaults: ['privat-auf-anfrage'] }, now + sl.BUNDLE_MS + 1);
+  assert.equal(c2.grant.rev, rev + 1);
+  assert.match(c2.grant.reason, /^one/);
+  // A card asked again for the same payment waits for the open request; another amount replaces it.
+  const card = { vault: 'privat-auf-anfrage', id: 'card1', title: 'Visa', last4: '4242' };
+  const k1 = sl.requestCard({ person: 'alice', taskId: 't9c', taskTitle: 'x', reason: 'pay', site: 'shop.example', host: 'shop.example', card, amount: '$5', submit: false }, now);
+  assert.equal(sl.requestCard({ person: 'alice', taskId: 't9c', taskTitle: 'x', reason: 'pay again', site: 'shop.example', host: 'shop.example', card, amount: ' $5 ', submit: false }, now + 1).id, k1.id);
+  const k2 = sl.requestCard({ person: 'alice', taskId: 't9c', taskTitle: 'x', reason: 'pay', site: 'shop.example', host: 'shop.example', card, amount: '$6', submit: false }, now + 2);
+  assert.notEqual(k2.id, k1.id);
+  assert.equal(sl.getLoginGrant(k1.id)?.state, 'expired');
+  sl.denyLogin('alice', k2.id);
+  const d = sl.requestLogin({ person: 'alice', taskId: 't9', taskTitle: 'x', reason: 'five', site: 'other.de', host: 'other.de', vaults: ['privat-auf-anfrage'] }, now + sl.BUNDLE_MS + 2);
+  assert.equal(d.joined, false);
+  sl.denyLogin('alice', d.grant.id);
   // One approval opens both vaults and covers both sites.
   const out = await phoneApprove(a.grant.id);
   assert.equal(out.state, 'active');
   assert.ok(sl.activeFor('t9', 'mybank.de'));
   assert.ok(sl.activeFor('t9', 'example.com'));
+});
+
+test('open requests never run out, so a task keeps at most MAX_OPEN_PER_TASK: a new one closes the oldest', async () => {
+  await setup();
+  const base = Date.now();
+  const ids: string[] = [];
+  for (let i = 0; i <= sl.MAX_OPEN_PER_TASK; i++) ids.push(sl.requestLogin({ person: 'alice', taskId: 't31', taskTitle: 'x', reason: `reason ${i}`, site: `c${i}.de`, host: `c${i}.de`, vaults: ['privat-auf-anfrage'] }, base + i * 11 * 60_000).grant.id);
+  assert.equal(sl.getLoginGrant(ids[0])!.state, 'expired');
+  assert.equal(sl.getLoginGrant(ids[0])!.endedBy, 'replaced');
+  assert.equal(ids.filter((id) => sl.getLoginGrant(id)!.state === 'pending').length, sl.MAX_OPEN_PER_TASK);
+  for (const id of ids.slice(1)) sl.denyLogin('alice', id);
 });
 
 test('deny, a wrong token and a missing vault: nothing is filled', async () => {
@@ -631,4 +662,54 @@ test('a 1Password rate limit pauses the vault: login_fill and card_fill say so a
   assert.equal(sl.pausedNote('alice', ['privat-auf-anfrage']), null);
   // The pause ends after an hour.
   assert.equal(sl.pausedNote('alice', ['server-prod-freigabe'], Date.now() + 61 * 60_000), null);
+});
+
+test('an open request never runs out: hours later and after a restart it is still open and the approval works', async () => {
+  await setup();
+  const t0 = Date.now();
+  const { grant: g } = sl.requestLogin({ person: 'alice', taskId: 't5', taskTitle: 'x', reason: 'statement', site: 'mybank.de', host: 'banking.mybank.de', vaults: ['privat-auf-anfrage'], item: { vault: 'privat-auf-anfrage', id: ids.bank, title: 'Bank' } }, t0);
+  sl.sweep(t0 + 12 * 3600_000);
+  assert.equal(sl.getLoginGrant(g.id)!.state, 'pending');
+  // The file holds the open request, never a secret; a restart keeps it open.
+  assert.ok(!filesText().includes(PRIV_TOKEN));
+  sl._restart();
+  assert.equal(sl.getLoginGrant(g.id)!.state, 'pending');
+  const out = await phoneApprove(g.id);
+  assert.equal(out.state, 'active');
+  assert.ok(sl.activeFor('t5', 'mybank.de'));
+  // The approval itself ends with a restart (its secrets were in memory only).
+  sl._restart();
+  assert.equal(sl.getLoginGrant(g.id)!.state, 'ended');
+  assert.equal(sl.getLoginGrant(g.id)!.endedBy, 'restart');
+  assert.equal(sl.activeFor('t5', 'mybank.de'), undefined);
+});
+
+test('an approval being fetched when the service restarts is open again, as a new revision', async () => {
+  await setup();
+  const { grant: g } = sl.requestLogin({ person: 'alice', taskId: 't6', taskTitle: 'x', reason: 'statement', site: 'mybank.de', host: 'banking.mybank.de', vaults: ['privat-auf-anfrage'], item: { vault: 'privat-auf-anfrage', id: ids.bank, title: 'Bank' } });
+  const rev = g.rev;
+  g.state = 'approving';
+  g.by = 'phone';
+  sl.sweep();
+  // save() runs on the next change; force one so the file has 'approving'.
+  sl.setPhoneKey('alice', phone.pub, undefined);
+  sl._restart();
+  const after = sl.getLoginGrant(g.id)!;
+  assert.equal(after.state, 'pending');
+  assert.equal(after.rev, rev + 1);
+  assert.equal(after.by, undefined);
+  // The old revision the phone showed no longer approves; the new one does.
+  await assert.rejects(sl.approveLogin('alice', g.id, {}, rev, fakeOp), /changed since it was shown/);
+  assert.equal((await phoneApprove(g.id)).state, 'active');
+});
+
+test('archived, deleted or handed over: the task\'s open requests close and its approvals end', async () => {
+  await setup();
+  const { grant: open } = sl.requestLogin({ person: 'alice', taskId: 't7', taskTitle: 'x', reason: 'statement', site: 'mybank.de', host: 'banking.mybank.de', vaults: ['privat-auf-anfrage'], item: { vault: 'privat-auf-anfrage', id: ids.bank, title: 'Bank' } });
+  const { grant: other } = sl.requestLogin({ person: 'alice', taskId: 't8', taskTitle: 'y', reason: 'statement', site: 'mybank.de', host: 'banking.mybank.de', vaults: ['privat-auf-anfrage'], item: { vault: 'privat-auf-anfrage', id: ids.bank, title: 'Bank' } });
+  assert.equal(sl.endTaskLogins('t7'), 1);
+  assert.equal(sl.getLoginGrant(open.id)!.state, 'expired');
+  assert.equal(sl.getLoginGrant(open.id)!.endedBy, 'task');
+  await assert.rejects(sl.approveLogin('alice', open.id, {}, open.rev, fakeOp), /expired already/);
+  assert.equal(sl.getLoginGrant(other.id)!.state, 'pending', 'another task keeps its request');
 });

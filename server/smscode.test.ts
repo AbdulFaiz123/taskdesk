@@ -103,15 +103,58 @@ test('only the owner approves, only a code-like value, deny ends it', () => {
   assert.throws(() => sms.approveSms('alice', req.id, { code: CODE }));
 });
 
-test('requests and codes run out', () => {
+test('an open request waits for the person, the approved code runs out', () => {
   const t0 = Date.now();
   const { req } = sms.requestSms({ ...ctx, reason: 'r', site: 'tk.de', host: 'login.tk.de' }, t0);
-  sms.sweepSms(t0 + sms.PENDING_MS + 1);
-  assert.equal(sms.getSms(req.id)?.state, 'expired');
+  // Hours later it is still open and can be approved.
+  sms.sweepSms(t0 + 6 * 3600_000);
+  assert.equal(sms.getSms(req.id)?.state, 'pending');
+  assert.equal(sms.smsView('alice', t0 + 6 * 3600_000)[0].until, 0);
+  sms.denySms('alice', req.id);
   const { req: b } = sms.requestSms({ ...ctx, reason: 'r', site: 'tk.de', host: 'login.tk.de' }, t0);
   sms.approveSms('alice', b.id, { code: CODE }, t0);
   assert.ok(sms.approvedSms('t1', 'tk.de', t0 + 1000));
   sms.sweepSms(t0 + sms.CODE_MS + 1);
   assert.equal(sms.getSms(b.id)?.state, 'expired');
   assert.equal(sms.takeCode(b.id), null);
+});
+
+test('an open request stays open across a restart; an approved code does not', () => {
+  const { req } = sms.requestSms({ ...ctx, reason: 'r', site: 'tk.de', host: 'login.tk.de' });
+  const { req: b } = sms.requestSms({ ...ctx, taskId: 't2', reason: 'r', site: 'tk.de', host: 'login.tk.de' });
+  sms.approveSms('alice', b.id, { code: CODE });
+  const file = path.join(process.env.TASKDESK_DATA!, 'sms-requests.json');
+  assert.ok(!fs.readFileSync(file, 'utf8').includes(CODE), 'the code is never on disk');
+  sms._reloadSms();
+  assert.equal(sms.getSms(req.id)?.state, 'pending');
+  assert.equal(sms.getSms(b.id)?.state, 'expired');
+  assert.equal(sms.takeCode(b.id), null);
+  // Approved after the restart: the code goes to the fill as before.
+  sms.approveSms('alice', req.id, { code: CODE });
+  assert.equal(sms.takeCode(req.id), CODE);
+});
+
+test('the task archived or handed over closes its open request', () => {
+  const { req } = sms.requestSms({ ...ctx, reason: 'r', site: 'tk.de', host: 'login.tk.de' });
+  assert.equal(sms.endTaskSms('t1'), 1);
+  assert.equal(sms.getSms(req.id)?.state, 'expired');
+  assert.throws(() => sms.approveSms('alice', req.id, { code: CODE }));
+});
+
+test('at most a few requests per task in 10 minutes, and at most MAX_OPEN_PER_TASK open ones (the oldest closes)', async () => {
+  const base = Date.now();
+  for (let i = 0; i < sms.MAX_REQUESTS_10MIN; i++) sms.requestSms({ ...ctx, reason: 'r', site: `s${i}.de`, host: `s${i}.de` }, base + i);
+  assert.throws(() => sms.requestSms({ ...ctx, reason: 'r', site: 'more.de', host: 'more.de' }, base + 10), /10 minutes/);
+  // The tool says so instead of throwing.
+  url = 'https://login.more.de/sms';
+  const out = await flow.smsCode(ctx, { reason: 'one more' }, deps());
+  assert.equal(out.isError, true);
+  assert.match(out.text, /10 minutes/);
+  // Spread over hours the open ones stay, up to the cap: then the oldest closes as replaced.
+  sms._resetSms();
+  const ids: string[] = [];
+  for (let i = 0; i <= sms.MAX_OPEN_PER_TASK; i++) ids.push(sms.requestSms({ ...ctx, reason: 'r', site: `o${i}.de`, host: `o${i}.de` }, base + i * 11 * 60_000).req.id);
+  assert.equal(sms.getSms(ids[0])?.state, 'expired');
+  assert.equal(sms.getSms(ids[0])?.endedBy, 'replaced');
+  assert.equal(ids.filter((id) => sms.getSms(id)?.state === 'pending').length, sms.MAX_OPEN_PER_TASK);
 });

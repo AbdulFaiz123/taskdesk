@@ -89,6 +89,34 @@ is then the provider's account, so it is the one to keep in a vault:
   secrets (username, password, TOTP secret) stay in the service's memory, for 2 hours (`minutes` per person,
   default 120), for that task and those sites. A new site or another task asks again.
 - End now on the phone, the end of the time, or a restart forget them. Deny is final for that request.
+- A request has no time limit: it stays open (on the phone, on the Mac and in the app) until the person approves or
+  denies it, also across a restart of the service (it holds no secret: task, reason, sites, item titles). It closes
+  when its task is archived, deleted or handed over to another person (`server/taskapprovals.ts`, `endedBy: task`,
+  no message to the agent). An approval that was still being fetched when the service restarted is open again as a
+  new revision (the opened tokens were in memory only), so the person approves once more. A late approval reaches
+  the agent as a message ("approved … call login_fill again now"), whenever it comes. The same holds for cards,
+  1Password changes, protected connectors, SMS codes and the Mac guard. What an approval made still ends at its own
+  time (the 2 hours above, one fill, a signed grant's `notAfter`), and each signed text keeps its own short validity
+  (`SIGNED_MS`, `CHANGE_SIGNED_MS`): the phone signs the text it got with the request list, so a sheet left open past
+  it needs a reload.
+- Because a request stays open, asking again never piles up requests, and a late approval only ever covers what the
+  person saw:
+  - Website logins: a task's new request joins its open one from the last 2 minutes, or its open one for the same
+    site however old (new items, sites or reason: a new revision, shown again; an approval of the older revision is
+    refused).
+  - Cards: a new `card_fill` on the same site replaces the task's open card request (`endedBy: replaced`). An
+    approved card fills only a call with the same card, the same amount and the same submit; another one asks again.
+  - Mac guard: a later job of the task with another command updates the open request (a new revision): the Mac's
+    dialog is replaced, the phone shows the new command, and an approval signed for the old text is refused. A
+    one-job ("every time") approval covers only the command it showed.
+  - Every kind keeps at most 10 open requests per task (a new one closes the oldest, `endedBy: replaced`); logins,
+    cards and SMS codes also take at most 4 new requests per task in 10 minutes.
+  - At start, Taskdesk closes the open requests of tasks that are gone or archived (unless a workflow of the task
+    still runs) and Mac guard requests for a Mac that is no longer paired (`closeAtStart` in
+    `server/taskapprovals.ts`).
+  - An open 1Password change (`login_change`) keeps its proposed new values (a new password included) in
+    `site-logins.json` (0600, service only) while it is open, since it must survive a restart to be approved later;
+    they are dropped once it is approved and made, denied or closed.
 - A failed approval is not a denial. When Face ID passed but the phone could not do it (1Password's SDK, the network,
   a rate limit, a provider that refused the sign-in), the phone reports it (`POST /api/vault/logins/<id>/fail` or
   `/api/vault/grants/<id>/fail`, `{error}`): the request ends (`ended`, `endedBy: error`, `failedOn: phone`) with a
@@ -186,6 +214,9 @@ There is no step of its own: the one pairing covers both (decided 28.11.2026; "A
   cannot approve). The first approval wins (the other is refused: the request is not pending any more), a deny wins
   over a later approval and over one still fetching; the other device's card closes (`logins-dismiss`, the phone's
   list reloads). Grant semantics are the same (task + site, 2 h, bundling).
+- Each time the Mac connects (after sleep, or a restart of either side) the server sends its open requests again
+  (`reaskAllOnMac`, and `items-ask` on `items-hello`); the Mac shows one dialog at a time and skips one it shows
+  already.
 - Without the helper (no `swiftc`) or with a vault that has no Mac copy, only the iPhone approves.
 
 ## One item per approval (item vaults)
@@ -519,8 +550,10 @@ Some sites send a code by SMS (TK's smsTAN, bank TANs). iOS lets no app read SMS
    field. The code is already in it when the Shortcuts automation kept it; else iOS suggests it above the keyboard
    (`textContentType(.oneTimeCode)`). "Send with Face ID" posts it to `/api/vault/sms/<id>/approve` (phone listener only).
 3. Taskdesk types it once into the code field of the task's tab (`loginfill.ts`, the tab's exact host, https only)
-   and drops it. The agent never sees it. An approved code runs out after 5 minutes, a request after 10; a restart
-   ends both. Nothing is written to disk on the server.
+   and drops it. The agent never sees it. An approved code runs out after 5 minutes. A request waits for the person
+   with no time limit, also across a restart (`<data>/sms-requests.json`, 0600: task, site, reason, never a code),
+   until it is approved, denied, or its task is archived, deleted or handed over; a code approved before a restart is
+   gone with it (memory only).
 
 The automation (once per iPhone): Shortcuts › Automation › + › Message › Message Contains "Code" (one more each for
 "TAN" and "Bestätigung") › Run Immediately › action "Keep SMS Code for Taskdesk" with Message = Shortcut Input ›

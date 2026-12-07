@@ -11,7 +11,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { DATA_DIR, getTask } from './store.ts';
 import { type GuardScope, ALL_TASKS, GRANT_MAX_MS, GUARD_SCOPES, isPairCommit, isPairNonce } from './macguardsig.ts';
-import { guardCall, guardNotify, macGuardOf, macStatus, setGrantProvider, setGrantRefused, setGrantSync, setGuardEvent, setGuardHello } from './macchannel.ts';
+import { guardCall, guardNotify, macGuardOf, macStatus, onMacReady, pairedGuardMacs, setGrantProvider, setGrantRefused, setGrantSync, setGuardEvent, setGuardHello } from './macchannel.ts';
 
 export type MacGrant = {
   id: string;
@@ -33,7 +33,11 @@ export type MacGrant = {
   coveredBy?: string;
   /** Where it was approved: the iPhone (signed) or the Mac itself (Touch ID). */
   by?: 'phone' | 'mac';
-  endedBy?: 'phone' | 'time' | 'restart' | 'used' | 'mac';
+  /** Goes up when a later job of the task asks with another command: the request then shows (and the phone and the
+   *  Mac approve) only that one; an approval of an older text is refused. Missing: 1. */
+  rev?: number;
+  /** task: the task was archived, deleted or handed over while the request was open; replaced: too many open. */
+  endedBy?: 'phone' | 'time' | 'restart' | 'used' | 'mac' | 'task' | 'replaced';
 };
 
 const FILE = path.join(DATA_DIR, 'mac-guard.json');
@@ -53,16 +57,18 @@ function load(): MacGrant[] {
   } catch {
     list = [];
   }
-  // Open requests die with the jobs that waited on them. Live grants stay: the Mac keeps them too (its hello says which
-  // it still has, see syncMacGrants); a one-job grant was meant for a job that is gone now.
+  // Open requests stay open until the person decides (the job that waited is gone, but the approval covers the agent's
+  // next try: it is told when it comes). Live grants stay: the Mac keeps them too (its hello says which it still has,
+  // see syncMacGrants); a one-job grant was meant for a job that is gone now.
   const now = Date.now();
   for (const g of list)
-    if (g.state === 'pending') Object.assign(g, { state: 'expired', endedBy: 'restart' });
-    else if (g.state === 'active' && (g.once || (g.until ?? 0) <= now)) Object.assign(g, { state: 'ended', endedBy: g.once ? 'restart' : 'time' });
+    if (g.state === 'active' && (g.once || (g.until ?? 0) <= now)) Object.assign(g, { state: 'ended', endedBy: g.once ? 'restart' : 'time' });
   return list;
 }
 function save() {
-  const l = load().slice(-200);
+  // The last 200, and every open request (they wait for the person, however old).
+  const all = load();
+  const l = all.length > 200 ? [...all.slice(0, -200).filter((g) => g.state === 'pending'), ...all.slice(-200)] : all;
   list = l;
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.writeFileSync(FILE + '.tmp', JSON.stringify(l, null, 1), { mode: 0o600 });
@@ -73,8 +79,7 @@ const key = (person: string | null) => person ?? '';
 function sweep(now = Date.now()) {
   let changed = false;
   for (const g of load()) {
-    if (g.state === 'pending' && now - g.createdAt > 30 * 60_000) Object.assign(g, { state: 'expired' }), (changed = true), fire(g);
-    else if (g.state === 'active' && (g.until ?? 0) <= now) Object.assign(g, { state: 'ended', endedBy: 'time' }), (changed = true), fire(g);
+    if (g.state === 'active' && (g.until ?? 0) <= now) Object.assign(g, { state: 'ended', endedBy: 'time' }), (changed = true), fire(g);
   }
   if (changed) save();
 }
@@ -97,13 +102,29 @@ export const getMacGrant = (id: string) => load().find((g) => g.id === id);
 
 const SCOPE_TEXT: Record<GuardScope, string> = { shell: 'commands and files', session: 'a whole task session', tools: 'tools like Cua Driver' };
 
-/** Asks the person for a grant (or returns the open request of this task that covers the scope). */
+const revOf = (g: MacGrant) => g.rev ?? 1;
+/** What the Mac's dialog shows for a request (its revision: a newer one replaces the dialog there). */
+const askMsg = (g: MacGrant) => ({ t: 'guard-ask', id: g.id, rev: revOf(g), task: g.taskId, taskTitle: g.taskTitle, reason: g.reason, scopes: g.scopes });
+
+/** Asks the person for a grant, or returns the open request of this task that covers the scope. An open request
+ *  never runs out, so a later job may come with another command: then the request shows that one now (a new
+ *  revision, asked again on the phone and the Mac), and an approval of the old text no longer counts. */
 export function requestMacGrant(person: string | null, taskId: string, scope: GuardScope, reason: string, minutes = 30, macId?: string | null): MacGrant {
   sweep();
   const guard = macGuardOf(person, macId);
   if (!guard?.on) throw new Error('The Computer guard is off.');
+  const text = reason.slice(0, 1200) || `Use the computer for ${SCOPE_TEXT[scope]}`;
   const open = load().find((g) => g.person === key(person) && g.taskId === taskId && g.mac === guard.mac && g.state === 'pending' && g.scopes.includes(scope));
-  if (open) return open;
+  if (open && open.reason === text) return open;
+  if (open) {
+    open.reason = text;
+    open.rev = revOf(open) + 1;
+    save();
+    guardNotify(person, { t: 'guard-dismiss', id: open.id }, 'guard-ask', open.mac);
+    listener?.(open);
+    guardNotify(person, askMsg(open), 'guard-ask', open.mac);
+    return open;
+  }
   const g: MacGrant = {
     id: `mac_${randomBytes(6).toString('hex')}`,
     person: key(person),
@@ -112,15 +133,16 @@ export function requestMacGrant(person: string | null, taskId: string, scope: Gu
     mac: guard.mac,
     scopes: [scope],
     minutes: Math.max(5, Math.min(60, Math.round(minutes))),
-    reason: reason.slice(0, 1200) || `Use the computer for ${SCOPE_TEXT[scope]}`,
+    reason: text,
     createdAt: Date.now(),
     state: 'pending',
+    rev: 1,
   };
   load().push(g);
   save();
   listener?.(g);
   // The Mac asks too (Touch ID there); whichever answers first decides.
-  guardNotify(person, { t: 'guard-ask', id: g.id, task: g.taskId, taskTitle: g.taskTitle, reason: g.reason, scopes: g.scopes }, 'guard-ask', g.mac);
+  guardNotify(person, askMsg(g), 'guard-ask', g.mac);
   return g;
 }
 
@@ -140,10 +162,11 @@ function waitFor(id: string, ms: number): Promise<MacGrant | undefined> {
   });
 }
 
-/** A live grant that covers this task's job on this Mac (a one-job grant only for its own task). */
-function covering(person: string | null, mac: string, taskId: string, scope: GuardScope): MacGrant | undefined {
+/** A live grant that covers this task's job on this Mac. A one-job grant covers only its own task and only the job
+ *  it was approved for (the same command): a late approval never runs another command the person did not see. */
+function covering(person: string | null, mac: string, taskId: string, scope: GuardScope, reason: string): MacGrant | undefined {
   sweep();
-  return load().find((g) => g.person === key(person) && g.mac === mac && g.state === 'active' && (g.once ? g.taskId === taskId : g.allTasks || g.taskId === taskId) && g.scopes.includes(scope));
+  return load().find((g) => g.person === key(person) && g.mac === mac && g.state === 'active' && (g.once ? g.taskId === taskId && g.reason === reason : g.allTasks || g.taskId === taskId) && g.scopes.includes(scope));
 }
 
 /** A one-job grant is spent once its job got it. */
@@ -159,13 +182,15 @@ function spend(g: MacGrant): string {
 export async function grantForJob(person: string | null, taskId: string, scope: GuardScope, reason: string, macId?: string, waitMs = 90_000): Promise<string | null> {
   const guard = macGuardOf(person, macId);
   if (!guard?.on) return null;
-  const have = covering(person, guard.mac, taskId, scope);
+  const text = reason.slice(0, 1200) || `Use the computer for ${SCOPE_TEXT[scope]}`;
+  const have = covering(person, guard.mac, taskId, scope, text);
   if (have) return spend(have);
   const g = requestMacGrant(person, taskId, scope, reason, 30, macId);
   waiting.add(g.id);
   const after = await waitFor(g.id, waitMs).finally(() => waiting.delete(g.id));
-  if (after?.state === 'active') return spend(after);
-  const now = covering(person, guard.mac, taskId, scope);
+  // A one-job approval counts only for the command it showed (another job of the task may have changed the request).
+  if (after?.state === 'active' && (!after.once || after.reason === text)) return spend(after);
+  const now = covering(person, guard.mac, taskId, scope, text);
   if (now) return spend(now);
   const where = guard.paired ? 'on the computer (Touch ID) or the paired phone' : 'on the computer (Touch ID)';
   if (after?.state === 'denied') throw new Error(`The person denied the use of their computer (${where}). Accept it; do not try another way.`);
@@ -193,6 +218,9 @@ function matches(g: MacGrant, text: string): { notAfter: number; allTasks: boole
     const p = JSON.parse(text) as { v?: number; kind?: string; id?: string; mac?: string; task?: string; scopes?: string[]; notAfter?: number; once?: unknown };
     const now = Date.now();
     if (p.v !== 1 || p.kind !== 'grant' || p.id !== g.id || p.mac !== g.mac || (p.task !== g.taskId && p.task !== ALL_TASKS)) return null;
+    // A one-job approval covers only the command it showed: an older text of the request (another command since)
+    // is refused. An approval for a time window covers every command, so the text it showed does not matter.
+    if (p.once === true && (p as { reason?: unknown }).reason !== g.reason) return null;
     if (!Array.isArray(p.scopes) || !p.scopes.every((s) => GUARD_SCOPES.includes(s as GuardScope)) || !g.scopes.every((s) => p.scopes!.includes(s))) return null;
     if (typeof p.notAfter !== 'number' || p.notAfter <= now || p.notAfter > now + GRANT_MAX_MS) return null;
     return { notAfter: p.notAfter, allTasks: p.task === ALL_TASKS, once: p.once === true, scopes: [...new Set(p.scopes as GuardScope[])] };
@@ -234,6 +262,10 @@ export function onMacGuardEvent(person: string | null, m: Record<string, unknown
   if (m.t === 'guard-local') {
     const g = typeof m.id === 'string' ? getMacGrant(m.id) : undefined;
     if (!g || g.person !== key(person) || g.state !== 'pending' || g.mac !== guard.mac) return;
+    // An answer to an older text of the request (the dialog showed another command) decides nothing, except an
+    // approval for a time window: it covers every command, and the Mac keeps it already.
+    const stale = (typeof m.rev === 'number' ? m.rev : 1) !== revOf(g);
+    if (stale && (m.ok !== true || m.once === true)) return;
     if (m.ok !== true) return void denyMacGrant(person, g.id);
     const until = typeof m.until === 'number' ? m.until : 0;
     const scopes = (Array.isArray(m.scopes) ? m.scopes : []).filter((x): x is GuardScope => GUARD_SCOPES.includes(x as GuardScope));
@@ -377,6 +409,39 @@ export async function deliverQueuedUnpair(person: string | null) {
   if (r.ok) endAllOf(person, 'phone', !keepsGuard(q.text));
 }
 // The iPhone pairs with the default Mac: a queued unpair waits for that Mac's hello, never another one's.
+/** The task is archived, deleted or handed over: its open requests close (the Mac's dialog too). Grants already made
+ *  stay as signed; they end at their own time. */
+export function endTaskMacGrants(taskId: string): number {
+  const open = load().filter((g) => g.taskId === taskId && g.state === 'pending');
+  for (const g of open) Object.assign(g, { state: 'expired', endedBy: 'task' });
+  if (open.length) save();
+  for (const g of open) fire(g);
+  return open.length;
+}
+
+/** The tasks with an open request (for the check at start, taskapprovals.ts). */
+export const openMacTaskIds = () => [...new Set(load().filter((g) => g.state === 'pending').map((g) => g.taskId))];
+
+/** At start: an open request for a Mac that is no longer paired can never be answered there; it closes. */
+export function closeUnpairedMacRequests(): number {
+  const stale = load().filter((g) => g.state === 'pending' && !pairedGuardMacs(g.person || null).has(g.mac));
+  for (const g of stale) Object.assign(g, { state: 'expired', endedBy: 'mac' });
+  if (stale.length) save();
+  for (const g of stale) fire(g);
+  return stale.length;
+}
+
+/** A Mac that connects (again, or after a restart of either side) shows the open requests for it that it may not show
+ *  yet; it shows one dialog at a time and skips one it already has. */
+export function reaskOnMac(person: string | null, macId?: string): number {
+  const guard = macGuardOf(person, macId);
+  if (!guard?.on) return 0;
+  const open = load().filter((g) => g.person === key(person) && g.mac === guard.mac && g.state === 'pending');
+  for (const g of open) guardNotify(person, askMsg(g), 'guard-ask', g.mac);
+  return open.length;
+}
+onMacReady((person, macId) => void reaskOnMac(person, macId));
+
 setGuardHello((person, macId) => (macId && macId !== macStatus(person).primaryId) ? undefined : void deliverQueuedUnpair(person).catch((e) => console.log(`[mac guard] queued unpair: ${(e as Error).message}`)));
 
 /**

@@ -242,6 +242,38 @@ test('submit only when asked and approved; a deny is final; the approval page na
   assert.equal(fills.length, 1);
 });
 
+test('a late approval pays only what it showed: a new card_fill replaces the open request; another amount or submit asks again', async () => {
+  setup();
+  const fills: import('./cardfill.ts').CardRequest[] = [];
+  const deps: import('./loginflow.ts').FlowDeps = {
+    tab: async () => ({ profile: 'alice', targetId: 'T1', url: 'https://portal.example.com/upgrade', title: '' }),
+    fill: async () => ({}) as never,
+    fillCard: async (_p, _t, req) => (fills.push(req), { ok: true, host: 'portal.example.com', filled: ['number', 'exp', 'cvc'], frames: [], submitted: req.submit }),
+    run: fakeOp,
+    waitMs: 10,
+  };
+  const c = { ...ctx, taskId: 't5' };
+  assert.ok((await flow.cardFill(c, { reason: 'Plan A', amount: '$20' }, deps)).waiting);
+  const first = sl.loginGrantsOf('alice').find((g) => g.taskId === 't5' && g.state === 'pending')!;
+  assert.ok((await flow.cardFill(c, { reason: 'Plan B', amount: '$50' }, deps)).waiting);
+  assert.equal(sl.getLoginGrant(first.id)!.state, 'expired');
+  assert.equal(sl.getLoginGrant(first.id)!.endedBy, 'replaced');
+  const open = sl.loginGrantsOf('alice').filter((g) => g.taskId === 't5' && g.state === 'pending');
+  assert.equal(open.length, 1, 'one open card request for the site');
+  assert.equal(open[0].amount, '$50');
+  await assert.rejects(phoneApprove(first.id), /expired already/);
+  assert.equal((await phoneApprove(open[0].id)).state, 'active');
+  // Another amount, or pressing pay when the approval did not: not filled, a new request instead.
+  assert.ok((await flow.cardFill(c, { reason: 'Plan B', amount: '$20' }, deps)).waiting);
+  assert.ok((await flow.cardFill(c, { reason: 'Plan B', amount: '$50', submit: true }, deps)).waiting);
+  assert.equal(fills.length, 0);
+  assert.equal(sl.getLoginGrant(open[0].id)!.state, 'active', 'kept for the payment it showed');
+  // The approved payment: filled.
+  const r = await flow.cardFill(c, { reason: 'Plan B', amount: '$50' }, deps);
+  assert.ok(!r.isError && !r.waiting, r.text);
+  assert.equal(fills.length, 1);
+});
+
 test('card_fill says plainly what the item lacks (no expiry date) and never presses pay then', async () => {
   setup();
   sl.putVault('alice', { ...sl.vaultsOf('alice')[0], cards: [{ id: CARD, title: 'Company card', last4: '4242' }] });

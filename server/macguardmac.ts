@@ -167,6 +167,7 @@ const helperConfirm: ConfirmHere = (o) =>
   new Promise((resolve) => {
     const p: Pending = {
       id: `confirm-${randomBytes(4).toString('hex')}`,
+      rev: 0,
       run: async () => resolve((await shown(p, o)).ok),
     };
     queue.push(p);
@@ -284,7 +285,7 @@ let ask: Ask = (o, started) =>
   });
 export const _setAsk = (fn: Ask) => void (ask = fn);
 
-type Pending = { id: string; run: () => Promise<void>; proc?: ChildProcess; gone?: boolean; cancel?: () => void };
+type Pending = { id: string; rev: number; run: () => Promise<void>; proc?: ChildProcess; gone?: boolean; cancel?: () => void };
 /** The dialog's answer, or "no" as soon as the request is over (closed from outside). */
 function shown(p: Pending, o: Parameters<Ask>[0]): Promise<{ ok: boolean; minutes?: number }> {
   return Promise.race([ask(o, (proc) => (p.proc = proc)), new Promise<{ ok: boolean }>((resolve) => (p.cancel = () => resolve({ ok: false })))]);
@@ -302,23 +303,28 @@ function next() {
   });
 }
 
-export type LocalAnswer = { id: string; ok: boolean; until?: number; allTasks?: boolean; once?: boolean; scopes?: GuardScope[] };
+export type LocalAnswer = { id: string; rev: number; ok: boolean; until?: number; allTasks?: boolean; once?: boolean; scopes?: GuardScope[] };
 /** A request of the server, shown here. Calls back with the answer (not when it was closed because it is over). */
-export function askHere(req: { id: unknown; task: unknown; taskTitle: unknown; reason: unknown; scopes: unknown }, answer: (a: LocalAnswer) => void): boolean {
+export function askHere(req: { id: unknown; rev?: unknown; task: unknown; taskTitle: unknown; reason: unknown; scopes: unknown }, answer: (a: LocalAnswer) => void): boolean {
   const s = load();
   if (!guardOn(s) || typeof req.id !== 'string' || !/^mac_[a-f0-9]{6,32}$/.test(req.id) || typeof req.task !== 'string' || !hasHelper()) return false;
-  if (queue.some((q) => q.id === req.id) || showing?.id === req.id) return true;
+  const rev = typeof req.rev === 'number' && req.rev > 0 ? req.rev : 1;
+  // The same revision is shown or queued already; a newer one (another command of the task) replaces the dialog.
+  const had = [...queue, ...(showing ? [showing] : [])].find((q) => q.id === req.id && !q.gone);
+  if (had && had.rev >= rev) return true;
+  if (had) dismissHere(req.id);
   const id = req.id;
   const task = req.task;
   const scopes = (Array.isArray(req.scopes) ? req.scopes : []).filter((x): x is GuardScope => GUARD_SCOPES.includes(x as GuardScope));
   if (!scopes.length) return false;
   const p: Pending = {
     id,
+    rev,
     run: async () => {
       if (p.gone) return;
       const r = await shown(p, { title: 'Taskdesk: use this computer?', info: `${String(req.taskTitle ?? '').slice(0, 120)}\n\n${String(req.reason ?? '').slice(0, 1200)}`, window: macWindow() });
       if (p.gone) return;
-      if (!r.ok || typeof r.minutes !== 'number') return answer({ id, ok: false });
+      if (!r.ok || typeof r.minutes !== 'number') return answer({ id, rev, ok: false });
       const now = Date.now();
       const minutes = [0, 15, 60, 120, 240, 480, 1440].includes(r.minutes) ? r.minutes : 120;
       save({ ...load(), window: minutes });
@@ -328,7 +334,7 @@ export function askHere(req: { id: unknown; task: unknown; taskTitle: unknown; r
           : { v: 1, kind: 'grant', id, mac: s.mac, task, scopes, notAfter: now + 10 * 60_000, reason: 'approved on this computer', once: true };
       live(now).set(id, g);
       keep();
-      answer({ id, ok: true, until: g.notAfter, allTasks: g.task === ALL_TASKS, once: !!g.once, scopes: g.scopes });
+      answer({ id, rev, ok: true, until: g.notAfter, allTasks: g.task === ALL_TASKS, once: !!g.once, scopes: g.scopes });
     },
   };
   queue.push(p);

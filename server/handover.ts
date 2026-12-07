@@ -13,9 +13,7 @@ import { MAC_PLACE } from './macplace.ts';
 import { activity, byOf } from './activity.ts';
 import { isRunning } from './runner.ts';
 import { notifyPerson } from './push.ts';
-import { endTaskLogins } from './sitelogins.ts';
-import { endTaskGrants } from './vault.ts';
-import { endTaskSms } from './smscode.ts';
+import { endTaskApprovals } from './taskapprovals.ts';
 
 type Fail = { error: string; status: number };
 const fail = (status: number, error: string): Fail => ({ status, error });
@@ -152,10 +150,9 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   });
   // Open cards of a scheduled run point at its session: an answer goes to the task's new session instead.
   for (const e of getEvents(task.id)) if (e.kind === 'ask' && e.freshSession) patchEvent(task.id, e.id, { freshSession: undefined });
-  // What the old owner approved for it (logins, cards, protected connectors, SMS codes) ends now.
-  endTaskLogins(task.id);
-  endTaskGrants(task.id);
-  endTaskSms(task.id);
+  // What the old owner approved for it (logins, cards, protected connectors, SMS codes, the Mac guard) ends now, and
+  // their open requests close.
+  endTaskApprovals(task.id);
   const text = `${getPerson(to)?.name ?? to} took it over from ${getPerson(from)?.name ?? from}${jobs?.some((j) => !j.paused) ? '; its routines are paused until they resume them' : ''}`;
   if (ctx) activity(task.id, 'schedule', text, { by: byOf(ctx, task.id) });
   else activity(task.id, 'schedule', text);

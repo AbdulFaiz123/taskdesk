@@ -11,8 +11,8 @@
 // one code on both that also covers the Mac's logins key (macguardsig.ts pairCode); right after it the iPhone signs that
 // key with its Mac guard key and seals each on-request token to it on the phone itself (phone listener, `setMacKey`).
 // So a key the server swapped in would show another code, and a Mac is never added without the iPhone.
-import { type LoginGrant, approveLogin, denyLogin, getLoginGrant, loginGrantsOf, macAskOf, macKeyOf, onLoginGrantChange } from './sitelogins.ts';
-import { guardNotify, macGuardOf, setLoginsEvent } from './macchannel.ts';
+import { type LoginGrant, approveLogin, denyLogin, getLoginGrant, loginGrantsOf, macAskOf, macKeyOf, onLoginGrantChange, openLoginGrants } from './sitelogins.ts';
+import { guardNotify, macGuardOf, onMacReady, setLoginsEvent } from './macchannel.ts';
 import { runOp, type OpRunner } from './onepass.ts';
 
 /** The Mac channel names the single user null, the logins the single user "". */
@@ -82,6 +82,15 @@ export async function onMacLoginsEvent(person: string | null, m: Record<string, 
   }
 }
 setLoginsEvent((person, m) => void onMacLoginsEvent(person, m));
+
+/** The Mac connected (again, or after a restart of either side): the open requests show there again. An open request
+ *  never runs out, so one the Mac lost with its own restart comes back; the Mac skips one it shows already. */
+export function reaskAllOnMac(person: string): number {
+  let n = 0;
+  for (const g of openLoginGrants(person)) if (g.kind !== 'change' && askOnMac(g)) n++;
+  return n;
+}
+onMacReady((person) => void reaskAllOnMac(person ?? ''));
 
 /** The Mac was removed: its open dialogs close. */
 export function dismissAllOnMac(person: string) {

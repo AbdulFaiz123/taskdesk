@@ -222,6 +222,95 @@ test('answered on the iPhone first: the dialog on the Mac closes and decides not
   assert.equal(guard.getMacGrant(p.id)?.by, 'phone');
 });
 
+test('an unanswered request stays open after its job gave up; a later approval covers the next try', async () => {
+  mac.endAll();
+  guard.syncMacGrants('ann', mc.macGuardOf('ann')!.mac, []);
+  shown.length = 0;
+  answer = null;
+  await assert.rejects(guard.grantForJob('ann', t1.id, 'shell', 'late approval', undefined, 50), /Waiting for the approval/);
+  const p = pendingOf().find((g) => g.taskId === t1.id)!;
+  assert.ok(p, 'the request stays open');
+  await until(() => shown.length === 1, 'asked on the Mac');
+  // Hours later it is still open (no time runs it out).
+  p.createdAt = Date.now() - 6 * 3600_000;
+  assert.equal(guard.macGrantsOf('ann').find((g) => g.id === p.id)?.state, 'pending');
+  // The Mac connecting again gets the open request again; it does not show a dialog twice.
+  assert.equal(guard.reaskOnMac('ann'), 1);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(shown.length, 1);
+  // The agent tries again with another command: the same request now shows that one (a new revision), asked again
+  // on the Mac (the old dialog closes) and on the phone; an approval of the old text no longer counts.
+  const oldText = phoneSigns({ ...p }, 0);
+  await assert.rejects(guard.grantForJob('ann', t1.id, 'shell', 'another command', undefined, 50), /Waiting for the approval/);
+  const q = guard.getMacGrant(p.id)!;
+  assert.equal(q.state, 'pending');
+  assert.equal(q.rev, 2);
+  assert.equal(q.reason, 'another command');
+  assert.equal(pendingOf().filter((g) => g.taskId === t1.id).length, 1, 'still one request for the task');
+  await until(() => shown.length === 2, 'the Mac shows the new command');
+  assert.match(shown[1].info, /another command/);
+  await assert.rejects(guard.approveMacGrant('ann', p.id, oldText, signText(oldText)), /does not match/);
+  // Approved now on the phone ("every time"): it covers only that command.
+  const text = phoneSigns(q, 0);
+  assert.equal((await guard.approveMacGrant('ann', p.id, text, signText(text))).state, 'active');
+  await assert.rejects(guard.grantForJob('ann', t1.id, 'shell', 'late approval', undefined, 50), /Waiting for the approval/, 'not for the old command');
+  assert.equal(guard.getMacGrant(p.id)?.state, 'active', 'not spent by another command');
+  assert.equal(await guard.grantForJob('ann', t1.id, 'shell', 'another command', undefined, 50), p.id);
+  assert.equal(guard.getMacGrant(p.id)?.state, 'ended', 'spent by that one job');
+  for (const g of pendingOf()) guard.denyMacGrant('ann', g.id);
+});
+
+test('the task archived, deleted or handed over: its open request closes, on the Mac too', async () => {
+  shown.length = 0;
+  answer = null;
+  const p = guard.requestMacGrant('ann', t2.id, 'shell', 'closed with the task');
+  await until(() => shown.length === 1, 'asked on the Mac');
+  assert.equal(guard.endTaskMacGrants(t2.id), 1);
+  assert.equal(guard.getMacGrant(p.id)?.state, 'expired');
+  assert.equal(guard.getMacGrant(p.id)?.endedBy, 'task');
+  const text = phoneSigns(p, 60);
+  await assert.rejects(guard.approveMacGrant('ann', p.id, text, signText(text)), /expired already/);
+  // The app's Archive and Delete do it through the task's change (taskapprovals.ts).
+  const { watchTaskApprovals } = await import('./taskapprovals.ts');
+  watchTaskApprovals();
+  const t3 = store.createTask({ prompt: 'three', cwd: dir, model: 'opus', owner: 'ann', createdBy: { kind: 'person', person: 'ann' } } as never);
+  const t4 = store.createTask({ prompt: 'four', cwd: dir, model: 'opus', owner: 'ann', createdBy: { kind: 'person', person: 'ann' } } as never);
+  const a3 = guard.requestMacGrant('ann', t3.id, 'shell', 'archived');
+  const a4 = guard.requestMacGrant('ann', t4.id, 'shell', 'deleted');
+  store.updateTask(t3.id, { status: 'archived' });
+  assert.equal(guard.getMacGrant(a3.id)?.state, 'expired');
+  assert.equal(guard.getMacGrant(a4.id)?.state, 'pending');
+  // An archived task that asks again (its workflow runs on) keeps that new request open.
+  const again = guard.requestMacGrant('ann', t3.id, 'shell', 'a workflow run');
+  store.updateTask(t3.id, { title: 'renamed' });
+  assert.equal(guard.getMacGrant(again.id)?.state, 'pending');
+  guard.denyMacGrant('ann', again.id);
+  store.deleteTask(t4.id);
+  assert.equal(guard.getMacGrant(a4.id)?.state, 'expired');
+});
+
+test('at start: requests of a task that is gone, and of a Mac no longer paired, close; the others stay', async () => {
+  const { closeAtStart } = await import('./taskapprovals.ts');
+  const sms = await import('./smscode.ts');
+  const t5 = store.createTask({ prompt: 'five', cwd: dir, model: 'opus', owner: 'ann', createdBy: { kind: 'person', person: 'ann' } } as never);
+  const gone = guard.requestMacGrant('ann', 'task-that-is-gone', 'shell', 'gone');
+  const code = sms.requestSms({ person: 'ann', taskId: 'another-gone-task', taskTitle: 'x', reason: 'a code', site: 'tk.de', host: 'login.tk.de' }).req;
+  const stays = guard.requestMacGrant('ann', t5.id, 'shell', 'stays');
+  const unpaired = guard.requestMacGrant('ann', t1.id, 'shell', 'an old Mac');
+  unpaired.mac = 'mac-no-longer-paired';
+  assert.ok(closeAtStart() >= 3);
+  assert.equal(guard.getMacGrant(gone.id)?.state, 'expired');
+  assert.equal(guard.getMacGrant(gone.id)?.endedBy, 'task');
+  assert.equal(sms.getSms(code.id)?.state, 'expired');
+  assert.equal(guard.getMacGrant(unpaired.id)?.state, 'expired');
+  assert.equal(guard.getMacGrant(unpaired.id)?.endedBy, 'mac');
+  assert.equal(guard.getMacGrant(stays.id)?.state, 'pending');
+  guard.denyMacGrant('ann', stays.id);
+  // This Mac still shows the dialog of the request moved to another Mac in this test (that Mac gets the close): close it here.
+  await until(() => shown.some((x) => x.info.includes('an old Mac')), 'the dialog reached the Mac');
+  mac.dismissHere(unpaired.id);
+});
+
 // ---------- the guard as a setting of the Mac (Touch ID there), the iPhone optional ----------
 
 test('the server cannot turn the guard off: a forged unpair is refused, and "off" waits for Touch ID on the Mac', async () => {

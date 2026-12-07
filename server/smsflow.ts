@@ -66,7 +66,12 @@ export async function smsCode(ctx: SmsCtx, args: { reason?: string; url?: string
   const ready = approvedSms(ctx.taskId, site);
   if (ready) return doFill(ctx, ready, t.tab, submit, deps);
   if (!args.reason || args.reason.trim().length < 3) return { text: `The SMS code needs ${ctx.name}'s approval on the phone. Call again with a reason: one short sentence (what the code is for).`, isError: true };
-  const { req } = requestSms({ person: ctx.person, taskId: ctx.taskId, taskTitle: ctx.taskTitle, reason: args.reason, site, host: t.host, ...(args.from ? { from: args.from } : {}) });
+  let req: SmsRequest;
+  try {
+    ({ req } = requestSms({ person: ctx.person, taskId: ctx.taskId, taskTitle: ctx.taskTitle, reason: args.reason, site, host: t.host, ...(args.from ? { from: args.from } : {}) }));
+  } catch (e) {
+    return { text: (e as Error).message, isError: true };
+  }
   waiting.add(req.id);
   let after: SmsRequest | undefined;
   try {

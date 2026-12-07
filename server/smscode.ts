@@ -4,8 +4,13 @@
 // code suggestion above the keyboard in the request's code field. Either way the code reaches the server only when an
 // agent asked for one and the person approved that request with Face ID on the phone (`/api/vault/sms/<id>/approve`,
 // only on the phone's listener, mobile.ts). The server keeps the code in memory only, types it once into the task's
-// tab (loginfill.ts) and drops it; the agent never sees it. Requests are in memory too: a restart ends them.
+// tab (loginfill.ts) and drops it; the agent never sees it. A request (task, site, reason; never a code) stays open
+// until the person approves or denies it, also across a restart (sms-requests.json, 0600), or until its task is
+// archived, deleted or handed over; an approved code that a restart forgot is over.
+import fs from 'node:fs';
+import path from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { DATA_DIR } from './store.ts';
 
 export type SmsState = 'pending' | 'approved' | 'used' | 'denied' | 'expired';
 export type SmsRequest = {
@@ -26,15 +31,46 @@ export type SmsRequest = {
   sender?: string;
   /** How the code came: from the Shortcuts automation, or typed / picked from the keyboard. */
   via?: 'automation' | 'typed';
+  /** Why an expired one ended: its approved code was not typed in time, its task was archived, deleted or handed
+   *  over, a restart forgot its code, or the task had too many open requests. */
+  endedBy?: 'time' | 'task' | 'restart' | 'replaced';
 };
 
-/** A request waits this long for the person. */
-export const PENDING_MS = 10 * 60_000;
-/** An approved code is typed within this time or dropped. */
+/** An approved code is typed within this time or dropped. (An open request has no end: it waits for the person.) */
 export const CODE_MS = 5 * 60_000;
 const CODE = /^[A-Za-z0-9]{3,12}$/;
+/** At most this many new requests of one task in 10 minutes (no push spam), like website logins. */
+export const MAX_REQUESTS_10MIN = 4;
+/** At most this many open requests per task: a new one closes the oldest. */
+export const MAX_OPEN_PER_TASK = 10;
 
-const requests = new Map<string, SmsRequest>();
+const FILE = path.join(DATA_DIR, 'sms-requests.json');
+let requests: Map<string, SmsRequest> | null = null;
+/** The requests, read once from the file: open ones stay open; an approved one lost its code with the restart. */
+function all(): Map<string, SmsRequest> {
+  if (requests) return requests;
+  requests = new Map();
+  try {
+    const list = JSON.parse(fs.readFileSync(FILE, 'utf8')) as SmsRequest[];
+    for (const r of Array.isArray(list) ? list : []) {
+      if (!r || typeof r.id !== 'string' || !r.id.startsWith('sms_')) continue;
+      if (r.state === 'approved') Object.assign(r, { state: 'expired', endedBy: 'restart' });
+      requests.set(r.id, r);
+    }
+  } catch {
+    // No file yet.
+  }
+  return requests;
+}
+function save() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(FILE + '.tmp', JSON.stringify([...all().values()], null, 1), { mode: 0o600 });
+    fs.renameSync(FILE + '.tmp', FILE);
+  } catch (e) {
+    console.log(`[sms] save: ${(e as Error).message}`);
+  }
+}
 /** The codes of approved requests: memory only, gone after the fill or CODE_MS. */
 const codes = new Map<string, string>();
 const waiters = new Map<string, Set<() => void>>();
@@ -55,59 +91,79 @@ const wake = (id: string) => {
   waiters.delete(id);
 };
 
-function finish(r: SmsRequest, state: SmsState, now = Date.now()) {
+function finish(r: SmsRequest, state: SmsState, now = Date.now(), by?: SmsRequest['endedBy']) {
   r.state = state;
+  if (by) r.endedBy = by;
   r.decidedAt ??= now;
   codes.delete(r.id);
+  save();
   wake(r.id);
   tell(r, state === 'used' ? 'used' : 'decided');
 }
 
 export function sweepSms(now = Date.now()) {
+  const requests = all();
   for (const r of requests.values()) {
-    if (r.state === 'pending' && now - r.createdAt > PENDING_MS) finish(r, 'expired', now);
-    else if (r.state === 'approved' && now - (r.decidedAt ?? r.createdAt) > CODE_MS) finish(r, 'expired', now);
+    if (r.state === 'approved' && now - (r.decidedAt ?? r.createdAt) > CODE_MS) finish(r, 'expired', now, 'time');
   }
-  // Keep the last 20 per person for the phone's "Earlier"; older ones go.
+  // Keep the last 20 per person for the phone's "Earlier"; older ones go. Open requests always stay.
   const ended = [...requests.values()].filter((r) => r.state !== 'pending' && r.state !== 'approved').sort((a, b) => b.createdAt - a.createdAt);
   const per = new Map<string, number>();
+  let dropped = false;
   for (const r of ended) {
     const n = (per.get(r.person) ?? 0) + 1;
     per.set(r.person, n);
-    if (n > 20 || now - r.createdAt > 24 * 3600_000) requests.delete(r.id);
+    if (n > 20 || now - (r.decidedAt ?? r.createdAt) > 24 * 3600_000) dropped = requests.delete(r.id) || dropped;
   }
+  if (dropped) save();
 }
 setInterval(() => sweepSms(), 30_000).unref();
 
 /** A new request, or the task's open one for the same site (an agent that calls again does not ask twice). */
 export function requestSms(input: { person: string; taskId: string; taskTitle: string; reason: string; site: string; host: string; from?: string }, now = Date.now()): { req: SmsRequest; joined: boolean } {
   sweepSms(now);
+  const requests = all();
   const open = [...requests.values()].find((r) => r.taskId === input.taskId && r.site === input.site && r.state === 'pending');
   if (open) {
-    open.host = input.host;
+    // The phone shows the reason: another wording is added while there is room (the first one stays).
+    const reason = input.reason.trim().slice(0, 200);
+    const more = `${open.reason} · ${reason}`;
+    const addReason = reason.length >= 3 && !open.reason.includes(reason) && more.length <= 400;
+    if (open.host !== input.host || addReason) {
+      open.host = input.host;
+      if (addReason) open.reason = more;
+      save();
+    }
     return { req: open, joined: true };
   }
+  const recent = [...requests.values()].filter((r) => r.taskId === input.taskId && now - r.createdAt < 10 * 60_000).length;
+  if (recent >= MAX_REQUESTS_10MIN) throw new Error(`This task asked for SMS codes ${recent} times in 10 minutes. Wait for the answers on the phone.`);
+  const openOfTask = [...requests.values()].filter((r) => r.taskId === input.taskId && r.state === 'pending').sort((a, b) => a.createdAt - b.createdAt);
+  for (const r of openOfTask.slice(0, Math.max(0, openOfTask.length - MAX_OPEN_PER_TASK + 1))) finish(r, 'expired', now, 'replaced');
   const reason = input.reason.trim().slice(0, 200);
   const from = input.from?.trim().slice(0, 40) || undefined;
   const r: SmsRequest = { id: `sms_${randomBytes(6).toString('hex')}`, person: input.person, taskId: input.taskId, taskTitle: input.taskTitle.slice(0, 120), reason, site: input.site, host: input.host, ...(from ? { from } : {}), state: 'pending', createdAt: now };
   requests.set(r.id, r);
+  save();
   tell(r, 'requested');
   return { req: r, joined: false };
 }
 
-export const getSms = (id: string) => requests.get(id);
+export const getSms = (id: string) => all().get(id);
+/** The tasks with an open request or an approved code (for the check at start, taskapprovals.ts). */
+export const openSmsTaskIds = () => [...new Set([...all().values()].filter((r) => r.state === 'pending' || r.state === 'approved').map((r) => r.taskId))];
 
-/** The task's approved request for this site whose code waits to be typed. */
-/** A task handed over to another person: its SMS code requests of the old owner end. */
+/** The task is archived, deleted or handed over to another person: its open SMS code requests close. */
 export function endTaskSms(taskId: string): number {
-  const open = [...requests.values()].filter((r) => r.taskId === taskId && (r.state === 'pending' || r.state === 'approved'));
-  for (const r of open) finish(r, 'expired');
+  const open = [...all().values()].filter((r) => r.taskId === taskId && (r.state === 'pending' || r.state === 'approved'));
+  for (const r of open) finish(r, 'expired', Date.now(), 'task');
   return open.length;
 }
 
+/** The task's approved request for this site whose code waits to be typed. */
 export function approvedSms(taskId: string, site: string, now = Date.now()): SmsRequest | undefined {
   sweepSms(now);
-  return [...requests.values()].find((r) => r.taskId === taskId && r.site === site && r.state === 'approved' && codes.has(r.id));
+  return [...all().values()].find((r) => r.taskId === taskId && r.site === site && r.state === 'approved' && codes.has(r.id));
 }
 
 /** The code, cleaned: spaces and dashes go (123 456, 123-456). */
@@ -120,7 +176,7 @@ export function cleanCode(v: unknown): string {
 /** Phone listener only (mobile.ts): the person approved with Face ID and sends the code. */
 export function approveSms(person: string, id: string, input: { code?: unknown; sender?: unknown; via?: unknown }, now = Date.now()): SmsRequest {
   sweepSms(now);
-  const r = requests.get(id);
+  const r = all().get(id);
   if (!r || r.person !== person) throw new Error('No such request.');
   if (r.state !== 'pending') throw new Error(`This request is ${r.state} already.`);
   const code = cleanCode(input.code);
@@ -130,13 +186,14 @@ export function approveSms(person: string, id: string, input: { code?: unknown; 
   codes.set(r.id, code);
   r.state = 'approved';
   r.decidedAt = now;
+  save();
   wake(r.id);
   tell(r, 'decided');
   return r;
 }
 
 export function denySms(person: string, id: string, now = Date.now()): SmsRequest {
-  const r = requests.get(id);
+  const r = all().get(id);
   if (!r || r.person !== person) throw new Error('No such request.');
   if (r.state === 'pending' || r.state === 'approved') finish(r, 'denied', now);
   return r;
@@ -144,7 +201,7 @@ export function denySms(person: string, id: string, now = Date.now()): SmsReques
 
 /** Takes the code for the one fill: afterwards it is gone, whatever the page does. */
 export function takeCode(id: string): string | null {
-  const r = requests.get(id);
+  const r = all().get(id);
   const c = codes.get(id);
   if (!r || r.state !== 'approved' || !c) return null;
   finish(r, 'used');
@@ -153,13 +210,13 @@ export function takeCode(id: string): string | null {
 
 /** Waits until the request is decided (or ms passed). */
 export function waitForSms(id: string, ms: number): Promise<SmsRequest | undefined> {
-  const r = requests.get(id);
+  const r = all().get(id);
   if (!r || r.state !== 'pending') return Promise.resolve(r);
   return new Promise((resolve) => {
     const done = () => {
       clearTimeout(t);
       waiters.get(id)?.delete(done);
-      resolve(requests.get(id));
+      resolve(all().get(id));
     };
     const t = setTimeout(done, ms);
     t.unref?.();
@@ -168,18 +225,27 @@ export function waitForSms(id: string, ms: number): Promise<SmsRequest | undefin
   });
 }
 
-/** What the phone shows (never a code): open requests first, then the last ended ones. */
+/** What the phone shows (never a code): open requests first, then the last ended ones. `until`: when an approved
+ *  code is dropped; 0 for every other state (an open request has no end). */
 export function smsView(person: string, now = Date.now()) {
   sweepSms(now);
-  return [...requests.values()]
+  return [...all().values()]
     .filter((r) => r.person === person)
     .sort((a, b) => b.createdAt - a.createdAt)
     .slice(0, 20)
-    .map((r) => ({ id: r.id, taskId: r.taskId, taskTitle: r.taskTitle, reason: r.reason, site: r.site, host: r.host, from: r.from ?? null, state: r.state, createdAt: r.createdAt, decidedAt: r.decidedAt ?? null, sender: r.sender ?? null, until: r.createdAt + PENDING_MS }));
+    .map((r) => ({ id: r.id, taskId: r.taskId, taskTitle: r.taskTitle, reason: r.reason, site: r.site, host: r.host, from: r.from ?? null, state: r.state, createdAt: r.createdAt, decidedAt: r.decidedAt ?? null, sender: r.sender ?? null, until: r.state === 'approved' ? (r.decidedAt ?? r.createdAt) + CODE_MS : 0 }));
 }
 
 export function _resetSms() {
-  requests.clear();
+  all().clear();
+  save();
+  codes.clear();
+  waiters.clear();
+}
+
+/** For tests: forget what is in memory, as a restart does (the file stays). */
+export function _reloadSms() {
+  requests = null;
   codes.clear();
   waiters.clear();
 }
