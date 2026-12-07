@@ -2412,7 +2412,7 @@ function StatusBadge({ task }: { task: Task }) {
           : task.pending === "done"
             ? ["Done", "muted"]
             : task.pending === "error" || task.pending === "limit"
-              ? [task.pending === "error" ? "Error" : "Usage limit", "bad"]
+              ? [task.pending === "error" ? "Error" : task.limitLogin ? "Login expired" : "Usage limit", "bad"]
               : task.pending === "stopped"
                 ? ["Stopped", "muted"]
                 : ["Your turn", "strong"];

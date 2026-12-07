@@ -30,7 +30,7 @@ function Row({ t, now, where, owner, onOpen, pill, meta, when, action }: Omit<Co
   return (
     <div className="tp-row">
       <button type="button" className="tp-main" onClick={() => onOpen(t)}>
-        <TaskMark busy={t.busy} pending={t.pending} status={t.status} view={viewOf(t, now)} />
+        <TaskMark busy={t.busy} pending={t.pending} status={t.status} view={viewOf(t, now)} loginExpired={t.limitLogin} />
         <span className="tp-text">
           <span className="tp-title">{t.title}</span>
           <span className="tp-meta">

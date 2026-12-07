@@ -3935,6 +3935,7 @@ export function App() {
                     pending={t.pending}
                     status={t.status}
                     view={v}
+                    loginExpired={t.limitLogin}
                   />
                   <span className="srow-text">
                     <span className="srow-title">

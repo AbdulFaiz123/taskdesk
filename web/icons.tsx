@@ -386,7 +386,7 @@ export const I = {
 };
 
 /** Status mark for a task row: spinner (working), filled dot (needs you), check (done), cross (error). */
-export function TaskMark({ busy, pending, status, view }: { busy: boolean; pending: string | null; status: string; view?: string }) {
+export function TaskMark({ busy, pending, status, view, loginExpired }: { busy: boolean; pending: string | null; status: string; view?: string; loginExpired?: boolean | null }) {
   if (busy) return <span className="spin" aria-label="Working" />;
   if (status === 'archived' && view !== 'workflows') return <span className="mark ring" aria-label="Archived" />;
   if (view === 'reminders')
@@ -409,6 +409,6 @@ export function TaskMark({ busy, pending, status, view }: { busy: boolean; pendi
       </span>
     );
   if (pending === 'error') return <span className="mark bad" aria-label="Error" />;
-  if (pending === 'limit') return <span className="mark limit" aria-label="Usage limit" />;
+  if (pending === 'limit') return <span className="mark limit" aria-label={loginExpired ? 'Login expired' : 'Usage limit'} />;
   return <span className="mark needs" aria-label="Needs you" />;
 }

@@ -65,6 +65,34 @@ const AGENT = randomUUID();
 /** Sends on the channel that is open now (a command outlives the connection it came on). */
 const sendNow = (m: unknown) => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
 
+/** Questions to the server (askServer) waiting for its `answer`. */
+const waiting = new Map<string, (m: Record<string, unknown>) => void>();
+
+/** Asks the server over the channel (a `t` of its own) and waits for its answer; null without a connection or after `ms`. */
+export function askServer(m: { t: string } & Record<string, unknown>, ms = 8_000): Promise<Record<string, unknown> | null> {
+  if (status.state !== 'connected') return Promise.resolve(null);
+  const id = randomUUID();
+  return new Promise((resolve) => {
+    const done = (r: Record<string, unknown> | null) => {
+      clearTimeout(timer);
+      waiting.delete(id);
+      resolve(r);
+    };
+    const timer = setTimeout(() => done(null), ms);
+    timer.unref();
+    waiting.set(id, done);
+    if (ws?.readyState !== WebSocket.OPEN) return done(null);
+    sendNow({ ...m, id });
+  });
+}
+
+/** Tells the server something on the channel, without an answer; false without a connection. */
+export function tellServer(m: { t: string } & Record<string, unknown>): boolean {
+  if (status.state !== 'connected' || ws?.readyState !== WebSocket.OPEN) return false;
+  sendNow(m);
+  return true;
+}
+
 /**
  * The server's commands: running, or done with the result kept until the server acknowledges it. A reconnect does
  * not stop them: the result goes out on the new connection (caps "resume"). Kept results expire after KEEP_MS.
@@ -270,6 +298,7 @@ function connect(server: string) {
       const v = (m as Record<string, unknown>).vault;
       if (typeof v === 'string' && v.length <= 80) void syncNow(sendNow, v);
     }
+    else if (m.t === 'answer' && typeof m.id === 'string') waiting.get(m.id)?.(m as Record<string, unknown>);
     else if (m.t === 'ack' && typeof m.id === 'string') {
       if (jobs.get(m.id)?.state === 'done') jobs.delete(m.id);
       // Restart once every command ended and the server has all results (the restart would lose the others).

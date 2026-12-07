@@ -38,6 +38,7 @@ import { AUTH_ERROR, accountProblem, autoSwitchOn } from './serveraccounts.ts';
 import { caps, hubName, isServer } from './mode.ts';
 import { boxFor, incognitoAvailable, INCOGNITO_CONTINUE, INCOGNITO_HOME, INCOGNITO_ONLY_HERE, INCOGNITO_UPLOADS } from './incognito.ts';
 import { privateMacServers, privateMode, privateServers, privateSettings } from './private.ts';
+import { isServerAccount, privateServerLogin, reportServerAccount, serverAccountName } from './privatelogin.ts';
 import { CHAT_WINDOW, cleanEnv, compactEnv, taskCompactEnv } from './env.ts';
 import { chatContext, newDaySession } from './chatlog.ts';
 import { chatNotesDir, chatNotesShown } from './whatsapp.ts';
@@ -1256,6 +1257,19 @@ const NO_ACCOUNT = 'has no Claude account Taskdesk can use (⇧A).';
 
 /** The login of a turn as env (single-user: into the session's env as today) and the account id. */
 async function turnLogin(owner: Person | null, task: Task): Promise<{ env: Record<string, string>; account: string | null }> {
+  // A private session on the Mac: an account of the Taskdesk server first (privatelogin.ts), else the Mac's own login.
+  if (!isServer()) {
+    const s = await privateServerLogin();
+    if (s) {
+      if (s.account !== task.account) {
+        updateTask(task.id, { account: s.account });
+        activity(task.id, 'account', `Claude account ${s.email} from your Taskdesk server`);
+      }
+      return { env: s.env, account: s.account };
+    }
+    // Back on the Mac's own login: the task no longer names a server account.
+    if (isServerAccount(task.account)) updateTask(task.id, { account: null });
+  }
   const r = await loginFor(owner?.id ?? null, task);
   if (!r && owner) throw new Error(`${owner.name} ${NO_ACCOUNT}`);
   return r ? { env: r.secrets, account: r.accountId || null } : { env: {}, account: null };
@@ -2336,6 +2350,29 @@ async function settleTurn(taskId: string, run: Run) {
     getProvider(task.provider).kind === 'claude' &&
     !outcome.limit &&
     [outcome.error, outcome.lastText].some((t) => t && /^(API Error|Invalid API key|Not logged in|OAuth|Failed to authenticate)/i.test(t.trim()) && AUTH_ERROR.test(t));
+  // A private session on an account of the Taskdesk server (privatelogin.ts): the server keeps that account's limits
+  // and problems. It hears about this one, and the turn goes on at once with the next account it gives out.
+  if (isServerAccount(run.account) && getProvider(task.provider).kind === 'claude' && !outcome.aborted) {
+    const limited = outcome.limit && !outcome.limit.partial ? outcome.limit : null;
+    const problem = limited ? null : loginFailed ? { reason: 'Claude rejected the token of this account.', auth: true } : outcome.error ? accountProblem([outcome.lastText, outcome.error]) : null;
+    if (limited || problem) {
+      const from = serverAccountName(run.account);
+      reportServerAccount(run.account, limited ? { limit: { resetsAt: limited.resetsAt } } : { problem: true });
+      const next = await privateServerLogin();
+      if (next && next.account !== run.account) {
+        activity(taskId, 'account', `Account switched from ${from} to ${next.email}: ${limited ? 'usage limit' : problem!.reason}`);
+        const text = 'The Claude account was switched after a problem with the account. Continue where you stopped.';
+        addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+        await runTurn(task, text, 'continue', 'system');
+        return;
+      }
+      const why = limited ? limited.text.replace(/[.!]?$/, '.') : `${from}: ${problem!.reason.replace(/[.!]?$/, '.')}`;
+      addEvent(taskId, { kind: 'status', text: `${why} No other Claude account of your Taskdesk server is usable right now. Reply to try again (this computer's own Claude login is used when the server has none), or switch the account or provider (⇧A).` });
+      updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: limited?.resetsAt ?? null });
+      run.keepFresh = true;
+      return;
+    }
+  }
   if (loginFailed && onServerClaude) {
     serverTokenRejected(run.account ?? null, task.owner ?? null);
     outcome.limit = { text: 'Claude rejected the token of this Claude account (run claude setup-token again).', resetsAt: null };
