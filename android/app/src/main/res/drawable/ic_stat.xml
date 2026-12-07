@@ -3,7 +3,7 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2.5" android:strokeLineCap="round"
-        android:pathData="M12,5A7,7 0,1 1,6.1,15.77" />
+        android:pathData="M9.38,5.51A7,7 0,1 1,6.85,16.74" />
     <path android:fillColor="#FFFFFFFF"
-        android:pathData="M4.8,7.05a2.25,2.25 0,1 0,4.5 0a2.25,2.25 0,1 0,-4.5 0z" />
+        android:pathData="M3.31,9.26a2.25,2.25 0,1 0,4.5 0a2.25,2.25 0,1 0,-4.5 0z" />
 </vector>

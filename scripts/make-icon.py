@@ -8,8 +8,10 @@ import math, os, subprocess, sys
 from PIL import Image, ImageDraw
 
 INK, PAPER, LIT = (28, 25, 23), (250, 250, 248), (74, 222, 128)
-# The ring: centre 24/24, radius 14, stroke 5, from 12 o'clock clockwise over 58 of its 87.96 units; the light at 10:30.
-R, W, SWEEP, DOT, DOT_R = 14, 5, 58 / (2 * math.pi * 14) * 360, (24 - 14 * math.sqrt(0.5), 24 - 14 * math.sqrt(0.5)), 4.5
+# The ring: centre 24/24, radius 14, stroke 5. It starts 22 degrees left of 12 o'clock and runs clockwise to about 8 o'clock
+# (249.4 degrees); the light sits on the ring 22 degrees left of 10:30, nearer the start than the end, so the gap below stays larger.
+R, W, START, SWEEP, DOT_A, DOT_R = 14, 5, -112, 249.4, 203, 4.5
+DOT = (24 + R * math.cos(math.radians(DOT_A)), 24 + R * math.sin(math.radians(DOT_A)))
 
 
 def mark(d, x0, y0, size):
@@ -19,8 +21,8 @@ def mark(d, x0, y0, size):
     P = lambda x, y: (ox + x * k, oy + y * k)
     cx, cy = P(24, 24)
     r, w = R * k, W * k
-    d.arc([cx - r - w / 2, cy - r - w / 2, cx + r + w / 2, cy + r + w / 2], -90, -90 + SWEEP, fill=PAPER, width=round(w))
-    for a in (-90, -90 + SWEEP):  # round caps
+    d.arc([cx - r - w / 2, cy - r - w / 2, cx + r + w / 2, cy + r + w / 2], START, START + SWEEP, fill=PAPER, width=round(w))
+    for a in (START, START + SWEEP):  # round caps
         ex, ey = cx + r * math.cos(math.radians(a)), cy + r * math.sin(math.radians(a))
         d.ellipse([ex - w / 2, ey - w / 2, ex + w / 2, ey + w / 2], fill=PAPER)
     lx, ly = P(*DOT)
@@ -48,8 +50,9 @@ def draw(kind, size):
 
 
 def svg(kind):
+    arc = 2 * math.pi * R * SWEEP / 360
     ring = (f'<circle cx="24" cy="24" r="{R}" fill="none" stroke="#FAFAF8" stroke-width="{W}" stroke-linecap="round" '
-            f'stroke-dasharray="58 30" transform="rotate(-90 24 24)"/>'
+            f'stroke-dasharray="{arc:.2f} {2 * math.pi * R - arc:.2f}" transform="rotate({START} 24 24)"/>'
             f'<circle cx="{DOT[0]:.2f}" cy="{DOT[1]:.2f}" r="{DOT_R}" fill="#4ADE80"/>')
     if kind == 'mark':
         return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48"><title>Taskdesk</title>{ring}</svg>\n'

@@ -48,7 +48,7 @@ code, pre, kbd { font-family: var(--mono); }
 .top .wrap { display: flex; align-items: center; gap: 24px; height: var(--top-h); }
 .logo { display: inline-flex; align-items: center; gap: 9px; text-decoration: none; }
 .logo img { width: 28px; height: 28px; border-radius: 7px; }
-.logo span { font-family: var(--mono); font-weight: 500; font-size: var(--fs-lede); letter-spacing: -0.05em; }
+.logo span { font-family: var(--sans); font-weight: 550; font-size: var(--fs-lede); letter-spacing: -0.035em; }
 .top nav { display: flex; gap: 24px; margin-left: 16px; font-size: var(--fs-small); color: var(--muted); }
 .top nav a { text-decoration: none; transition: color .15s; }
 .top nav a:hover, .top nav a[aria-current] { color: var(--ink); }
