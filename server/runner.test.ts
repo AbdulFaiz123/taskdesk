@@ -54,6 +54,10 @@ if grep -q tok-xorg "$L/$unit.secrets"; then
   echo '{"type":"assistant","message":{"id":"m1","type":"message","role":"assistant","model":"x","content":[{"type":"text","text":"Your organization has disabled Claude subscription access for Claude Code · Use an Anthropic API key instead, or ask your admin to enable access"}],"stop_reason":null,"usage":{}},"parent_tool_use_id":null,"session_id":"s1","uuid":"u1"}'
   exit 1
 fi
+if [ -e "$L/busy-$unit" ]; then
+  echo "Failed to start transient service unit: Unit $unit.service was already loaded or has a fragment file." >&2
+  exit 1
+fi
 echo "no claude here" >&2
 exit 1
 `,
@@ -93,6 +97,19 @@ test('a turn runs as the owner in the task unit; the token goes on stdin; the ac
   assert.equal(t.pending, 'error', 'the fake Claude Code fails: the task shows the error');
   const ev = store.getEvents(task.id).find((e) => e.kind === 'user');
   assert.ok(ev?.kind === 'user' && ev.by === 'person' && ev.person === 'sam');
+});
+
+test('a unit still running from before (its name is taken) is stopped, so the next start gets a free unit', async () => {
+  const task = ownTask('sam');
+  const unit = unitForTask(task.id);
+  fs.writeFileSync(path.join(log, `busy-${unit}`), '');
+  const before = fs.existsSync(path.join(log, 'stop')) ? fs.readFileSync(path.join(log, 'stop'), 'utf8') : '';
+  await send(task.id, 'hello', 'continue', 'person', undefined, { person: 'sam' });
+  const stops = () => (fs.existsSync(path.join(log, 'stop')) ? fs.readFileSync(path.join(log, 'stop'), 'utf8') : '').slice(before.length).split('\n');
+  for (let i = 0; i < 100 && !stops().includes(unit); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(stops().includes(unit), 'the busy unit was stopped');
+  fs.rmSync(path.join(log, `busy-${unit}`));
+  if (!before) fs.rmSync(path.join(log, 'stop'), { force: true }); // later tests count the stops from none
 });
 
 test('a teammate replies: the event names them, the turn still runs as the owner', async () => {
