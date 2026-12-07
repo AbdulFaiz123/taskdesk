@@ -2931,23 +2931,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .hire-change { align-self: flex-start; }
 .hire-job { width: 100%; box-sizing: border-box; border: 0; border-radius: var(--radius-md); box-shadow: 0 0 0 1px var(--line); background: var(--surface); padding: 12px 14px; font: inherit; font-size: var(--fs-base); line-height: 1.5; color: var(--ink); outline: none; resize: vertical; min-height: 96px; }
 .hire-job:focus { box-shadow: 0 0 0 1.5px var(--ink-muted); }
-.hire-details { border-radius: var(--radius-md); box-shadow: 0 0 0 1px var(--line); }
-.hire-details-head { width: 100%; display: flex; align-items: baseline; gap: 8px; border: 0; background: none; padding: 10px 12px; text-align: left; font: inherit; font-size: var(--fs-sm); color: var(--ink); cursor: pointer; }
-.hire-details-head:hover { background: var(--surface-hover); border-radius: var(--radius-md); }
-.hire-caret { color: var(--ink-faint); width: 10px; }
-.hire-details-sum { color: var(--ink-muted); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.hire-details-body { display: flex; flex-direction: column; gap: 12px; padding: 4px 12px 14px 30px; }
-.hire-row { display: flex; gap: 10px; }
 .hire-field { display: flex; flex-direction: column; gap: 5px; font-size: var(--fs-xs); color: var(--ink-muted); flex: 1; min-width: 0; }
-.hire-field.narrow { flex: 0 0 130px; }
-.hire-field input { border: 0; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); background: var(--surface); padding: 7px 10px; font: inherit; font-size: var(--fs-sm); color: var(--ink); outline: none; }
-.hire-money { display: flex; align-items: center; gap: 4px; color: var(--ink); font-size: var(--fs-sm); }
-.hire-money input { width: 100%; }
-.hire-hint { font-size: var(--fs-xs); color: var(--ink-faint); }
-.hire-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.hire-chip { height: 30px; padding: 0 11px; border: 0; border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 0 0 1px var(--line); color: var(--ink); font-size: var(--fs-xs); cursor: pointer; }
-.hire-chip:hover { background: var(--surface-hover); }
-.hire-chip.on { background: var(--action); color: var(--on-action); box-shadow: none; }
 .hire-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
 .hire-card, .hire-blank { display: flex; gap: 10px; align-items: flex-start; text-align: left; border: 0; border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1px var(--line); padding: 12px; color: var(--ink); font: inherit; cursor: pointer; transition: box-shadow 0.1s, transform 0.1s; }
 .hire-card:hover, .hire-blank:hover { box-shadow: 0 0 0 1.5px var(--ink-muted); transform: translateY(-1px); }
@@ -2955,16 +2939,14 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .hire-card-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .hire-card-main b { font-size: var(--fs-sm); }
 .hire-card-tag { font-size: var(--fs-xs); color: var(--ink-muted); line-height: 1.4; }
-.hire-card-meta { font-size: var(--fs-2xs); color: var(--ink-faint); margin-top: 2px; }
 .hire-blank { align-items: center; padding: 16px; box-shadow: 0 0 0 1.5px dashed var(--line); background: var(--surface-strong); }
 .hire-blank .hire-card-face { font-size: 28px; }
 .hire-blank-go { margin-left: auto; white-space: nowrap; font-size: var(--fs-sm); font-weight: 600; }
 .hire-area { display: flex; flex-direction: column; }
 .hire-bigface { font-size: 28px; line-height: 1; }
-.hire-split { display: grid; grid-template-columns: 240px 1fr; gap: 18px; align-items: start; }
+.hire-split { display: grid; grid-template-columns: 280px 1fr; gap: 18px; align-items: start; }
 .hire-list { display: flex; flex-direction: column; gap: 1px; border-right: 1px solid var(--line); padding-right: 12px; max-height: 70vh; overflow-y: auto; }
 .hire-search { border: 0; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); background: var(--surface); padding: 7px 10px; font: inherit; font-size: var(--fs-sm); color: var(--ink); outline: none; margin-bottom: 8px; }
-.hire-list-area { display: block; margin: 10px 0 3px 8px; font-size: var(--fs-2xs); color: var(--ink-faint); text-transform: uppercase; letter-spacing: 0.05em; }
 .hire-item { display: flex; gap: 8px; align-items: center; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
 .hire-item:hover { background: var(--surface-hover); }
 .hire-item.on { background: var(--surface-strong); font-weight: 600; }
@@ -2980,3 +2962,23 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .hire-none { margin: 8px; font-size: var(--fs-xs); color: var(--ink-muted); }
 .hire-blank:focus-visible, .hire-card:focus-visible, .hire-item:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
 .work-rmore .link-btn.danger:hover { color: var(--danger); }
+/* Hire a Bot: readiness badges, where it works, what comes next (web/HireBot.tsx). */
+.hire-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.hire-badge { align-self: flex-start; flex: none; margin-top: 3px; }
+.hire-item .hire-badge { margin-top: 0; align-self: center; font-weight: 400; }
+.hire-badge.ok { background: color-mix(in srgb, var(--live) 14%, transparent); color: var(--live); }
+
+.hire-needs { margin: -4px 0 0; font-size: var(--fs-xs); color: var(--ink-muted); }
+.hire-needs b { font-weight: 500; color: var(--ink); }
+.hire-needs b.ok { color: var(--live); }
+.hire-where { display: flex; flex-direction: column; gap: 6px; }
+.hire-where-head { font-size: var(--fs-xs); color: var(--ink-muted); }
+.hire-where-head small { color: var(--ink-faint); margin-left: 4px; }
+.hire-where-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.hire-where-slot { position: relative; }
+.hire-where-slot .pill { gap: 5px; height: 30px; padding: 0 11px; box-shadow: 0 0 0 1px var(--line); background: var(--surface); }
+.hire-where-slot .pill:not(.set) { color: var(--ink-muted); }
+.hire-where-label { color: var(--ink-faint); }
+.hire-where-path { font-size: var(--fs-2xs); color: var(--ink-faint); }
+.hire-where-slot .pick { width: 340px; }
+.hire-next { margin: 0; font-size: var(--fs-xs); color: var(--ink-muted); }

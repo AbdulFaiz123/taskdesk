@@ -1,9 +1,9 @@
 // Hire a Bot (⇧N, #/bots/new[/<template>]; docs/bots.md "UI"). Two layouts of one page, by the width of the window:
-// - wide (catalog): the templates as a searchable list on the left (Blank Bot first), the chosen Bot on the right.
+// - wide (catalog): the templates as a searchable list on the left (Blank Bot, then Popular, then by area), the chosen Bot on the right.
 // - narrow (two steps): first Blank Bot and the template cards, then one page for the chosen Bot.
-// Either way the words are the Bot: its new task's agent drafts what is left (botdir.ts builderPrompt). Name, face,
-// wake-ups, level, budget, company, team and folder are optional details; empty = the Bot picks it, set = it keeps it.
-// A template is a ready-made Bot: it fills in the job and the details, and everything stays editable.
+// The page asks only for the job and, optionally, where the Bot works (company, team, folder: WhereRow). Name, face,
+// wake-ups, how much it does alone and its budget are not asked here: the Bot drafts them and, in its first card,
+// shows its plan and asks the open points (botdir.ts builderPrompt). A template is a ready-made job with a usual setup.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAttachments } from "./Attach.tsx";
 import { useVoice, VoiceBar, VoiceMic, isVoiceKey } from "./Voice.tsx";
@@ -11,21 +11,21 @@ import type { Recording } from "./voice.ts";
 import { api } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Page } from "./Page.tsx";
-import { AREAS, FACES, LEVELS, LEVEL_HINT, TEMPLATES, WAKES, type BotTemplate } from "./Bots.tsx";
+import { AREAS, LEVELS, NEEDS, TEMPLATES, type BotTemplate, type NeedId } from "./Bots.tsx";
 import type { HireChosen } from "./botdir.ts";
+import { AUTO_FOLDER, FolderPicker } from "./NewSession.tsx";
+import { folderName, tildify } from "./md.tsx";
 
-type Level = 0 | 1 | 2 | 3;
-/** The details; a field left out: the Bot picks it. */
-export type Details = HireChosen & { level?: Level; cwd?: string };
+/** Where the Bot works; a field left out: the Bot picks it (company and team only when clear, the folder: its own). */
+export type Details = { company?: string; unit?: string; cwd?: string };
 /** What Hire a Bot's words come with: the attached files (`compose` lists them under the text), a voice message,
  *  the details the person set and the folder. */
 export type BuildExtra = { compose: (text: string) => Promise<string>; rec?: Recording; chosen: HireChosen; cwd?: string };
 type OnBuild = (want: string, start: BotTemplate | undefined, extra: BuildExtra) => Promise<void>;
 
-const detOf = (t?: BotTemplate): Details => (t ? { name: t.name, face: t.face, wake: t.wake, level: t.level, budget: t.budget } : {});
-/** The first clause of a template's job: its one-line promise. */
-const tagline = (t: BotTemplate) => t.job.split(/[:.;]/)[0];
-const meta = (t: BotTemplate) => `${LEVELS[t.level]} · ${t.wake}${t.budget ? ` · $${t.budget}/mo` : ""}`;
+/** A template's usual setup in words; the Bot suggests it in its first card. */
+const meta = (t: BotTemplate) => `${t.wake} · ${LEVELS[t.level]}${t.budget ? ` · $${t.budget}/mo` : ""}`;
+const POPULAR = TEMPLATES.filter((t) => t.popular);
 /** Wide enough for the list next to the editor. Narrow windows and the phone get the two steps. */
 const WIDE = "(min-width: 1180px)";
 
@@ -42,27 +42,30 @@ function useWide() {
 
 export function HireBot({ start, companies, units, onClose, onBuild }: { start?: BotTemplate; companies: string[]; units: string[]; onClose: () => void; onBuild: OnBuild }) {
   const wide = useWide();
+  const need = useNeeds();
   const [tpl, setTpl] = useState<BotTemplate | undefined>(start);
   // Two steps (narrow): the list until something is chosen (Blank Bot or a template). A template from All Bots starts chosen.
   const [chosen, setChosen] = useState(!!start);
   const [want, setWant] = useState(start?.job ?? "");
-  const [det, setDet] = useState<Details>(detOf(start));
-  const [open, setOpen] = useState(!!start);
+  const [det, setDet] = useState<Details>({});
+  const [picker, setPicker] = useState<Where | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const files = useAttachments();
   const voice = useVoice((rec) => rec && void go(rec));
-  const pick = (t?: BotTemplate) => {
-    setTpl(t);
-    setWant(t?.job ?? "");
-    setDet(detOf(t));
-    setOpen(!!t);
-    setChosen(true);
+  const focusJob = () =>
     setTimeout(() => {
       const el = document.querySelector<HTMLTextAreaElement>(".hire-job");
       el?.focus();
       el?.setSelectionRange(el.value.length, el.value.length);
     }, 0);
+  // Picking a template keeps where it works (company, team, folder): that is about the person, not the template.
+  const pick = (t?: BotTemplate) => {
+    setTpl(t);
+    setWant(t?.job ?? "");
+    setPicker(null);
+    setChosen(true);
+    focusJob();
   };
   const go = async (rec?: Recording) => {
     if (!rec && voice.recording) return void voice.stop().then((r) => r && go(r));
@@ -71,31 +74,35 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
     setError(null);
     try {
       const { cwd, ...set } = det;
-      // A template whose words were rewritten is no start any more: the agent goes by the words and the details.
+      // A template whose words were rewritten is no start any more: the agent goes by the words.
       await onBuild(want.trim(), tpl && want.includes(tpl.job.slice(0, 40)) ? tpl : undefined, { compose: files.settled(), chosen: set, ...(cwd?.trim() ? { cwd: cwd.trim() } : {}), ...(rec ? { rec } : {}) });
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
     }
   };
-  const list = useMemo(() => [undefined, ...TEMPLATES], []);
+  const list = useMemo(() => [undefined, ...POPULAR, ...AREAS.flatMap((a) => TEMPLATES.filter((t) => t.area === a && !t.popular))], []);
   // The first step's Blank Bot has the focus, so ↵ starts blank and Tab walks the templates.
   const blankRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!wide && !chosen) blankRef.current?.focus();
   }, [wide, chosen]);
 
-  // Keys: Esc deletes a recording, else goes back a step (two steps), else closes. ⌃⌥R records; ↵ while recording sends.
-  // ⌥↑ ⌥↓ pick the template above or below (wide), also while typing.
-  const keys = useRef({ voice, wide, chosen, tpl, onClose, pick, list });
-  keys.current = { voice, wide, chosen, tpl, onClose, pick, list };
+  // Keys: Esc closes an open picker, else deletes a recording, else goes back a step (two steps), else closes.
+  // ⌃⌥R records; ↵ while recording sends. ⌥↑ ⌥↓ pick the template above or below (wide), also while typing.
+  // ⌥C ⌥T ⌥F open the company, team and folder pickers.
+  const keys = useRef({ voice, wide, chosen, tpl, onClose, pick, list, picker });
+  keys.current = { voice, wide, chosen, tpl, onClose, pick, list, picker };
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       const k = keys.current;
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopImmediatePropagation();
-        if (k.voice.recording) k.voice.cancel();
+        if (k.picker) {
+          setPicker(null);
+          focusJob();
+        } else if (k.voice.recording) k.voice.cancel();
         else if (!k.wide && k.chosen) setChosen(false);
         else k.onClose();
         return;
@@ -110,6 +117,13 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
         e.preventDefault();
         e.stopPropagation();
         k.voice.toggle();
+        return;
+      }
+      const where = e.altKey && !e.metaKey && !e.ctrlKey && (k.wide || k.chosen) ? WHERE_KEYS[e.code] : undefined;
+      if (where) {
+        e.preventDefault();
+        e.stopPropagation();
+        setPicker((p) => (p === where ? null : where));
         return;
       }
       if (k.wide && e.altKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
@@ -128,14 +142,15 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
     <div className="hire-editor" {...files.dropProps}>
       {files.overlay}
       <div className="hire-editor-head">
-        <span className="hire-bigface">{det.face ?? (tpl ? tpl.face : "✨")}</span>
+        <span className="hire-bigface">{tpl ? tpl.face : "✨"}</span>
         <div>
-          <b>{det.name?.trim() || (tpl ? tpl.name : "Blank Bot")}</b>
-          <small>{tpl ? `Template · ${tpl.area} · change anything` : "Describe the job; the Bot picks the rest"}</small>
+          <b>{tpl ? tpl.name : "Blank Bot"}</b>
+          <small>{tpl ? tpl.tagline : "Describe the job in your own words. The Bot works out the rest with you in its chat."}</small>
         </div>
       </div>
+      {tpl?.needs?.length ? <NeedsLine needs={tpl.needs} need={need} /> : null}
       <label className="hire-field">
-        Job: the outcome it owns
+        {tpl ? "Its job (change anything)" : "What should it take care of?"}
         {files.chips}
         {files.picker}
         <textarea
@@ -151,12 +166,15 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
               void go();
             }
           }}
-          placeholder="e.g. Keep our CI green: when a build fails, find out why and open a fix PR"
+          placeholder="e.g. Answer our support mails within an hour and turn repeated questions into help docs"
           aria-label="What should the Bot do?"
         />
       </label>
       {voice.recording && <VoiceBar voice={voice} />}
-      <DetailsBox det={det} setDet={setDet} open={open} setOpen={setOpen} companies={companies} units={units} />
+      <WhereRow det={det} setDet={setDet} picker={picker} setPicker={setPicker} companies={companies} units={units} area={tpl?.area} />
+      <p className="hire-next" title={tpl ? `Its usual setup: ${meta(tpl)}` : undefined}>
+        Next, in its chat: the Bot shows its plan and asks when to wake up and how much to do alone.
+      </p>
       {error && <p className="bot-error">{error}</p>}
       <div className="bot-actions">
         <button type="button" className="icon-btn sm" onClick={files.pick} data-tip="Attach files (or drop or paste them)" aria-label="Attach files">
@@ -165,13 +183,13 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
         <VoiceMic voice={voice} />
         <span style={{ flex: 1 }} />
         <button type="button" className="btn primary" disabled={(!want.trim() && !voice.recording) || busy} onClick={() => void go()}>
-          {busy ? "Starting…" : `Create ${det.name?.trim() ? `${det.face ?? ""} ${det.name.trim()}`.trim() : "Bot"}`} <kbd>↵</kbd>
+          {busy ? "Starting…" : `Create ${tpl ? tpl.name : "Bot"}`} <kbd>↵</kbd>
         </button>
       </div>
     </div>
   );
 
-  if (wide) return <Catalog tpl={tpl} pick={pick} onClose={onClose}>{editor}</Catalog>;
+  if (wide) return <Catalog tpl={tpl} pick={pick} need={need} onClose={onClose}>{editor}</Catalog>;
   if (!chosen)
     return (
       <Page title="Hire a Bot" lede="A Bot is a teammate with a standing job: it wakes up on its own and asks you only when it must. Start blank, or from a ready-made Bot you can adjust." onBack={onClose} className="bot-page hire-wide">
@@ -179,7 +197,7 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
           <span className="hire-card-face">✨</span>
           <span className="hire-card-main">
             <b>Blank Bot</b>
-            <span className="hire-card-tag">Describe any job in your own words. The Bot picks its name, schedule and trust level, and asks only what it can't find out.</span>
+            <span className="hire-card-tag">Describe any job in your own words. The Bot works out its name, schedule and how much it does alone with you in its chat.</span>
           </span>
           <span className="hire-blank-go">Start →</span>
         </button>
@@ -187,23 +205,25 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
           <b>Templates</b>
           <span>Ready-made Bots. Pick one, then change anything before you create it.</span>
         </div>
-        {AREAS.map((a) => (
-          <section key={a} className="hire-area">
-            <h3 className="hire-h3">{a}</h3>
-            <div className="hire-grid">
-              {TEMPLATES.filter((t) => t.area === a).map((t) => (
-                <button type="button" key={t.id} className="hire-card" onClick={() => pick(t)}>
-                  <span className="hire-card-face">{t.face}</span>
-                  <span className="hire-card-main">
-                    <b>{t.name}</b>
-                    <span className="hire-card-tag">{tagline(t)}</span>
-                    <span className="hire-card-meta">{meta(t)}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-        ))}
+        {[["Popular", POPULAR] as const, ...AREAS.map((a) => [a, TEMPLATES.filter((t) => t.area === a && !t.popular)] as const)].map(([a, ts]) =>
+          ts.length ? (
+            <section key={a} className="hire-area">
+              <h3 className="hire-h3">{a}</h3>
+              <div className="hire-grid">
+                {ts.map((t) => (
+                  <button type="button" key={t.id} className="hire-card" onClick={() => pick(t)}>
+                    <span className="hire-card-face">{t.face}</span>
+                    <span className="hire-card-main">
+                      <b>{t.name}</b>
+                      <span className="hire-card-tag">{t.tagline}</span>
+                      <NeedBadge t={t} need={need} />
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          ) : null,
+        )}
       </Page>
     );
   return (
@@ -216,34 +236,34 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
   );
 }
 
-/** Wide: the template list on the left, the editor on the right. */
-function Catalog({ tpl, pick, onClose, children }: { tpl?: BotTemplate; pick: (t?: BotTemplate) => void; onClose: () => void; children: ReactNode }) {
+/** Wide: the template list on the left (Blank Bot, Popular, then by area), the editor on the right. */
+function Catalog({ tpl, pick, need, onClose, children }: { tpl?: BotTemplate; pick: (t?: BotTemplate) => void; need: NeedState; onClose: () => void; children: ReactNode }) {
   const [q, setQ] = useState("");
-  const shown = TEMPLATES.filter((t) => !q || `${t.name} ${t.area} ${t.job}`.toLowerCase().includes(q.toLowerCase()));
+  const hit = (t: BotTemplate) => !q || `${t.name} ${t.area} ${t.tagline} ${t.job}`.toLowerCase().includes(q.toLowerCase());
+  const groups = [["Popular", POPULAR.filter(hit)] as const, ...AREAS.map((a) => [a, TEMPLATES.filter((t) => t.area === a && !t.popular && hit(t))] as const)];
+  const none = groups.every(([, ts]) => !ts.length);
   return (
     <Page title="Hire a Bot" lede="A Bot is a teammate with a standing job: it wakes up on its own and asks you only when it must. Start blank, or pick a ready-made Bot on the left and change anything." onBack={onClose} className="bot-page hire-wider">
       <div className="hire-split">
         <aside className="hire-list" aria-label="Templates">
           <input className="hire-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search templates" aria-label="Search templates" />
           <button type="button" className={`hire-item${!tpl ? " on" : ""}`} onClick={() => pick()} data-tip="⌥↑ ⌥↓ move through the list">
-            <span>✨</span> Blank Bot
+            <span>✨</span> <span className="hire-item-name">Blank Bot</span>
           </button>
-          <small className="hire-list-area">Templates</small>
-          {AREAS.map((a) => {
-            const ts = shown.filter((t) => t.area === a);
-            if (!ts.length) return null;
-            return (
+          {groups.map(([a, ts]) =>
+            ts.length ? (
               <div key={a} className="hire-list-group">
                 <small className="hire-list-sub">{a}</small>
                 {ts.map((t) => (
-                  <button type="button" key={t.id} className={`hire-item${tpl?.id === t.id ? " on" : ""}`} onClick={() => pick(t)} title={tagline(t)}>
-                    <span>{t.face}</span> {t.name}
+                  <button type="button" key={t.id} className={`hire-item${tpl?.id === t.id ? " on" : ""}`} onClick={() => pick(t)} title={t.tagline}>
+                    <span>{t.face}</span> <span className="hire-item-name">{t.name}</span>
+                    <NeedBadge t={t} need={need} short />
                   </button>
                 ))}
               </div>
-            );
-          })}
-          {!shown.length && <p className="hire-none">No template fits. Start with Blank Bot and describe it.</p>}
+            ) : null,
+          )}
+          {none && <p className="hire-none">No template fits. Start with Blank Bot and describe it.</p>}
         </aside>
         {children}
       </div>
@@ -251,102 +271,183 @@ function Catalog({ tpl, pick, onClose, children }: { tpl?: BotTemplate; pick: (t
   );
 }
 
-/** The optional details: empty = the Bot picks. Folded to one summary line until opened. */
-function DetailsBox({ det, setDet, open, setOpen, companies, units }: { det: Details; setDet: (f: (d: Details) => Details) => void; open: boolean; setOpen: (o: boolean) => void; companies: string[]; units: string[] }) {
-  const put = (d: Partial<Details>) => setDet((was) => ({ ...was, ...d }));
-  const [folders, setFolders] = useState<string[]>([]);
+/** Connectors and the GitHub sign-in, to tell which templates are ready. `null` while loading or when it cannot be read. */
+type NeedState = ((n: NeedId) => boolean) | null;
+function useNeeds(): NeedState {
+  const [names, setNames] = useState<string[] | null>(null);
   useEffect(() => {
-    if (open) api.folders().then((f) => setFolders(f.map((x) => x.path)), () => {});
-  }, [open]);
-  const summary = [det.face && det.name ? `${det.face} ${det.name}` : det.name || det.face, det.wake, det.level !== undefined ? LEVELS[det.level] : "", det.budget ? `$${det.budget}/mo` : "", det.company, det.unit, det.cwd].filter(Boolean);
+    let live = true;
+    void Promise.allSettled([api.kitConnectors(), api.connectors(), api.setupItems()]).then(([kit, local, setup]) => {
+      if (!live) return;
+      const got: string[] = [];
+      if (kit.status === "fulfilled") got.push(...(kit.value?.connectors ?? []).filter((c) => c.state === "registered").map((c) => c.name));
+      if (local.status === "fulfilled") got.push(...(local.value?.servers ?? []).map((s) => s.name));
+      if (setup.status === "fulfilled" && (setup.value?.items ?? []).some((i) => i.id === "github" && i.state === "done")) got.push("github");
+      setNames(kit.status === "rejected" && local.status === "rejected" ? null : got.map((n) => n.toLowerCase()));
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return useMemo(() => (names ? (n: NeedId) => NEEDS[n].match.some((m) => names.some((x) => x.startsWith(m))) : null), [names]);
+}
+
+const missingOf = (t: BotTemplate, need: NeedState) => (need ? (t.needs ?? []).filter((n) => !need(n)) : []);
+
+/** "Ready" when all it works with is connected, else "Needs Sentry"; nothing while unknown or when it needs nothing. */
+function NeedBadge({ t, need, short }: { t: BotTemplate; need: NeedState; short?: boolean }) {
+  if (!need || !t.needs?.length) return null;
+  const miss = missingOf(t, need);
+  if (!miss.length) return <span className="badge hire-badge ok" title={`Works with ${t.needs.map((n) => NEEDS[n].label).join(", ")}: connected`}>Ready</span>;
+  const words = miss.map((n) => NEEDS[n].label).join(", ");
   return (
-    <div className={`hire-details${open ? " open" : ""}`}>
-      <button type="button" className="hire-details-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className="hire-caret">{open ? "▾" : "▸"}</span>
-        <b>Name, schedule and trust</b>
-        <span className="hire-details-sum">{summary.length ? summary.join(" · ") : "Optional. Leave empty and the Bot picks them itself."}</span>
+    <span className="badge hire-badge need" title={`Needs ${words}. The Bot helps you connect it.`}>
+      {short ? "Needs setup" : `Needs ${words}`}
+    </span>
+  );
+}
+
+/** Under the template's head: what it works with, and what is not connected yet. */
+function NeedsLine({ needs, need }: { needs: NeedId[]; need: NeedState }) {
+  return (
+    <p className="hire-needs">
+      Works with{" "}
+      {needs.map((n, i) => {
+        const ok = need?.(n);
+        return (
+          <span key={n}>
+            {i ? ", " : ""}
+            <b className={ok ? "ok" : need ? "miss" : ""}>{NEEDS[n].label}{ok ? " ✓" : ""}</b>
+          </span>
+        );
+      })}
+      {need && needs.some((n) => !need(n)) ? ". Not connected yet: the Bot helps you connect it in its chat." : "."}
+    </p>
+  );
+}
+
+type Where = "company" | "unit" | "cwd";
+const WHERE_KEYS: Record<string, Where> = { KeyC: "company", KeyT: "unit", KeyF: "cwd" };
+
+/** Where it works: company, team and folder as three pills, each with a picker (search, Automatic, the names in use,
+ *  suggestions, or a new name). All optional. */
+function WhereRow({ det, setDet, picker, setPicker, companies, units, area }: { det: Details; setDet: (f: (d: Details) => Details) => void; picker: Where | null; setPicker: (p: Where | null) => void; companies: string[]; units: string[]; area?: string }) {
+  const put = (d: Partial<Details>) => {
+    setDet((was) => ({ ...was, ...d }));
+    setPicker(null);
+  };
+  const [folders, setFolders] = useState<{ path: string; recent: boolean }[]>([]);
+  useEffect(() => {
+    api.folders().then(setFolders, () => {});
+  }, []);
+  const teamIdeas = [...new Set([area, ...AREAS].filter((a): a is string => !!a))].filter((a) => !units.includes(a));
+  const pill = (w: Where, label: string, value: string | undefined, shown: string, key: string) => (
+    <span className="hire-where-slot">
+      <button type="button" className={`pill${picker === w ? " on" : ""}${value ? " set" : ""}`} onClick={() => setPicker(picker === w ? null : w)} data-tip={`${label} · ⌥${key}`} aria-haspopup="listbox" aria-expanded={picker === w}>
+        <span className="hire-where-label">{label}</span> {shown}
+        <span className="caret" />
       </button>
-      {open && (
-        <div className="hire-details-body">
-          <div className="hire-row">
-            <label className="hire-field">
-              Name
-              <input value={det.name ?? ""} onChange={(e) => put({ name: e.target.value || undefined })} placeholder="The Bot picks one" />
-            </label>
-            <label className="hire-field narrow" title="Real company spend a month (domains, mailboxes, tools). Not its Claude use. Every payment still needs your OK on the phone.">
-              Spend a month
-              <span className="hire-money">
-                $<input type="number" min={0} step={5} value={det.budget ?? ""} placeholder="0" onChange={(e) => put({ budget: e.target.value === "" ? undefined : Math.max(0, Number(e.target.value) || 0) })} />
-              </span>
-            </label>
-          </div>
-          <div className="hire-field">
-            Face
-            <div className="hire-chips">
-              <Chip on={!det.face} onClick={() => put({ face: undefined })}>Bot picks</Chip>
-              {FACES.map((f) => (
-                <Chip key={f} on={det.face === f} onClick={() => put({ face: f })}>{f}</Chip>
-              ))}
-            </div>
-          </div>
-          <div className="hire-field">
-            Wakes up
-            <div className="hire-chips">
-              <Chip on={!det.wake} onClick={() => put({ wake: undefined })}>Bot picks</Chip>
-              {WAKES.map((w) => (
-                <Chip key={w} on={det.wake === w} onClick={() => put({ wake: w })}>{w}</Chip>
-              ))}
-            </div>
-          </div>
-          <div className="hire-field">
-            How much it does alone
-            <div className="hire-chips">
-              <Chip on={det.level === undefined} onClick={() => put({ level: undefined })}>Bot picks</Chip>
-              {LEVELS.map((l, i) => (
-                <Chip key={l} on={det.level === i} onClick={() => put({ level: i as Level })} title={LEVEL_HINT[i]}>{l}</Chip>
-              ))}
-            </div>
-            <span className="hire-hint">{det.level !== undefined ? LEVEL_HINT[det.level] : "Usually Propose: it opens PRs and drafts, you approve."}</span>
-          </div>
-          <div className="hire-row">
-            <label className="hire-field" title="Group Bots by company or area on All Bots and in the sidebar">
-              Company
-              <input list="hire-companies" value={det.company ?? ""} onChange={(e) => put({ company: e.target.value || undefined })} placeholder="The Bot picks when clear" />
-              <datalist id="hire-companies">
-                {[...companies, "Personal"].map((c) => (
-                  <option key={c} value={c} />
-                ))}
-              </datalist>
-            </label>
-            <label className="hire-field" title="Its team in your org. Use / for a subteam, e.g. Engineering / Platform.">
-              Team
-              <input list="hire-units" value={det.unit ?? ""} onChange={(e) => put({ unit: e.target.value || undefined })} placeholder="e.g. Engineering / Platform" />
-              <datalist id="hire-units">
-                {units.map((u) => (
-                  <option key={u} value={u} />
-                ))}
-              </datalist>
-            </label>
-            <label className="hire-field">
-              Folder
-              <input list="hire-folders" value={det.cwd ?? ""} onChange={(e) => put({ cwd: e.target.value || undefined })} placeholder="Automatic" />
-              <datalist id="hire-folders">
-                {folders.map((f) => (
-                  <option key={f} value={f} />
-                ))}
-              </datalist>
-            </label>
-          </div>
-        </div>
+      {picker === w && w !== "cwd" && (
+        <>
+          <div className="pick-scrim" onClick={() => setPicker(null)} />
+          <ChoosePicker
+            what={label.toLowerCase()}
+            current={value}
+            autoHint="The Bot sets one when the job makes it clear"
+            sections={
+              w === "company"
+                ? [{ title: "In use", items: [...new Set([value, ...companies].filter((c): c is string => !!c && c !== "Personal"))] }, { title: "", items: ["Personal"] }]
+                : [{ title: "In use", items: [...new Set([value, ...units].filter((u): u is string => !!u))] }, { title: "Suggestions", items: teamIdeas.filter((u) => u !== value) }]
+            }
+            newHint={w === "unit" ? "Use / for a subteam, e.g. Engineering / Platform" : undefined}
+            onPick={(v) => put(w === "company" ? { company: v } : { unit: v })}
+          />
+        </>
       )}
+      {picker === "cwd" && w === "cwd" && (
+        <>
+          <div className="pick-scrim" onClick={() => setPicker(null)} />
+          <FolderPicker folders={folders} current={det.cwd ?? AUTO_FOLDER} onClose={() => setPicker(null)} onPick={(p) => put({ cwd: p === AUTO_FOLDER ? undefined : p })} />
+        </>
+      )}
+    </span>
+  );
+  return (
+    <div className="hire-where">
+      <span className="hire-where-head">Where it works <small>optional</small></span>
+      <div className="hire-where-pills">
+        {pill("company", "Company", det.company, det.company ?? "Automatic", "C")}
+        {pill("unit", "Team", det.unit, det.unit ?? "Automatic", "T")}
+        {pill("cwd", "Folder", det.cwd, det.cwd ? folderName(det.cwd) : "Automatic", "F")}
+      </div>
+      {det.cwd && <small className="hire-where-path">{tildify(det.cwd)}</small>}
     </div>
   );
 }
 
-function Chip({ on, onClick, title, children }: { on?: boolean; onClick: () => void; title?: string; children: ReactNode }) {
+/** A small searchable list for company or team: Automatic, the sections, and "Use “…”" for a new name. ↑↓ ↵ esc. */
+function ChoosePicker({ what, current, autoHint, sections, newHint, onPick }: { what: string; current?: string; autoHint: string; sections: { title: string; items: string[] }[]; newHint?: string; onPick: (v?: string) => void }) {
+  const [q, setQ] = useState("");
+  const [active, setActive] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
+  const needle = q.trim().toLowerCase();
+  const all = sections.flatMap((s) => s.items);
+  type Row = { value?: string; section: string; typed?: boolean };
+  const rows: Row[] = [
+    ...(q.trim() && !all.some((x) => x.toLowerCase() === needle) ? [{ value: q.trim().replace(/\s*\/\s*/g, " / "), section: "", typed: true }] : []),
+    ...(!needle || "automatic".includes(needle) ? [{ value: undefined, section: "" }] : []),
+    ...sections.flatMap((s) => s.items.filter((x) => !needle || x.toLowerCase().includes(needle)).map((x) => ({ value: x, section: s.title }))),
+  ];
+  useEffect(() => setActive(0), [q]);
+  useEffect(() => {
+    listRef.current?.querySelector(".pick-row.on")?.scrollIntoView({ block: "nearest" });
+  }, [active]);
+  let last = "";
   return (
-    <button type="button" className={`hire-chip${on ? " on" : ""}`} onClick={onClick} title={title} aria-pressed={!!on}>
-      {children}
-    </button>
+    <div className="pick hire-pick" role="dialog" aria-label={`Choose a ${what}`}>
+      <input
+        autoFocus
+        className="pick-search"
+        placeholder={`Search, or type a new ${what}`}
+        value={q}
+        spellCheck={false}
+        onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setActive((a) => Math.min(rows.length - 1, a + 1));
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setActive((a) => Math.max(0, a - 1));
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            e.stopPropagation();
+            const r = rows[active];
+            if (r) onPick(r.value);
+          }
+        }}
+      />
+      <div className="pick-list" ref={listRef}>
+        {rows.map((r, i) => {
+          const head = r.section && r.section !== last ? r.section : null;
+          if (r.section) last = r.section;
+          return (
+            <div key={`${r.typed ? "new:" : ""}${r.value ?? "auto"}`}>
+              {head && <div className="pick-section">{head}</div>}
+              <button type="button" className={`pick-row ${i === active ? "on" : ""}`} onMouseEnter={() => setActive(i)} onClick={() => onPick(r.value)}>
+                {r.typed ? <I.plus /> : null}
+                <span className="pick-name">{r.typed ? `Use “${r.value}”` : r.value ?? "Automatic"}</span>
+                <span className="pick-path">{r.typed ? newHint ?? `A new ${what}` : r.value === undefined ? autoHint : ""}</span>
+                {r.value === current && !r.typed && (
+                  <span className="pick-check">
+                    <I.check />
+                  </span>
+                )}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }

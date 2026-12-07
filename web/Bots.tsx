@@ -22,37 +22,41 @@ export const LEVEL_HINT = [
 export const FACES = ["🤖", "🧭", "🟢", "🩺", "🌱", "📚", "🧪", "📥", "🛡️", "🚀", "🔭", "🦉", "🐝", "🧹", "📈", "🎯", "🔎", "📣", "🛟", "💚", "🗂️", "🧾", "💸", "📊", "⚖️"];
 export const WAKES = ["every 3 hours", "every morning at 9:00", "weekdays at 9:00", "3 times a day (8:00, 13:00, 18:00)", "Mondays at 9:00"];
 
-export type BotTemplate = { id: string; area: string; face: string; name: string; job: string; wake: string; budget: number; level: 0 | 1 | 2 | 3 };
-/** The blueprint set: one or more Bots for every business function, grouped by `area` in Hire a Bot. */
+/** A ready-made Bot. `wake`, `level` and `budget` are its usual setup: the new Bot suggests them in its first card
+ *  (botdir.ts builderPrompt), so Hire a Bot asks nothing about them. `needs`: the connectors it works with (NEEDS). */
+export type BotTemplate = { id: string; area: string; face: string; name: string; tagline: string; job: string; wake: string; budget: number; level: 0 | 1 | 2 | 3; needs?: NeedId[]; popular?: boolean };
+/** What a template works with, and how Hire a Bot tells whether it is there: a connector whose name starts with one of
+ *  `match` (google-work, sentry, …), or for GitHub also the GitHub sign-in of the setup checklist. */
+export const NEEDS = {
+  github: { label: "GitHub", match: ["github"] },
+  sentry: { label: "Sentry", match: ["sentry"] },
+  gmail: { label: "Gmail", match: ["google", "gmail", "ms-365", "microsoft", "outlook"] },
+  crm: { label: "a CRM", match: ["hubspot", "pipedrive", "attio", "salesforce", "close"] },
+  bank: { label: "a bank or Stripe", match: ["qonto", "stripe", "bank", "wise", "revolut"] },
+} as const;
+export type NeedId = keyof typeof NEEDS;
+/** The ready-made Bots, grouped by `area` in Hire a Bot; `popular` ones also show first. */
 export const TEMPLATES: BotTemplate[] = [
   // Engineering
-  { id: "ci", area: "Engineering", face: "🟢", name: "CI Keeper", job: "Keep the trunk green: when CI fails, find the cause and open a fix PR; quarantine a flaky test with an issue; keep CI fast.", wake: WAKES[0], budget: 0, level: 2 },
-  { id: "sentry", area: "Engineering", face: "🩺", name: "Sentry Medic", job: "Watch Sentry for new and rising errors, find the root cause, and open a fix PR with a test. Tell me at once when users are hit hard.", wake: WAKES[1], budget: 0, level: 1 },
-  { id: "deps", area: "Engineering", face: "🌱", name: "Deps Gardener", job: "Keep dependencies fresh and safe: group the update PRs, fix what breaks, keep the 3-day rule, close security alerts.", wake: WAKES[4], budget: 0, level: 2 },
-  { id: "security", area: "Engineering", face: "🛡️", name: "Security Watch", job: "Keep us safe: security alerts and advisories for our stack, leaked secrets, risky auth and permission changes in new PRs, open ports and expiring certificates. Fix the small things with a PR; tell me at once about anything serious.", wake: WAKES[1], budget: 0, level: 1 },
-  { id: "docs", area: "Engineering", face: "📚", name: "Docs Writer", job: "Keep the docs true to the code: after merges update the README and docs, and fill the gaps people ask about.", wake: WAKES[1], budget: 0, level: 1 },
-  { id: "qa", area: "Engineering", face: "🧪", name: "QA Tester", job: "Use the app like a real user every morning: the main flows on staging. File clear issues with screenshots for what breaks.", wake: WAKES[2], budget: 0, level: 0 },
-  { id: "oss", area: "Engineering", face: "🧭", name: "OSS Manager", job: "Run our public open-source repo like a great full-time maintainer: every outside person answered within 24 h, the repo best in class (docs, community files, CI, security, releases), steady growth, and nothing that breaks trust.", wake: WAKES[0], budget: 0, level: 1 },
-  // Sales
-  { id: "outbound", area: "Sales", face: "📈", name: "Outbound Manager", job: "Run our outbound: find the right customers, set up and keep healthy the sending (domains, mailboxes, warm-up), write and test sequences, and book meetings. Best practice, nothing that hurts our domains or name.", wake: WAKES[3], budget: 150, level: 1 },
-  { id: "pipeline", area: "Sales", face: "🎯", name: "Pipeline Keeper", job: "Keep the sales pipeline true and moving: the CRM up to date after every call and mail, follow-ups drafted on time so no deal goes quiet, and a short brief before each sales call (who, company, what they need, what to ask).", wake: WAKES[3], budget: 0, level: 1 },
-  // Marketing
-  { id: "seo", area: "Marketing", face: "🔎", name: "SEO & Content", job: "Make us easy to find for people and AI assistants: keyword and question research, one useful article or page a week as a draft, fixes for technical SEO, and a monthly report on rankings and AI-search mentions.", wake: WAKES[4], budget: 0, level: 1 },
-  { id: "social", area: "Marketing", face: "📣", name: "Social & Launches", job: "Keep our voice out there: draft posts for what we shipped, find and draft replies to mentions and questions about us or our space, and prepare launch posts and listings for each release.", wake: WAKES[2], budget: 0, level: 0 },
-  { id: "competitors", area: "Marketing", face: "🔭", name: "Competitor Watch", job: "Watch our competitors: pricing, features, launches, hiring and reviews. A short weekly note on what changed and what it means for us; at once when something big happens.", wake: WAKES[4], budget: 0, level: 0 },
+  { id: "bugs", area: "Engineering", face: "🩺", name: "Production Bug Fixer", popular: true, needs: ["sentry", "github"], tagline: "New errors in production get a root cause and a fix PR", job: "Watch Sentry and the logs for new and rising errors. For each: find the root cause, open a fix PR with a test, and tell me at once when many users are hit.", wake: WAKES[0], budget: 0, level: 1 },
+  { id: "release", area: "Engineering", face: "🚀", name: "Release Manager", popular: true, needs: ["github"], tagline: "The trunk stays green and every release ships with notes", job: "Keep the trunk green and ship: when CI fails, find the cause and open a fix PR; quarantine flaky tests with an issue; write release notes and keep the docs true to what shipped; check every deploy is healthy.", wake: WAKES[0], budget: 0, level: 2 },
+  { id: "security", area: "Engineering", face: "🛡️", name: "Security & Updates", needs: ["github"], tagline: "Dependencies fresh, security alerts closed, nothing leaked", job: "Keep us safe and up to date: group dependency updates into PRs and fix what breaks (only versions out for 3 days), close security alerts, catch leaked secrets and risky auth changes in new PRs, and watch expiring certificates. Anything serious: tell me at once.", wake: WAKES[1], budget: 0, level: 2 },
+  { id: "qa", area: "Engineering", face: "🧪", name: "Daily App Tester", tagline: "Uses the app like a real user every morning and files what breaks", job: "Every morning, use the app like a real user: sign up, the main flows, payments, on staging or production. File clear issues with screenshots and steps for everything that breaks or feels wrong.", wake: WAKES[2], budget: 0, level: 0 },
+  { id: "oss", area: "Engineering", face: "🧭", name: "Open-Source Maintainer", needs: ["github"], tagline: "Every issue and PR on the public repo answered within a day", job: "Run our public repo like a great full-time maintainer: every outside issue and PR answered within 24 h, the repo best in class (README, docs, community files, CI, releases), steady growth in stars and contributors, and nothing that breaks trust.", wake: WAKES[0], budget: 0, level: 1 },
+  // Growth
+  { id: "growth", area: "Growth", face: "🌱", name: "Growth Hacker", popular: true, tagline: "Finds the channels that bring users, tests them, doubles down", job: "Find the channels that bring us users: run small, cheap experiments every week (directories, communities, launch sites, partnerships, SEO pages), measure what each brought, and double down on what works. A short weekly note with results and the next tests.", wake: WAKES[4], budget: 50, level: 1 },
+  { id: "outbound", area: "Growth", face: "📈", name: "Outbound Sales Manager", needs: ["gmail", "crm"], tagline: "Finds the right customers and books meetings with them", job: "Run our outbound: find the right customers, keep the sending healthy (domains, mailboxes, warm-up), write and test sequences, follow up on time, keep the CRM true, and book meetings. Nothing that hurts our domains or our name.", wake: WAKES[3], budget: 150, level: 1 },
+  { id: "seo", area: "Growth", face: "🔎", name: "SEO & AI Search Writer", tagline: "One useful page a week, so people and AI assistants find us", job: "Make us easy to find for people and AI assistants: research the questions people ask, write one useful article or page a week as a PR, fix technical SEO, and report rankings and AI-search mentions once a month.", wake: WAKES[4], budget: 0, level: 1 },
+  { id: "social", area: "Growth", face: "📣", name: "Social Media & Launches", tagline: "Posts for what we ship, replies to mentions, launch kits", job: "Keep our voice out there: draft posts for what we shipped, find mentions and questions about us or our space and draft replies, and prepare launch posts and listings for every release.", wake: WAKES[2], budget: 0, level: 0 },
+  { id: "competitors", area: "Growth", face: "🔭", name: "Competitor Watch", tagline: "A weekly note on what competitors changed and what it means", job: "Watch our competitors: pricing, features, launches, hiring and reviews. A short weekly note on what changed and what it means for us; at once when something big happens.", wake: WAKES[4], budget: 0, level: 0 },
   // Customers
-  { id: "support", area: "Customers", face: "🛟", name: "Support Desk", job: "Answer customers fast and well: triage the support inbox, draft answers for my OK (send the clear ones when allowed), turn repeated questions into help docs, and file real bugs as issues.", wake: WAKES[3], budget: 0, level: 0 },
-  { id: "health", area: "Customers", face: "💚", name: "Customer Health", job: "Keep customers successful: watch usage, failed flows and churn signals, find accounts that need help, and propose a concrete next step for each (fix, mail, call).", wake: WAKES[1], budget: 0, level: 1 },
-  // Product
-  { id: "feedback", area: "Product", face: "🗂️", name: "Feedback Synthesizer", job: "Turn what customers say into product decisions: read calls, tickets, issues and mails, group them into themes with counts and quotes, and keep a ranked list of the top problems with issues for the clear ones.", wake: WAKES[4], budget: 0, level: 1 },
+  { id: "inbound", area: "Customers", face: "📥", name: "Inbound Manager", popular: true, needs: ["gmail"], tagline: "Every support mail, lead and request answered fast", job: "Answer everything that comes in, fast and well: support mails, contact forms and new leads. Triage, draft replies for my OK (send the clear ones when allowed), put leads into the CRM, turn repeated questions into help docs, and file real bugs as issues.", wake: WAKES[3], budget: 0, level: 0 },
+  { id: "health", area: "Customers", face: "💚", name: "Product Health", tagline: "Usage, signups and churn signals in one weekly page, with next steps", job: "Know how the product is doing: one page every Monday with signups, activation, usage, revenue and churn against last week; find accounts that struggle or may leave, and propose a concrete next step for each (fix, mail, call).", wake: WAKES[4], budget: 0, level: 0 },
+  { id: "feedback", area: "Customers", face: "🗂️", name: "Customer Feedback Analyst", tagline: "What customers say, grouped into a ranked list of problems", job: "Turn what customers say into product decisions: read calls, tickets, issues and mails, group them into themes with counts and quotes, and keep a ranked list of the top problems with an issue for each clear one.", wake: WAKES[4], budget: 0, level: 1 },
   // Finance
-  { id: "bookkeeper", area: "Finance", face: "🧾", name: "Bookkeeper", job: "Keep the books clean: match receipts and invoices to bank transactions, chase the missing ones, set the categories, and prepare the month-end close for the accountant.", wake: WAKES[2], budget: 0, level: 0 },
-  { id: "spend", area: "Finance", face: "💸", name: "Spend Watch", job: "Keep costs under control: track SaaS subscriptions and cloud bills, flag price changes, unused seats and tools nobody uses, and propose what to cancel or downgrade.", wake: WAKES[4], budget: 0, level: 0 },
-  // Operations
-  { id: "inbox", area: "Operations", face: "📥", name: "Inbox Triage", job: "Sort my new mail: label it, draft replies for my OK, and list what needs a decision from me.", wake: WAKES[3], budget: 0, level: 0 },
-  { id: "metrics", area: "Operations", face: "📊", name: "Metrics Reporter", job: "One page with the numbers that matter every Monday: revenue, signups, activation, usage, churn and costs, with the change to last week and a short note on what moved and why.", wake: WAKES[4], budget: 0, level: 0 },
-  // Legal
-  { id: "compliance", area: "Legal", face: "⚖️", name: "Compliance Watch", job: "Keep us compliant: privacy (GDPR) and data processing agreements, terms and policies up to date, contract renewal and cancellation dates on time, and new rules that affect us.", wake: WAKES[4], budget: 0, level: 0 },
+  { id: "credits", area: "Finance", face: "💳", name: "Startup Credits Hunter", popular: true, needs: ["gmail"], tagline: "Finds and applies for free cloud, AI and SaaS credits", job: "Get us every startup credit and perk we qualify for: cloud, AI models, SaaS tools and accelerator deals. Find the programs, prepare and send the applications for my OK, track their status, and warn before credits expire.", wake: WAKES[4], budget: 0, level: 1 },
+  { id: "bookkeeper", area: "Finance", face: "🧾", name: "Bookkeeper", needs: ["bank", "gmail"], tagline: "Every transaction has its receipt; month-end ready for the accountant", job: "Keep the books clean: match receipts and invoices to bank transactions, chase the missing ones in the mail, set the categories, and prepare the month-end close for the accountant.", wake: WAKES[2], budget: 0, level: 0 },
+  { id: "spend", area: "Finance", face: "💸", name: "Cost Cutter", needs: ["bank"], tagline: "Finds unused tools, seats and price rises, and what to cancel", job: "Keep costs down: track SaaS subscriptions and cloud bills, flag price rises, unused seats and tools nobody uses, and propose what to cancel or downgrade with the saving for each.", wake: WAKES[4], budget: 0, level: 0 },
 ];
 export const AREAS = [...new Set(TEMPLATES.map((t) => t.area))];
 
@@ -279,10 +283,10 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
           {pa && <div className="bots-list"><AssistantCard b={pa} now={now} onOpen={() => onOpen(pa.id)} onSettings={onAssistant} /></div>}
           <p className="bots-intro">
             A Bot is a teammate with a job, not a task with an end. It wakes up on its own, does the work, keeps its own notes, and asks you only
-            when it must. Each one has a level of trust and, when its job costs money, a monthly budget for company spend. Start with one of these:
+            when it must. Each one has a level of trust and, when its job costs money, a monthly budget for company spend. Popular ones to start with:
           </p>
           <div className="bots-grid">
-            {TEMPLATES.map((t) => (
+            {TEMPLATES.filter((t) => t.popular).map((t) => (
               <button type="button" key={t.id} className="bot-card tpl" onClick={() => onHire(t)}>
                 <span className="bot-card-top">
                   <span className="bot-face big">{t.face}</span>
@@ -291,10 +295,11 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
                     <span className="bot-sub">{LEVELS[t.level]} · {t.wake}{t.budget ? ` · $${t.budget}/month` : ""}</span>
                   </span>
                 </span>
-                <span className="bot-job">{t.job}</span>
+                <span className="bot-job">{t.tagline}</span>
               </button>
             ))}
           </div>
+          <button type="button" className="btn sm" onClick={() => onHire()} data-tip="Hire a Bot · ⇧N">All templates, or describe your own</button>
         </>
       ) : (
         <>
