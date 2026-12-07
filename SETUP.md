@@ -209,8 +209,8 @@ server. Three packages, all in every release `desktop-v<version>` and, under fix
 - **apt** (Debian, Ubuntu; amd64 and arm64), from our signed repository:
 
   ```bash
-  sudo curl -fsSLo /usr/share/keyrings/taskdesk-archive-keyring.asc https://linedesk.github.io/taskdesk/linux/taskdesk.asc
-  sudo curl -fsSLo /etc/apt/sources.list.d/taskdesk.sources https://linedesk.github.io/taskdesk/linux/taskdesk.sources
+  sudo curl -fsSLo /usr/share/keyrings/taskdesk-archive-keyring.asc https://taskdesk.dev/linux/taskdesk.asc
+  sudo curl -fsSLo /etc/apt/sources.list.d/taskdesk.sources https://taskdesk.dev/linux/taskdesk.sources
   sudo apt update && sudo apt install taskdesk
   ```
 
@@ -220,16 +220,16 @@ server. Three packages, all in every release `desktop-v<version>` and, under fix
 - **dnf** (Fedora, RHEL and the like; x86_64 and aarch64):
 
   ```bash
-  sudo curl -fsSLo /etc/yum.repos.d/taskdesk.repo https://linedesk.github.io/taskdesk/linux/taskdesk.repo
-  sudo curl -fsSLo /etc/pki/rpm-gpg/RPM-GPG-KEY-taskdesk https://linedesk.github.io/taskdesk/linux/taskdesk.asc
+  sudo curl -fsSLo /etc/yum.repos.d/taskdesk.repo https://taskdesk.dev/linux/taskdesk.repo
+  sudo curl -fsSLo /etc/pki/rpm-gpg/RPM-GPG-KEY-taskdesk https://taskdesk.dev/linux/taskdesk.asc
   sudo dnf install taskdesk
   ```
 
   Or `sudo dnf install ./taskdesk-x86_64.rpm` from
   [taskdesk-x86_64.rpm](https://github.com/linedesk/taskdesk/releases/download/desktop/taskdesk-x86_64.rpm)
   ([aarch64](https://github.com/linedesk/taskdesk/releases/download/desktop/taskdesk-aarch64.rpm)), which brings
-  the repository too. openSUSE: `sudo zypper addrepo https://linedesk.github.io/taskdesk/linux/taskdesk.repo`
-  after `sudo rpm --import https://linedesk.github.io/taskdesk/linux/taskdesk.asc`.
+  the repository too. openSUSE: `sudo zypper addrepo https://taskdesk.dev/linux/taskdesk.repo`
+  after `sudo rpm --import https://taskdesk.dev/linux/taskdesk.asc`.
 
 The packages install to `/opt/Taskdesk` with the menu entry, the icon, the `taskdesk://` handler and the launcher
 `taskdesk-desktop` (not `taskdesk`: that is the command line of section 3). The first page asks for your server's
@@ -241,7 +241,7 @@ address (or `--server=https://…` once; File › Change Server…, Settings ›
 SHA256SUMS.asc SHA256SUMS` after importing the key). The packages themselves are the files of the GitHub release
 `desktop-v<version>`: apt's index sits on the release `desktop` and points into it (a flat repository,
 `https://github.com/linedesk/taskdesk/releases/download/ desktop/`), dnf's repodata is on GitHub Pages
-(`https://linedesk.github.io/taskdesk/rpm/`) and points there too. The repository file the package installs is yours to
+(`https://taskdesk.dev/rpm/`) and points there too. The repository file the package installs is yours to
 change: an update keeps your version (a conffile, `%config(noreplace)`).
 
 **Updates:** the AppImage checks GitHub Releases a minute after it starts and every 5 minutes, downloads the new
@@ -301,7 +301,7 @@ Tell the person:
 
 Taskdesk can also run around the clock on an Ubuntu 24.04 server, so tasks go on while your computer is closed. The person reaches the web UI (and the iPhone app) over Tailscale only.
 
-**The short way:** [docs/deploy.md](docs/deploy.md). One command on a fresh server (`curl -fsSL https://linedesk.github.io/taskdesk/install.sh | sudo bash`), or a cloud-init file pasted when you create the machine ([deploy/cloud-init.yaml](deploy/cloud-init.yaml), with a Tailscale auth key): [scripts/bootstrap.sh](scripts/bootstrap.sh) clones to `/opt/taskdesk-deploy`, joins the tailnet, runs `install-server.sh` (several-people mode, hardening) and [scripts/server/tailnet.sh](scripts/server/tailnet.sh) (steps 1, 3 and 4 below, and the signed-in Tailscale user as the first person). Everything below is the same by hand, with every option. Everything server-only sits behind `TASKDESK_MODE=server`; on a Mac nothing changes.
+**The short way:** [docs/deploy.md](docs/deploy.md). One command on a fresh server (`curl -fsSL https://taskdesk.dev/install.sh | sudo bash`), or a cloud-init file pasted when you create the machine ([deploy/cloud-init.yaml](deploy/cloud-init.yaml), with a Tailscale auth key): [scripts/bootstrap.sh](scripts/bootstrap.sh) clones to `/opt/taskdesk-deploy`, joins the tailnet, runs `install-server.sh` (several-people mode, hardening) and [scripts/server/tailnet.sh](scripts/server/tailnet.sh) (steps 1, 3 and 4 below, and the signed-in Tailscale user as the first person). Everything below is the same by hand, with every option. Everything server-only sits behind `TASKDESK_MODE=server`; on a Mac nothing changes.
 
 What is different in server mode:
 - **Claude accounts as tokens.** No Keychain: each Claude account is one long-lived token from `claude setup-token` in `/etc/taskdesk/env` (root only; systemd reads it for the service), as `TASKDESK_ACCOUNT_<LABEL>_TOKEN=` with optional `TASKDESK_ACCOUNT_<LABEL>_EMAIL=` and `_PLAN=` for what `⇧A` shows (`TASKDESK_ACCOUNTS="WORK PERSONAL"` sets the order, commas or spaces, any case; else alphabetical by label). A single `CLAUDE_CODE_OAUTH_TOKEN=` still works as the one account. See "Several Claude accounts" below.

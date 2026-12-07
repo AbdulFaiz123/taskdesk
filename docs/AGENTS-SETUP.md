@@ -78,7 +78,7 @@ Check: `curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/setup` returns JSON
 
 ```bash
 ssh root@<server> 'grep -E "^(ID|VERSION_ID)=" /etc/os-release; uname -m; nproc; free -g | head -2; df -h / | tail -1'
-ssh -t root@<server> 'curl -fsSL https://linedesk.github.io/taskdesk/install.sh | bash'
+ssh -t root@<server> 'curl -fsSL https://taskdesk.dev/install.sh | bash'
 ```
 
 Want: `ubuntu` `24.04`, `x86_64` or `aarch64`, 2+ CPU, 4+ GB RAM, 20+ GB free. The install takes 10–15 minutes.

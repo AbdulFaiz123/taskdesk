@@ -32,7 +32,7 @@ SSH in as root, follow the link, open the address it prints.
 
 1. Sign up as a vendor: https://marketplace.digitalocean.com/vendors (a company account).
 2. In the vendor portal: a new 1-Click App, the snapshot from above, category "Developer Tools".
-3. The listing: name Taskdesk, the website (https://linedesk.github.io/taskdesk/), support link (GitHub issues),
+3. The listing: name Taskdesk, the website (https://taskdesk.dev/), support link (GitHub issues),
    the "Getting started" text below, the minimum size `s-2vcpu-4gb` and the recommended `s-4vcpu-8gb`.
 4. Each new release: build again and upload the new snapshot as a new version.
 

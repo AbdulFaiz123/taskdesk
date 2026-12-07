@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Taskdesk on your own server in one step. On a fresh Ubuntu 24.04 machine (amd64 or arm64), as root:
 #
-#   curl -fsSL https://linedesk.github.io/taskdesk/install.sh | sudo bash
+#   curl -fsSL https://taskdesk.dev/install.sh | sudo bash
 #
 # or as the machine's cloud-init user data (deploy/cloud-init.yaml), with a Tailscale auth key so nobody has to be at
 # the terminal:
 #
-#   curl -fsSL https://linedesk.github.io/taskdesk/install.sh | TS_AUTHKEY=tskey-auth-… bash
+#   curl -fsSL https://taskdesk.dev/install.sh | TS_AUTHKEY=tskey-auth-… bash
 #
 # What it does (safe to run again; a second run updates):
 #  1. git, curl and jq; clones linedesk/taskdesk to /opt/taskdesk-deploy (TASKDESK_DEPLOY_DIR), on the newest
@@ -33,7 +33,7 @@ export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 die() { printf '\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 
-[ "$(id -u)" = 0 ] || die "Run it as root: curl -fsSL https://linedesk.github.io/taskdesk/install.sh | sudo bash"
+[ "$(id -u)" = 0 ] || die "Run it as root: curl -fsSL https://taskdesk.dev/install.sh | sudo bash"
 [ "$(uname)" = Linux ] || die "This is for a Linux server. On a Mac: git clone the repository and run ./scripts/install.sh"
 command -v apt-get >/dev/null || die "This needs Ubuntu (24.04 recommended): apt-get is missing"
 

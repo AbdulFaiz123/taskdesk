@@ -2,7 +2,7 @@
 # the packages on GitHub Releases. `sudo dnf upgrade` updates it.
 [taskdesk]
 name=Taskdesk desktop app
-baseurl=https://linedesk.github.io/taskdesk/rpm/
+baseurl=https://taskdesk.dev/rpm/
 enabled=1
 gpgcheck=1
 repo_gpgcheck=1

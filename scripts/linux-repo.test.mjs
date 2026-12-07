@@ -25,7 +25,7 @@ test('the repository files point at the key and the places the release publishes
   const repo = deploy('taskdesk.repo');
   const rpmKey = REPO_FILES.rpm.find((f) => f.from === 'taskdesk.asc').to;
   assert.match(repo, new RegExp(`^gpgkey=file://${rpmKey}$`, 'm'));
-  assert.match(repo, /^baseurl=https:\/\/linedesk\.github\.io\/taskdesk\/rpm\/$/m);
+  assert.match(repo, /^baseurl=https:\/\/taskdesk\.dev\/rpm\/$/m);
   assert.match(repo, /^gpgcheck=1$/m);
   assert.match(repo, /^repo_gpgcheck=1$/m);
   // Only the repository's own file is the person's to change, never the key.

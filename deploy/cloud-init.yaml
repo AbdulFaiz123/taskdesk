@@ -12,4 +12,4 @@ write_files:
       TS_AUTHKEY=tskey-auth-REPLACE-ME
       TASKDESK_HOSTNAME=taskdesk
 runcmd:
-  - [bash, -c, 'set -a; . /root/.taskdesk-bootstrap.env; set +a; curl -fsSL https://linedesk.github.io/taskdesk/install.sh | bash; rm -f /root/.taskdesk-bootstrap.env']
+  - [bash, -c, 'set -a; . /root/.taskdesk-bootstrap.env; set +a; curl -fsSL https://taskdesk.dev/install.sh | bash; rm -f /root/.taskdesk-bootstrap.env']

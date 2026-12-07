@@ -63,7 +63,7 @@ build {
     ]
     inline = [
       "cloud-init status --wait || true",
-      "curl -fsSL https://linedesk.github.io/taskdesk/install.sh | bash",
+      "curl -fsSL https://taskdesk.dev/install.sh | bash",
       "chmod 0644 /etc/profile.d/taskdesk-first-login.sh",
       "printf '%s\\n' 'Taskdesk is installed. Log in as root over SSH once: it puts the server on your tailnet.' > /etc/taskdesk/motd",
       # Nothing of the build machine stays in the image: no tasks, people, sign-ins or tokens.

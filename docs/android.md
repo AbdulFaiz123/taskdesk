@@ -320,7 +320,7 @@ as a link). The app then needs neither the Tailscale app nor a VPN.
   app. The live view, tasks and messages go only to the person's own server, which the developer never sees.
 - Content rating (IARC): category "All other app types", "the app features or promotes online content", no other
   descriptors: Everyone / PEGI 3 / USK 0. The live view is covered by the online content answer.
-- Privacy policy: `https://linedesk.github.io/taskdesk/privacy` (also linked in the app, `ui/Privacy.kt`).
+- Privacy policy: `https://taskdesk.dev/privacy` (also linked in the app, `ui/Privacy.kt`).
 - Sign-in for the review: App content › App access points the reviewers to "Try the demo".
 
 Files: `Pairing.kt` (link, tailnet check, Keystore token), `api/` (models, client), `ViewRule.kt` (the list rule),

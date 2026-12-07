@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://linedesk.github.io/taskdesk/">Website</a> ·
+  <a href="https://taskdesk.dev/">Website</a> ·
   <a href="#get-started">Get started</a> ·
   <a href="docs/README.md">Docs</a> ·
   <a href="docs/security-model.md">Security model</a> ·
@@ -51,7 +51,7 @@ Agents keep working around the clock, also while your computer sleeps. You need 
 On a fresh server, as root:
 
 ```bash
-curl -fsSL https://linedesk.github.io/taskdesk/install.sh | sudo bash
+curl -fsSL https://taskdesk.dev/install.sh | sudo bash
 ```
 
 Or paste [deploy/cloud-init.yaml](deploy/cloud-init.yaml) into the "user data" field when you create the server, and
