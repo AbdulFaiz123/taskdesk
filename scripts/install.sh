@@ -335,6 +335,9 @@ else
     date > "$CUA_FAIL"; warn "Cua Driver: install failed, see ~/.taskdesk/cua-install.log. Computer use stays off; run this script again to retry."
   fi
 fi
+# Keep it current (newest stable release out for 3 days, once a day): scripts/cua-maintain.sh, also run by update-mac.sh
+# when there is nothing new of Taskdesk.
+"$ROOT/scripts/cua-maintain.sh" || true
 # Its connector, for every agent session (only when not there yet; the kit may be missing on a Mac that is not moved to it yet).
 if [ -d /Applications/CuaDriver.app ] && [ -L "$TD_LINK" ] && [ "$(readlink "$TD_LINK")" = "$ROOT/kit/bin/taskdesk" ]; then
   if node "$ROOT/kit/bin/taskdesk" list 2>/dev/null | grep -Eq '^cua-driver +registered'; then ok "Cua Driver: connector there"

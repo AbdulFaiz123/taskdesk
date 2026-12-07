@@ -13,3 +13,29 @@ export function realPointerRefusal(why: string, who: string) {
   const text = `${refusalText(why, who)} For a web page use the server browser (\`browser\`) or \`browser_mac\`; ask with ask_user.`;
   return { isError: true, content: [{ type: 'text', text: text.replace(/^Refused:/, 'Refused by Taskdesk:') }] };
 }
+
+/**
+ * How agents get through macOS Open and Save panels (file pickers) in the background. Tested on macOS 26 with Cua Driver
+ * 0.70–0.73: AXOpen on the panel's rows works, but the driver reports it as failed (-25205), and single clicks on rows,
+ * Cmd+Shift+G and typed paths never reach a panel that is not in front. Sent with the cua_mac server's instructions
+ * and after such a result.
+ */
+export const PANEL_NOTE =
+  'Open and Save panels (file pickers) work in the background only through AXOpen: click with action "open" (or double_click) by element_token ' +
+  'on a sidebar place (AXCell, e.g. the home folder) or on a row of the column browser (AXTextField): a folder opens, a file is picked and the panel closes. ' +
+  'Rows below the visible part are in the tree too: act on them by token, no scroll. ' +
+  'Cua Driver then says "AXOpen returned -25205" although the action ran: re-read the window (or list_windows: the panel is gone) before you retry. ' +
+  'Single clicks on rows, Cmd+Shift+G (Go to folder) and typed paths do not reach a panel in the background. ' +
+  'A Save panel: set_value on its name field, then press its Save button. ' +
+  'No panel at all is better: a web page\'s <input type=file> in Chrome takes browser_set_input_files; a password export on the computer goes in with the api call passwordImportFromComputer.';
+
+const AXOPEN_FAILED = /AXOpen\)? returned -25205/;
+
+/** The call's result with the panel note added when Cua Driver reports AXOpen's -25205 (the action ran anyway). */
+export function withPanelNote<R>(tool: string, result: R): R {
+  if (!['click', 'double_click', 'run_steps', 'run_script'].includes(tool)) return result;
+  const r = result as { content?: { type: string; text?: string }[] } | null;
+  if (!r || !Array.isArray(r.content) || !r.content.some((c) => c?.type === 'text' && AXOPEN_FAILED.test(c.text ?? ''))) return result;
+  const note = 'Taskdesk: AXOpen usually ran despite -25205 (Open/Save panels, Finder-like lists). Re-read the window before you retry. ' + PANEL_NOTE;
+  return { ...r, content: [...r.content, { type: 'text', text: note }] } as R;
+}

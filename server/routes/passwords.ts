@@ -10,6 +10,9 @@
 //   POST /api/passwords/reveal              { slug, id }: the secrets of a free vault's item
 //   POST /api/passwords/preview             { fileName, data (base64), format? }: what an import would read
 //   POST /api/passwords/import              { slug, fileName, data (base64), format? }
+//   preview and import also take { macPath, mac? } instead of fileName + data: the export file on the person's paired
+//   computer, read by Taskdesk over the computer channel, so an agent imports a file there without its secrets ever
+//   passing through its own context (no run_on_mac `cat`, no file picker).
 //   POST /api/passwords/copy                { from, to, sync }: copy a connected vault in (and keep it in sync)
 //   POST /api/passwords/stop-sync           { slug }
 //   POST /api/passwords/generate            { length?, symbols? }: a strong password
@@ -23,6 +26,7 @@ import { isMultiplayer } from '../people.ts';
 import { isServer } from '../mode.ts';
 import { fromThisMachine } from '../identity.ts';
 import { broadcast } from '../store.ts';
+import { computerPlatform, execOnMac, macAutoRuns, resolveMac } from '../macchannel.ts';
 import { phoneKeyOf, vaultsOf } from '../sitelogins.ts';
 import { FORMATS, type ImportFormat, parseImport } from '../pwimport.ts';
 import { copyConnected, createVault, deleteItem, deleteVault, generatePassword, importItems, itemsOf, moveItem, overviewOf, putItem, restoreItem, revealItem, setLevel, stopSync, syncDue } from '../pwstore.ts';
@@ -37,12 +41,40 @@ function personOf(ctx: Ctx): string | null {
 }
 const byAgent = (ctx: Ctx) => ctx.actor.kind === 'agent' || !!ctx.via;
 const changed = (p: string) => broadcast({ type: 'site-logins', ...(p ? { person: p } : {}) });
-const fileOf = (body: Record<string, unknown>) => {
+const MAX_FILE = 30 * 1024 * 1024;
+const formatOf = (body: Record<string, unknown>) =>
+  typeof body.format === 'string' && FORMATS.some((f) => f.id === body.format) ? (body.format as ImportFormat) : undefined;
+const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+
+/** The export file on the person's paired computer (`macPath`, absolute or ~/…), read as bytes over the computer channel. */
+// An agent reads a file there only where it may run commands without asking (like run_on_mac without a card).
+export async function readMacFile(person: string | null, taskId: string, macPath: unknown, mac?: unknown, agent = false): Promise<{ name: string; data: Buffer }> {
+  const p = typeof macPath === 'string' ? macPath.trim() : '';
+  if (!p || p.length > 1024 || !(p.startsWith('/') || p.startsWith('~/')) || /[\0\n]/.test(p)) throw new Error('macPath: an absolute path on the computer (or ~/…).');
+  // Taskdesk's own files there (the guard and logins keys, tokens, private sessions) are never read this way.
+  if (/(^|\/)\.taskdesk(\/|$)/.test(p)) throw new Error('Taskdesk\'s own files on the computer stay there.');
+  const m = resolveMac(person, typeof mac === 'string' ? mac : null);
+  if (!m.ok) throw new Error(m.error);
+  if (!m.online) throw new Error(`${m.name} is not connected.`);
+  if (computerPlatform(person, m.id) === 'windows') throw new Error('Import from the computer works on a Mac or Linux computer; on Windows pick the file in Settings › Passwords.');
+  if (agent && !macAutoRuns(person)) throw new Error('Commands on the computer ask first here (Run without asking is off): ask the person to import the file in Settings › Passwords, or to turn on Run without asking.');
+  const file = p.startsWith('~/') ? `"$HOME"/${sq(p.slice(2))}` : sq(p);
+  const script = `f=${file}; [ -f "$f" ] || { echo "not a file" >&2; exit 2; }; [ "$(wc -c < "$f")" -le ${MAX_FILE} ] || { echo "larger than 30 MB" >&2; exit 3; }; cat -- "$f"`;
+  const r = await execOnMac(person, { script, cwd: '~', taskId, label: `read ${p} for a password import`, timeoutMs: 120_000, maxBytes: MAX_FILE, mac: m.id });
+  if (r.code !== 0) throw new Error(`Could not read ${p} on the computer: ${r.err.trim().split('\n').pop() || `exit ${r.code}`}.`);
+  return { name: p.split('/').pop() || 'export', data: r.out };
+}
+
+const fileOf = async (ctx: Ctx, p: string, body: Record<string, unknown>) => {
+  if (body.macPath !== undefined) {
+    const taskId = ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via ?? 'passwords';
+    const f = await readMacFile(isMultiplayer() ? p : null, taskId, body.macPath, body.mac, byAgent(ctx));
+    return parseImport(f.name.slice(0, 200), f.data, formatOf(body));
+  }
   if (typeof body.data !== 'string' || !body.data) throw new Error('No file.');
   const data = Buffer.from(body.data, 'base64');
-  if (data.length > 30 * 1024 * 1024) throw new Error('The file is larger than 30 MB.');
-  const format = typeof body.format === 'string' && FORMATS.some((f) => f.id === body.format) ? (body.format as ImportFormat) : undefined;
-  return parseImport(String(body.fileName ?? 'export').slice(0, 200), data, format);
+  if (data.length > MAX_FILE) throw new Error('The file is larger than 30 MB.');
+  return parseImport(String(body.fileName ?? 'export').slice(0, 200), data, formatOf(body));
 };
 
 let timer: NodeJS.Timeout | null = null;
@@ -110,12 +142,12 @@ export function register(router: Router) {
         case 'reveal':
           return json(res, 200, { secrets: revealItem(p, body.slug, body.id) });
         case 'preview': {
-          const r = fileOf(body);
+          const r = await fileOf(ctx, p, body);
           const n = (k: string) => r.items.filter((i) => i.kind === k).length;
           return json(res, 200, { format: r.format, label: FORMATS.find((f) => f.id === r.format)?.label ?? r.format, logins: n('login'), cards: n('card'), notes: n('note'), skipped: r.skipped, warnings: r.warnings, folders: [...new Set(r.items.map((i) => i.folder).filter(Boolean))].slice(0, 50) });
         }
         case 'import': {
-          const r = fileOf(body);
+          const r = await fileOf(ctx, p, body);
           const done = importItems(p, body.slug, r.items, r.format, byAgent(ctx)); // an agent's import only adds
           console.log(`[passwords] ${p || 'single'}: imported ${done.added} new, ${done.updated} updated from ${r.format} into ${String(body.slug)}`);
           changed(p);

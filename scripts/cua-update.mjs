@@ -1,0 +1,42 @@
+#!/usr/bin/env node
+// Which Cua Driver release to update to, or nothing. install.sh asks once a day (the update job runs it every 5 minutes).
+// Only stable releases (`cua-driver-rs-v<x.y.z>`, no prerelease, no nightly) that are out for 3 days (the repo's
+// supply-chain rule), and only a newer version than the installed one. Old drivers miss background-input fixes, so
+// agents kept failing on things a newer driver does (Open panels, Electron windows). Pure part tested in
+// scripts/cua-update.test.mjs.
+//   node scripts/cua-update.mjs <installed version>   prints the version to install, or nothing
+
+const DAY = 24 * 3600_000
+export const MIN_AGE_MS = 3 * DAY
+
+const parse = (v) => /^(\d+)\.(\d+)\.(\d+)$/.exec(String(v ?? '').trim())?.slice(1).map(Number) ?? null
+export function newer(a, b) {
+  const x = parse(a), y = parse(b)
+  if (!x || !y) return false
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]
+  return false
+}
+
+/** The newest stable release at least 3 days old that is newer than `installed`, or null. */
+export function pickUpdate(releases, installed, now = Date.now()) {
+  if (!parse(installed) || !Array.isArray(releases)) return null
+  let best = null
+  for (const r of releases) {
+    const v = /^cua-driver-rs-v(\d+\.\d+\.\d+)$/.exec(r?.tag_name ?? '')?.[1]
+    if (!v || r.draft || r.prerelease) continue
+    const at = Date.parse(r.published_at ?? '')
+    if (!Number.isFinite(at) || now - at < MIN_AGE_MS) continue
+    if (newer(v, installed) && (!best || newer(v, best))) best = v
+  }
+  return best
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const installed = (process.argv[2] ?? '').replace(/^cua-driver\s+/, '')
+  try {
+    const res = await fetch('https://api.github.com/repos/trycua/cua/releases?per_page=100', { headers: { accept: 'application/vnd.github+json', 'user-agent': 'taskdesk-install' }, signal: AbortSignal.timeout(15_000) })
+    if (!res.ok) process.exit(0)
+    const v = pickUpdate(await res.json(), installed)
+    if (v) process.stdout.write(v)
+  } catch { /* offline: try again tomorrow */ }
+}

@@ -134,6 +134,8 @@ grep -qF "<string>$APP_DIR/server/index.ts</string>" "$PLIST" 2>/dev/null && SER
 
 if [ "$BEFORE" = "$NEW" ] && [ "$SERVES_HERE" = 1 ] && [ "$FIRST" = 0 ] && [ "${FORCE:-0}" != 1 ]; then
   [ "$AUTO" = 1 ] || echo "Already up to date ($(g rev-parse --short HEAD), channel $CHANNEL). FORCE=1 installs again anyway."
+  # Cua Driver's own updates do not wait for one of Taskdesk (at most once a day, scripts/cua-maintain.sh).
+  [ -x "$APP_DIR/scripts/cua-maintain.sh" ] && "$APP_DIR/scripts/cua-maintain.sh" >/dev/null 2>&1 || true
   progress latest
   exit 0
 fi

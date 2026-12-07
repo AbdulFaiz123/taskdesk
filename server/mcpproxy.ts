@@ -25,7 +25,7 @@ import { isMultiplayer } from './people.ts';
 import { readLive, updateLive } from './accounts.ts';
 import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/stdio.js';
 import { spawnOnMac, type MacProc } from './macchannel.ts';
-import { realPointerUse, realPointerRefusal } from './macpointer.ts';
+import { realPointerUse, realPointerRefusal, withPanelNote, PANEL_NOTE } from './macpointer.ts';
 import { userName } from './settings.ts';
 
 const DATA_DIR = process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk');
@@ -287,7 +287,9 @@ async function answer(key: string, name: string, cfg: Cfg, cwd: string, m: Req):
   if (m.method === 'ping') return { result: {} };
   if (m.method === 'initialize') {
     if (!fresh(cached) || !cached?.init) await upstream(key, name, cfg, cwd);
-    const init = loadCache()[key]!.init!;
+    let init = loadCache()[key]!.init!;
+    // Cua Driver on the person's Mac: how to get through Open/Save panels in the background (macpointer.ts).
+    if ((cfg.type as string | undefined) === 'mac') init = { ...init, instructions: `${init.instructions ?? ''}\n\nTaskdesk: ${PANEL_NOTE}`.trim() };
     return { result: { protocolVersion: (m.params?.protocolVersion as string) ?? '2025-06-18', ...init, ...(init.instructions ? {} : { instructions: undefined }) } };
   }
   const isList = m.method.endsWith('/list') && !m.params?.cursor;
@@ -384,6 +386,7 @@ export function proxyServer(name: string, config: McpServerConfig, cwd = os.home
               else if (call.name === 'select_page' && typeof pid === 'number') page = pid;
               else if (call.name === 'close_page' && pid === page) page = null;
             }
+            if ((cfg.type as string | undefined) === 'mac' && call?.name && r.result) return { ...r, result: withPanelNote(call.name, r.result) };
             return r;
           })
           .then((r) => t.send({ jsonrpc: '2.0', id: m.id, ...(r.error ? { error: r.error } : { result: r.result }) } as JSONRPCMessage))
