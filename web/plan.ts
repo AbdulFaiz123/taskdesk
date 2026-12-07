@@ -3,7 +3,8 @@
 // and in the details panel). Pure, tested in plan.test.ts.
 
 export type PlanStatus = 'pending' | 'in_progress' | 'completed';
-export type PlanItem = { id: string; content: string; activeForm?: string; status: PlanStatus };
+/** `at`: when work on the step began (1, 2, 3, … in the order the agent took the steps up), for the shown order. */
+export type PlanItem = { id: string; content: string; activeForm?: string; status: PlanStatus; at?: number };
 /** What these rules read of a chat event. */
 export type PlanEvent = { kind: string; name?: string; input?: unknown; result?: unknown; hidden?: unknown; by?: unknown };
 
@@ -48,16 +49,26 @@ export function applyPlan(plan: PlanItem[] | null, ev: PlanEvent): PlanItem[] | 
   const id = String(input.taskId ?? '');
   if (input.status === 'deleted') return plan.filter((p) => p.id !== id);
   const status = statusOf(input.status);
+  // The first time a step is taken up (in progress, or done without that) it gets the next number of the work order.
+  const next = Math.max(0, ...plan.map((p) => p.at ?? 0)) + 1;
   return plan.map((p) =>
     p.id !== id
       ? p
       : {
           ...p,
           ...(status ? { status } : {}),
+          ...(p.at === undefined && status && status !== 'pending' ? { at: next } : {}),
           ...(typeof input.subject === 'string' && input.subject.trim() ? { content: input.subject.trim() } : {}),
           ...(typeof input.activeForm === 'string' ? { activeForm: input.activeForm } : {}),
         },
   );
+}
+
+/** The steps in the order the agent works on them: the ones it took up, in the order it took them up (so done ones
+ *  first), then the open ones in the order it made them. A step done out of turn thus never sits below open ones. */
+export function workOrder(plan: PlanItem[]): PlanItem[] {
+  const begun = plan.filter((p) => p.at !== undefined).sort((a, b) => a.at! - b.at!);
+  return [...begun, ...plan.filter((p) => p.at === undefined)];
 }
 
 /** Tool calls after a message of the person without any change to the list: the agent went on to other work. */
@@ -65,7 +76,7 @@ export const STALE_AFTER_MESSAGE = 5;
 /** Tool calls without any change to a list that still has open steps: the agent no longer follows it. */
 export const STALE_AFTER = 50;
 
-/** The current step list of a chat (null: none, or none the agent still follows). Only what is true shows:
+/** The current step list of a chat in work order (null: none, or none the agent still follows). Only what is true shows:
  *  - a done card (report_done) closes the list: its open steps count as done, and the next TaskCreate starts a new one;
  *  - a list with open steps that the agent stopped updating (other work after the person's next message, or a long
  *    stretch of work without a single update) is no longer shown, until the agent updates it again (`stale: true`
@@ -90,7 +101,7 @@ export function planOf(events: readonly PlanEvent[], opts: { stale?: boolean } =
   if (!plan?.length) return null;
   const open = plan.some((p) => p.status !== 'completed');
   if (open && !opts.stale && work >= (message ? STALE_AFTER_MESSAGE : STALE_AFTER)) return null;
-  return plan;
+  return workOrder(plan);
 }
 
 /** Steps show only when they help: two or more. */

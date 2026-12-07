@@ -15,12 +15,18 @@ test('TaskCreate and TaskUpdate build the list as Claude Code numbers it', () =>
 
 test('a TaskCreate whose result has not come yet takes the next number', () => {
   const plan = planOf([create('A'), create('B'), update('2', 'completed')]);
-  assert.deepEqual(plan?.map((p) => [p.id, p.status]), [['1', 'pending'], ['2', 'completed']]);
+  assert.deepEqual(plan?.map((p) => [p.id, p.status]), [['2', 'completed'], ['1', 'pending']]);
+});
+
+test('steps show in the order the agent works on them, also when it skips ahead', () => {
+  const plan = planOf([create('A', 1), create('B', 2), create('C', 3), create('D', 4), update('4', 'in_progress'), update('4', 'completed'), update('2', 'in_progress'), update('2', 'completed'), update('1', 'in_progress')]);
+  assert.deepEqual(plan?.map((p) => [p.content, p.status]), [['D', 'completed'], ['B', 'completed'], ['A', 'in_progress'], ['C', 'pending']]);
+  assert.deepEqual(planHead(plan!), { done: 2, of: 4, current: plan![2], index: 2 });
 });
 
 test('ids after a deleted step stay right', () => {
   const plan = planOf([create('A', 1), create('B', 2), update('1', 'deleted'), create('C'), update('3', 'in_progress')]);
-  assert.deepEqual(plan?.map((p) => [p.id, p.content, p.status]), [['2', 'B', 'pending'], ['3', 'C', 'in_progress']]);
+  assert.deepEqual(plan?.map((p) => [p.id, p.content, p.status]), [['3', 'C', 'in_progress'], ['2', 'B', 'pending']]);
 });
 
 test('a new session (#1 again) or a finished list starts a new list', () => {
