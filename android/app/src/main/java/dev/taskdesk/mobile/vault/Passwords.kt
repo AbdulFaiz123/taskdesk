@@ -141,6 +141,10 @@ object PwKeys {
         return String(plain).also { plain.fill(0) }
     }
 
+    /** Seals one field to the vault's public key (what the server stores, pwstore.ts putSealedItem): no key needed. */
+    fun sealField(publicKey: String, person: String, vault: String, item: String, field: String, plain: String): Sealed =
+        Crypto.sealAad(plain, publicKey, fieldAad(person, vault, item, field))
+
     fun secrets(key: VaultKey, publicKey: String, item: PwItem): PwSecrets {
         fun f(name: String) = item.fields[name]?.let { openField(key, publicKey, item.id, name, it) }
         return PwSecrets(f("username"), f("password"), f("otp"), f("notes"), f("card")?.let { json.decodeFromString(PwCard.serializer(), it) })
@@ -313,6 +317,8 @@ object Passwords {
     /** The vaults and all their items from the server; the cache follows. Vaults the server no longer has go. */
     suspend fun refresh(ctx: Context, api: Api) = lock.withLock {
         load(ctx)
+        // Logins saved from other apps while the server was out of reach go first (sealed, see PwSave).
+        runCatching { flushPending(ctx, api) }
         try {
             val (l, got) = parse(json.decodeFromString(PwPage.serializer(), api.call("/api/vault/passwords")), mine())
             list.value = l
@@ -392,6 +398,51 @@ object Passwords {
         api.call("/api/vault/passwords/level", "POST", mapOf("vault" to v.slug, "level" to to, "token" to token))
     }
 
+    // ---------- saving logins from other apps (autofill's save, Credential Manager's create) ----------
+
+    private fun pendingFile(ctx: Context) = File(File(ctx.noBackupFilesDir, "passwords").apply { mkdirs() }, "pending.json")
+    private val pendingLock = Mutex()
+
+    /** Saves waiting for the server (sealed bodies of POST /api/vault/passwords/item; nothing in the clear). */
+    fun pending(ctx: Context): List<kotlinx.serialization.json.JsonObject> =
+        runCatching { json.parseToJsonElement(pendingFile(ctx).readText()) as kotlinx.serialization.json.JsonArray }.getOrNull()?.map { it.jsonObject }.orEmpty()
+
+    private fun writePending(ctx: Context, all: List<kotlinx.serialization.json.JsonObject>) {
+        val f = pendingFile(ctx)
+        if (all.isEmpty()) f.delete() else f.writeText(kotlinx.serialization.json.JsonArray(all).toString())
+    }
+
+    /**
+     * Sends one save (its fields already sealed on this phone, [PwSave.body]). When the server cannot be reached it
+     * waits on the phone and goes with the next refresh; true then. Any other answer (a refused box, a missing vault)
+     * is the person's to see.
+     */
+    suspend fun sendSave(ctx: Context, api: Api?, body: Map<String, Any?>): Boolean {
+        if (api != null) {
+            try {
+                api.call("/api/vault/passwords/item", "POST", body)
+                runCatching { refresh(ctx, api) }
+                return false
+            } catch (e: dev.taskdesk.mobile.api.ApiException) {
+                if (e.code != 0) throw e
+            }
+        }
+        pendingLock.withLock { withContext(Dispatchers.IO) { writePending(ctx, pending(ctx) + (dev.taskdesk.mobile.api.encode(body) as kotlinx.serialization.json.JsonObject)) } }
+        return true
+    }
+
+    /** The saves that waited: each one sent once; a refused one is dropped (it would be refused again). */
+    private suspend fun flushPending(ctx: Context, api: Api) = pendingLock.withLock {
+        val all = withContext(Dispatchers.IO) { pending(ctx) }
+        if (all.isEmpty()) return@withLock
+        val left = mutableListOf<kotlinx.serialization.json.JsonObject>()
+        for ((n, b) in all.withIndex()) {
+            try { api.call("/api/vault/passwords/item", "POST", b) }
+            catch (e: dev.taskdesk.mobile.api.ApiException) { if (e.code == 0) { left += all.drop(n); break } }
+        }
+        withContext(Dispatchers.IO) { writePending(ctx, left) }
+    }
+
     /** Unpair: the copy and the keys go. */
     fun forget(ctx: Context) {
         lock()
@@ -404,4 +455,62 @@ object Passwords {
 
     /** The API of the paired server (services and the fill screen run without the app's Store). */
     fun api(ctx: Context): Api? = Pairing.load(ctx)?.takeIf { !it.isDemo }?.let(::Api)
+}
+
+/**
+ * A login saved from another app or a web page (docs/passwords.md, "Saving from other apps"): which vault it goes to,
+ * whether it changes a login already there, and the body of POST /api/vault/passwords/item with every secret field
+ * sealed here to the vault's public key (pwstore.ts putSealedItem). Plain rules, tested in PasswordsTest.
+ */
+object PwSave {
+    private val random = java.security.SecureRandom()
+
+    /** A new item's id like the server's (26 of a-z0-9): it is part of every field's AAD. */
+    fun newId(): String {
+        val abc = "abcdefghijklmnopqrstuvwxyz0123456789"
+        return String(CharArray(26) { abc[random.nextInt(abc.length)] })
+    }
+
+    /**
+     * Where the login belongs: a page's address only from a known browser (as for filling), an app as
+     * `androidapp://<package>` (how the fill finds it again). Null: a browser that named no page; the person types it.
+     */
+    fun urlFor(pkg: String?, webDomain: String?): String? {
+        PwMatch.trustedDomain(pkg, webDomain)?.let { return "https://$it" }
+        return if (pkg != null && pkg !in PwMatch.BROWSERS) "androidapp://$pkg" else null
+    }
+
+    /** The vault offered first: the one that already holds a login for this app or page, else the first one. */
+    fun suggestedVault(vaults: List<PwVault>, items: Map<String, PwItems>, pkg: String?, webDomain: String?): PwVault? =
+        vaults.firstOrNull { v -> items[v.slug]?.items.orEmpty().any { PwMatch.score(it, pkg, webDomain) > 0 } } ?: vaults.firstOrNull()
+
+    /**
+     * The login this save changes: one in the vault that fits the app or page and has the same username (`userOf`
+     * opens an item's username; null when the vault is not open). A new password then replaces the old one, which
+     * the server keeps in the item's history.
+     */
+    fun existing(items: List<PwItem>, pkg: String?, webDomain: String?, username: String, userOf: (PwItem) -> String?): PwItem? =
+        items.filter { it.kind == "login" && PwMatch.score(it, pkg, webDomain) > 0 }.firstOrNull { (userOf(it) ?: "").trim().equals(username.trim(), ignoreCase = true) }
+
+    /**
+     * The request body. A new login: its own id, title, address, username and password. A change of `existing`: only
+     * the password (and the address when it is new to the item). Nothing secret in the clear.
+     */
+    fun body(person: String, vault: PwVault, title: String, url: String?, username: String, password: String, existing: PwItem? = null, id: String = existing?.id ?: newId()): Map<String, Any?> {
+        require(password.isNotEmpty()) { "No password to save." }
+        fun seal(field: String, v: String) = PwKeys.sealField(vault.publicKey, person, vault.slug, id, field, v).toMap()
+        if (existing != null) {
+            val urls = if (url == null || existing.urls.any { it.equals(url, ignoreCase = true) }) null else existing.urls + url
+            return buildMap {
+                put("vault", vault.slug); put("id", id)
+                urls?.let { put("urls", it) }
+                put("fields", mapOf("password" to seal("password", password)))
+            }
+        }
+        val fields = buildMap<String, Any?> {
+            if (username.isNotBlank()) put("username", seal("username", username.trim()))
+            put("password", seal("password", password))
+        }
+        return mapOf("vault" to vault.slug, "id" to id, "kind" to "login", "title" to title.trim().ifEmpty { url?.substringAfter("://") ?: username.trim() }, "urls" to listOfNotNull(url), "fields" to fields)
+    }
 }

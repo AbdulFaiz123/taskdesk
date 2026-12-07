@@ -173,7 +173,13 @@ function openField(person: string, v: StoredVault, priv: Buffer, it: StoredItem,
 
 export type ItemInput = { /** the change is an agent's (login_change), set only by agentChange */ agent?: boolean; kind?: unknown; title?: unknown; urls?: unknown; folder?: unknown; username?: unknown; password?: unknown; otp?: unknown; notes?: unknown; card?: unknown };
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : undefined);
-const cleanUrls = (v: unknown): string[] => [...new Set((Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[\s,]+/) : []).filter((u): u is string => typeof u === 'string').map((u) => u.trim()).filter((u) => u && hostOf(u)))].slice(0, 10).map((u) => u.slice(0, 500));
+/** An Android app's login (`androidapp://<package>`, how Bitwarden, 1Password, Google and the phone app store them):
+ *  kept in `urls` so the phone fills that app, never a host (agents and login_fill match hosts only). */
+export const appUrl = (u: string): string | null => {
+  const m = /^androidapp:\/\/([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)\/?$/i.exec(u.trim());
+  return m ? `androidapp://${m[1]}` : null;
+};
+const cleanUrls = (v: unknown): string[] => [...new Set((Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[\s,]+/) : []).filter((u): u is string => typeof u === 'string').map((u) => appUrl(u) ?? u.trim()).filter((u) => u && (hostOf(u) || appUrl(u))))].slice(0, 10).map((u) => u.slice(0, 500));
 const digits = (s: unknown) => (typeof s === 'string' ? s.replace(/\D/g, '') : '');
 
 type Card = { name?: string; number: string; expMonth?: string; expYear?: string; cvc?: string; zip?: string };

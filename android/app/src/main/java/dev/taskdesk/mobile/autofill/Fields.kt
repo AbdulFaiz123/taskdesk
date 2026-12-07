@@ -18,7 +18,13 @@ data class Fields(
     val pkg: String? = null,
     /** A username field that says so itself (autofill hint, HTML autocomplete), not only by its words. */
     val strongUser: Boolean = false,
+    /** What the fields hold now (a save request's screen): the typed username and password. */
+    val values: Map<AutofillId, String> = emptyMap(),
 ) {
+    /** The first username and password typed into this screen, for saving. */
+    val typedUser: String? get() = username.firstNotNullOfOrNull { values[it]?.takeIf(String::isNotBlank) }
+    val typedPassword: String? get() = password.firstNotNullOfOrNull { values[it]?.takeIf(String::isNotEmpty) }
+
     val all: List<AutofillId> get() = username + password + otp
     /**
      * Worth offering logins: a password or one-time code field, or a username field that declares itself (a sign-in
@@ -64,6 +70,15 @@ data class Fields(
         fun worthOffering(user: Boolean, password: Boolean, otp: Boolean, strongUser: Boolean): Boolean =
             password || otp || (user && strongUser)
 
+        /**
+         * The login of a save request that spans screens (a username page, then a password page): the username from
+         * the first screen that has one, the password from the last. Null without a password.
+         */
+        fun loginOf(screens: List<Pair<String?, String?>>): Pair<String, String>? {
+            val pw = screens.lastOrNull { it.second != null }?.second ?: return null
+            return (screens.firstNotNullOfOrNull { it.first } ?: "") to pw
+        }
+
         /** A username field by its own declaration: autofill hints or HTML autocomplete (never type=email alone). */
         fun declaresUser(hints: List<String>, html: Map<String, String>): Boolean {
             val h = hints.map { it.lowercase() }
@@ -80,6 +95,7 @@ data class Fields(
             val texts = mutableListOf<Pair<AutofillId, Kind>>()
             var domain: String? = null
             var strong = false
+            val values = mutableMapOf<AutofillId, String>()
             fun walk(n: AssistStructure.ViewNode) {
                 if (domain == null) n.webDomain?.takeIf { it.isNotBlank() }?.let { domain = it }
                 val id = n.autofillId
@@ -94,6 +110,7 @@ data class Fields(
                         Kind.NONE -> {}
                     }
                     texts += id to k
+                    n.autofillValue?.takeIf { it.isText }?.textValue?.toString()?.let { values[id] = it }
                 }
                 for (i in 0 until n.childCount) walk(n.getChildAt(i))
             }
@@ -102,7 +119,7 @@ data class Fields(
                 val first = texts.indexOfFirst { it.second == Kind.PASSWORD }
                 texts.take(first).lastOrNull { it.second == Kind.NONE }?.let { user += it.first }
             }
-            return Fields(user, pass, otp, domain, structure.activityComponent?.packageName, strong)
+            return Fields(user, pass, otp, domain, structure.activityComponent?.packageName, strong, values)
         }
     }
 }

@@ -214,10 +214,12 @@ type Raw = {
 const str = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
 const clean = (v: unknown): string | undefined => { const s = str(v).trim(); return s || undefined; };
 
-/** A URL as given when it is http(s) or a bare host (maybe with a path); other schemes (androidapp://, …) are dropped. */
+/** A URL as given when it is http(s) or a bare host (maybe with a path), or an Android app (`androidapp://<package>`,
+ *  the phone app fills that app with it); other schemes are dropped. */
 function okUrl(u: string): string | undefined {
   const s = u.trim();
   if (!s || /\s/.test(s)) return undefined;
+  if (/^androidapp:\/\//i.test(s)) return /^androidapp:\/\/[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+\/?$/.test(s) ? s.replace(/^androidapp/i, 'androidapp').replace(/\/$/, '') : undefined;
   if (/^https?:\/\//i.test(s)) return s;
   if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[^/:]+:\d+(\/|$)/.test(s)) return undefined; // another scheme (host:port stays)
   return /^(localhost|[^/.:]+(\.[^/.:]+)+|\d{1,3}(\.\d{1,3}){3})(:\d+)?(\/.*)?$/i.test(s) ? s : undefined;
@@ -276,7 +278,8 @@ function finish(r: Raw): ImportedItem | null {
   const card = r.kind === 'card' && r.card ? finishCard(r.card) : undefined;
   if (!password && !username && !totp && !notes && !card) return null;
   const kind: ImportedItem['kind'] = card ? 'card' : !password && !username && !totp ? 'note' : 'login';
-  const title = clean(r.title) ?? (urls[0] && hostOf(urls[0])) ?? username ?? 'Untitled';
+  const web = urls.find((u) => !/^androidapp:/i.test(u));
+  const title = clean(r.title) ?? (web && hostOf(web)) ?? username ?? 'Untitled';
   const item: ImportedItem = { kind, title, urls };
   if (username) item.username = username;
   if (password) item.password = password;

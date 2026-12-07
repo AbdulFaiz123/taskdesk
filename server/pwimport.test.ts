@@ -151,7 +151,7 @@ test('Bitwarden CSV: several URIs, notes, other types skipped', () => {
     ',,identity,Me,,,0,,,,',
   ), 'bitwarden-csv');
   assert.equal(r.items.length, 2);
-  assert.deepEqual(r.items[0].urls, ['https://example.com', 'https://app.example.com'], 'other schemes are dropped');
+  assert.deepEqual(r.items[0].urls, ['https://example.com', 'https://app.example.com', 'androidapp://com.example'], 'Android apps stay (the phone fills them)');
   assert.equal(r.items[0].folder, 'Work');
   assert.equal(r.items[1].kind, 'note');
   assert.equal(r.skipped, 1);

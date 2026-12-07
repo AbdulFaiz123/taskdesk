@@ -131,7 +131,11 @@ object Crypto {
     }
 
     /** Seals `plain` to a recipient's public key (x9.63, base64) for one purpose: the same ECIES as server/sealed.ts. */
-    fun seal(plain: String, recipientB64: String, purpose: SealPurpose, person: String, vault: String): Sealed {
+    fun seal(plain: String, recipientB64: String, purpose: SealPurpose, person: String, vault: String): Sealed =
+        sealAad(plain, recipientB64, aad(purpose, person, vault))
+
+    /** The same ECIES with the AAD given (a password vault's field, vault/Passwords.kt `PwKeys.sealField`). */
+    fun sealAad(plain: String, recipientB64: String, aad: ByteArray): Sealed {
         val rpkBytes = unb64(recipientB64)
         val rpk = publicKey(rpkBytes)
         val gen = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1"), random) }
@@ -142,7 +146,7 @@ object Crypto {
         val nonce = ByteArray(12).also(random::nextBytes)
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
-        c.updateAAD(aad(purpose, person, vault))
+        c.updateAAD(aad)
         val ct = c.doFinal(plain.toByteArray())
         key.fill(0)
         return Sealed(SEALED_V, b64(epk), b64(nonce + ct), keyCode(recipientB64))

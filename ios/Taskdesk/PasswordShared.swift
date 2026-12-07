@@ -169,8 +169,71 @@ enum PwShared {
     static func keyBlob() -> Data? { get("key") }
 
     static func clear() {
-        for a in ["page", "key"] { if let q = query(a) { SecItemDelete(q as CFDictionary) } }
+        for a in ["page", "key", "pending", "server"] { if let q = query(a) { SecItemDelete(q as CFDictionary) } }
         ASCredentialIdentityStore.shared.removeAllCredentialIdentities { _, _ in }
+    }
+
+    // Saving logins from other apps (the extension's save, docs/passwords.md "Saving from other apps").
+
+    /// Saves waiting for the server: bodies of POST /api/vault/passwords/item, every secret field already sealed to
+    /// its vault's key (PwSave.body), so nothing here is in the clear. The app sends them when it opens; the extension
+    /// sends at once when it can reach the server itself.
+    static func pending() -> [[String: Any]] {
+        get("pending").flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] } ?? []
+    }
+
+    static func setPending(_ all: [[String: Any]]) {
+        if all.isEmpty { if let q = query("pending") { SecItemDelete(q as CFDictionary) }; return }
+        if let d = try? JSONSerialization.data(withJSONObject: all) { put("pending", d) }
+    }
+
+    /// Where the extension sends a save itself: a server reached straight over Tailscale (the app's own pairing). A
+    /// server on the Taskdesk network goes only through the app's node, so its saves wait for the app.
+    struct Server: Codable { var base: String; var token: String }
+    static func setServer(_ s: Server?) {
+        guard let s, let d = try? JSONEncoder().encode(s) else { if let q = query("server") { SecItemDelete(q as CFDictionary) }; return }
+        put("server", d)
+    }
+    static func server() -> Server? { get("server").flatMap { try? JSONDecoder().decode(Server.self, from: $0) } }
+
+    /// Sends the waiting saves in order. `send` throws `PwSave.Offline` when the server cannot be reached: the rest
+    /// waits. Any other refusal drops that save (it would be refused again). Returns how many went.
+    @discardableResult
+    static func flush(_ send: ([String: Any]) async throws -> Void) async -> Int {
+        var left = pending()
+        var sent = 0
+        while let b = left.first {
+            do { try await send(b); sent += 1 } catch is PwSave.Offline { break } catch {}
+            left.removeFirst()
+            setPending(left)
+        }
+        return sent
+    }
+
+    /// A new login fills at once, before the server answers: into the vaults as last seen, and to iOS's list.
+    static func addLocally(_ body: [String: Any], user: String) {
+        guard var page = page(), let slug = body["vault"] as? String, let id = body["id"] as? String,
+              let vi = page.vaults.firstIndex(where: { $0.slug == slug }),
+              let raw = body["fields"] as? [String: [String: Any]] else { return }
+        var fields: [String: PwSealed] = [:]
+        for (k, m) in raw {
+            guard let v = m["v"] as? Int, let epk = m["epk"] as? String, let box = m["box"] as? String, let kid = m["kid"] as? String else { continue }
+            fields[k] = PwSealed(v: v, epk: epk, box: box, kid: kid)
+        }
+        let urls = body["urls"] as? [String] ?? []
+        let hosts = urls.map(hostOf).filter { !$0.isEmpty }
+        if let ii = page.vaults[vi].items.firstIndex(where: { $0.id == id }) {
+            page.vaults[vi].items[ii].fields.merge(fields) { $1 }
+            if !urls.isEmpty { page.vaults[vi].items[ii].urls = urls; page.vaults[vi].items[ii].hosts = hosts }
+        } else {
+            page.vaults[vi].items.append(PwItem(id: id, kind: "login", title: body["title"] as? String ?? hosts.first ?? "Login", urls: urls, hosts: hosts, folder: nil, last4: nil, exp: nil, updatedAt: Date().timeIntervalSince1970 * 1000, archived: false, versions: 0, fields: fields))
+        }
+        if let d = try? JSONEncoder().encode(page) { put("page", d) }
+        let ids = hosts.map { ASPasswordCredentialIdentity(serviceIdentifier: ASCredentialServiceIdentifier(identifier: $0, type: .domain), user: user, recordIdentifier: "\(slug)/\(id)") }
+        ASCredentialIdentityStore.shared.getState { state in
+            guard state.isEnabled, !ids.isEmpty else { return }
+            ASCredentialIdentityStore.shared.saveCredentialIdentities(ids) { _, _ in }
+        }
     }
 
     /// The logins iOS offers above the keyboard (the usernames come from the opened vaults; nothing secret).
@@ -194,5 +257,66 @@ enum PwShared {
         let t = s.trimmingCharacters(in: .whitespaces).lowercased()
         if let u = URL(string: t.contains("://") ? t : "https://\(t)"), let h = u.host { return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h }
         return t
+    }
+}
+
+/// A login saved from Safari or another app (the AutoFill extension's save, iOS 26.2+; docs/passwords.md "Saving from
+/// other apps"): the vault offered first, whether it changes a login already there, and the request body with every
+/// secret field sealed here to the vault's public key (pwstore.ts putSealedItem). Tested in PasswordVaultTests.
+enum PwSave {
+    /// The server could not be reached: the save waits in PwShared.pending.
+    struct Offline: Error {}
+
+    /// The address of the site iOS names (a domain or a URL) as the login keeps it.
+    static func url(for site: String) -> String? {
+        let h = PwShared.hostOf(site)
+        return h.isEmpty ? nil : "https://\(h)"
+    }
+
+    /// The vault that already holds a login for the site, else the first one.
+    static func suggested(_ page: PwPage, site: String) -> PwVault? {
+        page.vaults.first { v in v.items.contains { PwShared.fits($0.hosts, site) } } ?? page.vaults.first
+    }
+
+    /// The login this save changes: the vault's login for the site with the same username (`userOf` opens it; nil
+    /// when the vault did not open on this phone).
+    static func existing(_ v: PwVault, site: String, user: String, userOf: (PwItem) -> String?) -> PwItem? {
+        let want = user.trimmingCharacters(in: .whitespaces).lowercased()
+        return v.items.first { it in it.kind == "login" && !it.archived && PwShared.fits(it.hosts, site) && (userOf(it) ?? "").trimmingCharacters(in: .whitespaces).lowercased() == want }
+    }
+
+    /// The body: a new login with its own id, title, address, username and password; or, for `existing`, only the new
+    /// password (and the address when it is new to the item).
+    static func body(person: String, vault v: PwVault, title: String, url: String?, user: String, password: String, existing: PwItem? = nil, id: String? = nil) throws -> [String: Any] {
+        guard !password.isEmpty else { throw PwCrypto.Failure.badToken }
+        let id = existing?.id ?? id ?? PwCrypto.newId()
+        func seal(_ f: String, _ val: String) throws -> [String: Any] {
+            let s = try PwCrypto.seal(val, vault: v, person: person, item: id, field: f)
+            return ["v": s.v, "epk": s.epk, "box": s.box, "kid": s.kid]
+        }
+        if let existing {
+            var b: [String: Any] = ["vault": v.slug, "id": id, "fields": ["password": try seal("password", password)]]
+            if let url, !existing.urls.contains(where: { $0.caseInsensitiveCompare(url) == .orderedSame }) { b["urls"] = existing.urls + [url] }
+            return b
+        }
+        var fields: [String: Any] = ["password": try seal("password", password)]
+        let u = user.trimmingCharacters(in: .whitespaces)
+        if !u.isEmpty { fields["username"] = try seal("username", u) }
+        let t = title.trimmingCharacters(in: .whitespaces)
+        return ["vault": v.slug, "id": id, "kind": "login", "title": t.isEmpty ? (url.map(PwShared.hostOf) ?? u) : t, "urls": url.map { [$0] } ?? [], "fields": fields]
+    }
+
+    /// Sends one save straight to the server (the extension, a Tailscale pairing). Throws Offline when unreachable.
+    static func sendDirect(_ body: [String: Any], to server: PwShared.Server) async throws {
+        guard let url = URL(string: "/api/vault/passwords/item", relativeTo: URL(string: server.base)) else { throw Offline() }
+        var r = URLRequest(url: url, timeoutInterval: 8)
+        r.httpMethod = "POST"
+        r.setValue("Bearer \(server.token)", forHTTPHeaderField: "Authorization")
+        r.setValue("application/json", forHTTPHeaderField: "content-type")
+        r.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let resp: URLResponse
+        do { (_, resp) = try await URLSession.shared.data(for: r) } catch { throw Offline() }
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200 ..< 300).contains(code) else { throw NSError(domain: "Taskdesk", code: code) }
     }
 }

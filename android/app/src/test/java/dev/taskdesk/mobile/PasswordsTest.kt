@@ -12,6 +12,7 @@ import dev.taskdesk.mobile.vault.Passwords
 import dev.taskdesk.mobile.vault.PwKeys
 import dev.taskdesk.mobile.vault.PwLevel
 import dev.taskdesk.mobile.vault.PwMatch
+import dev.taskdesk.mobile.vault.PwSave
 import dev.taskdesk.mobile.vault.Totp
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -81,6 +82,52 @@ class PasswordsTest {
         assertTrue(runCatching { PwKeys.openField(key, v.publicKey, card.id, "password", login.fields["password"]!!) }.isFailure)
         // The release purpose never opens the keep copy.
         assertTrue(runCatching { Crypto.open(v.keep!!, cases["publicKey"]!!.jsonPrimitive.content, SealPurpose.RELEASE, person, v.slug, agreeWith(cases["d"]!!.jsonPrimitive.content)) }.isFailure)
+    }
+
+    /** A login saved from another app (SaveActivity): sealed here to the vault's key, opened with that key. */
+    @Test
+    fun savesALoginSealedToTheVault() {
+        val raw = json.decodeFromJsonElement(PwPage.serializer(), cases["page"]!!)
+        val (list, all) = Passwords.parse(raw, Crypto.keyCode(cases["publicKey"]!!.jsonPrimitive.content))
+        val v = list.vaults.single()
+        val key = PwKeys.parse(String(Crypto.open(v.keep!!, cases["publicKey"]!!.jsonPrimitive.content, SealPurpose.KEEP, raw.person, v.slug, agreeWith(cases["d"]!!.jsonPrimitive.content))))
+        // Where it belongs: a page only from a known browser, an app by its package, else the person types it.
+        assertEquals("https://github.com", PwSave.urlFor("com.android.chrome", "www.github.com"))
+        assertEquals("androidapp://com.example.app", PwSave.urlFor("com.example.app", "github.com"))
+        assertEquals(null, PwSave.urlFor("com.android.chrome", null))
+        // A new login: its own id (in every field's AAD), both fields sealed to the vault, nothing in the clear.
+        val body = PwSave.body(raw.person, v, "Example app", "androidapp://com.example.app", " casey ", "s3cret-pw")
+        val id = body["id"] as String
+        assertTrue(Regex("^[a-z0-9]{26}$").matches(id))
+        assertEquals(listOf("androidapp://com.example.app"), body["urls"])
+        assertEquals("login", body["kind"])
+        @Suppress("UNCHECKED_CAST") val fields = body["fields"] as Map<String, Map<String, Any?>>
+        assertFalse(body.toString().contains("s3cret-pw"))
+        fun sealed(m: Map<String, Any?>) = dev.taskdesk.mobile.secure.Sealed(m["v"] as Int, m["epk"] as String, m["box"] as String, m["kid"] as String)
+        assertEquals(Crypto.keyCode(v.publicKey), fields.getValue("password")["kid"])
+        assertEquals("s3cret-pw", PwKeys.openField(key, v.publicKey, id, "password", sealed(fields.getValue("password"))))
+        assertEquals("casey", PwKeys.openField(key, v.publicKey, id, "username", sealed(fields.getValue("username"))))
+        assertTrue(runCatching { PwKeys.openField(key, v.publicKey, "b".repeat(26), "password", sealed(fields.getValue("password"))) }.isFailure)
+        // The same app and username again: the login there gets the new password (and the app), no copy.
+        val login = all.getValue(v.slug).items.first { it.kind == "login" }.copy(urls = listOf("androidapp://com.example.app"))
+        val userOf: (dev.taskdesk.mobile.vault.PwItem) -> String? = { it.fields["username"]?.let { s -> PwKeys.openField(key, v.publicKey, it.id, "username", s) } }
+        val name = userOf(login)!!
+        assertEquals(login, PwSave.existing(listOf(login), "com.example.app", null, name.uppercase(), userOf))
+        assertEquals(null, PwSave.existing(listOf(login), "com.example.app", null, "someone-else", userOf))
+        assertEquals(null, PwSave.existing(listOf(login), "com.other.app", null, name, userOf))
+        val change = PwSave.body(raw.person, v, "ignored", "https://example.com", name, "n3w-pw", existing = login)
+        assertEquals(login.id, change["id"])
+        assertEquals(null, change["title"])
+        assertEquals(listOf("androidapp://com.example.app", "https://example.com"), change["urls"])
+        @Suppress("UNCHECKED_CAST") val changed = change["fields"] as Map<String, Map<String, Any?>>
+        assertEquals(setOf("password"), changed.keys)
+        assertEquals("n3w-pw", PwKeys.openField(key, v.publicKey, login.id, "password", sealed(changed.getValue("password"))))
+        assertTrue(runCatching { PwSave.body(raw.person, v, "x", null, "u", "") }.isFailure)
+        // The vault offered first holds a login for this app.
+        assertEquals(v, PwSave.suggestedVault(list.vaults, mapOf(v.slug to all.getValue(v.slug).copy(items = listOf(login))), "com.example.app", null))
+        // A login over two screens: the username from the first, the password from the last.
+        assertEquals("casey" to "pw2", Fields.loginOf(listOf("casey" to null, null to "pw1", null to "pw2")))
+        assertEquals(null, Fields.loginOf(listOf("casey" to null)))
     }
 
     @Test

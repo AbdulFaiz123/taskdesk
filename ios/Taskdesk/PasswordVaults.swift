@@ -19,6 +19,7 @@ import SwiftUI
 
     func load(_ api: API?) async {
         guard let api else { return }
+        await PwShared.sendSaves(api)
         do {
             page = try JSONDecoder().decode(PwPage.self, from: await api.send("/api/vault/passwords", timeout: 15))
             error = nil
@@ -303,6 +304,23 @@ struct PwItemEditor: View {
                     notes = s.value(vault, item, "notes") ?? ""
                 }
             }
+        }
+    }
+}
+
+extension PwShared {
+    /// The app's half of saving from other apps: tells the extension where to send a save itself (a Tailscale pairing
+    /// only; the Taskdesk network needs the app's node) and sends the saves that waited. Each time the app opens.
+    @MainActor static func sendSaves(_ api: API) async {
+        let p = api.pairing
+        setServer(p.mesh == nil && !p.isDemo ? p.baseURL.map { Server(base: $0.absoluteString, token: p.token) } : nil)
+        guard !pending().isEmpty, !p.isDemo else { return }
+        let sent = await flush { body in
+            do { _ = try await api.send("/api/vault/passwords/item", method: "POST", body: body, timeout: 15) }
+            catch APIError.offline(_), APIError.viewOnly, APIError.mesh(_) { throw PwSave.Offline() }
+        }
+        if sent > 0, let page = try? JSONDecoder().decode(PwPage.self, from: await api.send("/api/vault/passwords", timeout: 15)) {
+            save(page, keyBlob: LoginsKey.secureEnclaveBlob())
         }
     }
 }

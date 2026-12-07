@@ -126,6 +126,7 @@ targets:
           NSExtensionAttributes:
             ASCredentialProviderExtensionCapabilities:
               ProvidesPasswords: true
+              SupportsSavePasswordCredentials: true  # iOS 26.2+: save new logins (SaveView), sealed on the phone
             ASCredentialProviderExtensionShowsConfigurationUI: true
   TaskdeskUITests:
     type: bundle.ui-testing

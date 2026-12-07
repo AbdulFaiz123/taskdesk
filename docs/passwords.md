@@ -116,11 +116,43 @@ same `GET /api/vault/passwords` and changes the level with the same `POST /api/v
   app could name any site in its views); an app fits only a login that names it as `androidapp://<package>`.
   Everything else is the person's own pick from the list, which names the app. Same host rule as `login_fill`: the
   same host, a subdomain, then the same registrable domain. A lone email field (a contact form) offers nothing. All
-  levels fill (they are the person's own devices; "never" is about agents). Nothing is saved from other apps.
+  levels fill (they are the person's own devices; "never" is about agents). New logins can be saved from other
+  apps (below).
 - Copying a password or code is the person's own tap; the clipboard entry is marked sensitive and cleared after a
   minute. The Passwords pages and the fill screen are FLAG_SECURE.
 - The crypto is tested with `server/pwstore.cases.json` (written by `scripts/pwstore-cases.ts`, opened by
   `PasswordsTest`).
+
+## Saving from other apps
+
+Both phone apps save a login typed into another app or a web page into a Taskdesk vault, and every vault level takes
+it (agents can save into "never" vaults too; saving needs no key, only the vault's public key):
+
+- Android: the autofill service asks to save what was typed into a password field (`SaveInfo`; the system's sheet,
+  then `autofill/SaveActivity.kt`), and Credential Manager offers "Save to <vault>" when an app saves a password
+  (`onBeginCreateCredentialRequest`, Android 14+).
+- iPhone: the AutoFill extension takes iOS's save requests (`ASSavePasswordRequest`, iOS 26.2+, the
+  `SupportsSavePasswordCredentials` capability; `SaveView` in `ios/TaskdeskAutoFill`). Older iOS versions never ask a
+  third-party password manager to save, so there the login is added in the app.
+
+The screen shows the login, its site or app and the vault (the one that already has a login for the site first).
+Save asks for the person's approval (Face ID, fingerprint, face or screen lock), and only then does the phone seal the
+username and password itself to the vault's public key (`PwSave.body` on both phones, the AAD of `fieldAad` with an
+item id the phone made) and send them through `POST /api/vault/passwords/item` (`putSealedItem`). A vault the phone
+can open is opened for that moment: a login already there for the same site or app and username gets the new
+password (the old one goes to the item's history) instead of a copy, and the same password again saves nothing.
+
+Where a login belongs: a page's address only from a known browser (Android) or the site iOS names, an app as
+`androidapp://<package>`, which the server keeps in `urls` but never as a host (`appUrl` in `pwstore.ts`; agents and
+`login_fill` match hosts only; importers keep these addresses too), so the next fill finds the app again.
+
+While the server cannot be reached the sealed save waits on the phone (Android: the no-backup folder; iPhone: the
+Keychain group shared with the extension) and goes with the next refresh; a save the server refuses is dropped. The
+iPhone extension sends at once itself when the phone reaches the server over Tailscale (the app shares its address
+and pairing token in that Keychain group, this device only); a server on the Taskdesk network is reached only through
+the app's node, so there the app sends it when it opens. The new login fills at once on the iPhone (it joins the
+vaults as last seen and iOS's QuickType list). Tests: `server/pwstore.test.ts`, Android `PasswordsTest`, iOS
+`PasswordVaultTests`.
 
 ## Password-manager role on the devices (assessment, 07.12.2026)
 

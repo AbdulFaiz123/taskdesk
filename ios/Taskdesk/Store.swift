@@ -108,6 +108,7 @@ final class Store: ObservableObject {
     func unpair() {
         let told = pairing.flatMap { $0.isDemo ? nil : Push.shared.forget($0) }
         Pairing.clear(after: told)
+        PwShared.clear()  // the vaults as last seen, waiting saves and the extension's server go with the pairing
         pairing = nil
         server = []; local = [:]; tasks = []
         me = nil; people = [:]
@@ -185,6 +186,7 @@ final class Store: ObservableObject {
 
     /// After the app opens: try again fast until the list is in, so an old list never stays (the timer polls every 4 s).
     private func refreshAfterOpen() async {
+        if let api { Task { await PwShared.sendSaves(api) } }
         for wait in [0.0, 1, 2, 3] {
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
             guard updating else { return } // a poll got the list already
