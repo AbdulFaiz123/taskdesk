@@ -46,19 +46,13 @@ const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, ac
 /** Q or ⌘K "Ask a question" (App.tsx): the reply box opens as a question field. */
 const ASK_KEY = "taskdesk:ask";
 
-type Ev<K extends ChatEvent["kind"]> = Extract<ChatEvent, { kind: K }>;
+import { toItems, type Ev, type Item, type Tool } from "./chatitems.ts";
 
 /** An "Explain" click as a short message: only what it asks about, not the whole instruction to the agent. */
 function explainText(text: string): string {
   const m = /"([^"]+)"/.exec(text);
   return m ? `Explain “${m[1]}”` : "Explain";
 }
-
-type Tool = Ev<"tool"> | Ev<"command">;
-type Item =
-  | { type: "event"; ev: ChatEvent }
-  | { type: "echo"; ev: Ev<"assistant"> }
-  | { type: "tools"; id: string; tools: Tool[] };
 
 /** The question card a command run belongs to. */
 export type CardRef = { askId: string; index: number };
@@ -78,54 +72,6 @@ export function cardRuns(
     )
       runs[e.index] = e;
   return runs;
-}
-
-// Plan bookkeeping and tool loading show as the plan card, not as steps.
-const HIDDEN_TOOLS = new Set([
-  "TodoWrite",
-  "TaskCreate",
-  "TaskUpdate",
-  "TaskList",
-  "TaskGet",
-  "ToolSearch",
-]);
-
-/** Turn events into chat items: runs of tool calls become one collapsible line; repeats after cards are dropped. */
-function toItems(events: ChatEvent[]): Item[] {
-  const items: Item[] = [];
-  let prev: ChatEvent | null = null;
-  // An answered card stays where it was while it was open (at the bottom): right above the message that answered
-  // it, not up above the text the agent wrote after asking.
-  const isReply = (e: ChatEvent) => e.kind === "user" && e.by !== "orchestrator" && !e.hidden;
-  const held: Item[] = [];
-  const hasReplyAfter = (i: number) => events.slice(i + 1).some(isReply);
-  const byVoice = voiceAnswered(events);
-  for (const [i, ev] of events.entries()) {
-    if (ev.hidden) continue;
-    if (isReply(ev) && held.length) items.push(...held.splice(0));
-    const skip =
-      (ev.kind === "user" && ev.by === "orchestrator") ||
-      (ev.kind === "tool" && HIDDEN_TOOLS.has(ev.name));
-    // Text right after a question or summary card mostly repeats it: drop short repeats, fold long ones.
-    if (
-      ev.kind === "assistant" &&
-      prev &&
-      (prev.kind === "ask" || prev.kind === "done")
-    ) {
-      prev = ev;
-      if (ev.text.length > 400) items.push({ type: "echo", ev });
-      continue;
-    }
-    if (ev.kind !== "tool" || !HIDDEN_TOOLS.has(ev.name)) prev = ev;
-    if (skip) continue;
-    if (ev.kind === "tool" || ev.kind === "command") {
-      const last = items[items.length - 1];
-      if (last?.type === "tools") last.tools.push(ev);
-      else items.push({ type: "tools", id: ev.id, tools: [ev] });
-    } else if (ev.kind === "ask" && (ev.answered || byVoice.has(ev.id)) && hasReplyAfter(i)) held.push({ type: "event", ev });
-    else items.push({ type: "event", ev });
-  }
-  return [...items, ...held];
 }
 
 const VERB: Record<string, [string, string]> = {
@@ -1799,18 +1745,6 @@ export function Chat(props: {
     </>
   );
   const renderItem = (it: Item): ReactNode => {
-  if (it.type === "echo")
-    return (
-      <details key={it.ev.id} className="echo" data-ev={it.ev.id}>
-        <summary>
-          More from the agent
-          <span className="chev">
-            <I.chevron />
-          </span>
-        </summary>
-        <Md text={it.ev.text} className="msg-agent" />
-      </details>
-    );
   if (it.type === "tools")
     return (
       <ToolGroup

@@ -557,12 +557,6 @@ button.pill:hover, button.pill.on { background: var(--surface-hover); color: var
 .pick-check { margin-left: auto; display: inline-grid; color: var(--ink); }
 .pick-empty { padding: 14px; color: var(--ink-muted); font-size: var(--fs-sm); }
 
-.echo summary { list-style: none; cursor: default; display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--ink-faint); }
-.echo summary::-webkit-details-marker { display: none; }
-.echo summary:hover { color: var(--ink-muted); }
-.echo[open] summary .chev { transform: rotate(90deg); }
-.echo .md { margin-top: 8px; }
-
 .links-dialog { width: min(560px, calc(100vw - 32px)); gap: 10px; }
 .links-dialog .pick-list { padding: 0; max-height: 50vh; }
 .links-dialog .pick-row { padding: 9px 10px; }
