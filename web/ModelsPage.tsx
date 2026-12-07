@@ -230,10 +230,11 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
     const groups = p.ready ? providerGroups(p.usage) : [];
     const limit = p.ready ? providerLimit(p) : null;
     const st = providerState(p, limit);
+    // The providers are shared by everyone of a server: only an admin edits or removes one; each person's key is their own.
     const items: Item[] = [
-      { label: 'Edit', run: () => setEdit({ id: p.id, name: p.name, baseUrl: p.baseUrl ?? '', models: p.models.join(' ') }) },
+      ...(admin ? [{ label: 'Edit', run: () => setEdit({ id: p.id, name: p.name, baseUrl: p.baseUrl ?? '', models: p.models.join(' ') }) }] : []),
       ...(p.key ? [{ label: p.ready ? 'Replace key' : 'Enter key', run: () => (setKeyFor(p.id), setKeyValue('')) }] : []),
-      { label: 'Remove', danger: true, confirm: 'Click again to remove', run: () => removeProvider(p) },
+      ...(admin ? [{ label: 'Remove', danger: true, confirm: 'Click again to remove', run: () => removeProvider(p) }] : []),
     ];
     return (
       <div key={p.id} className="mrow">

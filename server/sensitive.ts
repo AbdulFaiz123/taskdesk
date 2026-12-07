@@ -88,6 +88,12 @@ export function loadSensitive(env: NodeJS.ProcessEnv = process.env): SensitiveCo
   }
 }
 
+/** The sites of `current` that `next` leaves out (after normalising), e.g. to refuse an agent that takes one off. */
+export function droppedSites(current: string[], next: string[]): string[] {
+  const keep = new Set(next.map((s) => normPattern(s)).filter(Boolean));
+  return current.filter((s) => !keep.has(s));
+}
+
 /** Changes the list and saves the file. Returns the new state. */
 export function saveSensitive(change: { sites?: string[] }, env: NodeJS.ProcessEnv = process.env): SensitiveConf {
   const conf = loadSensitive(env);

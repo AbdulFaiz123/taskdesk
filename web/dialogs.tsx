@@ -5,7 +5,7 @@ import { I } from './icons.tsx';
 import { api, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type Task, type Use, type UsageWindow } from './api.ts';
 import { AUTO_PICK, ModelPicker, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
 import { here, isServerMode, linkTarget } from './mode.ts';
-import { isMultiplayer } from './team.ts';
+import { amAdmin, isMultiplayer } from './team.ts';
 import type { ReactNode } from 'react';
 import { at, DAY, nextWeekday, suggestWhen, whenText } from './when.ts';
 import { CloseButton, Surface } from './surface.tsx';
@@ -453,7 +453,7 @@ export function AccountSwitch({
       else if (e.key === 'y' && prov?.key) terminal(prov, 'key');
       else if (e.key === 's' && prov?.loginCommand) terminal(prov, 'login');
       else if (e.key === 's' && acct) signIn(acct.email, false);
-      else if (e.key === 'Backspace' && prov) {
+      else if (e.key === 'Backspace' && prov && amAdmin()) {
         if (removing !== prov.id) setRemoving(prov.id);
         else {
           // Instant: the row goes at once; a failure brings it back with the error.

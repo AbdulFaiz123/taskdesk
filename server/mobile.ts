@@ -194,7 +194,7 @@ export function pairLink(ctx: Ctx, host: string | null = tailscaleIp()): PairRes
     if (!ctx.person || ctx.actor.kind !== 'person' || ctx.actor.person !== ctx.person || !getPerson(ctx.person)) return { ok: false, status: 403, error: 'Forbidden' };
     token = mobileTokenFor(ctx.person);
   } else {
-    if (ctx.person !== null) return { ok: false, status: 403, error: 'Forbidden' };
+    if (ctx.person !== null || ctx.via) return { ok: false, status: 403, error: 'Forbidden' };
     token = mobileToken();
   }
   if (!host || !TAILSCALE_V4.test(host)) return { ok: false, status: 503, error: 'Tailscale is not running on this machine, so the phone cannot reach it.' };

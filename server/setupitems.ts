@@ -38,7 +38,7 @@ export const SETUP_ITEMS: SetupItem[] = [
     about: 'The account the agents think with: Claude, Codex, OpenRouter or a local model.',
     manual: { open: 'accounts', label: 'Open accounts', steps: ['Settings › Accounts (⇧A)', 'Add a Claude account, or add another provider (Codex, OpenRouter, Ollama, LM Studio).'] },
     agent: {
-      how: 'Check `GET /api/setup` (login) and `GET /api/providers`. With no account: a Claude login needs the person (`claude setup-token` in the embedded terminal, or the Accounts page); another provider\'s key goes into the key store only (`taskdesk secret set <NAME>`, hidden input), then add the provider.',
+      how: 'Check `GET /api/setup` (login) and `GET /api/providers`. With no account: a Claude login needs the person (`claude setup-token` in the embedded terminal, or the Accounts page); another provider\'s key goes into the key store only (`taskdesk secret set <NAME>`, hidden input), then add the provider with its defaults (`POST /api/providers` with only `kind`); a custom endpoint or another address needs an admin on a shared server.',
       you: 'Sign in to Claude, or type an API key into a hidden prompt',
       check: '`GET /api/providers`: the provider\'s status is ok; one short test turn answers',
     },
@@ -234,7 +234,7 @@ export const SETUP_ITEMS: SetupItem[] = [
       ],
     },
     agent: {
-      how: 'Android: point to Google Play (dev.taskdesk.mobile), or without Play the APK on the release android-preview (docs/android.md). iPhone: TestFlight when the team has it, else: Check that the Mac has Xcode with the iOS platform and xcodegen (`brew install xcodegen`); install what is missing (through `run_on_mac` on a server). The person plugs the phone in, unlocked, with Developer Mode on; then run `pnpm mobile:install` in their Taskdesk checkout on the Mac (`TASKDESK_TEAM=<their Apple team id>` and `TASKDESK_BUNDLE_ID=<a bundle id of theirs>` when the default one is taken; on a server add `TASKDESK_PAIR=skip`). Then get the pairing link (`GET /api/mobile/pair`) and show it as a QR code on a card (media). Push needs their own APNs key (`scripts/push-key.sh`, they type it).',
+      how: 'Android: point to Google Play (dev.taskdesk.mobile), or without Play the APK on the release android-preview (docs/android.md). iPhone: TestFlight when the team has it, else: Check that the Mac has Xcode with the iOS platform and xcodegen (`brew install xcodegen`); install what is missing (through `run_on_mac` on a server). The person plugs the phone in, unlocked, with Developer Mode on; then run `pnpm mobile:install` in their Taskdesk checkout on the Mac (`TASKDESK_TEAM=<their Apple team id>` and `TASKDESK_BUNDLE_ID=<a bundle id of theirs>` when the default one is taken; on a server add `TASKDESK_PAIR=skip`). Then the person opens the pairing QR code with ⇧I (it carries the phone key, so agents never fetch it). Push needs their own APNs key (`scripts/push-key.sh`, they type it).',
       you: 'Android: install the app from Google Play. iPhone: TestFlight, or sign in to Xcode with your Apple ID, plug in the iPhone and allow Developer Mode. Then scan the QR code on the app\'s pairing screen',
       check: 'The phone shows up (`GET /api/setup-items`: iphone done) and a test push arrives',
     },

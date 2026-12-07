@@ -19,7 +19,7 @@ export const LOGIN_HEADER = 'tailscale-user-login';
 
 /** True when the request reached a server that listens on a unix socket (the one `tailscale serve` forwards to). */
 export function viaUnixSocket(req: http.IncomingMessage): boolean {
-  const server = (req.socket as { server?: { address?: () => unknown } }).server;
+  const server = (req.socket as { server?: { address?: () => unknown } } | undefined)?.server;
   return typeof server?.address?.() === 'string';
 }
 

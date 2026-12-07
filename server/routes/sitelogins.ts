@@ -86,6 +86,8 @@ export function register(router: Router) {
       const asked = syncItemVaultsNow(p, typeof body.vault === 'string' ? body.vault : undefined);
       return json(res, 200, { asked, mac: asked.length > 0 });
     }
+    // The rest is the person's own setup and decisions. Their agents may only ask the computer or the phone again.
+    if ((ctx.actor.kind === 'agent' || ctx.via) && what !== 'ask-mac' && what !== 'ask-phone') return json(res, 403, { error: 'Only the person changes their website-login setup (Settings › Passwords).' });
     // Not from this server itself: there every local user (any person's agents) would count as the node's owner.
     if (isMultiplayer() && fromThisMachine(req)) return json(res, 403, { error: 'The setup runs on your Mac, not on the server.' });
     try {

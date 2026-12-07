@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DEFAULT_SENSITIVE, IDLE_WIPE_MS, loadSensitive, normPattern, planWipe, saveSensitive, sensitiveSiteOf, sensitiveSiteOfUrl, wipeLog, wipeOffline } from './sensitive.ts';
+import { DEFAULT_SENSITIVE, droppedSites, IDLE_WIPE_MS, loadSensitive, normPattern, planWipe, saveSensitive, sensitiveSiteOf, sensitiveSiteOfUrl, wipeLog, wipeOffline } from './sensitive.ts';
 import type { Cookie } from './sitefilter.ts';
 
 const S = DEFAULT_SENSITIVE;
@@ -127,4 +127,10 @@ test('offline profile: sensitive cookie rows and IndexedDB folders go, others st
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('droppedSites: the sites a new list leaves out, normalised', () => {
+  assert.deepEqual(droppedSites(['stripe.com', 'cloudflare.com'], ['https://Stripe.com/', 'cloudflare.com', 'example.com']), []);
+  assert.deepEqual(droppedSites(['stripe.com', 'cloudflare.com'], ['cloudflare.com']), ['stripe.com']);
+  assert.deepEqual(droppedSites(['stripe.com'], []), ['stripe.com']);
 });
