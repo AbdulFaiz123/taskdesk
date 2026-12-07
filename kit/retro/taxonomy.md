@@ -4,8 +4,8 @@ Episode types: ask (question card + the person's reply), ask-open (card still un
 
 category:
 - approval-predictable: the agent asked for an OK the person nearly always gives (merge, deploy to staging or a dev server, continue, use the recommended option). Reply = yes / recommended option.
-- approval-hard-limit: an OK the rules require: production, money, messages to other people, Maya prompt text, secrets. Keep asking, but maybe batch.
-- mac-step: needed the person's Mac (Mac offline, "run on your Mac", device install, Mac app click).
+- approval-hard-limit: an OK the rules require: production, money, messages to other people, prompt text the assistant reads, secrets. Keep asking, but maybe batch.
+- computer-step: needed the person's computer (computer offline, "run on your computer", device install, a click in an app there). `mac-step` (older ledgers) is the same label.
 - access-missing: missing key, login, sign-in, 2FA, passkey, credit, permission, SSH access.
 - decision-real: a real product/design/business choice only the person can make.
 - ui-review: look-and-feel check or iteration ("OK or next edit?").

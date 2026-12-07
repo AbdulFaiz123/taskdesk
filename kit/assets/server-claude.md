@@ -8,3 +8,4 @@ The rules above come from the Mac (`taskdesk export-to` overwrites `~/.claude/CL
 - Browser: Taskdesk's server browser (`browser` tools). This replaces every rule above about the person's own Chrome, `chrome-devtools` or Claude in Chrome.
 - Memory (`~/.claude/memory`) is the main copy and syncs with the Mac every 10 minutes; deleting a note here does not delete the Mac's copy.
 - Connectors run in the kit's gateway on this server. One that needs a login or a new key: the person uses "Log in again" / "Replace key" on Taskdesk's Connectors page.
+- Containers: Docker as installed on the server; the Colima rule above is for the Mac.

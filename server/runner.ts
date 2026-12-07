@@ -181,7 +181,7 @@ export const MAC_WAIT_MS = 15 * 60_000;
 export const macGraceMs = () => Number(process.env.TASKDESK_MAC_GRACE_MS || 90_000);
 export function macWentAway(error: string | null | undefined, connected: boolean): boolean {
   if (!error) return false;
-  if (/The Mac is not connected|Could not reach the Mac|The Mac went offline/i.test(error)) return true;
+  if (/The (Mac|computer) is not connected|Could not reach the Mac|The Mac went offline/i.test(error)) return true;
   return !connected && /^Claude Code process (exited with code \d+|terminated by signal \w+)\.?$/.test(error.trim());
 }
 /**
@@ -262,8 +262,8 @@ function waitForMac(taskId: string, person: string | null): boolean {
     addEvent(taskId, {
       kind: 'status',
       text: failover
-        ? `The Mac is not connected right now (a restart, sleep or a network drop). This task goes on there as soon as it connects again, or on ${hubName()} if it is not back within ${Math.round(macGraceMs() / 1000)} s.`
-        : 'The Mac is not connected right now (a restart, sleep or a network drop). This task goes on by itself as soon as it connects again.',
+        ? `Your computer is not connected right now (a restart, sleep or a network drop). This task goes on there as soon as it connects again, or on ${hubName()} if it is not back within ${Math.round(macGraceMs() / 1000)} s.`
+        : 'Your computer is not connected right now (a restart, sleep or a network drop). This task goes on by itself as soon as it connects again.',
     });
   updateTask(taskId, { status: 'working', pending: null, macWait: task.macWait ?? Date.now() });
   if (connected) setTimeout(() => resumeAfterMac(taskId), 5000 * tries).unref();
@@ -296,7 +296,7 @@ function resumeAfterMac(taskId: string) {
   if (timer) clearTimeout(timer);
   failoverTimers.delete(taskId);
   macResuming.add(taskId);
-  void send(taskId, 'Your Mac was not connected for a moment (a restart, sleep or a network drop), so the session there stopped. Check where you stopped and continue.', 'continue', 'system').finally(() => macResuming.delete(taskId));
+  void send(taskId, 'Your computer was not connected for a moment (a restart, sleep or a network drop), so the session there stopped. Check where you stopped and continue.', 'continue', 'system').finally(() => macResuming.delete(taskId));
 }
 
 onMacReady((person) => {

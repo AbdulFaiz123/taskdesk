@@ -302,6 +302,7 @@ test('a bare Claude Code crash is tried again twice, an error with a cause is no
 test('a task on the Mac waits for it when the session ended because the Mac was gone', async () => {
   const { macWentAway } = await import('./runner.ts');
   assert.ok(macWentAway('The Mac is not connected.', false));
+  assert.ok(macWentAway('The computer is not connected.', false));
   assert.ok(macWentAway('Could not reach the Mac: no answer', true));
   assert.ok(macWentAway('Claude Code process terminated by signal SIGTERM', false), 'the channel dropped with the session');
   assert.ok(!macWentAway('Claude Code process terminated by signal SIGTERM', true), 'a crash while connected: the crash retry');
@@ -367,7 +368,7 @@ test('a new message while the Mac has been away longer than the grace runs on th
     assert.equal(t.place, undefined);
     assert.ok(!t.macWait, 'no wait for the Mac');
     assert.ok(fs.existsSync(path.join(log, `${unitForTask(task.id)}.args`)), 'the turn ran on the server');
-    assert.ok(!store.getEvents(task.id).some((e) => e.kind === 'error' && /Mac is not connected/.test(e.text)));
+    assert.ok(!store.getEvents(task.id).some((e) => e.kind === 'error' && /(Mac|computer) is not connected/.test(e.text)));
   } finally {
     delete process.env.TASKDESK_MAC_GRACE_MS;
   }

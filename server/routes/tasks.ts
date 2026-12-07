@@ -865,7 +865,7 @@ export function register(router: Router) {
           const want = String(body.place ?? 'mac');
           if (ctx.person !== null && want !== 'mac' && want !== MAC_PLACE) return json(res, 400, { error: LOCAL_ONLY });
           const p = listPlaces(task.owner ?? ctx.person).find((x) => x.id === want);
-          if (!p) return json(res, 400, { error: want === MAC_PLACE ? 'No Mac is paired: open Taskdesk on the Mac and allow it (⇧D).' : `No place "${want}".` });
+          if (!p) return json(res, 400, { error: want === MAC_PLACE ? 'No computer is paired: open the desktop app on your computer and allow it (⇧D).' : `No place "${want}".` });
           if ((task.place ?? 'mac') === p.id) return json(res, 200, { ok: true, place: p.id });
           // An agent moves a task to the person's Mac only when they let their Mac run without asking (their setting,
           // never the agent's); else the owner allows it on a card. Another person's move always gets the card.

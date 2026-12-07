@@ -56,7 +56,8 @@ export function register(router: Router) {
     if (parts.length === 3 && parts[2] === 'offer' && method === 'POST') {
       const body = await readBody(req);
       const raw = String(body.task ?? '');
-      const taskId = raw === 'self' && ctx.actor.kind === 'agent' ? ctx.actor.taskId : raw;
+      // "self": the asking agent's task; in single-user mode the actor is 'system' and `via` names the task.
+      const taskId = raw === 'self' ? (ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via ?? '') : raw;
       const task = getTask(taskId);
       if (!task || !can(ctx, task, 'reply')) return json(res, 404, { error: 'No such task.' });
       const summary = String(body.summary ?? '').trim().slice(0, 500);

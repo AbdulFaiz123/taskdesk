@@ -95,6 +95,9 @@ test('setup prompt: one item per card, then more accounts', async () => {
     assert.match(p, /No, I don't need it/);
     assert.match(p, /more model accounts/);
     assert.match(p, /model account \(id `model`\) is mandatory\. For it offer neither "Later" nor "No"/);
+    // report_done takes at most 6 next steps: the open items go into one step, not one each.
+    assert.match(p, /at most 6 in all/);
+    assert.doesNotMatch(p, /one "Set up <item> later" for each item/);
   }
 });
 

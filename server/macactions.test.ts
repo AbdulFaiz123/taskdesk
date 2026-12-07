@@ -20,3 +20,13 @@ test('action arguments are checked and stay one argument each', () => {
   assert.equal(actionLabel(w.action), 'write ~/x.txt (13 bytes)');
 });
 
+
+test('actions per platform: a Mac has every one, Windows and Linux only the file actions (no kit there)', async () => {
+  const { actionNames, actionsHelp } = await import('./macactions.ts');
+  assert.ok(actionNames('mac').includes('kit.doctor'));
+  for (const p of ['windows', 'linux'] as const) {
+    assert.deepEqual(actionNames(p), ['file.read', 'file.write']);
+    assert.doesNotMatch(actionsHelp(p), /kit|launchd|Chrome/);
+  }
+  assert.match(actionsHelp('mac'), /jobs\.setup/);
+});

@@ -50,7 +50,7 @@ Pick patterns with `count >= 3` (or one that cost the person a lot of time) whos
 
 Rules:
 - PR titles start with `retro:`. The PR text names the pattern, its count, 2-3 example episodes (no secrets, no customer data) and how the change removes the interruption.
-- Never make a hard limit looser on your own: production, money, messages to other people, Maya prompt text, secrets, AI attribution. For these, only propose to batch the questions or to prepare the work so one click is enough.
+- Never make a hard limit looser on your own: production, money, messages to other people, prompt text the assistant reads, secrets, AI attribution. For these, only propose to batch the questions or to prepare the work so one click is enough.
 - A rule that only one person's answers taught goes into that person's memory or rules, not into shared prompts.
 - Prefer one general rule over many narrow ones. Before you add a rule, search for an existing one that says nearly the same; change that one instead.
 - Sundays: also read the person's memory index and global rules for duplicates and contradictions, and propose one merge.

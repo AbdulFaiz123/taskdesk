@@ -5,6 +5,8 @@
 // profiles, the launchd jobs. The server sends the name and the arguments; the Mac builds the argv itself (no shell),
 // so an argument can never become a second command.
 
+import type { ComputerPlatform } from '../web/device.ts';
+
 export type MacAction = { name: string; args?: Record<string, string> };
 
 type ActionDef = {
@@ -28,8 +30,8 @@ export const ACTIONS: Record<string, ActionDef> = {
   'chrome.profiles': { about: 'Which Chrome profiles a switch touches (space-separated names, or "all").', args: ['profiles'], argv: (a) => ['chrome', 'profiles', ...a.profiles.split(/\s+/).filter(Boolean)], writes: true },
   'jobs.setup': { about: "Install or update the kit's launchd jobs (taskdesk setup).", args: [], argv: () => ['setup'], writes: true },
   'kit.doctor': { about: "Check the kit's setup on the Mac.", args: [], argv: () => ['doctor'], writes: false },
-  'file.read': { about: 'Read a text file on the Mac (at most 200 KB).', args: ['path'], argv: null, writes: false },
-  'file.write': { about: 'Write a text file on the Mac (creates folders). Asks first unless the person lets their Mac run without asking.', args: ['path', 'content'], argv: null, writes: true },
+  'file.read': { about: 'Read a text file on the computer (at most 200 KB).', args: ['path'], argv: null, writes: false },
+  'file.write': { about: 'Write a text file on the computer (creates folders). Asks first unless the person lets their computer run without asking.', args: ['path', 'content'], argv: null, writes: true },
 };
 
 const ARG_MAX = 100_000;
@@ -77,9 +79,17 @@ export function actionLabel(a: MacAction): string {
 
 const quote = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
 
-/** The text agents read about the actions (tool description). */
-export function actionsHelp(): string {
+/** The actions a paired computer runs: every one on a Mac; Windows and Linux (the desktop app, electron/computeragent.cjs)
+ *  have no kit, so only file.read and file.write (the kit actions have an argv). */
+export function actionNames(platform: ComputerPlatform = 'mac'): string[] {
+  return Object.keys(ACTIONS).filter((n) => platform === 'mac' || ACTIONS[n].argv === null);
+}
+
+/** The text agents read about the actions (tool description), for the paired computer's platform. */
+export function actionsHelp(platform: ComputerPlatform = 'mac'): string {
+  const names = new Set(actionNames(platform));
   return Object.entries(ACTIONS)
+    .filter(([n]) => names.has(n))
     .map(([n, d]) => `${n}${d.args.length ? ` {${d.args.join(', ')}}` : ''}: ${d.about}`)
     .join('\n');
 }

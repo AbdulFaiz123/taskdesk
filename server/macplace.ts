@@ -48,7 +48,7 @@ const serverHome = (person: string | null) => {
 /** The folder on the Mac for a task folder on the server: the same path below the home folder (else the Mac's home). */
 export function macCwd(person: string | null, serverCwd: string): string {
   const home = macStatus(person).info?.home;
-  if (!home) throw new Error('The Mac is not connected.');
+  if (!home) throw new Error('The computer is not connected.');
   const rel = path.relative(serverHome(person), serverCwd);
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return home;
   return path.posix.join(home, rel.split(path.sep).join('/'));

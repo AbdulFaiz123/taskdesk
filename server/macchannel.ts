@@ -382,7 +382,7 @@ export function resolveMac(person: string | null, target?: string | null): Resol
   const list = pairedList(d, key);
   const pid = primaryIdOf(d, key);
   const map = conns.get(key);
-  if (!list.length) return { ok: false, error: 'No Mac is paired.' };
+  if (!list.length) return { ok: false, error: 'No computer is paired.' };
   const view = (m: PairedMac) => {
     const c = map?.get(m.id);
     const online = !!c?.ready;
@@ -406,8 +406,8 @@ export function resolveMac(person: string | null, target?: string | null): Resol
     const v = view(m);
     return `${v.name} (id: ${v.id}, ${v.online ? 'online' : 'offline'}${v.primary ? ', default' : ''})`;
   });
-  if (sub.length > 1) return { ok: false, error: `"${target}" matches several Macs: ${sub.map((m) => `${view(m).name} (${m.id})`).join(', ')}. Pass a more specific name or id.` };
-  return { ok: false, error: `No paired Mac matches "${target}". Paired Macs: ${names.join(', ')}.` };
+  if (sub.length > 1) return { ok: false, error: `"${target}" matches several computers: ${sub.map((m) => `${view(m).name} (${m.id})`).join(', ')}. Pass a more specific name or id.` };
+  return { ok: false, error: `No paired computer matches "${target}". Paired computers: ${names.join(', ')}.` };
 }
 
 const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
@@ -1162,6 +1162,14 @@ export async function passkeyOnMac(person: string | null, req: RelayRequest, tim
 
 type AskEv = Extract<ReturnType<typeof getEvents>[number], { kind: 'ask' }>;
 export type MacState = Record<number, { state: 'queued' | 'running'; by: string }>;
+
+/** A card whose command waits for the person's computer (approved, queued until it is back, or running there): it stays
+ *  open next to a newer card, since closing it would drop the job that run_on_mac promised to run (runQueued). */
+export function waitsForComputer(e: { kind: string; commands?: { where?: string }[] }): boolean {
+  if (e.kind !== 'ask') return false;
+  const state = (e as { mac?: MacState }).mac ?? {};
+  return Object.entries(state).some(([i, s]) => (s.state === 'queued' || s.state === 'running') && e.commands?.[Number(i)]?.where === 'mac');
+}
 
 function findAsk(taskId: string, askId: string): AskEv | undefined {
   return getEvents(taskId).find((e): e is AskEv => e.kind === 'ask' && e.id === askId);

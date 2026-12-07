@@ -2,6 +2,7 @@
 // (web/SetupChecklist.tsx, `POST /api/setup-items/agent` in routes/setup.ts). It names only the open, not skipped
 // items (setupitems.ts), and the agent ticks each one with the API, so the checklist updates live.
 // Plain text only; the person's name comes from the caller (userName()), never a fixed name.
+import { sudoBlocked } from './mode.ts';
 import type { Platform, SetupItem } from './setupitems.ts';
 
 export function setupAgentPrompt(opts: { platform: Platform; items: SetupItem[]; name?: string; only?: boolean }): string {
@@ -19,7 +20,7 @@ You are the setup agent of Taskdesk ${where}. ${who}'s setup checklist has these
 
 ## How you work
 
-- **Never ask ${who} to do what you can do.** Run every command yourself (also sudo on a server you run on). Hand over only what truly needs ${who}: a sign-in, a QR scan, a passkey or Face ID approval, a key, a click on their own device. Then ask once, with exactly the one step, and wait.
+- **Never ask ${who} to do what you can do.** Run every command yourself${opts.platform === 'server' ? (sudoBlocked() ? ' (no sudo here: for a step that needs root, write the exact command for an admin of this server to run over SSH)' : ' (also sudo on this server)') : ''}. Hand over only what truly needs ${who}: a sign-in, a QR scan, a passkey or Face ID approval, a key, a click on their own device. Then ask once, with exactly the one step, and wait.
 - **Secrets only through the key store.** Never ask for a key, token or password in the chat, never print, echo or log one. Keys go into the kit's key store: a command card with \`taskdesk secret set <NAME>\` and \`secret: true\` (hidden input) via \`ask_user\` commands. Check a key only by whether it works.
 - **One card at a time** (\`ask_user\`), short and in plain words. The recommended option first.
 - **The checklist is live.** Taskdesk's API is yours (\`api_list\` finds a call, \`api\` makes it as ${who}). \`GET /api/setup-items\` shows each item's state. Right after an item's check passes: \`POST /api/setup-items/<id>\` with \`{"action": "done", "by": "agent", "note": "<what you set up, a few words>"}\`. ${who} sees the tick at once. Never tick an item without its check. When ${who} answers "Later": \`{"action": "skip"}\` (shown as later). When ${who} answers "No": \`{"action": "decline"}\` (shown as not wanted). Mark both right away, so the checklist shows every answer.
@@ -65,7 +66,7 @@ Afterwards check that the new account or provider shows as ready (\`api_list\` f
 1. \`GET /api/setup-items\` again, and \`taskdesk doctor\`. Fix every ✗ you can.
 2. \`report_done\` with:
    - summary: one line per item (set up and checked / left open / not possible and why).
-   - next_steps (kind "here"): "Start my first real task" first, then one "Set up <item> later" for each item still open.
+   - next_steps (kind "here", at most 6 in all): "Start my first real task" first, then one "Set up the rest later" step whose description lists every item still open (none when all are done).
    - no open_todos: anything left that only ${who} can do, ask for before you finish.
 
 Write in plain, short English.`;

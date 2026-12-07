@@ -185,7 +185,7 @@ export class MacStdioTransport implements Transport {
   }
   async send(m: JSONRPCMessage) {
     const p = this.proc;
-    if (!p) throw new Error('The Mac is not connected.');
+    if (!p) throw new Error('The computer is not connected.');
     await new Promise<void>((resolve) => p.stdin.write(serializeMessage(m), () => resolve()));
   }
   async close() {

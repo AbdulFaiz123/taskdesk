@@ -85,6 +85,31 @@ test('ask_user: a new card replaces the earlier open card (only one card is open
   assert.equal(openAsks(t.id).length, 1);
 });
 
+test('ask_user keeps a card whose command waits for the computer; its queued job is not dropped', async () => {
+  const t = newTask();
+  const waiting = ask(t.id, 'Waits for your Mac (offline now): build', [{ label: 'Command', command: 'make', where: 'mac' }]);
+  store.patchEvent(t.id, waiting.id, { mac: { 0: { state: 'queued', by: 'without asking' } } } as never);
+  const plain = ask(t.id, 'Which region?');
+  const { tool } = tools(t.id);
+  const r = await tool('ask_user').handler({ question: 'Which owner?' });
+  assert.match(r.content[0].text, /replaced your earlier open card:\n- Which region\?/);
+  assert.doesNotMatch(r.content[0].text, /Waits for your Mac/);
+  assert.equal(card(t.id, plain.id).closed, 'Replaced by a newer card.');
+  assert.equal(card(t.id, waiting.id).closed, undefined);
+  assert.deepEqual(card(t.id, waiting.id).mac, { 0: { state: 'queued', by: 'without asking' } });
+  assert.deepEqual(openAsks(t.id).map((x) => x.question), ['Waits for your Mac (offline now): build', 'Which owner?']);
+});
+
+test('close_question: a card that stays closable (a Mac proposal) still counts as open after the close', async () => {
+  const t = newTask();
+  store.addEvent(t.id, { kind: 'ask', question: 'Allow this Mac?', options: [], links: [], commands: [], proposal: { kind: 'mac' } });
+  ask(t.id, 'Which region?');
+  const { tool } = tools(t.id);
+  const r = await tool('close_question').handler({ questions: ['Which region?'], reason: 'Answered in the chat.' });
+  assert.match(r.content[0].text, /Still open: "Allow this Mac\?"/);
+  assert.equal(store.getTask(t.id)?.pending, 'ask');
+});
+
 test('report_done: open to-dos take a group by name and a due date; an unknown group is refused with the list', async () => {
   const todos = await import('./todos.ts');
   const g = todos.addGroup(null, 'Examplecorp');
