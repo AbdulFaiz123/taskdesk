@@ -2,12 +2,13 @@
 // iPhone's Settings. Left the sections, right the open one. The heavy sections are the existing dialogs
 // (accounts, connectors, Your Mac, places, iPhone pairing, Taskdesk Chrome), drawn inside <Embedded> so they keep
 // their own state and calls; App passes them in `panes`. The small switches live here and call App's toggles.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { api } from "./api.ts";
 import { forgetLinkChoice, linkChoice, rememberLinkChoice, type LinkHow } from "./links.ts";
 import { canNotify } from "./notify.ts";
 import { I } from "./icons.tsx";
 import { Embedded } from "./surface.tsx";
+import { catalogEntries, findRow, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
 
 export type SettingsId =
   | "accounts"
@@ -36,21 +37,106 @@ export function Settings({
   section,
   onSection,
   onClose,
+  ctx,
+  jump,
   children,
 }: {
   sections: SettingsSection[];
   section: SettingsId;
   onSection: (id: SettingsId) => void;
   onClose: () => void;
+  /** What this app is, for which rows the search may show. */
+  ctx: SearchCtx;
+  /** A row to show once its section is open (from ⌘K): the text to find on the page. */
+  jump?: { find: string; at: number } | null;
   children: ReactNode;
 }) {
   const navRef = useRef<HTMLElement>(null);
   const paneRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const current = sections.find((s) => s.id === section) ?? sections[0];
+  // Search (/ or ⌘F): every row of every section; the list of sections gives way to the hits while it has text.
+  const [q, setQ] = useState("");
+  const [active, setActive] = useState(0);
+  const [target, setTarget] = useState<{ find: string; at: number } | null>(null);
+  const rows = useMemo(() => settingsRows(sections, ctx, catalogEntries(ctx.mp)), [sections, ctx.server, ctx.mp, ctx.electron]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hits = useMemo(() => searchSettings(q, rows), [q, rows]);
+  useEffect(() => setActive(0), [q]);
+  useEffect(() => {
+    navRef.current?.querySelector(".settings-hit.on")?.scrollIntoView({ block: "nearest" });
+  }, [active]);
+  useEffect(() => {
+    if (jump) setTarget(jump);
+  }, [jump]);
+  const open = (i: number) => {
+    const h = hits[i];
+    if (!h) return;
+    setActive(i);
+    onSection(h.section);
+    setTarget(h.isSection ? null : { find: h.find, at: Date.now() });
+    if (h.isSection) paneRef.current?.scrollTo(0, 0);
+  };
+  // Show the row: its section loads its data first, so look for it a few times, then scroll to it and light it up.
+  useEffect(() => {
+    if (!target) return;
+    let tries = 0;
+    let lit: HTMLElement | null = null;
+    let off: number | undefined;
+    const look = window.setInterval(() => {
+      const pane = paneRef.current;
+      const el = pane && findRow(pane, target.find);
+      if (el || ++tries > 30) {
+        window.clearInterval(look);
+        if (!el) return;
+        el.scrollIntoView({ block: "center", behavior: tries > 1 ? "smooth" : "auto" });
+        el.classList.remove("set-hit");
+        void el.offsetWidth; // restart the glow when the same row is picked again
+        el.classList.add("set-hit");
+        lit = el;
+        off = window.setTimeout(() => el.classList.remove("set-hit"), 2200);
+      }
+    }, 100);
+    return () => {
+      window.clearInterval(look);
+      window.clearTimeout(off);
+      lit?.classList.remove("set-hit");
+    };
+  }, [target, current.id]);
+  const qRef = useRef(q);
+  qRef.current = q;
+  // ⌘F always; / when the open page has no search of its own (Connectors and Passwords use / for theirs). A layout
+  // effect, so this listener comes before the embedded pages' own (theirs are plain effects): Esc in the box with text
+  // empties it instead of closing the page (Your computer, Phone app and Connectors catch Esc first otherwise).
+  useLayoutEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && document.activeElement === searchRef.current && qRef.current) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setQ("");
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+        return;
+      }
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      const el = document.activeElement as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
+      window.setTimeout(() => {
+        if (e.defaultPrevented || document.activeElement !== el) return;
+        searchRef.current?.focus();
+      });
+    };
+    window.addEventListener("keydown", on, true);
+    return () => window.removeEventListener("keydown", on, true);
+  }, []);
   // ↑ / ↓ move between sections while the list has the focus; Esc closes (App, and the dialogs' own Esc).
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (!navRef.current?.contains(document.activeElement)) return;
+      if (q.trim() || !navRef.current?.contains(document.activeElement) || document.activeElement === searchRef.current) return;
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
       e.preventDefault();
       const i = sections.findIndex((s) => s.id === current.id);
@@ -60,10 +146,29 @@ export function Settings({
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [sections, current.id, onSection]);
+  }, [sections, current.id, onSection, q]);
   useEffect(() => {
     paneRef.current?.scrollTo(0, 0);
   }, [current.id]);
+  const searchKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    // Esc with text: the window listener above empties the box; an empty box lets Esc close Settings
+    if (e.key === "Escape") return;
+    if (!q.trim()) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        navRef.current?.querySelector<HTMLButtonElement>(`[data-id="${current.id}"]`)?.focus();
+      }
+      return;
+    }
+    const down = e.key === "ArrowDown" || (e.ctrlKey && e.key === "n");
+    const up = e.key === "ArrowUp" || (e.ctrlKey && e.key === "p");
+    if (down) setActive((i) => Math.min(hits.length - 1, i + 1));
+    else if (up) setActive((i) => Math.max(0, i - 1));
+    else if (e.key === "Enter") open(active);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
   useEffect(() => {
     navRef.current?.querySelector<HTMLButtonElement>(`[data-id="${current.id}"]`)?.focus({ preventScroll: true });
     // only when Settings opens
@@ -87,7 +192,63 @@ export function Settings({
       </div>
       <div className="settings-body">
         <nav className="settings-nav" ref={navRef} aria-label="Sections">
-          {groups.map((g) => (
+          <label className={`settings-search ${q ? "on" : ""}`} data-tip="Search all settings · / or ⌘F">
+            <I.search />
+            <input
+              ref={searchRef}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={searchKey}
+              placeholder="Search settings"
+              spellCheck={false}
+              aria-label="Search settings"
+              role="combobox"
+              aria-expanded={!!q.trim()}
+              aria-controls="settings-hits"
+              aria-activedescendant={hits[active] ? `settings-hit-${active}` : undefined}
+            />
+            {q ? (
+              <button
+                type="button"
+                className="search-clear"
+                aria-label="Clear search"
+                data-tip="Clear · esc"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setQ("");
+                  searchRef.current?.focus();
+                }}
+              >
+                <I.close />
+              </button>
+            ) : (
+              <kbd>/</kbd>
+            )}
+          </label>
+          {q.trim() ? (
+            <div className="settings-hits" id="settings-hits" role="listbox" aria-label="Settings found">
+              {hits.length === 0 && <div className="settings-none">Nothing found for “{q.trim()}”.</div>}
+              {hits.map((h, i) => (
+                <button
+                  type="button"
+                  key={h.key}
+                  id={`settings-hit-${i}`}
+                  role="option"
+                  aria-selected={i === active}
+                  className={`settings-hit ${i === active ? "on" : ""} ${h.section === current.id && (h.isSection || i === active) ? "here" : ""}`}
+                  onMouseMove={() => setActive(i)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => open(i)}
+                >
+                  <span className="settings-hit-label">
+                    {markParts(h.label, q).map(([t, m], j) => (m ? <mark key={j}>{t}</mark> : <span key={j}>{t}</span>))}
+                  </span>
+                  <span className="settings-hit-where">{h.isSection ? "Section" : [h.sectionLabel, h.group].filter((x) => x && x !== h.label).join(" › ")}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+          groups.map((g) => (
             <div className="settings-group" key={g.name}>
               <div className="settings-group-name">{g.name}</div>
               {g.items.map((s) => (
@@ -105,7 +266,8 @@ export function Settings({
                 </button>
               ))}
             </div>
-          ))}
+          ))
+          )}
         </nav>
         <div className="settings-pane" ref={paneRef}>
           <div className="settings-pane-inner" key={current.id}>

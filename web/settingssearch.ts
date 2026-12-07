@@ -1,0 +1,300 @@
+// Search in Settings (the box above the sections, / or ⌘F there; and ⌘K): every row of every section, not only the
+// section names. The index is written by hand (a section's rows only exist while it is open), with the words people
+// type for a row that are not in its label ("dark", "sleep", "api key"). settingssearch.test.ts checks that every
+// fixed label of a SetRow / SetSwitch / SetGroup / SetTitle in web/ is in the index, so a new row cannot be left out.
+// Pure: App gives the sections shown here and what this app is (server, several people, desktop app).
+import { CATALOG } from "./connectorCatalog.ts";
+import type { SettingsId } from "./Settings.tsx";
+
+/** Where a row shows: only on a server, only on a Mac's own service, only with several people, only alone, only in the desktop app. */
+export type Only = "server" | "mac" | "mp" | "single" | "electron";
+export type SettingsEntry = {
+  section: SettingsId;
+  label: string;
+  /** The block it sits in (shown under the label in the results). */
+  group?: string;
+  /** Other words people search for. */
+  words?: string;
+  /** The text to find on the page when it differs from the label (a word that changes, like the computer's name). */
+  find?: string;
+  only?: Only[];
+};
+export type SearchCtx = { server: boolean; mp: boolean; electron: boolean };
+export type SettingsHit = { key: string; section: SettingsId; sectionLabel: string; label: string; group?: string; find: string; score: number; isSection: boolean };
+
+/** Words for a whole section, so "claude" finds Models and "phone" finds Phone app before its rows. */
+const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
+  general: "version update about name account help",
+  behavior: "preferences options how taskdesk acts",
+  notifications: "alerts push notify sound badge",
+  reports: "bug issue feedback idea github report problem",
+  accounts: "claude anthropic login subscription models providers api key llm ai",
+  providers: "claude anthropic models providers",
+  places: "where agents run machines ssh hosts remote",
+  usage: "cost spend limits tokens price money billing",
+  logins: "connectors integrations mcp tools sign in keys apps services",
+  connectors: "connectors integrations mcp tools folder apps services",
+  folders: "connectors per folder project mcp",
+  passwords: "passwords vaults 1password bitwarden keepass logins credentials cards",
+  mac: "computer mac laptop desktop pc pair run commands",
+  phone: "iphone android mobile phone app pair qr",
+  network: "network vpn tailscale headscale devices join",
+  whatsapp: "whatsapp chat messages number assistant",
+  browser: "browser chrome live view server browser",
+};
+
+export const SETTINGS_INDEX: SettingsEntry[] = [
+  // General
+  { section: "general", label: "Your name", words: "name call me", only: ["single"] },
+  { section: "general", label: "Signed in as", words: "account user who am i admin", only: ["mp"] },
+  { section: "general", label: "Keep the computer awake while tasks work", words: "sleep awake caffeinate lid closed battery", only: ["mac"] },
+  { section: "general", label: "Version", words: "update upgrade new version reload", find: "Version" },
+  { section: "general", label: "Server updates", words: "update upgrade server deploy", only: ["server"] },
+  { section: "general", label: "This server", group: "Server updates", words: "commit version server", only: ["server"] },
+  { section: "general", label: "Update now", group: "Server updates", words: "upgrade deploy install", only: ["server"] },
+  { section: "general", label: "Update automatically", group: "Server updates", words: "auto updates timer automatic", only: ["server"] },
+  { section: "general", label: "Channel", group: "Server updates", words: "stable trunk beta release channel", only: ["server"] },
+  { section: "general", label: "Windows", words: "window layout arrange", only: ["electron"] },
+  { section: "general", label: "Taskdesk left, Chrome right", group: "Windows", words: "arrange tile split screen side by side", only: ["electron"] },
+  { section: "general", label: "Private sessions, only on this computer", group: "Windows", words: "private local incognito", only: ["electron", "server"] },
+  { section: "general", label: "Help" },
+  { section: "general", label: "Keyboard shortcuts", group: "Help", words: "keys hotkeys keybindings shortcuts cheat sheet" },
+  { section: "general", label: "Welcome tour", group: "Help", words: "onboarding intro tutorial start" },
+  // Behavior
+  { section: "behavior", label: "Chrome on the right at start", words: "startup launch window tile", only: ["electron"] },
+  { section: "behavior", label: "Bring Taskdesk to the front when a task needs you", words: "focus raise window popup foreground", only: ["electron"] },
+  { section: "behavior", label: "Open the next task after Archive or a reminder", words: "auto next inbox flow" },
+  { section: "behavior", label: "Shortcut hints", words: "key hints tips keyboard" },
+  { section: "behavior", label: "Voice input", words: "mic microphone dictation speech voice messages transcribe fn" },
+  { section: "behavior", label: "Show Bots", words: "bots agents hide" },
+  { section: "behavior", label: "Follow-ups in the same task", words: "split new task same thread" },
+  { section: "behavior", label: "Only my tasks", words: "mine everyone filter team", only: ["mp"] },
+  { section: "behavior", label: "Open links in", words: "links browser server browser this device ask", only: ["server"] },
+  // Notifications
+  { section: "notifications", label: "This browser", words: "browser notifications desktop alerts allow", find: "This browser" },
+  { section: "notifications", label: "This desktop app", words: "dock notifications", only: ["electron"] },
+  { section: "notifications", label: "Phone app", group: "Notifications", words: "push iphone android phone notifications" },
+  // Bug reports
+  { section: "reports", label: "Report a bug or share an idea", words: "bug issue feedback idea problem send" },
+  { section: "reports", label: "GitHub", group: "Bug reports", words: "github sign in login star gh" },
+  { section: "reports", label: "Offer a report when Taskdesk hits an error", words: "error crash automatic report" },
+  { section: "reports", label: "Your reports", words: "sent reports history status" },
+  // Models (accounts)
+  { section: "accounts", label: "New tasks use", words: "default model opus sonnet haiku fable choose model" },
+  { section: "accounts", label: "Automatic leans to", words: "automatic auto routing cheaper faster quality" },
+  { section: "accounts", label: "Claude accounts", words: "claude anthropic account login subscription max pro plan usage limit switch", find: "Claude" },
+  { section: "accounts", label: "Add a provider", words: "add provider model api key" },
+  { section: "accounts", label: "Google Antigravity", group: "Providers", words: "gemini google agy antigravity", find: "Google" },
+  { section: "accounts", label: "OpenAI Codex", group: "Providers", words: "openai codex gpt chatgpt", find: "OpenAI" },
+  { section: "accounts", label: "OpenRouter", group: "Providers", words: "openrouter open models api key", find: "Open source" },
+  { section: "accounts", label: "Ollama and LM Studio", group: "Providers", words: "ollama lm studio local models offline llama", find: "Open source" },
+  { section: "accounts", label: "Custom endpoint", group: "Providers", words: "custom anthropic compatible endpoint base url proxy", find: "Other providers" },
+  // Places
+  { section: "places", label: "Places", words: "where agents run ssh machine host add a place default" },
+  // Usage
+  { section: "usage", label: "Per person", words: "people team cost", only: ["mp"] },
+  { section: "usage", label: "Paid per use", words: "api cost paid money spend" },
+  { section: "usage", label: "Subscriptions", words: "plan subscription max pro price set plan", find: "Subscriptions" },
+  { section: "usage", label: "Per kind", words: "tasks workflows subagents orchestrator" },
+  { section: "usage", label: "Per category", words: "coding ops research category" },
+  { section: "usage", label: "Why the limits fill fast", words: "limits why usage high context cache" },
+  { section: "usage", label: "What the cost pays for", words: "cache read write output input night" },
+  { section: "usage", label: "Top tasks", words: "expensive biggest tasks" },
+  // Connectors (several people: one page)
+  { section: "logins", label: "Add a connector", words: "add search connect url mcp integration", find: "Add a connector", only: ["mp"] },
+  { section: "logins", label: "Browser logins", group: "Connectors", words: "oauth sign in again login broken", only: ["mp"] },
+  { section: "logins", label: "API keys", group: "Connectors", words: "key replace key token secret", only: ["mp"] },
+  { section: "logins", label: "Google and Microsoft accounts", group: "Connectors", words: "gmail outlook calendar drive google microsoft", only: ["mp"] },
+  { section: "logins", label: "Protected", group: "Connectors", words: "protected phone approval face id", only: ["mp"] },
+  { section: "logins", label: "Other keys", group: "Connectors", words: "secrets env keys key store scripts deploys", only: ["mp"] },
+  { section: "folders", label: "Per folder", words: "connectors per folder project", only: ["mp"] },
+  { section: "connectors", label: "Per folder", group: "Connectors per folder", words: "connectors per folder project", only: ["single"] },
+  // Passwords (server)
+  { section: "passwords", label: "Your vaults", group: "Passwords", words: "vault new vault level free approval never", find: "Passwords", only: ["server"] },
+  { section: "passwords", label: "Import passwords", group: "Passwords", words: "import export file csv 1password bitwarden chrome firefox apple lastpass dashlane keepass proton nordpass keeper enpass roboform", find: "Where each app exports", only: ["server"] },
+  { section: "passwords", label: "Copy a connected vault in", words: "copy sync connected vault", only: ["server"] },
+  { section: "passwords", label: "Connect a vault that fills at once", group: "Passwords", words: "1password bitwarden vaultwarden keepassxc password manager service account token connect free", only: ["server"] },
+  { section: "passwords", label: "Connected password managers", group: "Passwords", words: "1password bitwarden keepassxc connected vaults", only: ["server"] },
+  { section: "passwords", label: "More", group: "Passwords", words: "more options", only: ["server"] },
+  { section: "passwords", label: "Vaults that ask you each time, and cards", group: "More", words: "on request approval credit card payment", only: ["server"] },
+  { section: "passwords", label: "Sites with “Sign in with Google”", group: "More", words: "google sign in sso microsoft apple", only: ["server"] },
+  // Your computer (server)
+  { section: "mac", label: "Paired computers", group: "Your computer", words: "mac pc pair forget default connected offline", find: "Your computer", only: ["server"] },
+  { section: "mac", label: "Run on my computer without asking", words: "auto approve commands run_on_mac without asking", find: "without asking", only: ["server"] },
+  { section: "mac", label: "Use my computer for tasks", words: "placement server busy prefer my computer offload", find: "for tasks", only: ["server"] },
+  { section: "mac", label: "Closing your computer? Move its tasks here first", words: "closing lid move tasks to server leave", find: "Closing your", only: ["server"] },
+  { section: "mac", label: "Computer guard", words: "guard touch id approval face id security mac guard", only: ["server"] },
+  { section: "mac", label: "Website logins", group: "Your computer", words: "approve logins touch id 1password", only: ["server"] },
+  { section: "mac", label: "What ran", words: "log history commands ran", only: ["server"] },
+  // Phone app
+  { section: "phone", label: "Pair the phone app", words: "iphone android qr code pair scan testflight install", find: "Phone app" },
+  { section: "phone", label: "Set on the phone", words: "phone settings face id" },
+  { section: "phone", label: "Notifications", group: "Set on the phone", words: "push phone" },
+  { section: "phone", label: "Protected accounts and website logins", group: "Set on the phone", words: "protected face id vault phone" },
+  { section: "phone", label: "How long a computer approval lasts", group: "Set on the phone", words: "approval window guard", only: ["server"] },
+  { section: "phone", label: "Language, next task, links, Quick link", group: "Set on the phone", words: "phone behavior language" },
+  // Taskdesk network
+  { section: "network", label: "Add a device", group: "Taskdesk network", words: "join code add computer add phone", find: "Taskdesk network" },
+  { section: "network", label: "My devices", words: "devices network remove" },
+  // WhatsApp
+  { section: "whatsapp", label: "Link a number", words: "link whatsapp qr code pairing code number", find: "Link a number" },
+  { section: "whatsapp", label: "Privacy", group: "WhatsApp", words: "data privacy log stored off" },
+  { section: "whatsapp", label: "Your chat", words: "chat assistant" },
+  { section: "whatsapp", label: "Runs on the number of", group: "Your chat", words: "shared number guest invite" },
+  { section: "whatsapp", label: "Linked number", words: "linked device number unlink" },
+  { section: "whatsapp", label: "The number Taskdesk uses", group: "Linked number", words: "phone number" },
+  { section: "whatsapp", label: "Agent's folder for this chat", group: "Linked number", words: "notes folder threads" },
+  { section: "whatsapp", label: "Who may write to your agent", words: "allowlist allow numbers contacts invite" },
+  { section: "whatsapp", label: "Add a number", group: "Who may write to your agent", words: "allow number contact" },
+  // Browser
+  { section: "browser", label: "Live view", group: "Server browser", words: "watch browser sign in screen", only: ["server"] },
+  { section: "browser", label: "Taskdesk Chrome and the server", words: "chrome profile send login share", find: "Taskdesk Chrome", only: ["mac"] },
+];
+
+/** The connectors one click adds (Connectors page): "slack" finds Slack. */
+export function catalogEntries(mp: boolean): SettingsEntry[] {
+  return CATALOG.map((c) => ({ section: mp ? "logins" : "connectors", label: c.title, group: "Connect a service", words: `${c.about} ${c.id} connector`, find: c.title }));
+}
+
+const fold = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[“”"'’`]/g, "");
+const wordsOf = (s: string) => fold(s).split(/[^a-z0-9.+]+/).filter(Boolean);
+
+/** Edit distance, stopped early above `max` (only 0, 1 or 2 matter here). */
+function near(a: string, b: string, max: number): boolean {
+  if (Math.abs(a.length - b.length) > max) return false;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      // a swap of two letters counts as one ("notifcation", "seting")
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) cur[j] = Math.min(cur[j], (prev[j - 2] ?? 0) + 1);
+      best = Math.min(best, cur[j]);
+    }
+    if (best > max) return false;
+    prev = cur;
+  }
+  return prev[b.length] <= max;
+}
+
+/** How well one typed word fits a list of words: 3 a word starts with it, 2 inside a word (only where `inside`: a
+ *  label, never the other words, where "voice" would find "invoices"), 1 a typo away, 0 no. */
+function fit(t: string, words: string[], inside = true): number {
+  let best = 0;
+  for (const w of words) {
+    if (w.startsWith(t)) return 3;
+    if (inside && t.length >= 3 && w.includes(t)) best = Math.max(best, 2);
+    else if (t.length >= 4 && w.length >= 3) {
+      const typos = t.length >= 7 ? 2 : 1;
+      if (near(t, w, typos) || (w.length > t.length && near(t, w.slice(0, t.length), typos))) best = Math.max(best, 1);
+    }
+  }
+  return best;
+}
+
+type Row = { key: string; section: SettingsId; sectionLabel: string; label: string; group?: string; words?: string; find: string; isSection: boolean };
+
+/** Every row the search may show here, the sections themselves first. */
+export function settingsRows(sections: { id: SettingsId; label: string }[], ctx: SearchCtx, extra: SettingsEntry[] = []): Row[] {
+  const name = new Map(sections.map((s) => [s.id, s.label]));
+  const fits = (o: Only) => (o === "server" ? ctx.server : o === "mac" ? !ctx.server : o === "mp" ? ctx.mp : o === "single" ? !ctx.mp : ctx.electron);
+  const rows: Row[] = sections.map((s) => ({ key: `section:${s.id}`, section: s.id, sectionLabel: s.label, label: s.label, words: SECTION_WORDS[s.id], find: "", isSection: true }));
+  const seen = new Set<string>();
+  for (const e of [...SETTINGS_INDEX, ...extra]) {
+    const sectionLabel = name.get(e.section);
+    if (!sectionLabel || (e.only && !e.only.every(fits))) continue;
+    const key = `${e.section}:${e.label}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push({ key, section: e.section, sectionLabel, label: e.label, group: e.group, words: e.words, find: e.find ?? e.label, isSection: false });
+  }
+  return rows;
+}
+
+/** The rows that fit what was typed, best first: every typed word must fit the label, its block, its section or its
+ *  other words. A label that starts with the query wins, then words at a word's start, then inside a word, then typos. */
+export function searchSettings(q: string, rows: Row[], limit = 40): SettingsHit[] {
+  const query = fold(q).trim();
+  const typed = wordsOf(q);
+  if (!typed.length) return [];
+  const hits: SettingsHit[] = [];
+  for (const r of rows) {
+    const label = wordsOf(r.label);
+    const place = wordsOf(`${r.group ?? ""} ${r.sectionLabel}`);
+    const other = wordsOf(r.words ?? "");
+    let score = 0;
+    let ok = true;
+    for (const t of typed) {
+      const a = fit(t, label) * 4;
+      const b = fit(t, other, false) * 2;
+      const c = fit(t, place, false) * 1.5;
+      const s = Math.max(a, b, c);
+      if (!s) {
+        ok = false;
+        break;
+      }
+      score += s;
+    }
+    if (!ok) continue;
+    const l = fold(r.label);
+    if (l === query) score += 40;
+    else if (l.startsWith(query)) score += 20;
+    else if (l.includes(query)) score += 8;
+    if (r.isSection) score += 6;
+    hits.push({ key: r.key, section: r.section, sectionLabel: r.sectionLabel, label: r.label, group: r.group, find: r.find, score, isSection: r.isSection });
+  }
+  return hits.sort((a, b) => b.score - a.score || a.label.length - b.label.length).slice(0, limit);
+}
+
+/** The parts of a label to mark for what was typed: [text, marked][] (a word's start or inside a word). */
+export function markParts(label: string, q: string): [string, boolean][] {
+  const typed = wordsOf(q).filter((t) => t.length > 0);
+  if (!typed.length) return [[label, false]];
+  const f = fold(label);
+  // fold() keeps one character per character for the labels we have (accents drop to their letter); if not, mark nothing
+  if (f.length !== label.length) return [[label, false]];
+  const on = new Array<boolean>(label.length).fill(false);
+  for (const t of typed) {
+    let i = f.indexOf(t);
+    // prefer the start of a word
+    for (let j = i; j !== -1; j = f.indexOf(t, j + 1)) {
+      if (j === 0 || /[^a-z0-9]/.test(f[j - 1])) {
+        i = j;
+        break;
+      }
+    }
+    if (i >= 0) for (let k = i; k < i + t.length; k++) on[k] = true;
+  }
+  const parts: [string, boolean][] = [];
+  for (let i = 0; i < label.length; i++) {
+    const last = parts[parts.length - 1];
+    if (last && last[1] === on[i]) last[0] += label[i];
+    else parts.push([label[i], on[i]]);
+  }
+  return parts;
+}
+
+/** The element on the open section that shows a row: the smallest one whose text starts with `find` (else contains
+ *  it), lifted to its row or block so the whole row lights up. Null when the page does not show it (yet). */
+export function findRow(pane: HTMLElement, find: string): HTMLElement | null {
+  const want = fold(find).trim();
+  if (!want) return null;
+  const all = pane.querySelectorAll<HTMLElement>(".set-label, .mrow-name, .mgroup-head, h2, label, .mrow, button, span, div");
+  let starts: HTMLElement | null = null;
+  let contains: HTMLElement | null = null;
+  for (const el of all) {
+    const text = fold(el.textContent ?? "").trim();
+    if (!text || text.length > want.length + 60) continue;
+    if (text.startsWith(want)) {
+      if (!starts || starts.contains(el)) starts = el;
+    } else if (text.includes(want) && (!contains || contains.contains(el))) contains = el;
+  }
+  const el = starts ?? contains;
+  return el ? (el.closest<HTMLElement>(".mrow, .mgroup-head, .mpage-head, .mac-pending") ?? el) : null;
+}

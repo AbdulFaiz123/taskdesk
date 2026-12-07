@@ -80,6 +80,7 @@ import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, TEMPL
 import { HireBot, type BuildExtra } from "./HireBot.tsx";
 import { builderPrompt } from "./botdir.ts";
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
+import { catalogEntries, searchSettings, settingsRows } from "./settingssearch.ts";
 import { BrowserNotify, LinkWhere, NameField, Settings, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
 import { patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { upNext } from "./inbox.ts";
@@ -234,6 +235,7 @@ export function App() {
     return TABS.some((t) => t.id === v) ? (v as View) : "input";
   });
   const [palette, setPalette] = useState(false);
+  const [settingJump, setSettingJump] = useState<{ find: string; at: number } | null>(null);
   const [remind, setRemind] = useState(false);
   const [account, setAccount] = useState<AccountInfo | null>(null);
   // Views depend on the clock (a reminder ends, a run is due): look again every 30 s.
@@ -3688,8 +3690,21 @@ export function App() {
   ) : flowsPage ? (
     <WorkflowsPage {...taskPageProps} tasks={flowTasks} onBack={() => closePage("workflows")} />
   ) : null;
+  const searchCtx = { server, mp, electron: inElectron };
+  // ⌘K finds settings rows too (web/settingssearch.ts): typed only, below the commands.
+  const settingRows = settingsRows(settingsSections, searchCtx, catalogEntries(mp));
+  const settingCommands = (q: string): PaletteCommand[] =>
+    searchSettings(q, settingRows, 8).map((h) => ({ id: `setting:${h.key}`, label: h.isSection ? `${h.label} settings` : h.label, group: "Settings", hint: [h.sectionLabel, h.group].filter((x) => x && x !== h.label).join(" › ") }));
+  const runPalette = (id: string) => {
+    if (!id.startsWith("setting:")) return runCmd(id);
+    const h = settingRows.find((r) => `setting:${r.key}` === id);
+    if (!h) return;
+    setCreating(false);
+    setSettings(h.section);
+    setSettingJump(h.isSection ? null : { find: h.find, at: Date.now() });
+  };
   const settingsScreen = (
-    <Settings sections={settingsSections} section={settingsId} onSection={setSettings} onClose={closeSettings}>
+    <Settings sections={settingsSections} section={settingsId} onSection={setSettings} onClose={closeSettings} ctx={searchCtx} jump={settingJump}>
       {settingsPane}
     </Settings>
   );
@@ -4398,7 +4413,8 @@ export function App() {
       {palette && (
         <CommandPalette
           commands={commands}
-          onRun={runCmd}
+          extra={settingCommands}
+          onRun={runPalette}
           onClose={() => setPalette(false)}
         />
       )}
