@@ -57,7 +57,7 @@ jobs:
     # Publishes to the maintainers' repository only, never from a fork.
     if: contains(fromJSON('["linedesk/taskdesk", "linedesk/taskdesk-oss"]'), github.repository)
     name: Changed since the newest release?
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
     timeout-minutes: 10
     env:
       GH_TOKEN: ${{ github.token }}
@@ -97,7 +97,7 @@ jobs:
     needs: decide
     if: needs.decide.outputs.publish == 'true'
     name: Build Windows
-    runs-on: windows-2025
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-windows-2025' || 'windows-2025' }}
     environment: desktop-release
     permissions:
       contents: read
@@ -181,7 +181,7 @@ jobs:
     needs: decide
     if: needs.decide.outputs.publish == 'true'
     name: Build Linux (${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('depot-{0}', matrix.runner) || matrix.runner }}
     timeout-minutes: 40
     strategy:
       matrix:
@@ -198,7 +198,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - name: Packaging tools and a screen
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth squashfs-tools rpm fuse3 xdg-utils desktop-file-utils >/dev/null
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth squashfs-tools rpm fuse3 xdg-utils desktop-file-utils libgtk-3-0t64 libnss3 libgbm1 libasound2t64 libxss1 libnotify4 libxtst6 >/dev/null
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: node node_modules/electron/install.js
       - name: Build, start once, AppImage, .deb, .rpm
@@ -217,7 +217,7 @@ jobs:
   publish:
     needs: [decide, windows, linux]
     name: Publish
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
     environment: desktop-release
     permissions:
       contents: write
@@ -305,7 +305,7 @@ jobs:
     needs: [decide, publish]
     if: needs.decide.outputs.previous != ''
     name: Update from the previous release (Windows)
-    runs-on: windows-2025
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-windows-2025' || 'windows-2025' }}
     timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
@@ -322,13 +322,13 @@ jobs:
     needs: [decide, publish]
     if: needs.decide.outputs.previous != ''
     name: Update from the previous release (Linux AppImage)
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth fuse3 xdg-utils >/dev/null
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth fuse3 xdg-utils libgtk-3-0t64 libnss3 libgbm1 libasound2t64 libxss1 libnotify4 libxtst6 >/dev/null
       - run: |
           prev='${{ needs.decide.outputs.previous }}'
           if ! gh release download "$prev" --pattern Taskdesk-x86_64.AppImage --dir previous; then
@@ -342,7 +342,7 @@ jobs:
   repositories:
     needs: [decide, publish]
     name: Package repositories (apt, dnf)
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
