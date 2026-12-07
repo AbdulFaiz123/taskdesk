@@ -28,7 +28,7 @@ Now write to the Taskdesk number from your own WhatsApp.
 
 ## Who can reach your agent
 
-Only the numbers on your allowlist. Every other sender, every group, status and channel is ignored without an answer. You change the allowlist in the app; your own agent can too (`POST /api/whatsapp/allow`). On a shared server another person can share your number: Taskdesk makes a one-time code (`POST /api/whatsapp/invite {person}`, valid 24 h) that they send from their WhatsApp; from then on their messages go to their own agent, never to yours.
+Only the numbers on your allowlist. Every other sender, every group, status and channel is ignored without an answer. Only you change the allowlist, in the app (Settings › WhatsApp); an agent can only suggest a number to you on a card. On a shared server another person can share your number: you make a one-time code in Settings › WhatsApp › Share this number (`POST /api/whatsapp/invite {person}`, valid 24 h; only you, never an agent) that they send from their WhatsApp; from then on their messages go to their own agent, never to yours.
 
 ## Where the data is
 

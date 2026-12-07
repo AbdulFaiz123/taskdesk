@@ -35,11 +35,12 @@ test('sender: phone jid, LID with its phone twin, LID mapped, groups and own mes
   assert.equal(wa.isDirect({ remoteJid: '1234567@lid' }), true);
 });
 
-test('allowlist: the person or their own agent sets it', () => {
+test('allowlist: only the person sets it, never an agent', () => {
   const person = { person: 'bob', actor: { kind: 'person', person: 'bob' } } as const;
   const agent = { person: 'bob', actor: { kind: 'agent', taskId: 'abcd1234', person: 'bob' } } as const;
-  wa.setAllow(agent, ['+15550124']);
-  assert.deepEqual(wa.readConfig('bob').allow, ['15550124']);
+  assert.throws(() => wa.setAllow(agent, ['+15550124']), /Only the person/);
+  assert.throws(() => wa.setAllow({ ...person, via: 'abcd1234' }, ['+15550124']), /Only the person/);
+  assert.deepEqual(wa.readConfig('bob').allow ?? [], []);
   wa.setAllow(person, ['+1 555 0123', '15550123']);
   assert.deepEqual(wa.readConfig('bob').allow, ['15550123']);
   assert.throws(() => wa.setAllow(person, ['12']), /country code/);
@@ -79,7 +80,8 @@ test('a typed number answers the open card or picks next steps; other text is a 
 test('shared line: a guest joins with a one-time code and then writes to their own agent', () => {
   const bob = { person: 'bob', actor: { kind: 'person', person: 'bob' } } as const;
   const agent = { person: 'bob', actor: { kind: 'agent', taskId: 'abcd1234', person: 'bob' } } as const;
-  assert.match(wa.invite(agent, 'carol').code, /^TD-/);
+  assert.throws(() => wa.invite(agent, 'carol'), /Only the person/);
+  assert.throws(() => wa.invite({ ...bob, via: 'abcd1234' }, 'carol'), /Only the person/);
   const { code } = wa.invite(bob, 'alice');
   const cfg = wa.readConfig('bob');
   assert.deepEqual(wa.whoWrites(cfg, 'bob', '15550123', 'hi'), { person: 'bob' });

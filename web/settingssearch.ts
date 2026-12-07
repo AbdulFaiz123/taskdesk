@@ -173,6 +173,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "whatsapp", label: "Agent's folder for this chat", group: "Linked number", words: "notes folder threads" },
   { section: "whatsapp", label: "Who may write to your agent", words: "allowlist allow numbers contacts invite" },
   { section: "whatsapp", label: "Add a number", group: "Who may write to your agent", words: "allow number contact" },
+  { section: "whatsapp", label: "Share this number", words: "invite share guest code another person team", only: ["mp"] },
+  { section: "whatsapp", label: "Invite", group: "Share this number", words: "invite code guest person share", only: ["mp"] },
   // Browser
   { section: "browser", label: "Live view", group: "Server browser", words: "watch browser sign in screen", only: ["server"] },
   { section: "browser", label: "Taskdesk Chrome and the server", words: "chrome profile send login share", find: "Taskdesk Chrome", only: ["mac"] },
