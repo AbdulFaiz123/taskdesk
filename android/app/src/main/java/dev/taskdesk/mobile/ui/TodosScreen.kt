@@ -7,6 +7,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,12 +19,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
@@ -38,9 +42,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,7 +65,8 @@ import java.time.ZoneOffset
 
 /** What the To-dos page does. `save`: null id = a new to-do. */
 class TodoActions(
-    val save: (id: String?, text: String, notes: String?, group: String?, due: String?) -> Unit,
+    /** `remind`: the reminder steps, minutes before the due time. */
+    val save: (id: String?, text: String, notes: String?, group: String?, due: String?, remind: List<Int>) -> Unit,
     val tick: (TodoRules.Entry) -> Unit,
     val delete: (String) -> Unit,
     val openTask: (String) -> Unit,
@@ -131,7 +138,7 @@ fun TodosScreen(
             }
         }
     }
-    if (adding) TodoEditor(null, groups, onDismiss = { adding = false }, onDelete = null) { t, n, g, d -> adding = false; actions.save(null, t, n, g, d) }
+    if (adding) TodoEditor(null, groups, onDismiss = { adding = false }, onDelete = null) { t, n, g, d, r -> adding = false; actions.save(null, t, n, g, d, r) }
     editing?.let { e ->
         val agent = e.agentTask?.takeIf { agentStatus(it) != null }
         TodoEditor(
@@ -142,8 +149,8 @@ fun TodosScreen(
                 else -> ({ note -> editing = null; actions.handOff(e, note) })
             },
             agentIsOpen = agent != null,
-        ) { t, n, g, d ->
-            editing = null; actions.save(e.ownId, t, n, g, d)
+        ) { t, n, g, d, r ->
+            editing = null; actions.save(e.ownId, t, n, g, d, r)
         }
     }
 }
@@ -162,6 +169,8 @@ private fun TodoRow(e: TodoRules.Entry, group: TodoGroup?, enabled: Boolean, onT
                 e.due?.let { d ->
                     val (text, tone) = TodoRules.label(d)
                     Text(text, style = MaterialTheme.typography.labelSmall, color = toneColor(tone))
+                    // A bell when it has reminder steps (the iPhone's row).
+                    if (e.remind.isNotEmpty()) Icon(Icons.Filled.Notifications, "Reminders", tint = toneColor(tone), modifier = Modifier.size(12.dp))
                 }
                 group?.let { g ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -199,7 +208,7 @@ private fun Color.luminance(): Float = 0.2126f * red + 0.7152f * green + 0.0722f
 fun groupColor(hex: String, fallback: Color): Color =
     runCatching { Color(android.graphics.Color.parseColor(if (hex.startsWith("#")) hex else "#$hex")) }.getOrDefault(fallback)
 
-/** New or edit: text, notes, group and due day. */
+/** New or edit: text, notes, group, due date and reminders. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TodoEditor(
@@ -210,25 +219,22 @@ private fun TodoEditor(
     /** "Let an agent do it" (changed notes go along), or open the agent's task when `agentIsOpen`; null hides it. */
     onAgent: ((note: String?) -> Unit)? = null,
     agentIsOpen: Boolean = false,
-    onSave: (text: String, notes: String?, group: String?, due: String?) -> Unit,
+    onSave: (text: String, notes: String?, group: String?, due: String?, remind: List<Int>) -> Unit,
 ) {
     val p = LocalPalette.current
     var text by remember { mutableStateOf(e?.text.orEmpty()) }
     var notes by remember { mutableStateOf(e?.notes.orEmpty()) }
     var group by remember { mutableStateOf(e?.group) }
     var due by remember { mutableStateOf(e?.due) }
-    var picking by remember { mutableStateOf(false) }
+    var remind by remember { mutableStateOf(e?.remind.orEmpty().toSet()) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (e == null) "New to-do" else "To-do") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("To-do") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { picking = true }) { Text(due?.let { "Due: " + TodoRules.label(it).first } ?: "Add a due day") }
-                    if (due != null) TextButton(onClick = { due = null }) { Text("Clear", color = p.inkFaint) }
-                }
+                DueAndReminders(due, { due = it }, remind) { remind = it }
                 if (groups.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     groups.forEach { g ->
                         FilterChip(selected = group == g.id, onClick = { group = if (group == g.id) null else g.id }, label = { Text(g.name) },
@@ -244,26 +250,79 @@ private fun TodoEditor(
                 if (onDelete != null) TextButton(onClick = onDelete) { Text("Delete", color = p.danger) }
             }
         },
-        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onSave(text, notes.ifBlank { null }, group, due) }) { Text("Save") } },
+        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onSave(text, notes.ifBlank { null }, group, due, TodoRules.remindBody(due, remind)) }) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
-    if (picking) {
+}
+
+/**
+ * The due date (a day, optionally a time) and the reminder steps, as on the iPhone's editor: a notification at the due
+ * time, and at each step picked (web/todos.ts `REMIND_STEPS`, server/todos.ts sends them). Used by both to-do editors.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun DueAndReminders(due: String?, onDue: (String?) -> Unit, remind: Set<Int>, onRemind: (Set<Int>) -> Unit) {
+    val p = LocalPalette.current
+    var pickDay by remember { mutableStateOf(false) }
+    var pickTime by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { pickDay = true }) { Text(due?.let { "Due: " + TodoRules.label(it).first } ?: "Add a due day") }
+            if (due != null) {
+                TextButton(onClick = { pickTime = true }) { Text(if (TodoRules.hasTime(due)) "Change time" else "At a time") }
+                TextButton(onClick = { onDue(null) }) { Text("Clear", color = p.inkFaint) }
+            }
+        }
+        if (due != null) {
+            Text(if (TodoRules.hasTime(due)) "Due at this time." else "Due that day at 9:00.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.padding(start = 12.dp))
+            Text("Remind me", style = MaterialTheme.typography.labelLarge, color = p.inkMuted, modifier = Modifier.padding(start = 12.dp, top = 6.dp))
+            FlowRow(Modifier.padding(start = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // A step the web set that is not in the list shows too, so saving here never drops it.
+                (TodoRules.STEPS.map { it.first } + remind).distinct().forEach { min ->
+                    val on = min in remind
+                    FilterChip(
+                        selected = on, onClick = { onRemind(if (on) remind - min else remind + min) },
+                        label = { Text("${TodoRules.remindLabel(min)} before") },
+                        leadingIcon = if (on) ({ Icon(Icons.Filled.Check, null, Modifier.size(16.dp)) }) else null,
+                    )
+                }
+            }
+            Text("A notification at the due time, and at each step you pick.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.padding(start = 12.dp))
+        }
+    }
+    if (pickDay) {
         val start = due?.let(TodoRules::date)?.toLocalDate()?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
         val state = rememberDatePickerState(initialSelectedDateMillis = start)
         DatePickerDialog(
-            onDismissRequest = { picking = false },
+            onDismissRequest = { pickDay = false },
             confirmButton = {
                 TextButton(onClick = {
-                    picking = false
+                    pickDay = false
                     state.selectedDateMillis?.let { ms ->
                         val day = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate()
                         // Keep a time the to-do already had.
                         val time = due?.takeIf(TodoRules::hasTime)?.substringAfter('T')
-                        due = TodoRules.dayString(day) + (time?.let { "T$it" } ?: "")
+                        onDue(TodoRules.dayString(day) + (time?.let { "T$it" } ?: ""))
                     }
                 }) { Text("OK") }
             },
-            dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { pickDay = false }) { Text("Cancel") } },
         ) { DatePicker(state) }
+    }
+    if (pickTime && due != null) {
+        val at = TodoRules.date(due)
+        val state = rememberTimePickerState(initialHour = at?.hour ?: 9, initialMinute = at?.minute ?: 0)
+        AlertDialog(
+            onDismissRequest = { pickTime = false },
+            title = { Text("Due at") },
+            text = { TimePicker(state) },
+            confirmButton = { TextButton(onClick = { pickTime = false; onDue(TodoRules.withTime(due, state.hour to state.minute)) }) { Text("OK") } },
+            dismissButton = {
+                Row {
+                    if (TodoRules.hasTime(due)) TextButton(onClick = { pickTime = false; onDue(TodoRules.withTime(due, null)) }) { Text("No time") }
+                    TextButton(onClick = { pickTime = false }) { Text("Cancel") }
+                }
+            },
+        )
     }
 }

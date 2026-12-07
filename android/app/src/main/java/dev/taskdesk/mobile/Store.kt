@@ -116,6 +116,12 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** A to-do reminder's notification: the to-do list (the Issues tab when the server has issues). */
+    fun openTodos() {
+        open(null)
+        setTab(if (issues.value != null) Tab.ISSUES else Tab.TODOS)
+    }
+
     fun setAutoNext(on: Boolean) { autoNext.value = on; prefs.edit().putBoolean("autoNext", on).apply() }
 
     /** A join code is being used (the node joins the Taskdesk network); its error when it failed. */
@@ -366,13 +372,14 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun addTodo(text: String, notes: String?, group: String?, due: String?) {
+    /** `remind`: the reminder steps (minutes before the due time); without a due date there are none. */
+    fun addTodo(text: String, notes: String?, group: String?, due: String?, remind: List<Int> = emptyList()) {
         if (text.isBlank()) return
-        todoCall { it.addTodo(buildMap { put("text", text.trim()); if (!notes.isNullOrBlank()) put("notes", notes.trim()); if (group != null) put("group", group); if (due != null) put("due", due) }) }
+        todoCall { it.addTodo(buildMap { put("text", text.trim()); if (!notes.isNullOrBlank()) put("notes", notes.trim()); if (group != null) put("group", group); if (due != null) { put("due", due); put("remind", remind) } }) }
     }
 
-    fun editTodo(id: String, text: String, notes: String?, group: String?, due: String?) =
-        todoCall { it.editTodo(id, mapOf("text" to text.trim(), "notes" to notes?.trim().orEmpty(), "group" to group, "due" to due)) }
+    fun editTodo(id: String, text: String, notes: String?, group: String?, due: String?, remind: List<Int> = emptyList()) =
+        todoCall { it.editTodo(id, mapOf("text" to text.trim(), "notes" to notes?.trim().orEmpty(), "group" to group, "due" to due, "remind" to if (due != null) remind else emptyList())) }
 
     fun setTodoDone(id: String, done: Boolean) = todoCall { it.editTodo(id, mapOf("done" to done)) }
     fun deleteTodo(id: String) = todoCall { it.deleteTodo(id) }
@@ -449,6 +456,9 @@ class Store(app: Application) : AndroidViewModel(app) {
             (fields["priority"] as? Int)?.let { n = n.copy(priority = it) }
             if ("assignee" in fields) n = n.copy(assignee = fields["assignee"] as String?)
             if ("group" in fields) n = n.copy(group = fields["group"] as String?)
+            if ("due" in fields) n = n.copy(due = fields["due"] as String?)
+            @Suppress("UNCHECKED_CAST")
+            if ("remind" in fields) n = n.copy(remind = fields["remind"] as? List<Int>)
             n
         }
         viewModelScope.launch {
@@ -754,6 +764,8 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun stop(id: String) = action(id, "stop")
     fun resume(id: String) = action(id, "resume")
+    /** A task that waits for room (Task.placeWait, server/placement.ts) starts on the server now, as the web's Start now. */
+    fun startNow(id: String) = action(id, "start-now") { toast.value = Toast("Started on the server.") }
     fun rename(id: String, title: String) { if (title.isNotBlank()) action(id, "rename", mapOf("title" to title.trim())) }
 
     /** The folders, places and models for a new task. */

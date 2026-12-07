@@ -22,6 +22,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -267,6 +268,28 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         }
     }
 
+    /**
+     * "I'm closing my computer" (server/closing.ts, POST /api/mac/closing): every task there moves to the server; the
+     * answer says how many move and how many of them were working (the iPhone's Your computer page does the same).
+     */
+    fun closing() {
+        val a = api ?: return
+        if (busy.value == "closing") return
+        busy.value = "closing"
+        scope.launch {
+            try {
+                val r = json.parseToJsonElement(a.call("/api/mac/closing", "POST", emptyMap<String, Any?>(), long = true)).jsonObject
+                val moving = r["moving"]?.jsonPrimitive?.intOrNull ?: 0
+                val working = r["working"]?.jsonPrimitive?.intOrNull ?: 0
+                note.value = Note(true, closingText(moving, working))
+            } catch (e: Exception) {
+                note.value = Note(false, e.message ?: "Failed.")
+            } finally {
+                if (busy.value == "closing") busy.value = null
+            }
+        }
+    }
+
     /** One pairing for everything (commit, then reveal; server/macguardsig.ts pairCode). */
     fun pair() {
         val a = api ?: return
@@ -503,3 +526,9 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         mac.value = null
     }
 }
+
+/** What "I'm closing my computer" started, in the words of the iPhone's Your computer page (MacView.swift `closing`). */
+fun closingText(moving: Int, working: Int): String =
+    if (moving == 0) "No task runs on your computer: close it whenever you like."
+    else "Moving ${if (moving == 1) "1 task" else "$moving tasks"} to the server" +
+        (if (working > 0) ": working ones finish their step, push and go on there (up to a minute)" else "") + "."

@@ -212,6 +212,7 @@ class MainActivity : ComponentActivity() {
                                     model = { prov, m -> store.setModel(id, prov, m) },
                                     loadModels = store::loadModels,
                                     reportBug = { store.askBugReport(id) },
+                                    startNow = { store.startNow(id) },
                                 ),
                                 reply = ReplyActions(
                                     send = { text, askId, files, voice, failed -> store.reply(text, askId, files, voice, failed) },
@@ -258,7 +259,7 @@ class MainActivity : ComponentActivity() {
                                     Store.Tab.TODOS -> TodosScreen(
                                         TodoRules.entries(todos.todos, tasks, me?.person), todos.groups, offline, error,
                                         TodoActions(
-                                            save = { tid, text, notes, group, due -> if (tid == null) store.addTodo(text, notes, group, due) else store.editTodo(tid, text, notes, group, due) },
+                                            save = { tid, text, notes, group, due, remind -> if (tid == null) store.addTodo(text, notes, group, due, remind) else store.editTodo(tid, text, notes, group, due, remind) },
                                             tick = { e -> if (e.ownId != null) store.setTodoDone(e.ownId, true) else if (e.taskId != null && e.index != null) store.action(e.taskId, "todo", mapOf("index" to e.index, "done" to true)) },
                                             delete = store::deleteTodo,
                                             openTask = { tid -> store.setTab(Store.Tab.TASKS); store.open(tid) },
@@ -384,6 +385,8 @@ class MainActivity : ComponentActivity() {
                 store.vault.refresh()
                 intent.getStringExtra(EXTRA_GRANT)?.let { g -> store.vault.showGrant(g) }
             }
+            // A to-do reminder (push.ts `notifyTodo`, `open: todos`): the to-do list (Issues on a server that has them).
+            "todos" -> store.openTodos()
         }
     }
 

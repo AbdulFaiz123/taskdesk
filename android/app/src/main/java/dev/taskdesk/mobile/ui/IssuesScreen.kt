@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -332,6 +333,7 @@ fun IssueRow(i: Issue, list: IssueList, agentTask: TaskItem?, onClick: () -> Uni
                 if (!closed) i.due?.let { d ->
                     val (text, tone) = TodoRules.label(d)
                     Text(text, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = toneColor(tone))
+                    if (!i.remind.isNullOrEmpty()) Icon(Icons.Filled.Notifications, "Reminders", tint = toneColor(tone), modifier = Modifier.size(12.dp))
                 }
                 i.labels.take(3).forEach { l ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -444,6 +446,8 @@ private fun IssueEditor(
     var assignee by remember { mutableStateOf(issue?.assignee ?: defaults?.assignee) }
     var group by remember { mutableStateOf(issue?.group ?: defaults?.group) }
     var labels by remember { mutableStateOf(issue?.labels.orEmpty().toSet()) }
+    var due by remember { mutableStateOf(issue?.due) }
+    var remind by remember { mutableStateOf(issue?.remind.orEmpty().toSet()) }
     val agentTask = issue?.agentTask?.let { id -> tasks.firstOrNull { it.id == id } }?.takeIf { it.status != "archived" }
     val from = issue?.taskId?.let { id -> tasks.firstOrNull { it.id == id } }?.takeIf { it.id != issue.agentTask }
     // Choosing "Agent" starts one (unless one is on it already); the issue then follows the agent's task.
@@ -451,7 +455,7 @@ private fun IssueEditor(
 
     fun save() {
         if (issue == null) {
-            onSave(IssueRules.newIssueBody(text, notes, status, priority, assignee, group, labels.toList().sorted()), startsAgent)
+            onSave(IssueRules.newIssueBody(text, notes, status, priority, assignee, group, labels.toList().sorted(), due, TodoRules.remindBody(due, remind)), startsAgent)
             return
         }
         val fields = buildMap<String, Any?> {
@@ -463,6 +467,8 @@ private fun IssueEditor(
             if (!startsAgent) put("assignee", assignee)
             put("group", group)
             put("labels", labels.toList().sorted())
+            put("due", due)
+            put("remind", TodoRules.remindBody(due, remind))
         }
         onSave(fields, startsAgent)
     }
@@ -503,6 +509,7 @@ private fun IssueEditor(
                 if (startsAgent) Text("An agent works on it in a new chat. The to-do moves to Doing and you see here what the agent is doing.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 Picker("Group", list.groups.firstOrNull { it.id == group }?.name ?: "None", null,
                     listOf(Choice("None") { group = null }) + list.groups.map { g -> Choice(g.name, { Box(Modifier.size(8.dp).background(groupColor(g.color, p.inkFaint), CircleShape)) }) { group = g.id } })
+                DueAndReminders(due, { due = it }, remind) { remind = it }
 
                 val allLabels = (list.labels.map { it.name } + labels).distinct()
                 if (allLabels.isNotEmpty()) {

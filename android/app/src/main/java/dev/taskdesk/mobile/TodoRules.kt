@@ -52,17 +52,37 @@ object TodoRules {
 
     fun dayString(d: LocalDate): String = d.toString()
 
+    /** The reminder steps the editors offer, minutes before the due time (web/todos.ts `REMIND_STEPS`, the iPhone's `steps`). */
+    val STEPS: List<Pair<Int, String>> = listOf(15 to "15 min", 60 to "1 hour", 180 to "3 hours", 1440 to "1 day", 2880 to "2 days", 10080 to "1 week")
+
+    /** A step's words, also for one the web set that is not in the list (web/todos.ts `remindLabel`). */
+    fun remindLabel(min: Int): String = STEPS.firstOrNull { it.first == min }?.second ?: when {
+        min % 10080 == 0 -> "${min / 10080} weeks"
+        min % 1440 == 0 -> "${min / 1440} days"
+        min % 60 == 0 -> "${min / 60} hours"
+        else -> "$min min"
+    }
+
+    /** What the editors send: the picked steps, largest first (as the iPhone); none without a due date. */
+    fun remindBody(due: String?, picked: Set<Int>): List<Int> = if (due == null) emptyList() else picked.sortedDescending()
+
+    /** A due time on a day: `YYYY-MM-DDTHH:MM`; `time` null keeps the day only (due at 9:00). */
+    fun withTime(due: String, time: Pair<Int, Int>?): String {
+        val day = due.substringBefore('T')
+        return if (time == null) day else "%sT%02d:%02d".format(Locale.ROOT, day, time.first, time.second)
+    }
+
     /** One row: an own to-do (`ownId`) or an open to-do of a done card (`taskId` + `index`). */
-    data class Entry(val key: String, val text: String, val notes: String?, val due: String?, val group: String?, val at: Double, val ownId: String?, val taskId: String?, val index: Int?, val taskTitle: String?, val agentTask: String? = null)
+    data class Entry(val key: String, val text: String, val notes: String?, val due: String?, val group: String?, val at: Double, val ownId: String?, val taskId: String?, val index: Int?, val taskTitle: String?, val agentTask: String? = null, val remind: List<Int> = emptyList())
 
     /** Open to-dos, own and from done cards, earliest due first; the ones without a date after them, newest first. */
     fun entries(own: List<dev.taskdesk.mobile.api.OwnTodo>, tasks: List<dev.taskdesk.mobile.api.TaskItem>, me: String?): List<Entry> {
         val out = own.filter { it.done != true }.map { t ->
-            Entry("own:${t.id}", t.text, t.notes, t.due, t.group, t.at, t.id, t.taskId, null, t.taskId?.let { id -> tasks.firstOrNull { it.id == id }?.title }, t.agentTask)
+            Entry("own:${t.id}", t.text, t.notes, t.due, t.group, t.at, t.id, t.taskId, null, t.taskId?.let { id -> tasks.firstOrNull { it.id == id }?.title }, t.agentTask, t.remind.orEmpty())
         }.toMutableList()
         for (t in tasks) {
             if (me != null && t.owner != null && t.owner != me) continue
-            for (td in t.openTodos.orEmpty()) out += Entry("${t.id}#${td.i}", td.text, null, td.due, td.group, t.updatedAt, null, t.id, td.i, t.title, td.agentTask)
+            for (td in t.openTodos.orEmpty()) out += Entry("${t.id}#${td.i}", td.text, null, td.due, td.group, t.updatedAt, null, t.id, td.i, t.title, td.agentTask, td.remind.orEmpty())
         }
         return out.sortedWith { a, b ->
             val x = a.due?.let(::date)

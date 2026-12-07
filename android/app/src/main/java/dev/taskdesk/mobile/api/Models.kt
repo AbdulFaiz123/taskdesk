@@ -39,12 +39,15 @@ data class TaskItem(
     val work: List<WorkItem>? = null,
     /** The pages an agent opened in the preview (server Task.previews, newest first, at most 8): Previews.kt. */
     val previews: List<PreviewRef>? = null,
+    /** Waiting for room (server/placement.ts): neither the server nor the person's computer has room; Start now starts it on the server. */
+    val placeWait: PlaceWait? = null,
 ) : ViewTask, PeopleTask {
     /** One page of the preview: a task's file (`/preview/…`) or a web address, the agent's label, when (ms). */
     @Serializable data class PreviewRef(val url: String = "", val label: String = "", val at: Double = 0.0)
+    @Serializable data class PlaceWait(val since: Double = 0.0, val reason: String = "")
     /** One item of a Bot's work list. `status`: backlog | doing | done. */
     @Serializable data class WorkItem(val id: String = "", val title: String = "", val status: String = "backlog", val note: String? = null, val from: String? = null, val url: String? = null, val createdAt: Double = 0.0, val updatedAt: Double = 0.0, val doneAt: Double? = null)
-    @Serializable data class OpenTodo(val i: Int = 0, val text: String = "", val due: String? = null, val group: String? = null, val agentTask: String? = null)
+    @Serializable data class OpenTodo(val i: Int = 0, val text: String = "", val due: String? = null, val group: String? = null, val agentTask: String? = null, val remind: List<Int>? = null)
     @Serializable data class Route(val pick: String? = null)
     @Serializable data class Workflow(val jobs: List<Job> = emptyList()) {
         /** `about`: what each run checks, in plain words; `last`: how the last run ended (quiet | report | failed). */
@@ -206,6 +209,8 @@ data class ChatEvent(
     val notes: String? = null,
     val group: String? = null,
     val due: String? = null,
+    /** Reminder steps: minutes before the due time (web/todos.ts `REMIND_STEPS`); the due time itself always reminds. */
+    val remind: List<Int>? = null,
     val done: Boolean? = null,
     val doneAt: Double? = null,
     val taskId: String? = null,
@@ -229,6 +234,8 @@ data class ChatEvent(
     val assignee: String? = null,
     val creator: String = "",
     val due: String? = null,
+    /** Reminder steps, minutes before the due time (server/todos.ts sends them). */
+    val remind: List<Int>? = null,
     val doneAt: Double? = null,
     /** The task it came from. */
     val taskId: String? = null,

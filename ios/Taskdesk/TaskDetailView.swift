@@ -545,14 +545,26 @@ struct TaskDetailView: View {
         HStack(spacing: 8) {
             Circle().fill(Palette.live).frame(width: 7, height: 7)
             let busy = task?.busy == true || outbox.contains { $0.accepted }
-            if busy, let now = task?.now {
+            if let wait = task?.placeWait, task?.busy != true {
+                // Waiting for room (server/placement.ts): the web's chip and its Start now.
+                Text(wait.reason.isEmpty ? "Waiting for room" : "Waiting for room: \(wait.reason)").font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(2)
+            } else if busy, let now = task?.now {
                 Text(now.text).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(1)
                 if let step = now.stepText { Text("· \(step)").font(.caption).foregroundStyle(Palette.inkFaint).fixedSize() }
             } else {
                 Text(busy ? "Working…" : "Waiting for the orchestrator…").font(.footnote).foregroundStyle(Palette.inkMuted)
             }
             Spacer(minLength: 6)
-            if task?.busy == true {
+            if task?.placeWait != nil, task?.busy != true {
+                Button { Task { await store.run(taskId, "start-now") } } label: {
+                    Label("Start now", systemImage: "play.fill").font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10).frame(height: 26)
+                        .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
+                        .foregroundStyle(Palette.ink)
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityHint("Starts the task on the server now")
+            } else if task?.busy == true {
                 Button { Task { await store.run(taskId, "stop") } } label: {
                     Label("Stop", systemImage: "stop.fill").font(.caption.weight(.semibold))
                         .padding(.horizontal, 10).frame(height: 26)
@@ -1259,6 +1271,25 @@ struct TaskDetailView: View {
 
 /// Something done to the task without a message (server/activity.ts): one quiet pill, icon + text + time. The task it
 /// names opens on a tap.
+/// The quote of a reply in a message bubble: whose message, then its lines, with a bar on the left (the web's
+/// `QuoteBlock`, the Android app's too).
+struct QuoteBlock: View {
+    let quote: Quote.Of
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            RoundedRectangle(cornerRadius: 1.5).fill(Palette.inkFaint).frame(width: 3)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Quote.whoLabel(quote.who)).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                Text(quote.excerpt).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(Quote.lines + 1)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Replying to \(quote.who): \(quote.excerpt)")
+    }
+}
+
 struct ActivityRow: View {
     let event: ChatEvent
 
@@ -1411,15 +1442,21 @@ struct EventView: View {
                     if event.by == "coordinator" { Label("from Coordinator", systemImage: "safari").font(.caption2.weight(.semibold)).foregroundStyle(Palette.info) }
                     if let author { Text(author).font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkMuted) }
                     let whole = Attachments.split(event.text ?? "")
+                    // A reply to an earlier message (web/quote.ts): its quote shows as a block above the text.
+                    let quoted = Quote.split(whole.body)
                     // Elements picked in the preview (Previews.swift): a short list under the text, never the block the agent reads.
-                    let picked = PickedBlock.split(whole.body)
+                    let picked = PickedBlock.split(quoted.body)
                     let msg = (body: picked.body, files: whole.files, refs: whole.refs)
+                    let body = quoted.quote == nil ? msg.body : msg.body.trimmingCharacters(in: .whitespacesAndNewlines)
                     let media = Media.unique(msg.files.filter(Media.isMedia) + Media.inText(msg.body))
                     if let v = event.voice {
                         VoiceBubble(voice: v, text: msg.body, fill: userFill)
-                    } else if !msg.body.isEmpty {
-                        Group {
-                            if msg.refs.isEmpty { Text(Markdown.inline(msg.body)) } else { RefText(text: msg.body, refs: msg.refs, paths: media) }
+                    } else if !body.isEmpty || quoted.quote != nil {
+                        VStack(alignment: .leading, spacing: 6) {
+                            if let q = quoted.quote { QuoteBlock(quote: q) }
+                            if !body.isEmpty {
+                                if msg.refs.isEmpty { Text(Markdown.inline(body)) } else { RefText(text: body, refs: msg.refs, paths: media) }
+                            }
                         }
                         .textSelection(.enabled)
                             .padding(.horizontal, 14).padding(.vertical, 9)

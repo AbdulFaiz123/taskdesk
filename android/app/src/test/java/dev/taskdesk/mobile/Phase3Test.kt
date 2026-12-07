@@ -89,6 +89,41 @@ class Phase3Test {
         assertEquals("t1" to 0, e[0].taskId to e[0].index)
     }
 
+    @Test fun `to-do reminders - the web's steps, words and what the editors send`() {
+        assertEquals(listOf(15, 60, 180, 1440, 2880, 10080), TodoRules.STEPS.map { it.first })
+        assertEquals("1 hour", TodoRules.remindLabel(60))
+        assertEquals("2 weeks", TodoRules.remindLabel(20160))
+        assertEquals("3 days", TodoRules.remindLabel(4320))
+        assertEquals("2 hours", TodoRules.remindLabel(120))
+        assertEquals("45 min", TodoRules.remindLabel(45))
+        assertEquals(listOf(1440, 60, 15), TodoRules.remindBody("2026-12-07", setOf(15, 1440, 60)))
+        assertEquals(emptyList<Int>(), TodoRules.remindBody(null, setOf(15)))
+        assertEquals("2026-12-07T08:05", TodoRules.withTime("2026-12-07", 8 to 5))
+        assertEquals("2026-12-07", TodoRules.withTime("2026-12-07T08:05", null))
+        val own = json.decodeFromString(OwnTodo.serializer(), """{"id":"a","text":"x","due":"2026-12-07","remind":[60,15],"at":1}""")
+        val e = TodoRules.entries(listOf(own), emptyList(), null)
+        assertEquals(listOf(60, 15), e[0].remind)
+        val card = json.decodeFromString(TaskItem.serializer(), """{"id":"t","openTodos":[{"i":0,"text":"y","due":"2026-12-08","remind":[1440]}]}""")
+        assertEquals(listOf(1440), TodoRules.entries(emptyList(), listOf(card), null)[0].remind)
+    }
+
+    @Test fun `a new issue carries its due date and reminders`() {
+        val b = IssueRules.newIssueBody("Pay rent", "", "todo", 0, null, "g1", emptyList(), "2026-12-07T09:30", listOf(60))
+        assertEquals("2026-12-07T09:30", b["due"])
+        assertEquals(listOf(60), b["remind"])
+        val none = IssueRules.newIssueBody("Pay rent", "", "todo", 0, null, "g1", emptyList())
+        assertTrue("due" !in none && "remind" !in none)
+    }
+
+    @Test fun `waiting for room and closing the computer read like the iPhone`() {
+        val t = json.decodeFromString(TaskItem.serializer(), """{"id":"t","placeWait":{"since":1,"reason":"the server is busy","text":"x","mode":"wait"}}""")
+        assertEquals("the server is busy", t.placeWait?.reason)
+        assertEquals(null, json.decodeFromString(TaskItem.serializer(), """{"id":"t"}""").placeWait)
+        assertEquals("No task runs on your computer: close it whenever you like.", dev.taskdesk.mobile.vault.closingText(0, 0))
+        assertEquals("Moving 1 task to the server.", dev.taskdesk.mobile.vault.closingText(1, 0))
+        assertEquals("Moving 3 tasks to the server: working ones finish their step, push and go on there (up to a minute).", dev.taskdesk.mobile.vault.closingText(3, 2))
+    }
+
     @Test fun `bots group by company like the iPhone`() {
         fun bot(id: String, company: String? = null, channel: String? = null) = BotStats(id = id, bot = BotStats.Info(name = id, company = company), channel = channel)
         assertEquals(listOf(""), Bots.groups(listOf(bot("a"), bot("b"))).map { it.first })

@@ -118,7 +118,7 @@ object IssueRules {
 
     /** A new issue (the + button), like the web's quick add: without group and labels it goes with `tidy`, so a small
      *  model names, files and labels it. From the You lane or Mine it is mine (Todo), else the backlog. */
-    fun newIssueBody(title: String, notes: String, status: String, priority: Int, assignee: String?, group: String?, labels: List<String>): Map<String, Any?> = buildMap {
+    fun newIssueBody(title: String, notes: String, status: String, priority: Int, assignee: String?, group: String?, labels: List<String>, due: String? = null, remind: List<Int> = emptyList()): Map<String, Any?> = buildMap {
         put("title", title.trim())
         if (notes.isNotBlank()) put("notes", notes.trim())
         put("status", status)
@@ -127,6 +127,8 @@ object IssueRules {
         put("assignee", assignee?.takeIf { it != "agent" })
         if (group != null) put("group", group)
         if (labels.isNotEmpty()) put("labels", labels)
+        // A due date and its reminder steps (server/todos.ts sends them), as the iPhone's to-do editor.
+        if (due != null) { put("due", due); if (remind.isNotEmpty()) put("remind", remind) }
         if (group == null && labels.isEmpty()) put("tidy", true)
     }
 }

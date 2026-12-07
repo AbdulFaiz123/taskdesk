@@ -55,7 +55,11 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var work: [WorkItem]?
     /// The pages an agent opened in the preview (`ui` open_artifact), newest first, at most 8 (Previews.swift).
     var previews: [TaskPreview]?
+    /// Waiting for room (server/placement.ts): neither the server nor the person's computer has room; Start now
+    /// (POST /api/tasks/:id/start-now) starts it on the server.
+    var placeWait: PlaceWait?
 
+    struct PlaceWait: Codable, Equatable { var since: Double; var reason: String }
     struct OpenTodo: Codable, Equatable { var i: Int; var text: String; var due: String?; var remind: [Int]?; var group: String?; var agentTask: String? }
     struct DoneTodo: Codable, Equatable { var i: Int; var text: String; var at: Double }
     struct NowLine: Codable, Equatable {

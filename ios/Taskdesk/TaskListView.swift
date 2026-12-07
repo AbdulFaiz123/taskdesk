@@ -835,10 +835,12 @@ struct TaskRow: View {
         return .idle
     }
 
-    private var lineIsNow: Bool { live && task.now != nil }
+    private var lineIsNow: Bool { live && task.now != nil && task.placeWait == nil }
 
     /// The second line: what the agent does now, else the open question or the summary, else the status in words.
     private var line: String {
+        // Waiting for room (server/placement.ts), as the web's row; Start now is in the chat's header.
+        if task.placeWait != nil { return "Waiting for room" }
         if live, let now = task.now { return now.stepText.map { "\(now.text) · \($0)" } ?? now.text }
         if task.isReminded, let r = task.remindAt { return "Back \(RemindTime.text(r))" }
         if let p = task.preview, !p.isEmpty { return p }

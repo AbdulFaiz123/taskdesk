@@ -550,6 +550,13 @@ fun ComputerScreen(vm: VaultModel, onBack: () -> Unit) {
                     Switch(m.auto?.on == true, vm::setMacAuto)
                 }
             }
+            // "I'm closing my computer" (server/closing.ts): only while the computer is connected, as on the iPhone.
+            if (m.online == true) item {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = vm::closing, enabled = busy != "closing") { Text(if (busy == "closing") "Moving tasks…" else "I'm closing my computer") }
+                    Text("Every task on your computer finishes its current step, pushes its work to its branch and goes on on the server. No new tasks go there until it connects again.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                }
+            }
         }
         if (g != null) {
             val here = g.paired && g.phone != null && g.phone == myKey

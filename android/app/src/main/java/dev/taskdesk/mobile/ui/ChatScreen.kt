@@ -7,6 +7,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.RadioButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -55,6 +59,7 @@ import dev.taskdesk.mobile.Attachments
 import dev.taskdesk.mobile.Cards
 import dev.taskdesk.mobile.Media
 import dev.taskdesk.mobile.Picks
+import dev.taskdesk.mobile.Quote
 import dev.taskdesk.mobile.api.Model
 import dev.taskdesk.mobile.RemindTimes
 import dev.taskdesk.mobile.View
@@ -87,6 +92,8 @@ class TaskActions(
     val loadModels: () -> Unit,
     /** Report a bug about this task (its steps can go along). */
     val reportBug: () -> Unit = {},
+    /** A task that waits for room starts on the server now (POST /api/tasks/:id/start-now). */
+    val startNow: () -> Unit = {},
 )
 
 /** The reply box's side: send (text, files, a voice message) and dictation. */
@@ -144,11 +151,18 @@ fun ChatScreen(
                         Text(task?.title ?: "", maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium.copy(lineHeight = 20.sp))
                         if (task != null) {
                             val v = ViewRule.viewOf(task)
+                            val waiting = task.placeWait
                             Text(
-                                if (v == View.WORKING) task.now?.text ?: "Working" else task.folderName,
+                                when {
+                                    // Waiting for room (server/placement.ts): the web's chip (its reason is in the chat's status row).
+                                    waiting != null -> "Waiting for room"
+                                    v == View.WORKING -> task.now?.text ?: "Working"
+                                    else -> task.folderName
+                                },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (v == View.WORKING) p.live else p.inkFaint,
+                                color = if (waiting != null) p.inkMuted else if (v == View.WORKING) p.live else p.inkFaint,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -158,6 +172,7 @@ fun ChatScreen(
                     if (task != null && openPreview != null) PreviewsButton(task.previews.orEmpty(), openPreview)
                     openBrowser?.let { IconButton(onClick = it) { Icon(Glyphs.Globe, "Server browser") } }
                     if (task != null) {
+                        if (task.placeWait != null && !archived) TextButton(onClick = actions.startNow, enabled = !offline) { Text("Start now") }
                         if (archived) TextButton(onClick = actions.unarchive) { Text("Unarchive") } else IconButton(onClick = actions.archive) { Icon(Glyphs.Archive, "Archive") }
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
@@ -244,17 +259,33 @@ fun ChatScreen(
     }
 }
 
+/** The quote of a reply: whose message, then its lines, with a bar on the left (the web's `QuoteBlock`). */
+@Composable
+private fun QuoteBlock(q: Quote.Of) {
+    val p = LocalPalette.current
+    Row(Modifier.padding(bottom = 6.dp).height(IntrinsicSize.Min)) {
+        Box(Modifier.width(3.dp).fillMaxHeight().background(p.inkFaint, RoundedCornerShape(2.dp)))
+        Column(Modifier.padding(start = 8.dp)) {
+            Text(Quote.whoLabel(q.who), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = p.inkMuted)
+            Text(q.excerpt, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = Quote.LINES + 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 @Composable
 private fun EventRow(e: ChatEvent) {
     val p = LocalPalette.current
     when (e.kind) {
         "user" -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            val (withPicks, attached) = Attachments.split(e.text.orEmpty())
+            val (whole, attached) = Attachments.split(e.text.orEmpty())
+            // A reply to an earlier message (web/quote.ts): its quote shows as a block above the text.
+            val (quote, withPicks) = remember(whole) { Quote.split(whole) }
             // Elements picked in the desktop app's preview: a short list under the text, never the block the agent reads.
             val (body, picked) = remember(withPicks) { Picks.split(withPicks) }
             val refs = remember(e.text) { Attachments.imageRefs(e.text.orEmpty()) }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Column(Modifier.widthIn(max = 320.dp).background(p.bubble, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    quote?.let { QuoteBlock(it) }
                     e.voice?.let { v ->
                         if (v.id != null) VoicePlay(v.id, v.seconds)
                         if (v.state == "pending") Text("Transcribing…", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)

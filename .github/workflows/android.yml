@@ -1,7 +1,7 @@
 name: Android
 
-# Builds the Android app (android/, docs/android.md) and runs its unit tests (with the shared list rule's cases,
-# web/view.cases.json) when it or what it shares with the server changes. The debug APK is the run's artifact: it
+# Builds the Android app (android/, docs/android.md) and runs its unit tests (with the shared cases web/view.cases.json
+# and web/quote.cases.json) when it or what it shares with the server changes. The debug APK is the run's artifact: it
 # installs on a phone without the Play Store, and runs without push unless the build had the Firebase values.
 on:
   pull_request:
@@ -18,6 +18,7 @@ on:
       - 'server/vaultops.cjs'
       - 'scripts/onepassword-sdk-*.sh'
       - 'web/view.cases.json'
+      - 'web/quote.cases.json'
       - '.github/workflows/android.yml'
   push:
     branches: [master]
@@ -27,6 +28,7 @@ on:
       - 'scripts/mesh-android.sh'
       - 'scripts/mesh-go.sh'
       - 'web/view.cases.json'
+      - 'web/quote.cases.json'
       - 'server/vaultops.cjs'
       - 'server/pwstore.cases.json'
       - '.github/workflows/android.yml'

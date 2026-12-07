@@ -191,7 +191,8 @@ private fun TaskRow(t: TaskItem, v: View, onClick: () -> Unit) {
                 )
             }
             // Working: what the agent does now. Else what the task is about (the chip below already says Question or Done).
-            val line = if (v == View.WORKING) t.now?.text?.let { "Now: $it" } ?: "Working" else t.preview
+            // Waiting for room (server/placement.ts): the web's row says so; Start now is in its chat's header.
+            val line = if (t.placeWait != null) "Waiting for room" else if (v == View.WORKING) t.now?.text?.let { "Now: $it" } ?: "Working" else t.preview
             if (line != null) Text(line, style = MaterialTheme.typography.bodyMedium, color = p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (v == View.INPUT && t.pendingLabel != null) {
