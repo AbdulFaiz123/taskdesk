@@ -64,6 +64,7 @@ import { NetworkPage } from "./Network.tsx";
 import { BugReport, type ReportOpen } from "./BugReport.tsx";
 import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
 import type { BugReportRow, ServerUpdate, VersionInfo } from "./api.ts";
+import { failureState, kindLabel, nightlyLine, REPORT_CHOICES, updateLine, type CareReports, type CareStatus } from "./care.ts";
 import { behindNotice, UPDATE_COMMAND } from "./behind.ts";
 import { autoHideMs, ended, serverFeed, type UpdateFeed } from "./updateprogress.ts";
 import { UpdatePanel } from "./UpdateProgress.tsx";
@@ -1241,6 +1242,39 @@ export function App() {
   useEffect(() => {
     if (settings === "reports" || bugOffers === null) loadBugReports();
   }, [settings, loadBugReports]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Settings › Care (docs/care.md): one status call, loaded while the section is open (every 30 s).
+  const [care, setCare] = useState<CareStatus | null>(null);
+  useEffect(() => {
+    if (settings !== "care") return;
+    let live = true;
+    const load = () => api.care().then((c) => live && setCare(c)).catch(() => {});
+    load();
+    const t = setInterval(load, 30_000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [settings]);
+  const changeCare = useCallback(
+    (body: { repair?: boolean; reports?: CareReports; nightly?: boolean }, done: string) => {
+      setCare((c) => (c ? { ...c, settings: { ...c.settings, ...(body.repair !== undefined ? { repair: body.repair } : {}), ...(body.reports ? { reports: body.reports } : {}) }, nightly: body.nightly !== undefined ? { ...c.nightly, on: body.nightly } : c.nightly } : c));
+      api
+        .setCare(body)
+        .then((c) => {
+          setCare(c);
+          flash(done);
+        })
+        .catch((e) => {
+          flash((e as Error).message);
+          api.care().then(setCare).catch(() => {});
+        });
+    },
+    [flash],
+  );
+  const openCareTask = useCallback((id: string) => {
+    setSettings(null);
+    setSelected(id);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleSameTask = useCallback(() => {
     const on = !sameTask;
     record(`Follow-ups in the same task ${on ? "on" : "off"}`, () => togglesRef.current.toggleSameTask());
@@ -2728,6 +2762,13 @@ export function App() {
         run: () => setSettings("usage"),
       },
       {
+        id: "care",
+        label: "Care: updates, repairs and reports…",
+        group: "Taskdesk",
+        hint: "How Taskdesk keeps itself healthy: updates, failures repaired at once, the nightly care, reports to the Taskdesk project",
+        run: () => setSettings("care"),
+      },
+      {
         id: "account",
         label: "AI models and providers…",
         group: "Taskdesk",
@@ -3648,6 +3689,7 @@ export function App() {
     { id: "behavior", label: "Behavior", group: "Taskdesk" },
     { id: "notifications", label: "Notifications", group: "Taskdesk" },
     { id: "reports", label: "Bug reports", group: "Taskdesk", keys: "⇧Q" },
+    { id: "care", label: "Care", group: "Taskdesk" },
     { id: "accounts", label: mp ? "AI models" : "AI models and providers", group: "Accounts", keys: "⇧A" },
     ...(placesShown ? [{ id: "places" as const, label: "Places", group: "Accounts", keys: "⇧P" }] : []),
     { id: "usage", label: "Usage", group: "Accounts", keys: "⇧Y" },
@@ -3751,6 +3793,74 @@ export function App() {
             </SetGroup>
           </>
         );
+      case "care": {
+        // Settings › Care (docs/care.md): one place for how Taskdesk keeps itself healthy.
+        const up = care ? updateLine(care.update) : null;
+        return (
+          <>
+            <SetTitle title="Care" />
+            {care === null && (
+              <SetGroup>
+                <SetRow label="Loading…" />
+              </SetGroup>
+            )}
+            {care && (
+              <>
+                <SetGroup title="Keeps itself healthy" tip="Taskdesk finds what fails, repairs it and reports problems in Taskdesk itself; all your devices">
+                  <SetRow label="Updates" tip={care.update.mode === "server" ? "This server updates itself every 5 minutes on its channel; the nightly care run updates it when it is behind or the last update failed" : "This computer updates itself within 5 minutes of a change; the nightly care run checks it"}>
+                    <span className={`badge ${up!.warn ? "warn" : "ok"}`}>{up!.text}</span>
+                    {(care.update.mode === "server" ? !!srvUpdate?.installed : macUpdater()) && (
+                      <button type="button" className="btn sm" onClick={care.update.mode === "server" ? updateServerNow : updateNow} data-tip="Update now · ⇧U">
+                        Update now <kbd>⇧U</kbd>
+                      </button>
+                    )}
+                  </SetRow>
+                  {server && srvUpdate?.admin && srvUpdate.installed && <SetSwitch label="Automatic updates" tip="Admins only: the server follows its channel by itself" on={srvUpdate.auto !== false} onChange={(on) => askSrvUpdate({ auto: on }, on ? "Automatic updates on" : "Automatic updates off")} />}
+                  <SetSwitch label="Repair failures at once" tip="When a scheduled job fails, an agent repairs it in that task right away (once a day per job, no card); it asks you only when only you can fix it" on={care.settings.repair} onChange={(on) => changeCare({ repair: on }, on ? "Failures get repaired at once." : "No repairs at once; the nightly care run still looks at them.")} />
+                  <SetSwitch label="Nightly care" tip="Every night at 03:30: updates, the day's failures, upstream reports and the retro (one card in the morning)" on={care.nightly.on} disabled={!care.nightly.available} onChange={(on) => changeCare({ nightly: on }, on ? "Nightly care is on." : "Nightly care is off.")} />
+                  <SetRow label="Report problems in Taskdesk" tip={`Problems whose cause is in Taskdesk itself go to ${care.repo} on GitHub${care.github ? ` as ${care.github}` : ""}${care.sending ? ", else privately to the Taskdesk team" : ""}. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported.`}>
+                    <span className="seg" role="radiogroup" aria-label="Report problems in Taskdesk">
+                      {REPORT_CHOICES.map((c) => (
+                        <button key={c.id} type="button" role="radio" aria-checked={care.settings.reports === c.id} className={care.settings.reports === c.id ? "on" : ""} data-tip={c.tip} onClick={() => changeCare({ reports: c.id }, c.id === "off" ? "No reports leave by themselves." : c.id === "issue" ? "Problems in Taskdesk go upstream as issues." : "Problems in Taskdesk go upstream as issues with a fix.")}>
+                          {c.label}
+                        </button>
+                      ))}
+                    </span>
+                  </SetRow>
+                  <SetRow label="Last nightly run" tip="What the nightly care run did last">
+                    <span className="muted">{nightlyLine(care.nightly)}</span>
+                    {care.nightly.taskId && (
+                      <button type="button" className="btn sm ghost" onClick={() => openCareTask(care.nightly.taskId!)}>
+                        Open
+                      </button>
+                    )}
+                  </SetRow>
+                </SetGroup>
+                <SetGroup title={`Failures, last 7 days${care.summary.total ? ` · ${care.summary.open} open, ${care.summary.fixed} fixed` : ""}`} tip="Failed scheduled runs, gates that failed or were too slow, jobs Taskdesk paused, stuck Bots and errors">
+                  {care.failures.length === 0 && <SetRow label="None" />}
+                  {care.failures.slice(0, 20).map((f) => {
+                    const st = failureState(f);
+                    return (
+                      <SetRow key={f.id} label={`${kindLabel(f.kind)} · ${f.title}${f.count > 1 ? ` · ${f.count}×` : ""}`} tip={`${new Date(f.last).toLocaleString()}${f.cron ? ` · ${f.cron}` : ""}\n${f.text}${f.note ? `\nFound: ${f.note}` : ""}`}>
+                        {f.report?.url ? (
+                          <a className={`badge ${st.tone}`} href={f.report.url} target="_blank" rel="noreferrer">
+                            {st.text}
+                          </a>
+                        ) : (
+                          <span className={`badge ${st.tone}`}>{st.text}</span>
+                        )}
+                        <button type="button" className="btn sm ghost" onClick={() => openCareTask(f.task)}>
+                          Open
+                        </button>
+                      </SetRow>
+                    );
+                  })}
+                </SetGroup>
+              </>
+            )}
+          </>
+        );
+      }
       case "reports":
         return (
           <>

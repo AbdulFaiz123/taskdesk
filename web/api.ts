@@ -4,6 +4,7 @@ import type { ComputerPlatform } from './device.ts';
 import { asList } from './lists.ts';
 import type { JobLast, WorkItem, WorkStatus } from './worklist.ts';
 import type { InboxSource, InboxThread } from './inbox-rules.ts';
+import type { CareReports, CareStatus } from './care.ts';
 
 /** One of my devices on the Taskdesk network (server/mesh.ts). */
 export type MeshDevice = { id: string; name: string; ip: string | null; online: boolean; lastSeen: string | null };
@@ -389,6 +390,10 @@ const rawApi = {
   bugSend: (body: unknown) => call<{ id: string; status: string; error: string | null }>('POST', '/api/bug-reports', body),
   bugOffered: (id: string) => call<{ id: string; status: string; task: string | null; report: { summary?: string; source?: string } }>('GET', `/api/bug-reports/${encodeURIComponent(id)}`),
   setBugOffers: (on: boolean) => call<{ on: boolean }>('POST', '/api/settings/bug-offers', { on }),
+  /** Settings › Care (docs/care.md): updates, immediate repairs, upstream reports, the nightly care and the failure log. */
+  care: () => call<CareStatus>('GET', '/api/care'),
+  /** The person's own care settings: `repair` on/off, `reports` issue | issue+pr | off, `nightly` on/off. */
+  setCare: (body: { repair?: boolean; reports?: CareReports; nightly?: boolean }) => call<CareStatus>('POST', '/api/care/settings', body),
   /** "Explain" under an option of a question card or a next step of a done card: the agent explains it in the chat;
    *  nothing is picked and the card keeps its buttons. */
   explain: (id: string, cardId: string, index: number) => call('POST', `/api/tasks/${id}/explain`, { cardId, index }),

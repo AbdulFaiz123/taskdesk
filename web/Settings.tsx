@@ -31,6 +31,7 @@ export type SettingsId =
   | "slack"
   | "browser"
   | "reports"
+  | "care"
   | "general";
 
 /** A section in the list: its title, which group it sits in, a short state on the right, and its key if it has one. */

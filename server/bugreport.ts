@@ -1,7 +1,8 @@
 // Bug reports to the Taskdesk team (docs/bug-reports.md). A person reports a bug or an idea from any client (web, the
 // desktop app, the iPhone, Android: "Report a bug"), or Taskdesk offers it by itself when it hits an error: a turn that
 // ended in an error, or the orchestrator noticing that Taskdesk itself misbehaved (`offerReport`, a card with Send /
-// See it first / Not now / Never ask). Nothing leaves without the person's own click (never an agent's call).
+// See it first / Not now / Never ask). Nothing leaves without the person's own click (never an agent's call),
+// except care's upstream reports, which the person's own setting allows (docs/care.md, routes/care.ts).
 //
 // What a report holds (schema taskdesk.bug-report/1): the person's text, the kind (bug or idea), where it came from,
 // versions (Taskdesk, Claude Code, Node, OS, the client), the error with its stack trace, the client's last errors,

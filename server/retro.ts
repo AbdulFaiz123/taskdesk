@@ -1,8 +1,10 @@
-// The nightly retro for every person: one task per person with a nightly workflow job that reads the day's
-// interruptions (GET /api/retro/episodes), labels them, keeps a ledger in the person's ~/.claude/retro and opens
-// "retro:" PRs that make the agents need the person less (kit/retro/NIGHTLY.md). Report + PR mode: nothing merges by
-// itself. A person who ends its workflow (removes the job) is off for good (retro.json); TASKDESK_RETRO=off turns it
-// off for everyone.
+// Nightly care for every person (docs/care.md): one "Nightly care" task per person with a nightly workflow job. Each
+// run is the retro (reads the day's interruptions, GET /api/retro/episodes, labels them, keeps a ledger in the person's
+// ~/.claude/retro and opens "retro:" PRs that make the agents need the person less; kit/retro/NIGHTLY.md) and the
+// care steps (updates, the failure log, upstream reports; `careNightlyNote`, added by startRun in runner.ts). Report +
+// PR mode: nothing merges by itself. On servers and computers alike (not a computer's private side while it is linked
+// to a server: the server runs it). A person who ends its workflow (removes the job) is off for good (retro.json);
+// Settings › Care pauses and resumes it (`setNightly`); TASKDESK_RETRO=off turns it off for everyone.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,6 +16,9 @@ import { nextCron } from './runner.ts';
 import { retroIntro, retroRunPrompt } from './prompts.ts';
 import { userName } from './settings.ts';
 import { isServer } from './mode.ts';
+import { privateMode } from './private.ts';
+import { careForJob } from './care.ts';
+import { fileURLToPath } from 'node:url';
 import { defaultProvider } from './modelready.ts';
 import { getProvider } from './providers.ts';
 import { extract } from '../kit/retro/extract.mjs';
@@ -22,6 +27,11 @@ export const RETRO_CRON = '30 3 * * *';
 const FILE = path.join(DATA_DIR, 'retro.json');
 const SINGLE = '_'; // single-user mode: the one person
 type Entry = { taskId: string | null; off?: boolean };
+export const NIGHTLY_TITLE = 'Nightly care';
+const OLD_TITLE = 'Nightly retro';
+
+/** Where the kit's runbooks are for the agents: the server's copy, else the running checkout's (a computer). */
+export const retroKit = () => (isServer() ? '/opt/taskdesk/kit' : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'kit'));
 
 function load(): Record<string, Entry> {
   try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { return {}; }
@@ -36,8 +46,8 @@ const hasRetroJob = (t: Task | undefined) => !!t && !!t.workflow?.jobs?.some((j)
 
 /** Makes sure every person has their nightly retro task (once; never again after they turned it off). */
 export function ensureRetro(): string[] {
-  // The runbook and scripts live in /opt/taskdesk/kit on a server; the Mac has no nightly retro yet.
-  if (process.env.TASKDESK_RETRO === 'off' || !isServer()) return [];
+  // A computer linked to a server is the private side (private.ts): the server runs the person's nightly care.
+  if (process.env.TASKDESK_RETRO === 'off' || (!isServer() && privateMode())) return [];
   const state = load();
   const made: string[] = [];
   const people = isMultiplayer() ? listPeople().map((p) => p.id) : [SINGLE];
@@ -52,21 +62,22 @@ export function ensureRetro(): string[] {
       else {
         homeFix(getTask(entry.taskId), person);
         promptFix(getTask(entry.taskId), owner ?? null);
+        renameOld(getTask(entry.taskId));
       }
       continue;
     }
     // A retro the person scheduled by hand before this existed: take it over.
     const own = listTasks().find((t) => (t.owner ?? undefined) === owner && hasRetroJob(t));
-    if (own) { homeFix(own, person); state[id] = { taskId: own.id }; continue; }
+    if (own) { homeFix(own, person); renameOld(own); state[id] = { taskId: own.id }; continue; }
     const name = person?.name ?? userName();
     const cwd = person ? personHome(person) : os.homedir();
     // On Claude (Opus); on an install without Claude on the person's default provider.
     const use = defaultProvider(owner ?? null);
     const p = getProvider(use.provider);
     const model = use.model ?? (p.kind === 'claude' ? 'opus' : (p.models.find(Boolean) ?? ''));
-    const task = createTask({ prompt: retroIntro(name), cwd, model, provider: p.id, title: 'Nightly retro', ...(owner ? { owner, createdBy: { kind: 'person', person: owner } } : {}) });
+    const task = createTask({ prompt: retroIntro(name), cwd, model, provider: p.id, title: NIGHTLY_TITLE, ...(owner ? { owner, createdBy: { kind: 'person', person: owner } } : {}) });
     const next = nextCron(RETRO_CRON, Date.now()) ?? Date.now() + 864e5;
-    updateTask(task.id, { status: 'input', pending: 'done', workflow: { jobs: [{ id: randomUUID().slice(0, 8), cron: RETRO_CRON, prompt: retroRunPrompt(owner ?? null), nextRunAt: next }] } });
+    updateTask(task.id, { status: 'input', pending: 'done', workflow: { jobs: [{ id: randomUUID().slice(0, 8), cron: RETRO_CRON, prompt: retroRunPrompt(owner ?? null, retroKit()), nextRunAt: next }] } });
     addEvent(task.id, { kind: 'done', summary: task.prompt, links: [] });
     state[id] = { taskId: task.id };
     made.push(task.id);
@@ -93,7 +104,7 @@ export const retroRunPromptV1 = (person: string | null) => `Nightly retro run. F
 export function promptFix(task: Task | undefined, owner: string | null): boolean {
   const jobs = task?.workflow?.jobs;
   if (!task || !jobs) return false;
-  const want = retroRunPrompt(owner);
+  const want = retroRunPrompt(owner, retroKit());
   let changed = false;
   const next = jobs.map((j) => {
     if (j.prompt === want || (j.prompt !== retroRunPromptV1(owner) && j.prompt !== retroRunPromptV1(null))) return j;
@@ -109,6 +120,55 @@ function homeFix(task: Task | undefined, person: { linuxUser: string } | undefin
   if (!task || !home) return;
   console.error(`retro: task ${task.id} ran in ${task.cwd}, outside its owner's home: moved to ${home}`);
   updateTask(task.id, { cwd: home });
+}
+
+/** The nightly retro became nightly care (docs/care.md): a task Taskdesk named "Nightly retro" gets the new name. */
+function renameOld(task: Task | undefined) {
+  if (task && task.title === OLD_TITLE) updateTask(task.id, { title: NIGHTLY_TITLE });
+}
+
+/** The person's own nightly job(s) in their nightly care task: retro jobs that run for them (not a colleague's). */
+function ownJobs(t: Task | undefined, owner: string | null) {
+  return (t?.workflow?.jobs ?? []).filter((j) => isRetroJob(j.prompt) && careForJob(j.prompt, owner));
+}
+
+export type NightlyStatus = { available: boolean; on: boolean; taskId: string | null; cron?: string; nextRunAt?: number; lastRunAt?: number; last?: string; why?: string };
+
+/** The person's nightly care for Settings › Care. */
+export function nightlyStatus(person: string | null): NightlyStatus {
+  if (process.env.TASKDESK_RETRO === 'off') return { available: false, on: false, taskId: null, why: 'Turned off for this whole install (TASKDESK_RETRO=off).' };
+  if (!isServer() && privateMode()) return { available: false, on: false, taskId: null, why: 'Your server runs it; this computer is the private side.' };
+  const entry = load()[person ?? SINGLE];
+  const task = entry?.taskId ? getTask(entry.taskId) : undefined;
+  const jobs = ownJobs(task, person);
+  if (!task || !jobs.length || entry?.off) return { available: true, on: false, taskId: task?.id ?? null };
+  const j = jobs[0];
+  return { available: true, on: jobs.some((x) => !x.paused), taskId: task.id, cron: j.cron, nextRunAt: j.nextRunAt, ...(j.lastRunAt ? { lastRunAt: j.lastRunAt } : {}), ...(j.last ? { last: j.last.text } : {}) };
+}
+
+/**
+ * Settings › Care's switch: off pauses the person's own nightly job(s) (their task and its other jobs stay as they
+ * are), on resumes them, or makes the task again when it was ended (retro.json `off`).
+ */
+export function setNightly(person: string | null, on: boolean): NightlyStatus {
+  const state = load();
+  const key = person ?? SINGLE;
+  const entry = state[key];
+  const task = entry?.taskId ? getTask(entry.taskId) : undefined;
+  const jobs = ownJobs(task, person);
+  if (on && (!task || !jobs.length || entry?.off)) {
+    // Ended before (or never made): make it again.
+    delete state[key];
+    save(state);
+    ensureRetro();
+    return nightlyStatus(person);
+  }
+  if (task?.workflow) {
+    const ids = new Set(jobs.map((j) => j.id));
+    const next = nextCron(RETRO_CRON, Date.now()) ?? Date.now() + 864e5;
+    updateTask(task.id, { workflow: { jobs: task.workflow.jobs.map((j) => (ids.has(j.id) ? (on ? { ...j, paused: null, failures: 0, nextRunAt: j.nextRunAt > Date.now() ? j.nextRunAt : next } : { ...j, paused: Date.now() }) : j)) } });
+  }
+  return nightlyStatus(person);
 }
 
 /** The interruptions of one person's own tasks since a time (the retro's first step). */

@@ -1,5 +1,7 @@
 // Runs Claude Code sessions for tasks and lets the orchestrator drive them on.
-import { offerReport } from './bugreport.ts';
+import { notABug, offerReport, reportRepo } from './bugreport.ts';
+import { REPAIR_WAIT_MS, addFailure, careForJob, jobRanFine, loadCare, queueRepair, queuedRepairs, saveCare, setRepair, wantsRepair, withCare, type FailureInput } from './care.ts';
+import { isRetroJob, retroKit } from './retro.ts';
 import { openModel } from './openmodels.ts';
 import { activity, type By as ActBy } from './activity.ts';
 import os from 'node:os';
@@ -13,14 +15,14 @@ import { execFileSync } from 'node:child_process';
 import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type McpServerConfig, type Options, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { loadRows, observeUsage } from './usagelog.ts';
-import { botChatNote, botNote, budgetLine, familyOf, spentOf, weekStart } from './bots.ts';
-import { agentAppend, claudeMemoryNote, freshRunNote, inboxNote, memoryNote, openStepsNote, orchestratorSystem, privateNote, STEP_LIST_NOTE, whatsappNote } from './prompts.ts';
+import { botChatNote, botNote, budgetLine, familyOf, spentOf, statsOf, weekStart } from './bots.ts';
+import { agentAppend, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxNote, memoryNote, openStepsNote, orchestratorSystem, privateNote, STEP_LIST_NOTE, whatsappNote } from './prompts.ts';
 import { planOf } from '../web/plan.ts';
 import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
 import { isInboxAgent, readInbox } from './inbox.ts';
 import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routeModeOf, routePrompt, routeSystemFor, runModelOf, sessionOptions, upgradeReason, upText } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
-import { afterRun, gateDecision, isFailedEnd, isQuietEnd, jobConnectors, limitServers, quietNote, runGate, statePath, workflowEnd } from './schedgate.ts';
+import { afterRun, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, limitServers, quietNote, runGate, statePath, workflowEnd } from './schedgate.ts';
 import { jobLast } from './worklist.ts';
 import { uploadPaths } from './uploadpaths.ts';
 import { type AskEv, answerNote, closedNote, asksSomething, keptOpenNote, leftNote, sideQuestion, stateBefore } from './asks.ts';
@@ -2762,6 +2764,11 @@ async function settleTurn(taskId: string, run: Run) {
     crashTries.delete(taskId);
     addEvent(taskId, { kind: 'error', text: outcome.error });
     updateTask(taskId, { status: 'input', pending: 'error' });
+    // Care (care.ts): into the failure log; a scheduled run's error also starts the repair.
+    if (!notABug(outcome.error)) {
+      const job = scheduled && jobId ? task.workflow?.jobs.find((j) => j.id === jobId) : undefined;
+      careFailure(task, { kind: 'turn-error', text: outcome.error, ...(job ? { job: job.id, cron: job.cron } : {}) });
+    }
     // Offer a bug report to the Taskdesk team (bugreport.ts: not for limits, sign-ins or offers turned off).
     try {
       offerReport(taskId, 'error', outcome.error);
@@ -3979,6 +3986,7 @@ export function tick() {
   resumeOnServerAccount();
   if (!isServer()) returnFromLimit();
   fireReminders(now);
+  startRepairs(now);
   for (const t of listTasks()) {
     const jobs = t.workflow?.jobs;
     // Archived tasks run too: Archive only puts a done card away; "End this workflow" (unschedule) stops it.
@@ -4030,6 +4038,9 @@ async function gated(t: Task, job: WorkflowJob) {
   if (isMultiplayer() && !owner) return;
   const result = await runGate(job.gate!, t.cwd, owner, t.id, undefined, job.id);
   const d = gateDecision(result);
+  // Care (care.ts): a gate that errors or times out is a failure (the run still starts with a note).
+  const gf = gateFailure(result);
+  if (gf) careFailure(t, { kind: gf, job: job.id, cron: job.cron, text: `${gf === 'gate-timeout' ? 'The gate did not finish in time' : `The gate exited with ${result.code}`}: ${(result.err || result.out).trim().slice(-800) || '(no output)'}` });
   bumpTally(t.id, job.id, 'checks');
   const now = getTask(t.id);
   if (!now?.workflow) return;
@@ -4048,6 +4059,78 @@ async function gated(t: Task, job: WorkflowJob) {
   startRun(t.id, job, d.note);
 }
 
+/** Care (care.ts): records a failure in the task owner's log and queues the immediate repair when it is due. */
+function careFailure(t: Task, input: Omit<FailureInput, 'task' | 'title'>) {
+  if (t.incognito) return;
+  try {
+    const person = t.owner ?? null;
+    const on = getSettings(person).careRepair && process.env.TASKDESK_CARE_REPAIR !== 'off';
+    withCare(person, (file) => {
+      const f = addFailure(file, { ...input, task: t.id, title: t.title });
+      if (wantsRepair(file, f, on)) queueRepair(file, f);
+    });
+  } catch (e) {
+    console.error(`care: ${t.id}:`, (e as Error).message);
+  }
+}
+
+/** A job ran fine: its open failures in the log are fixed (written only when there were some). */
+function careFine(t: Task, jobId: string) {
+  try {
+    const file = loadCare(t.owner ?? null);
+    if (jobRanFine(file, t.id, jobId)) saveCare(t.owner ?? null, file);
+  } catch {
+    // nothing logged
+  }
+}
+
+/**
+ * Immediate repairs (care.ts): a queued repair starts a turn in its task as soon as the task is free (not working, no
+ * limit, not put away with a reminder), with the failure, the job and what to do (`careRepairPrompt`). It ends like a
+ * scheduled run ("Quiet:" stays in Workflows). One that finds no free moment in REPAIR_WAIT_MS is dropped; the nightly
+ * care run sweeps it.
+ */
+export function startRepairs(now = Date.now()) {
+  let queued: ReturnType<typeof queuedRepairs>;
+  try {
+    queued = queuedRepairs();
+  } catch {
+    return;
+  }
+  for (const { person, failure: f } of queued) {
+    const t = getTask(f.task);
+    if (!t || t.incognito) {
+      setRepair(person, f.id, 'dropped', 'the task is gone');
+      continue;
+    }
+    if (!getSettings(t.owner ?? null).careRepair || process.env.TASKDESK_CARE_REPAIR === 'off') {
+      setRepair(person, f.id, 'dropped', 'repairs are off');
+      continue;
+    }
+    if (now - (f.repair?.at ?? now) > REPAIR_WAIT_MS) {
+      setRepair(person, f.id, 'dropped', 'the task was not free in time');
+      continue;
+    }
+    if (running.has(t.id) || t.busy || gating.has(t.id) || scheduledRuns.has(t.id) || t.pending === 'limit' || t.remindAt || t.placeWait) continue;
+    const job = t.workflow?.jobs.find((j) => j.id === f.job);
+    setRepair(person, f.id, 'started');
+    activity(t.id, 'schedule', `Care: repairing ${job?.title ?? f.cron ?? 'the job'} after a failure`);
+    // It ends like a scheduled run (settleTurn): a "Quiet:" end leaves the task in Workflows.
+    if (job) scheduledRuns.add(t.id);
+    void send(t.id, careRepairPrompt({ n: ownerName(t), id: f.id, kind: f.kind, text: f.text, cron: job?.cron ?? f.cron, jobId: job?.id, gate: job?.gate, prompt: job?.prompt, paused: !!job?.paused }), 'continue', 'system');
+  }
+}
+
+/** Care's hourly sweep: Bots that are stuck (an error, a usage limit) go into their owner's failure log, once a day. */
+export function careSweep() {
+  for (const t of listTasks()) {
+    if (!t.bot || t.status === 'archived' || t.incognito) continue;
+    const stuck = statsOf(t, [], 0).stuck;
+    // Paused after failed runs is in the log already (countFailure).
+    if (stuck && stuck.why !== 'paused after failed runs') careFailure(t, { kind: 'stuck', text: `The Bot is stuck: ${stuck.why}.` });
+  }
+}
+
 /**
  * A scheduled run of `jobId` ended: a "Failed:" end counts, any other end starts the count again. After FAIL_PAUSE
  * failed runs in a row the job pauses (tick skips it) and Taskdesk shows one card. True when it paused now.
@@ -4056,7 +4139,14 @@ export function countFailure(taskId: string, jobId: string, lastText: string): b
   const wf = getTask(taskId)?.workflow;
   const job = wf?.jobs.find((j) => j.id === jobId);
   if (!wf || !job || job.paused) return false;
-  const r = afterRun(job.failures, isFailedEnd(lastText));
+  const failed = isFailedEnd(lastText);
+  const r = afterRun(job.failures, failed);
+  // Care (care.ts): a failed run goes into the failure log (and starts the repair at its first failure); a good run
+  // marks the job's earlier failures fixed.
+  const t0 = getTask(taskId)!;
+  if (failed) careFailure(t0, { kind: 'run-failed', job: job.id, cron: job.cron, text: lastText.trim() });
+  else careFine(t0, job.id);
+  if (r.pause) careFailure(t0, { kind: 'paused', job: job.id, cron: job.cron, text: `Paused after ${r.failures} failed runs in a row: ${lastText.trim().replace(/^failed:\s*/i, '').slice(0, 500)}` });
   if (r.failures === (job.failures ?? 0) && !r.pause) return false;
   updateTask(taskId, { workflow: { jobs: wf.jobs.map((j) => (j.id === jobId ? { ...j, failures: r.failures, ...(r.pause ? { paused: Date.now() } : {}) } : j)) } });
   if (!r.pause) return false;
@@ -4107,6 +4197,9 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
   // A Bot's wake-ups are always fresh (bots.ts): its memory is its folder, not the chat.
   const fresh = (!!job.fresh || !!t.bot) && engineOf(getProvider(t.provider)) === 'claude' && !t.incognito;
   let prompt = job.prompt + gateNote + quietNote(ownerName(t));
+  // The nightly retro job is the nightly care run too (docs/care.md): its care steps go along, for the job's owner.
+  const care = isRetroJob(job.prompt) && careForJob(job.prompt, t.owner ?? null) ? careNightlyNote({ n: ownerName(t), reports: getSettings(t.owner ?? null).careReports, server: isServer(), repo: reportRepo(), kit: retroKit() }) : '';
+  prompt += care;
   if (fresh) {
     // The first message is the same every run (the prompt cache holds it); the gate's output goes to run_input.
     const model = runModelOf(job, !!t.route);
@@ -4115,7 +4208,7 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
     const input = [gateNote.trim(), t.bot ? budgetLine(t.bot) : ''].filter(Boolean).join('\n\n');
     updateTask(taskId, { freshRun: { jobId: job.id, sessionId: null, lastUuid: null, ...(model ? { model } : {}), startedAt: Date.now(), ...(input ? { input } : {}), ...(connectors ? { connectors } : {}) }, freshSince: t.freshSince ?? Date.now() });
     const kept = t.bot && fs.existsSync(stateFileOf(t, job.id)) ? `This routine also has its own state file from before it joined you: ${statePath(taskId, job.id)}. Read it first and keep it current.\n\n` : '';
-    prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, statePath(taskId, job.id), ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t));
+    prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, statePath(taskId, job.id), ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t)) + care;
   } else if (runModelOf(job, !!t.route)) runModels.set(taskId, runModelOf(job, !!t.route)!);
   void send(taskId, prompt, 'continue', 'system');
 }

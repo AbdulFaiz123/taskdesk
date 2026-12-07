@@ -9,6 +9,7 @@ const SECTIONS: { id: SettingsId; label: string }[] = [
   { id: "behavior", label: "Behavior" },
   { id: "notifications", label: "Notifications" },
   { id: "reports", label: "Bug reports" },
+  { id: "care", label: "Care" },
   { id: "accounts", label: "Models" },
   { id: "places", label: "Places" },
   { id: "usage", label: "Usage" },
@@ -81,7 +82,7 @@ test("markParts marks what was typed, at a word's start first", () => {
 test("every fixed label of a settings row in web/ is in the index", () => {
   const known = new Set(SETTINGS_INDEX.flatMap((e) => [e.label, e.find ?? ""]));
   // Placeholders and lines that only show a state, not a setting.
-  const skip = new Set(["Loading…", "None yet", "No vault yet", "None connected", "Not set up yet", "Why it waits", "Why", "Newest", "Updates", "How", ""]);
+  const skip = new Set(["Loading…", "None yet", "No vault yet", "None connected", "Not set up yet", "Why it waits", "Why", "Newest", "Updates", "How", "None", ""]);
   const missing: string[] = [];
   for (const f of readdirSync(new URL(".", import.meta.url)).filter((f) => f.endsWith(".tsx"))) {
     const src = readFileSync(new URL(f, import.meta.url), "utf8");

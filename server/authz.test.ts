@@ -298,6 +298,8 @@ async function startService(name: string, multiplayer: boolean, extraEnv: Record
     env: {
       PATH: process.env.PATH, HOME: home, TASKDESK_DATA: td, TASKDESK_PORT: String(port), TASKDESK_SOCKET: sock, TASKDESK_ADMIN_SOCKET: admin,
       TASKDESK_MOBILE: '0', TASKDESK_CLAUDE: '/usr/bin/false', TASKDESK_PEOPLE_HOME: peopleHome, TASKDESK_DEMO: '1',
+      // The nightly care task each person gets (retro.ts) would add tasks of its own to the lists these tests compare.
+      TASKDESK_RETRO: 'off',
       TASKDESK_RUNAS_SUDO: path.join(dir, 'sudo'), TASKDESK_RUNAS_WRAPPER: path.join(dir, 'taskdesk-as'),
       ...extraEnv,
     },

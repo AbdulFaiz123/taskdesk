@@ -28,6 +28,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   behavior: "preferences options how taskdesk acts",
   notifications: "alerts push notify sound badge",
   reports: "bug issue feedback idea github report problem",
+  care: "health repair failures nightly updates self heal maintenance",
   accounts: "claude anthropic login subscription models providers api key llm ai",
   providers: "claude anthropic models providers",
   places: "where agents run machines ssh hosts remote",
@@ -81,6 +82,13 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "reports", label: "Report a bug or share an idea", words: "bug issue feedback idea problem send" },
   { section: "reports", label: "GitHub", group: "Bug reports", words: "github sign in login star gh" },
   { section: "reports", label: "Offer a report when Taskdesk hits an error", words: "error crash automatic report" },
+  // Care (docs/care.md)
+  { section: "care", label: "Keeps itself healthy", words: "care health self heal repair maintenance" },
+  { section: "care", label: "Automatic updates", group: "Care", words: "update auto upgrade channel", only: ["server"] },
+  { section: "care", label: "Repair failures at once", words: "repair fix failed run gate paused stuck bot" },
+  { section: "care", label: "Nightly care", words: "nightly retro night maintenance update check" },
+  { section: "care", label: "Report problems in Taskdesk", words: "report upstream github issue pull request pr bug automatic" },
+  { section: "care", label: "Last nightly run", words: "nightly last run summary" },
   { section: "reports", label: "Your reports", words: "sent reports history status" },
   // Models (accounts)
   { section: "accounts", label: "New tasks use", words: "default model opus sonnet haiku fable choose model" },

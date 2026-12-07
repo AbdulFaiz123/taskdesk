@@ -21,7 +21,7 @@ test('one retro task with the nightly job, made once', () => {
   const made = ensureRetro();
   assert.equal(made.length, 1);
   const t = store.getTask(made[0])!;
-  assert.equal(t.title, 'Nightly retro');
+  assert.equal(t.title, 'Nightly care');
   assert.equal(t.workflow?.jobs?.[0].cron, RETRO_CRON);
   assert.ok(t.workflow!.jobs![0].nextRunAt > Date.now());
   assert.ok(store.getEvents(t.id).some((e) => e.kind === 'done'), 'the intro shows as a card');
@@ -74,4 +74,26 @@ test('a retro from single-user days, owned by a person now, moves into their hom
   assert.equal(retroHome({ cwd: home }, alice), null);
   assert.equal(retroHome({ cwd: path.join(home, 'Source') }, alice), null);
   assert.equal(retroHome({ cwd: '/home/taskdesk' }, undefined), null, 'single-user: the service home is right');
+});
+
+test('nightly care: Settings › Care pauses and resumes only the own nightly job; an old "Nightly retro" gets the new name', async () => {
+  const { setNightly, nightlyStatus } = await import('./retro.ts');
+  fs.rmSync(path.join(dir, 'data', 'retro.json'));
+  // Only this one has a retro job now, so it is the one taken over.
+  for (const o of retroTasks()) store.updateTask(o.id, { workflow: null });
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', title: 'Nightly retro' });
+  store.updateTask(t.id, { workflow: { jobs: [
+    { id: 'mine', cron: '30 3 * * *', prompt: 'Nightly retro run. Follow /opt/taskdesk/kit/retro/NIGHTLY.md', nextRunAt: Date.now() + 1e6 },
+    { id: 'other', cron: '50 3 * * *', prompt: 'Nightly retro run for person id "bob". Follow /opt/taskdesk/kit/retro/NIGHTLY.md', nextRunAt: Date.now() + 1e6 },
+  ] } });
+  assert.deepEqual(ensureRetro(), [], 'taken over, not doubled');
+  assert.equal(store.getTask(t.id)!.title, 'Nightly care');
+  assert.equal(nightlyStatus(null).on, true);
+  assert.equal(setNightly(null, false).on, false);
+  const jobs = store.getTask(t.id)!.workflow!.jobs;
+  assert.ok(jobs.find((j) => j.id === 'mine')!.paused, 'own job paused');
+  assert.ok(!jobs.find((j) => j.id === 'other')!.paused, "a colleague's retro job stays");
+  assert.equal(setNightly(null, true).on, true);
+  assert.ok(!store.getTask(t.id)!.workflow!.jobs.find((j) => j.id === 'mine')!.paused);
+  assert.equal(retroTasks().length, 1, 'no second task');
 });

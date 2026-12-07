@@ -13,6 +13,12 @@ searches for the same issue, shows the issue text on a card before it posts, ope
 can, makes the fix in a fork or a worktree with a test and opens a pull request (`Fixes #…`); it never merges.
 The setup checklist's GitHub step says so too. Sending privately to the team (below) stays for what should not be public.
 
+**Nothing leaves without the person's click, with one exception: care.** Everything on this page waits for the
+person. The nightly care run ([care.md](care.md)) reports failures whose cause is in Taskdesk itself on its own, as an
+issue in the same repo (a duplicate gets a comment instead), with the same masked report and no screenshot, or through
+the private endpoint without a GitHub login. That is on by default and switched in Settings › Care ("Report problems in
+Taskdesk": Issue, Issue and fix, Off); only the person changes it. The manual flows below do not change.
+
 ## What a person sees
 
 - **Report a bug** everywhere: ⌘K "Report a bug" and the key ⇧Q on the web and the desktop app (also its Help menu, "Report a Bug…"),

@@ -29,6 +29,7 @@ Let a coding agent do either from one prompt: [AGENTS-SETUP.md](AGENTS-SETUP.md)
 - [android.md](android.md): the Android app (on Google Play, all phases built)
 - [logins.md](logins.md): website logins, payment cards and SMS codes for agents
 - [bots.md](bots.md), [whatsapp.md](whatsapp.md), [todos.md](todos.md)
+- [care.md](care.md): how Taskdesk keeps itself healthy: updates, failures repaired at once, the nightly care run, reports to the Taskdesk project
 - [RELEASING.md](RELEASING.md): versions, update channels, releases
 - [CLAUDE.md](../CLAUDE.md): the map of the code (written for coding agents, useful for people too)
 - [CONTRIBUTING.md](../CONTRIBUTING.md), [SECURITY.md](../SECURITY.md)

@@ -18,7 +18,7 @@ import type net from 'node:net';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { WebSocketServer } from 'ws';
-import { recover, startTimers, handleMcp, drain, nameJobs } from './runner.ts';
+import { recover, startTimers, handleMcp, drain, nameJobs, careSweep } from './runner.ts';
 import { handleVaultMcp } from './vaultmcp.ts';
 import { handleEngineMcp } from './enginemcp.ts';
 import { runMigrations } from './migrate.ts';
@@ -73,6 +73,7 @@ import * as setupRoutes from './routes/setup.ts';
 import * as updateRoutes from './routes/update.ts';
 import * as meshRoutes from './routes/mesh.ts';
 import * as memoryRoutes from './routes/memory.ts';
+import * as careRoutes from './routes/care.ts';
 import { flushUsage } from './usagelog.ts';
 import { startPrices } from './prices.ts';
 import { startPlanPrices } from './fees.ts';
@@ -105,7 +106,7 @@ if (SOCKET && (await probeSocket(SOCKET)) === 'live') {
 }
 
 const router = new Router();
-for (const m of [tasks, system, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, inboxRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, reportRoutes, meshRoutes, memoryRoutes]) m.register(router);
+for (const m of [tasks, system, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, inboxRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, reportRoutes, meshRoutes, memoryRoutes, careRoutes]) m.register(router);
 
 /** Server-wide changes that are the admin's in multiplayer (in route modules that do not check it themselves). */
 const adminOnly = (method: string, parts: string[]) => parts[1] === 'places' && method !== 'GET';
@@ -438,8 +439,9 @@ server.listen(PORT, '127.0.0.1', () => {
   startPlanPrices(DATA_DIR);
   startReportTimers();
   startOpenModelRefresh();
-  // Every person's nightly retro task (new people too, so it checks again every hour).
-  const retro = () => { try { ensureRetro(); } catch (e) { console.error('retro:', e); } };
+  // Every person's nightly care task (retro.ts; new people too, so it checks again every hour).
+  // Care (care.ts): stuck Bots go into their owner's failure log, checked every hour too.
+  const retro = () => { try { ensureRetro(); } catch (e) { console.error('retro:', e); } try { careSweep(); } catch (e) { console.error('care:', e); } };
   retro();
   setInterval(retro, 3_600_000).unref();
   // Claude rejected an account's login: sign it in again by itself (relogin.ts); the tasks already use the next account.

@@ -120,10 +120,21 @@ test('cost rules: failed ends, the pause after three, the gate rule, connectors'
   const cards = store.getEvents(t.id).filter((e) => e.kind === 'ask');
   assert.equal(cards.length, 1);
   assert.match((cards[0] as { question: string }).question, /failed 3 times in a row/);
-  // Paused: no more cards, and a due run does not start.
+  // Care (care.ts): every failed run is in the failure log; the first one of the day queued one repair, the good run
+  // in between marked the first failure fixed, the pause is logged too.
+  const { loadCare } = await import('./care.ts');
+  const log = loadCare(null).failures.filter((f) => f.task === t.id);
+  assert.equal(log.filter((f) => f.repair?.state === 'queued').length, 1, 'one repair a day per job');
+  assert.ok(log.some((f) => f.kind === 'paused'));
+  assert.ok(log.some((f) => f.kind === 'run-failed' && f.fixedAt), 'the good run fixed the first one');
+  assert.ok(log.some((f) => f.kind === 'run-failed' && !f.fixedAt && f.count === 3));
+  // Paused: no more cards, and a due run does not start. (Repairs off here: the queued one is dropped, no turn starts.)
+  process.env.TASKDESK_CARE_REPAIR = 'off';
   assert.equal(countFailure(t.id, 'f', 'Failed: no access.'), false);
   store.updateTask(t.id, { workflow: { jobs: [{ ...job!, nextRunAt: Date.now() - 1000 }] } });
   tick();
+  assert.equal(loadCare(null).failures.find((f) => f.task === t.id && f.repair)?.repair?.state, 'dropped');
+  delete process.env.TASKDESK_CARE_REPAIR;
   assert.equal(store.getTask(t.id)?.busy ?? false, false);
   assert.equal(store.getTask(t.id)?.workflow?.jobs[0].nextRunAt! < Date.now(), true);
 });

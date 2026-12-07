@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { failureState, kindLabel, nightlyLine, REPORT_CHOICES, updateLine, type CareFailure } from "./care.ts";
+
+const base: CareFailure = { id: "f_1", at: 1, last: 1, count: 1, kind: "run-failed", task: "t", title: "Mail", text: "Failed: x" };
+
+test("failureState: fixed, repairing, waiting, reported, open", () => {
+  assert.deepEqual(failureState({ ...base, fixedAt: 2 }), { text: "Fixed", tone: "ok" });
+  assert.equal(failureState({ ...base, fixedAt: 2, report: { at: 3, via: "github" } }).text, "Fixed · reported");
+  assert.equal(failureState({ ...base, repair: { state: "started", at: 2 } }).text, "Repairing");
+  assert.equal(failureState({ ...base, repair: { state: "queued", at: 2 } }).text, "Repair waits");
+  assert.equal(failureState({ ...base, report: { at: 3, via: "private" } }).text, "Reported");
+  assert.deepEqual(failureState(base), { text: "Open", tone: "warn" });
+  assert.equal(kindLabel("gate-timeout"), "Gate too slow");
+});
+
+test("updateLine: failed, off, behind, up to date", () => {
+  assert.equal(updateLine({ mode: "server", installed: true, auto: true, state: "failed", message: "git fetch" }).text, "The last update failed: git fetch");
+  assert.equal(updateLine({ mode: "server", installed: true, auto: false }).warn, true);
+  assert.equal(updateLine({ mode: "server", installed: false }).warn, true);
+  assert.equal(updateLine({ mode: "server", installed: true, auto: true, version: { behind: { commits: 3, days: 1, latest: "a", stale: false, checkedAt: 1 } } }).text, "3 changes behind");
+  assert.equal(updateLine({ mode: "server", installed: true, auto: true, channel: "stable", state: "current" }).text, "Up to date · automatic · stable");
+  assert.match(updateLine({ mode: "computer", version: { behind: { commits: 1, days: 0, latest: "a", stale: false, checkedAt: 1 } } }).text, /1 change behind; this computer/);
+});
+
+test("nightlyLine: off, not run yet, the last summary", () => {
+  const now = 10 * 3600_000;
+  assert.equal(nightlyLine({ available: false, on: false, taskId: null, why: "Your server runs it" }), "Your server runs it");
+  assert.equal(nightlyLine({ available: true, on: false, taskId: null }), "Off");
+  assert.equal(nightlyLine({ available: true, on: true, taskId: "t" }), "Not run yet; every night at 03:30");
+  assert.equal(nightlyLine({ available: true, on: true, taskId: "t", summary: "Up to date; 1 repaired.", summaryAt: now - 5 * 3600_000 }, now), "5 h ago: Up to date; 1 repaired.");
+});
+
+test("the report choices: issue first (the default)", () => {
+  assert.deepEqual(REPORT_CHOICES.map((c) => c.id), ["issue", "issue+pr", "off"]);
+});
