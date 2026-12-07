@@ -32,20 +32,19 @@ export function frontingRefusal(why: string, n: string): string {
 
 /**
  * How agents get through macOS Open and Save panels (file pickers) in the background. Tested on macOS 26 with Cua Driver
- * 0.70–0.73: AXOpen on the panel's rows works (in list view), but the driver reports it as failed (-25205); some apps'
- * panels (1Password) ignore AXOpen on files, there selecting the AXRow by token and pressing the panel's Open button works.
- * Pixel clicks, Cmd+Shift+G and typed paths never reach a panel that is not in front. Sent with the cua_mac server's instructions
- * and after such a result.
+ * 0.73 in Chrome and 1Password: selecting a row of the list (a plain AX click on its AXRow) and pressing
+ * the panel's Open button works there, for folders (it goes in) and files (it picks). AXOpen on a row works only
+ * in some apps (the Taskdesk app; not Chrome or 1Password) and the driver reports it as failed (-25205) either way.
+ * Pixel clicks, Cmd+Shift+G and typed paths never reach a panel that is not in front. Sent with the cua_mac server's
+ * instructions and after such a result.
  */
 export const PANEL_NOTE =
-  'Open and Save panels (file pickers) work in the background only through AXOpen: click with action "open" (or double_click) by element_token ' +
-  'on a sidebar place (AXCell, e.g. the home folder) or on a row of the file list (AXTextField): a folder opens, a file is picked and the panel closes. ' +
-  'First switch the panel to list view: press its view menu button (AXMenuButton, help "…Symbole, Liste oder Spalten…" / "icons, list or columns"), then its "Liste"/"List" item; ' +
-  'in column view AXOpen on a folder row does nothing. The panel keeps list view for the next time. ' +
-  'Rows below the visible part are in the tree too: act on them by token, no scroll. ' +
-  'Cua Driver then says "AXOpen returned -25205" although the action ran: re-read the window (or list_windows: the panel is gone) before you retry. ' +
-  'If the panel is still open with the file not picked (some apps, e.g. 1Password): click the file\'s AXRow by element_token (a plain click, it selects the row), ' +
-  'then press the panel\'s default button ("Öffnen"/"Open"/"OK", enabled once a row is selected). ' +
+  'Open and Save panels (file pickers) work in the background through accessibility actions by element_token only. ' +
+  'First switch the panel to list view if it is not: press its view menu button (AXMenuButton, help "…Symbole, Liste oder Spalten…" / "icons, list or columns"), then its "Liste"/"List" item. The panel keeps list view for the next time. ' +
+  'Sidebar place (AXCell, e.g. the home folder): click with action "open"; it reports "AXOpen returned -25205" but goes there. ' +
+  'Folder or file in the list: click its AXRow by element_token (a plain click, it selects the row), then press the panel\'s default button ("Öffnen"/"Open"/"OK"): a folder opens, a file is picked and the panel closes. ' +
+  'Tested in Chrome and 1Password. Action "open" on a row did nothing there (it worked only in the Taskdesk app), so use select + Open everywhere. ' +
+  'Rows below the visible part are in the tree too: act on them by token, no scroll. Re-read the window after each step (or list_windows: the panel is gone). ' +
   'Pixel clicks on rows, Cmd+Shift+G (Go to folder) and typed paths do not reach a panel in the background. ' +
   'A Save panel: set_value on its name field, then press its Save button. ' +
   'No panel at all is better: a web page\'s <input type=file> in Chrome takes browser_set_input_files; a password export on the computer goes in with the api call passwordImportFromComputer.';
@@ -57,6 +56,6 @@ export function withPanelNote<R>(tool: string, result: R): R {
   if (!['click', 'double_click', 'run_steps', 'run_script'].includes(tool)) return result;
   const r = result as { content?: { type: string; text?: string }[] } | null;
   if (!r || !Array.isArray(r.content) || !r.content.some((c) => c?.type === 'text' && AXOPEN_FAILED.test(c.text ?? ''))) return result;
-  const note = 'Taskdesk: AXOpen usually ran despite -25205 (Open/Save panels, Finder-like lists). Re-read the window before you retry. ' + PANEL_NOTE;
+  const note = 'Taskdesk: AXOpen may have run despite -25205 (Open/Save panels, Finder-like lists). Re-read the window before you retry. ' + PANEL_NOTE;
   return { ...r, content: [...r.content, { type: 'text', text: note }] } as R;
 }

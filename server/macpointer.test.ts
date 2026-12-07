@@ -50,7 +50,7 @@ test('AXOpen -25205 gets the panel note; other results stay as they are', async 
   const failed = { isError: true, content: [{ type: 'text', text: 'run_steps: step 1 of 1 failed\n1. click ERROR (action): AX action failed: AXUIElementPerformAction(AXOpen) returned -25205' }] };
   const out = withPanelNote('run_steps', failed);
   assert.equal(out.content.length, 2);
-  assert.match(out.content[1].text, /usually ran despite -25205/);
+  assert.match(out.content[1].text, /may have run despite -25205/);
   assert.match(out.content[1].text, /action "open"/);
   assert.equal(withPanelNote('click', { content: [{ type: 'text', text: 'ok' }] }).content.length, 1);
   assert.equal(withPanelNote('get_window_state', failed), failed);
