@@ -12,6 +12,8 @@ import { isMine } from './team.ts';
 import { JobButtons, pausedTip } from './jobs.tsx';
 import { PreviewsPanel } from './Previews.tsx';
 import { WorkPanel } from './WorkList.tsx';
+import { planOf, showPlan } from './plan.ts';
+import { StepsPanel } from './Steps.tsx';
 
 const URL_RE = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)<>"'`\]]+)/g;
 const MEDIA_RE = /\.(mp4|webm|mov|png|jpe?g|gif|webp)$/i;
@@ -366,6 +368,7 @@ const FILTERS: { id: string; label: string; kinds: OutKind[] }[] = [
 /** Running subagents on top in a raised card, then one list of everything the session made, newest first, with filter chips. */
 export function Panel({ task, events, info, onConnectors, onPreview }: PanelProps) {
   const outputs = useMemo(() => collectOutputs(events ?? []).reverse(), [events]);
+  const steps = useMemo(() => planOf(events ?? []), [events]);
   const linear = useLinear(task.id, events?.length ?? 0);
   const [filter, setFilter] = useState('all');
   const kinds = FILTERS.find((f) => f.id === filter)?.kinds ?? [];
@@ -376,6 +379,7 @@ export function Panel({ task, events, info, onConnectors, onPreview }: PanelProp
       {onPreview && <PreviewsPanel task={task} onOpen={onPreview} />}
       <TaskBrief task={task} />
       <RunningCard key={`r${task.id}`} list={task.subagents ?? []} />
+      {showPlan(steps) && <StepsPanel plan={steps} />}
       {task.bot && !task.channel ? <WorkPanel key={`w${task.id}`} task={task} /> : <Scheduled task={task} />}
       <LinearRows key={`i${task.id}`} issues={linear} />
       {outputs.length > 0 && <section>

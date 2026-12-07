@@ -384,18 +384,28 @@ body:has(.scrim) [data-tip]:hover:not(.scrim [data-tip])::after { display: none;
 
 /* Plan and composer */
 .chat-foot { flex: none; padding: 0 28px 14px; }
-.plan, .composer, .composer-hint { max-width: 704px; margin-left: auto; margin-right: auto; }
-.plan { background: var(--surface); border-radius: var(--radius-md) var(--radius-md) 0 0; box-shadow: var(--shadow-card); padding: 4px 14px 8px; margin-bottom: -6px; position: relative; }
-.plan-head { display: flex; align-items: center; gap: 8px; border: 0; background: none; padding: 6px 0; font-size: var(--fs-xs); font-weight: 500; width: 100%; }
-.plan-head .chev { margin-left: auto; color: var(--ink-faint); }
-.plan ul { list-style: none; margin: 0; padding: 0 0 6px; display: flex; flex-direction: column; gap: 3px; max-height: 160px; overflow-y: auto; }
-.plan li { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--ink-muted); }
-.plan li.completed { color: var(--ink-faint); text-decoration: line-through; }
-.plan li.in_progress { color: var(--ink); font-weight: 500; }
-.todo-mark { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--ink-disabled); display: grid; place-items: center; flex: none; }
-.plan li.completed .todo-mark { border-color: transparent; background: var(--surface-strong); color: var(--ink-muted); }
-.plan li.completed .todo-mark svg { width: 10px; height: 10px; }
-.plan li.in_progress .todo-mark { border: 0; }
+.step-strip, .composer, .composer-hint { max-width: 704px; margin-left: auto; margin-right: auto; }
+/* The agent's steps (Steps.tsx): one line above the reply box, the whole list in the details panel. */
+.step-strip { margin-bottom: 6px; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-card); }
+.step-head { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 7px 12px; font: inherit; font-size: var(--fs-xs); color: var(--ink); text-align: left; cursor: pointer; border-radius: var(--radius-md); }
+.step-head:hover { background: var(--surface-hover); }
+.step-count { font-weight: 600; flex: none; }
+.step-head .step-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-muted); }
+.step-done { flex: none; color: var(--ink-faint); font-size: var(--fs-2xs); }
+.step-head .chev { flex: none; color: var(--ink-faint); display: inline-flex; transition: transform .12s; }
+.step-head .chev svg { width: 12px; height: 12px; }
+.step-head .chev.down { transform: rotate(90deg); }
+.step-strip .step-rows { padding: 0 12px 9px; max-height: 40vh; overflow-y: auto; }
+.step-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.step-rows li { display: flex; align-items: flex-start; gap: 8px; font-size: var(--fs-xs); line-height: 17px; color: var(--ink-muted); }
+.step-rows li.in_progress { color: var(--ink); font-weight: 600; }
+.step-rows li.completed { color: var(--ink-faint); }
+.step-rows li.completed .step-text { text-decoration: line-through; text-decoration-color: var(--line); }
+.step-mark { width: 14px; height: 14px; margin-top: 1.5px; border-radius: 50%; border: 1.5px solid var(--ink-disabled, var(--ink-faint)); display: grid; place-items: center; flex: none; color: #fff; }
+.step-mark.completed { border-color: var(--live); background: var(--live); }
+.step-mark.completed svg { width: 9px; height: 9px; }
+.step-mark.in_progress { border: 0; }
+.steps .step-rows { padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface); box-shadow: var(--shadow-card); gap: 6px; }
 .composer { position: relative; background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); padding: 12px 12px 8px 16px; }
 .composer:focus-within { box-shadow: 0 0 0 1.5px var(--action), var(--shadow-card); }
 .composer textarea { width: 100%; display: block; resize: none; field-sizing: content; min-height: 30px; border: 0; background: none; padding: 2px 0 6px; font: inherit; font-size: var(--fs-md); line-height: 22px; color: var(--ink); outline: none; max-height: 260px; }
