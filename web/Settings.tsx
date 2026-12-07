@@ -9,6 +9,7 @@ import { canNotify } from "./notify.ts";
 import { I } from "./icons.tsx";
 import { Embedded } from "./surface.tsx";
 import { catalogEntries, findRow, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
+import { InfoTip, shortNote } from "./ui.tsx";
 
 export type SettingsId =
   | "accounts"
@@ -289,11 +290,15 @@ export function SetGroup({ title, tip, note, children }: { title?: ReactNode; ti
     <div className="mgroup set-group">
       {title && (
         <div className="mgroup-head" data-tip={tip}>
-          {title}
+          <span className="mgroup-title">
+            {title}
+            {note && !shortNote(note) && <InfoTip>{note}</InfoTip>}
+          </span>
+          {note && shortNote(note) && <span className="mgroup-sub">{note}</span>}
         </div>
       )}
       {children}
-      {note && <p className="mgroup-note">{note}</p>}
+      {note && !title && <p className="mgroup-note">{note}</p>}
     </div>
   );
 }

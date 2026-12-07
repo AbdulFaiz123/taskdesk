@@ -17,7 +17,7 @@
   --shadow-card: 0 0 0 1px rgb(var(--ink-rgb) / 0.06), 0 1px 2px rgb(var(--ink-rgb) / 0.05), 0 4px 12px -4px rgb(var(--ink-rgb) / 0.08);
   --shadow-dialog: 0 16px 40px -8px rgb(var(--ink-rgb) / 0.22), 0 2px 6px rgb(var(--ink-rgb) / 0.06);
   --scrim: rgb(28 25 23 / 0.2);
-  --control-h-sm: 28px; --control-h: 32px;
+  --control-h-sm: 32px; --control-h: 36px;
   --radius-xs: 6px; --radius-sm: 8px; --radius-md: 12px; --radius-lg: 16px; --radius-bubble: 18px;
   /* Type scale: the only font sizes of the app (no half pixels). 2xs counts, keys and tiny labels; xs meta lines and
      captions; sm secondary text and buttons; md body and rows; base reading text and card questions; lg touch-size rows
@@ -3028,3 +3028,114 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
   .app.with-split > main { visibility: hidden; overflow: hidden; }
   .app.with-split .sl-head { padding-left: max(12px, var(--mac-buttons)); }
 }
+/* ── Shared parts in the shadcn style (docs/ui.md) ─────────────────────────────────────────────────────────────────
+   One look for every page: outline buttons for row actions, a primary button per area, form controls drawn by us
+   (never the browser's own select, checkbox, radio, file button or disclosure triangle), long help behind an ⓘ.
+   These rules come last so they win over the older per-page ones; a page that needs another size sets its own. */
+.btn { border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line-soft), 0 1px 2px rgb(var(--ink-rgb) / 0.05); transition: background 0.12s, color 0.12s, box-shadow 0.12s; }
+.btn.sm { padding: 0 12px; }
+.btn.primary { box-shadow: 0 1px 2px rgb(var(--ink-rgb) / 0.12); }
+.btn.ghost { color: var(--ink); }
+.btn.ghost:hover:not(:disabled) { background: var(--surface-hover); }
+.btn.danger { box-shadow: none; background: transparent; }
+.btn.danger:hover:not(:disabled) { background: var(--danger-soft); }
+.btn.primary.danger, .btn.danger.solid { background: var(--danger); color: #fff; }
+.btn:focus-visible, .icon-btn:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--ink-faint), 0 0 0 4px color-mix(in srgb, var(--ink-faint) 25%, transparent); }
+
+/* Text fields: one look. A page's own class may still set the width. */
+:where(input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="number"], input[type="tel"], input[type="date"], input[type="time"], textarea).plain,
+.set-input {
+  border: 1px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgb(var(--ink-rgb) / 0.04);
+  padding: 0 10px; font: inherit; font-size: var(--fs-sm);
+}
+:where(input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="number"], input[type="tel"]).plain, .set-input { height: var(--control-h-sm); }
+textarea.plain { padding: 8px 10px; }
+:where(input, textarea, select):focus-visible { outline: none; border-color: var(--ink-faint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink-faint) 22%, transparent); }
+
+/* Select: the browser's control without its arrow, our chevron instead (works on every <select> of the app). */
+select:not([multiple]):not([size]) {
+  appearance: none; -webkit-appearance: none; padding-right: 30px; min-height: var(--control-h-sm);
+  border: 1px solid var(--line-soft); border-radius: var(--radius-sm); background-color: var(--surface); color: var(--ink);
+  box-shadow: 0 1px 2px rgb(var(--ink-rgb) / 0.04); font: inherit; font-size: var(--fs-sm); padding-left: 10px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23857d75' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 9px center; background-size: 15px;
+}
+select:not([multiple]):not([size]):hover:not(:disabled) { background-color: var(--surface-hover); }
+select:disabled { opacity: 0.5; }
+
+/* Checkbox and radio: drawn boxes (the switch keeps its own look below). */
+input[type="checkbox"]:not(.switch), input[type="radio"] {
+  appearance: none; -webkit-appearance: none; flex: none; width: 16px; height: 16px; margin: 0; display: inline-grid; place-items: center;
+  border: 1px solid var(--line-soft); background: var(--surface); box-shadow: 0 1px 2px rgb(var(--ink-rgb) / 0.05); vertical-align: middle;
+}
+input[type="checkbox"]:not(.switch) { border-radius: 4px; }
+input[type="radio"] { border-radius: 50%; }
+input[type="checkbox"]:not(.switch):checked, input[type="checkbox"]:not(.switch):indeterminate { background: var(--action); border-color: var(--action); }
+input[type="checkbox"]:not(.switch):checked::after {
+  content: ""; width: 10px; height: 10px; background: var(--on-action);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+input[type="checkbox"]:not(.switch):indeterminate::after { content: ""; width: 8px; height: 2px; border-radius: 1px; background: var(--on-action); }
+input[type="radio"]:checked { border-color: var(--action); }
+input[type="radio"]:checked::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--action); }
+input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink-faint) 25%, transparent); }
+input[type="checkbox"]:disabled, input[type="radio"]:disabled { opacity: 0.5; }
+
+/* Switch: the primary color when on (green stays for live and connected). */
+input.switch { width: 36px; height: 20px; background: var(--line-soft); }
+input.switch::after { width: 16px; height: 16px; }
+input.switch:checked { background: var(--action); }
+input.switch:checked::after { transform: translateX(16px); background: var(--on-action); }
+
+/* File picker: an outline button instead of the browser's grey one. */
+input[type="file"] { font: inherit; font-size: var(--fs-sm); color: var(--ink-muted); }
+input[type="file"]::file-selector-button {
+  height: var(--control-h-sm); margin-right: 10px; padding: 0 12px; border: 0; border-radius: var(--radius-sm); cursor: pointer;
+  background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: 500; box-shadow: 0 0 0 1px var(--line-soft), 0 1px 2px rgb(var(--ink-rgb) / 0.05);
+}
+input[type="file"]::file-selector-button:hover { background: var(--surface-hover); }
+
+/* Disclosure: a chevron instead of the browser's ▶ (summaries that draw their own icon keep it). */
+summary { list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary:not(:has(svg)) { display: flex; align-items: center; gap: 6px; }
+summary:not(:has(svg))::before {
+  content: ""; flex: none; width: 14px; height: 14px; background: currentColor; opacity: 0.7; transition: transform 0.15s;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
+
+/* ⓘ with a hover card (InfoTip in web/ui.tsx). */
+.infotip { position: relative; display: inline-flex; vertical-align: middle; }
+.infotip-btn { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink-faint); cursor: help; }
+.infotip-btn:hover, .infotip:focus-within .infotip-btn { color: var(--ink); background: var(--surface-hover); }
+.infotip-card {
+  display: none; position: absolute; top: 100%; left: -8px; z-index: 90; width: max-content; max-width: 340px; margin-top: 6px;
+  padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-dialog);
+  font-size: var(--fs-sm); font-weight: 400; line-height: 19px; letter-spacing: 0; text-transform: none; white-space: normal; text-align: left; cursor: auto;
+}
+.infotip.end .infotip-card { left: auto; right: -8px; }
+/* a bridge, so the pointer can move from the ⓘ into the card */
+.infotip-card::before { content: ""; position: absolute; left: 0; right: 0; top: -8px; height: 8px; }
+.infotip:hover .infotip-card, .infotip:focus-within .infotip-card { display: block; }
+.infotip-card a { color: inherit; text-decoration: underline; }
+
+/* Settings groups: a card with a real title (16px), an optional one-line description, rows below. */
+.mgroup { border-radius: var(--radius-md); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgb(var(--ink-rgb) / 0.04), 0 2px 8px -4px rgb(var(--ink-rgb) / 0.06); }
+.mgroup-head { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px 12px; font-size: var(--fs-lg); font-weight: 600; color: var(--ink); letter-spacing: -0.01em; }
+.mgroup-title { display: inline-flex; align-items: center; gap: 6px; }
+.mgroup-sub { font-size: var(--fs-sm); font-weight: 400; color: var(--ink-muted); letter-spacing: 0; }
+.mgroup-note { font-size: var(--fs-sm); color: var(--ink-muted); }
+.mrow { padding: 10px 16px; }
+.set-row { min-height: 52px; font-size: var(--fs-md); }
+.mpage-head h2 { font-size: var(--fs-2xl); letter-spacing: -0.02em; }
+.settings-pane-inner { gap: 20px; padding-top: 32px; }
+.settings-item { height: 32px; font-size: var(--fs-md); }
+/* A section opened by a key or a click keeps its focus, but only the keyboard shows the ring. */
+.settings-item:focus-visible { outline: none; }
+
+/* Badges: one size, three tones. */
+.badge { height: 22px; padding: 0 8px; border-radius: 6px; font-size: var(--fs-xs); }
+.badge.outline { background: transparent; box-shadow: inset 0 0 0 1px var(--line-soft); color: var(--ink-muted); }
+.badge.ok { background: color-mix(in srgb, var(--live) 12%, transparent); color: var(--add); }
+.badge.bad { background: var(--danger-soft); color: var(--danger); }
