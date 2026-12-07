@@ -815,6 +815,11 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .cc-key { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 4px 40px; font-size: var(--fs-xs); color: var(--ink-muted); }
 .cc-key-row { display: flex; gap: 6px; align-items: center; }
 .cc-key-row input { flex: 1; min-width: 0; }
+.cc-note { display: flex; gap: 8px; align-items: center; padding: 6px 0 4px 40px; font-size: var(--fs-xs); }
+.cc-note > span { flex: 1; min-width: 0; }
+.cc-note.ok { color: var(--add); }
+.cc-note.bad { color: var(--danger); }
+.logins-needs .mgroup-head { color: var(--danger); }
 
 /* Half a laptop screen: the sidebar steps aside, chat and preview share the width.
    After the wide rules above: same selectors, so the later rule wins. */

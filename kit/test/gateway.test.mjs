@@ -492,6 +492,26 @@ test('gateway login: a bot check in front of the registration says so (Vercel fi
   assert.equal(gw.botCheck(new Response('', { status: 403, headers: { 'cf-mitigated': 'challenge' } })), true)
 })
 
+test('gateway login: an OAuth app of your own (no registration; its secret from the key store)', async () => {
+  fs.mkdirSync(process.env.TASKDESK_KIT_HOME, { recursive: true })
+  fs.writeFileSync(path.join(process.env.TASKDESK_KIT_HOME, 'connectors.json'), JSON.stringify({ connectors: { own: { type: 'http', url: 'https://own.example.com/mcp', oauthClient: { id: 'my-app', secret: '${OWN_OAUTH_CLIENT_SECRET}' } } } }))
+  const calls = []
+  const f = async (u) => {
+    const p = new URL(u).pathname
+    calls.push(p)
+    if (p.startsWith('/.well-known/oauth-authorization-server')) return Response.json({ issuer: 'https://own.example.com', authorization_endpoint: 'https://own.example.com/authorize', token_endpoint: 'https://own.example.com/token' })
+    return new Response('', { status: 404 })
+  }
+  await assert.rejects(gw.startLogin('own', { redirect: 'https://x.example.com/cb', f }), /secret is not stored: taskdesk secret set OWN_OAUTH_CLIENT_SECRET/)
+  const store = path.join(process.env.TASKDESK_KIT_HOME, 'secrets.json')
+  const before = fs.existsSync(store) ? JSON.parse(fs.readFileSync(store, 'utf8')) : {}
+  fs.writeFileSync(store, JSON.stringify({ ...before, taskdesk: { ...(before.taskdesk ?? {}), OWN_OAUTH_CLIENT_SECRET: 'shh' } }))
+  const st = await gw.startLogin('own', { redirect: 'https://x.example.com/cb', f })
+  assert.equal(new URL(st.url).searchParams.get('client_id'), 'my-app')
+  assert.ok(!calls.includes('/register'), 'no client registration')
+  assert.doesNotMatch(JSON.stringify(st), /shh/)
+})
+
 import { spawn as require_spawn } from 'node:child_process'
 
 // Protected connectors (lib/protected.mjs): only initialize and tools/list without an approval; with one, a server

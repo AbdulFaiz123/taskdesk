@@ -137,7 +137,7 @@ function ensureSecrets(c, help = {}) {
  * Adds a connector by recipe id, directory name, or URL (`--name` for a URL).
  * Recipes connect with a key; directory entries and plain URLs log in with OAuth in Claude Code.
  */
-export async function addConnector(input, { name: wanted, account, email, noPrompt = false, quiet = false } = {}) {
+export async function addConnector(input, { name: wanted, account, email, clientId, clientSecretKey, noPrompt = false, quiet = false } = {}) {
   const log = msg => quiet || console.log(msg)
   // A second (third, …) login to the same service: its own instance "<service>-<account>",
   // with its own keys (NAME_ACCOUNT) and, for OAuth, its own login in Claude Code.
@@ -220,6 +220,12 @@ export async function addConnector(input, { name: wanted, account, email, noProm
   if (c.type !== 'stdio' && !secretsOf(c).length) c.login = await loginMethod(c.url)
   if (label) c.account = label
   if (email) c.email = email
+  // An OAuth app of your own (the service does not let apps register): its id here, its secret by key name.
+  if (clientId) {
+    if (c.type === 'stdio' || secretsOf(c).length) throw new Error('--client-id: only for a connector with a browser login')
+    if (clientSecretKey && (!/^[A-Z][A-Z0-9_]*$/.test(clientSecretKey) || ['HOME', 'PATH', 'TASKDESK_KIT_HOME'].includes(clientSecretKey))) throw new Error('--client-secret-key: a key name like ZOOM_OAUTH_CLIENT_SECRET')
+    c.oauthClient = { id: clientId, ...(clientSecretKey ? { secret: `\${${clientSecretKey}}` } : {}) }
+  }
   for (const k of ['env', 'headers']) if (c[k] && !Object.keys(c[k]).length) delete c[k]
   const connectors = loadConnectors()
   connectors[name] = c
@@ -238,7 +244,7 @@ export async function addConnector(input, { name: wanted, account, email, noProm
   if (note) log(`  ${note}`)
   if (c.trust === 'community' || c.trust === 'proxy') log(`  Note: published by ${c.registryName?.split('/')[0]}, not by the service itself.`)
   if (c.login === 'login' || c.login === 'unknown') log(`  Log in once: Taskdesk › Connectors → Sign in (or in Claude Code: /mcp → ${name} → Authenticate). The login stays on this machine.`)
-  if (c.login === 'own-app') log(`  This service doesn't let apps register themselves, so the login needs an OAuth app of your own. See docs/connectors.md#own-oauth-app, or use a recipe if there is one (taskdesk search ${name}).`)
+  if (c.login === 'own-app' && !c.oauthClient) log(`  This service doesn't let apps register themselves, so the login needs an OAuth app of your own. See docs/connectors.md#own-oauth-app, or use a recipe if there is one (taskdesk search ${name}).`)
   return name
 }
 

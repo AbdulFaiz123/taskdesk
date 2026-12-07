@@ -40,6 +40,14 @@ export function register(router: Router) {
         const l = lastLogins(p.id) ?? (await refreshLogins(p, { notify: false }));
         return json(res, 200, { broken: l.broken.length, at: l.at });
       }
+      // GET /api/logins/redirect?name=: where a sign-in of this connector comes back to (an OAuth app of the person's
+      // own must name it). The same host the sign-in itself uses (publicHost), so both always match.
+      if (what === 'redirect' && method === 'GET') {
+        const host = publicHost(req);
+        const redirect = host ? gatewayRedirect(host, p.id, url.searchParams.get('name') ?? '') : null;
+        if (!redirect) return json(res, 400, { error: host ? 'No such connector name.' : 'This server has no public name for the sign-in to come back to (TASKDESK_PUBLIC_HOSTS).' });
+        return json(res, 200, { redirect });
+      }
       if (what === 'login' && method === 'POST') {
         const body = await readBody(req);
         const name = String(body.name ?? '');

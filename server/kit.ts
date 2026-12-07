@@ -107,7 +107,7 @@ export async function kitText(person: KitPerson, args: string[], opts: RunOpts =
 export type KitConnector = {
   name: string;
   type?: string;
-  kind: 'local' | 'key' | 'login';
+  kind: 'local' | 'key' | 'login' | 'open';
   state: 'registered' | 'not registered' | 'waiting';
   waitsFor: string[];
   describe?: string;
@@ -212,7 +212,8 @@ export async function listConnectors(person: KitPerson, withStatus = true): Prom
     .filter((c) => typeof c.name === 'string')
     .map((c) => {
       const s = logins.get(c.name as string);
-      const kind = c.kind === 'local' || c.kind === 'key' ? c.kind : 'login';
+      // open: a server that answers without a sign-in (the gateway's status says so): nothing to sign in to.
+      const kind = c.kind === 'local' || c.kind === 'key' ? c.kind : s?.kind === 'open' ? 'open' : 'login';
       const listed = Array.isArray(c.waitsFor) ? c.waitsFor.filter((x): x is string => typeof x === 'string') : [];
       const waitsFor = waitsForOf(listed, s, have);
       const state = waitsFor.length || c.state === 'waiting' ? 'waiting' : c.state === 'registered' ? 'registered' : 'not registered';

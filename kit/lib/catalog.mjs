@@ -115,13 +115,27 @@ async function registryFor(q, all) {
 /** True when a vendor entry belongs to the service the query names (com.notion for "notion"). */
 const isVendorFor = (e, q) => e.trust === 'vendor' && !!e.vendor && (slug(q) === e.vendor || slug(q).split('-').includes(e.vendor))
 
+/**
+ * The connector name for a registry entry: its title without "mcp"/"server" words (figma-mcp-server → figma), or,
+ * when nothing is left (Cloudflare, Notion, Stripe … all have the title "mcp"), the publisher from the namespace
+ * (com.cloudflare.mcp/mcp → cloudflare, io.github.zoom/… → zoom). Never the bare "mcp": a second such service would
+ * overwrite the first.
+ */
+export function registryId(registryName, title = '') {
+  const words = slug(title).split('-').filter(w => w && !['mcp', 'server', 'remote'].includes(w))
+  if (words.length) return words.join('-')
+  const labels = (registryName.split('/')[0] ?? '').toLowerCase().split('.')
+  const owner = registryName.startsWith('io.github.') ? labels[2] : labels[1]
+  return slug(owner || registryName.split('/').pop() || registryName)
+}
+
 function fromRegistry({ server }) {
   const remote = (server.remotes ?? []).find(r => r.type === 'streamable-http') ?? server.remotes?.find(r => r.type === 'sse')
   const pkg = (server.packages ?? []).find(p => ['npm', 'pypi'].includes(p.registryType) && (p.transport?.type ?? 'stdio') === 'stdio')
   if (!remote && !pkg) return null
   const title = server.title ?? server.name.split('/')[1] ?? server.name
   return {
-    id: slug(title),
+    id: registryId(server.name, title),
     title,
     registryName: server.name,
     description: server.description ?? '',
@@ -212,7 +226,7 @@ export async function resolve(name) {
     reg = q.includes('/') ? await registry(q) : await registryFor(q, false)
   } catch {}
   const byName = reg.filter(e => e.registryName.toLowerCase() === q)
-  if (byName.length === 1) return { kind: 'registry', id: slug(byName[0].title), ...byName[0] }
+  if (byName.length === 1) return { kind: 'registry', ...byName[0], id: registryId(byName[0].registryName, byName[0].title) }
   const vendors = reg.filter(e => isVendorFor(e, q))
   if (vendors.length === 1) return { kind: 'registry', ...vendors[0] }
   return null

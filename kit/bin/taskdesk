@@ -50,6 +50,8 @@ Connectors
   add <name> --account a [--email e]
                              one more login to the same service (another workspace or Google account),
                              as its own connector <name>-<a> with its own key or login
+  add <url> --client-id id [--client-secret-key KEY]
+                             with an OAuth app of your own (a service that does not let apps register)
   remove <name>              disconnect it
   rename <old> <new>         rename it (e.g. notion → notion-work), keeping its login
   list [--json]              your connectors and whether their keys are set
@@ -222,8 +224,8 @@ async function main() {
     }
     case 'add': {
       const [input] = positional()
-      if (!input) throw new Error('taskdesk add <name|url> [--name n]')
-      await addConnector(input, { name: opt('--name'), account: opt('--account'), email: opt('--email') })
+      if (!input) throw new Error('taskdesk add <name|url> [--name n] [--client-id id [--client-secret-key KEY_NAME]]')
+      await addConnector(input, { name: opt('--name'), account: opt('--account'), email: opt('--email'), clientId: opt('--client-id'), clientSecretKey: opt('--client-secret-key') })
       return
     }
     case 'protect': {
@@ -323,7 +325,8 @@ async function main() {
         const logins = loadLogins()
         const rows = Object.entries(loadConnectors()).sort(([a], [b]) => a.localeCompare(b)).map(([n, c]) => {
           const l = logins[n]
-          const kind = c.type === 'stdio' ? 'local' : secretsOf(c).length ? 'key' : 'login'
+          // open: a server that answers without a sign-in (and none was made): nothing to sign in to.
+          const kind = c.type === 'stdio' ? 'local' : secretsOf(c).length ? 'key' : c.login === 'open' && !l?.accessToken ? 'open' : 'login'
           // keys: the names of the stored keys it uses (Logins offers "Replace" right on the connector); email: the
           // account a Google/Microsoft connector signs in to; protected: its sign-in lives on the person's iPhone.
           const extra = { ...(secretsOf(c).length ? { keys: secretsOf(c) } : {}), ...(c.email ? { email: c.email } : {}), ...(c.protected ? { protected: c.protected.provider ?? true } : {}) }

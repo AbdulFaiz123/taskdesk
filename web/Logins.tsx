@@ -11,8 +11,8 @@ import { ago } from './md.tsx';
 import { I } from './icons.tsx';
 import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, rowMenuOpen, type Item } from './RowMenu.tsx';
-import { ConnectorCatalog, type KeyAsk } from './ConnectorCatalog.tsx';
-import { CATALOG, connectedAs, newName as addedName, type CatalogEntry } from './connectorCatalog.ts';
+import { ConnectorCatalog, type KeyAsk, type RowNote } from './ConnectorCatalog.tsx';
+import { CATALOG, byAgent, connectedAs, newName as addedName, type CatalogEntry } from './connectorCatalog.ts';
 
 const STATE_TEXT: Record<LoginConnector['state'], string> = { ok: 'OK', error: 'Sign-in broken', expired: 'Sign-in expired', 'needs-login': 'Not signed in' };
 const label = (s: Pick<LoginSecret, 'service' | 'name'>) => (s.service === 'taskdesk' ? s.name : `${s.service} / ${s.name}`);
@@ -67,6 +67,43 @@ function connectorSub(c: LoginConnector, secrets: LoginSecret[]): string {
   }
 }
 
+/** The channel a sign-in window reports back on when it comes home (/?connectorLogin=…, App.tsx), then it closes. */
+export const SIGNIN_CHANNEL = 'taskdesk-connector-login';
+export const SIGNIN_POPUP = 'connectorPopup';
+/** Is this page the sign-in window of `name`? Its mark (name and time) counts 15 minutes; a window closed by hand
+ *  leaves one, and a later full-page sign-in must not take it for the window. */
+export function popupFor(mark: string | null, name: string, now = Date.now()): boolean {
+  try {
+    const m = JSON.parse(mark ?? '') as { name?: string; at?: number };
+    return m.name === name && typeof m.at === 'number' && now - m.at < 15 * 60_000;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A small window for a sign-in, opened right at the click (browsers block one opened after a wait); the address
+ * follows once the server has it. Null in the desktop app (it opens other sites in Chrome) or when blocked: then the
+ * sign-in takes the whole page, as before.
+ */
+function openSignInWindow(): Window | null {
+  if ((window as Window & { taskdeskApp?: unknown }).taskdeskApp) return null;
+  const w = window.open('', 'td-connector-signin', 'popup,width=520,height=720');
+  if (!w) return null;
+  // No way back to this tab: the provider's page (from the connector's own metadata) must not be able to send it
+  // elsewhere. The window reports back on SIGNIN_CHANNEL, not through the opener.
+  w.opener = null;
+  try {
+    w.document.title = 'Signing in…';
+    w.document.body.style.font = '14px system-ui, sans-serif';
+    w.document.body.style.padding = '24px';
+    w.document.body.textContent = 'Opening the sign-in…';
+  } catch {
+    // another origin already: fine
+  }
+  return w;
+}
+
 function secretSub(s: LoginSecret): string {
   const stored = s.updatedAt ? `Stored ${when(s.updatedAt)}` : 'Stored';
   if (s.checkable === false) return `${stored} · no check known for this kind of key`;
@@ -75,7 +112,18 @@ function secretSub(s: LoginSecret): string {
   return `${stored} · check ${when(s.check.at)}: ${c}${s.check.detail && s.check.ok !== true ? ` (${s.check.detail})` : ''}`;
 }
 
-export function Logins({ onClose, notice, onFolders }: { onClose: () => void; notice?: { ok: boolean; text: string } | null; onFolders?: () => void }) {
+export function Logins({
+  onClose,
+  notice,
+  onFolders,
+  onAgent,
+}: {
+  onClose: () => void;
+  notice?: { ok: boolean; text: string } | null;
+  onFolders?: () => void;
+  /** Hands a service to a new Taskdesk task that connects it (a key, an own OAuth app, an account, or a failed try). */
+  onAgent?: (e: CatalogEntry, failed?: string) => Promise<void>;
+}) {
   const [data, setData] = useState<LoginsPage | null>(null);
   const [error, setError] = useState('');
   const [note, setNote] = useState(notice ?? null);
@@ -91,6 +139,7 @@ export function Logins({ onClose, notice, onFolders }: { onClose: () => void; no
   const [newValue, setNewValue] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
   const [keyAsk, setKeyAsk] = useState<(KeyAsk & { name: string }) | null>(null);
+  const [rowNote, setRowNote] = useState<RowNote | null>(null);
   const newRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(() => {
@@ -126,35 +175,44 @@ export function Logins({ onClose, notice, onFolders }: { onClose: () => void; no
     });
   // One click on a service of the list: the kit adds it, then what it still needs follows at once: the key field
   // (one key after the other) or the browser sign-in (it comes back here).
-  const afterAdd = async (e: CatalogEntry, name: string) => {
+  const afterAdd = async (e: CatalogEntry, name: string, popup?: Window | null) => {
     const kc = (await api.kitConnectors()).connectors.find((c) => c.name === name);
     setData(await api.logins());
     // A key goes into the hidden field; a missing program (e.g. "uvx (…)") is only named.
     const key = kc?.waitsFor?.find((w) => /^[A-Z][A-Z0-9_]*$/.test(w));
-    if (key) return setKeyAsk({ entry: e.id, key, name });
+    if (key) return (popup?.close(), setKeyAsk({ entry: e.id, key, name }));
     setKeyAsk(null);
-    if (kc?.waitsFor?.length) return setNote({ ok: false, text: `${e.title} waits for: ${kc.waitsFor.join(", ")}.` });
-    if (kc?.kind === 'login' && !kc.signedIn) {
-      const r = await api.loginAgain(name);
-      try {
-        localStorage.setItem('loginsReturn', name);
-      } catch {
-        // storage blocked: it comes back to ⇧M instead
-      }
-      window.location.assign(r.url);
-      return;
+    if (kc?.waitsFor?.length) {
+      popup?.close();
+      return setRowNote({ entry: e.id, ok: false, text: `${e.title} waits for: ${kc.waitsFor.join(', ')}.`, agent: agentFor(e, `it waits for ${kc.waitsFor.join(', ')}`) });
     }
-    setNote({ ok: true, text: `${e.title} is connected. Your sessions get it from their next turn.` });
+    if (kc?.kind === 'login' && !kc.signedIn) return signIn(name, popup, e.id);
+    popup?.close();
+    setRowNote({ entry: e.id, ok: true, text: `${e.title} is connected. Your sessions get it from their next turn.` });
   };
-  const connect = (e: CatalogEntry) =>
-    run(e.id, async () => {
-      const before = (data?.connectors ?? []).map((c) => c.name);
-      const r = await api.kitAdd(e.add);
-      const after = r.connectors.map((c) => c.name);
-      const name = addedName(before, after) ?? connectedAs(e, after);
-      if (!name) throw new Error(`${e.title} was added, but its name is not clear; it shows in the list below.`);
-      await afterAdd(e, name);
+  // A Connect that needs more than a click (a key, an own OAuth app, an account), or one that failed here: a task does it.
+  const agentFor = (e: CatalogEntry, failed?: string) =>
+    onAgent ? () => (setRowNote(null), void run(e.id, () => onAgent(e, failed))) : undefined;
+  const connect = (e: CatalogEntry) => {
+    setRowNote(null);
+    if (onAgent && byAgent(e)) return void run(e.id, () => onAgent(e));
+    const popup = e.how === 'login' ? openSignInWindow() : null;
+    void run(e.id, async () => {
+      try {
+        const before = (data?.connectors ?? []).map((c) => c.name);
+        const r = await api.kitAdd(e.add, e.id);
+        const after = r.connectors.map((c) => c.name);
+        const name = after.includes(e.id) ? e.id : (addedName(before, after) ?? connectedAs(e, after));
+        if (!name) throw new Error(`${e.title} was added, but its name is not clear; it shows in the list below.`);
+        await afterAdd(e, name, popup);
+      } catch (err) {
+        popup?.close();
+        const text = (err as Error).message || 'It did not connect.';
+        setRowNote({ entry: e.id, ok: false, text, agent: agentFor(e, text) });
+        throw Object.assign(new Error(''), { quiet: true });
+      }
     });
+  };
   const saveCatalogKey = (value: string) => {
     const ask = keyAsk;
     if (!ask) return;
@@ -197,22 +255,56 @@ export function Logins({ onClose, notice, onFolders }: { onClose: () => void; no
   };
   // A failed sign-in shows in its row (the page's error line is far above a long list: the click looked dead).
   const [rowError, setRowError] = useState<{ name: string; text: string } | null>(null);
-  const loginAgain = (name: string) =>
-    run(`login:${name}`, () =>
-      api.loginAgain(name).catch((e: Error) => {
-        setRowError({ name, text: e.message.startsWith(`${name}: `) ? e.message.slice(name.length + 2) : e.message });
-        throw Object.assign(new Error(''), { quiet: true });
-      }).then((r) => {
-        setRowError(null);
-        // The sign-in comes back to /?connectorLogin=<name>; App opens Logins again for it.
-        try {
-          localStorage.setItem('loginsReturn', name);
-        } catch {
-          // storage blocked: it comes back to ⇧M instead
-        }
-        window.location.assign(r.url);
-      }),
+  // The sign-in in a small window when there is one (it reports back on SIGNIN_CHANNEL and closes), else the whole
+  // page goes there and comes back to /?connectorLogin=<name> (App opens Connectors again for it).
+  const signIn = async (name: string, popup?: Window | null, entry?: string) => {
+    const r = await api.loginAgain(name);
+    try {
+      if (popup && !popup.closed) {
+        localStorage.setItem(SIGNIN_POPUP, JSON.stringify({ name, at: Date.now() }));
+        localStorage.removeItem('loginsReturn');
+        popup.location.href = r.url;
+        const text = 'Sign in in the window that opened; it closes by itself when you are done.';
+        if (entry) setRowNote({ entry, ok: true, text });
+        else setNote({ ok: true, text: `${name}: ${text}` });
+        return;
+      }
+      localStorage.setItem('loginsReturn', name);
+      localStorage.removeItem(SIGNIN_POPUP);
+    } catch {
+      // storage blocked: it comes back to ⇧M instead
+    }
+    window.location.assign(r.url);
+  };
+  const loginAgain = (name: string) => {
+    const popup = openSignInWindow();
+    return run(`login:${name}`, () =>
+      signIn(name, popup).then(
+        () => setRowError(null),
+        (e: Error) => {
+          popup?.close();
+          setRowError({ name, text: e.message.startsWith(`${name}: `) ? e.message.slice(name.length + 2) : e.message });
+          throw Object.assign(new Error(''), { quiet: true });
+        },
+      ),
     );
+  };
+  // A sign-in window came home: say how it went, in the row of the service when it was a Connect.
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const ch = new BroadcastChannel(SIGNIN_CHANNEL);
+    ch.onmessage = (m: MessageEvent<{ name?: string; ok?: boolean; error?: string }>) => {
+      const { name, ok, error: err } = m.data ?? {};
+      if (!name) return;
+      const entry = CATALOG.find((x) => x.id === name) ?? CATALOG.find((x) => connectedAs(x, [name]) === name);
+      const text = ok ? `${entry?.title ?? name} is connected. Your sessions get it from their next turn.` : `The sign-in did not finish: ${err || 'no answer'}.`;
+      if (entry) setRowNote({ entry: entry.id, ok: !!ok, text, ...(ok ? {} : { agent: agentFor(entry, text) }) });
+      if (!ok) setRowError({ name, text: err || 'The sign-in did not finish.' });
+      setNote({ ok: !!ok, text: ok ? `${name}: signed in. Your sessions use it from their next turn.` : `${name}: ${err || 'the sign-in did not finish.'}` });
+      load();
+    };
+    return () => ch.close();
+  }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
   // A real check, not only "the connector answers": the gateway's MCP handshake (for a browser login it reaches the
   // service with the token), then one request to the service with each key the connector uses, where a check is known.
   const checkConnector = (c: LoginConnector) =>
@@ -293,10 +385,16 @@ export function Logins({ onClose, notice, onFolders }: { onClose: () => void; no
     return () => window.removeEventListener('keydown', on, true);
   }, [replacing, removing, onClose, load, onFolders]);
 
+  // What the sidebar's "A connector needs you" counts (the server's broken list): on top, out of its own group.
   const brokenSecrets = new Set((data?.broken ?? []).filter((b) => b.kind === 'secret').map((b) => b.id.slice('secret:'.length)));
+  const brokenNames = new Set((data?.broken ?? []).filter((b) => b.kind === 'connector').map((b) => b.name));
+  const needsRows = (data?.connectors ?? []).filter((c) => brokenNames.has(c.name) || (c.keys ?? []).some((k) => brokenSecrets.has(k)));
+  const needsYou = new Set(needsRows.map((c) => c.name));
+  // Failed keys no connector row shows (a connector's own key is fixed in its row).
+  const brokenKeys = (data?.secrets ?? []).filter((x) => brokenSecrets.has(keyOf(x)) && !needsRows.some((c) => c.keys?.includes(keyOf(x))));
   // Keys an "API keys" connector shows already are not listed again.
   const shownKeys = new Set((data?.connectors ?? []).filter((c) => groupOf(c) === 'key').flatMap((c) => c.keys ?? []));
-  const otherKeys = (data?.secrets ?? []).filter((s) => !shownKeys.has(keyOf(s)));
+  const otherKeys = (data?.secrets ?? []).filter((s) => !shownKeys.has(keyOf(s)) && !brokenKeys.includes(s));
   // By service, my own keys first, then A–Z; each group folds, one with a broken key is open.
   const services = [...new Set(otherKeys.map((s) => s.service))].sort((a, b) => Number(b === OWN) - Number(a === OWN) || a.localeCompare(b));
   const isOpen = (svc: string, bad: number) => open.has(svc) !== (bad > 0);
@@ -328,6 +426,51 @@ export function Logins({ onClose, notice, onFolders }: { onClose: () => void; no
       </button>
     </div>
   );
+
+  // One connector's row: its state, the one fix when it is broken, and the menu.
+  const connectorRow = (page: LoginsPage, c: LoginConnector) => {
+    const keys = c.keys ?? [];
+    const g = { id: groupOf(c) };
+    const bad = c.state !== 'ok' || page.broken.some((b) => b.id === `connector:${c.name}`) || keys.some((k) => brokenSecrets.has(k));
+    const formFor = keys.find((k) => replacing === k);
+    const keyLabel = (k: string) => (keys.length > 1 ? `Replace ${keyName(k)}` : page.secrets.some((x) => keyOf(x) === k) ? 'Replace key' : 'Add key');
+    // Never signed in on the server: "Sign in", not "again" (a Google sign-in that ran out was there before).
+    const signInLabel = c.state === 'needs-login' && !(c.maxAgeDays && c.expiresAt) ? 'Sign in' : 'Sign in again';
+    // The one fix, right in the row, only when it is broken; the menu then leaves it out (no second button).
+    const loginFix = bad && c.canLogin;
+    const items: Item[] = [
+      ...(g.id !== 'protected' ? [{ label: 'Check', run: () => void checkConnector(c) }] : []),
+      ...(g.id === 'key' ? keys.map((k) => ({ label: keyLabel(k), run: () => (setReplacing(k), setValue('')) })) : []),
+      ...(c.canLogin && !loginFix ? [{ label: signInLabel, run: () => void loginAgain(c.name) }] : []),
+      { label: 'Remove', danger: true, confirm: 'Click again to remove', run: () => remove(c.name) },
+    ];
+    const fix = bad && (loginFix ? (
+      <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => void loginAgain(c.name)} data-tip="Opens the provider's sign-in; it comes back here">
+        {busy === `login:${c.name}` ? 'Opening…' : signInLabel}
+      </button>
+    ) : g.id === 'key' && keys[0] ? (
+      <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => (setReplacing(keys[0]), setValue(''))} data-tip="A new key from the service; it is checked right away">
+        {keyLabel(keys[0])}
+      </button>
+    ) : null);
+    const sub = connectorSub(c, page.secrets) + (c.errorAt ? ` · ${when(c.errorAt)}` : '');
+    return (
+      <div className="mrow" key={c.name}>
+        <div className="mrow-main">
+          <span className={`team-state ${g.id === 'protected' ? 'ok' : bad ? 'bad' : 'ok'}`} />
+          <span className="mrow-name">{c.name}</span>
+          {c.state !== 'ok' && <span className="badge bad">{STATE_TEXT[c.state]}</span>}
+          <span className="mrow-usage logins-desc" title={c.error ?? sub}>
+            {busy === `check:${c.name}` ? 'Checking…' : sub}
+          </span>
+          {!formFor && fix}
+          <RowMenu label={c.name} items={items} />
+        </div>
+        {rowError?.name === c.name && <div className="field-error">{rowError.text.charAt(0).toUpperCase() + rowError.text.slice(1)}</div>}
+        {formFor && keyForm(page.secrets.find((x) => keyOf(x) === formFor) ?? missingSecret(formFor))}
+      </div>
+    );
+  };
 
   return (
     <Surface onClose={() => !busy && onClose()} className="team-dialog logins-dialog">
@@ -374,6 +517,34 @@ export function Logins({ onClose, notice, onFolders }: { onClose: () => void; no
       {note && <div className={note.ok ? 'note' : 'field-error'}>{note.text}</div>}
       {error && <div className="field-error">{error}</div>}
       {busy === 'search' && <div className="mrow muted">Searching all connectors…</div>}
+      {data?.available && (needsRows.length > 0 || brokenKeys.length > 0) && (
+        <div className="mgroup logins-needs" aria-label="Needs you">
+          <div className="mgroup-head" data-tip="What does not work now: the sidebar's “A connector needs you” means these">
+            Needs you
+          </div>
+          {needsRows.map((c) => connectorRow(data, c))}
+          {brokenKeys.map((s) => {
+            const k = keyOf(s);
+            return (
+              <div className="mrow" key={k}>
+                <div className="mrow-main">
+                  <span className="team-state bad" />
+                  <span className="mrow-name mono">{label(s)}</span>
+                  <span className="mrow-usage logins-desc" title={s.check?.detail ?? secretSub(s)}>
+                    {secretSub(s)}
+                  </span>
+                  {replacing !== k && (
+                    <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => (setReplacing(k), setValue(''))}>
+                      Replace
+                    </button>
+                  )}
+                </div>
+                {replacing === k && keyForm(s)}
+              </div>
+            );
+          })}
+        </div>
+      )}
       {data?.available && (
         <ConnectorCatalog
           onSearchAll={searchAll}
@@ -384,6 +555,7 @@ export function Logins({ onClose, notice, onFolders }: { onClose: () => void; no
           keyAsk={keyAsk}
           onKey={saveCatalogKey}
           onKeyCancel={() => setKeyAsk(null)}
+          rowNote={rowNote}
         />
       )}
       {data && !data.available && (
@@ -406,55 +578,14 @@ export function Logins({ onClose, notice, onFolders }: { onClose: () => void; no
           )}
           {data &&
             GROUPS.map((g) => {
-              const rows = data.connectors.filter((c) => groupOf(c) === g.id);
+              const rows = data.connectors.filter((c) => groupOf(c) === g.id && !needsYou.has(c.name));
               if (!rows.length) return null;
               return (
                 <div className="mgroup" key={g.id}>
                   <div className="mgroup-head" data-tip={g.about}>
                     {g.title}
                   </div>
-                  {rows.map((c) => {
-                    const keys = c.keys ?? [];
-                    const bad = c.state !== 'ok' || data.broken.some((b) => b.id === `connector:${c.name}`) || keys.some((k) => brokenSecrets.has(k));
-                    const formFor = keys.find((k) => replacing === k);
-                    const keyLabel = (k: string) => (keys.length > 1 ? `Replace ${keyName(k)}` : data.secrets.some((x) => keyOf(x) === k) ? 'Replace key' : 'Add key');
-                    // Never signed in on the server: "Sign in", not "again" (a Google sign-in that ran out was there before).
-                    const signInLabel = c.state === 'needs-login' && !(c.maxAgeDays && c.expiresAt) ? 'Sign in' : 'Sign in again';
-                    // The one fix, right in the row, only when it is broken; the menu then leaves it out (no second button).
-                    const loginFix = bad && c.canLogin;
-                    const items: Item[] = [
-                      ...(g.id !== 'protected' ? [{ label: 'Check', run: () => void checkConnector(c) }] : []),
-                      ...(g.id === 'key' ? keys.map((k) => ({ label: keyLabel(k), run: () => (setReplacing(k), setValue('')) })) : []),
-                      ...(c.canLogin && !loginFix ? [{ label: signInLabel, run: () => void loginAgain(c.name) }] : []),
-                      { label: 'Remove', danger: true, confirm: 'Click again to remove', run: () => remove(c.name) },
-                    ];
-                    const fix = bad && (loginFix ? (
-                      <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => void loginAgain(c.name)} data-tip="Opens the provider's sign-in; it comes back here">
-                        {busy === `login:${c.name}` ? 'Opening…' : signInLabel}
-                      </button>
-                    ) : g.id === 'key' && keys[0] ? (
-                      <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => (setReplacing(keys[0]), setValue(''))} data-tip="A new key from the service; it is checked right away">
-                        {keyLabel(keys[0])}
-                      </button>
-                    ) : null);
-                    const sub = connectorSub(c, data.secrets) + (c.errorAt ? ` · ${when(c.errorAt)}` : '');
-                    return (
-                      <div className="mrow" key={c.name}>
-                        <div className="mrow-main">
-                          <span className={`team-state ${g.id === 'protected' ? 'ok' : bad ? 'bad' : 'ok'}`} />
-                          <span className="mrow-name">{c.name}</span>
-                          {c.state !== 'ok' && <span className="badge bad">{STATE_TEXT[c.state]}</span>}
-                          <span className="mrow-usage logins-desc" title={c.error ?? sub}>
-                            {busy === `check:${c.name}` ? 'Checking…' : sub}
-                          </span>
-                          {!formFor && fix}
-                          <RowMenu label={c.name} items={items} />
-                        </div>
-                        {rowError?.name === c.name && <div className="field-error">{rowError.text.charAt(0).toUpperCase() + rowError.text.slice(1)}</div>}
-                        {formFor && keyForm(data.secrets.find((x) => keyOf(x) === formFor) ?? missingSecret(formFor))}
-                      </div>
-                    );
-                  })}
+                  {rows.map((c) => connectorRow(data, c))}
                 </div>
               );
             })}

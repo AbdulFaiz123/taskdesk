@@ -22,6 +22,7 @@ import { GATEWAY_TOKEN, secretsOf } from './connectors.mjs'
 import { BIN, CONFIG_DIR, NODE, fill, readJson, writeJson } from './util.mjs'
 import { dropGrantFiles, grantDir, grantEnv, grantOf, readCache, readOnlyTool, writeCache } from './protected.mjs'
 import { signinState } from './signin.mjs'
+import { getSecret } from './secrets.mjs'
 
 export const DEFAULT_PORT = 7391
 export const TOKEN_NAME = GATEWAY_TOKEN
@@ -246,6 +247,14 @@ export async function startLogin(name, { redirect = LOCAL_REDIRECT, f = fetch, n
   const m = await authServer(c.url, f)
   const have = loadLogins()[name]
   let { clientId, clientSecret } = have?.redirectUri === redirect ? have : {}
+  // An OAuth app of the person's own (`taskdesk add … --client-id`), for services that do not let apps register
+  // themselves: its id is in the connector, its secret (when it has one) in the key store under the name given.
+  // Read every time, so a secret rotated in the key store counts at the next sign-in.
+  if (c.oauthClient?.id) {
+    clientId = c.oauthClient.id
+    clientSecret = c.oauthClient.secret ? fill(c.oauthClient.secret, n => getSecret(n) ?? '') || undefined : undefined
+    if (c.oauthClient.secret && !clientSecret) throw new Error(`${name}: the OAuth app's secret is not stored: taskdesk secret set ${c.oauthClient.secret.replace(/^\$\{|\}$/g, '')}`)
+  }
   if (!clientId) {
     if (!m.registration_endpoint) throw new Error(`${name}: the service does not let apps register; no login possible this way`)
     const r = await f(m.registration_endpoint, {
@@ -335,7 +344,8 @@ async function passThrough(store, name, c, req, res, body, f = fetch) {
   const headers = {}
   for (const h of PASS_REQ) if (req.headers[h]) headers[h] = req.headers[h]
   for (const [k, v] of Object.entries(c.headers ?? {})) headers[k] = fill(v, n => store.secret(n) ?? '')
-  const oauth = isOAuth(c)
+  // An open server (it answers without a sign-in: Context7, Exa) goes without one, unless the person signed in anyway.
+  const oauth = isOAuth(c) && !(c.login === 'open' && !store.logins()[name]?.accessToken)
   const go = async force => {
     if (oauth) headers.authorization = `Bearer ${await accessToken(store, name, c, { force, f })}`
     return f(c.url, { method: req.method, headers, body: ['GET', 'HEAD', 'DELETE'].includes(req.method) ? undefined : body, signal: AbortSignal.timeout(CALL_MS) })

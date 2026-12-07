@@ -607,7 +607,7 @@ export const api = {
 export type KitConnector = {
   name: string;
   type?: string;
-  kind: 'local' | 'key' | 'login';
+  kind: 'local' | 'key' | 'login' | 'open';
   state: 'registered' | 'not registered' | 'waiting';
   waitsFor: string[];
   describe?: string;

@@ -1,10 +1,12 @@
 // The common services, ready to connect with one click (web/ConnectorCatalog.tsx on the Connectors page, and the
 // setup agent's list in server/setupitems.ts). `add` is what `taskdesk add` takes: a kit id from `taskdesk search`
 // (a tested recipe or the official MCP registry) or the https address of the vendor's own MCP server.
-// `how`: login = a browser sign-in, key = an API key into a hidden field, account = a Google/Microsoft account.
+// `how`: login = a browser sign-in (a small window, right on the page), none = nothing to sign in to; key = an API
+// key, app = an OAuth app of the person's own (the service does not let apps register), account = a Google/Microsoft
+// account: these three need more than one click, so a Taskdesk task does them for the person (`byAgent`).
 
 export type CatalogGroup = "work" | "tasks" | "code" | "cloud" | "sales" | "money" | "data" | "design" | "web" | "auto";
-export type CatalogEntry = { id: string; title: string; about: string; add: string; how: "login" | "key" | "account" | "none"; group: CatalogGroup; popular?: boolean; color: string; logo?: string };
+export type CatalogEntry = { id: string; title: string; about: string; add: string; how: "login" | "key" | "app" | "account" | "none"; group: CatalogGroup; popular?: boolean; color: string; logo?: string };
 
 export const CATALOG_GROUPS: { id: CatalogGroup; title: string }[] = [
   { id: "work", title: "Mail, chat and files" },
@@ -24,13 +26,13 @@ export const CATALOG: CatalogEntry[] = [
   { id: "google", title: "Google Workspace", about: "Gmail, Calendar, Drive, Docs, Sheets", add: "google", how: "account", group: "work", popular: true, color: "#4285f4" },
   { id: "ms365", title: "Microsoft 365", about: "Outlook mail and calendar, OneDrive, To Do", add: "ms365", how: "account", group: "work", popular: true, color: "#0078d4" },
   { id: "slack", title: "Slack", about: "Read, search and post messages as you", add: "slack", how: "key", group: "work", popular: true, color: "#4a154b" },
-  { id: "zoom", title: "Zoom", about: "Meetings and recordings", add: "io.github.zoom/zoom-meetings", how: "login", group: "work", color: "#0b5cff" },
+  { id: "zoom", title: "Zoom", about: "Meetings and recordings", add: "io.github.zoom/zoom-meetings", how: "app", group: "work", color: "#0b5cff" },
   { id: "calcom", title: "Cal.com", about: "Bookings and event types", add: "calcom", how: "key", group: "work", color: "#292929" },
   { id: "dropbox", title: "Dropbox", about: "Files and shared folders", add: "https://mcp.dropbox.com/mcp", how: "login", group: "work", color: "#0061ff" },
-  { id: "box", title: "Box", about: "Files, folders and metadata", add: "https://mcp.box.com/mcp", how: "login", group: "work", color: "#0061d5" },
+  { id: "box", title: "Box", about: "Files, folders and metadata", add: "https://mcp.box.com/mcp", how: "app", group: "work", color: "#0061d5" },
   { id: "notion", title: "Notion", about: "Search, read and edit pages and databases", add: "com.notion/mcp", how: "login", group: "tasks", popular: true, color: "#191919" },
   { id: "atlassian", title: "Jira and Confluence", about: "Issues, pages and Loom (Atlassian)", add: "com.atlassian/atlassian-mcp-server", how: "login", group: "tasks", color: "#0052cc" },
-  { id: "asana", title: "Asana", about: "Projects, tasks and goals", add: "https://mcp.asana.com/v2/mcp", how: "login", group: "tasks", color: "#f06a6a" },
+  { id: "asana", title: "Asana", about: "Projects, tasks and goals", add: "https://mcp.asana.com/v2/mcp", how: "app", group: "tasks", color: "#f06a6a" },
   { id: "clickup", title: "ClickUp", about: "Tasks, docs and goals", add: "https://mcp.clickup.com/mcp", how: "login", group: "tasks", color: "#7b68ee" },
   { id: "monday", title: "monday.com", about: "Boards, items and updates", add: "com.monday/monday.com", how: "key", group: "tasks", color: "#ff3d57" },
   { id: "todoist", title: "Todoist", about: "Tasks and projects", add: "net.todoist/mcp", how: "login", group: "tasks", color: "#e44332" },
@@ -43,12 +45,12 @@ export const CATALOG: CatalogEntry[] = [
   { id: "postman", title: "Postman", about: "Collections and API tests", add: "com.postman/postman-mcp-server", how: "key", group: "code", color: "#ff6c37" },
   { id: "context7", title: "Context7", about: "Up-to-date docs for libraries", add: "https://mcp.context7.com/mcp", how: "none", group: "code", color: "#059669", logo: "context7.png" },
   { id: "vercel", title: "Vercel", about: "Deployments, logs and domains", add: "com.vercel/vercel-mcp", how: "login", group: "cloud", color: "#000000" },
-  { id: "cloudflare", title: "Cloudflare", about: "Workers, DNS and zones", add: "com.cloudflare.mcp/mcp", how: "login", group: "cloud", color: "#f38020" },
+  { id: "cloudflare", title: "Cloudflare", about: "Workers, DNS and zones", add: "https://mcp.cloudflare.com/mcp", how: "login", group: "cloud", color: "#f38020" },
   { id: "netlify", title: "Netlify", about: "Sites, deploys and forms", add: "https://netlify-mcp.netlify.app/mcp", how: "login", group: "cloud", color: "#00ad9f" },
   { id: "railway", title: "Railway", about: "Services, deploys and logs", add: "com.railway/mcp", how: "login", group: "cloud", color: "#0b0d0e" },
   { id: "supabase", title: "Supabase", about: "Databases, auth and storage", add: "com.supabase/mcp", how: "login", group: "cloud", color: "#3ecf8e" },
   { id: "neon", title: "Neon", about: "Serverless Postgres", add: "https://mcp.neon.tech/mcp", how: "login", group: "cloud", color: "#00e599" },
-  { id: "mongodb", title: "MongoDB", about: "Atlas clusters and data", add: "https://mcp.mongodb.com/mcp", how: "login", group: "cloud", color: "#47a248" },
+  { id: "mongodb", title: "MongoDB", about: "Atlas clusters and data", add: "https://mcp.mongodb.com/mcp", how: "app", group: "cloud", color: "#47a248" },
   { id: "prisma", title: "Prisma", about: "Postgres databases and schema", add: "io.prisma/mcp", how: "key", group: "cloud", color: "#2d3748" },
   { id: "upstash", title: "Upstash", about: "Redis, queues and vectors", add: "io.github.upstash/upstash-mcp-server", how: "login", group: "cloud", color: "#00e9a3" },
   { id: "hubspot", title: "HubSpot", about: "Contacts, deals and companies", add: "hubspot", how: "key", group: "sales", popular: true, color: "#ff7a59" },
@@ -62,14 +64,14 @@ export const CATALOG: CatalogEntry[] = [
   { id: "posthog", title: "PostHog", about: "Analytics, feature flags and experiments", add: "com.posthog/mcp", how: "login", group: "data", color: "#f54e00" },
   { id: "mixpanel", title: "Mixpanel", about: "Events, funnels and reports", add: "https://mcp.mixpanel.com/mcp", how: "login", group: "data", color: "#7856ff" },
   { id: "datadog", title: "Datadog", about: "Metrics, logs and monitors", add: "https://mcp.datadoghq.com/api/unstable/mcp-server/mcp", how: "login", group: "data", color: "#632ca6" },
-  { id: "pagerduty", title: "PagerDuty", about: "Incidents and on-call", add: "io.github.PagerDuty/pagerduty-mcp", how: "login", group: "data", color: "#06ac38" },
+  { id: "pagerduty", title: "PagerDuty", about: "Incidents and on-call", add: "io.github.PagerDuty/pagerduty-mcp", how: "app", group: "data", color: "#06ac38" },
   { id: "figma", title: "Figma", about: "Design files and components", add: "com.figma.mcp/mcp", how: "login", group: "design", color: "#a259ff" },
   { id: "canva", title: "Canva", about: "Create, edit and export designs", add: "com.canva.mcp/mcp", how: "login", group: "design", color: "#00c4cc" },
   { id: "miro", title: "Miro", about: "Boards and sticky notes", add: "https://mcp.miro.com/mcp", how: "login", group: "design", color: "#ffd02f" },
   { id: "webflow", title: "Webflow", about: "Sites, pages and CMS", add: "com.webflow/mcp", how: "login", group: "design", color: "#146ef5" },
   { id: "wix", title: "Wix", about: "Sites, stores and bookings", add: "https://mcp.wix.com/mcp", how: "login", group: "design", color: "#0c6efc" },
   { id: "framer", title: "Framer", about: "Sites and CMS", add: "https://mcp.framer.com/mcp", how: "login", group: "design", color: "#0055ff" },
-  { id: "elevenlabs", title: "ElevenLabs", about: "Voices and speech", add: "io.elevenlabs/mcp", how: "login", group: "design", color: "#000000" },
+  { id: "elevenlabs", title: "ElevenLabs", about: "Voices and speech", add: "io.elevenlabs/mcp", how: "app", group: "design", color: "#000000" },
   { id: "exa", title: "Exa", about: "Web search for agents", add: "ai.exa/exa", how: "none", group: "web", color: "#1818eb" },
   { id: "tavily", title: "Tavily", about: "Search and extract pages", add: "https://mcp.tavily.com/mcp", how: "login", group: "web", color: "#2b2d42" },
   { id: "brave", title: "Brave Search", about: "Web, news and images", add: "io.github.brave/brave-search-mcp-server", how: "key", group: "web", color: "#fb542b" },
@@ -83,11 +85,15 @@ export const CATALOG: CatalogEntry[] = [
 export const logoOf = (e: CatalogEntry) => `/connectors/${e.logo ?? `${e.id}.svg`}`;
 
 export const HOW_TEXT: Record<CatalogEntry["how"], string> = {
-  login: "Sign in in the browser",
-  key: "Paste an API key (hidden)",
-  account: "Sign in with the account",
+  login: "Sign in in a small window",
+  key: "A Taskdesk task gets the API key for you",
+  app: "A Taskdesk task sets up the sign-in for you",
+  account: "A Taskdesk task signs in the account with you",
   none: "No sign-in needed",
 };
+
+/** Connect needs more than one click (a key, an own OAuth app, an account): a Taskdesk task does it for the person. */
+export const byAgent = (e: Pick<CatalogEntry, "how">) => e.how === "key" || e.how === "app" || e.how === "account";
 
 // Parts of an address or registry name that say nothing about the service.
 const GENERIC = ["mcp", "com", "io", "net", "ai", "app", "dev", "api", "v1", "v2", "server", "github", "www"];
@@ -105,13 +111,55 @@ export function connectedAs(e: CatalogEntry, names: string[]): string | null {
 /** The name a new connector got: the one in `after` that was not in `before`. */
 export const newName = (before: string[], after: string[]) => after.find((n) => !before.includes(n)) ?? null;
 
-/** The prompt of the small task that connects one service where Taskdesk cannot do it in place (a Mac on its own). */
-export function connectPrompt(e: CatalogEntry): string {
-  return `Connect ${e.title} for me as a connector for every agent.
+/**
+ * The prompt of the task that connects one service for the person: a key, an OAuth app of their own or an account
+ * (`byAgent`), a failed in-place sign-in, or every Connect on a computer on its own. The agent does every step it
+ * can itself (the server browser, the person's saved logins), so the person does as little as possible.
+ * `shared`: a shared server (Taskdesk's own sign-in and its redirect), else a computer on its own (the kit's).
+ */
+export function connectPrompt(e: CatalogEntry, { shared = false, failed }: { shared?: boolean; failed?: string } = {}): string {
+  const name = e.id;
+  // On a shared server Taskdesk's own sign-in (its link comes back to the server); on a computer on its own the kit's,
+  // which comes back to localhost.
+  const signIn = (n: string) =>
+    shared
+      ? `\`api\` POST /api/logins/login with {"name": "${n}"} gives the link; open it in the server browser and finish it with \`login_fill\`.`
+      : `\`taskdesk gateway login ${n} --start\` gives the link (JSON, \`url\`); open it in Chrome and sign in; the browser then ends on a http://localhost:53682/callback… page that does not load: pass that whole address to \`taskdesk gateway login --finish '<address>'\`.`;
+  const redirectStep = shared
+    ? `the address from \`api\` GET /api/logins/redirect?name=${name}`
+    : "`http://localhost:53682/callback`";
+  const steps =
+    e.how === "none"
+      ? [`\`taskdesk add ${e.add} --name ${name}\`. Nothing to sign in to.`]
+      : e.how === "key"
+        ? [
+            `\`taskdesk add ${e.add} --name ${name}\`. It names the key it waits for.`,
+            `Get that key yourself: open the service's API key page in the server browser, sign in with \`login_fill\` (a "Sign in with Google" button, then \`login_fill\` on Google's page), create a key named "Taskdesk" with the least rights the connector needs.`,
+            "Put it straight into the key store, never into a message to me, a file or a log: pipe it into `taskdesk secret set <NAME> --stdin` without printing it. Then `taskdesk apply`.",
+            "Only when the service blocks you (no saved login, 2FA on my phone, a paid plan): ask me on a card for exactly that one step, or for the key through a command card with `taskdesk secret set <NAME>` and `secret: true`.",
+          ]
+        : e.how === "app"
+          ? [
+              `${e.title} does not let apps register themselves, so the sign-in needs an OAuth app of my own. Create it yourself in ${e.title}'s developer console in the server browser (sign in with \`login_fill\`): name "Taskdesk", redirect URL ${redirectStep}, the scopes the connector needs.`,
+              "Store its client secret (if it has one) like a key: pipe it into `taskdesk secret set " + name.toUpperCase().replace(/[^A-Z0-9]+/g, "_") + "_OAUTH_CLIENT_SECRET --stdin` without printing it.",
+              `\`taskdesk add ${e.add} --name ${name} --client-id <its client id> --client-secret-key ${name.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_OAUTH_CLIENT_SECRET\` (leave out the secret part when the app has none).`,
+              `Then the sign-in: ${signIn(name)} Only a step only I can do (2FA, a consent only I may give) goes on a card, with the link.`,
+              "When the service has no developer console for me, or another official way works without an own app (a personal access token), use that instead.",
+            ]
+          : e.how === "account"
+            ? [
+                `Ask me on a card which ${e.title} account to connect (offer the addresses you know from my saved logins), unless only one fits.`,
+                `\`taskdesk add ${e.add} --account <short name> --email <address>\`, then sign it in: ${signIn("<the connector's name>")} Only a step only I can do goes on a card.`,
+              ]
+            : [
+                `\`taskdesk add ${e.add} --name ${name}\`.`,
+                `Sign it in: ${signIn(name)} Only a step only I can do (2FA, a consent only I may give) goes on a card, with the link.`,
+              ];
+  return `Connect ${e.title} as a connector for all my agents, and do every step yourself.
+${failed ? `\nConnecting it right on the Connectors page failed: ${failed}\n` : ""}
+${steps.map((x, i) => `${i + 1}. ${x}`).join("\n")}
+${steps.length + 1}. Check it: \`taskdesk doctor\`, then one real call of a read-only tool of the new connector. Fix what fails.
+${steps.length + 2}. Tell me in one line that it works (Settings › Connectors shows it as connected).
 
-1. \`taskdesk add ${e.add}\` (it is ${e.how === "key" ? "a service with an API key" : e.how === "account" ? "a Google/Microsoft account connector" : e.how === "none" ? "a service without a sign-in" : "a service with a browser sign-in"}).
-2. ${e.how === "none" ? "Nothing to sign in; go on." : e.how === "key" ? "Get the key into the key store only through a hidden prompt: a command card with `taskdesk secret set <NAME>` and `secret: true`. Tell me in one line where I find the key." : "Do the sign-in with me: open the sign-in link for me and wait until I am done. Never ask for a password."}
-3. Check it with \`taskdesk doctor\` (or one real call of a read-only tool), then tell me in one line that it works.
-
-Ask me only for what only I can do.`;
+Never ask for a password and never write a key into a message to me. Ask me only for what only I can do.`;
 }
