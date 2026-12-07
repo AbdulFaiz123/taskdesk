@@ -1,7 +1,8 @@
 name: Desktop release (Windows, Linux)
 
 # Publishes the desktop app for Windows and Linux on GitHub Releases whenever the app changed on master: what it is
-# made of (electron/, the icons, scripts/build-desktop.mjs and scripts/desktop-linux.mjs, the Electron version;
+# made of (electron/, the icons, scripts/build-desktop.mjs and scripts/desktop-linux.mjs, the Electron version, the
+# Go files of the Taskdesk network's helper taskdesk-net, built into the app with the Go of mesh/go.mod;
 # `build-desktop.mjs --fingerprint`) differs from the newest release. Each release `desktop-v<version>` carries:
 #   Windows: TaskdeskSetup.exe, the portable zip, and RELEASES + the full .nupkg the installed apps update from;
 #   Linux:   Taskdesk-x86_64.AppImage and Taskdesk-aarch64.AppImage (they update themselves), taskdesk_amd64.deb,
@@ -31,6 +32,10 @@ on:
       - 'assets/Taskdesk.png'
       - 'scripts/build-desktop.mjs'
       - 'scripts/desktop-linux.mjs'
+      - 'mesh/go.mod'
+      - 'mesh/go.sum'
+      - 'mesh/meshclient/**'
+      - 'mesh/cmd/taskdesk-net/**'
       - 'scripts/windows-sign.mjs'
       - 'scripts/windows-install-check.ps1'
       - 'scripts/windows-props.ps1'
@@ -110,6 +115,10 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: mesh/go.mod
+          cache-dependency-path: mesh/go.sum
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: node node_modules/electron/install.js
       - name: Sign in to Azure (Artifact Signing)
@@ -149,7 +158,7 @@ jobs:
       - name: Build, start once, zip, installer
         env:
           WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
-        run: node scripts/build-desktop.mjs --out dist-desktop --version ${{ needs.decide.outputs.version }} --smoke --zip --installer
+        run: node scripts/build-desktop.mjs --out dist-desktop --version ${{ needs.decide.outputs.version }} --smoke --zip --installer --require-net
       - name: Signatures are valid
         shell: pwsh
         run: |
@@ -197,12 +206,16 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: mesh/go.mod
+          cache-dependency-path: mesh/go.sum
       - name: Packaging tools and a screen
         run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth squashfs-tools rpm fuse3 xdg-utils desktop-file-utils libgtk-3-0t64 libnss3 libgbm1 libasound2t64 libxss1 libnotify4 libxtst6 >/dev/null
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: node node_modules/electron/install.js
       - name: Build, start once, AppImage, .deb, .rpm
-        run: xvfb-run -a node scripts/build-desktop.mjs --out dist-desktop --version ${{ needs.decide.outputs.version }} --smoke --linux
+        run: xvfb-run -a node scripts/build-desktop.mjs --out dist-desktop --version ${{ needs.decide.outputs.version }} --smoke --linux --require-net
       - name: Install and start
         run: xvfb-run -a scripts/linux-install-check.sh -A dist-desktop -VersionA ${{ needs.decide.outputs.version }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

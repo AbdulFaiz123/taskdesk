@@ -84,7 +84,7 @@ export function NetworkPage({ flash }: { flash: (text: string) => void }) {
       {error && <div className="mrow field-error">{error}</div>}
       {join && (
         <SetGroup
-          title={join.kind === "phone" ? "Scan it with the iPhone app" : "Paste it into the desktop app's start page"}
+          title={join.kind === "phone" ? "Scan it with the iPhone app" : "Paste it into the desktop app on the other computer"}
           tip="The device joins this server's own network with it; no Tailscale or other account"
           note={`Valid once, until ${new Date(join.expires).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. Keep it private: whoever uses it acts as you.`}
         >
@@ -95,7 +95,7 @@ export function NetworkPage({ flash }: { flash: (text: string) => void }) {
           ) : (
             <div className="mrow join-code">
               <code className="mono">{join.code}</code>
-              <button type="button" className="btn sm" onClick={() => void copy()} data-tip="Copies the code to paste on the other computer">
+              <button type="button" className="btn sm" onClick={() => void copy()} data-tip="Paste it on the desktop app's start page, or in its menu: File › Change Server…">
                 Copy
               </button>
             </div>

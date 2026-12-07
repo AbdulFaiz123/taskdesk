@@ -92,7 +92,12 @@ fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Serve
 const store = await import('./store.ts');
 const { send, isRunning } = await import('./runner.ts');
 const { openDoneOf } = await import('../web/dock.ts');
-process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+// The runner may still write its log while the process exits: a leftover tmp folder is fine, a crash is not.
+process.on('exit', () => {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch {}
+});
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (what: string, ok: () => boolean, ms = 10_000) => {

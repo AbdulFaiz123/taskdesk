@@ -187,7 +187,7 @@ function killTree(p, signal = 'SIGTERM') {
  * The agent. `confirm({task, command, kind})` asks the person on this computer and resolves true (allowed for the
  * task) or false; `refused` are files file.read/file.write never touch (the app's own data).
  */
-function createAgent({ server, platform = platformName(), host = os.hostname(), version = '', home = os.homedir(), confirm = async () => false, refused = [], log = () => {}, WebSocketImpl = globalThis.WebSocket, onStatus = () => {} } = {}) {
+function createAgent({ server, platform = platformName(), host = os.hostname(), version = '', home = os.homedir(), confirm = async () => false, refused = [], log = () => {}, WebSocketImpl = globalThis.WebSocket, onStatus = () => {}, headers = () => ({}) } = {}) {
   const AGENT = randomUUID();
   const status = { state: 'off', server: server || null, error: null, since: null, runs: 0 };
   const jobs = new Map();
@@ -398,7 +398,8 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     let sock;
     try {
       // Node's WebSocket sends no Origin (the server refuses the channel with one) and takes headers.
-      sock = new WebSocketImpl(channelUrl(server), { headers: { 'x-taskdesk': '1' } });
+      // On the Taskdesk network the channel goes through the app's proxy, with its secret (headers(), mesh.cjs).
+      sock = new WebSocketImpl(channelUrl(server), { headers: { 'x-taskdesk': '1', ...headers() } });
     } catch (e) {
       status.error = e.message;
       return scheduleRetry();
@@ -503,9 +504,11 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
   };
 }
 
-/** Whether the desktop app runs the agent: outside macOS, with a server (not the local service), not in the smoke test. */
-function shouldRun({ platform = process.platform, url, env = process.env } = {}) {
+/** Whether the desktop app runs the agent: outside macOS, with a server (not the local service, also one on the Taskdesk network), not in the smoke test. */
+function shouldRun({ platform = process.platform, url, env = process.env, mesh = false } = {}) {
   if (platform === 'darwin' || env.TASKDESK_COMPUTER_CHANNEL === 'off') return false;
+  // A server on the Taskdesk network: its address is the app's proxy on 127.0.0.1, but it is a server.
+  if (mesh && env.TASKDESK_SMOKE !== '1') return true;
   // `on`: also with a local test instance (TASKDESK_DEMO=1 takes loopback connections as a computer).
   if (env.TASKDESK_COMPUTER_CHANNEL === 'on') return true;
   if (env.TASKDESK_SMOKE === '1') return false;

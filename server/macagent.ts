@@ -21,7 +21,7 @@ import { WebSocket } from 'ws';
 import { relayPasskey } from './macbrowser.ts';
 import { loginsAskHere, loginsDismissHere, loginsKeyFile, loginsKeyForPairing } from './loginsmac.ts';
 import { dismissAsk, onAsk, onChange, onRead, doneFile, onRun, setConfig, startItems, syncNow, tokensFile, shareWithPhone, configDue } from './macitemlogins.ts';
-import { channelServer, refusePrivatePath } from './private.ts';
+import { channelServer, meshHeaders, refusePrivatePath } from './private.ts';
 import { ACTIONS, actionArgv, checkAction } from './macactions.ts';
 import { availableMb } from './places.ts';
 import { setChannelBusy } from './awake.ts';
@@ -208,7 +208,8 @@ export function stopMacAgent() {
 
 function connect(server: string) {
   status.state = 'connecting';
-  const sock = new WebSocket(channelUrl(server), { headers: { 'x-taskdesk': '1' }, handshakeTimeout: 15_000, maxPayload: 4 * 1024 * 1024 });
+  // A server on the Taskdesk network: through the Mac app's proxy, with its secret (private.ts meshHeaders).
+  const sock = new WebSocket(channelUrl(server), { headers: { 'x-taskdesk': '1', ...meshHeaders(server) }, handshakeTimeout: 15_000, maxPayload: 4 * 1024 * 1024 });
   ws = sock;
   const send = (m: unknown) => sock.readyState === sock.OPEN && sock.send(JSON.stringify(m));
   let stats: NodeJS.Timeout | null = null;

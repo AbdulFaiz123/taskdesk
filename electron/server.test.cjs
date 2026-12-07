@@ -53,3 +53,19 @@ test('a private task from the server finds the same folder under ~/Source on the
   assert.equal(privateCwd('auto', '/Users/j', exists), 'auto');
   assert.equal(privateCwd('/srv/x', '/Users/j', exists), 'auto');
 });
+
+test('a server on the Taskdesk network: its proxy is the address, the mesh entry says which server', () => {
+  const { readMesh, writeMesh } = require('./server.cjs');
+  const f = path.join(dir, 'mesh', 'server.json');
+  assert.equal(readMesh(f), null);
+  assert.equal(writeMesh(f, { control: 'https://mesh.example.com', target: 'taskdesk.mesh.internal:80', port: 31234 }), 'http://127.0.0.1:31234');
+  assert.deepEqual(readMesh(f), { control: 'https://mesh.example.com', target: 'taskdesk.mesh.internal:80', port: 31234 });
+  assert.equal(resolve({ env: {}, file: f }), 'http://127.0.0.1:31234');
+  if (process.platform !== 'win32') assert.equal(fs.statSync(f).mode & 0o777, 0o600);
+  // A plain address saved later replaces the mesh entry.
+  write(f, 'https://other.example.com');
+  assert.equal(readMesh(f), null);
+  // The proxy is on 127.0.0.1, yet the Mac's own service is still the private side.
+  assert.equal(privateUrl('http://127.0.0.1:31234'), null);
+  assert.equal(privateUrl('http://127.0.0.1:31234', true), DEFAULT_URL);
+});

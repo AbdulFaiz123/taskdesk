@@ -63,7 +63,7 @@ function wav(samples) {
 }
 
 // `deliver` and `askMic` are for tests only.
-function setup({ serviceUrl, getMainWindow, helperPath, log = () => {}, deliver, askMic = true, onChange = () => {} }) {
+function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperPath, log = () => {}, deliver, askMic = true, onChange = () => {} }) {
   let config = loadConfig();
   function saveConfig(patch) {
     config = { ...config, ...patch };
@@ -80,7 +80,7 @@ function setup({ serviceUrl, getMainWindow, helperPath, log = () => {}, deliver,
   let voiceOff = false;
   async function readVoice() {
     try {
-      const res = await fetch(`${serviceUrl}/api/dictate`, { headers: { 'x-taskdesk': '1' }, signal: AbortSignal.timeout(5000) });
+      const res = await fetch(`${serviceUrl}/api/dictate`, { headers: { 'x-taskdesk': '1', ...serviceHeaders() }, signal: AbortSignal.timeout(5000) });
       if (!res.ok) return;
       const off = (await res.json()).off === true;
       if (off === voiceOff) return;
@@ -145,7 +145,7 @@ function setup({ serviceUrl, getMainWindow, helperPath, log = () => {}, deliver,
   async function post(samples) {
     const res = await fetch(`${serviceUrl}/api/dictate?lang=auto`, {
       method: 'POST',
-      headers: { 'x-taskdesk': '1', 'content-type': 'audio/wav' },
+      headers: { 'x-taskdesk': '1', ...serviceHeaders(), 'content-type': 'audio/wav' },
       body: wav(samples),
     });
     const body = await res.json().catch(() => ({}));
@@ -363,7 +363,7 @@ function setup({ serviceUrl, getMainWindow, helperPath, log = () => {}, deliver,
     try {
       const res = await fetch(`${serviceUrl}/api/dictate/cleanup`, {
         method: 'POST',
-        headers: { 'x-taskdesk': '1', 'content-type': 'application/json' },
+        headers: { 'x-taskdesk': '1', ...serviceHeaders(), 'content-type': 'application/json' },
         body: JSON.stringify({ text }),
         signal: AbortSignal.timeout(6000),
       });

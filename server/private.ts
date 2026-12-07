@@ -24,14 +24,35 @@ export function channelServer(env: NodeJS.ProcessEnv = process.env, home = os.ho
   return env.TASKDESK_MAC_CHANNEL === 'off' ? null : knownServer(env, home);
 }
 
-/** The server the Mac app shows (its saved https address), or null. */
+const APP_DIR = 'Library/Application Support/Taskdesk';
+
+/**
+ * The server the Mac app shows (its saved https address), or null. A server on the Taskdesk network (the app's
+ * `mesh` entry, electron/mesh.cjs) is the app's proxy on this Mac, http://127.0.0.1:<port>.
+ */
 function appServer(home = os.homedir()): string | null {
   try {
-    const url = JSON.parse(fs.readFileSync(path.join(home, 'Library/Application Support/Taskdesk/server.json'), 'utf8')).url as string;
-    const u = new URL(url);
+    const saved = JSON.parse(fs.readFileSync(path.join(home, APP_DIR, 'server.json'), 'utf8'));
+    const port = Number(saved.mesh?.port);
+    if (saved.mesh && Number.isInteger(port) && port >= 1024 && port <= 65535) return `http://127.0.0.1:${port}`;
+    const u = new URL(saved.url as string);
     return u.protocol === 'https:' ? u.origin : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * The secret of the app's Taskdesk network proxy (mesh-live.json, written by the running app, this person only) as the
+ * header the proxy wants, when `server` is that proxy; else nothing. Read at every connect: it changes per app start.
+ */
+export function meshHeaders(server: string, home = os.homedir()): Record<string, string> {
+  try {
+    const live = JSON.parse(fs.readFileSync(path.join(home, APP_DIR, 'mesh-live.json'), 'utf8'));
+    if (live.url !== server || typeof live.secret !== 'string' || !/^[0-9a-f]{32,128}$/i.test(live.secret)) return {};
+    return { 'X-Taskdesk-Net': live.secret };
+  } catch {
+    return {};
   }
 }
 
@@ -61,12 +82,17 @@ function decide(env: NodeJS.ProcessEnv, home: string): boolean {
   return !!knownServer(env, home);
 }
 
-/** The host of the server (lower case, no port), for the connector check. */
+/**
+ * The host of the server (lower case, no port), for the connector check. A server on the Taskdesk network is the app's
+ * proxy on 127.0.0.1: then host and port, so this Mac's other local connectors stay.
+ */
 export function serverHost(env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string | null {
   const s = knownServer(env, home);
   if (!s) return null;
   try {
-    return new URL(s).hostname.toLowerCase();
+    const u = new URL(s);
+    if (u.hostname === '127.0.0.1') return u.host.toLowerCase();
+    return u.hostname.toLowerCase();
   } catch {
     return null;
   }
@@ -91,12 +117,15 @@ export function reachesServer(cfg: McpServerConfig | Record<string, unknown>, ho
   if (typeof c.headersHelper === 'string' && /\b(taskdesk|taskdesk)\b.*\bheaders\b/.test(c.headersHelper)) return true;
   if (typeof c.url === 'string') {
     let h = '';
+    let hp = '';
     try {
-      h = new URL(c.url).hostname.toLowerCase();
+      const u = new URL(c.url);
+      h = u.hostname.toLowerCase();
+      hp = u.host.toLowerCase();
     } catch {
       return true; // an address we cannot read: not in a private session
     }
-    if (host && h === host) return true;
+    if (host && (h === host || hp === host)) return true;
     if (h.endsWith('.ts.net') || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h)) return true;
     return false;
   }

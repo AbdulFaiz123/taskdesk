@@ -18,6 +18,8 @@
 // Code signing (Windows, scripts/windows-sign.mjs): with Azure Artifact Signing (AZURE_SIGNING_*) or a .pfx
 // (WINDOWS_CERT_FILE, WINDOWS_CERT_PASSWORD) every .exe and .dll of the app, Squirrel's own and TaskdeskSetup.exe are
 // signed (signtool, timestamped); without them it is unsigned and SmartScreen warns on the first start.
+// The Taskdesk network's helper (electron/mesh.cjs, mesh/cmd/taskdesk-net) is built with Go next to the app's files;
+// --require-net fails without Go (the release and CI do), else a build without Go only has no join codes.
 // --linux (Linux): Taskdesk-<arch>.AppImage, taskdesk_<arch>.deb, taskdesk-<arch>.rpm (when rpmbuild is installed)
 // and SHA256SUMS-linux in <out>; --smoke then also starts the AppImage once.
 import { spawnSync } from 'node:child_process';
@@ -62,12 +64,37 @@ if (args.includes('--fingerprint')) {
     // What the .deb/.rpm carry of our package repository.
     ...fs.readdirSync(path.join(root, 'deploy', 'linux')).sort().map((f) => `deploy/linux/${f}`),
     'scripts/windows-sign.mjs',
+    // The Taskdesk network's helper (Go), built into the app.
+    ...meshSources(),
   ];
   for (const f of files) h.update(`${f}\0`).update(fs.readFileSync(path.join(root, f))).update('\0');
   h.update(`electron@${JSON.parse(fs.readFileSync(path.join(electronDir, 'package.json'), 'utf8')).version}`);
   console.log(h.digest('hex').slice(0, 16));
   process.exit(0);
 }
+/** The Go files the helper is built from (its module, the client package and the command), sorted. */
+function meshSources() {
+  const out = ['mesh/go.mod', 'mesh/go.sum'];
+  for (const d of ['mesh/meshclient', 'mesh/cmd/taskdesk-net']) {
+    for (const f of fs.readdirSync(path.join(root, d)).sort()) if (f.endsWith('.go') && !f.endsWith('_test.go')) out.push(`${d}/${f}`);
+  }
+  return out;
+}
+
+/** Build taskdesk-net for this platform into `dir` (Go from PATH or GO); false when there is no Go. */
+function buildNet(dir) {
+  const go = process.env.GO || 'go';
+  if (spawnSync(go, ['version'], { stdio: 'ignore' }).status !== 0) return false;
+  const bin = path.join(dir, platform === 'win32' ? 'taskdesk-net.exe' : 'taskdesk-net');
+  const r = spawnSync(go, ['build', '-trimpath', '-ldflags=-s -w', '-o', bin, './cmd/taskdesk-net'], {
+    cwd: path.join(root, 'mesh'),
+    stdio: 'inherit',
+    env: { ...process.env, CGO_ENABLED: '0', GOOS: platform === 'win32' ? 'windows' : platform, GOARCH: process.arch === 'x64' ? 'amd64' : process.arch },
+  });
+  if (r.status !== 0 || !fs.existsSync(bin)) throw new Error('Building the Taskdesk network helper failed.');
+  return true;
+}
+
 const dist = path.join(electronDir, 'dist');
 if (!fs.existsSync(path.join(dist, electronExe))) {
   // pnpm can skip Electron's download (its build script, from the store's cache): fetch it now.
@@ -91,6 +118,15 @@ fs.mkdirSync(path.join(app, 'electron'), { recursive: true });
 for (const f of fs.readdirSync(path.join(root, 'electron'))) {
   if (/\.test\.cjs$/.test(f) || !/\.(cjs|html)$/.test(f)) continue;
   fs.copyFileSync(path.join(root, 'electron', f), path.join(app, 'electron', f));
+}
+// 2a. The Taskdesk network's helper, next to main.cjs (mesh.cjs finds it there).
+try {
+  if (buildNet(path.join(app, 'electron'))) console.log('Built the Taskdesk network helper (taskdesk-net).');
+  else if (args.includes('--require-net')) throw new Error('No Go here: the Taskdesk network helper needs it (--require-net). Install Go (mesh/go.mod names the version).');
+  else console.log('No Go here: this build has no Taskdesk network helper (join codes do not work).');
+} catch (err) {
+  console.error(err.message);
+  process.exit(1);
 }
 fs.mkdirSync(path.join(app, 'assets'), { recursive: true });
 for (const f of ['Taskdesk.ico', 'Taskdesk.png']) fs.copyFileSync(path.join(root, 'assets', f), path.join(app, 'assets', f));

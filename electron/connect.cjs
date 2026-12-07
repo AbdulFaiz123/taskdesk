@@ -28,9 +28,10 @@ function isLocal(url) {
  * starting (the local service is not up yet), offline (no network and the service is on another machine),
  * unreachable (network on, the server does not answer), error (the server answered with an error).
  */
-function reasonOf({ url, online, status = null }) {
+function reasonOf({ url, online, status = null, mesh = false }) {
   if (status) return { kind: 'error', status };
-  if (isLocal(url)) return { kind: 'starting' };
+  // A server on the Taskdesk network shows at its proxy on 127.0.0.1, but it is a server elsewhere.
+  if (isLocal(url) && !mesh) return { kind: 'starting' };
   return { kind: online ? 'unreachable' : 'offline' };
 }
 
@@ -40,8 +41,14 @@ const TEXT = {
   // Windows and Linux: no service of its own on this computer (it runs on a Mac or a server); the app needs the address.
   noservice: {
     title: 'Connect to your Taskdesk server',
-    body: 'Taskdesk runs on a server (or on a computer). Enter its address, for example https://taskdesk.tailxxxx.ts.net.',
+    body: 'Taskdesk runs on a server (or on a computer). Enter its address, for example https://taskdesk.tailxxxx.ts.net, or paste a join code from Settings › Taskdesk network.',
   },
+  // A server on the Taskdesk network (docs/mesh.md): no Tailscale, the app's own helper connects.
+  meshdown: {
+    title: 'Can’t reach the Taskdesk server',
+    body: 'Your network is on, but the server does not answer over the Taskdesk network. Your tasks keep running on the server.',
+  },
+  joining: { title: 'Joining the Taskdesk network…', body: 'This computer is joining your server’s network. This takes a few seconds.' },
   offline: { title: 'You are offline', body: 'Taskdesk connects again by itself when your network is back. Your tasks keep running on the server.' },
   unreachable: {
     title: 'Can’t reach the Taskdesk server',
@@ -57,30 +64,34 @@ function textOf(state) {
 
 /** The page state the offline page renders: everything it shows, as plain JSON. `privateSide`: this Mac has its own
  *  Taskdesk service besides the server (the private window), so a server that is down need not stop the person. */
-function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privateSide = false, changing = false }) {
+function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privateSide = false, changing = false, mesh = null, ask = null }) {
   // Outside the Mac nothing starts a local service: ask for the server's address instead of waiting for one.
   // File › Change Server… (every computer, the Mac too) asks the same way and has a Cancel back to the current server.
   if ((!mac || changing) && reason.kind === 'starting') reason = { kind: 'noservice' };
+  if (mesh && reason.kind === 'unreachable') reason = { kind: 'meshdown' };
   const { title, body } = textOf(reason);
   let host = url;
   try {
     host = new URL(url).host;
   } catch {}
+  // On the Taskdesk network the page names the server, not the proxy's address on this computer.
+  if (mesh) host = String(mesh.target || '').replace(/:80$/, '');
   return {
     kind: reason.kind,
     title,
     body,
     host,
-    local: isLocal(url),
+    local: isLocal(url) && !mesh,
     mac,
-    // The field for the server's address: always outside the Mac (to change it later too); on the Mac only when the
-    // person chose File › Change Server… (otherwise its install script sets it).
-    ask: !mac || changing,
+    // The field for the server's address or a join code: always outside the Mac (to change it later too); on the Mac
+    // only when the person chose File › Change Server… or opened a join link (otherwise its install script sets it).
+    ask: ask ?? (!mac || changing),
     // Change Server… can be left again: Cancel goes back to the server this app showed.
     cancel: Boolean(changing),
     server: url,
     // The server is down or unreachable: the Mac's own Taskdesk still runs its local tasks, so offer it.
-    useMac: Boolean(mac && privateSide && !isLocal(url) && ['error', 'unreachable', 'offline'].includes(reason.kind)),
+    useMac: Boolean(mac && privateSide && (mesh || !isLocal(url)) && ['error', 'unreachable', 'offline', 'meshdown'].includes(reason.kind)),
+    mesh: !!mesh,
     nextAt,
     attempt,
   };
@@ -123,7 +134,7 @@ function offlinePage(state) {
   form button { margin-top:0 }
   .alt { margin-top:18px; font-size:12.5px }
   button.alt-btn { margin-top:8px; background:transparent; color:var(--ink); border:1px solid var(--line) }
-  body[data-kind=noservice] #r, body[data-kind=noservice] .next { display:none }
+  body[data-kind=noservice] #r, body[data-kind=noservice] .next, body[data-kind=joining] #r { display:none }
   body[data-kind=connecting] form,
   body[data-kind=connecting] button, body[data-kind=connecting] .host, body[data-kind=connecting] details { visibility:hidden }
   @media (prefers-reduced-motion: reduce) { .ring, .spin { animation:none !important } }
@@ -134,7 +145,7 @@ function offlinePage(state) {
   <div class="next" id="n"></div>
   <button id="r" type="button">Retry now<kbd>↵</kbd></button>
   <div id="m" hidden><p class="alt">Tasks on this Mac don’t need the server.</p><button id="mb" type="button" class="alt-btn">Use this Mac<kbd>M</kbd></button></div>
-  <form id="f" hidden><input id="u" type="url" placeholder="https://taskdesk.example.com" spellcheck="false" autocomplete="url" aria-label="Taskdesk server address"><button type="submit">Connect</button></form>
+  <form id="f" hidden><input id="u" type="text" placeholder="https://taskdesk.example.com or taskdesk://join?…" spellcheck="false" autocomplete="url" aria-label="Taskdesk server address or join code"><button type="submit">Connect</button></form>
   <button id="c" type="button" class="alt-btn" hidden>Cancel<kbd>Esc</kbd></button>
   <div class="host" id="h"></div>
   <details id="d" hidden><summary>Still stuck?</summary>Restart the service in Terminal:<code>launchctl kickstart -k gui/$(id -u)/dev.taskdesk.service</code></details>
@@ -166,7 +177,7 @@ function offlinePage(state) {
   addEventListener('online', retry);
   setInterval(render, 250);
   render();
-  if (s.ask && !s.local) $('u').value = s.server;
+  if (s.ask && !s.local && !s.mesh) $('u').value = s.server;
   if (s.ask && s.kind === 'noservice') $('u').focus();
 </script></body></html>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;

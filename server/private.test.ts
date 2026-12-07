@@ -56,3 +56,25 @@ test('private sessions get the connectors that drive this Mac', () => {
   assert.equal((both['cua-driver'] as { command: string }).command, '/opt/homebrew/bin/cua-driver');
   assert.deepEqual(Object.keys(privateMacServers({ 'chrome-devtools': {}, 'cua-driver': {} }, () => true)), [], 'the person’s own stay');
 });
+
+test('a server on the Taskdesk network: the Mac app\'s proxy is the server, its secret goes on the channel', async () => {
+  const { channelServer, meshHeaders, serverHost } = await import('./private.ts');
+  const h = fs.mkdtempSync(path.join(os.tmpdir(), 'td-private-mesh-'));
+  const dir = path.join(h, 'Library/Application Support/Taskdesk');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'server.json'), JSON.stringify({ url: 'http://127.0.0.1:31234', mesh: { control: 'https://mesh.example.com', target: 'taskdesk.mesh.internal:80', port: 31234 } }));
+  try {
+    assert.equal(channelServer({}, h), 'http://127.0.0.1:31234');
+    assert.equal(privateMode({}, h, false), true);
+    assert.equal(serverHost({}, h), '127.0.0.1:31234');
+    assert.equal(reachesServer({ type: 'http', url: 'http://127.0.0.1:31234/mcp' }, '127.0.0.1:31234'), true);
+    assert.equal(reachesServer({ type: 'http', url: 'http://127.0.0.1:8931/mcp' }, '127.0.0.1:31234'), false, 'another connector on this Mac');
+    assert.deepEqual(meshHeaders('http://127.0.0.1:31234', h), {}, 'the app is not running');
+    const secret = 'ab'.repeat(32);
+    fs.writeFileSync(path.join(dir, 'mesh-live.json'), JSON.stringify({ url: 'http://127.0.0.1:31234', secret }));
+    assert.deepEqual(meshHeaders('http://127.0.0.1:31234', h), { 'X-Taskdesk-Net': secret });
+    assert.deepEqual(meshHeaders('https://myserver.tailxxxx.ts.net', h), {}, 'only for the proxy');
+  } finally {
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});

@@ -256,7 +256,14 @@ for f in electron/*.cjs electron/*.html; do
   case "$f" in *.test.cjs) ;; *) APP_FILES+=("$f") ;; esac
 done
 # What the app is made of; the recipe number goes up when this section builds the app differently.
-APP_STAMP="recipe 3 | ${SIGN_ID:-adhoc} | $(cat "${APP_FILES[@]}" native/fnkey.swift assets/Taskdesk.icns node_modules/electron/package.json | shasum | cut -c1-40)"
+# The Taskdesk network's helper (electron/mesh.cjs, docs/mesh.md) is built from mesh/ with Go when it is here.
+MESH_FILES=(mesh/go.mod mesh/go.sum mesh/meshclient/meshclient.go mesh/cmd/taskdesk-net/main.go)
+# Without Go on the PATH, the pinned one of scripts/mesh-go.sh (a cache of this person, SHA-256 checked).
+GO_BIN="$(command -v go 2>/dev/null || true)"
+[ -n "$GO_BIN" ] || GO_BIN="$( (ROOT="$PWD"; . ./scripts/mesh-go.sh; mesh_go_bin >&2; echo "$GO") 2>/dev/null || true)"
+HAS_GO=0
+[ -n "$GO_BIN" ] && HAS_GO=1
+APP_STAMP="recipe 4 | ${SIGN_ID:-adhoc} | go $HAS_GO | $(cat "${APP_FILES[@]}" "${MESH_FILES[@]}" native/fnkey.swift assets/Taskdesk.icns node_modules/electron/package.json | shasum | cut -c1-40)"
 STAMP_FILE="$APP/Contents/Resources/app/.build"
 if [ -d "$APP" ] && [ "${FORCE_APP:-0}" != 1 ] && [ "$(cat "$STAMP_FILE" 2>/dev/null)" = "$APP_STAMP" ]; then
   ok "App: unchanged, stays open ($APP)"
@@ -271,12 +278,22 @@ else
   cp "${APP_FILES[@]}" "$STAGE/Contents/Resources/app/"
   # fn key helper for dictation (needs the Xcode command line tools).
   swiftc -O native/fnkey.swift -o "$STAGE/Contents/Resources/app/taskdesk-fn" 2>/dev/null || echo "Dictation: swiftc missing, fn key off"
+  # The Taskdesk network's helper: join a server with a join code, without Tailscale.
+  if [ "$HAS_GO" = 1 ]; then
+    (cd mesh && CGO_ENABLED=0 "$GO_BIN" build -trimpath -ldflags='-s -w' -o "$STAGE/Contents/Resources/app/taskdesk-net" ./cmd/taskdesk-net) || echo "Taskdesk network: the helper did not build, join codes off"
+  else
+    echo "Taskdesk network: Go could not be installed (scripts/mesh-go.sh), join codes off"
+  fi
   printf '{"name":"taskdesk","productName":"Taskdesk","version":"0.1.0","main":"main.cjs"}\n' > "$STAGE/Contents/Resources/app/package.json"
   printf '%s\n' "$APP_STAMP" > "$STAGE/Contents/Resources/app/.build"
   cp assets/Taskdesk.icns "$STAGE/Contents/Resources/electron.icns"
   P="$STAGE/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleName Taskdesk" -c "Set :CFBundleDisplayName Taskdesk" -c "Set :CFBundleIdentifier dev.taskdesk.app" "$P"
+  # taskdesk:// links (join codes from Settings › Taskdesk network) open with this app (main.cjs, open-url).
+  /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" -c "Add :CFBundleURLTypes:0 dict" -c "Add :CFBundleURLTypes:0:CFBundleURLName string Taskdesk" \
+    -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string taskdesk" "$P" 2>/dev/null || true
   [ -n "$SIGN_ID" ] && codesign --force --sign "$SIGN_ID" -i dev.taskdesk.fn "$STAGE/Contents/Resources/app/taskdesk-fn" 2>/dev/null || true
+  [ -f "$STAGE/Contents/Resources/app/taskdesk-net" ] && { codesign --force --sign "${SIGN_ID:--}" -i dev.taskdesk.net "$STAGE/Contents/Resources/app/taskdesk-net" 2>/dev/null || true; }
   codesign --force --deep --sign "${SIGN_ID:--}" "$STAGE" 2>/dev/null || codesign --force --deep --sign - "$STAGE" 2>/dev/null || true
   # From ad hoc to a stable signature: the old permission entries match no build any more but still show as on, so
   # they go once; the app then asks, and the person allows it one last time.

@@ -1,5 +1,6 @@
 # shellcheck shell=sh
-# Sourced by scripts/mesh-ios.sh and scripts/mesh-android.sh: the exact Go of mesh/go.mod, downloaded from go.dev and
+# Sourced by scripts/mesh-ios.sh, scripts/mesh-android.sh and scripts/install.sh (the desktop helper, `mesh_go_bin`
+# only): the exact Go of mesh/go.mod, downloaded from go.dev and
 # checked against the SHA-256 below, and gomobile + gobind at the tool versions of mesh/go.mod (checked by its go.sum).
 # After it: $GO, $GO_VERSION, and gomobile, gobind and go on PATH. Needs $ROOT.
 # A new Go: change `go` in mesh/go.mod and the four sums here (https://go.dev/dl/?mode=json&include=all).
@@ -14,7 +15,8 @@ mesh_go_sum() {
 }
 sha256() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$@"; else sha256sum "$@"; fi; }
 
-mesh_go() {
+# Only Go itself (the desktop helper needs no gomobile): $GO and $goroot_dir.
+mesh_go_bin() {
   case "$(uname -s)" in Darwin) os=darwin; cache_default="$HOME/Library/Caches/taskdesk-go" ;; *) os=linux; cache_default="${XDG_CACHE_HOME:-$HOME/.cache}/taskdesk-go" ;; esac
   case "$(uname -m)" in arm64|aarch64) arch=arm64 ;; *) arch=amd64 ;; esac
   name="go$GO_VERSION.$os-$arch"
@@ -32,6 +34,10 @@ mesh_go() {
     rm -rf "$tmp"
   fi
   GO="$goroot_dir/go/bin/go"
+}
+
+mesh_go() {
+  mesh_go_bin
   export GOTOOLCHAIN=local GOFLAGS=-mod=readonly
   mobile="$(awk '$1 == "golang.org/x/mobile" { print $2; exit }' "$ROOT/mesh/go.mod")"
   bin="$cache/gomobile-$GO_VERSION-$mobile"

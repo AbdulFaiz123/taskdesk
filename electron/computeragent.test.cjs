@@ -70,6 +70,8 @@ test('the agent runs only in the desktop app outside macOS, with a server', () =
   assert.equal(a.shouldRun({ platform: 'win32', url: 'https://box.tailxxxx.ts.net', env: { TASKDESK_SMOKE: '1' } }), false);
   assert.equal(a.shouldRun({ platform: 'win32', url: 'https://box.tailxxxx.ts.net', env: { TASKDESK_COMPUTER_CHANNEL: 'off' } }), false);
   assert.equal(a.shouldRun({ platform: 'linux', url: 'http://127.0.0.1:5271', env: { TASKDESK_COMPUTER_CHANNEL: 'on' } }), true, 'a local test instance');
+  assert.equal(a.shouldRun({ platform: 'linux', url: 'http://127.0.0.1:31000', env: {}, mesh: true }), true, 'a server on the Taskdesk network');
+  assert.equal(a.shouldRun({ platform: 'darwin', url: 'http://127.0.0.1:31000', env: {}, mesh: true }), false, 'the Mac: its service');
 });
 
 test('the local question names the task and the exact command', () => {
@@ -236,3 +238,17 @@ async function until(fn, ms = 20_000) {
     await new Promise((r) => setTimeout(r, 25));
   }
 }
+
+test('on the Taskdesk network the channel carries the proxy\'s secret', async () => {
+  const ch = await channel();
+  const agent = a.createAgent({ server: ch.url, host: 'test-pc', home: os.homedir(), headers: () => ({ 'X-Taskdesk-Net': 'the-secret' }) });
+  agent.start();
+  try {
+    await ch.next((m) => m.t === 'hello');
+    assert.equal(ch.headers()['x-taskdesk-net'], 'the-secret');
+    assert.equal(ch.headers()['x-taskdesk'], '1');
+  } finally {
+    agent.stop();
+    ch.close();
+  }
+});

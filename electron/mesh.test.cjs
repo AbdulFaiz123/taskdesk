@@ -1,0 +1,136 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const { PassThrough } = require('node:stream');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const m = require('./mesh.cjs');
+
+const CODE = 'taskdesk://join?control=https%3A%2F%2Fmesh.example.com&target=taskdesk.mesh.internal%3A80&key=hskey-auth-0123456789abcdef';
+
+test('a join code: control, target and key, checked', () => {
+  assert.equal(m.looksLikeJoin(`  ${CODE}\n`), true);
+  assert.equal(m.looksLikeJoin('https://taskdesk.example.com'), false);
+  assert.deepEqual(m.parseJoin(` ${CODE} `), { control: 'https://mesh.example.com', target: 'taskdesk.mesh.internal:80', key: 'hskey-auth-0123456789abcdef' });
+  assert.throws(() => m.parseJoin('https://x'), /not a join code/);
+  assert.throws(() => m.parseJoin(CODE.replace('https%3A', 'http%3A')), /server address/);
+  assert.throws(() => m.parseJoin(CODE.replace('mesh.example.com', 'mesh.example.com%2Fpath')), /server address/);
+  assert.throws(() => m.parseJoin(CODE.replace('%3A80', '')), /names no server/);
+  assert.throws(() => m.parseJoin(CODE.replace('taskdesk.mesh', 'a%20b.mesh')), /names no server/);
+  assert.throws(() => m.parseJoin(CODE.replace(/key=.*/, 'key=x')), /valid key/);
+  assert.throws(() => m.parseJoin(CODE.replace(/key=.*/, 'key=abcdefgh%20--state')), /valid key/);
+  // http only for a control on this computer (the end-to-end test).
+  assert.equal(m.parseJoin(CODE.replace('https%3A%2F%2Fmesh.example.com', 'http%3A%2F%2F127.0.0.1%3A8080')).control, 'http://127.0.0.1:8080');
+});
+
+test('names, folders and ports', () => {
+  assert.equal(m.serverName('taskdesk.mesh.internal:80'), 'taskdesk.mesh.internal');
+  assert.equal(m.serverName('taskdesk.mesh.internal:5272'), 'taskdesk.mesh.internal:5272');
+  assert.equal(m.stateDir('/u', 'https://Mesh.Example.com:8443'), path.join('/u', 'mesh', 'mesh.example.com_8443'));
+  assert.equal(m.deviceName('Janiks-MacBook-Pro.local'), 'janiks-macbook-pro');
+  assert.equal(m.deviceName('DESKTOP_42 ÄB'), 'desktop-42-b');
+  assert.equal(m.deviceName(''), 'computer');
+  assert.equal(m.randomPort(() => 0), m.PORT_MIN);
+  assert.equal(m.randomPort(() => 0.9999999), m.PORT_MAX);
+  assert.equal(m.binName('win32'), 'taskdesk-net.exe');
+  assert.equal(m.binName('linux'), 'taskdesk-net');
+  assert.equal(m.helperPath('/app', { platform: 'linux', exists: () => false }), null);
+  assert.equal(m.helperPath('/app', { platform: 'linux', exists: () => true }), path.join('/app', 'taskdesk-net'));
+});
+
+test('freePort keeps the saved port while it is free, else picks another', async () => {
+  assert.equal(await m.freePort(31000, { isFree: async () => true }), 31000);
+  const busy = new Set([31000]);
+  const p = await m.freePort(31000, { isFree: async (x) => !busy.has(x), random: () => 0.5 });
+  assert.notEqual(p, 31000);
+  assert.ok(p >= m.PORT_MIN && p <= m.PORT_MAX);
+  await assert.rejects(m.freePort(31000, { isFree: async () => false }), /No free port/);
+  assert.equal(typeof (await m.portFree(0)), 'boolean');
+});
+
+test('the key never goes on the command line', () => {
+  const a = m.helperArgs({ control: 'https://mesh.example.com', target: 't:80', state: '/s', hostname: 'pc', port: 31000, key: 'secret-key-123' });
+  assert.ok(!a.join(' ').includes('secret-key-123'));
+  assert.ok(a.includes('--authkey-stdin'));
+  assert.deepEqual(a.slice(-3), ['--listen', '127.0.0.1:31000', '--authkey-stdin']);
+  assert.ok(!m.helperArgs({ control: 'c', target: 't:80', state: '/s', hostname: 'pc', port: 1 }).includes('--authkey-stdin'));
+});
+
+test('the helper\'s first line and its errors', () => {
+  const secret = 'ab'.repeat(32);
+  assert.deepEqual(m.parseReady(`{"listen":"127.0.0.1:31000","secret":"${secret}","ip":"100.64.0.5"}\n`), { listen: '127.0.0.1:31000', secret, ip: '100.64.0.5' });
+  assert.equal(m.parseReady('{"listen":"0.0.0.0:1","secret":"ab"}'), null);
+  assert.equal(m.parseReady('hello'), null);
+  assert.match(m.errorText('2026/12/07 10:00:00 meshclient: up: invalid key: authkey expired\n', 1), /expired/);
+  assert.match(m.errorText('listen tcp 127.0.0.1:31000: bind: address already in use', 1), /port/);
+  assert.match(m.errorText('', 2), /exit 2/);
+});
+
+/** A fake helper process: records stdin, answers what the test says. */
+function fakeSpawn(answer) {
+  const calls = [];
+  const spawnImpl = (bin, args) => {
+    const child = new EventEmitter();
+    child.stdin = new PassThrough();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.kill = () => child.emit('exit', null);
+    const call = { bin, args, stdin: '', ended: false };
+    child.stdin.on('data', (d) => (call.stdin += d));
+    child.stdin.on('finish', () => (call.ended = true));
+    calls.push(call);
+    setImmediate(() => answer(child));
+    return child;
+  };
+  return { calls, spawnImpl };
+}
+
+test('start: the key on stdin, the first line resolves, stop closes stdin', async () => {
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mesh-'));
+  const secret = 'cd'.repeat(32);
+  const f = fakeSpawn((c) => c.stdout.write(`{"listen":"127.0.0.1:31000","secret":"${secret}","ip":"100.64.0.9"}\n`));
+  const n = await m.start({ bin: '/bin/taskdesk-net', control: 'https://mesh.example.com', target: 't:80', state, hostname: 'pc', port: 31000, key: 'the-join-key', spawnImpl: f.spawnImpl });
+  assert.equal(n.secret, secret);
+  assert.equal(n.listen, '127.0.0.1:31000');
+  assert.equal(f.calls[0].stdin, 'the-join-key\n');
+  assert.equal(f.calls[0].ended, false);
+  n.stop();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(f.calls[0].ended, true);
+  fs.rmSync(state, { recursive: true, force: true });
+});
+
+test('start: an exit before the first line rejects with the helper\'s reason', async () => {
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mesh-'));
+  const f = fakeSpawn((c) => {
+    c.stderr.write('up: invalid key: authkey not valid\n');
+    setImmediate(() => c.emit('exit', 1));
+  });
+  await assert.rejects(m.start({ bin: '/x', control: 'https://c', target: 't:80', state, port: 1, key: 'k', spawnImpl: f.spawnImpl }), /expired/);
+  await assert.rejects(m.start({ bin: null, control: 'https://c', target: 't:80', state, port: 1 }), /no Taskdesk network helper/);
+  const slow = fakeSpawn(() => {});
+  await assert.rejects(m.start({ bin: '/x', control: 'https://c', target: 't:80', state, port: 1, timeoutMs: 20, spawnImpl: slow.spawnImpl }), /in time/);
+  fs.rmSync(state, { recursive: true, force: true });
+});
+
+test('the secret goes only to the proxy, also for its WebSocket', () => {
+  const origin = 'http://127.0.0.1:31000';
+  assert.deepEqual(m.withSecret({ A: '1' }, 'http://127.0.0.1:31000/api/tasks', origin, 's'), { A: '1', 'X-Taskdesk-Net': 's' });
+  assert.deepEqual(m.withSecret({}, 'ws://127.0.0.1:31000/ws', origin, 's'), { 'X-Taskdesk-Net': 's' });
+  assert.deepEqual(m.withSecret({}, 'http://127.0.0.1:5270/', origin, 's'), {});
+  assert.deepEqual(m.withSecret({}, 'https://example.com/', origin, 's'), {});
+  assert.deepEqual(m.withSecret({}, 'http://127.0.0.1:31000/', origin, ''), {});
+  assert.equal(m.firstPage(origin, 'ab'), 'http://127.0.0.1:31000/?taskdesk-net=ab');
+});
+
+test('the live file for the Mac\'s own service: this person only, gone at quit', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mesh-'));
+  const f = path.join(dir, 'mesh-live.json');
+  m.writeLive(f, { url: 'http://127.0.0.1:31000', secret: 'ab' });
+  assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).secret, 'ab');
+  if (process.platform !== 'win32') assert.equal(fs.statSync(f).mode & 0o777, 0o600);
+  m.removeLive(f);
+  assert.equal(fs.existsSync(f), false);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
