@@ -105,6 +105,7 @@ export function VoiceMic({ voice }: { voice: Voice }) {
     <button
       type="button"
       className="icon-btn sm voice-mic"
+      data-hint="voice"
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => void voice.start()}
       data-tip={voice.error ?? "Voice message: talk, then send at once; Taskdesk writes it down · ⌃⌥R"}

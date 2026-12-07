@@ -1713,6 +1713,7 @@ export function Chat(props: {
             <button
               type="button"
               className="link-btn"
+              data-hint="stop"
               onClick={() => actions.stop(task)}
             >
               Stop <kbd>X</kbd>
@@ -1807,7 +1808,7 @@ export function Chat(props: {
           <Md text={ev.text} className="msg-agent" />
           <ArtifactCards items={artifactsIn([], ev.text)} />
           {ev.id === replyArchiveId && (
-            <button type="button" className="reply-archive" onClick={props.onArchive} data-tip={task.workflow?.jobs.length ? "Send this task back to Workflows; its runs go on · E" : "Archive this task · E"}>
+            <button type="button" className="reply-archive" data-hint="archive" onClick={props.onArchive} data-tip={task.workflow?.jobs.length ? "Send this task back to Workflows; its runs go on · E" : "Archive this task · E"}>
               <I.archive /> {archiveLabel(task)} <kbd>E</kbd>
             </button>
           )}
@@ -1991,6 +1992,7 @@ export function Chat(props: {
                 onClick={props.onRemindCustom}
                 disabled={!canDo(task, "remind")}
                 data-tip={tipFor(task, "remind", "Later: hide until a time · H")}
+                data-hint="later"
                 aria-label="Later"
               >
                 <I.clock />
@@ -2001,6 +2003,7 @@ export function Chat(props: {
               className="icon-btn"
               onClick={props.onArchive}
               disabled={!canDo(task, task.status === "archived" ? "unarchive" : "archive")}
+              data-hint={task.status === "archived" ? undefined : "archive"}
               data-tip={tipFor(task, task.status === "archived" ? "unarchive" : "archive", task.status === "archived" ? "Unarchive · E" : `${archiveLabel(task)} · E`)}
               aria-label={task.status === "archived" ? "Unarchive" : archiveLabel(task)}
             >
@@ -2242,6 +2245,7 @@ export function Chat(props: {
                     className="send stop"
                     onClick={() => actions.stop(task)}
                     data-tip="Stop · X"
+                    data-hint="stop"
                     aria-label="Stop"
                   >
                     <I.stop />
@@ -2266,11 +2270,11 @@ export function Chat(props: {
           // Closed, the reply box is one quiet field: a click or ↵ opens it, Q opens it as a question.
           // The other keys (E, H, J/K, ?) are in the header's tooltips and the ? help.
           <div className="reply-stub">
-            <button type="button" className="reply-stub-field" onClick={onOpenComposer} data-tip="Write · ↵">
+            <button type="button" className="reply-stub-field" data-hint="reply" onClick={onOpenComposer} data-tip="Write · ↵">
               <span className="reply-stub-text">{draft.trim() ? draft.trim().split("\n")[0] : dock?.done ? "Reply to keep going" : task.status === "archived" ? "Reply to reopen this task" : "Reply"}</span>
               <kbd>↵</kbd>
             </button>
-            <button type="button" className="reply-stub-ask" onClick={openAsk} data-tip="Ask about this task: the agent only answers, the task stays where it is · Q">
+            <button type="button" className="reply-stub-ask" data-hint="ask" onClick={openAsk} data-tip="Ask about this task: the agent only answers, the task stays where it is · Q">
               Ask <kbd>Q</kbd>
             </button>
           </div>

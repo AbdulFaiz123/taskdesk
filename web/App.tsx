@@ -1,6 +1,8 @@
 import { keyText, modKey } from "./keys.ts";
 import { StarPrompt, StarTick } from "./StarPrompt.tsx";
 import { noteSent } from "./star.ts";
+import { KeyHint } from "./KeyHint.tsx";
+import { OFF_KEY as KEY_HINTS_OFF } from "./keyhints.ts";
 import { cloneElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { runNextNow, runJobNow, toggleAllJobs, toggleJob } from "./jobs.tsx";
 import {
@@ -460,6 +462,7 @@ export function App() {
   // merge, a reminder) the task in Needs you that waits longest opens at once. A task that goes on (an option, a next
   // step, a reply) stays open.
   const [autoNext, setAutoNext] = useState(() => store.get("autoNext") === "1");
+  const [keyHints, setKeyHints] = useState(() => store.get(KEY_HINTS_OFF) !== "0");
   const autoNextRef = useRef(autoNext);
   autoNextRef.current = autoNext;
   // "Bring Taskdesk to the front" (the person's own setting, on by default): the Mac app comes forward when a task
@@ -1074,6 +1077,13 @@ export function App() {
     setAutoNext(on);
     store.set("autoNext", on ? "1" : "0");
     flash(on ? "After Archive or a reminder the next task that needs you opens." : "After Archive or a reminder the task stays open; → opens the next one.");
+  }, [flash]);
+
+  const toggleKeyHints = useCallback(() => {
+    const on = store.get(KEY_HINTS_OFF) === "0";
+    setKeyHints(on);
+    store.set(KEY_HINTS_OFF, on ? "1" : "0");
+    flash(on ? "Shortcut hints on: a click on a main action may show its key, now and then." : "No more shortcut hints.");
   }, [flash]);
 
   // Taken to GitHub (docs/bug-reports.md): the new task that opens the issue and the fix opens at once.
@@ -2659,6 +2669,13 @@ export function App() {
         hint: "Straight on to the next task that needs you",
         run: toggleAutoNext,
       },
+      {
+        id: "key-hints",
+        label: keyHints ? "Shortcut hints: off" : "Shortcut hints: on",
+        group: "Taskdesk",
+        hint: "After a click on a main action, now and then its key",
+        run: toggleKeyHints,
+      },
       ...(server && macPage?.side === "server" && (macPage.macs?.length || macPage.paired)
         ? USE_MAC.map(([m, label, hint]) => ({
             id: `use-mac-${m}`,
@@ -3395,6 +3412,7 @@ export function App() {
               {inElectron && chromeAtStartApp()?.setChromeAtStart && <SetSwitch label="Chrome on the right at start" tip="On: Taskdesk opens on the left and Chrome on the right at start; off: Taskdesk takes the whole screen" on={chromeAtStart} onChange={toggleChromeAtStart} />}
               {inElectron && <SetSwitch label="Bring Taskdesk to the front when a task needs you" tip="On a question, Done or an error, and it opens that task; nothing happens while Taskdesk is in front" on={bringToFront} onChange={toggleBringToFront} />}
               <SetSwitch label="Open the next task after Archive or a reminder" tip="After Archive, a merge or a reminder the task in Needs you that waits longest opens; a task that goes on stays open; this device" on={autoNext} onChange={toggleAutoNext} />
+              <SetSwitch label="Shortcut hints" tip="After a click on a main action (Archive, Later, the mic, …) its key shows for a moment; rarely, and no more once you use the key; this device" on={keyHints} onChange={toggleKeyHints} />
               <SetSwitch label="Voice input" tip="The mic and ⌃⌥R (voice messages), hold fn in the desktop app (dictation), the phone's mic; off when you dictate with another tool; all your devices" on={voiceOn} onChange={toggleVoice} />
               <SetSwitch label="Show Bots" tip="Bots: tasks with a job that wake up on their own (docs/bots.md); off hides them for you, your Bots keep waking up" on={showBots} onChange={toggleShowBots} />
               <SetSwitch label="Follow-ups in the same task" tip="Agents start no new task for a follow-up and propose no splits" on={sameTask} onChange={toggleSameTask} />
@@ -3656,6 +3674,7 @@ export function App() {
             className={`side-item ${creating ? "sel" : ""}`}
             onClick={() => setCreating(true)}
             data-tip="New task · C"
+            data-hint="new"
           >
             <I.plus />
             <span>New task</span>
@@ -4008,6 +4027,7 @@ export function App() {
             className="link-btn keys-btn"
             onClick={() => setHelp(true)}
             data-tip="All keys · ?"
+            data-hint="help"
             aria-label="All keys"
           >
             <kbd>?</kbd>
@@ -4324,11 +4344,12 @@ export function App() {
       )}
       {reconnect && <ReconnectBanner state={reconnect} onRetry={() => retryNowRef.current()} />}
       <StarPrompt />
+      <KeyHint below={!!toast} />
       {toast && (
         <div className="toast" role="status">
           {toast.text}
           {toast.undo && (
-            <button type="button" className="toast-undo" onClick={() => { setToast(null); void undo(); }} data-tip="Undo · Z">
+            <button type="button" className="toast-undo" onClick={() => { setToast(null); void undo(); }} data-tip="Undo · Z" data-hint="undo">
               Undo <kbd>Z</kbd>
             </button>
           )}
@@ -4338,7 +4359,7 @@ export function App() {
             </button>
           )}
           {toast.next && (
-            <button type="button" className="toast-btn go" onClick={toastNext} data-tip="Next task that needs you · →">
+            <button type="button" className="toast-btn go" onClick={toastNext} data-tip="Next task that needs you · →" data-hint="next">
               Next task <kbd>→</kbd>
             </button>
           )}

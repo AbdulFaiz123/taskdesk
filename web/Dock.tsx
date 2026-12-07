@@ -231,6 +231,8 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
                   type="button"
                   className={`dock-opt${k === 0 && !approval ? " first" : ""}`}
                   onClick={() => pick(cmds + k)}
+                  data-hint={on && cmds + k < 9 ? "option" : undefined}
+                  data-hint-key={String(cmds + k + 1)}
                   data-tip={note ? "Sends this option with your text from the reply box as a note" : undefined}
                 >
                   {on && cmds + k < 9 && <kbd>{cmds + k + 1}</kbd>}
@@ -397,6 +399,7 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
             className={`dock-archive${s.keys.length === 0 ? " primary" : ""}`}
             disabled={!canArchive}
             onClick={p.onArchive}
+            data-hint="archive"
             data-tip={tipFor(task, "archive", openTodos ? `${archiveLabel(task)}; the open to-dos stay in Your to-dos · E` : `${archiveLabel(task)} · E`)}
           >
             <I.archive /> {archiveLabel(task)} <kbd>E</kbd>
