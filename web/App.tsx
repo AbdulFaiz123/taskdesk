@@ -76,8 +76,9 @@ import { IssuesPage } from "./Issues.tsx";
 import { LaterPage, WorkflowsPage } from "./TaskPages.tsx";
 import { withFace } from "./botface.ts";
 import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
-import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, HireBot, TEMPLATES, type BotTemplate, type BuildExtra, type Hire } from "./Bots.tsx";
-import { builderPrompt, hirePrompt } from "./botdir.ts";
+import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
+import { HireBot, type BuildExtra } from "./HireBot.tsx";
+import { builderPrompt } from "./botdir.ts";
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
 import { BrowserNotify, LinkWhere, NameField, Settings, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
 import { patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
@@ -1644,21 +1645,13 @@ export function App() {
     setSelected(id);
     setPhoneChat(true);
   };
-  const hireBot = async (h: Hire) => {
-    const id = newTaskId();
-    const t = await api.create({ id, prompt: hirePrompt(id, h.name, h.job, h.wake), cwd: h.cwd || "~", model: "auto", provider: "auto" });
-    await api.setBot(t.id, { name: h.name, face: h.face, job: h.job, ...(h.company ? { company: h.company } : {}), ...(h.unit ? { unit: h.unit } : {}), budget: h.budget, level: h.level });
-    go({ page: "home" }, true);
-    flash(`${h.face} ${h.name} is setting itself up.`);
-    openBot(t.id);
-  };
-  // Hire a Bot in words (the default): the new task's agent drafts the Bot, makes the task a Bot and sets it up.
+  // Hire a Bot: the new task's agent drafts what the person left open, makes the task a Bot and sets it up.
   // Its files are listed under the first message; a voice message's transcript comes at its end (like a new task's).
   const buildBot = async (want: string, start: BotTemplate | undefined, extra: BuildExtra) => {
     const id = newTaskId();
     const voice = extra.rec ? (await api.voice(extra.rec.wav)).id : undefined;
-    const prompt = await extra.compose(builderPrompt(id, want, companiesOf(myBots), start, unitsOf(myBots), !!voice));
-    const t = await api.create({ id, prompt, cwd: "~", model: "auto", provider: "auto", ...(voice ? { voice } : {}) });
+    const prompt = await extra.compose(builderPrompt(id, want, companiesOf(myBots), start, unitsOf(myBots), !!voice, extra.chosen));
+    const t = await api.create({ id, prompt, cwd: extra.cwd || "~", model: "auto", provider: "auto", ...(voice ? { voice } : {}) });
     go({ page: "home" }, true);
     flash("Your Bot is setting itself up: it picks its name and face and asks only what it can't find out.");
     openBot(t.id);
@@ -3683,7 +3676,7 @@ export function App() {
     },
   };
   const pageView = hire ? (
-    <HireBot key={hire.start?.id ?? "new"} start={hire.start} companies={companyChoices} units={unitsOf(myBots)} onClose={() => setHire(null)} onHire={hireBot} onBuild={buildBot} />
+    <HireBot key={hire.start?.id ?? "new"} start={hire.start} companies={companyChoices} units={unitsOf(myBots)} onClose={() => setHire(null)} onBuild={buildBot} />
   ) : botEditTask ? (
     <BotSettings key={botEditTask.id} task={botEditTask} companies={companyChoices} units={unitsOf(myBots)} onClose={() => setBotEdit(null)} flash={flash} />
   ) : todosPage && !(phone && phoneTab === "todos") ? (

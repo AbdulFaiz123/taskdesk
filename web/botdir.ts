@@ -13,7 +13,7 @@ export const slugOf = (name: string) =>
  *  like botFrom cuts it, so Hire a Bot names the same folder before the Bot is saved. */
 export const botDirOf = (name: string, taskId: string) => `~/.claude/bots/${slugOf(name.trim().slice(0, 40))}-${taskId.slice(0, 6)}`;
 
-/** The setup steps after the Bot has its name (both ways of hiring): bot.md, wake-ups, one look around, one card. */
+/** The setup steps after the Bot has its name: bot.md, wake-ups, one look around, one card. */
 const setupSteps = (id: string, dir: string, wake: string, first: number) => [
   `${first}. Write your bot.md in your Bot folder ${dir} (make it if it is missing; GET /api/tasks/${id}/bot gives your settings with the folder as \`dir\`): the outcome you own, how you measure it, your routines, what needs a card first, and your style. Start memory.md, threads.md and journal.md there.`,
   `${first + 1}. Schedule your wake-ups with the schedule tool: ${wake}, fresh runs, a gate where a shell command can tell whether there is anything new (it remembers the last item it saw and prints only newer ones), a short title for each, model sonnet or haiku for routine checks, and only the connectors you need.`,
@@ -21,25 +21,39 @@ const setupSteps = (id: string, dir: string, wake: string, first: number) => [
   `${first + 3}. Set your status line (POST /api/tasks/${id}/bot with {"metric": "…"}) and end with one card: what you found, your plan for the first week, and questions only I can answer.`,
 ];
 
-/** The first message of a new Bot's task (made by hand): set itself up in its folder, schedule its wake-ups, look around once, then one card. */
-export function hirePrompt(id: string, name: string, job: string, wake: string): string {
-  return [`You are the new Bot "${name}". Your job: ${job}`, '', 'Set yourself up now, then work:', ...setupSteps(id, botDirOf(name, id), wake, 1)].join('\n');
-}
-
 /** A start for the agent (a template picked in Hire a Bot): what it was, so the draft can keep what fits. */
 export type HireStart = { name: string; face: string; job: string; wake: string; budget: number; level: number };
 
 /** The first message of a Bot made by its agent (Hire a Bot's default, like a GPT builder): the person says in their
  *  own words what they want; the agent drafts name, face, job, company, team, level, budget and wake-ups itself, makes the
  *  task a Bot at once (so it shows in Bots and Bot settings can change anything), asks only what it cannot decide,
- *  then sets itself up like a Bot made by hand. */
-export function builderPrompt(id: string, want: string, companies: string[], start?: HireStart, units: string[] = [], voice = false): string {
+ *  then sets itself up. */
+/** What the person set in Hire a Bot's "Name, schedule and trust" (a template fills it too); a field left out: the agent picks it. */
+export type HireChosen = { name?: string; face?: string; wake?: string; level?: number; budget?: number; company?: string; unit?: string };
+const LEVEL_WORDS = ['watch and tell', 'propose', 'merge on green', 'deploy'];
+/** The chosen settings in words for the agent, or nothing. */
+export function chosenLine(c: HireChosen = {}): string {
+  const parts = [
+    c.name?.trim() && `name "${c.name.trim()}"`,
+    c.face && `face ${c.face}`,
+    c.wake && `wakes up ${c.wake}`,
+    c.level !== undefined && `level ${c.level} (${LEVEL_WORDS[c.level] ?? ''})`,
+    c.budget !== undefined && `$${c.budget} a month for company spend`,
+    c.company?.trim() && `company "${c.company.trim()}"`,
+    c.unit?.trim() && `team "${c.unit.trim()}"`,
+  ].filter(Boolean);
+  return parts.length ? `I already set: ${parts.join(', ')}. Use these exactly; draft only the rest.` : '';
+}
+
+export function builderPrompt(id: string, want: string, companies: string[], start?: HireStart, units: string[] = [], voice = false, chosen?: HireChosen): string {
   const words = want.trim() ? [want.trim().split('\n').map((l) => `> ${l}`).join('\n'), ''] : [];
+  const set = chosenLine(chosen);
   return [
     `I want a new Bot: a standing teammate with a job that does not end, in this task. In my words:`,
     '',
     ...words,
     ...(voice ? [`${words.length ? 'More in' : 'I said it in'} my voice message: its transcript is at the end of this message.`, ''] : []),
+    ...(set ? [set, ''] : []),
     ...(start ? [`I started from the template "${start.face} ${start.name}" (job: ${start.job} · wakes up ${start.wake} · level ${start.level} · $${start.budget} a month). Keep what fits my words.`, ''] : []),
     'Build the Bot yourself, like a GPT builder; I should not have to fill in a form:',
     `1. Draft it now from my words: a short name (2-3 words), one emoji as its face that fits the job, the job as the outcome it owns (1-3 sentences, concrete), a company only when clear${companies.length ? ` (mine: ${companies.join(', ')}, or "Personal" for my own matters)` : ' ("Personal" for my own matters)'}, a team in my org only when clear${units.length ? ` (teams in use: ${units.join(', ')}; "Team / Subteam" for a subteam)` : ' ("Team / Subteam" for a subteam)'}, a level (0 watch and tell, 1 propose: PRs and drafts I approve, 2 merge on green, 3 deploy; 1 unless my words say otherwise), a monthly budget for real company spend (0 unless the job clearly needs paid tools), and when it wakes up. Make this task the Bot at once: POST /api/tasks/${id}/bot with {"name", "face", "job", "level", "budget", "company", "unit"} ("unit" is its team). It then shows in my Bots; I can change anything later in its settings or by telling you here.`,

@@ -3,11 +3,8 @@
 // - BotsBoard: All Bots, one card per Bot in the main pane (G B), with the templates when there is none yet. By company, and
 //   inside a company as a tree of teams and subteams (bot.unit), each with its count, what needs you and its spend.
 // - BotTiles: the stat tiles on top of a Bot's chat (outcome, shipped, budget, wake-ups).
-// - HireBot (⇧N): a new Bot in words (its agent drafts and sets it up), or by hand from a template or from scratch. BotSettings (⇧G on a Bot): name, face, job, budget, level, end.
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { useAttachments } from "./Attach.tsx";
-import { useVoice, VoiceBar, VoiceMic, isVoiceKey } from "./Voice.tsx";
-import type { Recording } from "./voice.ts";
+// - HireBot.tsx (⇧N): Hire a Bot, from a blank Bot or a template. BotSettings (⇧G on a Bot): name, face, job, budget, level, end.
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { api, type BotStats, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Page } from "./Page.tsx";
@@ -16,14 +13,14 @@ import { getMe, isMultiplayer, myId, personName } from "./team.ts";
 import { JobButtons, pausedTip } from "./jobs.tsx";
 
 export const LEVELS = ["Watch and tell", "Propose", "Merge on green", "Deploy"] as const;
-const LEVEL_HINT = [
+export const LEVEL_HINT = [
   "Looks and reports. Everything it wants to do is a card for you.",
   "Opens PRs and drafts. You merge and send.",
   "Merges its own PRs when CI is green. Deploys stay yours.",
   "Merges and deploys by itself. Messages to people stay cards.",
 ];
-const FACES = ["🤖", "🧭", "🟢", "🩺", "🌱", "📚", "🧪", "📥", "🛡️", "🚀", "🔭", "🦉", "🐝", "🧹", "📈", "🎯", "🔎", "📣", "🛟", "💚", "🗂️", "🧾", "💸", "📊", "⚖️"];
-const WAKES = ["every 3 hours", "every morning at 9:00", "weekdays at 9:00", "3 times a day (8:00, 13:00, 18:00)", "Mondays at 9:00"];
+export const FACES = ["🤖", "🧭", "🟢", "🩺", "🌱", "📚", "🧪", "📥", "🛡️", "🚀", "🔭", "🦉", "🐝", "🧹", "📈", "🎯", "🔎", "📣", "🛟", "💚", "🗂️", "🧾", "💸", "📊", "⚖️"];
+export const WAKES = ["every 3 hours", "every morning at 9:00", "weekdays at 9:00", "3 times a day (8:00, 13:00, 18:00)", "Mondays at 9:00"];
 
 export type BotTemplate = { id: string; area: string; face: string; name: string; job: string; wake: string; budget: number; level: 0 | 1 | 2 | 3 };
 /** The blueprint set: one or more Bots for every business function, grouped by `area` in Hire a Bot. */
@@ -57,7 +54,7 @@ export const TEMPLATES: BotTemplate[] = [
   // Legal
   { id: "compliance", area: "Legal", face: "⚖️", name: "Compliance Watch", job: "Keep us compliant: privacy (GDPR) and data processing agreements, terms and policies up to date, contract renewal and cancellation dates on time, and new rules that affect us.", wake: WAKES[4], budget: 0, level: 0 },
 ];
-const AREAS = [...new Set(TEMPLATES.map((t) => t.area))];
+export const AREAS = [...new Set(TEMPLATES.map((t) => t.area))];
 
 const money = (n: number) => `$${n < 10 && n % 1 ? n.toFixed(2) : Math.round(n)}`;
 const pct = (b: BotStats) => (b.budget > 0 ? Math.min(100, Math.round((b.spent / b.budget) * 100)) : 0);
@@ -635,277 +632,6 @@ const isPersonal = (c?: string) => c?.trim().toLowerCase() === "personal";
 /** The companies in use, A-Z ("Personal" not counted: it has its own group). */
 export const companiesOf = (bots: { bot: { company?: string } }[]) => [...new Set(bots.map((b) => b.bot.company?.trim()).filter((c): c is string => !!c && !isPersonal(c)))].sort((a, b) => a.localeCompare(b));
 
-export type Hire = { name: string; face: string; job: string; company: string; unit: string; cwd: string; wake: string; budget: number; level: 0 | 1 | 2 | 3 };
-
-/** Hire a Bot. By default in words: the person says what it should own, and its agent drafts name, face, job,
- *  level, budget and wake-ups itself (botdir.ts builderPrompt), like a GPT builder; templates only fill in the words.
- *  "Set it up by hand" is the form: a template (or Custom), then name, face, job, folder, wake-ups, budget and level. */
-/** What Hire a Bot's words come with, like a new task's: the attached files (`compose` lists them under the text) and a voice message. */
-export type BuildExtra = { compose: (text: string) => Promise<string>; rec?: Recording };
-
-export function HireBot({ start, companies, units, onClose, onHire, onBuild }: { start?: BotTemplate; companies: string[]; units: string[]; onClose: () => void; onHire: (h: Hire) => Promise<void>; onBuild: (want: string, start: BotTemplate | undefined, extra: BuildExtra) => Promise<void> }) {
-  const [byHand, setByHand] = useState(false);
-  if (!byHand) return <DescribeBot start={start} onClose={onClose} onBuild={onBuild} onByHand={() => setByHand(true)} />;
-  return <HireForm start={start} companies={companies} units={units} onClose={onClose} onHire={onHire} onDescribe={() => setByHand(false)} />;
-}
-
-/** Hire a Bot in words (the default): one field, the templates as starting words, and the way to the form. */
-function DescribeBot({ start, onClose, onBuild, onByHand }: { start?: BotTemplate; onClose: () => void; onBuild: (want: string, start: BotTemplate | undefined, extra: BuildExtra) => Promise<void>; onByHand: () => void }) {
-  // Files and a voice message, as in a new task: drop, paste or pick files; the mic (or ⌃⌥R) records, ↵ sends it.
-  const files = useAttachments();
-  const voice = useVoice((rec) => rec && void go(rec));
-  const voiceRef = useRef(voice);
-  voiceRef.current = voice;
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-  // Esc while recording deletes the recording; else it closes the page.
-  useEsc(() => (voiceRef.current.recording ? voiceRef.current.cancel() : closeRef.current()));
-  useEffect(() => {
-    const on = (e: KeyboardEvent) => {
-      const v = voiceRef.current;
-      if (v.recording && e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        e.preventDefault();
-        e.stopPropagation();
-        v.toggle();
-        return;
-      }
-      if (!isVoiceKey(e) || !v.available) return;
-      e.preventDefault();
-      e.stopPropagation();
-      v.toggle();
-    };
-    window.addEventListener("keydown", on, true);
-    return () => window.removeEventListener("keydown", on, true);
-  }, []);
-  const [tpl, setTpl] = useState<BotTemplate | undefined>(start);
-  const [want, setWant] = useState(start?.job ?? "");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const pick = (t: BotTemplate) => {
-    const off = tpl?.id === t.id;
-    setTpl(off ? undefined : t);
-    setWant(off ? "" : t.job);
-    setTimeout(() => {
-      const el = document.querySelector<HTMLTextAreaElement>(".bot-ask textarea");
-      el?.focus();
-      el?.setSelectionRange(el.value.length, el.value.length);
-    }, 0);
-  };
-  const ok = (!!want.trim() || voice.recording) && !busy;
-  const go = async (rec?: Recording) => {
-    if (!rec && voice.recording) return void voice.stop().then((r) => r && go(r));
-    if (busy || (!want.trim() && !rec)) return;
-    setBusy(true);
-    setError(null);
-    try {
-      // A template whose words were rewritten is no start any more: the agent goes by the words alone.
-      await onBuild(want.trim(), tpl && want.includes(tpl.job.slice(0, 40)) ? tpl : undefined, { compose: files.settled(), ...(rec ? { rec } : {}) });
-    } catch (e) {
-      setError((e as Error).message);
-      setBusy(false);
-    }
-  };
-  return (
-    <Page title="Hire a Bot" lede="Say what it should own. Its agent picks a name, a face, when it wakes up and how much it does alone, and asks only what it can't find out. You can change all of it later." onBack={onClose} className="bot-page">
-      <div className="bot-dialog" {...files.dropProps}>
-        {files.overlay}
-        <form
-          className="bot-ask"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void go();
-          }}
-        >
-          {files.chips}
-          {files.picker}
-          <textarea
-            autoFocus
-            rows={4}
-            onPaste={files.onPaste}
-            value={want}
-            onChange={(e) => setWant(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                void go();
-              }
-            }}
-            placeholder="e.g. Keep our CI green: when a build fails, find out why and open a fix PR"
-            aria-label="What should the Bot do?"
-          />
-          {/* The typed words and the files stay in view while recording: they go with the voice message. */}
-          {voice.recording && <VoiceBar voice={voice} />}
-          {error && <p className="bot-error">{error}</p>}
-          <div className="bot-actions">
-            <button type="button" className="icon-btn sm" onClick={files.pick} data-tip="Attach files (or drop or paste them)" aria-label="Attach files">
-              <I.clip />
-            </button>
-            <VoiceMic voice={voice} />
-            <button type="button" className="btn ghost" onClick={onByHand} data-tip="Name, face, job, wake-ups, budget and level yourself">
-              Set it up by hand
-            </button>
-            <span style={{ flex: 1 }} />
-            <button type="submit" className="btn primary" disabled={!ok}>
-              {busy ? "Starting…" : `Create ${tpl ? `${tpl.face} ${tpl.name}` : "Bot"}`} <kbd>↵</kbd>
-            </button>
-          </div>
-        </form>
-        <div className="bot-tpls">
-          <div className="bot-tpl-head">Or start from</div>
-          {AREAS.map((area) => (
-            <div key={area} className="bot-tpl-area">
-              <small>{area}</small>
-              <span className="bot-tpl-chips">
-                {TEMPLATES.filter((t) => t.area === area).map((t) => (
-                  <button type="button" key={t.id} className={tpl?.id === t.id ? "on" : ""} onClick={() => pick(t)} title={t.job}>
-                    <span>{t.face}</span>
-                    {t.name}
-                  </button>
-                ))}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-    </Page>
-  );
-}
-
-/** Hire a Bot by hand: a template (or Custom), then name, face, job, folder, wake-ups, budget and level. */
-function HireForm({ start, companies, units, onClose, onHire, onDescribe }: { start?: BotTemplate; companies: string[]; units: string[]; onClose: () => void; onHire: (h: Hire) => Promise<void>; onDescribe: () => void }) {
-  useEsc(onClose);
-  const [tpl, setTpl] = useState<string>(start?.id ?? "");
-  const [face, setFace] = useState(start?.face ?? "🤖");
-  const [name, setName] = useState(start?.name ?? "");
-  const [job, setJob] = useState(start?.job ?? "");
-  const [company, setCompany] = useState("");
-  const [unit, setUnit] = useState("");
-  const [cwd, setCwd] = useState("");
-  const [wake, setWake] = useState(start?.wake ?? WAKES[1]);
-  const [budget, setBudget] = useState(start?.budget ?? 0);
-  const [level, setLevel] = useState<0 | 1 | 2 | 3>(start?.level ?? 1);
-  const [folders, setFolders] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    api.folders().then((f) => setFolders(f.map((x) => x.path)), () => {});
-  }, []);
-  const pick = (t: BotTemplate | null) => {
-    setTpl(t?.id ?? "custom");
-    setFace(t?.face ?? "🤖");
-    setName(t?.name ?? "");
-    setJob(t?.job ?? "");
-    setWake(t?.wake ?? WAKES[1]);
-    setBudget(t?.budget ?? 0);
-    setLevel(t?.level ?? 1);
-    // The list gets shorter once a template is picked: keep the picked one in view.
-    setTimeout(() => document.querySelector(".bot-tpls .on")?.scrollIntoView({ block: "nearest" }), 0);
-  };
-  const ok = name.trim() && job.trim() && !busy;
-  const go = async () => {
-    if (!ok) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await onHire({ name: name.trim(), face, job: job.trim(), company: company.trim(), unit: unit.trim(), cwd: cwd.trim(), wake, budget, level });
-    } catch (e) {
-      setError((e as Error).message);
-      setBusy(false);
-    }
-  };
-  return (
-    <Page title="Hire a Bot" lede="A teammate with a job. It wakes up on its own and asks you only when it must." onBack={onClose} className="bot-page">
-      <div className="bot-dialog">
-        <div className={`bot-tpls${tpl ? " picked" : ""}`}>
-          {AREAS.map((area) => (
-            <div key={area} className="bot-tpl-area">
-              <small>{area}</small>
-              <span className="bot-tpl-chips">
-                {TEMPLATES.filter((t) => t.area === area).map((t) => (
-                  <button type="button" key={t.id} className={tpl === t.id ? "on" : ""} onClick={() => pick(t)} title={t.job}>
-                    <span>{t.face}</span>
-                    {t.name}
-                  </button>
-                ))}
-              </span>
-            </div>
-          ))}
-          <div className="bot-tpl-area">
-            <small>Your own</small>
-            <span className="bot-tpl-chips">
-              <button type="button" className={tpl === "custom" ? "on" : ""} onClick={() => pick(null)}>
-                <span>✨</span>
-                From scratch
-              </button>
-            </span>
-          </div>
-        </div>
-        {tpl && (
-          <form
-            className="bot-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void go();
-            }}
-          >
-            <Faces face={face} setFace={setFace} />
-            <div className="bot-form-row">
-              <label>
-                Name
-                <input autoFocus={!start} value={name} onChange={(e) => setName(e.target.value)} placeholder="CI Keeper" />
-              </label>
-              <Company value={company} set={setCompany} companies={companies} />
-              <Unit value={unit} set={setUnit} units={units} />
-            </div>
-            <label>
-              Job: the outcome it owns
-              <textarea rows={3} value={job} onChange={(e) => setJob(e.target.value)} placeholder="Keep master green: …" />
-            </label>
-            <div className="bot-form-row">
-              <label>
-                Folder
-                <input list="bot-folders" value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="Automatic" />
-                <datalist id="bot-folders">
-                  {folders.map((f) => (
-                    <option key={f} value={f} />
-                  ))}
-                </datalist>
-              </label>
-              <label>
-                Wakes up
-                <select value={wake} onChange={(e) => setWake(e.target.value)}>
-                  {WAKES.map((w) => (
-                    <option key={w}>{w}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="narrow" title="Real company spend a month (domains, mailboxes, tools). Not its Claude use. Every payment still needs your OK on the phone.">
-                Spend a month
-                <span className="bot-money">
-                  $<input type="number" min={0} step={5} value={budget} onChange={(e) => setBudget(Math.max(0, Number(e.target.value) || 0))} />
-                </span>
-              </label>
-            </div>
-            <Levels level={level} setLevel={setLevel} />
-            {error && <p className="bot-error">{error}</p>}
-            <div className="bot-actions">
-              <button type="button" className="btn ghost" onClick={onDescribe} data-tip="Say what it should do; its agent sets it up">
-                Describe it instead
-              </button>
-              <span style={{ flex: 1 }} />
-              <button type="button" className="btn ghost" onClick={onClose}>
-                Cancel <kbd>esc</kbd>
-              </button>
-              <button type="submit" className="btn primary" disabled={!ok}>
-                {busy ? "Hiring…" : `Hire ${face} ${name.trim() || "Bot"}`} <kbd>↵</kbd>
-              </button>
-            </div>
-          </form>
-        )}
-      </div>
-    </Page>
-  );
-}
 
 /** A Bot's settings: name, face, job, budget, level; End Bot keeps the task and its workflow. */
 export function BotSettings({ task, companies, units, onClose, flash }: { task: Task; companies: string[]; units: string[]; onClose: () => void; flash: (m: string) => void }) {
