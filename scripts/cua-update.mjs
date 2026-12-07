@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Which Cua Driver release to update to, or nothing. install.sh asks once a day (the update job runs it every 5 minutes).
-// Only stable releases (`cua-driver-rs-v<x.y.z>`, no prerelease, no nightly) that are out for 3 days (the repo's
+// Only stable releases (`cua-driver-rs-v<x.y.z>`, no nightly tag) that are out for 3 days (the repo's
 // supply-chain rule), and only a newer version than the installed one. Old drivers miss background-input fixes, so
 // agents kept failing on things a newer driver does (Open panels, Electron windows). Pure part tested in
 // scripts/cua-update.test.mjs.
@@ -23,7 +23,9 @@ export function pickUpdate(releases, installed, now = Date.now()) {
   let best = null
   for (const r of releases) {
     const v = /^cua-driver-rs-v(\d+\.\d+\.\d+)$/.exec(r?.tag_name ?? '')?.[1]
-    if (!v || r.draft || r.prerelease) continue
+    // No check of GitHub's prerelease flag: trycua sets it on every cua-driver-rs release (also the ones its own
+    // check-update calls stable), so skipping it kept every Mac on its first version. The tag tells stable from nightly.
+    if (!v || r.draft) continue
     const at = Date.parse(r.published_at ?? '')
     if (!Number.isFinite(at) || now - at < MIN_AGE_MS) continue
     if (newer(v, installed) && (!best || newer(v, best))) best = v

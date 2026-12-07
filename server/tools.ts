@@ -32,6 +32,7 @@ import { can, deniedMessage, isAdmin } from './authz.ts';
 import { proposeSplit } from './streams.ts';
 import { readChat, renderChat, searchChat } from './chatlog.ts';
 import { MAX_MS, approveCardCommand, askMacCard, autoBy, computerPlatform, macAutoRuns, macStatus, resolveMac, resultText, runOnMac, waitsForComputer } from './macchannel.ts';
+import { frontingCommand, frontingRefusal } from './macpointer.ts';
 import { type ComputerPlatform, computerName } from '../web/device.ts';
 import { actionLabel, actionNames, actionsHelp, checkAction } from './macactions.ts';
 import { remindAtOf } from '../web/when.ts';
@@ -799,11 +800,15 @@ export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutco
       secret: z.boolean().optional().describe('true when the output holds a secret: it is neither returned nor stored.'),
       timeout_sec: z.number().int().min(1).max(MAX_MS / 1000).optional().describe('Stop it after this many seconds (default and most: 600).'),
       mac: z.string().max(120).optional().describe(`Which computer, when ${n} has several paired (its name, e.g. "MacBook Pro", or its id); default: the default one. An unknown or unclear name returns the list.`),
+      ...(mac ? { front: z.boolean().optional().describe(`true only when ${n} asked to see a page or app on their screen right now: then \`open <url>\`, \`open -a <browser>\` and AppleScript \`activate\` may bring it to the front. Without it they are refused (cua_mac launch_app with urls opens pages in the background).`) } : {}),
     },
     async (args) => {
       const task = getTask(taskId);
       const person = task?.owner ?? null;
       if (!!args.command === !!args.action) return text('Give either command or action, not both and not neither.', true);
+      // Work on the Mac stays in the background: no browser or app comes to the front unless the person asked for it.
+      const front = mac && args.command && !(args as { front?: boolean }).front ? frontingCommand(args.command) : null;
+      if (front) return text(frontingRefusal(front, n), true);
       const target = resolveMac(person, args.mac);
       if (!target.ok && args.mac) return text(target.error, true);
       let action: Command['action'];

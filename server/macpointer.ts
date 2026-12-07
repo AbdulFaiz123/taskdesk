@@ -1,7 +1,7 @@
 // Cua Driver on the person's Mac (`cua_mac`) must never take their mouse, keyboard focus or windows while they work.
 // The rule lives in kit/lib/cuabackground.mjs, shared with the kit hook `cua-background` that guards sessions
 // on the Mac itself. The proxy refuses these calls before they reach the Mac (tested in macpointer.test.ts).
-import { realPointerUse as rule, refusalText } from '../kit/lib/cuabackground.mjs';
+import { realPointerUse as rule, refusalText, frontingCommand as fronting } from '../kit/lib/cuabackground.mjs';
 
 /** Why this cua_mac tool call would take the person's real pointer, focus or windows, or null when it stays in the background. */
 export function realPointerUse(tool: string, args: unknown): string | null {
@@ -12,6 +12,22 @@ export function realPointerUse(tool: string, args: unknown): string | null {
 export function realPointerRefusal(why: string, who: string) {
   const text = `${refusalText(why, who)} For a web page use the server browser (\`browser\`) or \`browser_mac\`; ask with ask_user.`;
   return { isError: true, content: [{ type: 'text', text: text.replace(/^Refused:/, 'Refused by Taskdesk:') }] };
+}
+
+/** Why a run_on_mac command would bring a browser or app to the front on the person's Mac, or null (cuabackground.mjs). */
+export function frontingCommand(command: string): string | null {
+  return fronting(command);
+}
+
+/** What the agent reads instead when run_on_mac refuses such a command. */
+export function frontingRefusal(why: string, n: string): string {
+  return (
+    `Refused by Taskdesk: ${why} would take ${n}'s screen while they work. Open a page in the background instead: ` +
+    'cua_mac `launch_app` with `bundle_id` "com.google.Chrome" and `urls` ["https://…"] (Chrome stays behind the app in front); ' +
+    'a Chrome with its own profile: `launch_app` with `creates_new_application_instance: true` and `additional_arguments` ' +
+    '["--user-data-dir=…", "--new-window", "https://…"]. Then work in it through cua_mac (element tokens, browser_* tools). ' +
+    `Only when ${n} asked to see it on their screen right now, call run_on_mac again with front: true.`
+  );
 }
 
 /**

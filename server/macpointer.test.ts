@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { realPointerUse, realPointerRefusal } from './macpointer.ts';
+import { realPointerUse, realPointerRefusal, frontingCommand, frontingRefusal } from './macpointer.ts';
 
 test('background calls pass', () => {
   assert.equal(realPointerUse('browser_click', { target_id: 't', tab_id: 'a', ref: 'p1:2' }), null);
@@ -55,4 +55,40 @@ test('AXOpen -25205 gets the panel note; other results stay as they are', async 
   assert.equal(withPanelNote('click', { content: [{ type: 'text', text: 'ok' }] }).content.length, 1);
   assert.equal(withPanelNote('get_window_state', failed), failed);
   assert.match(PANEL_NOTE, /Cmd\+Shift\+G/);
+});
+
+test('run_on_mac commands that bring a browser or app to the front are caught', () => {
+  for (const c of [
+    'open "https://example.com/a?b=1&c=2"',
+    'open -g -a "Google Chrome" https://example.com',
+    'open -na "Google Chrome" --args --user-data-dir="$HOME/x" --new-window "https://claude.ai"',
+    'curl -s -m6 http://localhost:5871/x; open "http://localhost:5871/#a"; echo done',
+    'open -a Safari',
+    'open -b com.google.Chrome',
+    "open 'imessage://+15550100'",
+    'open mailto:someone@example.com',
+    'cd ~ && open file:///tmp/a.html',
+    'osascript -e \'tell application "Google Chrome" to activate\'',
+  ]) assert.ok(frontingCommand(c), c);
+});
+
+test('other run_on_mac commands pass', () => {
+  for (const c of [
+    'ls ~/Downloads',
+    'open ~/Downloads/report.pdf',
+    'open -R ~/Downloads',
+    'curl -s https://example.com/api',
+    'gh pr view 12 --json url',
+    'osascript -e \'tell application "Google Chrome" to close (tabs of window 1 whose URL contains "x")\'',
+    'pgrep -lf "Google Chrome"',
+    'kill 123 # opened earlier',
+  ]) assert.equal(frontingCommand(c), null, c);
+});
+
+test('the refusal points to launch_app with urls and the front override', () => {
+  const t = frontingRefusal('`open` with an address', 'Alex');
+  assert.match(t, /launch_app/);
+  assert.match(t, /urls/);
+  assert.match(t, /front: true/);
+  assert.match(t, /Alex/);
 });
