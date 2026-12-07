@@ -83,11 +83,11 @@ if [ ! -d "$APP_DIR/.git" ]; then
   FIRST=1
 fi
 g() { git -C "$APP_DIR" "$@"; }
-# The repository moved from github.com/linedesk/taskdesk to github.com/taskdeskdev/taskdesk (07.12.2026). GitHub forwards
+# The repository moved from github.com/linedesk/taskdesk (before that linedesk/taskdesk-oss) to github.com/taskdeskdev/taskdesk (07.12.2026). GitHub forwards
 # the old address; this points the copy at the new one. Remove after 2027-06-30.
 case "$(g remote get-url origin 2>/dev/null)" in
-  https://github.com/linedesk/taskdesk | https://github.com/linedesk/taskdesk.git) g remote set-url origin https://github.com/taskdeskdev/taskdesk.git ;;
-  git@github.com:linedesk/taskdesk.git) g remote set-url origin git@github.com:taskdeskdev/taskdesk.git ;;
+  https://github.com/linedesk/taskdesk | https://github.com/linedesk/taskdesk.git | https://github.com/linedesk/taskdesk-oss | https://github.com/linedesk/taskdesk-oss.git) g remote set-url origin https://github.com/taskdeskdev/taskdesk.git ;;
+  git@github.com:linedesk/taskdesk.git | git@github.com:linedesk/taskdesk-oss.git) g remote set-url origin git@github.com:taskdeskdev/taskdesk.git ;;
 esac
 
 if [ -n "$(g status --porcelain --untracked-files=no)" ]; then
