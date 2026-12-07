@@ -3,7 +3,7 @@
 // The service runs as the unprivileged user `taskdesk` and never gets root. The root side is a systemd timer that
 // install-server.sh sets up (deploy/taskdesk-update.{service,timer,path}): every 5 minutes it runs
 // scripts/update-server.sh --auto, which follows the update channel (stable or trunk) and restarts the service only
-// when server code changed (waiting up to 10 min for a moment without a working task).
+// when server code changed (bundled: while tasks work, at most one restart every 45 min).
 //
 // The two sides talk through files only:
 // - requests, written here into <data>/update/ (the service's own folder): `now` (update at once; a path unit starts

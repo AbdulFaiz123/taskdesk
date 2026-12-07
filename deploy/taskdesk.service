@@ -32,7 +32,7 @@ ExecStart=/usr/bin/node /srv/taskdesk/app/server/index.ts
 Restart=always
 RestartSec=3
 # SIGTERM to the service first: it lets each working agent finish its current tool call (at most
-# TASKDESK_DRAIN_SECONDS, default 120), ends the sessions and exits; working tasks resume after the start. The rest
+# TASKDESK_DRAIN_SECONDS, default 30), ends the sessions and exits; working tasks resume after the start. The rest
 # of the cgroup is killed after the timeout. Multiplayer sessions run in their own units (taskdesk-as), which are
 # not bound to this service: the service ends them itself (and a leftover one from a crash on its next start).
 KillMode=mixed

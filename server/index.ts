@@ -462,14 +462,14 @@ server.listen(PORT, '127.0.0.1', () => {
 
 // Server mode: a stop or restart of the service (deploy, `systemctl restart`) lets each working agent finish its current
 // tool call first, then ends its session; recover() resumes it after the start. The web UI keeps answering meanwhile
-// (new messages wait for the restart). TASKDESK_DRAIN_SECONDS (default 120) caps the wait; deploy/taskdesk.service
+// (new messages wait for the restart). TASKDESK_DRAIN_SECONDS (default 30) caps the wait; deploy/taskdesk.service
 // gives the service TimeoutStopSec on top of it. A second signal ends at once. The Mac keeps its old behavior.
 if (isServer()) {
   let stopping = false;
   const onStop = (sig: NodeJS.Signals) => {
     if (stopping) process.exit(0);
     stopping = true;
-    const secs = Number(process.env.TASKDESK_DRAIN_SECONDS ?? 120);
+    const secs = Number(process.env.TASKDESK_DRAIN_SECONDS ?? 30);
     console.log(`${sig}: ending sessions after their current tool call (at most ${secs}s)`);
     void drain(Math.max(0, secs) * 1000)
       .then((r) => console.log(`Stopped: ${r.parked} session(s) at a safe point, ${r.forced} in a tool call; they go on after the start.`))

@@ -21,14 +21,21 @@
 #
 # --auto: what the timer runs (deploy/taskdesk-update.{service,timer,path}, set up by install-server.sh): every 5
 # minutes, and at once when an admin asks in the app (⇧U, Settings › General, POST /api/server-update; the service
-# leaves a request in /srv/taskdesk/data/update/, server/serverupdate.ts). It is quiet when nothing changed, applies the
-# channel and on/off switch asked for in the app, and an update that restarts the service waits up to 10 min
-# (TASKDESK_UPDATE_WAIT seconds) for a moment without a working task, unless someone asked for it now (Update now). The result goes
+# leaves a request in /srv/taskdesk/data/update/, server/serverupdate.ts). It is quiet when nothing changed, and applies the
+# channel and on/off switch asked for in the app. An update that restarts the service (also one run by hand) is bundled:
+# while tasks work, at most one restart every 45 min (TASKDESK_UPDATE_GAP seconds), unless someone asked for it now
+# (Update now, RESTART_NOW=1). The result goes
 # to /var/lib/taskdesk-update/status.json (what the app shows) and the output of the last run that did something to
 # /var/lib/taskdesk-update/last.log.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 [ "$(id -u)" = 0 ] || { echo "Run it as root: sudo $0" >&2; exit 2; }
+
+# The task that runs this (its unit td-task-<id>; sudo drops the environment): it does not count as working below.
+if [ -z "${TASKDESK_TASK:-}" ]; then
+  TASKDESK_TASK="$(grep -oE '/td-task-[0-9a-f]+\.service' /proc/self/cgroup 2>/dev/null | head -1 | sed -E 's#^/td-task-##; s#\.service$##' || true)"
+  [ -n "$TASKDESK_TASK" ] && export TASKDESK_TASK
+fi
 
 # Started from inside Taskdesk (an agent's task unit td-task-*, or the service itself): the service's restart ends that
 # cgroup, and with it this update halfway (after the restart, before /etc/taskdesk/deployed-commit is written: the app
@@ -258,23 +265,32 @@ if [ "$(git_root rev-parse "$NEW")" = "$(git_root rev-parse HEAD)" ] && [ "${FOR
   exit 0
 fi
 
-# --auto: an update that restarts the service ends the agents' current step (they resume): wait for a moment without
-# a working task, at most TASKDESK_UPDATE_WAIT seconds since it first waited. An update someone asked for runs now.
-if [ "$AUTO" = 1 ] && [ "$NOW" = 0 ] && git_root cat-file -e "$NEW^{commit}" 2>/dev/null \
+# An update that restarts the service pauses every working task (drain) and ends the current step of some: restarts are
+# bundled. With a working task (not counting the task that runs this), at most one restart every TASKDESK_UPDATE_GAP
+# seconds (default 2700 = 45 min, since the last one): a newer commit waits and the timer installs it when the gap is
+# over (every merge in between goes live with it). Without a working task it goes at once. This holds for the timer
+# and for a deploy an agent runs after a merge alike; Update now in the app (NOW) or RESTART_NOW=1 (a hotfix the person
+# asked for) skips it. A change without server code (web only) never waits: it restarts nothing.
+RESTARTS=0
+if git_root cat-file -e "$NEW^{commit}" 2>/dev/null \
   && ! git_root diff --quiet HEAD "$NEW" -- server native deploy/taskdesk.service package.json pnpm-lock.yaml; then
-  WAIT_FILE="$STATE_DIR/waiting"
-  WAIT_MAX="${TASKDESK_UPDATE_WAIT:-600}"
-  WORKING="$(jq '[.[] | select(.status == "working")] | length' "$DATA_DIR/tasks.json" 2>/dev/null || echo 0)"
-  if [ "${WORKING:-0}" -gt 0 ]; then
-    SINCE="$(cat "$WAIT_FILE" 2>/dev/null || true)"
-    case "$SINCE" in '' | *[!0-9]*) SINCE="$(date +%s)"; [ -d "$STATE_DIR" ] && printf '%s\n' "$SINCE" >"$WAIT_FILE" ;; esac
-    if [ $(( $(date +%s) - SINCE )) -lt "$WAIT_MAX" ]; then
-      ST_WORKING="$WORKING"
-      ST_UNTIL="$(( SINCE + WAIT_MAX ))"
-      status waiting "A new version ($(git_root rev-parse --short "$NEW")) restarts the service: it waits for a moment without a working task ($WORKING working), at most $(( WAIT_MAX / 60 )) min."
-      exit 0
-    fi
-    echo "Waited $(( WAIT_MAX / 60 )) min for a moment without a working task: updating now (the tasks resume)."
+  RESTARTS=1
+fi
+if [ "$RESTARTS" = 1 ] && [ "$NOW" = 0 ] && [ "${RESTART_NOW:-0}" != 1 ]; then
+  GAP="${TASKDESK_UPDATE_GAP:-2700}"
+  case "$GAP" in '' | *[!0-9]*) GAP=2700 ;; esac
+  SELF="${TASKDESK_TASK:-}"
+  WORKING="$(jq --arg self "$SELF" '[.[] | select(.status == "working" and .id != $self)] | length' "$DATA_DIR/tasks.json" 2>/dev/null || echo 0)"
+  LAST="$(cat "$STATE_DIR/restarted-at" 2>/dev/null || echo 0)"
+  case "$LAST" in '' | *[!0-9]*) LAST=0 ;; esac
+  NEXT=$(( LAST + GAP ))
+  if [ "${WORKING:-0}" -gt 0 ] && [ "$(date +%s)" -lt "$NEXT" ]; then
+    ST_WORKING="$WORKING"
+    ST_UNTIL="$NEXT"
+    MSG="A new version ($(git_root rev-parse --short "$NEW")) restarts the service: restarts are bundled, it goes live at $(date -d "@$NEXT" '+%H:%M') at the latest, or sooner when no task works ($WORKING working). Update now installs it at once."
+    status waiting "$MSG"
+    [ "$AUTO" = 1 ] || echo "$MSG"
+    exit 0
   fi
 fi
 rm -f "$STATE_DIR/waiting"
@@ -290,4 +306,5 @@ status updating "Installing $AFTER."
 [ -d "$STATE_DIR" ] && date +%s >"$STATE_DIR/failed-at"
 "$ROOT/scripts/install-server.sh"
 rm -f "$STATE_DIR/failed-at"
+if [ "$RESTARTS" = 1 ] && [ -d "$STATE_DIR" ]; then date +%s >"$STATE_DIR/restarted-at"; fi
 status updated "Updated $BEFORE → $AFTER." updated

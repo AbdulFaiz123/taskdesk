@@ -92,8 +92,8 @@ Before you run a script from the internet as root, read it:
 Afterwards:
 
 - **Updates come by themselves.** A timer checks every 5 minutes and installs the newest version of your channel
-  (stable: releases, trunk: every merge). A new version that restarts the service waits up to 10 minutes for a moment
-  without a working task; working tasks resume after the restart. An admin changes it in the app, no root shell:
+  (stable: releases, trunk: every merge). A new version that restarts the service is bundled: while tasks work, at most one
+  restart every 45 minutes (also for a deploy run by hand; Update now goes at once); working tasks resume after the restart. An admin changes it in the app, no root shell:
   Settings › General › Server updates (Update now, ⇧U; the channel; pause). Agents can do the same through
   `POST /api/server-update`. By hand: `sudo /opt/taskdesk-deploy/scripts/update-server.sh`.
 - **Check:** `sudo /srv/taskdesk/app/scripts/doctor-server.sh`.
