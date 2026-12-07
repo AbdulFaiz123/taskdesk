@@ -317,8 +317,8 @@ export const api = {
   replyVoice: (id: string, text: string, mode: 'wait' | 'continue', askId: string | undefined, voice: string) => call('POST', `/api/tasks/${id}/reply`, { text, mode, askId, voice }),
   // A reply that is not a list (an empty or HTML body while the service restarts) must never replace the list (lists.ts).
   tasks: () => list<Task>('/api/tasks', 'task list'),
-  usage: (days: number) => call<UsageSummary>('GET', `/api/usage?days=${days}`),
   usagePlan: (account: string, plan: string | null) => call<{ ok: true }>('POST', '/api/usage/plan', { account, plan }),
+  usage: (range: number | string) => call<UsageSummary>('GET', typeof range === 'number' ? `/api/usage?days=${range}` : `/api/usage?month=${range}`),
   /** How this server updates itself (server mode; server/serverupdate.ts). */
   serverUpdate: () => call<ServerUpdate>('GET', '/api/server-update'),
   /** An admin: update now, switch the channel or automatic updates (the server's timer does it within seconds). */

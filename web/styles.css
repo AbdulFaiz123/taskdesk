@@ -2129,6 +2129,12 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .udaily-stack { display: flex; flex-direction: column-reverse; min-height: 1px; border-radius: 3px; overflow: hidden; background: var(--ink); }
 .udaily-stack > span { min-height: 0; }
 .udaily-day { font-size: var(--fs-2xs); text-align: center; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.udaily.dense { gap: 2px; }
+.udaily.dense .udaily-day { white-space: nowrap; overflow: visible; }
+.umonth { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
+.umonth b { min-width: 9em; text-align: center; font-weight: 600; }
+.umonth button:disabled { opacity: 0.3; pointer-events: none; }
+.umonth .link-btn { margin-left: 6px; border: 0; background: none; color: var(--ink-muted); font-size: var(--fs-xs); }
 .udaily-col.change .udaily-day { color: var(--ink); font-weight: 600; }
 .utop.link { cursor: pointer; }
 .utop.link:hover { background: var(--surface-hover); }

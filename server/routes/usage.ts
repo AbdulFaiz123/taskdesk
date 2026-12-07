@@ -1,4 +1,4 @@
-// GET /api/usage?days=7: where the Claude capacity went (usagelog.ts). Admins see everyone; others only their own tasks.
+// GET /api/usage?days=7 or ?month=2026-11: where the Claude capacity went (usagelog.ts). Admins see everyone; others only their own tasks.
 // "Actually paid" = the calls paid per use + the subscriptions of the Claude accounts in the days shown (fees.ts: the
 // plan prices from Anthropic's pricing page, each account's plan from Anthropic where it says, else picked by hand);
 // POST /api/usage/plan {account, plan} picks an account's plan (admins; the single person outside a shared server).
@@ -82,9 +82,14 @@ export function register(router: Router) {
       return json(res, 200, { ok: true });
     }
     if (parts.length !== 2 || method !== 'GET') return false;
+    // `month=YYYY-MM` (UTC, like the ledger's days): that whole calendar month, up to now for the current one.
+    const month = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(url.searchParams.get('month') ?? '');
     const days = Math.min(60, Math.max(1, Number(url.searchParams.get('days')) || 7));
-    const to = Date.now();
-    const from = to - days * 86_400_000;
+    const from = month ? Date.UTC(Number(month[1]), Number(month[2]) - 1, 1) : Date.now() - days * 86_400_000;
+    const to = month ? Math.min(Date.now(), Date.UTC(Number(month[1]), Number(month[2]), 1) - 1) : Date.now();
+    // The days the period covers (the subscriptions are spread over them): the month's days up to now, else `days`.
+    const now = new Date();
+    const span = !month ? days : Number(month[1]) === now.getUTCFullYear() && Number(month[2]) === now.getUTCMonth() + 1 ? now.getUTCDate() : new Date(Date.UTC(Number(month[1]), Number(month[2]), 0)).getUTCDate();
     const all = isAdmin(ctx);
     const rows = loadRows(from, to).filter((r) => all || (!!ctx.person && r.p === ctx.person));
     void classifyMissing(unsortedTasks(rows), classifierKey(ctx.person));
@@ -101,11 +106,12 @@ export function register(router: Router) {
       engineSubs(ctx, all),
     ]);
     const prices = Object.fromEntries(VENDORS.map((v) => [v, planPrices(v)])) as Record<(typeof VENDORS)[number], ReturnType<typeof planPrices>>;
-    const fees: FeeRow[] = feeRows([...accounts, ...engines], detected, loadPicks(DATA_DIR), Object.fromEntries(VENDORS.map((v) => [v, prices[v].plans])), days);
+    const fees: FeeRow[] = feeRows([...accounts, ...engines], detected, loadPicks(DATA_DIR), Object.fromEntries(VENDORS.map((v) => [v, prices[v].plans])), span);
     const subs = fees.reduce((x, f) => x + f.inPeriod, 0);
-    const perDay = subs / days;
+    const perDay = subs / span;
     return json(res, 200, {
       ...summary,
+      days: span,
       total: { ...summary.total, perUse: summary.total.paid, subscriptions: subs, paid: summary.total.paid + subs },
       daily: summary.daily.map((d) => ({ ...d, paid: d.paid + perDay })),
       fees,

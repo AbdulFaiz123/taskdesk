@@ -46,20 +46,35 @@ const COST_PARTS: { id: keyof UsageSummary["stats"]["parts"]; label: string }[] 
   { id: "input", label: "New input" },
 ];
 
-function Daily({ s }: { s: UsageSummary }) {
-  const max = Math.max(...s.daily.map((d) => d.cost), 0) || 1;
+/** `YYYY-MM` of a date (UTC, like the ledger's days) and the month `by` steps away from it. */
+const monthOf = (d: Date) => d.toISOString().slice(0, 7);
+const shiftMonth = (m: string, by: number) => monthOf(new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5)) - 1 + by, 1)));
+const monthName = (m: string) => new Date(`${m}-01T12:00:00Z`).toLocaleDateString("en", { month: "long", year: "numeric", timeZone: "UTC" });
+
+/** Every day of the month, the ones without use as empty columns, so months line up and compare by eye. */
+function fillMonth(s: UsageSummary, month: string): UsageSummary["daily"] {
+  const n = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
+  const last = month === monthOf(new Date()) ? new Date().getUTCDate() : n;
+  return Array.from({ length: last }, (_, i) => {
+    const day = `${month}-${String(i + 1).padStart(2, "0")}`;
+    return s.daily.find((d) => d.day === day) ?? { day, cost: 0, paid: 0, byPerson: {} };
+  });
+}
+
+function Daily({ s, rows = s.daily, dense }: { s: UsageSummary; rows?: UsageSummary["daily"]; dense?: boolean }) {
+  const max = Math.max(...rows.map((d) => d.cost), 0) || 1;
   const people = [...new Set(s.daily.flatMap((d) => Object.keys(d.byPerson)))];
   const changeDay = s.change ? new Date(s.change.at).toISOString().slice(0, 10) : null;
   return (
-    <div className="udaily">
-      {s.daily.map((d) => (
+    <div className={`udaily ${dense ? "dense" : ""}`}>
+      {rows.map((d) => (
         <div key={d.day} className={`udaily-col ${d.day === changeDay ? "change" : ""}`} data-tip={`${d.day}: ${money(d.cost)} list price${d.paid ? `, ${money(d.paid)} paid` : ""}${people.length > 1 ? " · " + people.map((p) => `${s.people.find((x) => x.id === p)?.label ?? p} ${money(d.byPerson[p] ?? 0)}`).join(", ") : ""}`}>
           <span className="udaily-stack" style={{ height: `${(d.cost / max) * 100}%` }}>
             {people.map((p) => (
               <span key={p} style={{ flex: d.byPerson[p] ?? 0, background: people.length > 1 ? personColor(p) : undefined }} />
             ))}
           </span>
-          <span className="udaily-day">{d.day.slice(8)}</span>
+          <span className="udaily-day">{dense && Number(d.day.slice(8)) % 5 !== 1 ? "" : d.day.slice(8)}</span>
         </div>
       ))}
     </div>
@@ -151,6 +166,9 @@ function PlanPick({ id, plan, plans, onSaved }: { id: string; plan: string | nul
 
 export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void }) {
   const [days, setDays] = useState(7);
+  // A calendar month (YYYY-MM) instead of the last N days; null = the last N days.
+  const [month, setMonth] = useState<string | null>(null);
+  const thisMonth = monthOf(new Date());
   const [s, setS] = useState<UsageSummary | null>(null);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
@@ -165,7 +183,7 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = () =>
       api
-        .usage(days)
+        .usage(month ?? days)
         .then((r) => {
           if (!live) return;
           setS(r);
@@ -179,18 +197,37 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
       live = false;
       clearTimeout(timer);
     };
-  }, [days, reload]);
+  }, [days, month, reload]);
   return (
     <>
       <SetTitle title="Usage">
         <span className="seg">
           {[7, 14, 30].map((d) => (
-            <button key={d} className={d === days ? "on" : ""} onClick={() => setDays(d)}>
+            <button key={d} className={!month && d === days ? "on" : ""} onClick={() => (setMonth(null), setDays(d))}>
               {d} days
             </button>
           ))}
+          <button className={month ? "on" : ""} onClick={() => setMonth(month ?? thisMonth)}>
+            Month
+          </button>
         </span>
       </SetTitle>
+      {month && (
+        <div className="umonth">
+          <button className="icon-btn" aria-label="Previous month" data-tip="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}>
+            ‹
+          </button>
+          <b>{monthName(month)}</b>
+          <button className="icon-btn" aria-label="Next month" data-tip="Next month" disabled={month >= thisMonth} onClick={() => setMonth(shiftMonth(month, 1))}>
+            ›
+          </button>
+          {month !== thisMonth && (
+            <button className="link-btn" onClick={() => setMonth(thisMonth)}>
+              This month
+            </button>
+          )}
+        </div>
+      )}
       {error && <p className="muted">{error}</p>}
       {!s && !error && <p className="muted">Loading…</p>}
       {s && (
@@ -204,6 +241,12 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
               <b>{money(s.total.paid)}</b>
               <span className="muted">actually paid{s.fees.some((f) => s.plans[f.vendor ?? "claude"]?.error) ? " · plan prices unavailable" : s.fees.some((f) => !f.plan) ? " · some plans unknown" : ""}</span>
             </div>
+            {month && (
+              <div>
+                <b>{money(s.total.cost / Math.max(1, fillMonth(s, month).length))}</b>
+                <span className="muted">a day on average</span>
+              </div>
+            )}
             <div>
               <b>{s.total.calls.toLocaleString("en")}</b>
               <span className="muted">model calls</span>
@@ -217,8 +260,8 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
               </div>
             )}
           </div>
-          <SetGroup title="Per day">
-            <Daily s={s} />
+          <SetGroup title={month ? monthName(month) : "Per day"}>
+            {month ? <Daily s={s} rows={fillMonth(s, month)} dense /> : <Daily s={s} />}
           </SetGroup>
           {s.scope === "all" && s.people.length > 1 && (
             <SetGroup title="Per person">
