@@ -175,7 +175,9 @@ object Cards {
         if (busy || status != "input" || pending !in setOf("reply", "done", "ask")) return null
         if (dock.card != null || events.any { it.kind == "ask" && it.answered != true && it.closed == null && it.hidden == null }) return null
         val last = events.lastOrNull { it.hidden == null && it.kind in setOf("user", "ask", "done", "assistant") }
-        return if (last?.kind == "assistant") last.id else null
+        if (last?.kind != "assistant") return null
+        // A reply that asks the person something is not an end: no Archive yet.
+        return if (pending == "reply" && asksSomething(last.text ?: "")) null else last.id
     }
 
     /** The first sentence of a done card's summary: what an older done card folds to. */

@@ -69,6 +69,11 @@ class DockTest {
         assertNull(Cards.replyArchive(events, dock, true, "input", "reply"))
         assertNull(Cards.replyArchive(events, dock, false, "input", "error"))
         assertNull(Cards.replyArchive(events + user("more"), dock, false, "input", "reply"))
+        val asking = listOf(user("a"), said("PR #12 is open. Should I merge it?"))
+        assertNull(Cards.replyArchive(asking, Cards.dockOf(asking, true), false, "input", "reply"))
+        val inCode = listOf(user("a"), said("Fixed `a ? b : c` in https://example.com/x?y=1."))
+        assertEquals(inCode[1].id, Cards.replyArchive(inCode, Cards.dockOf(inCode, true), false, "input", "reply"))
+        assertEquals(asking[1].id, Cards.replyArchive(asking, Cards.dockOf(asking, true), false, "input", "done"))
     }
 
     @Test fun wantsTextWithInputOrNothingToClick() {

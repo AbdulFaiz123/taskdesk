@@ -65,12 +65,15 @@ export function dockOf(events: ChatEvent[], live: boolean): Dock {
 /** Where the small Archive goes under the agent's last text, or null. It shows when the turn ended with plain text and
  *  nothing waits (a reply), and also whenever the task waits for the person (a done card or a question) but no card is
  *  on the screen: a task under Needs you must never be a dead end. `unanswered`: question cards not answered yet
- *  (also ones still with the orchestrator, which come back as cards). Same rule on the iPhone (`replyArchive`). */
+ *  (also ones still with the orchestrator, which come back as cards). A reply whose text asks the person something gets
+ *  none: the chat does not end there. Same rule on the iPhone and Android (`replyArchive`). */
 export function replyArchiveOf(events: ChatEvent[], dock: Dock, task: { busy?: boolean; status: string; pending?: string | null }, unanswered: number): string | null {
   if (task.busy || task.status !== 'input' || !['reply', 'done', 'ask'].includes(task.pending ?? '')) return null;
   if (unanswered || openCardOf(dock)) return null;
   const last = events.findLast((e) => !e.hidden && (e.kind === 'user' || e.kind === 'ask' || e.kind === 'done' || e.kind === 'assistant'));
-  return last?.kind === 'assistant' ? last.id : null;
+  if (last?.kind !== 'assistant') return null;
+  // A reply that asks the person something ("Should I build it?") is not an end: the ball is with them, no Archive yet.
+  return task.pending === 'reply' && asksSomething(last.text ?? '') ? null : last.id;
 }
 
 /** The open card of a dock (the one `OpenCards` draws), or null. */

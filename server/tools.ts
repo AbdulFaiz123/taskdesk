@@ -43,6 +43,11 @@ import { type LoginGrant, getLoginGrant, hasVaults, onLoginGrantChange, vaultsOf
 import { cardFill, cardList, loginFill, loginChange, loginList, loginWaited, endedText } from './loginflow.ts';
 import { getSms, onSmsChange } from './smscode.ts';
 import { smsCode, smsWaited } from './smsflow.ts';
+import { openPrs, prRefs } from './prcheck.ts';
+
+/** Open PRs report_done already turned back once, per task (in memory; a restart only asks once more). */
+const prRefused = new Map<string, Set<string>>();
+import { notDoneWhilePrOpen } from './prompts.ts';
 
 /** What a tool call changes of the running turn: the card it showed, or the done report. */
 export type ToolOutcome = { ask: AskEv | null; done: Extract<ChatEvent, { kind: 'done' }> | null };
@@ -355,7 +360,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ...(computer ? [runOnMacTool(taskId, n, outcome, computer)] : []),
     def(
       'report_done',
-      `Report that the task is finished and verified. End your turn right after this call. When new problems, follow-ups or obvious next steps came up, list them in next_steps: ${n} then acts on them with one click instead of only archiving. Anything left that only ${n} can do goes into open_todos (not only into the summary): they stay on ${n}'s to-do list, also after the task is archived.`,
+      `Report that the task is finished and verified: nothing is left in flight (a question answered, a decision to build nothing, or the change merged and live). Its card has Archive on it, so never while a PR or a release is still open: then ask_user for the merge or release. End your turn right after this call. When new problems, follow-ups or obvious next steps came up, list them in next_steps: ${n} then acts on them with one click instead of only archiving. Anything left that only ${n} can do goes into open_todos (not only into the summary): they stay on ${n}'s to-do list, also after the task is archived.`,
       {
         summary: z.string().describe('What is now true, what you verified and how, what is not done. Markdown.'),
         links: z.array(linkSchema).optional().describe(`PR, pages, deploys to look at. ${PREVIEW_LINKS(n)}`),
@@ -426,6 +431,21 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         }
         const bad = (args.next_steps ?? []).length - steps.length;
         if (bad) return text(`A next step of kind "new" needs a prompt that stands on its own, one of kind "remind" an \`at\` in the future (${AT_HELP}). Call report_done again.`, true);
+        // Done means shipped: no done card (it has Archive) while a PR it names is still open.
+        const prs = prRefs([args.summary, ...(args.links ?? []).map((l) => l.url)]);
+        if (prs.length) {
+          const owner = getTask(taskId)?.owner;
+          const open = await openPrs(isMultiplayer() && owner ? getPerson(owner) : undefined, prs);
+          // Each open PR turns a report back once per task: a PR only named as context (someone else's, another task's)
+          // then goes through on the next call, so the agent never loops on report_done.
+          const seen = prRefused.get(taskId) ?? new Set<string>();
+          const fresh = open.filter((p) => !seen.has(p.url));
+          if (fresh.length) {
+            for (const p of fresh) seen.add(p.url);
+            prRefused.set(taskId, seen);
+            return text(notDoneWhilePrOpen(n, fresh.map((p) => p.url)), true);
+          }
+        }
         const media = await cardMedia(taskId, args.media ?? []);
         if (typeof media === 'string') return text(`${media} Call report_done again.`, true);
         const ev = addEvent(taskId, {

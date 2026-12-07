@@ -94,11 +94,13 @@ struct TaskDetailView: View {
         return Set(events[..<last].filter { $0.kind == "ask" && $0.answered != true && $0.closed == nil && $0.proposal == nil }.map(\.id))
     }
     /// A turn that ended with plain text and no card shows: a small Archive under it, since the chat often just ends
-    /// there. Also when the task waits for a done card or a question that is not on the screen: never a dead end
-    /// (web/dock.ts `replyArchiveOf`).
+    /// there. Also when the task waits for a done card or a question that is not on the screen: never a dead end. A
+    /// reply whose text asks the person something gets none (web/dock.ts `replyArchiveOf`).
     private var replyArchive: Bool {
         guard own, !isWorking, task?.status == "input", ["reply", "done", "ask"].contains(task?.pending ?? ""), openAsks.isEmpty, dockIds.isEmpty, outbox.isEmpty, myVoice.isEmpty else { return false }
-        return events.last(where: { ["user", "ask", "done", "assistant"].contains($0.kind) })?.kind == "assistant"
+        guard let last = events.last(where: { ["user", "ask", "done", "assistant"].contains($0.kind) }), last.kind == "assistant" else { return false }
+        // A reply that asks the person something is not an end: no Archive yet.
+        return !(task?.pending == "reply" && PastAnswer.asksSomething(last.text ?? ""))
     }
 
     // MARK: The dock (docs/cards.md §1)

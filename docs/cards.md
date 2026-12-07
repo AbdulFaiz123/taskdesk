@@ -154,6 +154,11 @@ cannot sign itself; the page opens in a window of its own on the device the pers
   a new task has the tag "New task"), the first one dark (the recommendation), a "?" next to each; with two or more, boxes to tick several
   and "Send n together". **Archive** below (E on the web), dark when there are no next steps; on the web in one foot row with the reminders and links.
 - Remind steps: bell chips. Links: chips.
+- A done card comes only when the work is shipped (Archive is on it): a question answered, a decision to build
+  nothing, or the change merged and live. `report_done` refuses while a GitHub PR it names is still open
+  (`server/prcheck.ts`, the person's own `gh`; an unknown state never blocks) and tells the agent to merge it, or to ask
+  for the merge on a question card; the agent's instructions and the orchestrator say the same (`agentAppend`,
+  `orchestratorSystem`).
 - Archive with open to-dos: archives; the to-dos stay in Your to-dos (`Task.openTodos`). Archive's tooltip says so.
 - A normal reply folds the done card into the chat (one line) and the dock goes away while the agent works. A side
   question (Questions panel) or an Explain does **not** fold it.
@@ -182,6 +187,8 @@ Answer cards are gone):
 - a turn that ends with plain text and shows no card (no question, done card or proposal on the screen; the task waits
   as a reply, or for a card that is not shown) gets a small Archive under that text (web `replyArchiveOf` in `dock.ts`,
   iPhone `replyArchive`): such chats often just end there, and a task under Needs you is never a dead end. E archives too.
+  A reply whose text asks the person something (a "?" outside code and links: "Should I merge it?") gets none: the
+  chat does not end there.
 - a question in the reply box (`continue`, with a "?") that the agent only answers: the task goes back to its done card
   and the service stamps the message `asks`, so every client keeps the done card open under the answer (like Explain).
 

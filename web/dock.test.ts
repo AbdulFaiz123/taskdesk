@@ -62,6 +62,13 @@ test('Archive under the last text: after a reply, and whenever the task waits bu
   assert.equal(replyArchiveOf(events, dock, t('error'), 0), null);
   assert.equal(replyArchiveOf(events, dock, t('ask'), 1), null);
   assert.equal(replyArchiveOf([...events, user('more')], dock, t('reply'), 0), null, 'the last word is the person\'s');
+  // A reply that asks the person something is not an end: no Archive (a question mark in code or a link does not count).
+  const asking = [user('a'), ev({ kind: 'assistant', text: 'PR #12 is open. Should I merge it?' })];
+  assert.equal(replyArchiveOf(asking, dockOf(asking, true), t('reply'), 0), null);
+  const inCode = [user('a'), ev({ kind: 'assistant', text: 'Fixed `a ? b : c` in https://example.com/x?y=1.' })];
+  assert.equal(replyArchiveOf(inCode, dockOf(inCode, true), t('reply'), 0), inCode[1].id);
+  // The task waits for a card that does not show: Archive stays, so it is never a dead end.
+  assert.equal(replyArchiveOf(asking, dockOf(asking, true), t('done'), 0), asking[1].id);
 });
 
 test('a card wants text when it has input or nothing to click', () => {
