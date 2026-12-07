@@ -24,6 +24,9 @@ const canPrivate = () => navigator.userAgent.includes('Electron') && navigator.u
 type Folder = { path: string; recent: boolean };
 
 /** Folder "auto": Taskdesk picks the folder from the task, or makes a new one. */
+/** Event: put the cursor into the New task text field. */
+export const NEW_TASK_FOCUS = "taskdesk:new-task-focus";
+
 export const AUTO_FOLDER = 'auto';
 /** A task id like the service makes (8 hex digits): the app shows a new task before the service has it. */
 export const newTaskId = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -143,6 +146,12 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
   const [privateError, setPrivateError] = useState<string | null>(null);
   const error = privateError ?? startError ?? null;
   const textRef = useRef<HTMLTextAreaElement>(null);
+  // Enter or R on the New task page while its text field lost focus (App's key handler sends it).
+  useEffect(() => {
+    const on = () => textRef.current?.focus();
+    window.addEventListener(NEW_TASK_FOCUS, on);
+    return () => window.removeEventListener(NEW_TASK_FOCUS, on);
+  }, []);
 
   useEffect(() => {
     api.folders().then((f) => {

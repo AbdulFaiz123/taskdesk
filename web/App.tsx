@@ -27,7 +27,7 @@ import { here, setMode } from "./mode.ts";
 import { VOICE_SETTING } from "./Voice.tsx";
 import { getCaps, has, setCaps, type Caps, type ServerCaps } from "./caps.ts";
 import { canNotify, newInNeedsInput, notifyNew, notifyTeammate } from "./notify.ts";
-import { NewSession, newTaskId, type NewTask } from "./NewSession.tsx";
+import { NEW_TASK_FOCUS, NewSession, newTaskId, type NewTask } from "./NewSession.tsx";
 import type { Recording } from "./voice.ts";
 import { Onboarding } from "./Onboarding.tsx";
 import { I, TaskMark } from "./icons.tsx";
@@ -3186,6 +3186,8 @@ export function App() {
       else if (k === "/") act(() => searchRef.current?.focus());
       else if (k === "j" || e.key === "ArrowDown") act(() => move(1));
       else if (k === "k" || e.key === "ArrowUp") act(() => move(-1));
+      // New task open: Enter or R goes into its text field (like the reply box of a task), never into the task behind it.
+      else if ((k === "r" || e.key === "Enter") && creating) act(() => window.dispatchEvent(new Event(NEW_TASK_FOCUS)));
       else if ((k === "r" || e.key === "Enter") && task) act(openComposer);
       else if (k === "e") act(() => void archive());
       else if (k === "q" && task) act(() => window.dispatchEvent(new Event("taskdesk:ask")));
