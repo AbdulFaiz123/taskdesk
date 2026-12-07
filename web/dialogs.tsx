@@ -47,7 +47,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['G R   or   ⌘4', 'Later'],
     ['G F   or   ⌘5', 'Workflows'],
     ['J / K   or   ↓ / ↑', 'Next / previous task'],
-    ...(caps.bots ? ([['#Bots', ''], ['G B', 'All Bots'], ['⇧N', 'Hire a Bot'], ['⇧G  (on a Bot)', 'Bot settings: name, job, budget, level']] as [string, string][]) : []),
+    ...(caps.bots ? ([['#Bots', ''], ['G B', 'All Bots'], ['⇧N', 'Hire a Bot'], ['⇧G  (on a Bot)', 'Bot settings: name, job, budget, level'], ['⇧E  (on a Bot)', 'Add work to its work list']] as [string, string][]) : []),
     ['#New task', ''],
     ['↵', 'Start'],
     ['⇧↵', 'New line'],

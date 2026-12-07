@@ -8,6 +8,7 @@ import type { Route } from './modelroute.ts';
 import { viewOf } from '../web/view.ts';
 import { openApproval, type Approval } from './approval.ts';
 import type { Bot } from './bots.ts';
+import type { JobLast, WorkItem } from './worklist.ts';
 import { EDIT_TOOLS, gitOf } from './gitplace.ts';
 import { applyPlan, doneTodosOf, isPlanTool, nowOf, openTodosOf, type PlanItem } from './now.ts';
 
@@ -107,6 +108,8 @@ export type Task = {
   workflow?: Workflow | null;
   /** A Bot (bots.ts, docs/bots.md): this task has a job instead of an end; its workflow's runs are its wake-ups. */
   bot?: Bot | null;
+  /** A Bot's work list (worklist.ts): its one-off items with Backlog / In progress / Done. */
+  work?: WorkItem[];
   /** A fresh scheduled run in progress (its own session), see FreshRun. */
   freshRun?: FreshRun | null;
   /** The last fresh run that ended with a card still open: an answer to that card goes on in its session. */
@@ -181,7 +184,7 @@ export type Subagent = {
 /** `title`: a short name for the job (2-5 words), shown in the app instead of the prompt (`nameJobs` in runner.ts). */
 export type JobTally = { checks: number; runs: number; quiet: number; since: number };
 /** `tally`: checks (gate asked or a due run), runs started and runs that ended quiet, since `since` (bumpTally). */
-export type WorkflowJob = { id: string; cron: string; prompt: string; title?: string; tally?: JobTally; nextRunAt: number; lastRunAt?: number | null; gate?: string; fresh?: boolean; model?: string; connectors?: string[]; lastCheckAt?: number | null; skips?: number; failures?: number; paused?: number | null };
+export type WorkflowJob = { id: string; cron: string; prompt: string; title?: string; /** one sentence in plain words: what it checks or does (the work list shows it) */ about?: string; /** how its last run ended (worklist.ts jobLast) */ last?: JobLast; tally?: JobTally; nextRunAt: number; lastRunAt?: number | null; gate?: string; fresh?: boolean; model?: string; connectors?: string[]; lastCheckAt?: number | null; skips?: number; failures?: number; paused?: number | null };
 /** A fresh scheduled run in progress (WorkflowJob.fresh): its own session; follow-ups of the run (orchestrator, a
  *  crash retry, a restart) go on in it. The person's next message goes to the task's own session with a handover.
  *  `input`: what changes from run to run (the gate's output, cards still open). It is not in the run's first message,

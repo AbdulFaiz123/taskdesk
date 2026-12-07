@@ -11,6 +11,7 @@ import { isServerMode } from './mode.ts';
 import { isMine } from './team.ts';
 import { JobButtons, pausedTip } from './jobs.tsx';
 import { PreviewsPanel } from './Previews.tsx';
+import { WorkPanel } from './WorkList.tsx';
 
 const URL_RE = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)<>"'`\]]+)/g;
 const MEDIA_RE = /\.(mp4|webm|mov|png|jpe?g|gif|webp)$/i;
@@ -375,7 +376,7 @@ export function Panel({ task, events, info, onConnectors, onPreview }: PanelProp
       {onPreview && <PreviewsPanel task={task} onOpen={onPreview} />}
       <TaskBrief task={task} />
       <RunningCard key={`r${task.id}`} list={task.subagents ?? []} />
-      <Scheduled task={task} />
+      {task.bot && !task.channel ? <WorkPanel key={`w${task.id}`} task={task} /> : <Scheduled task={task} />}
       <LinearRows key={`i${task.id}`} issues={linear} />
       {outputs.length > 0 && <section>
         <h3>
@@ -409,7 +410,7 @@ export function Panel({ task, events, info, onConnectors, onPreview }: PanelProp
 }
 
 /** "in 5 min", "in 3h", "tomorrow 09:00": the next run of a scheduled job. */
-function nextRunText(at: number, now = Date.now()) {
+export function nextRunText(at: number, now = Date.now()) {
   const left = at - now;
   if (left <= 60_000) return 'now';
   if (left < 3600_000) return `in ${Math.round(left / 60_000)} min`;
@@ -420,13 +421,13 @@ function nextRunText(at: number, now = Date.now()) {
 }
 
 /** A short name for a job: its prompt up to the first "run." or sentence end. */
-function schedTitle(prompt: string) {
+export function schedTitle(prompt: string) {
   const t = prompt.trim().split(/\s+run\b|(?<=[.!?])\s/)[0] ?? prompt;
   return t.length > 60 ? `${t.slice(0, 57)}…` : t;
 }
 
 /** A cron line in plain words: "Daily at 08:00, 13:00", "Every 20 min", "Mon–Fri at 09:00". */
-function cronText(cron: string) {
+export function cronText(cron: string) {
   const [mi, h, dom, mon, dow] = cron.trim().split(/\s+/);
   if (!mi || dow === undefined) return cron;
   const nums = (f: string) => (/^[\d,]+$/.test(f) ? f.split(',').map(Number) : null);

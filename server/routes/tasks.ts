@@ -36,6 +36,7 @@ import os from 'node:os';
 import { CHAT_WINDOW, FULL_WINDOW, compactWindow } from '../env.ts';
 import { activity, byOf, refOf } from '../activity.ts';
 import { botFrom, LEVELS, raisesBudget } from '../bots.ts';
+import { applyWork, sortWork } from '../worklist.ts';
 import { declineHandover, handoverOffer, takeHandover } from '../handover.ts';
 import { remindAtOf } from '../../web/when.ts';
 import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask } from '../voice.ts';
@@ -122,7 +123,7 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
 }
 
 function actionOf(method: string, action: string | undefined, body: Record<string, unknown>): Action | null {
-  if (method === 'GET') return action === 'events' || action === 'info' || action === 'bot' ? 'read' : action === 'linear' ? 'linear' : null;
+  if (method === 'GET') return action === 'events' || action === 'info' || action === 'bot' || action === 'work' ? 'read' : action === 'linear' ? 'linear' : null;
   switch (action) {
     case 'card-command':
       return 'command';
@@ -170,6 +171,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'move-job':
     case 'bot': // a Bot's settings: like its schedule
       return 'schedule';
+    case 'work': // a Bot's work list: whoever may write in its thread (owner, team, its own agent)
+      return 'reply';
     case 'take-bot': // the person a Bot is offered to takes it over (or says no): checked in the handler
       return 'reply';
     default:
@@ -645,6 +648,8 @@ export function register(router: Router) {
       if (method === 'GET' && action === 'linear') return json(res, 200, await linearIssues(issueKeys(getEvents(task.id))));
       // A Bot's settings with its folder (`dir`), for its agent (`api` GET /api/tasks/self/bot); null when it is no Bot.
       if (method === 'GET' && action === 'bot') return json(res, 200, { bot: task.bot ?? null });
+      // A Bot's work list (worklist.ts): its one-off items in the order they show, and its routines.
+      if (method === 'GET' && action === 'work') return json(res, 200, { work: sortWork(task.work ?? []), routines: (task.workflow?.jobs ?? []).map((j) => ({ id: j.id, title: j.title ?? null, about: j.about ?? null, cron: j.cron, nextRunAt: j.paused ? null : j.nextRunAt, lastRunAt: j.lastRunAt ?? null, last: j.last ?? null, paused: !!j.paused })) });
       if (method === 'POST') {
         if (action === 'reply') {
           const picked = String(body.text ?? '').trim();
@@ -993,6 +998,15 @@ export function register(router: Router) {
           }
           return json(res, 200, { ok: true, bot, ...(budgetAsk ? { budgetAsked: true, text: budgetAsk } : {}) });
         }
+        if (action === 'work') {
+          // Add, change or remove one item of a Bot's work list (worklist.ts applyWork); the Bot keeps it through the
+          // api tool, its owner and team change it in the panel.
+          if (!task.bot) return json(res, 400, { error: 'Only a Bot has a work list.' });
+          const r = applyWork(task.work ?? [], body);
+          if ('error' in r) return json(res, 400, { error: r.error });
+          updateTask(task.id, { work: r.list });
+          return json(res, 200, { ok: true, item: r.item, ...(r.removed ? { removed: true } : {}) });
+        }
         if (action === 'pause-job') {
           // The person pauses one job by hand (a Bot's routine): it does not run until resumed (resume-job).
           const jobs = task.workflow?.jobs ?? [];
@@ -1044,6 +1058,8 @@ export function register(router: Router) {
           if (!job) return json(res, 404, { error: 'No such scheduled run.' });
           const patch: Partial<typeof job> = {};
           if (body.title !== undefined) patch.title = typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 48) : undefined;
+          // One plain sentence on what the job checks or does (a Bot's work list shows it).
+          if (body.about !== undefined) patch.about = typeof body.about === 'string' && body.about.trim() ? body.about.replace(/\s+/g, ' ').trim().slice(0, 200) : undefined;
           if (body.gate !== undefined) {
             const gate = typeof body.gate === 'string' ? body.gate.trim() : '';
             if (gate.length > 2000 || /[\0\n]/.test(gate)) return json(res, 400, { error: 'The gate is one shell command line.' });

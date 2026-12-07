@@ -32,11 +32,17 @@ data class TaskItem(
     /** The open to-dos of the newest done card (server Task.openTodos): the To-dos page lists them too. */
     val openTodos: List<OpenTodo>? = null,
     val owner: String? = null,
+    /** A Bot's work list (web/worklist.ts): its one-off work; the routines are `workflow`. */
+    val work: List<WorkItem>? = null,
 ) : ViewTask {
+    /** One item of a Bot's work list. `status`: backlog | doing | done. */
+    @Serializable data class WorkItem(val id: String = "", val title: String = "", val status: String = "backlog", val note: String? = null, val from: String? = null, val url: String? = null, val createdAt: Double = 0.0, val updatedAt: Double = 0.0, val doneAt: Double? = null)
     @Serializable data class OpenTodo(val i: Int = 0, val text: String = "", val due: String? = null, val group: String? = null, val agentTask: String? = null)
     @Serializable data class Route(val pick: String? = null)
     @Serializable data class Workflow(val jobs: List<Job> = emptyList()) {
-        @Serializable data class Job(val cron: String = "", val id: String? = null)
+        /** `about`: what each run checks, in plain words; `last`: how the last run ended (quiet | report | failed). */
+        @Serializable data class Job(val cron: String = "", val id: String? = null, val title: String? = null, val prompt: String? = null, val about: String? = null, val nextRunAt: Double? = null, val paused: Double? = null, val last: Last? = null)
+        @Serializable data class Last(val at: Double = 0.0, val end: String = "report", val text: String = "")
     }
     @Serializable data class BotRef(val name: String? = null)
     @Serializable data class NowLine(val text: String = "", val step: Int? = null, val of: Int? = null)

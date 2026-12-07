@@ -51,6 +51,8 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var doneTodos: [DoneTodo]?
     /// While the agent works: what it does right now (server/now.ts), e.g. "Running the tests", step 4 of 6.
     var now: NowLine?
+    /// A Bot's work list (web/worklist.ts): its one-off work, Backlog · In progress · Done; the routines are `workflow`.
+    var work: [WorkItem]?
 
     struct OpenTodo: Codable, Equatable { var i: Int; var text: String; var due: String?; var remind: [Int]?; var group: String?; var agentTask: String? }
     struct DoneTodo: Codable, Equatable { var i: Int; var text: String; var at: Double }
@@ -61,10 +63,27 @@ struct TaskItem: Codable, Identifiable, Equatable {
     }
 
     struct RemindThen: Codable, Equatable { var reply: String; var askId: String? }
+    /// One item of a Bot's work list. `status`: backlog | doing | done.
+    struct WorkItem: Codable, Equatable, Identifiable {
+        var id: String; var title: String; var status: String; var note: String?; var from: String?; var url: String?
+        var createdAt: Double; var updatedAt: Double; var doneAt: Double?
+    }
+    /// A Bot's work list in the order the web shows it (web/worklist.ts sortWork): In progress, Backlog oldest first,
+    /// Done newest first.
+    var workSorted: [WorkItem] {
+        let rank = ["doing": 0, "backlog": 1, "done": 2]
+        return (work ?? []).sorted { a, b in
+            let ra = rank[a.status] ?? 1, rb = rank[b.status] ?? 1
+            if ra != rb { return ra < rb }
+            return a.status == "done" ? (a.doneAt ?? a.updatedAt) > (b.doneAt ?? b.updatedAt) : a.createdAt < b.createdAt
+        }
+    }
     struct Workflow: Codable, Equatable {
         var jobs: [Job]
         /// One scheduled run (a Bot's routine). `paused`: since when (by hand, or after failed runs); nil = it runs.
-        struct Job: Codable, Equatable { var cron: String; var id: String?; var nextRunAt: Double?; var lastRunAt: Double?; var paused: Double?; var prompt: String?; var title: String? }
+        /// `about`: what each run checks, in plain words; `last`: how the last run ended (quiet | report | failed).
+        struct Job: Codable, Equatable { var cron: String; var id: String?; var nextRunAt: Double?; var lastRunAt: Double?; var paused: Double?; var prompt: String?; var title: String?; var about: String?; var last: Last? }
+        struct Last: Codable, Equatable { var at: Double; var end: String; var text: String }
     }
 
     /// An incognito task has no folder: the list says so instead.

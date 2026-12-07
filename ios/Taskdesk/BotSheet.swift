@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// A Bot's page on the phone (docs/bots.md; the web's Bot settings): its state, its routines (pause, resume, run now),
+/// A Bot's page on the phone (docs/bots.md; the web's Bot settings): its state, its work list (read only: what it does
+/// now, what waits, Done folded), its routines (what each checks, the last run; pause, resume, run now),
 /// its name, face, job, budget and level, and End Bot. Opens from the stat tiles over a Bot's chat. Every change is a
 /// task action (`bot`, `rename`, `pause-job`, `resume-job`, `run-job`), the same calls as the web.
 struct BotSheet: View {
@@ -36,6 +37,15 @@ struct BotSheet: View {
                         LabeledContent("Spend", value: b.spendText)
                         if let c = b.aiCost { LabeledContent("Claude use this week", value: BotStats.money(c)) }
                     }
+                    Section {
+                        let w = task?.workSorted ?? []
+                        let open = w.filter { $0.status != "done" }, done = w.filter { $0.status == "done" }
+                        if open.isEmpty { Text("Nothing in progress or waiting.").foregroundStyle(Palette.inkMuted) }
+                        ForEach(open) { workRow($0) }
+                        if !done.isEmpty {
+                            DisclosureGroup("Done (\(done.count))") { ForEach(done) { workRow($0) } }.foregroundStyle(Palette.inkMuted)
+                        }
+                    } header: { Text("Work") } footer: { Text("The Bot keeps this list itself. Ask it in the chat to add or change work.") }
                     Section {
                         if jobs.isEmpty { Text("No routine: it wakes up only when you write to it.").foregroundStyle(Palette.inkMuted) }
                         ForEach(Array(jobs.enumerated()), id: \.offset) { _, j in routine(j) }
@@ -94,6 +104,12 @@ struct BotSheet: View {
                 Text(paused ? "Paused" : j.nextRunAt.map { "Next \(BotStats.when($0))" } ?? "").font(.caption).foregroundStyle(paused ? Palette.danger : Palette.inkMuted)
             }
             if let n = j.title, !n.isEmpty { Text(n).font(.caption).foregroundStyle(Palette.inkMuted).lineLimit(1) } else if let p = j.prompt, !p.isEmpty { Text(p).font(.caption).foregroundStyle(Palette.inkMuted).lineLimit(2) }
+            if let a = j.about, !a.isEmpty { Text(a).font(.caption).foregroundStyle(Palette.ink) }
+            if let l = j.last {
+                Label(l.text.isEmpty ? (l.end == "quiet" ? "Nothing new" : l.end == "failed" ? "Failed" : "Reported") : l.text, systemImage: "circle.fill")
+                    .labelStyle(LastRunStyle(color: l.end == "failed" ? Palette.danger : l.end == "quiet" ? Palette.live : Palette.info, when: BotStats.when(l.at)))
+                    .font(.caption).foregroundStyle(l.end == "failed" ? Palette.danger : Palette.inkMuted).lineLimit(2)
+            }
             HStack(spacing: 10) {
                 Button { Task { await act("run-job", id) } } label: { Label("Run now", systemImage: "play.fill") }
                     .disabled(b?.working == true || busy != nil)
@@ -104,6 +120,21 @@ struct BotSheet: View {
             .buttonStyle(.bordered).controlSize(.small).disabled(id.isEmpty)
         }
         .padding(.vertical, 2)
+    }
+
+    /// One item of the work list: a status dot, the title (a link when it has one), its note and who asked.
+    private func workRow(_ w: TaskItem.WorkItem) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: w.status == "done" ? "checkmark.circle.fill" : w.status == "doing" ? "circle.lefthalf.filled" : "circle")
+                .foregroundStyle(w.status == "done" ? Palette.live : w.status == "doing" ? Palette.info : Palette.inkMuted)
+                .accessibilityLabel(w.status == "done" ? "Done" : w.status == "doing" ? "In progress" : "Backlog")
+            VStack(alignment: .leading, spacing: 2) {
+                if let u = w.url.flatMap(URL.init(string:)) { Link(w.title, destination: u).foregroundStyle(Palette.ink) } else { Text(w.title) }
+                if let n = w.note, !n.isEmpty { Text(n).font(.caption).foregroundStyle(Palette.inkMuted) }
+                if let f = w.from, !f.isEmpty { Text("from \(f)").font(.caption2).foregroundStyle(Palette.inkMuted) }
+            }
+        }
+        .padding(.vertical, 1)
     }
 
     private func fill() {
@@ -137,6 +168,19 @@ struct BotSheet: View {
         busy = "end"
         defer { busy = nil }
         if await store.run(taskId, "bot", body: ["off": true]) { dismiss() }
+    }
+}
+
+/// The last run of a routine: a colored dot, its words, and when.
+private struct LastRunStyle: LabelStyle {
+    let color: Color
+    let when: String
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            configuration.icon.font(.system(size: 6)).foregroundStyle(color)
+            configuration.title
+            Text("· \(when)").foregroundStyle(Palette.inkMuted)
+        }
     }
 }
 

@@ -27,6 +27,7 @@ import { type ChatEvent, type Command, type Link, type NextStep, type Option, ty
 import { approvedOption, parseApproval } from './approval.ts';
 import { closableAsks, closeAsk, nameJobs, nextCron, openAsks, orchestrate, placeMedia, send } from './runner.ts';
 import { GATE_MIN_GAP, jobConnectors, minGap } from './schedgate.ts';
+import { workText } from './worklist.ts';
 import { can, deniedMessage, isAdmin } from './authz.ts';
 import { proposeSplit } from './streams.ts';
 import { readChat, renderChat, searchChat } from './chatlog.ts';
@@ -479,6 +480,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         connectors: z.array(z.string()).optional().describe(`Fresh runs: the connectors the run needs, e.g. ["slack-acme"] or ["google-personal", "browser"] ("browser" = the server browser${computer === 'mac' ? ', "cua_mac" = computer use on the Mac' : ''}). Taskdesk's own tools are always there. Default: none (a lean session; every connector's tools cost tokens in every run).`),
         model: z.string().optional().describe('Optional Claude model for the runs, e.g. "haiku" or "sonnet" for simple triage.'),
         title: z.string().optional().describe('A short name for the job, 2-5 words, e.g. "Slack watch" or "Weekly report". The app shows it in the schedule.'),
+        about: z.string().optional().describe('One plain sentence for the person: what each run checks or does and when it speaks up, e.g. "Checks Sentry for new errors and opens a fix PR for each new one". Shown on a Bot\'s work list.'),
       },
       async (args) => {
         const next = nextCron(args.cron, Date.now());
@@ -492,10 +494,11 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const jobs = (t?.workflow?.jobs ?? []).filter((j) => j.cron !== args.cron);
         const model = args.model?.trim() || undefined;
         const title = args.title?.trim().slice(0, 48) || (old?.prompt === args.prompt ? old?.title : undefined);
+        const about = args.about?.replace(/\s+/g, ' ').trim().slice(0, 200) || old?.about;
         const fresh = args.fresh !== false;
         const connectors = fresh ? (jobConnectors(args.connectors) ?? []) : null;
         // The same cron again: the same job (its id names its state file), resumed if it was paused.
-        jobs.push({ id: old?.id ?? randomUUID().slice(0, 8), cron: args.cron, prompt: args.prompt, ...(title ? { title } : {}), nextRunAt: next, ...(gate ? { gate } : {}), ...(fresh ? { fresh: true } : {}), ...(model ? { model } : {}), ...(connectors ? { connectors } : {}) });
+        jobs.push({ id: old?.id ?? randomUUID().slice(0, 8), cron: args.cron, prompt: args.prompt, ...(title ? { title } : {}), ...(about ? { about } : {}), ...(old?.last ? { last: old.last } : {}), nextRunAt: next, ...(gate ? { gate } : {}), ...(fresh ? { fresh: true } : {}), ...(model ? { model } : {}), ...(connectors ? { connectors } : {}) });
         updateTask(taskId, { workflow: { jobs } });
         if (!title) void nameJobs(taskId).catch(() => {});
         const extras = [gate && 'with a gate', fresh && 'fresh sessions', connectors && (connectors.length ? `connectors: ${connectors.join(', ')}` : 'no connectors'), model].filter(Boolean).join(', ');
@@ -522,9 +525,12 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       },
     ),
     def('run_input', `In a fresh scheduled run: this run's input (the gate's output, cards still open for ${n}). Call it first in every scheduled run.`, {}, async () => {
-      const fr = getTask(taskId)?.freshRun;
+      const t = getTask(taskId);
+      const fr = t?.freshRun;
       if (!fr) return text('No scheduled run in progress.');
-      return text(fr.input?.trim() || 'Nothing: no gate output and no open cards for this run.');
+      const input = fr.input?.trim() || 'Nothing: no gate output and no open cards for this run.';
+      // A Bot starts each wake-up from its work list (worklist.ts), read live.
+      return text(t?.bot ? `${input}\n\n${workText(t.work)}` : input);
     }),
     def(
       'list_tasks',

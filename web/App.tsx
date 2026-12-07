@@ -74,6 +74,7 @@ import { connectPrompt } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, TodosPage, YourTodos } from "./Todos.tsx";
 import { LaterPage, WorkflowsPage } from "./TaskPages.tsx";
 import { withFace } from "./botface.ts";
+import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, HireBot, TEMPLATES, type BotTemplate, type BuildExtra, type Hire } from "./Bots.tsx";
 import { builderPrompt, hirePrompt } from "./botdir.ts";
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
@@ -580,7 +581,13 @@ export function App() {
     const t = setInterval(load, 60_000);
     return () => clearInterval(t);
   }, [connected]);
-  const [panel, setPanel] = useState(() => store.get("panel") === "1");
+  // The details panel: open by default on a wide screen (room for it next to the chat), else closed; the person's
+  // own toggle is kept per device (`panelPick`; the older `panel` key was written on every start, so it is not a pick).
+  const [panel, setPanel] = useState(() => {
+    const pick = store.get("panelPick");
+    return pick ? pick === "1" : window.matchMedia("(min-width: 1440px)").matches;
+  });
+  const panelFirst = useRef(true);
   // Artifact previews next to the chat: one per task, kept when the person switches to another task and back,
   // and kept over a reload. Other tasks' panes stay mounted (hidden), so scroll and page state survive.
   // Closing one keeps its address (`closed`), so V, ⌘K "Artifact preview" or the header's Preview chip opens it again;
@@ -1222,7 +1229,15 @@ export function App() {
   );
   const taskActions = useMemo(() => ({ stop: stopTask, rename: renameTask }), [stopTask, renameTask]);
 
-  useEffect(() => store.set("panel", panel ? "1" : "0"), [panel]);
+  useEffect(() => {
+    if (panelFirst.current) panelFirst.current = false;
+    else store.set("panelPick", panel ? "1" : "0");
+  }, [panel]);
+  // A Bot's work list (WorkList.tsx): open the panel, then its tab (after the panel has drawn).
+  const openWork = (tab: WorkTab, add = false) => {
+    setPanel(true);
+    setTimeout(() => window.dispatchEvent(new CustomEvent<WorkEvent>(WORK_EVENT, { detail: { tab, add } })), 30);
+  };
 
   const loadAccount = useCallback(() => {
     api
@@ -2893,6 +2908,21 @@ export function App() {
         run: () => task && setBotEdit(task.id),
       },
       {
+        id: "work-add",
+        label: "Bot work: add work",
+        group: "This task",
+        keys: "⇧ E",
+        when: !!task?.bot && !task.channel,
+        run: () => openWork("backlog", true),
+      },
+      ...(["doing", "backlog", "jobs", "done"] as const).map((tab) => ({
+        id: `work-${tab}`,
+        label: `Bot work: ${{ doing: "Now", backlog: "Backlog", jobs: "Schedule", done: "Done" }[tab]}`,
+        group: "This task",
+        when: !!task?.bot && !task.channel,
+        run: () => openWork(tab),
+      })),
+      {
         id: "make-bot",
         label: "Make this task a Bot",
         group: "This task",
@@ -3211,6 +3241,7 @@ export function App() {
       else if (e.key === "S") act(() => openSetupTask());
       else if (e.key === "N" && botsShown) act(() => setHire({}));
       else if (e.key === "G" && botsShown && task?.bot && !botsBoard) act(() => setBotEdit(task.id));
+      else if (e.key === "E" && task?.bot && !task.channel) act(() => openWork("backlog", true));
       else if (e.key === "W" && !server) act(toggleAwake);
       else if (e.key === "P" && placesShown) act(() => (task?.incognito ? flash("An incognito task stays in its box on this server.") : task ? !(!isMine(task) && denied(task, "place")) && setPlacesOpen(true) : setSettings("places")));
       else if (e.key === "R" && task) act(() => window.dispatchEvent(new Event("taskdesk:rewind")));
@@ -4179,7 +4210,11 @@ export function App() {
             onSwitchAccount={() => setAccounts(true)}
             top={(() => {
               const b = task.bot || task.channel ? bots.find((x) => x.id === task.id) : undefined;
-              return b ? <BotTiles b={b} now={now} onSettings={() => (b.channel ? setSettings("whatsapp") : setBotEdit(task.id))} /> : undefined;
+              return b ? (
+                <>
+                  <BotTiles b={b} now={now} onSettings={() => (b.channel ? setSettings("whatsapp") : setBotEdit(task.id))} />
+                </>
+              ) : undefined;
             })()}
             parent={(() => {
               const by = task.createdBy;

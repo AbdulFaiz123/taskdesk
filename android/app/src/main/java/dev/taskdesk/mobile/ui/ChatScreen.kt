@@ -127,6 +127,7 @@ fun ChatScreen(
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
+    var working by remember { mutableStateOf(false) }
     var files by remember(task?.id) { mutableStateOf<List<android.net.Uri>>(emptyList()) }
     val total = rows.size + (if (dock.card != null) 1 else 0)
     LaunchedEffect(total, dock.card?.id) { if (total > 0) list.animateScrollToItem(total - 1) }
@@ -161,6 +162,7 @@ fun ChatScreen(
                                 }
                                 if (task.busy) DropdownMenuItem(text = { Text("Stop") }, onClick = { menu = false; actions.stop() })
                                 else if (task.pending in setOf("stopped", "error", "limit")) DropdownMenuItem(text = { Text("Resume") }, onClick = { menu = false; actions.resume() })
+                                if (task.isBot) DropdownMenuItem(text = { Text("Work") }, onClick = { menu = false; working = true })
                                 DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
                                 if (!archived && task.incognito != true) DropdownMenuItem(text = { Text("Model…") }, onClick = { menu = false; actions.loadModels(); picking = true })
                                 DropdownMenuItem(text = { Text("Report a bug") }, onClick = { menu = false; actions.reportBug() })
@@ -221,6 +223,7 @@ fun ChatScreen(
             }
         }
     }
+    if (working && task != null) WorkDialog(task) { working = false }
     if (picking && task != null) {
         ModelDialog(task, models, providerNames, onDismiss = { picking = false }) { prov, m -> picking = false; actions.model(prov, m) }
     }
