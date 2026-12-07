@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.api
 
+import dev.taskdesk.mobile.PeopleTask
 import dev.taskdesk.mobile.ViewTask
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -31,10 +32,12 @@ data class TaskItem(
     val route: Route? = null,
     /** The open to-dos of the newest done card (server Task.openTodos): the To-dos page lists them too. */
     val openTodos: List<OpenTodo>? = null,
-    val owner: String? = null,
+    override val owner: String? = null,
+    /** Multiplayer: the people who follow a task a Bot started (server store.ts `followersOf`): its cards reach them. */
+    override val followers: List<String>? = null,
     /** A Bot's work list (web/worklist.ts): its one-off work; the routines are `workflow`. */
     val work: List<WorkItem>? = null,
-) : ViewTask {
+) : ViewTask, PeopleTask {
     /** One item of a Bot's work list. `status`: backlog | doing | done. */
     @Serializable data class WorkItem(val id: String = "", val title: String = "", val status: String = "backlog", val note: String? = null, val from: String? = null, val url: String? = null, val createdAt: Double = 0.0, val updatedAt: Double = 0.0, val doneAt: Double? = null)
     @Serializable data class OpenTodo(val i: Int = 0, val text: String = "", val due: String? = null, val group: String? = null, val agentTask: String? = null)
@@ -44,11 +47,15 @@ data class TaskItem(
         @Serializable data class Job(val cron: String = "", val id: String? = null, val title: String? = null, val prompt: String? = null, val about: String? = null, val nextRunAt: Double? = null, val paused: Double? = null, val last: Last? = null)
         @Serializable data class Last(val at: Double = 0.0, val end: String = "report", val text: String = "")
     }
-    @Serializable data class BotRef(val name: String? = null)
+    /** A Bot: its name and, on a shared server, its team, manager and who it asks (`notify`: manager | team). */
+    @Serializable data class BotRef(val name: String? = null, val team: List<String>? = null, val manager: String? = null, val notify: String? = null)
     @Serializable data class NowLine(val text: String = "", val step: Int? = null, val of: Int? = null)
 
     override val hasWorkflow: Boolean get() = !workflow?.jobs.isNullOrEmpty()
     override val isBot: Boolean get() = bot != null
+    override val botTeam: List<String>? get() = bot?.team
+    override val botManager: String? get() = bot?.manager
+    override val botNotify: String? get() = bot?.notify
     /** The lists sort by it, newest on top: a task keeps its place while it stays in a list. */
     val listTime: Double get() = viewAt ?: updatedAt
     val archivedTime: Double get() = archivedAt ?: updatedAt
@@ -141,6 +148,8 @@ data class ChatEvent(
 @Serializable data class Me(
     val person: String? = null,
     val name: String? = null,
+    /** Multiplayer: an admin also owns the tasks without an owner (from before multiplayer). */
+    val admin: Boolean? = null,
     val multiplayer: Boolean = false,
     val workingChip: Boolean = false,
     /** Voice input (the mic); null from an older server: on. */

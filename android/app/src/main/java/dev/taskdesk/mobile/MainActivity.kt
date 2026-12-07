@@ -102,6 +102,7 @@ class MainActivity : ComponentActivity() {
                 val models by store.models.collectAsState()
                 val offline by store.offline.collectAsState()
                 val me by store.me.collectAsState()
+                val who by store.who.collectAsState()
                 val tab by store.tab.collectAsState()
                 val hasBrowser by store.hasBrowser.collectAsState()
                 /** The live view over everything (a card's sign-in page or the chat's globe); "" = what is open. */
@@ -220,7 +221,8 @@ class MainActivity : ComponentActivity() {
                             containerColor = LocalPalette.current.bg,
                             bottomBar = {
                                 NavigationBar(containerColor = LocalPalette.current.bg) {
-                                    val needs = tasks.count { ViewRule.viewOf(it) == View.INPUT }
+                                    // On a shared server only what waits for me (a teammate's tasks and Bots that ask others are not counted).
+                                    val needs = TeamRule.needsMe(tasks, Viewer.of(me)).size
                                     NavigationBarItem(selected = tab == Store.Tab.TASKS, onClick = { store.setTab(Store.Tab.TASKS) },
                                         icon = { BadgedBox(badge = { if (needs > 0) Badge { Text("$needs") } }) { Icon(Icons.AutoMirrored.Filled.List, null) } }, label = { Text("Tasks") })
                                     NavigationBarItem(selected = tab == Store.Tab.TODOS, onClick = { store.setTab(Store.Tab.TODOS) },
@@ -238,6 +240,7 @@ class MainActivity : ComponentActivity() {
                                         tasks, loaded, error, segment, store::setSegment, onOpen = store::open,
                                         onNew = { store.loadNewTask(); newTask = true },
                                         workingChip = me?.workingChip == true, offline = offline, bots = bots,
+                                        viewer = Viewer.of(me), who = who, onWho = store::setWho,
                                     )
                                     Store.Tab.TODOS -> TodosScreen(
                                         TodoRules.entries(todos.todos, tasks, me?.person), todos.groups, offline, error,

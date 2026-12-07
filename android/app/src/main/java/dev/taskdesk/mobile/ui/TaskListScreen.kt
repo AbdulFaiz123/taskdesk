@@ -53,8 +53,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.RemindTimes
 import dev.taskdesk.mobile.Segment
+import dev.taskdesk.mobile.TeamRule
 import dev.taskdesk.mobile.View
 import dev.taskdesk.mobile.ViewRule
+import dev.taskdesk.mobile.Viewer
+import dev.taskdesk.mobile.Who
 import dev.taskdesk.mobile.api.BotStats
 import dev.taskdesk.mobile.api.TaskItem
 
@@ -79,9 +82,15 @@ fun TaskListScreen(
     workingChip: Boolean = false,
     offline: Boolean = false,
     bots: List<BotStats> = emptyList(),
+    viewer: Viewer = Viewer.SINGLE,
+    who: Who = Who.MINE,
+    onWho: (Who) -> Unit = {},
 ) {
     val p = LocalPalette.current
     val segments = Segment.shown(workingChip)
+    // Shared server: Mine or Everyone (web/team.ts filterTasks); a teammate's tasks show only under Everyone.
+    val shown = TeamRule.filter(tasks, who, viewer)
+    val everyone = viewer.shared && who == Who.ALL
     Scaffold(
         containerColor = p.bg,
         floatingActionButton = {
@@ -97,7 +106,7 @@ fun TaskListScreen(
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             val labels = segments.map { s ->
-                val count = if (s == Segment.ACTIVE) tasks.count { ViewRule.viewOf(it) == View.INPUT } else 0
+                val count = if (s == Segment.ACTIVE) shown.count { ViewRule.viewOf(it) == View.INPUT } else 0
                 val label = Segment.label(s, workingChip)
                 if (count > 0) "$label $count" else label
             }
@@ -118,16 +127,23 @@ fun TaskListScreen(
                     }
                 }
             }
+            if (viewer.shared) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 4.dp)) {
+                Who.entries.forEachIndexed { i, w ->
+                    SegmentedButton(selected = who == w, onClick = { onWho(w) }, shape = SegmentedButtonDefaults.itemShape(i, Who.entries.size), icon = {}) {
+                        Text(w.label, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
             if (offline) Text("Offline · view only", color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            val rows = listFor(tasks, segment, workingChip = workingChip)
+            val rows = listFor(shown, segment, workingChip = workingChip)
             // The Bots section, under Active (the iPhone's): each Bot with its state; a tap opens its chat.
             val botRows = if (segment == Segment.ACTIVE) bots else emptyList()
             if (loaded && rows.isEmpty() && botRows.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         when (segment) {
-                            Segment.ACTIVE -> "Nothing needs you."
+                            Segment.ACTIVE -> if (everyone) "Nothing waits for anyone." else "Nothing needs you."
                             Segment.WORKING -> "No agent at work."
                             Segment.LATER -> "No reminders."
                             Segment.ARCHIVE -> "Nothing archived."

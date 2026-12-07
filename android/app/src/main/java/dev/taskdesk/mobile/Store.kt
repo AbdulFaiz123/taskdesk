@@ -81,6 +81,12 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun setSegment(s: Segment) { _segment.value = s }
 
+    /** Shared server: the list shows Mine or Everyone (web/team.ts `filterTasks`). Every app start opens on Mine. */
+    val who = MutableStateFlow(Who.MINE)
+    fun setWho(w: Who) { who.value = w }
+    /** Who the phone acts as, for the team rules (single-user until /api/me answers). */
+    val viewer: Viewer get() = Viewer.of(me.value)
+
     enum class Tab { TASKS, TODOS, BROWSER, SETTINGS }
     data class Shared(val text: String, val uris: List<Uri>)
     /** `task`: the report is about it; `offer`: an offered report (an offer card's "See it first"). */
@@ -346,7 +352,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     /** The task that waited longest in Needs you, other than this one: the toast's Next. */
     fun nextNeedsYou(after: String?): String? =
-        tasks.value.filter { it.id != after && ViewRule.viewOf(it) == View.INPUT && ViewRule.needsYou(it) }.minByOrNull { it.updatedAt }?.id
+        TeamRule.filter(tasks.value, who.value, viewer).filter { it.id != after && ViewRule.viewOf(it) == View.INPUT && ViewRule.needsYou(it) }.minByOrNull { it.updatedAt }?.id
 
     /** Runs one call for the task and reads the task again. false: it failed (the error shows). */
     private suspend fun call(block: suspend (Api) -> Unit): Boolean {
