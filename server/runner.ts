@@ -13,7 +13,7 @@ import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type 
 import { z } from 'zod';
 import { loadRows, observeUsage } from './usagelog.ts';
 import { botChatNote, botNote, budgetLine, familyOf, spentOf, weekStart } from './bots.ts';
-import { agentAppend, claudeMemoryNote, freshRunNote, memoryNote, orchestratorSystem, privateNote, whatsappNote } from './prompts.ts';
+import { agentAppend, claudeMemoryNote, freshRunNote, memoryNote, orchestratorSystem, privateNote, STEP_LIST_NOTE, whatsappNote } from './prompts.ts';
 import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
 import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routeModeOf, routePrompt, routeSystemFor, runModelOf, sessionOptions, upgradeReason, upText } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
@@ -694,12 +694,20 @@ function chatHooks(task: Task, fresh: boolean): Options['hooks'] | undefined {
   };
 }
 
-/** The hooks of a session: the chat's (above) and, for a session on this server, the heavy-job slots (heavy.ts). */
+/** The step list's rule next to each message: the same rule in the long system prompt (`agentAppend`) alone was not
+ *  enough, Sonnet made no list for any of four messages with 2–3 tasks; with this line beside the message it did. */
+function stepListHooks(): NonNullable<Options['hooks']>['UserPromptSubmit'] {
+  return [{ hooks: [async () => ({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: STEP_LIST_NOTE } })] }];
+}
+
+/** The hooks of a session: the chat's (above), the step list's rule (not in the WhatsApp chat, which has no step list)
+ *  and, for a session on this server, the heavy-job slots (heavy.ts). */
 function sessionHooks(task: Task, fresh: boolean, here: boolean): Options['hooks'] | undefined {
   const chat = chatHooks(task, fresh);
   const heavy = here && heavyOn() ? heavyHooks() : null;
-  if (!heavy) return chat;
-  return { ...(chat ?? {}), PreToolUse: heavy };
+  const steps = isChat(task) || task.incognito ? null : stepListHooks();
+  if (!heavy && !steps) return chat;
+  return { ...(chat ?? {}), ...(steps ? { UserPromptSubmit: steps } : {}), ...(heavy ? { PreToolUse: heavy } : {}) };
 }
 
 function saveSession(taskId: string, patch: { sessionId?: string; lastUuid?: string | null }) {
