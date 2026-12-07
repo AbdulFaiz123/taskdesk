@@ -121,7 +121,7 @@ test('the prompts: the repair says what failed and how to tell Taskdesk; the nig
   assert.match(mac, /read every \/opt\/taskdesk\/kit path/);
 });
 
-test('the API: status with the defaults, settings only by the person, failures patched by the agent', async () => {
+test('the API: status with the defaults, settings by person or own agent, failures patched by the agent', async () => {
   const { callApi } = await import('./tools.ts');
   const task = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', title: 'Mail watch' });
   care.withCare(null, (f) => care.addFailure(f, { kind: 'run-failed', task: task.id, title: 'Mail watch', job: 'j1', text: 'Failed: x' }));
@@ -133,8 +133,10 @@ test('the API: status with the defaults, settings only by the person, failures p
   assert.deepEqual(st.body.settings, { repair: true, reports: 'issue' });
   assert.equal(st.body.failures.length, 1);
   const id = st.body.failures[0].id;
-  const denied = (await call(agent, 'POST', '/api/care/settings', { reports: 'off' })) as { status: number };
-  assert.equal(denied.status, 403, 'an agent never changes what leaves');
+  const byAgent = (await call(agent, 'POST', '/api/care/settings', { reports: 'off', nightly: true })) as { status: number; body: { settings: { repair: boolean; reports: string }; nightly: { on: boolean } } };
+  assert.equal(byAgent.status, 200, 'a session/agent can change its person\'s Care settings');
+  assert.equal(byAgent.body.settings.reports, 'off');
+  assert.equal(byAgent.body.nightly.on, true);
   const set = (await call(person, 'POST', '/api/care/settings', { reports: 'issue+pr', repair: false })) as { status: number; body: { settings: { repair: boolean; reports: string } } };
   assert.deepEqual(set.body.settings, { repair: false, reports: 'issue+pr' });
   const bad = (await call(person, 'POST', '/api/care/settings', { reports: 'all' })) as { status: number };

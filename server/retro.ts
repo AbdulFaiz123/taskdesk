@@ -141,7 +141,7 @@ export function nightlyStatus(person: string | null): NightlyStatus {
   const entry = load()[person ?? SINGLE];
   const task = entry?.taskId ? getTask(entry.taskId) : undefined;
   const jobs = ownJobs(task, person);
-  if (!task || !jobs.length || entry?.off) return { available: true, on: false, taskId: task?.id ?? null };
+  if (!task || !jobs.length) return { available: true, on: false, taskId: task?.id ?? null };
   const j = jobs[0];
   return { available: true, on: jobs.some((x) => !x.paused), taskId: task.id, cron: j.cron, nextRunAt: j.nextRunAt, ...(j.lastRunAt ? { lastRunAt: j.lastRunAt } : {}), ...(j.last ? { last: j.last.text } : {}) };
 }
@@ -156,12 +156,16 @@ export function setNightly(person: string | null, on: boolean): NightlyStatus {
   const entry = state[key];
   const task = entry?.taskId ? getTask(entry.taskId) : undefined;
   const jobs = ownJobs(task, person);
-  if (on && (!task || !jobs.length || entry?.off)) {
+  if (on && (!task || !jobs.length)) {
     // Ended before (or never made): make it again.
     delete state[key];
     save(state);
     ensureRetro();
     return nightlyStatus(person);
+  }
+  if (on && entry?.off) {
+    delete entry.off;
+    save(state);
   }
   if (task?.workflow) {
     const ids = new Set(jobs.map((j) => j.id));

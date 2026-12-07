@@ -72,7 +72,7 @@ When the cause of a failure is in Taskdesk itself (its code, prompts, kit or an 
 script, not a service outside), the nightly run reports it to the Taskdesk project, **on by default**, without a click.
 This is the one exception to "nothing leaves without a click" (docs/bug-reports.md); the manual flows stay as they are.
 
-Setting **Report problems in Taskdesk** (`careReports`, each person's own; only the person changes it, never an agent):
+Setting **Report problems in Taskdesk** (`careReports`, each person's own):
 
 | Value | What happens |
 | --- | --- |
@@ -93,7 +93,7 @@ Report problems in Taskdesk › Off.
 | Call | Body / answer |
 | --- | --- |
 | `GET /api/care[?days=7]` | `{settings: {repair, reports}, nightly: {available, on, taskId, cron, nextRunAt, lastRunAt, last, summary, summaryAt}, update: {mode: 'server'|'computer', …server-update fields, version}, summary: {total, open, fixed, repairs, reported, taskdesk}, failures: [...], repo, github, sending}` |
-| `POST /api/care/settings` | `{repair?: boolean, reports?: 'issue'|'issue+pr'|'off', nightly?: boolean}` → the status; the person only (403 for agents) |
+| `POST /api/care/settings` | `{repair?: boolean, reports?: 'issue'|'issue+pr'|'off', nightly?: boolean}` → the status (the person or their own sessions) |
 | `POST /api/care/failures/<id>` | `{cause?, note?, fixed?, report?: {url}}` → the row (repair turns and the nightly run) |
 | `GET /api/care/failures/<id>/report` | the masked report |
 | `POST /api/care/failures/<id>/send` | sends it privately; 403 while reports are `off`, 409 when `TASKDESK_REPORT_URL=off` |

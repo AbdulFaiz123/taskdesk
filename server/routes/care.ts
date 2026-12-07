@@ -1,7 +1,7 @@
 // Care (care.ts, docs/care.md): the one status and settings API of Settings › Care, and the calls the repair turns and
 // the nightly care run make. Each person's own (their failure log, their settings).
 //   GET  /api/care[?days=7]                the status: settings, nightly care, updates, the failure log
-//   POST /api/care/settings                {repair?, reports?, nightly?}: the person only, never an agent
+//   POST /api/care/settings                {repair?, reports?, nightly?}: the person or their own agents
 //   POST /api/care/failures/<id>           {cause?, note?, fixed?, report?: {url}}: what a repair or the nightly run found
 //   GET  /api/care/failures/<id>/report    the masked report of a failure (what an upstream issue may hold)
 //   POST /api/care/failures/<id>/send      sends that report privately to the Taskdesk team (no GitHub login); only
@@ -9,19 +9,17 @@
 //   POST /api/care/nightly                 {summary}: what the nightly care run did
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import type { Ctx } from '../ctx.ts';
 import { getTask } from '../store.ts';
 import { getSettings, saveSettings } from '../settings.ts';
 import { isServer } from '../mode.ts';
-import { getPerson } from '../people.ts';
+import { actingPerson } from '../authz.ts';
+import { getPerson, isMultiplayer } from '../people.ts';
 import { githubLogin } from '../github.ts';
 import { serverUpdate } from '../serverupdate.ts';
 import { versionInfo } from '../serverversion.ts';
 import { nightlyStatus, setNightly } from '../retro.ts';
 import { CARE_REPORTS, loadCare, patchFailure, summary, withCare, type CareReports, type Failure } from '../care.ts';
 import { buildReport, overLimit, previewOf, reportRepo, reportUrl, sendReport, type Report } from '../bugreport.ts';
-
-const byAgent = (ctx: Ctx) => ctx.actor.kind === 'agent' || !!ctx.via;
 
 /** The masked report of a failure: the task's state, steps and error, as a bug report would hold them. */
 function reportOf(person: string | null, f: Failure): Report {
@@ -65,8 +63,8 @@ export function register(router: Router) {
       return json(res, 200, careStatus(person, days));
     }
     if (parts.length === 3 && parts[2] === 'settings' && method === 'POST') {
-      // What leaves this machine and what runs by itself is the person's own choice, never an agent's.
-      if (byAgent(ctx)) return json(res, 403, { error: 'Only the person changes this.' });
+      // The person's own Care settings; their own sessions/agents may change them too (same as /api/settings and /api/memory).
+      if (isMultiplayer() && !actingPerson(ctx)) return json(res, 403, { error: 'Only the person (or their own agents) changes this.' });
       const body = await readBody(req);
       if (body.reports !== undefined && !CARE_REPORTS.includes(body.reports as CareReports)) return json(res, 400, { error: 'reports must be issue, issue+pr or off' });
       if (body.repair !== undefined && typeof body.repair !== 'boolean') return json(res, 400, { error: 'repair must be true or false' });

@@ -96,4 +96,10 @@ test('nightly care: Settings › Care pauses and resumes only the own nightly jo
   assert.equal(setNightly(null, true).on, true);
   assert.ok(!store.getTask(t.id)!.workflow!.jobs.find((j) => j.id === 'mine')!.paused);
   assert.equal(retroTasks().length, 1, 'no second task');
+  // A stale off flag in retro.json does not hide an active job, and setNightly(true) clears it (and unpauses).
+  fs.writeFileSync(path.join(dir, 'data', 'retro.json'), JSON.stringify({ _: { taskId: t.id, off: true } }));
+  assert.equal(nightlyStatus(null).on, true);
+  assert.equal(setNightly(null, false).on, false);
+  assert.equal(setNightly(null, true).on, true);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'data', 'retro.json'), 'utf8'))._.off, undefined);
 });
