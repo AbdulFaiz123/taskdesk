@@ -1304,6 +1304,7 @@ async function shareUploads(owner: Person, cwd: string, taskId: string, message:
       child.stderr?.resume();
       child.once('error', () => resolve(false));
       child.once('exit', (code) => resolve(code === 0));
+      child.stdin?.on('error', () => {}); // EPIPE when it exited first: never crash the service
       fs.createReadStream(real).on('error', () => child.stdin?.end()).pipe(child.stdin!);
     }).catch(() => false);
     if (ok) out = out.split(from).join(incognito ? `${INCOGNITO_UPLOADS}/${name}` : path.join(personHome(owner), 'tmp', 'taskdesk-uploads', name));

@@ -89,6 +89,7 @@ function helperCall(cmd: string, input: Record<string, unknown>): Promise<Record
         resolve({ ok: false });
       }
     });
+    p.stdin?.on('error', () => {}); // EPIPE when it exited first: never crash the service
     p.stdin?.end(JSON.stringify(input));
   });
 }
@@ -497,6 +498,7 @@ function confirm(title: string, info: string, onStart: (kill: () => void) => voi
         resolve(false);
       }
     });
+    p.stdin?.on('error', () => {}); // EPIPE when it exited first: never crash the service
     p.stdin?.end(JSON.stringify({ title, info }));
   });
 }

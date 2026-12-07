@@ -244,6 +244,7 @@ export function remoteSpawner(p: Place, cwd: string, secrets: PlaceSecrets, onSt
       `wait $c`;
     const child = spawn('ssh', [...SSH_OPTS, p.ssh!, script], { stdio: ['pipe', 'pipe', 'pipe'], signal: o.signal });
     // Before the SDK writes anything: the same pipe, so these lines come first.
+    child.stdin?.on('error', () => {}); // EPIPE when it exited first: never crash the service
     child.stdin.write(`${(secrets.claude ?? '').replace(/\n/g, '')}\n${(secrets.gh ?? '').replace(/\n/g, '')}\n${(secrets.api ?? '').replace(/\n/g, '')}\n`);
     child.stderr.on('data', (d: Buffer) => onStderr?.(d.toString()));
     return child as unknown as SpawnedProcess;

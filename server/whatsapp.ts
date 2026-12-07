@@ -559,6 +559,7 @@ function wavOf(audio: Buffer): Promise<Buffer> {
     p.stderr.on('data', (d: Buffer) => (err += d));
     p.on('error', reject);
     p.on('close', (code) => (code === 0 ? resolve(Buffer.concat(out)) : reject(new Error(err.trim() || `ffmpeg ${code}`))));
+    p.stdin?.on('error', () => {}); // EPIPE when it exited first: never crash the service
     p.stdin.end(audio);
   });
 }

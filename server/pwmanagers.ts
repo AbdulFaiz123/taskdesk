@@ -94,6 +94,7 @@ export function runCli(bin: string, args: string[], env: NodeJS.ProcessEnv, inpu
     p.stdout.on('data', (d: Buffer) => (out.length < 20_000_000 ? (out += d.toString('utf8')) : undefined));
     p.stderr.on('data', (d: Buffer) => (err.length < 20_000 ? (err += d.toString('utf8')) : undefined));
     p.stdin.on('error', () => undefined);
+    p.stdin?.on('error', () => {}); // EPIPE when it exited first: never crash the service
     p.stdin.end(input ?? '');
     p.on('error', (e) => {
       clearTimeout(t);

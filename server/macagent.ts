@@ -458,6 +458,7 @@ export function onProc(id: string, m: { t?: string; argv?: unknown; script?: unk
       return send({ t: 'exit', id, code: null, error: (e as Error).message });
     }
     (p as ChildProcess & { session?: boolean }).session = !script;
+    p.stdin?.on('error', () => {}); // EPIPE when it exited first: never crash the service
     procs.set(id, p);
     busyChanged();
     p.stdout!.on('data', (d: Buffer) => send({ t: 'out', id, d: d.toString('base64') }));

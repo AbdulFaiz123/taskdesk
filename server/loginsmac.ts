@@ -39,6 +39,7 @@ let helper: Helper = (args, input, started, keep) =>
       return end({ ok: false, error: 'The logins helper is missing (scripts/install.sh builds it).' });
     }
     started(p);
+    p.stdin?.on('error', () => {}); // EPIPE when it exited first: never crash the service
     if (input !== null) p.stdin?.end(input);
     const line = () => {
       const i = out.indexOf('\n');
