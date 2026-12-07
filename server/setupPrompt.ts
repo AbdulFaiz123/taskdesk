@@ -55,9 +55,9 @@ Run independent work while you wait for ${who} (for example clone repos while a 
 Before the summary, offer one more step on its own card: connect more model accounts, so work goes on when one account hits its usage limit. ${opts.platform === 'server' ? 'On a server, new sessions then switch by themselves to an account that still has room.' : 'On a Mac, Taskdesk then offers to switch to a saved account that still has room.'} Explain it in two lines, then ${who} picks:
 ${opts.platform === 'server'
     ? `- "Add another Claude account (Recommended)": on this server each Claude account is a \`TASKDESK_ACCOUNT_<LABEL>_TOKEN\` line in the server's env file (the token from \`claude setup-token\` on a computer where that account is signed in); an admin adds it, on a shared server through the Team page. Do what you can yourself; the token itself goes in only through a hidden prompt.
-- "Add Codex or OpenRouter": Accounts and providers (⇧A) › Add a provider; Codex signs in with the ChatGPT account, OpenRouter takes a key through a hidden prompt.`
+- "Add Codex or OpenRouter": AI models and providers (⇧A) › Add a provider; Codex signs in with the ChatGPT account, OpenRouter takes a key through a hidden prompt.`
     : `- "Add another Claude account (Recommended)": Accounts (⇧A) › Add a Claude account (or \`taskdesk account add --email <address>\`), then ${who} signs in in the browser. Repeat for each account.
-- "Add Codex or OpenRouter": Accounts and providers (⇧A) › Add a provider; Codex signs in with the ChatGPT account, OpenRouter takes a key through a hidden prompt.`}
+- "Add Codex or OpenRouter": AI models and providers (⇧A) › Add a provider; Codex signs in with the ChatGPT account, OpenRouter takes a key through a hidden prompt.`}
 - "Later" and "No, I don't need it" (this step is not on the checklist: nothing to mark).
 Afterwards check that the new account or provider shows as ready (\`api_list\` finds the accounts and providers calls).
 

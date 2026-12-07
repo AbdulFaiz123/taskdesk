@@ -168,6 +168,14 @@ test('Dashlane CSV: otpSecret, and older exports with otpUrl', () => {
   assert.deepEqual(old.items[0].urls, ['shop.example.com']);
 });
 
+test('Dashlane: the export zip as it is, credentials.csv read from it', () => {
+  const csv = lines('username,username2,username3,title,password,note,url,category,otpSecret', 'alice@example.com,,,Example,fake-pw-7,,https://example.com,,');
+  const r = read('dashlane-export.zip', zip({ 'credentials.csv': csv, 'securenotes.csv': 'title,note\n', 'payments.csv': 'type,name\n' }), 'dashlane-csv');
+  assert.equal(r.items.length, 1);
+  assert.equal(r.items[0].password, 'fake-pw-7');
+  assert.throws(() => parseImport('x.zip', zip({ 'other.txt': 'hi' }), 'dashlane-csv'), /no credentials\.csv/);
+});
+
 test('KeePassXC CSV: groups below the root as the folder, the recycle bin skipped', () => {
   const r = read('db.csv', lines(
     '"Group","Title","Username","Password","URL","Notes","TOTP","Icon","Last Modified","Created"',

@@ -1,6 +1,6 @@
 // The sidebar's bottom row, like Claude Code's desktop app: the person's avatar, name and role in one line, a
 // chevron at the right. A click opens a menu above it with the accounts in use (Code, Chrome, Tasks) and the
-// ways on: Accounts and providers (⇧A), Settings (⌘,), All keys (?).
+// ways on: AI models and providers (⇧A), Settings (⌘,), Keyboard shortcuts (?).
 import { useEffect, useRef, useState } from 'react';
 import { I } from './icons.tsx';
 import { Avatar } from './Team.tsx';
@@ -51,13 +51,13 @@ export function AccountRow({ person, name, admin, connected, lines, onAccounts, 
           )}
           <div className="rowmenu-sep" />
           <button type="button" role="menuitem" onClick={go(onAccounts)}>
-            Accounts and providers <kbd>⇧A</kbd>
+            AI models and providers <kbd>⇧A</kbd>
           </button>
           <button type="button" role="menuitem" onClick={go(onSettings)}>
             Settings <kbd>⌘,</kbd>
           </button>
           <button type="button" role="menuitem" onClick={go(onHelp)} data-hint="help">
-            All keys <kbd>?</kbd>
+            Keyboard shortcuts <kbd>?</kbd>
           </button>
         </div>
       )}

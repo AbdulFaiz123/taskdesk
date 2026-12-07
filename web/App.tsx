@@ -57,7 +57,7 @@ import { AccountRow } from "./AccountRow.tsx";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { UsagePage } from "./Usage.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
-import { MAC_EVENT, MacDialog, SITE_LOGINS_EVENT, closingText, SiteLoginRequests, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
+import { MAC_EVENT, MacDialog, SITE_LOGINS_EVENT, closingText, openMacLog, SiteLoginRequests, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
 import { PairPhone } from "./PairPhone.tsx";
 import { NetworkPage } from "./Network.tsx";
 import { BugReport, type ReportOpen } from "./BugReport.tsx";
@@ -2634,7 +2634,7 @@ export function App() {
       },
       {
         id: "account",
-        label: "Accounts and models…",
+        label: "AI models and providers…",
         group: "Taskdesk",
         keys: "⇧ A",
         hint: models.use ? models.label(models.use) : account?.code?.email,
@@ -2657,6 +2657,14 @@ export function App() {
               keys: "⇧ D",
               hint: "Pair it, what ran",
               run: () => setMacOpen(true),
+            },
+            {
+              id: "mac-log",
+              label: "What ran on my computer",
+              group: "Taskdesk",
+              keys: "⇧ D, W",
+              hint: "Commands and actions of your agents",
+              run: () => (openMacLog(), setMacOpen(true)),
             },
             {
               id: "closing-computer",
@@ -3511,7 +3519,7 @@ export function App() {
     { id: "behavior", label: "Behavior", group: "Taskdesk" },
     { id: "notifications", label: "Notifications", group: "Taskdesk" },
     { id: "reports", label: "Bug reports", group: "Taskdesk", keys: "⇧Q" },
-    { id: "accounts", label: mp ? "AI models" : "Accounts and providers", group: "Accounts", keys: "⇧A" },
+    { id: "accounts", label: mp ? "AI models" : "AI models and providers", group: "Accounts", keys: "⇧A" },
     ...(placesShown ? [{ id: "places" as const, label: "Places", group: "Accounts", keys: "⇧P" }] : []),
     { id: "usage", label: "Usage", group: "Accounts", keys: "⇧Y" },
     { id: "memory", label: "Memory", group: "Taskdesk", keys: "⇧J" },

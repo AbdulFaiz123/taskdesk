@@ -110,7 +110,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
           ['⇧M   or   ⇧L', 'Connectors'],
         ] as [string, string][])
       : ([
-          ['⇧A', 'Accounts and models'],
+          ['⇧A', 'AI models and providers'],
           ['⇧M', 'Connectors per folder'],
         ] as [string, string][])),
     ['⇧P', `Places: ${here()} or another machine`],
@@ -120,6 +120,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧D, C', "I'm closing my computer: its tasks push their work and go on on this server"],
     ['⇧D, A', 'Run on my computer without asking (or ask again)'],
     ['⇧D, U', 'Use my computer for tasks: Off, When the server is busy, Prefer my computer'],
+    ['⇧D, W', 'Show or hide what ran on my computer'],
     ['⇧I', 'Pair phone'],
     ...(whatsapp ? ([['⇧H', 'WhatsApp: talk to your agent from WhatsApp']] as [string, string][]) : []),
     ['⇧B', server ? 'Server browser' : 'Taskdesk Chrome'],
@@ -153,7 +154,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     <div className="scrim" onMouseDown={onClose}>
       <div className="dialog help" onMouseDown={(e) => e.stopPropagation()}>
         <div className="help-head">
-          <h2>Keyboard</h2>
+          <h2>Keyboard shortcuts</h2>
           <input className="help-filter" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter" aria-label="Filter the keys" spellCheck={false} />
           <CloseButton onClose={onClose} />
         </div>
@@ -500,7 +501,7 @@ export function AccountSwitch({
   return (
       <Surface onClose={() => !busy && onClose()} className="acct-dialog">
         <h2 className="acct-title">
-          {providersOnly ? 'Other providers' : 'Accounts and providers'}
+          {providersOnly ? 'Other providers' : 'AI models and providers'}
           <button type="button" className={`acct-refresh ${loading ? 'busy' : ''}`} onClick={() => !loading && !busy && load()} data-tip="Check the usage again · R" aria-label="Refresh">
             {loading ? <span className="spin sm" /> : <span className="acct-refresh-icon"><I.refresh /></span>}
             <span>{loading ? 'Checking usage…' : 'Refresh'}</span>

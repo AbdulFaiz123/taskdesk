@@ -2,10 +2,11 @@
 // level (fills at once / asks you on your phone / never for agents), its items (logins, cards, notes), an import from
 // any common password manager's export file, and copying a connected vault in (once or kept in sync).
 // Keys on this page: N new vault, I import a file, / search the open vault, Esc closes the open item.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { api, type PwItem, type PwLevel, type PwPage, type PwPreview, type PwSecrets } from "./api.ts";
 import { SetGroup, SetRow } from "./Settings.tsx";
 import { SITE_LOGINS_EVENT } from "./Mac.tsx";
+import { PW_APPS, PwAppLogo, type PwApp } from "./pwapps.tsx";
 
 const LEVEL: Record<PwLevel, { label: string; tip: string }> = {
   free: { label: "Fills at once", tip: "Agents use these logins without asking you. The key is on this server." },
@@ -382,26 +383,63 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
   );
 }
 
+const LAST_APP = "taskdesk:pw-import-app";
+
+/** Import, two steps: pick the password manager (logo grid, type to filter, Enter picks the first), then its export
+ *  steps and the file (drop or choose). The server detects the format itself; when the file is another app's export,
+ *  the preview says so and imports it as what it is. */
 function ImportFile({ page, onClose, flash, reload }: { page: Extract<PwPage, { available: true }>; onClose: () => void; flash: (t: string) => void; reload: () => void }) {
+  const [app, setApp] = useState<PwApp | null>(null);
+  const [q, setQ] = useState("");
   const [file, setFile] = useState<{ name: string; data: string } | null>(null);
   const [preview, setPreview] = useState<PwPreview | null>(null);
   const [target, setTarget] = useState(page.vaults[0]?.slug ?? "");
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [drag, setDrag] = useState(false);
   const [error, setError] = useState("");
+  const last = (() => {
+    try {
+      return localStorage.getItem(LAST_APP);
+    } catch {
+      return null;
+    }
+  })();
+  // The app used last time comes first.
+  const apps = [...PW_APPS].sort((a, b) => Number(b.id === last) - Number(a.id === last));
+  const needle = q.trim().toLowerCase();
+  const shown = needle ? apps.filter((a) => a.name.toLowerCase().includes(needle) || a.id.includes(needle)) : apps;
+  const choose = (a: PwApp) => {
+    setApp(a);
+    setQ("");
+    setFile(null);
+    setPreview(null);
+    setError("");
+    try {
+      localStorage.setItem(LAST_APP, a.id);
+    } catch {
+      /* private window */
+    }
+  };
+  const back = () => (setApp(null), setFile(null), setPreview(null), setError(""));
   const pick = async (f: File | undefined) => {
     if (!f) return;
     setError("");
     setPreview(null);
+    setReading(true);
     try {
       const data = await base64Of(f);
       setFile({ name: f.name, data });
       setPreview(await api.passwordPreview(f.name, data));
     } catch (e) {
+      setFile(null);
       setError((e as Error).message);
+    } finally {
+      setReading(false);
     }
   };
   const run = () => {
-    if (!file) return;
+    if (!file || !preview) return;
     setBusy(true);
     api
       .passwordImport(target, file.name, file.data)
@@ -414,12 +452,94 @@ function ImportFile({ page, onClose, flash, reload }: { page: Extract<PwPage, { 
       .catch((e) => setError((e as Error).message))
       .finally(() => setBusy(false));
   };
+  // Esc: back to the apps, then closes. Enter in step 2 imports once the file is read.
+  const onKey = (e: ReactKeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (app) back();
+      else onClose();
+    } else if (e.key === "Enter" && !app && shown[0] && (e.target as HTMLElement).tagName === "INPUT") {
+      e.preventDefault();
+      choose(shown[0]);
+    } else if (e.key === "Enter" && app && preview && !busy && (e.target as HTMLElement).tagName !== "BUTTON" && (e.target as HTMLElement).tagName !== "SELECT") {
+      e.preventDefault();
+      run();
+    }
+  };
+  const other = app && preview && !app.formats.includes(preview.format) && app.id !== "other";
+
+  if (!app)
+    return (
+      <div className="pw-form pw-import" onKeyDown={onKey}>
+        <div className="pw-import-head">
+          <span className="set-label">Which password manager do you use?</span>
+          <span className="mrow-fill" />
+          <input autoFocus className="plain pw-import-filter" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search password managers" spellCheck={false} />
+        </div>
+        <div className="pw-app-grid" role="list">
+          {shown.map((a, i) => (
+            <button type="button" role="listitem" key={a.id} className={`pw-app${needle && i === 0 ? " first" : ""}`} onClick={() => choose(a)} data-tip={needle && i === 0 ? "Enter" : undefined}>
+              <PwAppLogo app={a} />
+              <span className="pw-app-name">{a.name}</span>
+              {a.id === last && !needle && <span className="pw-app-last muted">last time</span>}
+            </button>
+          ))}
+          {shown.length === 0 && <div className="muted small">No match. Pick Other (CSV) when your app exports a CSV file.</div>}
+        </div>
+        <div className="pw-actions">
+          <span className="small muted">Type to search, Enter picks the first.</span>
+          <span className="mrow-fill" />
+          <button type="button" className="btn sm ghost" onClick={onClose} data-tip="Esc">
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
+
   return (
-    <div className="pw-form">
-      <input type="file" accept=".csv,.json,.1pux,.xml,.zip" onChange={(e) => void pick(e.target.files?.[0])} aria-label="Export file" />
+    <div className="pw-form pw-import" onKeyDown={onKey}>
+      <div className="pw-import-head">
+        <PwAppLogo app={app} size={32} />
+        <span className="set-label">Import from {app.name}</span>
+        <span className="mrow-fill" />
+        <button type="button" className="btn sm ghost" onClick={back} data-tip="Pick another app · Esc">
+          Change
+        </button>
+      </div>
+      <ol className="pw-steps">
+        {app.steps.map((t) => (
+          <li key={t}>{t}</li>
+        ))}
+        <li>Drop the file below.</li>
+      </ol>
+      <label
+        className={`pw-drop${drag ? " over" : ""}${file ? " has" : ""}`}
+        onDragOver={(e) => (e.preventDefault(), setDrag(true))}
+        onDragLeave={() => setDrag(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDrag(false);
+          void pick(e.dataTransfer.files?.[0]);
+        }}
+      >
+        <input autoFocus type="file" accept={app.accept} onChange={(e) => void pick(e.target.files?.[0])} aria-label="Export file" />
+        {reading ? (
+          <span>Reading…</span>
+        ) : file ? (
+          <span>
+            <b>{file.name}</b> <span className="muted">· click to pick another</span>
+          </span>
+        ) : (
+          <span>
+            Drop the export file here or <u>choose it</u> <span className="muted">({app.accept.split(",").join(" ")})</span>
+          </span>
+        )}
+      </label>
       {preview && (
-        <div className="small">
-          {preview.label}: {preview.logins} logins, {preview.cards} cards, {preview.notes} notes{preview.skipped ? `, ${preview.skipped} skipped` : ""}.
+        <div className="small pw-preview">
+          {other && <div className="pw-note">This file is a {preview.label.replace(/ \(.*\)$/, "")} export, not {app.name}. Taskdesk reads it as what it is.</div>}
+          Found {preview.logins} logins, {preview.cards} cards, {preview.notes} notes{preview.skipped ? `, ${preview.skipped} skipped` : ""}.
           {preview.warnings.map((w) => (
             <div key={w} className="muted">
               {w}
@@ -427,6 +547,7 @@ function ImportFile({ page, onClose, flash, reload }: { page: Extract<PwPage, { 
           ))}
         </div>
       )}
+      {error && <div className="field-error">{error}</div>}
       <div className="pw-actions">
         <span className="small">Into</span>
         <select className="plain" value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Into vault">
@@ -440,19 +561,10 @@ function ImportFile({ page, onClose, flash, reload }: { page: Extract<PwPage, { 
         <button type="button" className="btn sm ghost" onClick={onClose}>
           Cancel
         </button>
-        <button type="button" className="btn sm primary" disabled={!preview || busy} onClick={run}>
-          {busy ? "Importing…" : "Import"}
+        <button type="button" className="btn sm primary" disabled={!preview || busy} onClick={run} data-tip="Enter">
+          {busy ? "Importing…" : preview ? `Import ${preview.logins + preview.cards + preview.notes}` : "Import"}
         </button>
       </div>
-      {error && <div className="field-error">{error}</div>}
-      <details className="small muted">
-        <summary>Where each app exports its passwords</summary>
-        {page.formats.map((f) => (
-          <div key={f.id}>
-            <b>{f.label}</b>: {f.how}
-          </div>
-        ))}
-      </details>
     </div>
   );
 }
