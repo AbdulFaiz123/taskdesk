@@ -40,4 +40,15 @@ final class PushSealTests: XCTestCase {
         let (c, _) = try load()
         XCTAssertNil(PushSeal.open(c.sealed, key: SymmetricKey(size: .bits256)))
     }
+
+    func testBadBlobsDoNotOpen() {
+        let key = SymmetricKey(size: .bits256)
+        for bad in ["", "AAAA", "!!", "not base64 at all", String(repeating: "A", count: 36), String(repeating: "A", count: 40_000)] {
+            XCTAssertNil(PushSeal.open(bad, key: key), bad.prefix(12).description)
+        }
+        let content = UNMutableNotificationContent()
+        content.title = "Taskdesk"
+        content.userInfo = ["e": "AAAA"]
+        XCTAssertEqual(PushSeal.opened(content.userInfo)["e"] as? String, "AAAA")
+    }
 }

@@ -53,8 +53,11 @@ enum PushSeal {
     static func forget() { SecItemDelete(query(group) as CFDictionary) }
 
     /// Opens a blob from the server: the notification's whole payload as the server built it.
+    /// Anything else (too short, not base64, not JSON) gives nil and the notification shows as it came: the
+    /// extension must never fail on a bad blob, or iOS drops the notification.
     static func open(_ sealed: String, key: SymmetricKey) -> [String: Any]? {
-        guard let raw = Data(base64Encoded: sealed), let box = try? AES.GCM.SealedBox(combined: raw),
+        // 12-byte nonce + 16-byte tag + at least one byte of text; shorter is never one of ours.
+        guard sealed.count <= 8192, let raw = Data(base64Encoded: sealed), raw.count > 28, let box = try? AES.GCM.SealedBox(combined: raw),
               let plain = try? AES.GCM.open(box, using: key, authenticating: aad) else { return nil }
         return (try? JSONSerialization.jsonObject(with: plain)) as? [String: Any]
     }
@@ -73,9 +76,10 @@ enum PushSeal {
     static func apply(_ payload: [String: Any], to content: UNMutableNotificationContent) {
         let aps = payload["aps"] as? [String: Any] ?? [:]
         if let alert = aps["alert"] as? [String: Any] {
-            if let t = alert["title"] as? String { content.title = t }
-            if let s = alert["subtitle"] as? String { content.subtitle = s }
-            if let b = alert["body"] as? String { content.body = b }
+            // Empty texts never replace Apple's: a notification without title and body is not shown at all.
+            if let t = alert["title"] as? String, !t.isEmpty { content.title = t }
+            if let s = alert["subtitle"] as? String, !s.isEmpty { content.subtitle = s }
+            if let b = alert["body"] as? String, !b.isEmpty { content.body = b }
         }
         if let c = aps["category"] as? String { content.categoryIdentifier = c }
         if let t = aps["thread-id"] as? String { content.threadIdentifier = t }

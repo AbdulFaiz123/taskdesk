@@ -110,7 +110,9 @@ test('relayBody: alerts, silent pushes, badge-only pushes, and a text too long i
   assert.equal(alert.badge, 2);
   assert.equal(alert.urgent, true);
   assert.equal(alert.collapse, opaqueId(key, 't1'));
-  assert.ok(!alert.collapse!.includes('t1'));
+  // Opaque: never the task id itself, and another key gives another id.
+  assert.notEqual(alert.collapse, 't1');
+  assert.notEqual(alert.collapse, opaqueId(randomBytes(32), 't1'));
   assert.deepEqual(relayBody(key, { aps: { badge: 4 } }, 'b', 'alert'), { type: 'badge', badge: 4 });
   assert.equal(relayBody(key, { aps: {} }, 'b', 'alert'), null);
   const bg = relayBody(key, { aps: { 'content-available': 1 }, clear: ['t1'], badge: 0 }, 'c', 'background')!;
