@@ -6,7 +6,9 @@ import SwiftUI
 /// vaults the app last saw (PwShared: sealed fields only, no network) and opens the one login picked with Face ID:
 /// this phone's Secure Enclave key opens the vault's keep copy, its key the username, password or one-time code.
 /// Nothing is cached in the clear. It fills passwords, verification codes (iOS 18+, `ProvidesOneTimeCodes`) and text
-/// from the AutoFill menu (iOS 18+, `ProvidesTextToInsert`), and from iOS 26.2 saves new logins (SaveView).
+/// from the AutoFill menu (iOS 18+, `ProvidesTextToInsert`), and from iOS 26.2 saves new logins (SaveView). It is a
+/// passkey provider too (`ProvidesPasskeys`, docs/passwords.md "Passkeys"): a site's new passkey is made and sealed
+/// here (RegisterView), and a sign-in opens the passkey with Face ID and signs here (Passkeys.swift).
 ///
 /// A fill never closes the sheet on a failure: the list stays with the reason on top (`FillModel.error`), so a
 /// cancelled Face ID or a vault that does not open here can be seen and tried again. Face ID starts only once the
@@ -16,6 +18,10 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     private let model = FillModel()
     private var onScreen = false
     private var queued: (() -> Void)?
+    /// The passkey sign-in iOS asks for: the site (checked by iOS against the page), the client data hash to sign
+    /// and the passkeys the site allows (empty: any of its own).
+    private struct PasskeyAsk { var rpId: String; var clientDataHash: Data; var allowed: [Data] }
+    private var passkeyAsk: PasskeyAsk?
 
     // MARK: Lists
 
@@ -23,9 +29,11 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         show(.password, sites: serviceIdentifiers.map(\.identifier))
     }
 
-    /// iOS 17+ asks this way when the page could also take a passkey: Taskdesk offers its passwords.
+    /// iOS 17+ asks this way when the page could also take a passkey: Taskdesk offers the site's passkeys and its
+    /// passwords.
     override func prepareCredentialList(for serviceIdentifiers: [ASCredentialServiceIdentifier], requestParameters: ASPasskeyCredentialRequestParameters) {
-        show(.password, sites: serviceIdentifiers.map(\.identifier))
+        passkeyAsk = PasskeyAsk(rpId: requestParameters.relyingPartyIdentifier, clientDataHash: requestParameters.clientDataHash, allowed: requestParameters.allowedCredentials)
+        show(.passkey, sites: [requestParameters.relyingPartyIdentifier] + serviceIdentifiers.map(\.identifier))
     }
 
     @available(iOS 18.0, *)
@@ -54,8 +62,10 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         let identity = credentialRequest.credentialIdentity
         var mode = Mode.password
         if #available(iOS 18.0, *), credentialRequest.type == .oneTimeCode { mode = .code }
-        else if credentialRequest.type != .password {
-            // Passkeys are not in Taskdesk's vaults yet.
+        else if credentialRequest.type == .passkeyAssertion, let r = credentialRequest as? ASPasskeyCredentialRequest, let pk = r.credentialIdentity as? ASPasskeyCredentialIdentity {
+            passkeyAsk = PasskeyAsk(rpId: pk.relyingPartyIdentifier, clientDataHash: r.clientDataHash, allowed: [pk.credentialID])
+            mode = .passkey
+        } else if credentialRequest.type != .password {
             extensionContext.cancelRequest(withError: NSError(domain: ASExtensionErrorDomain, code: ASExtensionError.credentialIdentityNotFound.rawValue))
             return
         }
@@ -75,6 +85,40 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
     private func whenOnScreen(_ f: @escaping () -> Void) {
         if onScreen { f() } else { queued = f }
+    }
+
+    // MARK: A new passkey
+
+    // A site asks for a new passkey and the person picked Taskdesk: the sheet shows the site, the account and the
+    // vault; Save asks Face ID, makes the key here, seals it to the vault and answers iOS. The sealed item waits on
+    // the phone (PwShared.pending) until it reaches the server, and signs in at once from the phone's copy.
+    override func prepareInterface(forPasskeyRegistration registrationRequest: ASCredentialRequest) {
+        guard let r = registrationRequest as? ASPasskeyCredentialRequest, let id = r.credentialIdentity as? ASPasskeyCredentialIdentity else { return cancel() }
+        guard r.supportedAlgorithms.isEmpty || r.supportedAlgorithms.contains(.ES256) else {
+            extensionContext.cancelRequest(withError: NSError(domain: ASExtensionErrorDomain, code: ASExtensionError.failed.rawValue, userInfo: [NSLocalizedDescriptionKey: PwWebAuthn.Failure.unsupported.localizedDescription]))
+            return
+        }
+        let rp = id.relyingPartyIdentifier
+        let v = RegisterView(page: PwShared.page(), rpId: rp, user: id.userName, save: { [weak self] slug in
+            await self?.register(vault: slug, rpId: rp, user: id.userName, userHandle: id.userHandle, clientDataHash: r.clientDataHash)
+        }, cancel: { [weak self] in self?.cancel() })
+        mount(AnyView(v))
+    }
+
+    @MainActor private func register(vault slug: String, rpId: String, user: String, userHandle: Data, clientDataHash: Data) async -> String? {
+        guard let page = PwShared.page(), let v = page.vaults.first(where: { $0.slug == slug }) else { return "This vault is not on this phone yet. Open Taskdesk once." }
+        let ctx = LAContext()
+        do { try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Save a passkey for \(rpId) to \(v.name)") } catch { return nil }
+        do {
+            let pk = PwPasskey.make(rpId: rpId, userName: user, userHandle: userHandle)
+            let reg = try PwWebAuthn.register(pk)
+            let body = try PwPasskeySave.body(person: page.person, vault: v, passkey: pk)
+            PwShared.addLocally(body, user: user, passkey: pk)
+            PwShared.setPending(PwShared.pending() + [body])
+            if let server = PwShared.server() { await PwShared.flush { try await PwSave.sendDirect($0, to: server) } }
+            extensionContext.completeRegistrationRequest(using: ASPasskeyRegistrationCredential(relyingParty: pk.rpId, clientDataHash: clientDataHash, credentialID: pk.credentialIdData, attestationObject: reg.attestationObject), completionHandler: nil)
+            return nil
+        } catch { return error.localizedDescription }
     }
 
     // MARK: Saving (iOS 26.2+)
@@ -171,7 +215,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         defer { model.busy = false }
         let ctx = LAContext()
         do {
-            try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Fill \(it.title)")
+            try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: it.kind == "passkey" ? "Sign in to \(it.hosts.first ?? it.title)" : "Fill \(it.title)")
         } catch let e as LAError where [.userCancel, .systemCancel, .appCancel].contains(e.code) {
             return // the list stays; pick again or Cancel
         } catch {
@@ -182,8 +226,15 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             let token = try PwCrypto.openKeep(v, person: page.person, blob: blob, context: ctx)
             let key = try PwCrypto.key(fromToken: token, person: page.person, vault: v)
             let open = { (f: String) throws -> String? in try it.fields[f].map { try PwCrypto.open($0, key: key, person: page.person, vault: v.slug, item: it.id, field: f) } }
+            if it.kind == "passkey" {
+                guard let ask = passkeyAsk, let raw = try open("passkey") else { model.error = "This site did not ask for a passkey."; return }
+                let pk = try PwPasskey.parse(raw)
+                let a = try PwWebAuthn.assert(pk, rpId: ask.rpId, clientDataHash: ask.clientDataHash, allowed: ask.allowed)
+                extensionContext.completeAssertionRequest(using: ASPasskeyAssertionCredential(userHandle: pk.userHandleData, relyingParty: pk.rpId, signature: a.signature, clientDataHash: ask.clientDataHash, authenticatorData: a.authenticatorData, credentialID: pk.credentialIdData), completionHandler: nil)
+                return
+            }
             switch mode {
-            case .password:
+            case .password, .passkey:
                 guard let password = try open("password") else { model.error = "“\(it.title)” has no password."; return }
                 extensionContext.completeRequest(withSelectedCredential: ASPasswordCredential(user: try open("username") ?? "", password: password), completionHandler: nil)
             case .code:
@@ -205,7 +256,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     }
 }
 
-enum Mode { case password, code, text, configure }
+enum Mode { case password, passkey, code, text, configure }
 
 @MainActor final class FillModel: ObservableObject {
     struct Choice: Identifiable { var label: String; var text: String; var shown: String; var id: String { label } }
@@ -231,8 +282,10 @@ struct PickView: View {
         (page?.vaults ?? []).flatMap { v in
             v.items.filter { it in
                 switch mode {
-                case .password: return it.fields["password"] != nil
-                case .code: return it.fields["otp"] != nil
+                case .password: return it.kind == "login" && it.fields["password"] != nil
+                case .passkey: return (it.kind == "login" && it.fields["password"] != nil) || (it.kind == "passkey" && sites.first.map { s in it.hosts.contains { $0.lowercased() == s.lowercased() } } == true)
+                case .code: return it.kind == "login" && it.fields["otp"] != nil
+                case .text: return it.kind == "login"
                 default: return true
                 }
             }.map { Row(vault: v, item: $0) }
@@ -291,7 +344,7 @@ struct PickView: View {
         Button { pick(r.vault.slug, r.item.id) } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(r.item.title).foregroundStyle(.primary)
-                Text("\(r.item.hosts.first ?? "") · \(r.vault.name)").font(.caption).foregroundStyle(.secondary)
+                Text("\(r.item.kind == "passkey" ? "Passkey · " : "")\(r.item.hosts.first ?? "") · \(r.vault.name)").font(.caption).foregroundStyle(.secondary)
             }
         }
         .disabled(model.busy)
@@ -359,6 +412,60 @@ struct SaveView: View {
                             busy = true
                             Task { error = await save(vault, title, user); busy = false }
                         }.disabled(vault.isEmpty || page == nil)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// "Save passkey to Taskdesk": the site, the account and the vault (only vaults this phone opens, so the passkey signs
+/// in here). Save asks for Face ID, then the key is made and sealed on this phone.
+struct RegisterView: View {
+    let page: PwPage?
+    let rpId: String
+    let user: String
+    let save: (String) async -> String?
+    let cancel: () -> Void
+    @State private var vault = ""
+    @State private var busy = false
+    @State private var error: String?
+
+    init(page: PwPage?, rpId: String, user: String, save: @escaping (String) async -> String?, cancel: @escaping () -> Void) {
+        self.page = page
+        self.rpId = rpId
+        self.user = user
+        self.save = save
+        self.cancel = cancel
+        _vault = State(initialValue: page.flatMap { PwPasskeySave.suggested($0, rpId: rpId)?.slug } ?? "")
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let page, !PwPasskeySave.vaults(page).isEmpty {
+                    Section {
+                        LabeledContent("Website", value: rpId)
+                        LabeledContent("Account", value: user)
+                    }
+                    Section {
+                        Picker("Vault", selection: $vault) { ForEach(PwPasskeySave.vaults(page)) { Text($0.name).tag($0.slug) } }
+                    } footer: { Text("The passkey is made and sealed on this phone to the vault's key. Signing in with it asks for Face ID each time. Agents never use it.") }
+                    if let error { Section { Text(error).foregroundStyle(.red) } }
+                } else {
+                    Section { Text("Open Taskdesk › Settings › Protected › Passwords once with Face ID, then try again.").foregroundStyle(.secondary) }
+                }
+            }
+            .navigationTitle("Save passkey")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: cancel) }
+                ToolbarItem(placement: .confirmationAction) {
+                    if busy { ProgressView() } else {
+                        Button("Save") {
+                            busy = true
+                            Task { error = await save(vault); busy = false }
+                        }.disabled(vault.isEmpty)
                     }
                 }
             }

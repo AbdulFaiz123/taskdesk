@@ -129,6 +129,8 @@ export function register(router: Router) {
         case 'item': {
           // An agent only adds an item here; it changes one through login_change (pwstore.ts agentChange), which keeps its rules.
           if (byAgent(ctx) && body.id !== undefined) return json(res, 403, { error: 'Agents change an item with login_change, not here.' });
+          // A passkey is made by a site on the person's phone (the phone app's passkey provider) and sealed there.
+          if (body.passkey !== undefined || (body.kind === 'passkey' && body.id === undefined)) return json(res, 400, { error: 'Passkeys are made on your phone, when a site asks for one (Taskdesk as the phone\'s passkey provider).' });
           const it = putItem(p, body.slug, body);
           changed(p);
           return json(res, 200, { item: { id: it.id, title: it.title } });
@@ -141,8 +143,11 @@ export function register(router: Router) {
           const it = moveItem(p, body.slug, body.id, body.to);
           return json(res, 200, { item: { id: it.id, title: it.title } });
         }
-        case 'reveal':
-          return json(res, 200, { secrets: revealItem(p, body.slug, body.id) });
+        case 'reveal': {
+          // A passkey's key stays on the server and the phones; the app shows only its account.
+          const { passkey, ...secrets } = revealItem(p, body.slug, body.id);
+          return json(res, 200, { secrets: passkey ? { ...secrets, username: secrets.username ?? passkey.userName } : secrets });
+        }
         case 'preview': {
           const r = await fileOf(ctx, p, body);
           const n = (k: string) => r.items.filter((i) => i.kind === k).length;

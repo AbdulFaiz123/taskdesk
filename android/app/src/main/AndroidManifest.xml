@@ -138,6 +138,13 @@
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:windowSoftInputMode="adjustResize" />
+        <!-- Passkeys (docs/passwords.md "Passkeys"): a sign-in or a new passkey from Credential Manager's entries. -->
+        <activity
+            android:name=".autofill.PasskeyActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize" />
 
         <service
             android:name=".push.TaskdeskMessaging"

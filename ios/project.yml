@@ -108,6 +108,7 @@ targets:
       - TaskdeskAutoFill
       - Taskdesk/Sealing.swift
       - Taskdesk/PasswordShared.swift
+      - Taskdesk/Passkeys.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ${TASKDESK_BUNDLE_ID}.autofill
@@ -131,6 +132,7 @@ targets:
               SupportsSavePasswordCredentials: true  # iOS 26.2+: save new logins (SaveView), sealed on the phone
               ProvidesOneTimeCodes: true  # iOS 18+: verification codes from a login's `otp` field
               ProvidesTextToInsert: true  # iOS 18+: long-press a field › AutoFill › Passwords
+              ProvidesPasskeys: true  # iOS 17+: passkeys made and signed here (Passkeys.swift, docs/passwords.md "Passkeys")
             ASCredentialProviderExtensionShowsConfigurationUI: true
   TaskdeskUITests:
     type: bundle.ui-testing
@@ -161,6 +163,8 @@ targets:
       - path: ../server/sealed.cases.json  # boxes sealed by server/sealed.ts, one per purpose (server/sealed.test.ts)
         buildPhase: resources
       - path: ../server/pwfield.cases.json  # a vault field the phone opens (server/pwstore.test.ts)
+        buildPhase: resources
+      - path: ../server/passkey.cases.json  # a passkey and the WebAuthn vectors (server/webauthn.test.ts)
         buildPhase: resources
     dependencies:
       - target: Taskdesk

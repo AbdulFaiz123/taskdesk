@@ -35,9 +35,10 @@ import type { ImportedItem } from './pwimport.ts';
 export type Level = 'free' | 'approval' | 'never';
 export const LEVELS: Level[] = ['free', 'approval', 'never'];
 const RANK: Record<Level, number> = { free: 0, approval: 1, never: 2 };
-export type Kind = 'login' | 'card' | 'note';
-export type Field = 'username' | 'password' | 'otp' | 'notes' | 'card';
-const FIELDS: Field[] = ['username', 'password', 'otp', 'notes', 'card'];
+export type Kind = 'login' | 'card' | 'note' | 'passkey';
+export type Field = 'username' | 'password' | 'otp' | 'notes' | 'card' | 'passkey';
+const FIELDS: Field[] = ['username', 'password', 'otp', 'notes', 'card', 'passkey'];
+const KINDS: Kind[] = ['login', 'card', 'note', 'passkey'];
 
 export type StoredItem = {
   id: string;
@@ -171,7 +172,7 @@ function openField(person: string, v: StoredVault, priv: Buffer, it: StoredItem,
 
 // ---------- items ----------
 
-export type ItemInput = { /** the change is an agent's (login_change), set only by agentChange */ agent?: boolean; kind?: unknown; title?: unknown; urls?: unknown; folder?: unknown; username?: unknown; password?: unknown; otp?: unknown; notes?: unknown; card?: unknown };
+export type ItemInput = { /** the change is an agent's (login_change), set only by agentChange */ agent?: boolean; kind?: unknown; title?: unknown; urls?: unknown; folder?: unknown; username?: unknown; password?: unknown; otp?: unknown; notes?: unknown; card?: unknown; passkey?: unknown };
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : undefined);
 /** An Android app's login (`androidapp://<package>`, how Bitwarden, 1Password, Google and the phone app store them):
  *  kept in `urls` so the phone fills that app, never a host (agents and login_fill match hosts only). */
@@ -192,6 +193,34 @@ function cleanCard(v: unknown): Card | null {
   let y = digits(c.expYear);
   if (y.length === 2) y = `20${y}`;
   return { number, ...(str(c.name, 100) ? { name: str(c.name, 100) } : {}), ...(m !== '00' && +m <= 12 ? { expMonth: m } : {}), ...(y.length === 4 ? { expYear: y } : {}), ...(digits(c.cvc) ? { cvc: digits(c.cvc).slice(0, 4) } : {}), ...(str(c.zip, 20) ? { zip: str(c.zip, 20) } : {}) };
+}
+
+/**
+ * A passkey (WebAuthn, docs/passwords.md "Passkeys"): one sealed `passkey` field with this JSON, made on a phone
+ * (ios Passkeys.swift, android vault/Passkeys.kt) and never opened by the server or an agent. ES256 only; the sign
+ * count stays 0 (like iCloud Keychain and Google Password Manager: a synced passkey has no counter a site could use).
+ * The item's website is the relying party (`https://<rpId>`), its `username` field the account's name.
+ */
+export type Passkey = { v: 1; rpId: string; credentialId: string; userHandle: string; userName: string; userDisplayName?: string; key: string; alg: -7; createdAt: number };
+const B64URL = /^[A-Za-z0-9_-]+$/;
+const RPID = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+/** A passkey's JSON checked (the plain one; what the phones seal looks the same). */
+export function cleanPasskey(v: unknown): Passkey {
+  const o = (typeof v === 'string' ? JSON.parse(v) : v) as Record<string, unknown> | null;
+  if (!o || typeof o !== 'object') throw new Error('A passkey is a JSON object.');
+  const b = (k: string, min: number, max: number) => {
+    const x = o[k];
+    if (typeof x !== 'string' || !B64URL.test(x) || x.length < min || x.length > max) throw new Error(`passkey.${k} must be base64url.`);
+    return x;
+  };
+  const rpId = typeof o.rpId === 'string' ? o.rpId.toLowerCase() : '';
+  if (!RPID.test(rpId)) throw new Error('passkey.rpId must be a domain.');
+  if (o.alg !== -7) throw new Error('Only ES256 passkeys (alg -7).');
+  const key = b('key', 43, 43);
+  if (Buffer.from(key, 'base64url').length !== 32) throw new Error('passkey.key must be a 32-byte P-256 key.');
+  const userName = typeof o.userName === 'string' ? o.userName.slice(0, 200) : '';
+  const display = typeof o.userDisplayName === 'string' && o.userDisplayName ? o.userDisplayName.slice(0, 200) : undefined;
+  return { v: 1, rpId, credentialId: b('credentialId', 16, 1366), userHandle: b('userHandle', 1, 86), userName, ...(display ? { userDisplayName: display } : {}), key, alg: -7, createdAt: typeof o.createdAt === 'number' ? o.createdAt : Date.now() };
 }
 
 /** Adds an item, or changes the given parts of one (`id`). A secret field set to "" is removed; one left out stays. */
@@ -215,7 +244,7 @@ function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unk
   const had = typeof input.id === 'string' ? v.items.find((i) => i.id === input.id) : source ? v.items.find((i) => i.source === source) : undefined;
   if (typeof input.id === 'string' && !had) throw new Error('No such item.');
   if (!had && v.items.length >= MAX_ITEMS) throw new Error(`A vault holds at most ${MAX_ITEMS} items.`);
-  const kind: Kind = input.kind === 'card' || input.kind === 'note' ? input.kind : input.kind === 'login' || !had ? 'login' : had.kind;
+  const kind: Kind = KINDS.includes(input.kind as Kind) ? (input.kind as Kind) : had ? had.kind : 'login';
   const it: StoredItem = had ?? { id: newIdGiven ?? newId(), kind, title: '', urls: [], hosts: [], createdAt: now, updatedAt: now, fields: {} };
   it.kind = kind;
   if (input.urls !== undefined) {
@@ -230,16 +259,15 @@ function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unk
   const title = str(input.title, 120)?.trim();
   if (title) it.title = title;
   // The old values go into the history before a secret changes.
-  if (had && Object.keys(had.fields).length && (['username', 'password', 'otp', 'notes', 'card'] as const).some((f) => input[f] !== undefined && input[f] !== null)) {
+  if (had && Object.keys(had.fields).length && (['username', 'password', 'otp', 'notes', 'card', 'passkey'] as const).some((f) => input[f] !== undefined && input[f] !== null)) {
     const all = [{ at: now, fields: { ...had.fields }, ...(had.agentSet ? { agent: true as const } : {}) }, ...(it.history ?? [])];
     it.history = trimHistory(all);
   }
-  const secret = (['username', 'password', 'otp', 'notes', 'card'] as const).some((f) => input[f] !== undefined && input[f] !== null);
+  const secret = (['username', 'password', 'otp', 'notes', 'card', 'passkey'] as const).some((f) => input[f] !== undefined && input[f] !== null);
   if (secret) {
     if (input.agent === true) it.agentSet = true;
     else delete it.agentSet;
   }
-  if (!it.title) it.title = it.hosts[0] ?? (typeof input.username === 'string' && input.username.trim() ? input.username.trim().slice(0, 120) : 'Untitled');
   for (const f of ['username', 'password', 'otp', 'notes'] as const) {
     const val = input[f];
     if (val === undefined || val === null) continue;
@@ -261,6 +289,18 @@ function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unk
       delete it.exp;
     }
   }
+  if (input.passkey !== undefined && input.passkey !== null) {
+    if (input.passkey === '') delete it.fields.passkey;
+    else {
+      const pk = cleanPasskey(input.passkey);
+      it.fields.passkey = sealField(person, v, it.id, 'passkey', JSON.stringify(pk));
+      if (!it.urls.length) {
+        it.urls = [`https://${pk.rpId}`];
+        it.hosts = [pk.rpId];
+      }
+    }
+  }
+  if (!it.title) it.title = it.hosts[0] ?? (typeof input.username === 'string' && input.username.trim() ? input.username.trim().slice(0, 120) : 'Untitled');
   if (source) it.source = source;
   it.updatedAt = now;
   if (!had) v.items.push(it);
@@ -343,7 +383,7 @@ export function itemView(it: StoredItem, user?: string) {
 }
 
 /** An item's secrets: only for the person themself, only with the vault's token (a free vault, or one handed over). */
-export function revealItem(person: string, slug: unknown, id: unknown, token?: string): { username?: string; password?: string; otp?: string; notes?: string; card?: Card } {
+export function revealItem(person: string, slug: unknown, id: unknown, token?: string): { username?: string; password?: string; otp?: string; notes?: string; card?: Card; passkey?: Passkey } {
   const v = mustRead(person, slug);
   const priv = privOf(person, v, token);
   const it = v.items.find((i) => i.id === id);
@@ -351,7 +391,7 @@ export function revealItem(person: string, slug: unknown, id: unknown, token?: s
   const out: Record<string, unknown> = {};
   for (const f of FIELDS) {
     const s = openField(person, v, priv, it, f);
-    if (s !== undefined) out[f] = f === 'card' ? JSON.parse(s) : s;
+    if (s !== undefined) out[f] = f === 'card' || f === 'passkey' ? JSON.parse(s) : s;
   }
   return out as ReturnType<typeof revealItem>;
 }
@@ -373,7 +413,7 @@ export function moveItem(person: string, from: unknown, id: unknown, to: unknown
   const it = src.items.find((i) => i.id === id);
   if (!it) throw new Error('No such item.');
   const s = revealItem(person, src.slug, it.id);
-  const made = putItem(person, dst.slug, { kind: it.kind, title: it.title, urls: it.urls, folder: it.folder ?? '', ...s, card: s.card ?? undefined });
+  const made = putItem(person, dst.slug, { kind: it.kind, title: it.title, urls: it.urls, folder: it.folder ?? '', ...s, card: s.card ?? undefined, passkey: s.passkey ?? undefined });
   if (!copy) deleteItem(person, src.slug, it.id);
   return made;
 }
@@ -517,6 +557,7 @@ export function overviewOf(person: string) {
     logins: live(v).filter((i) => i.kind === 'login').length,
     cards: live(v).filter((i) => i.kind === 'card').length,
     notes: live(v).filter((i) => i.kind === 'note').length,
+    passkeys: live(v).filter((i) => i.kind === 'passkey').length,
     archived: v.items.length - live(v).length,
     onPhone: !!v.keep,
     from: v.from ?? null,
@@ -718,6 +759,7 @@ export function agentChange(person: string, a: { op?: string; vault?: string; it
   }
   const it = v.items.find((i) => i.id === a.item_id && !i.archivedAt);
   if (!it) throw new Error('No such item in that vault (item_id from login_list).');
+  if (it.kind !== 'login' && a.op !== 'delete') throw new Error(`"${it.title}" is a ${it.kind}, not a login: only the person changes it (Settings › Passwords).`);
   if (a.op === 'edit') {
     // Where a login is filled and what it is called stay the person's: an agent that moves "Bank" to another site
     // could then fill the password there. And an agent never empties a field (the history would be all that is left).

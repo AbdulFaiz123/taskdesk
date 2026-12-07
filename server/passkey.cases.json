@@ -1,0 +1,69 @@
+{
+  "person": "casey",
+  "vault": "passkeys",
+  "publicKey": "BB/uBQtsoRn+CWykbT1dQTLu9Br77wkFTK9tKslchQ3h5mp9BvCHgSYT8SHvQ0Rod0MTXgRGU5A3mx+Itoa+U6Y=",
+  "phonePrivate": "2nvud2VcovpMozFx5h9vuYZYom9I3wzfBYIyD4zaZSA=",
+  "phonePublic": "BL+6OZPnuLZXvqveZLZPoj9GVQoP5XGsvXHO4jfF97YRYGPordNeyZ16SCyqHvTVHm7bt9eobdHrjuDNkOs3/Cs=",
+  "keep": {
+    "v": 2,
+    "epk": "BJ5RHfpAIObTWOGodv7+mMZgBSNzIkBgJqr8KC4dIz6p6uvZ9a5JWo8l867vVEXHy7TSy22O+caHfRG6DVrOau8=",
+    "box": "j9T+SjOtCO4B1wEbNGbaAXY1c8izhetDzuJm3coNj8Q4tsleJkgbMwfJRoUC89A+2QxHBZpXnZ7FTvDv2dpUzE2+U2jvzZtmWvXUhymOajjOQfCITgkxncluWx0eWJmxHIQvIvjAZ9M6YNiJp2bhmlh64EjRhTl/NafXxWEupsEoqY6MwpkZDg==",
+    "kid": "A44E-C6D2-A7D6-E3F8"
+  },
+  "item": {
+    "id": "idwgugx18nqht3rxmbxcrzokwx",
+    "kind": "passkey",
+    "title": "Example",
+    "urls": [
+      "https://example.com"
+    ],
+    "hosts": [
+      "example.com"
+    ],
+    "folder": null,
+    "last4": null,
+    "exp": null,
+    "updatedAt": 1796683038549,
+    "archived": false,
+    "versions": 0,
+    "fields": {
+      "username": {
+        "v": 2,
+        "epk": "BLXUrL+UT2L6CXFFCiQtr026uJ7dONHZy8BSbB5pjSy0NduPoRQwGEUVgvEfksDUiiZ2NySsm5tFgVubOyw6Fww=",
+        "box": "o30pd5waKQkGv7UMIZYajqoAX5Hn3VEoawDGZl5iPE4WJjUS7pORP+WWFUW1",
+        "kid": "D634-2654-516C-F67C"
+      },
+      "passkey": {
+        "v": 2,
+        "epk": "BKT5fgdfCgPyfy6NIvBE8BsQLGR5poebaohAZOxTMJLgNkq5acG9kCN1LoGgPHyAsd6nPi9GLkWf0068I9dMpXU=",
+        "box": "7sboRhx2KBGvPFObR/G0WBbeDu5J449QQaKmjMhnPUj2rNa00q8SWjqvKH7mxyMPArM+khL9IXo/QOxLGFfW+/7iDVCxSljekp2yV4ZNcFD+OqQTcGWQL1FS4GFgxFGHNIgqd3ButBwSiQNPnOjVoZ6kjAS2CrPVbZI80mQjfR0MXPHzTB9ev6jwe6SthOzKHajNVHnllVtXdVoXH+itBoXkWbZxv85j85Y5gYC9KPo1Wro1LR21EfSSvKrSpsbUq6348nmb294jOUBbs8xKftKMmPshq1HQuGtdn6BXL7wR1XMaaUkdCI+MsuA490N6ViXNFemFxFrPhMT/4PrTflJTMGi02q0sJbmuX9bL6AkCSQKRraw=",
+        "kid": "D634-2654-516C-F67C"
+      }
+    }
+  },
+  "passkey": {
+    "v": 1,
+    "rpId": "example.com",
+    "credentialId": "syuguj2H0y95HwCDLY3i7w",
+    "userHandle": "dXNlci1oYW5kbGUtMDAwMQ",
+    "userName": "casey@example.com",
+    "userDisplayName": "Casey",
+    "key": "taskdesk passkey case",
+    "alg": -7,
+    "createdAt": 1765000000000
+  },
+  "aaguid": "e7dd4194-41b1-43a8-bf5d-a22712a8583e",
+  "x": "ja09lqgRcx0yld7lIh5XHwZzQUKohHD7epIlS1CvA34",
+  "y": "u1RMmmlhkae8xEQYanpM9cgUQBK7f1aGtLN3V5rfnmY",
+  "cose": "a50102032620012158208dad3d96a811731d3295dee5221e571f06734142a88470fb7a92254b50af037e225820bb544c9a696191a7bcc444186a7a4cf5c8144012bb7f5686b4b377579adf9e66",
+  "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"Y2hhbGxlbmdl\",\"origin\":\"https://example.com\",\"crossOrigin\":false}",
+  "clientDataHash": "052a81297ecf76c3a5457033d58c718a85fa784a6b7307f2e2dfac14a21d31df",
+  "assertion": {
+    "authenticatorData": "a379a6f6eeafb9a55e378c118034e2751e682fab9f2d30ab13d2125586ce19471d00000000",
+    "signature": "3045022100f259e68cb9972d8513e1513b4e491e152ddd9b3fdc810ba1ed32b43cdad3395c022066839ec2505e115d8f9e0215c5fa3761e2406c16a1759bca28e8af2c390c8bc3"
+  },
+  "registration": {
+    "authenticatorData": "a379a6f6eeafb9a55e378c118034e2751e682fab9f2d30ab13d2125586ce19475d00000000e7dd419441b143a8bf5da22712a8583e0010b32ba0ba3d87d32f791f00832d8de2efa50102032620012158208dad3d96a811731d3295dee5221e571f06734142a88470fb7a92254b50af037e225820bb544c9a696191a7bcc444186a7a4cf5c8144012bb7f5686b4b377579adf9e66",
+    "attestationObject": "a363666d74646e6f6e656761747453746d74a06861757468446174615894a379a6f6eeafb9a55e378c118034e2751e682fab9f2d30ab13d2125586ce19475d00000000e7dd419441b143a8bf5da22712a8583e0010b32ba0ba3d87d32f791f00832d8de2efa50102032620012158208dad3d96a811731d3295dee5221e571f06734142a88470fb7a92254b50af037e225820bb544c9a696191a7bcc444186a7a4cf5c8144012bb7f5686b4b377579adf9e66"
+  }
+}

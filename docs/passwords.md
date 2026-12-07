@@ -41,7 +41,7 @@ site and to list items.
 
 ## Items
 
-Logins, cards and notes. A change never loses a value: the old sealed fields go into the item's history (10
+Logins, cards, notes and passkeys (see "Passkeys" below). A change never loses a value: the old sealed fields go into the item's history (10
 versions; the oldest always stays, so many changes in a row never push out the original). A delete goes to the archive (restorable); only the person deletes for good. Data:
 `<data>/passwords/<person>/<vault>.json` (0600).
 
@@ -179,6 +179,43 @@ the same way (RFC 6238, SHA-1/256/512, 6 to 10 digits, a period of 10 to 300 s):
   host, the account as the username; `PwOtpLink.ranks` / `PwCode.ranks`) or a new login, and save the link as the
   `otp` field, sealed on the phone to the vault's key like every other field (`putSealedItem`). Only TOTP: an HOTP
   link or odd settings are refused with a word why.
+
+## Passkeys
+
+Taskdesk's vaults hold passkeys, and both phone apps are the phone's passkey provider: a site that asks for a new
+passkey can save it in Taskdesk, and signs in with it again from Taskdesk (Safari and apps on the iPhone, browsers and
+apps on Android 14+).
+
+- Item: kind `passkey`, its website the relying party (`https://<rpId>`, the host is the rpId), its `username` field
+  the account name, and one sealed field `passkey` with JSON `{v: 1, rpId, credentialId, userHandle, userName,
+  userDisplayName?, key, alg: -7, createdAt}` (`Passkey` in `pwstore.ts`; ids and the 32-byte P-256 key base64url).
+  Sealed on the phone to the vault's public key like every field, sent through `putSealedItem`
+  (`POST /api/vault/passwords/item`), so the server never sees the key. The web's item route refuses passkeys; agents
+  cannot list, fill, change or move them (`agentChange` refuses every item that is not a login, except the delete into
+  the archive). They are not website logins of `login_fill`; the server browser's passkeys stay on the person's
+  computer (`passkeyrelay.ts`).
+- WebAuthn: ES256 only, attestation `none`, AAGUID `e7dd4194-41b1-43a8-bf5d-a22712a8583e` (Taskdesk), flags user
+  present + verified + backup eligible + backed up, sign count always 0 (a synced passkey has no counter a site could
+  check, like iCloud Keychain and Google Password Manager). The reference is `server/webauthn.ts` (CBOR, authenticator
+  data, attestation object, signature, and the site's checks); `server/webauthn.test.ts` makes
+  `server/passkey.cases.json` once, which the iPhone (`PasskeyTests`) and Android (`PasskeysTest`) match byte for byte
+  and whose signature they verify.
+- iPhone (`ProvidesPasskeys`, iOS 17+; `Passkeys.swift` shared by the app and the AutoFill extension): after an
+  unlock the app tells iOS one `ASPasskeyCredentialIdentity` per passkey (rpId, user name, credential id, user handle);
+  a sign-in from the suggestion or from Taskdesk's list asks Face ID, opens the vault's key, signs and answers
+  `completeAssertionRequest`. A new passkey (`prepareInterface(forPasskeyRegistration:)`) shows the site, the account
+  and the vault; Save asks Face ID, makes the key on the phone, seals it to the vault and answers
+  `completeRegistrationRequest`; the sealed item waits on the phone (`PwShared.pending`) until it reaches the server,
+  like a saved login, and fills at once from the phone's copy.
+- Android (`autofill/PasskeyActivity.kt`, `vault/Passkeys.kt`; Credential Manager, Android 14+): `TaskdeskCredentials`
+  offers "Save to <vault>" for a `CreatePublicKeyCredentialRequest` and one entry per fitting passkey for a
+  `BeginGetPublicKeyCredentialOption`; each opens the approval (fingerprint, face or screen lock). The origin: a
+  browser on Google's list of privileged browsers (`res/raw/privileged_browsers.json`, from
+  gstatic.com/gpm-passkeys-privileged-apps/apps.json) names the page, and its client data hash is used as given; any
+  other app gets `android:apk-key-hash:<…>` and must be allowed by the site's Digital Asset Links
+  (`https://<rpId>/.well-known/assetlinks.json`, `get_login_creds` for that package and signing certificate), else
+  Taskdesk refuses.
+- The phones never write a passkey back on use (no counter), so a sign-in works offline from the phone's copy.
 
 ## Password-manager role on the devices (assessment, 07.12.2026)
 

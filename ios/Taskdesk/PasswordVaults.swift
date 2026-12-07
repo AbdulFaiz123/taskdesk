@@ -85,6 +85,10 @@ import SwiftUI
                 let user = value(v, it, "username") ?? ""
                 for h in it.hosts { entries.append(.init(host: h, user: user, record: "\(v.slug)/\(it.id)", title: it.title, password: it.fields["password"] != nil, code: it.fields["otp"] != nil)) }
             }
+            for it in v.items where !it.archived && it.kind == "passkey" {
+                guard let pk = value(v, it, "passkey").flatMap({ try? PwPasskey.parse($0) }) else { continue }
+                entries.append(.init(host: pk.rpId, user: pk.userName, record: "\(v.slug)/\(it.id)", title: it.title, password: false, code: false, passkey: pk))
+            }
         }
         PwShared.publish(entries)
     }
@@ -233,7 +237,7 @@ struct PwVaultView: View {
                         Button { editing = it } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(it.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
-                                Text(s.value(v, it, "username") ?? it.hosts.first ?? (it.kind == "card" ? "•••• \(it.last4 ?? "")" : it.kind)).font(.caption).foregroundStyle(.secondary)
+                                Text((it.kind == "passkey" ? "Passkey · " : "") + (s.value(v, it, "username") ?? it.hosts.first ?? (it.kind == "card" ? "•••• \(it.last4 ?? "")" : it.kind))).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                         .swipeActions { Button("Delete", role: .destructive) { Task { await s.delete(store.api, vault: v, item: it) } } }
@@ -275,9 +279,15 @@ struct PwItemEditor: View {
             Form {
                 Section {
                     TextField("Title", text: $title)
-                    TextField("Website", text: $url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    if item?.kind == "passkey" { LabeledContent("Website", value: url) } else {
+                        TextField("Website", text: $url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    }
                 }
-                if item?.kind == "card" {
+                if item?.kind == "passkey" {
+                    Section {
+                        LabeledContent("Account", value: canRead ? (s.value(vault, item!, "username") ?? "") : "••••")
+                    } footer: { Text("A passkey for \(item?.hosts.first ?? "this site"). Taskdesk signs in with it when the site asks (Settings › General › AutoFill & Passwords › Taskdesk). Agents never use it.") }
+                } else if item?.kind == "card" {
                     Section { Text("Cards: •••• \(item?.last4 ?? "")\(item?.exp.map { " · \($0)" } ?? ""). Change cards in Taskdesk.").font(.caption).foregroundStyle(.secondary) }
                 } else if canRead {
                     Section {
@@ -303,7 +313,7 @@ struct PwItemEditor: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         Task {
-                            let values = canRead && item?.kind != "card" ? ["username": username, "password": password, "otp": otp, "notes": notes] : [:]
+                            let values = canRead && item?.kind != "card" && item?.kind != "passkey" ? ["username": username, "password": password, "otp": otp, "notes": notes] : [:]
                             if await s.save(store.api, vault: vault, item: item, title: title, url: url, values: values) { dismiss() }
                         }
                     }

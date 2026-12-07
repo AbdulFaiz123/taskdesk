@@ -96,7 +96,7 @@ export function OwnVaults({ flash }: { flash: (text: string) => void }) {
               tip={LEVEL[v.level].tip}
               sub={
                 <>
-                  {v.logins} logins{v.cards ? ` · ${v.cards} cards` : ""}
+                  {v.logins} logins{v.cards ? ` · ${v.cards} cards` : ""}{v.passkeys ? ` · ${v.passkeys} passkeys` : ""}
                   {v.notes ? ` · ${v.notes} notes` : ""}
                   {v.from?.sync && <span className="live-word"> · kept in sync</span>}
                 </>
@@ -231,7 +231,7 @@ function VaultView({ vault, all, flash, reload, onGone, phone }: { vault: Vault;
             {shown.slice(0, 500).map((i) => (
               <tr key={i.id} onClick={() => setEdit(i)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setEdit(i)}>
                 <td>{i.title}</td>
-                <td className="muted">{i.kind === "card" ? `•••• ${i.last4 ?? ""}${i.exp ? ` · ${i.exp}` : ""}` : i.kind === "note" ? "Note" : (i.hosts[0] ?? "")}</td>
+                <td className="muted">{i.kind === "card" ? `•••• ${i.last4 ?? ""}${i.exp ? ` · ${i.exp}` : ""}` : i.kind === "note" ? "Note" : i.kind === "passkey" ? `Passkey · ${i.hosts[0] ?? ""}` : (i.hosts[0] ?? "")}</td>
                 <td className="muted">{i.user ?? (i.has.includes("username") ? "••••" : "")}</td>
                 <td className="muted">{i.folder ?? ""}</td>
                 {archive && (
@@ -281,6 +281,13 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
   const save = () => {
     // Only what was typed (or shown and kept): an empty secret field of a protected vault stays as it is.
     const body: Record<string, unknown> = { ...(item ? { id: item.id } : {}), kind, title: v.title, urls: v.url, folder: v.folder };
+    // A passkey keeps its site (the relying party) and its key; only the title, the notes and the folder change here.
+    if (kind === "passkey") {
+      delete body.urls;
+      if (v.notes !== undefined) body.notes = v.notes;
+      api.passwordItem(vault.slug, body).then(() => onClose(true)).catch((e) => setError((e as Error).message));
+      return;
+    }
     for (const f of ["username", "password", "otp", "notes"]) if (v[f] !== undefined && (v[f] !== "" || secrets || !item)) body[f] = v[f];
     if (!item && kind === "login" && v.username === "") delete body.username;
     if (kind === "card" && v.number) {
@@ -342,6 +349,11 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
           {field("otp", "One-time code secret (otpauth://… or base32)", true)}
         </>
       )}
+      {kind === "passkey" && (
+        <div className="muted small">
+          A passkey for {item?.hosts[0] ?? "a site"}{item?.user ? ` (${item.user})` : ""}. It was made on your phone and signs in there: the phone app is your phone's passkey provider. Agents never use it.
+        </div>
+      )}
       {kind === "card" && (
         <>
           {field("number", item ? "Card number (unchanged unless you type it)" : "Card number", true)}
@@ -354,7 +366,7 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
       <textarea className="plain" rows={2} placeholder="Notes" value={v.notes ?? ""} onChange={(e) => set("notes", e.target.value)} aria-label="Notes" />
       {field("folder", "Folder (optional)")}
       <div className="pw-actions">
-        {item && free && !secrets && (
+        {item && free && !secrets && kind !== "passkey" && (
           <button type="button" className="btn sm ghost" onClick={reveal} data-tip="Show the password and the other secrets">
             Show
           </button>

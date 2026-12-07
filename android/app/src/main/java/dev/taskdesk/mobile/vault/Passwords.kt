@@ -345,6 +345,29 @@ object Passwords {
             .sortedWith(compareByDescending<PwRef> { it.score }.thenBy { it.item.title.lowercase() })
     }
 
+    /** The passkeys for a site (the relying party `rpId`, exactly) in the vaults this phone can open. */
+    fun passkeys(rpId: String): List<PwRef> {
+        val rp = rpId.lowercase()
+        return list.value?.vaults.orEmpty().filter { it.keep != null }.flatMap { v ->
+            items.value[v.slug]?.items.orEmpty().filter { it.kind == "passkey" && it.fields["passkey"] != null && it.hosts.any { h -> h.lowercase() == rp } }.map { PwRef(v, it, 3) }
+        }
+    }
+
+    /** A new item (a passkey made here) into the phone's copy at once, before the server has it: it signs in now. */
+    fun addLocal(ctx: Context, body: Map<String, Any?>) {
+        val slug = body["vault"] as? String ?: return
+        val id = body["id"] as? String ?: return
+        val got = items.value[slug] ?: return
+        @Suppress("UNCHECKED_CAST")
+        val fields = (body["fields"] as? Map<String, Map<String, Any?>>).orEmpty().mapValues { (_, m) -> Sealed(v = (m["v"] as Number).toInt(), epk = m["epk"] as String, box = m["box"] as String, kid = m["kid"] as String) }
+        @Suppress("UNCHECKED_CAST")
+        val urls = body["urls"] as? List<String> ?: emptyList()
+        val item = PwItem(id = id, kind = body["kind"] as? String ?: "login", title = body["title"] as? String ?: "", urls = urls, hosts = urls.map { it.substringAfter("://").substringBefore('/').lowercase() },
+            has = fields.keys.sorted(), updatedAt = System.currentTimeMillis().toDouble(), fields = fields)
+        items.value = items.value + (slug to got.copy(items = (got.items.filter { it.id != id } + item).sortedBy { it.title.lowercase() }))
+        save(ctx)
+    }
+
     /** Only the items that fit (the suggestions). */
     fun matches(pkg: String?, webDomain: String?, max: Int = 5): List<PwRef> = logins(pkg, webDomain).filter { it.score > 0 }.take(max)
 

@@ -188,6 +188,7 @@ fun PasswordVaultScreen(vm: VaultModel, slug: String, onBack: () -> Unit) {
 private fun subtitle(i: PwItem): String = when (i.kind) {
     "card" -> listOfNotNull(i.last4?.let { "•••• $it" }, i.exp).joinToString(" · ").ifEmpty { "Card" }
     "note" -> "Note" + (i.folder?.let { " · $it" } ?: "")
+    "passkey" -> listOfNotNull("Passkey", i.user?.takeIf { it.isNotEmpty() }, i.hosts.firstOrNull()).joinToString(" · ")
     else -> listOfNotNull(i.user?.takeIf { it.isNotEmpty() }, i.hosts.firstOrNull(), i.folder).joinToString(" · ")
 }
 

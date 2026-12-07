@@ -150,13 +150,13 @@ enum PwShared {
     }
 
     static func save(_ page: PwPage, keyBlob: Data?) {
-        // Only what AutoFill fills: live logins with a password or a one-time code.
+        // Only what AutoFill fills: live logins with a password or a one-time code, and passkeys.
         var slim = page
         slim.vaults = page.vaults.map { v in
             var v = v
-            v.items = v.items.filter { !$0.archived && $0.kind == "login" && ($0.fields["password"] != nil || $0.fields["otp"] != nil) }.map { i in
+            v.items = v.items.filter { !$0.archived && (($0.kind == "login" && ($0.fields["password"] != nil || $0.fields["otp"] != nil)) || ($0.kind == "passkey" && $0.fields["passkey"] != nil)) }.map { i in
                 var i = i
-                i.fields = i.fields.filter { ["username", "password", "otp"].contains($0.key) }
+                i.fields = i.fields.filter { ["username", "password", "otp", "passkey"].contains($0.key) }
                 return i
             }
             return v
@@ -210,8 +210,8 @@ enum PwShared {
         return sent
     }
 
-    /// A new login fills at once, before the server answers: into the vaults as last seen, and to iOS's list.
-    static func addLocally(_ body: [String: Any], user: String) {
+    /// A new login (or passkey) fills at once, before the server answers: into the vaults as last seen, and to iOS's list.
+    static func addLocally(_ body: [String: Any], user: String, passkey: PwPasskey? = nil) {
         guard var page = page(), let slug = body["vault"] as? String, let id = body["id"] as? String,
               let vi = page.vaults.firstIndex(where: { $0.slug == slug }),
               let raw = body["fields"] as? [String: [String: Any]] else { return }
@@ -226,10 +226,11 @@ enum PwShared {
             page.vaults[vi].items[ii].fields.merge(fields) { $1 }
             if !urls.isEmpty { page.vaults[vi].items[ii].urls = urls; page.vaults[vi].items[ii].hosts = hosts }
         } else {
-            page.vaults[vi].items.append(PwItem(id: id, kind: "login", title: body["title"] as? String ?? hosts.first ?? "Login", urls: urls, hosts: hosts, folder: nil, last4: nil, exp: nil, updatedAt: Date().timeIntervalSince1970 * 1000, archived: false, versions: 0, fields: fields))
+            page.vaults[vi].items.append(PwItem(id: id, kind: body["kind"] as? String ?? "login", title: body["title"] as? String ?? hosts.first ?? "Login", urls: urls, hosts: hosts, folder: nil, last4: nil, exp: nil, updatedAt: Date().timeIntervalSince1970 * 1000, archived: false, versions: 0, fields: fields))
         }
         if let d = try? JSONEncoder().encode(page) { put("page", d) }
-        let ids = hosts.map { ASPasswordCredentialIdentity(serviceIdentifier: ASCredentialServiceIdentifier(identifier: $0, type: .domain), user: user, recordIdentifier: "\(slug)/\(id)") }
+        let ids: [ASCredentialIdentity] = passkey.map { [ASPasskeyCredentialIdentity(relyingPartyIdentifier: $0.rpId, userName: user, credentialID: $0.credentialIdData, userHandle: $0.userHandleData, recordIdentifier: "\(slug)/\(id)")] }
+            ?? hosts.map { ASPasswordCredentialIdentity(serviceIdentifier: ASCredentialServiceIdentifier(identifier: $0, type: .domain), user: user, recordIdentifier: "\(slug)/\(id)") }
         ASCredentialIdentityStore.shared.getState { state in
             guard state.isEnabled, !ids.isEmpty else { return }
             ASCredentialIdentityStore.shared.saveCredentialIdentities(ids) { _, _ in }
@@ -237,13 +238,15 @@ enum PwShared {
     }
 
     /// What iOS offers above the keyboard (the usernames come from the opened vaults; nothing secret): a password
-    /// entry per login with a password, and from iOS 18 a verification-code entry per login with a one-time code.
-    struct Entry { var host: String; var user: String; var record: String; var title: String; var password: Bool; var code: Bool }
+    /// entry per login with a password, from iOS 18 a verification-code entry per login with a one-time code, and a
+    /// passkey entry per passkey (`passkey`: its rpId, credential id and user handle, from the opened vault).
+    struct Entry { var host: String; var user: String; var record: String; var title: String; var password: Bool; var code: Bool; var passkey: PwPasskey? = nil }
     static func publish(_ entries: [Entry]) {
         let store = ASCredentialIdentityStore.shared
         store.getState { state in
             guard state.isEnabled else { return }
-            var ids: [ASCredentialIdentity] = entries.filter(\.password).map { ASPasswordCredentialIdentity(serviceIdentifier: ASCredentialServiceIdentifier(identifier: $0.host, type: .domain), user: $0.user, recordIdentifier: $0.record) }
+            var ids: [ASCredentialIdentity] = entries.compactMap { e in e.passkey.map { ASPasskeyCredentialIdentity(relyingPartyIdentifier: $0.rpId, userName: e.user, credentialID: $0.credentialIdData, userHandle: $0.userHandleData, recordIdentifier: e.record) } }
+            ids += entries.filter(\.password).map { ASPasswordCredentialIdentity(serviceIdentifier: ASCredentialServiceIdentifier(identifier: $0.host, type: .domain), user: $0.user, recordIdentifier: $0.record) }
             if #available(iOS 18.0, *) {
                 ids += entries.filter(\.code).map { ASOneTimeCodeCredentialIdentity(serviceIdentifier: ASCredentialServiceIdentifier(identifier: $0.host, type: .domain), label: $0.user.isEmpty ? $0.title : "\($0.title) (\($0.user))", recordIdentifier: $0.record) }
             }
