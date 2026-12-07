@@ -18,10 +18,12 @@ import javax.crypto.spec.GCMParameterSpec
  * port live in the app's preferences; the token only in a file encrypted with an Android Keystore key that never
  * leaves the phone (no backup: data_extraction_rules.xml).
  */
-data class Pairing(val host: String, val port: Int, val token: String) {
+data class Pairing(val host: String, val port: Int, val token: String, val mesh: MeshLink? = null) {
     /** The demo ("Try the demo"): `Api` answers from `Demo`, nothing leaves the phone. */
     val isDemo: Boolean get() = host == Demo.HOST
-    val baseUrl: String get() = "http://${if (host.contains(':')) "[$host]" else host}:$port"
+    /** The phone listener's address on the tailnet. On the Taskdesk network the requests go to the local proxy instead
+     *  (`MeshNode.base`); this is then only the server's name, for Settings. */
+    val baseUrl: String get() = if (mesh != null) "Taskdesk network · $host" else "http://${if (host.contains(':')) "[$host]" else host}:$port"
 
     companion object {
         const val DEFAULT_PORT = 5272
@@ -41,6 +43,34 @@ data class Pairing(val host: String, val port: Int, val token: String) {
             return Pairing(host, q["port"]?.toIntOrNull() ?: DEFAULT_PORT, token)
         }
 
+        /**
+         * taskdesk://join?control=https://…&target=<name>:5272&key=…&token=… (Settings › Taskdesk network › Add a
+         * phone, docs/mesh.md): the server's own network instead of Tailscale. The key joins this phone's node once;
+         * it is never stored. Only an https control URL and a plain host name as the target.
+         */
+        fun parseJoin(link: String): Join? {
+            val u = runCatching { URI(link.trim()) }.getOrNull() ?: return null
+            if (u.scheme != "taskdesk" || u.host != "join") return null
+            val q = query(u.rawQuery ?: return null)
+            val control = q["control"] ?: return null
+            val target = q["target"] ?: return null
+            val key = q["key"]?.takeIf { it.isNotEmpty() && it.length <= 200 && it.all { c -> c.isLetterOrDigit() || c == '-' || c == '_' } } ?: return null
+            val token = q["token"]?.takeIf { it.length >= 32 } ?: return null
+            val cu = runCatching { URI(control) }.getOrNull() ?: return null
+            if (cu.scheme != "https" || cu.host.isNullOrEmpty() || !(cu.path.isNullOrEmpty() || cu.path == "/") || cu.rawQuery != null || cu.userInfo != null) return null
+            val i = target.lastIndexOf(':')
+            if (i <= 0) return null
+            val name = target.substring(0, i)
+            val port = target.substring(i + 1).toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+            if (!Regex("^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$", RegexOption.IGNORE_CASE).matches(name)) return null
+            return Join(Pairing(name, port, token, MeshLink(control.trimEnd('/'), target)), key)
+        }
+
+        private fun query(raw: String): Map<String, String> = raw.split('&').mapNotNull {
+            val i = it.indexOf('=')
+            if (i <= 0) null else it.substring(0, i) to URLDecoder.decode(it.substring(i + 1), "UTF-8")
+        }.toMap()
+
         /** Only Tailscale addresses (100.64.0.0/10) or MagicDNS names: a link cannot point the app at another server. */
         fun isTailnet(host: String): Boolean {
             if (host.endsWith(".ts.net") && host.length > ".ts.net".length) return true
@@ -54,7 +84,10 @@ data class Pairing(val host: String, val port: Int, val token: String) {
             val prefs = ctx.getSharedPreferences("pairing", Context.MODE_PRIVATE)
             val host = prefs.getString("host", null)?.takeIf { it.isNotEmpty() } ?: return null
             val token = TokenStore.read(ctx) ?: return null
-            return Pairing(host, prefs.getInt("port", DEFAULT_PORT), token)
+            val control = prefs.getString("meshControl", null)
+            val target = prefs.getString("meshTarget", null)
+            val mesh = if (control != null && target != null) MeshLink(control, target) else null
+            return Pairing(host, prefs.getInt("port", DEFAULT_PORT), token, mesh)
         }
 
         fun clear(ctx: Context) {
@@ -65,8 +98,17 @@ data class Pairing(val host: String, val port: Int, val token: String) {
 
     fun save(ctx: Context) {
         TokenStore.write(ctx, token)
-        ctx.getSharedPreferences("pairing", Context.MODE_PRIVATE).edit().putString("host", host).putInt("port", port).apply()
+        ctx.getSharedPreferences("pairing", Context.MODE_PRIVATE).edit().putString("host", host).putInt("port", port)
+            .putString("meshControl", mesh?.control).putString("meshTarget", mesh?.target).apply()
     }
+}
+
+/** The Taskdesk network of a pairing: the server's control URL and its name and phone port on the network. */
+data class MeshLink(val control: String, val target: String)
+
+/** A scanned join code: the pairing and the one-time key for this phone's first start. */
+data class Join(val pairing: Pairing, val key: String) {
+    override fun toString() = "Join(${pairing.mesh})"
 }
 
 /** The pairing token, AES-GCM with a Keystore key (StrongBox when the phone has one). */

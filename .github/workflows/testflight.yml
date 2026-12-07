@@ -18,6 +18,7 @@ on:
       - 'server/vaultops.cjs'
       - 'scripts/onepassword-sdk-ios.sh'
       - 'scripts/mesh-ios.sh'
+      - 'scripts/mesh-go.sh'
       - 'mesh/**'
       - '.github/workflows/testflight.yml'
   workflow_dispatch:

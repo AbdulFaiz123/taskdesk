@@ -8,3 +8,8 @@
 -keepclasseswithmembers class dev.taskdesk.mobile.secure.** { kotlinx.serialization.KSerializer serializer(...); }
 # The 1Password WebView's bridge.
 -keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
+# The Taskdesk network (MeshNode.kt): gomobile's bridge is called from native code by name, and the node's answer.
+-keep class go.** { *; }
+-keep class dev.taskdesk.mesh.** { *; }
+-keepclassmembers class dev.taskdesk.mobile.MeshNode$Running { *** Companion; }
+-keepclasseswithmembers class dev.taskdesk.mobile.MeshNode$Running { kotlinx.serialization.KSerializer serializer(...); }

@@ -31,4 +31,36 @@ class PairingTest {
         assertNull(Pairing.parse("https://example.com/pair?host=100.64.0.7&token=$token"))
         assertNull(Pairing.parse("not a link"))
     }
+
+    @Test
+    fun parsesAJoinCode() {
+        val link = "taskdesk://join?control=https%3A%2F%2Fmesh.example.com&target=taskdesk%3A5272&key=abc123def456&token=$token"
+        val j = Pairing.parseJoin(link)!!
+        assertEquals(Pairing("taskdesk", 5272, token, MeshLink("https://mesh.example.com", "taskdesk:5272")), j.pairing)
+        assertEquals("abc123def456", j.key)
+        assertEquals("Taskdesk network · taskdesk", j.pairing.baseUrl)
+        // The key never shows in a log line.
+        assertFalse(j.toString().contains("abc123def456"))
+        // Not a pairing link, and a pairing link is no join code.
+        assertNull(Pairing.parse(link))
+        assertNull(Pairing.parseJoin("taskdesk://pair?host=100.64.0.7&token=$token"))
+    }
+
+    @Test
+    fun refusesBadJoinCodes() {
+        fun j(control: String = "https://mesh.example.com", target: String = "taskdesk:5272", key: String = "k1", t: String = token) =
+            Pairing.parseJoin("taskdesk://join?control=${java.net.URLEncoder.encode(control, "UTF-8")}&target=${java.net.URLEncoder.encode(target, "UTF-8")}&key=$key&token=$t")
+        assertTrue(j() != null)
+        assertNull(j(control = "http://mesh.example.com"))           // control must be TLS
+        assertNull(j(control = "https://user@mesh.example.com"))
+        assertNull(j(control = "https://mesh.example.com/x?y=1"))
+        assertNull(j(target = "taskdesk"))                           // no port
+        assertNull(j(target = "taskdesk:0"))
+        assertNull(j(target = "evil.example.com/x:5272"))
+        assertNull(j(target = "-bad:5272"))
+        assertNull(j(key = ""))
+        assertNull(j(key = "a%20b"))
+        assertNull(j(t = "short"))
+        assertNull(Pairing.parseJoin("taskdesk://join?target=taskdesk%3A5272&key=k&token=$token"))
+    }
 }

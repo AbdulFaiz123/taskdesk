@@ -1,6 +1,7 @@
 package dev.taskdesk.mobile.api
 
 import dev.taskdesk.mobile.ErrorLog
+import dev.taskdesk.mobile.MeshNode
 import dev.taskdesk.mobile.Pairing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -46,9 +47,22 @@ class Api(private val pairing: Pairing) {
         sendRaw(path, method, body?.let { encode(it).toString().toRequestBody(JSON_TYPE) } ?: if (method == "POST") "{}".toRequestBody(JSON_TYPE) else null, client = if (long) pairClient else null)
 
     /** The authorized request for a file the agent made or saved (`/media?path=`) or a voice recording (`/media?voice=`). */
-    fun mediaRequest(query: String, value: String): Request =
-        Request.Builder().url(pairing.baseUrl.toHttpUrl().newBuilder().addPathSegment("media").addQueryParameter(query, value).build())
-            .header("Authorization", "Bearer ${pairing.token}").build()
+    suspend fun mediaRequest(query: String, value: String): Request =
+        Request.Builder().url(base().toHttpUrl().newBuilder().addPathSegment("media").addQueryParameter(query, value).build())
+            .authorized().build()
+
+    /**
+     * Where the phone listener is: its tailnet address, or on the Taskdesk network the node's local proxy
+     * (http://127.0.0.1:<port>, started when it is not running; MeshNode).
+     */
+    private suspend fun base(): String = pairing.mesh?.let { MeshNode.base(it) } ?: pairing.baseUrl
+
+    /** The pairing token, and on the Taskdesk network the node's secret (the proxy refuses a request without it). */
+    private fun Request.Builder.authorized(): Request.Builder {
+        header("Authorization", "Bearer ${pairing.token}")
+        pairing.mesh?.let { m -> MeshNode.secretFor(m)?.let { header(MeshNode.HEADER, it) } }
+        return this
+    }
 
     private suspend fun send(path: String, method: String = "GET", body: Map<String, Any?>? = null): String =
         sendRaw(path, method, body?.let { encode(it).toString().toRequestBody(JSON_TYPE) })
@@ -58,8 +72,8 @@ class Api(private val pairing: Pairing) {
             val text = body?.takeIf { it.contentType()?.subtype == "json" }?.let { b -> okio.Buffer().also { b.writeTo(it) }.readUtf8() }
             return@withContext dev.taskdesk.mobile.Demo.handle(path, method, text)
         }
-        val b = Request.Builder().url(pairing.baseUrl + path).header("Authorization", "Bearer ${pairing.token}").method(method, body)
         try {
+            val b = Request.Builder().url(base() + path).authorized().method(method, body)
             (client ?: if (slow) slowClient else Api.client).newCall(b.build()).execute().use { r ->
                 val text = r.body?.string().orEmpty()
                 if (!r.isSuccessful) {
@@ -72,7 +86,7 @@ class Api(private val pairing: Pairing) {
         } catch (e: IOException) {
             // Not the message: it can name the host.
             ErrorLog.add("$method ${path.substringBefore('?')}: no answer (${e.javaClass.simpleName})")
-            throw ApiException(0, "Cannot reach your Taskdesk. Is Tailscale on? (${e.message})")
+            throw ApiException(0, if (pairing.mesh != null) "Cannot reach your Taskdesk over the Taskdesk network. (${e.message})" else "Cannot reach your Taskdesk. Is Tailscale on? (${e.message})")
         }
     }
 
@@ -174,9 +188,9 @@ class Api(private val pairing: Pairing) {
     }
 
     /** The live view's WebSocket for a ticket path, with the pairing token (the listener checks it like every call). */
-    fun liveSocketRequest(path: String): Request {
+    suspend fun liveSocketRequest(path: String): Request {
         // OkHttp's WebSocket takes the http(s) address and upgrades it.
-        return Request.Builder().url(pairing.baseUrl + path).header("Authorization", "Bearer ${pairing.token}").build()
+        return Request.Builder().url(base() + path).authorized().build()
     }
 
     /** The phone's FCM token (server push.ts registerPhone, platform "fcm"), with what the server needs to reach a public

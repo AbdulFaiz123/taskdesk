@@ -48,7 +48,7 @@ What each app still needs (separate pieces of work):
 
 - **Desktop app:** build `taskdesk-net` per platform into the app (the CI job here already builds all six), the start page takes a join code (paste, or the `taskdesk://join` link), starts the helper on launch and loads the proxy address; the computer channel (`computeragent.cjs`) connects through it too.
 - **iPhone app (done):** `scripts/mesh-ios.sh` builds `mesh/mobile` with gomobile into `ios/TaskdeskNet.xcframework` (Go of `mesh/go.mod`, downloaded and checked by SHA-256; gomobile and gobind are tool dependencies of `mesh/go.mod`; run before xcodegen in CI, Xcode Cloud and `mobile-install.sh`). The pairing screen and the `taskdesk://` handler take `taskdesk://join?control&target&key&token` (Settings › Taskdesk network › Add a phone); the key stays in the Keychain only until the first start. `ios/Taskdesk/MeshNet.swift` runs the node (state in Application Support, not backed up): every API call, picture and the live view's WebSocket go to `http://127.0.0.1:<port>` with `X-Taskdesk-Net` (ATS exception for 127.0.0.1); it stops in the background and the next request starts it again (also a notification button's). Push goes through the relay as before.
-- **Android app:** the same as an `.aar`.
+- **Android app (done):** the `.aar` (`scripts/mesh-android.sh`), the pairing screen takes the join code, `Api` goes to the proxy with the header, the node runs while the app is in front (docs/android.md, "The Taskdesk network").
 
 ## Server setup
 

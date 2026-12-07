@@ -200,6 +200,7 @@ scopes. (The sealed box's AAD names its purpose since 06.12.2026, docs/logins.md
 ## Build and try it
 
 ```bash
+./scripts/mesh-android.sh                      # the Taskdesk network's .aar (Go of mesh/go.mod; installs the pinned NDK)
 cd android
 ./gradlew assembleDebug testDebugUnitTest      # needs JDK 17 and the Android SDK (ANDROID_HOME or local.properties)
 adb install app/build/outputs/apk/debug/app-debug.apk
@@ -209,6 +210,35 @@ Or take the `taskdesk-android-debug` artifact of the "Android" workflow run of a
 ⇧I in Taskdesk and scan the QR code on the app's pairing screen (Tailscale on the phone). With
 push: set the four `taskdesk.fcm.*` values (android/gradle.properties says where) and the server's
 `TASKDESK_SECRET_FCM_KEY`.
+
+## The Taskdesk network (no Tailscale on the phone)
+
+A server that runs its own network (docs/mesh.md) pairs the phone with the code of Settings › Taskdesk network › Add a
+phone: `taskdesk://join?control=…&target=<name>:5272&key=…&token=…`, scanned or pasted on the pairing screen (or opened
+as a link). The app then needs neither the Tailscale app nor a VPN.
+
+- The node is the Go package `mesh/mobile`, built by `scripts/mesh-android.sh` with gomobile (pinned in
+  `mesh/go.mod` as a `tool`) and the pinned NDK into `android/app/build/mesh/taskdesk-net.aar` (not in git; the
+  Android workflows build it before Gradle; arm64, arm and x86_64). Userspace: no `VpnService`, it carries only the
+  app's own requests. Two Android specifics in `mesh/mobile`: `tailscale.com/feature/androidbin` (Android denies apps
+  the netlink socket Go's `net.Interfaces` needs; without it `tsnet.Up` fails with "netlinkrib: permission denied"),
+  and the build tag `ts_omit_logtail` (tsnet's log uploader wants a log folder Android does not have and panics;
+  `meshclient` switches uploads to Tailscale's log service off on every platform anyway).
+- `Pairing.parseJoin` takes the code (https control URL only, a plain host name and port as the target, the token
+  as for `taskdesk://pair`). The control URL and target go into the preferences, the token into the Keystore file as
+  before; the join key is used for the first start only and never stored. Pairing counts only once the node is up
+  and `/api/me` answers; a code that failed is not tried again by the scanner (codes work once, for 30 minutes).
+- `MeshNode.kt`: one state folder per server (hash of the control URL) in the no-backup files; the node starts when
+  the app comes to the front and stops in the background (`ProcessLifecycleOwner` in `TaskdeskApp`). A call from the
+  background (a notification's action, the push token) starts it and it stops again after 30 s without a call.
+  Unpair (or pairing another server) stops it and deletes its keys; the device stays listed in Settings › Taskdesk
+  network on the server until the person removes it there (the phone listener does not allow `/api/mesh`).
+- `Api` sends every call, `/media` and the live view's WebSocket to the node's proxy `http://127.0.0.1:<port>` with
+  `X-Taskdesk-Net: <secret>` next to the bearer token (`base()`, `authorized()`); the proxy forwards to the phone
+  listener on the server, which checks the token as always. The network security config names 127.0.0.1 for
+  cleartext (the base config still allows the tailnet's IPs, which cannot be listed).
+- Tests: `PairingTest` (join codes), `MeshNodeTest` (a fake node: start once, no key on later starts, another server,
+  forget, only a loopback answer, host names).
 
 ## Decisions taken in phase 5 (live view)
 

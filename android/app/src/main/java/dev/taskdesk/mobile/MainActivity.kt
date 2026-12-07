@@ -147,7 +147,11 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalMedia provides media) {
                 Box(Modifier.fillMaxSize()) {
                     when {
-                        pairing == null -> PairScreen(onPair = store::pair, onDemo = store::tryDemo)
+                        pairing == null -> {
+                            val joining by store.joining.collectAsState()
+                            val joinError by store.joinError.collectAsState()
+                            PairScreen(onPair = store::pair, onDemo = store::tryDemo, joining = joining, joinError = joinError)
+                        }
                         liveUrl != null -> dev.taskdesk.mobile.ui.LiveBrowserScreen(Api(pairing!!), pairing!!.isDemo, liveUrl!!.ifEmpty { null }) { liveUrl = null }
                         bugSheet != null -> {
                             BackHandler { store.closeBugReport() }
@@ -344,6 +348,10 @@ class MainActivity : ComponentActivity() {
         if (data != null && data.startsWith("taskdesk://pair")) {
             val ok = store.pair(data)
             Toast.makeText(this, if (ok) "Paired." else "Not a pairing link of a Taskdesk on your tailnet.", Toast.LENGTH_LONG).show()
+        }
+        // A Taskdesk network join code (Settings › Taskdesk network › Add a phone): the pairing screen shows the progress.
+        if (data != null && data.startsWith("taskdesk://join")) {
+            if (!store.pair(data)) Toast.makeText(this, "Not a Taskdesk network join code.", Toast.LENGTH_LONG).show()
         }
         intent?.getStringExtra(EXTRA_TASK)?.let { store.open(it) }
         // A protected request's notification (push.ts `open: vault|mac`, `grant`): its page, the request in front.

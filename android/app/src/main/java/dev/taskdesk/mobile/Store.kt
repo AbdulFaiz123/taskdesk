@@ -105,9 +105,54 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun setAutoNext(on: Boolean) { autoNext.value = on; prefs.edit().putBoolean("autoNext", on).apply() }
 
-    /** A pairing link (the camera app, or pasted): true when it was one. */
+    /** A join code is being used (the node joins the Taskdesk network); its error when it failed. */
+    val joining = MutableStateFlow(false)
+    val joinError = MutableStateFlow<String?>(null)
+
+    /** A pairing link or a Taskdesk network join code (the camera app, or pasted): true when it was one. */
     fun pair(link: String): Boolean {
+        Pairing.parseJoin(link)?.let { join(it); return true }
         val p = Pairing.parse(link) ?: return false
+        forgetMesh(pairing.value)
+        paired(p)
+        return true
+    }
+
+    /**
+     * A join code: a fresh node joins the server's network with the one-time key (its old keys for that server go
+     * first), and only when it is up and the phone listener answers does the pairing count.
+     */
+    private var failedKey: String? = null
+
+    private fun join(j: Join) {
+        // The camera keeps seeing the code: a code that failed is not tried again by itself.
+        if (joining.value || j.key == failedKey) return
+        joining.value = true; joinError.value = null
+        val link = j.pairing.mesh!!
+        viewModelScope.launch {
+            try {
+                MeshNode.forget(link)
+                MeshNode.ensure(link, j.key)
+                Api(j.pairing).me()
+                if (pairing.value?.mesh != link) forgetMesh(pairing.value)
+                paired(j.pairing)
+            } catch (e: Exception) {
+                failedKey = j.key
+                MeshNode.forget(link)
+                joinError.value = (e.message ?: "Could not join").trimEnd().let { if (it.endsWith('.')) it else "$it." } +
+                    " Join codes work once and for 30 minutes: make a new one in Settings › Taskdesk network › Add a phone."
+            } finally {
+                joining.value = false
+            }
+        }
+    }
+
+    private fun forgetMesh(p: Pairing?) {
+        val m = p?.mesh ?: return
+        viewModelScope.launch { MeshNode.forget(m) }
+    }
+
+    private fun paired(p: Pairing) {
         browserChecked = false; hasBrowser.value = false; if (tab.value == Tab.BROWSER) tab.value = Tab.TASKS
         p.save(ctx)
         pairing.value = p
@@ -115,7 +160,6 @@ class Store(app: Application) : AndroidViewModel(app) {
         loaded.value = false
         refresh()
         Push.register(ctx)
-        return true
     }
 
     /** "Try the demo": sample tasks answered inside the app (Demo.kt), until the person leaves it in Settings. */
@@ -134,6 +178,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         val p = pairing.value
         if (p != null && !p.isDemo) viewModelScope.launch { Push.unregister(ctx, p) }
         vault.forgetAll()
+        forgetMesh(p)
         Pairing.clear(ctx)
         cache.clear()
         pairing.value = null

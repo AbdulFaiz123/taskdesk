@@ -139,7 +139,7 @@ Check: the app shows the same tasks as the desktop app.
 
 ## 6b1. Android app (optional)
 
-`android/` holds the native Android app (Kotlin + Jetpack Compose, Android 9 and newer) with everything the iPhone app has: the task lists, cards, replies, new tasks, to-dos, voice, attachments, Bots, protected connectors and approvals, website logins, SMS codes, and the server browser's live view (a Browser tab, and the card's "Open server browser" button). It talks to the same phone listener (Tailscale only, port 5272, the same token and allowlist) and gets push through Firebase Cloud Messaging.
+`android/` holds the native Android app (Kotlin + Jetpack Compose, Android 9 and newer) with everything the iPhone app has: the task lists, cards, replies, new tasks, to-dos, voice, attachments, Bots, protected connectors and approvals, website logins, SMS codes, and the server browser's live view (a Browser tab, and the card's "Open server browser" button). It talks to the same phone listener (Tailscale only, port 5272, the same token and allowlist) and gets push through Firebase Cloud Messaging. On a server with the Taskdesk network (docs/mesh.md) it needs no Tailscale: pair it with the code of Settings › Taskdesk network › Add a phone.
 
 1. Install it from [Google Play](https://play.google.com/store/apps/details?id=dev.taskdesk.mobile) (`dev.taskdesk.mobile`), or without Play the APK on the [android-preview release](https://github.com/linedesk/taskdesk/releases/tag/android-preview). Tailscale on the phone, same tailnet as the server or Mac.
 2. Pair: in the web UI `⇧I` (or `⌘K` → "Pair phone") shows your QR code; the app's pairing screen scans it (or paste the pairing link). Settings › Unpair this phone forgets it again.

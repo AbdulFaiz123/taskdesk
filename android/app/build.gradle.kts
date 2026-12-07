@@ -73,7 +73,14 @@ android {
     testOptions.unitTests.isReturnDefaultValues = true
 }
 
+/**
+ * The Taskdesk network's node (MeshNode.kt): mesh/mobile built with gomobile by scripts/mesh-android.sh (not in git).
+ */
+val meshAar = file("build/mesh/taskdesk-net.aar")
+if (!meshAar.exists()) throw GradleException("Missing ${meshAar.path}: run ../scripts/mesh-android.sh first (needs Go and the Android NDK).")
+
 dependencies {
+    implementation(files(meshAar))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime)

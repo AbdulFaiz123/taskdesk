@@ -1,0 +1,112 @@
+package dev.taskdesk.mobile
+
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+
+class MeshNodeTest {
+    /** Stands in for the Go node: writes its "keys" on a start with a key, like tsnet's state file. */
+    private class Fake : MeshNode.Engine {
+        val starts = mutableListOf<Triple<String, String, String>>() // control, key, target
+        var stops = 0
+        var port = 40000
+        override fun start(control: String, key: String, stateDir: String, hostname: String, target: String): String {
+            starts += Triple(control, key, target)
+            if (key.isNotEmpty()) File(stateDir, "tailscaled.state").writeText("{}")
+            port++
+            return """{"listen":"127.0.0.1:$port","secret":"${"s".repeat(32)}","ip":"100.64.0.9"}"""
+        }
+        override fun stop() { stops++ }
+    }
+
+    private lateinit var dir: File
+    private val fake = Fake()
+    private val a = MeshLink("https://mesh.example.com", "taskdesk:5272")
+    private val b = MeshLink("https://other.example.com", "taskdesk:5272")
+
+    @Before
+    fun setUp() {
+        dir = Files.createTempDirectory("mesh").toFile()
+        MeshNode.initForTest(dir)
+        MeshNode.engine = fake
+        runBlocking { MeshNode.stop() }
+        fake.stops = 0
+    }
+
+    @After
+    fun tearDown() { dir.deleteRecursively() }
+
+    @Test
+    fun startsOnceAndKeepsTheKeyOutOfLaterStarts() = runBlocking {
+        val r = MeshNode.ensure(a, "join-key")
+        assertEquals("127.0.0.1:40001", r.listen)
+        assertEquals("http://127.0.0.1:40001", MeshNode.base(a))
+        assertEquals(1, fake.starts.size)
+        assertEquals("s".repeat(32), MeshNode.secretFor(a))
+        assertNull(MeshNode.secretFor(b))
+        // Stopped (background) and started again: the saved keys, no join key.
+        MeshNode.stop()
+        assertNull(MeshNode.secretFor(a))
+        MeshNode.ensure(a, null)
+        assertEquals(Triple(a.control, "", a.target), fake.starts.last())
+    }
+
+    @Test
+    fun anotherServerStopsTheFirst() = runBlocking {
+        MeshNode.ensure(a, "k1")
+        MeshNode.ensure(b, "k2")
+        assertEquals(1, fake.stops)
+        assertEquals(2, fake.starts.size)
+        assertTrue(MeshNode.stateDir(dir, a) != MeshNode.stateDir(dir, b))
+    }
+
+    @Test
+    fun noKeyAndNoSavedKeysFailsAtOnce() = runBlocking {
+        try {
+            MeshNode.ensure(a, null)
+            fail("started without keys")
+        } catch (e: IOException) {
+            assertTrue(e.message!!.contains("Pair it again"))
+        }
+        assertTrue(fake.starts.isEmpty())
+    }
+
+    @Test
+    fun forgetStopsAndDeletesTheKeys() = runBlocking {
+        MeshNode.ensure(a, "k")
+        assertTrue(MeshNode.stateDir(dir, a).exists())
+        MeshNode.forget(a)
+        assertFalse(MeshNode.stateDir(dir, a).exists())
+        assertEquals(1, fake.stops)
+    }
+
+    @Test
+    fun onlyALoopbackAnswer() {
+        val ok = MeshNode.parseAnswer("""{"listen":"127.0.0.1:5000","secret":"${"a".repeat(32)}","ip":"100.64.0.2","x":1}""")
+        assertEquals("127.0.0.1:5000", ok.listen)
+        for (bad in listOf(
+            """{"listen":"192.0.2.1:5000","secret":"${"a".repeat(32)}"}""",
+            """{"listen":"127.0.0.1:0","secret":"${"a".repeat(32)}"}""",
+            """{"listen":"127.0.0.1:5000","secret":"short"}""",
+        )) {
+            try { MeshNode.parseAnswer(bad); fail(bad) } catch (_: IOException) {}
+        }
+    }
+
+    @Test
+    fun hostnames() {
+        assertEquals("android-pixel-8-pro", MeshNode.hostname("Pixel 8 Pro"))
+        assertEquals("android-sm-s918b", MeshNode.hostname("SM-S918B"))
+        assertEquals("android", MeshNode.hostname(""))
+        assertTrue(MeshNode.hostname("x".repeat(100)).length <= 48)
+    }
+}

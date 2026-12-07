@@ -59,7 +59,7 @@ private enum class Cam { Asking, Granted, Denied, None }
  * when the camera is denied or missing. The phone's own camera app still opens such a link here too.
  */
 @Composable
-fun PairScreen(onPair: (String) -> Boolean, onDemo: () -> Unit) {
+fun PairScreen(onPair: (String) -> Boolean, onDemo: () -> Unit, joining: Boolean = false, joinError: String? = null) {
     val p = LocalPalette.current
     val clip = LocalClipboardManager.current
     val context = LocalContext.current
@@ -107,11 +107,19 @@ fun PairScreen(onPair: (String) -> Boolean, onDemo: () -> Unit) {
                 "QR code. Tailscale must be on, on this phone too.",
             color = p.inkMuted,
         )
+        Text(
+            "Your server runs the Taskdesk network? Then use Settings › Taskdesk network › Add a phone instead: that code " +
+                "needs no Tailscale on this phone.",
+            color = p.inkMuted,
+        )
+        if (joining) Text("Joining the Taskdesk network…", color = p.ink, style = MaterialTheme.typography.titleMedium)
+        if (joinError != null) Text(joinError, color = MaterialTheme.colorScheme.error)
         val frame = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp))
         when (cam) {
             Cam.Granted -> Box(frame) {
                 QrScanner(
                     onCode = { code ->
+                        if (joining) return@QrScanner
                         if (onPair(code)) {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         } else {
@@ -174,9 +182,9 @@ fun PairScreen(onPair: (String) -> Boolean, onDemo: () -> Unit) {
             OutlinedTextField(
                 value = link,
                 onValueChange = { link = it; badLink = false },
-                label = { Text("Or paste the pairing link") },
+                label = { Text("Or paste the pairing link or join code") },
                 isError = badLink,
-                supportingText = { if (badLink) Text("Not a pairing link of a Taskdesk on your tailnet.") },
+                supportingText = { if (badLink) Text("Not a pairing link of a Taskdesk on your tailnet, or a Taskdesk network join code.") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
