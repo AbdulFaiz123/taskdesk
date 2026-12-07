@@ -8,19 +8,21 @@
 #   sudo ./scripts/server/mesh.sh --dry-run                # show what it would do
 #
 # Safe to run again; each step is skipped when already done. What it does:
-#  1. Headscale (scripts/install-headscale.sh, pinned) as taskdesk-headscale.service, user `headscale`, public on
+#  1. ufw (when active): 443/tcp, 3478/udp and 41642/udp (direct connections to the node) open, first: Let's
+#     Encrypt must reach 443 for the certificate. Headscale binds the public address itself, so a `tailscale serve` on
+#     443 of the tailnet address keeps working next to it.
+#  2. Headscale (scripts/install-headscale.sh, pinned) as taskdesk-headscale.service, user `headscale`, public on
 #     443/tcp with a Let's Encrypt certificate (TLS-ALPN-01) for TASKDESK_MESH_HOST, its own relay (DERP) and STUN on
 #     3478/udp, no outside relay map: nothing goes through Tailscale's servers. TASKDESK_MESH_HOST defaults to
 #     <public IPv4 with dashes>.sslip.io (a public DNS name for the address, no domain needed); a name of your own
 #     must point at this server (A record). Kept in /etc/taskdesk/mesh.conf.
-#  2. The access rule: every person's devices may reach only this server (tag:taskdesk), never each other's.
-#  3. The server's own node: a second tailscaled in userspace (taskdesk-mesh.service; the system's Tailscale, if any,
+#  3. The access rule: every person's devices may reach only this server (tag:taskdesk), never each other's.
+#  4. The server's own node: a second tailscaled in userspace (taskdesk-mesh.service; the system's Tailscale, if any,
 #     is not touched), logged in with a tagged key, with `serve` on port 80 (the web UI, to /run/taskdesk/http.sock,
 #     forwarding the device's person as Tailscale-User-Login) and 5272 (the phone listener).
-#  4. /etc/taskdesk/env: TASKDESK_MESH_CONTROL, TASKDESK_MESH_NAME, TASKDESK_TAILSCALE_BIN (the shim that asks both
+#  5. /etc/taskdesk/env: TASKDESK_MESH_CONTROL, TASKDESK_MESH_NAME, TASKDESK_TAILSCALE_BIN (the shim that asks both
 #     networks), the server's mesh name in TASKDESK_PUBLIC_HOSTS; the service joins group headscale (its CLI socket)
 #     and restarts.
-#  5. ufw (when active): 443/tcp and 3478/udp open.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -85,7 +87,16 @@ if [ -n "$JOIN" ]; then
   exit 0
 fi
 
-step "1. Headscale ($CONTROL)"
+step "1. Firewall (before Headscale asks Let's Encrypt for its certificate)"
+if have ufw && ufw status 2>/dev/null | grep -q "Status: active"; then
+  run ufw allow 443/tcp comment 'Taskdesk network (Headscale)' >/dev/null && ok "443/tcp open"
+  run ufw allow 3478/udp comment 'Taskdesk network (STUN)' >/dev/null && ok "3478/udp open"
+  run ufw allow 41642/udp comment 'Taskdesk network (direct connections)' >/dev/null && ok "41642/udp open"
+else
+  info "ufw is not active: make sure 443/tcp, 3478/udp and 41642/udp reach this server"
+fi
+
+step "2. Headscale ($CONTROL)"
 run "$ROOT/scripts/install-headscale.sh"
 if ! id headscale >/dev/null 2>&1; then run useradd --system --home-dir "$HS_LIB" --shell /usr/sbin/nologin headscale && { dry || ok "user headscale"; }; fi
 dry || install -d -m 0750 -o root -g headscale "$HS_ETC"
@@ -94,7 +105,7 @@ V4_LINE=""
 write_file "$HS_ETC/config.yaml" 0640 root:headscale <<EOF
 # Written by Taskdesk's scripts/server/mesh.sh (docs/mesh.md). Run the script again instead of editing.
 server_url: $CONTROL
-listen_addr: 0.0.0.0:443
+listen_addr: ${PUBLIC_IP:-0.0.0.0}:443
 metrics_listen_addr: 127.0.0.1:9098
 grpc_listen_addr: 127.0.0.1:50443
 grpc_allow_insecure: false
@@ -149,7 +160,7 @@ logtail:
 EOF
 CONF_CHANGED=$CHANGED
 
-step "2. Access rule: each device reaches only this server"
+step "3. Access rule: each device reaches only this server"
 write_file "$HS_ETC/policy.hujson" 0640 root:headscale <<'EOF'
 // Written by Taskdesk's scripts/server/mesh.sh. People's devices reach the Taskdesk server only (tag:taskdesk), never
 // one another. Tags come only from keys Taskdesk makes.
@@ -173,7 +184,7 @@ if systemd_up; then
   ok "taskdesk-headscale.service running"
 fi
 
-step "3. The server's own node ($MESH_NAME)"
+step "4. The server's own node ($MESH_NAME)"
 install_copy "$ROOT/deploy/taskdesk-mesh.service" /etc/systemd/system/taskdesk-mesh.service
 if systemd_up; then
   run systemctl daemon-reload
@@ -203,7 +214,7 @@ else
   $NODE serve --bg --http="$MOBILE_PORT" "http://127.0.0.1:$MOBILE_PORT" >/dev/null && ok "phone listener on $MESH_NAME:$MOBILE_PORT"
 fi
 
-step "4. Taskdesk settings"
+step "5. Taskdesk settings"
 install_copy "$HERE/taskdesk-tailscale" /usr/local/bin/taskdesk-tailscale 0755
 dry || install -d -m 0700 "$ETC"
 touch_env=0
@@ -226,14 +237,6 @@ if [ "$touch_env" = 1 ] && systemd_up; then
   run systemctl restart taskdesk.service && ok "taskdesk.service restarted"
 else
   ok "unchanged"
-fi
-
-step "5. Firewall"
-if have ufw && ufw status 2>/dev/null | grep -q "Status: active"; then
-  run ufw allow 443/tcp comment 'Taskdesk network (Headscale)' >/dev/null && ok "443/tcp open"
-  run ufw allow 3478/udp comment 'Taskdesk network (STUN)' >/dev/null && ok "3478/udp open"
-else
-  info "ufw is not active: make sure 443/tcp and 3478/udp reach this server"
 fi
 
 printf '\nThe Taskdesk network is up: %s\n' "$CONTROL"
