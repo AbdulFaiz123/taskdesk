@@ -1,12 +1,13 @@
 // Settings › Devices › Taskdesk network (server/mesh.ts, docs/mesh.md): the server's own network, no Tailscale account.
 // My devices on it, and a one-time code to add one: the desktop app takes the code on its start page, the phone app
-// scans it. C adds a computer, P a phone; the code is valid for 30 minutes and is never shown again.
+// scans it as a QR code, the desktop app gets it as text to paste (no QR: it is on a computer, not a camera).
+// C adds a computer, P a phone; the code is valid for 30 minutes and is never shown again.
 import { useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { api, type MeshDevice } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 
-type Join = { kind: "desktop" | "phone"; code: string; expires: string; qr: string };
+type Join = { kind: "desktop" | "phone"; code: string; expires: string; qr?: string };
 
 export function NetworkPage({ flash }: { flash: (text: string) => void }) {
   const [devices, setDevices] = useState<MeshDevice[] | null>(null);
@@ -25,12 +26,14 @@ export function NetworkPage({ flash }: { flash: (text: string) => void }) {
     setError("");
     try {
       const r = await api.meshJoin(kind);
-      const qr = await QRCode.toDataURL(r.code, { errorCorrectionLevel: "M", margin: 2, width: 240 });
+      const qr = kind === "phone" ? await QRCode.toDataURL(r.code, { errorCorrectionLevel: "M", margin: 2, width: 240 }) : undefined;
       setJoin({ kind, code: r.code, expires: r.expires, qr });
+      // A computer's code goes to the clipboard at once (the browser may refuse without a fresh click: then Copy).
+      if (kind === "desktop") navigator.clipboard.writeText(r.code).then(() => flash("Code copied"), () => {});
     } catch (e) {
       setError((e as Error).message);
     }
-  }, []);
+  }, [flash]);
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -84,15 +87,17 @@ export function NetworkPage({ flash }: { flash: (text: string) => void }) {
           tip="The device joins this server's own network with it; no Tailscale or other account"
           note={`Valid once, until ${new Date(join.expires).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. Keep it private: whoever uses it acts as you.`}
         >
-          <div className="mrow pair-qr">
-            <img src={join.qr} width={220} height={220} alt="Join code for the Taskdesk network" />
-          </div>
-          {join.kind === "desktop" && (
-            <SetRow label="Or copy the code">
+          {join.qr ? (
+            <div className="mrow pair-qr">
+              <img src={join.qr} width={220} height={220} alt="Join code for the Taskdesk network" />
+            </div>
+          ) : (
+            <div className="mrow join-code">
+              <code className="mono">{join.code}</code>
               <button type="button" className="btn sm" onClick={() => void copy()} data-tip="Copies the code to paste on the other computer">
                 Copy
               </button>
-            </SetRow>
+            </div>
           )}
         </SetGroup>
       )}

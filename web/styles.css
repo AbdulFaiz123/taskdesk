@@ -1330,6 +1330,8 @@ div.out-row { cursor: default; }
 .pair-dialog { max-width: 400px; }
 .pair-qr { display: flex; justify-content: center; align-items: center; min-height: 240px; padding: 16px; }
 .pair-qr img { border-radius: var(--radius-sm); background: #fff; image-rendering: pixelated; }
+.join-code { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+.join-code code { flex: 1; min-width: 0; font-size: var(--fs-xs); word-break: break-all; user-select: all; }
 .mgroup-note.pair-warn { color: var(--danger); }
 .pair-dialog a.btn { text-decoration: none; }
 
