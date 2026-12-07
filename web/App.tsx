@@ -3320,6 +3320,8 @@ export function App() {
         return;
       }
       const k = e.key.toLowerCase();
+      // ⇧ letters by the Shift key, not by the case of e.key: with Caps Lock on, a plain r reads "R" and must not rewind.
+      const sk = /^[a-z]$/i.test(e.key) ? (e.shiftKey ? e.key.toUpperCase() : e.key.toLowerCase()) : e.key;
       if (Date.now() - gPressed.current < 900) {
         gPressed.current = 0;
         if (k === "b" && botsShown) {
@@ -3353,36 +3355,35 @@ export function App() {
       if (e.key === "/") act(() => searchRef.current?.focus());
       else if (e.shiftKey && /^Digit[1-9]$/.test(e.code) && task) act(() => window.dispatchEvent(new CustomEvent(PICK_TOGGLE, { detail: Number(e.code.slice(5)) - 1 })));
       else if (e.shiftKey && e.key === "Enter" && task) act(() => window.dispatchEvent(new Event(PICK_SEND)));
-      else if (e.key === "T") act(() => window.dispatchEvent(new Event(NEW_TODO)));
-      else if (e.key === "J" && !phone) act(() => showSide());
-      else if (e.key === "A") act(() => setAccounts(true));
-      else if (e.key === "Y") act(() => setSettings("usage"));
-      else if (e.key === "J") act(() => setSettings("memory"));
-      else if (e.key === "M") act(() => setConnectors(true));
-      else if (e.key === "L" && mp) act(() => setLoginsOpen(true));
-      else if (e.key === "D" && server) act(() => setMacOpen(true));
-      else if (e.key === "I" && has("iphone", caps)) act(() => setPairOpen(true));
-      else if (e.key === "Q") act(() => void openReport({ task: task?.id ?? null }));
-      else if (e.key === "H" && waOn) act(() => setSettings("whatsapp"));
-      else if (e.key === "S") act(() => openSetupTask());
-      else if (e.key === "N" && botsShown) act(() => setHire({}));
-      else if (e.key === "G" && botsShown && task?.bot && !botsBoard) act(() => setBotEdit(task.id));
-      else if (e.key === "E" && task?.bot && !task.channel) act(() => openWork("backlog", true));
-      else if (e.key === "W" && !server) act(toggleAwake);
-      else if (e.key === "P" && placesShown) act(() => (task?.incognito ? flash("An incognito task stays in its box on this server.") : task ? !(!isMine(task) && denied(task, "place")) && setPlacesOpen(true) : setSettings("places")));
-      else if (e.key === "R" && task) act(() => window.dispatchEvent(new Event("taskdesk:rewind")));
-      else if (e.key === "K" && task) act(() => void toggleContext(task));
-      else if (e.key === "C" && task) act(() => void compactTask(task));
-      else if (e.key === "F" && task?.workflow?.jobs.length && isMine(task)) act(() => runNextNow(task));
-      else if (e.key === "Z" && task?.workflow?.jobs.length && isMine(task)) act(() => toggleAllJobs(task));
+      else if (sk === "T") act(() => window.dispatchEvent(new Event(NEW_TODO)));
+      else if (sk === "J" && !phone) act(() => showSide());
+      else if (sk === "A") act(() => setAccounts(true));
+      else if (sk === "Y") act(() => setSettings("usage"));
+      else if (sk === "J") act(() => setSettings("memory"));
+      else if (sk === "M") act(() => setConnectors(true));
+      else if (sk === "L" && mp) act(() => setLoginsOpen(true));
+      else if (sk === "D" && server) act(() => setMacOpen(true));
+      else if (sk === "I" && has("iphone", caps)) act(() => setPairOpen(true));
+      else if (sk === "Q") act(() => void openReport({ task: task?.id ?? null }));
+      else if (sk === "H" && waOn) act(() => setSettings("whatsapp"));
+      else if (sk === "S") act(() => openSetupTask());
+      else if (sk === "N" && botsShown) act(() => setHire({}));
+      else if (sk === "G" && botsShown && task?.bot && !botsBoard) act(() => setBotEdit(task.id));
+      else if (sk === "E" && task?.bot && !task.channel) act(() => openWork("backlog", true));
+      else if (sk === "W" && !server) act(toggleAwake);
+      else if (sk === "P" && placesShown) act(() => (task?.incognito ? flash("An incognito task stays in its box on this server.") : task ? !(!isMine(task) && denied(task, "place")) && setPlacesOpen(true) : setSettings("places")));
+      else if (sk === "R" && task) act(() => window.dispatchEvent(new Event("taskdesk:rewind")));
+      else if (sk === "K" && task) act(() => void toggleContext(task));
+      else if (sk === "C" && task) act(() => void compactTask(task));
+      else if (sk === "F" && task?.workflow?.jobs.length && isMine(task)) act(() => runNextNow(task));
+      else if (sk === "Z" && task?.workflow?.jobs.length && isMine(task)) act(() => toggleAllJobs(task));
       // ⇧B closes the browser when open, else opens it.
-      else if (e.key === "B" && browserOpen) act(() => setBrowserOpen(null));
-      else if (e.key === "B" && has("browser", caps)) act(() => setBrowserOpen({ url: task && isMine(task) ? openBrowserAsk(task, events) : undefined }));
+      else if (sk === "B" && browserOpen) act(() => setBrowserOpen(null));
+      else if (sk === "B" && has("browser", caps)) act(() => setBrowserOpen({ url: task && isMine(task) ? openBrowserAsk(task, events) : undefined }));
       // Any other ⇧+letter has no action: it must not fall through to the plain letter (⇧E archiving, ⇧X stopping).
-      else if (e.shiftKey && /^[A-Z]$/.test(e.key) && e.key !== "O") return;
+      else if (/^[A-Z]$/.test(sk) && sk !== "O") return;
       else if (k === "g") gPressed.current = Date.now();
       else if (k === "c") act(() => setCreating(true));
-      else if (k === "/") act(() => searchRef.current?.focus());
       else if (k === "j" || e.key === "ArrowDown") act(() => move(1));
       else if (k === "k" || e.key === "ArrowUp") act(() => move(-1));
       // New task open: Enter or R goes into its text field (like the reply box of a task), never into the task behind it.
@@ -3395,7 +3396,7 @@ export function App() {
       else if (e.key === "ArrowRight" && toastRef.current?.next) act(toastNext);
       else if (k === "h" && task && task.status !== "archived")
         act(() => !denied(task, "remind") && setRemind(true));
-      else if (e.key === "O" && mp) act(toggleOnlyMine);
+      else if (sk === "O" && mp) act(toggleOnlyMine);
       else if (k === "o" && mp && !onlyMine) act(() => setWho((w) => nextWho(w)));
       else if (k === "x" && task?.busy)
         act(() => void stopTask(task));
@@ -3456,6 +3457,11 @@ export function App() {
     waOn,
     taskModel,
     stopTask,
+    report,
+    hire,
+    botEdit,
+    botsShown,
+    botsBoard,
   ]);
 
   const accountSwitch = (

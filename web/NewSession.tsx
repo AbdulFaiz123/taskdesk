@@ -175,9 +175,7 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
   }, []);
 
   useEffect(() => {
-    api.folders().then((f) => {
-      setFolders(f);
-    });
+    api.folders().then(setFolders).catch(() => {}); // A failed list only leaves the folder picker empty.
     api
       .setup()
       .then((s) => setCanIncognito(!!s.incognito))
