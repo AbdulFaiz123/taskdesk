@@ -468,9 +468,15 @@ struct TaskDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         // The topic bar's background covers the bar's area; no second material of the bar's own on top.
         .toolbarBackground(.hidden, for: .navigationBar)
+        // The title shows whole in the topic bar below; the bar's own title would only show a few letters. Removed,
+        // not covered by an empty title item: the iPhone Duo's side strip has no place for such an item, and the
+        // system left it at the bottom of the screen as an empty glass circle (scripts/duo-poses.sh).
+        .modifier(NoBarTitle())
         .toolbar {
-            // The title shows whole in the topic bar below; the bar's own title would only show a few letters.
-            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+            // iOS 17: an empty title item instead (no `.toolbar(removing: .title)` there; no Duo either).
+            if #unavailable(iOS 18) {
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+            }
             // Later and Archive: small buttons in the top bar (the bottom holds only the reply box and the mic).
             if own, let t = task {
                 ToolbarItem(placement: .topBarTrailing) { laterButton(t) }
@@ -2334,5 +2340,13 @@ struct BotTiles: View {
         .padding(8)
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// No title in the navigation bar (the chat's topic bar shows it whole). iOS 18 removes it; iOS 17 keeps an empty
+/// principal item in its place (TaskDetailView's toolbar).
+private struct NoBarTitle: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) { content.toolbar(removing: .title) } else { content }
     }
 }

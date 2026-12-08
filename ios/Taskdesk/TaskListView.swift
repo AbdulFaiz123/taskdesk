@@ -49,8 +49,13 @@ struct TaskListView: View {
     /// this follows the same size class for what changes with it (the browser next to the chat).
     private var split: Bool { sizeClass == .regular }
     /// The column the split view shows while it is collapsed to one page (the closed iPhone Duo, an iPhone, a narrow
-    /// iPad window): the list, or the open task's chat pushed over it.
-    @State private var compactColumn: NavigationSplitViewColumn = .sidebar
+    /// iPad window): the list, or the open task's chat pushed over it. Always read from the open task, never kept:
+    /// the system writes `.sidebar` into it when the Duo unfolds, and a kept value then showed the list on the next
+    /// fold, whose list selection closed the task. Only a back on one page (the swipe) closes the task.
+    private var compactColumn: Binding<NavigationSplitViewColumn> {
+        Binding(get: { selected == nil ? .sidebar : .detail },
+                set: { c in if c == .sidebar && !split { selected = nil } })
+    }
     /// The priority heads-up: the task whose new card shows in the banner at the top (PriorityHeadsUp), nil: none.
     @State private var headsUp: String?
     /// The priority cards already seen (nil until the first list from the server: what waited then gets no banner;
@@ -147,13 +152,9 @@ struct TaskListView: View {
         // A task's previews belong to it: another task picked closes them.
         .onChange(of: selected) { _, _ in if beside?.preview == true { beside = nil } }
         // Opening a task goes full width when that is the default; no open task shows the list again.
-        // On one page an open task is the chat pushed over the list, no open task the list.
         .onChange(of: selected) { old, new in
             if new == nil { columns = .all } else if old == nil && chatFullscreen { columns = .detailOnly }
-            compactColumn = new == nil ? .sidebar : .detail
         }
-        // Back from the chat on one page (the back button, the swipe): no open task.
-        .onChange(of: compactColumn) { _, c in if c == .sidebar && !split { selected = nil } }
         .sheet(isPresented: $showNew) { NewTaskView { id in open(id) } }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .fullScreenCover(isPresented: $showQuickLink) { if let u = QuickLink.url(quickLink) { SafariView(url: u).ignoresSafeArea() } }
@@ -251,7 +252,7 @@ struct TaskListView: View {
     /// Never two different navigation views swapped by width: every swap threw away the bars that own the chat's
     /// buttons, and on the Duo those buttons were left behind as empty glass circles (docs/cards.md).
     private var tasksPage: some View {
-        NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
+        NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: compactColumn) {
             leftPage
                 // The list is hidden and shown by our own button in the chat's top bar.
                 .toolbar(removing: .sidebarToggle)
@@ -657,7 +658,8 @@ struct TaskListView: View {
         if let s = d.string(forKey: "demoSection"), let v = Section4.allCases.first(where: { "\($0)" == s }) { if v == .todos { tab = todosTab } else { section = chipOf(v) } }
         if let id = d.string(forKey: "demoOpen") { open(id) }
         // `-demoCloseWatch 1`: the open task closes when the file `demoCloseNow` turns up in the app's tmp folder, as back,
-        // archive or "nothing else needs you" close it (scripts/duo-poses.sh puts it there between pose changes).
+        // archive or "nothing else needs you" close it (scripts/duo-poses.sh puts it there between pose changes); the file
+        // `demoTabNow` switches the tab.
         if d.bool(forKey: "demoCloseWatch"), !Self.demoWatching {
             Self.demoWatching = true
             Task {
@@ -667,6 +669,16 @@ struct TaskListView: View {
                     if FileManager.default.fileExists(atPath: f.path) {
                         try? FileManager.default.removeItem(at: f)
                         selected = nil; beside = nil
+                    }
+                    // `demoTabNow` with a tab's name (tasks, todos, settings): that tab, as a tap on the tab bar.
+                    let t = FileManager.default.temporaryDirectory.appendingPathComponent("demoTabNow")
+                    if let name = try? String(contentsOf: t, encoding: .utf8) {
+                        try? FileManager.default.removeItem(at: t)
+                        switch name.trimmingCharacters(in: .whitespacesAndNewlines) {
+                        case "todos": tab = todosTab
+                        case "settings": tab = .settings
+                        default: tab = .tasks
+                        }
                     }
                 }
             }
