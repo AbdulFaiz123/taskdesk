@@ -2597,7 +2597,6 @@ export function Chat(props: {
               />
             )}
             {slashItems && <SlashMenu items={slashItems} selected={slashSel} onPick={pickSlash} onHover={setSlashSel} />}
-            {files.chips}
             {files.picker}
             {folderPick && (
               <FolderRefPicker
@@ -2708,6 +2707,8 @@ export function Chat(props: {
                 });
               }}
             />
+            {/* Attached images sit under the text (the chips in the text name them). */}
+            {files.chips}
             {/* The typed text and the files stay in view while recording: they go with the voice message. */}
             {voice.recording && <VoiceBar voice={voice} />}
             {voice.error && !voice.recording && <div className="voice-error">{voice.error}</div>}

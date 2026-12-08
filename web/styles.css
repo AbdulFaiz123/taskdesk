@@ -670,6 +670,7 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .composer:has(textarea.polishing) { box-shadow: var(--shadow-card), 0 0 0 2px var(--surface-strong); }
 .composer-meta { display: inline-flex; align-items: center; gap: 4px; }
 .attach-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px -4px; }
+.chat-foot .composer .attach-row { margin: 8px 0 8px -4px; }
 .attach { display: inline-flex; align-items: center; gap: 8px; max-width: 260px; padding: 4px 4px 4px 4px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
 .attach.bad { border-color: var(--danger, #dc2626); }
 .attach img, .attach-icon { width: 34px; height: 34px; border-radius: 4px; object-fit: cover; flex: none; }
