@@ -4,6 +4,8 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- Sidebar: a filter icon (three lines) next to Needs you, Working and Archive. By default the sidebar shows only your tasks in one list. The menu sorts them by group (offered only with two or more groups) or into your own folders (add and remove them in the menu; right-click a task or drag it onto a folder), and switches between your tasks and everyone's.
+- To-dos: the first lane is called Todo (was Inbox). Every dropdown shows each choice's icon, avatar or group colour, and "+ tag" lists the tags with their colours instead of the browser's own list.
 - Release channels edge, beta and stable for the service, the iPhone and the Android app: every merge goes to edge, and a build moves on to the beta (public TestFlight, Play open testing, `vX.Y.Z-beta.N` tags) and then to stable only when the maintainers promote it.
 - Your computer or server picks its update channel in Settings › Care › Channel: Stable (releases, the default), Beta (tested builds a few days before a release, and every release too) or Edge (every change as it is merged; the old "trunk", which still works). Now also on a Mac; no channel ever goes back to an older version.
 - Sidebar: a task without an issue or without a group no longer shows under your first group; it stands in its own "No group" section at the end.
