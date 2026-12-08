@@ -1,7 +1,7 @@
 // The conversation of one task, laid out like Claude Code desktop.
 import { withFace } from "./botface.ts";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
-import { deleteRef, dropRef, insertRef, parseFileLine, refParts } from "./imagerefs.ts";
+import { deleteRef, dropRef, goneRefs, insertRef, parseFileLine, refParts } from "./imagerefs.ts";
 import { useVoice, VoiceBar, VoiceHead, VoiceMic, isVoiceKey } from "./Voice.tsx";
 import type { Recording } from "./voice.ts";
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -1786,6 +1786,7 @@ export function Chat(props: {
 
   const { composing, onOpenComposer } = props;
   const [titleOpen, setTitleOpen] = useState(false);
+  const prevDraft = useRef(draft);
   // An image added puts "[image #n]" in at the cursor (or at the end), a removed one takes it out (imagerefs.ts).
   const pickNote = useRef("");
   const files = useAttachments({
@@ -1812,8 +1813,18 @@ export function Chat(props: {
         if (el && caret >= 0 && document.activeElement === el) el.setSelectionRange(caret, caret);
       });
     },
-    onImageRemoved: (n) => setDraft((cur) => dropRef(cur, n)),
+    onImageRemoved: (n) => {
+      // The labels after it move down by one: that is no deletion by hand, so the baseline moves with them.
+      prevDraft.current = dropRef(prevDraft.current, n);
+      setDraft((cur) => dropRef(cur, n));
+    },
   }, keptKey(task.id));
+  // A label deleted from the text (select and delete, cut) takes its image out of the strip above, like its X does.
+  useEffect(() => {
+    const gone = goneRefs(prevDraft.current, draft);
+    prevDraft.current = draft;
+    if (gone.length) files.removeImages(gone);
+  }, [draft]); // eslint-disable-line react-hooks/exhaustive-deps
   // An element picked in this task's preview (Artifact.tsx): its screenshot as an image chip at the cursor (or the end),
   // with its description for the agent (picker.ts, the block before the file list).
   const addFiles = files.add;

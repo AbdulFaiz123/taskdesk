@@ -99,6 +99,24 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
       return list.filter((x) => x.key !== key);
     });
   };
+  /** Images whose label was deleted from the text: their tiles go too (several at once, highest number first). */
+  const removeImages = (ns: number[]) => {
+    const images = items.filter((x) => x.preview);
+    const keys = new Set<string>();
+    for (const n of ns) if (images[n - 1]) keys.add(images[n - 1].key);
+    if (!keys.size) return;
+    setOpen(null);
+    imageCount.current = Math.max(0, imageCount.current - keys.size);
+    for (const n of ns) if (images[n - 1]) hooksRef.current.onImageRemoved?.(n);
+    setItems((list) =>
+      list.filter((it) => {
+        if (!keys.has(it.key)) return true;
+        revoke(it.preview);
+        uploads.current.delete(it.key);
+        return false;
+      }),
+    );
+  };
   const clear = () => {
     setOpen(null);
     imageCount.current = 0;
@@ -260,7 +278,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
   const previews = images.map((it) => it.preview!);
   // Per image number: the short name of the element it shows, when it is a pick (RefChips draws it as an element).
   const pickNames = images.map((it) => (it.pick ? (it.pick.area ? "area" : pickName(it.pick.selector, 12)) : undefined));
-  return { add, addPick, items, ready, uploading, compose, settled, clear, dropProps, onPaste, pick, picker, chips, overlay, previews, pickNames };
+  return { add, addPick, items, ready, uploading, compose, settled, clear, removeImages, dropProps, onPaste, pick, picker, chips, overlay, previews, pickNames };
 }
 
 /**

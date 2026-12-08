@@ -23,6 +23,15 @@ export function dropRef(text: string, n: number): string {
     .replace(REF, (all, k: string) => (Number(k) > n ? imageRef(Number(k) - 1) : all));
 }
 
+/** The image numbers a text names with a label. */
+export const refNumbers = (text: string): Set<number> => new Set(Array.from(text.matchAll(REF), (m) => Number(m[1])));
+
+/** The numbers whose label was in `prev` and is gone from `cur` (deleted by hand), highest first. */
+export function goneRefs(prev: string, cur: string): number[] {
+  const now = refNumbers(cur);
+  return [...refNumbers(prev)].filter((n) => !now.has(n)).sort((a, b) => b - a);
+}
+
 /** One line of the file list: the path, and for an image its label. */
 export const fileLine = (path: string, n?: number) => `- ${path}${n ? ` (image #${n})` : ''}`;
 

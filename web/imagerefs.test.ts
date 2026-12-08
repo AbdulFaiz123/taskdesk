@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deleteRef, dropRef, dropSpot, fileLine, insertRef, moveRef, parseFileLine, refParts, snapSelection } from './imagerefs.ts';
+import { deleteRef, dropRef, dropSpot, fileLine, goneRefs, insertRef, moveRef, parseFileLine, refParts, snapSelection } from './imagerefs.ts';
 
 test('insertRef puts the label at the cursor with spaces around it', () => {
   assert.deepEqual(insertRef('', 0, 1), { text: '[image #1] ', caret: 11 });
@@ -86,6 +86,13 @@ test('moveRef with several labels, line breaks and a label at the very end', () 
   assert.equal(moveRef(t, 0, 16)?.text, 'first [image #1] \nsecond [image #2]');
   // Moving keeps the numbers: the label of a moved image does not change.
   assert.match(moveRef(t, 0, t.length)!.text, /\[image #2\] \[image #1\]/);
+});
+
+test('goneRefs: the labels deleted from the text, highest first', () => {
+  assert.deepEqual(goneRefs('a [image #1] b [image #2] c', 'a  b  c'), [2, 1]);
+  assert.deepEqual(goneRefs('[image #1] [image #2]', '[image #2]'), [1]);
+  assert.deepEqual(goneRefs('[image #1] [image #2]', 'x [image #2] [image #1]'), []);
+  assert.deepEqual(goneRefs('', '[image #1]'), []);
 });
 
 test('snapSelection: the cursor jumps over a label as one unit', () => {
