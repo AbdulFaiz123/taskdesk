@@ -178,7 +178,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
   const [picked, setPicked] = useState<Pick | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
   const [info, setInfo] = useState<(GitInfo & { exists: boolean; instructions?: boolean }) | null>(null);
-  const [picker, setPicker] = useState<'folder' | 'model' | 'place' | 'folder-card' | 'place-card' | 'repeat' | null>(() => (repeatNext ? ((repeatNext = false), 'repeat') : null));
+  const [picker, setPicker] = useState<'folder' | 'model' | 'place' | 'repeat' | null>(() => (repeatNext ? ((repeatNext = false), 'repeat') : null));
   // Repeat (web/repeat.ts): the task starts now and runs again on this schedule (a job the service adds, server/addjob.ts).
   const [repeat, setRepeat] = useState<Repeat>(REPEAT_OFF);
   const tr = useT();
@@ -328,15 +328,6 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
     onStart({ task, text, ...(project ? { project } : {}), create: async () => api.create({ ...body, prompt: await compose(text) }) });
   };
 
-  // The start card: Automatic, the picked folder, then the recent ones (five rows at most).
-  const recent = useMemo(() => {
-    const list = [AUTO_FOLDER, ...(cwd !== AUTO_FOLDER ? [cwd] : []), ...folders.filter((f) => f.recent).map((f) => f.path)];
-    return [...new Set(list)].slice(0, 5);
-  }, [folders, cwd]);
-  const pickFolder = (p: string) => {
-    setCwd(p);
-    closePicker();
-  };
   const togglePrivate = () => {
     setPrivateOn((v) => !v);
     setIncognitoOn(false);
@@ -474,43 +465,8 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
             </div>
           )}
           {!incognito && developer && (
-            <div className="ns-chips" role="group" aria-label="Folder and environment">
-              {recent.map((p) => (
-                <button key={p} type="button" className="ns-chip" aria-pressed={cwd === p} onClick={() => pickFolder(p)} data-tip={p === AUTO_FOLDER ? AUTO_HINT : tildify(p)}>
-                  <I.folder />
-                  <span>{p === AUTO_FOLDER ? 'Automatic' : folderName(p)}</span>
-                </button>
-              ))}
-              <span className="ns-pop">
-                <button type="button" className="ns-chip ns-quiet" onClick={() => setPicker(picker === 'folder-card' ? null : 'folder-card')} data-tip="Another folder · ⌘O">
-                  <I.search />
-                  <span>Other folder…</span>
-                </button>
-                {picker === 'folder-card' && <FolderPicker folders={folders} current={cwd} onClose={closePicker} onPick={pickFolder} />}
-              </span>
+            <div className="ns-chips" role="group" aria-label="Repeat">
               {repeatChip}
-              {!privateOn && places && places.length > 1 && (
-                <span className="ns-pop">
-                  <button type="button" className="ns-chip ns-quiet" onClick={() => setPicker(picker === 'place-card' ? null : 'place-card')} data-tip="Where the agent runs · ⇧⌘P">
-                    <I.server />
-                    <span>
-                      Runs on <b>{placeName(places, placeId)}</b>
-                    </span>
-                    <span className="caret" />
-                  </button>
-                  {picker === 'place-card' && (
-                    <PlacePicker
-                      places={places}
-                      current={placeId}
-                      onClose={closePicker}
-                      onPick={(id) => {
-                        setPlace(id);
-                        closePicker();
-                      }}
-                    />
-                  )}
-                </span>
-              )}
             </div>
           )}
           <div className="new-inner ns-bottom">
