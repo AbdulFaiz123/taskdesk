@@ -104,8 +104,10 @@ export function register(router: Router) {
         if (body.onboarded === true) patch.onboardedAt = Date.now();
         if (body.onboarded === false) patch.onboardedAt = null;
         if (typeof body.keepAwake === 'boolean') patch.keepAwake = body.keepAwake;
+        if (typeof body.awakeServer === 'boolean') patch.awakeServer = body.awakeServer;
+        if (typeof body.awakeComputerUse === 'boolean') patch.awakeComputerUse = body.awakeComputerUse;
         const saved = saveSettings(patch);
-        if (patch.keepAwake !== undefined) awakeSettingChanged();
+        if (patch.keepAwake !== undefined || patch.awakeServer !== undefined || patch.awakeComputerUse !== undefined) awakeSettingChanged();
         return json(res, 200, saved);
       }
     }

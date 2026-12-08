@@ -22,7 +22,9 @@ export type McpRule = { folder: string; servers: string[] };
 export type McpSettings = { rules: McpRule[]; default: string[] | null };
 
 /** use: the provider and model new tasks start on (null = Claude, the model the person picks). */
-/** keepAwake: the Mac does not sleep (lid closed too) while a task is in Working (server/awake.ts). */
+/** keepAwake: the Mac does not sleep (lid closed too) while a task is in Working (server/awake.ts). Below it, on by default:
+ *  awakeServer: also while the server runs sessions or commands on this Mac; awakeComputerUse: also while an agent uses
+ *  this Mac's tools (Cua Driver, its Chrome), a lease that ends a minute after the last call (awakelease.ts). */
 /** place: where new tasks run (places.ts); null = this Mac. */
 /** onlyMine (multiplayer): the person sees only their own tasks; no Mine / Everyone switch. Each person's own. */
 /** macAuto (server mode): their agents' Mac commands (file writes and shell syntax too) and moves to their Mac run
@@ -58,7 +60,7 @@ export const memoryModeOf = (v: unknown): MemoryMode => (v === 'native' || v ===
 export type Language = 'en' | 'de';
 export const languageOf = (v: unknown): Language => (v === 'de' ? 'de' : 'en');
 
-export type Settings = { name: string; onboardedAt: number | null; use: { provider: string; model: string } | null; mcp: McpSettings; keepAwake: boolean; place: string | null; onlyMine: boolean; macAuto: boolean; sameTask: boolean; workingChip: boolean; bringToFront: boolean; routeMode: RouteMode; bots: boolean; githubStar: GithubStar; appsBoxClosed: boolean; voice: boolean; bugOffers: boolean; useMac: UseMac; memory: MemoryMode; careRepair: boolean; careReports: CareReports; language: Language };
+export type Settings = { name: string; onboardedAt: number | null; use: { provider: string; model: string } | null; mcp: McpSettings; keepAwake: boolean; awakeServer: boolean; awakeComputerUse: boolean; place: string | null; onlyMine: boolean; macAuto: boolean; sameTask: boolean; workingChip: boolean; bringToFront: boolean; routeMode: RouteMode; bots: boolean; githubStar: GithubStar; appsBoxClosed: boolean; voice: boolean; bugOffers: boolean; useMac: UseMac; memory: MemoryMode; careRepair: boolean; careReports: CareReports; language: Language };
 
 const FILE = path.join(DATA_DIR, 'settings.json');
 
@@ -124,7 +126,7 @@ export function getSettings(person: string | null = currentPerson()): Settings {
     // first start
   }
   const name = (person && getPerson(person)?.name) || saved.name?.trim() || guessName();
-  const s: Settings = { name, onboardedAt: saved.onboardedAt ?? null, use: saved.use ?? null, mcp: cleanMcp(saved.mcp), keepAwake: saved.keepAwake !== false, place: typeof saved.place === 'string' && saved.place !== 'mac' ? saved.place : null, onlyMine: saved.onlyMine === true, macAuto: saved.macAuto === true, sameTask: saved.sameTask === true, workingChip: saved.workingChip === true, bringToFront: saved.bringToFront !== false, routeMode: routeModeOf(saved.routeMode), bots: saved.bots !== false, githubStar: saved.githubStar === 'dismissed' || saved.githubStar === 'starred' ? saved.githubStar : null, appsBoxClosed: saved.appsBoxClosed === true, voice: saved.voice !== false, bugOffers: saved.bugOffers !== false, useMac: useMacOf(saved.useMac), memory: memoryModeOf(saved.memory), careRepair: saved.careRepair !== false, careReports: careReportsOf(saved.careReports), language: languageOf(saved.language) };
+  const s: Settings = { name, onboardedAt: saved.onboardedAt ?? null, use: saved.use ?? null, mcp: cleanMcp(saved.mcp), keepAwake: saved.keepAwake !== false, awakeServer: saved.awakeServer !== false, awakeComputerUse: saved.awakeComputerUse !== false, place: typeof saved.place === 'string' && saved.place !== 'mac' ? saved.place : null, onlyMine: saved.onlyMine === true, macAuto: saved.macAuto === true, sameTask: saved.sameTask === true, workingChip: saved.workingChip === true, bringToFront: saved.bringToFront !== false, routeMode: routeModeOf(saved.routeMode), bots: saved.bots !== false, githubStar: saved.githubStar === 'dismissed' || saved.githubStar === 'starred' ? saved.githubStar : null, appsBoxClosed: saved.appsBoxClosed === true, voice: saved.voice !== false, bugOffers: saved.bugOffers !== false, useMac: useMacOf(saved.useMac), memory: memoryModeOf(saved.memory), careRepair: saved.careRepair !== false, careReports: careReportsOf(saved.careReports), language: languageOf(saved.language) };
   cache.set(key, s);
   return s;
 }

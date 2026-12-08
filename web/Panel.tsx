@@ -1,6 +1,7 @@
 // Right-hand details panel: the task's summary (when it says more than the title), running subagents, everything the
-// session made (artifacts, links, media, files), then the details (folder, branch, connectors, model, place).
-import { type ReactElement, useEffect, useMemo, useState } from 'react';
+// session made (artifacts, links, media, files), the context and the environment (place, folder, branch, model). The
+// lower sections fold and move (panelorder.ts).
+import { type ReactElement, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { record } from './undo.ts';
 import { api, type ChatEvent, type GitInfo, type LinearIssue, type Link, type Subagent, type Task } from './api.ts';
 import { I } from './icons.tsx';
@@ -15,6 +16,7 @@ import { PreviewsPanel } from './Previews.tsx';
 import { WorkPanel } from './WorkList.tsx';
 import { planOf, showPlan } from './plan.ts';
 import { StepsPanel } from './Steps.tsx';
+import { contextPct, loadFolded, loadOrder, moveBy, moveTo, saveFolded, saveOrder, type SectionId, toggleFold } from './panelorder.ts';
 
 const URL_RE = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)<>"'`\]]+)/g;
 const MEDIA_RE = /\.(mp4|webm|mov|png|jpe?g|gif|webp)$/i;
@@ -268,13 +270,25 @@ function OutputRow({ o }: { o: Output }) {
   );
 }
 
-/** Folder, branch, connectors, Chrome, model and place: one list of facts. */
+const Fact = ({ icon: Icon, label }: { icon: () => ReactElement; label: string }) => (
+  <dt>
+    <span className="fact-ic">
+      <Icon />
+    </span>
+    {label}
+  </dt>
+);
+
+/** Where the agent works: place, folder, branch, model and broken connectors, one list of facts. */
 function Env({ task, info, onConnectors }: Omit<PanelProps, 'events'>) {
+  const branch = !task.incognito && info?.branch;
   return (
     <section>
-      <h3>Details</h3>
+      <h3>Environment</h3>
       <dl className="facts">
-        <dt>Folder</dt>
+        <Fact icon={I.server} label="Runs on" />
+        <dd>{task.incognito ? 'Its own box on this server' : <PlaceLabel task={task} />}</dd>
+        <Fact icon={I.folder} label="Folder" />
         <dd>
           {task.incognito ? (
             <span title="The agent runs in an empty box: none of your files, memory, connectors or settings, and no Taskdesk tools.">Incognito box</span>
@@ -284,32 +298,68 @@ function Env({ task, info, onConnectors }: Omit<PanelProps, 'events'>) {
             </span>
           )}
         </dd>
-        {!task.incognito && <Connectors task={task} onEdit={onConnectors} />}
-        <dt>Model</dt>
-        <dd>
-          <ModelLabel task={task} button />
-        </dd>
-        {!task.incognito && (task.provider ?? 'claude') === 'claude' && (
+        {branch && (
           <>
-            <dt>Context</dt>
+            <Fact icon={I.branch} label="Branch" />
             <dd>
-              <button
-                type="button"
-                className="link-btn model-btn"
-                data-tip={
-                  `${task.contextWindow ? 'Compacts only near 1M' : 'Compacts at 400k'}${task.contextUsed ? `; the session's last request used ${task.contextUsed.toLocaleString('en-US')} tokens` : ''} · ⇧K ${task.contextWindow ? 'back to 400k' : 'for 1M'}`
-                }
-                onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'context' }))}
-              >
-                {task.contextUsed ? `${kTok(task.contextUsed)} of ` : ''}
-                {task.contextWindow ? '1M' : '400k (default)'}
-              </button>
+              <span className="pval" title={info.branch ?? ''}>
+                {branch}
+              </span>
+              {(info.changed > 0 || info.ahead > 0) && (
+                <span className="env-git">{[info.changed > 0 && `${info.changed} changed`, info.ahead > 0 && `${info.ahead} ahead`].filter(Boolean).join(' · ')}</span>
+              )}
             </dd>
           </>
         )}
-        <dt>Runs on</dt>
-        <dd>{task.incognito ? 'Its own box on this server' : <PlaceLabel task={task} />}</dd>
+        <Fact icon={I.cpu} label="Model" />
+        <dd>
+          <ModelLabel task={task} button />
+        </dd>
+        {!task.incognito && <Connectors task={task} onEdit={onConnectors} />}
       </dl>
+    </section>
+  );
+}
+
+/** How full the session's context is, and where it compacts (400k or the full 1M, ⇧K). Claude sessions only. */
+function ContextSection({ task }: { task: Task }) {
+  if (task.incognito || (task.provider ?? 'claude') !== 'claude') return null;
+  const full = !!task.contextWindow;
+  const win = full ? 1_000_000 : 400_000;
+  const pct = contextPct(task.contextUsed, win);
+  const mine = isMine(task);
+  const set = (w: 'full' | 'default') => {
+    if (w === (full ? 'full' : 'default')) return;
+    api.setContext(task.id, w).catch(() => {});
+  };
+  return (
+    <section className="ctx">
+      <h3>
+        Context {pct !== null && <span className="pcount">{pct}%</span>}
+      </h3>
+      <div className="ctx-bar" role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? 0}>
+        <span className={pct !== null && pct >= 80 ? 'hot' : ''} style={{ width: `${pct ?? 0}%` }} />
+      </div>
+      <div className="ctx-line">{task.contextUsed ? `${kTok(task.contextUsed)} of ${full ? '1M' : '400k'} used` : 'Nothing used yet'}</div>
+      <div className="ctx-row">
+        <span>Compact at</span>
+        <span className="ctx-pick" role="radiogroup" aria-label="Compact at">
+          {(['default', 'full'] as const).map((w) => (
+            <button
+              key={w}
+              type="button"
+              role="radio"
+              aria-checked={(w === 'full') === full}
+              className={(w === 'full') === full ? 'on' : ''}
+              disabled={!mine}
+              data-tip={w === 'full' ? 'Keep the whole 1M window: fewer compactions, each request costs more · ⇧K' : 'Compact at 400k (default): cheaper, faster requests · ⇧K'}
+              onClick={() => set(w)}
+            >
+              {w === 'full' ? '1M' : '400k'}
+            </button>
+          ))}
+        </span>
+      </div>
     </section>
   );
 }
@@ -366,6 +416,109 @@ const FILTERS: { id: string; label: string; kinds: OutKind[] }[] = [
   { id: 'files', label: 'Files', kinds: ['doc', 'file'] },
 ];
 
+/**
+ * The sections below the fixed top (previews, brief, subagents, steps): each folds with a click on its heading
+ * (or Enter), moves by dragging its heading or with ⌥↑ ⌥↓, and the order and folds stay on this device.
+ */
+function Movable({ sections }: { sections: Record<SectionId, ReactNode> }) {
+  const [order, setOrder] = useState(loadOrder);
+  const [folded, setFolded] = useState(loadFolded);
+  const [dragging, setDragging] = useState<SectionId | null>(null);
+  const [over, setOver] = useState<SectionId | null>(null);
+  const refs = useRef<Partial<Record<SectionId, HTMLDivElement | null>>>({});
+  const shown = () => order.filter((id) => (refs.current[id]?.childElementCount ?? 0) > 0);
+  const reorder = (next: SectionId[]) => {
+    setOrder(next);
+    saveOrder(next);
+  };
+  const fold = (id: SectionId) => {
+    const next = toggleFold(folded, id);
+    setFolded(next);
+    saveFolded(next);
+  };
+  // The heading is the handle: focusable, says what it does, and tells screen readers whether it is open.
+  useLayoutEffect(() => {
+    for (const id of order) {
+      const h = refs.current[id]?.querySelector<HTMLElement>(':scope > section > h3');
+      if (!h) continue;
+      h.tabIndex = 0;
+      h.setAttribute('role', 'button');
+      h.setAttribute('aria-expanded', String(!folded.includes(id)));
+      // A title, not data-tip: the tooltip would take the ::after the chevron uses.
+      h.title = `${folded.includes(id) ? 'Open' : 'Fold'} (↵) · drag or ⌥↑ ⌥↓ to move`;
+    }
+  });
+  // True when the event is on the section's own heading, not on a control inside it.
+  const onHead = (e: { target: EventTarget; currentTarget: EventTarget }) => {
+    const t = e.target as Element;
+    const h = t.closest('h3');
+    return !!h && h.parentElement?.parentElement === e.currentTarget && !t.closest('button, a, input, select, textarea, [role="tab"]');
+  };
+  return (
+    <>
+      {order.map((id) => (
+        <div
+          key={id}
+          ref={(el) => {
+            refs.current[id] = el;
+          }}
+          className={`psec${folded.includes(id) ? ' folded' : ''}${over === id && dragging !== id ? ' drop' : ''}${dragging === id ? ' dragging' : ''}`}
+          data-sec={id}
+          onMouseDown={(e) => {
+            // Only the heading starts a drag, so text in the section stays selectable.
+            e.currentTarget.draggable = onHead(e);
+          }}
+          onDragStart={(e) => {
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', id);
+            setDragging(id);
+          }}
+          onDragEnd={(e) => {
+            e.currentTarget.draggable = false;
+            setDragging(null);
+            setOver(null);
+          }}
+          onDragOver={(e) => {
+            if (!dragging || dragging === id) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            if (over !== id) setOver(id);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null) && over === id) setOver(null);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            if (!dragging || dragging === id) return;
+            // From above: land below the target; from below: land above it.
+            const down = order.indexOf(dragging) < order.indexOf(id);
+            reorder(moveTo(order, dragging, down ? (order[order.indexOf(id) + 1] ?? null) : id));
+            setDragging(null);
+            setOver(null);
+          }}
+          onClick={(e) => {
+            if (onHead(e)) fold(id);
+          }}
+          onKeyDown={(e) => {
+            if (!onHead(e)) return;
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              fold(id);
+            } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+              e.preventDefault();
+              reorder(moveBy(order, id, e.key === 'ArrowUp' ? -1 : 1, shown()));
+              // Keep the focus on the heading that moved.
+              requestAnimationFrame(() => refs.current[id]?.querySelector<HTMLElement>(':scope > section > h3')?.focus());
+            }
+          }}
+        >
+          {sections[id]}
+        </div>
+      ))}
+    </>
+  );
+}
+
 /** Running subagents on top in a raised card, then one list of everything the session made, newest first, with filter chips. */
 export function Panel({ task, events, info, onConnectors, onPreview }: PanelProps) {
   const outputs = useMemo(() => collectOutputs(events ?? []).reverse(), [events]);
@@ -381,35 +534,42 @@ export function Panel({ task, events, info, onConnectors, onPreview }: PanelProp
       <TaskBrief task={task} />
       <RunningCard key={`r${task.id}`} list={task.subagents ?? []} />
       {showPlan(steps) && <StepsPanel plan={steps} live={!!task.busy} />}
-      {task.bot && !task.channel ? <WorkPanel key={`w${task.id}`} task={task} /> : <Scheduled task={task} />}
-      <LinearRows key={`i${task.id}`} issues={linear} />
-      {outputs.length > 0 && <section>
-        <h3>
-          Outputs <span className="pcount">{outputs.length}</span>
-        </h3>
-        {/* Filters only when they can split the list: two or more kinds have something. */}
-        {FILTERS.slice(1).filter((f) => outputs.some((o) => f.kinds.includes(o.kind))).length > 1 && <div className="out-filters" role="tablist">
-          {FILTERS.map((f) => {
-            const n = outputs.filter((o) => f.kinds.includes(o.kind)).length;
-            if (!n) return null;
-            return (
-              <button key={f.id} type="button" role="tab" aria-selected={filter === f.id} className={filter === f.id ? 'on' : ''} onClick={() => setFilter(f.id)} disabled={!n}>
-                {f.label}
-                <span className="out-n">{n}</span>
-              </button>
-            );
-          })}
-        </div>}
-        {shown.length > 0 && (
-          <div className="out-list">
-            {shown.map((o) => (
-              <OutputRow key={o.key} o={o} />
-            ))}
-          </div>
-        )}
-        {more}
-      </section>}
-      <Env task={task} info={info} onConnectors={onConnectors} />
+      <Movable
+        sections={{
+          work: task.bot && !task.channel ? <WorkPanel key={`w${task.id}`} task={task} /> : <Scheduled task={task} />,
+          linear: <LinearRows key={`i${task.id}`} issues={linear} />,
+          outputs: outputs.length > 0 && (
+            <section>
+              <h3>
+                Outputs <span className="pcount">{outputs.length}</span>
+              </h3>
+              {/* Filters only when they can split the list: two or more kinds have something. */}
+              {FILTERS.slice(1).filter((f) => outputs.some((o) => f.kinds.includes(o.kind))).length > 1 && <div className="out-filters" role="tablist">
+                {FILTERS.map((f) => {
+                  const n = outputs.filter((o) => f.kinds.includes(o.kind)).length;
+                  if (!n) return null;
+                  return (
+                    <button key={f.id} type="button" role="tab" aria-selected={filter === f.id} className={filter === f.id ? 'on' : ''} onClick={() => setFilter(f.id)} disabled={!n}>
+                      {f.label}
+                      <span className="out-n">{n}</span>
+                    </button>
+                  );
+                })}
+              </div>}
+              {shown.length > 0 && (
+                <div className="out-list">
+                  {shown.map((o) => (
+                    <OutputRow key={o.key} o={o} />
+                  ))}
+                </div>
+              )}
+              {more}
+            </section>
+          ),
+          context: <ContextSection task={task} />,
+          env: <Env task={task} info={info} onConnectors={onConnectors} />,
+        }}
+      />
     </aside>
   );
 }

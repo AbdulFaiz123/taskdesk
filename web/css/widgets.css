@@ -1,0 +1,17 @@
+/* widgets: loaded after styles.css (main.tsx imports every file in web/css). */
+.electron .wdg-full-head,
+.electron .wdg-full-head > *,
+/* Inline widget (Widget.tsx): the agent's sandboxed HTML in the chat, with fold and full screen. */
+.wdg { margin: 8px 0; }
+.wdg-head { display: flex; align-items: center; gap: 2px; margin-bottom: 6px; color: var(--ink-muted); font-size: var(--fs-sm); }
+.wdg-title { margin-right: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wdg-head .icon-btn { width: 24px; height: 24px; }
+.wdg-head .icon-btn svg { width: 13px; height: 13px; }
+.wdg-fold svg { transition: transform .12s; }
+.wdg-fold.open svg { transform: rotate(90deg); }
+.wdg-body { border-radius: var(--radius); box-shadow: 0 0 0 1px var(--line); background: var(--surface); overflow: hidden; }
+.wdg-frame { display: block; width: 100%; border: 0; background: transparent; }
+.wdg-full { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; background: var(--surface); }
+.wdg-full-head { display: flex; align-items: center; gap: 8px; height: 48px; flex: none; padding: 0 10px 0 18px; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); font-weight: 600; }
+.wdg-full-head .wdg-title { flex: 1; }
+.wdg-full .wdg-frame { flex: 1; height: auto; }

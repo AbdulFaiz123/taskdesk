@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
+import { SHELL_LANGS, commandOf, langOf, shellTokens } from './shellblock.ts';
 import { copyLine } from './copyline.ts';
 
 marked.setOptions({ gfm: true, breaks: true });
@@ -14,6 +15,9 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
 // A copy button on every code block. Added after sanitizing (our own fixed markup), clicks are handled on the wrapper.
 const COPY_SVG =
   '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg>';
+const RUN_SVG =
+  '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>';
+const CODE_RUN = `<button type="button" class="code-run" data-tip="Run in a terminal" aria-label="Run in a terminal">${RUN_SVG}</button>`;
 const CODE_COPY = `<button type="button" class="code-copy" data-tip="Copy code" aria-label="Copy code">${COPY_SVG}</button>`;
 
 function flash(el: Element, tip: string) {
@@ -25,12 +29,38 @@ function flash(el: Element, tip: string) {
   }, 1200);
 }
 
+/** Colors a shell block's lines (shellblock.ts) with spans built from text nodes, so nothing becomes markup. */
+function colorShell(code: Element) {
+  const lines = (code.textContent ?? '').split('\n');
+  code.textContent = '';
+  lines.forEach((line, i) => {
+    if (i) code.appendChild(document.createTextNode('\n'));
+    for (const tok of shellTokens(line)) {
+      if (!tok.k) code.appendChild(document.createTextNode(tok.t));
+      else {
+        const s = document.createElement('span');
+        s.className = `sh-${tok.k}`;
+        s.textContent = tok.t;
+        code.appendChild(s);
+      }
+    }
+  });
+}
+
 // A click on a code block's button copies the block; a click on inline code copies that code (not while text is selected).
-function onCodeCopy(e: React.MouseEvent<HTMLDivElement>) {
+function onCodeCopy(e: React.MouseEvent<HTMLDivElement>, onRun?: (command: string) => void) {
   const target = e.target as HTMLElement;
+  const run = target.closest('.code-run');
+  if (run && onRun) {
+    const code = run.closest('pre')?.querySelector('code');
+    const cmd = commandOf(code?.textContent ?? '', langOf(code?.getAttribute('class')));
+    if (cmd) onRun(cmd);
+    return;
+  }
   const btn = target.closest('.code-copy');
   if (btn) {
-    const code = btn.parentElement?.querySelector('code') ?? btn.parentElement;
+    const pre = btn.closest('pre');
+    const code = pre?.querySelector('code') ?? pre;
     const text = (code?.textContent ?? '').replace(/\n$/, '');
     void navigator.clipboard.writeText(text).then(() => flash(btn, btn.closest('.copy-line') ? 'Copy' : 'Copy code'));
     return;
@@ -66,22 +96,30 @@ function toCopyLine(el: Element) {
   el.replaceChildren(box);
 }
 
-export function Md({ text, className }: { text: string; className?: string }) {
+/** `onRun`: shell blocks (```bash, sh, zsh, console) get a Run button that hands their command to it. */
+export function Md({ text, className, onRun }: { text: string; className?: string; onRun?: (command: string) => void }) {
+  const runs = !!onRun;
   const html = useMemo(
     () => {
       // Add the copy button to the sanitized DOM, not to the HTML string (a "<pre>" inside text stays text).
       const frag = DOMPurify.sanitize(marked.parse(text, { async: false }) as string, { RETURN_DOM_FRAGMENT: true });
-      for (const pre of frag.querySelectorAll('pre')) pre.insertAdjacentHTML('afterbegin', CODE_COPY);
+      for (const pre of frag.querySelectorAll('pre')) {
+        const code = pre.querySelector('code');
+        const shell = !!code && SHELL_LANGS.has(langOf(code.getAttribute('class')));
+        if (shell && code) colorShell(code);
+        pre.insertAdjacentHTML('afterbegin', shell && runs ? `<span class="code-btns">${CODE_RUN}${CODE_COPY}</span>` : CODE_COPY);
+        if (shell) pre.classList.add('shell');
+      }
       for (const el of frag.querySelectorAll('p, li')) toCopyLine(el);
       for (const code of frag.querySelectorAll('code')) if (!code.closest('pre') && !code.closest('a') && !code.closest('.copy-line')) code.setAttribute('data-tip', 'Click to copy');
       const box = document.createElement('div');
       box.appendChild(frag);
       return box.innerHTML;
     },
-    [text],
+    [text, runs],
   );
   // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized above
-  return <div className={`md ${className ?? ''}`} onClick={onCodeCopy} dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div className={`md ${className ?? ''}`} onClick={(e) => onCodeCopy(e, onRun)} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 export function ago(ts: number) {

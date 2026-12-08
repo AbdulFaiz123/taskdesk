@@ -1,7 +1,7 @@
 // Start a task like a new session in Claude Code desktop: a big composer in the middle, folder and model in its bar.
 import { modKey } from './keys.ts';
 import { useAttachments } from './Attach.tsx';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type GitInfo, type Task, type VoiceMeta } from './api.ts';
 import { createModelFields, resolveSessionModel } from './defaultModel.ts';
 import { AUTO_PICK, isAutoPick, ModelPicker, syncDefaultModel, useModels, type Pick } from './Models.tsx';
@@ -14,6 +14,7 @@ import { myId } from './team.ts';
 import { FolderRefPicker } from './FolderRef.tsx';
 import { atTrigger, insertFolder } from './folderrefs.ts';
 import { isServerMode } from './mode.ts';
+import { getCaps } from './caps.ts';
 
 /**
  * Private (⇧⌘I): the Mac app showing a server can start the task in the Mac's own Taskdesk instead, a private session
@@ -33,6 +34,9 @@ export const AUTO_FOLDER = 'auto';
 /** A task id like the service makes (8 hex digits): the app shows a new task before the service has it. */
 export const newTaskId = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('');
 const AUTO_HINT = 'Picks the folder from the task, or makes one';
+/** The prompt "Add instructions" puts in the box: the agent writes the folder's CLAUDE.md. */
+const INSTRUCTIONS_PROMPT =
+  'Write a short CLAUDE.md for this folder: what the project is, how to build, test and run it, and the rules an agent must follow here. Read the code first; keep it under 60 lines.';
 
 const read = (k: string) => {
   try {
@@ -131,7 +135,7 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
   const [cwd, setCwd] = useState(AUTO_FOLDER);
   // The folder picker (FolderRef.tsx): "@" puts @path/ into the text.
   const [folderPick, setFolderPick] = useState<{ from: number; to: number } | null>(null);
-  const pickFolder = (label: string) => {
+  const insertFolderRef = (label: string) => {
     const at = folderPick;
     setFolderPick(null);
     if (!at) return;
@@ -148,8 +152,8 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
   const { models, providers, use: defaultModel, label: modelLabelOf } = useModels();
   const [picked, setPicked] = useState<Pick | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
-  const [info, setInfo] = useState<(GitInfo & { exists: boolean }) | null>(null);
-  const [picker, setPicker] = useState<'folder' | 'model' | 'place' | null>(null);
+  const [info, setInfo] = useState<(GitInfo & { exists: boolean; instructions?: boolean }) | null>(null);
+  const [picker, setPicker] = useState<'folder' | 'model' | 'place' | 'folder-card' | 'place-card' | null>(null);
   const { places } = usePlaces();
   // The place of the last task; else the default for new tasks (⇧P).
   const [place, setPlace] = useState<string | null>(() => read('last-place'));
@@ -283,12 +287,44 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
     onStart({ task, text, create: async () => api.create({ ...body, prompt: await compose(text) }) });
   };
 
+  // The start card: Automatic, the picked folder, then the recent ones (five rows at most).
+  const recent = useMemo(() => {
+    const list = [AUTO_FOLDER, ...(cwd !== AUTO_FOLDER ? [cwd] : []), ...folders.filter((f) => f.recent).map((f) => f.path)];
+    return [...new Set(list)].slice(0, 5);
+  }, [folders, cwd]);
+  const pickFolder = (p: string) => {
+    setCwd(p);
+    closePicker();
+  };
+  const togglePrivate = () => {
+    setPrivateOn((v) => !v);
+    setIncognitoOn(false);
+    setPrivateError(null);
+    textRef.current?.focus();
+  };
+  const toggleIncognito = () => {
+    setIncognitoOn((v) => !v);
+    setPrivateOn(false);
+    setPrivateError(null);
+    setPicker(null);
+    textRef.current?.focus();
+  };
+  type Starter = { id: string; icon: () => ReactElement; title: string; sub: string; on?: boolean; run: () => void };
+  const starters: Starter[] = [
+    ...(!incognito && !privateOn && cwd !== AUTO_FOLDER && info?.exists && info.instructions === false
+      ? [{ id: 'instructions', icon: I.pencil, title: 'Add instructions', sub: 'The agent writes a CLAUDE.md it reads every time', run: () => { setPrompt(INSTRUCTIONS_PROMPT); textRef.current?.focus(); } }]
+      : []),
+    ...(canIncognito ? [{ id: 'incognito', icon: I.incognito, title: 'Incognito', sub: 'An agent that knows nothing of you · ⇧⌘U', on: incognito, run: toggleIncognito }] : []),
+    ...(canPrivate() ? [{ id: 'private', icon: I.eyeOff, title: 'Private', sub: 'Only on this computer · ⇧⌘I', on: privateOn, run: togglePrivate }] : []),
+    ...(getCaps().bots && !incognito && !privateOn ? [{ id: 'bot', icon: I.user, title: 'Hire a Bot', sub: 'A teammate with a job and its own schedule · ⇧N', run: () => { location.hash = '#/bots/new'; } }] : []),
+  ];
+
   const shownModel = resolveSessionModel(picked, defaultModel, incognito);
   const modelLabel = shownModel ? modelLabelOf(shownModel) : 'Model';
 
   return (
     <div
-      className="new"
+      className="new ns"
       {...files.dropProps}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
@@ -323,15 +359,81 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
     >
       {files.overlay}
       <div className="drag-strip" />
-      <div className="new-inner">
-        <h1 className="new-greet">{incognito ? 'Incognito task' : privateOn ? 'Private task' : 'What should the agent do?'}</h1>
+      <div className="ns-head">{incognito ? 'Incognito task' : privateOn ? 'Private task' : 'New task'}</div>
+      <div className="ns-center">
+        <div className="ns-cards">
+          {!incognito && (
+            <div className="ns-card" role="group" aria-label="Folder and environment">
+              {recent.map((p) => (
+                <button key={p} type="button" className="ns-row" aria-pressed={cwd === p} onClick={() => pickFolder(p)} title={p === AUTO_FOLDER ? AUTO_HINT : p}>
+                  <I.folder />
+                  <span className="ns-name">{p === AUTO_FOLDER ? 'Automatic' : folderName(p)}</span>
+                  <span className="ns-sub">{p === AUTO_FOLDER ? AUTO_HINT : tildify(p).split('/').slice(0, -1).join('/')}</span>
+                  {cwd === p && (
+                    <span className="ns-check">
+                      <I.check />
+                    </span>
+                  )}
+                </button>
+              ))}
+              <div className="ns-pop">
+                <button type="button" className="ns-row ns-quiet" onClick={() => setPicker(picker === 'folder-card' ? null : 'folder-card')}>
+                  <I.search />
+                  <span className="ns-name">Other folder…</span>
+                  <kbd className="ns-kbd">⌘O</kbd>
+                </button>
+                {picker === 'folder-card' && <FolderPicker folders={folders} current={cwd} onClose={closePicker} onPick={pickFolder} />}
+              </div>
+              {!privateOn && places && places.length > 1 && (
+                <div className="ns-pop ns-env">
+                  <button type="button" className="ns-row ns-quiet" onClick={() => setPicker(picker === 'place-card' ? null : 'place-card')} data-tip="Where the agent runs · ⇧⌘P">
+                    <I.server />
+                    <span className="ns-name">
+                      Runs on <b>{placeName(places, placeId)}</b>
+                    </span>
+                    <span className="caret" />
+                  </button>
+                  {picker === 'place-card' && (
+                    <PlacePicker
+                      places={places}
+                      current={placeId}
+                      onClose={closePicker}
+                      onPick={(id) => {
+                        setPlace(id);
+                        closePicker();
+                      }}
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+          {starters.length > 0 && (
+            <div className="ns-card" role="group" aria-label="Start with">
+              {starters.map((st) => (
+                <button key={st.id} type="button" className="ns-row" aria-pressed={st.on} onClick={st.run}>
+                  <st.icon />
+                  <span className="ns-name">{st.title}</span>
+                  <span className="ns-sub">{st.sub}</span>
+                  {st.on && (
+                    <span className="ns-check">
+                      <I.check />
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="new-inner ns-bottom">
         <div className={`composer big ${incognito ? 'incognito' : privateOn ? 'private' : ''}`}>
           {files.chips}
           {files.picker}
           {folderPick && (
             <FolderRefPicker
               base={cwd === AUTO_FOLDER ? '' : cwd}
-              onPick={pickFolder}
+              onPick={insertFolderRef}
               onClose={() => {
                 setFolderPick(null);
                 requestAnimationFrame(() => textRef.current?.focus());

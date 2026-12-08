@@ -1577,6 +1577,8 @@ export type MacSpawn = {
   label: string;
   /** Which paired Mac node id to run on (default: the person's default Mac). */
   mac?: string;
+  /** 'tool': an MCP server (Cua Driver, …): keeps the Mac awake only while used (awakelease.ts). */
+  kind?: 'session' | 'tool';
 };
 
 /** Starts a process on the person's Mac. Never throws: when it cannot start, the process ends with an error. */
@@ -1596,7 +1598,7 @@ export function spawnOnMac(person: string | null, o: MacSpawn): MacProc {
   conn.procs.set(id, p);
   const started = Date.now();
   p.once('exit', (code: number | null) => log({ at: started, person: keyOf(person), taskId: o.taskId, command: o.label, mac: conn.host, approvedBy: 'task on the computer', exitCode: code, ms: Date.now() - started }));
-  const msg = { t: 'spawn', id, argv: o.argv, ...(o.script ? { script: o.script } : {}), cwd: o.cwd, env: o.env ?? {}, ...jobContext(person, o.taskId) };
+  const msg = { t: 'spawn', id, argv: o.argv, ...(o.kind ? { kind: o.kind } : {}), ...(o.script ? { script: o.script } : {}), cwd: o.cwd, env: o.env ?? {}, ...jobContext(person, o.taskId) };
   // Mac guard: the grant of this task for this Mac first (asked on the Mac / iPhone when there is none); stdin waits in the meantime.
   // Without a guard on that Mac it starts at once, as before.
   const scope = macGuardOf(person, macId)?.on ? scopeOf(msg) : null;

@@ -1,0 +1,372 @@
+// The side pane right of the chat (like Claude's desktop app): tabs for the task folder's Changes, its Files and the
+// files opened from them, and a "+" menu that also opens the preview, the browser and the terminal. A markdown file
+// shows rendered or as source; Edit saves by itself while typing. The rules are in sidepane.ts.
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, type Changes, type FileList, type FileText } from "./api.ts";
+import { I } from "./icons.tsx";
+import { Md } from "./md.tsx";
+import { baseName, closeTab, crumbs, humanSize, isMarkdown, joinPath, openTab, splitDiff, statusWord, tabKey, tabLabel, type FileDiff, type Pane, type PaneTab } from "./sidepane.ts";
+
+type Props = {
+  taskId: string;
+  folder: string;
+  pane: Pane;
+  setPane: (p: Pane | null) => void;
+  onPreview?: () => void;
+  onBrowser?: () => void;
+  onTerminal?: () => void;
+};
+
+export function SidePane({ taskId, folder, pane, setPane, onPreview, onBrowser, onTerminal }: Props) {
+  const [menu, setMenu] = useState(false);
+  const tab = pane.tabs[pane.active];
+  const open = (t: PaneTab) => setPane(openTab(pane, t));
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const off = (e: MouseEvent) => !menuRef.current?.contains(e.target as Node) && setMenu(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && (e.stopPropagation(), setMenu(false));
+    document.addEventListener("mousedown", off);
+    window.addEventListener("keydown", esc, true);
+    return () => {
+      document.removeEventListener("mousedown", off);
+      window.removeEventListener("keydown", esc, true);
+    };
+  }, [menu]);
+  const pick = (run: () => void) => () => {
+    setMenu(false);
+    run();
+  };
+
+  return (
+    <aside className="preview sp-pane">
+      <div className="preview-head sp-tabs" role="tablist">
+        {pane.tabs.map((t, i) => (
+          <span key={tabKey(t)} className={`sp-tab${i === pane.active ? " on" : ""}`} role="tab" aria-selected={i === pane.active}>
+            <button type="button" className="sp-tab-name" onClick={() => setPane({ ...pane, active: i })} title={t.kind === "file" ? t.path : undefined}>
+              {t.kind === "changes" ? <I.branch /> : t.kind === "files" ? <I.folder /> : <I.code />}
+              <span>{tabLabel(t)}</span>
+            </button>
+            <button type="button" className="sp-tab-x" onClick={() => setPane(closeTab(pane, i))} aria-label={`Close ${tabLabel(t)}`}>
+              <I.close />
+            </button>
+          </span>
+        ))}
+        <div className="sp-add" ref={menuRef}>
+          <button type="button" className="icon-btn" onClick={() => setMenu((m) => !m)} data-tip="Open a view" aria-label="Open a view" aria-expanded={menu}>
+            <I.plus />
+          </button>
+          {menu && (
+            <div className="sp-menu" role="menu">
+              <button type="button" role="menuitem" onClick={pick(() => open({ kind: "changes" }))}>
+                <I.branch /> Changes <kbd>D</kbd>
+              </button>
+              <button type="button" role="menuitem" onClick={pick(() => open({ kind: "files" }))}>
+                <I.folder /> Files <kbd>F</kbd>
+              </button>
+              {onPreview && (
+                <button type="button" role="menuitem" onClick={pick(onPreview)}>
+                  <I.artifact /> Preview <kbd>V</kbd>
+                </button>
+              )}
+              {onBrowser && (
+                <button type="button" role="menuitem" onClick={pick(onBrowser)}>
+                  <I.globe /> Browser <kbd>⇧B</kbd>
+                </button>
+              )}
+              {onTerminal && (
+                <button type="button" role="menuitem" onClick={pick(onTerminal)}>
+                  <I.terminal /> Terminal <kbd>T</kbd>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+        <span className="sp-fill" />
+        <button type="button" className="icon-btn" onClick={() => setPane(null)} data-tip="Close the side pane" aria-label="Close the side pane">
+          <I.close />
+        </button>
+      </div>
+      <div className="sp-body">
+        {tab.kind === "changes" && <ChangesView taskId={taskId} onOpen={(path) => open({ kind: "file", path })} />}
+        {tab.kind === "files" && <FilesView taskId={taskId} folder={folder} onOpen={(path) => open({ kind: "file", path })} />}
+        {tab.kind === "file" && <FileView key={tab.path} taskId={taskId} folder={folder} path={tab.path} onFolder={(path) => {
+          setDir(taskId, path);
+          open({ kind: "files" });
+        }} />}
+      </div>
+    </aside>
+  );
+}
+
+// The Files tab keeps its folder per task while the pane is open (a breadcrumb in a file view can set it).
+const dirs = new Map<string, string>();
+const dirListeners = new Set<() => void>();
+function setDir(taskId: string, path: string) {
+  dirs.set(taskId, path);
+  dirListeners.forEach((f) => f());
+}
+
+function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState("");
+  const [seq, setSeq] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setError("");
+    load()
+      .then((d) => live && setData(d))
+      .catch((e: unknown) => live && setError(e instanceof Error ? e.message : String(e)));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [...deps, seq]);
+  return { data, error, reload: () => setSeq((s) => s + 1) };
+}
+
+function Crumbs({ folder, path, onDir }: { folder: string; path: string; onDir: (p: string) => void }) {
+  return (
+    <nav className="sp-crumbs" aria-label="Path">
+      <button type="button" onClick={() => onDir("")}>
+        {folder}
+      </button>
+      {crumbs(path).map((c) => (
+        <span key={c.path}>
+          <span className="sp-sep">/</span>
+          <button type="button" onClick={() => onDir(c.path)}>
+            {c.name}
+          </button>
+        </span>
+      ))}
+    </nav>
+  );
+}
+
+function ChangesView({ taskId, onOpen }: { taskId: string; onOpen: (path: string) => void }) {
+  const { data, error, reload } = useLoad<Changes>(() => api.changes(taskId), [taskId]);
+  // While it shows: again every 10 s, so the agent's edits come in.
+  useEffect(() => {
+    const t = setInterval(() => document.visibilityState === "visible" && reload(), 10_000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [taskId]);
+  const [folded, setFolded] = useState<Set<string>>(new Set());
+  if (error) return <p className="sp-note">{error}</p>;
+  if (!data) return <p className="sp-note muted">Loading…</p>;
+  if (!data.repo) return <p className="sp-note muted">This folder is not a git repository.</p>;
+  if (!data.files.length) return <p className="sp-note muted">No changes. The working tree matches the last commit.</p>;
+  const diffs = new Map<string, FileDiff>(splitDiff(data.diff).map((d) => [d.path, d]));
+  const adds = [...diffs.values()].reduce((n, d) => n + d.adds, 0);
+  const dels = [...diffs.values()].reduce((n, d) => n + d.dels, 0);
+  return (
+    <div className="sp-changes">
+      <div className="sp-bar">
+        <span>
+          {data.files.length} {data.files.length === 1 ? "file" : "files"} changed
+        </span>
+        <span className="diff-add">+{adds}</span>
+        <span className="diff-del">−{dels}</span>
+        <span className="sp-fill" />
+        <button type="button" className="icon-btn" onClick={reload} data-tip="Reload" aria-label="Reload">
+          <I.reload />
+        </button>
+      </div>
+      {data.files.map((f) => {
+        const d = diffs.get(f.path);
+        const shut = folded.has(f.path);
+        return (
+          <section key={f.path} className="sp-diff">
+            <header>
+              <button
+                type="button"
+                className="sp-fold"
+                aria-expanded={!shut}
+                onClick={() => setFolded((s) => {
+                  const n = new Set(s);
+                  if (n.has(f.path)) n.delete(f.path);
+                  else n.add(f.path);
+                  return n;
+                })}
+              >
+                <I.chevron />
+              </button>
+              <button type="button" className="sp-path" onClick={() => onOpen(f.path)} title="Open the file">
+                {f.path}
+              </button>
+              <span className="sp-status">{statusWord(f.status)}</span>
+              {d && (
+                <>
+                  <span className="diff-add">+{d.adds}</span>
+                  <span className="diff-del">−{d.dels}</span>
+                </>
+              )}
+            </header>
+            {!shut && d && (
+              <pre className="sp-lines">
+                {d.lines.map((l, i) => (
+                  <div key={i} className={`dl-${l.kind}`}>
+                    <span className="dl-mark">{l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}</span>
+                    {l.text || " "}
+                  </div>
+                ))}
+              </pre>
+            )}
+            {!shut && !d && f.status === "??" && <p className="sp-note muted">New file, not added to git yet. Open it to see it.</p>}
+          </section>
+        );
+      })}
+      {data.cut && <p className="sp-note muted">The diff is long: the rest is cut off here.</p>}
+    </div>
+  );
+}
+
+function FilesView({ taskId, folder, onOpen }: { taskId: string; folder: string; onOpen: (path: string) => void }) {
+  const [dir, setDirState] = useState(dirs.get(taskId) ?? "");
+  useEffect(() => {
+    const f = () => setDirState(dirs.get(taskId) ?? "");
+    dirListeners.add(f);
+    return () => void dirListeners.delete(f);
+  }, [taskId]);
+  const go = (p: string) => setDir(taskId, p);
+  const { data, error, reload } = useLoad<FileList | FileText>(() => api.files(taskId, dir), [taskId, dir]);
+  const list = data?.kind === "dir" ? data : null;
+  return (
+    <div className="sp-files">
+      <div className="sp-bar">
+        <Crumbs folder={folder} path={dir} onDir={go} />
+        <span className="sp-fill" />
+        <button type="button" className="icon-btn" onClick={reload} data-tip="Reload" aria-label="Reload">
+          <I.reload />
+        </button>
+      </div>
+      {error && <p className="sp-note">{error}</p>}
+      {!error && !list && <p className="sp-note muted">Loading…</p>}
+      {list && !list.entries.length && <p className="sp-note muted">This folder is empty.</p>}
+      {list && (
+        <ul className="sp-list">
+          {list.entries.map((e) => (
+            <li key={e.name}>
+              <button type="button" onClick={() => (e.dir ? go(joinPath(dir, e.name)) : onOpen(joinPath(dir, e.name)))}>
+                {e.dir ? <I.folder /> : <I.code />}
+                <span className="sp-name">{e.name}</span>
+                {!e.dir && <span className="sp-size">{humanSize(e.size)}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {list?.more && <p className="sp-note muted">More files than shown here.</p>}
+    </div>
+  );
+}
+
+type Save = "idle" | "saving" | "saved" | "error";
+
+function FileView({ taskId, folder, path, onFolder }: { taskId: string; folder: string; path: string; onFolder: (p: string) => void }) {
+  const { data, error, reload } = useLoad<FileList | FileText>(() => api.files(taskId, path), [taskId, path]);
+  const file = data?.kind === "file" ? data : null;
+  const md = isMarkdown(path);
+  const [mode, setMode] = useState<"view" | "source" | "edit">(md ? "view" : "source");
+  const [text, setText] = useState<string | null>(null);
+  const [save, setSave] = useState<Save>("idle");
+  const [saveError, setSaveError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pending = useRef<string | null>(null);
+  // The file's time on disk when it was read or last saved: a save is refused when the agent changed it since.
+  const base = useRef(0);
+  useEffect(() => {
+    if (file?.text != null && pending.current === null) {
+      setText(file.text);
+      base.current = file.mtime;
+      setSave("idle");
+    }
+  }, [file]);
+
+  const flush = useCallback(async () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    const body = pending.current;
+    if (body === null) return;
+    setSave("saving");
+    try {
+      const r = await api.saveFile(taskId, path, body, base.current);
+      base.current = r.mtime;
+      if (pending.current === body) pending.current = null;
+      setSave("saved");
+      setSaveError("");
+    } catch (e) {
+      setSave("error");
+      setSaveError(e instanceof Error ? e.message : String(e));
+    }
+  }, [taskId, path]);
+  // Leaving the file (another tab, closing the pane) saves what is still waiting.
+  useEffect(() => () => void flush(), [flush]);
+
+  const edit = (v: string) => {
+    setText(v);
+    pending.current = v;
+    setSave("idle");
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => void flush(), 700);
+  };
+  const copy = () => {
+    if (text == null) return;
+    void navigator.clipboard.writeText(text).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
+  };
+
+  return (
+    <div className="sp-file">
+      <div className="sp-bar">
+        <Crumbs folder={folder} path={path} onDir={(p) => (p === path ? undefined : onFolder(p))} />
+        <span className="sp-fill" />
+        {save !== "idle" && <span className={`sp-save ${save}`}>{save === "saving" ? "Saving…" : save === "saved" ? "Saved" : "Not saved"}</span>}
+        {file?.text != null && (
+          <div className="sp-modes" role="group" aria-label="View">
+            {md && (
+              <button type="button" className={mode === "view" ? "on" : ""} onClick={() => setMode("view")}>
+                Rendered
+              </button>
+            )}
+            <button type="button" className={mode === "source" ? "on" : ""} onClick={() => setMode("source")}>
+              Source
+            </button>
+            <button type="button" className={mode === "edit" ? "on" : ""} onClick={() => setMode("edit")}>
+              <I.pencil /> Edit
+            </button>
+          </div>
+        )}
+        <button type="button" className="icon-btn" onClick={copy} disabled={text == null} data-tip={copied ? "Copied" : "Copy the file"} aria-label="Copy the file">
+          {copied ? <I.check /> : <I.copy />}
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => {
+            // After a refused save: drop the unsaved text and read the file again.
+            if (save === "error") pending.current = null;
+            if (pending.current === null) reload();
+          }}
+          data-tip={save === "error" ? "Reload from disk (drops your unsaved edit)" : "Reload from disk"}
+          aria-label="Reload from disk"
+        >
+          <I.reload />
+        </button>
+      </div>
+      {save === "error" && <p className="sp-note">{saveError || "The file could not be saved."}</p>}
+      {error && <p className="sp-note">{error}</p>}
+      {!error && !file && <p className="sp-note muted">Loading…</p>}
+      {file?.binary && <p className="sp-note muted">{baseName(path)} is a binary file ({humanSize(file.size)}).</p>}
+      {file?.tooBig && !file.binary && <p className="sp-note muted">{baseName(path)} is too big to show here ({humanSize(file.size)}).</p>}
+      {text != null && mode === "view" && <Md className="sp-md" text={text} />}
+      {text != null && mode === "source" && <pre className="sp-source">{text}</pre>}
+      {text != null && mode === "edit" && (
+        <textarea className="sp-edit" value={text} onChange={(e) => edit(e.target.value)} onBlur={() => void flush()} spellCheck={md} aria-label={`Edit ${baseName(path)}`} />
+      )}
+    </div>
+  );
+}

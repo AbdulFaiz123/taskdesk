@@ -1,6 +1,8 @@
+import type { Reaction } from './reactions.ts';
 // Client side of the Taskdesk service.
 import { withUndo } from './undoapi.ts';
 import type { ComputerPlatform } from './device.ts';
+import type { SessionCommand } from './slash.ts';
 import { asList } from './lists.ts';
 import type { Priority } from './priority.ts';
 import type { JobLast, WorkItem, WorkStatus } from './worklist.ts';
@@ -78,6 +80,8 @@ export type Task = {
   chrome?: boolean;
   /** Connectors (MCP servers) of the last Claude session and the folder rule that chose them (rule null = default). */
   mcp?: { rule: string | null; limited: boolean; servers: { name: string; status: string }[] } | null;
+  /** The slash commands of the task's session (slash.ts). */
+  commands?: SessionCommand[];
   /** Set while the task waits for the usage limit (pending 'limit'). */
   limitResetsAt?: number | null;
   /** The wait is for a Claude login that expired: sign in again, not a usage limit. */
@@ -125,6 +129,11 @@ export type Subagent = {
   summary?: string;
 };
 export type WorkflowJob = { id: string; cron: string; prompt: string; title?: string; about?: string; last?: JobLast; tally?: { checks: number; runs: number; quiet: number; since: number }; nextRunAt: number; lastRunAt?: number | null; gate?: string; fresh?: boolean; model?: string; connectors?: string[]; lastCheckAt?: number | null; skips?: number; failures?: number; paused?: number | null };
+export type FileEntry = { name: string; dir: boolean; size: number };
+export type FileList = { kind: 'dir'; path: string; entries: FileEntry[]; more: boolean };
+export type FileText = { kind: 'file'; path: string; size: number; text: string | null; binary: boolean; tooBig: boolean; mtime: number };
+export type Changes = { repo: boolean; files: { path: string; status: string }[]; diff: string; cut: boolean };
+
 export type GitInfo = { branch: string | null; changed: number; ahead: number };
 export type Link = { label: string; url: string };
 export type SiteLoginRequest = { id: string; taskId: string; taskTitle: string; reason: string; sites: string[]; items: string[]; createdAt: number; kind?: 'card' | 'change'; amount?: string; onMac?: boolean; /** Why the computer could not show its Touch ID dialog (a 1Password rate limit, most often). */ macError?: string };
@@ -234,12 +243,12 @@ export type UserBy = 'person' | 'orchestrator' | 'system' | 'agent' | 'coordinat
 export type MailDelivery = 'live' | 'woke' | 'queued' | 'refused';
 /** Where a user message sits in the Claude Code session (server/store.ts): set once it went in; `queued` while the agent has not read it. */
 export type SessionRef = { uuid?: string; parentUuid?: string | null; sessionId?: string; queued?: boolean; /** Send now was pressed: the agent's step is stopping, it reads this at once */ sendingNow?: boolean; /** web only: shown at once, the service does not have it yet */ local?: true };
-export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access' | 'report' | 'priority';
-export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled' } & (
+export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access' | 'report' | 'priority' | 'page' | 'widget';
+export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled'; /** emoji reactions (reactions.ts) */ reactions?: Reaction[] } & (
   | ({ kind: 'user'; text: string; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; explain?: boolean; /** the turn it started only answered a question (server runner.ts): the done card stays open */ asks?: boolean; /** a voice message (server/voice.ts): text is the typed part plus the transcript once ready */ voice?: VoiceMeta } & SessionRef)
   | { kind: 'assistant'; text: string }
   | { kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string; added?: number; removed?: number }
-  | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options (else one choice) */ multi?: boolean; /** the card asks for a written answer: a text field first, options below */ input?: { placeholder?: string }; links: Link[]; commands: Command[]; media?: string[]; answered?: boolean; /** server mode: a sign-in page for the server browser */ browser?: string; /** a passkey OK on a page of another site (server/approval.ts): opens in-app, closes by itself */ approval?: { url: string; label?: string; check?: string; done?: number }; /** a merge or split card: only its buttons answer it */ proposal?: { kind: 'merge' | 'split' | 'move' | 'mac' | 'budget' | 'bug'; report?: string }; /** the agent closed it (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done yet (by index) */ mac?: Record<number, { state: 'queued' | 'running'; by: string }> }
+  | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below */ input?: { placeholder?: string }; links: Link[]; commands: Command[]; media?: string[]; answered?: boolean; /** server mode: a sign-in page for the server browser */ browser?: string; /** a passkey OK on a page of another site (server/approval.ts): opens in-app, closes by itself */ approval?: { url: string; label?: string; check?: string; done?: number }; /** a merge or split card: only its buttons answer it */ proposal?: { kind: 'merge' | 'split' | 'move' | 'mac' | 'budget' | 'bug'; report?: string; /** split: the new task's title and brief */ title?: string; brief?: string }; /** the agent closed it (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done yet (by index) */ mac?: Record<number, { state: 'queued' | 'running'; by: string }> }
   | { kind: 'done'; summary: string; links: Link[]; media?: string[]; nextSteps?: NextStep[]; todos?: Todo[]; chosen?: number; chosenMany?: number[]; newTaskIds?: string[]; newTaskId?: string }
   | { kind: 'orchestrator'; action: 'continue' | 'answer' | 'escalate'; text: string; reason?: string }
   | { kind: 'command'; label: string; command: string; exitCode: number | null; secret?: boolean; output?: string; askId?: string; index?: number; where?: 'mac'; approvedBy?: string }
@@ -247,7 +256,7 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
   /** The session compacted: what the agent keeps of the conversation from now on (server/runner.ts). */
   | { kind: 'compact'; summary?: string; before: number; after?: number; trigger: 'manual' | 'auto' }
   /** Something done to the task without a chat message (server/activity.ts): a quiet one-line row. */
-  | { kind: 'activity'; act: Act; text: string; ref?: { id: string; title: string }; who?: string }
+  | { kind: 'activity'; act: Act; text: string; ref?: { id: string; title: string }; who?: string; url?: string; label?: string; where?: 'preview' | 'browser'; title?: string; html?: string; folded?: boolean }
   | { kind: 'error'; text: string }
   /** A message between two tasks' agents. Not rendered yet: the chat skips kinds it does not know. */
   | { kind: 'mail'; dir: 'out' | 'in'; toTask: string; toOwner?: string; fromTask?: string; text: string; delivered: MailDelivery }
@@ -352,13 +361,17 @@ const rawApi = {
   events: (id: string) => list<ChatEvent>(`/api/tasks/${id}/events`, 'chat events'),
   retroEpisodes: (since: string) => call<{ metrics: Record<string, unknown>; episodes: Record<string, unknown>[] }>('GET', `/api/retro/episodes?since=${encodeURIComponent(since)}`),
   info: (id: string) => call<GitInfo>('GET', `/api/tasks/${id}/info`),
+  // The side pane (SidePane.tsx): the task folder's files and git changes, read and saved as the task's owner.
+  files: (id: string, path: string) => call<FileList | FileText>('GET', `/api/tasks/${id}/files?path=${encodeURIComponent(path)}`),
+  changes: (id: string) => call<Changes>('GET', `/api/tasks/${id}/changes`),
+  saveFile: (id: string, path: string, text: string, since?: number) => call<{ size: number; mtime: number }>('POST', `/api/tasks/${id}/file`, { path, text, since }),
   linear: (id: string) => call<{ issues: LinearIssue[]; error?: string }>('GET', `/api/tasks/${id}/linear`),
   brief: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/brief`),
   /** Names the task again with the small model, over any title (a one-time rename). */
   retitle: (id: string) => call<{ ok: boolean; title?: string; brief?: string }>('POST', `/api/tasks/${id}/retitle`),
   folders: () => list<{ path: string; recent: boolean }>('/api/folders', 'folder list'),
   subfolders: (dir: string) => call<{ dir: string; folders: string[] }>('GET', `/api/folders/sub?dir=${encodeURIComponent(dir)}`),
-  folderInfo: (cwd: string) => call<GitInfo & { exists: boolean }>('GET', `/api/folder-info?cwd=${encodeURIComponent(cwd)}`),
+  folderInfo: (cwd: string) => call<GitInfo & { exists: boolean; instructions?: boolean }>('GET', `/api/folder-info?cwd=${encodeURIComponent(cwd)}`),
   build: () => call<{ build: string }>('GET', '/api/build'),
   accounts: () => list<Account>('/api/accounts', 'account list'),
   serverAccounts: () => call<{ on: boolean; reachable: boolean; accounts: ServerAccount[] }>('GET', '/api/accounts/server'),
@@ -385,6 +398,8 @@ const rawApi = {
   setContext: (id: string, window: 'full' | 'default') => call<{ ok: boolean; contextWindow: number | null }>('POST', `/api/tasks/${id}/context`, { window }),
   /** Compact the session now (Claude Code's /compact, ⇧C): the agent summarizes the conversation and goes on from it. */
   compact: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/compact`, {}),
+  /** A new conversation in this task (Claude Code's /clear): the next message starts a new session; the chat stays. */
+  clear: (id: string) => call<{ ok: boolean; already?: boolean }>('POST', `/api/tasks/${id}/clear`, {}),
   /** A task that waits for room starts on this server now (server/placement.ts). */
   startNow: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/start-now`, {}),
   create: (body: { prompt: string; cwd: string; model: string; provider?: string; place?: string; id?: string; incognito?: boolean; voice?: string }) => call<Task>('POST', '/api/tasks', body),
@@ -417,6 +432,7 @@ const rawApi = {
   rewindPreview: (id: string, eventId: string) => call<RewindPreview>('POST', `/api/tasks/${id}/rewind-preview`, { eventId }),
   rewind: (id: string, eventId: string, opts: { code: boolean; conversation: boolean }) => call<{ text: string; files: FilesPreview | null }>('POST', `/api/tasks/${id}/rewind`, { eventId, ...opts }),
   fork: (id: string, eventId: string, newId?: string) => call<{ ok: boolean; newTaskId: string; text: string }>('POST', `/api/tasks/${id}/fork`, { eventId, id: newId }),
+  react: (id: string, eventId: string, emoji: string, on: boolean) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/react`, { eventId, emoji, on }),
   cancelQueued: (id: string, eventId: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/cancel-queued`, { eventId }),
   /** The agent stops its current step and reads the queued messages now. */
   sendNow: (id: string, eventId: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/send-now`, { eventId }),
@@ -580,7 +596,7 @@ const rawApi = {
   awake: () => call<AwakeStatus>('GET', '/api/awake'),
   system: () => call<SystemStatus>('GET', '/api/system'),
   fixSystem: () => call<Task>('POST', '/api/system/fix'),
-  saveSettings: (body: { name?: string; onboarded?: boolean; keepAwake?: boolean; onlyMine?: boolean; sameTask?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; useMac?: UseMac; memory?: MemoryMode; language?: Language }) => call<Settings>('POST', '/api/settings', body),
+  saveSettings: (body: { name?: string; onboarded?: boolean; keepAwake?: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; onlyMine?: boolean; sameTask?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; useMac?: UseMac; memory?: MemoryMode; language?: Language }) => call<Settings>('POST', '/api/settings', body),
   /** Taskdesk memory (server/memory.ts, docs/memory.md): the person's one store every engine shares. */
   memory: () => call<MemoryState>('GET', '/api/memory'),
   memoryNote: (name: string) => call<MemoryNote>('GET', `/api/memory/notes/${encodeURIComponent(name)}`),
@@ -831,7 +847,7 @@ export type MemoryHit = { name: string; description: string; type: string | null
 export type MemoryLint = { notes: number; bytes: number; indexBytes: number; indexOver: boolean; duplicates: { a: string; b: string; score: number }[]; noType: string[]; noDescription: string[]; tooLong: string[]; notInIndex: string[]; indexWithoutNote: string[]; gonePaths: { name: string; path: string }[]; secrets?: string[] };
 export type MemoryState = { mode: MemoryMode; setting: MemoryMode; dir: string; notes: MemoryNoteMeta[]; lint: MemoryLint; trash: { name: string; at: number }[] };
 export type Language = 'en' | 'de';
-export type Settings = { name: string; onboardedAt: number | null; use: Use; keepAwake: boolean; useMac?: UseMac; memory?: MemoryMode; onlyMine?: boolean; sameTask?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; language?: Language };
+export type Settings = { name: string; onboardedAt: number | null; use: Use; keepAwake: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; useMac?: UseMac; memory?: MemoryMode; onlyMine?: boolean; sameTask?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; language?: Language };
 /** How Automatic picks (server/modelroute.ts). */
 export type RouteMode = 'economy' | 'balanced' | 'quality';
 /** Keep awake (⇧W): on = the Mac does not sleep while a task works; ready = the pmset sudoers rule exists, else command sets it up. */

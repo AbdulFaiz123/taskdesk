@@ -231,7 +231,7 @@ export function slimEvents(list: ChatEvent[]) {
   });
 }
 
-const TASK_ACTIONS = new Set(['reply', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'stop', 'resume', 'start-now', 'compact', 'remind', 'unremind', 'place', 'card-command',
+const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'stop', 'resume', 'start-now', 'compact', 'clear', 'remind', 'unremind', 'place', 'card-command',
   // A Bot from the phone (docs/bots.md): its settings and End Bot, a rename, and its routines (pause, resume, run now).
   'bot', 'rename', 'pause-job', 'resume-job', 'run-job',
   // The model of a task (the Android app's model picker; the route checks the provider, as on the web).

@@ -1,0 +1,25 @@
+/* new-session: loaded after styles.css (main.tsx imports every file in web/css). */
+/* New task view like Claude's: a title top left, the start cards in the middle, the composer at the bottom. */
+.new.ns { flex-direction: column; align-items: stretch; justify-content: flex-start; padding: 0 28px 16px; }
+.ns-head { padding: 14px 0 0; font-size: var(--fs-sm); color: var(--ink-muted); }
+.ns-center { flex: 1 0 auto; display: flex; align-items: center; justify-content: center; padding: 24px 0; }
+.ns-cards { width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 12px; }
+.ns-card { position: relative; display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
+.ns-row { width: 100%; display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); font-size: var(--fs-sm); text-align: left; }
+.ns-row:hover, .ns-row:focus-visible { background: var(--sidebar-hover); }
+.ns-row > svg { flex: none; width: 15px; height: 15px; color: var(--ink-muted); }
+.ns-name { flex: none; white-space: nowrap; }
+.ns-name b { font-weight: 500; }
+.ns-sub { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink-faint); font-size: var(--fs-xs); }
+.ns-check { margin-left: auto; display: inline-grid; place-items: center; color: var(--ink); }
+.ns-check svg { width: 14px; height: 14px; }
+.ns-quiet { color: var(--ink-muted); }
+.ns-kbd { margin-left: auto; font-size: var(--fs-2xs); color: var(--ink-faint); }
+.ns-pop { position: relative; }
+.ns-env { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
+.ns-env .caret { margin-left: 2px; }
+.ns-pop > .pick { top: calc(100% + 4px); width: 100%; min-width: 320px; }
+.ns-bottom { margin: 0 auto; max-width: 760px; }
+.ns-bottom .composer.big textarea { max-height: 30vh; }
+/* The composer sits at the bottom: its pickers open upward. */
+.ns-bottom .composer > .pick, .ns-bottom .composer > .mpicker { top: auto; bottom: calc(100% + 6px); }

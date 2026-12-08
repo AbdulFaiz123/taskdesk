@@ -1,0 +1,12 @@
+/* command-run: loaded after styles.css (main.tsx imports every file in web/css). */
+/* Shell command blocks (shellblock.ts): Run + Copy top right, light colors like Claude's. */
+.md pre.shell { padding-right: 76px; }
+.code-btns { position: absolute; top: 6px; right: 6px; display: inline-flex; gap: 4px; }
+.code-btns .code-copy { position: static; }
+.code-run { display: inline-grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: var(--radius-sm); background: var(--surface); color: var(--ink-faint); box-shadow: 0 0 0 1px var(--line); cursor: pointer; }
+.code-run:hover { color: var(--ink); }
+.sh-sudo, .sh-var { color: var(--info); }
+.sh-cmd { color: var(--add); }
+.sh-flag, .sh-op { color: var(--ink-muted); }
+.sh-str { color: var(--add); }
+.sh-com { color: var(--ink-faint); font-style: italic; }

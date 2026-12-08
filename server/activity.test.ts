@@ -130,3 +130,29 @@ test('undo (restore) leaves its own row: Archive then Undo shows Unarchived (und
   assert.ok(!(await own.task_action({ taskId: t.id, action: 'restore', status: 'archived' })).isError);
   assert.match(acts(t.id).at(-1)![1], /^Archived again \(undo\)/);
 });
+
+test('ui open_artifact / open_browser leave one page row with the address and where it opened', async () => {
+  const a = task('Pages');
+  const t = tools(a.id);
+  await t.ui({ action: 'open_artifact', url: 'https://box.tailXXXX.ts.net:5300/', label: 'Plan page' });
+  await t.ui({ action: 'open_artifact', url: 'https://box.tailXXXX.ts.net:5300/', label: 'Plan page' });
+  await t.ui({ action: 'open_browser', url: 'https://example.com/' });
+  const pages = store.getEvents(a.id).flatMap((e) => (e.kind === 'activity' && e.act === 'page' ? [[e.text, e.url, e.where, e.label]] : []));
+  assert.deepEqual(pages, [
+    ['Opened box.tailxxxx.ts.net:5300 in the preview', 'https://box.tailXXXX.ts.net:5300/', 'preview', 'Plan page'],
+    ['Opened example.com in the browser', 'https://example.com/', 'browser', ''],
+  ]);
+});
+
+test('widget: one row with the title and the html; empty or too big is refused', async () => {
+  const a = task('Widgets');
+  const t = tools(a.id);
+  const ok = await t.widget({ title: 'Calls per month', html: '<input type="range">', folded: true });
+  assert.ok(!ok.isError);
+  const bad = await t.widget({ title: 'x', html: '  ' });
+  assert.ok(bad.isError);
+  const big = await t.widget({ title: 'x', html: 'a'.repeat(201 * 1024) });
+  assert.ok(big.isError);
+  const rows = store.getEvents(a.id).flatMap((e) => (e.kind === 'activity' && e.act === 'widget' ? [[e.text, e.title, e.html, e.folded]] : []));
+  assert.deepEqual(rows, [['Made a visual: Calls per month', 'Calls per month', '<input type="range">', true]]);
+});

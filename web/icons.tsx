@@ -219,6 +219,12 @@ export const I = {
       <path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4" />
     </Svg>
   ),
+  sidebar: () => (
+    <Svg>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M8 8v8" />
+    </Svg>
+  ),
   panel: () => (
     <Svg>
       <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -290,6 +296,13 @@ export const I = {
       <path d="M4 21a8 8 0 0 1 16 0" />
     </Svg>
   ),
+  people: () => (
+    <Svg size={14}>
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
+      <path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6" />
+    </Svg>
+  ),
   server: () => (
     <Svg size={14}>
       <rect x="3" y="4" width="18" height="7" rx="2" />
@@ -313,6 +326,20 @@ export const I = {
     <Svg size={13}>
       <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
       <path d="M3 3v5h5" />
+    </Svg>
+  ),
+  react: () => (
+    <Svg size={14}>
+      <path d="M21 11.5A9 9 0 1 1 12.5 3" />
+      <path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" />
+      <path d="M9 9.5h.01M15 9.5h.01" />
+      <path d="M19 2v6M16 5h6" />
+    </Svg>
+  ),
+  speak: () => (
+    <Svg size={14}>
+      <path d="M11 5 6 9H3v6h3l5 4V5z" />
+      <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" />
     </Svg>
   ),
   reply: () => (

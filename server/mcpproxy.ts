@@ -161,7 +161,7 @@ export class MacStdioTransport implements Transport {
     this.o = o;
   }
   async start() {
-    const p = spawnOnMac(this.o.person, { argv: this.o.argv, cwd: '~', taskId: 'mcp', label: this.o.label });
+    const p = spawnOnMac(this.o.person, { argv: this.o.argv, cwd: '~', taskId: 'mcp', label: this.o.label, kind: 'tool' });
     this.proc = p;
     p.stdout.on('data', (d: Buffer) => {
       this.buf.append(d);

@@ -1,0 +1,149 @@
+// The side pane's files (taskfiles.ts): paths stay inside the task folder (also through symlinks), listings, text
+// reads, saves, and git changes. The person's side is the same bash scripts the run-as wrapper runs, run here with bash.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { SCRIPTS, afterMark, changesOf, cleanRel, inside, parseListing, parseStatus, readPath, writePath, FileError } from './taskfiles.ts';
+
+const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'td-files-')));
+const root = path.join(base, 'repo');
+fs.mkdirSync(path.join(root, 'docs'), { recursive: true });
+fs.writeFileSync(path.join(root, 'README.md'), '# Hello\n');
+fs.writeFileSync(path.join(root, 'docs', 'a.md'), 'A\n');
+fs.writeFileSync(path.join(root, 'bin.dat'), Buffer.from([1, 0, 2]));
+fs.writeFileSync(path.join(base, 'secret.txt'), 'outside\n');
+fs.symlinkSync(path.join(base, 'secret.txt'), path.join(root, 'link-out'));
+fs.symlinkSync(path.join(root, 'docs', 'a.md'), path.join(root, 'link-in'));
+
+const rejects = async (p: Promise<unknown>, code: number) => {
+  await assert.rejects(p, (e: unknown) => e instanceof FileError && e.code === code);
+};
+
+test('cleanRel refuses absolute paths, .. steps and NUL', () => {
+  assert.equal(cleanRel(''), '');
+  assert.equal(cleanRel('./docs//a.md'), 'docs/a.md');
+  assert.throws(() => cleanRel('/etc/passwd'));
+  assert.throws(() => cleanRel('docs/../../x'));
+  assert.throws(() => cleanRel('a\0b'));
+  assert.equal(cleanRel(undefined), '');
+});
+
+test('inside is a path prefix on whole names', () => {
+  assert.ok(inside('/a/b', '/a/b'));
+  assert.ok(inside('/a/b', '/a/b/c'));
+  assert.ok(!inside('/a/b', '/a/bc'));
+  assert.ok(!inside('/a/b', '/a'));
+});
+
+test('lists a folder: folders first, then names', async () => {
+  const l = await readPath(undefined, root, '');
+  assert.equal(l.kind, 'dir');
+  if (l.kind !== 'dir') return;
+  assert.deepEqual(l.entries.map((e) => e.name), ['docs', 'bin.dat', 'link-in', 'link-out', 'README.md']);
+  assert.ok(l.entries[0].dir);
+});
+
+test('reads text, flags binary, and refuses a link out of the folder', async () => {
+  const f = await readPath(undefined, root, 'README.md');
+  assert.equal(f.kind === 'file' && f.text, '# Hello\n');
+  const b = await readPath(undefined, root, 'bin.dat');
+  assert.ok(b.kind === 'file' && b.binary && b.text === null);
+  const inLink = await readPath(undefined, root, 'link-in');
+  assert.equal(inLink.kind === 'file' && inLink.text, 'A\n');
+  await rejects(readPath(undefined, root, 'link-out'), 403);
+  await rejects(readPath(undefined, root, 'nope.md'), 404);
+  await rejects(readPath(undefined, root, '../secret.txt'), 400);
+});
+
+test('saves an existing file only, inside the folder', async () => {
+  const r = await writePath(undefined, root, 'docs/a.md', 'B\n');
+  assert.equal(r.size, 2);
+  assert.equal(fs.readFileSync(path.join(root, 'docs', 'a.md'), 'utf8'), 'B\n');
+  await rejects(writePath(undefined, root, 'new.md', 'x'), 404);
+  await rejects(writePath(undefined, root, 'link-out', 'x'), 403);
+  assert.equal(fs.readFileSync(path.join(base, 'secret.txt'), 'utf8'), 'outside\n');
+  await rejects(writePath(undefined, root, 'docs', 'x'), 400);
+});
+
+// The person's side: the same scripts through bash, with a profile that prints something first.
+const runScript = (script: string, rel: string, input = '') => {
+  const r = spawnSync('/bin/bash', ['-c', `echo "profile noise"; ${script}`, 'td', root, rel], { input });
+  return { code: r.status, out: afterMark(r.stdout, true) };
+};
+
+test('person scripts: list, read and the path checks', () => {
+  const l = runScript(SCRIPTS.list, '');
+  assert.equal(l.code, 0);
+  assert.deepEqual(parseListing(l.out.toString()).map((e) => e.name), ['docs', 'bin.dat', 'link-in', 'link-out', 'README.md']);
+  assert.equal(runScript(SCRIPTS.list, 'README.md').code, 5);
+  const r = runScript(SCRIPTS.read, 'README.md');
+  assert.equal(r.code, 0);
+  assert.match(r.out.toString(), /^\d+ \d+\n# Hello\n$/);
+  assert.equal(runScript(SCRIPTS.read, 'link-out').code, 3);
+  assert.equal(runScript(SCRIPTS.read, 'missing').code, 4);
+  assert.equal(runScript(SCRIPTS.write, 'link-out', 'x').code, 3);
+  assert.equal(fs.readFileSync(path.join(base, 'secret.txt'), 'utf8'), 'outside\n');
+  const w = runScript(SCRIPTS.write, 'README.md', '# Saved\n');
+  assert.equal(w.code, 0);
+  assert.equal(fs.readFileSync(path.join(root, 'README.md'), 'utf8'), '# Saved\n');
+});
+
+test('parseStatus reads renames and untracked files', () => {
+  assert.deepEqual(parseStatus(' M a.ts\0R  new.ts\0old.ts\0?? x.md\0'), [
+    { path: 'a.ts', status: 'M' },
+    { path: 'new.ts', status: 'R' },
+    { path: 'x.md', status: '??' },
+  ]);
+});
+
+test('changes: files and the diff against HEAD; no repository says so', async () => {
+  const none = await changesOf(undefined, path.join(root, 'docs'));
+  assert.equal(none.repo, false);
+  const g = (...a: string[]) => execFileSync('git', ['-C', root, ...a], { stdio: 'ignore' });
+  g('init', '-q');
+  g('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'add', '.');
+  g('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'init');
+  fs.writeFileSync(path.join(root, 'README.md'), '# Changed\n');
+  fs.writeFileSync(path.join(root, 'new.txt'), 'n\n');
+  const c = await changesOf(undefined, root);
+  assert.equal(c.repo, true);
+  assert.deepEqual(c.files.map((f) => f.path).sort(), ['README.md', 'new.txt']);
+  assert.match(c.diff, /\+# Changed/);
+});
+
+test('a save is refused when the file changed since it was read, both sides; the mode stays', async () => {
+  const f = path.join(root, 'docs', 'c.md');
+  fs.writeFileSync(f, 'one\n', { mode: 0o640 });
+  fs.chmodSync(f, 0o640);
+  const old = new Date(Date.now() - 60_000);
+  fs.utimesSync(f, old, old);
+  const read = await readPath(undefined, root, 'docs/c.md');
+  const since = read.kind === 'file' ? read.mtime : 0;
+  fs.utimesSync(f, new Date(), new Date());
+  await rejects(writePath(undefined, root, 'docs/c.md', 'two\n', since), 409);
+  const now = fs.statSync(f).mtimeMs;
+  await writePath(undefined, root, 'docs/c.md', 'two\n', Math.floor(now / 1000) * 1000);
+  assert.equal(fs.readFileSync(f, 'utf8'), 'two\n');
+  assert.equal(fs.statSync(f).mode & 0o777, 0o640);
+  assert.deepEqual(fs.readdirSync(path.join(root, 'docs')).filter((n) => n.startsWith('.taskdesk-save')), []);
+  // The person's script: the same check (exit 7) and the same mode.
+  const r = spawnSync('/bin/bash', ['-c', SCRIPTS.write, 'td', root, 'docs/c.md', '1'], { input: 'three\n' });
+  assert.equal(r.status, 7);
+  const sec = String(Math.floor(fs.statSync(f).mtimeMs / 1000));
+  const ok = spawnSync('/bin/bash', ['-c', SCRIPTS.write, 'td', root, 'docs/c.md', sec], { input: 'three\n' });
+  assert.equal(ok.status, 0);
+  assert.equal(fs.readFileSync(f, 'utf8'), 'three\n');
+  assert.equal(fs.statSync(f).mode & 0o777, 0o640);
+  assert.deepEqual(fs.readdirSync(path.join(root, 'docs')).filter((n) => n.startsWith('.taskdesk-save')), []);
+});
+
+test('a FIFO is refused without blocking', async () => {
+  const fifo = path.join(root, 'pipe');
+  execFileSync('mkfifo', [fifo]);
+  await rejects(readPath(undefined, root, 'pipe'), 400);
+  await rejects(writePath(undefined, root, 'pipe', 'x'), 400);
+  fs.rmSync(fifo);
+});

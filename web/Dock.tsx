@@ -4,6 +4,8 @@
 import type { ChatEvent, Command, RemindFrom, Task } from "./api.ts";
 import { ArtifactCards, artifactsIn } from "./Artifact.tsx";
 import { useEffect, useRef, useState } from "react";
+import { answerText, answered, emptyPage, pagesOf, pickOn, type PageState } from "./multiask.ts";
+import { modKey } from "./keys.ts";
 import { archiveLabel } from "./view.ts";
 import {
   ExplainBtn,
@@ -42,6 +44,8 @@ export type DockProps = {
   note: string;
   /** An option (or several, combined) of a question card, with the note. */
   onPick: (reply: string, askId: string, note: string) => void;
+  /** The answers of a card with several questions (multiask.ts), as one message. */
+  onAnswer: (reply: string, askId: string) => void;
   /** A button of a proposal ("Taskdesk suggests"). */
   onProposal: (reply: string, askId: string) => void;
   onCommand: (c: Command, card: CardRef) => void;
@@ -63,11 +67,12 @@ export function OpenCards(p: DockProps) {
     const ask = dock.asks[0];
     return (
       <section className="dock" aria-label="Needs you">
-        <DockAsk key={ask.id} p={p} ask={ask} />
+        {ask.offer && ask.options.length >= 2 && !ask.commands.length ? <DockOffer key={ask.id} p={p} ask={ask} /> : <DockAsk key={ask.id} p={p} ask={ask} />}
       </section>
     );
   }
-  const body = dock.proposal ? <DockProposal key={dock.proposal.id} p={p} ask={dock.proposal} /> : dock.done ? <DockDone key={dock.done.id} p={p} done={dock.done} /> : null;
+  const split = dock.proposal?.proposal?.kind === "split" && dock.proposal.proposal.title ? dock.proposal : null;
+  const body = split ? <DockSplit key={split.id} p={p} ask={split} /> : dock.proposal ? <DockProposal key={dock.proposal.id} p={p} ask={dock.proposal} /> : dock.done ? <DockDone key={dock.done.id} p={p} done={dock.done} /> : null;
   if (!body) return null;
   return (
     <section className="dock" aria-label={dock.done ? "Done" : "Taskdesk suggests"}>
@@ -105,7 +110,9 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
   // Number keys follow the order on the card: the commands, then the options (no reminders).
   const opts = ask.options.flatMap((o, i) => (o.kind === "remind" ? [] : [{ o, i }]));
   const reminds = ask.options.flatMap((o, i) => (o.kind === "remind" && o.at ? [{ o, i }] : []));
-  const multi = !!ask.multi && opts.length > 1;
+  // Several questions (ask_user `more`): one page each, picked and sent together (DockPages).
+  const paged = !!ask.more?.length && opts.length > 0;
+  const multi = !paged && !!ask.multi && opts.length > 1;
   // An approval card: its page button is number 1 (after the commands); the options follow.
   const approval = ask.approval;
   const cmds = ask.commands.length + (approval ? 1 : 0);
@@ -119,8 +126,8 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
     const x = opts[k - cmds];
     if (x) p.onPick(x.o.reply || x.o.label, ask.id, note);
   };
-  useDockKey(on, (n) => pick(n - 1));
-  const text = wantsText(ask);
+  useDockKey(on && !paged, (n) => pick(n - 1));
+  const text = !paged && wantsText(ask);
   // A card that wants text: the reply box is its answer field.
   const onWrite = p.onWrite;
   useEffect(() => {
@@ -142,7 +149,7 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
         </div>
       )}
       <div className="dock-body">
-        <Md text={ask.question} className="dock-q" />
+        {!paged && <Md text={ask.question} className="dock-q" />}
         {ask.context && <CardText text={ask.context} className="dock-ctx" />}
         {ask.commands.length > 0 && (
           <div className="dock-cmds">
@@ -223,7 +230,8 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
         )}
         <MediaList paths={mediaOf(ask)} />
         <ArtifactCards items={artifactsIn(ask.links, ask.question, ask.context)} />
-        {opts.length > 0 && (
+        {paged && <DockPages ask={ask} cmds={cmds} onRunCmd={(k) => pick(k)} onSend={(reply) => p.onAnswer(reply, ask.id)} />}
+        {!paged && opts.length > 0 && (
           <div className="dock-opts">
             {opts.map(({ o, i }, k) => (
               <div className={`dock-opt-wrap${picks.picked.includes(k) ? " picked" : ""}`} key={o.label + i}>
@@ -256,6 +264,210 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
             <kbd>↵</kbd> Write your answer
           </button>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** A card with several questions, like Claude's: one page per question with "‹ 1 of 3 ›", radio buttons or tick
+ *  boxes, Other with a text field, Skip, and Next / Submit (⌘↵). Number keys pick on the shown page. */
+function DockPages({ ask, cmds, onRunCmd, onSend }: { ask: AskEv; cmds: number; onRunCmd: (k: number) => void; onSend: (reply: string) => void }) {
+  const pages = pagesOf(ask);
+  const [at, setAt] = useState(0);
+  const [states, setStates] = useState<PageState[]>(() => pages.map(emptyPage));
+  const otherRef = useRef<HTMLInputElement>(null);
+  const page = pages[at];
+  const st = states[at] ?? emptyPage();
+  const last = at === pages.length - 1;
+  const set = (s: PageState) => setStates((all) => all.map((x, i) => (i === at ? s : x)));
+  // From the newest state: two quick picks in a row must both count.
+  const choose = (i: number) => {
+    setStates((all) => all.map((x, k) => (k === at ? pickOn(page, x, i) : x)));
+    if (i < 0) requestAnimationFrame(() => otherRef.current?.focus());
+  };
+  const go = (dir: number) => setAt((a) => Math.min(pages.length - 1, Math.max(0, a + dir)));
+  const next = (skip = false) => {
+    const s = skip ? { ...emptyPage(), skipped: true } : st;
+    const all = states.map((x, i) => (i === at ? s : x));
+    setStates(all);
+    if (!last) return go(1);
+    onSend(answerText(pages, all));
+  };
+  const nextRef = useRef(next);
+  nextRef.current = next;
+  useDockKey(true, (n) => {
+    if (n <= cmds) return onRunCmd(n - 1);
+    const k = n - cmds - 1;
+    if (k < page.options.length) choose(k);
+    else if (k === page.options.length) choose(-1);
+  });
+  // ⌘↵ (Ctrl+↵): Next, or Submit on the last page. Not while the reply box holds text (↵ sends that).
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || !modKey(e)) return;
+      const t = e.target as HTMLElement | null;
+      if (t && t !== otherRef.current && (t.tagName === "TEXTAREA" || t.tagName === "INPUT") && (t as HTMLInputElement).value.trim()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      nextRef.current();
+    };
+    window.addEventListener("keydown", h, true);
+    return () => window.removeEventListener("keydown", h, true);
+  }, []);
+  const ok = answered(st);
+  const num = (k: number) => cmds + k + 1;
+  const row = (k: number, label: string, desc?: string) => {
+    const on = k < 0 ? st.other !== null : st.picked.includes(k);
+    const n = num(k < 0 ? page.options.length : k);
+    return (
+      <button key={k} type="button" className={`ask-page-opt${on ? " on" : ""}`} role={page.multi ? "checkbox" : "radio"} aria-checked={on} onClick={() => choose(k)}>
+        <span className={`ask-mark ${page.multi ? "box" : "dot"}`}>{on && page.multi && <I.check />}</span>
+        <span className="opt-text">
+          <span className="opt-label">{label}</span>
+          {desc && <span className="opt-desc">{desc}</span>}
+        </span>
+        {n <= 9 && <kbd>{n}</kbd>}
+      </button>
+    );
+  };
+  return (
+    <div className="ask-pages">
+      <div className="ask-page-head">
+        <Md text={page.question} className="dock-q" />
+        <span className="ask-page-nav">
+          <button type="button" className="icon-btn sm" disabled={at === 0} onClick={() => go(-1)} aria-label="Previous question" data-tip="Previous question">
+            <I.back />
+          </button>
+          <span className="ask-page-n">
+            {at + 1} of {pages.length}
+          </span>
+          <button type="button" className="icon-btn sm" disabled={last} onClick={() => go(1)} aria-label="Next question" data-tip="Next question">
+            <I.forward />
+          </button>
+        </span>
+      </div>
+      <div className="ask-page-opts" role={page.multi ? "group" : "radiogroup"}>
+        {page.options.map((o, k) => row(k, o.label, o.description))}
+        {row(-1, "Other")}
+        {st.other !== null && (
+          <input
+            ref={otherRef}
+            className="ask-other"
+            value={st.other}
+            placeholder="Write your own answer"
+            onChange={(e) => set({ ...st, other: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                e.stopPropagation();
+                next();
+              }
+            }}
+          />
+        )}
+      </div>
+      <div className="ask-page-foot">
+        <button type="button" className="btn" onClick={() => next(true)} data-tip="Skip this question">
+          Skip
+        </button>
+        <button type="button" className="btn primary" disabled={!ok} onClick={() => next()} data-tip={last ? "Send all answers" : "Next question"}>
+          {last ? "Submit" : "Next"} <kbd>⌘↵</kbd>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** ⌘↵ (Ctrl+↵) calls `f` while `on`; not while a text field holds text (↵ sends that). */
+export function useModEnter(on: boolean, f: () => void) {
+  const ref = useRef(f);
+  ref.current = f;
+  useEffect(() => {
+    if (!on) return;
+    const h = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || !modKey(e)) return;
+      const t = e.target as HTMLInputElement | null;
+      if (t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT") && t.value.trim()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      ref.current();
+    };
+    window.addEventListener("keydown", h, true);
+    return () => window.removeEventListener("keydown", h, true);
+  }, [on]);
+}
+
+/** A next-step box (ask_user `offer`), like Claude's: a short recap, one question, the action (⌘↵) and Not now; the ×
+ *  is Not now too. */
+function DockOffer({ p, ask }: { p: DockProps; ask: AskEv }) {
+  const [yes, no] = ask.options;
+  const send = (o: typeof yes) => p.onPick(o.reply || o.label, ask.id, "");
+  useDockKey(true, (n) => (n === 1 ? send(yes) : n === 2 ? send(no) : undefined));
+  useModEnter(true, () => send(yes));
+  return (
+    <div className="dock-card offer">
+      <button type="button" className="icon-btn sm offer-x" onClick={() => send(no)} aria-label="Not now" data-tip="Not now · 2">
+        <I.close />
+      </button>
+      {ask.context && <Md text={ask.context} className="offer-recap" />}
+      <Md text={ask.question} className="offer-q" />
+      <div className="offer-btns">
+        <button type="button" className="btn primary" onClick={() => send(yes)} data-tip={yes.description}>
+          {yes.label} <kbd>⌘↵</kbd>
+        </button>
+        <button type="button" className="btn" onClick={() => send(no)}>
+          {no.label}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** A suggested task (propose_split), like Claude's: "Suggested task", the title and the start of the brief; Start
+ *  task (1) splits it off, Do it here (2) keeps it in this task; Options shows the whole brief and why, or copies it. */
+function DockSplit({ p, ask }: { p: DockProps; ask: AskEv }) {
+  const [menu, setMenu] = useState(false);
+  const [whole, setWhole] = useState(false);
+  const { title = "", brief = "" } = ask.proposal ?? {};
+  const why = (ask.context ?? "").split("\n\nThe new task's brief:")[0].trim();
+  const start = ask.options.find((o) => o.reply === "split") ?? ask.options[0];
+  const here = ask.options.find((o) => o.reply === "together") ?? ask.options[1];
+  const send = (o?: { label: string; reply?: string }) => o && p.onProposal(o.reply || o.label, ask.id);
+  useDockKey(true, (n) => (n === 1 ? send(start) : n === 2 ? send(here) : undefined));
+  return (
+    <div className="dock-card split-card">
+      <div className="split-head">Suggested task</div>
+      <div className="split-body">
+        <div className="split-title">{title}</div>
+        <div className={`split-brief${whole ? " whole" : ""}`}>
+          <Md text={brief} />
+        </div>
+        {whole && why && <div className="split-why">{why}</div>}
+      </div>
+      <div className="split-foot">
+        <span className="rowmenu">
+          <button type="button" className="btn ghost" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
+            Options
+          </button>
+          {menu && (
+            <span className="rowmenu-list" role="menu">
+              <button type="button" role="menuitem" onClick={() => (setMenu(false), setWhole((w) => !w))}>
+                {whole ? "Show less" : "Show the whole brief and why"}
+              </button>
+              <button type="button" role="menuitem" onClick={() => (setMenu(false), void navigator.clipboard.writeText(`${title}\n\n${brief}`))}>
+                Copy the brief
+              </button>
+            </span>
+          )}
+        </span>
+        <span className="split-btns">
+          <button type="button" className="btn" onClick={() => send(here)} data-tip="Keep it in this task: the agent does it here · 2">
+            Do it here <kbd>2</kbd>
+          </button>
+          <button type="button" className="btn primary" onClick={() => send(start)} data-tip="Start it as a task of its own, in the same folder · 1">
+            Start task <kbd>1</kbd>
+          </button>
+        </span>
       </div>
     </div>
   );

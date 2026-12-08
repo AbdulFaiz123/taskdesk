@@ -1,0 +1,11 @@
+/* new-divider: loaded after styles.css (main.tsx imports every file in web/css). */
+/* The "New" divider (newmark.ts): a wavy line on both sides of the word, like Claude's. */
+.new-mark { display: flex; align-items: center; gap: 10px; margin: 6px 0 2px; color: var(--info); font-size: var(--fs-xs); }
+.new-mark::before, .new-mark::after { content: ""; flex: 1; height: 6px; background: currentColor; opacity: 0.55;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='6'%3E%3Cpath d='M0 3 Q3 0 6 3 T12 3' fill='none' stroke='black' stroke-width='1.2'/%3E%3C/svg%3E") repeat-x center / 12px 6px;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='6'%3E%3Cpath d='M0 3 Q3 0 6 3 T12 3' fill='none' stroke='black' stroke-width='1.2'/%3E%3C/svg%3E") repeat-x center / 12px 6px; }
+/* The "New" divider (newmark.ts): a wavy line on both sides of the word, like Claude's. */
+.new-mark { display: flex; align-items: center; gap: 10px; margin: 6px 0 2px; color: var(--info); font-size: var(--fs-xs); }
+.new-mark::before, .new-mark::after { content: ""; flex: 1; height: 6px; background: currentColor; opacity: 0.55;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='6'%3E%3Cpath d='M0 3 Q3 0 6 3 T12 3' fill='none' stroke='black' stroke-width='1.2'/%3E%3C/svg%3E") repeat-x center / 12px 6px;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='6'%3E%3Cpath d='M0 3 Q3 0 6 3 T12 3' fill='none' stroke='black' stroke-width='1.2'/%3E%3C/svg%3E") repeat-x center / 12px 6px; }

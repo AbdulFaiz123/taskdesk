@@ -1,0 +1,2 @@
+/* resize-panes: loaded after styles.css (main.tsx imports every file in web/css). */
+.electron .preview.full .preview-head { padding-left: max(12px, var(--mac-buttons)); }

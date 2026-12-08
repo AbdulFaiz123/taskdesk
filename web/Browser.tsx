@@ -732,7 +732,6 @@ export function ServerBrowser({
       role={docked ? 'complementary' : 'dialog'}
       aria-label="Server browser"
     >
-      {docked && <DockResizer />}
       <div className="bp-bar">
         <button type="button" className="icon-btn" onClick={() => send({ t: 'back' })} data-tip="Back · ⌘[" aria-label="Back">
           ←
@@ -1136,47 +1135,6 @@ export function ServerBrowser({
         <span className="hint">{docked ? 'Click into the page to type.' : 'Click into the page first. Sign-ins stay in the server’s profile; never in Taskdesk.'}</span>
       </div>
     </aside>
-  );
-}
-
-const DOCK_MIN = 360;
-/** The pane's width: drag its left edge; double-click goes back to the default. Kept over a reload. */
-function DockResizer() {
-  const app = () => document.querySelector<HTMLElement>('.app');
-  useEffect(() => {
-    const w = Number(localStorage.getItem('browserDockW'));
-    if (w >= DOCK_MIN) app()?.style.setProperty('--dock-w', `${w}px`);
-  }, []);
-  const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const el = e.currentTarget;
-    el.setPointerCapture(e.pointerId);
-    document.body.classList.add('dock-dragging');
-    const move = (ev: PointerEvent) => {
-      const w = Math.round(Math.max(DOCK_MIN, Math.min(window.innerWidth - 420, window.innerWidth - ev.clientX)));
-      app()?.style.setProperty('--dock-w', `${w}px`);
-      localStorage.setItem('browserDockW', String(w));
-    };
-    const up = () => {
-      document.body.classList.remove('dock-dragging');
-      el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', up);
-    };
-    el.addEventListener('pointermove', move);
-    el.addEventListener('pointerup', up);
-  };
-  return (
-    <div
-      className="dock-resize"
-      onPointerDown={onDown}
-      onDoubleClick={() => {
-        app()?.style.removeProperty('--dock-w');
-        localStorage.removeItem('browserDockW');
-      }}
-      data-tip="Drag to resize · double-click resets"
-      role="separator"
-      aria-orientation="vertical"
-    />
   );
 }
 

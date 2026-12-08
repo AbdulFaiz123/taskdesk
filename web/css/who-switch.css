@@ -1,0 +1,10 @@
+/* who-switch: Mine / Everyone as a small segmented control with icons, like the view tabs above it (App.tsx .who). */
+.list-head:has(.who) { height: 28px; margin: 0 10px 4px 20px; }
+.who { display: inline-flex; gap: 2px; padding: 2px; border-radius: 7px; background: var(--sidebar-hover); }
+.who button { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 5px; color: var(--ink-muted); font-weight: 500; }
+.who button svg { width: 12px; height: 12px; }
+.who button:hover { color: var(--ink); }
+.who button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgb(var(--ink-rgb) / 0.08); }
+.who button:focus-visible { outline: 2px solid var(--action); outline-offset: 1px; }
+.phone .list-head:has(.who) { height: 36px; margin: 4px 16px 0; }
+.phone .who button { height: 28px; padding: 0 10px; }

@@ -1,0 +1,20 @@
+/* sidebar-toggle: loaded after styles.css (main.tsx imports every file in web/css). */
+/* Sidebar toggle and back/forward, top left like Claude's (App.tsx frame-nav; ⌘B, ⌘[ ⌘]). They sit right of the
+   Mac app's window buttons, in the sidebar's top strip; with the sidebar hidden the top bars make room for them. */
+.frame-nav { position: fixed; top: 8px; left: calc(var(--mac-buttons) + 8px); z-index: 30; display: flex; gap: 2px; -webkit-app-region: no-drag; }
+.frame-nav .icon-btn { width: 28px; height: 28px; }
+.frame-nav .icon-btn:disabled { opacity: 0.35; background: none; cursor: default; }
+.app:not(.phone) .side-top { height: 44px; }
+.app.side-off { --side-w: 0px; }
+.app.side-off > .side { visibility: hidden; overflow: hidden; border: 0; }
+.app.side-off .chat-head,
+.app.side-off .preview-head,
+.app.side-off .page-top,
+.app.side-off .is-top { padding-left: calc(var(--mac-buttons) + 108px); }
+/* The Bots board and the new-task view keep their own margins: their heads start below the strip. */
+.app.side-off .bots-board-head { margin-top: 28px; }
+@media (max-width: 1180px) {
+  .app.with-preview .chat-head { padding-left: calc(var(--mac-buttons) + 108px); }
+}
+/* To-dos beside the task (with-split) has its own columns: the hidden sidebar takes no room there too. */
+.app.side-off.with-split { grid-template-columns: 0 minmax(380px, var(--chat-col, 1fr)) minmax(420px, var(--side-col, 1fr)); }

@@ -542,7 +542,7 @@ describe('service: multiplayer', () => {
     const lines = () => fs.readFileSync(svc.runasLog, 'utf8').split('\n').filter((l) => / git td-run-/.test(l));
     const before = fs.existsSync(svc.runasLog) ? lines().length : 0;
     const r = await as('bob@example.com', 'GET', `/api/folder-info?cwd=${encodeURIComponent('~/Source')}`);
-    assert.deepEqual(r.json(), { exists: true, branch: 'main', changed: 2, ahead: 2 });
+    assert.deepEqual(r.json(), { exists: true, instructions: false, branch: 'main', changed: 2, ahead: 2 });
     const info = await as('ann@example.com', 'GET', '/api/tasks/bobt/info');
     assert.deepEqual(info.json(), { branch: 'main', changed: 2, ahead: 2 });
     const runs = lines().slice(before);

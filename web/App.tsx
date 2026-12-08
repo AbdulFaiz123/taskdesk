@@ -41,14 +41,18 @@ import { Connectors } from "./Connectors.tsx";
 import { PlacesDialog } from "./Places.tsx";
 import { MacBrowserDialog, ServerBrowser } from "./Browser.tsx";
 import { LINK_EVENT, PREVIEW_LINK, linksInServerBrowser, localhostIsMac, plainClick, previewable, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
-import { ArtifactPane, ELEMENT_PICK, isArtifact, viewArtifact } from "./Artifact.tsx";
+import { ArtifactPane, ELEMENT_PICK, PREVIEW_FULL, isArtifact, viewArtifact } from "./Artifact.tsx";
 import { isFilePreview } from "./framehost.ts";
+import { Dividers, resetWidths } from "./Dividers.tsx";
+import { SLASH_RUN, type SlashRunDetail } from "./SlashMenu.tsx";
 import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, SystemStatus, WhatsAppSummary } from "./api.ts";
 import { nowLine, setViewOnly } from "./api.ts";
 import { remindAtOf } from "./when.ts";
 import { archiveLabel, botAway, needsYou, viewOf, type View } from "./view.ts";
 import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
 import { TerminalPane, type TermSpec } from "./Terminal.tsx";
+import { SidePane as FilesPane } from "./SidePane.tsx";
+import { openTab, toggleTab, type Pane } from "./sidepane.ts";
 import { providerCan, refreshModels, useModels } from "./Models.tsx";
 import { needsPerson } from "./view.ts";
 import { isPriority, priorityFirst, priorityLeft, PRIORITY_CHOICES } from "./priority.ts";
@@ -91,6 +95,7 @@ import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
 import { HireBot, type BuildExtra } from "./HireBot.tsx";
 import { builderPrompt } from "./botdir.ts";
+import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, canForward as navCanForward, type NavStack } from "./navstack.ts";
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
 import { catalogEntries, searchSettings, settingsRows } from "./settingssearch.ts";
 import { BrowserNotify, LinkWhere, NameField, Settings, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
@@ -382,6 +387,10 @@ export function App() {
   const closePage = useCallback((page: Route["page"]) => {
     if (routeRef.current.page === page) back();
   }, [back]);
+  // Back and forward between visited tasks and pages (‹ › top left, ⌘[ ⌘]; web/navstack.ts). Every change of the open
+  // task or page is a place; moving through the list sets both without recording a new place.
+  const [nav, setNav] = useState<NavStack>(emptyNav);
+  const navMoving = useRef(false);
   /** Opening a task (or a board) from a list page (To-dos, Later, Workflows) or from Hire a Bot / Bot settings leaves that page. */
   const leaveListPage = useCallback((replace = false) => {
     if (LIST_PAGES.has(routeRef.current.page) || routeRef.current.page === "hire" || routeRef.current.page === "bot") go({ page: "home" }, replace);
@@ -426,6 +435,8 @@ export function App() {
   const firstStart = useRef(false);
   // Keep awake (⇧W): the Mac does not sleep, lid closed too, while a task is in Working.
   const [keepAwake, setKeepAwake] = useState(true);
+  // Below keep awake: also for the server's sessions here, and for computer use (a lease, server/awakelease.ts).
+  const [awakeFor, setAwakeFor] = useState({ awakeServer: true, awakeComputerUse: true });
   // Server mode (TASKDESK_MODE=server on Linux): no keep awake, no Chrome next to the app, no Electron menu.
   const [server, setServer] = useState(false);
   // Private sessions (the Mac's own Taskdesk while a server is set up): nothing here goes to the server.
@@ -579,6 +590,7 @@ export function App() {
         if (!s.onboardedAt) setTour(true);
         firstStart.current = !s.onboardedAt;
         setKeepAwake(s.keepAwake);
+        setAwakeFor({ awakeServer: s.awakeServer !== false, awakeComputerUse: s.awakeComputerUse !== false });
         setOnlyMine(!!s.onlyMine);
         setSameTask(!!s.sameTask);
         setBringToFront(s.bringToFront !== false);
@@ -677,10 +689,15 @@ export function App() {
     window.addEventListener(TODOS_EVENT, load);
     return () => window.removeEventListener(TODOS_EVENT, load);
   }, [side]);
+  // The sidebar: ⌘B or the button top left hides it, like Claude's; the choice is kept per device.
+  const [sideOff, setSideOff] = useState(() => store.get("sideOff") === "1");
+  const toggleSide = useCallback(() => setSideOff((v) => { store.set("sideOff", v ? "0" : "1"); return !v; }), []);
   // Artifact previews next to the chat: one per task, kept when the person switches to another task and back,
   // and kept over a reload. Other tasks' panes stay mounted (hidden), so scroll and page state survive.
   // Closing one keeps its address (`closed`), so V, ⌘K "Artifact preview" or the header's Preview chip opens it again;
   // only the agent's next open_artifact replaces it.
+  // The side pane (SidePane.tsx) per task: Changes, Files and opened files. It shares the column right of the chat.
+  const [sidePanes, setSidePanes] = useState<Record<string, Pane>>({});
   const [previews, setPreviews] = useState<Record<string, Link & { closed?: boolean }>>(() => {
     try {
       return JSON.parse(store.get("previews") ?? "{}") as Record<string, Link & { closed?: boolean }>;
@@ -1923,6 +1940,26 @@ export function App() {
       .catch((e: Error) => flash(`Could not start the setup session: ${e.message}`));
   };
   const panelOn = panel || setupTaskOpen;
+  useEffect(() => {
+    if (navMoving.current) {
+      navMoving.current = false;
+      return;
+    }
+    setNav((n) => navVisit(n, { task: selected, page: routeHash(route) }));
+  }, [selected, route]);
+  const navGo = useCallback(
+    (dir: -1 | 1) => {
+      const r = navStep(nav, dir, (p) => !p.task || tasks.some((t) => t.id === p.task));
+      if (!r) return;
+      setNav(r.stack);
+      const here = { task: selected, page: routeHash(route) };
+      if (here.task === r.place.task && here.page === r.place.page) return;
+      navMoving.current = true;
+      if (r.place.task !== selected) setSelected(r.place.task);
+      if (r.place.page !== here.page) go(parseRoute(r.place.page));
+    },
+    [nav, tasks, selected, route, go],
+  );
   tourRef.current = tour;
   useEffect(() => {
     setLeftId((id) => (id && id !== selected ? null : id));
@@ -2425,6 +2462,24 @@ export function App() {
   }, [browserOpen]);
   // The docked browser and an artifact preview share the column right of the chat; the browser wins while open.
   const showPreview = !!(preview && task && !creating) && !browserDocked;
+  const sidePane = task && !creating && !task.incognito ? sidePanes[task.id] ?? null : null;
+  // The To-dos beside the task (⇧J) and this pane share the column: the one opened last shows.
+  const showSidePane = !!sidePane && !showPreview && !browserDocked && !side;
+  const setSidePane = useCallback((id: string, p: Pane | null) => setSidePanes((all) => {
+    const next = { ...all };
+    if (p) next[id] = p;
+    else delete next[id];
+    return next;
+  }), []);
+  // D / F: open the side pane on Changes or Files (the preview and the docked browser make room), or close it.
+  const toggleSidePane = useCallback((kind: "changes" | "files") => {
+    if (!task || task.incognito) return;
+    if (denied(task, "terminal")) return;
+    if (showPreview) setPreviewFor(task.id, null);
+    if (browserDocked) setBrowserOpen(null);
+    setSide(false);
+    setSidePane(task.id, showSidePane ? toggleTab(sidePane, { kind }) : openTab(sidePane, { kind }));
+  }, [task, denied, showPreview, browserDocked, showSidePane, sidePane, setPreviewFor, setSidePane]);
   const showPreviewRef = useRef(showPreview);
   showPreviewRef.current = showPreview;
   const togglePreview = useCallback(() => {
@@ -2686,6 +2741,41 @@ export function App() {
         run: () => togglePreview(),
       },
       {
+        id: "changes",
+        label: "Changes: the folder's uncommitted diff",
+        group: "This task",
+        keys: "D",
+        when: !!task && !task.incognito,
+        run: () => toggleSidePane("changes"),
+      },
+      {
+        id: "files",
+        label: "Files of the task folder",
+        group: "This task",
+        keys: "F",
+        when: !!task && !task.incognito,
+        run: () => toggleSidePane("files"),
+      },
+      {
+        id: "preview-full",
+        label: "Preview: full screen",
+        group: "This task",
+        keys: "⇧ V",
+        hint: "Esc goes back next to the chat",
+        when: showPreview,
+        run: () => window.dispatchEvent(new Event(PREVIEW_FULL)),
+      },
+      {
+        id: "reset-widths",
+        label: "Reset column widths",
+        group: "Taskdesk",
+        hint: "Sidebar, details panel and preview back to their default width",
+        run: () => {
+          resetWidths();
+          flash("Column widths reset.");
+        },
+      },
+      {
         id: "pick",
         label: "Pick an element in the preview",
         group: "This task",
@@ -2764,6 +2854,13 @@ export function App() {
             },
           ]
         : []),
+      ...(phone
+        ? []
+        : [
+            { id: "sidebar", label: sideOff ? "Show sidebar" : "Hide sidebar", group: "View", keys: "⌘ B", run: toggleSide },
+            { id: "nav-back", label: "Back", group: "View", keys: "⌘ [", run: () => navGo(-1) },
+            { id: "nav-forward", label: "Forward", group: "View", keys: "⌘ ]", run: () => navGo(1) },
+          ]),
       {
         id: "panel",
         label: panel ? "Hide details" : "Show details",
@@ -3087,6 +3184,18 @@ export function App() {
           }),
       },
       {
+        id: "get-apps",
+        label: "Get the Taskdesk apps",
+        group: "Taskdesk",
+        keys: undefined,
+        when: appsClosed && appsToShow(setupList, !!(window as Window & { taskdeskApp?: unknown }).taskdeskApp).length > 0,
+        hint: "Shows the apps box again: the desktop app and the phone app",
+        run: () => {
+          setAppsClosed(false);
+          void api.saveSettings({ appsBoxClosed: false }).catch(() => {});
+        },
+      },
+      {
         id: "install-mac-app",
         label: "Install the desktop app",
         group: "Taskdesk",
@@ -3299,6 +3408,9 @@ export function App() {
     ];
     return c.filter((x) => x.when !== false);
   }, [
+    sideOff,
+    toggleSide,
+    navGo,
     togglePreview,
     side,
     showSide,
@@ -3476,6 +3588,17 @@ export function App() {
       if (modKey(e) && e.key === "\\") {
         e.preventDefault();
         togglePanel();
+        return;
+      }
+      // ⌘B hides or shows the sidebar; ⌘[ and ⌘] go back and forward between visited tasks and pages.
+      if (modKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b" && !phone) {
+        e.preventDefault();
+        toggleSide();
+        return;
+      }
+      if (modKey(e) && !e.shiftKey && !e.altKey && (e.key === "[" || e.key === "]") && !isTyping()) {
+        e.preventDefault();
+        navGo(e.key === "[" ? -1 : 1);
         return;
       }
       if (modKey(e) && e.key.toLowerCase() === "k") {
@@ -3668,6 +3791,8 @@ export function App() {
       else if (k === "t") act(() => void openShell());
       else if (k === "l" && task && !creating) act(() => setLinkPicker(true));
       else if (k === "v" && task && !creating) act(togglePreview);
+      else if (k === "d" && task && !creating && !pageView) act(() => toggleSidePane("changes"));
+      else if (k === "f" && task && !creating && !pageView) act(() => toggleSidePane("files"));
       else if (k === "p" && task && !creating) act(() => (showPreviewRef.current ? window.dispatchEvent(new Event(ELEMENT_PICK)) : flash("Open a page in the preview first (V), then pick an element in it.")));
       else if (e.key === "?") act(() => setHelp(true));
       else if (/^[1-9]$/.test(e.key) && task) act(() => window.dispatchEvent(new CustomEvent(DOCK_KEY, { detail: Number(e.key) }))); // the open card (Dock.tsx)
@@ -3675,9 +3800,13 @@ export function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [
+    toggleSide,
+    navGo,
+    phone,
     togglePreview,
     showSide,
     phone,
+    toggleSidePane,
     toggleAwake,
     updateReady,
     srvCaps,
@@ -3832,6 +3961,28 @@ export function App() {
                 </SetRow>
               )}
               {!server && <SetSwitch label="Keep the computer awake while tasks work" keys="⇧W" tip={caps.awakeReady ? "No sleep, lid closed too, while a task works" : "No sleep, lid closed too, while a task works. This computer does not allow it yet: SETUP.md, “Keep awake”, has the one-time step"} on={keepAwake} onChange={toggleAwake} />}
+              {!server && keepAwake && (
+                <>
+                  <SetSwitch
+                    label="Also while the server runs tasks here"
+                    tip="Sessions and commands the server runs on this computer keep it awake"
+                    on={awakeFor.awakeServer}
+                    onChange={(on) => {
+                      setAwakeFor((a) => ({ ...a, awakeServer: on }));
+                      api.saveSettings({ awakeServer: on }).catch((e) => flash((e as Error).message));
+                    }}
+                  />
+                  <SetSwitch
+                    label="Also while an agent uses this computer"
+                    tip="Computer use (Cua Driver, this computer's Chrome) keeps it awake while it works, and lets go a minute after the last step"
+                    on={awakeFor.awakeComputerUse}
+                    onChange={(on) => {
+                      setAwakeFor((a) => ({ ...a, awakeComputerUse: on }));
+                      api.saveSettings({ awakeComputerUse: on }).catch((e) => flash((e as Error).message));
+                    }}
+                  />
+                </>
+              )}
               <SetRow label="Version" tip={updateReady ? "It also loads by itself when you step away" : macUpdater() ? (inMacApp ? "This computer updates by itself within 5 minutes of a change" : "The app updates itself; a new version starts with the app") : "Taskdesk loads a new version by itself"}>
                 {updateReady ? <span className="badge now">New version ready</span> : updBusy ? <span className="badge now">Updating…</span> : <span className="badge ok">Up to date</span>}
                 {(updateReady || (macUpdater() && !(server && srvUpdate))) && (
@@ -4309,12 +4460,51 @@ export function App() {
   );
   // The To-dos badge of the phone's bottom bar: the open to-dos of my done cards.
   const todoCount = tasks.reduce((n, t) => n + (!mp || isMine(t) ? (t.openTodos?.length ?? 0) : 0), 0);
+  // A slash command of the reply box (Chat.tsx, slash.ts) that is a Taskdesk button: its ⌘K command, the details
+  // panel, or a new conversation (/clear).
+  const slashCtx = useRef({ commands, task, flash });
+  slashCtx.current = { commands, task, flash };
+  useEffect(() => {
+    const on = (e: Event) => {
+      const { slash } = (e as CustomEvent<SlashRunDetail>).detail;
+      const { commands: cmds, task: t, flash: say } = slashCtx.current;
+      const run = slash.run;
+      if (run.kind === "details") return setPanel(true);
+      if (run.kind === "clear") {
+        if (!t) return;
+        return void api
+          .clear(t.id)
+          .then((r) => say(r.already ? "This task has no conversation yet." : "Conversation cleared: the next message starts a new session."))
+          .catch((err: Error) => say(err.message));
+      }
+      if (run.kind !== "command") return;
+      const c = cmds.find((x) => x.id === run.id && x.when !== false);
+      if (c) c.run();
+      else say(`/${slash.name} is not available here.`);
+    };
+    window.addEventListener(SLASH_RUN, on);
+    return () => window.removeEventListener(SLASH_RUN, on);
+  }, []);
   return (
     <TaskActions.Provider value={taskActions}>
     <div
-      className={`${phone ? `phone ${phoneChat || creating || pageView ? "phone-chat" : `phone-list phone-${phoneTab}`} ` : ""}app ${browserDocked ? `with-preview with-browser${panelOn && task && !creating && !pageView && !inboxThread ? " with-panel" : ""}` : showPreview ? "with-preview" : panelOn && task && !creating && !pageView && !sideSplit && !inboxThread ? "with-panel" : ""}${sideSplit ? " with-split" : ""}`}
+      className={`${sideOff && !phone ? "side-off " : ""}${phone ? `phone ${phoneChat || creating || pageView ? "phone-chat" : `phone-list phone-${phoneTab}`} ` : ""}app ${browserDocked ? `with-preview with-browser${panelOn && task && !creating && !pageView && !inboxThread ? " with-panel" : ""}` : showPreview || (showSidePane && !pageView) ? "with-preview" : panelOn && task && !creating && !pageView && !sideSplit && !inboxThread ? "with-panel" : ""}${sideSplit ? " with-split" : ""}`}
       style={sideSplit ? ({ "--chat-col": `${1 - sideShare}fr`, "--side-col": `${sideShare}fr` } as CSSProperties) : undefined}
     >
+      {!phone && (
+        <div className="frame-nav">
+          <button type="button" className="icon-btn" aria-label={sideOff ? "Show sidebar" : "Hide sidebar"} data-tip={`${sideOff ? "Show" : "Hide"} sidebar · ⌘B`} onClick={toggleSide}>
+            <I.sidebar />
+          </button>
+          <button type="button" className="icon-btn" aria-label="Back" data-tip="Back · ⌘[" disabled={!navCanBack(nav)} onClick={() => navGo(-1)}>
+            <I.back />
+          </button>
+          <button type="button" className="icon-btn" aria-label="Forward" data-tip="Forward · ⌘]" disabled={!navCanForward(nav)} onClick={() => navGo(1)}>
+            <I.forward />
+          </button>
+        </div>
+      )}
+      <Dividers />
       <aside className="side">
         <div className="side-top">
           {privateSide && (
@@ -4468,18 +4658,24 @@ export function App() {
           <div className="list-head">
             <span>{TABS.find((t) => t.id === tab)?.icon ? tr(TAB_NAME[tab]) : ""}</span>
             {mp && !onlyMine && (
-              <nav className="who" aria-label="Whose tasks">
-                {(["mine", "all"] as const).map((w) => (
-                  <button
-                    type="button"
-                    key={w}
-                    className={who === w ? "on" : ""}
-                    onClick={() => setWho(w)}
-                    data-tip={w === "all" ? "Tasks of everyone, also the Bots a teammate works with · O" : "Your tasks and the Bots that ask you · O"}
-                  >
-                    {w === "all" ? "Everyone" : "Mine"}
-                  </button>
-                ))}
+              <nav className="who" role="radiogroup" aria-label="Whose tasks">
+                {(["mine", "all"] as const).map((w) => {
+                  const Icon = w === "all" ? I.people : I.user;
+                  return (
+                    <button
+                      type="button"
+                      key={w}
+                      role="radio"
+                      aria-checked={who === w}
+                      className={who === w ? "on" : ""}
+                      onClick={() => setWho(w)}
+                      data-tip={w === "all" ? "Tasks of everyone, also the Bots a teammate works with · O" : "Your tasks and the Bots that ask you · O"}
+                    >
+                      <Icon />
+                      {w === "all" ? "Everyone" : "Mine"}
+                    </button>
+                  );
+                })}
               </nav>
             )}
           </div>
@@ -4834,7 +5030,24 @@ export function App() {
         />
       )}
       {/* The details panel also next to the docked browser (chat · panel · browser). */}
-      {!showPreview && setupTaskOpen && !creating && !pageView && <SetupRail
+      {showSidePane && !pageView && task && sidePane && (
+        <FilesPane
+          taskId={task.id}
+          folder={folderName(task.cwd)}
+          pane={sidePane}
+          setPane={(p) => setSidePane(task.id, p)}
+          onPreview={() => {
+            setSidePane(task.id, null);
+            togglePreview();
+          }}
+          onBrowser={server && has("browser", caps) ? () => {
+            setSidePane(task.id, null);
+            setBrowserOpen({ url: isMine(task) ? openBrowserAsk(task, events) : undefined });
+          } : undefined}
+          onTerminal={() => void openShell()}
+        />
+      )}
+      {!showPreview && !(showSidePane && !pageView) && setupTaskOpen && !creating && !pageView && <SetupRail
           flash={flash}
           onTerminal={(what, star) => {
             if (what === "github") void startTerm("GitHub: sign in", () => api.githubLogin(star), true);
@@ -4845,7 +5058,7 @@ export function App() {
             return true;
           }}
         />}
-      {!showPreview && panel && task && !setupTaskOpen && !creating && !pageView && !sideSplit && !inboxThread && (
+      {!showPreview && !(showSidePane && !pageView) && panel && task && !setupTaskOpen && !creating && !pageView && !sideSplit && !inboxThread && (
         <Panel
           task={task}
           events={events[task.id]}

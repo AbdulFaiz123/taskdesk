@@ -12,6 +12,7 @@ import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { listTasks, onChange, type Task } from './store.ts';
 import { getSettings } from './settings.ts';
+import { awakeCount } from './awakelease.ts';
 
 const KIT_DIR = path.resolve(import.meta.dirname, '..', 'kit');
 
@@ -24,18 +25,24 @@ const TICK_MS = 60_000; // the kit drops busy markers without activity after 45 
 /** Same rule as the Working view in the app (web/App.tsx viewOf). */
 const working = (t: Task, now: number) => t.status !== 'archived' && !(t.remindAt && t.remindAt > now) && (t.busy || t.status === 'working');
 
-export const workingCount = () => {
+const localWorking = () => {
   const now = Date.now();
-  return listTasks().filter((t) => working(t, now)).length + channelBusy;
+  return listTasks().filter((t) => working(t, now)).length;
 };
 
-/** Sessions the server runs on this Mac through the Mac channel (macagent.ts): they keep it awake like a working task. */
+/** Reasons to stay awake now, by the person's switches (0: sleep is allowed). */
+export const workingCount = () => awakeCount(getSettings(), { working: localWorking(), sessions: channelBusy, tools: toolBusy });
+
+/** Sessions and commands the server runs on this Mac through the Mac channel (macagent.ts), and its tool processes
+ *  (computer use) that hold a lease right now. */
 let channelBusy = 0;
-export function setChannelBusy(n: number): void {
-  if (n === channelBusy) return;
-  const before = channelBusy > 0;
+let toolBusy = 0;
+export function setChannelBusy(n: number, tools = 0): void {
+  if (n === channelBusy && tools === toolBusy) return;
+  const before = workingCount() > 0;
   channelBusy = n;
-  if (before !== n > 0 && process.platform === 'darwin') {
+  toolBusy = tools;
+  if (before !== workingCount() > 0 && process.platform === 'darwin') {
     lastWant = null;
     recheckAwake();
   }
@@ -98,7 +105,7 @@ let again = false;
 
 async function apply(): Promise<void> {
   if (process.platform !== 'darwin') return;
-  const want = getSettings().keepAwake && workingCount() > 0;
+  const want = workingCount() > 0;
   fs.mkdirSync(DIR, { recursive: true });
   if (want) {
     me ||= owner();
@@ -136,7 +143,7 @@ export function recheckAwake(): void {
 }
 
 export function awakeStatus() {
-  return { on: getSettings().keepAwake, working: workingCount(), holding: held, ready: process.platform === 'darwin' && sudoersReady(), command: sudoersCommand() };
+  return { on: getSettings().keepAwake, working: workingCount(), sessions: channelBusy, tools: toolBusy, holding: held, ready: process.platform === 'darwin' && sudoersReady(), command: sudoersCommand() };
 }
 
 let lastWant: boolean | null = null;
@@ -147,7 +154,7 @@ export function startAwake(): void {
   onChange((msg) => {
     const type = (msg as { type?: string })?.type;
     if (type !== 'task' && type !== 'task-deleted') return;
-    const want = getSettings().keepAwake && workingCount() > 0;
+    const want = workingCount() > 0;
     if (want !== lastWant) {
       lastWant = want;
       recheckAwake();

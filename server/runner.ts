@@ -26,6 +26,7 @@ import { logRoute } from './routelog.ts';
 import { afterRun, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, limitServers, quietNote, runGate, statePath, workflowEnd } from './schedgate.ts';
 import { jobLast } from './worklist.ts';
 import { uploadPaths } from './uploadpaths.ts';
+import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
 import { type AskEv, answerNote, closedNote, asksSomething, keptOpenNote, leftNote, sideQuestion, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, useMacOf, userName } from './settings.ts';
 import { getPerson, isMultiplayer, type Person } from './people.ts';
@@ -1005,8 +1006,16 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
   const taskId = task.id;
   const incog = !!task.incognito;
   return asPerson(task.owner ?? null, async () => {
-    const forAgent0 = incog ? agentText : from && task.owner && from !== task.owner ? `[${personName(from)} wrote this, not ${ownerName(task)}: ${personName(from)} works with ${ownerName(task)} on this Taskdesk.]\n${agentText}` : agentText;
-    const forAgent = incog ? agentText : forAgent0 + (opts.explain ?? '');
+    // A slash command of the session (web/slash.ts) goes as typed: Claude Code runs it only when the message is the
+    // command alone (no note of who wrote it, no "still open" lines after it). It answers no card. While a turn runs it
+    // would run in the middle of that turn (a /compact compacts the wrong turn): then it goes as a plain message with a
+    // note in front, so it does not run (the reply box refuses it while the agent works; this is for other senders).
+    const isCommand = !incog && by === 'person' && opts.explain === undefined && isAgentCommand(agentText, task.commands);
+    const busyRun = running.get(taskId);
+    const command = isCommand && !(busyRun && !busyRun.parked);
+    if (isCommand && !command) agentText = `[Taskdesk: ${from ? personName(from) : ownerName(task)} sent this slash command while you worked. It runs only as a message of its own between turns, so it did not run; they can send it again when you are done.]\n${agentText}`;
+    const forAgent0 = incog || command ? agentText : from && task.owner && from !== task.owner ? `[${personName(from)} wrote this, not ${ownerName(task)}: ${personName(from)} works with ${ownerName(task)} on this Taskdesk.]\n${agentText}` : agentText;
+    const forAgent = incog || command ? agentText : forAgent0 + (opts.explain ?? '');
     const who = from ? personName(from) : ownerName(task);
     // A session the service stop already ended (park) reads nothing more: the message waits for the restart.
     const run0 = running.get(taskId);
@@ -1021,7 +1030,7 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
       if (by !== 'orchestrator') {
         // The person answered (or the commands of a card all ran): that question is answered. A system message
         // (a scheduled run, a restart, a command result) answers no card: its run buttons and options stay.
-        if (by === 'person' || askId) note = markAnswered(taskId, askId, who, by === 'person' ? text : null, ev.id);
+        if ((by === 'person' || askId) && !command) note = markAnswered(taskId, askId, who, by === 'person' ? text : null, ev.id);
         if (!openAsks(taskId).length) run.outcome.ask = null;
         run.outcome.done = null;
         updateTask(taskId, { ...(by === 'person' ? { autoTurns: 0 } : {}), lastMode: mode, ...(waitsWhileRun(taskId, by) ? {} : { status: mode === 'continue' ? 'working' : 'input', pending: mode === 'continue' ? null : 'reply' }) });
@@ -1032,11 +1041,11 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
       // The turn ended while the files were copied: the message goes to the turn running now, or starts the next one.
       if (run.inbox.closed || running.get(taskId) !== run) {
         const now = running.get(taskId);
-        const full = incog ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId));
+        const full = incog || command ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId));
         if (now && !now.parked && !now.inbox.closed) return void now.inbox.push(full, [ev.id]);
-        return void (await runTurn(getTask(taskId) ?? task, incog ? text2 : text2 + note, mode, by, askId, false, who, [ev.id]));
+        return void (await runTurn(getTask(taskId) ?? task, incog || command ? text2 : text2 + note, mode, by, askId, false, who, [ev.id]));
       }
-      run.inbox.push(incog ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId)), [ev.id]);
+      run.inbox.push(incog || command ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId)), [ev.id]);
       return;
     }
     await runTurn(task, forAgent, mode, by, askId, false, who, [ev.id], opts.explain !== undefined);
@@ -1215,13 +1224,15 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   const target = cards && (by === 'person' || askId) ? (askId ? openAsks(task.id).find((a) => a.id === askId) : openAsks(task.id).at(-1)) : undefined;
   const resumeCard = !!cards && !!target?.freshSession && target.freshSession === cards.sessionId;
   // An answer: from the person, or the last command of a card (a system message with the card's id).
-  const answers = (fromPerson || (by === 'system' && !!askId)) && !redelivered && !explain;
+  // A slash command of the session (web/slash.ts) goes alone: no card answered, no notes after it (kept ones wait).
+  const command = !task.incognito && fromPerson && !explain && isAgentCommand(text, task.commands);
+  const answers = (fromPerson || (by === 'system' && !!askId)) && !redelivered && !explain && !command;
   const note = answers ? markAnswered(task.id, askId, who, by === 'person' ? ownText(task.id, evIds, text) : null, evIds[0]) : '';
   // Notes Taskdesk kept for this turn (a part split off while the agent was idle).
-  const kept = getTask(task.id)?.notes ?? [];
+  const kept = command ? [] : getTask(task.id)?.notes ?? [];
   if (kept.length) updateTask(task.id, { notes: [] });
   // A system message (a scheduled run, a reminder) answers no card: the agent hears which card still waits.
-  const open = answers || (by === 'system' && !text.includes(STILL_OPEN)) ? stillOpen(task.id) : '';
+  const open = !command && (answers || (by === 'system' && !text.includes(STILL_OPEN))) ? stillOpen(task.id) : '';
   // The person's Mac has been away longer than the grace: the turn runs on the server (the handover below).
   if (failOverAllowed(task) && !macConnected(task.owner ?? null) && macFailoverIn(macAwayFor(task.owner ?? null)) === 0) task = moveToServer(task.id) ?? task;
   let message = task.incognito ? text : text + note + open + kept.map((n) => `\n\n${n}`).join('');
@@ -1264,7 +1275,8 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     updateTask(task.id, { lostSession: null });
   } else if (!removed && task.sessionId && (task.sessionProvider ?? 'claude') !== provider.id) {
     message = `[Taskdesk: this task moved to ${provider.name} (${task.model || 'default model'}). This is a new session; the conversation so far (oldest first, long parts cut):\n${transcript(task.id, HANDOVER_CHARS)}\n]\n\n${message}`;
-    updateTask(task.id, { sessionId: null });
+    // Another engine has other slash commands (or none): the "/" menu waits for its list.
+    updateTask(task.id, { sessionId: null, commands: undefined });
     // Also this turn's copy (the automatic model's route copies `task` above): else the other engine's session id
     // goes to Claude Code as --resume ("No conversation found with session ID").
     task = { ...task, sessionId: null };
@@ -1678,11 +1690,20 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
       if (!run.fresh && getTask(task.id)?.resumeAt) updateTask(task.id, { resumeAt: null, lastUuid: m.uuid });
     } else if ((m.type === 'assistant' || m.type === 'user') && !m.parent_tool_use_id && m.uuid) run.lastUuid = m.uuid;
     if (m.type === 'result') saveSession(task.id, { lastUuid: run.lastUuid });
+    if (m.type === 'system' && (m as { subtype?: string }).subtype === 'commands_changed' && !run.fresh) {
+      const c = (m as unknown as { commands?: SessionCommand[] }).commands;
+      if (Array.isArray(c)) updateTask(task.id, { commands: shownCommands(c) });
+    }
     if (m.type === 'system' && m.subtype === 'init') {
       const note = (list: { name: string; status: string }[]) =>
         updateTask(task.id, { mcp: { rule: mcp.rule, limited: !!mcp.servers, servers: list.filter((x) => x.name !== 'taskdesk').map((x) => ({ name: x.name, status: x.status })) } });
       if (!run.fresh) updateTask(task.id, { sessionProvider: provider.id, sessionPlace: place.id });
       note(m.mcp_servers);
+      // The "/" menu of the reply box (web/slash.ts): the session's commands, skills included, with their texts.
+      if (!run.fresh) {
+        const terminal = m.terminal_slash_commands ?? [];
+        q.supportedCommands().then((c) => updateTask(task.id, { commands: shownCommands(c, terminal) })).catch(() => {});
+      }
       // Servers connect in the background: read their state again once they had time.
       setTimeout(() => {
         if (running.get(task.id) === run) q.mcpServerStatus().then(note).catch(() => {});

@@ -25,6 +25,7 @@ import { channelServer, meshHeaders, refusePrivatePath } from './private.ts';
 import { ACTIONS, actionArgv, checkAction } from './macactions.ts';
 import { availableMb } from './places.ts';
 import { setChannelBusy } from './awake.ts';
+import { isToolSpawn, Leases } from './awakelease.ts';
 import { lastSystem } from './system.ts';
 import { addGrant, allowed, askHere, dismissHere, forgetPhoneHere, guardFile, guardInfo, hasHelper, pair, pairBegin, revokeGrant, setGuardHere, unpair } from './macguardmac.ts';
 
@@ -509,9 +510,26 @@ function machine() {
   };
 }
 
-/** Sessions and running commands keep the Mac awake (keep awake, ⇧W): a command must not stop when the lid closes. */
-const busyChanged = () =>
-  setChannelBusy([...procs.values()].filter((p) => (p as ChildProcess & { session?: boolean }).session).length + [...jobs.values()].filter((j) => j.state === 'running').length);
+/** Sessions and running commands keep the Mac awake (keep awake, ⇧W): a command must not stop when the lid closes.
+ *  Tool processes (Cua Driver, the Mac's Chrome tools) are shared and live on: they keep it awake only while used, by a
+ *  lease that every request and answer renews and that ends a minute after the last one or at exit (awakelease.ts). */
+type Proc = ChildProcess & { session?: boolean; tool?: boolean };
+const leases = new Leases();
+let leaseTimer: NodeJS.Timeout | null = null;
+const busyChanged = () => {
+  const now = Date.now();
+  setChannelBusy(
+    [...procs.values()].filter((p) => (p as Proc).session && !(p as Proc).tool).length + [...jobs.values()].filter((j) => j.state === 'running').length,
+    leases.active(now),
+  );
+  if (leaseTimer) clearTimeout(leaseTimer);
+  const next = leases.nextEnd(now);
+  leaseTimer = next === null ? null : setTimeout(busyChanged, next - now + 50);
+  leaseTimer?.unref();
+};
+const used = (id: string) => {
+  if (leases.touch(id, Date.now())) busyChanged();
+};
 
 function killGroup(p: ChildProcess, signal: NodeJS.Signals) {
   try {
@@ -533,7 +551,7 @@ function endProcs() {
 }
 
 /** spawn / stdin / stdin-end / kill from the server. Exported for the tests. */
-export function onProc(id: string, m: { t?: string; argv?: unknown; script?: unknown; cwd?: string; env?: unknown; d?: unknown; signal?: unknown; grant?: unknown }, send: (m: unknown) => void) {
+export function onProc(id: string, m: { t?: string; kind?: unknown; argv?: unknown; script?: unknown; cwd?: string; env?: unknown; d?: unknown; signal?: unknown; grant?: unknown }, send: (m: unknown) => void) {
   if (m.t === 'spawn') {
     if (procs.has(id)) return;
     const ok = allowed(m as Parameters<typeof allowed>[0]);
@@ -554,17 +572,23 @@ export function onProc(id: string, m: { t?: string; argv?: unknown; script?: unk
     } catch (e) {
       return send({ t: 'exit', id, code: null, error: (e as Error).message });
     }
-    (p as ChildProcess & { session?: boolean }).session = !script;
+    (p as Proc).session = !script;
+    (p as Proc).tool = !script && isToolSpawn(m);
+    if ((p as Proc).tool) leases.touch(id, Date.now());
     p.stdin?.on('error', () => {}); // EPIPE when it exited first: never crash the service
     procs.set(id, p);
     busyChanged();
-    p.stdout!.on('data', (d: Buffer) => send({ t: 'out', id, d: d.toString('base64') }));
+    p.stdout!.on('data', (d: Buffer) => {
+      if ((p as Proc).tool) used(id);
+      send({ t: 'out', id, d: d.toString('base64') });
+    });
     p.stderr!.on('data', (d: Buffer) => send({ t: 'err', id, d: d.toString('base64') }));
     p.stdin!.on('error', () => {});
     let failed: string | null = null;
     p.on('error', (e) => (failed = e.message));
     p.on('close', (code, signal) => {
       procs.delete(id);
+      leases.drop(id);
       busyChanged();
       send({ t: 'exit', id, code, signal, ...(failed ? { error: failed } : {}) });
     });
@@ -572,7 +596,10 @@ export function onProc(id: string, m: { t?: string; argv?: unknown; script?: unk
   }
   const p = procs.get(id);
   if (!p) return;
-  if (m.t === 'stdin' && typeof m.d === 'string') p.stdin?.write(Buffer.from(m.d, 'base64'));
+  if (m.t === 'stdin' && typeof m.d === 'string') {
+    if ((p as Proc).tool) used(id);
+    p.stdin?.write(Buffer.from(m.d, 'base64'));
+  }
   else if (m.t === 'stdin-end') p.stdin?.end();
   else if (m.t === 'kill') killGroup(p, m.signal === 'SIGKILL' || m.signal === 'SIGINT' ? m.signal : 'SIGTERM');
 }

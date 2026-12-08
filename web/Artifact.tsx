@@ -165,6 +165,9 @@ export function ArtifactCards({ items }: { items: Link[] }) {
   );
 }
 
+/** ⌘K "Preview: full screen" toggles the open preview through this event. */
+export const PREVIEW_FULL = "taskdesk:preview-full";
+
 type WebviewEl = HTMLElement & {
   reload: () => void;
   getURL: () => string;
@@ -486,6 +489,34 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
   };
   const goRef = useRef(go);
   goRef.current = go;
+  // Full screen (the expand button, ⇧V): the pane covers the whole window; Esc or the button again ends it.
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    if (hidden) setFull(false);
+  }, [hidden, preview.url]);
+  useEffect(() => {
+    if (hidden) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.("input, textarea, select, [contenteditable='true'], .xterm")) return;
+      if (e.key === "V" && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setFull((f) => !f);
+      } else if (e.key === "Escape" && full && !document.querySelector("dialog[open], .modal, .palette")) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setFull(false);
+      }
+    };
+    const onToggle = () => setFull((f) => !f);
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener(PREVIEW_FULL, onToggle);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener(PREVIEW_FULL, onToggle);
+    };
+  }, [hidden, full]);
   useEffect(() => {
     if (hidden || !shown) return;
     const onKey = (e: KeyboardEvent) => {
@@ -510,7 +541,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
   };
 
   return (
-    <aside className="preview" hidden={hidden}>
+    <aside className={`preview${full ? " full" : ""}`} hidden={hidden}>
       <div className="preview-head">
         <span className="artifact-icon sm">
           <I.artifact />
@@ -570,6 +601,16 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
           aria-label="Open in Chrome"
         >
           <I.external />
+        </button>
+        <button
+          type="button"
+          className={`icon-btn${full ? " on" : ""}`}
+          onClick={() => setFull((f) => !f)}
+          data-tip={full ? "Back next to the chat · ⇧V or Esc" : "Full screen · ⇧V"}
+          aria-label={full ? "Exit full screen" : "Full screen"}
+          aria-pressed={full}
+        >
+          {full ? <I.shrink /> : <I.expand />}
         </button>
         <button type="button" className="icon-btn" onClick={onClose} data-tip="Close preview · V" aria-label="Close preview">
           <I.close />

@@ -26,6 +26,7 @@ import { isServer, sudoBlocked } from './mode.ts';
 import { Router } from './routes/router.ts';
 import { type AskEv, sudoCardError } from './asks.ts';
 import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addPreview, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
+import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
 import { approvedOption, parseApproval } from './approval.ts';
 import { closableAsks, closeAsk, nameJobs, nextCron, openAsks, orchestrate, placeMedia, send } from './runner.ts';
 import { GATE_MIN_GAP, jobConnectors, minGap } from './schedgate.ts';
@@ -66,6 +67,8 @@ const def = <S extends z.ZodRawShape>(name: string, description: string, shape: 
   shape,
   handler,
 });
+/** The second button of an offer card (ask_user `offer`). */
+const NOT_NOW: Option = { label: 'Not now', reply: 'Not now.' };
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError: true } : {}) });
 
 const linkSchema = z.object({ label: z.string(), url: z.string() });
@@ -277,6 +280,21 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           .boolean()
           .optional()
           .describe(`true when ${n} may tick several options and send them together (e.g. which of these fixes to do); you then get their replies as one list, so write each reply so it stands on its own. Leave it out for an either/or choice.`),
+        more: z
+          .array(
+            z.object({
+              question: z.string().describe('The question, short, standing on its own.'),
+              options: z.array(z.object({ label: z.string().describe('1-5 words'), reply: z.string().optional(), description: z.string().optional() })).min(1).max(8),
+              multi: z.boolean().optional().describe('true: several may be ticked.'),
+            }),
+          )
+          .max(4)
+          .optional()
+          .describe(`More questions on the same card, when you need several decisions at once: ${n} sees one question per page (\`question\` with \`options\` is page 1), can pick, write their own ("Other") or skip each, and sends all at once. You get one message with each question and its answer. Only with \`options\` on page 1.`),
+        offer: z
+          .boolean()
+          .optional()
+          .describe(`A small optional next step, like "Shall I also …?": put the step as the one option (its label is the button), a short recap in \`context\`, and the question. The card shows it as a next-step box with the button (⌘↵) and "Not now"; "Not now" tells you no. Use it instead of a full card when the work is done and one follow-up is worth offering.`),
         input: z
           .object({ placeholder: z.string().optional().describe('Hint in the empty field, e.g. "Paste the API error here"') })
           .optional()
@@ -337,8 +355,10 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           context: args.context,
           ...(login ? { browser: login } : {}),
           ...(approval ? { approval } : {}),
-          options: [...approvalOption, ...loginOption, ...((args.options ?? []) as Option[])],
+          options: [...approvalOption, ...loginOption, ...(args.offer && args.options?.length ? [args.options[0] as Option, NOT_NOW] : ((args.options ?? []) as Option[]))],
           ...(args.multi ? { multi: true } : {}),
+          ...(args.more?.length && args.options?.length ? { more: args.more.map((q) => ({ question: q.question, options: q.options as Option[], ...(q.multi ? { multi: true } : {}) })) } : {}),
+          ...(args.offer && args.options?.length ? { offer: true } : {}),
           ...(args.input ? { input: { ...(args.input.placeholder ? { placeholder: args.input.placeholder } : {}) } } : {}),
           links: (args.links ?? []) as Link[],
           commands: ((args.commands ?? []) as (Command & { where?: string })[]).map(({ where, ...c }) => (where === 'mac' ? { ...c, where: 'mac' as const } : c)),
@@ -351,8 +371,8 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         // with a Mac command: only the person approves what runs on their Mac.
         let answer: string | null = null;
         try {
-          // Nor for an approval card: only the person's passkey answers it.
-          answer = ev.commands.some((c) => c.where === 'mac') || approval ? null : await orchestrate(taskId, 'ask');
+          // Nor for an approval card (only the person's passkey answers it) a card of several questions or a next-step box (for the person).
+          answer = ev.commands.some((c) => c.where === 'mac') || approval || ev.more || ev.offer ? null : await orchestrate(taskId, 'ask');
         } finally {
           if (!answer) patchEvent(taskId, ev.id, { deciding: false });
         }
@@ -374,6 +394,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       },
     ),
     closeQuestionTool(taskId, n, outcome),
+    reactTool(taskId, n),
     ...(computer ? [runOnMacTool(taskId, n, outcome, computer)] : []),
     def(
       'report_done',
@@ -726,6 +747,9 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           if (!args.label) args.label = path.basename(file.replace(/\/$/, ''));
         }
         if (args.action === 'open_artifact' && args.url && target && (!multi || target.owner === owner)) updateTask(target.id, { previews: addPreview(target.previews, args.url, args.label ?? '') });
+        // A page card in the chat (C3, like Claude's): which page the agent opened and where, with Open. Older apps
+        // show it as an activity row with the same text.
+        if ((args.action === 'open_artifact' || args.action === 'open_browser') && args.url && target && (!multi || target.owner === owner)) pageRow(target.id, args.url, args.label ?? '', args.action === 'open_browser' ? 'browser' : 'preview');
         broadcast({ type: 'ui', ...args, taskId: args.taskId ?? taskId, from: taskId, ...(multi && owner ? { person: owner } : {}) });
         return text(`Sent to the Taskdesk window. It acts only while ${n} has this task open; otherwise ${n} sees a short notice and nothing moves.`);
       },
@@ -735,6 +759,23 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ...smsTools(taskId, n),
     ...chatTools(taskId, n),
     ...memoryTools(taskId, n),
+    def(
+      'widget',
+      `Show a small interactive visual inline in the chat (a diagram, a chart, a calculator with a slider, a comparison, a choice board), right where you write about it. Use it when a picture or a control explains faster than text; never for things that need a real page (those go to the preview). The html is one self-contained fragment: inline <style> and <script> only, no network (no external scripts, fonts, images or fetch: they are blocked), SVG and data: images are fine. It runs in a sandbox and never sees Taskdesk or ${n}'s data. Match the app: use the CSS variables --ink, --muted, --line, --surface, --soft, --accent, --add, --del and font: inherit; it follows light and dark mode. A button that should ask you something calls taskdesk.prompt("the text"): that only puts the text into ${n}'s reply box, ${n} sends it. Keep it compact (it grows to its height, up to 640 px). Max 200 KB.`,
+      {
+        title: z.string().describe('Short label above it, e.g. "Calls per month" or "How a turn flows"'),
+        html: z.string().describe('The HTML fragment (inline style and script)'),
+        folded: z.boolean().optional().describe('Start folded (only the title shows) for something secondary'),
+      },
+      async (args) => {
+        const html = args.html ?? '';
+        if (!html.trim()) return text('The widget has no html.', true);
+        if (Buffer.byteLength(html) > 200 * 1024) return text('The widget is bigger than 200 KB: make it smaller.', true);
+        const title = (args.title ?? '').trim().slice(0, 120) || 'Visual';
+        addEvent(taskId, { kind: 'activity', act: 'widget', text: `Made a visual: ${title}`, title, html, ...(args.folded ? { folded: true } : {}) });
+        return text('Shown in the chat.');
+      },
+    ),
     // A task is named once (like Claude Code's sessions): the agent may name it only while the title is still the
     // automatic one from its text; after that only the person renames it (firsttitle.ts).
     def('set_title', `Name the task (3-7 words) when it has no name yet. A task is named once: when it already has one (Taskdesk names new tasks by itself), this does nothing; only ${n} renames it.`, { title: z.string() }, async (args) => {
@@ -744,6 +785,17 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       return text('Title set.');
     }),
   ];
+}
+
+/** The chat's page row for a page the agent opened; the same page again right after it adds nothing. */
+export function pageRow(taskId: string, url: string, label: string, where: 'preview' | 'browser') {
+  let host = url;
+  try {
+    host = new URL(url).host || url;
+  } catch {}
+  const last = getEvents(taskId).at(-1);
+  if (last?.kind === 'activity' && last.act === 'page' && last.url === url) return;
+  addEvent(taskId, { kind: 'activity', act: 'page', text: `Opened ${host} in the ${where === 'browser' ? 'browser' : 'preview'}`, url, label: label.slice(0, 120), where });
 }
 
 /** "2026-12-03" or "2026-12-03 18:30" (local time) as ms; a bare day as its start, or its end with `end`. */
@@ -974,6 +1026,26 @@ export function matchAsks<T extends { question: string }>(open: T[], quoted: str
   if (!q) return [];
   const exact = open.filter((a) => norm(a.question) === q);
   return exact.length ? exact : open.filter((a) => norm(a.question).startsWith(q));
+}
+
+/** `react`: an emoji on one of the person's messages (web/reactions.ts), like a thumbs up in a chat app. */
+export function reactTool(taskId: string, n: string): ToolDef {
+  return def(
+    'react',
+    `Put an emoji reaction on one of ${n}'s messages, like in a chat app: 👍 for "got it, doing it", 👀 for "looking at it", ✅ when it is done, ❤️ or 🎉 for thanks or good news. Use it instead of a short text that only acknowledges, never instead of an answer ${n} needs. Without \`message\` it goes on ${n}'s newest message.`,
+    {
+      emoji: z.string().min(1).max(16).describe('One emoji, e.g. "👍".'),
+      message: z.string().optional().describe(`A few words from the message you react to, when it is not ${n}'s newest one.`),
+      remove: z.boolean().optional().describe('true: take your reaction back.'),
+    },
+    async (args) => {
+      if (!isEmoji(args.emoji)) return text('Give exactly one emoji, e.g. "👍".', true);
+      const target = reactTarget(getEvents(taskId), args.message);
+      if (!target) return text(args.message ? `No message of ${n} contains "${args.message}".` : `${n} has written no message yet.`, true);
+      patchEvent(taskId, target.id, { reactions: toggleReaction(target.reactions, { emoji: args.emoji, by: 'agent' }, !args.remove, Date.now()) });
+      return text(`${args.remove ? 'Took back' : 'Reacted with'} ${args.emoji} on "${('text' in target ? target.text : '').slice(0, 60)}".`);
+    },
+  );
 }
 
 /** `close_question`: the agent retires its own open question cards that no longer fit the state. */

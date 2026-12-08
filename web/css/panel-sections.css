@@ -1,0 +1,30 @@
+/* panel-sections: loaded after styles.css (main.tsx imports every file in web/css). */
+/* Details panel: the lower sections fold (click the heading) and move (drag the heading, ⌥↑ ⌥↓); panelorder.ts. */
+.panel > .psec:empty { display: none; }
+.panel > .psec > section { padding: 14px 0; }
+.panel > section ~ .psec > section, .panel > .psec:not(:empty) ~ .psec > section { border-top: 1px solid var(--line); }
+.panel > .psec > section > h3 { cursor: pointer; user-select: none; border-radius: 4px; outline-offset: 2px; }
+.panel > .psec > section > h3::after { content: ''; width: 5px; height: 5px; margin-left: auto; border: solid var(--ink-faint); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translate(-2px, -1px); transition: transform .15s; }
+.panel > .psec.folded > section > h3::after { transform: rotate(-45deg); }
+.panel > .psec > section > h3:hover { color: var(--ink); }
+.panel > .psec > section > h3:hover::after { border-color: var(--ink-muted); }
+.panel > .psec.folded > section > h3 { margin-bottom: 0; }
+.panel > .psec.folded > section > :not(h3) { display: none; }
+.panel > .psec.dragging { opacity: .45; }
+.panel > .psec.drop > section { box-shadow: inset 0 2px 0 var(--action); }
+.panel .facts { align-items: stretch; }
+.panel .facts dt { display: flex; align-items: flex-start; gap: 6px; line-height: 16px; }
+.panel .facts dd { line-height: 16px; }
+.panel .fact-ic { display: inline-grid; place-items: center; width: 14px; height: 14px; color: var(--ink-faint); }
+.panel .fact-ic svg { width: 14px; height: 14px; }
+.panel .env-git { display: block; color: var(--ink-muted); font-size: var(--fs-2xs); }
+.ctx-bar { height: 6px; border-radius: 3px; background: var(--surface-strong); overflow: hidden; }
+.ctx-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--ink-muted); transition: width .3s; }
+.ctx-bar > span.hot { background: var(--warn, #c47f17); }
+.ctx-line { margin-top: 6px; font-size: var(--fs-xs); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.ctx-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; font-size: var(--fs-xs); color: var(--ink-muted); }
+.ctx-pick { display: inline-flex; gap: 2px; padding: 2px; border-radius: 7px; background: var(--surface-strong); }
+.ctx-pick button { height: 22px; padding: 0 10px; border: 0; border-radius: 5px; background: none; color: var(--ink-muted); font-size: var(--fs-xs); font-weight: 500; }
+.ctx-pick button:hover:not(:disabled) { color: var(--ink); }
+.ctx-pick button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgb(var(--ink-rgb) / 0.08); }
+.ctx-pick button:disabled { cursor: default; }

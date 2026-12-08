@@ -54,6 +54,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "general", label: "Your name", words: "name call me", only: ["single"] },
   { section: "general", label: "Signed in as", words: "account user who am i admin", only: ["mp"] },
   { section: "general", label: "Keep the computer awake while tasks work", words: "sleep awake caffeinate lid closed battery", only: ["mac"] },
+  { section: "general", label: "Also while the server runs tasks here", words: "keep awake sleep server sessions commands lid", only: ["mac"] },
+  { section: "general", label: "Also while an agent uses this computer", words: "keep awake sleep computer use cua lock lease chrome", only: ["mac"] },
   { section: "general", label: "Version", words: "update upgrade new version reload", find: "Version" },
   { section: "general", label: "Server updates", words: "update upgrade server deploy", only: ["server"] },
   { section: "general", label: "This server", group: "Server updates", words: "commit version server", only: ["server"] },

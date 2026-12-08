@@ -1,0 +1,134 @@
+// Slash commands in the reply box, like Claude Code's: "/" opens a list of commands. Claude Code's own commands that
+// have a Taskdesk button run that (the model picker for /model, Rewind for /rewind, …); every other command, the
+// project's and the person's own commands and skills included, goes to the agent as the message, where Claude Code
+// runs it. The list comes from the task's session (`Task.commands`, Claude Code's supportedCommands, kept by
+// server/runner.ts); before a session has one, the built-in list below. Pure, tested in slash.test.ts; shared with
+// the server (`shownCommands`).
+
+/** One command as Claude Code describes it (the SDK's SlashCommand). */
+export type SessionCommand = { name: string; description: string; argumentHint?: string; aliases?: string[]; builtin?: boolean };
+
+/** What a command does here: a ⌘K command of the app (its id), clear the conversation, or go to the agent. */
+export type SlashRun = { kind: "command"; id: string } | { kind: "clear" } | { kind: "details" } | { kind: "agent" };
+
+export type Slash = { name: string; description: string; argumentHint?: string; aliases?: string[]; run: SlashRun; own?: boolean };
+
+/** Claude Code's commands that are a button in Taskdesk. With arguments, /compact goes to the agent (custom instructions). */
+const MAPPED: Record<string, { run: SlashRun; description: string; aliases?: string[] }> = {
+  compact: { run: { kind: "command", id: "compact" }, description: "Compact the conversation; add instructions to say what to keep" },
+  model: { run: { kind: "command", id: "model" }, description: "Pick the model of this task" },
+  clear: { run: { kind: "clear" }, description: "Start a new conversation in this task (the chat stays)", aliases: ["reset", "new"] },
+  context: { run: { kind: "details" }, description: "How much of the context window this task uses" },
+  status: { run: { kind: "details" }, description: "Details of this task: model, folder, branch, context" },
+  todos: { run: { kind: "details" }, description: "The agent's step list" },
+  agents: { run: { kind: "details" }, description: "Subagents of this task" },
+  usage: { run: { kind: "command", id: "usage" }, description: "Where the Claude limits go", aliases: ["cost", "stats"] },
+  rewind: { run: { kind: "command", id: "rewind" }, description: "Go back to an earlier message (code and/or conversation)", aliases: ["checkpoint", "undo"] },
+  resume: { run: { kind: "command", id: "search" }, description: "Find another task", aliases: ["continue"] },
+  mcp: { run: { kind: "command", id: "connectors" }, description: "Connectors (MCP servers)" },
+  login: { run: { kind: "command", id: "account" }, description: "Claude accounts and other models" },
+  logout: { run: { kind: "command", id: "account" }, description: "Claude accounts and other models" },
+  config: { run: { kind: "command", id: "settings" }, description: "Settings", aliases: ["settings"] },
+  permissions: { run: { kind: "command", id: "settings" }, description: "Settings", aliases: ["allowed-tools"] },
+  hooks: { run: { kind: "command", id: "settings" }, description: "Settings" },
+  help: { run: { kind: "command", id: "help" }, description: "Keyboard shortcuts and help" },
+  bug: { run: { kind: "command", id: "report-bug" }, description: "Report a bug", aliases: ["feedback"] },
+  doctor: { run: { kind: "command", id: "setup" }, description: "Check the setup" },
+  terminal: { run: { kind: "command", id: "terminal" }, description: "A terminal in the task's folder" },
+};
+
+/** Before a session lists its commands (a new task, another engine): Claude Code's commands that run in the agent. */
+const AGENT_DEFAULTS: SessionCommand[] = [
+  { name: "init", description: "Write a CLAUDE.md with instructions for this codebase", builtin: true },
+  { name: "review", description: "Review a pull request", argumentHint: "[PR number]", builtin: true },
+  { name: "security-review", description: "Security review of the pending changes on this branch", builtin: true },
+  { name: "pr-comments", description: "Get the comments of a GitHub pull request", builtin: true },
+];
+
+/** The commands a session reports, without the ones bound to a terminal (Claude Code says which). */
+export function shownCommands(list: SessionCommand[], terminal: string[] = []): SessionCommand[] {
+  const off = new Set(terminal);
+  const seen = new Set<string>();
+  const out: SessionCommand[] = [];
+  for (const c of list) {
+    const name = String(c.name ?? "").trim();
+    // A display name with a space cannot be typed as /name (the SDK's note), except a trailing " (MCP)".
+    if (!name || off.has(name) || seen.has(name) || (/\s/.test(name) && !/ \(MCP\)$/.test(name))) continue;
+    seen.add(name);
+    out.push({
+      name,
+      description: String(c.description ?? "").slice(0, 200),
+      ...(c.argumentHint ? { argumentHint: String(c.argumentHint).slice(0, 80) } : {}),
+      ...(c.aliases?.length ? { aliases: c.aliases.map(String) } : {}),
+      ...(c.builtin ? { builtin: true } : {}),
+    });
+  }
+  return out;
+}
+
+/** Every command for the menu: Taskdesk's buttons first, then the session's (or the defaults), A–Z within each. */
+export function slashList(session: SessionCommand[] | null | undefined): Slash[] {
+  const out: Slash[] = [];
+  const names = new Set<string>();
+  for (const [name, m] of Object.entries(MAPPED)) {
+    const s = session?.find((c) => c.name === name);
+    out.push({ name, description: m.description, ...(s?.argumentHint || name === "compact" ? { argumentHint: s?.argumentHint || "[instructions]" } : {}), aliases: m.aliases, run: m.run, own: true });
+    names.add(name);
+    for (const a of m.aliases ?? []) names.add(a);
+  }
+  const rest = (session?.length ? session : AGENT_DEFAULTS).filter((c) => !names.has(c.name));
+  rest.sort((a, b) => a.name.localeCompare(b.name));
+  for (const c of rest) out.push({ name: c.name, description: c.description, argumentHint: c.argumentHint, aliases: c.aliases, run: { kind: "agent" } });
+  return out;
+}
+
+/** The command name being typed: the reply box holds only "/" and a name so far (no space yet), else null. */
+export function slashQuery(draft: string): string | null {
+  const m = /^\/([\w:.-]*)$/.exec(draft);
+  return m ? m[1] : null;
+}
+
+/** Commands for what was typed: name starts first, then an alias that starts so, then the name or description contains it. */
+export function matchSlash(query: string, list: Slash[]): Slash[] {
+  const q = query.toLowerCase();
+  if (!q) return list;
+  const rank = (s: Slash) => {
+    const n = s.name.toLowerCase();
+    if (n.startsWith(q)) return 0;
+    if (s.aliases?.some((a) => a.toLowerCase().startsWith(q))) return 1;
+    if (n.includes(q)) return 2;
+    // The text only from three letters on: "/re" should not list every command with "re" somewhere in its text.
+    if (q.length >= 3 && s.description.toLowerCase().includes(q)) return 3;
+    return 9;
+  };
+  return list
+    .map((s, i) => ({ s, r: rank(s), i }))
+    .filter((x) => x.r < 9)
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map((x) => x.s);
+}
+
+/** A message that is a command: "/name args". */
+export function parseSlash(text: string): { name: string; args: string } | null {
+  const m = /^\/([\w:.-]+)(?:[ \t]+([\s\S]*))?$/.exec(text.trim());
+  return m ? { name: m[1], args: (m[2] ?? "").trim() } : null;
+}
+
+/** What sending `text` does: a Taskdesk action (with its command), or null (it goes to the agent as typed). */
+export function slashAction(text: string, list: Slash[]): { slash: Slash; args: string } | null {
+  const p = parseSlash(text);
+  if (!p) return null;
+  const slash = list.find((s) => s.name === p.name || s.aliases?.includes(p.name));
+  if (!slash || slash.run.kind === "agent") return null;
+  // /compact with instructions: Claude Code compacts with them (the message goes to the agent).
+  if (slash.name === "compact" && p.args) return null;
+  return { slash, args: p.args };
+}
+
+/** Is this message a command of the session's Claude Code (so Taskdesk adds nothing in front of it or after it)?
+ *  Only a name the session knows: "/tmp is full" stays a message. */
+export function isAgentCommand(text: string, session: SessionCommand[] | null | undefined): boolean {
+  const p = parseSlash(text);
+  if (!p) return false;
+  return (session?.length ? session : AGENT_DEFAULTS).some((c) => c.name === p.name || c.aliases?.includes(p.name)) || p.name === "compact";
+}
