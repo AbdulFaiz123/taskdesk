@@ -29,3 +29,15 @@ test("cheapModelOf: Sonnet on Claude, a small model elsewhere", () => {
   assert.equal(cheapModelOf("ollama", ["llama"]), "llama");
   assert.equal(cheapModelOf("ollama", []), null);
 });
+
+test("slackReplyTarget: always a thread reply, under the newest message from someone else", async () => {
+  const { slackReplyTarget } = await import("./inbox-rules.ts");
+  const m = (id: string, at: number, extra: Record<string, unknown> = {}) => ({ id, from: "Jane", at, text: "x", ...extra });
+  // A DM message without a thread: the reply opens a thread under it.
+  assert.deepEqual(slackReplyTarget({ ext: "D1", messages: [m("1.1", 1), m("2.2", 2)] }), { channel: "D1", threadTs: "2.2" });
+  // The newest one is a reply in a thread: answer in that thread (its root).
+  assert.deepEqual(slackReplyTarget({ ext: "C1:1.1", messages: [m("1.1", 1), m("3.3", 3, { reply: "1.1" })] }), { channel: "C1", threadTs: "1.1" });
+  // Own messages do not count; nothing from others: the newest message.
+  assert.deepEqual(slackReplyTarget({ ext: "D1", messages: [m("1.1", 1), m("4.4", 4, { fromMe: true })] }), { channel: "D1", threadTs: "1.1" });
+  assert.deepEqual(slackReplyTarget({ ext: "C1:9.9", messages: [] }), { channel: "C1", threadTs: "9.9" });
+});

@@ -222,6 +222,17 @@ export function threadOrder(messages: InboxMessage[]): ShownMessage[] {
   return out;
 }
 
+/** Where an Inbox reply goes in Slack: always a thread reply (Tim, 2026-12-08), never a top-level message. The channel is
+ * the first part of the thread's `ext` ("<channel>" or "<channel>:<thread ts>"); the thread is the one of the newest
+ * message from someone else (its root when it is itself a reply), else the ts in `ext`, else the newest message. */
+export function slackReplyTarget(t: Pick<InboxThread, "ext" | "messages">): { channel: string; threadTs: string | null } {
+  const [channel, extTs] = String(t.ext).split(":");
+  const byAt = [...(t.messages ?? [])].sort((a, b) => b.at - a.at);
+  const m = byAt.find((x) => !x.fromMe) ?? byAt[0];
+  const threadTs = (m && (m.reply && m.reply !== m.id ? m.reply : m.id)) || extTs || null;
+  return { channel, threadTs };
+}
+
 // ---- Writing style ----
 
 /** The sections every style profile has, so drafts in every channel and for every person follow the same frame. */

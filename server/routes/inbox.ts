@@ -19,7 +19,7 @@
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { addSource, autoOf, findThread, inboxAgent, linkThreadTask, markResearching, markSent, markStudying, readInbox, setAuto, removeSource, removeThread, requestSend, setAgent, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
-import { channelName, cheapModelOf, styleStudyPrompt, type AutoDraft } from '../../web/inbox-rules.ts';
+import { channelName, cheapModelOf, slackReplyTarget, styleStudyPrompt, type AutoDraft } from '../../web/inbox-rules.ts';
 import { send } from '../runner.ts';
 import { userName } from '../settings.ts';
 import { getPerson, isMultiplayer, listPeople } from '../people.ts';
@@ -107,7 +107,12 @@ export function sendNote(t: InboxThread, s: InboxSource, name: string): string {
   const d = t.draft!;
   return [
     `[Taskdesk Inbox: ${name} pressed Send on thread ${t.id} (${channelName(s.channel)} · ${s.account}${s.connector ? `, connector ${s.connector}` : ''}; conversation ${t.ext}${t.subject ? `, "${t.subject}"` : ''}${d.to ? `; to ${d.to}` : ''}).]`,
-    `Send exactly the text between the lines as ${name}, as a reply in that same conversation (in a mail thread a reply to its newest message; in Slack in the same channel or sub-thread). Do not change a word.`,
+    s.channel === 'slack'
+      ? (() => {
+          const r = slackReplyTarget(t);
+          return `Send exactly the text between the lines as ${name}, as a thread reply in Slack: channel ${r.channel}${r.threadTs ? `, thread_ts ${r.threadTs}` : ''} (with the slack connector: conversations_add_message with channel_id and thread_ts). Always in the thread, never a new top-level message. Do not change a word.`;
+        })()
+      : `Send exactly the text between the lines as ${name}, as a reply in that same conversation (in a mail thread a reply to its newest message). Do not change a word.`,
     '-----',
     d.text,
     '-----',

@@ -35,6 +35,7 @@ The agent keeps one thread per conversation, with **every message it knows**, no
 - The agent writes a draft (`draft: {text, note?, to?}`); `note` says in one line what it used.
 - Once the person edited a draft, the agent's next upsert does not replace it (only with `replace: true`).
 - Send is the person's: `POST /api/inbox/threads/:id/send` (403 for agents). Taskdesk tells the conversation's agent to send exactly that text in the same conversation (`sendNote`); the agent reports with `POST …/sent {messageId, url}` or `{error}` (the draft shows "Not sent" and Send again).
+- Slack: every reply is a thread reply, never a new top-level message. `slackReplyTarget` (`web/inbox-rules.ts`) picks the thread: the one of the newest message from someone else (its root when it is a reply), and the send note names its `channel_id` and `thread_ts`.
 - Level per channel: 0 read only, 1 drafts (default), 2 the agent sends routine replies itself (confirmations, scheduling, thanks), 3 it sends replies itself. What it sent goes into the thread (`fromMe`, state `handled`).
 
 ## Writing style per channel
