@@ -246,6 +246,8 @@ function launchAgent() {
     })
     console.log(err ? `  ! sync job: ${err}` : `  + ${appInstalled() ? 'sync and memory' : 'memory'} every 10 minutes, log: ~/Library/Logs/${path.basename(LOG)}`)
   }
+  // The limit watcher is a launchd job too: off a Mac there is nothing to install (no launchctl, no ~/Library).
+  if (process.platform !== 'darwin') return console.log('  - not a Mac, limit watcher skipped')
   const err = installAgent(WATCH, ['watch'], '<key>KeepAlive</key><true/>', WATCH_LOG, { ifChanged: UPDATING })
   console.log(err ? `  ! limit watcher: ${err}` : `  + limit watcher (asks before switching), log: ~/Library/Logs/${path.basename(WATCH_LOG)}`)
 }

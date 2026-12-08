@@ -1106,11 +1106,12 @@ function menu() {
     {
       label: 'Go',
       submenu: [
-        item('Needs Input', 'tab-input', 'Cmd+1'),
+        // Same names and order as the tabs of the web app (TABS in web/App.tsx), so ⌘1 to ⌘5 open the same view.
+        item('Needs You', 'tab-input', 'Cmd+1'),
         item('Working', 'tab-working', 'Cmd+2'),
-        item('Workflows', 'tab-workflows', 'Cmd+3'),
-        item('Reminders', 'tab-reminders', 'Cmd+4'),
-        item('Archived', 'tab-archived', 'Cmd+5'),
+        item('Archive', 'tab-archived', 'Cmd+3'),
+        item('Later', 'tab-reminders', 'Cmd+4'),
+        item('Scheduled', 'tab-workflows', 'Cmd+5'),
         { type: 'separator' },
         item('Next Task', 'next', 'J', true),
         item('Previous Task', 'prev', 'K', true),
