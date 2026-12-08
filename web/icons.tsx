@@ -1,6 +1,6 @@
 // Small line icons (lucide-style, 16px).
 import type { RowMark as RowMarkKind } from './rowstatus.ts';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
   return (
@@ -481,7 +481,11 @@ function rowIcon(mark: RowMarkKind): ReactNode {
     default: return c;
   }
 }
+/** The working wave's period: every row starts on this shared clock, so all rows wave in step. */
+export const WAVE_MS = 1600;
 export function RowMark({ mark }: { mark: RowMarkKind }) {
+  // Fixed at mount: a changing delay on a running animation makes it jump ("resets").
+  const [waveOffset] = useState(() => -(Date.now() % WAVE_MS));
   const label = ROW_MARK_LABEL[mark];
   const inner =
     mark === 'working' ? null
@@ -499,7 +503,7 @@ export function RowMark({ mark }: { mark: RowMarkKind }) {
     : <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{rowIcon(mark)}</svg>;
   return (
     <span className="rmark" data-mark={mark} role="img" aria-label={label} title={label}
-      style={mark === 'working' ? ({ '--rm-o': `${-(Date.now() % 1000)}ms` } as React.CSSProperties) : undefined}>
+      style={mark === 'working' ? ({ '--rm-o': `${waveOffset}ms` } as React.CSSProperties) : undefined}>
       <span className="rm-i">{lucide}</span>
       <span className="rm-p">{inner}</span>
     </span>
