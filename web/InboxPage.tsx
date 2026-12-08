@@ -80,6 +80,14 @@ const time = (ts: number, now: number) => {
   return d.toLocaleDateString([], { day: "numeric", month: "short" });
 };
 
+/** Inside a thread: the day and always the clock time. */
+const timeFull = (ts: number, now: number) => {
+  const d = new Date(ts);
+  const clock = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const t = time(ts, now);
+  return new Date(now).toDateString() === d.toDateString() ? clock : `${t}, ${clock}`;
+};
+
 const STATE_TAG: Record<string, { cls: string; label: string }> = {
   needs: { cls: "need", label: "Needs you" },
   draft: { cls: "draft", label: "Draft" },
@@ -912,7 +920,7 @@ export function InboxThreadPane(props: {
   const sending = posting || t.draft?.state === "sending";
   const openIds = (ids: string[]) => setOpened((o) => new Set([...o, ...ids]));
   const toWho = (() => {
-    if (target) return `Reply in the thread of ${target.from}'s message · ${time(target.at, now)}`;
+    if (target) return `Reply in the thread of ${target.from}'s message · ${timeFull(target.at, now)}`;
     if (source?.channel === "slack") return "Reply in the thread";
     const last = [...shown].reverse().find((m) => !m.fromMe);
     return last ? `To: ${last.from.replace(/\s*<.*>$/, "")}` : "";
@@ -927,11 +935,11 @@ export function InboxThreadPane(props: {
           <span className="ib-sp" />
           {m.url ? (
             <a className="ib-at" href={m.url} target="_blank" rel="noreferrer">
-              {time(m.at, now)}
+              {timeFull(m.at, now)}
             </a>
           ) : (
             <span className="ib-at" title={new Date(m.at).toLocaleString()}>
-              {time(m.at, now)}
+              {timeFull(m.at, now)}
             </span>
           )}
         </header>
@@ -1001,7 +1009,7 @@ export function InboxThreadPane(props: {
               <button key={f.m.id} type="button" className="ib-fold" onClick={() => openIds([f.m.id])}>
                 <b>{f.m.fromMe ? "You" : f.m.from.replace(/\s*<.*>$/, "")}</b>
                 <span className="ib-fold-text">{readable(f.m.text).replace(/\s+/g, " ").slice(0, 200)}</span>
-                <span className="ib-at">{time(f.m.at, now)}</span>
+                <span className="ib-at">{timeFull(f.m.at, now)}</span>
               </button>
             ) : (
               <button key={`more-${f.ids[0]}`} type="button" className="ib-more" onClick={() => setUnfold(true)}>
