@@ -37,6 +37,17 @@ test('only what the person wrote, not the quoted mail or the signature', () => {
   assert.equal(ownText('Thanks\n-- \nAda Lovelace\nAnalytical Engines'), 'Thanks');
   assert.equal(ownText('Top\n\n-----Original Message-----\nFrom: x'), 'Top');
   assert.equal(ownText('Line one\n> quoted\nLine two'), 'Line one\nLine two');
+  // Sign-offs without a "-- " line.
+  assert.equal(ownText('What is 17 times 23?\n\nMit freundlichen Grüßen\nAda Lovelace'), 'What is 17 times 23?');
+  assert.equal(ownText('Please book it.\n\nBest regards,\nAda Lovelace\nCEO, Example Ltd\n+49 30 1234567'), 'Please book it.');
+  assert.equal(ownText('Passt so.\nLG\nAda'), 'Passt so.');
+  assert.equal(ownText('Do it\n\nCheers'), 'Do it');
+  assert.equal(ownText('Go ahead.\n\nSent from my iPhone'), 'Go ahead.');
+  assert.equal(ownText('Go ahead.\n\nThanks,\nAda\n\nVon meinem iPhone gesendet'), 'Go ahead.');
+  assert.equal(ownText('Thanks'), 'Thanks', 'a mail that is only a thank-you stays');
+  assert.equal(ownText('Thanks!\nAda'), 'Thanks!\nAda', 'nothing before the sign-off: kept');
+  assert.equal(ownText('Draft a mail that ends with\nBest regards\nand then a long paragraph that explains what the mail should say in much more detail than a name.'), 'Draft a mail that ends with\nBest regards\nand then a long paragraph that explains what the mail should say in much more detail than a name.', 'a long line after it: not a signature');
+  assert.equal(ownText('Best regards is a good closing?\nYes or no.'), 'Best regards is a good closing?\nYes or no.', 'the phrase inside a sentence stays');
 });
 
 test('auto-replies, lists and bounces are never answered', () => {

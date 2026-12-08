@@ -113,7 +113,29 @@ export function ownText(text: string): string {
     if (/^>/.test(l)) continue;
     out.push(l);
   }
-  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return cutSignoff(out.join('\n').replace(/\n{3,}/g, '\n\n').trim());
+}
+
+/** A sign-off line ("Best regards," "Mit freundlichen Grüßen", "LG"), English and German, alone on its line. */
+const SIGNOFF = /^((with |many |warm |kind |best |warmest |kindest )?(regards|wishes)|best|cheers|thanks( again| a lot)?|thank you|many thanks|all the best|sincerely( yours)?|yours( sincerely| truly)?|take care|(mit )?(freundlichen|besten|herzlichen|lieben|vielen|sonnigen) gr(ü|ue)(ß|ss)en|(viele|beste|liebe|herzliche|schöne) gr(ü|ue)(ß|ss)e|gr(ü|ue)(ß|ss)e|gruß|lg|vg|mfg|bg|danke( dir| euch| schön)?|vielen dank|beste|bis (bald|dann|später))[\s,.!]*$/i;
+/** "Sent from my iPhone" and the like, that mail apps add at the end. */
+const SENT_FROM = /^(sent from (my )?|von meinem |gesendet von |get outlook for )/i;
+
+/**
+ * The text without a sign-off that has no "-- " line: a sign-off line in the last lines, with at most four short
+ * lines (name, role, company, phone) after it. Text before it must stay; a mail that is only "Thanks" keeps it.
+ */
+export function cutSignoff(text: string): string {
+  let lines = text.split('\n');
+  while (lines.length > 1 && SENT_FROM.test(lines[lines.length - 1].trim())) lines = lines.slice(0, -1);
+  for (let i = Math.max(1, lines.length - 5); i < lines.length; i++) {
+    if (!SIGNOFF.test(lines[i].trim())) continue;
+    const after = lines.slice(i + 1).filter((x) => x.trim());
+    if (after.length > 4 || after.some((x) => x.trim().length > 60)) continue;
+    const before = lines.slice(0, i).join('\n').trim();
+    if (before) return before;
+  }
+  return lines.join('\n').trim();
 }
 
 /** A header without its RFC 5322 comments, "(…)", which the sender can partly fill. */
