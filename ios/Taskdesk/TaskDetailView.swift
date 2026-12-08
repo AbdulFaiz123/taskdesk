@@ -19,6 +19,12 @@ struct TaskDetailView: View {
     @State private var showBrowser = false
     /// The pages the agent opened in the preview (Previews.swift): the one page, or their list.
     @State private var showPreviews = false
+    /// Two pages on screen (TaskListView): the previews open on the right page, next to this chat.
+    @Environment(\.previewBeside) private var previewBeside
+    /// The newest preview this chat knows about (its time): a newer one is a page the agent just opened.
+    @State private var seenPreviewAt: Double?
+    /// A page the agent opened while the chat is open (one page on screen): the banner over the chat offers it.
+    @State private var freshPreview: TaskPreview?
     /// Two pages on screen (TaskListView): the browser opens on the right page, this chat moves to the left one.
     @Environment(\.browserBeside) private var browserBeside
     /// Sent replies that the chat from the Mac does not show yet: they show at once, marked "Sending…".
@@ -244,6 +250,12 @@ struct TaskDetailView: View {
     /// Shared server: the owner of a teammate's task (nil for my own tasks).
     private var teammate: PersonItem? { task.flatMap { store.teammate($0) } }
     /// Owner-only actions (archive, remind, place) show only for my own tasks; reply, answer, next, stop and resume stay.
+    /// The previews: beside the chat on two pages (that page, or the list), else full screen.
+    private func openPreview(_ url: String?) {
+        withAnimation(.snappy) { freshPreview = nil }
+        if let previewBeside { previewBeside(url) } else { showPreviews = true }
+    }
+
     private var own: Bool { store.canOwn(task) }
 
     /// Multiplayer: the name above a message someone else typed ("Alice").
@@ -437,7 +449,18 @@ struct TaskDetailView: View {
                     .padding(8).allowsHitTesting(false)
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { VStack(spacing: 0) { topicBar; if store.me?.caps?.bots == true, let b = store.bot(taskId) { botTiles(b) } } }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                topicBar
+                if store.me?.caps?.bots == true, let b = store.bot(taskId) { botTiles(b) }
+                // A page the agent just opened in the preview (one page on screen; on two it opens beside the chat).
+                if let p = freshPreview, previewBeside == nil {
+                    PreviewBanner(preview: p, open: { openPreview(p.url) }, dismiss: { withAnimation(.snappy) { freshPreview = nil } })
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+        }
         // The visible chat: this height less the reply box (the keyboard makes it smaller).
         .onChange(of: geo.size.height, initial: true) { _, h in viewHeight = h }
         }
@@ -465,8 +488,10 @@ struct TaskDetailView: View {
             // The pages the agent opened in the preview (on the web: the pane next to the chat).
             if let p = task?.previews, !p.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showPreviews = true } label: { Label(p.count == 1 ? "Preview" : "Previews (\(p.count))", systemImage: "macwindow") }
+                    Button { openPreview(nil) } label: { Label(p.count == 1 ? "Preview" : "Previews (\(p.count))", systemImage: "macwindow") }
                         .keyboardShortcut("v", modifiers: [.command, .shift])
+                        // Lit while a page the agent just opened waits for a look.
+                        .tint(freshPreview == nil ? nil : Palette.info)
                 }
             }
             if store.hasBrowser {
@@ -490,6 +515,16 @@ struct TaskDetailView: View {
         // A card that asks for a written answer: the reply box is its field (its placeholder says so). No keyboard by
         // itself: on a phone it would cover the dock and the options.
         // Leaving the task stops the pending "Up next" (it would open another task later).
+        // A page the agent opens while this chat is open (`ui` open_artifact): beside the chat on two pages, as the
+        // desktop app opens its pane; on one page a banner over the chat offers it.
+        .onChange(of: task?.previews?.first?.at, initial: true) { _, at in
+            guard let t = task else { return }
+            let newest = at ?? 0
+            guard let seen = seenPreviewAt else { seenPreviewAt = newest; return }
+            guard newest > seen, let p = t.previews?.first else { return }
+            seenPreviewAt = newest
+            if let previewBeside { previewBeside(p.url) } else { withAnimation(.snappy) { freshPreview = p } }
+        }
         .fullScreenCover(isPresented: $showPreviews) { PreviewsSheet(previews: task?.previews ?? [], api: store.api) }
         .fullScreenCover(isPresented: $showBrowser) { if let api = store.api { LiveBrowserView(api: api, url: nil) } }
         .task { await load(); await store.loadPlaces() }
@@ -499,7 +534,10 @@ struct TaskDetailView: View {
             guard UserDefaults.standard.bool(forKey: "demoPreviews") else { return }
             var tries = 0
             while (task?.previews ?? []).isEmpty, tries < 40 { try? await Task.sleep(for: .milliseconds(250)); tries += 1 }
-            if !(task?.previews ?? []).isEmpty { showPreviews = true }
+            if let p = task?.previews, !p.isEmpty {
+                let n = Int(UserDefaults.standard.string(forKey: "demoPreviewPage") ?? "")
+                openPreview(n.flatMap { p.indices.contains($0) ? p[$0].url : nil })
+            }
         }
         #endif
         .onAppear {

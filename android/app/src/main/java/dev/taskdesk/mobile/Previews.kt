@@ -5,7 +5,8 @@ import java.net.URI
 /**
  * The pages an agent opened "in the preview next to the chat" (`ui` open_artifact), kept on the task as `previews`
  * (server/store.ts `addPreview`, newest first, at most 8). The desktop app shows them next to the chat
- * (web/Previews.tsx, web/previews.ts); the phone opens them full screen. Pure, tested in PreviewsTest.
+ * (web/Previews.tsx, web/previews.ts); the phone shows them beside the chat when it is wide enough (a foldable open,
+ * a tablet, ui/PreviewScreen.kt `PreviewPane`), else full screen. Pure, tested in PreviewsTest.
  */
 object Previews {
     enum class Kind {
@@ -28,24 +29,58 @@ object Previews {
         else -> Kind.NONE
     }
 
-    /** What the preview says for a task's file while the phone reaches the server over the Taskdesk network. */
-    const val VIA_NETWORK = "This page comes over the Taskdesk network, which the page view cannot use yet. Open it on your computer."
-
     /**
-     * The address the WebView loads: a task's file against the phone listener's base (`http://100.x.y.z:5272`; it
-     * serves `/preview/` without the bearer token, which a WebView could not add to the page's own requests), a web
-     * page as it is, nothing for a page on the computer.
+     * The WebView's own origin for a task's files. Nothing goes there over the network: the preview answers every
+     * request to it itself (`shouldInterceptRequest` in ui/PreviewScreen.kt) through the app's connection (Api
+     * `previewFile`), with the bearer token and, on the Taskdesk network, the node's secret, which a WebView could not
+     * add to the page's own requests. Relative links and a page's pictures, scripts and styles stay on it. The iPhone
+     * does the same with its own scheme (ios/Taskdesk/Previews.swift `PreviewScheme`).
      */
-    fun resolve(url: String, base: String, mesh: Boolean = false): String? = when (kindOf(url)) {
-        // Over the Taskdesk network every request needs the node's per-start secret (MeshNode.HEADER), which a
-        // WebView cannot add to the page's own requests: the preview says so instead (VIA_NETWORK).
-        Kind.TASK_FILE -> if (mesh) null else base.trimEnd('/') + url
+    const val ORIGIN = "https://preview.taskdesk.invalid"
+    private const val HOST = "preview.taskdesk.invalid"
+
+    /** What the preview says for a page on the person's computer (localhost), which the phone cannot reach. */
+    const val ON_COMPUTER = "This page runs on your computer, which the phone cannot reach. Open it there."
+
+    /** The address the WebView loads: a task's file on the preview's own origin, a web page as it is, nothing for a page on the computer. */
+    fun resolve(url: String): String? = when (kindOf(url)) {
+        Kind.TASK_FILE -> ORIGIN + url
         Kind.WEB -> url
         else -> null
     }
 
+    /** The server's path (with the query) for an address on the preview's origin; null for anything but `/preview/…` there. */
+    fun serverPath(address: String): String? {
+        val u = runCatching { URI(address) }.getOrNull() ?: return null
+        if (u.scheme != "https" || u.host != HOST || u.port != -1) return null
+        val path = u.rawPath ?: return null
+        if (!path.startsWith("/preview/") || path.contains("/../") || path.endsWith("/..")) return null
+        return path + (u.rawQuery?.let { "?$it" } ?: "")
+    }
+
+    /**
+     * A WebView takes no redirect from `shouldInterceptRequest`: a page that goes on at once instead (the server
+     * redirects a folder's address to the one with a slash, so its relative links work). Only within the preview's origin.
+     */
+    fun redirectPage(location: String, from: String): String? {
+        val next = runCatching { URI(from).resolve(location.trim()) }.getOrNull() ?: return null
+        if (serverPath(next.toString()) == null) return null
+        return "<!doctype html><meta http-equiv=\"refresh\" content=\"0;url=" + next.toString().replace("\"", "%22") + "\">"
+    }
+
+    /** The headers that go to the server: what says which part and kind of file the page wants (server/preview.ts renders Markdown and text only as a page). */
+    fun forwarded(headers: Map<String, String>, mainFrame: Boolean): Map<String, String> {
+        val want = listOf("Range", "Accept", "If-None-Match", "If-Modified-Since")
+        val out = LinkedHashMap<String, String>()
+        for ((k, v) in headers) want.firstOrNull { it.equals(k, ignoreCase = true) }?.let { out[it] = v }
+        out["Sec-Fetch-Dest"] = if (mainFrame) "document" else "empty"
+        return out
+    }
+
     /** Where the page is, short: the file's name of a task's file, else the host (with a port). */
-    fun whereOf(url: String): String {
+    fun whereOf(address: String): String {
+        // A page of the task's files the person went on to: its file's name, like the agent's page.
+        val url = if (address.startsWith("$ORIGIN/preview/")) address.removePrefix(ORIGIN) else address
         if (kindOf(url) == Kind.TASK_FILE) {
             val path = url.substringBefore('?').substringBefore('#').trimEnd('/')
             return java.net.URLDecoder.decode(path.substringAfterLast('/').replace("+", "%2B"), "UTF-8")

@@ -137,10 +137,12 @@ fun ChatScreen(
     approvals: (@Composable () -> Unit)? = null,
     /** The server browser's live view (only when the server has one). */
     openBrowser: (() -> Unit)? = null,
-    /** Opens a page of the preview (the task's `previews`) full screen. */
+    /** Opens a page of the preview (the task's `previews`): beside the chat or full screen (MainActivity). */
     openPreview: ((TaskItem.PreviewRef) -> Unit)? = null,
     /** Who this phone acts as (a person id): a reply to their own message quotes "my message". */
     me: String? = null,
+    /** The preview stands beside the chat (a foldable, two screens, a tablet): a page the agent opens shows there at once. */
+    previewBeside: Boolean = false,
 ) {
     val p = LocalPalette.current
     val archived = task?.status == "archived"
@@ -179,6 +181,18 @@ fun ChatScreen(
             ?: -1
         if (at >= 0) scope.launch { list.animateScrollToItem(at) }
     }
+    // A page the agent opens (`ui` open_artifact) while the chat is open: beside the chat it shows at once, else a
+    // banner offers it (like the desktop app, which opens it next to the chat). Pages from before the chat opened do not.
+    val newest = task?.previews?.firstOrNull()
+    var seenAt by remember(task?.id) { mutableStateOf<Double?>(null) }
+    var fresh by remember(task?.id) { mutableStateOf<TaskItem.PreviewRef?>(null) }
+    LaunchedEffect(task?.id, newest?.at) {
+        val at = newest?.at ?: return@LaunchedEffect
+        val seen = seenAt
+        seenAt = maxOf(at, seen ?: at)
+        if (seen == null || at <= seen || openPreview == null) return@LaunchedEffect
+        if (previewBeside) { fresh = null; openPreview(newest) } else fresh = newest
+    }
     val total = rows.size + (if (dock.card != null) 1 else 0)
     LaunchedEffect(total, dock.card?.id) { if (total > 0) list.animateScrollToItem(total - 1) }
     Scaffold(
@@ -208,7 +222,7 @@ fun ChatScreen(
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
-                    if (task != null && openPreview != null) PreviewsButton(task.previews.orEmpty(), openPreview)
+                    if (task != null && openPreview != null) PreviewsButton(task.previews.orEmpty(), fresh != null) { pv -> fresh = null; openPreview(pv) }
                     openBrowser?.let { IconButton(onClick = it) { Icon(Glyphs.Globe, "Server browser") } }
                     if (task != null) {
                         if (task.placeWait != null && !archived) TextButton(onClick = actions.startNow, enabled = !offline) { Text("Start now") }
@@ -282,8 +296,10 @@ fun ChatScreen(
             }
         },
     ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+        fresh?.let { pv -> PreviewBanner(pv, open = { fresh = null; openPreview?.invoke(pv) }, dismiss = { fresh = null }) }
         LazyColumn(
-            Modifier.padding(pad).fillMaxSize(),
+            Modifier.weight(1f).fillMaxWidth(),
             state = list,
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -325,6 +341,7 @@ fun ChatScreen(
                     }
                 }
             }
+        }
         }
     }
     if (working && task != null) WorkDialog(task) { working = false }

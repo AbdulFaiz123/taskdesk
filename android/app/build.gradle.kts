@@ -102,6 +102,7 @@ dependencies {
     implementation(libs.camerax.view)
     implementation(libs.zxing.core)
     implementation(libs.androidx.credentials)
+    implementation(libs.androidx.window)
     debugImplementation(libs.compose.ui.tooling)
     testImplementation(libs.junit)
 }

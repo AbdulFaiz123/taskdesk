@@ -506,15 +506,22 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
   }
 }
 
-/** Whether this phone may open this /preview/ address: single-user always (the tailnet and the token), multiplayer a
- *  person of this server, like the web (everyone there sees every task; whois names them; no whois: the token alone). */
-async function previewAllowed(req: http.IncomingMessage, url: URL, whois: Whois): Promise<boolean> {
-  if (!isMultiplayer()) return true;
+/** Who opens this /preview/ address on the phone listener (the person whose task's files these are, or a person who
+ *  may read that task, like the web: `can(ctx, task, 'read')` in index.ts).
+ *  - With the bearer token (the app's own requests: its web view's scheme handler on iOS, `shouldInterceptRequest` on
+ *    Android, also over the Taskdesk network's proxy): that person, the same check as the API.
+ *  - Without it (a web view that loads the tailnet address straight): single-user the local person; multiplayer the
+ *    person whois names. No whois here (no Tailscale): `'token'`, the preview's own token alone, as before.
+ *  null: refused (a wrong bearer token, a login that is no person of this server). */
+export async function previewCtx(req: http.IncomingMessage, whois: Whois): Promise<Ctx | 'token' | null> {
+  if (req.headers.authorization) return mobileCtxFor(req, whois);
+  if (!isMultiplayer()) return LOCAL_CTX;
   const ip = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
-  if (ip === '127.0.0.1' || ip === '::1') return true;
+  if (ip === '127.0.0.1' || ip === '::1') return 'token';
   const login = await whois(ip);
-  if (login === undefined) return true;
-  return !!login && !!personByLogin(login);
+  if (login === undefined) return 'token';
+  const person = login ? personByLogin(login) : undefined;
+  return person ? { person: person.id, actor: { kind: 'person', person: person.id } } : null;
 }
 
 /** The listener's request handler (exported for tests). */
@@ -527,7 +534,15 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
     // pictures and scripts, so the preview's own token is the key here, as on the web. On a shared server the phone's
     // Tailscale login must be a person of this server, when whois knows it.
     if (url.pathname.startsWith(PREVIEW_PREFIX)) {
-      void previewAllowed(req, url, whois).then((ok) => (ok ? servePreview(req, res, url) : json(res, 404, { error: 'Not found' })));
+      void previewCtx(req, whois).then((ctx) => {
+        if (!ctx) return json(res, 404, { error: 'Not found' });
+        // Another person's task (or their WhatsApp chat) answers like a missing token: nothing to probe.
+        servePreview(req, res, url, (root) => {
+          if (ctx === 'token' || ctx.person === null) return true;
+          const t = getTask(root.task);
+          return !!t && can(ctx, t, 'read');
+        });
+      });
       return;
     }
     mobileCtxFor(req, whois)

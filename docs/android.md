@@ -129,6 +129,10 @@ then the app installs as an APK from the GitHub Actions run and works without pu
 - A new issue without group and labels goes with `tidy`, like the web's quick add. The rules are a port of
   `web/issues.ts` (`IssueRules.kt`, tested in `IssueRulesTest`): change them together.
 
+## Previews
+
+The pages an agent opens with `ui` open_artifact (`Task.previews`) show like on the iPhone: the chat's Preview button lists them (tinted while the newest is not shown yet), a page the agent opens while the chat is open is offered by a banner under the bar, and on a foldable or a two-screen phone the preview stands beside the chat. `Panes.kt` (pure, `PanesTest`) decides the split: a separating vertical fold or hinge from Jetpack WindowManager (`androidx.window`) puts the chat on one side and the preview on the other, else a window from 600 dp wide goes side by side, else the preview is full screen. A task's files load on the WebView's own origin `https://preview.taskdesk.invalid`, which never goes to the network: `shouldInterceptRequest` (`ui/PreviewScreen.kt`) answers each request through `Api.previewFile` with the bearer token and, on the Taskdesk network, the node's secret; a redirect becomes a page that goes on (a WebView takes no 3xx there). Rules in `Previews.kt` (`PreviewsTest`).
+
 ## Decisions taken in phase 4 (Protected)
 
 - One approval = the system prompt (`BiometricPrompt`: a strong fingerprint or face, or the screen lock; `secure/Keys.kt`,

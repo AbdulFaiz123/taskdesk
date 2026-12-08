@@ -25,28 +25,46 @@ final class PicksTests: XCTestCase {
 
 /// Where a preview loads from the phone, and what its row says (Previews.swift).
 final class PreviewLinkTests: XCTestCase {
-    let base = URL(string: "http://100.64.0.1:5272")
-
-    func testTaskdeskFilesLoadFromThePhoneListener() {
-        XCTAssertEqual(PreviewLink.resolve("/preview/abcdefghijklmnopqrstuv/index.html", base: base, mesh: false),
-                       .web(URL(string: "http://100.64.0.1:5272/preview/abcdefghijklmnopqrstuv/index.html")!))
-        // The Taskdesk network: the web view cannot send the node's secret.
-        XCTAssertEqual(PreviewLink.resolve("/preview/abcdefghijklmnopqrstuv/index.html", base: base, mesh: true), .note(PreviewLink.viaNetwork))
-        XCTAssertEqual(PreviewLink.resolve("/preview/abcdefghijklmnopqrstuv/", base: nil, mesh: false), .note(PreviewLink.unknown))
+    func testTaskdeskFilesLoadThroughTheAppsConnection() {
+        // Tailscale and the Taskdesk network alike: the web view asks PreviewScheme, which goes through the API.
+        XCTAssertEqual(PreviewLink.resolve("/preview/abcdefghijklmnopqrstuv/index.html", paired: true),
+                       .web(URL(string: "taskdesk-preview://task/preview/abcdefghijklmnopqrstuv/index.html")!))
+        XCTAssertEqual(PreviewLink.resolve("/preview/abcdefghijklmnopqrstuv/", paired: false), .note(PreviewLink.unknown))
     }
 
     func testWebPagesLoadAsTheyAre() {
         let u = "https://box.tailXXXX.ts.net:8443/versions.html"
-        XCTAssertEqual(PreviewLink.resolve(u, base: base, mesh: false), .web(URL(string: u)!))
-        XCTAssertEqual(PreviewLink.resolve("https://claude.ai/public/artifacts/x", base: base, mesh: true), .web(URL(string: "https://claude.ai/public/artifacts/x")!))
+        XCTAssertEqual(PreviewLink.resolve(u, paired: true), .web(URL(string: u)!))
+        XCTAssertEqual(PreviewLink.resolve("https://claude.ai/public/artifacts/x", paired: true), .web(URL(string: "https://claude.ai/public/artifacts/x")!))
     }
 
     func testThePersonsComputerIsANote() {
         for u in ["http://localhost:5173/", "http://127.0.0.1:3000/x", "http://[::1]:8080/", "http://app.localhost/", "http://0.0.0.0:4000"] {
-            XCTAssertEqual(PreviewLink.resolve(u, base: base, mesh: false), .note(PreviewLink.onComputer), u)
+            XCTAssertEqual(PreviewLink.resolve(u, paired: true), .note(PreviewLink.onComputer), u)
         }
-        XCTAssertEqual(PreviewLink.resolve("file:///tmp/x.html", base: base, mesh: false), .note(PreviewLink.unknown))
-        XCTAssertEqual(PreviewLink.resolve("not a url", base: base, mesh: false), .note(PreviewLink.unknown))
+        XCTAssertEqual(PreviewLink.resolve("file:///tmp/x.html", paired: true), .note(PreviewLink.unknown))
+        XCTAssertEqual(PreviewLink.resolve("not a url", paired: true), .note(PreviewLink.unknown))
+    }
+
+    func testSchemeMapsBackToTheServerPath() {
+        let u = PreviewScheme.url("/preview/abcdefghijklmnopqrstuv/docs/My%20Plan.md?raw=1")!
+        XCTAssertEqual(PreviewScheme.serverPath(u), "/preview/abcdefghijklmnopqrstuv/docs/My%20Plan.md?raw=1")
+        // A relative link of the page resolves inside the same scheme and folder.
+        let pic = URL(string: "img/a.png", relativeTo: u)!.absoluteURL
+        XCTAssertEqual(PreviewScheme.serverPath(pic), "/preview/abcdefghijklmnopqrstuv/docs/img/a.png")
+        // Nothing but /preview/ of this scheme reaches the server.
+        XCTAssertNil(PreviewScheme.serverPath(URL(string: "taskdesk-preview://task/api/tasks")!))
+        XCTAssertNil(PreviewScheme.serverPath(URL(string: "taskdesk-preview://other/preview/x/a.html")!))
+        XCTAssertNil(PreviewScheme.serverPath(URL(string: "https://task/preview/x/a.html")!))
+        XCTAssertNil(PreviewScheme.url("/api/tasks"))
+    }
+
+    func testAFoldersRedirectBecomesAPageThatGoesOn() {
+        let from = PreviewScheme.url("/preview/abcdefghijklmnopqrstuv/site")!
+        let page = String(data: PreviewScheme.redirectPage(to: "/preview/abcdefghijklmnopqrstuv/site/", from: from)!, encoding: .utf8)!
+        XCTAssertTrue(page.contains("url=taskdesk-preview://task/preview/abcdefghijklmnopqrstuv/site/"), page)
+        // Never a redirect out of the scheme.
+        XCTAssertNil(PreviewScheme.redirectPage(to: "https://evil.example/", from: from))
     }
 
     func testRowText() {

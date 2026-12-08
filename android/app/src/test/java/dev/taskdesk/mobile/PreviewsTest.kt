@@ -15,32 +15,58 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PreviewsTest {
-    private val base = "http://100.64.0.7:5272"
-
     @Test
     fun kindsAndAddresses() {
         assertEquals(Kind.TASK_FILE, Previews.kindOf("/preview/abc123/report/index.html"))
-        assertEquals("$base/preview/abc123/report/index.html", Previews.resolve("/preview/abc123/report/index.html", "$base/"))
+        // Tailscale and the Taskdesk network alike: a task's files load on the preview's own origin, answered through the app's connection.
+        assertEquals("${Previews.ORIGIN}/preview/abc123/report/index.html", Previews.resolve("/preview/abc123/report/index.html"))
         assertEquals(Kind.WEB, Previews.kindOf("https://box.tailXXXX.ts.net:8443/versions.html"))
         assertEquals(Kind.WEB, Previews.kindOf("https://claude.ai/public/artifacts/1234"))
         assertEquals(Kind.WEB, Previews.kindOf("https://abc.claude.site/artifacts/x"))
-        assertEquals("https://claude.ai/public/artifacts/1234", Previews.resolve("https://claude.ai/public/artifacts/1234", base))
+        assertEquals("https://claude.ai/public/artifacts/1234", Previews.resolve("https://claude.ai/public/artifacts/1234"))
         for (u in listOf("http://localhost:5173/", "http://127.0.0.1:8080/x", "https://localhost", "http://LOCALHOST:3000?x=1", "http://[::1]:4000/")) {
             assertEquals(u, Kind.ON_COMPUTER, Previews.kindOf(u))
-            assertNull(Previews.resolve(u, base))
+            assertNull(Previews.resolve(u))
         }
         // A host that only starts with "localhost" is a web page.
         assertEquals(Kind.WEB, Previews.kindOf("https://localhost.example.com/"))
         assertEquals(Kind.NONE, Previews.kindOf("file:///tmp/a.html"))
-        assertNull(Previews.resolve("file:///tmp/a.html", base))
-        // Over the Taskdesk network a task's files show the note; web pages still load.
-        assertNull(Previews.resolve("/preview/abc123/index.html", base, mesh = true))
-        assertEquals("https://example.com/a", Previews.resolve("https://example.com/a", base, mesh = true))
+        assertNull(Previews.resolve("file:///tmp/a.html"))
+    }
+
+    @Test
+    fun theOriginMapsBackToTheServerPath() {
+        val o = Previews.ORIGIN
+        assertEquals("/preview/abcdefghijklmnopqrstuv/docs/My%20Plan.md?raw=1", Previews.serverPath("$o/preview/abcdefghijklmnopqrstuv/docs/My%20Plan.md?raw=1"))
+        assertEquals("/preview/abcdefghijklmnopqrstuv/docs/img/a.png", Previews.serverPath("$o/preview/abcdefghijklmnopqrstuv/docs/img/a.png"))
+        // Nothing but the task's files, nothing of another host or scheme, no way up.
+        assertNull(Previews.serverPath("$o/api/tasks"))
+        assertNull(Previews.serverPath("https://other.example/preview/x/a.html"))
+        assertNull(Previews.serverPath("http://preview.taskdesk.invalid/preview/x/a.html"))
+        assertNull(Previews.serverPath("$o:8443/preview/x/a.html"))
+        assertNull(Previews.serverPath("$o/preview/x/../../api/tasks"))
+    }
+
+    @Test
+    fun aFoldersRedirectBecomesAPageThatGoesOn() {
+        val from = "${Previews.ORIGIN}/preview/abcdefghijklmnopqrstuv/site"
+        val page = Previews.redirectPage("/preview/abcdefghijklmnopqrstuv/site/", from)!!
+        assertTrue(page.contains("url=${Previews.ORIGIN}/preview/abcdefghijklmnopqrstuv/site/\""))
+        assertNull(Previews.redirectPage("https://evil.example/", from))
+        assertNull(Previews.redirectPage("/api/tasks", from))
+    }
+
+    @Test
+    fun onlyTheFilesHeadersGoToTheServer() {
+        val h = Previews.forwarded(mapOf("range" to "bytes=0-9", "Accept" to "text/html", "Cookie" to "x", "User-Agent" to "y"), mainFrame = true)
+        assertEquals(mapOf("Range" to "bytes=0-9", "Accept" to "text/html", "Sec-Fetch-Dest" to "document"), h)
+        assertEquals("empty", Previews.forwarded(emptyMap(), mainFrame = false)["Sec-Fetch-Dest"])
     }
 
     @Test
     fun namesWhereAndAgo() {
         assertEquals("index.html", Previews.whereOf("/preview/abc123/report/index.html?x=1"))
+        assertEquals("page.html", Previews.whereOf("${Previews.ORIGIN}/preview/abc123/sub/page.html"))
         assertEquals("box.tailXXXX.ts.net:8443", Previews.whereOf("https://box.tailXXXX.ts.net:8443/versions.html"))
         assertEquals("claude.ai", Previews.whereOf("https://claude.ai/public/artifacts/1"))
         assertEquals("Checkout", Previews.nameOf("https://x.example/a", "  Checkout "))

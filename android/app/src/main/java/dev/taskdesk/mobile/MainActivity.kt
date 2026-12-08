@@ -142,8 +142,14 @@ class MainActivity : ComponentActivity() {
                     else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                 }
                 var newTask by rememberSaveable { mutableStateOf(false) }
-                // A page of a task's preview, open full screen over the chat.
-                var preview by remember { mutableStateOf<dev.taskdesk.mobile.api.TaskItem.PreviewRef?>(null) }
+                // A page of a task's preview: beside the chat when the window has room (a foldable, two screens, a
+                // tablet: ui/Beside.kt), else full screen over the chat.
+                // Kept across folding and unfolding (the activity starts again), so the page stays open.
+                var preview by rememberSaveable(stateSaver = dev.taskdesk.mobile.ui.PreviewRefSaver) { mutableStateOf<dev.taskdesk.mobile.api.TaskItem.PreviewRef?>(null) }
+                val split = dev.taskdesk.mobile.ui.rememberSplit()
+                // Another task, or no task: the preview closes.
+                var previewFor by rememberSaveable { mutableStateOf(open) }
+                if (open != previewFor) { previewFor = open; preview = null }
                 var usageReport by rememberSaveable { mutableStateOf(false) }
                 var addAccount by rememberSaveable { mutableStateOf(false) }
                 var notifications by rememberSaveable { mutableStateOf(false) }
@@ -160,7 +166,8 @@ class MainActivity : ComponentActivity() {
                             val joinError by store.joinError.collectAsState()
                             PairScreen(onPair = store::pair, onDemo = store::tryDemo, joining = joining, joinError = joinError)
                         }
-                        preview != null && pairing != null -> dev.taskdesk.mobile.ui.PreviewScreen(preview!!, pairing!!.baseUrl, pairing!!.isDemo, pairing!!.mesh != null) { preview = null }
+                        preview != null && pairing != null && (split == null || open == null) ->
+                            dev.taskdesk.mobile.ui.PreviewScreen(preview!!, pairing!!.takeUnless { it.isDemo }?.let { Api(it) }, pairing!!.isDemo) { preview = null }
                         liveUrl != null -> dev.taskdesk.mobile.ui.LiveBrowserScreen(Api(pairing!!), pairing!!.isDemo, liveUrl!!.ifEmpty { null }) { liveUrl = null }
                         bugSheet != null -> {
                             BackHandler { store.closeBugReport() }
@@ -209,39 +216,52 @@ class MainActivity : ComponentActivity() {
                         open != null -> {
                             val id = open!!
                             BackHandler { store.open(null) }
-                            ChatScreen(
-                                tasks.firstOrNull { it.id == id }, events, sending, error,
-                                cards = cardActions(id) { u -> liveUrl = u.orEmpty() },
-                                openBrowser = if (hasBrowser) ({ liveUrl = "" }) else null,
-                                openPreview = { pv -> preview = pv },
-                                me = me?.person,
-                                actions = TaskActions(
-                                    later = { store.remind(id, it) },
-                                    archive = { store.archive(id) },
-                                    unarchive = { store.unarchive(id) },
-                                    stop = { store.stop(id) },
-                                    resume = { store.resume(id) },
-                                    rename = { store.rename(id, it) },
-                                    model = { prov, m -> store.setModel(id, prov, m) },
-                                    loadModels = store::loadModels,
-                                    reportBug = { store.askBugReport(id) },
-                                    priority = { on, minutes -> store.setPriority(id, on, minutes) },
-                                    startNow = { store.startNow(id) },
-                                ),
-                                reply = ReplyActions(
-                                    send = { text, askId, files, voice, failed -> store.reply(text, askId, files, voice, failed) },
-                                    dictate = store::dictate,
-                                ),
-                                offline = offline,
-                                voiceOn = voiceOn,
-                                models = models,
-                                providerNames = names,
-                                onBack = { store.open(null) },
-                                approvals = {
-                                    val mine = store.vault.pending(vaultPage).filter { it.taskId == id }
-                                    dev.taskdesk.mobile.ui.ApprovalsCard(mine, onShow = store.vault::show)
-                                },
-                            )
+                            val chat: @Composable () -> Unit = {
+                                ChatScreen(
+                                    tasks.firstOrNull { it.id == id }, events, sending, error,
+                                    cards = cardActions(id) { u -> liveUrl = u.orEmpty() },
+                                    openBrowser = if (hasBrowser) ({ liveUrl = "" }) else null,
+                                    openPreview = { pv -> preview = pv },
+                                    // With room beside the chat a page the agent opens shows there at once; else a banner offers it.
+                                    previewBeside = split != null,
+                                    me = me?.person,
+                                    actions = TaskActions(
+                                        later = { store.remind(id, it) },
+                                        archive = { store.archive(id) },
+                                        unarchive = { store.unarchive(id) },
+                                        stop = { store.stop(id) },
+                                        resume = { store.resume(id) },
+                                        rename = { store.rename(id, it) },
+                                        model = { prov, m -> store.setModel(id, prov, m) },
+                                        loadModels = store::loadModels,
+                                        reportBug = { store.askBugReport(id) },
+                                        priority = { on, minutes -> store.setPriority(id, on, minutes) },
+                                        startNow = { store.startNow(id) },
+                                    ),
+                                    reply = ReplyActions(
+                                        send = { text, askId, files, voice, failed -> store.reply(text, askId, files, voice, failed) },
+                                        dictate = store::dictate,
+                                    ),
+                                    offline = offline,
+                                    voiceOn = voiceOn,
+                                    models = models,
+                                    providerNames = names,
+                                    onBack = { store.open(null) },
+                                    approvals = {
+                                        val mine = store.vault.pending(vaultPage).filter { it.taskId == id }
+                                        dev.taskdesk.mobile.ui.ApprovalsCard(mine, onShow = store.vault::show)
+                                    },
+                                )
+                            }
+                            val pv = preview
+                            if (split != null && pv != null && pairing != null) {
+                                dev.taskdesk.mobile.ui.BesideLayout(split, chat) {
+                                    // key: another page starts its own WebView.
+                                    androidx.compose.runtime.key(pv.url, pv.at) {
+                                        dev.taskdesk.mobile.ui.PreviewScreen(pv, pairing!!.takeUnless { it.isDemo }?.let { Api(it) }, pairing!!.isDemo, beside = true) { preview = null }
+                                    }
+                                }
+                            } else chat()
                         }
                         else -> Scaffold(
                             containerColor = LocalPalette.current.bg,

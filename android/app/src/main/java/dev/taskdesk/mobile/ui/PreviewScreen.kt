@@ -7,9 +7,12 @@ import android.net.Uri
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,17 +56,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.taskdesk.mobile.Demo
 import dev.taskdesk.mobile.Previews
+import dev.taskdesk.mobile.api.Api
 import dev.taskdesk.mobile.api.TaskItem
 
-/** The chat's Previews button: one page opens at once, several show a list (newest first) to pick from. */
+/**
+ * The chat's Previews button: one page opens at once, several show a list (newest first) to pick from. `fresh`: the
+ * agent just opened a page that is not shown yet (tinted, like the iPhone's).
+ */
 @Composable
-fun PreviewsButton(previews: List<TaskItem.PreviewRef>, onOpen: (TaskItem.PreviewRef) -> Unit) {
+fun PreviewsButton(previews: List<TaskItem.PreviewRef>, fresh: Boolean = false, onOpen: (TaskItem.PreviewRef) -> Unit) {
     if (previews.isEmpty()) return
     val p = LocalPalette.current
     var menu by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { if (previews.size == 1) onOpen(previews[0]) else menu = true }) {
-            Icon(Glyphs.Preview, if (previews.size == 1) "Open the preview" else "Previews (${previews.size})")
+            Icon(Glyphs.Preview, if (previews.size == 1) "Open the preview" else "Previews (${previews.size})", tint = if (fresh) p.info else androidx.compose.ui.graphics.Color.Unspecified)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             Text("Previews", style = MaterialTheme.typography.labelMedium, color = p.inkFaint, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
@@ -87,21 +94,40 @@ fun PreviewsButton(previews: List<TaskItem.PreviewRef>, onOpen: (TaskItem.Previe
     }
 }
 
+/** Under the chat's bar while the agent's newest page is not shown: "Opened in the preview", Open, Not now. */
+@Composable
+fun PreviewBanner(preview: TaskItem.PreviewRef, open: () -> Unit, dismiss: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().background(p.info.copy(alpha = 0.12f)).clickable(onClick = open).padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Glyphs.Preview, null, tint = p.info, modifier = Modifier.padding(end = 12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Opened in the preview", style = MaterialTheme.typography.labelSmall, color = p.inkMuted)
+            Text(Previews.nameOf(preview.url, preview.label), color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+        }
+        TextButton(onClick = open) { Text("Open") }
+        IconButton(onClick = dismiss) { Icon(Icons.Filled.Close, "Not now", tint = p.inkMuted) }
+    }
+}
+
 /**
- * One page of the preview, full screen (web/Artifact.tsx on the desktop): a task's file from Taskdesk itself
- * (`/preview/…` on the phone listener, no token needed), a tailnet page or claude.ai in a WebView; a page on the
- * person's computer (localhost) only says so. Back goes back in the page first.
+ * One page of the preview (web/Artifact.tsx on the desktop), full screen or beside the chat (`beside`: a foldable
+ * open, a tablet; MainActivity): a task's file through the app's own connection (`fileResponse`: Tailscale or the
+ * Taskdesk network alike), a tailnet page or claude.ai in the WebView as it is; a page on the person's computer
+ * (localhost) only says so. Back goes back in the page first.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PreviewScreen(preview: TaskItem.PreviewRef, base: String, demo: Boolean, mesh: Boolean = false, onClose: () -> Unit) {
+fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside: Boolean = false, onClose: () -> Unit) {
     val p = LocalPalette.current
     val ctx = LocalContext.current
     val kind = Previews.kindOf(preview.url)
     // The demo has no server: its task files are pages of the app itself.
     val demoHtml = if (demo && kind == Previews.Kind.TASK_FILE) Demo.previewHtml(preview.url) else null
-    val start = if (demoHtml != null) Demo.PREVIEW_BASE + preview.url else Previews.resolve(preview.url, base, mesh)
+    val start = if (demoHtml != null) Demo.PREVIEW_BASE + preview.url else Previews.resolve(preview.url)
     var title by remember(preview.url) { mutableStateOf("") }
     var current by remember(preview.url) { mutableStateOf(start) }
     var canBack by remember { mutableStateOf(false) }
@@ -131,6 +157,14 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, base: String, demo: Boolean, mes
                     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, r.url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     return true
                 }
+                // A task's files: answered here through the app's connection, never from the network.
+                override fun shouldInterceptRequest(view: WebView, r: WebResourceRequest): WebResourceResponse? {
+                    val address = r.url.toString()
+                    if (!address.startsWith(Previews.ORIGIN + "/")) return null
+                    val res = fileResponse(api, address, r.requestHeaders.orEmpty(), r.isForMainFrame)
+                    if (r.isForMainFrame && res.statusCode >= 500) view.post { failed = res.reasonPhrase; loading = false }
+                    return res
+                }
                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) { loading = true; failed = null }
                 override fun onPageFinished(view: WebView, url: String?) { loading = false }
                 override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
@@ -149,14 +183,15 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, base: String, demo: Boolean, mes
     BackHandler { if (web?.canGoBack() == true) web.goBack() else onClose() }
 
     // What "Open in browser" and Share give: the page shown now (the agent's page for one on the computer).
-    val shareUrl = (current?.takeUnless { demoHtml != null } ?: start ?: preview.url)
+    // A task's file has no address outside the app: Share gives its path, Open in browser is not offered.
+    val shareUrl = if (kind == Previews.Kind.TASK_FILE) preview.url else (current?.takeUnless { demoHtml != null } ?: start ?: preview.url)
     val heading = title.takeIf { it.isNotBlank() && it != current && !it.startsWith("http") } ?: Previews.nameOf(preview.url, preview.label)
 
     Scaffold(
         containerColor = p.bg,
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Close") } },
+                navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Filled.Close, if (beside) "Close the preview" else "Close") } },
                 title = {
                     Column {
                         Text(heading, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
@@ -168,7 +203,7 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, base: String, demo: Boolean, mes
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            if (demoHtml == null && (kind == Previews.Kind.TASK_FILE || kind == Previews.Kind.WEB)) {
+                            if (demoHtml == null && kind == Previews.Kind.WEB) {
                                 DropdownMenuItem(text = { Text("Open in browser") }, onClick = {
                                     menu = false
                                     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(shareUrl))) }
@@ -204,7 +239,7 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, base: String, demo: Boolean, mes
         Box(Modifier.padding(pad).fillMaxSize()) {
             if (web == null) {
                 Note(
-                    if (kind == Previews.Kind.ON_COMPUTER) "This page runs on your computer; open it there." else if (mesh && kind == Previews.Kind.TASK_FILE) Previews.VIA_NETWORK else "This page can't be shown here.",
+                    if (kind == Previews.Kind.ON_COMPUTER) Previews.ON_COMPUTER else "This page can't be shown here.",
                     preview.url,
                 )
             } else {
@@ -221,6 +256,34 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, base: String, demo: Boolean, mes
                 }
             }
         }
+    }
+}
+
+/**
+ * The answer to one request of the page for a task's file: the server's answer through `api` (status, type, headers
+ * like its sandbox CSP), a redirect as a page that goes on (a WebView takes no 3xx here), an error as a 502 page.
+ */
+private fun fileResponse(api: Api?, address: String, headers: Map<String, String>, mainFrame: Boolean): WebResourceResponse {
+    fun page(code: Int, reason: String, html: String) =
+        WebResourceResponse("text/html", "utf-8", code, reason, mapOf("Cache-Control" to "no-store"), html.byteInputStream())
+    val path = Previews.serverPath(address) ?: return page(404, "Not found", "")
+    if (api == null) return page(502, "not connected", "")
+    return try {
+        api.previewFile(path, Previews.forwarded(headers, mainFrame)).use { resp ->
+            val body = resp.body?.bytes() ?: ByteArray(0)
+            if (resp.code in 300..399) {
+                val next = Previews.redirectPage(resp.header("Location").orEmpty(), address)
+                return@use if (next != null) page(200, "OK", next) else page(502, "redirect out of the preview", "")
+            }
+            val type = resp.header("Content-Type") ?: "application/octet-stream"
+            val charset = Regex("charset=\"?([^;\"]+)", RegexOption.IGNORE_CASE).find(type)?.groupValues?.get(1)?.trim()
+            // OkHttp has already unpacked a compressed body; the length is what the WebView gets.
+            val skip = setOf("content-encoding", "content-length", "transfer-encoding", "connection")
+            val out = resp.headers.names().filter { it.lowercase() !in skip }.associateWith { resp.headers.values(it).joinToString(", ") }
+            WebResourceResponse(type.substringBefore(';').trim(), charset, resp.code, resp.message.ifBlank { "OK" }, out, body.inputStream())
+        }
+    } catch (e: Exception) {
+        page(502, (e.message ?: e.javaClass.simpleName).ifBlank { "no connection" }, "")
     }
 }
 

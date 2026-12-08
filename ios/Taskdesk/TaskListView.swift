@@ -68,6 +68,8 @@ struct TaskListView: View {
         var url: String?
         /// Opened from the chat: the chat shows on the left page while the browser is open (else the list stays there).
         var fromTask: Bool
+        /// The open task's previews (Previews.swift) instead of the server browser; `url` is the page to show.
+        var preview = false
         var id = UUID()
     }
 
@@ -142,6 +144,8 @@ struct TaskListView: View {
         // (`tabBarMinimizeBehavior`): on the closed iPhone Duo the bar lives in the side strip, and the shrunk bar left
         // two empty glass capsules under the reply box.
         .onChange(of: split) { _, on in if !on { beside = nil } }
+        // A task's previews belong to it: another task picked closes them.
+        .onChange(of: selected) { _, _ in if beside?.preview == true { beside = nil } }
         // Opening a task goes full width when that is the default; no open task shows the list again.
         // On one page an open task is the chat pushed over the list, no open task the list.
         .onChange(of: selected) { old, new in
@@ -282,6 +286,7 @@ struct TaskListView: View {
         if let b = beside, b.fromTask, let id = selected {
             detail(id)
                 .environment(\.browserBeside, { url in beside = Beside(url: url, fromTask: true) })
+                .environment(\.previewBeside, { url in beside = Beside(url: url, fromTask: true, preview: true) })
                 .transition(.move(edge: .trailing))
         } else {
             decorated(ScrollViewReader { proxy in
@@ -299,7 +304,10 @@ struct TaskListView: View {
 
     /// The right page: the open task's chat, or the server browser.
     @ViewBuilder private var rightPage: some View {
-        if let b = beside, let api = store.api {
+        if let b = beside, b.preview, let id = selected {
+            PreviewPane(taskId: id, start: b.url, onClose: { beside = nil })
+                .transition(.move(edge: .trailing))
+        } else if let b = beside, !b.preview, let api = store.api {
             LiveBrowserView(api: api, url: b.url, onClose: { beside = nil }, inline: true)
                 .id(b.id)
                 .transition(.move(edge: .trailing))
@@ -339,6 +347,7 @@ struct TaskListView: View {
                 }
             }
             .environment(\.browserBeside, split ? { url in beside = Beside(url: url, fromTask: true) } : nil)
+            .environment(\.previewBeside, split ? { url in beside = Beside(url: url, fromTask: true, preview: true) } : nil)
             .transition(.move(edge: .leading))
         }
     }

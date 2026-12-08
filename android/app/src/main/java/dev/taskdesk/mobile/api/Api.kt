@@ -39,6 +39,8 @@ class Api(private val pairing: Pairing) {
         val http: OkHttpClient get() = client
         /** The Mac guard pairing waits for the person's click on the computer (up to 5 minutes). */
         private val pairClient = client.newBuilder().readTimeout(340, TimeUnit.SECONDS).build()
+        /** A preview's files: redirects stay with the WebView, bigger files take longer. */
+        private val previewClient = client.newBuilder().followRedirects(false).followSslRedirects(false).readTimeout(30, TimeUnit.SECONDS).build()
     }
 
     /**
@@ -52,6 +54,19 @@ class Api(private val pairing: Pairing) {
     suspend fun mediaRequest(query: String, value: String): Request =
         Request.Builder().url(base().toHttpUrl().newBuilder().addPathSegment("media").addQueryParameter(query, value).build())
             .authorized().build()
+
+    /**
+     * One file of a task's preview (`/preview/<token>/…`, server/preview.ts), for the WebView's own requests
+     * (ui/PreviewScreen.kt): with the bearer token (the server checks that the person may read the task) and on the
+     * Taskdesk network the node's secret. Redirects come back as they are (the preview turns them into a page).
+     * Blocking: the WebView asks on a thread of its own. The caller closes the response.
+     */
+    fun previewFile(path: String, headers: Map<String, String>): okhttp3.Response {
+        require(path.startsWith("/preview/"))
+        val b = Request.Builder().url(kotlinx.coroutines.runBlocking { base() } + path).authorized()
+        for ((k, v) in headers) b.header(k, v)
+        return previewClient.newCall(b.build()).execute()
+    }
 
     /**
      * Where the phone listener is: its tailnet address, or on the Taskdesk network the node's local proxy
