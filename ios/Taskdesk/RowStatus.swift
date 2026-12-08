@@ -44,7 +44,7 @@ enum RowStatus {
         case .bad: return .error
         case .done: return .done
         case .need: return .yourTurn
-        case .idle: return .none
+        case .idle: return .done
         }
     }
 
@@ -62,7 +62,7 @@ enum RowStatus {
         case .done: return .done
         case .later: return .later
         case .flow: return .workflow
-        default: return t.view == "archived" || t.status == "archived" ? .archived : .idle
+        default: return t.view == "archived" || t.status == "archived" ? .archived : .done
         }
     }
 

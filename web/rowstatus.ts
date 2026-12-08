@@ -44,7 +44,7 @@ export function rowWord(t: RowTask, view: string, needsYou: boolean, hasRun = fa
   if (kind === 'later') return t.remindAt ? 'back' : 'later';
   if (kind === 'flow') return hasRun ? 'nextRun' : 'workflow';
   if (kind === 'limit') return t.limitLogin ? 'loginExpired' : 'limit';
-  return ({ bad: 'error', done: 'done', need: 'yourTurn', idle: '' } as const)[kind];
+  return ({ bad: 'error', done: 'done', need: 'yourTurn', idle: 'done' } as const)[kind];
 }
 
 /** The round mark at the start of a row, so the state reads at a glance: a spinner while it works, "?" when it is the
@@ -57,7 +57,7 @@ export function rowMark(t: RowTask, view: string, needsYou: boolean): RowMark {
   const kind = rowKind(t, view, needsYou);
   if (kind === 'work') return 'working';
   if (t.approval) return 'passkey';
-  if (kind === 'idle') return view === 'archived' || t.status === 'archived' ? 'archived' : 'idle';
+  if (kind === 'idle') return view === 'archived' || t.status === 'archived' ? 'archived' : 'done';
   return ({ need: 'question', bad: 'error', limit: 'limit', done: 'done', later: 'later', flow: 'workflow' } as const)[kind];
 }
 

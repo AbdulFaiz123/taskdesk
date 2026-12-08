@@ -464,6 +464,23 @@ export const I = {
 
 /** The round mark at the start of a task row (sidebar, Later and Workflows pages): which one is `rowMark` in
  * web/rowstatus.ts, the same rule as the phone apps' rows; its colour is the row's (`data-mark` in styles.css). */
+// Desktop marks: Lucide icons (the set shadcn/ui uses, ISC licence), drawn inline like the rest of this file. The phone keeps the round marks below (.rm-p).
+function rowIcon(mark: RowMarkKind): ReactNode {
+  const c = <circle cx="12" cy="12" r="10" />;
+  switch (mark) {
+    case 'question': return <>{c}<path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5" /><path d="M12 17h.01" /></>;
+    // Working: three dots that wave (CSS .rm-w in styles.css).
+    case 'working': return <><circle className="rm-w1" cx="5" cy="12" r="1.7" fill="currentColor" /><circle className="rm-w2" cx="12" cy="12" r="1.7" fill="currentColor" /><circle className="rm-w3" cx="19" cy="12" r="1.7" fill="currentColor" /></>;
+    case 'done': return <>{c}<path d="m9 12 2 2 4-4" /></>;
+    case 'error': return <>{c}<line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" /></>;
+    case 'limit': return <><path d="m12 14 4-4" /><path d="M3.34 19a10 10 0 1 1 17.32 0" /></>;
+    case 'passkey': return <I.fingerprint />;
+    case 'later': return <I.clock />;
+    case 'workflow': return <I.repeat />;
+    case 'archived': return <I.archive />;
+    default: return c;
+  }
+}
 export function RowMark({ mark }: { mark: RowMarkKind }) {
   const label = ROW_MARK_LABEL[mark];
   const inner =
@@ -477,9 +494,13 @@ export function RowMark({ mark }: { mark: RowMarkKind }) {
     : mark === 'workflow' ? <I.repeat />
     : mark === 'archived' ? <I.archive />
     : null;
+  const lucide = mark === 'passkey' || mark === 'later' || mark === 'workflow' || mark === 'archived'
+    ? rowIcon(mark)
+    : <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{rowIcon(mark)}</svg>;
   return (
     <span className="rmark" data-mark={mark} role="img" aria-label={label} title={label}>
-      {inner}
+      <span className="rm-i">{lucide}</span>
+      <span className="rm-p">{inner}</span>
     </span>
   );
 }

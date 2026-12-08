@@ -129,7 +129,7 @@
    "hasRun": false,
    "kind": "idle",
    "word": "room",
-   "mark": "idle"
+   "mark": "done"
   },
   {
    "name": "waiting for room beats working",
@@ -272,7 +272,7 @@
    "needsYou": false,
    "hasRun": false,
    "kind": "idle",
-   "word": "",
+   "word": "done",
    "mark": "archived"
   }
  ]

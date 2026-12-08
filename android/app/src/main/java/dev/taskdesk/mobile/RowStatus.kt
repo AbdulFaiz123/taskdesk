@@ -44,7 +44,7 @@ object RowStatus {
             Kind.BAD -> Word.ERROR
             Kind.DONE -> Word.DONE
             Kind.NEED -> Word.YOUR_TURN
-            else -> Word.NONE
+            else -> Word.DONE
         }
     }
 
@@ -62,7 +62,7 @@ object RowStatus {
             Kind.DONE -> Mark.DONE
             Kind.LATER -> Mark.LATER
             Kind.FLOW -> Mark.WORKFLOW
-            else -> if (t.view == View.ARCHIVED || t.status == "archived") Mark.ARCHIVED else Mark.IDLE
+            else -> if (t.view == View.ARCHIVED || t.status == "archived") Mark.ARCHIVED else Mark.DONE
         }
     }
 

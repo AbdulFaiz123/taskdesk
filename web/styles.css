@@ -147,7 +147,7 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .count.strong { background: var(--action); color: var(--on-action); }
 .srow-need { display: inline-block; margin-right: 5px; padding: 0 5px; border-radius: 6px; font-size: var(--fs-2xs); font-weight: 600; line-height: 15px; background: var(--action); color: var(--on-action); }
 .side-list { flex: 1; overflow-y: auto; padding: 2px 8px 8px; }
-.srow { width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 0; border-radius: var(--radius-sm); background: none; text-align: left; }
+.srow { width: 100%; display: flex; align-items: center; gap: 6px; padding: 7px 8px; border: 0; border-radius: var(--radius-sm); background: none; text-align: left; }
 .srow:hover { background: var(--sidebar-hover); }
 .srow.sel { background: var(--sidebar-sel); }
 .srow-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -2577,7 +2577,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .seg button.on { box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / 0.05); }
 .list-head { min-height: 22px; }
 .side-list { padding-top: 2px; }
-.srow { padding: 7px 10px; border-radius: var(--radius-sm); }
+.srow { padding: 7px 8px; border-radius: var(--radius-sm); }
 .srow-title { font-size: var(--fs-sm); }
 .srow.sel { background: var(--surface); box-shadow: 0 0 0 1px var(--line); z-index: 1; } /* above a hovered neighbour, so its background never covers the ring */
 
@@ -3652,7 +3652,8 @@ a.ib-at:hover { text-decoration: underline; }
 .srow[data-k="bad"] { --k: var(--danger, #e5484d); }
 .srow[data-k="limit"] { --k: var(--warn, #d97706); }
 .srow[data-k="done"], .srow[data-k="later"], .srow[data-k="flow"], .srow[data-k="idle"] { --k: var(--ink-faint); }
-.srow-st { display: flex; align-items: center; gap: 5px; margin-top: 2px; min-width: 0; font-size: var(--fs-2xs); font-weight: 500; color: var(--k); white-space: nowrap; }
+.srow-st { display: none; }
+.phone .srow-st { display: flex; align-items: center; gap: 5px; margin-top: 2px; min-width: 0; font-size: var(--fs-2xs); font-weight: 500; color: var(--k); white-space: nowrap; }
 .srow-st-text { overflow: hidden; text-overflow: ellipsis; }
 .srow[data-k="work"] .srow-st { color: var(--ink-faint); font-weight: 400; }
 
@@ -3713,15 +3714,32 @@ a.ib-at:hover { text-decoration: underline; }
 
 /* The round mark at the start of a task row (RowMark in icons.tsx, rule `rowMark` in web/rowstatus.ts): the state at
    a glance. Filled for what wants the person (?, key, !), tinted for a limit, a grey check when done, quiet else. */
-.rmark { width: 18px; height: 18px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; line-height: 1; color: var(--ink-muted); background: color-mix(in srgb, var(--ink) 7%, transparent); }
-.rmark svg { width: 11px; height: 11px; stroke-width: 2.4; }
-.rmark[data-mark="question"], .rmark[data-mark="passkey"] { background: #2f7cf6; color: #fff; }
-.rmark[data-mark="error"] { background: var(--danger, #e5484d); color: #fff; }
-.rmark[data-mark="limit"] { background: color-mix(in srgb, var(--warn, #d97706) 16%, transparent); color: var(--warn, #d97706); }
-.rmark[data-mark="done"] { background: var(--ink-faint); color: var(--sidebar, #fff); }
-.rmark[data-mark="idle"] { background: none; box-shadow: inset 0 0 0 1.5px var(--ink-disabled); }
-.rmark[data-mark="working"] { background: none; border: 2px solid color-mix(in srgb, var(--live) 22%, transparent); border-top-color: var(--live); animation: rot 0.9s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .rmark[data-mark="working"] { animation: none; border-color: var(--live); } }
+.rmark { width: 18px; height: 18px; flex: none; display: grid; place-items: center; font-size: 0; line-height: 0; color: var(--ink-faint); }
+.rmark .rm-p { display: none; }
+.rmark .rm-i { display: grid; place-items: center; }
+.rmark .rm-i svg { width: 16px; height: 16px; stroke-width: 2.2; }
+.rmark .rm-w1, .rmark .rm-w2, .rmark .rm-w3 { transform-box: fill-box; transform-origin: center; animation: rmwave 1s ease-in-out infinite; }
+.rmark .rm-w2 { animation-delay: 0.15s; } .rmark .rm-w3 { animation-delay: 0.3s; }
+@keyframes rmwave { 0%, 80%, 100% { transform: translateY(0); opacity: 0.45; } 40% { transform: translateY(-5px); opacity: 1; } }
+.rmark[data-mark="question"] { color: #2f7cf6; }
+.rmark[data-mark="passkey"] { color: #8b5cf6; }
+.rmark[data-mark="done"] { color: var(--ink-faint); }
+.rmark[data-mark="working"] { color: var(--live); }
+.rmark[data-mark="error"] { color: var(--danger, #e5484d); }
+.rmark[data-mark="limit"] { color: var(--warn, #d97706); }
+@media (prefers-reduced-motion: reduce) { .rmark .rm-w1, .rmark .rm-w2, .rmark .rm-w3 { animation: none; } }
+/* The phone layout keeps the round icons. */
+.phone .rmark .rm-i { display: none; }
+.phone .rmark .rm-p { display: contents; }
+.phone .rmark { display: grid; width: 18px; height: 18px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; line-height: 1; color: var(--ink-muted); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.phone .rmark svg { width: 11px; height: 11px; stroke-width: 2.4; }
+.phone .rmark[data-mark="question"], .phone .rmark[data-mark="passkey"] { background: #2f7cf6; color: #fff; }
+.phone .rmark[data-mark="error"] { background: var(--danger, #e5484d); color: #fff; }
+.phone .rmark[data-mark="limit"] { background: color-mix(in srgb, var(--warn, #d97706) 16%, transparent); color: var(--warn, #d97706); }
+.phone .rmark[data-mark="done"] { background: var(--ink-faint); color: var(--sidebar, #fff); }
+.phone .rmark[data-mark="idle"] { background: none; box-shadow: inset 0 0 0 1.5px var(--ink-disabled); }
+.phone .rmark[data-mark="working"] { background: none; border: 2px solid color-mix(in srgb, var(--live) 22%, transparent); border-top-color: var(--live); animation: rot 0.9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .phone .rmark[data-mark="working"] { animation: none; border-color: var(--live); } }
 .phone .side-list > .srow .rmark { width: 24px; height: 24px; font-size: 14px; }
 .phone .side-list > .srow .rmark svg { width: 14px; height: 14px; }
 /* DatePick (web/DatePick.tsx): our own month calendar instead of the native date input. */
@@ -3749,3 +3767,14 @@ a.ib-at:hover { text-decoration: underline; }
 .time-pick .select-list { max-height: 240px; min-width: 120px; left: auto; right: 0; }
 .hire-item-face { display: inline-flex; font-size: 1.2em; vertical-align: -0.2em; }
 .hire-bigface .bot-glyph, .hire-card-face .bot-glyph { display: inline-block; }
+
+/* A working row's run time (RowTimer in App.tsx), right of the title; the phone keeps its own layout. */
+.srow-col { flex: none; display: flex; align-items: center; justify-content: flex-end; }
+.srow-tg { width: 34px; }
+.srow-tm { width: 52px; }
+.srow-bot { font-size: 10px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #8b5cf6; background: color-mix(in srgb, #8b5cf6 12%, transparent); border-radius: 5px; padding: 1px 5px; }
+.phone .srow-col { display: none; }
+/* Desktop: a Bot shows the BOT tag column, not its face; the phone keeps the face before the title. */
+.srow-face { display: none; }
+.phone .srow-face { display: inline-grid; }
+.srow-run { font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; color: var(--ink-faint); white-space: nowrap; }

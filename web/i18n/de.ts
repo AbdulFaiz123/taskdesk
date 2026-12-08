@@ -8,6 +8,7 @@ export const DE: Record<string, string> = {
   'Shortcuts': 'Tastenkürzel',
   'Language': 'Sprache',
   'Help': 'Hilfe',
+  'Working for this long': 'Arbeitet seit',
   'Docs': 'Dokumentation',
   'Welcome tour': 'Einführung',
   'Report a bug': 'Fehler melden',
