@@ -3410,6 +3410,9 @@ a.ib-at:hover { text-decoration: underline; }
 .set-sub { font-size: var(--fs-sm); color: var(--ink-muted); }
 .live-word { color: var(--add); }
 .set-value { display: inline-flex; align-items: center; gap: 8px; }
+.set-value:has(> .nightly-line) { flex: 0 1 70%; min-width: 0; }
+.set-value .nightly-line { min-width: 0; text-align: right; overflow-wrap: anywhere; }
+.set-row:has(.nightly-line) .set-label { flex: none; white-space: nowrap; }
 /* Row actions in settings groups are outline buttons, never bare text (docs/ui.md rule 1). */
 .mgroup .btn.ghost:not(.danger):not(.icon) { background: var(--surface); box-shadow: 0 0 0 1px var(--line-soft), 0 1px 2px rgb(var(--ink-rgb) / 0.05); }
 .mgroup .btn.ghost:not(.danger):not(.icon):hover:not(:disabled) { background: var(--surface-hover); }

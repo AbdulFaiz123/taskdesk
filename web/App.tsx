@@ -4237,7 +4237,7 @@ export function App() {
                     </span>
                   </SetRow>
                   <SetRow label="Last nightly run" tip="What the nightly care run did last">
-                    <span className="muted">{nightlyLine(care.nightly)}</span>
+                    <span className="muted nightly-line">{nightlyLine(care.nightly)}</span>
                     {care.nightly.taskId && (
                       <button type="button" className="btn sm ghost" onClick={() => openCareTask(care.nightly.taskId!)}>
                         Open
