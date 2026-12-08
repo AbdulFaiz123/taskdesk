@@ -86,7 +86,7 @@ export type JoinResult = { ok: true; code: string; control: string; target: stri
 export async function joinCode(ctx: Ctx, kind: 'desktop' | 'phone' = 'desktop', now = Date.now()): Promise<JoinResult> {
   const cfg = meshConfig();
   if (!cfg) return { ok: false, status: 409, error: 'The Taskdesk network is not set up on this server (scripts/server/mesh.sh).' };
-  if (byAgent(ctx)) return { ok: false, status: 403, error: 'Only the person can add a device: Settings › Taskdesk network.' };
+  if (byAgent(ctx)) return { ok: false, status: 403, error: 'Only the person can add a device: Settings › Places › Taskdesk network.' };
   const user = userFor(ctx);
   if (!user) return { ok: false, status: 403, error: 'Forbidden' };
   const id = await userId(user, true);

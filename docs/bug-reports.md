@@ -39,7 +39,7 @@ Taskdesk": Issue, Issue and fix, Off); only the person changes it. The manual fl
   `GET /api/bug-reports/<id>`), and Send there passes `offer: <id>`, which also answers the card.
   At most one offer per error and day; none while another card is open; "Never ask" (or ⌘K / Settings, the phones'
   Behavior page) turns offers off (`bugOffers`, `POST /api/settings/bug-offers {on}`).
-- Settings › Bug reports (web, desktop app and phones): the page keeps Report a bug and GitHub; one row
+- Settings › Care › Bug reports (web, desktop app and phones): the page keeps Report a bug and GitHub; one row
   "Show all reported bugs" opens the person's sent reports with their state on their own view.
 
 ## API (server/routes/reports.ts; the phone listener allows all but `offer`)

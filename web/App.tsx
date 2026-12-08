@@ -343,7 +343,7 @@ export function App() {
   }, []);
   const [bugOffers, setBugOffers] = useState<boolean | null>(null);
   const [bugRows, setBugRows] = useState<BugReportRow[] | null>(null);
-  // Settings › Bug reports: the sent reports sit on their own view behind "Show all reported bugs".
+  // Settings › Care › Bug reports: the sent reports sit on their own view behind "Show all reported bugs".
   const [allBugs, setAllBugs] = useState(false);
   const [bugGithub, setBugGithub] = useState<{ repo: string; login: string | null } | null>(null);
   const [starOnSignIn, setStarOnSignIn] = useState(true);
@@ -1279,7 +1279,7 @@ export function App() {
     }
   }, [bugOffers, flash]);
   useEffect(() => {
-    if (settings === "reports" || bugOffers === null) loadBugReports();
+    if (settings === "care" || settings === "reports" || bugOffers === null) loadBugReports();
     setAllBugs(false);
   }, [settings, loadBugReports]); // eslint-disable-line react-hooks/exhaustive-deps
   // Settings › Care (docs/care.md): one status call, loaded while the section is open (every 30 s).
@@ -3329,7 +3329,7 @@ export function App() {
         group: "Taskdesk",
         keys: undefined,
         when: !!caps.mesh,
-        hint: "This server's own network: your computers and iPhones reach it without Tailscale (Settings › Taskdesk network, C or P there)",
+        hint: "This server's own network: your computers and iPhones reach it without Tailscale (Settings › Places › Taskdesk network, C or P there)",
         run: () => setSettings("network"),
       },
       {
@@ -4001,35 +4001,47 @@ export function App() {
   );
   // Settings (⌘,): the sections in the order of the iPhone's Settings, plus what only the Mac app or the web has.
   const macState = macPage?.side === "server" ? (macPage.paired ? (macPage.online ? "Connected" : "Offline") : "Not set up") : undefined;
+  // Settings (⌘,), grouped by topic: the app itself, the AI, what agents may reach, and your devices. Pages that belong
+  // to another one (a messenger in Personal assistant, Per folder in Connectors) are its children: not in the list, but their
+  // keys, links and search hits still open them. Old section ids land where their rows went (MOVED).
+  const chatApps = [
+    ...(waOn ? [{ id: "whatsapp" as const, label: "WhatsApp", keys: "⇧H", state: wa ? waStateText(wa).text : undefined, warn: !!wa?.linked && wa.state !== "connected" && wa.state !== "connecting" }] : []),
+    ...(tg ? [{ id: "telegram" as const, label: "Telegram", state: tg.linked ? "Linked" : undefined }] : []),
+    ...(sl ? [{ id: "slack" as const, label: "Slack", state: sl.linked ? "Linked" : undefined }] : []),
+    ...(dc ? [{ id: "discord" as const, label: "Discord", state: dc.linked ? "Linked" : undefined }] : []),
+    ...(em ? [{ id: "email" as const, label: "Email", state: em.linked ? "Linked" : undefined }] : []),
+  ];
+  const chatsLinked = chatApps.filter((c) => c.state === "Linked").length;
+  const chatsWarn = chatApps.some((c) => c.warn);
   const settingsSections: SettingsSection[] = [
-    { id: "general", label: "General", group: "Taskdesk" },
-    { id: "behavior", label: "Behavior", group: "Taskdesk" },
-    { id: "notifications", label: "Notifications", group: "Taskdesk" },
-    { id: "reports", label: "Bug reports", group: "Taskdesk", keys: "⇧Q" },
-    { id: "care", label: "Care", group: "Taskdesk" },
-    { id: "accounts", label: mp ? "AI models" : "AI models and providers", group: "Accounts", keys: "⇧A" },
-    ...(placesShown ? [{ id: "places" as const, label: "Places", group: "Accounts", keys: "⇧P" }] : []),
-    { id: "usage", label: "Usage", group: "Accounts", keys: "⇧Y" },
-    { id: "memory", label: "Memory", group: "Taskdesk", keys: "⇧J" },
+    { id: "general", label: "General", group: "App" },
+    { id: "behavior", label: "Behavior", group: "App" },
+    { id: "care", label: "Care", group: "App" },
+    { id: "accounts", label: mp ? "AI models" : "AI models and providers", group: "AI", keys: "⇧A" },
+    { id: "usage", label: "Usage", group: "AI", keys: "⇧Y" },
+    { id: "memory", label: "Memory", group: "AI", keys: "⇧J" },
+    ...(chatApps.length
+      ? [
+          { id: "chats" as const, label: "Personal assistant", group: "AI", state: chatsWarn ? "Needs you" : chatsLinked ? `${chatsLinked} linked` : undefined, warn: chatsWarn },
+          ...chatApps.map((c) => ({ ...c, group: "AI", parent: "chats" as const })),
+        ]
+      : []),
     ...(mp
       ? [
           { id: "logins" as const, label: "Connectors", group: "Access", keys: "⇧M", state: brokenLogins ? `${brokenLogins} need you` : undefined, warn: brokenLogins > 0 },
-          { id: "folders" as const, label: "Per folder", group: "Access" },
+          { id: "folders" as const, label: "Per folder", group: "Access", parent: "logins" as const },
         ]
       : [{ id: "connectors" as const, label: "Connectors per folder", group: "Access", keys: "⇧M" }]),
     ...(server ? [{ id: "passwords" as const, label: "Passwords", group: "Access" }] : []),
+    ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? "Server browser" : "Taskdesk Chrome", group: "Access", keys: "⇧B" }] : []),
     ...(server ? [{ id: "mac" as const, label: "Your computer", group: "Devices", keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending }] : []),
     ...(has("iphone", caps) ? [{ id: "phone" as const, label: "Phone app", group: "Devices", keys: "⇧I" }] : []),
-    ...(caps.mesh ? [{ id: "network" as const, label: "Taskdesk network", group: "Devices" }] : []),
-    ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? "Server browser" : "Taskdesk Chrome", group: "Devices", keys: "⇧B" }] : []),
-    ...(waOn ? [{ id: "whatsapp" as const, label: "WhatsApp", group: "Personal assistant", keys: "⇧H", state: wa ? waStateText(wa).text : undefined, warn: !!wa?.linked && wa.state !== "connected" && wa.state !== "connecting" }] : []),
-    ...(tg ? [{ id: "telegram" as const, label: "Telegram", group: "Personal assistant", state: tg.linked ? "Linked" : undefined }] : []),
-    ...(sl ? [{ id: "slack" as const, label: "Slack", group: "Personal assistant", state: sl.linked ? "Linked" : undefined }] : []),
-    ...(dc ? [{ id: "discord" as const, label: "Discord", group: "Personal assistant", state: dc.linked ? "Linked" : undefined }] : []),
-    ...(em ? [{ id: "email" as const, label: "Email", group: "Personal assistant", state: em.linked ? "Linked" : undefined }] : []),
+    ...(placesShown || caps.mesh ? [{ id: "places" as const, label: "Places", group: "Devices", keys: "⇧P" }] : []),
   ];
-  // Multiplayer has one connector page (as on the iPhone): ⇧M and ⇧L both open it.
-  const settingsWant = mp && settings === "connectors" ? "logins" : settings;
+  // Several people have one connector page (as on the phone): ⇧M and ⇧L both open it. Sections merged into another
+  // one open that one.
+  const MOVED: Partial<Record<SettingsId, SettingsId>> = { notifications: "general", reports: "care", network: "places", ...(mp ? { connectors: "logins" as const } : {}) };
+  const settingsWant = settings ? (MOVED[settings] ?? settings) : settings;
   const settingsId = settingsWant && settingsSections.some((s) => s.id === settingsWant) ? settingsWant : "general";
   const closeSettings = () => setSettings(null);
   const settingsPane = (() => {
@@ -4078,7 +4090,11 @@ export function App() {
                 )}
               </SetRow>
             </SetGroup>
-            {server && srvUpdate && <ServerUpdates s={srvUpdate} onAsk={askSrvUpdate} onNow={updateServerNow} busy={updBusy} />}
+            {!inElectron && (
+              <SetGroup title="Notifications">
+                <BrowserNotify onChange={setNotifyOn} />
+              </SetGroup>
+            )}
             {inElectron && changeServerApp() && (
               <SetGroup title="Connection">
                 <SetRow label="Server" tip="The server this app shows. Change server… opens the start page with the address field; Cancel there keeps this one.">
@@ -4147,77 +4163,11 @@ export function App() {
       case "care": {
         // Settings › Care (docs/care.md): one place for how Taskdesk keeps itself healthy.
         const up = care ? updateLine(care.update) : null;
-        return (
-          <>
-            <SetTitle title="Care" />
-            {care === null && (
-              <SetGroup>
-                <SetRow label="Loading…" />
-              </SetGroup>
-            )}
-            {care && (
-              <>
-                <SetGroup title="Keeps itself healthy" tip="Taskdesk finds what fails, repairs it and reports problems in Taskdesk itself; all your devices">
-                  <SetRow label="Updates" tip={care.update.mode === "server" ? "This server updates itself every 5 minutes on its channel; the nightly care run updates it when it is behind or the last update failed" : "This computer updates itself within 5 minutes of a change; the nightly care run checks it"}>
-                    <span className={`badge ${up!.warn ? "warn" : "ok"}`}>{up!.text}</span>
-                    {(care.update.mode === "server" ? !!srvUpdate?.installed : macUpdater()) && (
-                      <button type="button" className="btn sm" onClick={care.update.mode === "server" ? updateServerNow : updateNow} data-tip="Update now · ⇧U">
-                        Update now <kbd>⇧U</kbd>
-                      </button>
-                    )}
-                  </SetRow>
-                  {server && srvUpdate?.admin && srvUpdate.installed && <SetSwitch label="Automatic updates" tip="Admins only: the server follows its channel by itself" on={srvUpdate.auto !== false} onChange={(on) => askSrvUpdate({ auto: on }, on ? "Automatic updates on" : "Automatic updates off")} />}
-                  <SetSwitch label="Repair failures at once" tip="When a scheduled job fails, an agent repairs it in that task right away (once a day per job, no card); it asks you only when only you can fix it" on={care.settings.repair} onChange={(on) => changeCare({ repair: on }, on ? "Failures get repaired at once." : "No repairs at once; the nightly care run still looks at them.")} />
-                  <SetSwitch label="Nightly care" tip="Every night at 03:30: updates, the day's failures, upstream reports and the retro (one card in the morning)" on={care.nightly.on} disabled={!care.nightly.available} onChange={(on) => changeCare({ nightly: on }, on ? "Nightly care is on." : "Nightly care is off.")} />
-                  <SetRow label="Report problems in Taskdesk" tip={`Problems whose cause is in Taskdesk itself go to ${care.repo} on GitHub${care.github ? ` as ${care.github}` : ""}${care.sending ? ", else privately to the Taskdesk team" : ""}. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported.`}>
-                    <span className="seg" role="radiogroup" aria-label="Report problems in Taskdesk">
-                      {REPORT_CHOICES.map((c) => (
-                        <button key={c.id} type="button" role="radio" aria-checked={care.settings.reports === c.id} className={care.settings.reports === c.id ? "on" : ""} data-tip={c.tip} onClick={() => changeCare({ reports: c.id }, c.id === "off" ? "No reports leave by themselves." : c.id === "issue" ? "Problems in Taskdesk go upstream as issues." : "Problems in Taskdesk go upstream as issues with a fix.")}>
-                          {c.label}
-                        </button>
-                      ))}
-                    </span>
-                  </SetRow>
-                  <SetRow label="Last nightly run" tip="What the nightly care run did last">
-                    <span className="muted">{nightlyLine(care.nightly)}</span>
-                    {care.nightly.taskId && (
-                      <button type="button" className="btn sm ghost" onClick={() => openCareTask(care.nightly.taskId!)}>
-                        Open
-                      </button>
-                    )}
-                  </SetRow>
-                </SetGroup>
-                <SetGroup title={`Failures, last 7 days${care.summary.total ? ` · ${care.summary.open} open, ${care.summary.fixed} fixed` : ""}`} tip="Failed scheduled runs, gates that failed or were too slow, jobs Taskdesk paused, stuck Bots and errors">
-                  {care.failures.length === 0 && <SetRow label="None" />}
-                  {care.failures.slice(0, 20).map((f) => {
-                    const st = failureState(f);
-                    return (
-                      <SetRow key={f.id} label={`${kindLabel(f.kind)} · ${f.title}${f.count > 1 ? ` · ${f.count}×` : ""}`} tip={`${new Date(f.last).toLocaleString()}${f.cron ? ` · ${f.cron}` : ""}\n${f.text}${f.note ? `\nFound: ${f.note}` : ""}`}>
-                        {f.report?.url ? (
-                          <a className={`badge ${st.tone}`} href={f.report.url} target="_blank" rel="noreferrer">
-                            {st.text}
-                          </a>
-                        ) : (
-                          <span className={`badge ${st.tone}`}>{st.text}</span>
-                        )}
-                        <button type="button" className="btn sm ghost" onClick={() => openCareTask(f.task)}>
-                          Open
-                        </button>
-                      </SetRow>
-                    );
-                  })}
-                </SetGroup>
-              </>
-            )}
-          </>
-        );
-      }
-      case "reports":
         if (allBugs)
           return (
             <>
               <SetTitle title="Reported bugs">
-                <button type="button" className="btn sm" onClick={() => setAllBugs(false)} data-tip="Back to Bug reports">
+                <button type="button" className="btn sm" onClick={() => setAllBugs(false)} data-tip="Back to Care">
                   Back
                 </button>
               </SetTitle>
@@ -4240,8 +4190,49 @@ export function App() {
           );
         return (
           <>
-            <SetTitle title="Bug reports" />
-            <SetGroup>
+            <SetTitle title="Care" />
+            {care === null && (
+              <SetGroup>
+                <SetRow label="Loading…" />
+              </SetGroup>
+            )}
+            {care && (
+              <>
+                <SetGroup title="Keeps itself healthy" tip="Taskdesk finds what fails, repairs it and reports problems in Taskdesk itself; all your devices">
+                  {!(server && srvUpdate) && (
+                    <SetRow label="Updates" tip={care.update.mode === "server" ? "This server updates itself every 5 minutes on its channel; the nightly care run updates it when it is behind or the last update failed" : "This computer updates itself within 5 minutes of a change; the nightly care run checks it"}>
+                      <span className={`badge ${up!.warn ? "warn" : "ok"}`}>{up!.text}</span>
+                      {(care.update.mode === "server" ? !!srvUpdate?.installed : macUpdater()) && (
+                        <button type="button" className="btn sm" onClick={care.update.mode === "server" ? updateServerNow : updateNow} data-tip="Update now · ⇧U">
+                          Update now <kbd>⇧U</kbd>
+                        </button>
+                      )}
+                    </SetRow>
+                  )}
+                  <SetSwitch label="Repair failures at once" tip="When a scheduled job fails, an agent repairs it in that task right away (once a day per job, no card); it asks you only when only you can fix it" on={care.settings.repair} onChange={(on) => changeCare({ repair: on }, on ? "Failures get repaired at once." : "No repairs at once; the nightly care run still looks at them.")} />
+                  <SetSwitch label="Nightly care" tip="Every night at 03:30: updates, the day's failures, upstream reports and the retro (one card in the morning)" on={care.nightly.on} disabled={!care.nightly.available} onChange={(on) => changeCare({ nightly: on }, on ? "Nightly care is on." : "Nightly care is off.")} />
+                  <SetRow label="Report problems in Taskdesk" tip={`Problems whose cause is in Taskdesk itself go to ${care.repo} on GitHub${care.github ? ` as ${care.github}` : ""}${care.sending ? ", else privately to the Taskdesk team" : ""}. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported.`}>
+                    <span className="seg" role="radiogroup" aria-label="Report problems in Taskdesk">
+                      {REPORT_CHOICES.map((c) => (
+                        <button key={c.id} type="button" role="radio" aria-checked={care.settings.reports === c.id} className={care.settings.reports === c.id ? "on" : ""} data-tip={c.tip} onClick={() => changeCare({ reports: c.id }, c.id === "off" ? "No reports leave by themselves." : c.id === "issue" ? "Problems in Taskdesk go upstream as issues." : "Problems in Taskdesk go upstream as issues with a fix.")}>
+                          {c.label}
+                        </button>
+                      ))}
+                    </span>
+                  </SetRow>
+                  <SetRow label="Last nightly run" tip="What the nightly care run did last">
+                    <span className="muted">{nightlyLine(care.nightly)}</span>
+                    {care.nightly.taskId && (
+                      <button type="button" className="btn sm ghost" onClick={() => openCareTask(care.nightly.taskId!)}>
+                        Open
+                      </button>
+                    )}
+                  </SetRow>
+                </SetGroup>
+                {server && srvUpdate && <ServerUpdates s={srvUpdate} onAsk={askSrvUpdate} onNow={updateServerNow} busy={updBusy} />}
+              </>
+            )}
+            <SetGroup title="Bug reports">
               <SetRow label="Report a bug or share an idea" tip="Best on GitHub: an agent opens the issue and, when it can, the fix as a pull request. Or send it privately to the Taskdesk team; keys, emails, names and addresses are masked">
                 <button type="button" className="btn sm" onClick={() => void openReport({})}>
                   Report a bug <kbd>⇧Q</kbd>
@@ -4260,38 +4251,39 @@ export function App() {
                 )}
               </SetRow>
               <SetSwitch label="Offer a report when Taskdesk hits an error" tip="A card in the task asks you; nothing is sent without your click; all your devices" on={bugOffers !== false} onChange={() => void toggleBugOffers()} />
-            </SetGroup>
-            {!!bugRows?.length && (
-              <SetGroup>
+              {!!bugRows?.length && (
                 <SetRow label="Show all reported bugs" tip="Your sent bugs and ideas with their state">
                   <button type="button" className="btn sm" onClick={() => setAllBugs(true)}>
                     {bugRows.length} ›
                   </button>
                 </SetRow>
+              )}
+            </SetGroup>
+            {care && (
+              <SetGroup title={`Failures, last 7 days${care.summary.total ? ` · ${care.summary.open} open, ${care.summary.fixed} fixed` : ""}`} tip="Failed scheduled runs, gates that failed or were too slow, jobs Taskdesk paused, stuck Bots and errors">
+                {care.failures.length === 0 && <SetRow label="None" />}
+                {care.failures.slice(0, 20).map((f) => {
+                  const st = failureState(f);
+                  return (
+                    <SetRow key={f.id} label={`${kindLabel(f.kind)} · ${f.title}${f.count > 1 ? ` · ${f.count}×` : ""}`} tip={`${new Date(f.last).toLocaleString()}${f.cron ? ` · ${f.cron}` : ""}\n${f.text}${f.note ? `\nFound: ${f.note}` : ""}`}>
+                      {f.report?.url ? (
+                        <a className={`badge ${st.tone}`} href={f.report.url} target="_blank" rel="noreferrer">
+                          {st.text}
+                        </a>
+                      ) : (
+                        <span className={`badge ${st.tone}`}>{st.text}</span>
+                      )}
+                      <button type="button" className="btn sm ghost" onClick={() => openCareTask(f.task)}>
+                        Open
+                      </button>
+                    </SetRow>
+                  );
+                })}
               </SetGroup>
             )}
           </>
         );
-      case "notifications":
-        return (
-          <>
-            <SetTitle title="Notifications" />
-            <SetGroup>
-              {inElectron ? (
-                <SetRow label="This desktop app" tip="Tasks that need you show in the list and the Dock">
-                  <span className="muted">In the list and the Dock</span>
-                </SetRow>
-              ) : (
-                <BrowserNotify onChange={setNotifyOn} />
-              )}
-              {caps.push && (
-                <SetRow label="Phone app" tip="Push notifications go to the phone app; it has its own switch">
-                  <span className="muted">Switch it on in the phone app: Settings › Notifications</span>
-                </SetRow>
-              )}
-            </SetGroup>
-          </>
-        );
+      }
       case "memory":
         return <MemoryPage flash={(t) => flash(t)} />;
       case "usage":
@@ -4332,7 +4324,12 @@ export function App() {
           cloneElement(accountSwitch, { providersOnly: true })
         );
       case "places":
-        return <PlacesDialog onClose={closeSettings} onDone={flash} />;
+        return (
+          <>
+            {placesShown && <PlacesDialog onClose={closeSettings} onDone={flash} />}
+            {caps.mesh && <NetworkPage flash={flash} />}
+          </>
+        );
       case "logins":
       case "connectors":
         if (settings === "connectors" && !mp) return folderConnectors;
@@ -4357,17 +4354,25 @@ export function App() {
         return <PasswordsPage flash={flash} />;
       case "mac":
         return <MacDialog onClose={closeSettings} />;
-      case "network":
-        return <NetworkPage flash={flash} />;
       case "phone":
         return (
           <>
             <PairPhone onClose={closeSettings} serverHost={!server && macPage?.side === "mac" ? macPage.agent.server : null} />
-            <SetGroup title="Set on the phone" tip="These belong to the phone itself (its fingerprint or face unlock, its push, its screen)">
-              {caps.push && <SetRow label="Notifications">Settings › Notifications</SetRow>}
-              {(caps.vault || caps.logins) && <SetRow label="Protected accounts and website logins">Settings › Protected</SetRow>}
-              {server && <SetRow label="How long a computer approval lasts">Settings › Your computer</SetRow>}
-              <SetRow label="Language, next task, links, Quick link">Settings › Behavior</SetRow>
+          </>
+        );
+      case "chats":
+        return (
+          <>
+            <SetTitle title="Personal assistant" sub="Its own accounts on your messengers. It answers where you wrote last." />
+            <SetGroup>
+              {chatApps.map((c) => (
+                <SetRow key={c.id} label={c.label}>
+                  {c.state && c.state !== "Not linked" && <span className={`badge ${c.warn ? "warn" : c.state === "Linked" ? "ok" : "now"}`}>{tr(c.state)}</span>}
+                  <button type="button" className="btn sm" onClick={() => setSettings(c.id)} data-tip={c.keys ? `Open · ${c.keys}` : undefined}>
+                    {tr(c.state === "Linked" || c.warn ? "Open" : "Set up")} ›
+                  </button>
+                </SetRow>
+              ))}
             </SetGroup>
           </>
         );

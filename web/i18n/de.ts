@@ -59,6 +59,12 @@ export const DE: Record<string, string> = {
   // Settings: sections and groups
   'Taskdesk': 'Taskdesk',
   'Accounts': 'Konten',
+  'App': 'App',
+  'AI': 'KI',
+  'Back to': 'Zurück zu',
+  'Set up': 'Einrichten',
+  'Its own accounts on your messengers. It answers where you wrote last.': 'Seine eigenen Konten in deinen Messengern. Er antwortet dort, wo du zuletzt geschrieben hast.',
+  'Open': 'Öffnen',
   'Access': 'Zugriff',
   'Devices': 'Geräte',
   'Personal assistant': 'Persönlicher Assistent',

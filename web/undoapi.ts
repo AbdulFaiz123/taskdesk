@@ -113,9 +113,9 @@ export const UNDO_TABLE: Record<string, Entry> = {
   // Server
   setServerUpdate: { what: "Changed server updates", why: "An update cannot be taken back; change the setting again." },
   // WhatsApp
-  whatsappLink: { what: "Linked WhatsApp", why: "Unlink it in Settings › WhatsApp." },
+  whatsappLink: { what: "Linked WhatsApp", why: "Unlink it in Settings › Personal assistant › WhatsApp." },
   whatsappUnlink: { what: "Unlinked WhatsApp", why: "Link it again with a new QR code." },
-  whatsappAllow: { what: "Changed who may write on WhatsApp", why: "Change the list again in Settings › WhatsApp." },
+  whatsappAllow: { what: "Changed who may write on WhatsApp", why: "Change the list again in Settings › Personal assistant › WhatsApp." },
   whatsappInvite: { what: "Made a WhatsApp invite", why: "The code is out; it runs out after 24 h." },
   whatsappNewChat: { what: "Started a new WhatsApp chat", why: "The old chat is in the chat log." },
   // Passwords and website logins

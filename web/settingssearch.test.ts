@@ -7,8 +7,6 @@ import type { SettingsId } from "./Settings.tsx";
 const SECTIONS: { id: SettingsId; label: string }[] = [
   { id: "general", label: "General" },
   { id: "behavior", label: "Behavior" },
-  { id: "notifications", label: "Notifications" },
-  { id: "reports", label: "Bug reports" },
   { id: "care", label: "Care" },
   { id: "accounts", label: "Models" },
   { id: "places", label: "Places" },
@@ -18,7 +16,7 @@ const SECTIONS: { id: SettingsId; label: string }[] = [
   { id: "passwords", label: "Passwords" },
   { id: "mac", label: "Your computer" },
   { id: "phone", label: "Phone app" },
-  { id: "network", label: "Taskdesk network" },
+  { id: "chats", label: "Personal assistant" },
   { id: "whatsapp", label: "WhatsApp" },
   { id: "telegram", label: "Telegram" },
   { id: "browser", label: "Server browser" },

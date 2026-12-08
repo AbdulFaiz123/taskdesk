@@ -269,9 +269,9 @@ export const SETUP_ITEMS: SetupItem[] = [
     title: 'Notifications',
     optional: true,
     about: 'A notification when a task needs you.',
-    manual: { open: 'notifications', label: 'Open notifications', steps: ['Settings › Notifications: allow notifications in this browser or the desktop app.', 'On the phone: allow them when the phone app asks.'] },
+    manual: { open: 'general', label: 'Open notifications', steps: ['Settings › General › Notifications: allow notifications in this browser.', 'On the phone: allow them when the phone app asks.'] },
     agent: {
-      how: 'This needs a click in the person\'s browser: ask them to open Settings › Notifications and allow them. With the phone paired, send a test push (`POST /api/push/test`).',
+      how: 'This needs a click in the person\'s browser: ask them to open Settings › General › Notifications and allow them. With the phone paired, send a test push (`POST /api/push/test`).',
       you: 'Click Allow once',
       check: 'The person sees the test notification',
     },

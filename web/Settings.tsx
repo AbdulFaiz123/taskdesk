@@ -32,13 +32,24 @@ export type SettingsId =
   | "slack"
   | "discord"
   | "email"
+  | "chats"
   | "browser"
   | "reports"
   | "care"
   | "general";
 
 /** A section in the list: its title, which group it sits in, a short state on the right, and its key if it has one. */
-export type SettingsSection = { id: SettingsId; label: string; group: string; state?: string; warn?: boolean; keys?: string };
+export type SettingsSection = {
+  id: SettingsId;
+  label: string;
+  group: string;
+  state?: string;
+  warn?: boolean;
+  keys?: string;
+  /** A page inside another section (a messenger inside Personal assistant, Per folder inside Connectors): not in the list,
+   *  its parent stays marked, and the page gets a back link to it. Search still finds its rows. */
+  parent?: SettingsId;
+};
 
 export function Settings({
   sections,
@@ -63,6 +74,9 @@ export function Settings({
   const paneRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const current = sections.find((s) => s.id === section) ?? sections[0];
+  const listed = sections.filter((s) => !s.parent);
+  const parent = current.parent ? sections.find((s) => s.id === current.parent) : undefined;
+  const marked = parent?.id ?? current.id;
   // Search (/ or ⌘F): every row of every section; the list of sections gives way to the hits while it has text.
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
@@ -147,14 +161,14 @@ export function Settings({
       if (q.trim() || !navRef.current?.contains(document.activeElement) || document.activeElement === searchRef.current) return;
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
       e.preventDefault();
-      const i = sections.findIndex((s) => s.id === current.id);
-      const next = sections[(i + (e.key === "ArrowDown" ? 1 : -1) + sections.length) % sections.length];
+      const i = listed.findIndex((s) => s.id === marked);
+      const next = listed[(i + (e.key === "ArrowDown" ? 1 : -1) + listed.length) % listed.length];
       onSection(next.id);
       navRef.current?.querySelector<HTMLButtonElement>(`[data-id="${next.id}"]`)?.focus();
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [sections, current.id, onSection, q]);
+  }, [listed, marked, onSection, q]);
   useEffect(() => {
     paneRef.current?.scrollTo(0, 0);
   }, [current.id]);
@@ -164,7 +178,7 @@ export function Settings({
     if (!q.trim()) {
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        navRef.current?.querySelector<HTMLButtonElement>(`[data-id="${current.id}"]`)?.focus();
+        navRef.current?.querySelector<HTMLButtonElement>(`[data-id="${marked}"]`)?.focus();
       }
       return;
     }
@@ -178,13 +192,13 @@ export function Settings({
     e.stopPropagation();
   };
   useEffect(() => {
-    navRef.current?.querySelector<HTMLButtonElement>(`[data-id="${current.id}"]`)?.focus({ preventScroll: true });
+    navRef.current?.querySelector<HTMLButtonElement>(`[data-id="${marked}"]`)?.focus({ preventScroll: true });
     // only when Settings opens
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const groups: { name: string; items: SettingsSection[] }[] = [];
-  for (const s of sections) {
+  for (const s of listed) {
     const g = groups.find((x) => x.name === s.group);
     if (g) g.items.push(s);
     else groups.push({ name: s.group, items: [s] });
@@ -264,8 +278,8 @@ export function Settings({
                   type="button"
                   key={s.id}
                   data-id={s.id}
-                  className={`settings-item ${s.id === current.id ? "sel" : ""}`}
-                  aria-current={s.id === current.id ? "page" : undefined}
+                  className={`settings-item ${s.id === marked ? "sel" : ""}`}
+                  aria-current={s.id === marked ? "page" : undefined}
                   onClick={() => onSection(s.id)}
                 >
                   <span className="settings-item-label">{tr(s.label)}</span>
@@ -279,6 +293,12 @@ export function Settings({
         </nav>
         <div className="settings-pane" ref={paneRef}>
           <div className="settings-pane-inner" key={current.id}>
+            {parent && (
+              <button type="button" className="page-back set-parent" onClick={() => onSection(parent.id)} data-tip={`${tr("Back to")} ${tr(parent.label)}`}>
+                <I.back />
+                <span>{tr(parent.label)}</span>
+              </button>
+            )}
             <Embedded.Provider value={true}>{children}</Embedded.Provider>
           </div>
         </div>

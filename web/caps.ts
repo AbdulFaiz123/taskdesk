@@ -70,7 +70,7 @@ export type Feature =
   | 'incognito' // ⇧⌘U incognito tasks
   | 'logins' // ⇧L connector logins: multiplayer
   | 'passwords' // Settings › Passwords (N, I): a server
-  | 'mesh'; // Settings › Taskdesk network (C, P): the server runs it
+  | 'mesh'; // Settings › Places › Taskdesk network (C, P): the server runs it
 
 export function has(f: Feature, c: Caps): boolean {
   switch (f) {
