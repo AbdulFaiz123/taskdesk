@@ -4,6 +4,7 @@
 // The page asks only for the job and, optionally, where the Bot works (company, team, folder: WhereRow). Name, face,
 // wake-ups, how much it does alone and its budget are not asked here: the Bot drafts them and, in its first card,
 // shows its plan and asks the open points (botdir.ts builderPrompt). A template is a ready-made job with a usual setup.
+import { BotFace } from "./BotFace.tsx";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAttachments } from "./Attach.tsx";
 import { useVoice, VoiceBar, VoiceMic, isVoiceKey } from "./Voice.tsx";
@@ -142,7 +143,7 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
     <div className="hire-editor" {...files.dropProps}>
       {files.overlay}
       <div className="hire-editor-head">
-        <span className="hire-bigface">{tpl ? tpl.face : "✨"}</span>
+        <span className="hire-bigface">{tpl ? <BotFace face={tpl.face} /> : "✨"}</span>
         <div>
           <b>{tpl ? tpl.name : "Blank Bot"}</b>
           <small>{tpl ? tpl.tagline : "Describe the job in your own words. The Bot works out the rest with you in its chat."}</small>
@@ -212,7 +213,7 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
               <div className="hire-grid">
                 {ts.map((t) => (
                   <button type="button" key={t.id} className="hire-card" onClick={() => pick(t)}>
-                    <span className="hire-card-face">{t.face}</span>
+                    <span className="hire-card-face"><BotFace face={t.face} /></span>
                     <span className="hire-card-main">
                       <b>{t.name}</b>
                       <span className="hire-card-tag">{t.tagline}</span>
@@ -256,7 +257,7 @@ function Catalog({ tpl, pick, need, onClose, children }: { tpl?: BotTemplate; pi
                 <small className="hire-list-sub">{a}</small>
                 {ts.map((t) => (
                   <button type="button" key={t.id} className={`hire-item${tpl?.id === t.id ? " on" : ""}`} onClick={() => pick(t)} title={t.tagline}>
-                    <span>{t.face}</span> <span className="hire-item-name">{t.name}</span>
+                    <span className="hire-item-face"><BotFace face={t.face} /></span> <span className="hire-item-name">{t.name}</span>
                     <NeedBadge t={t} need={need} short />
                   </button>
                 ))}

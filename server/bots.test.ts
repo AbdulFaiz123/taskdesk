@@ -280,7 +280,7 @@ test('Hire a Bot in words: its agent drafts the Bot, makes the task a Bot at onc
   assert.match(p, /Schedule your wake-ups with the schedule tool: the rhythm you chose/);
   assert.doesNotMatch(p, /template/);
   const t = builderPrompt('abcdef12', 'Keep CI green', [], { name: 'CI Keeper', face: '🟢', job: 'Keep the trunk green.', wake: 'every 3 hours', budget: 0, level: 2 });
-  assert.match(t, /template "🟢 CI Keeper" \(its usual setup: wakes up every 3 hours, level 2/);
+  assert.match(t, /template "CI Keeper" \(face `🟢`; its usual setup: wakes up every 3 hours, level 2/);
   // A voice message (its transcript comes at the end of the message), with or without typed words.
   const v = builderPrompt('abcdef12', '', [], undefined, [], true);
   assert.match(v, /I said it in my voice message: its transcript is at the end of this message/);

@@ -3747,3 +3747,5 @@ a.ib-at:hover { text-decoration: underline; }
 .date-quick button.on { background: var(--ink); border-color: var(--ink); color: var(--surface); }
 .date-quick button.clear { margin-left: auto; border-color: transparent; color: var(--ink-muted); }
 .time-pick .select-list { max-height: 240px; min-width: 120px; left: auto; right: 0; }
+.hire-item-face { display: inline-flex; font-size: 1.2em; vertical-align: -0.2em; }
+.hire-bigface .bot-glyph, .hire-card-face .bot-glyph { display: inline-block; }

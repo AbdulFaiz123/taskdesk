@@ -1,15 +1,15 @@
 import SwiftUI
 
-/// A Bot's icon, like a project's icon in Claude Code for desktop: one glyph in one color, no tile. A face is
+/// A Bot's icon, like a project's icon in Claude Code for desktop: one thin outline glyph in one color, no tile. A face is
 /// "g:<glyph>:<color>" (color optional); older Bots keep their emoji. The glyph names are the web's (`web/BotFace.tsx`).
 enum BotGlyph {
     static let all: [(name: String, symbol: String)] = [
-        ("flask", "flask.fill"), ("coffee", "cup.and.saucer.fill"), ("bell", "bell.fill"), ("calendar", "calendar"), ("checklist", "checklist"),
-        ("timer", "timer"), ("note", "note.text"), ("heart", "heart.fill"), ("bolt", "bolt.fill"),
-        ("star", "star.fill"), ("smile", "face.smiling.inverse"), ("ghost", "eyes"), ("owl", "bird.fill"), ("sun", "sun.max.fill"),
-        ("moon", "moon.stars.fill"), ("cloud", "cloud.fill"), ("home", "house.fill"), ("gift", "gift.fill"), ("ticket", "ticket.fill"),
-        ("book", "book.fill"), ("cap", "graduationcap.fill"), ("atom", "atom"), ("dna", "point.3.connected.trianglepath.dotted"),
-        ("planet", "globe.europe.africa.fill"), ("bulb", "lightbulb.fill"), ("palette", "paintpalette.fill"), ("brush", "paintbrush.pointed.fill"),
+        ("flask", "flask"), ("coffee", "cup.and.saucer"), ("bell", "bell"), ("calendar", "calendar"), ("checklist", "checklist"),
+        ("timer", "timer"), ("note", "note.text"), ("heart", "heart"), ("bolt", "bolt"),
+        ("star", "star"), ("smile", "face.smiling"), ("ghost", "eyes"), ("owl", "bird"), ("sun", "sun.max"),
+        ("moon", "moon.stars"), ("cloud", "cloud"), ("home", "house"), ("gift", "gift"), ("ticket", "ticket"),
+        ("book", "book"), ("cap", "graduationcap"), ("atom", "atom"), ("dna", "point.3.connected.trianglepath.dotted"),
+        ("planet", "globe.europe.africa"), ("bulb", "lightbulb"), ("palette", "paintpalette"), ("brush", "paintbrush.pointed"),
     ]
     static let colors: [(id: String, color: Color)] = [
         ("red", Color(red: 0.84, green: 0.35, blue: 0.33)), ("orange", Color(red: 0.85, green: 0.47, blue: 0.29)),
@@ -36,7 +36,7 @@ struct BotFaceView: View {
     var body: some View {
         if let g = BotGlyph.parse(face), let s = BotGlyph.all.first(where: { $0.name == g.glyph })?.symbol {
             Image(systemName: s)
-                .font(.system(size: size * 0.9)).symbolRenderingMode(.monochrome)
+                .font(.system(size: size * 0.9, weight: .light)).symbolRenderingMode(.monochrome)
                 .foregroundStyle(BotGlyph.colors.first(where: { $0.id == g.color })?.color ?? Palette.ink)
                 .frame(width: size * 1.3, height: size * 1.3)
         } else {

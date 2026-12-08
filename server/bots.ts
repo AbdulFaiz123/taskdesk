@@ -248,7 +248,7 @@ export function assistantStats(
   return {
     id: t.id,
     title: t.title,
-    bot: { name: 'Personal Assistant', face: '💬', job, budget: 0, level: 1, dir: '', since: t.createdAt, metric: { text: `${fromYou + fromAssistant} messages this week · ${routines.length} routine${routines.length === 1 ? '' : 's'}`, at: now } },
+    bot: { name: 'Personal Assistant', face: 'g:smile:green', job, budget: 0, level: 1, dir: '', since: t.createdAt, metric: { text: `${fromYou + fromAssistant} messages this week · ${routines.length} routine${routines.length === 1 ? '' : 's'}`, at: now } },
     spent: 0,
     budget: 0,
     budgetState: 'ok',

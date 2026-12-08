@@ -4,37 +4,35 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-const S = { fill: "none", stroke: "currentColor", strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round" } as const;
-
-/** The glyphs, drawn on a 24 grid. Mostly solid, like the desktop app's set. */
+/** The glyphs: thin outlines on a 24 grid (1.5 stroke, round caps, no fills), like the desktop app's project icons. */
 const GLYPHS: Record<string, ReactNode> = {
-  flask: <path d="M9 3h6v2l-1 .5V9l5.2 8.6A2 2 0 0 1 17.5 21h-11a2 2 0 0 1-1.7-3.4L10 9V5.5L9 5z" fill="currentColor" />,
-  coffee: <><path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z" fill="currentColor" /><path d="M17 10.5h1.5a2.5 2.5 0 0 1 0 5H17" {...S} /><path d="M8 3.5v2.5M12 3.5v2.5" {...S} /></>,
-  bell: <><path d="M3.5 18h17a8.5 8.5 0 0 0-17 0z" fill="currentColor" /><path d="M12 6.5V9" {...S} /><path d="M2.5 20.5h19" {...S} /></>,
-  calendar: <><rect x="3.5" y="5" width="17" height="15.5" rx="3.5" fill="currentColor" /><path d="M8 3v4M16 3v4" {...S} /><path d="M3.5 10.5h17" stroke="var(--bg, #fff)" strokeWidth="1.6" /></>,
-  checklist: <><path d="M3.5 6.5l1.8 1.8 3.2-3.5" {...S} /><circle cx="6" cy="17" r="2.2" {...S} /><path d="M12.5 7h8M12.5 17h8" {...S} /></>,
-  timer: <><circle cx="12" cy="13.5" r="7.5" fill="currentColor" /><path d="M9.5 2.5h5M12 13.5l3-3" stroke="var(--bg, #fff)" strokeWidth="1.8" strokeLinecap="round" /><path d="M9.5 2.5h5" {...S} /></>,
-  note: <path d="M6.5 3.5h11A3 3 0 0 1 20.5 6.5V14l-6.5 6.5H6.5a3 3 0 0 1-3-3v-11a3 3 0 0 1 3-3z" fill="currentColor" />,
-  heart: <path d="M12 21s-8.5-5.2-8.5-11.2A4.8 4.8 0 0 1 12 7.1a4.8 4.8 0 0 1 8.5 2.7C20.5 15.8 12 21 12 21z" fill="currentColor" />,
-  bolt: <path d="M13.5 2.5L5 13.5h6l-1 8 8.5-11h-6z" fill="currentColor" />,
-  star: <path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3L2.9 9.5l6.3-.9z" fill="currentColor" />,
-  smile: <><circle cx="12" cy="12" r="9.5" fill="currentColor" /><circle cx="9" cy="10" r="1.3" fill="var(--bg, #fff)" /><circle cx="15" cy="10" r="1.3" fill="var(--bg, #fff)" /><path d="M8 14c1 2 2.5 2.8 4 2.8s3-.8 4-2.8" stroke="var(--bg, #fff)" strokeWidth="1.7" fill="none" strokeLinecap="round" /></>,
-  ghost: <><path d="M5 20.5V11a7 7 0 0 1 14 0v9.5l-2.3-2-2.3 2-2.4-2-2.4 2-2.3-2z" fill="currentColor" /><circle cx="9.5" cy="11" r="1.3" fill="var(--bg, #fff)" /><circle cx="14.5" cy="11" r="1.3" fill="var(--bg, #fff)" /></>,
-  owl: <><path d="M4 5l3.5 2h9L20 5v10a7 7 0 0 1-7 7h-2a7 7 0 0 1-7-7z" fill="currentColor" /><circle cx="9" cy="11" r="2.3" fill="var(--bg, #fff)" /><circle cx="15" cy="11" r="2.3" fill="var(--bg, #fff)" /><circle cx="9" cy="11" r="0.9" fill="currentColor" /><circle cx="15" cy="11" r="0.9" fill="currentColor" /></>,
-  sun: <><circle cx="12" cy="12" r="4" fill="currentColor" /><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" {...S} /></>,
-  moon: <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="currentColor" />,
-  cloud: <path d="M7 19a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 17.9 9.6 4.7 4.7 0 0 1 17.5 19z" fill="currentColor" />,
-  home: <path d="M12 3L3 10.5V20a1 1 0 0 0 1 1h5v-6h6v6h5a1 1 0 0 0 1-1v-9.5z" fill="currentColor" />,
-  gift: <><rect x="3.5" y="9" width="17" height="11.5" rx="2" fill="currentColor" /><rect x="2.5" y="6.5" width="19" height="4" rx="1.5" fill="currentColor" /><path d="M12 6.5v14" stroke="var(--bg, #fff)" strokeWidth="1.5" /><path d="M12 6.5C10 2.5 6 3.5 7 5.5c.6 1.2 3 1 5 1zm0 0c2-4 6-3 5-1-.6 1.2-3 1-5 1z" {...S} /></>,
-  ticket: <path d="M3 7.5A2 2 0 0 1 5 5.5h14a2 2 0 0 1 2 2V10a2 2 0 0 0 0 4v2.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V14a2 2 0 0 0 0-4z" fill="currentColor" />,
-  book: <path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.500 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5z" fill="currentColor" />,
-  cap: <><path d="M12 4L1.5 9.5 12 15l10.5-5.5z" fill="currentColor" /><path d="M6 13v4c1.5 2 4 2.800 6 2.800s4.500-.8 6-2.800v-4L12 16.500z" fill="currentColor" /></>,
-  atom: <><ellipse cx="12" cy="12" rx="9.500" ry="3.800" {...S} /><ellipse cx="12" cy="12" rx="9.500" ry="3.800" transform="rotate(60 12 12)" {...S} /><ellipse cx="12" cy="12" rx="9.500" ry="3.800" transform="rotate(120 12 12)" {...S} /><circle cx="12" cy="12" r="1.600" fill="currentColor" /></>,
-  dna: <><path d="M7 3c0 6 10 6 10 12s-10 6-10 6M17 3c0 6-10 6-10 12" {...S} /><path d="M8 7h8M8 17h8" {...S} /></>,
-  planet: <><circle cx="12" cy="12" r="6" fill="currentColor" /><path d="M3 17c-1-2 3-6 9-8 6-2 10-1.500 9 .5s-5 5-11 7c-3 1-6 1.200-7 .500z" fill="none" stroke="var(--bg, #fff)" strokeWidth="3" /><path d="M3 17c-1-2 3-6 9-8 6-2 10-1.500 9 .5s-5 5-11 7c-3 1-6 1.200-7 .500z" {...S} /></>,
-  bulb: <><path d="M12 2.500a6.500 6.500 0 0 0-3.500 12V17h7v-2.500a6.500 6.500 0 0 0-3.500-12z" fill="currentColor" /><path d="M9.500 20h5M10.500 22.200h3" {...S} /></>,
-  palette: <><path d="M12 3a9 9 0 1 0 0 18c1.500 0 2-1 1.500-2.200-.6-1.300.2-2.300 1.500-2.300H17a4 4 0 0 0 4-4C21 6.500 17 3 12 3z" fill="currentColor" /><circle cx="7.500" cy="11.500" r="1.200" fill="var(--bg, #fff)" /><circle cx="10.500" cy="7.500" r="1.200" fill="var(--bg, #fff)" /><circle cx="15.500" cy="8" r="1.200" fill="var(--bg, #fff)" /></>,
-  brush: <><path d="M14 4.500l5.500 5.500-5 5-5.500-5.500z" fill="currentColor" /><path d="M8.500 11.500l4 4-3 4.500c-2.500.8-5-.5-6-2.500 2 0 3-1.500 3-3z" fill="currentColor" /></>,
+  flask: <path d="M9.5 3h5M10 3v6.2L4.8 18.3A1.8 1.8 0 0 0 6.4 21h11.2a1.8 1.8 0 0 0 1.6-2.7L14 9.2V3M7.2 15h9.6" />,
+  coffee: <><path d="M4.5 9h12v4.5a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5z" /><path d="M16.5 10.5h1.2a2.3 2.3 0 0 1 0 4.6h-1.5M8 3.5v2.5M11.5 3.5v2.5" /></>,
+  bell: <><path d="M3.5 18h17M5 18a7 7 0 0 1 14 0" /><path d="M12 8.5V11M2.5 21h19" /></>,
+  calendar: <><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" /><path d="M8 3v4M16 3v4M3.5 10h17" /></>,
+  checklist: <><path d="M3.5 6.5l1.8 1.8 3.2-3.5" /><circle cx="6" cy="17" r="2.2" /><path d="M12.5 7h8M12.5 17h8" /></>,
+  timer: <><circle cx="12" cy="13.5" r="7.5" /><path d="M9.5 2.5h5M12 13.5l3-3" /></>,
+  note: <><path d="M6.5 3.5h11a3 3 0 0 1 3 3V14l-6.5 6.5H6.5a3 3 0 0 1-3-3v-11a3 3 0 0 1 3-3z" /><path d="M14 20.5V16a2 2 0 0 1 2-2h4.5" /></>,
+  heart: <path d="M12 20.5s-8.5-5-8.5-11A4.7 4.7 0 0 1 12 6.9a4.7 4.7 0 0 1 8.5 2.6c0 6-8.5 11-8.5 11z" />,
+  bolt: <path d="M13.5 2.5L5 13.5h6l-1 8 8.5-11h-6z" />,
+  star: <path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" />,
+  smile: <><circle cx="12" cy="12" r="9" /><path d="M8.5 14.5c.9 1.4 2.1 2.1 3.5 2.1s2.6-.7 3.5-2.1M9 9.5h.01M15 9.5h.01" /></>,
+  ghost: <><path d="M5 20.5V11a7 7 0 0 1 14 0v9.5l-2.3-2-2.3 2-2.4-2-2.4 2-2.3-2z" /><path d="M9.5 10.5h.01M14.5 10.5h.01" /></>,
+  owl: <><path d="M5 4.5l2.5 2h9l2.5-2v10a7 7 0 0 1-7 7 7 7 0 0 1-7-7z" /><circle cx="9.2" cy="11" r="2" /><circle cx="14.8" cy="11" r="2" /><path d="M12 13.5v1.5" /></>,
+  sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" /></>,
+  moon: <><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" /><path d="M17 3.5v3M15.5 5h3" /></>,
+  cloud: <path d="M7 19a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 17.9 9.6 4.7 4.7 0 0 1 17.5 19z" />,
+  home: <><path d="M3.5 10.5L12 3.5l8.5 7V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19z" /><path d="M9.5 20.5v-6h5v6" /></>,
+  gift: <><rect x="3.5" y="8" width="17" height="4" rx="1" /><path d="M5 12v7a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-7M12 8v12.5M12 8C10.5 4 7 4 7 6s3 2 5 2zm0 0c1.5-4 5-4 5-2s-3 2-5 2z" /></>,
+  ticket: <><path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z" /><path d="M14 6v2M14 11v2M14 16v2" /></>,
+  book: <><path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5z" /><path d="M12 6.5v13" /></>,
+  cap: <><path d="M12 4.5L2 9.5l10 5 10-5z" /><path d="M6 11.5v4.5c1.5 1.8 3.8 2.5 6 2.5s4.5-.7 6-2.5v-4.5M22 9.5v5" /></>,
+  atom: <><ellipse cx="12" cy="12" rx="9.5" ry="3.8" /><ellipse cx="12" cy="12" rx="9.5" ry="3.8" transform="rotate(60 12 12)" /><ellipse cx="12" cy="12" rx="9.5" ry="3.8" transform="rotate(120 12 12)" /><path d="M12 12h.01" /></>,
+  dna: <path d="M8 2.5c0 5 8 4.5 8 9.5s-8 4.5-8 9.5M16 2.5c0 5-8 4.5-8 9.5s8 4.5 8 9.5M9 5h6M8.2 12h7.6M9 19h6" />,
+  planet: <><circle cx="12" cy="12" r="5.5" /><ellipse cx="12" cy="12" rx="10.5" ry="3.2" transform="rotate(-22 12 12)" /></>,
+  bulb: <><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.200 1 2V16h5v-.1c0-.8.4-1.500 1-2A6 6 0 0 0 12 3z" /></>,
+  palette: <><path d="M12 3a9 9 0 1 0 0 18c1.500 0 2-1 1.500-2.200-.6-1.300.2-2.300 1.500-2.300H17a4 4 0 0 0 4-4C21 6.500 17 3 12 3z" /><path d="M7.500 11.500h.01M10.500 7.500h.01M15.500 8h.01" /></>,
+  brush: <><path d="M18.4 2.8a2 2 0 0 1 2.8 2.8L12 14.8 9.2 12z" /><path d="M9.2 12C6.9 12 5.2 13.7 5.2 16c0 2-1.5 3-2.7 3.5 1.400.9 3.400 1.500 5.500 1.500 3 0 5-2 5-4.700" /></>,
 };
 
 export const GLYPH_NAMES = Object.keys(GLYPHS);
@@ -66,7 +64,7 @@ export function BotFace({ face, size }: { face: string; size?: number }) {
   if (!g) return <>{face}</>;
   const css = FACE_COLORS.find((c) => c.id === g.color)?.css;
   return (
-    <svg className="bot-glyph" width={size ?? "1em"} height={size ?? "1em"} viewBox="0 0 24 24" aria-hidden="true" style={{ color: css ?? "currentColor" }}>
+    <svg className="bot-glyph" width={size ?? "1em"} height={size ?? "1em"} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ color: css ?? "currentColor" }}>
       {GLYPHS[g.glyph]}
     </svg>
   );

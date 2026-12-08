@@ -2323,8 +2323,9 @@ export function Chat(props: {
               onClick={() => (props.onBack ? setTitleOpen((v) => !v) : canDo(task, "rename") && setRenaming(true))}
               data-tip={tipFor(task, "rename", "Rename")}
             >
+              {task.channel === "whatsapp" && <span className="title-face"><BotFace face="g:smile:green" /></span>}
               {task.channel !== "whatsapp" && task.bot && parseFace(task.bot.face) && <span className="title-face"><BotFace face={task.bot.face} /></span>}
-              {task.channel === "whatsapp" ? "💬 Personal Assistant" : withFace(task.title, task.bot)}
+              {task.channel === "whatsapp" ? "Personal Assistant" : withFace(task.title, task.bot)}
             </button>
           )}
           {task.bot && task.channel !== "whatsapp" && !task.title.includes(task.bot.name) && (
