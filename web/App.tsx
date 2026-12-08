@@ -2182,7 +2182,6 @@ export function App() {
     return out;
   }, [list, tab, workingTab, now, sidebarSort, groupOfTask, issueGroups]);
   // Right-hand columns of the rows: the Bot tag, then the run time. A column exists for every row once any row in the list needs it, so tags and times form straight lines.
-  const anyBotRow = sections.some(({ t }) => !!t.bot);
   const anyTimerRow = sections.some(({ t }) => !!(t.busy && t.turnStartedAt && !t.placeWait));
   const folderSort = sidebarSort.sort === "folders" && sidebarSort.folders.length > 0;
 
@@ -5137,8 +5136,8 @@ export function App() {
                       );
                     })()}
                   </span>
-                  {anyBotRow && <span className="srow-col srow-tg">{t.bot && <span className="srow-bot" title={tr("Bot")}>{tr("Bot")}</span>}</span>}
-                  {anyTimerRow && <span className="srow-col srow-tm">{t.busy && t.turnStartedAt && !t.placeWait && <RowTimer since={t.turnStartedAt} />}</span>}
+                  {t.bot && <span className="srow-col srow-tg"><span className="srow-bot" title={tr("Bot")}>{tr("Bot")}</span></span>}
+                  {((t.bot && anyTimerRow) || (t.busy && t.turnStartedAt && !t.placeWait)) && <span className="srow-col srow-tm">{t.busy && t.turnStartedAt && !t.placeWait && <RowTimer since={t.turnStartedAt} />}</span>}
                   {(() => {
                     const n = sideChatsOf(t, tasksAll).length;
                     return n > 0 ? <span className="srow-sides" title={`${n + 1} chats: open one with ⇧← / ⇧→`}>{n + 1} chats</span> : null;
