@@ -7,6 +7,7 @@ Your Taskdesk agent can be your assistant in a chat app. There is one assistant 
 | WhatsApp | A number of its own, linked as a WhatsApp linked device | [whatsapp.md](whatsapp.md) |
 | Telegram | A bot of your own (BotFather), long polling, no public address needed | below |
 | Slack | A Slack app of your own in your workspace, Socket Mode, no public address needed | below |
+| Discord | A Discord bot of your own, the Gateway WebSocket, no public address needed | below |
 
 ## Telegram
 
@@ -88,9 +89,46 @@ Messages go through Slack's servers to your app and from there to Taskdesk; your
 
 - `TASKDESK_SLACK=off` turns Slack off for the whole server.
 
+## Discord
+
+### What you need
+
+- A Discord account and a server of your own to add the bot to (Discord lets you write to a bot only when you share a server; make a private one with **+** in Discord, it is free).
+- `ffmpeg` on the machine that runs Taskdesk, for voice messages.
+
+### Set it up
+
+1. In Taskdesk: Settings › Discord (⌘K › "Add Discord"). Open the **Discord developer portal** (the link on the page) and make a **New Application** (any name).
+2. Bot › turn off **Public Bot** (so nobody else can add your bot to their server), then **Reset Token** › Copy. Paste the token into Taskdesk and click **Connect**.
+3. Click **Link my Discord**. Use the link on the page to add the bot to one of your servers, then open the bot's direct message (Direct Messages, or click the bot in the server's member list) and send it the code `TD-…`. The page turns to **Linked** by itself. The code works for 30 minutes, once.
+
+Now write to the bot in its direct message. Write there, not in a server channel: when you mention the bot in a server, or write in a small server of your own (three members or fewer), the bot opens the direct message itself and says so there (once every 10 minutes at most).
+
+### What works
+
+- Text with formatting (bold, italic, strike, code, links), long answers in several messages.
+- Questions come with buttons; tap one, or answer with a number or in your own words. The buttons go once a choice is taken; a button of a question that is closed already answers nothing.
+- Done reports list the next steps as buttons.
+- Voice messages are written down; photos and files reach the agent as files, and the agent can send pictures and files back.
+- "typing…" while the agent works, and the agent reacts to your message with an emoji.
+- Commands: `/new` starts a fresh chat, `/stop` stops the agent, `/help` lists them (slash commands, or the same words as a plain message).
+- What you type in the Taskdesk app in the assistant's chat also shows in Discord ("💻 In Taskdesk: …").
+
+### Who may write
+
+Only Discord users you linked with a code (or added by their user ID under **Who may write to your agent**; turn on Developer Mode in Discord, then profile › Copy User ID) reach your agent, and only in the bot's direct message. Server channels, other users and other bots are ignored (a linked person who writes to the bot in a server only gets the pointer to the direct message). The bot asks Discord for direct messages, its servers and their message events without content (no privileged intent). Linking, the allowlist and Disconnect are the person's own: an agent cannot change them (`403`).
+
+### Privacy
+
+Messages go through Discord's servers to your bot and from there to Taskdesk. The bot token stays in Taskdesk's data folder (`<data>/channels/discord/<person>/secret.json`, readable only by the service). **Disconnect** forgets the token and the allowlist; delete the application in the developer portal to remove it there too.
+
+### For admins
+
+- `TASKDESK_DISCORD=off` turns Discord off for the whole server.
+
 ## How it works (for developers)
 
 - `server/channels.ts` is the core: the one chat per person (`<data>/assistant/<person>.json`: its task, the messenger it answers on, the last message number), cards as numbered text (`cardAsk`, `cardDone`, `outgoingMd`), typed or tapped numbers as picks (`routeReply`), commands, link codes (`linkCode`, `claimCode`), the dispatcher that sends the chat's new events to the messenger (`startChannels`).
-- Each messenger is an adapter (`Channel`: `send`, `typing`, `react`, `format`, `maxLen`, `buttons`) that calls `inbound()` for every message it lets in. WhatsApp is `server/whatsapp.ts`, Telegram `server/telegram.ts` (plain `fetch` to the Bot API, no library), Slack `server/slack.ts` (the Web API with plain `fetch`, Socket Mode over Node's own WebSocket, the app made from `SLACK_MANIFEST`).
+- Each messenger is an adapter (`Channel`: `send`, `typing`, `react`, `format`, `maxLen`, `buttons`) that calls `inbound()` for every message it lets in. WhatsApp is `server/whatsapp.ts`, Telegram `server/telegram.ts` (plain `fetch` to the Bot API, no library), Slack `server/slack.ts` (the Web API with plain `fetch`, Socket Mode over Node's own WebSocket, the app made from `SLACK_MANIFEST`), Discord `server/discord.ts` (the REST API with plain `fetch`, the Gateway over Node's own WebSocket with resume, slash commands registered for direct messages).
 - The API: `GET /api/chat` (which messengers, which are linked), `POST /api/chat/send|react|new` for the agent; `GET /api/channels/<id>` and `POST /api/channels/<id>/setup|link|allow|unlink` for the Settings page (`server/routes/channels.ts`, `web/Messenger.tsx`).
-- Tests: `server/telegram.test.ts` runs the adapter against a fake Bot API (`TASKDESK_TELEGRAM_API`), `server/slack.test.ts` against a fake Slack with a Socket Mode WebSocket (`TASKDESK_SLACK_API`), `server/channels.test.ts` the core with a fake messenger.
+- Tests: `server/telegram.test.ts` runs the adapter against a fake Bot API (`TASKDESK_TELEGRAM_API`), `server/slack.test.ts` against a fake Slack with a Socket Mode WebSocket (`TASKDESK_SLACK_API`), `server/discord.test.ts` against a fake Discord REST API and Gateway (`TASKDESK_DISCORD_API`, `TASKDESK_DISCORD_GATEWAY`), `server/channels.test.ts` the core with a fake messenger.

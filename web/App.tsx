@@ -474,9 +474,14 @@ export function App() {
   }, [privateSide, loadChat]);
   const tg = chat?.channels.find((c) => c.id === "telegram");
   const sl = chat?.channels.find((c) => c.id === "slack");
-  // The assistant's settings: the messenger it is linked on (WhatsApp first, as before).
-  const assistantSection = (): "whatsapp" | "telegram" | "slack" =>
-    waOn && (wa?.linked || (!tg?.linked && !sl?.linked)) ? "whatsapp" : tg?.linked || (tg && !sl?.linked) ? "telegram" : sl ? "slack" : "whatsapp";
+  const dc = chat?.channels.find((c) => c.id === "discord");
+  // The assistant's settings: the messenger it is linked on (WhatsApp first, as before), else the first one here.
+  const assistantSection = (): "whatsapp" | "telegram" | "slack" | "discord" => {
+    if (waOn && wa?.linked) return "whatsapp";
+    const linked = [tg, sl, dc].find((c) => c?.linked);
+    if (linked) return linked.id as "telegram" | "slack" | "discord";
+    return waOn ? "whatsapp" : ((tg ?? sl ?? dc)?.id as "telegram" | "slack" | "discord" | undefined) ?? "whatsapp";
+  };
   // Multiplayer (people.json on a shared server): who I am and the other people. Single-user: nothing changes.
   const [me, setMeState] = useState<Me | null>(null);
   useEffect(() => {
@@ -3135,6 +3140,15 @@ export function App() {
         run: () => setSettings("slack"),
       },
       {
+        id: "discord",
+        label: dc?.linked ? "Discord…" : "Add Discord…",
+        group: "Taskdesk",
+        keys: undefined,
+        hint: dc?.linked ? "Your agent's Discord bot" : "Talk to your agent from Discord",
+        when: !!dc,
+        run: () => setSettings("discord"),
+      },
+      {
         id: "find",
         label: "Find in this task",
         group: "This task",
@@ -3745,6 +3759,7 @@ export function App() {
     ...(caps.mesh ? [{ id: "network" as const, label: "Taskdesk network", group: "Devices" }] : []),
     ...(tg ? [{ id: "telegram" as const, label: "Telegram", group: "Devices", state: tg.linked ? "Linked" : undefined }] : []),
     ...(sl ? [{ id: "slack" as const, label: "Slack", group: "Devices", state: sl.linked ? "Linked" : undefined }] : []),
+    ...(dc ? [{ id: "discord" as const, label: "Discord", group: "Devices", state: dc.linked ? "Linked" : undefined }] : []),
     ...(waOn ? [{ id: "whatsapp" as const, label: "WhatsApp", group: "Devices", keys: "⇧H", state: wa ? waStateText(wa).text : undefined, warn: !!wa?.linked && wa.state !== "connected" && wa.state !== "connecting" }] : []),
     ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? "Server browser" : "Taskdesk Chrome", group: "Devices", keys: "⇧B" }] : []),
   ];
@@ -4046,6 +4061,8 @@ export function App() {
         return <MessengerPage id="telegram" onChanged={loadChat} flash={flash} />;
       case "slack":
         return <MessengerPage id="slack" onChanged={loadChat} flash={flash} />;
+      case "discord":
+        return <MessengerPage id="discord" onChanged={loadChat} flash={flash} />;
       case "browser":
         return server ? (
           <>

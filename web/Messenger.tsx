@@ -25,6 +25,8 @@ type Spec = {
   /** The titles of step 1 and of the connected row ("Connect a bot" / "Bot"). */
   connectTitle: string;
   botTitle: string;
+  /** A step before sending the code (Discord: add the bot to one of your servers first). */
+  linkFirst?: (st: ChannelStatus) => React.ReactNode;
 };
 
 export const MESSENGERS: Partial<Record<ChannelId, Spec>> = {
@@ -87,6 +89,43 @@ export const MESSENGERS: Partial<Record<ChannelId, Spec>> = {
     idPlaceholder: "U012AB3CD",
     connectTitle: "Connect a Slack app",
     botTitle: "App",
+  },
+  discord: {
+    label: "Discord",
+    intro: "Talk to your Taskdesk agent in a direct message in Discord. You make a Discord bot of your own (free, two minutes in Discord's developer portal), connect it here, add it to one of your servers and link your Discord account to it. The agent answers there, with the same access as your tasks.",
+    keys: [{ name: "token", label: "Bot token", placeholder: "MTA…" }],
+    linkTaps: false,
+    commands: (
+      <>
+        <b>/new</b> starts a fresh chat, <b>/stop</b> stops the agent, <b>/help</b> lists them
+      </>
+    ),
+    keySteps: () => [
+      <>
+        Open the{" "}
+        <a href="https://discord.com/developers/applications?new_application=true" target="_blank" rel="noreferrer">
+          Discord developer portal
+        </a>{" "}
+        and make a <b>New Application</b> (any name, e.g. Taskdesk).
+      </>,
+      <>
+        Bot › turn off <b>Public Bot</b>, then <b>Reset Token</b> › Copy, and paste it below.
+      </>,
+    ],
+    linkFirst: (st) =>
+      st.invite ? (
+        <>
+          <a href={st.invite} target="_blank" rel="noreferrer" data-testid="ch-invite">
+            Add the bot to one of your servers
+          </a>{" "}
+          (Discord lets you write to a bot only when you share a server),
+        </>
+      ) : null,
+    botWord: (b) => `@${b}`,
+    idWord: "Discord user ID",
+    idPlaceholder: "123456789012345678",
+    connectTitle: "Connect a Discord bot",
+    botTitle: "Bot",
   },
 };
 
@@ -244,6 +283,7 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
           {st.code ? (
             <div className="mrow wa-code-box">
               <ol className="wa-steps">
+                {spec.linkFirst?.(st) && <li>{spec.linkFirst(st)}</li>}
                 <li>
                   {st.link && spec.linkTaps ? (
                     <>

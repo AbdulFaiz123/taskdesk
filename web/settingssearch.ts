@@ -43,6 +43,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   whatsapp: "whatsapp chat messages number assistant",
   telegram: "telegram bot chat messages messenger assistant botfather",
   slack: "slack app workspace direct message chat messenger assistant",
+  discord: "discord bot server direct message chat messenger assistant",
   browser: "browser chrome live view server browser",
   memory: "memory remember notes forget facts what agents know",
 };
@@ -171,6 +172,13 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "slack", label: "Who may write to your agent", group: "Slack", words: "allowlist allow slack member id" },
   { section: "slack", label: "Add an account by ID", group: "Who may write to your agent", words: "slack member id allow" },
   { section: "slack", label: "Privacy", group: "Slack", words: "data privacy token log off" },
+  { section: "discord", label: "Connect a Discord bot", words: "discord bot developer portal application token connect", find: "Connect a Discord bot" },
+  { section: "discord", label: "Bot token", group: "Connect a Discord bot", words: "discord bot token reset copy" },
+  { section: "discord", label: "Bot", words: "discord bot connected disconnect" },
+  { section: "discord", label: "Link your account", words: "link code discord account direct message server invite add" },
+  { section: "discord", label: "Who may write to your agent", group: "Discord", words: "allowlist allow discord user id" },
+  { section: "discord", label: "Add an account by ID", group: "Who may write to your agent", words: "discord user id developer mode allow" },
+  { section: "discord", label: "Privacy", group: "Discord", words: "data privacy token log off" },
   // WhatsApp
   { section: "whatsapp", label: "Link a number", words: "link whatsapp qr code pairing code number", find: "Link a number" },
   { section: "whatsapp", label: "Privacy", group: "WhatsApp", words: "data privacy log stored off" },
