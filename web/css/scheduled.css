@@ -1,0 +1,37 @@
+/* scheduled: the Repeat picker (web/Repeat.tsx; New task's Repeat chip, the Scheduled page's Edit schedule) and the
+   Scheduled page's rows (web/TaskPages.tsx ScheduledPage). */
+.pick.rp { width: 320px; overflow: visible; }
+.ns-pop > .pick.rp { width: 320px; }
+.pick.rp.right { left: auto; right: 0; transform: none; }
+.rp-kinds { max-height: none; }
+.rp-kinds .pick-row { cursor: pointer; }
+.rp-kinds .pick-row:hover, .rp-kinds .pick-row:focus-visible { background: var(--surface-hover); outline: none; }
+.rp-kinds .pick-row.on .pick-name { font-weight: 600; }
+.rp-key { margin-left: auto; min-width: 18px; text-align: center; font-size: var(--fs-2xs); color: var(--ink-faint); }
+.rp-kinds .pick-row.on .rp-key { margin-left: auto; }
+.rp-kinds .pick-row .pick-check { margin-left: 4px; }
+.rp-when { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 12px 10px; border-top: 1px solid var(--line); }
+.rp-field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 120px; min-width: 0; font-size: var(--fs-2xs); color: var(--ink-muted); }
+.rp-field.rp-wide { flex-basis: 100%; }
+.rp-field .select, .rp-field input { width: 100%; }
+.rp-field input.mono { font-family: var(--font-mono, ui-monospace, monospace); }
+.rp-foot { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); }
+.rp-sum { flex: 1; min-width: 0; font-size: var(--fs-xs); color: var(--ink-muted); }
+.rp-sum.bad { color: var(--danger); }
+
+/* The Scheduled page: one row per schedule; its buttons stay in view (no hover needed). */
+.sch-top { display: flex; justify-content: flex-end; padding: 2px 4px 8px; }
+.sch-top .btn { display: inline-flex; align-items: center; gap: 6px; }
+.sch-top .btn svg { width: 14px; height: 14px; }
+.sch-row.sel { background: var(--surface-hover); box-shadow: inset 2px 0 0 var(--ink-muted); }
+.sch-row.paused .tp-title { color: var(--ink-muted); }
+.sch-when { color: var(--ink); font-weight: 500; }
+.sch-runs { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: var(--fs-xs); color: var(--ink-muted); min-width: 0; }
+.sch-runs > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.sch-runs .bad { color: var(--danger); }
+.sch-acts { flex: none; display: flex; align-items: center; gap: 2px; }
+.sch-acts .icon-btn svg { width: 15px; height: 15px; }
+.sch-acts .ns-pop > .pick.rp { top: calc(100% + 4px); left: auto; right: 0; transform: none; z-index: 45; }
+.sch-acts .icon-btn.sch-confirm { width: auto; min-width: 0; padding: 0 8px; background: var(--danger-soft); color: var(--danger); }
+.sch-confirm-text { font-size: var(--fs-xs); font-weight: 600; }
+.phone .sch-row { flex-wrap: wrap; }

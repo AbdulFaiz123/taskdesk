@@ -434,7 +434,7 @@ const rawApi = {
   clear: (id: string) => call<{ ok: boolean; already?: boolean }>('POST', `/api/tasks/${id}/clear`, {}),
   /** A task that waits for room starts on this server now (server/placement.ts). */
   startNow: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/start-now`, {}),
-  create: (body: { prompt: string; cwd: string; model: string; provider?: string; place?: string; id?: string; incognito?: boolean; voice?: string }) => call<Task>('POST', '/api/tasks', body),
+  create: (body: { prompt: string; cwd: string; model: string; provider?: string; place?: string; id?: string; incognito?: boolean; voice?: string; /** repeat on this schedule (web/repeat.ts); the first run is now */ repeat?: { cron: string; about?: string } }) => call<Task>('POST', '/api/tasks', body),
   /** Hands a to-do to a new task: an own one (`id`) or one of a done card (`task` + `index`). The agent does it and ticks it. */
   todoTask: (todo: { id: string } | { task: string; index: number }, note?: string) => call<Task>('POST', '/api/tasks', { todo, ...(note?.trim() ? { prompt: note.trim() } : {}) }),
   /** `note`: the person's own text along with a picked option ("option + note", docs/cards.md). */
@@ -484,6 +484,8 @@ const rawApi = {
   runJob: (id: string, jobId: string) => call('POST', `/api/tasks/${id}/run-job`, { jobId }),
   moveJob: (id: string, jobId: string, to: string) => call('POST', `/api/tasks/${id}/move-job`, { jobId, to }),
   nameJob: (id: string, jobId: string, title: string) => call('POST', `/api/tasks/${id}/name-job`, { jobId, title }),
+  /** A new time for a scheduled job (the Scheduled page's Edit schedule): a 5-field cron, local time; the same checks as a new job. */
+  cronJob: (id: string, jobId: string, cron: string) => call('POST', `/api/tasks/${id}/name-job`, { jobId, cron }),
   /** A Bot's work list: its one-off items (Backlog, In progress, Done) and its routines with their last run. */
   work: (id: string) => call<{ work: WorkItem[]; routines: { id: string; title: string | null; about: string | null; cron: string; nextRunAt: number | null; lastRunAt: number | null; last: JobLast | null; paused: boolean }[] }>('GET', `/api/tasks/${id}/work`),
   /** Add (no id: title needed), change (id + the fields to change; "" clears note, from, url) or remove (id + remove: true) one work item. */

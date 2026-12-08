@@ -71,5 +71,5 @@ export function needsPerson(t: PeopleTask, person: string): boolean {
   return (b.manager || t.owner) === person;
 }
 
-/** Archive on a task with a schedule sends it back to Workflows (its runs go on): the buttons say so. */
-export const archiveLabel = (t: ViewTask) => (t.workflow?.jobs.length ? 'Back to Workflows' : 'Archive');
+/** Archive on a task with a schedule sends it back to Scheduled (its runs go on): the buttons say so. */
+export const archiveLabel = (t: ViewTask) => (t.workflow?.jobs.length ? 'Back to Scheduled' : 'Archive');

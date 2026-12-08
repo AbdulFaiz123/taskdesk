@@ -15,6 +15,9 @@ import { FolderRefPicker } from './FolderRef.tsx';
 import { atTrigger, insertFolder } from './folderrefs.ts';
 import { isServerMode } from './mode.ts';
 import { getCaps } from './caps.ts';
+import { REPEAT_OFF, repeatWords, toCron, type Repeat } from './repeat.ts';
+import { RepeatPicker } from './Repeat.tsx';
+import { useT } from './i18n.ts';
 
 /**
  * Private (⇧⌘I): the Mac app showing a server can start the task in the Mac's own Taskdesk instead, a private session
@@ -29,6 +32,14 @@ type Folder = { path: string; recent: boolean };
 /** Folder "auto": Taskdesk picks the folder from the task, or makes a new one. */
 /** Event: put the cursor into the New task text field. */
 export const NEW_TASK_FOCUS = "taskdesk:new-task-focus";
+/** Event: open the Repeat picker on the New task screen (⌘K, the Scheduled page's New scheduled task). */
+export const NEW_TASK_REPEAT = "taskdesk:new-task-repeat";
+let repeatNext = false;
+/** Open New task with the Repeat picker up ("New scheduled task"): the event when it is open, else on its first render. */
+export function openRepeat() {
+  repeatNext = true;
+  window.dispatchEvent(new Event(NEW_TASK_REPEAT));
+}
 
 export const AUTO_FOLDER = 'auto';
 /** A task id like the service makes (8 hex digits): the app shows a new task before the service has it. */
@@ -167,7 +178,10 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
   const [picked, setPicked] = useState<Pick | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
   const [info, setInfo] = useState<(GitInfo & { exists: boolean; instructions?: boolean }) | null>(null);
-  const [picker, setPicker] = useState<'folder' | 'model' | 'place' | 'folder-card' | 'place-card' | null>(null);
+  const [picker, setPicker] = useState<'folder' | 'model' | 'place' | 'folder-card' | 'place-card' | 'repeat' | null>(() => (repeatNext ? ((repeatNext = false), 'repeat') : null));
+  // Repeat (web/repeat.ts): the task starts now and runs again on this schedule (a job the service adds, server/addjob.ts).
+  const [repeat, setRepeat] = useState<Repeat>(REPEAT_OFF);
+  const tr = useT();
   const { places } = usePlaces();
   // The place of the last task; else the default for new tasks (⇧P).
   const [place, setPlace] = useState<string | null>(() => read('last-place'));
@@ -183,8 +197,16 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
   // Enter or R on the New task page while its text field lost focus (App's key handler sends it).
   useEffect(() => {
     const on = () => textRef.current?.focus();
+    const onRepeat = () => {
+      repeatNext = false;
+      setPicker('repeat');
+    };
     window.addEventListener(NEW_TASK_FOCUS, on);
-    return () => window.removeEventListener(NEW_TASK_FOCUS, on);
+    window.addEventListener(NEW_TASK_REPEAT, onRepeat);
+    return () => {
+      window.removeEventListener(NEW_TASK_FOCUS, on);
+      window.removeEventListener(NEW_TASK_REPEAT, onRepeat);
+    };
   }, []);
 
   useEffect(() => {
@@ -252,6 +274,8 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
       return;
     }
     if ((!text && !rec) || (!incognito && cwd !== AUTO_FOLDER && !info?.exists)) return;
+    const cron = !incognito ? toCron(repeat) : null;
+    if (cron && rec) return setPrivateError('A task that repeats needs written words: type the task, or turn Repeat off.');
     // Incognito runs on a Claude model only.
     const useModel = resolveSessionModel(picked, defaultModel, incognito);
     const id = newTaskId();
@@ -279,7 +303,9 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
       queue: [],
     };
     const modelFields = createModelFields(picked, defaultModel, incognito);
-    const body = incognito ? { cwd: '', ...modelFields, incognito: true, id } : { cwd, ...modelFields, place: placeId, id };
+    const about = firstLine.length > 120 ? `${firstLine.slice(0, 117)}…` : firstLine;
+    const body = incognito ? { cwd: '', ...modelFields, incognito: true, id } : { cwd, ...modelFields, place: placeId, id, ...(cron ? { repeat: { cron, about } } : {}) };
+    setRepeat(REPEAT_OFF);
     files.clear();
     if (!incognito) {
       write('last-place', placeId);
@@ -337,6 +363,28 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
   const shownModel = resolveSessionModel(picked, defaultModel, incognito);
   const modelLabel = shownModel ? modelLabelOf(shownModel) : 'Model';
 
+  // Repeat (web/repeat.ts): a chip in both rows, folders (Developer) and projects.
+  const repeatChip = !privateOn && (
+                <span className="ns-pop">
+                  <button type="button" className={`ns-chip ${repeat.kind === 'off' ? 'ns-quiet' : ''}`} aria-pressed={repeat.kind !== 'off'} onClick={() => setPicker(picker === 'repeat' ? null : 'repeat')} data-tip={repeat.kind === 'off' ? 'Repeat: run this task again on a schedule · ⇧⌘E' : 'Repeats: the first run is now · ⇧⌘E'}>
+                    <I.repeat />
+                    <span>{repeatWords(repeat, tr)}</span>
+                    <span className="caret" />
+                  </button>
+                  {picker === 'repeat' && (
+                    <RepeatPicker
+                      value={repeat}
+                      onClose={closePicker}
+                      onDone={(r) => {
+                        setRepeat(r);
+                        setPrivateError(null);
+                        closePicker();
+                      }}
+                    />
+                  )}
+                </span>
+  );
+
   return (
     <div
       className="new ns"
@@ -365,6 +413,10 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
           e.stopPropagation();
           setIncognitoOn((v) => !v);
           setPrivateOn(false);
+        } else if (modKey(e) && e.shiftKey && e.key.toLowerCase() === 'e' && !incognito && !privateOn) {
+          e.preventDefault();
+          e.stopPropagation();
+          setPicker(picker === 'repeat' ? null : 'repeat');
         } else if (modKey(e) && e.shiftKey && e.key.toLowerCase() === 'p') {
           e.preventDefault();
           e.stopPropagation();
@@ -418,6 +470,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
                   }}
                 />
               )}
+              {repeatChip}
             </div>
           )}
           {!incognito && developer && (
@@ -435,6 +488,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
                 </button>
                 {picker === 'folder-card' && <FolderPicker folders={folders} current={cwd} onClose={closePicker} onPick={pickFolder} />}
               </span>
+              {repeatChip}
               {!privateOn && places && places.length > 1 && (
                 <span className="ns-pop">
                   <button type="button" className="ns-chip ns-quiet" onClick={() => setPicker(picker === 'place-card' ? null : 'place-card')} data-tip="Where the agent runs · ⇧⌘P">

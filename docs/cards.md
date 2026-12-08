@@ -15,7 +15,7 @@ used 2, 1 and 2 times; only 21 % of to-dos get ticked while open to-dos blocked 
 | The list of tasks that wait for the person | **Needs you** |
 | Hidden until a time | **Later** |
 | Archived tasks | **Archive** |
-| Recurring tasks | **Workflows** |
+| Recurring tasks | **Scheduled** (formerly Workflows) |
 | The agent's done card | **Done** (never "Finished") |
 | The agent's answers to the person's questions | plain chat messages (no panel, no sheet) |
 | Open to-dos of done cards, across tasks | **Your to-dos** |
@@ -206,7 +206,7 @@ alert (iPhone) or a toast (web).
 
 ## 6. Lists
 
-- Web sidebar: **Needs you · Working · Later · Archive · Workflows** (+ the To-dos row).
+- Web sidebar: **Needs you · Working · Later · Archive · Scheduled** (+ the To-dos row).
 - iPhone: the standard tab bar **Tasks · To-dos · Browser · Settings** (a SwiftUI `TabView`, so the system places it:
   at the bottom of an iPhone, in the side strip at the right edge of the iPhone Duo, together with the navigation bar's
   buttons; Apple's Duo guidelines adapt only standard bars). New task is the compose button in the Tasks page's bar

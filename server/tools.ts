@@ -17,7 +17,6 @@ import { Readable } from 'node:stream';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { type Ctx, LOCAL_CTX } from './ctx.ts';
 import { isMultiplayer, getPerson } from './people.ts';
@@ -28,8 +27,9 @@ import { type AskEv, sudoCardError } from './asks.ts';
 import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addPreview, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
 import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
 import { approvedOption, parseApproval } from './approval.ts';
-import { closableAsks, closeAsk, nameJobs, nextCron, openAsks, orchestrate, placeMedia, send } from './runner.ts';
-import { GATE_MIN_GAP, jobConnectors, minGap } from './schedgate.ts';
+import { closableAsks, closeAsk, openAsks, orchestrate, placeMedia, send } from './runner.ts';
+import { jobConnectors } from './schedgate.ts';
+import { addJob, checkCron } from './addjob.ts';
 import { workText } from './worklist.ts';
 import { can, deniedMessage, isAdmin, personHome } from './authz.ts';
 import { proposeSplit } from './streams.ts';
@@ -84,10 +84,7 @@ export const resolveSelfPath = (apiPath: string, taskId: string) =>
     .replace(/^\/api\/issues\/(?:self|this)(?=\/|\?|$)/, `/api/issues/task:${taskId}`).replace(/([?&]task=)(?:self|this)(?=&|$)/, `$1${taskId}`);
 
 /** A cron that fires on one date only (a fixed day of the month in a fixed month): a one-off timer, not a recurring run. */
-export const isOneDateCron = (cron: string) => {
-  const f = cron.trim().split(/\s+/);
-  return f.length === 5 && /^\d+$/.test(f[2]) && /^\d+$/.test(f[3]);
-};
+export { isOneDateCron } from './addjob.ts';
 
 /** How an agent writes the time of a "remind" step or option (remindAtOf in web/when.ts). */
 const AT_HELP = `Relative to the click ("+2h", "+30m", "+3d", "+1w"), an ISO 8601 time with offset ("2026-11-24T09:00:00+01:00"), or words in the server's time zone (${Intl.DateTimeFormat().resolvedOptions().timeZone}) such as "tomorrow 9:00", "mon 9am", "fri 14:00".`;
@@ -521,27 +518,14 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         about: z.string().optional().describe('One plain sentence for the person: what each run checks or does and when it speaks up, e.g. "Checks Sentry for new errors and opens a fix PR for each new one". Shown on a Bot\'s work list.'),
       },
       async (args) => {
-        const next = nextCron(args.cron, Date.now());
-        if (next === null) return text('Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.', true);
-        if (isOneDateCron(args.cron)) return text('Not scheduled: this cron fires on one date only, so it is a one-off timer, not a recurring run. A workflow keeps only recurring runs: set it as a reminder instead (task_action remind with `until` and a `text` that stands on its own); in a workflow task Taskdesk puts it into a task of its own that starts when it is due.', true);
         const gate = args.gate?.trim() || undefined;
-        const gap = minGap(args.cron, nextCron);
-        if (!gate && gap !== null && gap < GATE_MIN_GAP) return text(`Not scheduled: this cron runs more than once an hour (every ${Math.round(gap / 60_000)} min at times). Add a \`gate\` (a shell command that passes only when there is something new), or run it at most once an hour.`, true);
-        const t = getTask(taskId);
-        const old = t?.workflow?.jobs.find((j) => j.cron === args.cron);
-        const jobs = (t?.workflow?.jobs ?? []).filter((j) => j.cron !== args.cron);
-        const model = args.model?.trim() || undefined;
-        const title = args.title?.trim().slice(0, 48) || (old?.prompt === args.prompt ? old?.title : undefined);
-        const about = args.about?.replace(/\s+/g, ' ').trim().slice(0, 200) || old?.about;
+        const c = checkCron(args.cron, gate);
+        if (!c.ok && c.why === 'invalid') return text('Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.', true);
+        if (!c.ok && c.why === 'one-date') return text('Not scheduled: this cron fires on one date only, so it is a one-off timer, not a recurring run. A workflow keeps only recurring runs: set it as a reminder instead (task_action remind with `until` and a `text` that stands on its own); in a workflow task Taskdesk puts it into a task of its own that starts when it is due.', true);
+        if (!c.ok) return text(`Not scheduled: this cron runs more than once an hour (every ${Math.round((c.gap ?? 0) / 60_000)} min at times). Add a \`gate\` (a shell command that passes only when there is something new), or run it at most once an hour.`, true);
         const fresh = args.fresh !== false;
-        const connectors = fresh ? (jobConnectors(args.connectors) ?? []) : null;
-        // The same cron again: the same job (its id names its state file), resumed if it was paused.
-        jobs.push({ id: old?.id ?? randomUUID().slice(0, 8), cron: args.cron, prompt: args.prompt, ...(title ? { title } : {}), ...(about ? { about } : {}), ...(old?.last ? { last: old.last } : {}), nextRunAt: next, ...(gate ? { gate } : {}), ...(fresh ? { fresh: true } : {}), ...(model ? { model } : {}), ...(connectors ? { connectors } : {}) });
-        updateTask(taskId, { workflow: { jobs } });
-        if (!title) void nameJobs(taskId).catch(() => {});
-        const extras = [gate && 'with a gate', fresh && 'fresh sessions', connectors && (connectors.length ? `connectors: ${connectors.join(', ')}` : 'no connectors'), model].filter(Boolean).join(', ');
-        activity(taskId, 'schedule', `${old?.paused ? 'Resumed' : 'Scheduled'} ${args.cron}${extras ? ` (${extras})` : ''}, next run ${new Date(next).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`);
-        return text(`Scheduled. Next run: ${new Date(next).toISOString()}.${fresh ? ` Fresh runs with ${connectors?.length ? `the connectors ${connectors.join(', ')}` : 'no connectors'} (plus Taskdesk's tools).` : ''} ${t?.bot ? ' The Bot waits in the Bots list between runs.' : ' The task waits in the Workflows tab between runs.'}`);
+        const { next, connectors, task: t } = addJob(taskId, { cron: args.cron, prompt: args.prompt, gate, fresh, connectors: fresh ? (jobConnectors(args.connectors) ?? []) : null, model: args.model, title: args.title, about: args.about });
+        return text(`Scheduled. Next run: ${new Date(next).toISOString()}.${fresh ? ` Fresh runs with ${connectors?.length ? `the connectors ${connectors.join(', ')}` : 'no connectors'} (plus Taskdesk's tools).` : ''} ${t?.bot ? ' The Bot waits in the Bots list between runs.' : ' The task waits in the Scheduled list between runs.'}`);
       },
     ),
     def(

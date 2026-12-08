@@ -1,10 +1,15 @@
-// Later and Workflows have pages of their own (#/later, G R; #/workflows, G F), like To-dos and All Bots: the sidebar
-// keeps one row with the count that opens the page in the main column. A row opens its task; Later's rows can bring a
-// task back now. The phone keeps them as segments of its Tasks list.
-import type { ReactNode } from "react";
-import type { Task, WorkflowJob } from "./api.ts";
+// Later and Scheduled have pages of their own (#/later, G R; #/scheduled, G F; the old #/workflows still works), like
+// To-dos and All Bots: the sidebar keeps one row with the count that opens the page in the main column. A row opens
+// its task; Later's rows can bring a task back now, Scheduled's rows run, pause, edit or delete one schedule. The phone
+// keeps them as segments of its Tasks list.
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { api, type Task, type WorkflowJob } from "./api.ts";
 import { Page } from "./Page.tsx";
-import { RowMark } from "./icons.tsx";
+import { I, RowMark } from "./icons.tsx";
+import { useT } from "./i18n.ts";
+import { ago } from "./md.tsx";
+import { RepeatPicker } from "./Repeat.tsx";
+import { cronWords, fromCron, toCron, type Tr } from "./repeat.ts";
 import { rowMark } from "./rowstatus.ts";
 import { whenText } from "./when.ts";
 import { needsYou, viewOf } from "./view.ts";
@@ -76,42 +81,168 @@ export function LaterPage({ tasks, onBackNow, ...c }: Common & { tasks: Task[]; 
   );
 }
 
-export function WorkflowsPage({ tasks, ...c }: Common & { tasks: Task[] }) {
-  const next = (t: Task) => (t.workflow?.jobs.length ? Math.min(...t.workflow.jobs.map((j) => j.nextRunAt)) : Infinity);
-  // Running now and the ones that need the person first, then by next run.
-  const rank = (t: Task) => (t.busy ? 0 : t.status === "input" ? 1 : 2);
-  const rows = [...tasks].sort((a, b) => rank(a) - rank(b) || next(a) - next(b));
+/** Event from ⌘K to the Scheduled page: an action on its selected row. */
+export const SCHEDULED_ACT = "taskdesk:scheduled-act";
+export type ScheduledAct = "run" | "pause" | "edit" | "delete";
+
+type JobRow = { t: Task; j: WorkflowJob };
+
+/** How the last run ended, in a few words. */
+const lastWords = (j: WorkflowJob, tr: Tr) => {
+  const since = (ms: number) => (ago(ms) === "now" ? tr("just now") : tr("{t} ago", { t: ago(ms) }));
+  if (j.last) {
+    const how = j.last.end === "failed" ? tr("failed") : j.last.end === "quiet" ? tr("nothing new") : tr("reported");
+    const text = j.last.text?.trim();
+    return `${since(j.last.at)} · ${text ? (text.length > 90 ? `${text.slice(0, 87)}…` : text) : how}`;
+  }
+  return j.lastRunAt ? since(j.lastRunAt) : tr("not run yet");
+};
+
+/**
+ * Scheduled (#/scheduled, the old #/workflows; G F, ⌘5): every scheduled job of every task, one row each, with its
+ * schedule in plain words, the next and the last run and how it ended, and Run now (R), Pause/Resume (P), Edit
+ * schedule (S) and Delete (⌫, twice). J/K or ↓/↑ pick a row, ↵ opens its task. The actions are the app's own calls
+ * (web/api.ts: runJob, pauseJob, resumeJob, cronJob, unscheduleJob), so agents have them through `api` too.
+ */
+export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: Task[]; flash: (m: string) => void; onNew: () => void }) {
+  const tr = useT();
+  const rank = (t: Task, j: WorkflowJob) => (t.busy ? 0 : t.status === "input" ? 1 : j.paused ? 3 : 2);
+  const rows: JobRow[] = tasks
+    .flatMap((t) => (t.workflow?.jobs ?? []).map((j) => ({ t, j })))
+    .sort((a, b) => rank(a.t, a.j) - rank(b.t, b.j) || a.j.nextRunAt - b.j.nextRunAt);
+  const [sel, setSel] = useState(0);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const key = (r: JobRow) => `${r.t.id}:${r.j.id}`;
+  const cur = rows[Math.min(sel, rows.length - 1)];
+  const fail = (e: unknown) => flash((e as Error).message);
+  const act = (r: JobRow | undefined, a: ScheduledAct) => {
+    if (!r) return;
+    const name = jobName(r.j);
+    if (a === "run") void api.runJob(r.t.id, r.j.id).then(() => flash(tr("Started: {name}", { name })), fail);
+    else if (a === "pause")
+      void (r.j.paused ? api.resumeJob(r.t.id, r.j.id) : api.pauseJob(r.t.id, r.j.id)).then(() => flash(tr(r.j.paused ? "Resumed: {name}" : "Paused: {name}", { name })), fail);
+    else if (a === "edit") setEditing(key(r));
+    else if (confirm !== key(r)) setConfirm(key(r));
+    else {
+      setConfirm(null);
+      void api.unscheduleJob(r.t.id, r.j.id).then(() => flash(tr("Deleted: {name}", { name })), fail);
+    }
+  };
+  const ref = useRef({ rows, cur, act, editing, open: c.onOpen });
+  ref.current = { rows, cur, act, editing, open: c.onOpen };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const r = ref.current;
+      if (r.editing || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || !r.rows.length) return;
+      const el = document.activeElement;
+      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && el.isContentEditable)) return;
+      if (document.querySelector(".scrim, .palette")) return;
+      const k = e.key.toLowerCase();
+      const go = (f: () => void) => {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        f();
+      };
+      if (k === "j" || e.key === "ArrowDown") go(() => setSel((i) => Math.min(r.rows.length - 1, i + 1)));
+      else if (k === "k" || e.key === "ArrowUp") go(() => setSel((i) => Math.max(0, i - 1)));
+      else if (e.key === "Enter" && r.cur && !(el instanceof HTMLButtonElement)) go(() => r.open(r.cur!.t));
+      else if (e.shiftKey) return;
+      else if (k === "r") go(() => r.act(r.cur, "run"));
+      else if (k === "p") go(() => r.act(r.cur, "pause"));
+      else if (k === "s") go(() => r.act(r.cur, "edit"));
+      else if (e.key === "Backspace" || e.key === "Delete") go(() => r.act(r.cur, "delete"));
+    };
+    const onAct = (e: Event) => ref.current.act(ref.current.cur, (e as CustomEvent<ScheduledAct>).detail);
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener(SCHEDULED_ACT, onAct);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener(SCHEDULED_ACT, onAct);
+    };
+  }, []);
+  useEffect(() => {
+    if (!confirm) return;
+    const t = setTimeout(() => setConfirm(null), 4000);
+    return () => clearTimeout(t);
+  }, [confirm]);
   return (
-    <Page title="Workflows" lede="Tasks that run again and again. They wait here between runs." onBack={c.onBack} back={false} className="tp-pg">
+    <Page title={tr("Scheduled")} lede={tr("Tasks that run again on a schedule. Each row is one schedule.")} onBack={c.onBack} back={false} className="tp-pg sch-pg">
+      <div className="sch-top">
+        <button type="button" className="btn primary sm" onClick={onNew} data-tip={tr("A new task with Repeat on · ⇧⌘E on New task")}>
+          <I.plus />
+          <span>{tr("New scheduled task")}</span>
+        </button>
+      </div>
       {rows.length === 0 ? (
-        <p className="tp-empty">No workflows. Ask a task to do something again and again (“check this channel every 20 minutes”).</p>
+        <p className="tp-empty">{tr("Nothing scheduled. Start a task with Repeat on, or ask a task to do something again and again.")}</p>
       ) : (
-        <div className="tp-list">
-          {rows.map((t) => {
-            const jobs = t.workflow?.jobs ?? [];
-            const paused = jobs.some((j) => j.paused);
-            const n = next(t);
+        <div className="tp-list" role="list">
+          {rows.map((r, i) => {
+            const { t, j } = r;
+            const k = key(r);
+            const on = !!cur && key(cur) === k;
+            const name = jobName(j);
+            const taskName = t.bot?.name?.trim() || t.title;
+            const who = c.owner(t);
             return (
-              <Row
-                key={t.id}
-                t={t}
-                {...c}
-                pill={
-                  t.busy ? (
-                    <span className="tp-pill live">Running</span>
-                  ) : t.status === "input" ? (
-                    <span className="tp-pill">Needs you</span>
-                  ) : paused ? (
-                    <span className="tp-pill bad">Paused</span>
-                  ) : null
-                }
-                meta={jobs.length > 0 && <span className="tp-jobs">{jobs.map(jobName).join(" · ")}</span>}
-                when={Number.isFinite(n) ? `next run ${whenText(n, c.now)}` : ""}
-              />
+              <div key={k} role="listitem" className={`tp-row sch-row${on ? " sel" : ""}${j.paused ? " paused" : ""}`} onMouseDown={() => setSel(i)}>
+                <button type="button" className="tp-main" onClick={() => c.onOpen(t)} data-tip={tr("Open its task · ↵")}>
+                  <RowMark mark={rowMark(t, viewOf(t, c.now), needsYou(t))} />
+                  <span className="tp-text">
+                    <span className="tp-title">{name}</span>
+                    <span className="tp-meta">
+                      {t.busy ? <span className="tp-pill live">{tr("Running")}</span> : t.status === "input" ? <span className="tp-pill">{tr("Needs you")}</span> : j.paused ? <span className="tp-pill bad">{tr("Paused")}</span> : null}
+                      <span className="sch-when">{cronWords(j.cron, tr)}</span>
+                      {taskName !== name && <span className="tp-where">{taskName}</span>}
+                      {who && <span>{who}</span>}
+                      <span className="tp-where">{c.where(t)}</span>
+                    </span>
+                    <span className="sch-runs">
+                      <span>
+                        {tr("Next")}: {j.paused ? tr("paused") : whenText(j.nextRunAt, c.now)}
+                      </span>
+                      <span className={j.last?.end === "failed" ? "bad" : ""}>
+                        {tr("Last")}: {lastWords(j, tr)}
+                      </span>
+                    </span>
+                  </span>
+                </button>
+                <span className="sch-acts">
+                  <button type="button" className="icon-btn sm" onClick={() => act(r, "run")} data-tip={tr("Run now · R")} aria-label={tr("Run now")}>
+                    <I.play />
+                  </button>
+                  <button type="button" className="icon-btn sm" onClick={() => act(r, "pause")} data-tip={j.paused ? tr("Resume · P") : tr("Pause · P")} aria-label={j.paused ? tr("Resume") : tr("Pause")}>
+                    {j.paused ? <I.repeat /> : <I.pause />}
+                  </button>
+                  <span className="ns-pop">
+                    <button type="button" className="icon-btn sm" onClick={() => act(r, "edit")} data-tip={tr("Edit schedule · S")} aria-label={tr("Edit schedule")}>
+                      <I.pencil />
+                    </button>
+                    {editing === k && (
+                      <RepeatPicker
+                        edit
+                        className="right"
+                        value={fromCron(j.cron)}
+                        onClose={() => setEditing(null)}
+                        onDone={(rp) => {
+                          setEditing(null);
+                          const cron = toCron(rp);
+                          if (cron && cron !== j.cron) void api.cronJob(t.id, j.id, cron).then(() => flash(tr("{name}: {when}", { name, when: cronWords(cron, tr) })), fail);
+                        }}
+                      />
+                    )}
+                  </span>
+                  <button type="button" className={`icon-btn sm${confirm === k ? " sch-confirm" : ""}`} onClick={() => act(r, "delete")} data-tip={confirm === k ? tr("Click again to delete · ⌫") : tr("Delete this schedule · ⌫")} aria-label={tr("Delete")}>
+                    {confirm === k ? <span className="sch-confirm-text">{tr("Delete?")}</span> : <I.trash />}
+                  </button>
+                </span>
+              </div>
             );
           })}
         </div>
       )}
+      {editing && <div className="pick-scrim" onMouseDown={() => setEditing(null)} />}
     </Page>
   );
 }

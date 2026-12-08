@@ -34,5 +34,11 @@ test("Settings without a section opens General", () => {
 });
 
 test("unknown or odd addresses are home", () => {
-  for (const h of ["", "#", "#foo", "#/nope", "#/setup/x", "#/bots/a/b", "#/todos/x", "#/inbox/a/b", "#/later/x", "#/workflows/x", "#/bots/%3Cscript%3E", "#/bots/%E0%A4%A"]) assert.deepEqual(parseRoute(h), { page: "home" }, h);
+  for (const h of ["", "#", "#foo", "#/nope", "#/setup/x", "#/bots/a/b", "#/todos/x", "#/inbox/a/b", "#/later/x", "#/workflows/x", "#/scheduled/x", "#/bots/%3Cscript%3E", "#/bots/%E0%A4%A"]) assert.deepEqual(parseRoute(h), { page: "home" }, h);
+});
+
+test("Scheduled has its own address; the old Workflows address still opens it", () => {
+  assert.deepEqual(parseRoute("#/scheduled"), { page: "workflows" });
+  assert.deepEqual(parseRoute("#/workflows"), { page: "workflows" });
+  assert.equal(routeHash({ page: "workflows" }), "#/scheduled");
 });

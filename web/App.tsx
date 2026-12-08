@@ -31,7 +31,7 @@ import { VOICE_SETTING } from "./Voice.tsx";
 import { getCaps, has, setCaps, type Caps, type ServerCaps } from "./caps.ts";
 import { canNotify, newInNeedsInput, notifyNew, notifyTeammate } from "./notify.ts";
 import { clearShown, ensureWebPush, onWebPushOpen } from "./webpush.ts";
-import { NEW_TASK_FOCUS, NewSession, newTaskId, type NewTask } from "./NewSession.tsx";
+import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from "./NewSession.tsx";
 import type { Recording } from "./voice.ts";
 import { Onboarding } from "./Onboarding.tsx";
 import { I, RowMark } from "./icons.tsx";
@@ -98,7 +98,7 @@ import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, sectionize } from 
 import { IssuesPage } from "./Issues.tsx";
 import { INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
 import { needsCount as inboxNeeds } from "./inbox-rules.ts";
-import { LaterPage, WorkflowsPage } from "./TaskPages.tsx";
+import { LaterPage, SCHEDULED_ACT, ScheduledPage, type ScheduledAct } from "./TaskPages.tsx";
 import { SidePane } from "./Side.tsx";
 import { clampShare, openTodoCount, readSide } from "./side.ts";
 import { withFace } from "./botface.ts";
@@ -162,7 +162,7 @@ const TABS: { id: View; label: string; key: string; icon?: keyof typeof I }[] =
     { id: "working", label: "Working", key: "W" },
     { id: "archived", label: "Archive", key: "A" },
     { id: "reminders", label: "Later", key: "R", icon: "clock" },
-    { id: "workflows", label: "Workflows", key: "F", icon: "repeat" },
+    { id: "workflows", label: "Scheduled", key: "F", icon: "repeat" },
   ];
 /** Views with a page of their own on a wide screen (web/TaskPages.tsx), and the pages that list tasks or to-dos. */
 const VIEW_PAGE: Partial<Record<View, "later" | "workflows">> = { reminders: "later", workflows: "workflows" };
@@ -183,8 +183,8 @@ const EMPTY: Record<View, [string, string]> = {
     "Start a task and the agent works on it in the background.",
   ],
   workflows: [
-    "No workflows.",
-    "Ask a task to do something again and again (“check this channel every 20 minutes”). It waits here between runs.",
+    "Nothing scheduled.",
+    "Start a task with Repeat on, or ask a task to do something again and again (“check this channel every morning”). It waits here between runs.",
   ],
   reminders: [
     "Nothing for later.",
@@ -435,7 +435,7 @@ export function App() {
   const tour = route.page === "welcome";
   // To-dos have a page of their own (#/todos, G T); the sidebar keeps one row that opens it.
   const todosPage = route.page === "todos";
-  // Later and Workflows too (#/later G R, #/workflows G F; web/TaskPages.tsx). The phone keeps them as segments.
+  // Later and Scheduled too (#/later G R, #/scheduled G F; web/TaskPages.tsx). The phone keeps them as segments.
   const laterPage = route.page === "later";
   const flowsPage = route.page === "workflows";
   // The Inbox (#/inbox, G M; web/InboxPage.tsx): the list in the main column; a conversation opens next to the Inbox
@@ -444,6 +444,11 @@ export function App() {
   const inboxThread = route.page === "inbox" ? route.thread ?? null : null;
   const [inbox] = useInbox(true);
   const listPage = todosPage || laterPage || flowsPage || inboxPage;
+  // New scheduled task (⇧⌘E, ⌘K, the Scheduled page's button): New task with its Repeat picker open (web/Repeat.tsx).
+  const newScheduled = useCallback(() => {
+    openRepeat();
+    setCreating(true);
+  }, []);
   const setTour = useCallback((v: boolean) => (v ? go({ page: "welcome" }) : closePage("welcome")), [go, closePage]);
   // The setup checklist: on the right of the setup session (SetupRail); the sidebar entry, ⇧S and ⌘K open the session.
   const [setupList] = useSetupChecklist(60_000);
@@ -2532,7 +2537,7 @@ export function App() {
     if (!task || denied(task, task.status === "archived" ? "unarchive" : "archive")) return;
     const un = task.status === "archived";
     // Archive never asks about a workflow: its runs go on. "End workflow" (⌘K, panel) stops them.
-    remember(task, un ? "Unarchived" : task.workflow?.jobs.length ? "Put back in Workflows" : "Archived");
+    remember(task, un ? "Unarchived" : task.workflow?.jobs.length ? "Put back in Scheduled" : "Archived");
     // A side chat goes away as a tab: its main chat opens (Z brings the tab back).
     if (!un && task.sideOf && mainTask && mainTask.id !== task.id) {
       setSelected(mainTask.id);
@@ -2542,7 +2547,7 @@ export function App() {
     }
     if (!un) {
       // The task stays open; Undo and Next task in the toast.
-      decided(task, task.workflow?.jobs.length ? "Back in Workflows" : "Archived", true, true);
+      decided(task, task.workflow?.jobs.length ? "Back in Scheduled" : "Archived", true, true);
       await mutate(task.id, patches.archive(), () => api.action(task.id, "archive")).catch((e) => flash((e as Error).message));
       return;
     }
@@ -2805,6 +2810,29 @@ export function App() {
         keys: "C",
         run: () => setCreating(true),
       },
+      {
+        id: "new-scheduled",
+        label: "New scheduled task",
+        group: "Tasks",
+        keys: "⇧ ⌘ E",
+        hint: "A task that runs again every day, weekday, week or month",
+        run: newScheduled,
+      },
+      ...(flowsPage
+        ? ([
+            ["run", "Scheduled: run now", "R"],
+            ["pause", "Scheduled: pause or resume", "P"],
+            ["edit", "Scheduled: edit schedule", "S"],
+            ["delete", "Scheduled: delete schedule", "⌫"],
+          ] as [ScheduledAct, string, string][]).map(([a, label, keys]) => ({
+            id: `scheduled-${a}`,
+            label,
+            group: "Scheduled",
+            keys,
+            hint: "The selected row",
+            run: () => window.dispatchEvent(new CustomEvent(SCHEDULED_ACT, { detail: a })),
+          }))
+        : []),
       {
         id: "todos",
         label: "To-dos (board and list)",
@@ -3991,6 +4019,12 @@ export function App() {
         setCreating(true);
         return;
       }
+      // ⇧⌘E: a new task that repeats (New task itself handles it while open: the Repeat picker).
+      if (modKey(e) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "e" && !creating) {
+        e.preventDefault();
+        newScheduled();
+        return;
+      }
       if (e.key === "Escape") {
         if (browserOpen && !browserDockMode) return; // the full-screen browser handles its own Escape
         if (creating) setCreating(false);
@@ -4884,7 +4918,7 @@ export function App() {
       mutate(t.id, patches.unremind(), () => api.action(t.id, "unremind")).then(() => flash(`Back in Needs you: ${t.title}`), (e) => flash((e as Error).message));
     }} />
   ) : flowsPage ? (
-    <WorkflowsPage {...taskPageProps} tasks={flowTasks} onBack={() => closePage("workflows")} />
+    <ScheduledPage {...taskPageProps} tasks={flowTasks} flash={flash} onNew={newScheduled} onBack={() => closePage("workflows")} />
   ) : null;
   const sideHere = !!side && !phone && !creating && !pageView && !showPreview && !browserDocked && !setupTaskOpen && !inboxThread;
   const sideSplit = sideHere;
@@ -4965,7 +4999,7 @@ export function App() {
           <nav className="phone-seg" aria-label="Views">
             {TABS.filter((t) => (t.id !== "workflows" || byTab.workflows.length > 0 || tab === "workflows") && (t.id !== "working" || workingTab)).map((t) => (
               <button type="button" key={t.id} className={tab === t.id ? "on" : ""} onClick={() => switchTab(t.id)}>
-                {tr(t.id === "workflows" ? "Flows" : tabName(t.id))}
+                {tr(tabName(t.id))}
                 {t.id !== "archived" && byTab[t.id].length > 0 && <span className="n">{byTab[t.id].length}</span>}
               </button>
             ))}

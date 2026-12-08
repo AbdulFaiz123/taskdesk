@@ -7,7 +7,7 @@
 //   #/todos                  To-dos (G T)
 //   #/inbox[/<thread id>]    the Inbox (G I), one conversation
 //   #/later                  Later: tasks put away until a time (G R)
-//   #/workflows              Workflows: tasks that run again and again (G F)
+//   #/scheduled              Scheduled: tasks that run again on a schedule (G F); the old #/workflows still opens it
 //   #/bots                   All Bots (G B)
 //   #/bots/new[/<template>]  Hire a Bot (⇧N)
 //   #/bots/<task id>         a Bot's settings (⇧G)
@@ -50,7 +50,8 @@ export function parseRoute(hash: string): Route {
   if (a === "todos" && !b) return { page: "todos" };
   if (a === "inbox" && !c) return b ? { page: "inbox", thread: b } : { page: "inbox" };
   if (a === "later" && !b) return { page: "later" };
-  if (a === "workflows" && !b) return { page: "workflows" };
+  // The page was "Workflows" until 2026-12: its old address still opens it (links in chats and docs).
+  if ((a === "scheduled" || a === "workflows") && !b) return { page: "workflows" };
   if (a === "bots") {
     if (!b) return { page: "bots" };
     if (b === "new") return c ? { page: "hire", template: c } : { page: "hire" };
@@ -74,7 +75,7 @@ export function routeHash(r: Route): string {
     case "later":
       return "#/later";
     case "workflows":
-      return "#/workflows";
+      return "#/scheduled";
     case "bots":
       return "#/bots";
     case "hire":
@@ -100,7 +101,7 @@ export function routeTitle(r: Route): string | null {
     case "later":
       return "Later";
     case "workflows":
-      return "Workflows";
+      return "Scheduled";
     case "bots":
       return "All Bots";
     case "hire":

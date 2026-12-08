@@ -16,7 +16,6 @@ import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, changesOf, readPath, writePath } from '../taskfiles.ts';
-import { GATE_MIN_GAP, minGap } from '../schedgate.ts';
 import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { engineOf, getProvider, runsElsewhere, inferProvider, listProviders, label as modelLabel } from '../providers.ts';
@@ -45,6 +44,7 @@ import { SLASH_OUT, slashOutput, type SlashData, type SlashOutName } from '../sl
 import { costOf, flushUsage, loadRows } from '../usagelog.ts';
 import { planOf } from '../../web/plan.ts';
 import { activity, byOf, refOf } from '../activity.ts';
+import { addJob, checkCron } from '../addjob.ts';
 import { botFrom, botTitle, LEVELS, raisesBudget } from '../bots.ts';
 import { applyWork, sortWork } from '../worklist.ts';
 import { declineHandover, handoverOffer, takeHandover } from '../handover.ts';
@@ -616,6 +616,16 @@ function todoSource(ctx: Ctx, raw: unknown): TodoSource | { error: string } {
   };
 }
 
+/** The `repeat` of a new task: `{cron, about?}`; the cron meets the rules of every job without a gate (addjob.ts). */
+function repeatOf(v: unknown): { cron: string; about?: string } | { error: string } {
+  const r = v as { cron?: unknown; about?: unknown };
+  if (!r || typeof r !== 'object' || typeof r.cron !== 'string') return { error: 'Repeat needs a cron.' };
+  const c = checkCron(r.cron);
+  if (!c.ok) return { error: c.why === 'invalid' ? 'Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.' : c.why === 'one-date' ? 'This cron fires on one date only. Set a reminder instead.' : 'A task can repeat at most once an hour.' };
+  const about = typeof r.about === 'string' && r.about.trim() ? r.about.replace(/\s+/g, ' ').trim().slice(0, 200) : undefined;
+  return { cron: c.cron, ...(about ? { about } : {}) };
+}
+
 /** The tasks a request may list: an agent's those it may read, a person's their own and their team's. */
 const listFor = (ctx: Ctx) => (ctx.actor.kind === 'agent' ? listTasks().filter((t) => can(ctx, t, 'read')) : tasksFor(ctx.person));
 
@@ -657,6 +667,11 @@ export function register(router: Router) {
           if (was) return json(res, 200, was);
         }
         if (!prompt && !voice) return json(res, 400, { error: 'Write what the task is.' });
+        // Repeat (New task screen, web/repeat.ts): the task starts now and Taskdesk adds a scheduled job for it in code
+        // (addjob.ts, the same rules as the agent's `schedule` tool); no gate, so at most once an hour.
+        const repeat = body.repeat === undefined || body.repeat === null ? null : repeatOf(body.repeat);
+        if (repeat && 'error' in repeat) return json(res, 400, { error: repeat.error });
+        if (repeat && (voice || body.incognito === true || body.channel || fromTodo)) return json(res, 400, { error: 'Repeat needs a written task (no voice message, incognito task or to-do).' });
         // Incognito (incognito.ts): no folder, place or provider to pick. The agent runs in a box of its own.
         if (body.incognito === true) {
           if (!me || !incognitoAvailable()) return json(res, 400, { error: 'Incognito tasks need a shared Taskdesk server with the incognito box.' });
@@ -715,6 +730,10 @@ export function register(router: Router) {
           } catch (e) {
             console.error(`[issues] ${(e as Error).message}`);
           }
+        }
+        if (repeat) {
+          addJob(task.id, { cron: repeat.cron, prompt, fresh: true, connectors: null, about: repeat.about, by: byOf(ctx, task.id) });
+          updateTask(task.id, { notes: [`[Taskdesk: ${userName(task.owner ?? currentPerson())} set this task to repeat (cron "${repeat.cron}", local time). This first run is now; later runs start by themselves as fresh sessions with the same message. Do not call schedule for it again.]`] });
         }
         if (voice) claimVoice(voice.id, task.id);
         // With a voice message the summary, the folder and the place wait for its transcript (the task's text).
@@ -1277,14 +1296,12 @@ export function register(router: Router) {
           }
           if (body.cron !== undefined) {
             // A new time for the job: the same checks as the schedule tool (valid, recurring, a gate when more than hourly).
-            const cron = typeof body.cron === 'string' ? body.cron.trim().replace(/\s+/g, ' ') : '';
-            const next = cron ? nextCron(cron, Date.now()) : null;
-            if (next === null) return json(res, 400, { error: 'Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.' });
-            if (jobs.some((j) => j.id !== job.id && j.cron === cron)) return json(res, 409, { error: `This task already has a job at ${cron}.` });
-            const gap = minGap(cron, nextCron);
-            if (!(patch.gate ?? job.gate) && gap !== null && gap < GATE_MIN_GAP) return json(res, 400, { error: 'This cron runs more than once an hour: give the job a gate first.' });
-            patch.cron = cron;
-            patch.nextRunAt = next;
+            const c = checkCron(typeof body.cron === 'string' ? body.cron : '', patch.gate ?? job.gate);
+            if (!c.ok && c.why === 'often') return json(res, 400, { error: 'This cron runs more than once an hour: give the job a gate first.' });
+            if (!c.ok) return json(res, 400, { error: c.why === 'one-date' ? 'This cron fires on one date only: a job repeats.' : 'Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.' });
+            if (jobs.some((j) => j.id !== job.id && j.cron === c.cron)) return json(res, 409, { error: `This task already has a job at ${c.cron}.` });
+            patch.cron = c.cron;
+            patch.nextRunAt = c.next;
           }
           updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, ...patch } : j)) } });
           if (patch.cron) activity(task.id, 'schedule', `New time for ${job.title ?? job.cron}: ${patch.cron}`, { by: byOf(ctx, task.id) });
@@ -1302,7 +1319,9 @@ export function register(router: Router) {
           const jobs = task.workflow?.jobs ?? [];
           const job = jobs.find((j) => j.id === body.jobId);
           if (!job) return json(res, 404, { error: 'No such scheduled run.' });
-          updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, paused: null, failures: 0 } : j)) } });
+          // A time that passed while it was paused is not made up: the next run is the next time of its cron.
+          const nextRunAt = job.nextRunAt > Date.now() ? job.nextRunAt : (nextCron(job.cron, Date.now()) ?? job.nextRunAt);
+          updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, paused: null, failures: 0, nextRunAt } : j)) } });
           activity(task.id, 'schedule', `Resumed the job ${job.cron}`, { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }
