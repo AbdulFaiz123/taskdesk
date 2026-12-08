@@ -47,7 +47,9 @@ jobs:
 
   check:
     name: Typecheck, test, build
-    runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
+    # 8 CPUs: `node --test` runs the test files in parallel (one per CPU but one); on 2 CPUs it ran them one by one
+    # (about 4 min, now about 1).
+    runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04-8' || 'ubuntu-24.04' }}
     # A hung step fails fast instead of holding the runner for GitHub's 6 hours.
     timeout-minutes: 20
     env:
@@ -67,7 +69,9 @@ jobs:
 
   server:
     name: Server mode (Linux)
-    runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
+    # 8 CPUs: `node --test` runs the test files in parallel (one per CPU but one); on 2 CPUs it ran them one by one
+    # (about 4 min, now about 1).
+    runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04-8' || 'ubuntu-24.04' }}
     # A hung step fails fast instead of holding the runner for GitHub's 6 hours.
     timeout-minutes: 20
     env:

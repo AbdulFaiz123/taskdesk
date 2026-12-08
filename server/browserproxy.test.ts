@@ -354,7 +354,7 @@ test('Chrome switches a site to another exit without a restart', { skip: BIN ? f
   try {
     let err = '';
     chrome.stderr!.on('data', (d) => (err += d));
-    assert.ok(await waitFor(() => /DevTools listening on ws:\/\/[^/]+:(\d+)/.test(err), 20_000), 'Chrome started');
+    assert.ok(await waitFor(() => /DevTools listening on ws:\/\/[^/]+:(\d+)/.test(err), 20_000), `Chrome started (its output: ${err.slice(-800) || 'none'})`);
     const devtools = /DevTools listening on ws:\/\/[^/]+:(\d+)/.exec(err)![1];
     const open = async (url: string) => {
       const r = await fetch(`http://127.0.0.1:${devtools}/json/new?${encodeURIComponent(url)}`, { method: 'PUT' });
