@@ -127,12 +127,26 @@ export function FolderPicker({ folders, current, onPick, onClose }: { folders: F
 }
 
 /** A new task the app shows at once; `create` makes it on the service (after the uploads end). */
-export type NewTask = { task: Task; text: string; create: () => Promise<Task>; /** started with a voice message: its bubble shows at once */ voice?: VoiceMeta };
+export type NewTask = {
+  task: Task;
+  text: string;
+  create: () => Promise<Task>;
+  /** started with a voice message: its bubble shows at once */
+  voice?: VoiceMeta;
+  /** Developer off: the project (a sidebar folder, sidesort.ts) the new task goes into; App files it there. */
+  project?: string;
+};
 
-export function NewSession({ onCancel, onStart, error: startError }: { onCancel: () => void; onStart: (n: NewTask) => void; error?: string | null }) {
+/** `developer` (web/features.ts): folders, branches and places show. Off: the agent picks the folder by itself and the
+ *  chips are the person's projects (the sidebar's own folders) instead of folders on disk. */
+export function NewSession({ onCancel, onStart, error: startError, developer = true, projects = [] }: { onCancel: () => void; onStart: (n: NewTask) => void; error?: string | null; developer?: boolean; projects?: string[] }) {
   const [prompt, setPrompt] = useState(() => read('new-draft') ?? '');
   // Every new task starts on "Automatic"; a folder picked here is for this task only.
-  const [cwd, setCwd] = useState(AUTO_FOLDER);
+  const [cwdPicked, setCwd] = useState(AUTO_FOLDER);
+  // Developer off: always the automatic folder.
+  const cwd = developer ? cwdPicked : AUTO_FOLDER;
+  const [project, setProject] = useState<string | null>(null);
+  const [newProject, setNewProject] = useState<string | null>(null);
   // The folder picker (FolderRef.tsx): "@" puts @path/ into the text.
   const [folderPick, setFolderPick] = useState<{ from: number; to: number } | null>(null);
   const insertFolderRef = (label: string) => {
@@ -276,6 +290,7 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
       onStart({
         task,
         text,
+        ...(project ? { project } : {}),
         voice: { id: 'local', seconds: rec.seconds, state: 'pending' },
         create: async () => {
           const v = await api.voice(rec.wav);
@@ -284,7 +299,7 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
       });
       return;
     }
-    onStart({ task, text, create: async () => api.create({ ...body, prompt: await compose(text) }) });
+    onStart({ task, text, ...(project ? { project } : {}), create: async () => api.create({ ...body, prompt: await compose(text) }) });
   };
 
   // The start card: Automatic, the picked folder, then the recent ones (five rows at most).
@@ -334,11 +349,11 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
         } else if (modKey(e) && e.key.toLowerCase() === 'o') {
           e.preventDefault();
           e.stopPropagation();
-          setPicker('folder');
+          if (developer) setPicker('folder');
         } else if (modKey(e) && e.shiftKey && e.key.toLowerCase() === 'm') {
           e.preventDefault();
           e.stopPropagation();
-          setPicker('model');
+          if (developer) setPicker('model');
         } else if (modKey(e) && e.shiftKey && e.key.toLowerCase() === 'i' && canPrivate()) {
           e.preventDefault();
           e.stopPropagation();
@@ -353,7 +368,7 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
         } else if (modKey(e) && e.shiftKey && e.key.toLowerCase() === 'p') {
           e.preventDefault();
           e.stopPropagation();
-          if (places && places.length > 1) setPicker('place');
+          if (developer && places && places.length > 1) setPicker('place');
         }
       }}
     >
@@ -363,7 +378,49 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
       <div className="ns-center">
         <div className="ns-stack">
           <h2 className="ns-title">{incognito ? 'What should the incognito agent do?' : 'What should the agent do?'}</h2>
-          {!incognito && (
+          {!incognito && !developer && (
+            <div className="ns-chips" role="group" aria-label="Project">
+              <button type="button" className="ns-chip" aria-pressed={project === null} onClick={() => setProject(null)} data-tip="No project: the task stays in the main list">
+                <I.tray />
+                <span>No project</span>
+              </button>
+              {[...projects, ...(project && !projects.includes(project) ? [project] : [])].map((p) => (
+                <button key={p} type="button" className="ns-chip" aria-pressed={project === p} onClick={() => setProject(p)} data-tip={`Put the task into ${p} in the sidebar`}>
+                  <I.folder />
+                  <span>{p}</span>
+                </button>
+              ))}
+              {newProject === null ? (
+                <button type="button" className="ns-chip ns-quiet" onClick={() => setNewProject('')} data-tip="A new project in the sidebar">
+                  <I.plus />
+                  <span>New project…</span>
+                </button>
+              ) : (
+                <input
+                  className="ns-chip ns-chip-input"
+                  autoFocus
+                  value={newProject}
+                  maxLength={40}
+                  placeholder="Project name"
+                  aria-label="New project name"
+                  onChange={(e) => setNewProject(e.target.value)}
+                  onBlur={() => setNewProject(null)}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === 'Escape') setNewProject(null);
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const n = newProject.trim();
+                      if (n) setProject(n);
+                      setNewProject(null);
+                      textRef.current?.focus();
+                    }
+                  }}
+                />
+              )}
+            </div>
+          )}
+          {!incognito && developer && (
             <div className="ns-chips" role="group" aria-label="Folder and environment">
               {recent.map((p) => (
                 <button key={p} type="button" className="ns-chip" aria-pressed={cwd === p} onClick={() => pickFolder(p)} data-tip={p === AUTO_FOLDER ? AUTO_HINT : tildify(p)}>
@@ -481,12 +538,12 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
                       {incognito && <span className="pill-text">Incognito</span>}
                     </button>
                   )}
-                  {!incognito && <button type="button" className={`pill ${picker === 'folder' ? 'on' : ''}`} onClick={() => setPicker(picker === 'folder' ? null : 'folder')} data-tip={cwd === AUTO_FOLDER ? `${AUTO_HINT} · ⌘O` : 'Folder · ⌘O'}>
+                  {!incognito && developer && <button type="button" className={`pill ${picker === 'folder' ? 'on' : ''}`} onClick={() => setPicker(picker === 'folder' ? null : 'folder')} data-tip={cwd === AUTO_FOLDER ? `${AUTO_HINT} · ⌘O` : 'Folder · ⌘O'}>
                     <I.folder />
                     <span className="pill-text">{cwd === AUTO_FOLDER ? 'Auto folder' : cwd ? folderName(cwd) : 'Choose folder'}</span>
                     <span className="caret" />
                   </button>}
-                  {!incognito && info?.exists && info.branch && (
+                  {!incognito && developer && info?.exists && info.branch && (
                     <span className="pill flat" title="Current branch of this folder. The agent decides if it needs its own worktree.">
                       <I.branch />
                       <span className="pill-text">{info.branch}</span>
@@ -496,7 +553,7 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
                   {info && !info.exists && !privateOn && !incognito && <span className="pill flat bad">Folder not found</span>}
                 </span>
                 <span className="bar-right">
-                  {!privateOn && !incognito && places && places.length > 1 && (
+                  {!privateOn && !incognito && developer && places && places.length > 1 && (
                     <button
                       type="button"
                       className={`pill ${picker === 'place' ? 'on' : ''} ${places.find((p) => p.id === placeId)?.status.ok === false ? 'bad' : ''}`}
@@ -508,10 +565,11 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
                       <span className="caret" />
                     </button>
                   )}
-                  <button type="button" className={`pill ${picker === 'model' ? 'on' : ''}`} onClick={() => setPicker(picker === 'model' ? null : 'model')} data-tip="Model · ⇧⌘M">
+                  {/* Developer off: every task on the default (Automatic); the model picker is Developer detail. */}
+                  {developer && <button type="button" className={`pill ${picker === 'model' ? 'on' : ''}`} onClick={() => setPicker(picker === 'model' ? null : 'model')} data-tip="Model · ⇧⌘M">
                     <span className="pill-text">{modelLabel}</span>
                     <span className="caret" />
-                  </button>
+                  </button>}
                   <button type="button" className="send" disabled={(!prompt.trim() && !voice.recording) || (!privateOn && !incognito && cwd !== AUTO_FOLDER && !info?.exists)} onClick={() => submit()} data-tip={voice.recording ? 'Start with this voice message; Taskdesk writes it down · ↵' : 'Start · ↵'} aria-label="Start">
                     <I.arrowUp />
                   </button>

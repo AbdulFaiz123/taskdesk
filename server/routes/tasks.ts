@@ -28,7 +28,7 @@ import { addEvent, copyEvents, createTask, getEvents, getTask, listTasks, tasksF
 import { isEmoji, toggleReaction, reactTarget } from '../../web/reactions.ts';
 import { issueKeys, linearIssues } from '../linear.ts';
 import { openTerminal, plainTail } from '../terminal.ts';
-import { botsShown, currentPerson, getSettings, userName } from '../settings.ts';
+import { botsShown, currentPerson, getSettings, noteGitFolder, userName } from '../settings.ts';
 import { getPlace, listPlaces } from '../places.ts';
 import { AUTO, choosePlace } from '../auto.ts';
 import type { Ctx } from '../ctx.ts';
@@ -702,6 +702,8 @@ export function register(router: Router) {
         // The WhatsApp chat (whatsapp.ts) starts its task here too: it is marked, so the agent knows where it writes.
         const channel = body.channel === 'whatsapp' ? ({ channel: 'whatsapp', title: typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 60) : 'WhatsApp' } as const) : {};
         const task = createTask({ id: asked, prompt, cwd, provider, model, ...(auto ? { route: { pick: 'pending' } as const } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...(fromTodo ? { title: fromTodo.todo.text.slice(0, 90) } : {}), ...channel, ...origin(ctx) });
+        // A task that runs in a git folder turns Developer on for its person (web/features.ts); off the request's path.
+        if (!body.channel) void gitInfoAs(task.owner ? getPerson(task.owner) : undefined, task.cwd).then((g) => g.branch && noteGitFolder(task.owner ?? null), () => {});
         if (fromTodo) {
           fromTodo.link(task.id);
           if (fromTodo.from) activity(task.id, 'split', 'To-do handed over from', { ref: refOf(fromTodo.from.id) });
@@ -771,7 +773,12 @@ export function register(router: Router) {
       // The whole task (the list leaves out its session details, tasklist.ts): the open task's chat and panel.
       if (method === 'GET' && action === undefined && parts.length === 3) return can(ctx, task, 'read') ? json(res, 200, task) : json(res, 404, { error: 'No such task' });
       if (method === 'GET' && action === 'events') return jsonGz(req, res, 200, getEvents(task.id));
-      if (method === 'GET' && action === 'info') return json(res, 200, await gitInfoAs(task.owner ? getPerson(task.owner) : undefined, task.cwd));
+      if (method === 'GET' && action === 'info') {
+        const g = await gitInfoAs(task.owner ? getPerson(task.owner) : undefined, task.cwd);
+        // A task in a git folder turns Developer on for its owner (web/features.ts).
+        if (g.branch && !task.incognito) noteGitFolder(task.owner ?? null);
+        return json(res, 200, g);
+      }
       // The side pane's Files and Changes (taskfiles.ts): the task's folder on this server, read and saved as its owner.
       if (action === 'files' || action === 'changes' || action === 'file') {
         if (task.incognito) return json(res, 400, { error: 'Not for an incognito task: it has no folder on this server.' });

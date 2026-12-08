@@ -94,7 +94,7 @@ import { SETUP_ITEMS_EVENT, progress, setupBoxShown, showSetup } from "./setupIt
 import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
 import { FolderPick, SideSort } from "./SideSort.tsx";
-import { DEFAULT_SIDEBAR, NO_FOLDER, moveToFolder, sectionize } from "./sidesort.ts";
+import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, sectionize } from "./sidesort.ts";
 import { IssuesPage } from "./Issues.tsx";
 import { INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
 import { needsCount as inboxNeeds } from "./inbox-rules.ts";
@@ -538,12 +538,15 @@ export function App() {
   };
   // Side products as modules (features.ts, Settings › Features): off until in use, or as the person set them.
   const [featureSet, setFeatureSet] = useState<FeatureSettings>({});
+  // A task of the person ran in a git folder (settings `gitSeen`): Developer shows by itself.
+  const [gitSeen, setGitSeen] = useState(false);
   const [pwCount, setPwCount] = useState(0);
   useEffect(() => {
     if (!server || privateSide) return;
     api.passwords().then((p) => setPwCount(p.available ? p.vaults.length + p.connected.length : 0), () => {});
   }, [server, privateSide]);
   const featureUse = {
+    developer: gitSeen,
     inbox: !!inbox && (inbox.threads.length > 0 || inbox.sources.length > 0),
     assistant: !!wa?.linked || [tg, sl, dc, em].some((c) => c?.linked) || tasksAll.some((t) => t.channel === "whatsapp"),
     passwords: pwCount > 0,
@@ -552,6 +555,11 @@ export function App() {
   const inboxOn = featOn("inbox");
   const assistantOn = featOn("assistant");
   const passwordsOn = server && featOn("passwords");
+  // Developer (features.ts): folders, branches, the terminal, changes, places and model details. Off for everyday use.
+  const devOn = featOn("developer");
+  useEffect(() => {
+    document.documentElement.dataset.dev = devOn ? "1" : "0";
+  }, [devOn]);
   const setFeature = (f: Feature, on: boolean) => {
     setFeatureSet((cur) => ({ ...cur, [f]: on }));
     void api.saveSettings({ features: { [f]: on } }).catch(() => {});
@@ -660,6 +668,7 @@ export function App() {
         setSameTask(!!s.sameTask);
         setNamesInAppLang(!!s.namesInAppLanguage);
         setFeatureSet(s.features ?? {});
+        setGitSeen(s.gitSeen === true);
         setFullContext(s.fullContext === true);
         setBringToFront(s.bringToFront !== false);
         setVoiceOn(s.voice !== false);
@@ -1618,7 +1627,8 @@ export function App() {
   const updateReadyRef = useRef(false);
   updateReadyRef.current = updateReady;
   // ⇧P Places: a person who cannot add places sees it only when there is another place to pick.
-  const placesShown = amAdmin() || otherPlaces !== 0;
+  // Places are a Developer thing (features.ts); off, tasks run where Taskdesk puts them.
+  const placesShown = devOn && (amAdmin() || otherPlaces !== 0);
   const caps: Caps = { ...srvCaps, multiplayer: mp, server, electron: inElectron, updater: updateReady || !!macUpdater() || srvUpdater };
   const [updateIn, setUpdateIn] = useState(UPDATE_IDLE_MS / 1000);
   const lastInput = useRef(Date.now());
@@ -2937,7 +2947,7 @@ export function App() {
         group: "This task",
         keys: "⇧ K",
         hint: taskFull ? "Compacts at 400k, uses less of the limits" : "Compacts only near 1M: more context, uses more of the limits",
-        when: !!task && !task.incognito && (task.provider ?? "claude") === "claude",
+        when: devOn && !!task && !task.incognito && (task.provider ?? "claude") === "claude",
         run: () => task && void toggleContext(task),
       },
       {
@@ -3074,7 +3084,7 @@ export function App() {
         label: "Changes: the folder's uncommitted diff",
         group: "This task",
         keys: "D",
-        when: !!task && !task.incognito,
+        when: devOn && !!task && !task.incognito,
         run: () => toggleSidePane("changes"),
       },
       {
@@ -3117,7 +3127,7 @@ export function App() {
         label: "Terminal",
         group: "This task",
         keys: "T",
-        when: !!task && !task.incognito,
+        when: devOn && !!task && !task.incognito,
         run: () => void openShell(),
       },
       {
@@ -3752,6 +3762,7 @@ export function App() {
     ];
     return c.filter((x) => x.when !== false);
   }, [
+    devOn,
     fullContext,
     sideOff,
     toggleSide,
@@ -3928,7 +3939,7 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (tourRef.current) return;
-      if (e.key === "`" && e.ctrlKey) {
+      if (e.key === "`" && e.ctrlKey && devOn) {
         e.preventDefault();
         if (term) setTerm(null);
         else void openShell();
@@ -4140,10 +4151,10 @@ export function App() {
       else if (k === "x" && task && canResume(task))
         act(() => void resumeTask(task));
       else if (k === "s" && task?.placeWait) act(() => void startNow(task));
-      else if (k === "t") act(() => void openShell());
+      else if (k === "t" && devOn) act(() => void openShell());
       else if (k === "l" && task && !creating) act(() => setLinkPicker(true));
       else if (k === "v" && task && !creating) act(togglePreview);
-      else if (k === "d" && task && !creating && !pageView) act(() => toggleSidePane("changes"));
+      else if (k === "d" && devOn && task && !creating && !pageView) act(() => toggleSidePane("changes"));
       else if (k === "f" && task && !creating && !pageView) act(() => toggleSidePane("files"));
       else if (k === "p" && task && !creating) act(() => (showPreviewRef.current ? window.dispatchEvent(new Event(ELEMENT_PICK)) : flash("Open a page in the preview first (V), then pick an element in it.")));
       else if (e.key === "?") act(() => setHelp(true));
@@ -4152,6 +4163,7 @@ export function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [
+    devOn,
     toggleSide,
     navGo,
     phone,
@@ -4284,7 +4296,7 @@ export function App() {
     { id: "behavior", label: "Behavior", group: "App" },
     { id: "care", label: "Care", group: "App" },
     { id: "features", label: "Features", group: "App" },
-    { id: "accounts", label: mp ? "AI models" : "AI models and providers", group: "AI", keys: "⇧A" },
+    { id: "accounts", label: mp || !devOn ? "AI models" : "AI models and providers", group: "AI", keys: "⇧A" },
     { id: "usage", label: "Usage", group: "AI", keys: "⇧Y" },
     { id: "memory", label: "Memory", group: "AI", keys: "⇧J" },
     ...(chatApps.length
@@ -4298,7 +4310,7 @@ export function App() {
           { id: "logins" as const, label: "Connectors", group: "Access", keys: "⇧M", state: brokenLogins ? `${brokenLogins} need you` : undefined, warn: brokenLogins > 0 },
           { id: "folders" as const, label: "Per folder", group: "Access", parent: "logins" as const },
         ]
-      : [{ id: "connectors" as const, label: "Connectors per folder", group: "Access", keys: "⇧M" }]),
+      : [{ id: "connectors" as const, label: devOn ? "Connectors per folder" : "Connectors", group: "Access", keys: "⇧M" }]),
     ...(passwordsOn ? [{ id: "passwords" as const, label: "Passwords", group: "Access" }] : []),
     ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? "Server browser" : "Taskdesk Chrome", group: "Access", keys: "⇧B" }] : []),
     ...(server ? [{ id: "mac" as const, label: "Your computer", group: "Devices", keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending }] : []),
@@ -4423,7 +4435,7 @@ export function App() {
                 <SetSwitch
                   key={f.id}
                   label={f.label}
-                  tip={`${f.about}. ${typeof featureSet[f.id] === "boolean" ? "Set by you" : featureUse[f.id] ? "On by itself: in use" : "Off until you use it"}`}
+                  tip={`${f.about}. ${typeof featureSet[f.id] === "boolean" ? "Set by you" : featureUse[f.id] ? (f.id === "developer" ? "On by itself: a task ran in a git folder" : "On by itself: in use") : f.id === "developer" ? "Off until a task runs in a git folder" : "Off until you use it"}`}
                   on={featOn(f.id)}
                   onChange={(on) => setFeature(f.id, on)}
                 />
@@ -4442,7 +4454,7 @@ export function App() {
               <SetSwitch label="Voice input" tip="The mic and ⌃⌥R (voice messages), hold fn in the desktop app (dictation), the phone's mic; off when you dictate with another tool; all your devices" on={voiceOn} onChange={toggleVoice} />
               <SetSwitch label="Show Bots" tip="Bots: tasks with a job that wake up on their own (docs/bots.md); off hides them for you, your Bots keep waking up" on={showBots} onChange={toggleShowBots} />
               <SetSwitch label="Task names in the app's language" tip="New tasks get their name and summary in the app's language; off: in the language the task is written in" on={namesInAppLang} onChange={toggleNamesInAppLang} />
-              <SetRow label="Compact at" tip="When a task's conversation gets compacted: 400k is cheaper and faster per request, 1M keeps more context and uses more of the limits; for all your tasks, ⇧K changes one task">
+              {devOn && <SetRow label="Compact at" tip="When a task's conversation gets compacted: 400k is cheaper and faster per request, 1M keeps more context and uses more of the limits; for all your tasks, ⇧K changes one task">
                 <span className="ctx-pick" role="radiogroup" aria-label="Compact at">
                   {([false, true] as const).map((on) => (
                     <button key={String(on)} type="button" role="radio" aria-checked={on === fullContext} className={on === fullContext ? "on" : ""} onClick={() => pickFullContext(on)}>
@@ -4450,7 +4462,7 @@ export function App() {
                     </button>
                   ))}
                 </span>
-              </SetRow>
+              </SetRow>}
               <SetSwitch label="Working as its own tab" tip="Off (default): one Active tab with Needs you on top and Working below it; your own setting, on all your devices" on={workingTab} onChange={toggleWorkingTab} />
               <SetSwitch label="Follow-ups in the same task" tip="Agents start no new task for a follow-up and propose no splits" on={sameTask} onChange={toggleSameTask} />
               {mp && <SetSwitch label="Only my tasks" keys="⇧O" tip="Hides the Mine / Everyone switch; your own setting" on={onlyMine} onChange={toggleOnlyMine} />}
@@ -5365,7 +5377,16 @@ export function App() {
               setCreateError(null);
             }}
             error={createError}
-            onStart={startTask}
+            developer={devOn}
+            projects={sidebarSort.folders}
+            onStart={(n) => {
+              startTask(n);
+              // Developer off: the picked project is a sidebar folder; a new one is made, and the list shows folders.
+              if (n.project) {
+                const withIt = addFolder(sidebarSort, n.project);
+                saveSidebar({ ...moveToFolder(withIt, n.task.id, n.project), sort: withIt.folders.length > sidebarSort.folders.length && sidebarSort.sort === "list" ? "folders" : sidebarSort.sort });
+              }
+            }}
           />
           </>
         ) : botsBoard && botsShown ? (
@@ -5471,7 +5492,7 @@ export function App() {
             setSidePane(task.id, null);
             setBrowserOpen({ url: isMine(task) ? openBrowserAsk(task, events) : undefined });
           } : undefined}
-          onTerminal={() => void openShell()}
+          onTerminal={devOn ? () => void openShell() : undefined}
         />
       )}
       {!showPreview && !(showSidePane && !pageView) && setupTaskOpen && !creating && !pageView && <SetupRail

@@ -983,6 +983,14 @@ button.media-tile:focus-visible { outline: 2px solid var(--ink); outline-offset:
 .tour-check.warn .tour-check-mark { background: var(--surface-strong); color: var(--ink-muted); }
 .tour-check.bad .tour-check-mark { background: var(--danger-soft); color: var(--danger); }
 .tour-wait { align-self: center; color: var(--ink-muted); font-size: var(--fs-sm); }
+.tour-uses { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 4px 0 8px; }
+@media (max-width: 560px) { .tour-uses { grid-template-columns: 1fr; } }
+.tour-use { position: relative; display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 16px 16px 16px 16px; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-card); border: 1.5px solid transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.tour-use:hover { border-color: var(--line); }
+.tour-use:focus-visible, .tour-use.on { border-color: var(--accent); }
+.tour-use b { font-size: var(--fs-md); }
+.tour-use span { color: var(--ink-muted); font-size: var(--fs-sm); line-height: 1.45; }
+.tour-use kbd { position: absolute; top: 12px; right: 12px; }
 .tour-check-act { margin-left: auto; align-self: center; flex: none; }
 .tour-check-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: var(--fs-sm); color: var(--ink-muted); }
 .tour-check-text b { color: var(--ink); font-weight: 600; font-size: var(--fs-sm); }
@@ -3788,3 +3796,7 @@ a.ib-at:hover { text-decoration: underline; }
   .dock-opt-wrap > .opt-explain:not(.asked) { opacity: 0; transition: opacity 120ms ease; }
   .dock-opt-wrap:hover > .opt-explain, .dock-opt-wrap:focus-within > .opt-explain { opacity: 1; }
 }
+
+/* Developer off (web/features.ts, Settings › Features): model names, compaction, context and the environment facts stay
+   out of everyday use. App sets data-dev on <html>. */
+:root[data-dev="0"] .dev-only { display: none !important; }

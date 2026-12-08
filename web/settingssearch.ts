@@ -57,6 +57,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "general", label: "Also while an agent uses this computer", words: "keep awake sleep computer use cua lock lease chrome", only: ["mac"] },
   { section: "general", label: "Version", words: "update upgrade new version reload", find: "Version" },
   { section: "features", label: "Features", words: "modules side products on off" },
+  { section: "features", label: "Developer", group: "Features", words: "developer coding code git folders branches terminal changes places models compact programmer" },
   { section: "features", label: "Inbox", group: "Features", words: "mail triage chats drafts" },
   { section: "features", label: "Personal assistant", group: "Features", words: "whatsapp telegram slack discord email messenger chat" },
   { section: "features", label: "Passwords", group: "Features", words: "vaults logins passkeys password manager autofill", only: ["server"] },

@@ -20,3 +20,6 @@
 .ns-pop > .pick { top: calc(100% + 4px); left: 50%; transform: translateX(-50%); width: 360px; z-index: 5; }
 .ns-bottom { margin: 0 auto; width: 100%; max-width: 760px; }
 .ns-bottom .composer.big textarea { max-height: 30vh; }
+
+.ns-chip.ns-chip-input { width: 160px; cursor: text; outline: none; }
+.ns-chip.ns-chip-input:focus { border-color: var(--accent); }

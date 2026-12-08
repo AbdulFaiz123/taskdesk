@@ -285,7 +285,7 @@ const Fact = ({ icon: Icon, label }: { icon: () => ReactElement; label: string }
 function Env({ task, info, onConnectors }: Omit<PanelProps, 'events'>) {
   const branch = !task.incognito && info?.branch;
   return (
-    <section>
+    <section className="dev-only">
       <h3>Environment</h3>
       <dl className="facts">
         <Fact icon={I.server} label="Runs on" />
@@ -331,7 +331,7 @@ function ContextSection({ task, fullContext }: { task: Task; fullContext: boolea
   const full = win >= 1_000_000;
   const pct = contextPct(task.contextUsed, win);
   return (
-    <section className="ctx">
+    <section className="ctx dev-only">
       <h3>
         Context {pct !== null && <span className="pcount">{pct}%</span>}
       </h3>

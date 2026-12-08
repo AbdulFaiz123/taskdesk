@@ -2718,7 +2718,10 @@ export function Chat(props: {
                   <I.clip />
                 </button>
                 <VoiceMic voice={voice} />
-                <ModelLabel task={task} button />{" "}
+                {/* Model names are Developer detail (features.ts): hidden with it off, `dev-only` in styles.css. */}
+                <span className="dev-only">
+                  <ModelLabel task={task} button />
+                </span>{" "}
                 {task.chrome && <span className="chip tiny">Chrome</span>}
               </span>
               <span className="composer-btns">
@@ -2726,7 +2729,7 @@ export function Chat(props: {
                     conversation and the agent goes on from the summary. */}
                 <button
                   type="button"
-                  className="icon-btn sm"
+                  className="icon-btn sm dev-only"
                   disabled={task.busy || !providerCan(task.provider, "compact") || !!task.incognito}
                   onClick={() => void compactNow()}
                   data-tip={

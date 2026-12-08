@@ -14,3 +14,11 @@ test('featuresOf keeps only known features with a boolean', () => {
   assert.deepEqual(featuresOf({ inbox: true, assistant: 'yes', x: true, passwords: false }), { inbox: true, passwords: false });
   assert.deepEqual(featuresOf(null), {});
 });
+
+test('Developer is off by default, on once a task ran in a git folder, and the own switch wins', () => {
+  assert.equal(featureOn('developer', {}, {}), false);
+  assert.equal(featureOn('developer', {}, { developer: true }), true);
+  assert.equal(featureOn('developer', { developer: false }, { developer: true }), false);
+  assert.equal(featureOn('developer', { developer: true }, {}), true);
+  assert.deepEqual(featuresOf({ developer: true, inbox: 1 }), { developer: true });
+});

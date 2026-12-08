@@ -11,9 +11,15 @@ import { AllowMac, canAllowMac } from './AllowMac.tsx';
 
 const inElectron = navigator.userAgent.includes('Electron');
 
-type Screen = 'hello' | 'model' | 'access' | 'how' | 'practice' | 'ready';
+type Screen = 'hello' | 'use' | 'model' | 'access' | 'how' | 'practice' | 'ready';
 // The permissions screen only where the Mac app can show them (Mac, Electron).
-const FIRST_RUN: Screen[] = canAllowMac() ? ['hello', 'model', 'access', 'practice'] : ['hello', 'model', 'practice'];
+// 'use': everyday work or software development; it sets the Developer switch (web/features.ts, Settings › Features).
+const FIRST_RUN: Screen[] = canAllowMac() ? ['hello', 'use', 'model', 'access', 'practice'] : ['hello', 'use', 'model', 'practice'];
+/** The answers of the "How will you use Taskdesk?" screen. */
+const USES: { dev: boolean; key: string; title: string; about: string }[] = [
+  { dev: false, key: '1', title: 'Everyday work', about: 'Research, email, documents, planning, errands. Taskdesk keeps folders, code and model details out of your way.' },
+  { dev: true, key: '2', title: 'Software development', about: 'Agents work in your repositories: folders and branches on every task, the terminal, code changes and model details.' },
+];
 const TOUR: Screen[] = canAllowMac() ? ['how', 'access', 'practice', 'ready'] : ['how', 'practice', 'ready'];
 /** What comes after the tour: the setup task (first start), a new task, or the app as it is. */
 export type TourEnd = 'agent' | 'task' | 'none';
@@ -31,6 +37,8 @@ export function Onboarding({
   const [setup, setSetup] = useState<SetupInfo | null>(null);
   // A model choice is open on the agent connection: its fields and terminal own the keys.
   const [connecting, setConnecting] = useState(false);
+  // The answer of the 'use' screen (null: not picked yet).
+  const [dev, setDev] = useState<boolean | null>(null);
   const server = setup?.mode === 'server';
   // Server-wide setup (/etc/taskdesk/env) is the admin's; an older server without caps: as before.
   const admin = setup?.caps?.admin !== false;
@@ -74,6 +82,15 @@ export function Onboarding({
     if (i >= SCREENS.length - 1) return end();
     setScreen(SCREENS[i + 1]);
   }, [SCREENS, screen, end]);
+  // Everyday work or software development: saved at once as the Developer switch, then on to the next screen.
+  const pickUse = useCallback(
+    (d: boolean) => {
+      setDev(d);
+      void api.saveSettings({ features: { developer: d } }).catch(() => {});
+      next();
+    },
+    [next],
+  );
   const back = useCallback(() => {
     setScreen((s) => SCREENS[Math.max(0, SCREENS.indexOf(s) - 1)]);
   }, [SCREENS]);
@@ -83,6 +100,18 @@ export function Onboarding({
     const onKey = (e: KeyboardEvent) => {
       if (screen === 'model' && connecting && !ready) return;
       e.stopPropagation();
+      if (screen === 'use' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const u = USES.find((x) => x.key === e.key);
+        if (u) {
+          e.preventDefault();
+          pickUse(u.dev);
+          return;
+        }
+        if (e.key === 'Enter' && dev === null) {
+          e.preventDefault();
+          return;
+        }
+      }
       if (screen === 'practice') {
         // The practice handles its own keys; Esc skips the rest of the tour, as on every screen.
         if (e.key === 'Escape') {
@@ -114,7 +143,7 @@ export function Onboarding({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [screen, name, setup, ready, connecting, next, back, finish, end]);
+  }, [screen, name, setup, ready, connecting, next, back, finish, end, dev, pickUse]);
 
   const first = (name.trim() || setup?.name || '').split(/\s+/)[0];
 
@@ -152,6 +181,37 @@ export function Onboarding({
             </label>
             <p className="tour-note">They use it when they ask you something. Two minutes, then you are ready.</p>
             <Footer onNext={next} />
+          </section>
+        )}
+
+        {screen === 'use' && (
+          <section className="tour-card">
+            <p className="tour-eyebrow">Your work</p>
+            <h1>How will you use Taskdesk?</h1>
+            <p className="tour-lede">Taskdesk shows what fits your work. You can change it any time in Settings › Features.</p>
+            <div className="tour-uses" role="radiogroup" aria-label="How will you use Taskdesk?">
+              {USES.map((u) => (
+                <button
+                  key={u.key}
+                  type="button"
+                  role="radio"
+                  aria-checked={dev === u.dev}
+                  className={`tour-use ${dev === u.dev ? 'on' : ''}`}
+                  onClick={() => pickUse(u.dev)}
+                  title={`${u.title} (${u.key})`}
+                >
+                  <kbd>{u.key}</kbd>
+                  <b>{u.title}</b>
+                  <span>{u.about}</span>
+                </button>
+              ))}
+            </div>
+            <div className="tour-foot">
+              <button type="button" className="btn ghost" onClick={back}>
+                Back <kbd>←</kbd>
+              </button>
+              <span className="tour-wait">Pick one to go on</span>
+            </div>
           </section>
         )}
 

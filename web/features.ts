@@ -2,11 +2,15 @@
 // passwords. Each is off by default, so the core app (tasks, cards, Bots, phone) stays small for new people, and shows by
 // itself once it is in use (the Inbox: at least one conversation or a connected channel; the assistant: a linked messenger
 // or its chat; passwords: a vault). The person's own switch wins either way (`features` in their settings).
-export type Feature = 'inbox' | 'assistant' | 'passwords';
+// Developer is the same kind of switch for the coding parts (folders and branches on New task, the terminal, changes,
+// places, model details): off for everyday use, on by itself once a task ran in a git folder (`gitSeen` in the settings),
+// and the first-start question "How will you use Taskdesk?" sets it.
+export type Feature = 'developer' | 'inbox' | 'assistant' | 'passwords';
 export type FeatureSettings = Partial<Record<Feature, boolean>>;
 export type FeatureUse = Partial<Record<Feature, boolean>>;
 
 export const FEATURES: { id: Feature; label: string; about: string }[] = [
+  { id: 'developer', label: 'Developer', about: 'Folders and branches on New task, the terminal, code changes, places and model details' },
   { id: 'inbox', label: 'Inbox', about: 'Mail and chats other people send you, sorted and drafted by agents (G M)' },
   { id: 'assistant', label: 'Personal assistant', about: 'Talk to your agent from WhatsApp, Telegram, Slack, Discord or email' },
   { id: 'passwords', label: 'Passwords', about: "Taskdesk's own vaults: logins, cards and passkeys for agents and your phone" },
