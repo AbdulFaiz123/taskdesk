@@ -98,6 +98,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧R', 'Rewind: code, conversation or both'],
     ['⇧K', 'Context window of this task: 400k or 1M'],
     ['⇧X', 'Priority on or off: pinned at the top, its questions pop up over other tasks'],
+    ['I', 'Pin or unpin the task: pinned tasks stay on top of the list'],
     ['⌘J', 'Open the priority task that needs you (the pop-up); ⌘⇧J later, ⌘⌥J quick answer'],
     ['⇧C', 'Compact the session: the agent summarizes and goes on from the summary'],
     ['⇧F', 'Workflow: run the next scheduled run now (without its gate)'],

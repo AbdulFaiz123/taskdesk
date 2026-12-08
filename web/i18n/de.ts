@@ -187,4 +187,9 @@ export const DE: Record<string, string> = {
   'Your name': 'Dein Name',
   'Show all reported bugs': 'Alle gemeldeten Fehler zeigen',
   'Reported bugs': 'Gemeldete Fehler',
+  'Pinned': 'Angeheftet',
+  'Pin': 'Anheften',
+  'Unpin': 'Lösen',
+  'Pinned: on top of the list. I to unpin.': 'Angeheftet: oben in der Liste. I zum Lösen.',
+  'Unpinned.': 'Gelöst.',
 };

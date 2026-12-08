@@ -198,6 +198,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'terminal':
     case 'open-claude':
       return action;
+    case 'pin': // pinned in the sidebar: like a reminder (where the task shows)
+      return 'remind';
     case 'priority': // how the task reaches its person (pinned, pop-up, push): like a reminder
       return 'remind';
     case 'context': // the task's context window: like a model change
@@ -923,6 +925,13 @@ export function register(router: Router) {
           const left = value?.until ? ` for ${priorityLeft({ priority: value })}` : '';
           activity(task.id, 'priority', on ? `Priority${left}: pinned at the top, its questions pop up` : 'Priority off', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true, priority: value });
+        }
+        if (action === 'pin') {
+          // Pinned on or off: a Pinned group on top of the sidebar's lists (web/pins.ts), like Claude desktop. A view setting,
+          // so no activity row in the chat.
+          const on = body.on !== false;
+          updateTask(task.id, { pinned: on ? Date.now() : null });
+          return json(res, 200, { ok: true });
         }
         if (action === 'context') {
           // `full`: the model's whole 1M window for this task; `default` (or anything else): back to 400k.

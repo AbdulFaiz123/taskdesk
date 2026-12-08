@@ -46,6 +46,8 @@ export type Task = {
   contextWindow?: number;
   /** A priority task (web/priority.ts): pinned at the top, its cards pop up over other tasks (Peek.tsx). */
   priority?: Priority | null;
+  /** Pinned in the sidebar (web/pins.ts): when it was pinned. */
+  pinned?: number | null;
   /** What the session's last request sent to the model (tokens): the panel shows it next to the window. */
   contextUsed?: number;
   /** When contextUsed was measured. */
@@ -402,6 +404,7 @@ const rawApi = {
   use: (provider: string, model: string) => call<{ ok: boolean; use: Use; resumed: number }>('POST', '/api/use', { provider, model }),
   setModel: (id: string, provider: string, model: string) => call('POST', `/api/tasks/${id}/model`, { provider, model }),
   /** The task's context window (⇧K): `full` = the model's 1M (compacts only near it), `default` = 400k. From the next turn. */
+  setPinned: (id: string, on: boolean) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/pin`, { on }),
   setPriority: (id: string, on: boolean, minutes?: number) => call<{ ok: boolean; priority: Priority | null }>('POST', `/api/tasks/${id}/priority`, { on, ...(minutes ? { minutes } : {}) }),
   setContext: (id: string, window: 'full' | 'default') => call<{ ok: boolean; contextWindow: number | null }>('POST', `/api/tasks/${id}/context`, { window }),
   /** Compact the session now (Claude Code's /compact, ⇧C): the agent summarizes the conversation and goes on from it. */

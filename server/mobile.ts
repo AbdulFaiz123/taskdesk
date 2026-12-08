@@ -237,7 +237,9 @@ const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'ex
   // The model of a task (the Android app's model picker; the route checks the provider, as on the web).
   'model',
   // Priority on or off (pinned at the top, a pop-up and a time-sensitive push for its cards).
-  'priority']);
+  'priority',
+  // Pinned on or off (a Pinned group on top of the lists).
+  'pin']);
 
 /** Which API calls the phone may make. Everything else (terminals, commands, sharing or removing accounts, editing providers, settings, place setup) stays on the computer. */
 export function allowed(method: string, parts: string[]): boolean {

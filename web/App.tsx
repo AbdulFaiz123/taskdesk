@@ -56,6 +56,7 @@ import { openTab, toggleTab, type Pane } from "./sidepane.ts";
 import { providerCan, refreshModels, useModels } from "./Models.tsx";
 import { needsPerson } from "./view.ts";
 import { isPriority, priorityFirst, priorityLeft, PRIORITY_CHOICES } from "./priority.ts";
+import { isPinned, pinSections, PINNED_HEAD, REST_HEAD, withPins } from "./pins.ts";
 import { Peek } from "./Peek.tsx";
 import { RESYNC_MS, loadRetryMs, mergeLoaded } from "./tasksync.ts";
 import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
@@ -1473,6 +1474,17 @@ export function App() {
     },
     [flash, denied],
   );
+  // I: pin or unpin the task (web/pins.ts): a Pinned group on top of the lists, like Claude desktop's pinned sessions.
+  const setPinned = useCallback(
+    (t: Task, on: boolean) => {
+      if (denied(t, "remind")) return Promise.resolve();
+      return api
+        .setPinned(t.id, on)
+        .then(() => flash(on ? tr("Pinned: on top of the list. I to unpin.") : tr("Unpinned.")))
+        .catch((e) => flash((e as Error).message));
+    },
+    [flash, denied],
+  );
   // ⇧C: compact the session now (Claude Code's /compact): the agent summarizes the conversation and goes on from it.
   const compactTask = useCallback(
     (t: Task) => {
@@ -2057,7 +2069,8 @@ export function App() {
     [issueGroups],
   );
   const list = useMemo(() => {
-    const base = byTab[tab];
+    // Pinned tasks (web/pins.ts, I) head every list but Archive, whatever list they are in.
+    const base = withPins(byTab[tab], [...byTab.input, ...byTab.working, ...byTab.workflows, ...byTab.reminders], tab === "archived");
     // A search shows only its matches: the open task does not keep a row there.
     // A task the person just decided on (now in Working, Archive or Later) stays open in the chat, without a row here.
     // The WhatsApp chat opens from Bots only: it never gets a row.
@@ -2076,7 +2089,8 @@ export function App() {
   );
   const [folderPick, setFolderPick] = useState<{ x: number; y: number; taskId: string } | null>(null);
   const [dropOn, setDropOn] = useState<string | null>(null);
-  const sections = useMemo(() => sectionize(list, sidebarSort, groupOfTask, issueGroups.names), [list, sidebarSort, groupOfTask, issueGroups]);
+  // Pinned tasks (web/pins.ts) head the list in a group of their own; the rest is sorted as the setting says.
+  const sections = useMemo(() => pinSections(list, tab === "archived", (rest) => sectionize(rest, sidebarSort, groupOfTask, issueGroups.names)), [list, tab, sidebarSort, groupOfTask, issueGroups]);
   const folderSort = sidebarSort.sort === "folders" && sidebarSort.folders.length > 0;
 
   useEffect(() => {
@@ -2744,6 +2758,15 @@ export function App() {
         hint: taskFull ? "Compacts at 400k, uses less of the limits" : "Compacts only near 1M: more context, uses more of the limits",
         when: !!task && !task.incognito && (task.provider ?? "claude") === "claude",
         run: () => task && void toggleContext(task),
+      },
+      {
+        id: "pin",
+        label: task?.pinned ? "Unpin the task" : "Pin the task",
+        group: "This task",
+        keys: "I",
+        hint: "Pinned tasks stay on top of the list",
+        when: !!task && task.status !== "archived" && !task.channel,
+        run: () => task && void setPinned(task, !task.pinned),
       },
       ...(task && isPriority(task)
         ? [
@@ -3892,6 +3915,7 @@ export function App() {
         act(() => !denied(task, "remind") && setRemind(true));
       else if (sk === "O" && mp) act(toggleOnlyMine);
       else if (k === "o" && mp && !onlyMine) act(() => setWho((w) => nextWho(w)));
+      else if (k === "i" && task && task.status !== "archived" && !task.channel) act(() => void setPinned(task, !task.pinned));
       else if (k === "x" && task?.busy)
         act(() => void stopTask(task));
       else if (k === "x" && task && canResume(task))
@@ -4843,7 +4867,8 @@ export function App() {
               const title = t.bot?.name?.trim() || (face && shown.title.startsWith(face) ? shown.title.slice(face.length).trim() : shown.title);
               return (
                 <Fragment key={t.id}>
-                {head && (
+                {head && (head === PINNED_HEAD || head === REST_HEAD) && <div className="side-group">{tr(head === PINNED_HEAD ? "Pinned" : "Tasks")}</div>}
+                {head && head !== PINNED_HEAD && head !== REST_HEAD && (
                   <div
                     className={`side-group ${dropOn === head ? "drop" : ""}`}
                     onDragOver={folderSort ? (e) => (e.preventDefault(), setDropOn(head)) : undefined}
@@ -4874,7 +4899,7 @@ export function App() {
                         }
                       : undefined
                   }
-                  className={`srow ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === selected && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab ? "moved" : ""}`}
+                  className={`srow ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === selected && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab && !isPinned(t) ? "moved" : ""}`}
                   data-k={rowKind(t, v)}
                   onClick={() => {
                     setCreating(false);
@@ -4906,6 +4931,22 @@ export function App() {
                       ) : null;
                     })()}
                   </span>
+                  {t.status !== "archived" && !t.channel && (
+                    // Pin or unpin (web/pins.ts, I): shows on hover, stays visible on a pinned row.
+                    <span
+                      role="button"
+                      tabIndex={-1}
+                      className={`srow-pin ${t.pinned ? "on" : ""}`}
+                      aria-label={t.pinned ? tr("Unpin") : tr("Pin")}
+                      data-tip={`${t.pinned ? tr("Unpin") : tr("Pin")} · I`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void setPinned(t, !t.pinned);
+                      }}
+                    >
+                      <I.pin />
+                    </span>
+                  )}
                 </button>
                 </Fragment>
               );
