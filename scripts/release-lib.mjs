@@ -183,3 +183,23 @@ export function statusText(s) {
   for (const b of s.bugs ?? []) out.push(`  - #${b.number} ${b.title}`)
   return out.join('\n')
 }
+
+/**
+ * Which Android build a promotion puts on a Play track (scripts/play-promote.mjs). Play keeps an uploaded build only
+ * while a track holds it: android-release.yml uploads every build to internal, so a newer build replaces an older one
+ * there and Play then answers 404 for the older versionCode. `tracks` is the edit's track list
+ * ([{ track, releases: [{ status, versionCodes }] }]), `code` the planned versionCode.
+ * Returns { code, release (the build's release on another track, for its name and notes), already (it is the target
+ * track's release), fallback (the planned build is gone, this is the newest older one a track still holds) };
+ * null when Play holds neither the planned build nor an older one.
+ */
+export function playBuildFor(tracks, track, code) {
+  const want = Number(code)
+  const releases = (tracks ?? []).flatMap((t) => (t.releases ?? []).map((r) => ({ ...r, track: t.track })))
+  const holds = (c) => releases.filter((r) => (r.versionCodes ?? []).map(Number).includes(c))
+  const isTarget = (c) => holds(c).some((r) => r.track === track && r.status === 'completed')
+  const pick = (c, fallback) => ({ code: c, release: holds(c).find((r) => r.track !== track) ?? holds(c)[0] ?? null, already: isTarget(c), fallback })
+  if (holds(want).length) return pick(want, false)
+  const older = [...new Set(releases.flatMap((r) => (r.versionCodes ?? []).map(Number)))].filter((c) => c < want).sort((a, b) => b - a)
+  return older.length ? pick(older[0], true) : null
+}

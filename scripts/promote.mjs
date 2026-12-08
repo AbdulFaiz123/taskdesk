@@ -42,9 +42,27 @@ function release() {
   const notes = `${p.notes}\n\n${p.to === 'beta' ? `Beta of ${p.version}` : `Stable from ${p.beta}`}. iPhone build: ${p.ios?.build ?? '-'}. Android: ${p.android ? `${p.android.versionName} (${p.android.versionCode})` : '-'}.`
   const notesFile = join(process.env.RUNNER_TEMP || '/tmp', 'notes.md')
   writeFileSync(notesFile, notes)
+  const existing = (() => { try { return JSON.parse(run('gh', ['release', 'view', p.tag, '--repo', REPO, '--json', 'tagName'])) } catch { return null } })()
+  if (existing) {
+    const line = `${p.tag} exists already: https://github.com/${REPO}/releases/tag/${p.tag}`
+    console.log(line)
+    summary(`## Service\n\n${line}`)
+    return
+  }
   // gh makes the tag on the commit with the release; a tag pushed with GITHUB_TOKEN starts no workflow.
-  run('gh', ['release', 'create', p.tag, '--repo', REPO, '--target', p.sha, '--title', p.tag, '--notes-file', notesFile,
-    ...(p.prerelease ? ['--prerelease', '--latest=false'] : ['--latest'])])
+  try {
+    execFileSync('gh', ['release', 'create', p.tag, '--repo', REPO, '--target', p.sha, '--title', p.tag, '--notes-file', notesFile,
+      ...(p.prerelease ? ['--prerelease', '--latest=false'] : ['--latest'])], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  } catch (e) {
+    const err = String(e.stderr || e.message).trim()
+    // GITHUB_TOKEN never has the Workflows permission, and GitHub refuses a ref it makes on a commit whose
+    // .github/workflows differ from the default branch's: a commit behind master after a workflow change (#524).
+    if (/HTTP 403|not accessible by integration/i.test(err) && process.env.GITHUB_RUN_ID) {
+      const local = `gh run download ${process.env.GITHUB_RUN_ID} --repo ${REPO} --name plan --dir /tmp/promote-${process.env.GITHUB_RUN_ID} && node scripts/promote.mjs release --plan /tmp/promote-${process.env.GITHUB_RUN_ID}/plan.json`
+      throw new Error(`GitHub refused the tag ${p.tag} on ${p.sha.slice(0, 8)} (403): the workflow token may not make a tag on a commit whose workflow files differ from ${BRANCH}'s. Set the secret RELEASE_TOKEN (a token with Contents and Workflows write), or make the tag with your own gh login, in a checkout of ${BRANCH}:\n${local}\n(${err})`)
+    }
+    throw new Error(err)
+  }
   const line = `Tagged ${p.tag} on ${p.sha.slice(0, 8)} with its GitHub ${p.prerelease ? 'pre-release' : 'release'}: https://github.com/${REPO}/releases/tag/${p.tag}`
   console.log(line)
   summary(`## Service\n\n${line}`)

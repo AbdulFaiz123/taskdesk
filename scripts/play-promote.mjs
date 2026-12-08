@@ -3,9 +3,12 @@
 // another track: `beta` (open testing, the beta channel) or `production` (the stable channel). Run by
 // .github/workflows/promote.yml with an access token of the Play service account (Workload Identity Federation, no key).
 // Play Developer API edits: the track's release becomes this build (status completed), with the release notes the
-// build had on its track before.
+// build had on its track before. A build Play no longer has (replaced on internal by a newer upload) falls back to the
+// newest older build a track still holds (release-lib.mjs playBuildFor).
 // Env: PLAY_TOKEN (OAuth access token, scope androidpublisher), TRACK (beta or production), VERSION_NAME,
 //      VERSION_CODE, PLAY_PACKAGE (default dev.taskdesk.mobile).
+import { playBuildFor } from './release-lib.mjs'
+
 const { PLAY_TOKEN, TRACK, VERSION_NAME, VERSION_CODE } = process.env
 const PKG = process.env.PLAY_PACKAGE || 'dev.taskdesk.mobile'
 if (!PLAY_TOKEN || !TRACK || !VERSION_CODE) { console.error('PLAY_TOKEN, TRACK and VERSION_CODE are needed.'); process.exit(1) }
@@ -30,17 +33,19 @@ let edit
 try {
   edit = (await api('POST', '/edits', {})).id
   const tracks = (await api('GET', `/edits/${edit}/tracks`)).tracks ?? []
-  const code = String(VERSION_CODE)
-  const target = tracks.find((t) => t.track === TRACK)
-  if (target?.releases?.some((r) => r.status === 'completed' && r.versionCodes?.includes(code))) {
-    console.log(`Android: ${VERSION_NAME} (${code}) is already the ${TRACK} release.`)
+  // Play keeps a build only while a track holds it: when a newer upload replaced the planned one on internal, the
+  // newest older build a track still holds goes instead (#525).
+  const pick = playBuildFor(tracks, TRACK, VERSION_CODE)
+  if (!pick) throw new Error(`versionCode ${VERSION_CODE} is on no Play track any more (a newer upload replaced it on internal), and no older build is either. Promote a newer commit, or upload this build again.`)
+  const code = String(pick.code)
+  const name = pick.release?.name || (pick.fallback ? code : VERSION_NAME || code)
+  if (pick.fallback) console.log(`::warning::Android: versionCode ${VERSION_CODE} is no longer in Google Play (a newer upload replaced it on internal); using ${name} (${code}), the newest older build a track still holds.`)
+  if (pick.already) {
+    console.log(`Android: ${name} (${code}) is already the ${TRACK} release.`)
     await api('DELETE', `/edits/${edit}`).catch(() => {})
     process.exit(0)
   }
-  // The build's release on another track (internal, mostly): its name and notes go along.
-  const from = tracks.flatMap((t) => t.releases ?? []).find((r) => r.versionCodes?.includes(code))
-  if (!from) console.log(`::warning::Android: versionCode ${code} is on no track yet; Play refuses it when it was never uploaded.`)
-  const release = { name: from?.name || VERSION_NAME || code, versionCodes: [code], status: 'completed', ...(from?.releaseNotes ? { releaseNotes: from.releaseNotes } : {}) }
+  const release = { name, versionCodes: [code], status: 'completed', ...(pick.release?.releaseNotes ? { releaseNotes: pick.release.releaseNotes } : {}) }
   await api('PUT', `/edits/${edit}/tracks/${TRACK}`, { track: TRACK, releases: [release] })
   await api('POST', `/edits/${edit}:commit`)
   console.log(`Android: ${release.name} (versionCode ${code}) is the ${TRACK} release now${TRACK === 'beta' ? ' (open testing)' : ''}. Google reviews it before it reaches people.`)

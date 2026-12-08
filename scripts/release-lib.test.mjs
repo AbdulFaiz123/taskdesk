@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   androidBuildOf, betaVersion, buildTags, ciState, compareVersions, iosBuildOf, isGreen, newestBeta, newestStable,
-  nextBetaNumber, nextPatch, parseVersion, pickBuild, releaseChangelog, setPackageVersion, statusText, unreleasedEntries,
+  nextBetaNumber, nextPatch, parseVersion, pickBuild, playBuildFor, releaseChangelog, setPackageVersion, statusText, unreleasedEntries,
 } from './release-lib.mjs'
 
 test('versions: parse and order, a beta before its stable version', () => {
@@ -137,4 +137,23 @@ test('status text names each channel, the commits between them and the candidate
   assert.match(text, /edge → beta: 1 commit\(s\)\n {2}- Sidebar: filter menu \(#499\)/)
   assert.match(text, /beta candidate: cccccccc CI green-pr, on master for 1 h/)
   assert.match(text, /open bugs since the last beta: 1\n {2}- #12 Crash on pairing/)
+})
+
+test('Android: the planned build while a Play track holds it, else the newest older one (#525)', () => {
+  const tracks = [
+    { track: 'internal', releases: [{ status: 'completed', versionCodes: ['155'], name: '1.0.155' }] },
+    { track: 'beta', releases: [{ status: 'completed', versionCodes: ['149'], name: '1.0.149' }] },
+    { track: 'production', releases: [{ status: 'completed', versionCodes: ['141'] }] },
+  ]
+  // 151 was uploaded to internal, then replaced by 155: Play no longer has it.
+  const gone = playBuildFor(tracks, 'beta', 151)
+  assert.equal(gone.code, 149)
+  assert.equal(gone.fallback, true)
+  assert.equal(gone.already, true)
+  const prod = playBuildFor(tracks, 'production', 151)
+  assert.deepEqual([prod.code, prod.fallback, prod.already, prod.release.track], [149, true, false, 'beta'])
+  const fresh = playBuildFor(tracks, 'beta', 155)
+  assert.deepEqual([fresh.code, fresh.fallback, fresh.already, fresh.release.name], [155, false, false, '1.0.155'])
+  assert.equal(playBuildFor(tracks, 'beta', 140), null)
+  assert.equal(playBuildFor([], 'beta', 151), null)
 })
