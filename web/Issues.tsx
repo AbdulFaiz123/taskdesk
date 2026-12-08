@@ -6,6 +6,7 @@
 // everything edits in place, no dialogs. Keys on this page: C new issue, J/K move, ↵ open, S status, P priority,
 // A start with an agent, M mine, X done, ⌫ delete (Z undo), V board/list, / search, Esc close.
 // The open to-dos of done cards show in "You do it" too (their task's card keeps them).
+import { DatePick, TimePick } from "./DatePick.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { api, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
@@ -421,6 +422,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
     };
     const on = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector(".scrim")) return;
+      if (e.target instanceof Element && e.target.closest(".select.open")) return; // an open dropdown or calendar has its own keys
       if (!active.current && !rootRef.current?.contains(document.activeElement)) return;
       const s = keyState.current;
       const take = () => {
@@ -1389,19 +1391,8 @@ function Detail({
             />
           </Prop>
           <Prop label="Due">
-            <input type="date" className="is-inline-input" value={dueDay} onChange={(e) => setDue(e.target.value, dueTime)} aria-label="Due day" />
-            {dueDay && <input type="time" className="is-inline-input" value={dueTime} onChange={(e) => setDue(dueDay, e.target.value)} aria-label="Due time" />}
-            {dueDay && (
-              <button type="button" className="is-mini" onClick={() => setDue("", "")} aria-label="No due date">
-                ×
-              </button>
-            )}
-            {!dueDay && (
-              <span className="is-quickdue">
-                <button type="button" onClick={() => setDue(dayOf(new Date()), "")}>Today</button>
-                <button type="button" onClick={() => setDue(dayOf(new Date(Date.now() + DAY)), "")}>Tomorrow</button>
-              </span>
-            )}
+            <DatePick value={dueDay} onChange={(d) => setDue(d, d ? dueTime : "")} ariaLabel="Due day" placeholder="No due date" />
+            {dueDay && <TimePick value={dueTime} onChange={(t) => setDue(dueDay, t)} ariaLabel="Due time" />}
           </Prop>
           {dueDay && (
             <Prop label="Remind" wrap>

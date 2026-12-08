@@ -4,6 +4,7 @@
 // the editor (text, notes, group, due date and time, reminders). New to-do: + or ⇧T. Groups: the chips above the
 // list, + adds one, ⋯ renames, recolours or removes them. Reminders fire on the server (server/todos.ts) as a push to
 // the phones; the open app shows a note (App.tsx `todo-due`).
+import { DatePick, TimePick } from "./DatePick.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { t as tr } from "./i18n.ts";
 import { undoable } from "./undo.ts";
@@ -399,6 +400,8 @@ function useDialogKeys(onClose: () => void, onSave?: () => void, onAgent?: () =>
   ref.current = { onClose, onSave, onAgent };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // An open date or time picker in the dialog handles its own keys (arrows, Enter, Escape closes only the picker).
+      if (e.target instanceof Element && e.target.closest(".select.open")) return;
       if (e.key === "Escape") {
         e.preventDefault();
         ref.current.onClose();
@@ -512,8 +515,8 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, onAgent, 
       <div className="todo-field">
         <span>Due</span>
         <div className="todo-picks">
-          <input type="date" value={day} onChange={(e) => setDay(e.target.value)} />
-          <input type="time" value={time} disabled={!day} onChange={(e) => setTime(e.target.value)} data-tip="Optional: without a time it is due at 9:00" />
+          <DatePick value={day} onChange={(d) => (setDay(d), d || setTime(""))} ariaLabel="Due day" placeholder="No date" />
+          <TimePick value={time} disabled={!day} onChange={setTime} ariaLabel="Due time" empty="9:00 (default)" />
           {quick.map(([label, d]) => (
             <button type="button" key={label} className={`todo-chip${day === d() ? " on" : ""}`} onClick={() => setDay(d())}>
               {label}

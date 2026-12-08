@@ -407,6 +407,12 @@ export const I = {
       <path d="M8 11V7a4 4 0 0 1 8 0v4" />
     </Svg>
   ),
+  calendar: () => (
+    <Svg size={14}>
+      <rect x="3" y="5" width="18" height="16" rx="2" />
+      <path d="M3 10h18M8 3v4M16 3v4" />
+    </Svg>
+  ),
   clock: () => (
     <Svg size={14}>
       <circle cx="12" cy="12" r="9" />
