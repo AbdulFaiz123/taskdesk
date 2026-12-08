@@ -290,4 +290,7 @@ test('review fixes: a Mac deny wins over an iPhone approval still fetching; a re
   assert.deepEqual(ask2.vaultNames, { [SLUG]: VAULT });
   assert.equal(mac.readAsk({ ...ask2, vaultNames: {} }), null);
   assert.match(mac.askText(mac.readAsk(ask2)!).info, /Opens: Privat \(auf Anfrage\)/);
+  // A vault renamed after its setup keeps its slug: the dialog shows the new name with the slug it really opens.
+  const renamed = mac.readAsk({ ...ask2, vaultNames: { [SLUG]: 'Work' } })!;
+  assert.deepEqual(renamed.vaultNames, { [SLUG]: `Work (${SLUG})` });
 });

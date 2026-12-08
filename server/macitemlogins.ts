@@ -54,13 +54,15 @@ const pausedNote = (name: string, slug: string) => `${name}: 1Password rate limi
 // the Keychain's own prompt instead.
 /** role item: synced to the server (one item per approval); free: the server reads it with its own read-only token,
  *  this Mac only makes the changes the person approves. */
-type VaultRef = { name: string; account: string; role?: 'item' | 'free' };
+/** `name`: as it was set up (its slug and Keychain entry come from it, so it never changes); `title`: the vault's name
+ *  in 1Password now, when it was renamed there (read by the sync, sent to the server, accepted in signed texts). */
+type VaultRef = { name: string; account: string; role?: 'item' | 'free'; title?: string };
 type VaultToken = VaultRef & { token: string };
 type Saved = { vaults: VaultRef[] };
 function loadVaults(): Saved {
   try {
     const v = JSON.parse(fs.readFileSync(tokensFile(), 'utf8')) as Saved;
-    return { vaults: Array.isArray(v.vaults) ? v.vaults.filter((x) => typeof x?.name === 'string').map((x) => ({ name: x.name, account: String(x.account ?? ''), role: x.role === 'free' ? ('free' as const) : ('item' as const) })) : [] };
+    return { vaults: Array.isArray(v.vaults) ? v.vaults.filter((x) => typeof x?.name === 'string').map((x) => ({ name: x.name, account: String(x.account ?? ''), role: x.role === 'free' ? ('free' as const) : ('item' as const), ...(typeof x.title === 'string' && x.title && x.title !== x.name ? { title: x.title.slice(0, 100) } : {}) })) : [] };
   } catch {
     return { vaults: [] };
   }
@@ -137,13 +139,26 @@ async function vaultOf(slug: string, label?: { name: string; account: string }):
   if (!vs.length) return { error: noToken(slug) };
   if (vs.length > 1) return { error: `${slug} names vaults of ${vs.length} 1Password accounts on this computer: rename one of them in 1Password and run the setup again.` };
   const v = vs[0];
-  if (label && (label.name !== v.name || label.account !== v.account)) return { error: `${slug} is "${v.name}" (${v.account}) on this computer, not "${label.name}" (${label.account})` };
+  if (label && ((label.name !== v.name && label.name !== v.title) || label.account !== v.account)) return { error: `${slug} is "${v.name}" (${v.account}) on this computer, not "${label.name}" (${label.account})` };
   const token = await getToken(v);
   return token ? { v: { ...v, token } } : { error: noToken(slug) };
 }
 async function tokenOf(slug: string): Promise<VaultToken | undefined> {
   return (await vaultOf(slug)).v;
 }
+/** The vault's name in 1Password now: kept next to the name it was set up with (which stays its id). */
+function keepTitle(v: VaultRef, title: string) {
+  const want = title === v.name ? undefined : title;
+  if (want === v.title) return;
+  const s = loadVaults();
+  const x = s.vaults.find((y) => y.name === v.name && y.account === v.account);
+  if (!x) return;
+  if (want) x.title = want;
+  else delete x.title;
+  v.title = want;
+  saveVaults(s);
+}
+
 async function allTokens(): Promise<VaultToken[]> {
   const out: VaultToken[] = [];
   for (const v of loadVaults().vaults) {
@@ -272,7 +287,9 @@ export async function syncNow(send: Send, only?: string): Promise<void> {
         const r = await vs.listing(v.token, v.name, Object.fromEntries(seen.get(slug) ?? new Map()));
         // A read that failed (a rate limit): those items are listed with what 1Password's list says, read next round.
         if (r.failed && limited(new Error(r.failed))) pause(slug);
-        send({ t: 'items-sync', vaults: [{ name: v.name, account: v.account, index: r.index, cards: r.cards, full: true }] });
+        const title = typeof r.title === 'string' && r.title.trim() ? r.title.trim().slice(0, 100) : undefined;
+        if (title) keepTitle(v, title);
+        send({ t: 'items-sync', vaults: [{ name: v.name, account: v.account, ...(title ? { title } : {}), index: r.index, cards: r.cards, full: true }] });
         seen.set(slug, new Map(Object.entries(r.known)));
         try {
           saveSeen();

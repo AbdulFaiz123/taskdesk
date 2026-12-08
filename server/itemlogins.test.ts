@@ -519,12 +519,14 @@ test('two vaults of the same name in two 1Password accounts do not mix on the Ma
   restoreMac();
 });
 
-test('the Mac\'s on-request dialog names only vaults whose name fits the box it opens', async () => {
+test('the Mac\'s on-request dialog shows the slug of the box it opens next to a name that does not fit it', async () => {
   const lm = await import('./loginsmac.ts');
   const box = { v: 2, epk: 'AAAA', box: 'BBBB', kid: 'x' };
   const base = { id: 'login_0123456789ab', rev: 1, person: PERSON, taskTitle: 't', reason: 'r', sites: ['a.com'], items: [], minutes: 120, sealed: { 'privat-auf-anfrage': box } };
   assert.ok(lm.readAsk({ ...base, vaultNames: { 'privat-auf-anfrage': 'Privat (auf Anfrage)' } }));
-  assert.equal(lm.readAsk({ ...base, vaultNames: { 'privat-auf-anfrage': 'Work' } }), null);
+  // A renamed vault (its slug stays) or a made-up name: never the name alone.
+  assert.deepEqual(lm.readAsk({ ...base, vaultNames: { 'privat-auf-anfrage': 'Work' } })?.vaultNames, { 'privat-auf-anfrage': 'Work (privat-auf-anfrage)' });
+  assert.equal(lm.readAsk({ ...base, vaultNames: {} }), null);
 });
 
 test('server/shown.cases.json (the iPhone draws the same lines in Swift) is current', async () => {

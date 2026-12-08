@@ -41,7 +41,8 @@ export type Tier = 'free' | 'request' | 'item';
 export type VaultCfg = {
   /** Our id for the vault (file names, the sealed token's AAD). */
   slug: string;
-  /** The vault's name in 1Password, as the service account sees it. */
+  /** The vault's name in 1Password, as the service account sees it (kept current: a rename there comes with the next
+   *  list read, `byName`, `syncItemVaults`, `setPhoneList`), or the name of a Taskdesk vault (pwstore.ts renameVault). */
   name: string;
   /** The 1Password account (sign-in address), for the person's overview; for other managers their server or file. */
   account: string;
@@ -376,13 +377,13 @@ export { slugOf };
 
 /** Adds or replaces a vault (the setup on the Mac, POST /api/site-logins/vault). Free: the token goes into the
  *  service-only store. Request: only the sealed token, to the phone key the server has now. */
-export function putVault(person: string, input: { name: unknown; account: unknown; tier: unknown; manager?: unknown; token?: unknown; sealed?: unknown; sealedMac?: unknown; tokenHash?: unknown; index?: unknown; cards?: unknown }): VaultCfg {
+export function putVault(person: string, input: { /** Taskdesk's own vaults (pwstore.ts): their slug, which stays after a rename */ slug?: string; name: unknown; account: unknown; tier: unknown; manager?: unknown; token?: unknown; sealed?: unknown; sealedMac?: unknown; tokenHash?: unknown; index?: unknown; cards?: unknown }): VaultCfg {
   const name = String(input.name ?? '').trim();
   if (!name || name.length > 100) throw new Error('A vault name is needed.');
   const account = String(input.account ?? '').trim().slice(0, 200);
   if (input.tier !== 'free' && input.tier !== 'request') throw new Error('tier must be "free" or "request" (item vaults come from the Mac).');
   const tier = input.tier as Tier;
-  const slug = slugOf(name);
+  const slug = input.slug !== undefined && input.manager === 'taskdesk' ? input.slug : slugOf(name);
   if (!SLUG.test(slug)) throw new Error('Bad vault name.');
   const c = cfgOf(person);
   const had = c.vaults.find((x) => x.slug === slug);
@@ -425,6 +426,18 @@ export function putVault(person: string, input: { name: unknown; account: unknow
   return v;
 }
 
+/** A vault's new name (the slug stays its id): Taskdesk's own vaults after a rename, or a connected vault renamed in
+ *  its password manager (the next list read says so). */
+export function renameVault(person: string, slug: string, name: string): VaultCfg | null {
+  const n = nameOf(name);
+  const v = load().people[person]?.vaults.find((x) => x.slug === slug);
+  if (!v || !n || v.name === n) return v ?? null;
+  v.name = n;
+  save();
+  return v;
+}
+const nameOf = (s: unknown) => (typeof s === 'string' ? s.trim().replace(/\s+/g, ' ').slice(0, 100) : '');
+
 function cleanCards(list: unknown[]): CardMeta[] {
   const out: CardMeta[] = [];
   for (const raw of list.slice(0, 200)) {
@@ -437,8 +450,9 @@ function cleanCards(list: unknown[]): CardMeta[] {
 
 /** A new item list for a vault without a new token (`logins-setup.ts --reindex` on the Mac: the person's own
  *  1Password reads titles, URLs and the cards' last 4 digits and expiry; nothing secret is sent). */
-export function setIndex(person: string, input: { name: unknown; index?: unknown; cards?: unknown }): VaultCfg {
-  const v = vaultsOf(person).find((x) => x.slug === slugOf(String(input.name ?? '')));
+export function setIndex(person: string, input: { slug?: string; name: unknown; index?: unknown; cards?: unknown }): VaultCfg {
+  const slug = input.slug ?? slugOf(String(input.name ?? ''));
+  const v = vaultsOf(person).find((x) => x.slug === slug);
   if (!v) throw new Error('No such vault: set it up first.');
   if (Array.isArray(input.index)) {
     v.index = cleanIndex(input.index, v.tier);
@@ -472,7 +486,8 @@ export function syncItemVaults(person: string, input: unknown): { vaults: number
   const c = cfgOf(person);
   const list = Array.isArray(input) ? input.slice(0, 20) : [];
   for (const raw of list) {
-    const r = raw as { name?: unknown; account?: unknown; index?: unknown; cards?: unknown };
+    // `name`: the vault as the Mac set it up (its id, the slug); `title`: its name in 1Password now (renamed there).
+    const r = raw as { name?: unknown; title?: unknown; account?: unknown; index?: unknown; cards?: unknown };
     const name = String(r.name ?? '').trim();
     const slug = slugOf(name);
     if (!name || name.length > 100 || !SLUG.test(slug)) continue;
@@ -488,6 +503,7 @@ export function syncItemVaults(person: string, input: unknown): { vaults: number
       v.indexedAt = Date.now();
     }
     if (Array.isArray(r.cards)) v.cards = cleanCards(r.cards);
+    if (nameOf(r.title)) v.name = nameOf(r.title);
     // The copies of before the SDK rebuild go.
     delete v.snaps;
   }
@@ -521,7 +537,7 @@ export function setPhoneToken(person: string, input: { name: unknown; account: u
 /** The iPhone's own list of a vault it holds a token for (companion mode while the Mac is offline, or no Mac at all):
  *  the same list the Mac sends (vaultops.cjs listing; no secrets). Only item vaults: a free vault's list is the
  *  server's own read. */
-export function setPhoneList(person: string, input: { vault: unknown; index?: unknown; cards?: unknown }): VaultCfg {
+export function setPhoneList(person: string, input: { vault: unknown; title?: unknown; index?: unknown; cards?: unknown }): VaultCfg {
   const c = load().people[person];
   const v = c?.vaults.find((x) => x.slug === input.vault);
   if (!c || !v) throw new Error('No such vault.');
@@ -531,6 +547,7 @@ export function setPhoneList(person: string, input: { vault: unknown; index?: un
   v.index = cleanIndex(input.index, 'item');
   v.indexedAt = Date.now();
   if (Array.isArray(input.cards)) v.cards = cleanCards(input.cards);
+  if (nameOf(input.title)) v.name = nameOf(input.title);
   save();
   return v;
 }
@@ -1010,7 +1027,8 @@ export async function approveLogin(person: string, grantId: string, tokens: unkn
     if (g.kind === 'card') {
       try {
         const c = g.card!;
-        const { meta, secrets: s } = await (await managerFor(v.manager, run)).getCard(token, v.name, c.id);
+        const m = await managerFor(v.manager, run);
+        const { meta, secrets: s } = await byName(person, v, token, run, (name) => m.getCard(token, name, c.id));
         if (!meta || !s || meta.id !== c.id) errors.push(`${v.name}: the card is not in the vault`);
         else if (meta.last4 !== c.last4) errors.push(`${v.name}: the card's number changed since the request`);
         else cardGot = { meta, s };
@@ -1024,13 +1042,15 @@ export async function approveLogin(person: string, grantId: string, tokens: unkn
       const ids = new Set(want.filter((i) => i.id).map((i) => i.id!));
       // A site without a known item: the vault's list (titles and URLs only) says which items are the site's.
       if (want.some((i) => !i.id)) {
-        const list = await (await managerFor(v.manager, run)).listItems(token, v.name);
+        const m = await managerFor(v.manager, run);
+        const list = await byName(person, v, token, run, (name) => m.listItems(token, name));
         v.index = list.map(({ user: _u, ...m }) => m);
         v.indexedAt = Date.now();
         for (const i of want.filter((x) => !x.id)) for (const m of matchItems(list, i.host).slice(0, 5)) ids.add(m.id);
       }
       for (const id of ids) {
-        const { meta, secrets: s } = await (await managerFor(v.manager, run)).getItem(token, v.name, id);
+        const m = await managerFor(v.manager, run);
+        const { meta, secrets: s } = await byName(person, v, token, run, (name) => m.getItem(token, name, id));
         if (!meta) continue;
         // The item must be one of the request's sites (its URL, not only what the index said).
         if (!g.items.some((i) => meta.hosts.some((h) => hostMatch(h, i.host) > 0))) continue;
@@ -1247,6 +1267,28 @@ export function logFreeFill(person: string, taskId: string, taskTitle: string, v
 }
 export const freeFillsOf = (person: string) => (load().fills ?? []).filter((f) => f.person === person).slice(-30).reverse();
 
+/** Runs a read of a connected vault by its name; when 1Password no longer knows that name (renamed there) and the token
+ *  reads exactly one vault, that vault's name now becomes the vault's name here and the read runs again. */
+export async function byName<T>(person: string, v: VaultCfg, token: string, run: OpRunner = runOp, fn: (name: string) => Promise<T>): Promise<T> {
+  try {
+    return await fn(v.name);
+  } catch (e) {
+    if ((v.manager ?? 'onepassword') !== 'onepassword') throw e;
+    let title = '';
+    try {
+      const list = JSON.parse(await run(token, ['vault', 'list', '--format', 'json'])) as { name?: unknown }[];
+      title = Array.isArray(list) && list.length === 1 ? nameOf(list[0]?.name) : '';
+    } catch {
+      throw e;
+    }
+    if (!title || title === v.name) throw e;
+    console.log(`[logins] ${person || 'single'}: ${v.slug} is "${title}" in 1Password now (was "${v.name}")`);
+    v.name = title;
+    save();
+    return await fn(title);
+  }
+}
+
 /** The person's free vaults' items (index refreshed after INDEX_MS). */
 export async function freeItems(person: string, run: OpRunner = runOp): Promise<{ vault: VaultCfg; items: ItemMeta[]; error?: string }[]> {
   const out: { vault: VaultCfg; items: ItemMeta[]; error?: string }[] = [];
@@ -1258,7 +1300,8 @@ export async function freeItems(person: string, run: OpRunner = runOp): Promise<
         continue;
       }
       try {
-        v.index = await (await managerFor(v.manager, run)).listItems(token, v.name);
+        const m = await managerFor(v.manager, run);
+        v.index = await byName(person, v, token, run, (name) => m.listItems(token, name));
         v.indexedAt = Date.now();
         save();
       } catch (e) {
@@ -1277,7 +1320,8 @@ export async function freeSecrets(person: string, slug: string, id: string, run:
   if (!v) throw new Error('No such free vault.');
   const token = readLoginToken(person, slug);
   if (!token) throw new Error(`The token of ${v.name} is missing on the server: run the setup again.`);
-  const { meta, secrets: s } = await (await managerFor(v.manager, run)).getItem(token, v.name, id);
+  const m = await managerFor(v.manager, run);
+  const { meta, secrets: s } = await byName(person, v, token, run, (name) => m.getItem(token, name, id));
   if (!meta) throw new Error('No such item.');
   return { meta, s };
 }

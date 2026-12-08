@@ -3,6 +3,7 @@
 //   GET  /api/passwords/<slug>/items        the items of a vault, no secrets (a free vault's usernames)
 //   POST /api/passwords/vault               { name, level }: a new vault
 //   POST /api/passwords/level               { slug, level }: more protection (less: only the phone app)
+//   POST /api/passwords/rename              { slug, name }: a new name; the slug stays (login_fill, login_change, phones)
 //   POST /api/passwords/delete-vault        { slug }
 //   POST /api/passwords/item                { slug, id?, kind, title, urls, folder, username, password, otp, notes, card }
 //   POST /api/passwords/delete-item         { slug, id, archive? }   POST /api/passwords/restore-item { slug, id }
@@ -29,7 +30,7 @@ import { broadcast } from '../store.ts';
 import { computerPlatform, execOnMac, macAutoRuns, resolveMac } from '../macchannel.ts';
 import { phoneKeyOf, vaultsOf } from '../sitelogins.ts';
 import { FORMATS, type ImportFormat, parseImport } from '../pwimport.ts';
-import { copyConnected, createVault, deleteItem, deleteVault, generatePassword, importItems, itemsOf, moveItem, overviewOf, putItem, restoreItem, revealItem, setLevel, stopSync, syncDue } from '../pwstore.ts';
+import { copyConnected, createVault, deleteItem, deleteVault, generatePassword, importItems, itemsOf, moveItem, overviewOf, putItem, renameVault, restoreItem, revealItem, setLevel, stopSync, syncDue } from '../pwstore.ts';
 
 const AGENT_OK = new Set(['item', 'import', 'preview', 'generate']);
 
@@ -119,6 +120,11 @@ export function register(router: Router) {
         }
         case 'level': {
           const v = setLevel(p, body.slug, body.level);
+          changed(p);
+          return json(res, 200, { vault: { slug: v.slug, name: v.name, level: v.level } });
+        }
+        case 'rename': {
+          const v = renameVault(p, body.slug, body.name);
           changed(p);
           return json(res, 200, { vault: { slug: v.slug, name: v.name, level: v.level } });
         }

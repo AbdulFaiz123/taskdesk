@@ -36,6 +36,21 @@ Moving down needs the key, which only the phone holds: the phone app opens its `
 approval and hands it over for that one change (`setLevel` with the token, see "On the phone"). A free vault can be shown and edited in the web app; protected vaults show titles and
 websites only, and their secret fields can be replaced but not read there.
 
+## Names
+
+A vault's id is its slug, made from its first name (`work` for "Work"). Rename (Settings › Passwords › a vault › Rename,
+R; `POST /api/passwords/rename {slug, name}`, the person only) changes only the name: the slug stays, so the sealed fields
+(their AAD names the slug), the tokens, `login_fill`/`login_change` (`vault` is the slug) and the phone apps go on
+unchanged, and the phones show the new name at their next read of `GET /api/vault/passwords`. A new vault that takes a
+renamed vault's old name gets the next free slug (`work-2`). The Mac's Touch ID dialog and the iPhone's approval show a
+name that does not fit its slug together with the slug ("Taskdesk (linedesk)"), so a server cannot pass one vault off
+as another.
+
+Connected vaults keep their name current the same way: renamed in 1Password, the next list read takes the new name
+(item vaults: the Mac's and the phones' sync sends the vault's title, `syncItemVaults`/`setPhoneList`; free vaults on
+the server: when a read by the old name fails and the token reads exactly one vault, that vault's name now, `byName` in
+`sitelogins.ts`). The slug stays here too.
+
 Stored in the clear: titles, websites, folders, a card's last 4 digits and expiry. The server needs them to match a
 site and to list items.
 

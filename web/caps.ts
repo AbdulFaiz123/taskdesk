@@ -114,6 +114,7 @@ const HELP_KEYS: Record<string, Feature> = {
   '⇧U': 'update',
   'N  (Passwords)': 'passwords',
   'I  (Passwords)': 'passwords',
+  'R  (Passwords, a vault open)': 'passwords',
   'C  (Taskdesk network)': 'mesh',
   'P  (Taskdesk network)': 'mesh',
 };

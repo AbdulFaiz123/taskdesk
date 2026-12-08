@@ -145,6 +145,36 @@ function NewVault({ phone, onDone, flash }: { phone: boolean; onDone: (slug?: st
   );
 }
 
+/** A new name for a vault. Its slug stays (server/pwstore.ts renameVault), so nothing else changes. */
+function RenameVault({ vault, onDone }: { vault: { slug: string; name: string }; onDone: (flash?: string) => void }) {
+  const [name, setName] = useState(vault.name);
+  const [error, setError] = useState("");
+  const save = () => {
+    const n = name.trim();
+    if (!n || n === vault.name) return onDone();
+    api
+      .passwordRename(vault.slug, n)
+      .then((r) => onDone(`${vault.name} is now ${r.vault.name}.`))
+      .catch((e) => setError((e as Error).message));
+  };
+  return (
+    <div className="pw-form">
+      <input autoFocus className="plain" value={name} onChange={(e) => setName(e.target.value)} onFocus={(e) => e.currentTarget.select()} onKeyDown={(e) => (e.key === "Enter" ? save() : e.key === "Escape" ? (e.stopPropagation(), onDone()) : undefined)} aria-label="New vault name" />
+      <div className="pw-actions">
+        <span className="muted small">Agents and your phone keep using it under its id {vault.slug}.</span>
+        <span className="mrow-fill" />
+        <button type="button" className="btn sm ghost" onClick={() => onDone()}>
+          Cancel <kbd>Esc</kbd>
+        </button>
+        <button type="button" className="btn sm primary" disabled={!name.trim() || name.trim() === vault.name} onClick={save}>
+          Rename <kbd>↵</kbd>
+        </button>
+      </div>
+      {error && <div className="field-error">{error}</div>}
+    </div>
+  );
+}
+
 function LevelPick({ value, onChange, phone, min }: { value: PwLevel; onChange: (l: PwLevel) => void; phone: boolean; min?: PwLevel }) {
   return (
     <div className="seg" role="radiogroup" aria-label="Level">
@@ -174,12 +204,14 @@ function VaultView({ vault, all, flash, reload, onGone, phone }: { vault: Vault;
   const [edit, setEdit] = useState<PwItem | "new" | null>(null);
   const [archive, setArchive] = useState(false);
   const [drop, setDrop] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   const search = useRef<HTMLInputElement | null>(null);
   const load = useCallback(() => void api.passwordItems(vault.slug).then((r) => setItems(r.items)).catch((e) => flash((e as Error).message)), [vault.slug, flash]);
   useEffect(load, [load]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (e.key === "/" && !typing(e)) (e.preventDefault(), search.current?.focus());
+      else if ((e.key === "r" || e.key === "R") && !typing(e) && !e.metaKey && !e.ctrlKey && !e.altKey) (e.preventDefault(), setRenaming(true));
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
@@ -205,10 +237,14 @@ function VaultView({ vault, all, flash, reload, onGone, phone }: { vault: Vault;
       <div className="pw-actions">
         <LevelPick value={vault.level} onChange={level} phone={phone} min={vault.level} />
         <span className="mrow-fill" />
+        <button type="button" className="btn sm ghost" onClick={() => setRenaming(true)} data-tip="A new name; agents, login_fill and your phone keep using the vault · R">
+          Rename <kbd>R</kbd>
+        </button>
         <button type="button" className={`btn sm ${drop ? "danger" : "ghost"}`} onClick={del} onBlur={() => setDrop(false)}>
           {drop ? "Click again: delete the vault and every item" : "Delete vault"}
         </button>
       </div>
+      {renaming && <RenameVault vault={vault} onDone={(done) => (setRenaming(false), done && (flash(done), reload()))} />}
       <div className="pw-actions">
         <input ref={search} className="plain" placeholder="Search title, site, username · /" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" />
         <button type="button" className="btn sm" onClick={() => setEdit("new")} data-tip="Add a login, card or note">

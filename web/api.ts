@@ -572,6 +572,7 @@ const rawApi = {
   passwordItems: (slug: string) => call<{ items: PwItem[] }>('GET', `/api/passwords/${encodeURIComponent(slug)}/items`),
   passwordVault: (name: string, level: PwLevel) => call<{ vault: { slug: string; name: string; level: PwLevel } }>('POST', '/api/passwords/vault', { name, level }),
   passwordLevel: (slug: string, level: PwLevel) => call<{ vault: { slug: string; level: PwLevel } }>('POST', '/api/passwords/level', { slug, level }),
+  passwordRename: (slug: string, name: string) => call<{ vault: { slug: string; name: string; level: PwLevel } }>('POST', '/api/passwords/rename', { slug, name }),
   passwordDeleteVault: (slug: string) => call<{ ok: boolean }>('POST', '/api/passwords/delete-vault', { slug }),
   /** Adds an item (no id) or changes the given fields of one; a secret field set to "" is removed. */
   passwordItem: (slug: string, item: Record<string, unknown>) => call<{ item: { id: string; title: string } }>('POST', '/api/passwords/item', { slug, ...item }),

@@ -266,7 +266,7 @@ object OnePassword {
       const k = await digest((name || '') + '\n' + token);
       const had = clients.get(k);
       if (had && Date.now() - had.at < 5 * 60000) return had.c;
-      const c = (async () => { const client = await make(token); const v = await ops.vaultOf(client, name); return { client, vaultId: v.id }; })();
+      const c = (async () => { const client = await make(token); const v = await ops.vaultOf(client, name); return { client, vaultId: v.id, title: v.title }; })();
       clients.set(k, { at: Date.now(), c });
       c.catch(() => clients.delete(k));
       return c;
@@ -274,7 +274,7 @@ object OnePassword {
     setInterval(() => { for (const [k, v] of clients) if (Date.now() - v.at > 5 * 60000) clients.delete(k); }, 60000);
     window.td = {
       read: async ({ token, vault, id }) => { const { client, vaultId } = await clientFor(token, vault); return await ops.read(client, vaultId, id); },
-      listing: async ({ token, vault, known }) => { const { client, vaultId } = await clientFor(token, vault); return await ops.listing(client, vaultId, known || {}); },
+      listing: async ({ token, vault, known }) => { const { client, vaultId, title } = await clientFor(token, vault); return { ...(await ops.listing(client, vaultId, known || {})), title }; },
       vaults: async ({ token }) => await ops.vaults(await make(token)),
       change: async ({ vaults, change, secrets, before }) => {
         const vs = {};

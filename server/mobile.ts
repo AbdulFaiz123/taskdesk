@@ -444,7 +444,7 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
         return json(res, 200, { ok });
       }
       // The iPhone's own list of a vault it holds a token for (it read it with the SDK; no secrets).
-      if (parts.length === 4 && parts[3] === 'list') return json(res, 200, { vault: vaultInfo(setPhoneList(person, { vault: body.vault, index: body.index, cards: body.cards })) });
+      if (parts.length === 4 && parts[3] === 'list') return json(res, 200, { vault: vaultInfo(setPhoneList(person, { vault: body.vault, title: body.title, index: body.index, cards: body.cards })) });
       // A vault set up on the iPhone itself (no Mac): its read+write token sealed to this phone's key; for a free vault
       // also the token in the clear, which the server keeps to fill at once (it checks that it reads the vault).
       if (parts.length === 4 && parts[3] === 'vault') {

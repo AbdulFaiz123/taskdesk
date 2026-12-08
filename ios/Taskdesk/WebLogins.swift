@@ -220,12 +220,12 @@ struct LoginGrantItem: Codable, Identifiable {
         guard let t = signText, let s = try? JSONDecoder().decode(Shown.self, from: Data(t.utf8)), s.v == 2, s.id == id, s.rev == (rev ?? 1) else { return nil }
         return s
     }
-    /// The vaults whose whole token this approval opens (on-request vaults), named only when the name fits the slug the
-    /// sealed box is bound to.
+    /// The vaults whose whole token this approval opens (on-request vaults). A name that does not fit the slug the
+    /// sealed box is bound to (a vault renamed after its setup keeps its slug) is shown with that slug.
     var opens: [String] {
         (sealed ?? [:]).keys.sorted().map { slug in
-            if let n = vaultNames?[slug], LoginsKey.slugOf(n) == slug { return n }
-            return slug
+            guard let n = vaultNames?[slug], !n.isEmpty else { return slug }
+            return LoginsKey.slugOf(n) == slug ? n : "\(n) (\(slug))"
         }
     }
 }
@@ -324,7 +324,7 @@ extension SealedToken {
 func sendList(api: API, person: String, slug: String, name: String, token: String) async throws -> (items: Int, failed: String?) {
     let r = try await OnePassword.shared.listing(token: token, vault: name, known: KnownLists.of(person, slug))
     let index = r["index"] as? [Any] ?? []
-    _ = try await api.send("/api/vault/logins/list", method: "POST", body: ["vault": slug, "index": index, "cards": r["cards"] as? [Any] ?? []], timeout: 30)
+    _ = try await api.send("/api/vault/logins/list", method: "POST", body: ["vault": slug, "title": r["title"] as? String ?? "", "index": index, "cards": r["cards"] as? [Any] ?? []], timeout: 30)
     if let known = r["known"] as? [String: Any] { KnownLists.set(person, slug, known) }
     let failed = (r["failed"] as? String).flatMap { $0.isEmpty ? nil : $0 }
     return (index.count, failed)

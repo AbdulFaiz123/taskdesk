@@ -272,7 +272,7 @@ object Approve {
     suspend fun sendList(api: Api, ctx: Context, person: String, slug: String, name: String, token: String): Pair<Int, String?> {
         val r = OnePassword.listing(ctx, token, name, KnownLists.of(ctx, person, slug))
         val index = runCatching { r["index"]!!.jsonArray }.getOrDefault(kotlinx.serialization.json.JsonArray(emptyList()))
-        api.call("/api/vault/logins/list", "POST", mapOf("vault" to slug, "index" to index, "cards" to (r["cards"] ?: kotlinx.serialization.json.JsonArray(emptyList()))))
+        api.call("/api/vault/logins/list", "POST", mapOf("vault" to slug, "title" to (r["title"]?.jsonPrimitive?.contentOrNull ?: ""), "index" to index, "cards" to (r["cards"] ?: kotlinx.serialization.json.JsonArray(emptyList()))))
         (r["known"] as? JsonObject)?.let { KnownLists.set(ctx, person, slug, it) }
         return index.size to r["failed"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }
     }

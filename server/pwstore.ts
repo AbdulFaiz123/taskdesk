@@ -28,7 +28,7 @@ import { DATA_DIR } from './store.ts';
 import { type Sealed, aadFor, isSealed, open, seal } from './sealed.ts';
 import { type Manager, decodeToken, encodeToken, managerFor } from './pwmanagers.ts';
 import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, hostOf, slugOf } from './onepass.ts';
-import { macKeyOf, phoneKeyOf, putVault, removeVault as removeLoginVault, setIndex, tokenHashOf, vaultsOf as loginVaultsOf } from './sitelogins.ts';
+import { byName, macKeyOf, phoneKeyOf, putVault, removeVault as removeLoginVault, renameVault as renameLoginVault, setIndex, tokenHashOf, vaultsOf as loginVaultsOf } from './sitelogins.ts';
 import { readLoginToken as readVaultToken } from './tokenstore.ts';
 import type { ImportedItem } from './pwimport.ts';
 
@@ -425,12 +425,16 @@ export function createVault(person: string, input: { name: unknown; level: unkno
   if (!name || name.length > 100) throw new Error('A vault name is needed.');
   if (!LEVELS.includes(input.level as Level)) throw new Error('level must be "free", "approval" or "never".');
   const level = input.level as Level;
-  const slug = slugOf(name);
-  if (!SLUG.test(slug)) throw new Error('Bad vault name.');
-  if (read(person, slug)) throw new Error(`There is a vault called ${name} already.`);
+  const base = slugOf(name);
+  if (!SLUG.test(base)) throw new Error('Bad vault name.');
+  const named = storedVaults(person).find((x) => x.name.toLowerCase() === name.toLowerCase());
+  if (named) throw new Error(`There is a vault called ${named.name} already.`);
   // One name space with the connected vaults: a website-login vault of another manager may not be overwritten.
-  const other = loginVaultsOf(person).find((x) => x.slug === slug);
-  if (other) throw new Error(`${other.name} is a connected vault already: pick another name.`);
+  const other = loginVaultsOf(person).find((x) => x.slug === base || x.name.toLowerCase() === name.toLowerCase());
+  if (other && other.manager !== 'taskdesk') throw new Error(`${other.name} is a connected vault already: pick another name.`);
+  // A renamed vault keeps its slug (renameVault): a new vault with that old name gets the next free one.
+  let slug = base;
+  for (let i = 2; read(person, slug) || loginVaultsOf(person).some((x) => x.slug === slug); i++) slug = `${base.slice(0, 36)}-${i}`;
   if (level !== 'free' && !phoneKeyOf(person)) throw new Error('A vault that needs your approval opens on your phone: set up the phone app first (Settings › Protected › Website logins).');
   const e = createECDH('prime256v1');
   e.generateKeys();
@@ -459,10 +463,12 @@ function publish(person: string, v: StoredVault, token: string) {
   if (had && had.tier !== tier) removeLoginVault(person, v.slug);
   if (!tier) return;
   const index = indexOf(person, v, v.level === 'free' ? keyOfToken(token).priv : null);
-  if (tier === 'free') putVault(person, { name: v.name, account: 'Taskdesk', tier, manager: 'taskdesk', token, index });
+  // The slug stays the vault's id after a rename (renameVault): never the slug of its name now.
+  if (tier === 'free') putVault(person, { slug: v.slug, name: v.name, account: 'Taskdesk', tier, manager: 'taskdesk', token, index });
   else {
     const mac = macKeyOf(person);
     putVault(person, {
+      slug: v.slug,
       name: v.name,
       account: 'Taskdesk',
       tier,
@@ -495,7 +501,7 @@ function publishIndex(person: string, v: StoredVault) {
     const t = readVaultToken(person, v.slug);
     return t ? keyOfToken(t).priv : null;
   })() : null;
-  setIndex(person, { name: v.name, index: indexOf(person, v, priv), cards: cardsOf(v) });
+  setIndex(person, { slug: v.slug, name: v.name, index: indexOf(person, v, priv), cards: cardsOf(v) });
 }
 
 /** A new level. Up (free → approval → never) works here; down needs the vault's key, so only with a token the phone
@@ -520,6 +526,22 @@ export function setLevel(person: string, slug: unknown, level: unknown, token?: 
   v.level = to;
   publish(person, v, t);
   return read(person, v.slug)!;
+}
+
+/** A new name. The slug stays: it is the vault's id everywhere (the sealed fields' AAD, the tokens, the website
+ *  logins, login_fill/login_change, the phones), so nothing has to be sealed again and agents keep using it. */
+export function renameVault(person: string, slug: unknown, name: unknown): StoredVault {
+  const v = mustRead(person, slug);
+  const n = String(name ?? '').trim().replace(/\s+/g, ' ');
+  if (!n || n.length > 100) throw new Error('A vault name is needed (at most 100 characters).');
+  if (n === v.name) return v;
+  const same = (x: { slug: string; name: string }) => x.slug !== v.slug && x.name.toLowerCase() === n.toLowerCase();
+  const clash = storedVaults(person).find(same) ?? loginVaultsOf(person).find(same);
+  if (clash) throw new Error(`There is a vault called ${clash.name} already.`);
+  v.name = n;
+  write(person, v);
+  renameLoginVault(person, v.slug, n);
+  return v;
 }
 
 export function deleteVault(person: string, slug: unknown): boolean {
@@ -621,7 +643,8 @@ export async function copyConnected(person: string, from: unknown, to: unknown, 
   const token = readVaultToken(person, src.slug);
   if (!token) throw new Error(`The token of ${src.name} is missing on the server.`);
   const m = await managerFor(src.manager);
-  const list = await m.listItems(token, src.name);
+  // A vault renamed in its password manager: the read finds it by its new name (and keeps it).
+  const list = await byName(person, src, token, undefined, (name) => m.listItems(token, name));
   const items: ImportedItem[] = [];
   let failed = 0;
   for (const meta of list.slice(0, 5000)) {

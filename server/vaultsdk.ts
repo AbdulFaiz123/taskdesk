@@ -70,10 +70,11 @@ export async function overview(token: string, name: string): Promise<Overview[]>
   }
 }
 /** The vault's list for the server, reading only new or changed items (vaultops.cjs listing). */
-export async function listing(token: string, name: string, known: Record<string, Known>): Promise<Listing> {
+export async function listing(token: string, name: string, known: Record<string, Known>): Promise<Listing & { title?: string }> {
   try {
-    const { client, vaultId } = await clientFor(token, name);
-    return await ops.listing(client, vaultId, known);
+    const { client, vaultId, title } = await clientFor(token, name);
+    // `title`: the vault's name in 1Password now (renamed there: the server shows the new name).
+    return { ...(await ops.listing(client, vaultId, known)), title };
   } catch (e) {
     throw msg(e);
   }

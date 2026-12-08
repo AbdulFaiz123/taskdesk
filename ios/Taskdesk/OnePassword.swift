@@ -211,7 +211,7 @@ final class OnePassword: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWit
       const k = await digest(`${name || ''}\n${token}`);
       const had = clients.get(k);
       if (had && Date.now() - had.at < 5 * 60000) return had.c;
-      const c = (async () => { const client = await sdk.createClient({ auth: token, integrationName: 'Taskdesk iPhone', integrationVersion: '1' }); const v = await ops.vaultOf(client, name); return { client, vaultId: v.id }; })();
+      const c = (async () => { const client = await sdk.createClient({ auth: token, integrationName: 'Taskdesk iPhone', integrationVersion: '1' }); const v = await ops.vaultOf(client, name); return { client, vaultId: v.id, title: v.title }; })();
       clients.set(k, { at: Date.now(), c });
       c.catch(() => clients.delete(k));
       return c;
@@ -220,7 +220,7 @@ final class OnePassword: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWit
     const safe = (fn) => async (a) => { try { return await fn(a); } catch (e) { return { __error: String((e && e.message) || e).slice(0, 300) }; } };
     window.td = {
       read: safe(async ({ token, vault, id }) => { const { client, vaultId } = await clientFor(token, vault); return await ops.read(client, vaultId, id); }),
-      listing: safe(async ({ token, vault, known }) => { const { client, vaultId } = await clientFor(token, vault); return await ops.listing(client, vaultId, known || {}); }),
+      listing: safe(async ({ token, vault, known }) => { const { client, vaultId, title } = await clientFor(token, vault); return { ...(await ops.listing(client, vaultId, known || {})), title }; }),
       vaults: safe(async ({ token }) => { const client = await sdk.createClient({ auth: token, integrationName: 'Taskdesk iPhone', integrationVersion: '1' }); return await ops.vaults(client); }),
       change: safe(async ({ vaults, change, secrets, before }) => {
         const vs = {};

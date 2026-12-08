@@ -90,11 +90,13 @@ export function readAsk(m: Record<string, unknown>): LoginsAsk | null {
   // The dialog names every vault Touch ID would open (not only what the items say).
   const names = m.vaultNames && typeof m.vaultNames === 'object' ? (m.vaultNames as Record<string, unknown>) : {};
   const vaultNames: Record<string, string> = {};
-  // The vault each box opens is fixed by the box itself (its AAD names person and vault slug); a name the server made
-  // up for it must still be one that has that slug, so the dialog cannot call "Privat" "Work".
+  // The vault each box opens is fixed by the box itself (its AAD names person and vault slug). A name that is not the
+  // slug's own (a vault renamed after its setup keeps its slug) is shown with the slug, so the dialog cannot call
+  // "Privat" "Work" without saying which vault it really opens.
   for (const slug of Object.keys(sealed)) {
-    if (typeof names[slug] !== 'string' || slugOf(names[slug] as string) !== slug) return null;
-    vaultNames[slug] = str(names[slug], 100);
+    if (typeof names[slug] !== 'string') return null;
+    const n = str(names[slug], 100).replace(/[\r\n]+/g, ' ').trim();
+    vaultNames[slug] = n && slugOf(n) === slug ? n : n ? `${n} (${slug})` : slug;
   }
   const items = (Array.isArray(m.items) ? m.items : []).slice(0, 20).map((i) => ({ title: str((i as { title?: unknown }).title, 120), host: str((i as { host?: unknown }).host, 253), vault: str((i as { vault?: unknown }).vault, 100) }));
   return { id: m.id, rev: m.rev, person: m.person, taskTitle: str(m.taskTitle, 120), reason: str(m.reason, 600), sites: (Array.isArray(m.sites) ? m.sites : []).slice(0, 10).map((x) => str(x, 253)), items, minutes: Math.max(1, Math.min(1440, Number(m.minutes) || 120)), sealed, vaultNames, ...(m.kind === 'card' ? { kind: 'card' as const, submit: m.submit === true, ...(typeof m.amount === 'string' && m.amount ? { amount: str(m.amount, 40) } : {}) } : {}) };
