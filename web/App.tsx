@@ -45,7 +45,7 @@ import { ArtifactPane, ELEMENT_PICK, PREVIEW_FULL, isArtifact, viewArtifact } fr
 import { isFilePreview } from "./framehost.ts";
 import { Dividers, resetWidths } from "./Dividers.tsx";
 import { SLASH_RUN, type SlashRunDetail } from "./SlashMenu.tsx";
-import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, SystemStatus, WhatsAppSummary } from "./api.ts";
+import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, Sidebar, SystemStatus, WhatsAppSummary } from "./api.ts";
 import { nowLine, setViewOnly } from "./api.ts";
 import { remindAtOf } from "./when.ts";
 import { archiveLabel, botAway, needsYou, viewOf, type View } from "./view.ts";
@@ -84,6 +84,8 @@ import { vaultAction } from "./PasswordVaults.tsx";
 import { SETUP_ITEMS_EVENT, progress, showSetup } from "./setupItems.ts";
 import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
+import { FolderPick, SideSort } from "./SideSort.tsx";
+import { DEFAULT_SIDEBAR, NO_FOLDER, moveToFolder, sectionize } from "./sidesort.ts";
 import { IssuesPage } from "./Issues.tsx";
 import { INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
 import { needsCount as inboxNeeds } from "./inbox-rules.ts";
@@ -614,6 +616,7 @@ export function App() {
         setKeepAwake(s.keepAwake);
         setAwakeFor({ awakeServer: s.awakeServer !== false, awakeComputerUse: s.awakeComputerUse !== false });
         setOnlyMine(!!s.onlyMine);
+        setSidebarSort(s.sidebar ?? DEFAULT_SIDEBAR);
         setSameTask(!!s.sameTask);
         setNamesInAppLang(!!s.namesInAppLanguage);
         setFullContext(s.fullContext === true);
@@ -2062,15 +2065,19 @@ export function App() {
     const at = Math.min(lastIndex.current, base.length);
     return [...base.slice(0, at), task, ...base.slice(at)];
   }, [byTab, tab, task, query, leftId]);
-  const groupedList = useMemo(() => {
-    const names = issueGroups.names;
-    if (names.length < 2) return list;
-    const rank = (t: Task) => {
-      const at = names.indexOf(groupOfTask(t));
-      return at === -1 ? names.length : at;
-    };
-    return list.map((t, i) => ({ t, i })).sort((a, b) => rank(a.t) - rank(b.t) || a.i - b.i).map((x) => x.t);
-  }, [list, issueGroups, groupOfTask]);
+  // How the sidebar sorts (the filter next to the views, web/SideSort.tsx): one list by default; the person's own setting.
+  const [sidebarSort, setSidebarSort] = useState<Sidebar>(DEFAULT_SIDEBAR);
+  const saveSidebar = useCallback(
+    (s: Sidebar) => {
+      setSidebarSort(s);
+      api.saveSettings({ sidebar: s }).catch(() => flash("Could not save how the sidebar sorts."));
+    },
+    [flash],
+  );
+  const [folderPick, setFolderPick] = useState<{ x: number; y: number; taskId: string } | null>(null);
+  const [dropOn, setDropOn] = useState<string | null>(null);
+  const sections = useMemo(() => sectionize(list, sidebarSort, groupOfTask, issueGroups.names), [list, sidebarSort, groupOfTask, issueGroups]);
+  const folderSort = sidebarSort.sort === "folders" && sidebarSort.folders.length > 0;
 
   useEffect(() => {
     if (!loaded) return; // keep the saved selection until the tasks are there
@@ -4757,6 +4764,7 @@ export function App() {
             }}
           />
         )}
+        <div className="seg-row">
         <nav className="seg" aria-label="Views">
           {TABS.map((t, i) =>
             t.icon ? null : (
@@ -4782,31 +4790,21 @@ export function App() {
             ),
           )}
         </nav>
-        {(TABS.find((t) => t.id === tab)?.icon || (mp && !onlyMine)) && (
+          <SideSort sidebar={sidebarSort} onChange={saveSidebar} who={who} onWho={setWho} showWho={mp && !onlyMine} groups={issueGroups.names.length} />
+        </div>
+        {TABS.find((t) => t.id === tab)?.icon && (
           <div className="list-head">
-            <span>{TABS.find((t) => t.id === tab)?.icon ? tr(TAB_NAME[tab]) : ""}</span>
-            {mp && !onlyMine && (
-              <nav className="who" role="radiogroup" aria-label="Whose tasks">
-                {(["mine", "all"] as const).map((w) => {
-                  const Icon = w === "all" ? I.people : I.user;
-                  return (
-                    <button
-                      type="button"
-                      key={w}
-                      role="radio"
-                      aria-checked={who === w}
-                      className={who === w ? "on" : ""}
-                      onClick={() => setWho(w)}
-                      data-tip={w === "all" ? "Tasks of everyone, also the Bots a teammate works with · O" : "Your tasks and the Bots that ask you · O"}
-                    >
-                      <Icon />
-                      {w === "all" ? "Everyone" : "Mine"}
-                    </button>
-                  );
-                })}
-              </nav>
-            )}
+            <span>{tr(TAB_NAME[tab])}</span>
           </div>
+        )}
+        {folderPick && (
+          <FolderPick
+            at={folderPick}
+            sidebar={sidebarSort}
+            taskId={folderPick.taskId}
+            onMove={(f) => saveSidebar(moveToFolder(sidebarSort, folderPick.taskId, f))}
+            onClose={() => setFolderPick(null)}
+          />
         )}
         <div className="side-list">
           {!loaded ? (
@@ -4820,10 +4818,7 @@ export function App() {
               {query ? tr("No task here matches “{q}”.", { q: query.trim() }) : tr(EMPTY[tab][0])}
             </div>
           ) : (
-            groupedList.map((t, idx) => {
-              const grouped = issueGroups.names.length > 1;
-              const grp = grouped ? groupOfTask(t) : "";
-              const head = grouped && (idx === 0 || groupOfTask(groupedList[idx - 1]) !== grp);
+            sections.map(({ t, head }) => {
               const v = viewOf(t, now);
               const run = nextRun(t);
               const theirs = mp && !isMine(t);
@@ -4834,9 +4829,37 @@ export function App() {
               const title = t.bot?.name?.trim() || (face && shown.title.startsWith(face) ? shown.title.slice(face.length).trim() : shown.title);
               return (
                 <Fragment key={t.id}>
-                {head && <div className="side-group">{grp || tr("No group")}</div>}
+                {head && (
+                  <div
+                    className={`side-group ${dropOn === head ? "drop" : ""}`}
+                    onDragOver={folderSort ? (e) => (e.preventDefault(), setDropOn(head)) : undefined}
+                    onDragLeave={folderSort ? () => setDropOn(null) : undefined}
+                    onDrop={
+                      folderSort
+                        ? (e) => {
+                            e.preventDefault();
+                            setDropOn(null);
+                            const id = e.dataTransfer.getData("text/x-taskdesk-task");
+                            if (id) saveSidebar(moveToFolder(sidebarSort, id, head === NO_FOLDER ? null : head));
+                          }
+                        : undefined
+                    }
+                  >
+                    {head}
+                  </div>
+                )}
                 <button
                   type="button"
+                  draggable={folderSort || undefined}
+                  onDragStart={folderSort ? (e) => e.dataTransfer.setData("text/x-taskdesk-task", t.id) : undefined}
+                  onContextMenu={
+                    folderSort
+                      ? (e) => {
+                          e.preventDefault();
+                          setFolderPick({ x: e.clientX, y: e.clientY, taskId: t.id });
+                        }
+                      : undefined
+                  }
                   className={`srow ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === selected && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab ? "moved" : ""}`}
                   data-k={rowKind(t, v)}
                   onClick={() => {

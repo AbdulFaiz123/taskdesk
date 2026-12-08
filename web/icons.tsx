@@ -10,6 +10,12 @@ function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
 }
 
 export const I = {
+  // The sidebar's filter (web/SideSort.tsx): three lines, shorter each.
+  filter: () => (
+    <Svg size={15}>
+      <path d="M3 6h18M6 12h12M10 18h4" />
+    </Svg>
+  ),
   // The ⋯ of row and header menus: drawn, so it sits in the middle of its button (a text glyph sits on the baseline).
   more: () => (
     <svg width={16} height={16} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">

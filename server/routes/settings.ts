@@ -1,7 +1,7 @@
 // The person's settings: name, the welcome tour, keep awake.
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { getSettings, languageOf, memoryModeOf, saveSettings, useMacOf } from '../settings.ts';
+import { getSettings, languageOf, memoryModeOf, saveSettings, sidebarOf, useMacOf } from '../settings.ts';
 import { awakeSettingChanged } from '../awake.ts';
 import { isAdmin } from '../authz.ts';
 import { ROUTE_MODES, type RouteMode } from '../modelroute.ts';
@@ -97,6 +97,8 @@ export function register(router: Router) {
         }
         // Compact at 400k or 1M (fullContext): each person's own default for their tasks.
         if (typeof body.fullContext === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ fullContext: body.fullContext }));
+        // How the sidebar lists tasks (one list, groups, own folders): each person's own.
+        if (body.sidebar && typeof body.sidebar === 'object' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ sidebar: sidebarOf(body.sidebar) }));
         if (typeof body.workingChip === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ workingChip: body.workingChip }));
         if (!isAdmin(ctx)) {
           if (typeof body.onboarded === 'boolean') return json(res, 200, saveSettings({ onboardedAt: body.onboarded ? Date.now() : null }));

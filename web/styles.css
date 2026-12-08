@@ -1218,6 +1218,9 @@ div.out-row { cursor: default; }
 .sys-line .bad { color: var(--danger); font-weight: 600; }
 /* More than one host: one line each, the label in a fixed column; at most about six lines, then it scrolls. */
 .sys-hosts.multi { max-height: 112px; overflow-y: auto; margin-bottom: 6px; }
+/* A divider line between the session list and the server lines, like Claude desktop's sidebar footer. */
+.sys-hosts { flex: none; border-top: 1px solid var(--line); margin: 0 14px; padding-top: 8px; }
+.sys-hosts .sys-line { margin-left: 0; margin-right: 0; }
 .sys-hosts.multi .sys-line { margin-bottom: 2px; gap: 6px; }
 .sys-host { flex: 0 0 72px; overflow: hidden; text-overflow: ellipsis; color: var(--ink-muted); font-weight: 600; }
 .sys-line { align-items: center; }
@@ -3639,3 +3642,27 @@ a.ib-at:hover { text-decoration: underline; }
 .srow[data-k="work"] .srow-st { color: var(--ink-faint); font-weight: 400; }
 .srow[data-k="work"] .srow-st i { background: var(--live); animation: rowpulse 1.4s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .srow[data-k="work"] .srow-st i { animation: none; } }
+
+/* The sidebar's filter next to the views (web/SideSort.tsx) and its menu. */
+.seg-row { display: flex; align-items: center; gap: 4px; margin: 4px 10px 6px; }
+.seg-row > .seg { flex: 1 1 auto; margin: 0; min-width: 0; }
+.side-sort { position: relative; flex: none; }
+.side-sort-btn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border: 0; border-radius: 8px; background: none; color: var(--ink-muted); cursor: pointer; }
+.side-sort-btn:hover { background: var(--sidebar-hover); color: var(--ink); }
+.side-sort-btn.on { color: var(--accent); }
+.side-sort-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 40; display: flex; flex-direction: column; min-width: 220px; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.16); }
+.side-sort-menu.fixed { position: fixed; top: auto; right: auto; }
+.side-sort-menu > button { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font-size: var(--fs-sm); text-align: left; white-space: nowrap; cursor: pointer; }
+.side-sort-menu > button > span:first-of-type { flex: 1; }
+.side-sort-menu > button:hover { background: var(--surface-hover); }
+.side-sort-menu > button svg { color: var(--ink-muted); }
+.side-sort-check { display: inline-flex; color: var(--ink); }
+.side-sort-label { padding: 6px 8px 2px; font-size: var(--fs-xs); font-weight: 500; color: var(--ink-muted); }
+.side-sort-sep { height: 1px; margin: 4px 2px; background: var(--line); }
+.side-sort-folders { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 2px 30px; }
+.side-sort-folder { display: flex; align-items: center; justify-content: space-between; height: 28px; padding: 0 2px 0 8px; border-radius: 6px; font-size: var(--fs-sm); }
+.side-sort-folder:hover { background: var(--surface-hover); }
+.side-sort-input { height: 28px; margin-top: 2px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); outline: none; }
+.side-sort-input:focus { border-color: var(--accent); }
+.side-list > .side-group.drop { color: var(--accent); }
+.phone .seg-row { margin: 4px 16px 0; justify-content: flex-end; }
