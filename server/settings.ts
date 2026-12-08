@@ -31,7 +31,7 @@ export type McpSettings = { rules: McpRule[]; default: string[] | null };
  *  without a card (macchannel.ts). */
 /** sameTask: follow-ups stay in the task they came from: a next step of kind "new" becomes one of kind "here", and
  *  propose_split shows no card (tools.ts, streams.ts). Each person's own. */
-/** workingChip: the iPhone shows Working as its own chip, not below Needs you in Active. Each person's own, off by default. */
+/** workingChip: Working is its own tab (web, Mac app) and chip (phones), not below Needs you in Active. Each person's own, off by default. */
 /** routeMode: how much Automatic leans to Opus: economy, balanced (default) or quality (modelroute.ts). Each person's own. */
 /** bringToFront: the Mac app comes to the front and opens the task when one newly lands in Needs you (a question, Done, an error)
  *  while another app is active.

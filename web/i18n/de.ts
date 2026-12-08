@@ -188,6 +188,8 @@ export const DE: Record<string, string> = {
   'Show all reported bugs': 'Alle gemeldeten Fehler zeigen',
   'Reported bugs': 'Gemeldete Fehler',
   'Pinned': 'Angeheftet',
+  'Active': 'Aktiv',
+  'Working as its own tab': 'Arbeitet als eigener Tab',
   'Pin': 'Anheften',
   'Unpin': 'Lösen',
   'Pinned: on top of the list. I to unpin.': 'Angeheftet: oben in der Liste. I zum Lösen.',

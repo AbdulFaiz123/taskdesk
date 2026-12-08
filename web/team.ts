@@ -5,7 +5,7 @@ import type { ChatEvent, KitConnector, Task } from './api.ts';
 import { inBotTeam, needsPerson, viewOf, type PeopleTask, type ViewTask } from './view.ts';
 
 export type PersonInfo = { id: string; name: string; color?: string; admin: boolean };
-export type Me = { person: string | null; name?: string; admin?: boolean; multiplayer: boolean; people?: PersonInfo[] };
+export type Me = { person: string | null; name?: string; admin?: boolean; multiplayer: boolean; people?: PersonInfo[]; workingChip?: boolean };
 
 const SINGLE: Me = { person: null, multiplayer: false };
 let me: Me = SINGLE;
