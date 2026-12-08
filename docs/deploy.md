@@ -60,6 +60,8 @@ curl -fsSL --retry 5 --retry-delay 10 https://taskdesk.dev/install.sh | bash
 
 Prices change; check the provider. 2 vCPU and 4 GB work too, from about $24 a month.
 
+One-click listings in provider marketplaces (DigitalOcean, Vultr, Akamai, Hetzner) and why others are not possible: [deploy/marketplace/README.md](../deploy/marketplace/README.md).
+
 **Without a user data field** (Hostinger VPS, Contabo, IONOS VPS, netcup, Strato, any VPS with Ubuntu 24.04): create
 the server with Ubuntu 24.04, open its terminal (Hostinger: hPanel → VPS → your server → Browser terminal; elsewhere
 the provider's web console or `ssh root@<the IP>`) and paste the one line from

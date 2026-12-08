@@ -1,0 +1,3 @@
+# Written by deployment_scripts/linode-marketplace-taskdesk/taskdesk-deploy.sh (udf) before the playbooks run.
+mesh_host: ""
+default_dns: ""
