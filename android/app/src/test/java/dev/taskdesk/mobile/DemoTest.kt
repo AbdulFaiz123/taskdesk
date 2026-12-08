@@ -19,7 +19,7 @@ class DemoTest {
 
     @Test fun samplesDecodeLikeTheServersJson() {
         val list = tasks()
-        assertEquals(12, list.size)
+        assertEquals(13, list.size)
         // A task that waits for room (Start now) and a reply with a quote (web/quote.ts).
         assertEquals("the server is busy and your computer is offline", list.first { it.id == "t10" }.placeWait?.reason)
         assertEquals("No, admin keys stay unlimited.", Quotes.split(events("t5").last().text.orEmpty()).second)
@@ -28,7 +28,7 @@ class DemoTest {
         assertTrue(Demo.handle("/api/browser", "GET", null).contains("\"enabled\":true"))
         assertEquals("ask", list.first { it.id == "t1" }.pending)
         assertTrue(events("t1").any { it.kind == "ask" })
-        assertEquals(4, json.decodeFromString(TodosPage.serializer(), Demo.handle("/api/todos", "GET", null)).todos.size)
+        assertEquals(7, json.decodeFromString(TodosPage.serializer(), Demo.handle("/api/todos", "GET", null)).todos.size)
     }
 
     @Test fun botSheetAndNewTaskAndGroups() {
@@ -50,6 +50,24 @@ class DemoTest {
         // A done card's to-do ticked and unticked moves between the lists.
         Demo.handle("/api/tasks/t2/todo", "POST", "{\"index\":1,\"done\":false}")
         assertEquals(listOf(0, 1), tasks().first { it.id == "t2" }.openTodos!!.map { it.i })
+    }
+
+    @Test fun cardPaymentAsksOnceItsChatOpens() {
+        fun page() = json.decodeFromString(dev.taskdesk.mobile.vault.VaultPage.serializer(), Demo.handle("/api/vault?platform=android", "GET", null))
+        assertTrue(page().logins!!.grants.isEmpty())
+        events("t12")
+        val g = page().logins!!.grants.single()
+        assertEquals("pending", g.state)
+        assertEquals("card", g.kind)
+        // The popup draws the request from its signed text: it must read as this request.
+        val shown = g.shown!!
+        assertEquals("4242", shown.items!!.single().last4)
+        assertEquals("$12.00", shown.card!!.amount)
+        assertFalse(dev.taskdesk.mobile.vault.Approve.loginCannotShow(g))
+        Demo.handle("/api/vault/logins/${g.id}/approve", "POST", "{\"rev\":1}")
+        assertEquals("active", page().logins!!.grants.single().state)
+        assertTrue(events("t12").last().text.orEmpty().startsWith("Paid"))
+        assertEquals("done", tasks().first { it.id == "t12" }.pending)
     }
 
     @Test fun startNowStartsAWaitingTask() {

@@ -235,7 +235,8 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     /** Polls while the app is in front (MainActivity onStart / onStop). */
     fun start() {
-        if (pairing.value?.isDemo != true) vault.start()
+        // The demo answers /api/vault itself (its card payment asks for an approval).
+        vault.start()
         if (poller?.isActive == true) return
         updating.value = true
         poller = viewModelScope.launch {

@@ -57,6 +57,8 @@ object Demo {
         var active = "a1"
         var stripeKeyOk = false
         val reports = mutableListOf<Obj>()
+        // Approvals (Settings › Protected and the popup): the card payment of "Renew the domain" asks once its chat is opened.
+        val grants = mutableListOf<Obj>()
         var n = 100
 
         init {
@@ -65,9 +67,10 @@ object Demo {
             fun task(id: String, title: String, dir: String, ago: Long, vararg extra: Pair<String, Any?>) =
                 tasks.add(mutableMapOf("id" to id, "title" to title, "cwd" to S + dir, "status" to "input", "busy" to false, "pending" to null, "updatedAt" to now - ago, *extra))
             task("t1", "Upgrade to Postgres 17", "api", 2 * 60_000L, "preview" to "Where should the new database run?", "pending" to "ask", "asking" to true)
-            task("t9", "Weekly numbers from the analytics dashboard", "docs", 5 * 60_000L, "preview" to "Sign in to Analytics in the server browser.", "pending" to "ask", "asking" to true)
-            task("t2", "Move billing to Stripe Checkout", "web-app", 9 * 60_000L, "preview" to "Checkout runs on Stripe now. 14 tests pass.", "pending" to "done")
+            task("t9", "Weekly signups report", "docs", 5 * 60_000L, "preview" to "Sign in to Analytics in the server browser.", "pending" to "ask", "asking" to true)
+            task("t2", "Move billing to Stripe", "web-app", 9 * 60_000L, "preview" to "Checkout runs on Stripe now. 14 tests pass.", "pending" to "done")
             task("t3", "Translate the pricing page", "docs", 21 * 60_000L, "preview" to "Which languages first?", "pending" to "ask", "asking" to true)
+            task("t12", "Renew the domain", "infra", 15 * 60_000L, "preview" to "Pay the registrar once you approve.", "pending" to "ask", "asking" to true)
             task("t4", "Fix the flaky login test", "web-app", 30_000L, "status" to "working", "busy" to true, "now" to mutableMapOf("text" to "Running the login suite", "step" to 3, "of" to 5))
             task("t5", "Add rate limiting to the public API", "api", 70_000L, "status" to "working", "busy" to true, "now" to mutableMapOf("text" to "Writing the middleware"))
             task("t6", "Nightly dependency check", "infra", 7 * 3_600_000L, "preview" to "No updates needed tonight.", "workflow" to mutableMapOf("jobs" to listOf(mutableMapOf("cron" to "0 3 * * *", "id" to "j1"))))
@@ -103,12 +106,7 @@ object Demo {
                 ),
             )
             events["t2"] = mutableListOf(
-                user("c1", "Move billing to Stripe Checkout and remove the old card form."),
-                said("c2", "Checkout, the customer portal and the webhooks are wired up. I ran the full payment flow against Stripe test mode."),
-                // A message from the desktop app with an element picked in the preview (web/picker.ts pickBlock).
-                user("c2b", "Make this button bigger\n\n${Picks.HEAD}\n- [image #1]: <button class=\"pay\"> \"Pay with Stripe\"\n" +
-                    "  page: Checkout preview · /preview/demo/checkout.html\n  selector: main > button.pay\n  react: <PayButton> in <Checkout> · written at web/Checkout.tsx:42:7\n" +
-                    "  html: <button class=\"pay\">Pay with Stripe</button>"),
+                user("c1", "Move billing to Stripe Checkout."),
                 mutableMapOf(
                     "id" to "c3", "at" to 4, "kind" to "done",
                     "summary" to "**Checkout runs on Stripe now.** 14 tests pass, and the old billing page redirects to Checkout.",
@@ -119,6 +117,10 @@ object Demo {
                         option("Check the first payments", "kind" to "remind", "at" to "+1w"),
                     ),
                 ),
+            )
+            events["t12"] = mutableListOf(
+                user("r1", "Renew example.com before it expires on Friday."),
+                said("r2", "The registrar wants **$12.00** for one more year. The checkout is open in the server browser; I'll pay with the company card once you approve."),
             )
             events["t3"] = mutableListOf(
                 user("b1", "Translate the pricing page"),
@@ -149,9 +151,13 @@ object Demo {
             events["t6"] = mutableListOf(said("f1", "No updates needed tonight. All 214 packages are current."))
             events["t7"] = mutableListOf(said("g1", "Staging keys rotated. Production next week."))
             events["t8"] = mutableListOf(said("h1", "Five emails drafted, waiting for a read."))
-            todos.add(mutableMapOf("id" to "o1", "text" to "Sign the lease", "at" to now - 5000, "group" to "g1", "due" to java.time.LocalDate.now().plusDays(1).toString() + "T10:00", "remind" to listOf(1440, 60)))
-            todos.add(mutableMapOf("id" to "o2", "text" to "Call the bank", "at" to now - 4000))
-            todos.add(mutableMapOf("id" to "o3", "text" to "Book flights", "at" to now - 3000, "notes" to "Lisbon in March"))
+            val day = java.time.LocalDate.now()
+            todos.add(mutableMapOf("id" to "o1", "text" to "Send the invoice to Acme", "at" to now - 9000, "group" to "g2", "due" to day.toString() + "T17:00", "remind" to listOf(60)))
+            todos.add(mutableMapOf("id" to "o2", "text" to "Sign the lease", "at" to now - 8000, "group" to "g1", "due" to day.plusDays(1).toString() + "T10:00", "remind" to listOf(1440, 60)))
+            todos.add(mutableMapOf("id" to "o3", "text" to "Review the Q1 plan", "at" to now - 7000, "group" to "g2", "due" to day.plusDays(2).toString()))
+            todos.add(mutableMapOf("id" to "o7", "text" to "Order new business cards", "at" to now - 6000, "group" to "g2"))
+            todos.add(mutableMapOf("id" to "o5", "text" to "Call the bank", "at" to now - 5000))
+            todos.add(mutableMapOf("id" to "o6", "text" to "Book flights", "at" to now - 4000, "notes" to "Lisbon in March"))
             for (id in listOf("t4", "t5")) workUntil[id] = now + 20_000
             (tasks.first { it["id"] == "t2" })["previews"] = listOf(
                 mutableMapOf("url" to "/preview/demo/checkout.html", "label" to "Checkout page", "at" to now - 4 * 60_000),
@@ -166,6 +172,11 @@ object Demo {
                     "at" to now - ago, "updatedAt" to now - ago, "done" to (status == "done"), *extra))
             issue("WEB-9", "Checkout shows the wrong currency for EU customers", "todo", 1, "me", listOf("bug"), 3_600_000L, "due" to today.toString(), "remind" to listOf(60))
             issue("WEB-7", "Translate the pricing page", "todo", 4, "me", listOf("docs"), 26 * 3_600_000L, "due" to today.plusDays(3).toString(), "notes" to "German and French first.")
+            issue("WEB-10", "Approve the new pricing copy", "todo", 2, "me", listOf("docs"), 5 * 3_600_000L, "due" to today.plusDays(1).toString())
+            issue("API-11", "Renew the API certificate", "todo", 2, "me", listOf("infra"), 8 * 3_600_000L, "due" to today.plusDays(2).toString(), "remind" to listOf(60))
+            issue("WEB-11", "Answer the accessibility audit", "progress", 3, "me", emptyList(), 20 * 3_600_000L)
+            issue("API-12", "Decide on the EU data region", "todo", 3, "me", listOf("infra"), 30 * 3_600_000L)
+            issue("WEB-12", "Test the new checkout on a phone", "todo", 4, "me", listOf("ui"), 2 * 86_400_000L)
             issue("API-10", "Upgrade to Postgres 17", "review", 2, "agent", listOf("infra"), 2 * 3_600_000L, "agentTask" to "t1")
             issue("WEB-8", "Fix the flaky login test", "progress", 2, "agent", listOf("bug"), 40 * 60_000L, "agentTask" to "t4")
             issue("API-9", "Rate limit the public API", "progress", 3, "agent", emptyList(), 50 * 60_000L, "agentTask" to "t5")
@@ -192,6 +203,19 @@ object Demo {
                 ))
             events["b1"] = mutableListOf(said("bw1", "Two new threads worth a reply. Drafts are in the work list."))
         }
+    }
+
+    /** The card payment of "Renew the domain", asked once when its chat is first read (as login_fill/card_fill would). */
+    private fun askToPay(s: State, now: Long) {
+        if (s.grants.isNotEmpty()) return
+        val shown = mapOf("v" to 2, "kind" to "logins-release", "id" to "demo-pay", "rev" to 1, "person" to "demo", "task" to "Renew the domain",
+            "reason" to "Renew example.com for one year", "minutes" to 0, "sites" to listOf("registrar.example"), "vaults" to mapOf("private" to mapOf("name" to "Private")),
+            "items" to listOf(mapOf("vault" to "private", "id" to "card1", "title" to "Company Visa", "host" to "registrar.example", "last4" to "4242")),
+            "card" to mapOf("amount" to "$12.00", "submit" to true))
+        s.grants.add(mutableMapOf("id" to "demo-pay", "taskId" to "t12", "taskTitle" to "Renew the domain", "reason" to "Renew example.com for one year",
+            "sites" to listOf("registrar.example"), "items" to listOf(mapOf("vault" to "private", "id" to "card1", "title" to "Company Visa", "host" to "registrar.example")),
+            "vaults" to listOf("private"), "minutes" to 0, "state" to "pending", "rev" to 1, "kind" to "card", "amount" to "$12.00", "submit" to true,
+            "signText" to encode(shown).toString(), "requestedAt" to now))
     }
 
     /** Start the demo again from its sample tasks (each time it is opened). */
@@ -237,13 +261,24 @@ object Demo {
                 url == "/api/folders" -> encode(listOf("api", "web-app", "infra", "docs").mapIndexed { i, d -> mapOf("path" to S + d, "recent" to (i < 2)) })
                 url == "/api/places" -> encode(listOf(mapOf("id" to "auto", "name" to "Auto", "default" to true), mapOf("id" to "mac", "name" to "This server", "default" to false, "tasks" to 3, "status" to mapOf("ok" to true, "memAvailableMb" to 41000, "memTotalMb" to 64000)), mapOf("id" to "laptop", "name" to "Your computer", "default" to false, "tasks" to 0, "status" to mapOf("ok" to true, "memAvailableMb" to 9000, "memTotalMb" to 16000))))
                 url == "/api/mesh" -> encode(mapOf("on" to true, "devices" to listOf(mapOf("id" to "1", "name" to "work-laptop", "ip" to "100.64.0.2", "online" to true), mapOf("id" to "2", "name" to "phone", "ip" to "100.64.0.3", "online" to false, "lastSeen" to "2026-12-01T09:00:00Z"))))
-                p.size == 4 && p[1] == "tasks" && p[3] == "events" -> encode(s.events[p[2]] ?: emptyList<Any>())
+                p.size == 4 && p[1] == "tasks" && p[3] == "events" -> { if (p[2] == "t12") askToPay(s, now); encode(s.events[p[2]] ?: emptyList<Any>()) }
+                url == "/api/vault" -> encode(mapOf("logins" to mapOf("person" to "demo", "grants" to s.grants)))
                 else -> throw dev.taskdesk.mobile.api.ApiException(404, "Not in the demo")
             }
         }
         val b = parse(body)
         when {
             url == "/api/push" || url == "/api/push/remove" -> return OK
+            // An approval decided in the demo: nothing is paid, the task says so.
+            p.getOrNull(1) == "vault" && p.getOrNull(2) == "logins" && p.size == 5 -> {
+                val g = s.grants.firstOrNull { it["id"] == p[3] } ?: throw dev.taskdesk.mobile.api.ApiException(404, "Gone")
+                val ok = p[4] == "approve"
+                g["state"] = if (ok) "active" else "denied"
+                s.events["t12"]?.add(mutableMapOf("id" to "r${++s.n}", "at" to 6, "kind" to "assistant", "text" to
+                    if (ok) "Paid $12.00. example.com now runs until next December. (In the demo nothing is paid.)" else "Not paid. The domain expires on Friday."))
+                s.tasks.firstOrNull { it["id"] == "t12" }?.let { it["pending"] = "done"; it["asking"] = false; it["preview"] = if (ok) "Paid $12.00, renewed for a year." else "Not paid."; it["updatedAt"] = now }
+                return encode(mapOf("grant" to g))
+            }
             url == "/api/settings/working-chip" -> { s.me["workingChip"] = b["on"] == true; return encode(mapOf("on" to s.me["workingChip"])) }
             url == "/api/settings/voice" -> return encode(mapOf("on" to false))
             // Accounts and connectors: the switch and a key change work here; a sign-in page needs a real Taskdesk.

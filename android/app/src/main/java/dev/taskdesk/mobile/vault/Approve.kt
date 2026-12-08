@@ -142,13 +142,18 @@ object Approve {
             return failed(api, path, "This request asks for the token of ${g.vaultNames?.get(slug) ?: slug}, which never leaves this phone. Refused.")
         }
         try {
-            sig = if (g.signText != null) GuardKey.prepare() else null
+            sig = if (g.signText != null && !api.demo) GuardKey.prepare() else null
             Auth.confirm(if (g.kind == "change") "Change in 1Password" else if (g.kind == "card") "Pay with a card" else "Website login", loginReason(g), crypto = sig)
         } catch (e: Cancelled) {
             return null
         } catch (e: Exception) {
             return Note(false, e.message ?: "Failed.")
         }
+        // The demo has no vault: the same prompt, then the demo's task goes on (nothing is read or paid).
+        if (api.demo) return try {
+            api.call("$path/approve", "POST", mapOf("rev" to (g.rev ?: 1)))
+            Note(true, if (g.kind == "card") "Approved for one payment." else "Approved.")
+        } catch (e: Exception) { Note(false, e.message ?: "Failed.") }
         return try {
             val body = mutableMapOf<String, Any?>("rev" to (g.rev ?: 1))
             var afterChange = emptyList<String>()

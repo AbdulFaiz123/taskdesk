@@ -68,14 +68,14 @@ class DemoLive(startUrl: String?, private val emit: (LiveMsg) -> Unit, private v
     }
 
     companion object {
-        const val SIGN_IN = "https://analytics.example.com/login"
+        const val SIGN_IN = "https://stats.example.com"
         const val DOCS = "https://docs.example.com/guides/getting-started"
         /** The pictures are 412 × 700 CSS pixels (made at 2× from the pages in android/demo-live). */
         const val W = 412.0
         const val H = 700.0
 
         fun page(url: String): Page = when {
-            url.contains("analytics.example.com") -> Page(url, "Sign in · Analytics", "signin")
+            url.contains("stats.example.com") -> Page(url, "Sign in · Analytics", "signin")
             url.contains("docs.example.com") -> Page(url, "Getting started · Docs", "docs")
             url.isBlank() || url == "about:blank" -> Page("about:blank", "New tab", "blank")
             else -> Page(if (url.contains("://")) url else "https://$url", url.substringAfter("://").substringBefore('/'), "blank")

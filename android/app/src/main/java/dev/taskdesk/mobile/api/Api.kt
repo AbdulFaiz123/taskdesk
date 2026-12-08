@@ -28,6 +28,9 @@ class ApiException(val code: Int, message: String) : Exception(message)
  * plain HTTP on the tailnet, the pairing token as a bearer token.
  */
 class Api(private val pairing: Pairing) {
+    /** The demo pairing ("Try the demo"): every call is answered by Demo.handle on the phone. */
+    val demo: Boolean get() = pairing.isDemo
+
     companion object {
         private val client = OkHttpClient.Builder()
             .connectTimeout(8, TimeUnit.SECONDS)
