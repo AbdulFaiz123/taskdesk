@@ -256,7 +256,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
   return [
     def(
       'ask_user',
-      `Stop and ask ${n} for something only they can give (decision, approval, key, login, action). Shows a card in the Taskdesk app; it replaces your earlier open card${computer ? `, except one whose command waits for ${n}'s ${cw} (that one stays and runs when the ${cw} is back)` : ''}. End your turn right after this call.`,
+      `Stop and ask ${n} for something only they can give (a decision, an approval on their device, 2FA, a payment, an action, a key or login you cannot get yourself). Before you ask for a key, token or value, check saved logins (login_list: sign in with login_fill and make it), the key store (\`taskdesk secret list --all\`), connectors, memory and files. Shows a card in the Taskdesk app; it replaces your earlier open card${computer ? `, except one whose command waits for ${n}'s ${cw} (that one stays and runs when the ${cw} is back)` : ''}. End your turn right after this call.`,
       {
         question: z.string().describe('The question, short, standing on its own. Markdown allowed. Text to copy: its own line or list item as `inline code` (a Copy button shows next to it).'),
         context: z.string().optional().describe(`1-3 sentences of background so ${n} can answer without reading the whole chat. Markdown allowed.`),
