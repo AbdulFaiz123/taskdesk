@@ -22,6 +22,14 @@
 # FORCE=1 installs again also when nothing changed. TASKDESK_APP_DIR moves the copy. To run a checkout of your own
 # instead (developing Taskdesk itself): TASKDESK_INSTALL_HERE=1 ./scripts/install.sh in that checkout.
 set -euo pipefail
+# The header comment above is the usage text: --help prints it, and anything
+# else unknown is refused here, before any git, install or root step runs.
+usage() { sed -n '2,/^[^#]/p' "$0" | sed -e '$d' -e 's/^# \?//'; }
+case "${1:-}" in
+  '' | --auto | --now) ;;
+  -h | --help) usage; exit 0 ;;
+  *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
+esac
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 APP_DIR="${TASKDESK_APP_DIR:-$HOME/.taskdesk/app}"
 LABEL="dev.taskdesk.service"
