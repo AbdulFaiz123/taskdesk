@@ -11,7 +11,7 @@ export type FeatureSettings = Partial<Record<Feature, boolean>>;
 export type FeatureUse = Partial<Record<Feature, boolean>>;
 
 export const FEATURES: { id: Feature; label: string; about: string }[] = [
-  { id: 'developer', label: 'Developer', about: 'Folders and branches on New task, the terminal, code changes, places and model details' },
+  { id: 'developer', label: 'Developer', about: 'Folders and branches on New task, the terminal, code changes, places, the machine list and model details' },
   { id: 'inbox', label: 'Inbox', about: 'Mail and chats other people send you, sorted and drafted by agents (G M)' },
   { id: 'assistant', label: 'Personal assistant', about: 'Talk to your agent from WhatsApp, Telegram, Slack, Discord or email' },
   { id: 'passwords', label: 'Passwords', about: "Taskdesk's own vaults: logins, cards and passkeys for agents and your phone" },

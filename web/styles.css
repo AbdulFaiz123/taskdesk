@@ -1242,25 +1242,18 @@ div.out-row { cursor: default; }
 .place-text .pick-path { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .place-row kbd { margin-left: auto; }
 
-/* This Mac's CPU, memory and disk (server/system.ts): a small line above the sidebar footer, and a red notice
-   with a fix button when one is near its limit, red like the usage limit banner. */
-.sys-line { display: flex; gap: 10px; margin: 0 14px 6px; font-size: var(--fs-2xs); color: var(--ink-faint); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+/* The machine list (developer mode): one short line per machine, a dot, its whole name and only what is wrong
+   (red), or "offline" (faint). The numbers are in the line's tooltip. A red notice with a fix button shows for
+   everyone when this machine is near its limit, red like the usage limit banner. */
+.sys-line { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0 14px 6px; font-size: var(--fs-2xs); line-height: 16px; color: var(--ink-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sys-line .bad { color: var(--danger); font-weight: 600; }
-/* The numbers in fixed slots: "100%" and "562G" are the widest (gb() switches to T at 1000 G). */
-.sys-n { display: inline-block; min-width: 4.4ch; text-align: right; }
-/* More than one host: one line each, the label in a fixed column; at most about six lines, then it scrolls. */
-.sys-hosts.multi { max-height: 112px; overflow-y: auto; margin-bottom: 6px; }
-/* A divider line between the session list and the server lines, like Claude desktop's sidebar footer. */
-.sys-hosts { flex: none; border-top: 1px solid var(--line); margin: 0 14px; padding-top: 8px; }
-.sys-hosts .sys-line { margin-left: 0; margin-right: 0; }
-.sys-hosts.multi .sys-line { margin-bottom: 2px; gap: 0; }
-.sys-hosts.multi .sys-dot { margin-right: 3px; }
-/* Thin vertical lines between host, CPU, RAM and disk so the columns read at a glance. */
-.sys-hosts.multi .sys-line > span:not(.sys-dot) + span { border-left: 1px solid var(--line); padding-left: 3px; margin-left: 1px; }
-.sys-hosts.multi .sys-host { flex-basis: 66px; }
-.sys-host { flex: 0 0 72px; overflow: hidden; text-overflow: ellipsis; color: var(--ink-muted); font-weight: 600; }
-.sys-line { align-items: center; }
-.sys-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; margin-right: -3px; }
+.sys-hosts { flex: none; border-top: 1px solid var(--line); margin: 0 14px; padding-top: 6px; max-height: 112px; overflow-y: auto; }
+.sys-hosts .sys-line { margin: 0 0 2px; }
+.sys-host { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-muted); font-weight: 500; }
+.sys-line.off .sys-host { color: var(--ink-faint); }
+.sys-state { flex: none; }
+.sys-state:empty { display: none; }
+.sys-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; }
 .sys-dot.on { background: #22a559; }
 .sys-dot.off { background: var(--ink-faint); box-shadow: inset 0 0 0 1px var(--line); }
 .disk-warn { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; margin: 0 10px 6px; padding: 5px 6px 5px 9px; border-radius: var(--radius-sm); background: var(--danger-soft); color: var(--danger); font-size: var(--fs-xs); line-height: 1.35; }
@@ -2793,7 +2786,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 /* Quiet sidebar bottom: only the account row stays. The CPU / RAM / disk line (and the other computers) floats above it
    while the pointer is on the bottom or it has focus; when something is near its limit it shows in the list instead. */
 .side-bottom { position: relative; flex: none; }
-.side-bottom > .sys-hosts.quiet { position: absolute; left: 0; right: 0; bottom: 100%; margin: 0; padding: 8px 14px 4px; background: var(--sidebar); opacity: 0; pointer-events: none; transition: opacity 120ms ease; z-index: 2; }
+.side-bottom > .sys-hosts.quiet { position: absolute; left: 0; right: 0; bottom: 100%; margin: 0; padding: 6px 14px 4px; border-top: 1px solid var(--line); background: var(--sidebar); opacity: 0; pointer-events: none; transition: opacity 120ms ease; z-index: 2; }
 .side-bottom:hover > .sys-hosts.quiet, .side-bottom:focus-within > .sys-hosts.quiet { opacity: 1; pointer-events: auto; }
 
 /* The one "Set up" item, bottom left of the sidebar (AppsBox.tsx): its head opens the setup session, a row per app. */

@@ -5444,7 +5444,7 @@ export function App() {
           </div>
         )}
         {connected && sys && sysProblem(sys) && (
-          <SystemLine sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} server={server} fixTask={tasks.find((t) => t.systemFix && t.status !== "archived")} />
+          <SystemLine sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} server={server} fixTask={tasks.find((t) => t.systemFix && t.status !== "archived")} dev={devOn} />
         )}
         {behind && (
           <div className="disk-warn behind-warn" role="status" data-tip={behind.tip}>
@@ -5501,11 +5501,11 @@ export function App() {
             <kbd>⇧L</kbd>
           </button>
         )}
-        {/* Only the account row stays: the CPU, memory and disk line (and the other computers) shows while the pointer
-            is on it or it has focus, and on its own above it when something is near its limit (`sysProblem`). */}
+        {/* Only the account row stays. In developer mode the machine list (one short line per machine) shows while the
+            pointer is on it or it has focus; a red notice shows for everyone when something is near its limit (`sysProblem`). */}
         <div className="side-bottom">
-        {connected && sys && !sysProblem(sys) && (
-          <SystemLine quiet sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} server={server} />
+        {connected && sys && devOn && !sysProblem(sys) && (
+          <SystemLine dev quiet sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} server={server} />
         )}
         <div className="side-foot">
           <AccountRow
@@ -5922,10 +5922,6 @@ function gb(bytes: number) {
 
 /** A number of the machine list in a fixed, right-aligned slot ("100%", "562G" at most), so CPU, RAM and free
  *  start at the same place on every line, whatever the numbers are (styles: .sys-n). */
-function SysNum({ children }: { children: string }) {
-  return <span className="sys-n">{children}</span>;
-}
-
 /** The short form for the machine list, where every line must fit the sidebar: "632G". */
 function gbShort(bytes: number) {
   return gb(bytes).replace(" GB", "G").replace(" TB", "T");
@@ -5973,19 +5969,20 @@ function HostLine({ host }: { host: Place }) {
       ]
         .filter(Boolean)
         .join(" · ");
+  const problem = unreachable
+    ? tr("offline")
+    : [
+        s.cpuPct != null && s.cpuPct >= 90 ? `CPU ${s.cpuPct}%` : "",
+        memPct != null && memPct >= 80 ? `RAM ${memPct}%` : "",
+        s.diskFree != null && s.diskTotal && s.diskFree < Math.min(20 * 1024 ** 3, s.diskTotal * 0.05) ? `${gbShort(s.diskFree)} ${tr("free")}` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
   return (
-    <div className="sys-line" data-tip={tip}>
+    <div className={`sys-line ${unreachable ? "off" : ""}`} data-tip={tip}>
       <span className={`sys-dot ${unreachable ? "off" : "on"}`} aria-label={unreachable ? "offline" : "online"} />
       <span className="sys-host">{host.name}</span>
-      {unreachable ? (
-        <span className="bad">offline</span>
-      ) : (
-        <>
-          {s.cpuPct != null && <span className={s.cpuPct >= 90 ? "bad" : ""}>CPU <SysNum>{`${s.cpuPct}%`}</SysNum></span>}
-          {memPct != null && <span className={memPct >= 80 ? "bad" : ""}>RAM <SysNum>{`${memPct}%`}</SysNum></span>}
-          {s.diskFree != null && <span className={s.diskTotal && s.diskFree < Math.min(20 * 1024 ** 3, s.diskTotal * 0.05) ? "bad" : ""}><SysNum>{gbShort(s.diskFree)}</SysNum> free</span>}
-        </>
-      )}
+      <span className={`sys-state ${unreachable ? "" : "bad"}`}>{problem}</span>
     </div>
   );
 }
@@ -6079,7 +6076,9 @@ function ServerUpdates({ s, onAsk, onNow, busy }: { s: ServerUpdate; onAsk: (r: 
 /** Something on this machine is near its limit: then the system line shows by itself, with its warning. */
 const sysProblem = (sys: SystemStatus) => sys.low || !!sys.saveError || sys.memLow || sys.cpuHigh;
 
-function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask, quiet = false }: { sys: SystemStatus; hosts: Place[]; fixing: boolean; onFix: () => void; server?: boolean; fixTask?: Task; quiet?: boolean }) {
+/** `dev`: the machine list (this machine and the others, one short line each) shows only in developer mode; the red
+ *  notice when something is near its limit shows for everyone. */
+function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask, quiet = false, dev = false }: { sys: SystemStatus; hosts: Place[]; fixing: boolean; onFix: () => void; server?: boolean; fixTask?: Task; quiet?: boolean; dev?: boolean }) {
   const diskBad = sys.low || !!sys.saveError;
   const problems = [
     sys.saveError ? "Disk full: cannot save" : sys.low ? "Disk almost full" : "",
@@ -6121,21 +6120,21 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask, quiet 
           )}
         </div>
       )}
-      <div className={`sys-hosts ${hosts.length ? "multi" : ""} ${quiet ? "quiet" : ""}`}>
-        <div
-          className="sys-line"
-          data-tip={`${hosts.length ? (server ? "This server · " : "This computer · ") : ""}CPU ${sys.cpu}% now, ${sys.cpuAvg}% over the last minute · Memory ${gb(sys.memUsed)} of ${gb(sys.memTotal)} used · Disk ${gb(sys.free)} free of ${gb(sys.total)}`}
-        >
-          {hosts.length > 0 && <span className="sys-dot on" aria-label="online" />}
-          {hosts.length > 0 && <span className="sys-host">{server ? "Server" : "Computer"}</span>}
-          <span className={sys.cpuHigh ? "bad" : ""}>CPU <SysNum>{`${sys.cpu}%`}</SysNum></span>
-          <span className={sys.memLow ? "bad" : ""}>RAM <SysNum>{`${memPct}%`}</SysNum></span>
-          <span className={diskBad ? "bad" : ""}>{hosts.length ? <><SysNum>{gbShort(sys.free)}</SysNum> {tr("free")}</> : tr("Disk {n} free", { n: gb(sys.free) })}</span>
+      {dev && (
+        <div className={`sys-hosts ${quiet ? "quiet" : ""}`}>
+          <div
+            className="sys-line"
+            data-tip={`${server ? "This server" : "This computer"} · CPU ${sys.cpu}% now, ${sys.cpuAvg}% over the last minute · Memory ${gb(sys.memUsed)} of ${gb(sys.memTotal)} used · Disk ${gb(sys.free)} free of ${gb(sys.total)}`}
+          >
+            <span className="sys-dot on" aria-label="online" />
+            <span className="sys-host">{server ? tr("Server") : tr("This computer")}</span>
+            <span className="sys-state bad">{[sys.cpuHigh ? `CPU ${sys.cpuAvg}%` : "", sys.memLow ? `RAM ${memPct}%` : "", diskBad ? `${gbShort(sys.free)} ${tr("free")}` : ""].filter(Boolean).join(" · ")}</span>
+          </div>
+          {hosts.map((h) => (
+            <HostLine key={h.id} host={h} />
+          ))}
         </div>
-        {hosts.map((h) => (
-          <HostLine key={h.id} host={h} />
-        ))}
-      </div>
+      )}
     </>
   );
 }
