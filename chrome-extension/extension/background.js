@@ -191,12 +191,21 @@ function newSession(cid, tabId) {
   s.sessions.set(sessionId, tabId); s.tabSession.set(tabId, sessionId)
   return sessionId
 }
+const attaching = new Map() // tabId -> the attach in flight
 async function ensureAttached(tabId) {
   if (attached.has(tabId)) return
-  await chrome.debugger.attach({ tabId }, '1.3')
-  attached.add(tabId)
-  // keep timers/rendering running although the tab is in the background
-  chrome.debugger.sendCommand({ tabId }, 'Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {})
+  // Clients send several commands at once to a new session (Network.enable, Page.enable, ...): they all wait for one
+  // attach. A second chrome.debugger.attach fails with "Another debugger is already attached".
+  let p = attaching.get(tabId)
+  if (!p) {
+    p = chrome.debugger.attach({ tabId }, '1.3').then(() => {
+      attached.add(tabId)
+      // keep timers/rendering running although the tab is in the background
+      chrome.debugger.sendCommand({ tabId }, 'Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {})
+    }).finally(() => attaching.delete(tabId))
+    attaching.set(tabId, p)
+  }
+  await p
 }
 async function maybeDetach(tabId) {
   for (const s of clients.values()) if (s.tabSession.has(tabId)) return
