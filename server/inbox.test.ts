@@ -468,4 +468,9 @@ test('Done by the person puts the conversation\'s session away too; back from Do
   const again = await api('POST', `/api/inbox/threads/${id}/research`);
   assert.equal(again.body.task, task);
   assert.notEqual(getTask(task)?.status, 'archived');
+  // Done already (the sync puts a conversation the person answered last there): the person's Done still archives it.
+  await api('POST', `/api/inbox/threads/${id}`, { state: 'done' }, agentCtx);
+  assert.notEqual(getTask(task)?.status, 'archived');
+  await api('POST', `/api/inbox/threads/${id}`, { state: 'done' });
+  assert.equal(getTask(task)?.status, 'archived');
 });

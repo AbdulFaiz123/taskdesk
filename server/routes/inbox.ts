@@ -220,7 +220,8 @@ export function register(router: Router) {
           const was = stateOf(findThread(person, id));
           const t = updateThread(person, id, body, by);
           await mirror(person, was, t);
-          if (by === 'person' && was?.state !== 'done' && t.state === 'done') archiveSession(t);
+          // Also when the thread was Done already (the sync puts a conversation the person answered last there): the click counts.
+          if (by === 'person' && body.state === 'done') archiveSession(t);
           // Back from Done (or its undo): the session comes back too.
           if (by === 'person' && was?.state === 'done' && t.state !== 'done') {
             const put = t.task ? getTask(t.task) : undefined;
