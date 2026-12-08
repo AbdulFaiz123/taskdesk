@@ -150,7 +150,7 @@ apps (web, desktop, phone) ──► service (Node) ──► Claude Agent SDK /
             └──── cards, live ◄─────┘◄────────── taskdesk MCP tools (ask_user, report_done, …) ◄┘
 ```
 
-`server/` is the service (Node 22, runs TypeScript directly), `web/` the React app, `electron/` the desktop shell,
+`server/` is the service (Node 22.18+, runs TypeScript directly), `web/` the React app, `electron/` the desktop shell,
 `ios/` and `android/` the phone apps, `kit/` the connector and key layer. [CLAUDE.md](CLAUDE.md) is the full map of
 the code, written for coding agents and useful for people too.
 

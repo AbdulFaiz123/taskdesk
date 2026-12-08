@@ -206,7 +206,7 @@ mouse, keyboard focus or window order. `TASKDESK_CUA=0` turns it off, `TASKDESK_
 Linux desktop nothing is installed; a `cua-driver` you installed yourself (on the PATH or in `~/.local/bin`) is offered
 the same way.
 
-**Build it yourself** on a Windows PC with Node 22 and pnpm:
+**Build it yourself** on a Windows PC with Node 22.18+ and pnpm:
 
 ```powershell
 pnpm install --frozen-lockfile --ignore-scripts
@@ -293,7 +293,7 @@ Everything else is as on Windows (6b2): it starts at sign-in (turn it off in you
 keeps it off), links open in Chrome or Chromium (else the default browser), and "Run on your
 computer" (⇧D on the server) works through the app.
 
-**Build it yourself** on Linux with Node 22, pnpm, `squashfs-tools` and `dpkg-deb` (`rpm` for the .rpm):
+**Build it yourself** on Linux with Node 22.18+, pnpm, `squashfs-tools` and `dpkg-deb` (`rpm` for the .rpm):
 
 ```bash
 pnpm install --frozen-lockfile --ignore-scripts
@@ -368,7 +368,7 @@ git clone https://github.com/taskdeskdev/taskdesk.git taskdesk && cd taskdesk
 sudo ./scripts/install-server.sh
 ```
 
-It installs git, ffmpeg, Node 22, pnpm, Claude Code, gh, Docker CE, Playwright's Chromium with its libraries, Google Chrome (amd64; on arm64 the server browser uses Playwright's Chromium) with fonts and an AppArmor profile that keeps Chrome's sandbox on, and Tailscale; creates the user `taskdesk` (home `/home/taskdesk`, repos in `~/Source`), `/srv/taskdesk/{app,data,work,repos,run}` and `/etc/taskdesk/env`; copies the checkout to `/srv/taskdesk/app`, builds it and installs and starts `deploy/taskdesk.service`. Run it again after `git pull` to update. It never signs in anywhere; at the end it prints the steps for the person:
+It installs git, ffmpeg, Node 22.18+, pnpm, Claude Code, gh, Docker CE, Playwright's Chromium with its libraries, Google Chrome (amd64; on arm64 the server browser uses Playwright's Chromium) with fonts and an AppArmor profile that keeps Chrome's sandbox on, and Tailscale; creates the user `taskdesk` (home `/home/taskdesk`, repos in `~/Source`), `/srv/taskdesk/{app,data,work,repos,run}` and `/etc/taskdesk/env`; copies the checkout to `/srv/taskdesk/app`, builds it and installs and starts `deploy/taskdesk.service`. Run it again after `git pull` to update. It never signs in anywhere; at the end it prints the steps for the person:
 
 1. **Person:** `sudo tailscale up --ssh` (sign-in link).
 2. **Person:** a token per Claude account (below), or one as `CLAUDE_CODE_OAUTH_TOKEN=`. Never paste a token into a chat.
