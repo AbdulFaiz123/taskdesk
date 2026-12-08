@@ -1,6 +1,8 @@
-// The Inbox (server/inbox.ts, docs/inbox.md). The person's page, the sync agent and the conversations' sessions use the same calls.
-//   GET    /api/inbox                          { agent, sources, threads, auto } (each thread without its older messages)
-//   POST   /api/inbox/agent                    { task } → this task keeps the Inbox filled (the sync agent)
+// The Inbox (server/inbox.ts, docs/inbox.md). The person's page and the conversations' sessions use the same calls; the
+// channels are read in code (server/inboxsync.ts).
+//   GET    /api/inbox                          { sources, threads, auto } (each thread without its older messages)
+//   GET    /api/inbox/connectors               the person's Gmail and Slack connectors not added yet (one click each)
+//   POST   /api/inbox/sync                     read every channel now
 //   POST   /api/inbox/auto                     { on?, provider?, model? } drafts on their own and their model (person only)
 //   POST   /api/inbox/sources                  { channel, account, label?, connector?, level? } → a new channel; a session studies the style
 //   POST   /api/inbox/sources/:id              { label?, level?, style? } (style: the person's own edit of the profile)
@@ -18,7 +20,8 @@
 //   DELETE /api/inbox/threads/:id
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { addSource, autoOf, findThread, inboxAgent, linkThreadTask, markResearching, markSent, markStudying, readInbox, setAuto, removeSource, removeThread, requestSend, setAgent, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
+import { readableConnectors, startInboxSync, syncPerson } from '../inboxsync.ts';
+import { addSource, autoOf, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, cheapModelOf, slackReplyTarget, styleStudyPrompt, type AutoDraft } from '../../web/inbox-rules.ts';
 import { send } from '../runner.ts';
 import { userName } from '../settings.ts';
@@ -129,24 +132,25 @@ export function register(router: Router) {
     try {
       if (parts.length === 2 && method === 'GET') {
         const d = readInbox(person);
-        return json(res, 200, { agent: inboxAgent(person), sources: d.sources, threads: d.threads.map(brief), auto: { ...autoOf(person), resolved: await draftModel(person).catch(() => null) } });
+        return json(res, 200, { sources: d.sources, threads: d.threads.map(brief), auto: { ...autoOf(person), resolved: await draftModel(person).catch(() => null) } });
       }
       if (parts[2] === 'auto' && parts.length === 3 && method === 'POST') {
         if (by === 'agent') return json(res, 403, { error: 'Only the person changes how drafts are made.' });
         const a = setAuto(person, await readBody(req));
         return json(res, 200, { ...a, resolved: await draftModel(person, a).catch(() => null) });
       }
-      if (parts[2] === 'agent' && parts.length === 3 && method === 'POST') {
-        const want = (await readBody(req)).task;
-        // "self": the task whose agent makes the call (its INBOX_SETUP_PROMPT).
-        const self = ctx.via ?? (ctx.actor.kind === 'agent' ? ctx.actor.taskId : undefined);
-        const d = setAgent(person, want === 'self' ? self : want);
-        return json(res, 200, { agent: d.agent });
+      if (parts[2] === 'connectors' && parts.length === 3 && method === 'GET') return json(res, 200, { connectors: await readableConnectors(person) });
+      if (parts[2] === 'sync' && parts.length === 3 && method === 'POST') {
+        if (by === 'agent') return json(res, 403, { error: 'Only the person starts a sync; Taskdesk reads every 2 minutes by itself.' });
+        await syncPerson(person, research);
+        return json(res, 200, { sources: readInbox(person).sources.map((s) => ({ id: s.id, sync: s.sync })) });
       }
       if (parts[2] === 'sources') {
         if (parts.length === 3 && method === 'POST') {
           const { source, created } = addSource(person, await readBody(req));
           const studying = created && (await study(person, source));
+          // Its first messages come in at once when the person added it (an agent's channel waits for the next run).
+          if (created && by !== 'agent') void syncPerson(person, research);
           return json(res, 200, { source: readInbox(person).sources.find((s) => s.id === source.id) ?? source, created, studying });
         }
         const id = parts[3];
@@ -209,7 +213,7 @@ export function register(router: Router) {
   });
 }
 
-/** Snoozed threads come back when their time is up (every minute, for every person). */
+/** Snoozed threads come back when their time is up (every minute, for every person); the channels are read every 2 minutes. */
 export function startInboxTimer() {
   const tick = () => {
     const people = isMultiplayer() ? listPeople().map((p) => p.id) : [null];
@@ -222,4 +226,5 @@ export function startInboxTimer() {
     }
   };
   setInterval(tick, 60_000).unref();
+  startInboxSync(research);
 }

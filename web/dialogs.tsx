@@ -54,7 +54,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['↵', 'Open the conversation'],
     ['⌘↵', 'Send the draft'],
     ['R', 'Edit the draft (⌘↵ sends)'],
-    ['A', 'Ask the Inbox agent about it'],
+    ['A', 'Ask this conversation’s agent about it'],
     ['E', 'Done'],
     ['H', 'Snooze'],
     ['#To-dos page', ''],

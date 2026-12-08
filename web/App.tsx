@@ -85,7 +85,7 @@ import { SETUP_ITEMS_EVENT, progress, showSetup } from "./setupItems.ts";
 import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
 import { IssuesPage } from "./Issues.tsx";
-import { INBOX_EVENT, INBOX_SETUP_PROMPT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
+import { INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
 import { needsCount as inboxNeeds } from "./inbox-rules.ts";
 import { LaterPage, WorkflowsPage } from "./TaskPages.tsx";
 import { SidePane } from "./Side.tsx";
@@ -4414,18 +4414,7 @@ export function App() {
     <InboxList
       data={inbox}
       now={now}
-      bots={myBots.filter((b) => !b.channel).map((b) => ({ id: b.id, name: `${b.bot.face ?? ""} ${b.bot.name ?? b.title}`.trim() }))}
       onOpen={(id) => go({ page: "inbox", thread: id })}
-      onSetup={() => {
-        try {
-          localStorage.setItem("new-draft", INBOX_SETUP_PROMPT);
-        } catch {
-          // storage blocked: the person types it
-        }
-        leaveListPage();
-        setCreating(true);
-      }}
-      onPickAgent={(id) => void api.inboxSetAgent(id).then(() => flash("This Bot is your Inbox agent now"), (e: Error) => flash(e.message))}
       flash={flash}
     />
   ) : todosPage && !(phone && phoneTab === "todos") ? (

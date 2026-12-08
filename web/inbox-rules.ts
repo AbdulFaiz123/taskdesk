@@ -75,13 +75,19 @@ export type InboxSource = {
   styleState: "none" | "studying" | "ready" | "failed";
   style?: StyleProfile;
   styleError?: string;
+  /** Read in code (server/inboxsync.ts): Gmail and Slack connectors. `unsupported`: no code adapter for it (the
+   *  connector it names is not a Google account or a Slack workspace); `connector` is the one that was checked. */
+  sync?: SourceSync;
 };
+
+export type SourceSync = { cursor?: string; at?: number; ok?: boolean; error?: string; unsupported?: boolean; connector?: string };
 
 /** Drafts on their own: every new message from someone else gets its conversation's session, which researches it and
  *  writes a draft (or says what it needs), on a cheaper model than the person's tasks (Sonnet on Claude). */
 export type AutoDraft = { on: boolean; provider?: string; model?: string };
 export const AUTO_DEFAULT: AutoDraft = { on: true };
 
+/** `agent`: from before the sync in code (an agent task filled the Inbox); read nowhere any more. */
 export type InboxData = { agent?: string; sources: InboxSource[]; threads: InboxThread[]; auto?: AutoDraft };
 
 /** The cheaper model of a provider for drafts: Sonnet on Claude, a mini/flash/haiku-class model elsewhere, else the

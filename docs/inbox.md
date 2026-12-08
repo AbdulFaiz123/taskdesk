@@ -5,18 +5,24 @@ One list for every message other people send the person (mail, Slack, Telegram, 
 - Page: `#/inbox` (G M, sidebar "Inbox" with the count of conversations that need the person), `#/inbox/<thread>` for one conversation. `web/InboxPage.tsx`.
 - Store: `server/inbox.ts`, one file per person (`<data>/people/<id>/inbox.json`, single-user `<data>/inbox.json`). API: `server/routes/inbox.ts`. Pure rules shared by both: `web/inbox-rules.ts`. Tests `server/inbox.test.ts`.
 
-## Who reads the channels
+## Sync
 
-Taskdesk reads no channel itself. One task is the person's **Inbox agent**, a sync agent: it reads each channel with its connectors (Gmail, Slack, Telegram, …) and writes what it finds into the Inbox through the API. It does not draft. Any connector works, so a new channel needs no code.
+Taskdesk reads the channels itself, in code: no agent and no model call fills the Inbox (`server/inboxsync.ts`, the reading in `kit/lib/inboxsync.mjs`, `taskdesk inbox-sync`). It works for everyone who connects Gmail or Slack under Connectors, with nothing else to set up.
 
-- `POST /api/inbox/agent {task}` makes a task the Inbox agent (`"self"`: the calling agent's own task). "Start an Inbox agent" on the empty Inbox starts one with `INBOX_SETUP_PROMPT`.
-- The agent's prompt gets `inboxNote` (`server/prompts.ts`): the sync contract below and the channels (`inboxAppend` in `runner.ts`, every engine).
+- Every 2 minutes (`TASKDESK_INBOX_SYNC_MS`; `TASKDESK_INBOX_SYNC=off` turns it off), and at once when a channel is added or on Sync now (`POST /api/inbox/sync`), each person's mail and Slack channels are read with their own connectors' sign-ins. On a shared server the kit runs as the person (`kitJson`), so it reads only their token files and keys.
+- Gmail (a connector of recipe `google`): the connector's token file gives an access token; the Gmail API's history since the channel's cursor (the first run: the inbox of the last 3 days) names the threads with new mail, which are read whole. Promotions and Social stay out; Updates, Forums, `no-reply` senders and mail with `List-Unsubscribe` come in as FYI (`auto`) and start no session.
+- Slack (recipe `slack`): direct messages, group DMs and mentions of the person since the cursor (`search.messages`), each with its whole thread (`conversations.replies`) or the recent DM history.
+- A catch-up starts no sessions: the first run of a channel, a cursor Gmail no longer knows, and more new mail or Slack messages than one run reads (a long outage) bring the newest threads in as history (`catchup`); they wait in Needs you, and "Draft it for me" starts a session. A normal run starts at most 5 sessions (`MAX_SESSIONS`); the rest wait the same way. The cursor never moves past messages a run did not read (Slack also looks 5 minutes back, its search index lags), and a thread that could not be written keeps the old cursor.
+- Agents cannot start a sync (403), and a channel an agent adds waits for the next run. An Inbox agent of before (`agent` in inbox.json) gets one message to stop filling the Inbox, and the field goes.
+- Each channel keeps its cursor and last result in `source.sync` (`{cursor, at, ok, error?, unsupported?}`); Channels and style shows "Read 2 min ago" or why it could not read (signed out, no connector). A connector the kit has no adapter for is not asked again until the channel's connector changes.
+- Empty Inbox: `GET /api/inbox/connectors` lists the person's Gmail and Slack connectors not added yet; one click adds each.
+- Other channels (Telegram, WhatsApp, …) can still be filled through `POST /api/inbox/threads` by an agent or a script of the person's own; Taskdesk does not read them yet.
 
 ## One agent per conversation
 
 Every conversation has its own session (`thread.task`, a task with `channel: 'inbox'`: hidden from the task lists, no push, no orchestrator; its turn ends back in Needs you of the Inbox, not of the task list).
 
-- When the sync agent's upsert brings a new message from someone else, Taskdesk starts that conversation's session (or sends to it) at once: it researches the message (files, mail, calendar, earlier threads, with the person's connectors) and writes a draft, or says with `waits` what it needs from the person (`research` in `routes/inbox.ts`; the row shows "Researching" meanwhile). Its reasoning is its chat, which the right pane shows.
+- When a sync brings a new message from someone else, Taskdesk starts that conversation's session (or sends to it) at once: it researches the message (files, mail, calendar, earlier threads, with the person's connectors) and writes a draft, or says with `waits` what it needs from the person (`research` in `routes/inbox.ts`; the row shows "Researching" meanwhile). Its reasoning is its chat, which the right pane shows.
 - Its prompt is `inboxThreadNote`: the thread, the rules for drafts and Send, the level, and that channel's style profile.
 - Automatic drafts: on by default, on a cheaper model (`draftModel`: Sonnet on Claude; on other providers a mini/flash/haiku-type model; OpenRouter's cheap open model). The person changes it in Channels and style ("Drafts on their own": on/off, provider and model; `POST /api/inbox/auto`, the person only). Off: a session starts only on "Draft it for me" (`POST /api/inbox/threads/:id/research`) or "Just open a chat" (`…/session`).
 - Level 0 (read only) channels get no automatic research.

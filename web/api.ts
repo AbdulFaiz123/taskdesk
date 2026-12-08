@@ -465,13 +465,14 @@ const rawApi = {
   /** Due date, reminders, group or text of a done card's to-do (the to-do list's editor). */
   editCardTodo: (id: string, index: number, fields: Omit<TodoFields, 'notes' | 'taskId' | 'done'>) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/todo`, { index, ...fields }),
   /** The to-do list: own to-dos (with due date, reminders, group) and the groups. */
-  // The Inbox (server/inbox.ts, docs/inbox.md): the person's page and their Inbox agent use the same calls.
-  inbox: () => call<{ agent: string | null; sources: InboxSource[]; threads: (InboxThread & { count: number })[]; auto?: InboxAuto }>('GET', '/api/inbox'),
+  // The Inbox (server/inbox.ts, docs/inbox.md): the person's page and the conversations' sessions use the same calls.
+  inbox: () => call<{ sources: InboxSource[]; threads: (InboxThread & { count: number })[]; auto?: InboxAuto }>('GET', '/api/inbox'),
   inboxSetAuto: (fields: { on?: boolean; provider?: string; model?: string }) => call<InboxAuto>('POST', '/api/inbox/auto', fields),
   inboxResearch: (threadId: string) => call<{ task: string | null }>('POST', `/api/inbox/threads/${threadId}/research`),
   inboxSession: (threadId: string) => call<{ task: string }>('POST', `/api/inbox/threads/${threadId}/session`),
   inboxThread: (threadId: string) => call<InboxThread>('GET', `/api/inbox/threads/${threadId}`),
-  inboxSetAgent: (task: string) => call<{ agent: string }>('POST', '/api/inbox/agent', { task }),
+  inboxConnectors: () => call<{ connectors: { connector: string; channel: 'email' | 'slack'; account: string; label: string }[] }>('GET', '/api/inbox/connectors'),
+  inboxSync: () => call<{ ok: boolean }>('POST', '/api/inbox/sync'),
   inboxAddSource: (fields: { channel: string; account: string; label?: string; connector?: string; level?: number }) => call<{ source: InboxSource; created: boolean; studying: boolean }>('POST', '/api/inbox/sources', fields),
   inboxEditSource: (sourceId: string, fields: { label?: string; level?: number; style?: string }) => call<InboxSource>('POST', `/api/inbox/sources/${sourceId}`, fields),
   inboxRemoveSource: (sourceId: string) => call<{ ok: boolean }>('DELETE', `/api/inbox/sources/${sourceId}`),

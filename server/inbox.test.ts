@@ -11,6 +11,7 @@ fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
 process.env.TASKDESK_DATA = path.join(dir, 'data');
 process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
+process.env.TASKDESK_INBOX_SYNC = 'off'; // the test feeds results itself
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const rules = await import('../web/inbox-rules.ts');
@@ -19,7 +20,8 @@ const { sendNote, draftModel } = await import('./routes/inbox.ts');
 const { getTask, listTasks } = await import('./store.ts');
 const { callApi } = await import('./tools.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
-const { inboxNote, inboxThreadNote } = await import('./prompts.ts');
+const { inboxThreadNote } = await import('./prompts.ts');
+const sync = await import('./inboxsync.ts');
 
 const agentCtx = { ...LOCAL_CTX, via: 'agent-task' };
 const api = async (method: 'GET' | 'POST' | 'DELETE', p: string, body?: Record<string, unknown>, ctx = LOCAL_CTX) => {
@@ -111,10 +113,7 @@ test('the style profile: the agent saves it, the person edits it, the note carri
   assert.equal(r.body.styleState, 'failed');
   r = await api('POST', `/api/inbox/sources/${src.id}`, { style: '- Sie\n- Sign-off: VG' });
   assert.equal(r.body.style.by, 'person');
-  // The sync agent's note lists the channels; each conversation's session gets its own channel's style only.
-  const note = inboxNote('Alex', inbox.readInbox(null).sources);
-  assert.match(note, new RegExp(`${slack.id}\\*\\* · slack`));
-  assert.doesNotMatch(note, /Sign-off/);
+  // Each conversation's session gets its own channel's style only.
   const fresh = inbox.readInbox(null).sources;
   const conv = { id: 'x1', people: ['Ann'] };
   assert.match(inboxThreadNote('Alex', conv, fresh.find((x) => x.id === src.id)), /Sign-off: VG/);
@@ -199,4 +198,67 @@ test('a new message from someone else: its own session researches it and drafts,
   await api('POST', `/api/inbox/sources/${src.id}`, { level: 0 });
   const quiet = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 'a2', messages: [{ id: 'q', from: 'Bo', at: 3, text: 'hi' }] }, agentCtx)).body;
   assert.equal(inbox.findThread(null, quiet.id)!.task, undefined);
+});
+
+test('sync in code: which channels a run reads, and how its results land (threads, cursor, automatic mail, errors)', async () => {
+  const mail = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'sync@example.com', connector: 'google-sync' })).body.source;
+  const chat = (await api('POST', '/api/inbox/sources', { channel: 'slack', account: 'Acme sync', connector: 'slack-sync' })).body.source;
+  const tg = (await api('POST', '/api/inbox/sources', { channel: 'telegram', account: '@me', connector: 'tg' })).body.source;
+  const ids = (xs: { id: string }[]) => xs.map((x) => x.id);
+  assert.deepEqual(ids(sync.syncSources(inbox.readInbox(null).sources)).filter((id) => [mail.id, chat.id, tg.id].includes(id)), [mail.id, chat.id], 'mail and Slack with a connector');
+  const now = 50_000;
+  const research = sync.applyResults(null, [
+    { id: mail.id, ok: true, cursor: '900', threads: [
+      { ext: 'g1', subject: 'Offer', people: ['Ann'], messages: [{ id: 'g1a', from: 'Ann', fromMe: false, at: 10, text: 'Offer?' }] },
+      { ext: 'g2', subject: 'Your weekly report', people: ['Reports'], auto: true, messages: [{ id: 'g2a', from: 'Reports', fromMe: false, at: 11, text: 'Numbers' }] },
+    ] },
+    { id: chat.id, ok: false, unsupported: true, error: 'no code adapter' },
+  ], now);
+  const threads = inbox.readInbox(null).threads;
+  const g1 = threads.find((t) => t.ext === 'g1')!;
+  const g2 = threads.find((t) => t.ext === 'g2')!;
+  assert.deepEqual(research, [g1.id], 'a new message starts its session; automatic mail does not');
+  assert.equal(g1.state, 'needs');
+  assert.equal(g2.state, 'fyi');
+  const after = inbox.readInbox(null).sources;
+  assert.deepEqual(after.find((s) => s.id === mail.id)!.sync, { cursor: '900', at: now, ok: true, connector: 'google-sync' });
+  assert.equal(after.find((s) => s.id === chat.id)!.sync!.unsupported, true);
+  assert.ok(!ids(sync.syncSources(after)).includes(chat.id), 'no adapter: not asked again until its connector changes');
+  // The same thread again with nothing new: no second research; automatic mail the person closed stays closed.
+  await api('POST', `/api/inbox/threads/${g2.id}`, { state: 'done' });
+  const again = sync.applyResults(null, [{ id: mail.id, ok: true, cursor: '901', threads: [
+    { ext: 'g1', people: ['Ann'], messages: [{ id: 'g1a', from: 'Ann', fromMe: false, at: 10, text: 'Offer?' }] },
+    { ext: 'g2', people: ['Reports'], auto: true, messages: [{ id: 'g2b', from: 'Reports', fromMe: false, at: 12, text: 'More numbers' }] },
+  ] }], now + 1);
+  assert.deepEqual(again, []);
+  assert.equal(inbox.readInbox(null).threads.find((t) => t.ext === 'g2')!.state, 'done');
+  // A failed run keeps the cursor and says why.
+  sync.applyResults(null, [{ id: mail.id, ok: false, error: 'signed out: sign in to the connector again' }], now + 2);
+  const m = inbox.readInbox(null).sources.find((s) => s.id === mail.id)!.sync!;
+  assert.deepEqual([m.cursor, m.ok, m.error], ['901', false, 'signed out: sign in to the connector again']);
+});
+
+test('sync in code: a catch-up starts no sessions, a run starts at most MAX_SESSIONS, a failed write keeps the cursor', async () => {
+  const src = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'burst@example.com', connector: 'google-burst' })).body.source;
+  const mail = (ext: string) => ({ ext, people: ['Ann'], messages: [{ id: `${ext}a`, from: 'Ann', fromMe: false, at: 10, text: 'Hi' }] });
+  assert.deepEqual(sync.applyResults(null, [{ id: src.id, ok: true, cursor: '1', catchup: true, threads: [mail('c1'), mail('c2')] }]), [], 'first run: history');
+  assert.equal(inbox.readInbox(null).threads.find((t) => t.ext === 'c1')!.state, 'needs');
+  const many = Array.from({ length: sync.MAX_SESSIONS + 3 }, (_, i) => mail(`n${i}`));
+  assert.equal(sync.applyResults(null, [{ id: src.id, ok: true, cursor: '2', threads: many }]).length, sync.MAX_SESSIONS);
+  // A thread that cannot be written (no messages, no ext) keeps the old cursor, so it is read again.
+  sync.applyResults(null, [{ id: src.id, ok: true, cursor: '3', threads: [{ ext: '', messages: [] } as never] }]);
+  assert.equal(inbox.readInbox(null).sources.find((s) => s.id === src.id)!.sync!.cursor, '2');
+});
+
+test('a thread at its message cap still sees a new message (by id, not by count)', async () => {
+  const src = (await api('POST', '/api/inbox/sources', { channel: 'slack', account: 'Long DM', connector: 'slack-long' })).body.source;
+  const msgs = Array.from({ length: 300 }, (_, i) => ({ id: `m${i}`, from: 'Ann', fromMe: false, at: i + 1, text: 'x' }));
+  inbox.upsertThread(null, { source: src.id, ext: 'D9', messages: msgs });
+  const up = inbox.upsertThread(null, { source: src.id, ext: 'D9', messages: [{ id: 'm300', from: 'Ann', fromMe: false, at: 1000, text: 'new' }] });
+  assert.equal(up.messages.length, 300);
+  assert.equal(up.incoming, true);
+});
+
+test('agents cannot start a sync', async () => {
+  assert.equal((await api('POST', '/api/inbox/sync', {}, agentCtx)).status, 403);
 });

@@ -1,6 +1,6 @@
 // The Inbox page (docs/inbox.md), like Superhuman: one list of every conversation from every channel (#/inbox, G I);
-// a row opens the whole thread in the middle, with its draft under it, next to the Inbox agent's session (App.tsx puts
-// the agent's chat on the right). Keys: J/K move, ↵ opens, E done, H snooze, Esc back; in a thread ↵ sends the draft,
+// a row opens the whole thread in the middle, with its draft under it, next to that conversation's own session (App.tsx
+// puts its chat on the right). Taskdesk reads the channels itself (server/inboxsync.ts), no agent fills the list. Keys: J/K move, ↵ opens, E done, H snooze, Esc back; in a thread ↵ sends the draft,
 // R edits it, A asks the agent about the thread, J/K the next and previous thread. The rules are in inbox-rules.ts.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type InboxAuto, type ProviderStatus } from "./api.ts";
@@ -31,16 +31,7 @@ import {
 /** "sonnet" → "Sonnet"; full model ids stay as they are. */
 const niceModel = (m: string) => (/^[a-z]+$/.test(m) ? m[0].toUpperCase() + m.slice(1) : m);
 
-export type InboxState = { agent: string | null; sources: InboxSource[]; threads: (InboxThread & { count?: number })[]; auto?: InboxAuto };
-
-/** The text a new task starts with when the person sets up their Inbox agent (they can change it before sending). */
-export const INBOX_SETUP_PROMPT = [
-  "Keep my Inbox filled (Taskdesk's Inbox page, docs/inbox.md). You only fetch: every conversation gets its own session that researches it and writes the draft.",
-  '1. Register this task as the one that fills my Inbox: api POST /api/inbox/agent with {"task": "self"}.',
-  "2. Look at my connectors and tell me which ones can read my mail and chats (Gmail, Outlook, Slack, Telegram, WhatsApp, …). Ask me which to connect, then add each one (POST /api/inbox/sources). Taskdesk studies my writing style in each one by itself.",
-  "3. Fill the Inbox with the last 3 days of each channel: whole threads, no drafts.",
-  "4. Set your wake-ups with schedule: every 15 minutes during the day, fresh runs on a small model, with a gate that passes only when a channel has something new.",
-].join("\n");
+export type InboxState = { sources: InboxSource[]; threads: (InboxThread & { count?: number })[]; auto?: InboxAuto };
 
 const LEVELS = ["Read only", "Drafts", "Sends routine replies", "Sends replies"];
 const ADD_CHANNELS = ["email", "slack", "telegram", "whatsapp", "linkedin", "discord", "teams", "sms"];
@@ -115,9 +106,6 @@ export function InboxList(props: {
   data: InboxState | null;
   now: number;
   onOpen: (id: string) => void;
-  onSetup: () => void;
-  onPickAgent: (taskId: string) => void;
-  bots: { id: string; name: string }[];
   flash: (m: string) => void;
 }) {
   const { data, now, flash } = props;
@@ -218,8 +206,8 @@ export function InboxList(props: {
       )}
       {!data ? (
         <div className="ib-empty muted">Loading…</div>
-      ) : !data.agent && !sources.length ? (
-        <SetupCard bots={props.bots} onSetup={props.onSetup} onPick={props.onPickAgent} />
+      ) : !sources.length ? (
+        <SetupCard flash={flash} />
       ) : view === "channels" ? (
         <Channels sources={sources} auto={data.auto} flash={flash} />
       ) : !list.length ? (
@@ -230,8 +218,8 @@ export function InboxList(props: {
             {view !== "inbox"
               ? ""
               : sources.length
-                ? "Your Inbox agent adds new messages here as they come in."
-                : "Ask your Inbox agent to connect your mail and chats, or add a channel under Channels and style."}
+                ? "New messages come in here by themselves, every 2 minutes."
+                : "Add a channel under Channels and style."}
           </p>
         </div>
       ) : (
@@ -319,27 +307,72 @@ function SnoozeMenu({ onPick, onClose }: { onPick: (until: number, label: string
   );
 }
 
-function SetupCard({ bots, onSetup, onPick }: { bots: { id: string; name: string }[]; onSetup: () => void; onPick: (id: string) => void }) {
+type Offer = Awaited<ReturnType<typeof api.inboxConnectors>>["connectors"][number];
+
+/** The person's Gmail and Slack connectors not added yet, one click each (GET /api/inbox/connectors). */
+function useOffers(): [Offer[] | null, () => void] {
+  const [offers, setOffers] = useState<Offer[] | null>(null);
+  const load = useCallback(() => {
+    api.inboxConnectors().then(
+      (r) => setOffers(r.connectors),
+      () => setOffers([]),
+    );
+  }, []);
+  useEffect(load, [load]);
+  return [offers, load];
+}
+
+/** One click adds a connector as a channel: Taskdesk reads it at once and every 2 minutes after. */
+function Offers({ offers, reload, flash }: { offers: Offer[] | null; reload: () => void; flash: (m: string) => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  if (!offers) return <p className="muted">Looking at your connectors…</p>;
+  const add = (o: Offer) => {
+    setBusy(o.connector);
+    api.inboxAddSource({ channel: o.channel, account: o.account, label: o.label, connector: o.connector }).then(
+      (r) => (reload(), flash(r.created ? "Added. Its messages come in now." : "That channel is there already.")),
+      (e: Error) => flash(e.message),
+    ).finally(() => setBusy(null));
+  };
+  return (
+    <>
+      {offers.length > 0 && (
+        <div className="ib-offers">
+          {offers.map((o) => (
+            <button key={`${o.connector}|${o.account}`} type="button" className="btn" disabled={busy === o.connector} onClick={() => add(o)}>
+              <Badge channel={o.channel} connector={o.connector} account={o.account} small /> {o.label}
+              {o.account !== o.label && <span className="muted">{o.account}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="muted">
+        {offers.length ? "Another account?" : "No Gmail or Slack connector to add."} Connect Gmail or Slack under Connectors (<kbd>⇧M</kbd>); it shows here then.
+      </p>
+    </>
+  );
+}
+
+function SetupCard({ flash }: { flash: (m: string) => void }) {
+  const [offers, reload] = useOffers();
   return (
     <div className="ib-setup">
       <h2>Set up your Inbox</h2>
       <p className="muted">
-        One agent reads every channel you connect (mail, Slack, Telegram, WhatsApp, …), keeps each conversation here with its whole thread, and writes reply drafts in your own style for each channel. You
-        read, edit and press Send.
+        Add your mail and Slack. Taskdesk reads them every 2 minutes and keeps each conversation here with its whole thread. Every new message gets its own agent, which writes a reply draft in
+        your style for that channel. You read, edit and press Send.
       </p>
-      <div className="ib-setup-acts">
-        <button type="button" className="btn primary" onClick={onSetup}>
-          <I.plus /> Start an Inbox agent
-        </button>
-        {bots.length > 0 && (
-          <span className="ib-pick">
-            or use a Bot you have:
-            <Select value="" placeholder="Pick a Bot…" onChange={(v) => v && onPick(v)} ariaLabel="Pick a Bot" options={bots.map((b) => ({ value: b.id, label: b.name }))} />
-          </span>
-        )}
-      </div>
+      <Offers offers={offers} reload={reload} flash={flash} />
     </div>
   );
+}
+
+/** When Taskdesk last read a channel, or why it could not. */
+function SyncLine({ s }: { s: InboxSource }) {
+  const y = s.sync;
+  if (!s.connector || !["email", "slack"].includes(s.channel)) return <span className="muted">Not read by Taskdesk (no Gmail or Slack connector)</span>;
+  if (!y?.at) return <span className="muted">Not read yet</span>;
+  if (y.ok) return <span className="muted">Read {ago(y.at)} ago</span>;
+  return <span className="ib-sync-err">{y.unsupported ? "Taskdesk cannot read this connector" : `Could not read: ${y.error ?? "failed"}`} · {ago(y.at)} ago</span>;
 }
 
 // ---------------- Channels and their writing style ----------------
@@ -406,6 +439,15 @@ function Channels({ sources, auto, flash }: { sources: InboxSource[]; auto?: Inb
   const [editing, setEditing] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [removing, setRemoving] = useState<string | null>(null);
+  const [offers, reload] = useOffers();
+  const [syncing, setSyncing] = useState(false);
+  const syncNow = () => {
+    setSyncing(true);
+    api.inboxSync().then(
+      () => flash("Read every channel"),
+      (e: Error) => flash(e.message),
+    ).finally(() => setSyncing(false));
+  };
   const add = () => {
     if (!adding.account.trim()) return flash("Name the account: the address, workspace or number.");
     api.inboxAddSource({ channel: adding.channel, account: adding.account.trim(), connector: adding.connector.trim() || undefined }).then(
@@ -423,6 +465,13 @@ function Channels({ sources, auto, flash }: { sources: InboxSource[]; auto?: Inb
         for that channel follows it. Read it, change it, or let the agent study again.
       </p>
       <DraftSettings auto={auto} flash={flash} />
+      <div className="row ib-sync-row">
+        <span className="muted">Taskdesk reads your mail and Slack every 2 minutes, with each connector's own sign-in.</span>
+        <span className="ib-sp" />
+        <button type="button" className="btn sm" disabled={syncing} onClick={syncNow} title="Read every channel now">
+          <I.refresh /> {syncing ? "Reading…" : "Sync now"}
+        </button>
+      </div>
       {sources.map((s) => (
         <section key={s.id} className="ib-src">
           <div className="ib-src-head">
@@ -433,6 +482,7 @@ function Channels({ sources, auto, flash }: { sources: InboxSource[]; auto?: Inb
                 {s.account}
                 {s.connector ? ` · ${s.connector}` : ""}
               </span>
+              <SyncLine s={s} />
             </div>
             <span className="ib-sp" />
             <Select
@@ -516,6 +566,9 @@ function Channels({ sources, auto, flash }: { sources: InboxSource[]; auto?: Inb
       ))}
       <section className="ib-src ib-add">
         <b>Add a channel</b>
+        <Offers offers={offers} reload={reload} flash={flash} />
+        <details>
+          <summary className="muted">Another channel by hand</summary>
         <div className="row">
           <Select value={adding.channel} onChange={(v) => setAdding({ ...adding, channel: v })} ariaLabel="Channel" options={ADD_CHANNELS.map((c) => ({ value: c, label: channelName(c) }))} />
           <input placeholder="Account (address, workspace, number)" value={adding.account} onChange={(e) => setAdding({ ...adding, account: e.target.value })} onKeyDown={(e) => e.key === "Enter" && add()} />
@@ -524,7 +577,8 @@ function Channels({ sources, auto, flash }: { sources: InboxSource[]; auto?: Inb
             Add
           </button>
         </div>
-        <p className="muted">Easier: tell the Inbox agent "connect my work mail". It finds the connector and adds the channel.</p>
+        <p className="muted">Taskdesk reads only Gmail and Slack by itself; a channel added here gets its threads from an agent or your own script through POST /api/inbox/threads.</p>
+        </details>
       </section>
     </div>
   );

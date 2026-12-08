@@ -26,7 +26,7 @@ function update(name, change, dir) {
   return all[name] ?? {}
 }
 
-const emailOf = c => c?.email ?? c?.env?.USER_GOOGLE_EMAIL
+export const emailOf = c => c?.email ?? c?.env?.USER_GOOGLE_EMAIL
 
 /** A Google account whose sign-in lives in a token file here (not a protected one: that sign-in is on the iPhone). */
 export const googleAccount = c => Boolean(c && c.recipe === 'google' && c.type === 'stdio' && !c.protected && emailOf(c) && c.env?.WORKSPACE_MCP_CREDENTIALS_DIR)
