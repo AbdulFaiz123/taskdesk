@@ -386,3 +386,26 @@ test('backlog: open conversations without an agent get a turn, newest first, FYI
   inbox.markResearching(null, ids[0], true);
   assert.equal(sync.backlogOf(null, 0).length, sync.MAX_SESSIONS - 1, 'a turn still researching takes a place');
 });
+
+test('answered: a conversation the person wrote last leaves the Inbox, and comes back when the other side writes', async () => {
+  const src = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'answered@example.com', connector: 'google-answered' })).body.source;
+  const mine = inbox.upsertThread(null, { source: src.id, ext: 'a1', people: ['A'], messages: [{ id: 'a1-1', from: 'A', at: 1000, text: 'hi' }, { id: 'a1-2', from: 'Me', fromMe: true, at: 2000, text: 'hello' }] }).id;
+  const theirs = inbox.upsertThread(null, { source: src.id, ext: 'a2', people: ['A'], messages: [{ id: 'a2-1', from: 'A', at: 3000, text: 'question?' }] }).id;
+  const closed = inbox.answeredToDone(null).map((t) => t.id);
+  assert.ok(closed.includes(mine));
+  assert.ok(!closed.includes(theirs));
+  const get = (id: string) => inbox.readInbox(null).threads.find((t) => t.id === id)!;
+  assert.equal(get(mine).state, 'done');
+  assert.notEqual(get(theirs).state, 'done');
+  assert.deepEqual(inbox.answeredToDone(null).map((t) => t.id).filter((id) => id === mine), [], 'once');
+  inbox.upsertThread(null, { source: src.id, ext: 'a1', messages: [{ id: 'a1-3', from: 'A', at: 4000, text: 'and then?' }] });
+  assert.equal(get(mine).state, 'needs');
+});
+
+test('an Inbox conversation\'s session shows in the lists only once the person wrote in it', async () => {
+  const { isHiddenTask } = await import('./store.ts');
+  assert.equal(isHiddenTask({ channel: 'inbox' }), true);
+  assert.equal(isHiddenTask({ channel: 'inbox', listed: true }), false);
+  assert.equal(isHiddenTask({ channel: 'whatsapp', listed: true }), true);
+  assert.equal(isHiddenTask({}), false);
+});

@@ -742,9 +742,18 @@ export function InboxThreadPane(props: {
   useEffect(() => {
     if (brief?.unread) void api.inboxEditThread(id, { unread: false }).catch(() => {});
   }, [id, brief?.unread]);
+  // Like Slack: a conversation opens at its newest message (and the draft below it), also once a late draft or a
+  // new message changes the height. The list scrolls itself, never the page around it.
   useEffect(() => {
-    if (full) bottom.current?.scrollIntoView({ block: "end" });
-  }, [full?.id, full?.messages.length]);
+    if (!full) return;
+    const down = () => {
+      const el = bottom.current?.closest(".ib-msgs");
+      if (el) el.scrollTop = el.scrollHeight;
+    };
+    down();
+    const f = requestAnimationFrame(down);
+    return () => cancelAnimationFrame(f);
+  }, [full?.id, full?.messages.length, !!full?.draft]);
 
   const t = full ?? (brief as InboxThread | undefined);
   const goNext = useCallback(() => {
@@ -942,7 +951,7 @@ export function InboxThreadPane(props: {
           </div>
         )}
         {!full && <p className="muted ib-known">Loading the whole conversation…</p>}
-        <div className={`ib-stack ${chat ? "chat" : ""}`}>
+        <div className={`ib-stack ${chat ? "flat" : ""}`}>
           {fold.map((f) =>
             f.kind === "open" ? (
               msg(f.m)

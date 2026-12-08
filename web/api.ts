@@ -24,6 +24,8 @@ export function nowLine(t: Pick<Task, "busy" | "now" | "heavyWait">): { text: st
 export type Task = {
   /** "whatsapp": the person's WhatsApp chat (the Personal Assistant): its own chat, never in the task lists. */
   channel?: 'whatsapp' | 'inbox';
+  /** An Inbox conversation's session the person wrote to: listed like any task (server/store.ts isHiddenTask). */
+  listed?: boolean;
   /** Automatic model routing (server/modelroute.ts): on while set. */
   route?: { pick: 'pending' | 'opus' | 'sonnet'; reason?: string; up?: boolean } | null;
   id: string;

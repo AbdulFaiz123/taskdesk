@@ -47,6 +47,8 @@ export type Task = {
   /** 'whatsapp': the assistant chat (channels.ts). 'inbox': one conversation's own session in the Inbox (inbox.ts);
    *  both stay out of the task lists. */
   channel?: 'whatsapp' | 'inbox';
+  /** An Inbox conversation's session the person wrote to themselves: it shows in the task lists like any task. */
+  listed?: boolean;
   /** The task "Fix it" on the disk/memory/CPU notice started (routes/system.ts): the notice opens it instead of starting another. */
   systemFix?: boolean;
   /** Where the agent runs (places.ts); missing = this Mac. */
@@ -393,7 +395,7 @@ function emit(msg: unknown) {
 export const listTasks = () => tasks;
 /** Tasks the apps show: not the WhatsApp chat (whatsapp.ts), which the person sees only in WhatsApp, and not the Inbox's
  *  conversation sessions (inbox.ts), which show in the Inbox page. Agents still see all. */
-export const isHiddenTask = (t: Pick<Task, 'channel'> | undefined) => t?.channel === 'whatsapp' || t?.channel === 'inbox';
+export const isHiddenTask = (t: Pick<Task, 'channel' | 'listed'> | undefined) => t?.channel === 'whatsapp' || (t?.channel === 'inbox' && !t.listed);
 export const shownTasks = () => tasks.filter((t) => !isHiddenTask(t));
 /** The tasks a person's app gets: all but someone else's WhatsApp chat (its owner opens it from Bots). */
 export const tasksFor = (person: string | null) => tasks.filter((t) => !isHiddenTask(t) || person === null || t.owner === person);

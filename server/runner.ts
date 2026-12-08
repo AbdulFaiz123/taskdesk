@@ -945,6 +945,8 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
   await untilRewound(taskId);
   let task = getTask(taskId);
   if (!task) return;
+  // An Inbox conversation's session the person talks to themselves becomes a task of their lists (Active).
+  if (task.channel === 'inbox' && by === 'person' && !task.listed) task = updateTask(taskId, { listed: true }) ?? task;
   // Incognito (incognito.ts): the agent reads the person's own words and nothing else. What Taskdesk would say by
   // itself becomes one neutral line (`verbatim`: the text is the person's, sent again after a restart).
   if (task.incognito && by !== 'person' && !opts.verbatim) text = INCOGNITO_CONTINUE;

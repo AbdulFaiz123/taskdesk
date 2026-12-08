@@ -7,7 +7,7 @@
 // starts nothing. TASKDESK_INBOX_SYNC=off turns it off; TASKDESK_INBOX_SYNC_MS sets the interval (default 2 minutes).
 import { mirrorAction, readable, runSync, sendReply, type MirrorAction, type MirrorInput, type Readable, type SendInput, type SendResult, type SyncResult, type SyncSource } from '../kit/lib/inboxsync.mjs';
 import { slackReplyTarget, type InboxThread } from '../web/inbox-rules.ts';
-import { applyMirror, autoOf, markMirrored, readInbox, retireAgent, rulesOf, setSourceSync, upsertThread } from './inbox.ts';
+import { answeredToDone, applyMirror, autoOf, markMirrored, readInbox, retireAgent, rulesOf, setSourceSync, upsertThread } from './inbox.ts';
 import { getTask } from './store.ts';
 import { send } from './runner.ts';
 import { kitJson } from './kit.ts';
@@ -231,6 +231,11 @@ export async function syncPerson(person: string | null, research: (person: strin
   try {
     const out = (await kit(person, { sources })) as { results?: SyncResult[] };
     const jobs = applyResults(person, out.results ?? []);
+    // Answered last by the person: out of the Inbox and out of the Gmail inbox (Slack: read).
+    for (const t of answeredToDone(person)) {
+      markMirrored(person, t.id);
+      jobs.push({ id: t.id, archive: true });
+    }
     if (autoOf(person).on) jobs.push(...backlogOf(person, jobs.filter((j) => !j.archive).length));
     for (const r of jobs) {
       if (r.archive) {
