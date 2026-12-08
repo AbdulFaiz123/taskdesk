@@ -798,7 +798,9 @@ export function App() {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const gPressed = useRef(0);
-  // The reply box shows only after ↵ (or R) and closes on esc; a send keeps it open for the next message, like a chat app. While it is open no single-key shortcut runs.
+  // The reply box shows only after ↵ (or R) and closes on esc; a send keeps it open for the next message, like a chat app,
+  // except a reply that takes the task out of Needs you (`decided`): then it closes, so → (Next task) and the other keys
+  // work at once without esc. While it is open no single-key shortcut runs.
   const [composing, setComposing] = useState(false);
   // The person clicked outside the open reply box: keys are shortcuts again (X stops, E archives), not text for the box.
   const leftComposer = useRef(false);
@@ -2512,6 +2514,9 @@ export function App() {
   const listRef = useRef(list);
   listRef.current = list;
   const decided = useCallback((from: Task, what: string, undoable: boolean, away = false) => {
+    // The task is decided: the reply box lets go, so the keys are shortcuts again (→ Next task, Z Undo) without esc.
+    leftComposer.current = true;
+    setComposing(false);
     setLeftId(from.id);
     leftAt.current = listRef.current.findIndex((t) => t.id === from.id);
     const now = Date.now();

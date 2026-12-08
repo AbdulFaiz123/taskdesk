@@ -1879,7 +1879,7 @@ export function Chat(props: {
   const sendVoice = (rec: Recording | null) => {
     if (!rec) return;
     const typed = withQuote(draft.trim(), quote);
-    // The reply box stays open for the next message (esc leaves it).
+    // The reply box stays open for the next message (esc leaves it), unless the reply decided a waiting task (App's `decided` closes it).
     keepComposing();
     setDraft("");
     setQuote(null);
@@ -1936,7 +1936,8 @@ export function Chat(props: {
     const command = !asking && isAgentCommand(draft.trim(), task.commands);
     if (command && task.busy) return flashNote("The agent is working: send the command when it is done");
     const typed = withQuote(draft.trim(), quote);
-    // Sending keeps the reply box open and focused, so the next message can follow at once; esc leaves it.
+    // Sending keeps the reply box open and focused, so the next message can follow at once; esc leaves it. A reply that
+    // decides a waiting task closes it instead (App's `decided`), so → (Next task) and the other keys work at once.
     keepComposing();
     setDraft("");
     setQuote(null);
