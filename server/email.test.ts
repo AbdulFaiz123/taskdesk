@@ -61,6 +61,9 @@ test('servers of the common providers; Outlook says why it cannot', () => {
     authserv: ['example.org'],
   });
   assert.throws(() => serversFor('a@example.org', { imapHost: 'bad host!', smtpHost: 'x' }), /does not know/);
+  // A Google Workspace domain on Gmail's servers: Google's own headers count, not gmail.com's.
+  assert.deepEqual(serversFor('a@example.org', { imapHost: 'imap.gmail.com', smtpHost: 'smtp.gmail.com' }).authserv, ['google.com']);
+  assert.deepEqual(serversFor('a@example.org', { imapHost: 'imap.gmail.com', smtpHost: 'smtp.gmail.com', authserv: 'example.net' }).authserv, ['example.net']);
   assert.deepEqual(serversFor('a@example.org', { imapHost: 'mail.example.org:143', smtpHost: 'mail.example.org:587' }), {
     imap: { host: 'mail.example.org', port: 143, secure: false },
     smtp: { host: 'mail.example.org', port: 587, secure: false },

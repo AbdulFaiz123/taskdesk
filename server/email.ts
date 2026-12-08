@@ -73,9 +73,12 @@ export function serversFor(address: string, body: Record<string, unknown> = {}):
   }
   if (host(body.imapHost) && host(body.smtpHost)) {
     const sp = num(body.smtpPort, 465);
-    // Another provider: its own Authentication-Results headers carry its domain (the IMAP server's, or as given).
-    const auth = typeof body.authserv === 'string' && /^[a-z0-9.-]{3,253}$/i.test(body.authserv.trim()) ? body.authserv.trim().toLowerCase() : baseDomain(host(body.imapHost));
-    return { imap: { host: host(body.imapHost), port: num(body.imapPort, 993), secure: num(body.imapPort, 993) !== 143 }, smtp: { host: host(body.smtpHost), port: sp, secure: sp === 465 }, authserv: [auth] };
+    // Another provider: its own Authentication-Results headers carry its domain (as given, a known provider's
+    // when the IMAP server is one of theirs, e.g. a Google Workspace domain on imap.gmail.com, else the IMAP server's).
+    const given = typeof body.authserv === 'string' && /^[a-z0-9.-]{3,253}$/i.test(body.authserv.trim()) ? body.authserv.trim().toLowerCase() : '';
+    const known = PRESETS.find((x) => x.imap === host(body.imapHost).toLowerCase());
+    const authserv = given ? [given] : known ? known.authserv : [baseDomain(host(body.imapHost))];
+    return { imap: { host: host(body.imapHost), port: num(body.imapPort, 993), secure: num(body.imapPort, 993) !== 143 }, smtp: { host: host(body.smtpHost), port: sp, secure: sp === 465 }, authserv };
   }
   if (NO_PASSWORDS.test(d)) throw new Error('Outlook and Hotmail no longer allow app passwords for mail programs. Use a mailbox at another provider (Gmail, iCloud, Fastmail, GMX, …).');
   const p = PRESETS.find((x) => x.domains.test(d));
