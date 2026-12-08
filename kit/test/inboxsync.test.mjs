@@ -74,6 +74,9 @@ test('slackText, slackHits, slackConversations', () => {
   ]
   assert.deepEqual(s.slackHits(mine, 'ME', '9.0').map(h => h.ts), [])
   assert.deepEqual(s.slackHits(mine, 'ME', '9.0', new Set(['C1:12.5', 'D1'])).map(h => h.ts), ['15.1', '17.1'])
+  // An own reply in a DM's sub-thread counts when the DM itself is known.
+  const sub = [{ ts: '18.1', user: 'ME', channel: im, text: 'in thread', permalink: 'https://x.slack.com/archives/D1/p181?thread_ts=10.1&cid=D1' }]
+  assert.deepEqual(s.slackHits(sub, 'ME', '9.0', new Set(['D1'])).map(h => h.ts), ['18.1'])
   const convs = s.slackConversations(hits)
   assert.deepEqual(convs.map(c => [c.ext, c.thread]), [['D1', null], ['C1:12.5', '12.5'], ['C1:14.1', '14.1']])
   const t = s.slackThread(convs[1], [{ ts: '12.5', user: 'U1', text: 'root' }, { ts: '13.1', user: 'U1', text: 'ping <@ME>' }, { ts: '13.9', user: 'ME', text: 'on it' }], 'ME', { U1: 'Jane', ME: 'Tim' })
@@ -119,7 +122,9 @@ function fakeApis() {
       const m = u.pathname.slice('/api/'.length)
       if (m === 'auth.test') return ok({ ok: true, user_id: 'ME', team_id: 'T1', url: 'https://x.slack.com/' })
       if (m === 'search.messages') return ok({ ok: true, messages: { matches: [{ ts: '1796690000.1', user: 'U1', channel: { id: 'D1', is_im: true }, text: 'hey <@ME>', permalink: 'https://x.slack.com/archives/D1/p1' }], paging: { pages: 1 } } })
-      if (m === 'conversations.history') return ok({ ok: true, messages: [{ ts: '1796690000.1', user: 'U1', text: 'hey <@ME>' }] })
+      if (m === 'conversations.history') return ok({ ok: true, messages: [{ ts: '1796690000.1', user: 'U1', text: 'hey <@ME>', reply_count: 1 }] })
+      // The DM message's sub-thread: the person answered there.
+      if (m === 'conversations.replies') return ok({ ok: true, messages: [{ ts: '1796690000.1', user: 'U1', text: 'hey <@ME>' }, { ts: '1796690050.1', user: 'ME', text: 'answered in the thread', thread_ts: '1796690000.1' }] })
       if (m === 'users.info') return ok({ ok: true, user: { real_name: u.searchParams.get('user') === 'U1' ? 'Jane Weber' : 'Tim' } })
     }
     return new Response('{}', { status: 404 })
@@ -153,6 +158,8 @@ test('runSync: Gmail and Slack end to end, cursors, an old cursor, an unsupporte
   assert.equal(sl.catchup, true)
   assert.deepEqual(sl.threads.map(t => [t.ext, t.subject, t.people]), [['D1', 'Jane Weber (DM)', ['Jane Weber']]])
   assert.equal(sl.threads[0].messages[0].text, 'hey @Tim')
+  // A DM reads its newest messages' sub-threads: the answer shows under its message, the newest is the person's own.
+  assert.deepEqual(sl.threads[0].messages.map(m => [m.id, m.fromMe, m.reply ?? null]), [['1796690000.1', false, null], ['1796690050.1', true, '1796690000.1']])
   assert.deepEqual([o.ok, o.unsupported], [false, true])
   // Next run: Gmail goes by history from its cursor; the access token comes from the cache (no second refresh).
   asked.length = 0

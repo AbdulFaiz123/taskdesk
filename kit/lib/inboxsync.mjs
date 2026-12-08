@@ -19,6 +19,8 @@ const CACHE = path.join(CACHE_DIR, 'inbox-sync')
 const DAY = 86_400_000
 export const FIRST_DAYS = 3
 export const MAX_THREADS = 25
+/** A Slack DM reads the sub-thread replies of at most this many of its newest messages. */
+export const DM_THREADS = 3
 const OVERLAP_S = 300
 const MAX_TEXT = 6000
 
@@ -316,7 +318,7 @@ export function slackHits(matches, me, cursor, known = new Set()) {
     if (!m?.ts || !m.channel?.id) return false
     if (cursor && Number(m.ts) <= Number(cursor)) return false
     if (!m.user) return false
-    if (m.user === me) return known.has(slackKey(m))
+    if (m.user === me) return known.has(slackKey(m)) || (Boolean(m.channel.is_im || m.channel.is_mpim) && known.has(m.channel.id))
     return Boolean(m.channel.is_im || m.channel.is_mpim || String(m.text ?? '').includes(`<@${me}>`))
   })
 }
@@ -394,7 +396,11 @@ export async function syncSlack(src, c, { fetcher = fetch, now = Date.now() } = 
       break
     }
   }
-  const hits = slackHits(matches, me, from, new Set(src.known ?? []))
+  const known = new Set(src.known ?? [])
+  const hits = slackHits(matches, me, from, known)
+  // The person's own reply in a DM's sub-thread also refreshes the DM itself (it reads its sub-threads, below), so the
+  // DM shows the answer and counts as answered.
+  for (const h of [...hits]) if (h.user === me && (h.channel.is_im || h.channel.is_mpim) && known.has(h.channel.id) && slackKey(h) !== h.channel.id) hits.push({ ...h, permalink: undefined })
   let cursor = since
   for (const h of hits) if (Number(h.ts) > Number(cursor)) cursor = h.ts
   const all = slackConversations(hits).sort((a, b) => Number(b.latest) - Number(a.latest))
@@ -406,7 +412,15 @@ export async function syncSlack(src, c, { fetcher = fetch, now = Date.now() } = 
     const r = cv.thread
       ? await slackCall(fetcher, token, 'conversations.replies', { channel: cv.channel.id, ts: cv.thread, limit: 50 })
       : await slackCall(fetcher, token, 'conversations.history', { channel: cv.channel.id, limit: 20 })
-    raw.push({ cv, msgs: (r.messages ?? []).filter(m => m.ts && (m.text || m.files)) })
+    const msgs = (r.messages ?? []).filter(m => m.ts && (m.text || m.files))
+    // A DM: the sub-thread replies of its newest messages too (Slack's history leaves them out), so an answer given in
+    // a thread shows under its message and the DM counts as answered.
+    if (!cv.thread)
+      for (const root of msgs.filter(m => Number(m.reply_count) > 0).sort((a, b) => Number(b.ts) - Number(a.ts)).slice(0, DM_THREADS)) {
+        const rr = await slackCall(fetcher, token, 'conversations.replies', { channel: cv.channel.id, ts: root.ts, limit: 50 })
+        for (const m of rr.messages ?? []) if (m.ts && m.ts !== root.ts && (m.text || m.files) && !msgs.some(x => x.ts === m.ts)) msgs.push(m)
+      }
+    raw.push({ cv, msgs })
   }
   const ids = new Set([me])
   for (const { cv, msgs } of raw) {
@@ -429,7 +443,7 @@ export function slackThread(cv, msgs, me, names, teamUrl = '') {
     fromMe: m.user === me,
     at: Math.round(Number(m.ts) * 1000),
     text: clip(slackText(m.text, names)) || (m.files?.length ? `[${m.files.length} file${m.files.length > 1 ? 's' : ''}]` : ''),
-    ...(cv.thread && m.ts !== cv.thread ? { reply: cv.thread } : {}),
+    ...(cv.thread && m.ts !== cv.thread ? { reply: cv.thread } : !cv.thread && m.thread_ts && m.thread_ts !== m.ts ? { reply: m.thread_ts } : {}),
   }))
   const people = [...new Set(messages.filter(m => !m.fromMe).map(m => m.from))].slice(0, 10)
   const ch = cv.channel
