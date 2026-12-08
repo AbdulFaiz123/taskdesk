@@ -69,11 +69,18 @@ function Daily({ s, rows = s.daily, dense }: { s: UsageSummary; rows?: UsageSumm
   return (
     <div className={`udaily ${dense ? "dense" : ""}`}>
       {rows.map((d) => (
-        <div key={d.day} className={`udaily-col ${d.day === changeDay ? "change" : ""}`} data-tip={`${d.day}: ${money(d.cost)} list price${d.paid ? `, ${money(d.paid)} paid` : ""}${people.length > 1 ? " · " + people.map((p) => `${s.people.find((x) => x.id === p)?.label ?? p} ${money(d.byPerson[p] ?? 0)}`).join(", ") : ""}`}>
-          <span className="udaily-stack" style={{ height: `${(d.cost / max) * 100}%` }}>
-            {people.map((p) => (
-              <span key={p} style={{ flex: d.byPerson[p] ?? 0, background: people.length > 1 ? personColor(p) : undefined }} />
-            ))}
+        <div key={d.day} className={`udaily-col ${d.day === changeDay ? "change" : ""}`}>
+          <span className="udaily-stack" style={{ height: `${(d.cost / max) * 100}%` }} data-tip={people.length > 1 ? undefined : `${d.day}: ${money(d.cost)} list price${d.paid ? `, ${money(d.paid)} paid` : ""}`}>
+            {people.map((p) => {
+              const c = d.byPerson[p] ?? 0;
+              return (
+                <span
+                  key={p}
+                  style={{ flex: c, background: people.length > 1 ? personColor(p) : undefined }}
+                  data-tip={people.length > 1 ? `${d.day} · ${s.people.find((x) => x.id === p)?.label ?? p}: ${money(c)} · ${pct(d.cost ? c / d.cost : 0)} of the day (${money(d.cost)} list price${d.paid ? `, ${money(d.paid)} paid` : ""})` : undefined}
+                />
+              );
+            })}
           </span>
           <span className="udaily-day">{dense && Number(d.day.slice(8)) % 5 !== 1 ? "" : d.day.slice(8)}</span>
         </div>

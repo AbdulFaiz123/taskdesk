@@ -2310,8 +2310,12 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .uplan-warn { margin-left: 8px; font-size: var(--fs-xs); color: var(--warn, #b7791f); }
 .udaily { display: flex; align-items: flex-end; gap: 4px; height: 120px; padding: 12px 14px 8px; }
 .udaily-col { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; gap: 4px; }
-.udaily-stack { display: flex; flex-direction: column-reverse; min-height: 1px; border-radius: 3px; overflow: hidden; background: var(--ink); }
+.udaily-stack { display: flex; flex-direction: column-reverse; min-height: 1px; border-radius: 3px; background: var(--ink); }
 .udaily-stack > span { min-height: 0; }
+.udaily-stack > span:first-child { border-radius: 0 0 3px 3px; }
+.udaily-stack > span:last-child { border-radius: 3px 3px 0 0; }
+.udaily-stack > span:only-child { border-radius: 3px; }
+.udaily-stack:hover, .udaily-stack > span:hover { z-index: 5; }
 .udaily-day { font-size: var(--fs-2xs); text-align: center; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
 .udaily.dense { gap: 2px; }
 .udaily.dense .udaily-day { white-space: nowrap; overflow: visible; }
