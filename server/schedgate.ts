@@ -127,6 +127,12 @@ export function isQuietEnd(lastText: string): boolean {
   return !t || (/^quiet:/i.test(t) && !t.includes('\n'));
 }
 
+/** The chat line to hide after a scheduled run: its own quiet end ("Quiet: …"), the newest assistant message with that text. */
+export function quietLineToHide(events: { id: string; kind: string; text?: string }[], lastText: string): string | null {
+  if (!lastText.trim() || !isQuietEnd(lastText)) return null;
+  return [...events].reverse().find((e) => e.kind === 'assistant' && e.text === lastText)?.id ?? null;
+}
+
 type Pending = 'ask' | 'done' | 'reply' | 'stopped' | 'error' | 'limit' | null;
 
 /**

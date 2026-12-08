@@ -9,7 +9,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-gate-'));
 process.env.TASKDESK_DATA = path.join(dir, 'data');
 fs.mkdirSync(process.env.TASKDESK_DATA, { recursive: true });
 
-const { gateDecision, runGate, isQuietEnd, workflowEnd, quietNote, doneBackToWorkflows } = await import('./schedgate.ts');
+const { gateDecision, runGate, isQuietEnd, workflowEnd, quietNote, doneBackToWorkflows, quietLineToHide } = await import('./schedgate.ts');
 const store = await import('./store.ts');
 const { tick } = await import('./runner.ts');
 
@@ -189,4 +189,15 @@ test('a workflow done card with nothing to decide goes back to Workflows by itse
   assert.equal(doneBackToWorkflows(1, { nextSteps: [{ label: 'Send it' }] }), false);
   assert.equal(doneBackToWorkflows(1, { todos: [{ text: 'Sign the form' }] }), false);
   assert.equal(doneBackToWorkflows(0, {}), false);
+});
+
+test('a quiet scheduled end hides its own chat line, and nothing else', () => {
+  const evs = [
+    { id: 'a', kind: 'assistant', text: 'Quiet: nothing new.' },
+    { id: 'b', kind: 'assistant', text: 'Found a new mail.' },
+    { id: 'c', kind: 'assistant', text: 'Quiet: nothing new.' },
+  ];
+  assert.equal(quietLineToHide(evs, 'Quiet: nothing new.'), 'c');
+  assert.equal(quietLineToHide(evs, 'Found a new mail.'), null);
+  assert.equal(quietLineToHide(evs, ''), null);
 });

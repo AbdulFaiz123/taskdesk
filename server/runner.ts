@@ -23,7 +23,7 @@ import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, 
 import { markResearching, readInbox, threadOfTask } from './inbox.ts';
 import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routeModeOf, routePrompt, routeSystemFor, runModelOf, sessionOptions, upgradeReason, upText } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
-import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, limitServers, quietNote, runGate, statePath, workflowEnd } from './schedgate.ts';
+import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, quietLineToHide, limitServers, quietNote, runGate, statePath, workflowEnd } from './schedgate.ts';
 import { jobLast } from './worklist.ts';
 import { uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
@@ -2900,10 +2900,8 @@ async function settleTurn(taskId: string, run: Run) {
     if (scheduled && jobId) noteLast(taskId, jobId, outcome.lastText);
     const paused = scheduled && jobId ? countFailure(taskId, jobId, outcome.lastText) : false;
     // A quiet end ("Quiet: nothing new") is for no one: it leaves no line in the chat.
-    if (scheduled && outcome.lastText.trim() && isQuietEnd(outcome.lastText)) {
-      const quiet = [...getEvents(taskId)].reverse().find((e) => e.kind === 'assistant' && e.text === outcome.lastText);
-      if (quiet) patchEvent(taskId, quiet.id, { hidden: 'cancelled' });
-    }
+    const quietId = scheduled ? quietLineToHide(getEvents(taskId), outcome.lastText) : null;
+    if (quietId) patchEvent(taskId, quietId, { hidden: 'cancelled' });
     updateTask(taskId, { status: 'input', pending: paused ? 'ask' : workflowEnd(outcome.lastText, openAsks(taskId).length, run.prior) });
     return;
   }
