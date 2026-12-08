@@ -2008,7 +2008,7 @@ export function App() {
     [byTab],
   );
   // The sidebar groups its rows by the person's groups (Personal and the companies): a Bot by its company, any other
-  // task by the group of its issue; a task without either goes to Personal (else the first group).
+  // task by the group of its issue; a task without either ("" here) gets its own "No group" section at the end.
   const [issueGroups, setIssueGroups] = useState<{ names: string[]; byTask: Record<string, string> }>({ names: [], byTask: {} });
   useEffect(() => {
     const load = () =>
@@ -2033,7 +2033,7 @@ export function App() {
     (t: Task) => {
       const names = issueGroups.names;
       const own = t.bot?.company && names.includes(t.bot.company) ? t.bot.company : issueGroups.byTask[t.id];
-      return own ?? (names.includes("Personal") ? "Personal" : names[0] ?? "");
+      return own ?? "";
     },
     [issueGroups],
   );
@@ -2049,7 +2049,10 @@ export function App() {
   const groupedList = useMemo(() => {
     const names = issueGroups.names;
     if (names.length < 2) return list;
-    const rank = (t: Task) => Math.max(0, names.indexOf(groupOfTask(t)));
+    const rank = (t: Task) => {
+      const at = names.indexOf(groupOfTask(t));
+      return at === -1 ? names.length : at;
+    };
     return list.map((t, i) => ({ t, i })).sort((a, b) => rank(a.t) - rank(b.t) || a.i - b.i).map((x) => x.t);
   }, [list, issueGroups, groupOfTask]);
 
@@ -4797,8 +4800,9 @@ export function App() {
             </div>
           ) : (
             groupedList.map((t, idx) => {
-              const grp = issueGroups.names.length > 1 ? groupOfTask(t) : "";
-              const head = grp && (idx === 0 || groupOfTask(groupedList[idx - 1]) !== grp);
+              const grouped = issueGroups.names.length > 1;
+              const grp = grouped ? groupOfTask(t) : "";
+              const head = grouped && (idx === 0 || groupOfTask(groupedList[idx - 1]) !== grp);
               const v = viewOf(t, now);
               const run = nextRun(t);
               const theirs = mp && !isMine(t);
@@ -4808,7 +4812,7 @@ export function App() {
               const title = face && shown.title.startsWith(face) ? shown.title.slice(face.length).trim() : shown.title;
               return (
                 <Fragment key={t.id}>
-                {head && <div className="side-group">{grp}</div>}
+                {head && <div className="side-group">{grp || tr("No group")}</div>}
                 <button
                   type="button"
                   className={`srow ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === selected && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab ? "moved" : ""}`}
