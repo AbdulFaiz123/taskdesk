@@ -7,6 +7,7 @@ import { t as tr } from "./i18n.ts";
 import { api } from "./api.ts";
 import { forgetLinkChoice, linkChoice, rememberLinkChoice, type LinkHow } from "./links.ts";
 import { canNotify } from "./notify.ts";
+import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
 import { I } from "./icons.tsx";
 import { Embedded } from "./surface.tsx";
 import { catalogEntries, findRow, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
@@ -440,6 +441,58 @@ export function BrowserNotify({ onChange }: { onChange: (on: boolean) => void })
           </button>
         </>
       )}
+    </SetRow>
+  );
+}
+
+/** Web Push of this browser (web/webpush.ts): notifications also with no Taskdesk tab open. Shown once the browser's
+ *  notifications are on. */
+export function WebPushRow() {
+  const [endpoint, setEndpoint] = useState<string | null | undefined>(undefined);
+  const [note, setNote] = useState("");
+  const on = (force = false) =>
+    ensureWebPush(force)
+      .then((ep) => setEndpoint(ep))
+      .catch((e) => {
+        setEndpoint(null);
+        setNote((e as Error).message);
+      });
+  useEffect(() => {
+    if (canNotify() === "on") void on();
+  }, []);
+  if (!webPushPossible() || canNotify() !== "on") return null;
+  const test = () => {
+    if (!endpoint) return;
+    setNote("Sending…");
+    api
+      .webPushTest(endpoint)
+      .then((r) => setNote(r.ok ? "Sent. It should show in a few seconds." : `The push service refused it (${r.status}).`))
+      .catch((e) => setNote((e as Error).message));
+  };
+  const off = () =>
+    void stopWebPush()
+      .then(() => setEndpoint(null))
+      .catch((e) => setNote((e as Error).message));
+  return (
+    <SetRow label="With no tab open" tip="Web Push: a notification also when no Taskdesk tab is open. End to end encrypted; the browser's push service sees only ciphertext">
+      {endpoint === undefined ? (
+        <span className="muted">…</span>
+      ) : endpoint ? (
+        <>
+          <span className="badge ok">On</span>
+          <button type="button" className="btn sm ghost" onClick={test} data-tip="A test notification to this browser">
+            Send a test
+          </button>
+          <button type="button" className="btn sm ghost" onClick={off} data-tip="No notifications here while no tab is open">
+            Turn off
+          </button>
+        </>
+      ) : (
+        <button type="button" className="btn sm primary" onClick={() => void on(true)}>
+          Turn on
+        </button>
+      )}
+      {note && <span className="muted">{note}</span>}
     </SetRow>
   );
 }

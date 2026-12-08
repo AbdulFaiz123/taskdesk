@@ -11,6 +11,7 @@
 // Without that key, the public iPhone app (TestFlight / App Store) gets its notifications through the Taskdesk push
 // relay, end to end encrypted with a key only the phone and this server know (pushrelay.ts, push-relay/README.md).
 // The same for the public Android app (Google Play) without the Firebase key of its project (fcm.ts).
+// Browsers get the same notifications through Web Push (webpush.ts), for people who use only the web UI.
 import { viewOf, type View, needsPerson, type PeopleTask } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
 import fs from 'node:fs';
@@ -20,6 +21,7 @@ import { createPrivateKey, sign, type KeyObject } from 'node:crypto';
 import { DATA_DIR, getEvents, getTask, listTasks, onChange, type Task } from './store.ts';
 import { chatLive } from './channels.ts';
 import { FCM_TOKEN_RE, fcmConfig, fcmData, fcmSend, type FcmConfig } from './fcm.ts';
+import { notifyBrowsers, type WebSub } from './webpush.ts';
 import { keyOf, relayBody, relayBundle, relayFcmProject, relayRegister, relaySend, relayUnregister, relayUrl, tokenHash } from './pushrelay.ts';
 
 export type ApnsEnv = 'development' | 'production';
@@ -446,17 +448,20 @@ function badgeFor(person: string | null): number {
   return listTasks().filter((t) => viewOf(t, now) === 'input' && (person === null || needsPerson(t, person))).length;
 }
 
+/** The browsers (Web Push, webpush.ts) of the person a task belongs to: the same rule as the phones. */
+export const browsersFor = (task: Pick<Task, 'owner'> & PeopleTask) => (s: WebSub) => s.person === null || needsPerson(task, s.person);
+
 export async function notifyTask(task: Task, before?: View): Promise<number> {
-  if (!pushConfigured()) return 0;
   const events = getEvents(task.id);
   const kind = kindOf(task, events, before);
-  const devices = devicesFor(task).filter((d) => wants(d, kind));
-  if (!devices.length) return 0;
+  const devices = pushConfigured() ? devicesFor(task).filter((d) => wants(d, kind)) : [];
   const { title, body } = message(task, events);
-  const card = cardOf(task, events);
   // A priority task (web/priority.ts) gets through Focus: time-sensitive on iOS, `urgent` and `priority` on Android.
   const prio = isPriority(task);
-  let sent = 0;
+  const web = notifyBrowsers(browsersFor(task), { title: prio ? `⚡ ${title}` : title, body, tag: task.id, taskId: task.id, urgent: prio || kind === 'approval' });
+  if (!devices.length) return web;
+  const card = cardOf(task, events);
+  let sent = await web;
   for (const d of devices) {
     const alert: Record<string, string> = { title: prio ? `⚡ ${title}` : title, body };
     if (card?.kind === 'ask' && card.answerLabel) alert.subtitle = `Recommended: ${card.answerLabel}`;
@@ -489,8 +494,9 @@ export async function retractTask(task: Task): Promise<number> {
 
 /** A notification about the person, not a task (a broken login): to their phones only; a tap opens Logins. */
 export async function notifyPerson(person: string, title: string, body: string): Promise<number> {
-  if (!pushConfigured()) return 0;
-  let sent = 0;
+  const web = notifyBrowsers((s) => s.person === person, { title, body, tag: 'logins' });
+  if (!pushConfigured()) return web;
+  let sent = await web;
   for (const d of liveDevices().filter((x) => x.person === person && wants(x, 'account'))) {
     if (await sendTo(d, { aps: { alert: { title, body }, sound: 'default' }, open: 'logins' }, 'logins')) sent++;
   }
@@ -511,8 +517,9 @@ export async function notifyVault(person: string | null, title: string, body: st
 /** A to-do reminder (todos.ts): to the person's phones (single-user: every phone); a tap opens the to-do list. The one at
  *  the due time is time-sensitive, so a Focus mode lets it through when allowed. */
 export async function notifyTodo(n: { person: string | null; key: string; title: string; body: string; ref: { todo?: string; taskId?: string; i?: number }; fire: { before: number } }): Promise<number> {
-  if (!pushConfigured()) return 0;
-  let sent = 0;
+  const web = notifyBrowsers((s) => n.person === null || s.person === null || s.person === n.person, { title: n.title, body: n.body, tag: `todo-${n.key}`, url: '/#/todos', urgent: n.fire.before === 0 });
+  if (!pushConfigured()) return web;
+  let sent = await web;
   const aps: Record<string, unknown> = { alert: { title: n.title, body: n.body }, sound: 'default', 'thread-id': 'todos' };
   if (n.fire.before === 0) aps['interruption-level'] = 'time-sensitive';
   for (const d of liveDevices().filter((x) => (n.person === null || x.person === null || x.person === n.person) && wants(x, 'todo'))) {

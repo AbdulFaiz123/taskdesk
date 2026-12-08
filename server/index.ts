@@ -162,6 +162,7 @@ const MIME: Record<string, string> = {
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
   '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
 };
 
 // While `vite build` rewrites dist/ (pnpm watch, install.sh), index.html is gone for a moment: a short page that

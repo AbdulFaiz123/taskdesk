@@ -84,6 +84,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   // Notifications
   { section: "general", label: "Notifications", words: "browser notifications desktop alerts allow push" },
   { section: "general", label: "This browser", group: "Notifications", words: "browser notifications desktop alerts allow", find: "This browser" },
+  { section: "general", label: "With no tab open", group: "Notifications", words: "web push notifications background closed tab phone android service worker test", find: "With no tab open" },
   // Bug reports (in Care)
   { section: "care", label: "Bug reports", words: "bug issue feedback idea report problem" },
   { section: "care", label: "Report a bug or share an idea", words: "bug issue feedback idea problem send" },

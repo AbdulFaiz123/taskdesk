@@ -30,6 +30,7 @@ import { here, setMode } from "./mode.ts";
 import { VOICE_SETTING } from "./Voice.tsx";
 import { getCaps, has, setCaps, type Caps, type ServerCaps } from "./caps.ts";
 import { canNotify, newInNeedsInput, notifyNew, notifyTeammate } from "./notify.ts";
+import { clearShown, ensureWebPush, onWebPushOpen } from "./webpush.ts";
 import { NEW_TASK_FOCUS, NewSession, newTaskId, type NewTask } from "./NewSession.tsx";
 import type { Recording } from "./voice.ts";
 import { Onboarding } from "./Onboarding.tsx";
@@ -107,7 +108,7 @@ import { builderPrompt } from "./botdir.ts";
 import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, canForward as navCanForward, type NavStack } from "./navstack.ts";
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
 import { catalogEntries, searchSettings, settingsRows } from "./settingssearch.ts";
-import { BrowserNotify, LinkWhere, NameField, Settings, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
+import { BrowserNotify, WebPushRow, LinkWhere, NameField, Settings, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
 import { MemoryPage } from "./Memory.tsx";
 import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
 import { canResume, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
@@ -2176,6 +2177,25 @@ export function App() {
   useEffect(() => {
     if (loaded && !inElectron) notifyNew(needing, (id) => openNeedsYou.current(id));
   }, [byTab.input, loaded]);
+  // Web Push (web/webpush.ts): with notifications allowed, this browser subscribes, so a task reaches the person also
+  // with no tab open. A click on one while a tab is open comes here; an opened task's notification goes away.
+  useEffect(() => {
+    if (notifyOn && !inElectron) void ensureWebPush().catch(() => {});
+  }, [notifyOn]);
+  useEffect(
+    () =>
+      onWebPushOpen((taskId, url) => {
+        window.focus();
+        if (taskId) {
+          if (tasksRef.current.some((t) => t.id === taskId)) openNeedsYou.current(taskId);
+          else setSelected(taskId);
+        } else if (url?.includes("#")) location.hash = url.slice(url.indexOf("#"));
+      }),
+    [],
+  );
+  useEffect(() => {
+    if (selected && !inElectron) void clearShown(selected).catch(() => {});
+  }, [selected]);
   // In the Mac app: the window comes to the front when a task newly needs the person (a question, Done, an error),
   // unless the person turned it off under Settings › Behavior, and opens that very task. Nothing happens while
   // Taskdesk is already in front: the person goes on where they are and sees it in Needs you.
@@ -4243,6 +4263,7 @@ export function App() {
             {!inElectron && (
               <SetGroup title="Notifications">
                 <BrowserNotify onChange={setNotifyOn} />
+                {notifyOn && <WebPushRow />}
               </SetGroup>
             )}
             {(server || (inElectron && changeServerApp())) && (
