@@ -1028,6 +1028,8 @@ kbd.keycap { min-width: 48px; height: 48px; padding: 0 12px; font-size: var(--fs
 .coach-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
 .coach-list li { font-family: var(--font-mono); font-size: var(--fs-2xs); padding: 2px 7px; border-radius: 6px; background: var(--surface-strong); color: var(--ink-faint); }
 .coach-list li.done { background: color-mix(in srgb, var(--live) 16%, transparent); color: var(--live); }
+.coach-choice { display: flex; gap: 8px; flex-wrap: wrap; }
+.coach-skip { align-self: flex-start; }
 .coach-list li.on { background: var(--action); color: var(--on-action); }
 
 .demo { display: grid; grid-template-columns: 260px 1fr; min-height: 470px; border-radius: var(--radius-lg); overflow: hidden; background: var(--surface); box-shadow: var(--shadow-dialog); }

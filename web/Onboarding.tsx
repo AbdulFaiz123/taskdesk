@@ -130,14 +130,8 @@ export function Onboarding({
           return;
         }
       }
-      if (screen === 'practice') {
-        // The practice handles its own keys; Esc skips the rest of the tour, as on every screen.
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          end();
-        }
-        return;
-      }
+      // The practice handles its own keys, Esc too (a step may want it; else it skips the rest of the tour).
+      if (screen === 'practice') return;
       const typing = (e.target as HTMLElement | null)?.tagName === 'INPUT';
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
@@ -321,7 +315,7 @@ export function Onboarding({
           </section>
         )}
 
-        {screen === 'practice' && <Practice onDone={next} />}
+        {screen === 'practice' && <Practice onDone={next} onEnd={end} />}
 
         {screen === 'ready' && (
           <section className="tour-card">
@@ -444,27 +438,32 @@ type Step = {
 };
 
 const plain = (e: KeyboardEvent) => !e.metaKey && !e.ctrlKey && !e.altKey;
-const STEPS: Step[] = [
-  { id: 'down', say: 'Move to the next task.', keys: ['J'], match: (e) => plain(e) && (e.key.toLowerCase() === 'j' || e.key === 'ArrowDown') },
-  { id: 'up', say: 'And back up.', keys: ['K'], match: (e) => plain(e) && (e.key.toLowerCase() === 'k' || e.key === 'ArrowUp') },
-  { id: 'option', say: 'The agent asks you something. Pick the first answer.', keys: ['1'], match: (e) => plain(e) && e.key === '1' },
-  { id: 'archive', say: 'This one is done. Archive it.', keys: ['E'], match: (e) => plain(e) && e.key.toLowerCase() === 'e' },
-  { id: 'undo', say: 'Oops, too fast? Undo it.', keys: ['Z'], match: (e) => plain(e) && e.key.toLowerCase() === 'z' },
-  { id: 'archive2', say: 'All read. Archive it again.', keys: ['E'], match: (e) => plain(e) && e.key.toLowerCase() === 'e' },
-  { id: 'reply', say: 'This agent needs a few words. Open the reply box.', keys: ['↵'], match: (e) => plain(e) && e.key === 'Enter' },
-  { id: 'send', say: 'Write an answer, then send it.', keys: ['↵'], match: () => false },
-  { id: 'goto', say: 'Nothing needs you anymore. Go to Working.', keys: ['G', 'W'], match: () => false },
-  { id: 'palette', say: 'Every command is one search away.', keys: ['⌘', 'K'], match: (e) => (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' },
-  { id: 'close', say: 'Close it again.', keys: ['esc'], match: (e) => e.key === 'Escape' },
-  { id: 'help', say: 'Last one: the list of all keys.', keys: ['?'], match: (e) => e.key === '?' || (e.shiftKey && e.code === 'Slash') },
-  { id: 'close2', say: 'That’s it. Close the list.', keys: ['esc'], match: (e) => e.key === 'Escape' },
-];
+const STEP: Record<string, Step> = Object.fromEntries(
+  ([
+    { id: 'down', say: 'Move to the next task.', keys: ['J'], match: (e) => plain(e) && (e.key.toLowerCase() === 'j' || e.key === 'ArrowDown') },
+    { id: 'archive', say: 'This one is done. Archive it.', keys: ['E'], match: (e) => plain(e) && e.key.toLowerCase() === 'e' },
+    { id: 'option', say: 'The agent asks you something. Pick the first answer.', keys: ['1'], match: (e) => plain(e) && e.key === '1' },
+    { id: 'palette', say: 'Every command is one search away.', keys: ['⌘', 'K'], match: (e) => (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' },
+    { id: 'close', say: 'Close it again.', keys: ['esc'], match: (e) => e.key === 'Escape' },
+    { id: 'undo', say: 'Archived too fast? Undo it.', keys: ['Z'], match: (e) => plain(e) && e.key.toLowerCase() === 'z' },
+    { id: 'archive2', say: 'All read. Archive it again.', keys: ['E'], match: (e) => plain(e) && e.key.toLowerCase() === 'e' },
+    { id: 'reply', say: 'This agent needs a few words. Open the reply box.', keys: ['↵'], match: (e) => plain(e) && e.key === 'Enter' },
+    { id: 'send', say: 'Write an answer, then send it.', keys: ['↵'], match: () => false },
+    { id: 'goto', say: 'Nothing needs you anymore. Go to Working.', keys: ['G', 'W'], match: () => false },
+    { id: 'help', say: 'Last one: the list of all keys.', keys: ['?'], match: (e) => e.key === '?' || (e.shiftKey && e.code === 'Slash') },
+    { id: 'close2', say: 'That’s it. Close the list.', keys: ['esc'], match: (e) => e.key === 'Escape' },
+  ] as Step[]).map((s) => [s.id, s]),
+);
+// The basics everyone learns: move, archive, answer, find any command. The rest is optional (M after the basics).
+const BASICS: Step[] = ['down', 'archive', 'option', 'palette', 'close'].map((id) => STEP[id]);
+const MORE: Step[] = ['undo', 'archive2', 'reply', 'send', 'goto', 'help', 'close2'].map((id) => STEP[id]);
+/** The shortcuts the basics teach, for the done line. */
+const BASIC_KEYS = 'J, E, 1 and ⌘K';
 
 const WHY: Record<string, string> = {
   down: 'J and K move through the list, like in Gmail or Superhuman. The arrow keys work too.',
-  up: 'Needs you sorts the newest first. Work from top to bottom.',
-  option: 'Number keys pick the options and run the commands an agent offers. The agent goes on right away.',
   archive: 'E archives. The agent stops; its session stays, so you can come back to it later.',
+  option: 'Number keys pick the options and run the commands an agent offers. The agent goes on right away.',
   undo: 'Z puts back the last archive or reminder.',
   archive2: 'Inbox zero is the goal: everything you read either gets an answer or goes to the archive.',
   reply: '↵ opens the reply box. While it is open, letters are text, never shortcuts.',
@@ -476,8 +475,11 @@ const WHY: Record<string, string> = {
   close2: '',
 };
 
-function Practice({ onDone }: { onDone: () => void }) {
+function Practice({ onDone, onEnd }: { onDone: () => void; onEnd: () => void }) {
   const [step, setStep] = useState(0);
+  // After the basics: the person picks whether to learn the other keys too.
+  const [more, setMore] = useState(false);
+  const STEPS = more ? [...BASICS, ...MORE] : BASICS;
   const [tasks, setTasks] = useState(DEMO);
   const [tab, setTab] = useState<'input' | 'working'>('input');
   const [sel, setSel] = useState(0);
@@ -505,11 +507,11 @@ function Practice({ onDone }: { onDone: () => void }) {
   const moveTo = (id: string, to: DemoTask['tab']) => setTasks((l) => l.map((t) => (t.id === id ? { ...t, tab: to } : t)));
 
   useEffect(() => {
-    if (step >= STEPS.length) {
+    if (more && step >= STEPS.length) {
       const t = window.setTimeout(onDone, 700);
       return () => window.clearTimeout(t);
     }
-  }, [step, onDone]);
+  }, [more, step, STEPS.length, onDone]);
 
   const send = () => {
     const text = (composer ?? '').trim();
@@ -523,10 +525,33 @@ function Practice({ onDone }: { onDone: () => void }) {
   };
 
   useEffect(() => {
-    if (!cur) return;
     const onKey = (e: KeyboardEvent) => {
       e.stopPropagation();
       if (['Shift', 'Meta', 'Control', 'Alt', 'CapsLock'].includes(e.key)) return;
+      // Esc skips the rest of the tour, as on every screen, unless this step wants Esc.
+      if (e.key === 'Escape' && !cur?.match(e)) {
+        e.preventDefault();
+        onEnd();
+        return;
+      }
+      // S skips the practice on every step (not while typing an answer).
+      if (cur?.id !== 'send' && plain(e) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        onDone();
+        return;
+      }
+      // The basics are done: ↵ goes on, M learns the other keys.
+      if (!cur) {
+        if (more) return;
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          onDone();
+        } else if (plain(e) && e.key.toLowerCase() === 'm') {
+          e.preventDefault();
+          setMore(true);
+        }
+        return;
+      }
       // Typing in the reply box.
       if (cur.id === 'send') {
         if (e.key === 'Enter' && !e.shiftKey) {
@@ -560,9 +585,6 @@ function Practice({ onDone }: { onDone: () => void }) {
       switch (cur.id) {
         case 'down':
           setSel(1);
-          break;
-        case 'up':
-          setSel(0);
           break;
         case 'option':
           setAnswers((a) => ({ ...a, a: DEMO[0].options![0] }));
@@ -601,7 +623,7 @@ function Practice({ onDone }: { onDone: () => void }) {
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [cur, composer, advance]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cur, composer, advance, more, onDone, onEnd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const counts = { input: tasks.filter((t) => t.tab === 'input').length, working: tasks.filter((t) => t.tab === 'working').length };
   const doneSteps = Math.min(step, STEPS.length);
@@ -613,7 +635,7 @@ function Practice({ onDone }: { onDone: () => void }) {
           Practice · {doneSteps} of {STEPS.length}
         </p>
         <h1 className="coach-title">Your hands stay on the keyboard.</h1>
-        <p className="tour-lede">This inbox is a demo with made-up tasks. Every step waits for the real key, so your fingers learn it once.</p>
+        <p className="tour-lede">This inbox is a demo with made-up tasks. Four keys get you through your day; every step waits for the real key, so your fingers learn it once.</p>
         <div className="coach-bar">
           <div style={{ width: `${(doneSteps / STEPS.length) * 100}%` }} />
         </div>
@@ -632,12 +654,32 @@ function Practice({ onDone }: { onDone: () => void }) {
             {miss > 0 && <div className="coach-miss">{miss > 2 ? `Press ${cur.keys.join(cur.id === 'goto' ? ', then ' : ' + ')} on your keyboard.` : 'Not that one. Try again.'}</div>}
             {WHY[cur.id] && <p className="coach-why">{keyText(WHY[cur.id])}</p>}
           </div>
-        ) : (
+        ) : more ? (
           <div className="coach-step">
             <div className="coach-say">
               <I.check /> All keys done.
             </div>
           </div>
+        ) : (
+          <div className="coach-step">
+            <div className="coach-say">
+              <I.check /> That’s the basics: {BASIC_KEYS}.
+            </div>
+            <p className="coach-why">Undo, reply, jumping between tabs and the list of all keys are optional. ? shows every key any time.</p>
+            <div className="coach-choice">
+              <button type="button" className="btn primary" onClick={onDone}>
+                Continue <kbd>↵</kbd>
+              </button>
+              <button type="button" className="btn ghost" onClick={() => setMore(true)} title="Learn the other keys too (M)">
+                Learn more keys <kbd>M</kbd>
+              </button>
+            </div>
+          </div>
+        )}
+        {cur && (
+          <button type="button" className="btn ghost coach-skip" onClick={onDone} title="Skip the practice (S)">
+            Skip practice <kbd>S</kbd>
+          </button>
         )}
         <ol className="coach-list">
           {STEPS.map((s, i) => (
