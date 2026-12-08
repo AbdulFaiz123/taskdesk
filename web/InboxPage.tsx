@@ -22,6 +22,7 @@ import {
   readable,
   threadOrder,
   viewThreads,
+  sourceCounts,
   focusDm,
   foldThread,
   isSlackDm,
@@ -254,11 +255,7 @@ export function InboxList(props: {
     return () => window.removeEventListener("keydown", on, true);
   }, [list, live, cur, view, snoozing, done, snooze, props]);
 
-  const counts = useMemo(() => {
-    const c = new Map<string, number>();
-    for (const t of viewThreads(threads, "inbox", now)) c.set(t.source, (c.get(t.source) ?? 0) + (t.state === "needs" || t.state === "draft" ? 1 : 0));
-    return c;
-  }, [threads, now]);
+  const counts = useMemo(() => sourceCounts(threads, now), [threads, now]);
 
   let lastGroup = "";
   return (
