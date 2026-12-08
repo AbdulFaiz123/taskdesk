@@ -1,7 +1,7 @@
 // Settings › Devices › Taskdesk network (server/mesh.ts, docs/mesh.md): the server's own network, no Tailscale account.
 // My devices on it, and a one-time code to add one: the phone apps (iPhone and Android) scan it as a QR code, the
 // desktop app gets it as text to paste on its start page (no QR: it is on a computer, not a camera). The phone apps
-// have the same page (Settings › Devices and places: ios DevicesView.swift, android DevicesScreen.kt).
+// have the same page (Settings › Places: ios DevicesView.swift, android DevicesScreen.kt).
 // C adds a computer, P a phone; the code is valid for 30 minutes and is never shown again.
 import { useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";

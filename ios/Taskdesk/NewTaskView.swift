@@ -245,6 +245,8 @@ struct SettingsView: View {
     @State private var showNotifications = UserDefaults.standard.bool(forKey: "demoNotifications")
     /// Server mode: the Mac's state for the Your Mac row (the page itself is MacView).
     @State private var mac: MacPage?
+    /// The server's updates, for the Server row's short state (ServerInfo.summary).
+    @State private var serverUpdate: ServerUpdate?
     @Environment(\.dismiss) private var dismiss
 
     /// In the Settings tab of the list (its own stack is the list's): a large title and no Done.
@@ -323,42 +325,42 @@ struct SettingsView: View {
                             }
                         }
                     }
-                    NavigationLink { DevicesView() } label: { Label("Devices and places", systemImage: "desktopcomputer.and.iphone") }
+                    NavigationLink { DevicesView() } label: { Label("Places", systemImage: "desktopcomputer.and.iphone") }
                 } header: { Text("Devices") } footer: {
-                    Text("Your computer: Run on my computer without asking and the Computer guard. Devices and places: your computers and phones on the Taskdesk network, and where agents run.")
+                    Text("Your computer: Run on my computer without asking and the Computer guard. Places: where agents run, and your computers and phones on the Taskdesk network.")
                 }
                 if store.pairing?.isDemo == true {
                     Section {
                         Text("The demo: sample tasks, nothing runs.")
                         Button("Leave the demo", role: .destructive) { store.unpair(); dismiss() }
                     } header: { Text("Demo") } footer: {
-                        Text("To use your own Taskdesk, leave the demo and pair with it: press ⇧I in Taskdesk on your computer and scan the code.")
+                        Text("To use your own Taskdesk, leave the demo and connect to it: press ⇧I in Taskdesk on your computer and scan the code.")
                     }
-                } else if let p = store.pairing {
-                    Section(Host.isServer ? "Paired server" : "Paired Taskdesk") {
-                        if let me = store.me, me.multiplayer, let name = me.name { LabeledContent("Signed in as", value: name) }
-                        LabeledContent("Address", value: p.host)
-                        LabeledContent("Port", value: String(p.port))
-                        LabeledContent("Status", value: store.offline ? "Offline (view only)" : "Connected")
+                } else if store.pairing != nil {
+                    // One row for the server (or the computer) this phone is connected to: ServerView has the connection,
+                    // the version, updates and Disconnect (Android's ServerPage is the same page).
+                    Section {
+                        NavigationLink { ServerView() } label: {
+                            HStack {
+                                Label(Host.isServer ? "Server" : "Taskdesk", systemImage: "server.rack")
+                                Spacer()
+                                Text(ServerInfo.summary(offline: store.offline, update: serverUpdate, behind: serverUpdate?.version?.behind))
+                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                    } header: { Text("Server") } footer: {
+                        Text("The \(Host.isServer ? "server" : "Taskdesk") this \(Device.name) is connected to: how it is reached, its version and updates. Disconnect there, also to switch to another server.")
                     }
                 }
                 // The privacy policy, always reachable in the app (as Android's Settings, ui/Privacy.kt).
                 Section {
                     Link(destination: Privacy.url) { Label("Privacy policy", systemImage: "hand.raised") }
                 }
-                if store.pairing?.isDemo != true {
-                    Section {
-                        Text("The app reaches \(Host.name) over Tailscale. Keep Tailscale on, on this \(Device.name) and where Taskdesk runs.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    Section {
-                        Button("Unpair", role: .destructive) { store.unpair(); dismiss() }
-                    }
-                }
             }
             .navigationTitle("Settings")
             .task { await push.refreshPermission() }
             .task { if Host.isServer, let api = store.api { mac = try? await api.mac() } }
+            .task { if Host.isServer, store.pairing?.isDemo != true, let api = store.api { serverUpdate = try? await api.serverUpdate() } }
             .sheet(isPresented: $showUsage) { UsageView() }
             .navigationDestination(isPresented: $showBehavior) { BehaviorView() }
             .navigationDestination(isPresented: $showNotifications) { NotificationsView() }

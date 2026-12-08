@@ -48,7 +48,7 @@ export const DE: Record<string, string> = {
   'desktop app': 'Desktop-App',
   'phone app': 'Handy-App',
   'Install': 'Installieren',
-  'Pair': 'Koppeln',
+  'Connect': 'Verbinden',
   'To-dos': 'To-dos',
   'Private · this computer only': 'Privat · nur dieser Computer',
   'Nothing needs you.': 'Nichts braucht dich.',

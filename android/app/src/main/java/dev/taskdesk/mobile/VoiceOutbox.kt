@@ -139,7 +139,7 @@ object VoiceOutbox {
 
     private suspend fun run(ctx: Context, id: String, done: (String?) -> Unit) {
         val pairing = Pairing.load(ctx)
-        if (pairing == null) { fail(id, "Not paired.", done); return }
+        if (pairing == null) { fail(id, "Not connected.", done); return }
         val first = items.value.firstOrNull { it.id == id } ?: return
         try {
             SendOrder.run(first.taskId) { deliver(Api(pairing), id) }

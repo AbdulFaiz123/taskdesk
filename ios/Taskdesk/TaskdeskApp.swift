@@ -45,11 +45,11 @@ struct TaskdeskApp: App {
                 if let link = PwOtpLink(c.url) { AddCodeSheet(link: link).environmentObject(store) }
                 else { BadCodeLink() }
             }
-            .alert("Pair with this Taskdesk?", isPresented: Binding(get: { offer != nil }, set: { if !$0 { offer = nil } }), presenting: offer) { p in
-                Button("Pair") { store.pair(p) }
+            .alert("Connect to this Taskdesk?", isPresented: Binding(get: { offer != nil }, set: { if !$0 { offer = nil } }), presenting: offer) { p in
+                Button("Connect") { store.pair(p) }
                 Button("Cancel", role: .cancel) {}
             } message: { p in
-                Text("Taskdesk at \(p.label). Pair only with your own Taskdesk or your team's server.")
+                Text("Taskdesk at \(p.label). Connect only to your own Taskdesk or your team's server.")
             }
             .onChange(of: phase, initial: true) { _, p in
                 if p == .active {
@@ -94,7 +94,7 @@ struct PairView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("On your computer, open Taskdesk and press **⇧I** (or ⌘K › Pair the phone app), then point the camera at the QR code. Tailscale must be on, on this \(Device.name) too. A server with its own Taskdesk network needs no Tailscale: scan the code of Settings › Taskdesk network › Add a phone.")
+                    Text("On your computer, open Taskdesk and press **⇧I** (or ⌘K › Connect the phone app), then point the camera at the QR code. Tailscale must be on, on this \(Device.name) too. A server with its own Taskdesk network needs no Tailscale: scan the code of Settings › Taskdesk network › Add a phone.")
                         .font(.callout)
                     scanner
                         .listRowInsets(EdgeInsets())
@@ -104,13 +104,13 @@ struct PairView: View {
                         TextField("Address, e.g. 100.64.0.1", text: $host).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                         TextField("Port", text: $port).keyboardType(.numberPad)
                         SecureField("Token", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        Button("Pair") {
+                        Button("Connect") {
                             store.pair(Pairing(host: host.trimmingCharacters(in: .whitespaces), port: Int(port) ?? 5272, token: token.trimmingCharacters(in: .whitespaces)))
                         }
                         .disabled(!Pairing.isTailnet(host.trimmingCharacters(in: .whitespaces)) || token.count < 32)
-                        Button("Paste the pairing link") { pasteLink() }
+                        Button("Paste the link") { pasteLink() }
                         if badLink {
-                            Text("The clipboard holds no pairing link of a Taskdesk on your tailnet or a Taskdesk network.")
+                            Text("The clipboard holds no connection link of a Taskdesk on your tailnet or a Taskdesk network.")
                                 .font(.footnote).foregroundStyle(Palette.danger)
                         }
                     }
@@ -121,7 +121,7 @@ struct PairView: View {
                     Text("No Taskdesk yet? The demo shows the app with sample tasks. Nothing runs and nothing leaves this \(Device.name); leave it in Settings.")
                 }
             }
-            .navigationTitle("Pair with Taskdesk")
+            .navigationTitle("Connect to Taskdesk")
             .task {
                 camera = await CameraAccess.request()
                 if camera != .granted { manual = true }
@@ -138,14 +138,14 @@ struct PairView: View {
                 .aspectRatio(1, contentMode: .fit)
                 .overlay(alignment: .bottom) {
                     if notPairing {
-                        Text("Not a Taskdesk pairing code")
+                        Text("Not a Taskdesk connection code")
                             .font(.footnote.weight(.semibold))
                             .padding(.horizontal, 12).padding(.vertical, 6)
                             .background(.regularMaterial, in: Capsule())
                             .padding(12)
                     }
                 }
-                .accessibilityLabel("Camera, scanning for the pairing QR code")
+                .accessibilityLabel("Camera, scanning for the connection QR code")
         case .unknown:
             Color.black.aspectRatio(1, contentMode: .fit)
         case .denied:

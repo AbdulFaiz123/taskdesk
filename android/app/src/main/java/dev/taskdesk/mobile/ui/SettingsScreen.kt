@@ -46,6 +46,7 @@ import dev.taskdesk.mobile.BugReports
 import dev.taskdesk.mobile.LinkOpening
 import dev.taskdesk.mobile.LiveText
 import dev.taskdesk.mobile.Pairing
+import dev.taskdesk.mobile.ServerInfo
 import dev.taskdesk.mobile.SettingsRules
 import dev.taskdesk.mobile.TaskdeskApp
 import dev.taskdesk.mobile.api.AccountUsage
@@ -70,7 +71,7 @@ class SettingsActions(
     val usageReport: (() -> Unit)? = null,
     /** Add a Claude account or a provider key (AddAccountScreen); a shared server or a single computer (Me.addsAccounts). */
     val addAccount: (() -> Unit)? = null,
-    /** Settings › Devices and places (DevicesScreen). */
+    /** Settings › Places (DevicesScreen). */
     val devices: (() -> Unit)? = null,
     /** Settings › Notifications (NotificationsScreen): this phone's switch and one per kind. */
     val notifications: (() -> Unit)? = null,
@@ -81,6 +82,10 @@ class SettingsActions(
     val brokenLogins: Int = 0,
     /** The account switcher (AccountSwitchScreen): put another Claude account first. */
     val switchAccount: (() -> Unit)? = null,
+    /** Settings › Server (ServerPage): the connection, version, updates and Disconnect. */
+    val server: (() -> Unit)? = null,
+    /** Loads the Server row's short state (ServerInfo.summary). */
+    val loadServer: (suspend () -> ServerState?)? = null,
 )
 
 /** Which page of Settings is open (Usage, Behavior, Notifications, Bug reports); it stays while another tab is open. */
@@ -90,7 +95,7 @@ object SettingsNav {
 
 /**
  * Settings, in the order and with the words of the iPhone's SettingsView (ios/Taskdesk/NewTaskView.swift), in the web's
- * groups: App (Behavior, Notifications, Bug reports), AI (Usage), Access, Devices, then the paired server and Unpair.
+ * groups: App (Behavior, Notifications, Bug reports), AI (Usage), Access, Devices, then the Server row (ServerPage).
  * Usage, Behavior (with Live text), Notifications and the reported bugs are pages of their own.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -123,7 +128,8 @@ fun SettingsScreen(
     }
     val p = LocalPalette.current
     val ctx = LocalContext.current
-    var unpairing by remember { mutableStateOf(false) }
+    var serverState by remember { mutableStateOf<ServerState?>(null) }
+    androidx.compose.runtime.LaunchedEffect(actions.loadServer != null) { serverState = actions.loadServer?.invoke() }
     val demo = pairing?.isDemo ?: server.contains(dev.taskdesk.mobile.Demo.HOST)
     val linksInApp by LinkOpening.inApp.collectAsState()
     val chatFullWidth by dev.taskdesk.mobile.Wide.fullWidth(androidx.compose.ui.platform.LocalContext.current).collectAsState()
@@ -171,42 +177,29 @@ fun SettingsScreen(
             if (actions.computer != null || actions.devices != null) {
                 item { Head("Devices") }
                 actions.computer?.let { c -> item { SettingsRow("Your computer", value = computerOnline?.let { if (it) "Connected" else "Offline" }, onClick = c) } }
-                actions.devices?.let { d -> item { SettingsRow("Devices and places", onClick = d) } }
-                item { SetFoot("Your computer: Run on my computer without asking and the Computer guard. Devices and places: your computers and phones on the Taskdesk network, and where agents run.") }
+                actions.devices?.let { d -> item { SettingsRow("Places", onClick = d) } }
+                item { SetFoot("Your computer: Run on my computer without asking and the Computer guard. Places: where agents run, and your computers and phones on the Taskdesk network.") }
             }
 
             if (demo) {
                 item { Head("Demo") }
                 item { Plain("The demo: sample tasks, nothing runs.") }
                 item { SettingsRow("Leave the demo", danger = true, chevron = false, onClick = actions.unpair) }
-                item { SetFoot("To use your own Taskdesk, leave the demo and pair with it: press ⇧I in Taskdesk on your computer and scan the code.") }
-            } else {
-                item { Head(if (isServer) "Paired server" else "Paired Taskdesk") }
-                if (isServer && me?.name != null) item { InfoRow("Signed in as", me.name) }
-                item { InfoRow("Address", pairing?.let { pr -> if (pr.mesh != null) "Taskdesk network · ${pr.host}" else pr.host } ?: server) }
-                pairing?.takeIf { it.mesh == null }?.let { pr -> item { InfoRow("Port", pr.port.toString()) } }
-                item { InfoRow("Status", if (offline) "Offline (view only)" else "Connected") }
-                item {
-                    val name = if (isServer) "the server" else "Taskdesk"
-                    SetFoot(
-                        if (pairing?.mesh != null) "The app reaches $name over the Taskdesk network, through its own connection in the app."
-                        else "The app reaches $name over Tailscale. Keep Tailscale on, on this phone and where Taskdesk runs.",
-                    )
-                }
+                item { SetFoot("To use your own Taskdesk, leave the demo and connect to it: press ⇧I in Taskdesk on your computer and scan the code.") }
+            } else if (actions.server != null) {
+                // One row for the server (or the computer) this phone is connected to; ServerPage has the rest (the
+                // iPhone's ServerView is the same page).
+                val server = serverState
+                val named = server?.isServer ?: isServer
+                item { Head("Server") }
+                item { SettingsRow(if (named) "Server" else "Taskdesk", value = ServerInfo.summary(offline, server?.update, server?.behind), onClick = actions.server) }
+                item { SetFoot("The ${if (named) "server" else "Taskdesk"} this phone is connected to: how it is reached, its version and updates. Disconnect there, also to switch to another server.") }
             }
             item { Spacer8() }
             item { SettingsRow("Privacy policy", chevron = false, onClick = { openPrivacy(ctx) }) }
-            if (!demo) item { SettingsRow("Unpair", danger = true, chevron = false, onClick = { unpairing = true }) }
             item { Spacer8() }
         }
     }
-    if (unpairing) AlertDialog(
-        onDismissRequest = { unpairing = false },
-        title = { Text("Unpair this phone?") },
-        text = { Text("The phone forgets its Taskdesk. Pair it again with the link from the web app.") },
-        confirmButton = { TextButton(onClick = { unpairing = false; actions.unpair() }) { Text("Unpair", color = p.danger) } },
-        dismissButton = { TextButton(onClick = { unpairing = false }) { Text("Cancel") } },
-    )
 }
 
 /** Live text's language: a row that opens the three choices. */

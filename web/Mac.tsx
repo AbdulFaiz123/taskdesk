@@ -577,7 +577,7 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
         {error && <div className="field-error">{error}</div>}
         {mac?.side === "mac" && (
           <div className="mgroup">
-            <div className="mrow set-row" data-tip="Pair it and see the log in Taskdesk on the server">
+            <div className="mrow set-row" data-tip="Trust it and see the log in Taskdesk on the server">
               <span className="set-label">Channel to {mac.agent.server ?? "a server"}</span>
               <span className={`badge ${mac.agent.state === "connected" ? "ok" : ""}`}>{mac.agent.state === "waiting-for-ok" ? "Waiting for your OK on the server" : mac.agent.state}</span>
             </div>
@@ -625,7 +625,7 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
                 <div className="mrow">
                   <div className="mrow-main">
                     <span className="team-state bad" />
-                    <span className="set-label">No computer paired</span>
+                    <span className="set-label">No computer connected</span>
                   </div>
                   <div className="mrow-note muted">{pairHint}</div>
                 </div>

@@ -7,6 +7,7 @@ import { getPlace, listPlaces, placeStatus, removePlace, savePlace } from '../pl
 import { AUTO } from '../auto.ts';
 import { isServer } from '../mode.ts';
 import { MAC_PLACE } from '../macplace.ts';
+import { isAdmin } from '../authz.ts';
 
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
@@ -21,6 +22,9 @@ export function register(router: Router) {
         if (list.filter((p) => !p.mac).length > 1) list.unshift({ id: AUTO, name: 'Auto', default: auto, tasks: 0, status: { ok: true, checkedAt: Date.now() } } as (typeof list)[number]);
         return json(res, 200, list);
       }
+      // Adding, removing and the default are an admin's (the web and the phone apps show them only to admins; on a
+      // single computer the person is the admin).
+      if (method === 'POST' && !isAdmin(ctx)) return json(res, 403, { error: 'Only an admin of this server can change the places.' });
       if (method === 'POST' && parts.length === 2) {
         const body = await readBody(req);
         try {

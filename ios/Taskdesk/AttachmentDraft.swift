@@ -48,7 +48,7 @@ final class AttachmentDraft: ObservableObject {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
         items[i].size = data.count
         let name = items[i].name
-        guard let api else { return fail(id, "Not paired.") }
+        guard let api else { return fail(id, "Not connected.") }
         if data.count > Self.limit { return fail(id, "Larger than 50 MB.") }
         Task {
             do {

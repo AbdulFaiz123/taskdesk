@@ -149,10 +149,10 @@ final class Push: NSObject, ObservableObject {
     /// A test notification to this person's phones. Returns what to show.
     func test() async -> String {
         await send(force: true)
-        guard let pairing = Pairing.load() else { return "Not paired." }
+        guard let pairing = Pairing.load() else { return "Not connected." }
         let api = API(pairing: pairing)
         try? await api.ready()
-        guard let r = api.request("/api/push/test", method: "POST", body: [:]) else { return "Not paired." }
+        guard let r = api.request("/api/push/test", method: "POST", body: [:]) else { return "Not connected." }
         guard let reply = try? await URLSession.shared.data(for: r),
               let o = try? JSONSerialization.jsonObject(with: reply.0) as? [String: Any] else { return "Taskdesk is not reachable." }
         if o["configured"] as? Bool == false { return "Taskdesk cannot reach this phone: no Apple push key and no push relay. On the server: sudo ./scripts/push-key.sh, or leave TASKDESK_PUSH_RELAY on." }

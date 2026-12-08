@@ -20,6 +20,7 @@ on:
       - 'web/view.cases.json'
       - 'web/plan.cases.json'
       - 'web/quote.cases.json'
+      - 'web/serverinfo.cases.json'
       - '.github/workflows/android.yml'
   push:
     branches: [master]
@@ -31,6 +32,7 @@ on:
       - 'web/view.cases.json'
       - 'web/plan.cases.json'
       - 'web/quote.cases.json'
+      - 'web/serverinfo.cases.json'
       - 'server/vaultops.cjs'
       - 'server/pwstore.cases.json'
       - '.github/workflows/android.yml'

@@ -173,9 +173,13 @@ data class ChatEvent(
     val id: String = "",
     val name: String = "",
     val default: Boolean = false,
-    /** Unarchived tasks that run there (Settings › Devices and places); null for Auto. */
+    /** Unarchived tasks that run there (Settings › Places); null for Auto. */
     val tasks: Int? = null,
     val status: Status? = null,
+    /** An SSH place's host (alias or user@host); null for this server, the person's computer and Auto. */
+    val ssh: String? = null,
+    /** The person's own computer as a place (never the default; picked per task). */
+    val mac: Boolean? = null,
 ) {
     @Serializable data class Status(val ok: Boolean = true, val memAvailableMb: Double? = null, val memTotalMb: Double? = null, val error: String? = null)
     val isAuto: Boolean get() = id == "auto"
@@ -416,4 +420,34 @@ data class ChatEvent(
     @Serializable data class Parts(val input: Double = 0.0, val output: Double = 0.0, val cacheRead: Double = 0.0, val cacheWrite: Double = 0.0)
     @Serializable data class Stats(val cacheHit: Double = 0.0, val over400k: Double = 0.0, val over400kCalls: Double = 0.0, val opusShare: Double = 0.0, val avgContext: Double = 0.0, val contexts: List<Context> = emptyList(), val parts: Parts? = null, val night: Double? = null)
     @Serializable data class Change(val at: Double = 0.0, val beforePerDay: Double = 0.0, val afterPerDay: Double = 0.0, val afterHours: Double = 0.0)
+}
+
+/** GET /api/server-update (server/serverupdate.ts `ServerUpdate`, with `admin`, `admins` and `version`); the iPhone's
+ *  ServerUpdate. */
+@Serializable data class ServerUpdate(
+    val installed: Boolean = false,
+    val running: String? = null,
+    val channel: String? = null,
+    val auto: Boolean? = null,
+    val state: String? = null,
+    val message: String? = null,
+    val checkedAt: Double? = null,
+    val updatedAt: Double? = null,
+    val working: Int? = null,
+    val waitUntil: Double? = null,
+    val pending: Boolean? = null,
+    val admin: Boolean? = null,
+    val admins: List<String>? = null,
+    val version: VersionInfo? = null,
+)
+
+/** GET /api/version (server/serverversion.ts): the code this Taskdesk runs and how far it is behind its channel. */
+@Serializable data class VersionInfo(
+    val mode: String? = null,
+    val channel: String? = null,
+    val commit: String? = null,
+    val at: Double? = null,
+    val behind: Behind? = null,
+) {
+    @Serializable data class Behind(val commits: Int = 0, val days: Double? = null, val latest: String? = null, val stale: Boolean? = null)
 }

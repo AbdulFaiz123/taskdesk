@@ -138,6 +138,7 @@ const macUpdater = () => desktopUpdater()?.updateNow;
 const SRV_ASKED_KEY = "srv-update-asked";
 import { sideQuestion, withNote } from "./dock.ts";
 import { DOCK_KEY } from "./Dock.tsx";
+import { behindLabel, updateLabel } from "./serverinfo.ts";
 
 // A view is where a task shows. Status is the service's; a reminder or a workflow waiting for its next run hides a task from Needs you.
 const inElectron = navigator.userAgent.includes("Electron");
@@ -3138,7 +3139,7 @@ export function App() {
               label: "Your computer…",
               group: "Taskdesk",
               keys: "⇧ D",
-              hint: "Pair it, what ran",
+              hint: "Connect it, what ran",
               run: () => setMacOpen(true),
             },
             {
@@ -3419,7 +3420,7 @@ export function App() {
       },
       {
         id: "pair-iphone",
-        label: "Pair phone…",
+        label: "Connect phone…",
         group: "Taskdesk",
         keys: "⇧ I",
         when: has("iphone", caps),
@@ -4201,14 +4202,30 @@ export function App() {
                 <BrowserNotify onChange={setNotifyOn} />
               </SetGroup>
             )}
-            {inElectron && changeServerApp() && (
-              <SetGroup title="Connection">
-                <SetRow label="Server" tip="The server this app shows. Change server… opens the start page with the address field; Cancel there keeps this one.">
+            {(server || (inElectron && changeServerApp())) && (
+              // One place for the server this app shows, like the phone apps' Server page (web/serverinfo.ts).
+              <SetGroup title="Server">
+                <SetRow label="Address" tip="The server this app shows. Change server… opens the start page with the address field; Cancel there keeps this one.">
                   <span style={{ fontFamily: "var(--font-mono)" }}>{window.location.host}</span>
-                  <button type="button" className="btn sm" onClick={changeServer} data-tip="Connect to another server, or sign out of this one">
-                    Change server…
-                  </button>
+                  {inElectron && changeServerApp() && (
+                    <button type="button" className="btn sm" onClick={changeServer} data-tip="Connect to another server, or disconnect from this one">
+                      Change server…
+                    </button>
+                  )}
                 </SetRow>
+                {server && srvUpdate && (
+                  <SetRow label="Updates" tip="Update now, the channel and automatic updates are in Settings › Care › Server updates">
+                    {(() => {
+                      const u = updateLabel(srvUpdate);
+                      return u ? <span className={`badge ${u.tone}`}>{u.text}</span> : null;
+                    })()}
+                    {srvUpdate.running && <code>{srvUpdate.running.slice(0, 7)}</code>}
+                    {behindLabel(srvUpdate.version?.behind) && <span className="muted">{behindLabel(srvUpdate.version?.behind)}</span>}
+                    <button type="button" className="btn sm" onClick={() => setSettings("care")}>
+                      Server updates
+                    </button>
+                  </SetRow>
+                )}
               </SetGroup>
             )}
             {inElectron && (
@@ -5582,17 +5599,12 @@ function ServerUpdates({ s, onAsk, onNow, busy }: { s: ServerUpdate; onAsk: (r: 
       </SetGroup>
     );
   }
-  const state =
-    s.pending ? "Starting…"
-    : s.state === "updating" ? "Updating…"
-    : s.state === "waiting" ? "New version waits"
-    : s.state === "failed" ? "Last update failed"
-    : s.state === "off" ? "Paused"
-    : "Up to date";
+  // The words of the phone apps' Server page (web/serverinfo.ts, the same cases on all three).
+  const state = updateLabel(s)!;
   return (
     <SetGroup title="Server updates">
       <SetRow label="This server" tip={s.message}>
-        <span className={`badge ${s.state === "failed" ? "warn" : s.state === "updating" || s.pending ? "now" : "ok"}`}>{state}</span>
+        <span className={`badge ${state.tone}`}>{state.text}</span>
         {s.running && <code>{s.running.slice(0, 7)}</code>}
         {s.checkedAt && <span className="muted">checked {ago(s.checkedAt)} ago</span>}
       </SetRow>
@@ -5614,7 +5626,7 @@ function ServerUpdates({ s, onAsk, onNow, busy }: { s: ServerUpdate; onAsk: (r: 
       {s.version?.behind && s.version.behind.commits > 0 && (
         <SetRow label="Newest" tip="Compared with the newest Taskdesk on GitHub for this channel">
           <span className={`badge ${s.version.behind.stale ? "warn" : "ok"}`}>
-            {s.version.behind.commits} {s.version.behind.commits === 1 ? "change" : "changes"} behind
+            {behindLabel(s.version.behind)}
           </span>
           <code>{s.version.behind.latest}</code>
         </SetRow>

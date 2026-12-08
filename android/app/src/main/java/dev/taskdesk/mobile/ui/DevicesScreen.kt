@@ -15,6 +15,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,6 +40,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import dev.taskdesk.mobile.api.Api
 import dev.taskdesk.mobile.api.MeshDevice
+import dev.taskdesk.mobile.api.Me
 import dev.taskdesk.mobile.api.MeshPage
 import dev.taskdesk.mobile.api.Place
 import kotlinx.coroutines.delay
@@ -49,13 +51,13 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /**
- * Settings › Devices and places (the iPhone's DevicesView): the person's devices on the server's own Taskdesk network
- * (server/mesh.ts, docs/mesh.md), a one-time code to add one, removing one; and the places where tasks run (read only:
- * adding an SSH place, removing one and the default stay on the web). A computer's code is text to paste into the
- * desktop app, a phone's is a QR code the other phone's app scans. Only the person makes a code (agents get 403).
+ * Settings › Places (the iPhone's DevicesView, the web's Settings › Places): the places where tasks run (an admin adds
+ * an SSH place, removes one and picks the default, as on the web), and the person's devices on the server's own
+ * Taskdesk network (server/mesh.ts, docs/mesh.md): a one-time code to add one, removing one. A computer's code is text
+ * to paste into the desktop app, a phone's is a QR code the other phone's app scans. Only the person makes a code.
  */
 @Composable
-fun DevicesScreen(api: Api, onBack: () -> Unit) {
+fun DevicesScreen(api: Api, me: Me? = null, onBack: () -> Unit) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
@@ -67,11 +69,22 @@ fun DevicesScreen(api: Api, onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
+    var addingPlace by remember { mutableStateOf(false) }
+    var placeName by remember { mutableStateOf("") }
+    var placeSsh by remember { mutableStateOf("") }
+    var removingPlace by remember { mutableStateOf<Place?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    val admin = me?.multiplayer != true || me.admin == true
 
     suspend fun loadMesh() { runCatching { api.mesh() }.onSuccess { mesh = it; error = null }.onFailure { error = it.message } }
     LaunchedEffect(Unit) {
         launch { loadMesh() }
         launch { runCatching { api.places() }.onSuccess { places = it } }
+    }
+    suspend fun loadPlaces(fresh: Boolean = false) { runCatching { api.places(fresh) }.onSuccess { places = it } }
+    fun placeAction(block: suspend () -> Unit) = scope.launch {
+        runCatching { block() }.onSuccess { error = null }.onFailure { error = it.message }
+        loadPlaces()
     }
     // A new device shows up here once it joined.
     LaunchedEffect(join) { while (join != null) { delay(4000); loadMesh() } }
@@ -84,7 +97,7 @@ fun DevicesScreen(api: Api, onBack: () -> Unit) {
         busy = false
     }
 
-    Page("Devices and places", onBack) {
+    Page("Places", onBack) {
         error?.let { e -> item { Text(e, color = p.danger, modifier = Modifier.padding(16.dp)) } }
         join?.let { j ->
             item { Head(if (j.kind == "phone") "Scan it with the other phone's Taskdesk app" else "Paste it into the desktop app on the computer") }
@@ -114,7 +127,38 @@ fun DevicesScreen(api: Api, onBack: () -> Unit) {
             }
         }
 
-        item { Head("My devices") }
+        item { Head("Places") }
+        val list = places
+        if (list == null) item { CircularProgressIndicator(Modifier.padding(16.dp).size(20.dp), strokeWidth = 2.dp) }
+        else {
+            list.forEach { pl ->
+                item(key = "p-" + pl.id) {
+                    Panel {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(pl.name + if (pl.default) " · New tasks" else "", color = p.ink)
+                                val sub = listOfNotNull(pl.subtitle.takeIf { it.isNotEmpty() } ?: if (pl.isAuto) "Taskdesk picks per task" else null, pl.ssh?.let { "ssh $it" }).joinToString(" · ")
+                                if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.labelSmall, color = if (pl.status?.ok == false) p.danger else p.inkFaint)
+                            }
+                            pl.tasks?.takeIf { it > 0 }?.let { n -> Text(if (n == 1) "1 task" else "$n tasks", style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }
+                        }
+                        if (admin && (!pl.default && pl.mac != true || pl.ssh != null && (pl.tasks ?: 0) == 0)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!pl.default && pl.mac != true) TextButton(onClick = { placeAction { api.defaultPlace(pl.id) } }) { Text("Default for new tasks") }
+                            if (pl.ssh != null && (pl.tasks ?: 0) == 0) TextButton(onClick = { removingPlace = pl }) { Text("Remove", color = p.danger) }
+                        }
+                    }
+                }
+            }
+            item {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (admin) Button(onClick = { placeName = ""; placeSsh = ""; addingPlace = true }, modifier = Modifier.weight(1f)) { Text("Add a machine over SSH") }
+                    OutlinedButton(onClick = { scope.launch { checking = true; loadPlaces(fresh = true); checking = false } }, enabled = !checking) { Text(if (checking) "Checking…" else "Check again") }
+                }
+            }
+        }
+        item { Foot("Where agents run. " + if (admin) "Make a place the default for new tasks, or remove a machine no task runs on." else "An admin of the server adds machines and picks the default.") }
+
+        item { Head("Taskdesk network · my devices") }
         val m = mesh
         when {
             m == null -> item { CircularProgressIndicator(Modifier.padding(16.dp).size(20.dp), strokeWidth = 2.dp) }
@@ -145,28 +189,41 @@ fun DevicesScreen(api: Api, onBack: () -> Unit) {
             }
         }
 
-        item { Head("Places") }
-        val list = places
-        if (list == null) item { CircularProgressIndicator(Modifier.padding(16.dp).size(20.dp), strokeWidth = 2.dp) }
-        else {
-            list.filter { !it.isAuto }.forEach { pl ->
-                item(key = "p-" + pl.id) {
-                    Panel {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(pl.name + if (pl.default) " · Default" else "", color = p.ink)
-                                pl.subtitle.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = if (pl.status?.ok == false) p.danger else p.inkFaint) }
-                            }
-                            pl.tasks?.takeIf { it > 0 }?.let { n -> Text(if (n == 1) "1 task" else "$n tasks", style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }
-                        }
-                    }
-                }
-            }
-            if (list.any { it.isAuto && it.default }) item { Foot("New tasks: Auto (Taskdesk picks per task).") }
-        }
-        item { Foot("Where agents run. Add another machine over SSH, remove one or change the default in Settings › Places on the web.") }
     }
 
+    removingPlace?.let { pl ->
+        AlertDialog(
+            onDismissRequest = { removingPlace = null },
+            title = { Text("Remove ${pl.name}?") },
+            text = { Text("New tasks no longer run there. Add it again any time.") },
+            confirmButton = { TextButton(onClick = { removingPlace = null; placeAction { api.removePlace(pl.id) } }) { Text("Remove", color = p.danger) } },
+            dismissButton = { TextButton(onClick = { removingPlace = null }) { Text("Cancel") } },
+        )
+    }
+    if (addingPlace) AlertDialog(
+        onDismissRequest = { if (!busy) addingPlace = false },
+        title = { Text("Add a place") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(placeName, { placeName = it }, label = { Text("Name") }, placeholder = { Text("Agent host") }, singleLine = true)
+                OutlinedTextField(placeSsh, { placeSsh = it }, label = { Text("SSH host") }, placeholder = { Text("my-server or user@host") }, singleLine = true)
+                Text("A machine the server reaches with SSH (key login, an alias from its ~/.ssh/config or user@host), with Claude Code installed and signed in. Taskdesk checks it right away.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && placeName.isNotBlank() && placeSsh.isNotBlank(), onClick = {
+                scope.launch {
+                    busy = true
+                    runCatching { api.addPlace(placeName.trim(), placeSsh.trim()) }
+                        .onSuccess { pl -> addingPlace = false; error = if (pl.status?.ok == false) "${pl.name}: ${pl.status.error ?: "not reachable"}" else null }
+                        .onFailure { error = it.message }
+                    busy = false
+                    loadPlaces()
+                }
+            }) { Text(if (busy) "Checking…" else "Add and check") }
+        },
+        dismissButton = { TextButton(onClick = { addingPlace = false }, enabled = !busy) { Text("Cancel") } },
+    )
     removing?.let { d ->
         AlertDialog(
             onDismissRequest = { removing = null },

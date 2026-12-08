@@ -25,7 +25,7 @@ It is an option next to Tailscale, not instead of it. A server can run both; a p
 
 ## Joining
 
-Settings › Places › Taskdesk network (server only, `caps.mesh`) lists the person's devices and makes join codes: **C** a computer, **P** a phone (`POST /api/mesh/join`, the person's own click only, never an agent). The phone apps have the same on Settings › Devices and places (list, Add a computer as text to copy or send, Add a phone as a QR code, Remove; the phone listener allows `GET /api/mesh`, `POST /api/mesh/join` and `DELETE /api/mesh/devices/:id`, the phone being the person's own). A code is good for one device for 30 minutes:
+Settings › Places › Taskdesk network (server only, `caps.mesh`) lists the person's devices and makes join codes: **C** a computer, **P** a phone (`POST /api/mesh/join`, the person's own click only, never an agent). The phone apps have the same on Settings › Places, with the places themselves (list, Add a computer as text to copy or send, Add a phone as a QR code, Remove; the phone listener allows `GET /api/mesh`, `POST /api/mesh/join` and `DELETE /api/mesh/devices/:id`, the phone being the person's own; for places also adding an SSH place, removing one and the default, which `routes/places.ts` lets only an admin do). A code is good for one device for 30 minutes:
 
 ```
 taskdesk://join?control=https%3A%2F%2Fmesh.example.com&target=taskdesk.mesh.internal%3A80&key=hskey-auth-…

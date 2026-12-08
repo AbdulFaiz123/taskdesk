@@ -76,7 +76,7 @@ class MeshNodeTest {
             MeshNode.ensure(a, null)
             fail("started without keys")
         } catch (e: IOException) {
-            assertTrue(e.message!!.contains("Pair it again"))
+            assertTrue(e.message!!.contains("Connect it again"))
         }
         assertTrue(fake.starts.isEmpty())
     }

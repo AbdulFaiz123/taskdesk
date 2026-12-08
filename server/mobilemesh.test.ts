@@ -12,9 +12,3 @@ test('the phone may list, add and remove its person\'s network devices', () => {
   assert.equal(allowed('DELETE', ['api', 'mesh', 'devices']), false);
 });
 
-test('places stay a list on the phone', () => {
-  assert.equal(allowed('GET', ['api', 'places']), true);
-  assert.equal(allowed('POST', ['api', 'places']), false);
-  assert.equal(allowed('POST', ['api', 'places', 'default']), false);
-  assert.equal(allowed('POST', ['api', 'places', 'x', 'remove']), false);
-});

@@ -119,7 +119,7 @@ class Api(private val pairing: Pairing) {
                 if (!r.isSuccessful) {
                     val msg = runCatching { json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()
                     ErrorLog.add("$method ${path.substringBefore('?')}: HTTP ${r.code}${msg?.let { " $it" } ?: ""}")
-                    throw ApiException(r.code, if (r.code == 401) "The pairing token is wrong. Pair again." else msg ?: "Error ${r.code}")
+                    throw ApiException(r.code, if (r.code == 401) "The connection token is wrong. Connect again." else msg ?: "Error ${r.code}")
                 }
                 text
             }
@@ -135,7 +135,18 @@ class Api(private val pairing: Pairing) {
     suspend fun me(): Me = json.decodeFromString(Me.serializer(), send("/api/me"))
 
     suspend fun folders(): List<Folder> = json.decodeFromString(ListSerializer(Folder.serializer()), send("/api/folders"))
-    suspend fun places(): List<Place> = json.decodeFromString(ListSerializer(Place.serializer()), send("/api/places"))
+    suspend fun places(fresh: Boolean = false): List<Place> = json.decodeFromString(ListSerializer(Place.serializer()), send(if (fresh) "/api/places?fresh=1" else "/api/places"))
+    /** Settings › Places, as on the web (routes/places.ts lets only an admin change them): an SSH place (checked at once,
+     *  its status in the answer), removing one, the default for new tasks. */
+    suspend fun addPlace(name: String, ssh: String): Place = json.decodeFromString(Place.serializer(), send("/api/places", "POST", mapOf("name" to name, "ssh" to ssh)))
+    suspend fun removePlace(id: String) { send("/api/places/${enc(id)}/remove", "POST", emptyMap()) }
+    suspend fun defaultPlace(id: String) { send("/api/places/default", "POST", mapOf("place" to id)) }
+
+    // Settings › Server: the version (both modes) and, on a server, its updates (routes/update.ts).
+    suspend fun version(): VersionInfo = json.decodeFromString(VersionInfo.serializer(), send("/api/version"))
+    suspend fun serverUpdate(): ServerUpdate = json.decodeFromString(ServerUpdate.serializer(), send("/api/server-update"))
+    /** Update now (`now`), or an admin's channel or automatic updates. */
+    suspend fun askServerUpdate(body: Map<String, Any?>): ServerUpdate = json.decodeFromString(ServerUpdate.serializer(), send("/api/server-update", "POST", body))
 
     // The Taskdesk network (server/routes/mesh.ts): the person's devices, a one-time code for a new one, removing one.
     suspend fun mesh(): MeshPage = json.decodeFromString(MeshPage.serializer(), send("/api/mesh"))

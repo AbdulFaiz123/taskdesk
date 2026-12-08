@@ -49,7 +49,7 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
   }, [onClose]);
 
   const openInApp = showLocal && link && (
-    <a className="btn sm primary" href={link.url} data-tip="On the phone itself: opens the pairing in the Taskdesk app">
+    <a className="btn sm primary" href={link.url} data-tip="On the phone itself: opens the connection in the Taskdesk app">
       Open in the app
     </a>
   );
@@ -59,8 +59,8 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
         <h2>Phone app</h2>
         <span className="mrow-fill" />
         {serverHost ? (
-          <a className="btn sm primary" href={`${serverHost.startsWith('http') ? serverHost : `https://${serverHost}`}/${SERVER_PAIRING}`} target="_blank" rel="noreferrer" data-tip="your phone pairs with the server, where your tasks run">
-            Open the server's pairing
+          <a className="btn sm primary" href={`${serverHost.startsWith('http') ? serverHost : `https://${serverHost}`}/${SERVER_PAIRING}`} target="_blank" rel="noreferrer" data-tip="Your phone connects to the server, where your tasks run">
+            Open the server's code
           </a>
         ) : (
           openInApp
@@ -70,10 +70,10 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
         <div className="mgroup">
           <div className="mrow set-row">
             <span className="set-label">
-              Pairs with <span className="mono">{serverHost.replace(/^https?:\/\//, '')}</span>
+              Connects to <span className="mono">{serverHost.replace(/^https?:\/\//, '')}</span>
             </span>
             {!showLocal && (
-              <button type="button" className="btn sm ghost" onClick={() => setShowLocal(true)} data-tip="Pairs the phone with this computer's private side only (private sessions)">
+              <button type="button" className="btn sm ghost" onClick={() => setShowLocal(true)} data-tip="Connects the phone to this computer's private side only (private sessions)">
                 Show this computer's code
               </button>
             )}
@@ -84,13 +84,13 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
       {showLocal && (
         <div className="mgroup">
           <div className="mgroup-head" data-tip={`The phone must be on the same Tailscale network as ${here()}${link ? `; the app connects to ${link.host}:${link.port}` : ''}`}>
-            {serverHost ? "This computer's private side: scan" : 'Scan'} it on the phone app's pairing screen, then confirm in the app
+            {serverHost ? "This computer's private side: scan" : 'Scan'} it on the phone app's start screen, then confirm in the app
           </div>
-          <p className="mgroup-note">iPhone: the Camera app opens the code too. Android: scan it on the app's own pairing screen, not with the camera app.</p>
+          <p className="mgroup-note">iPhone: the Camera app opens the code too. Android: scan it on the app's own start screen, not with the camera app.</p>
           {error ? (
             <div className="mrow field-error">{error}</div>
           ) : (
-            <div className="mrow pair-qr">{qr ? <img src={qr} width={220} height={220} alt="Pairing code for the Taskdesk phone app" /> : <span className="skel-line w40" />}</div>
+            <div className="mrow pair-qr">{qr ? <img src={qr} width={220} height={220} alt="Connection code for the Taskdesk phone app" /> : <span className="skel-line w40" />}</div>
           )}
           {!error && <p className="mgroup-note pair-warn">Keep this code private: whoever scans it controls your tasks.</p>}
         </div>

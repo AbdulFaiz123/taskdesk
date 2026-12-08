@@ -249,9 +249,9 @@ export function allowed(method: string, parts: string[]): boolean {
   if ((parts[1] === 'me' || parts[1] === 'people') && parts.length === 2) return method === 'GET';
   // The Bots section and a Bot's stat tiles (hiring stays on the web; a Bot's settings are task actions below).
   if (parts[1] === 'bots' && parts.length === 2) return method === 'GET';
-  // Places: the list (for the new task, a move and Settings › Devices and places); adding an SSH place, removing one
-  // and the default stay on the web.
-  if (parts[1] === 'places' && parts.length === 2) return method === 'GET';
+  // Places: the list (for the new task, a move and Settings › Devices and places), and as on the web adding an SSH
+  // place, removing one and the default (routes/places.ts lets only an admin change them).
+  if (parts[1] === 'places') return parts.length === 2 ? method === 'GET' || method === 'POST' : method === 'POST' && ((parts.length === 3 && parts[2] === 'default') || (parts.length === 4 && parts[3] === 'remove'));
   // The Taskdesk network (routes/mesh.ts): the person's devices, a one-time join code for a new one, and removing one.
   // The phone is the person's own (its bearer token), never an agent: mesh.ts refuses agents for both.
   if (parts[1] === 'mesh') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'join' && method === 'POST') || (parts.length === 4 && parts[2] === 'devices' && method === 'DELETE');
@@ -302,6 +302,11 @@ export function allowed(method: string, parts: string[]): boolean {
   // Issues (routes/issues.ts): the list, one issue, a new one and changes to one; groups, labels, delete and the
   // Linear import stay on the web.
   if (parts[1] === 'issues') return parts.length === 2 ? method === 'GET' || method === 'POST' : parts.length === 3 && !['groups', 'labels', 'restore', 'import'].includes(parts[2]) && (method === 'GET' || method === 'POST');
+  // Settings › Server on the phone: the version this server runs and how far it is behind (both modes), and on a
+  // server its updates: the state, Update now (everyone of the server), channel and automatic updates (the route lets
+  // only an admin change those two; routes/update.ts).
+  if (parts[1] === 'version' && parts.length === 2) return method === 'GET';
+  if (parts[1] === 'server-update' && parts.length === 2) return method === 'GET' || method === 'POST';
   // The server browser: its status (is there one, which profiles) and a live view ticket. The route itself allows only
   // the person's own profile (ownedProfile), like on the web.
   if (parts[1] === 'browser') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'ticket' && method === 'POST');

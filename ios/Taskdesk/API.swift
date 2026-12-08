@@ -356,8 +356,12 @@ struct PlaceItem: Codable, Hashable, Identifiable {
     var name: String
     var `default`: Bool
     var status: Status?
-    /// Unarchived tasks that run there (Settings › Devices and places); nil for Auto and older servers.
+    /// Unarchived tasks that run there (Settings › Places); nil for Auto and older servers.
     var tasks: Int?
+    /// An SSH place's host (alias or user@host); nil for this server, the person's computer and Auto.
+    var ssh: String?
+    /// The person's own computer as a place (never the default; pick it per task).
+    var mac: Bool?
     struct Status: Codable, Hashable { var ok: Bool; var memAvailableMb: Double?; var memTotalMb: Double?; var error: String? }
 
     var isAuto: Bool { id == "auto" }
@@ -633,8 +637,8 @@ enum APIError: LocalizedError {
     case notPaired, http(Int, String), offline(String), viewOnly, mesh(String)
     var errorDescription: String? {
         switch self {
-        case .notPaired: return "Not paired yet."
-        case let .http(code, msg): return code == 401 ? "The pairing token is wrong. Pair again." : msg.isEmpty ? "Error \(code)" : msg
+        case .notPaired: return "Not connected yet."
+        case let .http(code, msg): return code == 401 ? "The connection token is wrong. Connect again." : msg.isEmpty ? "Error \(code)" : msg
         case let .offline(msg): return Pairing.load()?.mesh != nil ? "Cannot reach \(Host.name) over the Taskdesk network. (\(msg))" : "Cannot reach \(Host.name). Is Tailscale on? (\(msg))"
         case let .mesh(msg): return "Cannot join the Taskdesk network: \(msg)"
         case .viewOnly: return "Offline: view only. Nothing is sent until \(Host.name) is reachable again."
@@ -892,6 +896,13 @@ struct API {
         }
         return try JSONDecoder().decode(Upload.self, from: data2)
     }
+    // Settings › Server: the version (both modes) and, on a server, its updates (routes/update.ts).
+    func version() async throws -> VersionInfo { try JSONDecoder().decode(VersionInfo.self, from: await send("/api/version", timeout: 10)) }
+    func serverUpdate() async throws -> ServerUpdate { try JSONDecoder().decode(ServerUpdate.self, from: await send("/api/server-update", timeout: 10)) }
+    /// Update now (`now`), or an admin's channel or automatic updates.
+    func askServerUpdate(_ body: [String: Any]) async throws -> ServerUpdate {
+        try JSONDecoder().decode(ServerUpdate.self, from: await send("/api/server-update", method: "POST", body: body, timeout: 15))
+    }
     // The Mac channel (server mode): the paired Mac and "Run on my Mac without asking".
     func mac() async throws -> MacPage { try JSONDecoder().decode(MacPage.self, from: await send("/api/mac", timeout: 15)) }
     func setMacAuto(on: Bool) async throws -> MacAuto {
@@ -920,7 +931,13 @@ struct API {
         let r = try JSONDecoder().decode(MacAuto.self, from: await send("/api/settings/voice", method: "POST", body: ["on": on], timeout: 15))
         return r.on
     }
-    func places() async throws -> [PlaceItem] { try JSONDecoder().decode([PlaceItem].self, from: await send("/api/places", timeout: 15)) }
+    func places(fresh: Bool = false) async throws -> [PlaceItem] { try JSONDecoder().decode([PlaceItem].self, from: await send(fresh ? "/api/places?fresh=1" : "/api/places", timeout: 20)) }
+    /// Add an SSH place (an admin; the server checks it at once and answers with its status).
+    func addPlace(name: String, ssh: String) async throws -> PlaceItem {
+        try JSONDecoder().decode(PlaceItem.self, from: await send("/api/places", method: "POST", body: ["name": name, "ssh": ssh], timeout: 30))
+    }
+    func removePlace(_ id: String) async throws { _ = try await send("/api/places/\(id)/remove", method: "POST", body: [:], timeout: 15) }
+    func defaultPlace(_ id: String) async throws { _ = try await send("/api/places/default", method: "POST", body: ["place": id], timeout: 15) }
 
     // The Taskdesk network (server/routes/mesh.ts): the person's devices, a one-time code for a new one, removing one.
     func mesh() async throws -> MeshPage { try JSONDecoder().decode(MeshPage.self, from: await send("/api/mesh", timeout: 15)) }

@@ -1,0 +1,35 @@
+{
+  "update": [
+    { "name": "nothing known", "in": null, "out": null },
+    { "name": "timer not set up", "in": { "installed": false }, "out": { "text": "Not set up", "tone": "warn" } },
+    { "name": "current", "in": { "installed": true, "state": "current" }, "out": { "text": "Up to date", "tone": "ok" } },
+    { "name": "just updated", "in": { "installed": true, "state": "updated" }, "out": { "text": "Up to date", "tone": "ok" } },
+    { "name": "no state yet", "in": { "installed": true }, "out": { "text": "Up to date", "tone": "ok" } },
+    { "name": "asked, not picked up yet", "in": { "installed": true, "state": "current", "pending": true }, "out": { "text": "Starting…", "tone": "now" } },
+    { "name": "updating", "in": { "installed": true, "state": "updating" }, "out": { "text": "Updating…", "tone": "now" } },
+    { "name": "waits for tasks", "in": { "installed": true, "state": "waiting" }, "out": { "text": "New version waits", "tone": "now" } },
+    { "name": "failed", "in": { "installed": true, "state": "failed" }, "out": { "text": "Last update failed", "tone": "warn" } },
+    { "name": "paused", "in": { "installed": true, "state": "off", "auto": false }, "out": { "text": "Paused", "tone": "warn" } }
+  ],
+  "behind": [
+    { "name": "nothing known", "in": null, "out": null },
+    { "name": "not behind", "in": { "commits": 0 }, "out": null },
+    { "name": "one", "in": { "commits": 1 }, "out": "1 change behind" },
+    { "name": "many", "in": { "commits": 23 }, "out": "23 changes behind" }
+  ],
+  "summary": [
+    { "name": "connected, nothing else known", "in": {}, "out": "Connected" },
+    { "name": "offline wins", "in": { "offline": true, "update": { "installed": true, "state": "failed" } }, "out": "Offline" },
+    { "name": "up to date", "in": { "update": { "installed": true, "state": "current" } }, "out": "Connected" },
+    { "name": "update failed", "in": { "update": { "installed": true, "state": "failed" } }, "out": "Last update failed" },
+    { "name": "updating", "in": { "update": { "installed": true, "state": "updating" } }, "out": "Updating…" },
+    { "name": "waiting", "in": { "update": { "installed": true, "state": "waiting" } }, "out": "New version waits" },
+    { "name": "paused is not news", "in": { "update": { "installed": true, "state": "off" } }, "out": "Connected" },
+    { "name": "a little behind is not news", "in": { "update": { "installed": true, "state": "current" }, "behind": { "commits": 3, "stale": false } }, "out": "Connected" },
+    { "name": "far behind", "in": { "update": { "installed": false }, "behind": { "commits": 40, "stale": true } }, "out": "40 changes behind" }
+  ],
+  "connection": [
+    { "name": "Taskdesk network", "in": true, "out": "Taskdesk network" },
+    { "name": "Tailscale", "in": false, "out": "Tailscale" }
+  ]
+}

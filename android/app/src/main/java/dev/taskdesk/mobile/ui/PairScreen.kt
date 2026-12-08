@@ -101,9 +101,9 @@ fun PairScreen(onPair: (String) -> Boolean, onDemo: () -> Unit, joining: Boolean
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Pair with Taskdesk", style = MaterialTheme.typography.headlineSmall, color = p.ink)
+        Text("Connect to Taskdesk", style = MaterialTheme.typography.headlineSmall, color = p.ink)
         Text(
-            "On your computer, open Taskdesk and press ⇧I (or ⌘K › Pair the phone app), then point the camera at the " +
+            "On your computer, open Taskdesk and press ⇧I (or ⌘K › Connect the phone app), then point the camera at the " +
                 "QR code. Tailscale must be on, on this phone too.",
             color = p.inkMuted,
         )
@@ -130,7 +130,7 @@ fun PairScreen(onPair: (String) -> Boolean, onDemo: () -> Unit, joining: Boolean
                 )
                 if (notPairing) {
                     Text(
-                        "Not a Taskdesk pairing code",
+                        "Not a Taskdesk connection code",
                         color = Color.White,
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                         modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)
@@ -178,13 +178,13 @@ fun PairScreen(onPair: (String) -> Boolean, onDemo: () -> Unit, joining: Boolean
             Button(
                 onClick = { bad = !onPair(pairLink(host.trim(), port, token.trim())) },
                 enabled = Pairing.isTailnet(host.trim()) && token.trim().length >= 32,
-            ) { Text("Pair") }
+            ) { Text("Connect") }
             OutlinedTextField(
                 value = link,
                 onValueChange = { link = it; badLink = false },
-                label = { Text("Or paste the pairing link or join code") },
+                label = { Text("Or paste the connection link or join code") },
                 isError = badLink,
-                supportingText = { if (badLink) Text("Not a pairing link of a Taskdesk on your tailnet, or a Taskdesk network join code.") },
+                supportingText = { if (badLink) Text("Not a connection link of a Taskdesk on your tailnet, or a Taskdesk network join code.") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
@@ -192,7 +192,7 @@ fun PairScreen(onPair: (String) -> Boolean, onDemo: () -> Unit, joining: Boolean
                 val text = link.ifBlank { clip.getText()?.text.orEmpty() }
                 badLink = !onPair(text)
                 if (!badLink) link = ""
-            }) { Text(if (link.isBlank()) "Paste and pair" else "Pair with the link") }
+            }) { Text(if (link.isBlank()) "Paste and connect" else "Connect with the link") }
         }
         Text(
             "No Taskdesk yet? Try the app with sample tasks first. Nothing leaves this phone.",

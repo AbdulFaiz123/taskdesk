@@ -61,8 +61,9 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "care", label: "Update automatically", group: "Server updates", words: "auto updates timer automatic", only: ["server"] },
   { section: "care", label: "Channel", group: "Server updates", words: "update channel stable beta edge trunk release", only: ["server"] },
   { section: "care", label: "Channel", group: "Keeps itself healthy", words: "update channel stable beta edge trunk release", only: ["mac"] },
-  { section: "general", label: "Connection", words: "server address connect disconnect sign out log out switch change", only: ["electron"] },
-  { section: "general", label: "Server", group: "Connection", words: "server address connect disconnect sign out log out switch change url host", only: ["electron"] },
+  { section: "general", label: "Server", words: "server connection address connect disconnect sign out log out switch change tailscale network" },
+  { section: "general", label: "Address", group: "Server", words: "server address connect disconnect sign out log out switch change url host" },
+  { section: "general", label: "Updates", group: "Server", words: "server update version behind upgrade", only: ["server"] },
   { section: "general", label: "Windows", words: "window layout arrange", only: ["electron"] },
   { section: "general", label: "Private sessions, only on this computer", group: "Windows", words: "private local incognito", only: ["electron", "server"] },
   { section: "general", label: "Help" },
@@ -151,7 +152,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "mac", label: "Website logins", group: "Your computer", words: "approve logins touch id 1password", only: ["server"] },
   { section: "mac", label: "What ran", words: "log history commands ran", only: ["server"] },
   // Phone app
-  { section: "phone", label: "Pair the phone app", words: "iphone android qr code pair scan testflight install", find: "Phone app" },
+  { section: "phone", label: "Connect the phone app", words: "iphone android qr code pair connect scan testflight install", find: "Phone app" },
   // Taskdesk network
   { section: "places", label: "Add a device", group: "Taskdesk network", words: "join code add computer add phone", find: "Taskdesk network" },
   { section: "places", label: "My devices", words: "devices network remove" },

@@ -107,7 +107,7 @@ object MeshNode {
             if (running != null) stopLocked()
             val dir = stateDir(home, link)
             // Without a key the node can only come back with its saved keys; never wait for a login that cannot come.
-            if (key.isNullOrEmpty() && dir.list().isNullOrEmpty()) throw IOException("This phone has left the Taskdesk network. Pair it again.")
+            if (key.isNullOrEmpty() && dir.list().isNullOrEmpty()) throw IOException("This phone has left the Taskdesk network. Connect it again.")
             dir.mkdirs()
             val text = try {
                 engine.start(link.control, key.orEmpty(), dir.path, hostname(), link.target)

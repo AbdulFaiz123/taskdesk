@@ -105,8 +105,7 @@ then the app installs as an APK from the GitHub Actions run and works without pu
 
 ## Decisions taken in phase 3
 
-- Three tabs at the bottom: Tasks, To-dos, Settings (phase 5 added Browser as a fourth, shown only when the server has a server browser). Usage lives in Settings, next to Behavior and this phone (Unpair
-  moved there from the list's menu).
+- Three tabs at the bottom: Tasks, To-dos, Settings (phase 5 added Browser as a fourth, shown only when the server has a server browser). Usage lives in Settings, next to Behavior; Settings › Server has the connection, version, updates and Disconnect (formerly Unpair).
 - Model: New task has a Model picker (Default, Automatic, every model of `GET /api/models` as "Provider · Model"); a
   task's ⋮ menu has Model…, which posts the `model` action (`provider: "auto"` for Automatic). The phone listener allows
   both (`server/mobile.ts`, tested in `mobileallow.test.ts`).
@@ -154,7 +153,7 @@ then the app installs as an APK from the GitHub Actions run and works without pu
   when checked, pull to check now, "+" to add one; the other providers grouped by vendor with their model groups.
 - Offline: when the Taskdesk does not answer, the app shows what it has and sends nothing ("Offline · view only").
   The task list and the last 30 chats (400 events each) are kept in the app's own files (`ChatCache.kt`, never backed
-  up), so the app opens on them at once; Unpair deletes them.
+  up), so the app opens on them at once; Disconnect deletes them.
 
 ## Issues tab
 
@@ -288,8 +287,8 @@ as a link). The app then needs neither the Tailscale app nor a VPN.
 - `MeshNode.kt`: one state folder per server (hash of the control URL) in the no-backup files; the node starts when
   the app comes to the front and stops in the background (`ProcessLifecycleOwner` in `TaskdeskApp`). A call from the
   background (a notification's action, the push token) starts it and it stops again after 30 s without a call.
-  Unpair (or pairing another server) stops it and deletes its keys; the device stays listed in Settings › Taskdesk
-  network on the server until the person removes it there (the phone listener does not allow `/api/mesh`).
+  Disconnect (or connecting to another server) stops it and deletes its keys; the device stays listed under Settings ›
+  Places › Taskdesk network until the person removes it there (on the web or in the phone apps).
 - `Api` sends every call, `/media` and the live view's WebSocket to the node's proxy `http://127.0.0.1:<port>` with
   `X-Taskdesk-Net: <secret>` next to the bearer token (`base()`, `authorized()`); the proxy forwards to the phone
   listener on the server, which checks the token as always. The network security config names 127.0.0.1 for

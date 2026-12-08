@@ -146,7 +146,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧D, A', 'Run on my computer without asking (or ask again)'],
     ['⇧D, U', 'Use my computer for tasks: Off, When the server is busy, Prefer my computer'],
     ['⇧D, W', 'Show or hide what ran on my computer'],
-    ['⇧I', 'Pair phone'],
+    ['⇧I', 'Connect phone'],
     ...(whatsapp ? ([['⇧H', 'WhatsApp: talk to your agent from WhatsApp']] as [string, string][]) : []),
     ['⇧B', server ? 'Server browser' : 'Taskdesk Chrome'],
     ...(server ? ([['⇧V', 'Server browser: docked / full screen']] as [string, string][]) : []),

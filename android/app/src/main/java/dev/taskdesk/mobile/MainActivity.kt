@@ -301,7 +301,8 @@ class MainActivity : ComponentActivity() {
                         sub != null -> {
                             BackHandler { subpage.value = null }
                             if (sub == "mac") dev.taskdesk.mobile.ui.ComputerScreen(store.vault) { subpage.value = null }
-                            else if (sub == "devices") dev.taskdesk.mobile.ui.DevicesScreen(Api(pairing!!)) { subpage.value = null }
+                            else if (sub == "devices") dev.taskdesk.mobile.ui.DevicesScreen(Api(pairing!!), me) { subpage.value = null }
+                            else if (sub == "server") dev.taskdesk.mobile.ui.ServerPage(Api(pairing!!), pairing!!, me, offline, onDisconnect = { subpage.value = null; store.unpair() }) { subpage.value = null }
                             else if (sub == "connectors") dev.taskdesk.mobile.ui.ConnectorsScreen(Api(pairing!!), loginReturn, offline, onBroken = { store.brokenLogins.value = it }) { subpage.value = null }
                             else dev.taskdesk.mobile.ui.ProtectedScreen(store.vault) { subpage.value = null }
                         }
@@ -451,6 +452,8 @@ class MainActivity : ComponentActivity() {
                                             brokenLogins = brokenLogins,
                                             switchAccount = if (accounts.isNotEmpty()) ({ accountSwitch = "settings" }) else null,
                                             computer = if (pairing?.isDemo != true && macPage?.side == "server" && macPage?.paired != null || vaultPage?.mac != null) ({ subpage.value = "mac" }) else null,
+                                            server = if (pairing?.isDemo == true) null else ({ subpage.value = "server" }),
+                                            loadServer = if (pairing?.isDemo == true) null else ({ dev.taskdesk.mobile.ui.loadServer(Api(pairing!!)) }),
                                         ),
                                         bugReports = bugReports,
                                         pairing = pairing,
@@ -541,7 +544,7 @@ class MainActivity : ComponentActivity() {
                 }
                 if (text.isNotBlank() || uris.isNotEmpty()) {
                     store.share(Store.Shared(text, uris))
-                    if (store.pairing.value == null) Toast.makeText(this, "Pair this phone with your Taskdesk first.", Toast.LENGTH_LONG).show()
+                    if (store.pairing.value == null) Toast.makeText(this, "Connect this phone to your Taskdesk first.", Toast.LENGTH_LONG).show()
                 }
                 return
             }
@@ -549,7 +552,7 @@ class MainActivity : ComponentActivity() {
         val data = intent?.dataString
         if (data != null && data.startsWith("taskdesk://pair")) {
             val ok = store.pair(data)
-            Toast.makeText(this, if (ok) "Paired." else "Not a pairing link of a Taskdesk on your tailnet.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (ok) "Connected." else "Not a connection link of a Taskdesk on your tailnet.", Toast.LENGTH_LONG).show()
         }
         // A Taskdesk network join code (Settings › Taskdesk network › Add a phone): the pairing screen shows the progress.
         if (data != null && data.startsWith("taskdesk://join")) {

@@ -198,7 +198,7 @@ export const SETUP_ITEMS: SetupItem[] = [
   },
   {
     id: 'mac',
-    title: 'Pair your computer',
+    title: 'Connect your computer',
     optional: true,
     about: 'Agents on the server can run things on your computer (Mac, Windows or Linux), after your OK.',
     only: 'server',
@@ -206,14 +206,14 @@ export const SETUP_ITEMS: SetupItem[] = [
       open: 'mac',
       label: 'Open Your computer',
       steps: [
-        'Windows: install the desktop app (TaskdeskSetup.exe from github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe) and enter this server\'s address. Tailscale on, signed in to your own login. The app pairs by itself while it is open.',
+        'Windows: install the desktop app (TaskdeskSetup.exe from github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe) and enter this server\'s address. Tailscale on, signed in to your own login. The app connects by itself while it is open.',
         'Linux: build the desktop app from a Taskdesk checkout (node scripts/build-windows.mjs --zip) and start it with --server=<this server>; Tailscale as on Windows.',
         'Mac: in the Taskdesk folder, TASKDESK_URL=<this server> ./scripts/install.sh',
         'Settings › Your computer (⇧D) here: trust it. On Windows and Linux the desktop app also asks once per task before an agent runs something there.',
       ],
     },
     agent: {
-      how: 'Windows or Linux: the desktop app is the computer\'s end (it pairs by itself while it is open and Tailscale is signed in to the person\'s login): give the installer link (Windows: github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe; Linux: `node scripts/build-windows.mjs --zip` in a Taskdesk checkout, then `Taskdesk --server=<address>`) and this server\'s https address. Mac: give the one install command (with this server\'s URL). Then wait for the computer in `GET /api/mac` and ask the person to trust it (⇧D); only they can (an agent cannot).',
+      how: 'Windows or Linux: the desktop app is the computer\'s end (it connects by itself while it is open and Tailscale is signed in to the person\'s login): give the installer link (Windows: github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe; Linux: `node scripts/build-windows.mjs --zip` in a Taskdesk checkout, then `Taskdesk --server=<address>`) and this server\'s https address. Mac: give the one install command (with this server\'s URL). Then wait for the computer in `GET /api/mac` and ask the person to trust it (⇧D); only they can (an agent cannot).',
       you: 'Install the desktop app (Windows, Linux) or run one command (Mac); one click to trust it',
       check: '`GET /api/mac`: online; one harmless `run_on_mac` works (Mac: kit.doctor; Windows, Linux: a file.read of a file in the home folder)',
     },

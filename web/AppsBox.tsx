@@ -28,7 +28,7 @@ export function AppsBox({ rows, onClose, onPair, onInstall }: Props) {
     <div className="apps-box">
       <div className="apps-head">
         <strong>{tr("Get the Taskdesk apps")}</strong>
-        <button type="button" className="apps-x" onClick={onClose} aria-label="Hide for good" data-tip="Hide for good (⌘K: Install the desktop app, Pair phone)">
+        <button type="button" className="apps-x" onClick={onClose} aria-label="Hide for good" data-tip="Hide for good (⌘K: Install the desktop app, Connect phone)">
           <I.close />
         </button>
       </div>
@@ -42,7 +42,7 @@ export function AppsBox({ rows, onClose, onPair, onInstall }: Props) {
             </button>
           ) : (
             <button type="button" className="apps-act" onClick={onPair} data-tip="Shows the QR code for the phone · ⇧I">
-              {tr("Pair")} <kbd>⇧I</kbd>
+              {tr("Connect")} <kbd>⇧I</kbd>
             </button>
           )}
         </div>

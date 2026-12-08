@@ -134,7 +134,7 @@ final class VoiceOutbox: ObservableObject {
     }
 
     private func run(_ id: String, store: Store, onFail: (@MainActor (String) -> Void)?) async {
-        guard let api = store.api else { fail(id, APIError.notPaired.errorDescription ?? "Not paired yet.", store: store, onFail: onFail); return }
+        guard let api = store.api else { fail(id, APIError.notPaired.errorDescription ?? "Not connected yet.", store: store, onFail: onFail); return }
         do {
             guard let first = items.first(where: { $0.id == id }) else { return }
             // In the task's send order: a message typed after this one waits for its upload (SendOrder).
