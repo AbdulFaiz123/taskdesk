@@ -42,12 +42,12 @@ buttons, in one inbox on the web, the desktop app, your phone and WhatsApp.
 
 ## Get started
 
-### Your own server, about 10 minutes (recommended)
+### Your own server, about 15 minutes (recommended)
 
 Agents keep working around the clock, also while your computer sleeps. You need an Ubuntu 24.04 machine (4 vCPU and
-8 GB RAM is a good start; DigitalOcean, AWS, Google Cloud, Vultr or your own box), nothing else: no account anywhere. The
+8 GB RAM is a good start; Hetzner, DigitalOcean, Vultr, AWS, Google Cloud or your own box), nothing else: no account anywhere. The
 server brings its own private network ([docs/mesh.md](docs/mesh.md)); you open it with the desktop app or the phone app
-and the join code it prints at the end. The web UI is never on the public internet. Already on Tailscale? It can use
+and the join code it shows at the end (and on every SSH login until your first device joined). The web UI is never on the public internet. Already on Tailscale? It can use
 your tailnet instead ([docs/deploy.md](docs/deploy.md)).
 
 On a fresh server, as root:
@@ -57,15 +57,16 @@ curl -fsSL https://taskdesk.dev/install.sh | sudo bash
 ```
 
 Or paste [deploy/cloud-init.yaml](deploy/cloud-init.yaml) into the "user data" field when you create the server, and
-it sets itself up on first boot. Then open the address it gives you; a welcome tour connects your model account,
-GitHub and the rest. Step by step, per hosting provider: [docs/deploy.md](docs/deploy.md).
+it sets itself up on first boot. Then join with that code; a short welcome tour asks how you use Taskdesk (everyday work or
+software development) and connects your model account, and a setup task walks you through GitHub, passwords, the phone
+app and the rest. Step by step, per hosting provider: [docs/deploy.md](docs/deploy.md).
 
 ### On your Mac (not recommended)
 
 We strongly advise against running Taskdesk on your own Mac. On your own computer there are far more knobs to turn
 than you will want (permissions, sleep, Keychain, Chrome profiles), agents stop when it sleeps, and several parts only
 work on a server (passwords and payments from your password manager, protected mail, SMS codes, the server browser).
-A server runs through the whole setup in one go. For the full experience, use [your own server](#your-own-server-about-10-minutes-recommended).
+A server runs through the whole setup in one go. For the full experience, use [your own server](#your-own-server-about-15-minutes-recommended).
 
 Still want to try it on the Mac? Paste this prompt into Claude Code (or Codex). The agent installs Taskdesk and the desktop app, connects a model and
 walks you through the optional parts. It stops only for your sign-ins, keys typed into hidden prompts, and taps on
@@ -123,8 +124,8 @@ manager who gets their questions, and a usage page that shows where the limits g
 ## FAQ
 
 **Is it safe?** Agents run with bypass permissions: they can change files and run commands as their user without
-asking. Run Taskdesk on a machine and with accounts you trust it with. On a server, the app is reachable over your
-tailnet only, every person's agents run as their own Linux user, secrets for logins, cards and protected mail need
+asking. Run Taskdesk on a machine and with accounts you trust it with. On a server, the app is reachable only over its private
+network (the built-in Taskdesk network or your tailnet), every person's agents run as their own Linux user, secrets for logins, cards and protected mail need
 your approval per use, and production dashboards are wiped from the browser after each turn. Details:
 [docs/security-model.md](docs/security-model.md).
 

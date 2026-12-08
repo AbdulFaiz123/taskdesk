@@ -18,8 +18,7 @@ Recommend a server over this Mac. Do every step yourself; stop only for my sign-
 hidden prompts, never into this chat) and taps on my devices.
 ```
 
-You need: a fresh Ubuntu 24.04 VM (2 CPU, 4 GB RAM, 40 GB disk) with root SSH, a free
-[Tailscale](https://tailscale.com) account, a Mac (Apple silicon or Intel) for the desktop app, an account with one
+You need: a fresh Ubuntu 24.04 VM (4 vCPU, 8 GB RAM, 80 GB disk is a good start; 2 vCPU and 4 GB work) with root SSH, a Mac (Apple silicon or Intel) for the desktop app, an account with one
 model provider (Claude recommended), and about 30 minutes.
 
 ## Rules for the agent
@@ -38,14 +37,15 @@ model provider (Claude recommended), and about 30 minutes.
   it gives, recommend all of it, and let them leave out what they do not want. Optional parts stay optional.
 - **Idempotent.** Every script here is safe to run again. When a step fails, read the output, fix the cause, run it
   again. A step that is already done (its check passes) needs no work.
-- **Nothing public.** A server is reached over Tailscale only: no open ports, no `tailscale funnel`.
+- **Nothing public.** The web UI is reached only over the server's private network (the Taskdesk network or the
+  person's tailnet): never `tailscale funnel`, never a public port for the app.
 - **Check each step** before the next one. At the end, give a short list: what works, what was left out, what is still
   open for the person.
 
 ## 1. Where should the agents run? (ask once)
 
 - **A server + this Mac** (recommended, the full experience): agents run on a Linux server around the clock; the Mac
-  app, the web UI and the phone app connect to it over Tailscale; server agents can still run things on the person's computer after
+  app, the web UI and the phone app connect to it over the Taskdesk network (a join code per device, no Tailscale account); server agents can still run things on the person's computer after
   the person's OK. The setup runs through in one go, and passwords and payments from 1Password, protected mail and SMS
   codes need the server.
 - **This Mac** (not recommended): agents run on the Mac and stop when it sleeps (Taskdesk keeps it awake while they
@@ -97,7 +97,7 @@ server). Optional afterwards: `WITH_BACKUP=1`, `WITH_LIMITS=1`, `WITH_DICTATION=
 ### 3b. Person only, one at a time
 
 1. The desktop app and the phone app joined with a code each (the first from the install, the next from Settings ›
-   Taskdesk network); with Tailscale instead: Tailscale on the Mac and the phone, the same account as the sign-in.
+   Places › Taskdesk network); with Tailscale instead: Tailscale on the Mac and the phone, the same account as the sign-in.
 2. The model account: in the welcome tour at the address above, or by hand: Claude:
    `sudo -u taskdesk -H /home/taskdesk/.local/bin/claude setup-token`, then `sudoedit /etc/taskdesk/env` and add
    `TASKDESK_ACCOUNT_MAIN_TOKEN=<the token>` (optional `_EMAIL=`, `_PLAN=`). Other providers in the app (⇧A).
@@ -138,7 +138,8 @@ on both sides). From then on, server agents run Mac steps (Xcode builds, the 1Pa
 
 ## 4. The full setup
 
-Open the app. The first start asks the person's name, checks the model account and teaches the main keys. Then the
+Open the app. The first start asks the person's name and how they use Taskdesk (everyday work or software
+development: the Developer switch), connects the model account and teaches the main keys. Then the
 **setup checklist** (⇧S) shows every item below with its live state, and "Set up the rest with the agent" starts
 Taskdesk's own setup agent, which does the open items and ticks them. You can hand over to it now (recommended: it
 runs inside Taskdesk with its tools and ticks the checklist), or do the items yourself from here; on this Mac the
@@ -160,7 +161,7 @@ Recommend all of these. Each line: what it gives, then what to do.
 | **Computer use** (Mac) | Agents use Mac apps in the background, without taking the mouse. | `install.sh` installs Cua Driver (official installer, stable channel, no extension) and adds its connector (`taskdesk add cua-driver`); `TASKDESK_CUA=0` skips it. Person: switch on Accessibility and Screen Recording for Cua Driver. Read them with `cua-driver permissions status --json`; `cua-driver permissions grant` opens a guide. The welcome tour ("Allow Taskdesk on this Mac") asks for these and Taskdesk's own: Accessibility, Input Monitoring, Microphone, Notifications. |
 | **Dictation** (Mac, optional) | Hold fn and speak; the text is typed where the cursor is. Runs on the Mac. | `install.sh` sets it up (whisper.cpp, clean-up model); check `GET /api/dictate`. **Person:** 🌐 key → Do Nothing in System Settings › Keyboard (SETUP.md section 5). |
 | **Connect your computer** (server) | Server agents run things on your computer after an OK. | Section 3e. |
-| **Phone app** | Answer cards, approve sign-ins, payments and computer jobs with the phone's face or fingerprint unlock, push when a task needs you. | Android: Google Play (or the APK, [android.md](android.md)); pair with `⇧I`, scanned on the app's pairing screen. iPhone: TestFlight first (public beta, the link is at the top of [iphone.md](iphone.md); push works through the relay). Only to use the person's own Apple team and push key, build it on the Mac with their Apple ID, step by step in [iphone.md](iphone.md). Xcode with the iOS platform (`xcodebuild -downloadPlatform iOS`), `brew install xcodegen`; person: Apple ID in Xcode › Settings › Accounts, iPhone on the cable, Developer Mode on. Then `pnpm mobile:install` in `~/Source/taskdesk` (`TASKDESK_TEAM=<team id>`, `TASKDESK_BUNDLE_ID=<your bundle id>` if the default is taken; for a server add `TASKDESK_PAIR=skip` and pair with the QR code of ⇧I). A free Apple ID works for 7 days at a time; push needs a paid team and an APNs key (`scripts/push-key.sh`, person types it). |
+| **Phone app** | Answer cards, approve sign-ins, payments and computer jobs with the phone's face or fingerprint unlock, push when a task needs you. | Android: the APK ([android.md](android.md); Google Play coming soon); join with the phone code (Settings › Places › Taskdesk network › P) or pair with `⇧I`, scanned on the app's pairing screen. iPhone: TestFlight first (public beta, the link is at the top of [iphone.md](iphone.md); push works through the relay). Only to use the person's own Apple team and push key, build it on the Mac with their Apple ID, step by step in [iphone.md](iphone.md). Xcode with the iOS platform (`xcodebuild -downloadPlatform iOS`), `brew install xcodegen`; person: Apple ID in Xcode › Settings › Accounts, iPhone on the cable, Developer Mode on. Then `pnpm mobile:install` in `~/Source/taskdesk` (`TASKDESK_TEAM=<team id>`, `TASKDESK_BUNDLE_ID=<your bundle id>` if the default is taken; for a server add `TASKDESK_PAIR=skip` and pair with the QR code of ⇧I). A free Apple ID works for 7 days at a time; push needs a paid team and an APNs key (`scripts/push-key.sh`, person types it). |
 | **WhatsApp** (optional) | Talk to an agent on WhatsApp, on a number of the person's own. | Settings › Personal assistant › WhatsApp (⇧H): link the number with its QR code. The allowlist (`POST /api/whatsapp/allow`) is the person's choice: ask which numbers, then set it. See [whatsapp.md](whatsapp.md). |
 | **Keep awake** (Mac, optional) | The Mac does not sleep while a task works. | ⇧W; the person allows the one `pmset` sudo rule (`taskdesk setup --awake` prints it). |
 | **Notifications** | A notification when a task needs you. | Person: Settings › General › Notifications › Allow (browser); on the iPhone, allow when the app asks. |

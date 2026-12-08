@@ -27,9 +27,12 @@ export type TourEnd = 'agent' | 'task' | 'none';
 export function Onboarding({
   onFinish,
   firstRun = false,
+  developer,
 }: {
   onFinish: (then: TourEnd) => void;
   firstRun?: boolean;
+  /** The saved Developer switch: the tour from ⌘K (no 'use' screen) words the steps for it. */
+  developer?: boolean;
 }) {
   const SCREENS = firstRun ? FIRST_RUN : TOUR;
   const [screen, setScreen] = useState<Screen>(SCREENS[0]);
@@ -39,6 +42,8 @@ export function Onboarding({
   const [connecting, setConnecting] = useState(false);
   // The answer of the 'use' screen (null: not picked yet).
   const [dev, setDev] = useState<boolean | null>(null);
+  // For the wording only: the pick on the 'use' screen, else the saved switch.
+  const devWords = dev ?? developer ?? true;
   const server = setup?.mode === 'server';
   // Server-wide setup (/etc/taskdesk/env) is the admin's; an older server without caps: as before.
   const admin = setup?.caps?.admin !== false;
@@ -235,13 +240,13 @@ export function Onboarding({
               <li>
                 <span className="tour-num">1</span>
                 <span>
-                  <b>You start a task</b> with <kbd>C</kbd>: say what you want and pick a folder. Each task is a normal agent session in that folder, on the engine you pick: Claude Code, Codex or Antigravity.
+                  <b>You start a task</b> with <kbd>C</kbd>: say what you want{devWords ? ' and pick a folder' : ''}. Each task is a normal agent session{devWords ? ' in that folder' : ''}, on the engine you pick: Claude Code, Codex, Antigravity or a model through OpenRouter or on your own machine.
                 </span>
               </li>
               <li>
                 <span className="tour-num">2</span>
                 <span>
-                  <b>The agent works</b> on its own: code, tests, checks in {server ? 'a headless browser' : 'Chrome'}. When it stops early, a second, small model call (the <i>orchestrator</i>) reads the stop and sends it back to work if it does not really need you.
+                  <b>The agent works</b> on its own: {devWords ? 'code, tests, checks' : 'research, writing, web work'} in {server ? 'a headless browser' : 'Chrome'}. When it stops early, a second, small model call (the <i>orchestrator</i>) reads the stop and sends it back to work if it does not really need you.
                 </span>
               </li>
               <li>
@@ -252,10 +257,9 @@ export function Onboarding({
               </li>
             </ol>
             <div className="tour-tabs">
-              <span className="tour-tab on">Needs you</span>
-              <span className="tour-tab">Working</span>
+              <span className="tour-tab on">Active</span>
               <span className="tour-tab">Archive</span>
-              <span className="tour-tabs-note">The three tabs at the top left. Later and Workflows sit just above them.</span>
+              <span className="tour-tabs-note">In the sidebar: Active lists Needs you on top and Working below. Scheduled and To-dos sit just above.</span>
             </div>
             <Footer onNext={next} onBack={back} />
           </section>

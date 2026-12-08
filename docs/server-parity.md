@@ -6,7 +6,7 @@ after the parity work. Mac-only items are hidden in server mode, with no dead bu
 
 | Area | Feature | Before | Now (server mode) |
 |---|---|---|---|
-| Tasks | Task list, tabs (Needs input, Working, Workflows, Reminders, Archived), search, chat, question and done cards, reply, remind, archive, undo, stop, resume | works | works |
+| Tasks | Task list, tabs (Needs you, Working, Archive) and the Later and Scheduled pages, search, chat, question and done cards, reply, remind, archive, undo, stop, resume | works | works |
 | Tasks | Orchestrator (continue / answer / escalate), workflows and reminders (Taskdesk's own clock), service restart resumes working tasks | works | works |
 | Tasks | Worktrees (agents make their own `git worktree` for big changes) | works | works |
 | Tasks | Usage limit | task waits | the account is limited until its reset; new sessions and the waiting tasks move to the next account (auto-switch) |
@@ -30,9 +30,9 @@ after the parity work. Mac-only items are hidden in server mode, with no dead bu
 | Panel | Details panel | showed "Claude in Chrome off" | Chrome row hidden |
 | Terminal | Terminal in the task folder | works | works |
 | Terminal | "Open in Claude Code" (the task's session in a terminal), `claude` in a terminal | broken (no Claude login in terminals) | terminals get the active account's token |
-| Notifications | Title count of Needs input | works | works |
-| Notifications | System notification when a task needs you | missing (the desktop app has none either) | browser notifications (⌘K → "Notifications in this browser"; HTTPS through `tailscale serve`) |
-| Phone app | Phone app, iPhone and Android (listener on the Tailscale address, token) | works | works |
+| Notifications | Title count of Needs you | works | works |
+| Notifications | System notification when a task needs you | missing (the desktop app has none either) | browser notifications (⌘K → "Notifications in this browser"; HTTPS through the Taskdesk network or `tailscale serve`) |
+| Phone app | Phone app, iPhone and Android (listener on the Taskdesk network or the Tailscale address, token) | works | works |
 | Phone app | Pairing | Mac-only script (Swift QR image) | web UI: `⇧I` / ⌘K "Connect phone" (Settings › Phone app) shows the person's own QR code (`GET /api/mobile/pair`), no SSH; or `sudo -u taskdesk -H …/scripts/mobile-pair.sh` prints it in the terminal (qrencode) |
 | iPhone | Dictation from the iPhone (server transcribes when the phone does not) | missing (no whisper.cpp) | optional: `WITH_DICTATION=1 install-server.sh` builds whisper.cpp and sets `TASKDESK_DICTATION=1` |
 | Onboarding | Welcome tour | server variant | texts for several accounts and headless browsers |

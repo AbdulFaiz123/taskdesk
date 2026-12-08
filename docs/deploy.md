@@ -87,7 +87,7 @@ server's first person and its admin. The welcome tour connects your model accoun
 GitHub for your repos, the server browser for sign-ins, passwords, the phone app.
 
 A code is good for one device for 30 minutes. Every SSH login shows a fresh one until your first device joined, and
-`sudo taskdesk-join` makes one any time. Your next devices: Settings › Taskdesk network in the app (C a computer, P a
+`sudo taskdesk-join` makes one any time. Your next devices: Settings › Places › Taskdesk network in the app (C a computer, P a
 phone). Someone else joins as their own person:
 `sudo /srv/taskdesk/app/scripts/add-person.sh <id> --login <id>@taskdesk.invalid`, then `sudo taskdesk-join <id>`
 ([SETUP.md](../SETUP.md), "Several people").
