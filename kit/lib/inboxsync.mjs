@@ -6,7 +6,8 @@
 //     threads with new mail, threads.get reads them whole. Promotions and Social stay out; Updates, Forums and
 //     automatic senders come as `auto` (the Inbox shows them as FYI and starts no research).
 //   - Slack (a connector of recipe slack): the connector's user token; search.messages since the cursor, kept to DMs,
-//     group DMs and @mentions of the person from someone else; then the DM's recent history or the thread's replies.
+//     group DMs and @mentions of the person from someone else (their own replies too, in conversations the Inbox has);
+//     then the DM's recent history or the thread's replies.
 // Tokens stay in this process (a cached Google access token in ~/.cache/taskdesk/inbox-sync, mode 600); nothing logs them.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -307,14 +308,23 @@ export const threadTsOf = hit => {
   }
 }
 
-/** The search hits that are for the person: DMs and group DMs, and @mentions; never their own; newer than the cursor. */
-export function slackHits(matches, me, cursor) {
+/** The search hits that are for the person: DMs and group DMs, and @mentions; newer than the cursor. Their own
+ *  messages only in a conversation the Inbox already has (`known`, its ext keys): an answer written in Slack itself
+ *  must show there too (and lets the Inbox see who wrote last). */
+export function slackHits(matches, me, cursor, known = new Set()) {
   return (matches ?? []).filter(m => {
     if (!m?.ts || !m.channel?.id) return false
     if (cursor && Number(m.ts) <= Number(cursor)) return false
-    if (!m.user || m.user === me) return false
+    if (!m.user) return false
+    if (m.user === me) return known.has(slackKey(m))
     return Boolean(m.channel.is_im || m.channel.is_mpim || String(m.text ?? '').includes(`<@${me}>`))
   })
+}
+
+/** A hit's conversation key (the thread's `ext`): a thread (channel:thread_ts), a DM (channel), or a channel message (channel:ts). */
+export function slackKey(h) {
+  const thread = threadTsOf(h)
+  return thread ? `${h.channel.id}:${thread}` : h.channel.is_im || h.channel.is_mpim ? h.channel.id : `${h.channel.id}:${h.ts}`
 }
 
 /** Groups hits into conversations: a thread (channel:thread_ts), a DM (channel), or a channel mention (channel:ts). */
@@ -323,7 +333,7 @@ export function slackConversations(hits) {
   for (const h of hits) {
     const thread = threadTsOf(h)
     const dm = h.channel.is_im || h.channel.is_mpim
-    const key = thread ? `${h.channel.id}:${thread}` : dm ? h.channel.id : `${h.channel.id}:${h.ts}`
+    const key = slackKey(h)
     const c = out.get(key) ?? { ext: key, channel: h.channel, thread: thread ?? (dm ? null : h.ts), permalink: h.permalink, latest: h.ts }
     if (Number(h.ts) >= Number(c.latest)) {
       c.latest = h.ts
@@ -384,7 +394,7 @@ export async function syncSlack(src, c, { fetcher = fetch, now = Date.now() } = 
       break
     }
   }
-  const hits = slackHits(matches, me, from)
+  const hits = slackHits(matches, me, from, new Set(src.known ?? []))
   let cursor = since
   for (const h of hits) if (Number(h.ts) > Number(cursor)) cursor = h.ts
   const all = slackConversations(hits).sort((a, b) => Number(b.latest) - Number(a.latest))

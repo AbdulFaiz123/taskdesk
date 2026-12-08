@@ -32,8 +32,9 @@ export function syncSources(sources: InboxSource[], threads: Pick<InboxThread, '
       connector: s.connector,
       account: s.account,
       ...(s.sync?.cursor ? { cursor: s.sync.cursor } : {}),
-      // Gmail: the conversations the Inbox has, so the mirror reads only the ones in the Gmail inbox it does not know.
-      ...(s.channel === 'email' ? { known: threads.filter((t) => t.source === s.id).map((t) => t.ext) } : {}),
+      // The conversations the Inbox has: Gmail's mirror reads only the ones it does not know; Slack reads the person's own
+      // replies in these again (an answer written in Slack itself shows in the Inbox too).
+      known: threads.filter((t) => t.source === s.id).map((t) => t.ext),
     }));
 }
 

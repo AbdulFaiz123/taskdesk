@@ -66,6 +66,14 @@ test('slackText, slackHits, slackConversations', () => {
   ]
   const hits = s.slackHits(matches, 'ME', '9.0')
   assert.deepEqual(hits.map(h => h.ts), ['10.1', '13.1', '14.1'])
+  // The person's own replies count only in a conversation the Inbox already has (written in Slack itself).
+  const mine = [
+    { ts: '15.1', user: 'ME', channel: ch, text: 'done', permalink: 'https://x.slack.com/archives/C1/p151?thread_ts=12.5&cid=C1' },
+    { ts: '16.1', user: 'ME', channel: ch, text: 'elsewhere', permalink: 'https://x.slack.com/archives/C1/p161?thread_ts=99.5&cid=C1' },
+    { ts: '17.1', user: 'ME', channel: im, text: 'dm reply', permalink: 'https://x.slack.com/archives/D1/p171' },
+  ]
+  assert.deepEqual(s.slackHits(mine, 'ME', '9.0').map(h => h.ts), [])
+  assert.deepEqual(s.slackHits(mine, 'ME', '9.0', new Set(['C1:12.5', 'D1'])).map(h => h.ts), ['15.1', '17.1'])
   const convs = s.slackConversations(hits)
   assert.deepEqual(convs.map(c => [c.ext, c.thread]), [['D1', null], ['C1:12.5', '12.5'], ['C1:14.1', '14.1']])
   const t = s.slackThread(convs[1], [{ ts: '12.5', user: 'U1', text: 'root' }, { ts: '13.1', user: 'U1', text: 'ping <@ME>' }, { ts: '13.9', user: 'ME', text: 'on it' }], 'ME', { U1: 'Jane', ME: 'Tim' })
