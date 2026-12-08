@@ -97,7 +97,7 @@ import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
 import { WHO } from "./issues.ts";
 import { FolderPick, SideSort } from "./SideSort.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
-import { isUnread } from "./unread.ts";
+import { boldRow, isUnread } from "./unread.ts";
 import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, sectionize } from "./sidesort.ts";
 import { IssuesPage, TODOS_WHO } from "./Issues.tsx";
 import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
@@ -5279,6 +5279,7 @@ export function App() {
                 const un = !isUnread(t, pinWho());
                 keepUnreadRef.current = un ? t.id : null;
                 markSeen(t.id, un);
+                flash(un ? "Marked as unread" : "Marked as read");
               }}
               onPin={t.status !== "archived" && !t.channel ? () => void setPinned(t, !isPinned(t, pinWho())) : null}
               onRename={(title) => void renameTask(t, title)}
@@ -5349,7 +5350,7 @@ export function App() {
                     e.preventDefault();
                     setRowMenu({ x: e.clientX, y: e.clientY, taskId: t.id });
                   }}
-                  className={`srow ${isUnread(t, pinWho()) && t.id !== rowSel ? "unread" : ""} ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === rowSel && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab && !(tab === "input" && v === "working" && !workingTab) && !isPinned(t, pinWho()) ? "moved" : ""}`}
+                  className={`srow ${boldRow(t, pinWho(), t.id === rowSel) ? "unread" : ""} ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === rowSel && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab && !(tab === "input" && v === "working" && !workingTab) && !isPinned(t, pinWho()) ? "moved" : ""}`}
                   data-k={rowKind(t, v, needsYou(t))}
                   title={`${theirs ? personName(t.owner) + " · " : ""}${rowStatus(t, v, run) || tr("Done")}`}
                   onClick={() => {
