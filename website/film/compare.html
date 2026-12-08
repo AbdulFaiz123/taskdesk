@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Same task, two ways</title>
+<link rel="stylesheet" href="./stage.css">
+<style>
+.half { position: absolute; top: 0; bottom: 0; width: 960px; padding: 64px 64px 0; }
+.half.r { left: 960px; }
+.divider { position: absolute; left: 959px; top: 56px; bottom: 56px; width: 2px; background: var(--line); }
+.lab { display: flex; align-items: center; gap: 16px; font: 500 22px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); height: 44px; }
+.lab .sp { flex: 1; }
+.lab .clk { letter-spacing: 0; font-size: 30px; color: #e7e5e4; text-transform: none; }
+.lab img { width: 40px; height: 40px; }
+.lab .wmk { font: 550 34px var(--sans); letter-spacing: -0.035em; text-transform: none; color: var(--bg); }
+.task { margin-top: 30px; font-size: 40px; font-weight: 550; letter-spacing: -0.025em; }
+.st { margin-top: 10px; font: 24px var(--mono); color: var(--muted); height: 34px; }
+.st.wait { color: var(--amber); }
+.bar { position: relative; height: 8px; border-radius: 4px; background: var(--line); margin-top: 22px; overflow: hidden; }
+.bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--live); }
+.l .bar i { background: #a8a29e; }
+.rows { margin-top: 24px; }
+.row { display: flex; align-items: center; height: 92px; border-top: 1px solid var(--line); gap: 22px; }
+.row .nm { font-size: 31px; font-weight: 500; width: 190px; }
+.row .pr { font: 22px var(--mono); color: var(--faint); width: 116px; }
+.row .info { flex: 1; font-size: 21px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.row .info.ok { color: #bbf7d0; }
+.row .stt { font: 21px var(--mono); color: var(--faint); text-align: right; width: 150px; }
+.row .stt.ok { color: var(--live); } .row .stt.w { color: var(--amber); } .row .stt.go { color: #e7e5e4; }
+.met { position: absolute; left: 64px; right: 64px; bottom: 60px; display: flex; gap: 40px; border-top: 1px solid var(--line); padding-top: 26px; }
+.met > div { flex: 1; }
+.met .k { font: 500 19px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+.met .v { font: 600 76px/1.05 var(--sans); letter-spacing: -0.04em; margin-top: 6px; }
+.l .met .v { color: var(--amber); } .r .met .v { color: var(--live); }
+.shake { position: absolute; inset: 0; }
+.modal { position: absolute; left: 50%; top: 520px; transform-origin: 50% 50%; }
+.reply { position: absolute; left: 64px; top: 792px; font: 28px var(--mono); color: #e7e5e4; background: #0b0a09; border: 1px solid var(--line2); border-radius: 12px; padding: 12px 20px; }
+.reply .who { color: var(--faint); margin-right: 14px; }
+.ask { position: absolute; left: 64px; right: 64px; top: 440px; background: var(--surface); border: 1px solid var(--line2); border-radius: 20px; padding: 26px 30px; box-shadow: 0 30px 60px -20px #000; }
+.ask .q { font-size: 32px; font-weight: 550; letter-spacing: -0.02em; }
+.ask .s { font-size: 22px; color: var(--muted); margin-top: 4px; }
+.ask .o { display: flex; align-items: center; gap: 16px; font-size: 26px; padding: 14px 14px; margin-top: 12px; border-radius: 12px; border: 1px solid var(--line); }
+.ask .o.on { border-color: rgb(74 222 128 / .55); background: rgb(74 222 128 / .08); }
+.done { position: absolute; left: 64px; right: 64px; top: 312px; background: var(--surface); border: 1px solid var(--line2); border-radius: 22px; padding: 34px 36px; box-shadow: 0 30px 80px -20px #000; }
+.done .hd { display: flex; align-items: center; gap: 16px; font-size: 22px; color: var(--muted); }
+.done .hd .chip { margin-left: auto; height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid rgb(74 222 128 / .45); color: #bbf7d0; background: rgb(74 222 128 / .08); display: inline-flex; align-items: center; font-size: 20px; }
+.done .big { font-size: 58px; font-weight: 600; letter-spacing: -0.035em; line-height: 1.08; margin-top: 22px; }
+.done .sum { font-size: 24px; color: var(--muted); margin-top: 14px; }
+.done .ft { display: flex; align-items: center; gap: 12px; margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 22px; color: var(--muted); }
+.done .ft .sp { flex: 1; }
+.still { position: absolute; left: 64px; right: 64px; top: 600px; text-align: center; font: 500 30px var(--mono); color: var(--amber); }
+</style></head>
+<body><div id="stage"></div>
+<script src="./stage.js"></script><script src="./example.js"></script>
+<style>
+.half.l { transition: none; }
+/* v6: less text, bigger */
+.lab { font-size: 26px; height: 52px; } .lab .clk { font-size: 38px; } .lab img { width: 48px; height: 48px; } .lab .wmk { font-size: 42px; }
+.task { font-size: 50px; margin-top: 34px; letter-spacing: -0.03em; }
+.st { font-size: 28px; height: 40px; margin-top: 12px; }
+.bar { height: 10px; margin-top: 24px; }
+.row { height: 88px; } .row .nm { font-size: 40px; width: auto; flex: 1; } .row .pr, .row .info { display: none; }
+.row .stt { font-size: 28px; width: auto; }
+.met .k { font-size: 22px; } .met .v { font-size: 88px; white-space: nowrap; } .met > div:first-child { flex: 1.6; }
+.ask .q { font-size: 42px; } .ask .s { display: none; } .ask .o { font-size: 32px; padding: 16px 18px; }
+.done .hd { font-size: 26px; } .done .big { font-size: 76px; } .done .sum, .done .ft { display: none; }
+.modal { top: 540px; } .reply { top: 778px; font-size: 32px; }
+
+.half.r, .divider { opacity: 0; }
+.met .v { transform-origin: 0 100%; }
+.verdict { position: absolute; left: 0; right: 0; top: 380px; text-align: center; font: 600 92px/1.08 var(--sans); letter-spacing: -0.04em; opacity: 0; }
+.verdict .soft { color: var(--muted); }
+</style>
+<script>
+// Film v5 · the comparison after the drop. Local time 0 = the drop.
+const D = 10.2; // the site's cut: both sides from the start, Taskdesk done early, the verdict sooner (the film keeps 17.5 s)
+window.TASK = 'Cancel unused subscriptions';
+const R0 = 0;            // both panes from the start
+const L_END = 7.4;      // the left side stops asking here (still stuck)
+const VERDICT = 6.9;
+const divider = el(stage, 'divider');
+function half(side) {
+  const h = el(stage, 'half ' + side);
+  const sh = el(h, 'shake');
+  const inner = el(sh, null); css(inner, { position: 'absolute', inset: '0', padding: '64px 64px 0' });
+  const lab = el(inner, 'lab', side === 'l'
+    ? `<span class="dot amb" style="width:12px;height:12px"></span>Your AI, today<span class="sp"></span><span class="clk"></span>`
+    : `<img src="../icon.png" alt=""><span class="wmk" style="color:#fafaf8">Taskdesk</span><span class="sp"></span><span class="clk"></span>`);
+  el(inner, 'task', TASK);
+  const st = el(inner, 'st');
+  const bar = el(inner, 'bar', '<i></i>');
+  const rows = el(inner, 'rows');
+  const R = SUBS.map(s => { const r = el(rows, 'row', `<span class="nm">${s.n}</span><span class="pr">$${s.p}/mo</span><span class="info"></span><span class="stt"></span>`);
+    return { r, info: r.querySelector('.info'), stt: r.querySelector('.stt') }; });
+  const met = el(h, 'met', `<div><div class="k">Your attention</div><div class="v" data-a></div></div><div><div class="k">Interruptions</div><div class="v" data-n></div></div>`);
+  return { h, sh, clk: lab.querySelector('.clk'), st, bar: bar.firstChild, R, A: met.querySelector('[data-a]'), N: met.querySelector('[data-n]') };
+}
+const L = half('l'), Rt = half('r');
+const vband = el(stage, 'abs'); css(vband, { left: '0', right: '0', top: '250px', height: '560px', background: 'linear-gradient(#14121000, #141210 18%, #141210 82%, #14121000)', opacity: '0' });
+const verdict = el(stage, 'verdict', 'Same task.<br><span class="soft">8 seconds of you.</span>');
+
+const MODALS = {
+  perm: { w: 700, h: `<div class="term"><div class="bd"><div><span class="amb">●</span> Browser(<span class="dim">meetbox.example/billing</span>)</div><div class="box">Do you want to proceed?<br><span class="sel">❯ 1. Yes</span><br>&nbsp;&nbsp;2. Yes, don't ask again<br>&nbsp;&nbsp;3. No</div></div></div>` },
+  signin: { w: 620, h: `<div class="win"><div class="tb"><i></i><i></i><i></i><span class="url">meetbox.example/login</span></div><div class="bd"><div class="h">Please sign in</div><div class="f"></div><div class="f"></div><div class="btns"><span class="pri">Sign in</span></div></div></div>` },
+  otp: { w: 600, h: `<div class="win"><div class="bd"><div class="h">Enter the 6-digit code</div><div class="s">We sent it to your phone.</div><div class="otp"><div></div><div></div><div></div><div></div><div></div><div></div></div></div></div>` },
+  denied: { w: 640, h: `<div class="win"><div class="bd" style="padding:36px 40px"><div style="font:600 64px var(--mono);color:#dc2626">403</div><div class="h">Access denied.</div><div class="s">Automated browsers are not allowed.</div></div></div>` },
+  offer: { w: 640, h: `<div class="win"><div class="bd"><div class="h">Wait! Before you go…</div><div class="s">Stay and get 50% off for 3 months.</div><div class="btns"><span>Cancel anyway</span><span class="pri">Keep my plan</span></div></div></div>` },
+  cont: { w: 560, h: `<div class="bubble"><div class="who">Agent</div><b>Should I continue?</b></div>` },
+  refuse: { w: 680, h: `<div class="bubble"><div class="who">Agent</div>I can't sign in on your behalf.</div>` },
+  sure: { w: 560, h: `<div class="win"><div class="bd"><div class="h">Are you sure?</div><div class="s">This can't be undone.</div><div class="btns"><span>Back</span><span class="dng">Cancel plan</span></div></div></div>` },
+  ctx: { w: 640, h: `<div class="term"><div class="bd"><span class="amb">!</span> Context limit reached.<br><span class="dim">Start a new chat to continue.</span></div></div>` },
+  check: { w: 640, h: `<div class="win"><div class="bd" style="padding:40px 44px;display:flex;gap:24px;align-items:center"><div class="spin" data-spin></div><div class="h">Checking your browser…</div></div></div>` },
+};
+const SEQ = [
+  ['perm', '1', 0], ['signin', 'types the password', 0], ['otp', '482 913', 0], ['offer', 'cancel anyway', 0],
+  ['cont', 'continue', 1], ['denied', 'ok, I\'ll do it myself', 1], ['otp', '771 042', 1], ['sure', 'yes', 1],
+  ['ctx', 'continue', 2], ['cont', 'yes, continue', 2], ['refuse', 'pls just do it', 2], ['check', 'refresh', 2], ['perm', '2', 2], ['cont', 'continue', 2], ['otp', '…', 2], ['cont', 'continue', 2]];
+// Alone: slow, readable hits (each one lands). Once Taskdesk runs beside it, they keep coming, quicker.
+const WALLS = []; { let t = 0.3, d = 0.95, i = 0; while (t < L_END - 0.35) { const s = SEQ[i % SEQ.length]; WALLS.push({ t, d: d * 0.84, kind: s[0], rep: s[1], row: Math.min(2, s[2]), i }); t += d; d = Math.max(0.5, d * 0.92); i++; } }
+const ROW_DONE_L = [WALLS[3].t + WALLS[3].d, WALLS[7] ? WALLS[7].t + WALLS[7].d : 99, 99];
+const ATT_TOTAL = 112 * 60;
+const ATT_EACH = WALLS.map((w, i) => 0.6 + rnd(i * 3) * 0.8); const ATT_SUM = ATT_EACH.reduce((a, b) => a + b, 0);
+const modalBox = el(L.sh.firstChild, 'modal'); const reply = el(L.sh.firstChild, 'reply');
+let curKind = null;
+const left = t => {
+  const te = Math.min(t, L_END);
+  const w = WALLS.filter(w => te >= w.t && te < w.t + w.d).pop();
+  const nStarted = WALLS.filter(w => te >= w.t).length;
+  let att = 0; WALLS.forEach((w, i) => { att += ATT_EACH[i] / ATT_SUM * ATT_TOTAL * clamp((te - w.t) / (w.d * 0.8)); });
+  L.A.textContent = dur(att); L.N.textContent = nStarted;
+  L.clk.textContent = clock(9 * 60 + lerp(0, 112, Math.pow(te / L_END, 1.1)));
+  let sx = 0, sy = 0; WALLS.forEach(w => { const k = te - w.t; if (k >= 0 && k < 0.5) { const a = Math.exp(-k * 8) * 22; sx += Math.sin(k * 70) * a; sy += Math.cos(k * 55) * a * 0.45; } });
+  css(L.sh, { transform: `translate(${sx}px,${sy}px)` });
+  if (w) {
+    if (curKind !== w.kind + w.i) { curKind = w.kind + w.i; modalBox.innerHTML = MODALS[w.kind].h; css(modalBox, { width: MODALS[w.kind].w + 'px', marginLeft: -MODALS[w.kind].w / 2 + 'px' }); }
+    const k = P(te, w.t, w.t + 0.18), out = P(te, w.t + w.d - 0.12, w.t + w.d);
+    css(modalBox, { display: '', opacity: k * (1 - out), transform: `translateY(-50%) scale(${lerp(0.9, 1, back(k))}) rotate(${(rnd(w.i) - .5) * 3}deg)` });
+    const sp = modalBox.querySelector('[data-spin]'); if (sp) sp.style.transform = `rotate(${t * 400}deg)`;
+    const rt = typed(w.rep, te, w.t + w.d * 0.45, 30);
+    css(reply, { display: rt ? '' : 'none' }); reply.innerHTML = `<span class="who">you ›</span>${rt}`;
+  } else { css(modalBox, { display: 'none' }); css(reply, { display: 'none' }); }
+  L.st.className = 'st' + (w || te >= L_END ? ' wait' : ''); L.st.textContent = te >= L_END ? 'Waiting for you · 3 still to go' : w ? 'Waiting for you' : 'Working…';
+  let prog = 0;
+  L.R.forEach((r, i) => {
+    const done = te >= ROW_DONE_L[i];
+    const active = !done && (i === 0 || te >= ROW_DONE_L[i - 1]);
+    const wb = w || te >= L_END;
+    r.stt.className = 'stt' + (done ? ' ok' : active && wb ? ' w' : active ? ' go' : '');
+    r.stt.textContent = done ? 'Cancelled' : active ? (wb ? 'Stuck' : 'Working') : '·';
+    r.info.textContent = ''; css(r.r, { opacity: done || active ? 1 : 0.45 });
+    if (done) prog += 1; else if (active) prog += 0.25;
+  });
+  css(L.bar, { width: prog / SUBS.length * 100 + '%' });
+};
+
+const RS = [[0.3, 1.0], [1.0, 1.7], [1.7, 2.4], [2.4, 3.5], [3.5, 4.2]];
+const ASK = 2.5, TAP = 3.1, DONE = 4.5;
+const ask = el(Rt.sh.firstChild, 'ask', `<div class="q">Keep Docspace?</div><div class="s">3 of 8 seats used last month.</div><div class="o" data-o1><kbd>1</kbd>Keep it, down to 3 seats</div><div class="o"><kbd>2</kbd>Cancel it</div>`);
+const o1 = ask.querySelector('[data-o1]');
+const done = el(Rt.sh.firstChild, 'done', `<div class="hd"><span class="dot"></span>${TASK}<span class="chip">Done</span></div><div class="big">$${SAVED} a month saved.</div><div class="sum">4 cancelled, Docspace down to 3 seats.</div><div class="ft"><span>Asked you once</span><span class="sp"></span>Archive <kbd>E</kbd></div>`);
+const right = t => {
+  Rt.clk.textContent = clock(9 * 60 + lerp(0, 51, P(t, 0, DONE)));
+  const tapped = t >= TAP;
+  Rt.A.textContent = tapped ? '8 s' : '0 s'; Rt.N.textContent = tapped ? '1' : '0';
+  const asking = t >= ASK && t < TAP + 0.5;
+  Rt.st.className = 'st'; Rt.st.innerHTML = t >= DONE ? '<span style="color:#4ade80">Done · 9:51</span>' : asking ? 'Asked you · one card' : 'Working · your laptop can sleep';
+  let prog = 0;
+  Rt.R.forEach((r, i) => {
+    const [a, b] = RS[i], s = SUBS[i];
+    const dn = t >= b, active = t >= a && !dn;
+    r.stt.className = 'stt' + (dn ? ' ok' : active ? ' go' : '');
+    r.stt.textContent = dn ? (s.ask ? '3 seats' : s.res) : active ? 'Working' : '·';
+    const showFix = t >= a + 0.35;
+    r.info.className = 'info' + (showFix ? ' ok' : ''); r.info.textContent = showFix ? s.fix.replace('from your vault', 'from vault') : '';
+    css(r.r, { opacity: (dn || active ? 1 : 0.45) * lerp(1, 0.12, P(t, DONE, DONE + 0.4)) });
+    prog += dn ? 1 : active ? P(t, a, b) : 0;
+  });
+  css(Rt.bar, { width: prog / SUBS.length * 100 + '%' });
+  const ak = P(t, ASK, ASK + 0.3), aout = P(t, TAP + 0.35, TAP + 0.6);
+  css(ask, { display: t >= ASK && aout < 1 ? '' : 'none', opacity: ak * (1 - aout), transform: `translateY(${lerp(30, 0, eo(ak))}px)` });
+  o1.classList.toggle('on', tapped);
+  const dk = P(t, DONE, DONE + 0.45);
+  css(done, { display: t >= DONE ? '' : 'none', opacity: dk, transform: `translateY(${lerp(40, 0, eo(dk))}px)` });
+};
+const fadeAll = el(stage, 'abs'); css(fadeAll, { inset: '0', background: '#141210', pointerEvents: 'none' });
+function render(t) {
+  // left alone and centered first, then it moves over and Taskdesk slides in beside it
+  const m = eio(P(t, R0 - 0.9, R0 - 0.1));
+  css(L.h, { transform: `translateX(${lerp(480, 0, m)}px)` });
+  css(Rt.h, { opacity: m, transform: `translateX(${lerp(260, 0, eo(m))}px)` });
+  css(divider, { opacity: m });
+  left(t); right(Math.max(0, t - R0));
+  // the verdict: both scores grow, the pains dim
+  const v = eo(P(t, VERDICT, VERDICT + 0.6));
+  [L, Rt].forEach(S => css(S.sh, { opacity: lerp(1, 0.03, v) }));
+  css(divider, { opacity: m * lerp(1, 0.4, v) });
+  css(vband, { opacity: v });
+  css(verdict, { opacity: v, transform: `translateY(${lerp(24, 0, v)}px)` });
+  css(fadeAll, { opacity: Math.max(1 - P(t, 0, 0.08), P(t, D - 0.35, D)) });
+}
+startStage(render, D);
+</script></body></html>

@@ -1,0 +1,44 @@
+@font-face { font-family: "Geist"; src: url("../fonts/geist.woff2") format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "Geist Mono"; src: url("../fonts/geist-mono.woff2") format("woff2"); font-weight: 100 900; }
+:root {
+  --ink: #1c1917; --bg: #fafaf8; --dark: #141210; --deep: #0e0c0b; --surface: #1c1917; --line: #2f2b28; --line2: #3d3834;
+  --muted: #a8a29e; --faint: #6b645e; --live: #4ade80; --live2: #16a34a; --amber: #f59e0b; --red: #ef4444;
+  --sans: "Geist", system-ui, sans-serif; --mono: "Geist Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--deep); overflow: hidden; font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+#stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; overflow: hidden; background: var(--dark); color: var(--bg); font-variant-numeric: tabular-nums; }
+.abs { position: absolute; }
+.mono { font-family: var(--mono); }
+.dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: var(--live); box-shadow: 0 0 0 6px rgb(74 222 128 / .14); }
+.dot.amb { background: var(--amber); box-shadow: 0 0 0 6px rgb(245 158 11 / .14); }
+.dot.off { background: var(--faint); box-shadow: none; }
+.wm { display: inline-flex; align-items: center; gap: 14px; font-weight: 550; letter-spacing: -0.035em; }
+.wm img { border-radius: 22%; }
+kbd { font: 500 22px var(--mono); min-width: 42px; height: 42px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line2); border-bottom-width: 3px; display: inline-grid; place-items: center; color: #d6d3d1; background: #171412; }
+.tick { display: inline-grid; place-items: center; }
+.tick svg { width: 100%; height: 100%; }
+/* system UI of the "today" side */
+.win { background: #fff; border-radius: 14px; overflow: hidden; color: var(--ink);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / .08), 0 30px 60px -18px rgb(0 0 0 / .7); }
+.win .tb { height: 40px; background: #efede9; border-bottom: 1px solid #dedad3; display: flex; align-items: center; gap: 8px; padding: 0 16px; }
+.win .tb i { width: 12px; height: 12px; border-radius: 50%; background: #cfcac3; display: inline-block; }
+.win .tb .url { margin-left: 14px; flex: 1; background: #fff; border-radius: 7px; height: 24px; line-height: 24px; padding: 0 10px; font: 14px var(--mono); color: #6b645e; }
+.win .bd { padding: 28px 32px; }
+.win .h { font-size: 32px; font-weight: 600; letter-spacing: -0.02em; }
+.win .s { font-size: 21px; color: #6b645e; margin-top: 6px; }
+.win .f { height: 52px; border: 1px solid #d6d2cb; border-radius: 9px; margin-top: 14px; }
+.win .btns { display: flex; gap: 12px; justify-content: flex-end; margin-top: 24px; }
+.win .btns span { height: 48px; padding: 0 20px; border-radius: 9px; display: inline-grid; place-items: center; font-size: 19px; font-weight: 500; border: 1px solid #d6d2cb; }
+.win .btns .pri { background: var(--ink); color: #fff; border-color: var(--ink); }
+.win .btns .dng { background: #dc2626; color: #fff; border-color: #dc2626; }
+.win .otp { display: flex; gap: 10px; margin-top: 18px; }
+.win .otp div { width: 58px; height: 70px; border: 1px solid #d6d2cb; border-radius: 10px; }
+.term { background: #0b0a09; color: #e7e5e4; font: 23px/1.55 var(--mono); border-radius: 14px; overflow: hidden; border: 1px solid #3d3834;
+  box-shadow: 0 30px 60px -18px rgb(0 0 0 / .8); }
+.term .bd { padding: 24px 28px; }
+.term .amb { color: var(--amber); } .term .dim { color: #8a837c; } .term .sel { color: #fff; background: rgb(245 158 11 / .22); }
+.term .box { border: 1px solid #57534e; border-radius: 8px; padding: 14px 18px; margin-top: 10px; }
+.bubble { background: #fff; border-radius: 20px; padding: 24px 28px; font-size: 30px; line-height: 1.35; color: var(--ink); box-shadow: 0 30px 60px -18px rgb(0 0 0 / .7); }
+.bubble .who { font: 500 15px var(--mono); color: #8a837c; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 8px; }
+.spin { width: 40px; height: 40px; border-radius: 50%; border: 4px solid #e7e5e4; border-top-color: #57534e; }

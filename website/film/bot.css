@@ -1,0 +1,16 @@
+/* Shared for the Bot options (film v6). The ring-head Bots from proposals/bots, dark. */
+.bot { --line: #fafaf8; --paper: #fafaf8; --bg: #141210; --sleep: #57534e; overflow: visible; display: block; }
+.bot .sl { stroke: var(--line); } .bot .sk { stroke: #1c1917; } .bot .fk { fill: #1c1917; }
+.bot .fp { fill: var(--paper, #fafaf8); }
+.bot .ko * { stroke: var(--bg) !important; fill: var(--bg) !important; stroke-width: 11px; }
+.bot .live { fill: #4ade80; }
+.bot .halo { opacity: 0; transform-box: fill-box; transform-origin: center; }
+.bot .ec, .bot .zz { display: none; }
+.bot.off .eo, .bot.off .aw { display: none; }
+.bot.off .ec, .bot.off .zz { display: inline; }
+.bot.off .live { fill: var(--sleep); }
+.bot .eo, .bot .act, .bot .zz { transform-box: fill-box; transform-origin: center; }
+.bot .act { transform-origin: 50% 100%; }
+.cap { position: absolute; left: 0; right: 0; text-align: center; font: 600 84px/1.1 var(--sans); letter-spacing: -0.045em; }
+.cap .soft { color: var(--muted); }
+.tl { position: absolute; font: 500 24px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }

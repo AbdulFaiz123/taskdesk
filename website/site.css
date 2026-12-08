@@ -70,31 +70,18 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; 
 
 /* Hero */
 .hero { padding: 80px 0 96px; }
-.hero-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 64px; align-items: center; }
 h1 { font-size: var(--fs-h1); line-height: 1.04; }
 .h-soft { color: var(--muted); }
 .lede { margin-top: 20px; font-size: var(--fs-lede); color: var(--muted); max-width: 32em; }
 .hero .ui { margin-top: 72px; }
 
 /* The hero's live run: one step after another, each settles from a spinner into its tag */
-.run { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); box-shadow: var(--shadow-float); padding: 16px 18px 14px; font-size: var(--fs-small); }
-.run-head { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
-.run-head b { font-weight: 500; flex: 1; }
-.run-time { font-family: var(--mono); font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
-.run-steps { list-style: none; margin: 8px 0 0; padding: 0; display: grid; }
-.run-steps li { display: grid; grid-template-columns: 84px 1fr; align-items: baseline; gap: 10px; padding: 6px 0; }
 .tag { position: relative; font-family: var(--mono); font-size: var(--fs-xs); color: var(--muted); }
 .done-step { font-weight: 500; }
 .done-step .tag { color: var(--live); }
-.run-foot { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; font-size: var(--fs-xs); color: var(--muted); }
 .dot { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); transition: background .3s, box-shadow .3s; }
 .dot.live { background: var(--live); box-shadow: 0 0 0 3px var(--live-halo); }
 /* animated (js adds .anim): steps not reached are hidden in place, so the card never changes height */
-.run.anim .run-steps li { opacity: 0; transform: translateY(4px); transition: opacity .4s var(--ease), transform .4s var(--ease); }
-.run.anim .run-steps li.on { opacity: 1; transform: none; }
-.run.anim .run-steps li.now .tag { color: transparent; }
-.run.anim .run-steps li.now .tag::after { content: ""; position: absolute; left: 0; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; border: 1.5px solid var(--line-strong); border-top-color: var(--ink); animation: spin .8s linear infinite; }
-.run.anim.fade .run-steps li { opacity: 0; transform: none; transition-duration: .5s; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 
@@ -130,7 +117,6 @@ h2 { font-size: var(--fs-h2); line-height: 1.12; max-width: 20em; }
 .split { margin-top: 48px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 56px; align-items: start; }
 
 /* Bots section on the home page */
-.bots-stage { margin-top: 44px; }
 .stage-cap { margin-top: 14px; font-size: var(--fs-small); color: var(--muted); }
 
 /* Trust model on the dark band */
@@ -215,8 +201,7 @@ footer a:hover { color: var(--ink); }
   .top nav, .top .btn-ghost { display: none; }
   .hero { padding: 48px 0 64px; }
   .hero .ui { margin-top: 48px; }
-  .hero-grid, .cols, .feat, .split, .trust, .ways, .bot-ex { grid-template-columns: 1fr; }
-  .hero-grid { gap: 40px; }
+  .cols, .feat, .split, .trust, .ways, .bot-ex { grid-template-columns: 1fr; }
   .cols { gap: 28px; }
   .split { gap: 32px; }
   .t-col + .t-col { border-left: 0; border-top: 1px solid var(--band-line); }
@@ -232,35 +217,10 @@ footer a:hover { color: var(--ink); }
 .flow-shot { margin-top: 56px; }
 .flow-shot + .feat { margin-top: 64px; }
 
-/* Bots stage, shared: a work item flying between Bots (bots-stage.js) */
-.bots-stage { position: relative; }
-.bs-packet { position: absolute; left: 0; top: 0; z-index: 3; width: 12px; height: 12px; border-radius: 4px; box-shadow: 0 0 0 3px var(--surface), 0 4px 10px rgb(0 0 0 / .18); pointer-events: none; }
-.bs-face { flex: none; width: 44px; height: 32px; border-radius: 10px; display: grid; place-items: center; transition: transform .3s var(--ease); }
-.bs-face svg { width: 44px; height: 32px; display: block; }
-@keyframes bs-ping { 0% { box-shadow: 0 0 0 0 var(--live-halo), 0 0 0 0 var(--live); } 100% { box-shadow: 0 0 0 14px transparent, 0 0 0 2px transparent; } }
 
 /* relay: the Bots as a board */
 /* Fixed sizes: every card is as tall as the others and its columns never grow with the status text */
-.bs-relay { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 132px; gap: 12px; }
-.bs-card { min-width: 0; display: flex; gap: 14px; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); transition: border-color .3s, box-shadow .3s; }
-.bs-card.busy { border-color: var(--line-strong); box-shadow: var(--shadow-card); }
-.bs-card.got .bs-face { animation: bs-ping .7s var(--ease); }
-.bs-main { flex: 1; min-width: 0; }
-.bs-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.bs-top b { font-weight: 600; white-space: nowrap; }
-.bs-top .r-tools { gap: 6px; opacity: .85; }
-.bs-job { margin-top: 2px; font-size: var(--fs-small); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bs-status { margin-top: 12px; display: flex; align-items: center; gap: 7px; font-size: var(--fs-small); height: 22px; transition: opacity .18s, transform .18s; }
-.bs-status.out { opacity: 0; transform: translateY(3px); }
-.bs-status .bs-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-.bs-card.busy .bs-text { color: var(--ink); }
-.bs-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); transition: background .3s, box-shadow .3s; }
-.bs-card.busy .bs-dot { background: var(--live); box-shadow: 0 0 0 3px var(--live-halo); }
-.bs-tool:empty { display: none; }
-.bs-tool { display: inline-flex; }
 
-@media (max-width: 900px) { .bs-relay { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 600px) { .bs-relay { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 124px; } .bs-card { padding: 14px; } }
 .rec { margin-left: 8px; vertical-align: 2px; font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0; color: var(--band); background: var(--on-band); border-radius: 999px; padding: 2px 8px; }
 
 /* UI illustrations: the app drawn in HTML and CSS, so it stays sharp, follows the theme and fits a phone */

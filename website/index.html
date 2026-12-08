@@ -3,14 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Taskdesk | Agents and Bots that get the work done</title>
-<meta name="description" content="Hand over a task and it gets done, end to end. Taskdesk gives your agents your tools, your logins and your connectors, and Bots that work like coworkers. Open source.">
+<title>Taskdesk | Stop babysitting your AI.</title>
+<meta name="description" content="Stop babysitting your AI. Taskdesk runs your AI agents on your own server, start to finish: it signs in, types the code and answers its own &quot;should I continue?&quot;. You decide. It does the rest. Open source.">
 <meta name="theme-color" content="#fafaf8" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#141210" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="icon.png" type="image/png">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="preload" href="fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="home.css">
 </head>
 <body>
 
@@ -31,50 +32,46 @@
 <p class="notice" role="note"><b>Alpha.</b> Agents act with your real logins, files and money. Start with accounts you can afford to lose. <a href="security.html">Risks and safeguards</a></p>
 
 <main>
-  <div class="hero">
-    <div class="wrap">
-      <div class="hero-grid">
-        <div>
-          <h1>Hand it over. <span class="h-soft">It gets done.</span></h1>
-          <p class="lede">Taskdesk gives your AI agents your tools, your logins and your connectors, so a task runs from start to finish. You hear back when it is done, or when only you can decide.</p>
-          <div class="cta-row">
-            <a class="btn btn-primary" href="#install">Get started</a>
-            <a class="btn btn-ghost" href="https://github.com/taskdeskdev/taskdesk">Read the code</a>
-          </div>
-          <p class="fine">Open source, MIT · Runs on your own server · Used daily by its makers</p>
-        </div>
-
-        <div class="run" aria-label="A task running end to end" data-run>
-          <div class="run-head"><span class="dot live" data-dot></span><b>Renew the domain and update DNS</b><span class="run-time" data-clock>11 min</span></div>
-          <ol class="run-steps">
-            <li><span class="tag">Gmail</span><span>Found the renewal notice: expires in 6 days</span></li>
-            <li><span class="tag">Browser</span><span>Opened the registrar, signed in</span></li>
-            <li><span class="tag">1Password</span><span>Login filled, the agent never saw it</span></li>
-            <li><span class="tag">Card</span><span>You approved $14.20 with a fingerprint</span></li>
-            <li><span class="tag">DNS</span><span>Moved the mail records to the new host</span></li>
-            <li><span class="tag">Check</span><span>Verified MX and SPF from outside</span></li>
-            <li class="done-step"><span class="tag">Done</span><span>Renewed for 1 year, receipt filed</span></li>
-          </ol>
-          <div class="run-foot"><span>1 tap from you</span><span>0 &ldquo;should I continue?&rdquo;</span></div>
-        </div>
-      </div>
-
-      <figure class="ui" data-ui="ask" role="img" aria-label="Taskdesk: an agent asks which branch its pull request should target, with three options to pick">
-        <div class="ui-bar"><span class="dot live"></span><b>Fix the flaky checkout test</b><span class="ui-meta" data-state>Needs you</span></div>
-        <div class="ui-body">
-          <div class="ui-msg" data-s><span class="ui-who">Agent</span><p>The test was racing the payment webhook. I fixed it, and CI is green. The repository has two long-lived branches.</p></div>
-          <div class="ui-card" data-s>
-            <p class="ui-q">Which branch should the pull request target?</p>
-            <ul class="ui-opts">
-              <li class="pick" data-pick data-s><kbd>1</kbd><span>main<em>Recommended, it is where the last three fixes went</em></span></li>
-              <li data-s><kbd>2</kbd><span>release/2.4<em>Only if this must ship in the patch</em></span></li>
-              <li data-s><kbd>3</kbd><span>Open it as a draft<em>Decide later</em></span></li>
-            </ul>
-          </div>
-        </div>
-      </figure>
+  <section class="hero2 dk" id="hero" aria-label="Stop babysitting your AI">
+    <div class="stage" aria-hidden="true">
+      <div class="hist" data-hist></div>
+      <div class="q"><span class="ai">AI</span><span data-q></span></div>
+      <div class="a"><span class="me">you ›</span><span data-a class="caret"></span></div>
     </div>
-  </div>
+    <div class="payoff">
+      <div>
+        <h1>Stop babysitting<br>your AI.</h1>
+        <p class="sign"><i></i>You decide. It does the rest.</p>
+        <p class="lede">Taskdesk runs your AI agents on your own server, start to finish. It signs in, types the code, pays after one Face ID and answers its own &ldquo;should I continue?&rdquo;. You hear from it when only you can decide, and when it is done.</p>
+        <div class="cta"><a class="btn btn-primary btn-lg" href="#install">Get started</a><button type="button" class="btn btn-ghost btn-lg" data-film><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>Watch the film · 50 s</button></div>
+        <p class="fine2">Open source, MIT · Runs on your own server · Used daily by its makers</p>
+      </div>
+    </div>
+    <div class="foot"><span>asked <b data-n>0</b>×</span><button type="button" data-replay>Replay</button></div>
+  </section>
+
+  <section class="reel dk" id="two">
+    <div class="wrap">
+      <h2 class="big-h">Same task. Two ways.</h2>
+      <p class="sec-lede">&ldquo;Cancel the subscriptions we don't use.&rdquo; Your AI today stops at every sign-in, code and &ldquo;are you sure?&rdquo;. Taskdesk walks through them and asks you once.</p>
+      <div class="frame" data-anim="film/compare.html" data-title="Same task, two ways: your AI today keeps stopping, Taskdesk asks once"></div>
+      <ul class="facts">
+        <li><b>Signs in</b>Your password manager types the login and the code. The agent never sees them.</li>
+        <li><b>Gets past the walls</b>A real browser with your sign-ins. One tap opens it live on your phone when a site wants a person.</li>
+        <li><b>Asks once</b>One card when only you can decide. Face ID for a payment. Everything else it answers itself.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="reel dk" id="bots">
+    <div class="wrap">
+      <h2 class="big-h">Or hand off the whole job. <span>Bots run it on their own.</span></h2>
+      <p class="sec-lede">A Bot owns an outcome. It wakes up on its own, does every task to the end and tells you only what is new. You give it a job, a budget and how much it may decide alone.</p>
+      <div class="frame" data-anim="film/overnight.html?skip=1.9" data-title="A Bookkeeper Bot closes November overnight: 47 invoices from the inbox, 19 downloaded from portals"></div>
+      <div class="crew" id="crew" aria-label="Example Bots"></div>
+      <div class="cta"><a class="btn btn-primary btn-lg" href="#install">Hire your first Bot</a><a class="btn btn-ghost btn-lg" href="bots.html">Example Bots, levels and budgets</a></div>
+    </div>
+  </section>
 
   <section id="connect">
     <div class="wrap">
@@ -117,15 +114,6 @@
     </div>
   </section>
 
-  <section id="bots">
-    <div class="wrap">
-      <h2>Hire Bots like you hire people.</h2>
-      <p class="sec-lede">A Bot owns an outcome. It wakes up on its own, does the work end to end and reports what changed. You give it a job, a budget and how much it may decide alone.</p>
-      <div class="bots-stage bs-relay" id="bots-stage" role="img" aria-label="Six Bots, each with its own job, pick up work from your tools and hand results to each other."></div>
-      <p class="sec-more"><a href="bots.html">Example Bots, levels and budgets</a></p>
-    </div>
-  </section>
-
   <section class="band" id="trust">
     <div class="wrap">
       <h2>Everything it needs. Nothing it shouldn't.</h2>
@@ -157,20 +145,6 @@
         <div><h3>Wake-ups and follow-ups</h3><p>Bots and workflows wake on a schedule behind a cheap check, so a quiet day costs nothing.</p></div>
         <div><h3>It survives the night</h3><p>On a server agents keep working while your laptop sleeps, resume after restarts and switch models at a limit.</p></div>
       </div>
-      <figure class="ui flow-shot" data-ui="done" role="img" aria-label="Taskdesk: a finished task with a summary, two next steps and an Archive button">
-          <div class="ui-bar"><span class="dot"></span><b>Renew the domain and update DNS</b><span class="ui-meta ok" data-s>Done</span></div>
-          <div class="ui-body">
-            <div class="ui-card">
-              <p class="ui-q" data-s>The domain is renewed for a year and mail still works.</p>
-              <p class="ui-sum" data-s>Paid $14.20 after your approval. MX and SPF check out from outside. The receipt is in Drive.</p>
-              <ul class="ui-opts">
-                <li data-s><kbd>1</kbd><span>Turn on auto-renew<em>So this does not come back</em></span></li>
-                <li data-s><kbd>2</kbd><span>Check the other four domains<em>Same registrar</em></span></li>
-              </ul>
-              <div class="ui-foot"><span class="ui-btn" data-press data-s>Archive <kbd>E</kbd></span></div>
-            </div>
-          </div>
-        </figure>
       <div class="feat">
         <div><h3>One inbox for every agent</h3><p>Pick with <kbd>1</kbd>–<kbd>9</kbd>, archive with <kbd>E</kbd>, next with <kbd>→</kbd>.</p></div>
         <div><h3>Your setup stays</h3><p>CLAUDE.md, skills, hooks and MCP servers keep working. <code>claude --resume</code> opens any task.</p></div>
@@ -182,6 +156,13 @@
     </div>
   </section>
 
+  <section class="signoff" aria-label="Taskdesk">
+    <div class="wrap">
+      <div class="mark"><img src="icon.png" alt=""><span class="name">Taskdesk</span></div>
+      <p>You decide. It does the rest.</p>
+    </div>
+  </section>
+
   <section class="band" id="install">
     <div class="wrap">
       <h2>Get started.</h2>
@@ -189,9 +170,32 @@
       <div class="ways">
         <div class="way">
           <h3>Your own server <span class="rec">Recommended</span></h3>
-          <p>One line on a fresh Ubuntu 24.04 machine. Reached only over your Tailscale network; agents keep working while your laptop sleeps.</p>
-          <div class="copy-box"><code id="oneline">curl -fsSL https://taskdesk.dev/install.sh | sudo bash</code><button class="copy-btn" type="button" data-copy="#oneline">Copy</button></div>
-          <p class="fine"><a href="deploy.html">Step by step for DigitalOcean, Hetzner, Vultr, AWS</a></p>
+          <p>Agents keep working while your laptop sleeps. Reached only over your own Tailscale network, nothing of it on the public internet. About 15 minutes, most of it waiting.</p>
+          <ol class="steps3">
+            <li><span>A <a href="https://login.tailscale.com/admin/settings/keys">Tailscale auth key</a> ("Pre-approved" on, nothing else). It stays in this page.<input class="keyin" id="tskey" type="text" autocomplete="off" spellcheck="false" placeholder="tskey-auth-…" aria-label="Your Tailscale auth key"></span></li>
+            <li><span>Copy this into the new machine's user data field.
+              <span class="copy-box"><code id="cloudinit">#cloud-config
+write_files:
+  - path: /root/.taskdesk-bootstrap.env
+    permissions: '0600'
+    content: |
+      TS_AUTHKEY=tskey-auth-REPLACE-ME
+      TASKDESK_HOSTNAME=taskdesk
+runcmd:
+  - [bash, -c, 'set -a; . /root/.taskdesk-bootstrap.env; set +a; curl -fsSL https://taskdesk.dev/install.sh | bash; rm -f /root/.taskdesk-bootstrap.env']</code><button class="copy-btn" type="button" data-copy="#cloudinit">Copy</button></span></span></li>
+            <li><span>Create an Ubuntu 24.04 machine with 4 vCPU and 8 GB:
+              <span class="hosts">
+                <a class="host" href="https://cloud.digitalocean.com/droplets/new?image=ubuntu-24-04-x64&amp;size=s-4vcpu-8gb" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="logos.svg#digitalocean"/></svg>DigitalOcean</a>
+                <a class="host" href="https://console.hetzner.cloud/" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="logos.svg#hetzner"/></svg>Hetzner</a>
+                <a class="host" href="https://my.vultr.com/deploy/" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="logos.svg#vultr"/></svg>Vultr</a>
+                <a class="host" href="https://cloud.linode.com/linodes/create" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="logos.svg#akamai"/></svg>Linode</a>
+                <a class="host" href="https://console.aws.amazon.com/ec2/home#LaunchInstances:" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="logos.svg#terminal"/></svg>AWS</a>
+              </span>
+              <span class="host-note">The user data field: DigitalOcean › Advanced options › Add initialization scripts · Hetzner › Cloud config · Vultr › Cloud-init user data · Linode › Add user data · AWS › Advanced details › User data. <a href="deploy.html">Step by step</a></span></span></li>
+          </ol>
+          <div class="or">A server you already have? One line over SSH:
+            <div class="copy-box"><code id="oneline">curl -fsSL https://taskdesk.dev/install.sh | sudo bash</code><button class="copy-btn" type="button" data-copy="#oneline">Copy</button></div>
+          </div>
         </div>
         <div class="way">
           <h3>Your computer</h3>
@@ -204,6 +208,8 @@
     </div>
   </section>
 </main>
+
+<dialog class="film" id="film" aria-label="The Taskdesk film"><button type="button" class="x" aria-label="Close" data-close>×</button><video controls playsinline preload="none" poster="film/poster.jpg" src="film/film.mp4"></video></dialog>
 
 <footer>
   <div class="wrap">
@@ -221,9 +227,9 @@
 </footer>
 
 <script src="site.js"></script>
-<script src="hero-run.js" defer></script>
 <script src="ui-anim.js" defer></script>
-<script src="bots-stage.js" defer></script>
+<script src="film/bots-data.js"></script>
+<script src="home.js"></script>
 <!-- Cloudflare Web Analytics: counts visits without cookies and without storing IP addresses (privacy.html, "This website") -->
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "f52cab6391064dd7bb67197fee58fb61"}'></script><!-- gitleaks:allow (public site token, sent to every visitor) -->
 </body>
