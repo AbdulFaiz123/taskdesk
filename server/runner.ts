@@ -1475,11 +1475,17 @@ async function taskServers(task: Task, run: Run, owner: Person | null, remote: b
   if (isServer() && !remote && !onMac && !incog) {
     // Right after a restart the browser is not up yet: wait for it, so the session gets its browser tools.
     if (browserExpected()) await browserReady(owner?.id ?? null);
-    const online = (await macOnline()).online;
-    const browsers = browserFor(owner?.id ?? null, online);
+    const online = (await macOnline(owner?.id ?? null)).online;
+    const browsers = browserFor(owner?.id ?? null, online, { id: task.id, label: task.title || task.id });
     for (const [name, cfg] of Object.entries(browsers)) {
+      if (name === 'browser_mac') {
+        // Each task gets its own upstream chrome-devtools-mcp connection (isolated selectedPage + per-tab claim cid),
+        // while sharing the initialize/tools/list cache so tasks that never call browser_mac spawn nothing.
+        servers[name] = proxyServer(owner ? `${name}@${owner.id}@${task.id}` : `${name}@${task.id}`, cfg, os.homedir(), { cacheKey: 'browser_mac' });
+        continue;
+      }
       // The server browser's own profiles (not browser_mac): the tabs this task's agent uses belong to this task.
-      const profile = name === 'browser' ? profileFor(owner?.id ?? null) : name.startsWith('browser_') && name !== 'browser_mac' ? name.slice(8) : null;
+      const profile = name === 'browser' ? profileFor(owner?.id ?? null) : name.startsWith('browser_') ? name.slice(8) : null;
       const tabs = profile ? { task: task.id, mark: (t: string | null, tool?: string) => setCallingTask(profile, t, tool) } : undefined;
       servers[name] = proxyServer(owner ? `${name}@${owner.id}` : name, cfg, os.homedir(), { tabs });
     }

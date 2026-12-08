@@ -4,7 +4,7 @@
 // "Run on my computer without asking" here (or with "Always run on my computer" on a card).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { record } from "./undo.ts";
-import { api, type Command, type ChatEvent, type MacGuardState, type MacPage, type SiteLoginsPage, type UseMac } from "./api.ts";
+import { api, type ChromeBridgeStatus, type Command, type ChatEvent, type MacGuardState, type MacPage, type SiteLoginsPage, type UseMac } from "./api.ts";
 import { ago } from "./md.tsx";
 import { I } from "./icons.tsx";
 import { CloseButton, Surface } from './surface.tsx';
@@ -13,6 +13,8 @@ import { clientOs, computerName } from "./device.ts";
 
 type Ev<K extends ChatEvent["kind"]> = Extract<ChatEvent, { kind: K }>;
 export const MAC_EVENT = "taskdesk:mac";
+/** App fires it when the server says the person's Chrome extension connected, disconnected, or tab claims changed. */
+export const CHROME_BRIDGE_EVENT = "taskdesk:chromebridge";
 /** App fires it when the server says the person's website-login requests or Mac key changed. */
 export const SITE_LOGINS_EVENT = "taskdesk:site-logins";
 const inElectron = navigator.userAgent.includes("Electron");
@@ -96,6 +98,158 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
           {status(r.id)}
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Your Chrome (server/chromebridge.ts): one-click install of the Taskdesk Chrome Bridge extension onto the paired
+ *  computer, live tab/claim status, remote reload, and preconfigured ZIP download for manual setup. */
+function ChromeBridgeRow({ online }: { online: boolean }) {
+  const [st, setSt] = useState<ChromeBridgeStatus | null>(null);
+  const [busy, setBusy] = useState<"install" | "reload" | "rotate" | "download" | null>(null);
+  const [steps, setSteps] = useState<{ dir: string; opened: boolean; mode: "mac" | "zip" } | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const load = useCallback(() => {
+    api.chromeBridge().then((next) => {
+      setSt(next);
+      if (next.connected) setSteps(null);
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    load();
+    window.addEventListener(CHROME_BRIDGE_EVENT, load);
+    return () => window.removeEventListener(CHROME_BRIDGE_EVENT, load);
+  }, [load]);
+
+  const install = async () => {
+    setBusy("install");
+    setMsg(null);
+    try {
+      const r = await api.chromeBridgeInstall();
+      setSt((prev) => ({ ...(prev ?? { macOnline: online, dir: r.dir, serverUrl: "" }), ...r.status, dir: r.dir }));
+      if (r.reloaded) {
+        setMsg({ ok: true, text: "Extension updated and reloaded in Chrome." });
+      } else {
+        setSteps({ dir: r.dir, opened: r.openedChrome, mode: "mac" });
+      }
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy(null);
+      load();
+    }
+  };
+
+  const download = async () => {
+    setBusy("download");
+    setMsg(null);
+    try {
+      await api.chromeBridgeDownload();
+      setSteps({ dir: "taskdesk-chrome-extension", opened: false, mode: "zip" });
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const reloadExt = async () => {
+    setBusy("reload");
+    setMsg(null);
+    try {
+      const r = await api.chromeBridgeReload();
+      setMsg({ ok: r.ok, text: r.ok ? "Reload sent to Chrome." : "Chrome extension is not connected." });
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const disconnect = async () => {
+    setBusy("rotate");
+    setMsg(null);
+    try {
+      const r = await api.chromeBridgeRotate();
+      setSt((prev) => (prev ? { ...prev, ...r.status } : null));
+      setSteps(null);
+      setMsg({ ok: true, text: "Disconnected and rotated the token. Click Connect Chrome to link again." });
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const copyPath = (text: string) => {
+    void navigator.clipboard.writeText(text).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    }).catch(() => {});
+  };
+
+  const connected = !!st?.connected;
+  const tabLabel = st?.tabCount != null ? `${st.tabCount} ${st.tabCount === 1 ? "tab" : "tabs"}` : "";
+  const claimLabel = st?.claims.length ? `${st.claims.length} in use` : "";
+  const badgeText = connected ? ["Connected", tabLabel, claimLabel].filter(Boolean).join(" · ") : "Not connected";
+  const tip = connected
+    ? `Agents can use your real Chrome tabs in the background through browser_mac (${st?.version || "Chrome"}${st?.extensionVersion ? `, extension v${st.extensionVersion}` : ""}). Each tab is claimed by one agent at a time.`
+    : "Lets agents see and drive your real Chrome tabs in the background through browser_mac (several agents at once, per-tab claims, never steals focus).";
+
+  const menuItems = [
+    ...(connected && online ? [{ label: "Update & reload extension", run: () => void install() }] : []),
+    ...(connected ? [{ label: "Reload extension", run: () => void reloadExt() }] : []),
+    ...(connected || online ? [{ label: "Download extension (.zip)", run: () => void download() }] : []),
+    ...(connected ? [{ label: "Disconnect Chrome", danger: true, confirm: "Click again: rotates token and disconnects", run: () => void disconnect() }] : []),
+  ];
+
+  return (
+    <div className="mrow" data-tip={tip}>
+      <div className="mrow-main">
+        <span className={`team-state ${connected ? "ok" : "wait"}`} />
+        <span className="set-label">Your Chrome</span>
+        <span className={`badge ${connected ? "ok" : ""}`}>{badgeText}</span>
+        {!connected && online && (
+          <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => void install()} data-tip="Installs the preconfigured extension into ~/.taskdesk/chrome-extension on your computer and opens chrome://extensions">
+            {busy === "install" ? <span className="spin sm" /> : null} Connect Chrome
+          </button>
+        )}
+        {!connected && !online && (
+          <button type="button" className="btn sm" disabled={!!busy} onClick={() => void download()} data-tip="Download a preconfigured ZIP to load in Chrome (Developer mode › Load unpacked)">
+            {busy === "download" ? <span className="spin sm" /> : null} Download extension
+          </button>
+        )}
+        <RowMenu label="Your Chrome" items={menuItems} />
+        {busy && connected && <span className="spin sm" />}
+      </div>
+      {connected && st && st.claims.length > 0 && (
+        <div className="mrow-note muted">
+          In use: {st.claims.map((c) => `${c.label || `agent #${c.cid}`}${c.title ? ` (${c.title})` : ""}`).join(" · ")}
+        </div>
+      )}
+      {steps && !connected && (
+        <div className="mrow-note">
+          <div>
+            {steps.mode === "mac"
+              ? steps.opened
+                ? "Extension ready. In the Chrome window that opened: 1) switch on Developer mode (top right), 2) drag the chrome-extension folder from Finder onto the page (or click Load unpacked)."
+                : "Extension files written. Open chrome://extensions in Chrome, switch on Developer mode (top right), and click Load unpacked on:"
+              : "Unzip taskdesk-chrome-extension.zip, open chrome://extensions in Chrome, switch on Developer mode (top right), and click Load unpacked on that folder."}
+          </div>
+          {steps.mode === "mac" && (
+            <div className="cmd-box" style={{ marginTop: 6 }}>
+              <code>{steps.dir}</code>
+              <button type="button" className="icon-btn" onClick={() => copyPath(steps.dir)} data-tip={copied ? "Copied" : "Copy path"} aria-label="Copy extension folder path">
+                {copied ? <I.check /> : <I.copy />}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {msg && <div className={`mrow-note ${msg.ok ? "" : "bad"}`}>{msg.text}</div>}
     </div>
   );
 }
@@ -461,6 +615,7 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
               {rows.some((m) => (m.platform ?? "mac") !== "windows") && <UseMacRow cw={cw} />}
               {rows.some((m) => m.online) && <ClosingRow cw={cw} />}
               <MacGuard guard={s.guard ?? null} online={s.online} />
+              <ChromeBridgeRow online={s.online} />
               <MacLogins />
             </div>
 

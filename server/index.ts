@@ -11,6 +11,7 @@
 // What a person may do to a task is in authz.ts.
 import { startOpenModelRefresh } from './openmodels.ts';
 import { handleMacUpgrade } from './macchannel.ts';
+import { handleChromeBridgeUpgrade } from './chromebridge.ts';
 import { startMacAgent } from './macagent.ts';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -338,8 +339,18 @@ const onUpgrade = (req: http.IncomingMessage, socket: import('node:stream').Dupl
     socket.end('HTTP/1.1 403 Forbidden\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
     return;
   }
-  // Only pages served from this service may connect (no other website in the browser).
   const origin = req.headers.origin ?? '';
+  // The person's Chrome extension connects here (server mode; authenticated via Tailscale ctx + 0600 per-person token).
+  // Checked before allowedOrigin because Chrome extensions send Origin: chrome-extension://<id>.
+  if (url.pathname === '/chromebridge') {
+    if (!isServer()) {
+      socket.destroy();
+      return;
+    }
+    handleChromeBridgeUpgrade(req, socket, head, ctx);
+    return;
+  }
+  // Only pages served from this service may connect (no other website in the browser).
   if (origin && !allowedOrigin(origin)) {
     socket.destroy();
     return;

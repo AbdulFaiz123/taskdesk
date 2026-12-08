@@ -1,9 +1,11 @@
-// The server browser (server mode) and the Taskdesk Chrome profile on the Mac.
+// The server browser (server mode), the Chrome extension bridge, and the Taskdesk Chrome profile on the Mac.
 import type { Router } from './router.ts';
-import { json, readBody, route } from './router.ts';
+import { json, readBody, requestHost, route } from './router.ts';
 import { caps, isServer } from '../mode.ts';
 import { browserRoutes, browserStatus, hasProfile, importInto, issueTicket, ownedProfile, sensitiveStatus, setBrowserRoute, setSensitive } from '../browser.ts';
 import { listSites, macBrowserStatus, openChrome, preview as previewLogin, saveConf as saveMacBrowser, sendToServer, startShare, stopShare } from '../macbrowser.ts';
+import { bridgeWsUrl, chromeBridgeOnline, chromeBridgeStatus, extensionFiles, extensionZip, getOrCreateBridgeToken, reloadBridgeExtension, rotateBridgeToken } from '../chromebridge.ts';
+import { installChromeOnMac, macStatus } from '../macchannel.ts';
 
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
@@ -49,6 +51,62 @@ export function register(router: Router) {
         } catch (e) {
           return json(res, 400, { error: (e as Error).message });
         }
+      }
+    }
+    // Built-in Chrome extension bridge (server mode): status, one-click install to the paired computer, remote reload,
+    // token rotation, and preconfigured ZIP download for manual setup.
+    if (parts[1] === 'chromebridge' && isServer()) {
+      const agent = ctx.actor.kind === 'agent' || !!ctx.via;
+      const host = requestHost(req);
+      const wssUrl = bridgeWsUrl(host);
+      if (method === 'GET' && parts.length === 2) {
+        return json(res, 200, { ...chromeBridgeStatus(ctx.person), macOnline: macStatus(ctx.person).online, dir: '~/.taskdesk/chrome-extension', serverUrl: wssUrl });
+      }
+      if (method === 'GET' && parts[2] === 'download' && parts.length === 3) {
+        if (agent) return json(res, 403, { error: 'Only the person can download the Chrome extension bundle.' });
+        const token = getOrCreateBridgeToken(ctx.person);
+        const zip = extensionZip(wssUrl, token);
+        res.writeHead(200, {
+          'content-type': 'application/zip',
+          'content-disposition': 'attachment; filename="taskdesk-chrome-extension.zip"',
+          'cache-control': 'no-store',
+          'content-length': String(zip.length),
+        });
+        res.end(zip);
+        return true;
+      }
+      if (method === 'POST' && parts[2] === 'install' && parts.length === 3) {
+        if (agent) return json(res, 403, { error: 'Only the person can install the Chrome extension, in Settings › Your computer.' });
+        const body = await readBody(req);
+        const token = getOrCreateBridgeToken(ctx.person);
+        const files = extensionFiles(wssUrl, token);
+        const wasConnected = chromeBridgeOnline(ctx.person).online;
+        const openChromeWindow = typeof body.openChrome === 'boolean' ? body.openChrome : !wasConnected;
+        const macId = typeof body.mac === 'string' && body.mac ? body.mac : undefined;
+        const r = await installChromeOnMac(ctx.person, files, openChromeWindow, macId);
+        if (r.exitCode !== 0) return json(res, 400, { error: r.error || 'Could not install the Chrome extension on your computer.' });
+        let meta: { dir?: string; openedChrome?: boolean; hasChrome?: boolean } = {};
+        try {
+          meta = JSON.parse(r.output) as typeof meta;
+        } catch {}
+        const reloaded = wasConnected ? reloadBridgeExtension(ctx.person) : false;
+        return json(res, 200, {
+          ok: true,
+          dir: meta.dir ?? '~/.taskdesk/chrome-extension',
+          openedChrome: !!meta.openedChrome,
+          hasChrome: !!meta.hasChrome,
+          reloaded,
+          status: chromeBridgeStatus(ctx.person),
+        });
+      }
+      if (method === 'POST' && parts[2] === 'reload' && parts.length === 3) {
+        if (agent) return json(res, 403, { error: 'Only the person can reload the Chrome extension, in Settings › Your computer.' });
+        return json(res, 200, { ok: reloadBridgeExtension(ctx.person) });
+      }
+      if (method === 'POST' && parts[2] === 'rotate' && parts.length === 3) {
+        if (agent) return json(res, 403, { error: 'Only the person can disconnect Chrome, in Settings › Your computer.' });
+        rotateBridgeToken(ctx.person);
+        return json(res, 200, { ok: true, status: chromeBridgeStatus(ctx.person) });
       }
     }
     // The Taskdesk Chrome profile (Mac mode): send one site's login to the server, share it over a tunnel.

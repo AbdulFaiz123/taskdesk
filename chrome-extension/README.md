@@ -1,22 +1,34 @@
-# Taskdesk Chrome bridge (prototype)
+# Taskdesk Chrome Bridge
 
-Lets agents on the server see and control **all tabs** of the person's own Chrome (also tabs the person opened), in the
-background, with **several agents at once**. Chrome stays in the background; new tabs open inactive; nothing is raised.
+Lets agents on a Taskdesk server see and control **all tabs** of the person's own Chrome (also tabs the person opened),
+in the background, with **several agents at once** and **per-tab claims** so two agents never drive or close the same tab.
+Chrome stays in the background; new tabs open inactive; nothing steals focus.
 
 ```
-agent -> chrome-devtools-mcp / puppeteer -> 127.0.0.1:9333 (bridge.mjs) <- wss <- extension (chrome.debugger) -> tabs
+agent (browser_mac) -> chrome-devtools-mcp -> Taskdesk server (/chromebridge, WSS) <- extension (chrome.debugger) -> tabs
 ```
 
-- `bridge.mjs` (server): serves `/json/version` and a browser-level CDP websocket on `127.0.0.1:9333` (same contract as a
-  Chrome debug port, so existing tools work unchanged) and an extension websocket on `:5710` (token, expose on the tailnet only).
-  Every client gets its own id; sessions are per client, so agents do not mix up their tabs.
-- `extension/` (Chrome, MV3): emulates `Target.*` on top of `chrome.debugger`. Tabs are attached lazily; Chrome's own pages
-  (`chrome://`, other extensions) are not offered. `Page.bringToFront` and `Target.activateTarget` are no-ops, focus
-  emulation keeps hidden tabs running.
-- `GET 127.0.0.1:9333/reload` makes the extension reload itself (after its files changed on disk).
+## Built-in setup (recommended)
 
-Install by hand for now: `pnpm add ws`, run `node bridge.mjs`, expose `5710` on the tailnet, copy `extension/` to the Mac with a
-`config.js`, then Chrome > Extensions > Developer mode > Load unpacked.
+1. Open Taskdesk **Settings › Your computer (`⇧D`)**.
+2. Click **Connect Chrome** in the **Your Chrome** row.
+   - Taskdesk generates a per-person `0600` token, writes the preconfigured extension to `~/.taskdesk/chrome-extension/` on
+     your computer, opens `chrome://extensions`, and reveals the folder in Finder.
+   - Switch on **Developer mode** (top right) and drag `chrome-extension` onto the page (or click **Load unpacked**).
+   - Without a paired computer online (or on Windows/Linux), click **Download extension** to get a preconfigured ZIP.
+3. Once connected, every agent session gets `browser_mac` automatically over Taskdesk's existing HTTPS/WSS endpoint
+   (`/chromebridge`, behind `tailscale serve` — no extra port or separate daemon needed).
+4. Future updates happen silently via **Update & reload extension** (or `scripts/install.sh`) with zero clicks in Chrome.
 
-Known limits: Chrome shows its "debugging this browser" bar on controlled tabs; no per-tab claims between agents yet (agents
-share a tab if both ask for it); not yet wired into the Mac app installer or the `browser_mac` tool.
+## Per-tab claims
+
+- **Read-only discovery** (`Target.getTargets`, `Target.setDiscoverTargets`, `Target.getTargetInfo`) is open to every agent.
+- **Exclusive claim** happens when an agent creates a tab (`Target.createTarget`), attaches (`Target.attachToTarget`),
+  sends a tab command, or closes a tab (`Target.closeTarget`). If another live agent holds the tab, the call is refused
+  with a clear error naming the claiming task.
+- Claims release automatically on `Target.detachFromTarget`, client disconnect, tab close, debugger detach, or 5 minutes idle.
+
+## Standalone bridge (manual / testing)
+
+`bridge.mjs` is kept for standalone testing outside Taskdesk: `pnpm add ws`, run `node bridge.mjs`, expose `5710` on the
+tailnet, copy `extension/` with a `config.js`, then Chrome › Extensions › Developer mode › Load unpacked.

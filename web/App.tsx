@@ -61,7 +61,7 @@ import { langOf, setLang, t as tr, useLang, type Lang } from "./i18n.ts";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { UsagePage } from "./Usage.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
-import { MAC_EVENT, MacDialog, SITE_LOGINS_EVENT, closingText, openMacLog, SiteLoginRequests, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
+import { CHROME_BRIDGE_EVENT, MAC_EVENT, MacDialog, SITE_LOGINS_EVENT, closingText, openMacLog, SiteLoginRequests, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
 import { PairPhone } from "./PairPhone.tsx";
 import { NetworkPage } from "./Network.tsx";
 import { BugReport, type ReportOpen } from "./BugReport.tsx";
@@ -1681,6 +1681,9 @@ export function App() {
         } else if (msg.type === "mac") {
           // My Mac connected, left, asks to be paired, or the allow list changed (server/macchannel.ts).
           window.dispatchEvent(new Event(MAC_EVENT));
+        } else if (msg.type === "chromebridge") {
+          // My Chrome extension connected, disconnected, or tab claims changed (server/chromebridge.ts).
+          window.dispatchEvent(new Event(CHROME_BRIDGE_EVENT));
         } else if (msg.type === "system") {
           setSys(msg.system);
         } else if (msg.type === "delta") {

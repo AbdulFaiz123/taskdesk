@@ -610,6 +610,27 @@ const rawApi = {
   /** Server mode: change the list (admins). */
   setSensitiveSites: (body: { sites: string[] }) => call<SensitiveSites>('POST', '/api/browser/sensitive', body),
   browserTicket: (profile: string, url?: string) => call<{ ticket: string; path: string }>('POST', '/api/browser/ticket', { profile, url }),
+  /** Server mode: built-in Chrome extension bridge (all tabs of the person's Chrome via browser_mac). */
+  chromeBridge: () => call<ChromeBridgeStatus>('GET', '/api/chromebridge'),
+  chromeBridgeInstall: (body: { openChrome?: boolean; mac?: string } = {}) => call<{ ok: boolean; dir: string; openedChrome: boolean; hasChrome: boolean; reloaded: boolean; status: ChromeBridgeStatus }>('POST', '/api/chromebridge/install', body),
+  chromeBridgeReload: () => call<{ ok: boolean }>('POST', '/api/chromebridge/reload'),
+  chromeBridgeRotate: () => call<{ ok: boolean; status: ChromeBridgeStatus }>('POST', '/api/chromebridge/rotate'),
+  chromeBridgeDownload: async () => {
+    const res = await fetch('/api/chromebridge/download', { headers: { 'x-taskdesk': '1' } });
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(data.error ?? `Download failed (HTTP ${res.status})`);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'taskdesk-chrome-extension.zip';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5_000);
+  },
   /** Mac mode: the Taskdesk Chrome profile. */
   macBrowser: () => call<MacBrowserStatus>('GET', '/api/macbrowser'),
   macBrowserSettings: (body: { server?: string; ssh?: string; passkeyProfile?: string; passkeySites?: string[]; passkeyRelayPort?: number }) => call<MacBrowserStatus>('POST', '/api/macbrowser/settings', body),
@@ -779,6 +800,8 @@ export type BrowserStatus = {
 };
 export type SiteInfo = { site: string; cookies: number; blocked: string | null };
 export type MacBrowserStatus = { profile: string; running: boolean; server: string; ssh: string; passkeyProfile: string; passkeySites: string[]; passkeyRelayPort: number; share: { on: boolean; until: number | null; target: string | null; error: string | null } };
+export type ChromeBridgeClaim = { tabId?: number; targetId?: string; title?: string; url?: string; cid: number; label: string; since: number };
+export type ChromeBridgeStatus = { connected: boolean; version: string; extensionVersion: string; connectedAt: number | null; tabCount: number | null; clients: number; claims: ChromeBridgeClaim[]; hasToken: boolean; macOnline: boolean; dir: string; serverUrl: string };
 
 export function wsUrl(path: string) {
   return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}`;

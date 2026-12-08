@@ -1,7 +1,7 @@
-// Taskdesk Chrome bridge (server side).
+// Taskdesk Chrome bridge (standalone server for manual use; Taskdesk itself embeds server/chromebridge.ts).
 // Clients (chrome-devtools-mcp, puppeteer, cdp.mjs) speak normal CDP to 127.0.0.1:9333.
-// The Chrome extension on the Mac connects out to EXT_PORT with a token and emulates a browser-level CDP endpoint.
-// Several clients (agents) can be connected at once; each gets its own client id (cid).
+// The Chrome extension on the computer connects out to EXT_PORT with a token and emulates a browser-level CDP endpoint.
+// Several clients (agents) can be connected at once; each gets its own client id (cid) and per-tab claims.
 import http from 'node:http'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -18,13 +18,13 @@ if (!fs.existsSync(TOKEN_FILE)) fs.writeFileSync(TOKEN_FILE, crypto.randomBytes(
 const TOKEN = fs.readFileSync(TOKEN_FILE, 'utf8').trim()
 
 let ext = null // the extension's websocket
-let extInfo = { version: 'Chrome/unknown', userAgent: '' }
-const clients = new Map() // cid -> ws
+let extInfo = { version: 'Chrome/unknown', userAgent: '', extensionVersion: '', tabCount: null }
+let extClaims = []
+const clients = new Map() // cid -> { ws, label }
 let nextCid = 1
 const log = (...a) => console.log(new Date().toISOString(), ...a)
 
 // --- extension side ---------------------------------------------------------
-// One-time download of the extension package (with config), used to install on a new Mac. Nonce is deleted after use.
 const PKG_NONCE = path.join(DIR, 'pkg-nonce'), PKG = path.join(DIR, 'pkg.tgz')
 const extServer = http.createServer((req, res) => {
   const m = req.url.match(/^\/pkg\/([0-9a-f]{32})$/)
@@ -38,7 +38,7 @@ extServer.on('upgrade', (req, sock, head) => {
   const u = new URL(req.url, 'http://x')
   const given = Buffer.from(u.searchParams.get('token') ?? '')
   const want = Buffer.from(TOKEN)
-  if (u.pathname !== '/ext' || given.length !== want.length || !crypto.timingSafeEqual(given, want)) {
+  if ((u.pathname !== '/ext' && u.pathname !== '/chromebridge') || given.length !== want.length || !crypto.timingSafeEqual(given, want)) {
     sock.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return sock.destroy()
   }
   extWss.handleUpgrade(req, sock, head, (ws) => onExt(ws))
@@ -49,11 +49,14 @@ function onExt(ws) {
   log('extension connected')
   ws.on('message', (data) => {
     let m; try { m = JSON.parse(data) } catch { return }
-    if (m.hello) { extInfo = m.hello; return }
-    if (m.cid != null) { clients.get(m.cid)?.send(JSON.stringify(strip(m))) ; return }
-    if (m.broadcast) for (const c of clients.values()) c.send(JSON.stringify(strip(m)))
+    if (m.ping) { ws.send(JSON.stringify({ pong: 1 })); return }
+    if (m.hello) { extInfo = { ...extInfo, ...m.hello }; return }
+    if (typeof m.tabs === 'number') { extInfo.tabCount = m.tabs; return }
+    if (Array.isArray(m.claims)) { extClaims = m.claims; return }
+    if (m.cid != null) { clients.get(m.cid)?.ws.send(JSON.stringify(strip(m))); return }
+    if (m.broadcast) for (const c of clients.values()) c.ws.send(JSON.stringify(strip(m)))
   })
-  ws.on('close', () => { if (ext === ws) ext = null; log('extension disconnected') })
+  ws.on('close', () => { if (ext === ws) { ext = null; extClaims = [] } log('extension disconnected') })
   ws.on('ping', () => ws.pong())
 }
 const strip = ({ cid, broadcast, ...rest }) => rest
@@ -70,18 +73,21 @@ const clientServer = http.createServer((req, res) => {
     })
   }
   if (u.pathname === '/reload') { ext?.send(JSON.stringify({ reload: true })); return j({ ok: Boolean(ext) }) }
-  if (u.pathname === '/status') return j({ extension: Boolean(ext), clients: clients.size })
+  if (u.pathname === '/status') return j({ extension: Boolean(ext), clients: clients.size, tabCount: extInfo.tabCount, claims: extClaims })
   res.writeHead(404).end()
 })
 const clientWss = new WebSocketServer({ server: clientServer, path: '/devtools/browser/relay' })
-clientWss.on('connection', (ws) => {
+clientWss.on('connection', (ws, req) => {
+  const u = new URL(req.url ?? '/', 'http://x')
   const cid = nextCid++
-  clients.set(cid, ws)
-  log('client', cid, 'connected')
+  const label = u.searchParams.get('label') || u.searchParams.get('task') || `agent #${cid}`
+  clients.set(cid, { ws, label })
+  if (ext?.readyState === 1) ext.send(JSON.stringify({ cid, helloClient: { label } }))
+  log('client', cid, 'connected', label)
   ws.on('message', (data) => {
     let m; try { m = JSON.parse(data) } catch { return }
     if (!ext || ext.readyState !== 1) return ws.send(JSON.stringify({ id: m.id, error: { code: -32000, message: 'Chrome extension not connected' } }))
-    ext.send(JSON.stringify({ cid, ...m }))
+    ext.send(JSON.stringify({ cid, label, ...m }))
   })
   ws.on('close', () => {
     clients.delete(cid)

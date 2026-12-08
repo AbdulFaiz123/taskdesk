@@ -361,6 +361,11 @@ if [ -d /Applications/CuaDriver.app ] && [ -L "$TD_LINK" ] && [ "$(readlink "$TD
   else node "$ROOT/kit/bin/taskdesk" add cua-driver >"$HOME/.taskdesk/cua-connector.log" 2>&1 && ok "Cua Driver: connector added" || warn "Cua Driver: connector not added, see ~/.taskdesk/cua-connector.log"
   fi
 fi
+# Refresh the Taskdesk Chrome Bridge extension files when already configured (keeps config.js untouched).
+if [ -f "$HOME/.taskdesk/chrome-extension/config.js" ] && [ -d "$ROOT/chrome-extension/extension" ]; then
+  cp "$ROOT/chrome-extension/extension/manifest.json" "$ROOT/chrome-extension/extension/background.js" "$HOME/.taskdesk/chrome-extension/" \
+    && ok "Chrome extension: updated" || warn "Chrome extension: could not update files"
+fi
 if [ "${RESTART_AT_END:-0}" = 1 ]; then "$ROOT/scripts/restart-service.sh" --detached; fi
 echo
 echo "Done. Open Taskdesk:  open \"$APP\""

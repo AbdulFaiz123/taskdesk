@@ -150,6 +150,7 @@ function checkFileAction(name, args) {
 function jobText(m) {
   if (m.t === 'run') return String(m.command || '');
   if (m.t === 'action') return `${m.name} ${m.args?.path ?? ''}${m.name === 'file.write' ? ` (${Buffer.byteLength(String(m.args?.content ?? ''))} bytes)` : ''}`;
+  if (m.t === 'chrome-install') return 'Install or update the Taskdesk Chrome extension (code from the Taskdesk server) in ~/.taskdesk/chrome-extension';
   if (m.t === 'spawn') return typeof m.script === 'string' && m.script ? m.script : (Array.isArray(m.argv) ? m.argv : []).join(' ');
   return String(m.t);
 }
@@ -224,7 +225,9 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
 
   /** The local OK for this job's task: a live grant, the server's `auto`, or the person's answer here. */
   async function allowedHere(m) {
-    if (m.auto === true) return { ok: true };
+    // chrome-install too goes through the person's OK here: this app has no own copy of the extension, and its code
+    // drives every tab of the person's Chrome, so the server must not write it unasked.
+    if (m.auto === true && m.t !== 'chrome-install') return { ok: true };
     const task = taskOf(m);
     const key = task.id || '?';
     if (task.id && (grants.get(key) ?? 0) > Date.now()) return { ok: true };
@@ -265,6 +268,40 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     const started = Date.now();
     const timeoutMs = Math.min(Math.max(Number(m.timeoutMs) || 600_000, 1_000), 600_000);
     try {
+      if (m.t === 'chrome-install') {
+        const allow = ['manifest.json', 'background.js', 'config.js'];
+        const files = m.files && typeof m.files === 'object' ? m.files : null;
+        if (!files || Object.keys(files).length !== allow.length || !allow.every((k) => typeof files[k] === 'string' && files[k].length <= 200_000)) {
+          return { exitCode: 1, output: '', ms: Date.now() - started, error: 'invalid extension bundle' };
+        }
+        const server = /server:\s*"(wss:\/\/[A-Za-z0-9.:\-\[\]]+\/chromebridge|ws:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\/chromebridge)"/.exec(files['config.js'])?.[1];
+        const token = /token:\s*"([A-Za-z0-9_-]{32,128})"/.exec(files['config.js'])?.[1];
+        if (!server || !token) {
+          return { exitCode: 1, output: '', ms: Date.now() - started, error: 'config.js must point to /chromebridge and hold a valid token' };
+        }
+        const out = { ...files, 'config.js': `export const CONFIG = {\n  server: ${JSON.stringify(server)},\n  token: ${JSON.stringify(token)},\n};\n` };
+        const dir = path.join(home, '.taskdesk', 'chrome-extension');
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        try {
+          fs.chmodSync(dir, 0o700);
+        } catch {}
+        for (const k of allow) {
+          const mode = k === 'config.js' ? 0o600 : 0o644;
+          const target = path.join(dir, k);
+          fs.writeFileSync(target, out[k], { mode });
+          // writeFileSync sets the mode only on a new file: an older config.js (the token) must not stay readable.
+          try {
+            fs.chmodSync(target, mode);
+          } catch {}
+        }
+        if (m.openChrome === true) {
+          try {
+            if (process.platform === 'win32') spawn('explorer.exe', [dir], { detached: true, stdio: 'ignore' }).unref();
+            else if (process.platform === 'linux') spawn('xdg-open', [dir], { detached: true, stdio: 'ignore' }).unref();
+          } catch {}
+        }
+        return { exitCode: 0, output: JSON.stringify({ dir, openedChrome: false, hasChrome: false }), ms: Date.now() - started };
+      }
       if (m.t === 'run') {
         if (typeof m.command !== 'string' || !m.command.trim()) return { exitCode: null, output: '', ms: 0, error: 'empty command' };
         const sh = shellFor(platform, m.command);
@@ -456,7 +493,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
         for (const [id, j] of jobs) if (j.state === 'done') send({ t: 'result', id, ...j.result });
         return;
       }
-      if ((m.t === 'run' || m.t === 'action') && typeof m.id === 'string') return onJob(m);
+      if ((m.t === 'run' || m.t === 'action' || m.t === 'chrome-install') && typeof m.id === 'string') return onJob(m);
       if (m.t === 'ack' && typeof m.id === 'string') {
         if (jobs.get(m.id)?.state === 'done') jobs.delete(m.id);
         return;

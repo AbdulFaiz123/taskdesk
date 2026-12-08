@@ -1274,6 +1274,50 @@ export async function passkeyOnMac(person: string | null, req: RelayRequest, tim
   return r;
 }
 
+/**
+ * Installs or updates the Taskdesk Chrome Bridge extension on `person`'s paired computer (~/.taskdesk/chrome-extension).
+ * Only called from the person's own click in Settings › Your computer (routes/browser.ts refuses agents).
+ */
+export async function installChromeOnMac(
+  person: string | null,
+  files: Record<'manifest.json' | 'background.js' | 'config.js', string>,
+  openChrome: boolean,
+  macId?: string | null,
+  timeoutMs = 20_000,
+): Promise<MacResult> {
+  const conn = connFor(person, macId);
+  const started = Date.now();
+  let r: MacResult;
+  if (!conn?.ready) r = { exitCode: null, output: '', ms: 0, error: 'Your computer is not connected.', offline: true };
+  else {
+    const id = randomUUID();
+    const key = keyOf(person);
+    const cid = conn.node.id;
+    const msg = { t: 'chrome-install', id, files, openChrome };
+    r = await new Promise<MacResult>((resolve) => {
+      const timer = setTimeout(() => {
+        jobsOf(key, cid).delete(id);
+        resolve({ exitCode: null, output: '', ms: Date.now() - started, mac: conn.host, error: `No answer from the computer after ${Math.round(timeoutMs / 1000)} s.` });
+      }, timeoutMs);
+      const job: Job = { resolve, timer, away: null, msg, started, timeoutMs, sentTo: conn.agent };
+      jobsOf(key, cid).set(id, job);
+      conn.ws.send(JSON.stringify({ ...msg, timeoutMs }));
+    });
+  }
+  log({
+    at: started,
+    person: keyOf(person),
+    taskId: 'browser',
+    command: openChrome ? 'install Taskdesk Chrome extension (~/.taskdesk/chrome-extension)' : 'update Taskdesk Chrome extension (~/.taskdesk/chrome-extension)',
+    ...(conn?.host ? { mac: conn.host } : {}),
+    approvedBy: 'the person, in Settings',
+    exitCode: r.exitCode,
+    ms: r.ms || Date.now() - started,
+    ...(r.error ? { error: r.error } : {}),
+  });
+  return r;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Cards: a command with where "mac" on a question card
 

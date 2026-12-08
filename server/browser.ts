@@ -10,6 +10,7 @@
 // (macbrowser.ts starts it on the Mac). Agents reach it as `browser_mac` through the same loopback endpoint.
 // Nothing here logs typed text, pasted keys, cookie values or storage values.
 import { macFocusFilter } from './macfocus.ts';
+import { attachBridgeClient, chromeBridgeOnline } from './chromebridge.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -548,8 +549,8 @@ export function macVersion(sock: string, timeoutMs = 3_000): Promise<{ Browser: 
   });
 }
 
-/** Starts the agent endpoint of one profile. Paths: /devtools/browser/<token> (this profile), /mac/<token> (the Mac's Chrome). */
-export async function startEndpoint(name: string, getMux: () => CdpMux | null, dir: string, macSock: string | null): Promise<Endpoint> {
+/** Starts the agent endpoint of one profile. Paths: /devtools/browser/<token> (this profile), /mac/<token> (the person's Chrome). */
+export async function startEndpoint(name: string, getMux: () => CdpMux | null, dir: string, macSock: string | null, person?: PersonId | null): Promise<Endpoint> {
   const token = crypto.randomBytes(24).toString('hex');
   const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 * 1024 });
   const handler = (viaSocket: boolean, port: () => number) => (req: http.IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
@@ -567,8 +568,18 @@ export async function startEndpoint(name: string, getMux: () => CdpMux | null, d
     const tokenOk = (t: string | undefined) => viaSocket || (!!t && t.length === token.length && crypto.timingSafeEqual(Buffer.from(t), Buffer.from(token)));
     if (parts[0] === 'devtools' && parts[1] === 'browser' && tokenOk(parts[2])) {
       wss.handleUpgrade(req, socket, head, (ws) => attachAgent(ws, getMux));
-    } else if (parts[0] === 'mac' && macSock && tokenOk(parts[1])) {
-      wss.handleUpgrade(req, socket, head, (ws) => void attachMac(ws, macSock));
+    } else if (parts[0] === 'mac' && (macSock || person !== undefined) && tokenOk(parts[1])) {
+      const taskId = u.searchParams.get('task') ?? undefined;
+      const label = u.searchParams.get('label') ?? undefined;
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        if (person !== undefined && chromeBridgeOnline(person).online) {
+          attachBridgeClient(person, ws, { taskId, label });
+        } else if (macSock) {
+          void attachMac(ws, macSock);
+        } else {
+          ws.close(1013, 'Mac browser offline');
+        }
+      });
     } else socket.destroy();
   };
   const refuse = (_req: http.IncomingMessage, res: http.ServerResponse) => {
@@ -2534,7 +2545,7 @@ export async function startBrowsers() {
       if (persona) void persona.watch(m).catch((e) => console.error(`[browser ${name}] persona: ${(e as Error).message}`));
       if (passkeys) void passkeys.watch(m).catch((e) => console.error(`[browser ${name}] passkeys: ${(e as Error).message}`));
     });
-    p.endpoint = await startEndpoint(name, () => browser.mux, BROWSER_DIR, name === names[0] ? MAC_SOCKET : null);
+    p.endpoint = await startEndpoint(name, () => browser.mux, BROWSER_DIR, name === names[0] ? MAC_SOCKET : null, isMultiplayer() ? name : null);
     writeMcpConfig(p, name === names[0]);
     void browser.start().then((m) => console.log(m ? `[browser ${name}] Chrome ${browser.version ?? '?'} up (${path.basename(bin)}, sandbox ${sandbox ? 'on' : 'off'}, ${host ? `browser host, ${windowed ? 'window' : 'headless'}${browser.adopted ? ', kept from before' : ''}` : display ? `window on ${display}` : 'headless'})` : `[browser ${name}] did not start: ${browser.error}`));
   }
@@ -2592,15 +2603,24 @@ export async function stopBrowsers() {
   await Promise.all([...profiles.values()].map((p) => p.browser.stop()));
 }
 
-/** `mac`: this profile's endpoint is the one with the Mac socket (only the first), so mcp-mac.json points at it. */
+/** Writes per-profile MCP configs (0600, tokens stay off ps). Every profile gets its own mcp-mac-<name>.json for the Chrome bridge; the first also writes mcp-mac.json. */
 function writeMcpConfig(p: Profile, mac: boolean) {
   if (!p.endpoint) return;
   // The endpoint's token goes into a 0600 file, not onto the command line (other users could read that in ps).
   const cfg = { wsEndpoint: `ws://127.0.0.1:${p.endpoint.port}/devtools/browser/${p.endpoint.token}`, usageStatistics: false, performanceCrux: false };
   writePrivate(path.join(BROWSER_DIR, `mcp-${p.name}.json`), JSON.stringify(cfg));
-  if (!mac) return;
   const macCfg = { wsEndpoint: `ws://127.0.0.1:${p.endpoint.port}/mac/${p.endpoint.token}`, usageStatistics: false, performanceCrux: false };
-  writePrivate(path.join(BROWSER_DIR, 'mcp-mac.json'), JSON.stringify(macCfg));
+  writePrivate(path.join(BROWSER_DIR, `mcp-mac-${p.name}.json`), JSON.stringify(macCfg));
+  if (mac) writePrivate(path.join(BROWSER_DIR, 'mcp-mac.json'), JSON.stringify(macCfg));
+}
+
+function macTaskConfigFile(p: Profile, task: { id: string; label?: string }): string {
+  const safeId = task.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || 'task';
+  const file = `mcp-mac-t-${safeId}.json`;
+  const qs = new URLSearchParams({ task: task.id, ...(task.label ? { label: task.label.slice(0, 80) } : {}) }).toString();
+  const macCfg = { wsEndpoint: `ws://127.0.0.1:${p.endpoint!.port}/mac/${p.endpoint!.token}?${qs}`, usageStatistics: false, performanceCrux: false };
+  writePrivate(path.join(BROWSER_DIR, file), JSON.stringify(macCfg));
+  return file;
 }
 
 function writePrivate(file: string, text: string) {
@@ -2638,7 +2658,7 @@ export function profileFor(person: PersonId | null): string | null {
  * The configs are 0600 files of this service: the MCP servers run in the service (mcpproxy), never as the person.
  * Proxy them under a per-person key (the names repeat between people).
  */
-export function browserFor(person: PersonId | null, macOnline: boolean): Record<string, BrowserMcp> {
+export function browserFor(person: PersonId | null, macIsOnline: boolean, task?: { id: string; label?: string }): Record<string, BrowserMcp> {
   const bin = devtoolsMcpBin();
   if (!bin || !profiles.size) return {};
   const cfg = (file: string): BrowserMcp => ({ type: 'stdio', command: process.execPath, args: [bin, '--config', path.join(BROWSER_DIR, file)] });
@@ -2648,14 +2668,15 @@ export function browserFor(person: PersonId | null, macOnline: boolean): Record<
     const own = person ? profiles.get(person) : undefined;
     if (!own?.endpoint) return {};
     out.browser = cfg(`mcp-${own.name}.json`);
-    if (macOnline && own.name === first) out.browser_mac = cfg('mcp-mac.json');
+    if (macIsOnline) out.browser_mac = cfg(task ? macTaskConfigFile(own, task) : `mcp-mac-${own.name}.json`);
     return out;
   }
   for (const p of profiles.values()) {
     if (!p.endpoint) continue;
     out[p.name === first ? 'browser' : `browser_${p.name}`] = cfg(`mcp-${p.name}.json`);
   }
-  if (macOnline && profiles.get(first)?.endpoint) out.browser_mac = cfg('mcp-mac.json');
+  const firstProfile = profiles.get(first);
+  if (macIsOnline && firstProfile?.endpoint) out.browser_mac = cfg(task ? macTaskConfigFile(firstProfile, task) : 'mcp-mac.json');
   return out;
 }
 
@@ -2690,8 +2711,11 @@ export function agentBrowserServers(macOnline: boolean, person: PersonId | null 
 }
 
 let macCache = { at: 0, online: false, version: '' };
-/** Is the Mac's Taskdesk Chrome reachable over the tunnel? (cached 5 s) */
-export async function macOnline(): Promise<{ online: boolean; version: string }> {
+/** Is `person`'s Chrome reachable via the Chrome extension bridge (preferred) or the legacy SSH tunnel? */
+export async function macOnline(person: PersonId | null = null): Promise<{ online: boolean; version: string }> {
+  const bridge = chromeBridgeOnline(person);
+  if (bridge.online) return bridge;
+  if (isMultiplayer() && person && person !== activeProfileNames()[0]) return { online: false, version: '' };
   if (Date.now() - macCache.at < 5_000) return macCache;
   try {
     const v = await macVersion(MAC_SOCKET, 2_000);
@@ -2816,8 +2840,7 @@ export async function browserStatus(ctx?: Ctx) {
   const multi = isMultiplayer();
   const own = (p: Profile) => !multi || (!!ctx?.person && p.name === ctx.person);
   const mine = multi && ctx?.person ? ctx.person : null;
-  const macHolder = multi ? mine === activeProfileNames()[0] : true;
-  const mac = macHolder ? await macOnline() : { online: false, version: '' };
+  const mac = await macOnline(mine);
   return {
     enabled: !browserOff(),
     error: missing,
