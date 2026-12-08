@@ -4,7 +4,9 @@ import { json, readBody, requestHost, route } from './router.ts';
 import { caps, isServer, publicHosts } from '../mode.ts';
 import { browserRoutes, browserStatus, hasProfile, importInto, issueTicket, ownedProfile, sensitiveStatus, setBrowserRoute, setSensitive } from '../browser.ts';
 import { listSites, macBrowserStatus, openChrome, preview as previewLogin, saveConf as saveMacBrowser, sendToServer, startShare, stopShare } from '../macbrowser.ts';
-import { bridgeWsUrl, chromeBridgeOnline, chromeStoreUrl, pairOffer, chromeBridgeStatus, extensionExtra, extensionFiles, extensionZip, getOrCreateBridgeToken, reloadBridgeExtension, rotateBridgeToken } from '../chromebridge.ts';
+import { bridgeWsUrl, chromeBridgeOnline, chromeStoreUrl, pairOffer, chromeBridgeStatus, extensionExtra, extensionFiles, extensionZip, getOrCreateBridgeToken, listChromeTabs, reloadBridgeExtension, rotateBridgeToken, shareChromeTab, unshareChromeTab } from '../chromebridge.ts';
+import { getTask } from '../store.ts';
+import { can } from '../authz.ts';
 import { installChromeOnMac, macStatus } from '../macchannel.ts';
 
 export function register(router: Router) {
@@ -107,6 +109,26 @@ export function register(router: Router) {
       if (method === 'POST' && parts[2] === 'reload' && parts.length === 3) {
         if (agent) return json(res, 403, { error: 'Only the person can reload the Chrome extension, in Settings › Your computer.' });
         return json(res, 200, { ok: reloadBridgeExtension(ctx.person) });
+      }
+      // The person's own tabs, opt-in per tab (an agent asks when it needs one): list them, share one with a task's
+      // browser_mac, take it back. ?task=<id> or "self" (the asking agent's task, its default). Only the task's owner's
+      // Chrome, and only for that owner or their own agents.
+      if (parts[2] === 'tabs' && ((method === 'GET' && parts.length === 3) || ((method === 'POST' || method === 'DELETE') && parts[4] === 'share' && parts.length === 5))) {
+        const raw = url.searchParams.get('task') ?? 'self';
+        const taskId = raw === 'self' || raw === 'this' ? (ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via ?? '') : raw;
+        const task = taskId ? getTask(taskId) : undefined;
+        if (!task || !can(ctx, task, 'reply')) return json(res, 404, { error: 'No such task. Call this from a task, or pass ?task=<id>.' });
+        if ((task.owner ?? null) !== (ctx.person ?? null)) return json(res, 403, { error: "Only the task's owner can share their own Chrome tabs with it." });
+        try {
+          if (method === 'GET') return json(res, 200, { tabs: await listChromeTabs(ctx.person, task.id) });
+          const tabId = Number(parts[3]);
+          if (!Number.isInteger(tabId) || tabId < 0) return json(res, 400, { error: 'Tab id: a number from the tab list.' });
+          if (method === 'POST') return json(res, 200, await shareChromeTab(ctx.person, task.id, tabId));
+          return json(res, 200, await unshareChromeTab(ctx.person, task.id, tabId));
+        } catch (e) {
+          const err = e as Error & { status?: number };
+          return json(res, err.status ?? (/not connected/i.test(err.message) ? 409 : 502), { error: err.message });
+        }
       }
       if (method === 'POST' && parts[2] === 'rotate' && parts.length === 3) {
         if (agent) return json(res, 403, { error: 'Only the person can disconnect Chrome, in Settings › Your computer.' });

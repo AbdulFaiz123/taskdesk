@@ -626,3 +626,24 @@ test('live view: opening an address for a task twice shows its tab again; "+" re
   assert.equal(tabs().length, count + 1, '"+" made another empty tab instead of reusing one');
   v.close();
 });
+
+test("browser_mac endpoint: a task's connection needs the service's signature for that task", async () => {
+  const { bridgeTaskSig } = await import('./chromebridge.ts');
+  const ep = await startEndpoint('alice', () => null, TMP, null, 'alice');
+  try {
+    const opens = (q: string) =>
+      new Promise<boolean>((resolve) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${ep.port}/mac/${ep.token}${q}`);
+        ws.once('open', () => { ws.close(); resolve(true); });
+        ws.once('error', () => resolve(false));
+      });
+    const sig = bridgeTaskSig('alice', 't1');
+    assert.equal(await opens(`?task=t1&sig=${sig}`), true);
+    assert.equal(await opens('?task=t1'), false, 'no signature');
+    assert.equal(await opens(`?task=t2&sig=${sig}`), false, "another task's signature");
+    assert.equal(await opens(`?task=t1&sig=${bridgeTaskSig('bob', 't1')}`), false, "another person's");
+    assert.equal(await opens(''), true, 'no task: a plain connection that gets no shares');
+  } finally {
+    for (const s of ep.servers) s.close();
+  }
+});

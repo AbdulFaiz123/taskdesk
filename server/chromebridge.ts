@@ -91,6 +91,36 @@ export function verifyBridgeToken(person: string | null | undefined, given: stri
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
+// A task's browser_mac connection names its task (`?task=`) with a signature only the service can make
+// (`&sig=`, HMAC with a key in the data folder that agents cannot read), so an agent cannot connect as another task
+// and use the tabs shared with that one.
+const TASK_KEY_FILE = () => path.join(DATA_DIR, 'chrome-bridge-task.key');
+let taskKey: Buffer | null = null;
+function taskSigKey(): Buffer {
+  if (taskKey) return taskKey;
+  try {
+    const k = fs.readFileSync(TASK_KEY_FILE());
+    if (k.length >= 32) return (taskKey = k);
+  } catch {}
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const k = crypto.randomBytes(32);
+  fs.writeFileSync(TASK_KEY_FILE(), k, { mode: 0o600 });
+  return (taskKey = k);
+}
+
+/** The signature that binds a browser_mac connection to `taskId` of `person`. */
+export function bridgeTaskSig(person: string | null | undefined, taskId: string): string {
+  return crypto.createHmac('sha256', taskSigKey()).update(`${keyOf(person)}\n${taskId}`).digest('hex');
+}
+
+/** Whether `sig` is the signature of `person`'s `taskId` (constant time). */
+export function verifyBridgeTaskSig(person: string | null | undefined, taskId: string, sig: string): boolean {
+  if (!taskId || !sig) return false;
+  const want = Buffer.from(bridgeTaskSig(person, taskId));
+  const got = Buffer.from(sig);
+  return got.length === want.length && crypto.timingSafeEqual(got, want);
+}
+
 /** Allowed Origin header for /chromebridge: empty (non-browser) or a Chrome extension origin. */
 export function allowedBridgeOrigin(origin: string): boolean {
   return !origin || /^chrome-extension:\/\/[a-p]{32}$/.test(origin);
@@ -230,8 +260,15 @@ type ClientEntry = {
   taskId?: string;
   /** Pending Target.attachToTarget / Target.createTarget calls: msg id -> targetId (or 'create'). */
   pending: Map<number | string, { method: string; targetId?: string }>;
-  /** Session id -> targetId (for server-side claim enforcement & cleanup). */
+  /** Session id -> targetId of its tab (child sessions map to their tab's target too). Only these sessions may be used. */
   sessions: Map<string, string>;
+  /** Targets this client may see and use besides its task's shares: the tabs it created and their popups. */
+  own: Set<string>;
+  /** Popups of a shared tab: popup targetId -> the shared tab's targetId. Usable only while that share lasts. */
+  via: Map<string, string>;
+  /** Target.createTarget calls in flight: their tab's events may come before the reply, so those wait (`held`). */
+  creating: number;
+  held: Record<string, unknown>[];
 };
 
 type PersonBridge = {
@@ -246,6 +283,13 @@ type PersonBridge = {
   nextCid: number;
   claims: TabClaims;
   extClaims: BridgeClaimView[];
+  /** The person's own tabs an agent asked to use: task id -> (Chrome tab id -> targetId). Replayed to the task's late
+   *  clients. A tab is shared with one task at a time (`shareOwner`). */
+  shares: Map<string, Map<number, string>>;
+  shareOwner: Map<number, string>;
+  nextCtl: number;
+  /** Control requests to the extension waiting for its {ctlReply}. */
+  ctl: Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>;
 };
 
 const bridges = new Map<string, PersonBridge>();
@@ -267,6 +311,10 @@ function bridgeOf(person: string | null | undefined): PersonBridge {
       nextCid: 1,
       claims: new TabClaims(),
       extClaims: [],
+      shares: new Map(),
+      shareOwner: new Map(),
+      nextCtl: 1,
+      ctl: new Map(),
     };
     bridges.set(k, b);
   }
@@ -300,6 +348,97 @@ setInterval(() => {
   }
 }, 25_000).unref();
 
+/** Whether `c` may see and use `targetId`: a tab it created (or a popup of one), or a tab shared with its task. */
+function mayUse(b: PersonBridge, c: ClientEntry, targetId: string | undefined): boolean {
+  if (!targetId) return false;
+  if (c.own.has(targetId)) return true;
+  return sharedWith(b, c, targetId) || sharedWith(b, c, c.via.get(targetId));
+}
+
+function sharedWith(b: PersonBridge, c: ClientEntry, targetId: string | undefined): boolean {
+  if (!targetId || !c.taskId) return false;
+  for (const t of b.shares.get(c.taskId)?.values() ?? []) if (t === targetId) return true;
+  return false;
+}
+
+type Frame = Record<string, unknown>;
+type Info = { targetId?: string; openerId?: string; type?: string };
+
+/** One frame from the extension for client `c`: kept to the targets it may use (also against an older extension that
+ *  announces every tab), then sent. Session ids and claims are tracked here for the checks on the client's requests. */
+function toClient(b: PersonBridge, c: ClientEntry, m: Frame) {
+  const send = (f: Frame) => {
+    if (c.ws.readyState === WebSocket.OPEN) c.ws.send(JSON.stringify(strip(f)));
+  };
+  if (m.id !== undefined && (typeof m.id === 'number' || typeof m.id === 'string')) {
+    const pend = c.pending.get(m.id);
+    if (!pend) return send(m);
+    c.pending.delete(m.id);
+    const res = (m.error ? undefined : m.result) as Record<string, unknown> | undefined;
+    if (pend.method === 'Target.attachToTarget') {
+      if (res && typeof res.sessionId === 'string' && pend.targetId) c.sessions.set(res.sessionId, pend.targetId);
+      else if (pend.targetId) b.claims.release(pend.targetId, c.cid);
+    } else if (pend.method === 'Target.createTarget') {
+      c.creating = Math.max(0, c.creating - 1);
+      if (res && typeof res.targetId === 'string') {
+        c.own.add(res.targetId);
+        b.claims.acquire(res.targetId, c.cid, c.label, { targetId: res.targetId });
+      }
+      send(m);
+      // The events of the new tab that came before this reply.
+      if (!c.creating) for (const f of c.held.splice(0)) toClient(b, c, f);
+      return;
+    } else if (pend.method === 'Target.getTargets' && res && Array.isArray(res.targetInfos)) {
+      return send({ ...m, result: { ...res, targetInfos: (res.targetInfos as Info[]).filter((t) => t.type !== 'page' || mayUse(b, c, t.targetId)) } });
+    } else if (pend.method === 'Target.getTargetInfo' && res) {
+      const t = res.targetInfo as Info | undefined;
+      if (t?.type === 'page' && !mayUse(b, c, t.targetId)) return send({ id: m.id, error: { code: -32000, message: 'No such target.' } });
+    }
+    return send(m);
+  }
+  const method = typeof m.method === 'string' ? m.method : '';
+  const params = (m.params ?? {}) as { sessionId?: string; targetId?: string; targetInfo?: Info };
+  const sid = typeof m.sessionId === 'string' ? m.sessionId : '';
+  if (sid) {
+    // An event of a session: only sessions of this client's tabs; a child (frame, worker) belongs to its tab.
+    const tid = c.sessions.get(sid);
+    if (!tid) return;
+    if (method === 'Target.attachedToTarget' && params.sessionId) c.sessions.set(params.sessionId, tid);
+    if (method === 'Target.detachedFromTarget' && params.sessionId) c.sessions.delete(params.sessionId);
+    return send(m);
+  }
+  if (method === 'Target.attachedToTarget' || method === 'Target.targetCreated' || method === 'Target.targetInfoChanged') {
+    const t = params.targetInfo ?? {};
+    if (t.type && t.type !== 'page') return send(m);
+    if (!mayUse(b, c, t.targetId)) {
+      if (t.targetId && t.openerId && mayUse(b, c, t.openerId)) {
+        // A popup: of its own tab it is its own; of a shared tab it lasts as long as that share (OAuth, payment windows).
+        if (c.own.has(t.openerId)) c.own.add(t.targetId);
+        else c.via.set(t.targetId, c.via.get(t.openerId) ?? t.openerId);
+      }
+      else if (c.creating && method !== 'Target.targetInfoChanged') return void c.held.push(m);
+      else return;
+    }
+    if (method === 'Target.attachedToTarget' && params.sessionId && t.targetId) c.sessions.set(params.sessionId, t.targetId);
+    return send(m);
+  }
+  if (method === 'Target.detachedFromTarget') {
+    const tid = params.sessionId ? c.sessions.get(params.sessionId) : undefined;
+    if (!tid) return;
+    c.sessions.delete(params.sessionId!);
+    b.claims.release(tid, c.cid);
+    return send(m);
+  }
+  if (method === 'Target.targetDestroyed') {
+    if (params.targetId) b.claims.release(params.targetId);
+    if (!mayUse(b, c, params.targetId)) return;
+    c.own.delete(params.targetId!);
+    c.via.delete(params.targetId!);
+    return send(m);
+  }
+  send(m);
+}
+
 const strip = (m: Record<string, unknown>) => {
   const out = { ...m };
   delete out.cid;
@@ -320,9 +459,11 @@ export function attachBridgeExtension(person: string | null, ws: WebSocket) {
   b.connectedAt = Date.now();
   b.extClaims = [];
   b.claims.clear();
-  // Re-announce currently connected clients so the extension knows their labels.
+  failCtl(b, 'The Chrome extension reconnected.');
+  // Re-announce currently connected clients so the extension knows their labels, and the tabs shared with them.
   for (const c of b.clients.values()) {
     ws.send(JSON.stringify({ cid: c.cid, helloClient: { label: c.label } }));
+    replayShares(b, c);
   }
   ws.on('pong', () => {
     b.alive = true;
@@ -337,6 +478,15 @@ export function attachBridgeExtension(person: string | null, ws: WebSocket) {
     }
     if (m.ping) {
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ pong: 1 }));
+      return;
+    }
+    if (typeof m.ctlReply === 'number') {
+      const p = b.ctl.get(m.ctlReply);
+      if (!p) return;
+      b.ctl.delete(m.ctlReply);
+      clearTimeout(p.timer);
+      if (m.error) p.reject(new Error(String(m.error)));
+      else p.resolve(m.result);
       return;
     }
     if (m.hello && typeof m.hello === 'object') {
@@ -362,47 +512,14 @@ export function attachBridgeExtension(person: string | null, ws: WebSocket) {
     }
     if (typeof m.cid === 'number') {
       const client = b.clients.get(m.cid);
-      if (!client) return;
-      // Track session -> targetId mapping from replies/events for server-side claim enforcement.
-      if (m.id !== undefined && (typeof m.id === 'number' || typeof m.id === 'string')) {
-        const pend = client.pending.get(m.id);
-        if (pend) {
-          client.pending.delete(m.id);
-          const res = m.result as Record<string, unknown> | undefined;
-          if (res && !m.error) {
-            if (pend.method === 'Target.attachToTarget' && typeof res.sessionId === 'string' && pend.targetId) {
-              client.sessions.set(res.sessionId, pend.targetId);
-            } else if (pend.method === 'Target.createTarget' && typeof res.targetId === 'string') {
-              b.claims.acquire(res.targetId, client.cid, client.label, { targetId: res.targetId });
-            }
-          } else if (m.error && pend.method === 'Target.attachToTarget' && pend.targetId) {
-            b.claims.release(pend.targetId, client.cid);
-          }
-        }
-      } else if (m.method === 'Target.attachedToTarget') {
-        const p = m.params as { sessionId?: string; targetInfo?: { targetId?: string } } | undefined;
-        if (p?.sessionId && p.targetInfo?.targetId) client.sessions.set(p.sessionId, p.targetInfo.targetId);
-      } else if (m.method === 'Target.detachedFromTarget') {
-        const p = m.params as { sessionId?: string } | undefined;
-        if (p?.sessionId) {
-          const tid = client.sessions.get(p.sessionId);
-          client.sessions.delete(p.sessionId);
-          if (tid) b.claims.release(tid, client.cid);
-        }
-      } else if (m.method === 'Target.targetDestroyed') {
-        const p = m.params as { targetId?: string } | undefined;
-        if (p?.targetId) b.claims.release(p.targetId);
-      }
-      if (client.ws.readyState === WebSocket.OPEN) client.ws.send(JSON.stringify(strip(m)));
+      if (client) toClient(b, client, m);
       return;
     }
-    if (m.broadcast) {
-      const text = JSON.stringify(strip(m));
-      for (const c of b.clients.values()) if (c.ws.readyState === WebSocket.OPEN) c.ws.send(text);
-    }
+    if (m.broadcast) for (const c of b.clients.values()) toClient(b, c, m);
   });
   ws.on('close', () => {
     if (b.ext !== ws) return;
+    failCtl(b, 'Your Chrome extension disconnected.');
     b.ext = null;
     b.connectedAt = null;
     b.tabCount = null;
@@ -440,9 +557,12 @@ export function attachBridgeClient(person: string | null, ws: WebSocket, opts: {
   const b = bridgeOf(person);
   const cid = b.nextCid++;
   const label = (opts.label || opts.taskId || `agent #${cid}`).slice(0, 80);
-  const entry: ClientEntry = { cid, ws, label, taskId: opts.taskId, pending: new Map(), sessions: new Map() };
+  const entry: ClientEntry = { cid, ws, label, taskId: opts.taskId, pending: new Map(), sessions: new Map(), own: new Set(), via: new Map(), creating: 0, held: [] };
   b.clients.set(cid, entry);
-  if (b.ext?.readyState === WebSocket.OPEN) b.ext.send(JSON.stringify({ cid, helloClient: { label } }));
+  if (b.ext?.readyState === WebSocket.OPEN) {
+    b.ext.send(JSON.stringify({ cid, helloClient: { label } }));
+    replayShares(b, entry);
+  }
 
   const fail = (id: unknown, message: string) => {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ id, error: { code: -32000, message } }));
@@ -470,26 +590,32 @@ export function attachBridgeClient(person: string | null, ws: WebSocket, opts: {
     const params = (m.params && typeof m.params === 'object' ? m.params : {}) as Record<string, unknown>;
     const sessionId = typeof m.sessionId === 'string' ? m.sessionId : '';
 
-    // Server-side per-tab claim enforcement (mirrors background.js so older extensions are covered too).
+    // Server-side checks (mirror background.js, so older extensions are covered too): a client uses only its own
+    // sessions and the targets it may use (its tabs and the ones shared with its task), and claims each tab it drives.
+    const rid = typeof m.id === 'number' || typeof m.id === 'string' ? m.id : undefined;
     if (sessionId) {
       const targetId = entry.sessions.get(sessionId);
-      if (targetId) {
-        const res = b.claims.acquire(targetId, cid, label, { targetId });
-        if (!res.ok) return fail(m.id, res.message);
-      }
-    } else if (method === 'Target.attachToTarget' || method === 'Target.closeTarget') {
+      if (!targetId || !mayUse(b, entry, targetId)) return fail(m.id, `Unknown session ${sessionId}.`);
+      const res = b.claims.acquire(targetId, cid, label, { targetId });
+      if (!res.ok) return fail(m.id, res.message);
+    } else if (method === 'Target.sendMessageToTarget' || method === 'Target.attachToBrowserTarget' || method === 'Target.exposeDevToolsProtocol') {
+      return fail(m.id, `${method} is not available here.`);
+    } else if (method === 'Target.attachToTarget' || method === 'Target.closeTarget' || method === 'Target.activateTarget' || (method === 'Target.getTargetInfo' && params.targetId)) {
       const targetId = typeof params.targetId === 'string' ? params.targetId : '';
-      if (targetId) {
+      if (!mayUse(b, entry, targetId)) return fail(m.id, 'No such target. You can use the tabs you opened, and a tab of the person only after you share it (GET /api/chromebridge/tabs).');
+      if (method === 'Target.attachToTarget' || method === 'Target.closeTarget') {
         const res = b.claims.acquire(targetId, cid, label, { targetId });
         if (!res.ok) return fail(m.id, res.message);
-        if (method === 'Target.attachToTarget' && (typeof m.id === 'number' || typeof m.id === 'string')) {
-          entry.pending.set(m.id, { method, targetId });
-        } else if (method === 'Target.closeTarget') {
-          b.claims.release(targetId, cid);
-        }
       }
+      if (method === 'Target.attachToTarget' && rid !== undefined) entry.pending.set(rid, { method, targetId });
+      else if (method === 'Target.closeTarget') b.claims.release(targetId, cid);
     } else if (method === 'Target.createTarget') {
-      if (typeof m.id === 'number' || typeof m.id === 'string') entry.pending.set(m.id, { method });
+      if (rid !== undefined) {
+        entry.creating++;
+        entry.pending.set(rid, { method });
+      }
+    } else if (method === 'Target.getTargets' || method === 'Target.getTargetInfo') {
+      if (rid !== undefined) entry.pending.set(rid, { method });
     } else if (method === 'Target.detachFromTarget') {
       const sid = typeof params.sessionId === 'string' ? params.sessionId : '';
       const targetId = sid ? entry.sessions.get(sid) : undefined;
@@ -498,8 +624,8 @@ export function attachBridgeClient(person: string | null, ws: WebSocket, opts: {
     }
 
     // The server's own fields last, and none of the extension's control keys from a client: a client cannot speak
-    // as another client (cid) or reload or end the extension's sessions.
-    const { cid: _c, label: _l, reload: _r, clientGone: _g, helloClient: _h, ...frame } = m as Record<string, unknown>;
+    // as another client (cid), reload or end the extension's sessions, or share the person's tabs with itself.
+    const { cid: _c, label: _l, reload: _r, clientGone: _g, helloClient: _h, ctl: _k, ctlReply: _kr, listTabs: _lt, shareTab: _s, unshareTab: _u, ...frame } = m as Record<string, unknown>;
     b.ext.send(JSON.stringify({ ...frame, cid, label }));
   });
 
@@ -510,6 +636,148 @@ export function attachBridgeClient(person: string | null, ws: WebSocket, opts: {
   };
   ws.on('close', end);
   ws.on('error', end);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Sharing the person's own tabs with one task (opt-in, asked for by the agent through the API, routes/browser.ts).
+// By default a task's browser_mac sees only the tabs it opened; a shared tab shows up in its list_pages, and the
+// debugger attaches only when the agent first uses it.
+
+const CTL_TIMEOUT_MS = 8000;
+
+function failCtl(b: PersonBridge, message: string) {
+  for (const [n, p] of b.ctl) {
+    clearTimeout(p.timer);
+    p.reject(new Error(message));
+    b.ctl.delete(n);
+  }
+}
+
+/** Sends one control request to the extension and waits for its {ctlReply}. */
+function ctlRequest<T>(b: PersonBridge, req: Record<string, unknown>): Promise<T> {
+  const ext = b.ext;
+  if (!ext || ext.readyState !== WebSocket.OPEN) return Promise.reject(new Error(NOT_CONNECTED));
+  const n = b.nextCtl++;
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      b.ctl.delete(n);
+      reject(new Error('Your Chrome extension did not answer. Update it to version 1.1.0 or newer (Settings › Your computer).'));
+    }, CTL_TIMEOUT_MS);
+    timer.unref?.();
+    b.ctl.set(n, { resolve: resolve as (v: unknown) => void, reject, timer });
+    ext.send(JSON.stringify({ ...req, ctl: n }));
+  });
+}
+
+const NOT_CONNECTED = 'Your Chrome extension is not connected. Open Settings › Your computer to connect Chrome.';
+
+function replayShares(b: PersonBridge, c: ClientEntry) {
+  const map = c.taskId ? b.shares.get(c.taskId) : undefined;
+  if (!map) return;
+  for (const tabId of map.keys()) {
+    // A tab closed meanwhile is forgotten; one in another agent's hands stays shared and shows up once it is free.
+    ctlRequest(b, { cid: c.cid, shareTab: tabId }).catch((e: Error) => {
+      if (/^No tab/.test(e.message)) dropShare(b, tabId);
+    });
+  }
+}
+
+function dropShare(b: PersonBridge, tabId: number) {
+  const task = b.shareOwner.get(tabId);
+  b.shareOwner.delete(tabId);
+  const map = task ? b.shares.get(task) : undefined;
+  if (!map) return;
+  map.delete(tabId);
+  if (!map.size) b.shares.delete(task!);
+}
+
+export type ChromeTabView = { id: number; title: string; url: string; active: boolean; shared: boolean; sharedWithOtherTask?: boolean; claimedBy?: string };
+
+type ExtTab = { id: number; targetId?: string; title: string; url: string; active: boolean; claimedBy?: { cid: number; label: string } };
+
+/** All of `person`'s open tabs, asked by the server itself (never through a client, which sees only its own). */
+async function extTabs(b: PersonBridge): Promise<ExtTab[]> {
+  const tabs = await ctlRequest<ExtTab[]>(b, { listTabs: true });
+  const list = Array.isArray(tabs) ? tabs : [];
+  const open = new Set(list.map((t) => t.id));
+  for (const tabId of [...b.shareOwner.keys()]) if (!open.has(tabId)) dropShare(b, tabId);
+  return list;
+}
+
+const view = (b: PersonBridge, taskId: string, t: ExtTab): ChromeTabView => {
+  const holder = t.claimedBy ? b.clients.get(t.claimedBy.cid) : undefined;
+  const claimedBy = t.claimedBy ? (holder?.taskId === taskId ? 'this task' : t.claimedBy.label || holder?.label || 'another agent') : undefined;
+  const owner = b.shareOwner.get(t.id);
+  return { id: t.id, title: t.title, url: t.url, active: t.active, shared: owner === taskId, ...(owner && owner !== taskId ? { sharedWithOtherTask: true } : {}), ...(claimedBy ? { claimedBy } : {}) };
+};
+
+/** `person`'s open Chrome tabs as `taskId`'s agent sees them: which are shared with it, which another agent uses. */
+export async function listChromeTabs(person: string | null | undefined, taskId: string): Promise<ChromeTabView[]> {
+  const b = bridgeOf(person);
+  return (await extTabs(b)).map((t) => view(b, taskId, t));
+}
+
+const status = (message: string, code: number) => Object.assign(new Error(message), { status: code });
+
+/** Shares one of `person`'s tabs with `taskId`'s browser_mac sessions (now and the ones that connect later). A tab is
+ *  shared with one task at a time. */
+export async function shareChromeTab(person: string | null | undefined, taskId: string, tabId: number): Promise<{ ok: true; tab: ChromeTabView }> {
+  const b = bridgeOf(person);
+  const t = (await extTabs(b)).find((x) => x.id === tabId);
+  if (!t || !t.targetId) throw status(`No tab ${tabId}: it is closed, or Chrome does not let an agent control it (chrome:// and extension pages). List the tabs again.`, 404);
+  const tab = view(b, taskId, t);
+  const owner = b.shareOwner.get(tabId);
+  if (owner && owner !== taskId) throw status(`Tab "${tab.title || tab.url}" is shared with another task. It can use it until that task unshares it.`, 409);
+  // A tab another task's agent opened (or a popup of its shared tab) stays that task's, whatever its claim says.
+  for (const c of b.clients.values()) {
+    if (c.taskId !== taskId && (c.own.has(t.targetId) || c.via.has(t.targetId))) throw status(`Tab "${tab.title || tab.url}" belongs to another agent (${c.label}). Share one of the person's own tabs.`, 409);
+  }
+  if (tab.claimedBy && tab.claimedBy !== 'this task') throw status(`Tab "${tab.title || tab.url}" is in use by another agent (${tab.claimedBy}). Share another tab or wait until it finishes.`, 409);
+  let map = b.shares.get(taskId);
+  if (!map) b.shares.set(taskId, (map = new Map()));
+  const had = map.has(tabId);
+  map.set(tabId, t.targetId);
+  b.shareOwner.set(tabId, taskId);
+  try {
+    for (const c of b.clients.values()) if (c.taskId === taskId) await ctlRequest(b, { cid: c.cid, shareTab: tabId });
+  } catch (e) {
+    if (!had) dropShare(b, tabId);
+    throw status((e as Error).message, /in use/i.test((e as Error).message) ? 409 : 400);
+  }
+  return { ok: true, tab: { ...tab, shared: true } };
+}
+
+/** Takes a shared tab back from `taskId` (only the task it is shared with): its sessions detach
+ *  (Target.detachedFromTarget), its claim ends, and its target is refused to the task's clients from then on. */
+export async function unshareChromeTab(person: string | null | undefined, taskId: string, tabId: number): Promise<{ ok: true; wasShared: boolean }> {
+  const b = bridgeOf(person);
+  const owner = b.shareOwner.get(tabId);
+  if (owner && owner !== taskId) throw status('This tab is shared with another task; only that task can unshare it.', 403);
+  const targetId = b.shares.get(taskId)?.get(tabId);
+  const wasShared = !!owner;
+  for (const c of b.clients.values()) {
+    if (c.taskId !== taskId) continue;
+    // The extension detaches first (its detachedFromTarget reaches the client), then the server forgets the sessions.
+    await ctlRequest(b, { cid: c.cid, unshareTab: tabId }).catch(() => {});
+  }
+  dropShare(b, tabId);
+  for (const c of b.clients.values()) {
+    if (c.taskId !== taskId || !targetId) continue;
+    // The tab and its popups: their sessions end and they are refused from now on (mayUse no longer finds the share).
+    const gone = [targetId, ...[...c.via].filter(([, root]) => root === targetId).map(([popup]) => popup)];
+    for (const t of gone) {
+      c.via.delete(t);
+      if (c.own.has(t)) continue;
+      for (const [sid, tid] of [...c.sessions]) if (tid === t) c.sessions.delete(sid);
+      b.claims.release(t, c.cid);
+    }
+  }
+  return { ok: true, wasShared };
+}
+
+/** Tests: every claim of `person`'s bridge has run out (as after CLAIM_IDLE_MS without use). */
+export function _expireClaims(person: string | null | undefined) {
+  bridges.get(keyOf(person))?.claims.clear();
 }
 
 /** Sends a remote reload command to `person`'s connected extension (zero clicks on the Mac). */

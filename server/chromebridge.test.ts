@@ -64,7 +64,7 @@ with zipfile.ZipFile(${JSON.stringify(out)}) as z:
   assert.match(parsed.cfg, /deadbeef/);
 });
 
-test('bridge: two concurrent agents enforce per-tab claims and release on disconnect', async () => {
+test('bridge: agents see only their own and shared tabs; two clients of one task take turns by claim', async () => {
   cb._resetChromeBridges();
   const token = cb.getOrCreateBridgeToken('alice');
 
@@ -77,7 +77,7 @@ test('bridge: two concurrent agents enforce per-tab claims and release on discon
       cb.handleChromeBridgeUpgrade(req, sock, head, { person: 'alice', actor: { kind: 'person', person: 'alice' } });
     } else if (u.pathname === '/cdp') {
       const label = u.searchParams.get('label') ?? '';
-      clientWss.handleUpgrade(req, sock, head, (ws) => cb.attachBridgeClient('alice', ws, { label }));
+      clientWss.handleUpgrade(req, sock, head, (ws) => cb.attachBridgeClient('alice', ws, { label, taskId: u.searchParams.get('task') ?? undefined }));
     } else {
       sock.destroy();
     }
@@ -105,18 +105,29 @@ test('bridge: two concurrent agents enforce per-tab claims and release on discon
   assert.equal(cb.chromeBridgeOnline('alice').online, true);
   assert.equal(cb.chromeBridgeStatus('alice').tabCount, 12);
 
-  // Mock extension replies to Target.attachToTarget & Target.getTargets
+  // A mock extension like an old one: it answers for every tab and announces every new tab to everyone.
+  const infos = [{ targetId: 'T1', type: 'page', title: 'Inbox', url: 'https://mail.example' }, { targetId: 'T2', type: 'page', title: 'Bank', url: 'https://bank.example' }];
   ext.on('message', (raw) => {
-    const m = JSON.parse(raw.toString()) as { cid?: number; id?: number; method?: string; params?: { targetId?: string } };
-    if (m.method === 'Target.attachToTarget' && m.cid != null) {
+    const m = JSON.parse(raw.toString()) as { cid?: number; id?: number; ctl?: number; listTabs?: boolean; shareTab?: number; method?: string; params?: { targetId?: string } };
+    if (m.listTabs) ext.send(JSON.stringify({ ctlReply: m.ctl, result: [{ id: 1, targetId: 'T1', title: 'Inbox', url: 'https://mail.example', active: true }, { id: 2, targetId: 'T2', title: 'Bank', url: 'https://bank.example', active: false }, { id: 3, targetId: 'N1', title: 'Agent tab', url: 'about:blank', active: false }] }));
+    else if (m.ctl != null) ext.send(JSON.stringify({ ctlReply: m.ctl, result: { ok: true } }));
+    else if (m.method === 'Target.attachToTarget' && m.cid != null) {
       ext.send(JSON.stringify({ cid: m.cid, id: m.id, result: { sessionId: `s-${m.cid}-${m.params?.targetId}` } }));
     } else if (m.method === 'Target.getTargets' && m.cid != null) {
-      ext.send(JSON.stringify({ cid: m.cid, id: m.id, result: { targetInfos: [{ targetId: 'T1', type: 'page', title: 'Inbox', url: 'https://mail.example' }] } }));
+      ext.send(JSON.stringify({ cid: m.cid, id: m.id, result: { targetInfos: infos } }));
+    } else if (m.method === 'Target.createTarget' && m.cid != null) {
+      // the new tab's attach event comes before the reply, as Chrome may order it
+      ext.send(JSON.stringify({ cid: m.cid, method: 'Target.attachedToTarget', params: { sessionId: `new-${m.cid}`, targetInfo: { targetId: 'N1', type: 'page' }, waitingForDebugger: false } }));
+      ext.send(JSON.stringify({ cid: m.cid, id: m.id, result: { targetId: 'N1' } }));
+    } else if (m.method === 'Runtime.evaluate' && m.cid != null) {
+      ext.send(JSON.stringify({ cid: m.cid, id: m.id, result: { result: { value: 1 } } }));
     }
   });
 
-  const connectClient = async (label: string) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/cdp?label=${encodeURIComponent(label)}`);
+  const connectClient = async (label: string, task: string) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/cdp?label=${encodeURIComponent(label)}&task=${task}`);
+    const events: Record<string, unknown>[] = [];
+    ws.on('message', (d) => { const f = JSON.parse(d.toString()) as Record<string, unknown>; if (f.method) events.push(f); });
     await new Promise<void>((r) => ws.once('open', () => r()));
     const call = (id: number, method: string, params: Record<string, unknown> = {}, sessionId?: string) =>
       new Promise<Record<string, unknown>>((resolve) => {
@@ -130,46 +141,85 @@ test('bridge: two concurrent agents enforce per-tab claims and release on discon
         ws.on('message', onMsg);
         ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
       });
-    return { ws, call };
+    return { ws, call, events };
   };
 
-  const a = await connectClient('Task Alpha');
-  const b = await connectClient('Task Beta');
+  const a = await connectClient('Task Alpha', 'tA');
+  const a2 = await connectClient('Task Alpha 2', 'tA');
+  const b = await connectClient('Task Beta', 'tB');
+  const targets = async (c: Awaited<ReturnType<typeof connectClient>>, id: number) => ((await c.call(id, 'Target.getTargets')).result as { targetInfos: { targetId: string }[] }).targetInfos.map((t) => t.targetId);
 
-  // Both agents can list targets at the same time
-  const la = await a.call(1, 'Target.getTargets');
-  const lb = await b.call(1, 'Target.getTargets');
-  assert.equal((la.result as { targetInfos: unknown[] }).targetInfos.length, 1);
-  assert.equal((lb.result as { targetInfos: unknown[] }).targetInfos.length, 1);
+  // Nothing is shared: no agent sees or reaches the person's tabs, also when the extension offers them.
+  assert.deepEqual(await targets(a, 1), []);
+  const noAttach = await b.call(2, 'Target.attachToTarget', { targetId: 'T1' });
+  assert.match((noAttach.error as { message: string }).message, /No such target/);
+  assert.ok((await b.call(3, 'Target.closeTarget', { targetId: 'T1' })).error);
+  assert.ok((await b.call(4, 'Runtime.evaluate', { expression: '1' }, 's-3-T1')).error, 'an unknown session is refused');
 
-  // Agent A attaches to T1 -> succeeds and claims T1
-  const attA = await a.call(2, 'Target.attachToTarget', { targetId: 'T1' });
+  // The agent's own new tab: its early attach event waits for the reply and then reaches only that agent.
+  const created = await a.call(5, 'Target.createTarget', { url: 'about:blank' });
+  assert.equal((created.result as { targetId: string }).targetId, 'N1');
+  await new Promise((r) => setTimeout(r, 30));
+  assert.ok(a.events.some((e) => e.method === 'Target.attachedToTarget'));
+  assert.ok((await a.call(7, 'Runtime.evaluate', { expression: '1' }, 'new-1')).result, 'its own session works');
+  assert.ok((await b.call(8, 'Target.attachToTarget', { targetId: 'N1' })).error, "another agent cannot take it");
+
+  // T1 shared with task Alpha: both its clients see it, task Beta does not; the claim keeps them from driving it at once.
+  await cb.shareChromeTab('alice', 'tA', 1);
+  assert.deepEqual(await targets(a, 9), ['T1']);
+  assert.deepEqual(await targets(b, 10), []);
+  const attA = await a.call(11, 'Target.attachToTarget', { targetId: 'T1' });
   assert.equal((attA.result as { sessionId: string }).sessionId, 's-1-T1');
+  const attA2 = await a2.call(12, 'Target.attachToTarget', { targetId: 'T1' });
+  assert.match((attA2.error as { message: string }).message, /Task Alpha/);
+  const focus = await a.call(13, 'Target.activateTarget', { targetId: 'T1' });
+  assert.deepEqual(focus.result, {}, 'focus stealing is still a no-op');
 
-  // Agent B tries to attach to T1 -> refused with clear message naming Task Alpha
-  const attB = await b.call(2, 'Target.attachToTarget', { targetId: 'T1' });
-  assert.ok(attB.error);
-  assert.match((attB.error as { message: string }).message, /Task Alpha/);
-
-  // Agent B tries to close T1 -> also refused!
-  const closeB = await b.call(3, 'Target.closeTarget', { targetId: 'T1' });
-  assert.ok(closeB.error);
-  assert.match((closeB.error as { message: string }).message, /Task Alpha/);
-
-  // Focus stealing is still filtered to no-op
-  const focus = await a.call(3, 'Target.activateTarget', { targetId: 'T1' });
-  assert.deepEqual(focus.result, {});
-
-  // Agent A disconnects -> claim releases, Agent B can now attach to T1
+  // A disconnects: the claim ends and its teammate client gets the tab.
   a.ws.close();
   await new Promise((r) => setTimeout(r, 40));
-  const attB2 = await b.call(4, 'Target.attachToTarget', { targetId: 'T1' });
-  assert.equal((attB2.result as { sessionId: string }).sessionId, 's-2-T1');
+  const attA2b = await a2.call(14, 'Target.attachToTarget', { targetId: 'T1' });
+  assert.equal((attA2b.result as { sessionId: string }).sessionId, 's-2-T1');
+
+  // Popups: one of the shared tab (an OAuth window) and one of the agent's own tab.
+  const popup = (sessionId: string, targetId: string, openerId: string) =>
+    ext.send(JSON.stringify({ cid: 2, method: 'Target.attachedToTarget', params: { sessionId, targetInfo: { targetId, type: 'page', openerId }, waitingForDebugger: false } }));
+  popup('p-shared', 'P1', 'T1');
+  await new Promise((r) => setTimeout(r, 30));
+  assert.ok(a2.events.some((e) => (e.params as { sessionId?: string }).sessionId === 'p-shared'), 'the popup of the shared tab reaches the agent');
+  assert.ok((await a2.call(20, 'Runtime.evaluate', { expression: '1' }, 'p-shared')).result, 'and it can use it while the share lasts');
+
+  // A tab another task's agent opened is that task's, also once its claim has run out; the person's own tab is fine.
+  await a2.call(19, 'Target.createTarget', { url: 'about:blank' });
+  cb._expireClaims('alice');
+  const busy = await cb.shareChromeTab('alice', 'tB', 3).catch((e: Error & { status?: number }) => e);
+  assert.equal((busy as { status?: number }).status, 409);
+  assert.match((busy as Error).message, /belongs to another agent/);
+  assert.equal((await cb.shareChromeTab('alice', 'tB', 2)).ok, true);
+  await cb.unshareChromeTab('alice', 'tB', 2);
+
+  // Unshared: the session is gone and attaching again is refused, for the tab and for its popup.
+  await cb.unshareChromeTab('alice', 'tA', 1);
+  assert.ok((await a2.call(21, 'Runtime.evaluate', { expression: '1' }, 'p-shared')).error, "the popup's session ends with the share");
+  assert.ok((await a2.call(22, 'Target.attachToTarget', { targetId: 'P1' })).error, 'and the popup cannot be attached again');
+  assert.ok((await a2.call(15, 'Runtime.evaluate', { expression: '1' }, 's-2-T1')).error);
+  assert.match(((await a2.call(16, 'Target.attachToTarget', { targetId: 'T1' })).error as { message: string }).message, /No such target/);
 
   // Cleanup
+  a2.ws.close();
   b.ws.close();
   ext.close();
   await new Promise<void>((r) => srv.close(() => r()));
+});
+
+test('task signature: binds a connection to one task of one person', () => {
+  const sig = cb.bridgeTaskSig('alice', 't1');
+  assert.equal(cb.verifyBridgeTaskSig('alice', 't1', sig), true);
+  assert.equal(cb.verifyBridgeTaskSig('alice', 't2', sig), false);
+  assert.equal(cb.verifyBridgeTaskSig('bob', 't1', sig), false);
+  assert.equal(cb.verifyBridgeTaskSig('alice', 't1', ''), false);
+  assert.equal(cb.verifyBridgeTaskSig('alice', 't1', 'x'.repeat(64)), false);
+  assert.equal(fs.statSync(path.join(TMP, 'chrome-bridge-task.key')).mode & 0o777, 0o600);
 });
 
 test('installChromeExtension: writes 0700 dir and 0600 config.js, rejects extra files or bad URLs', () => {
