@@ -115,6 +115,10 @@ export function mcpTokenFor(taskId: string): string {
   return t;
 }
 
+/** The task's token when one was made, without making one: what a session that outlives the service (relay) still
+ *  sends, e.g. a Claude session with protected connectors (runner.ts vaultServers). */
+export const issuedMcpToken = (taskId: string): string | undefined => mcpTokens.get(taskId);
+
 /** A token an earlier service gave a session that outlived it (a Codex or agy turn under the relay, runner.ts
  *  reattach): the session still sends it, so it stays the task's. */
 export function restoreMcpToken(taskId: string, token: string) {

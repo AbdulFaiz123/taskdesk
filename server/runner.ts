@@ -43,7 +43,7 @@ import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAway
 import { CUA_CONNECTORS } from './computercua.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
 import { browserExpected, browserFor, browserReady, macOnline, profileFor, sensitiveAfterTurn, setCallingTask } from './browser.ts';
-import { MCP_TOKEN_HEADER, mcpTokenFor, personHome, restoreMcpToken } from './authz.ts';
+import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, personHome, restoreMcpToken } from './authz.ts';
 import { afterTurnHandover } from './handover.ts';
 import { taskVaults } from './vaultmcp.ts';
 import { accountProblemHit, accountReadyFor, accountWorked, claudeConfigured, claudeLogin, loginFor, placeClaudeToken, sharedLogin, placeGhToken, serverAccountReady, serverLimitHit, serverTokenRejected } from './accounts.ts';
@@ -3754,8 +3754,10 @@ async function detach(taskId: string, run: Run): Promise<void> {
   const unsent = [...run.inbox.takeUnsent(), ...run.inbox.late, ...run.inbox.held];
   run.inbox.late.length = 0;
   run.inbox.held.length = 0;
-  // Codex and agy reach Taskdesk's MCP endpoint with the task's token: it must stay the same after the restart.
-  const snap: RelaySnap = { unit: run.unit ?? unitForTask(taskId), offset: relay?.offset ?? 0, pending: relay?.openRequests() ?? [], at: Date.now(), init: relay?.initResponse, run: snapshotRun(taskId, run), ...(engine ? { engine, token: mcpTokenFor(taskId) } : {}) };
+  // Codex and agy reach Taskdesk's MCP endpoint with the task's token, and so does a Claude session through its
+  // protected connectors (/vaultmcp, vaultServers): the session keeps sending it, so it must stay the same after the restart.
+  const token = engine ? mcpTokenFor(taskId) : issuedMcpToken(taskId);
+  const snap: RelaySnap = { unit: run.unit ?? unitForTask(taskId), offset: relay?.offset ?? 0, pending: relay?.openRequests() ?? [], at: Date.now(), init: relay?.initResponse, run: snapshotRun(taskId, run), ...(engine ? { engine } : {}), ...(token ? { token } : {}) };
   if (t) updateTask(taskId, { busy: true, relay: snap as unknown as Task['relay'], queue: [...t.queue, ...unsent.map((p) => ({ text: p.text, mode: run.mode }))] });
   run.parked = true;
   if (relay) relay.detach();

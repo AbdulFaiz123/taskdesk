@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-authz-'));
 process.env.TASKDESK_DATA = data;
-const { can, actorPerson, deniedMessage, visibleTo, mcpTokenFor, mcpTokenOk, mcpAllowed, dropMcpToken, insideHome, canAttachTerminal, trackTerminal } = await import('./authz.ts');
+const { can, actorPerson, deniedMessage, visibleTo, mcpTokenFor, mcpTokenOk, mcpAllowed, dropMcpToken, issuedMcpToken, restoreMcpToken, insideHome, canAttachTerminal, trackTerminal } = await import('./authz.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
 const { reloadPeople } = await import('./people.ts');
 const { mobileCtxFor, mobileTokenFor, mobileToken, mobileHandler } = await import('./mobile.ts');
@@ -118,6 +118,20 @@ describe('authz rules', () => {
     assert.equal(mcpAllowed('task1', t), true);
     dropMcpToken('task1');
     assert.equal(mcpTokenOk('task1', t), false);
+  });
+
+  test('mcp tokens: a session that outlived the service keeps its token (relay snapshot)', () => {
+    assert.equal(issuedMcpToken('task3'), undefined, 'peeking makes no token');
+    assert.equal(issuedMcpToken('task3'), undefined);
+    const t = mcpTokenFor('task3');
+    assert.equal(issuedMcpToken('task3'), t);
+    // The restart: the new service has no token until the snapshot puts the old one back.
+    dropMcpToken('task3');
+    assert.equal(mcpAllowed('task3', t), false);
+    restoreMcpToken('task3', t);
+    assert.equal(mcpAllowed('task3', t), true);
+    assert.equal(mcpTokenFor('task3'), t, 'a new config gets the same token');
+    dropMcpToken('task3');
   });
 
   test('home folders', () => {
