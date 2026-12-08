@@ -238,6 +238,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun open(id: String?) {
         openTask.value = id
+        id?.let { i -> tasks.value.firstOrNull { it.id == i }?.let { markSeen(it, false) } }
         if (id != null && headsUp.value?.id == id) headsUp.value = null
         events.value = id?.let { cache.events(it) }.orEmpty()
         refresh()
@@ -996,6 +997,15 @@ class Store(app: Application) : AndroidViewModel(app) {
         val pins = Pins.after(t, who, on, System.currentTimeMillis().toDouble())
         tasks.value = tasks.value.map { if (it.id == t.id) it.copy(pins = pins, pinned = null) else it }
         act(t.id, "pin", mapOf("on" to on)) { ok -> if (ok) toast.value = Toast(if (on) "Pinned" else "Unpinned") else refresh() }
+    }
+
+    /** Mark a task read (looked at) or unread for me (POST /api/tasks/<id>/seen {unread}); the title turns bold or plain at once. */
+    fun markSeen(t: TaskItem, unread: Boolean) {
+        val who = viewer.person ?: ""
+        if (Unread.isUnread(t, who) == unread) return
+        val seen = (t.seen ?: emptyMap()) + (who to if (unread) -1.0 else System.currentTimeMillis().toDouble())
+        tasks.value = tasks.value.map { if (it.id == t.id) it.copy(seen = seen) else it }
+        act(t.id, "seen", mapOf("unread" to unread)) { ok -> if (!ok) refresh() }
     }
 
     /** One call of the chat (compact, place, send-now, cancel-queued, unremind, …); `done` says whether it went through. */

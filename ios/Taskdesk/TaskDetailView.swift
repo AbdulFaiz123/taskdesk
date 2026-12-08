@@ -553,7 +553,7 @@ struct TaskDetailView: View {
         }
         .fullScreenCover(isPresented: $showPreviews) { PreviewsSheet(previews: task?.previews ?? [], api: store.api) }
         .fullScreenCover(isPresented: $showBrowser) { if let api = store.api { LiveBrowserView(api: api, url: nil) } }
-        .task { await load(); await store.loadPlaces() }
+        .task { await load(); await store.loadPlaces(); if let t = task, store.isUnread(t) { await store.markSeen(t, unread: false) } }
         #if DEBUG
         // Screenshots: `-demoPreviews 1` opens the task's previews once they are in (`-demoPreviewPage <n>` one of them).
         .task {
@@ -567,7 +567,7 @@ struct TaskDetailView: View {
         }
         #endif
         .onAppear {
-            poll = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: true) { _ in Task { @MainActor in await load() } }
+            poll = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: true) { _ in Task { @MainActor in await load(); if let t = task, store.isUnread(t) { await store.markSeen(t, unread: false) } } }
             #if DEBUG
             // Simulator walkthroughs: `-demoDraft <text>` fills the reply box, `-demoAttach <paths>` attaches files, `-demoSend 1` sends it after 2 s, `-demoDictation recording` shows that state.
             let d = UserDefaults.standard

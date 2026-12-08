@@ -75,6 +75,8 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var pins: [String: Double]?
     /// The older one-for-all pin, read as the owner's (Pins.at). Remove after 2027-03-31.
     var pinned: Double?
+    /// When each person last looked at the task (web/unread.ts): -1 marks it unread. Nil on old servers.
+    var seen: [String: Double]?
 
     struct Priority: Codable, Equatable { var at: Double; var until: Double? }
     /// Priority is on: set and not run out (`now` in ms).

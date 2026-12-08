@@ -777,7 +777,7 @@ struct TaskListView: View {
         // The list's selection opens it: in the detail column, or pushed over the list on one page.
         return Group {
             // A link with the task's id as its value: the split view's list selection (a chevron only on one page).
-            NavigationLink(value: t.id) { TaskRow(task: t, owner: store.teammate(t)) }
+            NavigationLink(value: t.id) { TaskRow(task: t, owner: store.teammate(t), unread: store.isUnread(t)) }
         }
             .listRowBackground(rowCard(t.id))
             .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 14))
@@ -816,6 +816,13 @@ struct TaskListView: View {
                 Button("Unpin", systemImage: "pin.slash") { Task { await store.setPin(t, false) } }
             } else {
                 Button("Pin", systemImage: "pin") { Task { await store.setPin(t, true) } }
+            }
+        }
+        if t.status != "archived" {
+            if store.isUnread(t) {
+                Button("Mark as read", systemImage: "envelope.open") { Task { await store.markSeen(t, unread: false) } }
+            } else {
+                Button("Mark as unread", systemImage: "envelope.badge") { Task { await store.markSeen(t, unread: true) } }
             }
         }
         if own { ownMenu(t) }
@@ -910,6 +917,8 @@ struct TaskRow: View {
     let task: TaskItem
     /// A teammate's task on a shared server: whose it is.
     var owner: PersonItem?
+    /// News the person has not seen (web/unread.ts): the title is heavier.
+    var unread = false
 
     var body: some View {
         let kind = RowStatus.kind(task.rowInput)
@@ -923,7 +932,7 @@ struct TaskRow: View {
                 Image(systemName: "bolt.fill").font(.footnote.weight(.bold)).foregroundStyle(Palette.priority)
                     .padding(.trailing, -6).accessibilityHidden(true)
             }
-            Text(task.rowTitle).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+            Text(task.rowTitle).font(.body.weight(unread ? .heavy : .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
             Spacer(minLength: 4)
             if task.priority?.until != nil { PriorityLeft(task: task) }
             if task.bot != nil { RobotMark().frame(width: 20, alignment: .trailing) }

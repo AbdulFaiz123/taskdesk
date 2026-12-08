@@ -79,6 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.Pins
+import dev.taskdesk.mobile.Unread
 import dev.taskdesk.mobile.Priority
 import dev.taskdesk.mobile.RowStatus
 import dev.taskdesk.mobile.Segment
@@ -169,6 +170,8 @@ fun TaskListScreen(
     people: Map<String, dev.taskdesk.mobile.api.PersonItem> = emptyMap(),
     /** Pin or unpin a task for me (a row's long press; anyone who can read it may). */
     onPin: ((TaskItem, Boolean) -> Unit)? = null,
+    /** Mark a task read or unread for me (a row's long press). */
+    onSeen: ((TaskItem, Boolean) -> Unit)? = null,
     /** The archive comes in pages (Store.loadArchive): more wait, and how to load the next one. */
     archiveMore: Boolean = false,
     onArchiveMore: () -> Unit = {},
@@ -268,8 +271,10 @@ fun TaskListScreen(
                             // Archive and remind are the owner's: a teammate's task has no swipes and no menu.
                             val own = onRowAction != null && TeamRule.isMine(t, viewer) && !offline
                             val pin = if (offline || t.status == "archived") null else onPin
-                            SwipeRow(t, if (own) onRowAction else null, Pins.isPinned(t, pinWho), pin) { menu ->
-                                TaskRow(t, v, owner = dev.taskdesk.mobile.PeopleRules.teammate(t, viewer, people), onClick = { onOpen(t.id) }, onLongClick = menu)
+                            val unread = Unread.isUnread(t, pinWho)
+                            val seen = if (offline || t.status == "archived") null else onSeen
+                            SwipeRow(t, if (own) onRowAction else null, Pins.isPinned(t, pinWho), pin, unread, seen) { menu ->
+                                TaskRow(t, v, unread = unread, owner = dev.taskdesk.mobile.PeopleRules.teammate(t, viewer, people), onClick = { onOpen(t.id) }, onLongClick = menu)
                             }
                             HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
                         }
@@ -299,16 +304,19 @@ private fun SwipeRow(
     act: ((TaskItem, String) -> Unit)?,
     pinned: Boolean = false,
     pin: ((TaskItem, Boolean) -> Unit)? = null,
+    unread: Boolean = false,
+    seen: ((TaskItem, Boolean) -> Unit)? = null,
     content: @Composable (menu: (() -> Unit)?) -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     val pinItem: @Composable () -> Unit = {
         if (pin != null) DropdownMenuItem(text = { Text(if (pinned) "Unpin" else "Pin") }, onClick = { menu = false; pin(t, !pinned) })
+        if (seen != null) DropdownMenuItem(text = { Text(if (unread) "Mark as read" else "Mark as unread") }, onClick = { menu = false; seen(t, !unread) })
     }
     if (act == null) {
         // A teammate's task: no swipes, only Pin in the long-press menu.
-        if (pin == null) { content(null); return }
+        if (pin == null && seen == null) { content(null); return }
         Box {
             content { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) { pinItem() }
@@ -380,7 +388,7 @@ private fun TaskRowSkeleton(index: Int) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TaskRow(t: TaskItem, v: View, owner: dev.taskdesk.mobile.api.PersonItem? = null, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
+private fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.taskdesk.mobile.api.PersonItem? = null, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
     val p = LocalPalette.current
     val text = RowStatus.text(t, v)
     val since = if (t.busy) t.turnStartedAt else null
@@ -402,7 +410,7 @@ private fun TaskRow(t: TaskItem, v: View, owner: dev.taskdesk.mobile.api.PersonI
             Icon(Glyphs.Bolt, "Priority", tint = p.amber, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
         }
-        Text(RowStatus.title(t), fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(RowStatus.title(t), fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (priority) Priority.left(t)?.let { left ->
             Text(left, style = MaterialTheme.typography.labelSmall, color = p.amber, fontWeight = FontWeight.Medium, maxLines = 1)
         }

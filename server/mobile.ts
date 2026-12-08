@@ -240,7 +240,9 @@ const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'ex
   // Priority on or off (pinned at the top, a pop-up and a time-sensitive push for its cards).
   'priority',
   // Pinned on or off (a Pinned group on top of the lists).
-  'pin']);
+  'pin',
+  // Mark a task read or unread (bold title in the list).
+  'seen']);
 
 /** Which API calls the phone may make. Everything else (terminals, commands, sharing or removing accounts, editing providers, settings, place setup) stays on the computer. */
 export function allowed(method: string, parts: string[]): boolean {

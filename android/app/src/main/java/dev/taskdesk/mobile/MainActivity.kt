@@ -235,7 +235,7 @@ class MainActivity : ComponentActivity() {
                         workingChip = me?.workingChip == true, offline = offline, bots = bots,
                         viewer = Viewer.of(me), who = who, onWho = store::setWho, people = people,
                         hidden = hiddenRows, updating = updating, refreshing = refreshing,
-                        onRefresh = store::pullRefresh, onRowAction = store::listAction, onPin = store::setPin,
+                        onRefresh = store::pullRefresh, onRowAction = store::listAction, onPin = store::setPin, onSeen = store::markSeen,
                         archiveMore = archiveMore, onArchiveMore = store::loadArchive,
                     )
                 }

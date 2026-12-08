@@ -333,6 +333,16 @@ final class Store: ObservableObject {
         if await run(t.id, "pin", body: ["on": on], patch: patch) { show(on ? "Pinned" : "Unpinned", icon: on ? "pin.fill" : "pin.slash") }
     }
 
+    func isUnread(_ t: TaskItem) -> Bool { Unread.isUnread(t, pinWho) }
+    /// Mark a task read (looked at) or unread for me; the title turns bold or plain at once.
+    func markSeen(_ t: TaskItem, unread: Bool) async {
+        if unread == Unread.isUnread(t, pinWho) { return }
+        var seen = t.seen ?? [:]
+        seen[pinWho] = unread ? -1 : Date().timeIntervalSince1970 * 1000
+        let patch = TaskPatch(setSeen: true, seen: seen, seenWho: pinWho)
+        _ = await run(t.id, "seen", body: ["unread": unread], patch: patch)
+    }
+
     private func inView(_ v: Section4) -> [TaskItem] { tasks.filter { $0.view == v && shown($0) } }
 
     /// The Mine / Everyone filter. Mine keeps my tasks; a teammate's Bot shows there only in Needs you, when it asks me.

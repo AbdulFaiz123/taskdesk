@@ -60,7 +60,7 @@ import { openTab, toggleTab, type Pane } from "./sidepane.ts";
 import { providerCan, refreshModels, useModels } from "./Models.tsx";
 import { needsPerson } from "./view.ts";
 import { isPriority, priorityFirst, rankFirst, priorityLeft, PRIORITY_CHOICES } from "./priority.ts";
-import { isPinned, pinSections, PINNED_HEAD, REST_HEAD, withPins } from "./pins.ts";
+import { isPinned, pinsAfter, pinSections, PINNED_HEAD, REST_HEAD, withPins } from "./pins.ts";
 // Whose pins the sidebar shows (web/pins.ts): mine; '' in single-user mode.
 const pinWho = () => myId() ?? "";
 import { forLists, mainOf, sideChatsOf, stepChat } from "./sidechats.ts";
@@ -1555,10 +1555,17 @@ export function App() {
   // I: pin or unpin the task (web/pins.ts): a Pinned group on top of the lists, like Claude desktop's pinned sessions.
   const setPinned = useCallback(
     (t: Task, on: boolean) => {
+      // Instant: the row moves at once; the call follows, and a failure puts the old pins back.
+      const who = pinWho();
+      const before = { pins: t.pins, pinned: t.pinned };
+      setTasks((l) => l.map((x) => (x.id === t.id ? { ...x, pins: pinsAfter(x, who, on, Date.now()), pinned: null } : x)));
+      flash(on ? tr("Pinned: on top of the list. I to unpin.") : tr("Unpinned."));
       return api
         .setPinned(t.id, on)
-        .then(() => flash(on ? tr("Pinned: on top of the list. I to unpin.") : tr("Unpinned.")))
-        .catch((e) => flash((e as Error).message));
+        .catch((e) => {
+          setTasks((l) => l.map((x) => (x.id === t.id ? { ...x, ...before } : x)));
+          flash((e as Error).message);
+        });
     },
     [flash, denied],
   );
