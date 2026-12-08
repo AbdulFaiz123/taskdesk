@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { api, type Upload } from './api.ts';
 import { I } from './icons.tsx';
 import { Lightbox, mediaSrc } from './Lightbox.tsx';
-import { dropSpot, fileLine, imageRef, moveRef, refParts, snapSelection } from './imagerefs.ts';
+import { dropSpot, fileLine, moveRef, plainRefs, refParts, snapSelection } from './imagerefs.ts';
 import { pickBlock, pickName, type Picked } from './picker.ts';
 
 /** `pick`: an element picked in the preview (picker.ts); the image is its screenshot. */
@@ -136,7 +136,8 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
   const picksOf = (list: Item[], uploaded: (it: Item) => boolean) =>
     pickBlock(list.filter((it) => it.pick).map((it) => ({ pick: it.pick!, n: uploaded(it) ? (numberOf(it) ?? 0) : 0 })));
   const withPicks = (text: string, block: string) => (block ? `${text}\n\n${block}`.trim() : text);
-  const compose = (text: string) => {
+  const compose = (typed: string) => {
+    const text = plainRefs(typed);
     const withBlock = withPicks(text, picksOf(items, (it) => !!it.upload));
     if (!ready.length) return withBlock;
     const list = ready.map((it) => fileLine(it.upload!.path, numberOf(it))).join('\n');
@@ -151,7 +152,8 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
     const live = items.filter((it) => !it.error && !it.pickOnly);
     const pending = live.map((it) => Promise.resolve(it.upload ?? uploads.current.get(it.key) ?? null));
     const snapshot = items;
-    return async (text: string) => {
+    return async (typed: string) => {
+      const text = plainRefs(typed);
       const got = await Promise.all(pending);
       const up = new Map(live.map((it, i) => [it.key, got[i]] as const));
       const withBlock = withPicks(text, picksOf(snapshot, (it) => !!up.get(it.key)));
@@ -291,7 +293,7 @@ export function deferSend(files: ReturnType<typeof useAttachments>, typed: strin
   const now = uploading ? "" : files.compose(typed);
   files.clear();
   if (!uploading) return send(now);
-  if (typed) return send(typed, () => full(typed));
+  if (typed) return send(plainRefs(typed), () => full(typed));
   void full("").then((t) => t && send(t));
 }
 
@@ -405,7 +407,7 @@ export function RefChips({ target, text, images, picks = [], onMove }: { target:
           pos += p.length;
           return p;
         }
-        const label = imageRef(p.n);
+        const label = p.raw;
         pos += label.length;
         const src = images[p.n - 1];
         if (!src) return label;

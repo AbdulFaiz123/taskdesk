@@ -1,6 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deleteRef, dropRef, dropSpot, fileLine, goneRefs, insertRef, moveRef, parseFileLine, refParts, snapSelection } from './imagerefs.ts';
+import * as R from './imagerefs.ts';
+import { dropSpot, fileLine, goneRefs, parseFileLine, plainRefs, snapSelection } from './imagerefs.ts';
+
+// The reply box writes labels with a no-break space (imageRef); the cases below read them with a plain one.
+const norm = <T>(v: T): T =>
+  (typeof v === 'string' ? v.replaceAll('\u00A0', ' ') : Array.isArray(v) ? v.map(norm) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, norm(x)])) : v) as T;
+const insertRef = (...a: Parameters<typeof R.insertRef>) => norm(R.insertRef(...a));
+const dropRef = (...a: Parameters<typeof R.dropRef>) => norm(R.dropRef(...a));
+const deleteRef = (...a: Parameters<typeof R.deleteRef>) => norm(R.deleteRef(...a));
+const moveRef = (...a: Parameters<typeof R.moveRef>) => norm(R.moveRef(...a));
+const refParts = (t: string) => R.refParts(t).map((p) => (typeof p === 'string' ? p : { n: p.n }));
 
 test('insertRef puts the label at the cursor with spaces around it', () => {
   assert.deepEqual(insertRef('', 0, 1), { text: '[image #1] ', caret: 11 });
@@ -115,4 +125,14 @@ test('snapSelection: selections take the whole label', () => {
   assert.deepEqual(snapSelection(t, 5, 20, false, null), { start: 3, end: 27 }); // a mouse drag grows over both
   assert.equal(snapSelection(t, 0, t.length, false, null), null); // select all
   assert.equal(snapSelection('[image #1][image #2]', 10, 10, false, 0), null); // between two chips: an edge, stays
+});
+
+test('labels in the box never wrap: a no-break space there, a plain one when sent', () => {
+  const { text } = R.insertRef('see', 3, 2);
+  assert.equal(text, 'see [image\u00A0#2] ');
+  assert.equal(plainRefs(text), 'see [image #2] ');
+  // Both spellings are labels, and the chip covers the label exactly as written.
+  assert.deepEqual(R.refParts('a [image #1] b [image\u00A0#2]'), ['a ', { n: 1, raw: '[image #1]' }, ' b ', { n: 2, raw: '[image\u00A0#2]' }]);
+  assert.equal(R.dropRef('a [image #1] b [image\u00A0#2]', 1), 'a b [image\u00A0#1]');
+  assert.deepEqual(R.deleteRef('x [image\u00A0#3]', 14, true), { text: 'x ', caret: 2 });
 });

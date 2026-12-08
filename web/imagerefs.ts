@@ -2,8 +2,13 @@
 // puts the label in at the cursor when an image is added; the file list after the text says which file it is
 // ("- /path/x.png (image #2)"), so the agent knows exactly which image the text means. Pure, tested.
 
-export const imageRef = (n: number) => `[image #${n}]`;
-const REF = /\[image #(\d+)\]/g;
+// In the reply box the label's space is a no-break space, so the box never wraps a label over two lines (its chip could
+// not be drawn there); a sent message has a plain space again (plainRefs). Every pattern takes both.
+export const imageRef = (n: number) => `[image\u00A0#${n}]`;
+const REF = /\[image[ \u00A0]#(\d+)\]/g;
+
+/** The text with every label's no-break space made a plain one again, for sending. */
+export const plainRefs = (text: string) => text.replace(/\[image\u00A0#(\d+)\]/g, '[image #$1]');
 
 /** The text with the label of image `n` put in at `at` (spaces around it where needed); `caret` is right after it. */
 export function insertRef(text: string, at: number, n: number): { text: string; caret: number } {
@@ -19,7 +24,7 @@ export function insertRef(text: string, at: number, n: number): { text: string; 
 /** The text after image `n` was removed: its label goes (with one space after it), later labels move down by one. */
 export function dropRef(text: string, n: number): string {
   return text
-    .replace(new RegExp(`\\[image #${n}\\] ?`, 'g'), '')
+    .replace(new RegExp(`\\[image[ \\u00A0]#${n}\\] ?`, 'g'), '')
     .replace(REF, (all, k: string) => (Number(k) > n ? imageRef(Number(k) - 1) : all));
 }
 
@@ -43,12 +48,12 @@ export function parseFileLine(line: string): { path: string; n?: number } {
 }
 
 /** The text split into plain parts and image labels, for showing the labels as chips. */
-export function refParts(text: string): Array<string | { n: number }> {
-  const out: Array<string | { n: number }> = [];
+export function refParts(text: string): Array<string | { n: number; raw: string }> {
+  const out: Array<string | { n: number; raw: string }> = [];
   let last = 0;
   for (const m of text.matchAll(REF)) {
     if (m.index > last) out.push(text.slice(last, m.index));
-    out.push({ n: Number(m[1]) });
+    out.push({ n: Number(m[1]), raw: m[0] });
     last = m.index + m[0].length;
   }
   if (last < text.length) out.push(text.slice(last));
@@ -58,10 +63,10 @@ export function refParts(text: string): Array<string | { n: number }> {
 /** Backspace (`back`) or Delete right next to a label removes the whole label, like a chip; null: a normal key press. */
 export function deleteRef(text: string, caret: number, back: boolean): { text: string; caret: number } | null {
   if (back) {
-    const m = /\[image #\d+\]$/.exec(text.slice(0, caret));
+    const m = /\[image[ \u00A0]#\d+\]$/.exec(text.slice(0, caret));
     return m ? { text: text.slice(0, m.index) + text.slice(caret), caret: m.index } : null;
   }
-  const m = /^\[image #\d+\]/.exec(text.slice(caret));
+  const m = /^\[image[ \u00A0]#\d+\]/.exec(text.slice(caret));
   return m ? { text: text.slice(0, caret) + text.slice(caret + m[0].length), caret } : null;
 }
 
@@ -88,7 +93,7 @@ export function dropSpot(text: string, at: number): number {
  * `caret` is right after the label. Null when nothing changes (no label at `from`, a drop onto itself or next to it).
  */
 export function moveRef(text: string, from: number, to: number): { text: string; caret: number } | null {
-  const m = /^\[image #(\d+)\]/.exec(text.slice(from));
+  const m = /^\[image[ \u00A0]#(\d+)\]/.exec(text.slice(from));
   if (!m) return null;
   const end = from + m[0].length;
   const spot = dropSpot(text, to);
@@ -100,7 +105,7 @@ export function moveRef(text: string, from: number, to: number): { text: string;
   const rest = text.slice(0, a) + text.slice(b);
   const at = spot >= b ? spot - (b - a) : Math.min(spot, a);
   const r = insertRef(rest, at, Number(m[1]));
-  return r.text === text ? null : r;
+  return plainRefs(r.text) === plainRefs(text) ? null : r;
 }
 
 /** The label around `pos` when `pos` lies strictly inside it (the cursor never may), else null. */
