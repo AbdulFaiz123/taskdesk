@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 /**
  * The upload paths a message names. File names may hold spaces ("Bildschirmfoto 2026-11-20 um 10.51.22.png"), so a
  * path is not cut at the first space: from each start of `root`, the longest stretch up to the end of its line that
@@ -20,3 +22,7 @@ export function uploadPaths(message: string, root: string, isFile: (p: string) =
   }
   return [...found];
 }
+
+/** The file name an upload gets in the agent's ~/tmp/taskdesk-uploads: its day folder and name, safe for a shell. */
+export const uploadCopyName = (real: string): string =>
+  `${path.basename(path.dirname(real))}-${path.basename(real)}`.replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '_').slice(-200);

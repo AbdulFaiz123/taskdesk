@@ -25,7 +25,7 @@ import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, pars
 import { logRoute } from './routelog.ts';
 import { afterRun, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, limitServers, quietNote, runGate, statePath, workflowEnd } from './schedgate.ts';
 import { jobLast } from './worklist.ts';
-import { uploadPaths } from './uploadpaths.ts';
+import { uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
 import { type AskEv, answerNote, closedNote, asksSomething, keptOpenNote, leftNote, sideQuestion, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, useMacOf, userName } from './settings.ts';
@@ -57,7 +57,7 @@ import { kitHome, kitText } from './kit.ts';
 import { CALLER, dropEngineServers, registerEngineServers, setTaskdeskHandler, type SdkServer } from './enginemcp.ts';
 import { limitIsAccountWide, noteRateLimit } from './accounts.ts';
 import { MAC, type Place, type PlaceSecrets, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteSpawner, syncMemory, syncMirror } from './places.ts';
-import { MAC_PLACE, macCwd, macPlace, macSpawner, prepareMacFolder } from './macplace.ts';
+import { MAC_PLACE, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsToMac } from './macplace.ts';
 import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -1030,7 +1030,7 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
       }
       // Multiplayer: files attached to a reply are copied to the owner, as at the start of a turn.
       const owner = isMultiplayer() && task.owner ? getPerson(task.owner) : undefined;
-      const text2 = owner ? await shareUploads(owner, task.cwd, taskId, forAgent, incog) : forAgent;
+      const text2 = await uploadsForSession(task, placeOf(task), owner ?? null, forAgent, incog);
       // The turn ended while the files were copied: the message goes to the turn running now, or starts the next one.
       if (run.inbox.closed || running.get(taskId) !== run) {
         const now = running.get(taskId);
@@ -1430,6 +1430,15 @@ function serviceSession(sessionId: string): boolean {
 }
 
 /**
+ * Files dropped into a message, where the session can read them: on the person's Mac (a task that runs there), else
+ * multiplayer: in the owner's home (shareUploads), else they stay where they are.
+ */
+function uploadsForSession(task: Task, place: Place, owner: Person | null, message: string, incognito: boolean): Promise<string> {
+  if (isMacPlace(place)) return sendUploadsToMac(owner?.id ?? null, task.id, message);
+  return owner ? shareUploads(owner, task.cwd, task.id, message, incognito) : Promise.resolve(message);
+}
+
+/**
  * Multiplayer: files dropped into a message live in the service's uploads folder, which the owner's user cannot
  * read. Copies each one the message names into the owner's ~/tmp/taskdesk-uploads (through the wrapper, as them)
  * and points the message there. A file that cannot be copied keeps its path (the agent then says it cannot read it).
@@ -1440,7 +1449,7 @@ async function shareUploads(owner: Person, cwd: string, taskId: string, message:
   let out = message;
   for (const from of uploadPaths(message, root, isFile)) {
     const real = path.resolve(from);
-    const name = `${path.basename(path.dirname(real))}-${path.basename(real)}`.replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '_').slice(-200);
+    const name = uploadCopyName(real);
     // runAs throws on a bad person or folder: then the file keeps its path, as for a failed copy.
     const ok = await new Promise<boolean>((resolve) => {
       const unit = `td-up-${randomUUID().replace(/-/g, '').slice(0, 12)}`;
@@ -1580,7 +1589,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   // undefined: a session from before Taskdesk tracked this (the parent of the next message is not known).
   if (!attach) {
     run.lastUuid = task.sessionId ? (run.fresh ? (task.lastUuid ?? undefined) : (resumeAt ?? getTask(task.id)?.lastUuid ?? undefined)) : null;
-    run.inbox.push(owner ? await shareUploads(owner, task.cwd, task.id, message, incog) : message, evIds, false);
+    run.inbox.push(await uploadsForSession(task, place, owner, message, incog), evIds, false);
     // Messages queued after a "Send now" one stay queued: the agent reads them at its next step, as before.
     for (const p of run.inbox.held.splice(0)) run.inbox.push(p.text, p.evIds);
   }

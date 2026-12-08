@@ -19,6 +19,7 @@ import { personHome } from './authz.ts';
 import { runAs } from './runas.ts';
 import { type Place, type PlaceStatus, httpsOrigin, setMacPlaces, sq } from './places.ts';
 import { execOnMac, macCanSpawn, macStatus, spawnOnMac } from './macchannel.ts';
+import { uploadCopyName, uploadPaths } from './uploadpaths.ts';
 
 /** The id of "my Mac" in every person's list of places (each person sees only their own). */
 export const MAC_PLACE = 'my-mac';
@@ -136,6 +137,43 @@ export async function fetchMacFiles(person: string | null, files: string[], task
       return to;
     }),
   );
+}
+
+/**
+ * Files dropped into a message for a task on the Mac: the session there cannot read the server's uploads folder, so
+ * each one the message names is copied to the Mac's ~/tmp/taskdesk-uploads and the message points there. A file that
+ * cannot be copied keeps its path (the agent then says it cannot read it).
+ */
+export async function sendUploadsToMac(person: string | null, taskId: string, message: string): Promise<string> {
+  const root = path.join(DATA_DIR, 'uploads') + path.sep;
+  const isFile = (p: string) => path.resolve(p).startsWith(root) && !!fs.statSync(p, { throwIfNoEntry: false })?.isFile();
+  const files = uploadPaths(message, root, isFile);
+  const home = macStatus(person).info?.home;
+  if (!files.length || !home) return message;
+  let out = message;
+  for (const from of files) {
+    const name = uploadCopyName(path.resolve(from));
+    const to = path.posix.join(home, 'tmp', 'taskdesk-uploads', name);
+    if (await copyToMac(person, taskId, from, to)) out = out.split(from).join(to);
+    else console.error(`[${taskId}@my-mac] could not copy an upload to the Mac`);
+  }
+  return out;
+}
+
+/** One file from the server to a path on the Mac (its folder made, only the person can read it). */
+function copyToMac(person: string | null, taskId: string, from: string, to: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const p = spawnOnMac(person, { argv: [], script: `umask 077; mkdir -p ${sq(path.posix.dirname(to))} && cat > ${sq(to)}`, cwd: '~', taskId, label: `copy ${path.posix.basename(to)} to the Mac` });
+    p.stdout.resume();
+    p.stderr.resume();
+    p.on('error', () => {});
+    const timer = setTimeout(() => p.kill('SIGKILL'), 120_000);
+    p.once('exit', (code: number | null) => {
+      clearTimeout(timer);
+      resolve(code === 0);
+    });
+    fs.createReadStream(from).on('error', () => p.kill('SIGKILL')).pipe(p.stdin);
+  });
 }
 
 setMacPlaces({ id: MAC_PLACE, place: macPlace, status: macPlaceStatus, fetch: fetchMacFiles });

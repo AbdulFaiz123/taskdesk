@@ -178,6 +178,21 @@ test('a file for a card comes from the Mac byte for byte', async () => {
   assert.equal(missing, path.join(dir, 'nope.png'), 'a file that cannot be copied keeps its path');
 });
 
+test('a file dropped into a message goes to the Mac: the message names its copy there', async () => {
+  const up = path.join(data, 'uploads', 'people', 'ann', '2026-12-08', 'k1-Bildschirmfoto 1.png');
+  fs.mkdirSync(path.dirname(up), { recursive: true });
+  const bytes = Buffer.from(Array.from({ length: 90_000 }, (_, i) => (i * 7) % 256));
+  fs.writeFileSync(up, bytes);
+  const outside = path.join(dir, 'secret.txt');
+  fs.writeFileSync(outside, 'no');
+  const msg = await mp.sendUploadsToMac('ann', 't7', `see ${up}\nand ${outside}`);
+  const onMac = path.join(dir, 'tmp', 'taskdesk-uploads', '2026-12-08-k1-Bildschirmfoto_1.png');
+  assert.equal(msg, `see ${onMac}\nand ${outside}`, 'only uploads are copied and renamed');
+  assert.deepEqual(fs.readFileSync(onMac), bytes);
+  assert.equal(fs.statSync(onMac).mode & 0o077, 0, 'only the person can read it');
+  assert.equal(await mp.sendUploadsToMac('ann', 't7', 'no files here'), 'no files here');
+});
+
 test('an agent asks with a card; it is shown once', () => {
   const task = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ann', createdBy: { kind: 'person', person: 'ann' } } as never);
   const r = streams.proposeMacMove(task, 'anns-mac');
