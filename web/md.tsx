@@ -102,7 +102,7 @@ export function Md({ text, className, onRun }: { text: string; className?: strin
   const html = useMemo(
     () => {
       // Add the copy button to the sanitized DOM, not to the HTML string (a "<pre>" inside text stays text).
-      const frag = DOMPurify.sanitize(marked.parse(text, { async: false }) as string, { RETURN_DOM_FRAGMENT: true });
+      const frag = DOMPurify.sanitize(marked.parse(text, { async: false }) as string, { RETURN_DOM_FRAGMENT: true }) as DocumentFragment;
       for (const pre of frag.querySelectorAll('pre')) {
         const code = pre.querySelector('code');
         const shell = !!code && SHELL_LANGS.has(langOf(code.getAttribute('class')));
