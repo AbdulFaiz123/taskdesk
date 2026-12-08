@@ -97,11 +97,15 @@ const mediaSchema = z
  *  or video) is an error for the agent, never a broken image on the card. */
 async function cardMedia(taskId: string, media: string[]): Promise<string[] | string> {
   const placed = await placeMedia(taskId, media);
-  const { mediaServable } = await import('./routes/media.ts');
-  const bad = media.filter((_, i) => !mediaServable(placed[i]));
-  return bad.length
-    ? `The card cannot show ${bad.map((f) => `"${f}"`).join(', ')}: media must be existing .png/.jpg/.gif/.webp/.mp4/.webm/.mov files under ~/ui-walkthroughs or ~/.taskdesk/uploads. Copy them there (for example ~/ui-walkthroughs/<topic>/) and use the new paths.`
-    : placed;
+  const { mediaProblem } = await import('./routes/media.ts');
+  const problems = placed.map((f) => mediaProblem(f));
+  const bad = media.filter((_, i) => problems[i] === 'invalid');
+  const locked = media.filter((_, i) => problems[i] === 'unreadable');
+  if (bad.length)
+    return `The card cannot show ${bad.map((f) => `"${f}"`).join(', ')}: media must be existing .png/.jpg/.gif/.webp/.mp4/.webm/.mov files under ~/ui-walkthroughs or ~/.taskdesk/uploads. Copy them there (for example ~/ui-walkthroughs/<topic>/) and use the new paths.`;
+  if (locked.length)
+    return `Taskdesk may not read ${locked.map((f) => `"${f}"`).join(', ')} (mode 600, e.g. a copy of a tool result), so the card would show a broken image. Run \`chmod g+r ${locked.map((f) => `'${f}'`).join(' ')}\` and call this tool again.`;
+  return placed;
 }
 
 /** The Ctx a task's agent acts with: its owner in multiplayer, LOCAL_CTX in single-user mode. */
