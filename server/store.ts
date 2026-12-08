@@ -67,6 +67,8 @@ export type Task = {
   /** Multiplayer: who handed this task over to its owner, and its folder then. Its next turn starts a new session as
    *  the new owner's user, with the conversation so far (runner.ts); then it is cleared. */
   ownerFrom?: { person: string; cwd: string } | null;
+  /** Claude Code could not resume the session: the next turn starts a new one with a handover (runner.ts). */
+  lostSession?: boolean | null;
   status: Status;
   busy: boolean;
   pending: Pending;

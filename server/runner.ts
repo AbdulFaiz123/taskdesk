@@ -166,13 +166,22 @@ async function limitFallback(task: Task, flatOnly = false): Promise<Provider | n
   return id ? getProvider(id) : null;
 }
 /** The Claude Code process ended without a reason we know (a bare "exited with code 1": a crash, an OOM kill, a cut
- *  connection). The task tries again by itself a few times before it waits for the person. Errors that name a cause
- *  (stderr, a bad model, a full disk) are not retried: the same turn would fail the same way. */
-export const CRASH_RETRIES = Number(process.env.TASKDESK_CRASH_RETRIES ?? 2);
+ *  connection), the API or the network failed for a short time (overloaded, a 5xx, a reset connection), or the
+ *  session the task resumes is gone (SESSION_LOST: the next try starts a new session with a handover). The task tries
+ *  again by itself a few times before it waits for the person (then the Resume button, X). Errors that name another
+ *  cause (stderr, a bad model, a full disk) are not retried: the same turn would fail the same way. */
+export const CRASH_RETRIES = Number(process.env.TASKDESK_CRASH_RETRIES ?? 3);
+/** Claude Code cannot resume the task's session: its transcript is gone (another user or machine, a cleaned folder). */
+export const SESSION_LOST = /No conversation found with session ID/i;
+/** Errors of the API or the network that pass by themselves. */
+export const TRANSIENT_ERROR =
+  /\b(overloaded(_error)?|API Error: (5\d\d|529)|Internal server error|Bad Gateway|Service Unavailable|Gateway Time-?out|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|socket hang up|fetch failed|Connection error|Request timed out)\b/i;
 export function crashRetryDelay(error: string | undefined, tries: number, max = CRASH_RETRIES): number | null {
   if (!error || tries > max) return null;
-  if (!/^Claude Code process (exited with code \d+|terminated by signal \w+)\.?$/.test(error.trim())) return null;
-  return 30 * tries;
+  const e = error.trim();
+  if (SESSION_LOST.test(e)) return tries === 1 ? 2 : 30 * tries;
+  if (/^Claude Code process (exited with code \d+|terminated by signal \w+)\.?$/.test(e) || TRANSIENT_ERROR.test(e)) return 30 * tries;
+  return null;
 }
 const crashTries = new Map<string, number>();
 
@@ -1246,6 +1255,11 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   // A session belongs to one provider. On another one the agent starts a new session with the conversation so far.
   if (fresh) {
     // its own new session (or the one this run started)
+  } else if (task.lostSession) {
+    // Claude Code could not resume the session (afterTurn, SESSION_LOST): a new session with the conversation so far.
+    message = `[Taskdesk: the earlier Claude Code session of this task could not be resumed. This is a new session; the files are where they were. The conversation so far (oldest first, long parts cut):\n${transcript(task.id, 12000)}\n]\n\n${message}`;
+    task = { ...task, sessionId: null };
+    updateTask(task.id, { lostSession: null });
   } else if (!removed && task.sessionId && (task.sessionProvider ?? 'claude') !== provider.id) {
     message = `[Taskdesk: this task moved to ${provider.name} (${task.model || 'default model'}). This is a new session; the conversation so far (oldest first, long parts cut):\n${transcript(task.id, 12000)}\n]\n\n${message}`;
     updateTask(task.id, { sessionId: null });
@@ -2753,17 +2767,26 @@ async function settleTurn(taskId: string, run: Run) {
     return;
   }
   if (outcome.error) {
+    // The session is gone: the next turn (the retry below, or the person's Resume) starts a new one with the
+    // conversation so far (lostSession in runTurn), instead of failing on the same session id again.
+    const lost = SESSION_LOST.test(outcome.error);
+    if (lost) {
+      const fr = getTask(taskId)?.freshRun;
+      if (run.fresh && fr) updateTask(taskId, { freshRun: { ...fr, sessionId: null, lastUuid: null } });
+      else updateTask(taskId, { sessionId: null, lastUuid: null, resumeAt: null, lostSession: true });
+    }
     const tries = (crashTries.get(taskId) ?? 0) + 1;
     const secs = crashRetryDelay(outcome.error, tries);
     if (secs !== null) {
       crashTries.set(taskId, tries);
       run.keepFresh = true;
-      addEvent(taskId, { kind: 'status', text: `${outcome.error.replace(/\.?$/, '.')} Trying again in ${secs} s (${tries}/${CRASH_RETRIES}).` });
+      const why = lost ? 'The Claude Code session of this task is gone; Taskdesk starts a new one with the conversation so far.' : outcome.error.replace(/\.?$/, '.');
+      addEvent(taskId, { kind: 'status', text: `${why} Trying again in ${secs} s (${tries}/${CRASH_RETRIES}).` });
       updateTask(taskId, { status: 'working', pending: null });
       setTimeout(() => {
         const t = getTask(taskId);
         if (!t || t.status === 'archived' || running.has(taskId) || t.status !== 'working') return;
-        void send(taskId, 'The Claude Code process stopped unexpectedly. Check where you stopped and continue.', 'continue', 'system');
+        void send(taskId, lost ? 'Continue where you stopped.' : 'The Claude Code process stopped unexpectedly. Check where you stopped and continue.', 'continue', 'system');
       }, secs * 1000).unref();
       return;
     }

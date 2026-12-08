@@ -92,7 +92,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['E', 'Archive / unarchive'],
     ['Z', 'Undo archive or reminder'],
     ['H', 'Remind: hide until a time'],
-    ['X', 'Stop the agent'],
+    ['X', 'Stop the agent, or resume it when it stopped'],
     ['S', 'Start now on this server (a task waiting for room)'],
     ['⇧R', 'Rewind: code, conversation or both'],
     ['⇧K', 'Context window of this task: 400k or 1M'],

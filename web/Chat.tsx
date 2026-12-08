@@ -5,7 +5,7 @@ import { deleteRef, dropRef, insertRef, parseFileLine, refParts } from "./imager
 import { useVoice, VoiceBar, VoiceHead, VoiceMic, isVoiceKey } from "./Voice.tsx";
 import type { Recording } from "./voice.ts";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { TaskActions } from "./optimistic.ts";
+import { canResume, TaskActions } from "./optimistic.ts";
 import {
   api,
   nowLine,
@@ -1820,6 +1820,14 @@ export function Chat(props: {
               onClick={() => actions.stop(task)}
             >
               Stop <kbd>X</kbd>
+            </button>
+          </div>
+        )}
+        {canResume(task) && task.status !== "archived" && (
+          <div className="working resume-line">
+            <span className="muted">{task.pending === "error" ? "The agent stopped after an error" : "The agent stopped"}</span>
+            <button type="button" className="link-btn" onClick={() => actions.resume(task)} data-tip="Let the agent go on where it stopped · X">
+              Resume <kbd>X</kbd>
             </button>
           </div>
         )}

@@ -316,6 +316,22 @@ test('a bare Claude Code crash is tried again twice, an error with a cause is no
   assert.equal(d(undefined, 1), null);
 });
 
+test('a lost session and short API or network errors are tried again too', async () => {
+  const { crashRetryDelay, SESSION_LOST } = await import('./runner.ts');
+  const d = (e: string | undefined, n: number) => crashRetryDelay(e, n, 3);
+  const lost = 'Claude Code returned an error result: No conversation found with session ID: a0cfcb56-d0cb-42aa-a1c4-5fa8d64b2816';
+  assert.ok(SESSION_LOST.test(lost));
+  assert.equal(d(lost, 1), 2, 'at once: the next try starts a new session');
+  assert.equal(d(lost, 2), 60);
+  assert.equal(d(lost, 4), null);
+  assert.equal(d('API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}', 1), 30);
+  assert.equal(d('API Error: 500 Internal server error', 2), 60);
+  assert.equal(d('read ECONNRESET', 1), 30);
+  assert.equal(d('fetch failed', 3), 90);
+  assert.equal(d('Claude Code returned an error result: Prompt is too long', 1), null);
+  assert.equal(d('API Error: 400 invalid_request_error', 1), null);
+});
+
 test('a task on the Mac waits for it when the session ended because the Mac was gone', async () => {
   const { macWentAway } = await import('./runner.ts');
   assert.ok(macWentAway('The Mac is not connected.', false));

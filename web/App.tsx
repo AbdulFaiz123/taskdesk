@@ -95,7 +95,7 @@ import { catalogEntries, searchSettings, settingsRows } from "./settingssearch.t
 import { BrowserNotify, LinkWhere, NameField, Settings, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
 import { MemoryPage } from "./Memory.tsx";
 import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
-import { patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
+import { canResume, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { upNext } from "./inbox.ts";
 
 /**
@@ -1362,6 +1362,11 @@ export function App() {
     (t: Task) => mutate(t.id, patches.stop(), () => api.action(t.id, "stop")).catch((e) => flash((e as Error).message)),
     [mutate, flash],
   );
+  // X on a task that stopped (by the person or after an error it could not get past): the agent goes on where it was.
+  const resumeTask = useCallback(
+    (t: Task) => mutate(t.id, patches.resume(), () => api.action(t.id, "resume")).catch((e) => flash((e as Error).message)),
+    [mutate, flash],
+  );
   // ⇧K: the task's context window, 400k (default) or the model's 1M; applies from the next turn. Claude's own models only
   // (the 1M window is theirs), not a property of the engine.
   const toggleContext = useCallback(
@@ -1411,7 +1416,7 @@ export function App() {
     },
     [mutate, flash, denied],
   );
-  const taskActions = useMemo(() => ({ stop: stopTask, rename: renameTask }), [stopTask, renameTask]);
+  const taskActions = useMemo(() => ({ stop: stopTask, resume: resumeTask, rename: renameTask }), [stopTask, resumeTask, renameTask]);
 
   useEffect(() => {
     if (panelFirst.current) panelFirst.current = false;
@@ -2537,6 +2542,15 @@ export function App() {
         run: () => task && void stopTask(task),
       },
       {
+        id: "resume",
+        label: "Resume the agent",
+        group: "This task",
+        keys: "X",
+        hint: "It goes on where it stopped",
+        when: !!task && canResume(task),
+        run: () => task && void resumeTask(task),
+      },
+      {
         id: "start-now",
         label: "Start now on this server",
         group: "This task",
@@ -3302,6 +3316,7 @@ export function App() {
     waOn, wa, tg,
     notifyOn,
     stopTask,
+    resumeTask,
     phone,
   ]);
   const runCmd = useCallback(
@@ -3616,6 +3631,8 @@ export function App() {
       else if (k === "o" && mp && !onlyMine) act(() => setWho((w) => nextWho(w)));
       else if (k === "x" && task?.busy)
         act(() => void stopTask(task));
+      else if (k === "x" && task && canResume(task))
+        act(() => void resumeTask(task));
       else if (k === "s" && task?.placeWait) act(() => void startNow(task));
       else if (k === "t") act(() => void openShell());
       else if (k === "l" && task && !creating) act(() => setLinkPicker(true));
@@ -3674,6 +3691,7 @@ export function App() {
     waOn,
     taskModel,
     stopTask,
+    resumeTask,
     report,
     hire,
     botEdit,
