@@ -1253,6 +1253,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
       if (what) message = `[Taskdesk: since your last turn, scheduled runs of this workflow ran in their own short sessions. What they did (oldest first, long parts cut):\n${what}\n]\n\n${message}`;
     }
   }
+  const messageBefore = message;
   // A session belongs to one provider. On another one the agent starts a new session with the conversation so far.
   if (fresh) {
     // its own new session (or the one this run started)
@@ -1262,12 +1263,12 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     task = { ...task, sessionId: null };
     updateTask(task.id, { lostSession: null });
   } else if (!removed && task.sessionId && (task.sessionProvider ?? 'claude') !== provider.id) {
-    message = `[Taskdesk: this task moved to ${provider.name} (${task.model || 'default model'}). This is a new session; the conversation so far (oldest first, long parts cut):\n${transcript(task.id, 12000)}\n]\n\n${message}`;
+    message = `[Taskdesk: this task moved to ${provider.name} (${task.model || 'default model'}). This is a new session; the conversation so far (oldest first, long parts cut):\n${transcript(task.id, HANDOVER_CHARS)}\n]\n\n${message}`;
     updateTask(task.id, { sessionId: null });
   } else if (task.sessionId && (task.sessionPlace ?? 'mac') !== (task.place ?? 'mac')) {
     // A session lives on the machine that ran it. On another place the agent starts a new session.
     const place = getPlace(task.place);
-    message = `[Taskdesk: this task moved to ${place.name}. This is a new session there; files that were not committed and pushed on the other machine are not here. The conversation so far (oldest first, long parts cut):\n${transcript(task.id, 12000)}\n]\n\n${message}`;
+    message = `[Taskdesk: this task moved to ${place.name}. This is a new session there; files that were not committed and pushed on the other machine are not here. The conversation so far (oldest first, long parts cut):\n${transcript(task.id, HANDOVER_CHARS)}\n]\n\n${message}`;
     // Keep the old session id until the new session starts: a turn that fails before (clone, SSH) hands over again next time.
     task = { ...task, sessionId: null };
   } else if (isChat(task) && task.sessionId && !note && !openAsks(task.id).length && newDaySession(lastPersonAt(task.id, evIds))) {
@@ -1279,13 +1280,20 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     // Handed over to another person (handover.ts): a session belongs to the old owner's user.
     const from = getPerson(task.ownerFrom.person)?.name ?? task.ownerFrom.person;
     const moved = task.ownerFrom.cwd !== task.cwd ? ` Your folder is now ${task.cwd} (it was ${task.ownerFrom.cwd}).` : '';
-    message = `[Taskdesk: ${from} handed this task over to ${ownerName(task)}. It now runs as ${ownerName(task)}'s own user on this server, with ${ownerName(task)}'s accounts, connectors and logins; ${from}'s home folder, logins and approvals are no longer yours.${moved} Notes and state files in ${from}'s home stay there: if one is missing here, ask ${ownerName(task)} to copy it. Your cards, approvals and to-dos go to ${ownerName(task)}. This is a new session. The conversation so far (oldest first, long parts cut):\n${transcript(task.id, 12000)}\n]\n\n${message}`;
+    message = `[Taskdesk: ${from} handed this task over to ${ownerName(task)}. It now runs as ${ownerName(task)}'s own user on this server, with ${ownerName(task)}'s accounts, connectors and logins; ${from}'s home folder, logins and approvals are no longer yours.${moved} Notes and state files in ${from}'s home stay there: if one is missing here, ask ${ownerName(task)} to copy it. Your cards, approvals and to-dos go to ${ownerName(task)}. This is a new session. The conversation so far (oldest first, long parts cut):\n${transcript(task.id, HANDOVER_CHARS)}\n]\n\n${message}`;
     task = { ...task, sessionId: null };
     updateTask(task.id, { ownerFrom: null });
   } else if (isMultiplayer() && task.sessionId && serviceSession(task.sessionId)) {
     // Sessions from before multiplayer belong to the service user; the owner's user starts a new one with a handover.
-    message = `[Taskdesk: this task now runs as ${ownerName(task)}'s own user on this server. This is a new session; the files are where they were. The conversation so far (oldest first, long parts cut):\n${transcript(task.id, 12000)}\n]\n\n${message}`;
+    message = `[Taskdesk: this task now runs as ${ownerName(task)}'s own user on this server. This is a new session; the files are where they were. The conversation so far (oldest first, long parts cut):\n${transcript(task.id, HANDOVER_CHARS)}\n]\n\n${message}`;
     task = { ...task, sessionId: null };
+  }
+
+  if (!fresh && !task.sessionId && !task.incognito && !task.channel && message === messageBefore) {
+    // A new session on a task with a conversation before this turn (its first turn never ran, a provider switch came
+    // first, the session was lost): the agent hears it, else it only reads "Continue where you stopped".
+    const before = unseenConversation(task.id, evIds, text);
+    if (before) message = `[Taskdesk: this is a new session. The conversation of this task so far (oldest first, long parts cut; your own earlier messages are marked [agent]):\n${before}\n]\n\n${message}`;
   }
 
   // A new session of the WhatsApp chat starts with its open threads and the last two days of the chat.
@@ -2165,7 +2173,7 @@ async function agyTurn(task: Task, run: Run, provider: Provider, message: string
       } catch (e) {
         // Gone from agy's store (another machine, cleaned up): a new session that hears the conversation so far.
         console.error(`antigravity resume ${task.id}: ${(e as Error).message}`);
-        message = `[Taskdesk: the earlier Antigravity session of this task could not be resumed. This is a new session; the conversation so far (oldest first, long parts cut):\n${transcript(task.id, 12000)}\n]\n\n${message}`;
+        message = `[Taskdesk: the earlier Antigravity session of this task could not be resumed. This is a new session; the conversation so far (oldest first, long parts cut):\n${transcript(task.id, HANDOVER_CHARS)}\n]\n\n${message}`;
       }
     }
     if (!resumed) {
@@ -2990,10 +2998,17 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
   return text;
 }
 
+/** How much of the conversation a new session gets when a task moves (provider, place, owner): about 10k tokens. */
+export const HANDOVER_CHARS = 40_000;
+
 type Decision = { action: 'continue' | 'answer' | 'escalate'; message: string; reason: string; stuck?: boolean; bug?: string };
 
-export function transcript(taskId: string, maxChars = 14000, since = 0): string {
+/** The conversation as text for an agent or the orchestrator. Too long, it keeps the newest part and the task's first
+ *  message of the person (its goal), so a new session never loses what the task is for. `skip`: events left out (the
+ *  ones the turn itself delivers). */
+export function transcript(taskId: string, maxChars = 14000, since = 0, skip?: Set<string>): string {
   const lines: string[] = [];
+  let goal = -1;
   const n = ownerName(getTask(taskId));
   // The taskdesk tools the agent called (hidden in the chat), in their place by time.
   const quiet = toolCallsOf(taskId, since);
@@ -3002,9 +3017,12 @@ export function transcript(taskId: string, maxChars = 14000, since = 0): string 
     for (; q < quiet.length && quiet[q].at <= at; q++) lines.push(`[agent tool] taskdesk ${quiet[q].name} ${quiet[q].args}${quiet[q].failed ? ' (failed)' : ''}`);
   };
   for (const ev of getEvents(taskId)) {
-    if (ev.at < since) continue;
+    if (ev.at < since || ev.hidden || skip?.has(ev.id)) continue;
     quietUntil(ev.at);
-    if (ev.kind === 'user') lines.push(`[${isPersonMessage(ev) ? (ev.person ? personName(ev.person) : n) : ev.by}] ${ev.text}`);
+    if (ev.kind === 'user') {
+      if (goal < 0 && isPersonMessage(ev)) goal = lines.length;
+      lines.push(`[${isPersonMessage(ev) ? (ev.person ? personName(ev.person) : n) : ev.by}] ${ev.text}`);
+    }
     else if (ev.kind === 'assistant') lines.push(`[agent] ${ev.text}`);
     else if (ev.kind === 'tool') lines.push(`[agent tool] ${ev.name}: ${ev.summary}${ev.isError ? ' (failed)' : ''}`);
     else if (ev.kind === 'ask')
@@ -3020,8 +3038,23 @@ export function transcript(taskId: string, maxChars = 14000, since = 0): string 
   }
   quietUntil(Infinity);
   let out = lines.join('\n');
-  if (out.length > maxChars) out = `…\n${out.slice(out.length - maxChars)}`;
+  if (out.length > maxChars) {
+    const tail = (room: number) => out.slice(out.length - room).replace(/^[^\n]*\n/, '');
+    const first = goal >= 0 ? lines[goal].slice(0, Math.floor(maxChars / 3)) : '';
+    const firstIn = goal >= 0 && tail(maxChars).includes(lines[goal]);
+    out = first && !firstIn ? `${first}\n…\n${tail(maxChars - first.length)}` : `…\n${tail(maxChars)}`;
+  }
   return out;
+}
+
+/** What a new session must hear first: the conversation before this turn that no session has seen, e.g. the first
+ *  message of a task whose first turn never ran (no account was free) before it moved to another provider. Empty
+ *  when there is nothing before the turn's own messages. */
+export function unseenConversation(taskId: string, evIds: string[], text: string, maxChars = HANDOVER_CHARS): string {
+  const own = new Set(evIds);
+  const said = text.trim();
+  const before = getEvents(taskId).some((e) => !e.hidden && !own.has(e.id) && (e.kind === 'assistant' || e.kind === 'ask' || e.kind === 'done' || (e.kind === 'user' && e.text.trim() !== said && !said.endsWith(e.text.trim()))));
+  return before ? transcript(taskId, maxChars, 0, own) : '';
 }
 
 // ---- Automatic model routing (modelroute.ts) ----
