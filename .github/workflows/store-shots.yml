@@ -1,0 +1,52 @@
+name: Store screenshots
+
+# By hand (Actions › Store screenshots › Run): the app's screenshots in the App Store's sizes, the iPhone 6.9"
+# (Pro Max) and the iPad 13" simulator, for the store listing. Same shots as ios.yml (scripts/ios-shots.sh),
+# one lane per device.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shots:
+    name: Store screenshots (${{ matrix.device }})
+    runs-on: ${{ vars.RUNNERS != 'github' && 'depot-macos-26' || 'macos-26' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        device: ['iPhone 17 Pro Max', 'iPad Pro 13-inch']
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: brew install xcodegen
+      - name: Build for the simulator
+        working-directory: ios
+        run: |
+          "$(git rev-parse --show-toplevel)/scripts/onepassword-sdk-ios.sh"
+          "$(git rev-parse --show-toplevel)/scripts/mesh-ios.sh"
+          TASKDESK_TEAM="" TASKDESK_ENTITLEMENTS="" TASKDESK_BUNDLE_ID=dev.taskdesk.mobile xcodegen generate --quiet
+          xcodebuild -project Taskdesk.xcodeproj -scheme Taskdesk -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build-for-testing -quiet
+      - name: Screenshots
+        env:
+          DEVICE: ${{ matrix.device }}
+        run: |
+          xcrun simctl list devices available | grep -E "iPhone|iPad" || true
+          SHOTS_DEVICE="$(xcrun simctl list devices available -j | DEVICE="$DEVICE" python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; n=os.environ["DEVICE"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(n)))')"
+          SHOTS_DEVICE="$SHOTS_DEVICE" SHOTS_LANES=1 ./scripts/ios-shots.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: store-shots-${{ strategy.job-index }}
+          path: ios-shots/
+          retention-days: 14
