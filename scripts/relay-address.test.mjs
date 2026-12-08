@@ -1,11 +1,12 @@
-// The relays moved to taskdesk.dev (08.12.2026): the clients' defaults name the new custom domains, and each Worker
-// keeps its old linedesk.ai route until 2027-03-31, so servers and apps from before the move still reach it.
+// The relays and the bug-report receiver moved to taskdesk.dev (08.12.2026): the clients' defaults name the new custom
+// domains. Each relay Worker keeps its old linedesk.ai route until it goes on 2026-12-10 (Janik's call: two days, not the
+// usual three months), so servers and apps from before the move still reach it until then.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
-const OLD_UNTIL = Date.parse('2027-03-31T23:59:59Z');
+const OLD_UNTIL = Date.parse('2026-12-09T23:59:59Z');
 
 for (const [kind, defaults] of [
   ['push', ['server/pushrelay.ts']],
@@ -22,3 +23,9 @@ for (const [kind, defaults] of [
     if (Date.now() <= OLD_UNTIL) assert.match(toml, new RegExp(`pattern = "linedesk\\.ai/api/taskdesk-${kind}/\\*"`));
   });
 }
+
+test('bug reports: the default receiver is on taskdesk.dev', () => {
+  const f = read('server/bugreport.ts');
+  assert.match(f, /'https:\/\/reports\.taskdesk\.dev\/api\/taskdesk-reports'/);
+  assert.doesNotMatch(f, /linedesk\.ai/);
+});
