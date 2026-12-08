@@ -452,7 +452,6 @@ struct TaskDetailView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 topicBar
-                if store.me?.caps?.bots == true, let b = store.bot(taskId) { botTiles(b) }
                 // A page the agent just opened in the preview (one page on screen; on two it opens beside the chat).
                 if let p = freshPreview, previewBeside == nil {
                     PreviewBanner(preview: p, open: { openPreview(p.url) }, dismiss: { withAnimation(.snappy) { freshPreview = nil } })
@@ -512,6 +511,10 @@ struct TaskDetailView: View {
         }
         .sheet(isPresented: $showAccounts) { AccountSwitchView(login: task?.limitLogin == true) }
         .sheet(isPresented: $showBot) { BotSheet(taskId: taskId).environmentObject(store) }
+        #if DEBUG
+        // Simulator shots: `-demoBotSheet 1` opens the Bot's page.
+        .task { if UserDefaults.standard.bool(forKey: "demoBotSheet") { try? await Task.sleep(for: .seconds(1)); showBot = true } }
+        #endif
         .sheet(item: $bugReport, onDismiss: { Task { await load() } }) { r in BugReportSheet(request: r).environmentObject(store) }
         // "Remind at…": any day and time.
         .sheet(isPresented: $showRemindPicker) {
@@ -1050,6 +1053,9 @@ struct TaskDetailView: View {
                 if (t.provider ?? "claude") == "claude", t.incognito != true, !t.busy, t.status != "working" {
                     Button("Compact session", systemImage: "arrow.down.right.and.arrow.up.left") { Task { await store.run(taskId, "compact") } }
                 }
+                if store.me?.caps?.bots == true, own, let b = store.bot(taskId), !b.isAssistant {
+                    Button("Bot settings and routines", systemImage: "person.crop.circle.badge.clock") { showBot = true }
+                }
             }
             if own { ownerActions(t) }
             Section {
@@ -1235,20 +1241,6 @@ struct TaskDetailView: View {
     }
 
     /// Archives the task: the chat stays open with Undo and Next (or, with "Open the next task" on, the next task opens).
-    /// The stat tiles; a tap opens the Bot's page (settings and routines). The Personal Assistant runs in WhatsApp:
-    /// its tiles stay read only.
-    @ViewBuilder private func botTiles(_ b: BotStats) -> some View {
-        if b.isAssistant || !own {
-            BotTiles(b: b)
-        } else {
-            Button { showBot = true } label: { BotTiles(b: b, more: true) }.buttonStyle(.plain).accessibilityHint("Opens the Bot's settings and routines")
-                #if DEBUG
-                // Simulator shots: `-demoBotSheet 1` opens the Bot's page once its tiles are there.
-                .task { if UserDefaults.standard.bool(forKey: "demoBotSheet") { try? await Task.sleep(for: .seconds(1)); showBot = true } }
-                #endif
-        }
-    }
-
     private func archive() {
         let id = taskId
         let s = store
