@@ -134,3 +134,14 @@ test('the live file for the Mac\'s own service: this person only, gone at quit',
   assert.equal(fs.existsSync(f), false);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('waitPortFree waits for the last run\'s helper to let go of its port, then gives up', async () => {
+  let t = 0;
+  const clock = { now: () => t, sleep: async (ms) => void (t += ms) };
+  let freeAt = 1000;
+  assert.equal(await m.waitPortFree(30000, 10_000, { ...clock, isFree: async () => t >= freeAt }), true);
+  t = 0;
+  freeAt = Infinity;
+  assert.equal(await m.waitPortFree(30000, 2000, { ...clock, isFree: async () => t >= freeAt }), false);
+  assert.ok(t >= 2000);
+});

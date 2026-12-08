@@ -461,7 +461,8 @@ function ensureMesh() {
     try {
       // The saved port is taken by another program: take a free one, save it and start again on it (the page's own
       // storage belongs to its address, so the port changes only then).
-      const port = await mesh.freePort(MESH.port);
+      // The helper of the app's last run may still be ending: give it its moment before taking another port.
+      const port = (await mesh.waitPortFree(MESH.port)) ? MESH.port : await mesh.freePort(MESH.port);
       if (port !== MESH.port) {
         server.writeMesh(SERVER_FILE, { ...MESH, port });
         console.log('[mesh] port taken, starting again on', port);
@@ -537,9 +538,16 @@ async function joinServer(code) {
     // The running helper of the same network holds the state folder: end it first.
     if (MESH && MESH.control === j.control) stopMesh();
     node = await mesh.start({ bin: mesh.helperPath(__dirname), control: j.control, target: j.target, key: j.key, state: mesh.stateDir(app.getPath('userData'), j.control), port, log: (l) => console.log('[mesh]', l) });
-    const ended = new Promise((r) => node.child.once('exit', r));
+    const ended = new Promise((r) => node.child.once('exit', () => r(true)));
     node.stop();
-    await Promise.race([ended, new Promise((r) => setTimeout(r, 5000))]);
+    // It must be gone before the app starts again on its state and port; a helper that does not end gets killed.
+    if (!(await Promise.race([ended, new Promise((r) => setTimeout(() => r(false), 5000))]))) {
+      console.log('[mesh] the join helper did not end: killing it');
+      try {
+        node.child.kill('SIGKILL');
+      } catch {}
+      await Promise.race([ended, new Promise((r) => setTimeout(r, 2000))]);
+    }
     server.writeMesh(SERVER_FILE, { control: j.control, target: j.target, port });
     console.log(`[mesh] joined ${mesh.serverName(j.target)}`);
   } catch (err) {
@@ -1386,6 +1394,13 @@ app.whenReady().then(() => {
   }
 });
 app.on('before-quit', () => (dict?.quit(), cua?.stop(), computer?.stop(), stopMesh()));
+// app.exit() (every restart: a join, Change Server, a new port) skips before-quit: the helper gets its SIGTERM here, so
+// it never outlives the app holding its port and node (the app that starts again needs both).
+process.on('exit', () => {
+  try {
+    meshNode?.child.kill('SIGTERM');
+  } catch {}
+});
 // The GPU process restarted (sleep, display change): the window repaints, else it can stay white.
 app.on('child-process-gone', (_e, details) => {
   if (details.type === 'GPU') setTimeout(() => win?.webContents.invalidate(), 500);

@@ -50,6 +50,13 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// End with the app: stdin closes when the parent lets go or goes away. Watched from the start, also while the node
+	// still comes up: a helper that kept connecting after its app quit held its port and node, and the app that
+	// started again found the port taken and started yet again.
+	go func() {
+		io.Copy(io.Discard, in)
+		stop()
+	}()
 	n, err := meshclient.Start(ctx, meshclient.Config{
 		ControlURL: *control, AuthKey: key, StateDir: *state, Hostname: *hostname, Target: *target, Listen: *listen, Logf: logf,
 	})
@@ -60,10 +67,5 @@ func main() {
 	defer n.Close()
 	out, _ := json.Marshal(map[string]string{"listen": n.Addr, "secret": n.Secret, "ip": n.IP()})
 	fmt.Println(string(out))
-	// End with the app: stdin closes when the parent goes away.
-	go func() {
-		io.Copy(io.Discard, in)
-		stop()
-	}()
 	<-ctx.Done()
 }

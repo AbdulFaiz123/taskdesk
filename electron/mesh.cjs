@@ -99,6 +99,20 @@ function portFree(port) {
   });
 }
 
+/**
+ * Wait until `port` is free, up to `ms`: true when it is. A helper of the app's last run can still hold it for a few
+ * seconds while it ends; taking another port at once would start the app again for nothing (its page's storage
+ * belongs to its address).
+ */
+async function waitPortFree(port, ms = 10_000, { isFree = portFree, sleep = (t) => new Promise((r) => setTimeout(r, t)), now = Date.now } = {}) {
+  const until = now() + ms;
+  for (;;) {
+    if (await isFree(port)) return true;
+    if (now() >= until) return false;
+    await sleep(250);
+  }
+}
+
 /** A free port for the proxy: `preferred` when free, else a random one of the range (a few tries). */
 async function freePort(preferred, { random = Math.random, isFree = portFree } = {}) {
   if (preferred && (await isFree(preferred))) return preferred;
@@ -238,6 +252,7 @@ module.exports = {
   deviceName,
   randomPort,
   portFree,
+  waitPortFree,
   freePort,
   helperArgs,
   parseReady,
