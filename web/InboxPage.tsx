@@ -32,6 +32,7 @@ import {
   type InboxThread,
   type InboxView,
 } from "./inbox-rules.ts";
+import { isTyping } from "./typing.ts";
 
 
 /** "sonnet" → "Sonnet"; full model ids stay as they are. */
@@ -103,10 +104,7 @@ function rowTag(t: InboxThread, view: string) {
 const rowLine = (t: InboxThread, last?: InboxMessage) =>
   t.researching && !t.draft ? t.summary || "Its agent reads the conversation…" : t.waits && !t.draft ? t.waits : readable(t.summary || last?.text || "").replace(/\s+/g, " ").slice(0, 200);
 
-const typing = () => {
-  const a = document.activeElement as HTMLElement | null;
-  return !!a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable);
-};
+const typing = () => isTyping();
 
 /** Puts text into the agent's reply box (Chat.tsx listens) and focuses it. */
 export function askAgent(agent: string, text: string) {

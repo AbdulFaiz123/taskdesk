@@ -145,6 +145,7 @@ const SRV_ASKED_KEY = "srv-update-asked";
 import { withNote } from "./dock.ts";
 import { DOCK_KEY } from "./Dock.tsx";
 import { behindLabel, updateLabel } from "./serverinfo.ts";
+import { isTyping } from "./typing.ts";
 
 // A view is where a task shows. Status is the service's; a reminder or a workflow waiting for its next run hides a task from Needs you.
 const inElectron = navigator.userAgent.includes("Electron");
@@ -228,17 +229,6 @@ function rowStatus(t: Task, v: View, run: number | null | undefined): string {
   if (word === "nextRun") return tr("Next run {when}", { when: whenText(run!) });
   return word ? tr(ROW_WORD_TEXT[word]) : "";
 }
-const isTyping = () => {
-  const el = document.activeElement as HTMLElement | null;
-  return (
-    !!el &&
-    (el.tagName === "TEXTAREA" ||
-      el.tagName === "INPUT" ||
-      el.tagName === "SELECT" ||
-      el.isContentEditable ||
-      !!el.closest(".term"))
-  );
-};
 /** Whether a media query matches, following changes (window size, a mouse attached). */
 function useMedia(q: string) {
   const [on, setOn] = useState(() => matchMedia(q).matches);

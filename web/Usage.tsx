@@ -10,6 +10,7 @@ import { api, type UsagePlanList, type UsageShare, type UsageSummary, type Usage
 import { SetGroup, SetTitle } from "./Settings.tsx";
 import { Select } from "./ui.tsx";
 import { personColor, personName } from "./team.ts";
+import { isTyping } from "./typing.ts";
 
 const money = (x: number) => (x >= 100 ? `$${Math.round(x).toLocaleString("en")}` : `$${x.toFixed(x >= 10 ? 0 : 2)}`);
 const pct = (x: number) => `${Math.round(x * 100)} %`;
@@ -205,8 +206,7 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
   // Keys on this page: D steps through 7 / 14 / 30 days, M the month view, ← / → the month before / after, T this month.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || t?.closest("input, textarea, select, [contenteditable]")) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTyping(e)) return;
       const k = e.key.toLowerCase();
       if (k === "d") {
         // From the month view D goes back to the last N days; there it steps to the next span.

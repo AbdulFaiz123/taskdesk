@@ -12,6 +12,7 @@ import { I } from "./icons.tsx";
 import { Embedded } from "./surface.tsx";
 import { catalogEntries, findRow, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
 import { InfoTip, shortNote } from "./ui.tsx";
+import { isTyping } from "./typing.ts";
 
 export type SettingsId =
   | "accounts"
@@ -148,7 +149,7 @@ export function Settings({
       }
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
       const el = document.activeElement as HTMLElement | null;
-      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
+      if (isTyping(e)) return;
       window.setTimeout(() => {
         if (e.defaultPrevented || document.activeElement !== el) return;
         searchRef.current?.focus();

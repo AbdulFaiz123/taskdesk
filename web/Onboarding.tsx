@@ -9,6 +9,7 @@ import { isMultiplayer } from './team.ts';
 import { ConnectModel } from './TourModel.tsx';
 import { AllowMac, canAllowMac } from './AllowMac.tsx';
 import { forgetScreen, keepScreen, resumeScreen } from './tourresume.ts';
+import { isTyping } from './typing.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
 /** The desktop app's File › Change Server…: the start page with the field for a server's join link (electron/main.cjs). */
@@ -134,7 +135,7 @@ export function Onboarding({
       }
       // The practice handles its own keys, Esc too (a step may want it; else it skips the rest of the tour).
       if (screen === 'practice') return;
-      const typing = (e.target as HTMLElement | null)?.tagName === 'INPUT';
+      const typing = isTyping(e);
       // J: this computer's agents need no model of their own when a server runs them: join that server instead.
       const join = joinServerApp();
       if (screen === 'model' && !ready && !server && join && !typing && e.key.toLowerCase() === 'j' && !e.metaKey && !e.ctrlKey && !e.altKey) {
