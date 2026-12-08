@@ -154,9 +154,9 @@ struct TaskItem: Codable, Identifiable, Equatable {
 
     func view(now: Double) -> Section4 {
         if status == "archived" && !isWorkflow { return .archived }
+        if asking != true && (busy || status == "working") { return .working }
         if let remindAt, remindAt > now { return .reminders }
         if needsYou { return .input }
-        if busy || status == "working" { return .working }
         // A reply to read (a run or an answer with something for the person) shows under Needs input until Archive.
         if isWorkflow && !(status == "input" && pending == "reply") { return .workflows }
         return .input
