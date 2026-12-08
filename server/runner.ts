@@ -3211,6 +3211,13 @@ async function judge(task: Task, kind: 'ask' | 'done' | 'stop'): Promise<Decisio
 
 const briefing = new Set<string>();
 
+/** The language a task's name and summary are written in: the app's language when the person turned on "Task names in
+ *  the app's language", else none (the task's own language). */
+function nameLanguage(task: Task): string | undefined {
+  const s = getSettings(task.owner ?? null);
+  return s.namesInAppLanguage ? (s.language === 'de' ? 'German' : 'English') : undefined;
+}
+
 /**
  * Writes a one-sentence summary of the task (task.brief) and, like Claude Code's session titles, a short title with a
  * small model, in one call. The title replaces only the automatic one (the start of the text, `mayRetitle`): a title the
@@ -3222,7 +3229,7 @@ export async function summarize(taskId: string, o: { force?: boolean } = {}) {
   briefing.add(taskId);
   let text = '';
   try {
-    text = await oneShot(task, { system: BRIEF_TITLE_SYSTEM, prompt: briefTitlePrompt(ownerName(task), task.prompt), small: true, maxTurns: 1 });
+    text = await oneShot(task, { system: BRIEF_TITLE_SYSTEM, prompt: briefTitlePrompt(ownerName(task), task.prompt, nameLanguage(task)), small: true, maxTurns: 1 });
   } catch {
     // No summary: the panel shows the start of the task text instead, and the title stays.
   } finally {

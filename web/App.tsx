@@ -518,6 +518,8 @@ export function App() {
   // "Only my tasks" (⇧O, the person's own setting): no Mine / Everyone switch, always only their tasks.
   const [onlyMine, setOnlyMine] = useState(false);
   const [sameTask, setSameTask] = useState(false);
+  // Task names in the app's language (the person's own; off: the language the task is written in).
+  const [namesInAppLang, setNamesInAppLang] = useState(false);
   // "Open the next task after Archive or a reminder" (this device, off by default): when a task is put away (Archive, a
   // merge, a reminder) the task in Needs you that waits longest opens at once. A task that goes on (an option, a next
   // step, a reply) stays open.
@@ -593,6 +595,7 @@ export function App() {
         setAwakeFor({ awakeServer: s.awakeServer !== false, awakeComputerUse: s.awakeComputerUse !== false });
         setOnlyMine(!!s.onlyMine);
         setSameTask(!!s.sameTask);
+        setNamesInAppLang(!!s.namesInAppLanguage);
         setBringToFront(s.bringToFront !== false);
         setVoiceOn(s.voice !== false);
         setShowBots(s.bots !== false);
@@ -1306,6 +1309,17 @@ export function App() {
     setSettings(null);
     setSelected(id);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleNamesInAppLang = useCallback(() => {
+    const on = !namesInAppLang;
+    setNamesInAppLang(on);
+    api
+      .saveSettings({ namesInAppLanguage: on })
+      .then(() => flash(on ? "New tasks are named in the app's language." : "New tasks are named in the language they are written in."))
+      .catch((e) => {
+        setNamesInAppLang(!on);
+        flash((e as Error).message);
+      });
+  }, [namesInAppLang, flash]);
   const toggleSameTask = useCallback(() => {
     const on = !sameTask;
     record(`Follow-ups in the same task ${on ? "on" : "off"}`, () => togglesRef.current.toggleSameTask());
@@ -3126,6 +3140,13 @@ export function App() {
           }))
         : []),
       {
+        id: "names-app-language",
+        label: namesInAppLang ? "Task names in the app's language: off" : "Task names in the app's language: on",
+        group: "Taskdesk",
+        hint: "Off: the language the task is written in",
+        run: toggleNamesInAppLang,
+      },
+      {
         id: "same-task",
         label: sameTask ? "Follow-ups in the same task: off" : "Follow-ups in the same task: on",
         group: "Taskdesk",
@@ -3437,6 +3458,8 @@ export function App() {
     onlyMine,
     toggleSameTask,
     sameTask,
+    namesInAppLang,
+    toggleNamesInAppLang,
     toggleAutoNext,
     autoNext,
     toggleBringToFront,
@@ -4038,6 +4061,7 @@ export function App() {
               <SetSwitch label="Shortcut hints" tip="After a click on a main action (Archive, Later, the mic, …) its key shows for a moment; rarely, and no more once you use the key; this device" on={keyHints} onChange={toggleKeyHints} />
               <SetSwitch label="Voice input" tip="The mic and ⌃⌥R (voice messages), hold fn in the desktop app (dictation), the phone's mic; off when you dictate with another tool; all your devices" on={voiceOn} onChange={toggleVoice} />
               <SetSwitch label="Show Bots" tip="Bots: tasks with a job that wake up on their own (docs/bots.md); off hides them for you, your Bots keep waking up" on={showBots} onChange={toggleShowBots} />
+              <SetSwitch label="Task names in the app's language" tip="New tasks get their name and summary in the app's language; off: in the language the task is written in" on={namesInAppLang} onChange={toggleNamesInAppLang} />
               <SetSwitch label="Follow-ups in the same task" tip="Agents start no new task for a follow-up and propose no splits" on={sameTask} onChange={toggleSameTask} />
               {mp && <SetSwitch label="Only my tasks" keys="⇧O" tip="Hides the Mine / Everyone switch; your own setting" on={onlyMine} onChange={toggleOnlyMine} />}
               {server && (

@@ -43,3 +43,11 @@ test('briefTitlePrompt names the owner and caps the text', () => {
   assert.match(p, /Title:/);
   assert.match(p, /Summary:/);
 });
+
+test('briefTitlePrompt: the task language by default, a fixed one when given', () => {
+  assert.match(briefTitlePrompt('Alice', 'Hallo'), /language the task is written in/);
+  const en = briefTitlePrompt('Alice', 'Hallo', 'English');
+  assert.match(en, /Write it in English\./);
+  assert.ok(!/language the task is written in/.test(en));
+  assert.ok(!/English sentence/.test(briefTitlePrompt('Alice', 'Hallo')));
+});

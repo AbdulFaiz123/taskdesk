@@ -69,5 +69,5 @@ Afterwards check that the new account or provider shows as ready (\`api_list\` f
    - next_steps (kind "here", at most 6 in all): "Start my first real task" first, then one "Set up the rest later" step whose description lists every item still open (none when all are done).
    - no open_todos: anything left that only ${who} can do, ask for before you finish.
 
-Write in plain, short English.`;
+Write in plain, short words, in the language ${who} writes in.`;
 }

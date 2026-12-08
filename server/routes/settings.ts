@@ -88,6 +88,8 @@ export function register(router: Router) {
         if (typeof body.appsBoxClosed === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ appsBoxClosed: body.appsBoxClosed }));
         // Voice input (mic, ⌃⌥R, hold fn, the iPhone's mic) is each person's own too.
         if (typeof body.voice === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ voice: body.voice }));
+        // Task names in the app's language (firsttitle.ts): each person's own.
+        if (typeof body.namesInAppLanguage === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ namesInAppLanguage: body.namesInAppLanguage }));
         // UI language (web/i18n.ts) is each person's own too.
         if (typeof body.language === 'string' && Object.keys(body).length === 1) {
           if (body.language !== 'en' && body.language !== 'de') return json(res, 400, { error: 'language must be en or de' });

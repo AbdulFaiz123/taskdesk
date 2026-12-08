@@ -12,10 +12,13 @@ export function promptTitle(prompt: string): string {
 /** The small model's instructions: one title line and one summary line. */
 export const BRIEF_TITLE_SYSTEM = 'You name and summarize task requests for a task list. Reply with exactly two lines and nothing else.';
 
-export function briefTitlePrompt(owner: string, prompt: string): string {
+/** `lang`: the language to write both lines in (the person's setting "Task names in the app's language"); without it
+ *  both follow the language the task is written in, like an agent's answer. */
+export function briefTitlePrompt(owner: string, prompt: string, lang?: string): string {
+  const inLang = lang ? `Write it in ${lang}.` : 'Write it in the language the task is written in.';
   return `Task as ${owner} wrote it:\n${prompt.slice(0, 6000)}\n\nReply with exactly two lines:
-Title: a short title for the task list, 3 to 6 words, at most 50 characters, sentence case (only the first word and names capitalized), no quotes, no emoji, no period at the end. Say what the task does, starting with a verb when it fits (e.g. "Fix login redirect on mobile", "Explain how task naming works", "Plan trip to Lisbon"). Write it in the language of the task.
-Summary: one short English sentence (max 25 words) that says what the task is.`;
+Title: a short title for the task list, 3 to 6 words, at most 50 characters, sentence case (only the first word and names capitalized), no quotes, no emoji, no period at the end. Say what the task does, starting with a verb when it fits (e.g. "Fix login redirect on mobile", "Explain how task naming works", "Plan trip to Lisbon"). ${inLang}
+Summary: one short sentence (max 25 words) that says what the task is. ${inLang}`;
 }
 
 /** A model title cleaned for the list; '' when it is not usable. */
