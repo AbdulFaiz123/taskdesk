@@ -1962,6 +1962,9 @@ export function App() {
   // An open conversation never borrows the last selected task: without a session of its own it shows InboxNoSession.
   const task = inboxThread ? inboxSession : tasksAll.find((t) => t.id === selected) ?? null;
   // Side chats (web/sidechats.ts): the open chat's main task has the sidebar row; its tabs are the main chat and these.
+  // A session started from an Inbox message is always shown with its message: the thread on the left, the session on
+  // the right, however it was opened (the Inbox, a list row, J/K, Next, a push).
+  const taskThread = inboxThread ?? (task?.channel === "inbox" ? inbox?.threads.find((t) => t.task === task.id)?.id ?? null : null);
   const mainTask = task ? mainOf(task, tasksAll) : null;
   const sideTabs = useMemo(() => (mainTask && !mainTask.channel ? sideChatsOf(mainTask, tasksAll) : []), [mainTask, tasksAll]);
   const rowSel = mainTask?.id ?? selected;
@@ -4989,7 +4992,7 @@ export function App() {
   ) : flowsPage ? (
     <ScheduledPage {...taskPageProps} tasks={flowTasks} flash={flash} onNew={newScheduled} onBack={() => closePage("workflows")} />
   ) : null;
-  const sideHere = !!side && !phone && !creating && !pageView && !showPreview && !browserDocked && !setupTaskOpen && !inboxThread;
+  const sideHere = !!side && !phone && !creating && !pageView && !showPreview && !browserDocked && !setupTaskOpen && !taskThread;
   const sideSplit = sideHere;
   const searchCtx = { server, mp, electron: inElectron };
   // ⌘K finds settings rows too (web/settingssearch.ts): typed only, below the commands.
@@ -5042,7 +5045,7 @@ export function App() {
   return (
     <TaskActions.Provider value={taskActions}>
     <div
-      className={`${sideOff && !phone ? "side-off " : ""}${phone ? `phone ${phoneChat || creating || pageView ? "phone-chat" : `phone-list phone-${phoneTab}`} ` : ""}app ${browserDocked ? `with-preview with-browser${panelOn && task && !creating && !pageView && !inboxThread ? " with-panel" : ""}` : showPreview || (showSidePane && !pageView) ? "with-preview" : panelOn && task && !creating && !pageView && !sideSplit && !inboxThread ? "with-panel" : ""}${sideSplit ? " with-split" : ""}`}
+      className={`${sideOff && !phone ? "side-off " : ""}${phone ? `phone ${phoneChat || creating || pageView ? "phone-chat" : `phone-list phone-${phoneTab}`} ` : ""}app ${browserDocked ? `with-preview with-browser${panelOn && task && !creating && !pageView && !taskThread ? " with-panel" : ""}` : showPreview || (showSidePane && !pageView) ? "with-preview" : panelOn && task && !creating && !pageView && !sideSplit && !taskThread ? "with-panel" : ""}${sideSplit ? " with-split" : ""}`}
       style={sideSplit ? ({ "--chat-col": `${1 - sideShare}fr`, "--side-col": `${sideShare}fr` } as CSSProperties) : undefined}
     >
       <Dividers />
@@ -5295,13 +5298,6 @@ export function App() {
                   onClick={() => {
                     setCreating(false);
                     setBotsBoard(false);
-                    // An Inbox conversation's session opens as in the Inbox: the message on the left, the session on the right.
-                    const thread = t.channel === "inbox" ? inbox?.threads.find((th) => th.task === t.id) : undefined;
-                    if (thread) {
-                      go({ page: "inbox", thread: thread.id });
-                      setPhoneChat(true);
-                      return;
-                    }
                     leaveListPage();
                     setSelected(chatOf(t.id));
                     setPhoneChat(true);
@@ -5553,9 +5549,9 @@ export function App() {
             )}
           </div>
         ) : task ? (
-          inboxThread && inbox ? (
+          taskThread && inbox ? (
             <div className="ib-split">
-              <InboxThreadPane id={inboxThread} data={inbox} now={now} flash={flash} onBack={() => go({ page: "inbox" }, true)} onOpen={(id) => go({ page: "inbox", thread: id }, true)} />
+              <InboxThreadPane id={taskThread} data={inbox} now={now} flash={flash} inList={!inboxThread} onBack={() => go({ page: "inbox" }, true)} onOpen={(id) => go({ page: "inbox", thread: id }, true)} />
               <div className="ib-agent">{chatEl}</div>
             </div>
           ) : (
@@ -5658,7 +5654,7 @@ export function App() {
             return true;
           }}
         />}
-      {!showPreview && !(showSidePane && !pageView) && panel && task && !setupTaskOpen && !creating && !pageView && !sideSplit && !inboxThread && (
+      {!showPreview && !(showSidePane && !pageView) && panel && task && !setupTaskOpen && !creating && !pageView && !sideSplit && !taskThread && (
         <Panel
           task={task}
           events={events[task.id]}

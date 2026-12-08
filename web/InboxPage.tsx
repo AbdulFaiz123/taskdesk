@@ -725,6 +725,8 @@ export function InboxThreadPane(props: {
   onBack: () => void;
   onOpen: (id: string) => void;
   flash: (m: string) => void;
+  /** Opened from the task list (not the Inbox): J/K, E and Esc stay the list's keys, for the session. */
+  inList?: boolean;
 }) {
   const { id, data, now, flash } = props;
   const brief = data.threads.find((t) => t.id === id);
@@ -880,6 +882,7 @@ export function InboxThreadPane(props: {
         return;
       }
       const k = e.key;
+      if (props.inList && (k === "Escape" || k === "j" || k === "k" || k === "e")) return;
       if (k === "Escape") return take(), props.onBack();
       const i = list.findIndex((x) => x.id === id);
       if (k === "j") return take(), list[i + 1] && props.onOpen(list[i + 1].id);
