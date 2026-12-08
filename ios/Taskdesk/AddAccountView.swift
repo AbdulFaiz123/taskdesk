@@ -1,0 +1,333 @@
+import SwiftUI
+
+/// One "add a Claude account" sign-in on the server (accounts.ts `SetupView`, the web's `AddFlow`).
+struct AddAccountFlow: Codable, Equatable {
+    var id: String
+    /// starting | url | code-sent | done | failed | cancelled
+    var state: String
+    var url: String?
+    var message: String?
+
+    var running: Bool { state == "starting" || state == "url" || state == "code-sent" }
+}
+
+/// Usage › + : add AI provider accounts from the phone, as on the web (Team.tsx `AddAccount`, ModelsPage.tsx keys).
+/// A Claude account: its email, Claude's sign-in page, the code it shows. Providers with a key (OpenRouter, an API
+/// endpoint): the person's own key. Shared server only; a single-user computer takes both in a terminal there.
+struct AddAccountsView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    /// Something was added: the usage page loads again.
+    var onChange: () -> Void = {}
+    @State private var providers: [ProviderUsage]?
+    @State private var note: String?
+    @State private var error: String?
+    @State private var addingKind: String?
+
+    private var shared: Bool { store.me?.multiplayer == true }
+    private var keyed: [ProviderUsage] { (providers ?? []).filter { $0.kind != "claude" && $0.key != nil && $0.signIn == nil } }
+    private var signsIn: [ProviderUsage] { (providers ?? []).filter { $0.signIn != nil && !$0.ready } }
+    /// Kinds the phone can add itself: a key and a fixed address (the route's `addsDefault`).
+    private var missingKinds: [(kind: String, name: String)] {
+        guard let providers else { return [] }
+        return [("openrouter", "OpenRouter")].filter { k in !providers.contains { $0.kind == k.kind } }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let note {
+                        Label(note, systemImage: "checkmark.circle").font(.footnote).foregroundStyle(Palette.inkMuted)
+                    }
+                    if let error {
+                        Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Palette.danger)
+                    }
+                    if !shared {
+                        Text("On a single computer, Claude accounts and provider keys are added in the desktop app (⇧A), since they go into a terminal there. The phone app adds them when Taskdesk runs on a server.")
+                            .font(.footnote).foregroundStyle(Palette.inkMuted)
+                    } else {
+                        Heading("Claude")
+                        AddClaudeCard { email in
+                            note = "\(email) added. Everyone's tasks can use it."
+                            onChange()
+                        }
+                        if providers == nil {
+                            ProgressView().frame(maxWidth: .infinity).padding(.top, 12)
+                        } else if !keyed.isEmpty || !missingKinds.isEmpty {
+                            Heading("Your keys").padding(.top, 8)
+                            ForEach(keyed) { p in
+                                KeyCard(provider: p) { st in
+                                    if st.ready { note = "\(st.name): key saved."; error = nil } else { error = "\(st.name): \(st.status)" }
+                                    replace(st)
+                                    onChange()
+                                }
+                            }
+                            ForEach(missingKinds, id: \.kind) { k in
+                                Button { addKind(k.kind) } label: {
+                                    HStack {
+                                        Image(systemName: "plus.circle").foregroundStyle(Palette.inkMuted)
+                                        Text(addingKind == k.kind ? "Adding \(k.name)…" : "Add \(k.name)").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                                        Spacer()
+                                    }
+                                    .padding(14).raisedCard()
+                                }
+                                .buttonStyle(PressStyle()).disabled(addingKind != nil)
+                            }
+                        }
+                        if !signsIn.isEmpty {
+                            Text("\(signsIn.map(\.name).joined(separator: ", ")) \(signsIn.count == 1 ? "signs" : "sign") in with an account of \(signsIn.count == 1 ? "its" : "their") own in a terminal: do that in the desktop app or the browser.")
+                                .font(.caption).foregroundStyle(Palette.inkFaint).padding(.top, 4)
+                        }
+                    }
+                }
+                .padding(16)
+            }
+            .background(Palette.bg)
+            .task { await load() }
+            .navigationTitle("Add account")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+
+    private func load() async {
+        guard shared, let api = store.api else { return }
+        do { providers = try await api.providers() } catch { providers = []; self.error = error.localizedDescription }
+    }
+
+    private func replace(_ p: ProviderUsage) {
+        guard var list = providers else { return }
+        if let i = list.firstIndex(where: { $0.id == p.id }) { list[i] = p } else { list.append(p) }
+        providers = list
+    }
+
+    private func addKind(_ kind: String) {
+        guard let api = store.api else { return }
+        addingKind = kind
+        Task {
+            do {
+                let p = try await api.addProvider(kind: kind)
+                replace(p)
+                error = nil
+                onChange()
+            } catch {
+                self.error = error.localizedDescription
+            }
+            addingKind = nil
+        }
+    }
+}
+
+private struct Heading: View {
+    let title: String
+    init(_ title: String) { self.title = title }
+    var body: some View {
+        Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Palette.inkMuted).padding(.horizontal, 4)
+    }
+}
+
+/// The three steps of the web's AddAccount: email, Claude's sign-in page, the code.
+private struct AddClaudeCard: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.openURL) private var openURL
+    let onDone: (String) -> Void
+    @State private var email = ""
+    @State private var code = ""
+    @State private var flow: AddAccountFlow?
+    @State private var busy = false
+    @State private var error: String?
+    @State private var poll: Task<Void, Never>?
+
+    private var isEmail: Bool { email.trimmingCharacters(in: .whitespaces).range(of: #"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$"#, options: .regularExpression) != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Add a Claude account").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+            if flow == nil || flow?.state == "cancelled" {
+                TextField("Email of the Claude account", text: $email)
+                    .textContentType(.emailAddress).keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .submitLabel(.next).onSubmit(start)
+                    .padding(10).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
+                Button(action: start) { Pill(text: busy ? "Starting…" : "Next", primary: true) }
+                    .buttonStyle(PressStyle()).disabled(busy || !isEmail)
+            } else if let f = flow {
+                switch f.state {
+                case "starting", "url" where f.url == nil:
+                    Busy("Getting the sign-in link from Claude…")
+                case "url":
+                    Step(n: 1, text: "Open Claude's sign-in page and allow access with the account you want to add.")
+                    Button { if let s = f.url, let u = URL(string: s) { openURL(u) } } label: { Pill(text: "Open sign-in page", primary: true) }
+                        .buttonStyle(PressStyle())
+                    Step(n: 2, text: "Paste the code it shows:")
+                    TextField("Code from the sign-in page", text: $code)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .submitLabel(.done).onSubmit(sendCode)
+                        .padding(10).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
+                    HStack(spacing: 10) {
+                        Button(action: sendCode) { Pill(text: busy ? "Checking…" : "Finish", primary: true) }
+                            .buttonStyle(PressStyle()).disabled(busy || code.trimmingCharacters(in: .whitespaces).isEmpty)
+                        Button(action: cancel) { Pill(text: "Cancel", primary: false) }.buttonStyle(PressStyle())
+                    }
+                case "code-sent":
+                    Busy("Checking the code…")
+                case "failed":
+                    Text(f.message?.isEmpty == false ? f.message! : "The sign-in did not finish.").font(.footnote).foregroundStyle(Palette.danger)
+                    Button { flow = nil; code = "" } label: { Pill(text: "Try again", primary: false) }.buttonStyle(PressStyle())
+                default:
+                    EmptyView()
+                }
+            }
+            if let error { Text(error).font(.footnote).foregroundStyle(Palette.danger) }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .raisedCard()
+        .onDisappear {
+            poll?.cancel()
+            // Closed halfway: the server's sign-in ends too (as the web's Cancel).
+            if let f = flow, f.running, let api = store.api { Task { try? await api.addAccountCancel(f.id) } }
+        }
+    }
+
+    private func start() {
+        guard let api = store.api, isEmail, !busy else { return }
+        busy = true
+        error = nil
+        let value = email.trimmingCharacters(in: .whitespaces)
+        Task {
+            do { apply(try await api.addAccount(email: value)) } catch { self.error = error.localizedDescription }
+            busy = false
+        }
+    }
+
+    private func sendCode() {
+        let value = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let api = store.api, let f = flow, !value.isEmpty, !busy else { return }
+        busy = true
+        error = nil
+        Task {
+            do { apply(try await api.addAccountCode(f.id, code: value)); code = "" } catch { self.error = error.localizedDescription }
+            busy = false
+        }
+    }
+
+    private func cancel() {
+        poll?.cancel()
+        if let f = flow, let api = store.api { Task { try? await api.addAccountCancel(f.id) } }
+        flow = nil
+        code = ""
+    }
+
+    /// The flow runs on the server: ask for its state until it has the link, then until the code went through.
+    private func apply(_ f: AddAccountFlow) {
+        withAnimation(.snappy) { flow = f }
+        if f.state == "done" {
+            let added = email.trimmingCharacters(in: .whitespaces).lowercased()
+            flow = nil
+            email = ""
+            onDone(added)
+            return
+        }
+        poll?.cancel()
+        guard f.state == "starting" || f.state == "code-sent" || (f.state == "url" && f.url == nil) else { return }
+        poll = Task {
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled, let api = store.api else { return }
+            do { apply(try await api.addAccountStatus(f.id)) } catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
+/// A provider that takes a key: its state and a field for the person's own key.
+private struct KeyCard: View {
+    @EnvironmentObject var store: Store
+    let provider: ProviderUsage
+    let onSaved: (ProviderUsage) -> Void
+    @State private var value = ""
+    @State private var open = false
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(provider.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Text(provider.ready ? "Key set" : provider.status).font(.caption).foregroundStyle(provider.ready ? Palette.inkFaint : Palette.danger)
+                }
+                Spacer()
+                if !open {
+                    Button { open = true } label: { Pill(text: provider.ready ? "Replace key" : "Add key", primary: !provider.ready) }
+                        .buttonStyle(PressStyle())
+                }
+            }
+            if open {
+                SecureField("Paste the \(provider.name) key", text: $value)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .submitLabel(.done).onSubmit(save)
+                    .padding(10).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
+                HStack(spacing: 10) {
+                    Button(action: save) { Pill(text: busy ? "Checking…" : "Save", primary: true) }
+                        .buttonStyle(PressStyle()).disabled(busy || value.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button { open = false; value = "" } label: { Pill(text: "Cancel", primary: false) }.buttonStyle(PressStyle())
+                }
+                Text("Your own key, kept on the server for your tasks only and never shown again.").font(.caption).foregroundStyle(Palette.inkFaint)
+            }
+            if let error { Text(error).font(.footnote).foregroundStyle(Palette.danger) }
+        }
+        .padding(14)
+        .raisedCard()
+    }
+
+    private func save() {
+        let v = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let api = store.api, !v.isEmpty, !busy else { return }
+        busy = true
+        error = nil
+        Task {
+            do {
+                let st = try await api.setProviderKey(provider.id, value: v)
+                value = ""
+                open = false
+                onSaved(st)
+            } catch {
+                self.error = error.localizedDescription
+            }
+            busy = false
+        }
+    }
+}
+
+private struct Step: View {
+    let n: Int
+    let text: String
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("\(n)").font(.caption.weight(.bold)).foregroundStyle(Palette.inkMuted)
+                .frame(width: 18, height: 18).overlay(Circle().strokeBorder(Palette.line))
+            Text(text).font(.footnote).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private struct Busy: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        HStack(spacing: 8) { ProgressView().controlSize(.small); Text(text).font(.footnote).foregroundStyle(Palette.inkMuted) }
+    }
+}
+
+private struct Pill: View {
+    let text: String
+    let primary: Bool
+    var body: some View {
+        Text(text).font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 14).frame(height: 34)
+            .background(primary ? Palette.ink : Color.clear, in: Capsule())
+            .overlay(Capsule().strokeBorder(primary ? Color.clear : Palette.line, lineWidth: 1))
+            .foregroundStyle(primary ? Palette.onInk : Palette.ink)
+    }
+}

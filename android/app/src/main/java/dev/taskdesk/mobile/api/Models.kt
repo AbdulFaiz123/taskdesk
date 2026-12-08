@@ -183,10 +183,20 @@ data class ChatEvent(
     val status: String = "",
     val usage: List<Window>? = null,
     val limitedUntil: Double? = null,
+    /** The name of its key (OpenRouter, an API endpoint); null: it needs none. */
+    val key: String? = null,
+    /** Signs in with an account of its own ("ChatGPT", "Google") in a terminal instead of a key. */
+    val signIn: String? = null,
 ) {
     @Serializable data class Window(val group: String = "", val window: String = "", val pct: Double = 0.0, val resetsAt: Double? = null)
 }
 @Serializable data class ProvidersPage(val providers: List<ProviderUsage> = emptyList())
+
+/** One "add a Claude account" sign-in on a shared server (accounts.ts `SetupView`, the web's `AddFlow`).
+ *  `state`: starting | url | code-sent | done | failed | cancelled. */
+@Serializable data class AddAccountFlow(val id: String = "", val state: String = "", val url: String? = null, val message: String? = null) {
+    val running: Boolean get() = state == "starting" || state == "url" || state == "code-sent"
+}
 
 /** A Claude account and its usage (GET /api/accounts; never a token). */
 @Serializable data class AccountUsage(

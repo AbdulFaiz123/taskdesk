@@ -58,6 +58,8 @@ class SettingsActions(
     val computer: (() -> Unit)? = null,
     /** Settings › Usage of the web: what the work cost (UsageReportScreen). */
     val usageReport: (() -> Unit)? = null,
+    /** Add a Claude account or a provider key (AddAccountScreen); a shared server only. */
+    val addAccount: (() -> Unit)? = null,
 )
 
 /** Settings: Behavior (every switch of how Taskdesk acts, like the iPhone's Behavior page), Usage, and this phone. */
@@ -98,6 +100,7 @@ fun SettingsScreen(
             if (accounts.isEmpty() && providers.isEmpty()) item { Text("Loading…", color = p.inkFaint, modifier = Modifier.padding(horizontal = 16.dp)) }
             items(accounts, key = { "a-" + (it.id ?: it.email) }) { a -> AccountRow(a) }
             items(providers.filter { it.kind != "claude" }, key = { "p-" + it.id }) { pr -> ProviderRow(pr) }
+            actions.addAccount?.let { a -> item { NavRow("Add a Claude account or a key", "A Claude account through Claude's sign-in page, or your own key for OpenRouter and other providers.", a) } }
 
             item { Head("Bug reports") }
             item { NavRow("Report a bug", "Best as a public issue on GitHub that an agent opens for you, with the fix when it can; or privately to the Taskdesk team. You see what is sent.", actions.reportBug) }

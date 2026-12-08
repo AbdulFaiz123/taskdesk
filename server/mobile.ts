@@ -232,7 +232,7 @@ const TASK_ACTIONS = new Set(['reply', 'send-now', 'cancel-queued', 'explain', '
   // Priority on or off (pinned at the top, a pop-up and a time-sensitive push for its cards).
   'priority']);
 
-/** Which API calls the phone may make. Everything else (terminals, commands, adding or sharing accounts, providers, settings, place setup) stays Mac-only. */
+/** Which API calls the phone may make. Everything else (terminals, commands, sharing or removing accounts, editing providers, settings, place setup) stays on the computer. */
 export function allowed(method: string, parts: string[]): boolean {
   if (parts[0] !== 'api') return false;
   if (parts[1] === 'folders' && parts.length === 2) return method === 'GET';
@@ -244,7 +244,8 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'places' && parts.length === 2) return method === 'GET';
   // The Claude accounts and other providers with their usage limits (read only; never a token or key): the usage overview.
   if (parts[1] === 'accounts' && parts.length === 2) return method === 'GET';
-  if (parts[1] === 'providers' && parts.length === 2) return method === 'GET';
+  // POST: add a provider from the phone (below).
+  if (parts[1] === 'providers' && parts.length === 2) return method === 'GET' || method === 'POST';
   // Settings › Usage: list price, actually paid, subscriptions and the breakdowns (read only; the route scopes it: admins
   // see everyone, others their own tasks). Picking an account's plan (POST /api/usage/plan) stays on the web.
   if (parts[1] === 'usage' && parts.length === 2) return method === 'GET';
@@ -254,6 +255,14 @@ export function allowed(method: string, parts: string[]): boolean {
   // rejected, start the automatic re-login (relogin.ts). The routes check who may use or manage the account.
   if (parts[1] === 'accounts' && parts.length === 3 && parts[2] === 'switch') return method === 'POST';
   if (parts[1] === 'accounts' && parts.length === 4 && parts[3] === 'relogin') return method === 'POST' && parts[2] !== 'add';
+  // Adding a Claude account (or signing one in again) from the phone, as on the web's Team page: start the sign-in,
+  // ask for its state, send the code Claude's page shows, cancel. Shared server only (accounts.ts startAddAccount
+  // refuses elsewhere; a single-user computer adds accounts in a terminal). The routes check who may add or manage.
+  if (parts[1] === 'accounts' && parts[2] === 'add') return method === 'POST' && (parts.length === 3 || parts.length === 4 || (parts.length === 5 && (parts[4] === 'code' || parts[4] === 'cancel')));
+  // Providers from the phone: add one of a fixed kind with its own address and key name (the route lets only an admin
+  // add anything else), and on a shared server the person's own key for it (kept in the token store, never sent back).
+  // A single-user computer takes keys only in a terminal there, so that call stays off the phone.
+  if (parts[1] === 'providers' && parts.length === 4 && parts[3] === 'key') return method === 'POST' && isServer() && isMultiplayer();
   // Dictation: the same whisper.cpp transcription and AI clean-up as on the Mac.
   // Voice messages: the recording, transcribed after it was sent (voice.ts).
   if (parts[1] === 'voice') return method === 'POST' && parts.length === 2;

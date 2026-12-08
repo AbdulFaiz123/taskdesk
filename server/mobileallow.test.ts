@@ -1,5 +1,5 @@
-// The phone's allowlist (mobile.ts `allowed`): the limit row may switch the account and start a re-login, nothing
-// else of the accounts API (adding, sharing, order, deleting, tokens).
+// The phone's allowlist (mobile.ts `allowed`): the limit row may switch the account and start a re-login, and the
+// usage page may add a Claude account; nothing else of the accounts API (sharing, order, deleting, tokens).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -12,6 +12,13 @@ test('the phone may switch the account and sign one in again', () => {
   assert.equal(ok('POST', '/api/accounts/acct-1/relogin'), true);
 });
 
+test('the phone may add a Claude account: start, state, code, cancel', () => {
+  assert.equal(ok('POST', '/api/accounts/add'), true);
+  assert.equal(ok('POST', '/api/accounts/add/flow-1'), true);
+  assert.equal(ok('POST', '/api/accounts/add/flow-1/code'), true);
+  assert.equal(ok('POST', '/api/accounts/add/flow-1/cancel'), true);
+});
+
 test('the rest of the accounts API stays off the phone', () => {
   for (const [m, p] of [
     ['GET', '/api/accounts/switch'],
@@ -19,9 +26,10 @@ test('the rest of the accounts API stays off the phone', () => {
     ['POST', '/api/accounts'],
     ['POST', '/api/accounts/login'],
     ['POST', '/api/accounts/order'],
-    ['POST', '/api/accounts/add'],
-    ['POST', '/api/accounts/add/relogin'],
-    ['POST', '/api/accounts/add/x/code'],
+    ['GET', '/api/accounts/add'],
+    ['GET', '/api/accounts/add/x'],
+    ['POST', '/api/accounts/add/x/other'],
+    ['POST', '/api/accounts/add/x/code/y'],
     ['POST', '/api/accounts/acct-1/check'],
     ['POST', '/api/accounts/acct-1/sharing'],
     ['POST', '/api/accounts/acct-1/delete'],
@@ -57,12 +65,13 @@ test('the phone starts a task that waits for room and says the computer closes',
   assert.equal(ok('POST', '/api/mac/closing'), true);
 });
 
-test('the phone reads providers and their usage limits, nothing else of the providers API', () => {
+test('the phone reads providers and adds one (the route lets only an admin add more than a default); keys only on a shared server', () => {
   assert.equal(ok('GET', '/api/providers'), true);
+  assert.equal(ok('POST', '/api/providers'), true);
+  // Not a shared server here: a key would open a terminal on the computer, so it stays off the phone.
+  assert.equal(ok('POST', '/api/providers/openrouter/key'), false);
   for (const [m, p] of [
-    ['POST', '/api/providers'],
     ['POST', '/api/providers/openrouter'],
-    ['POST', '/api/providers/openrouter/key'],
     ['POST', '/api/providers/openrouter/delete'],
     ['POST', '/api/providers/antigravity/login'],
     ['POST', '/api/providers/openrouter/refresh'],

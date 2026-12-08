@@ -145,6 +145,7 @@ class MainActivity : ComponentActivity() {
                 // A page of a task's preview, open full screen over the chat.
                 var preview by remember { mutableStateOf<dev.taskdesk.mobile.api.TaskItem.PreviewRef?>(null) }
                 var usageReport by rememberSaveable { mutableStateOf(false) }
+                var addAccount by rememberSaveable { mutableStateOf(false) }
                 // Something shared from another app starts a new task with it.
                 LaunchedEffect(shared) { if (shared != null && pairing != null) { store.loadNewTask(); newTask = true } }
                 val media = remember(pairing) { MediaLoader(pairing?.let { Api(it) }, cacheDir) }
@@ -171,6 +172,10 @@ class MainActivity : ComponentActivity() {
                                 repo = bugReports?.repo,
                                 github = bugReports?.github,
                             )
+                        }
+                        addAccount && pairing != null -> {
+                            BackHandler { addAccount = false }
+                            dev.taskdesk.mobile.ui.AddAccountScreen(Api(pairing!!), shared = me?.multiplayer == true, onChanged = { store.loadUsage() }, onBack = { addAccount = false })
                         }
                         usageReport && pairing != null -> {
                             BackHandler { usageReport = false }
@@ -299,6 +304,7 @@ class MainActivity : ComponentActivity() {
                                             openTask = store::openNew,
                                             protected = if (pairing?.isDemo == true) null else ({ subpage.value = "vault" }),
                                             usageReport = { usageReport = true },
+                                            addAccount = if (pairing?.isDemo != true && me?.multiplayer == true) ({ addAccount = true }) else null,
                                             computer = if (pairing?.isDemo != true && macPage?.side == "server" && macPage?.paired != null || vaultPage?.mac != null) ({ subpage.value = "mac" }) else null,
                                         ),
                                         bugReports = bugReports,

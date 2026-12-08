@@ -1,0 +1,248 @@
+package dev.taskdesk.mobile.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import dev.taskdesk.mobile.api.AddAccountFlow
+import dev.taskdesk.mobile.api.Api
+import dev.taskdesk.mobile.api.ProviderUsage
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private val EMAIL = Regex("""^[^\s@]+@[^\s@]+\.[^\s@]{2,}$""")
+
+/**
+ * Settings › Usage › Add: AI provider accounts from the phone, as on the web (Team.tsx `AddAccount`, the Models page's
+ * keys) and the iPhone (AddAccountView.swift). A Claude account: its email, Claude's sign-in page, the code it shows.
+ * Providers with a key (OpenRouter, an API endpoint): the person's own key. Shared server only; a single computer
+ * takes both in a terminal there.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddAccountScreen(api: Api, shared: Boolean, onChanged: () -> Unit, onBack: () -> Unit) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    var providers by remember { mutableStateOf<List<ProviderUsage>?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var addingKind by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(shared) { if (shared) providers = runCatching { api.providers() }.getOrElse { error = it.message; emptyList() } }
+    fun replace(pr: ProviderUsage) {
+        val list = providers.orEmpty()
+        providers = if (list.any { it.id == pr.id }) list.map { if (it.id == pr.id) pr else it } else list + pr
+    }
+    val keyed = providers.orEmpty().filter { it.kind != "claude" && it.key != null && it.signIn == null }
+    val signsIn = providers.orEmpty().filter { it.signIn != null && !it.ready }
+    // Kinds the phone can add itself: a key and a fixed address (the route's `addsDefault`).
+    val missing = if (providers == null) emptyList() else listOf("openrouter" to "OpenRouter").filter { (k, _) -> providers.orEmpty().none { it.kind == k } }
+
+    Scaffold(
+        containerColor = p.bg,
+        topBar = {
+            TopAppBar(
+                title = { Text("Add account", fontWeight = FontWeight.SemiBold) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
+            )
+        },
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
+            error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger) }
+            if (!shared) {
+                Text(
+                    "On a single computer, Claude accounts and provider keys are added in the desktop app (⇧A), since they go into a terminal there. The phone app adds them when Taskdesk runs on a server.",
+                    style = MaterialTheme.typography.bodyMedium, color = p.inkMuted,
+                )
+                return@Column
+            }
+            Heading("Claude")
+            AddClaude(api) { email -> note = "$email added. Everyone's tasks can use it."; error = null; onChanged() }
+            if (providers == null) {
+                CircularProgressIndicator(Modifier.size(20.dp).align(Alignment.CenterHorizontally), strokeWidth = 2.dp)
+            } else if (keyed.isNotEmpty() || missing.isNotEmpty()) {
+                HorizontalDivider(color = p.line)
+                Heading("Your keys")
+                keyed.forEach { pr ->
+                    KeyRow(api, pr) { st ->
+                        if (st.ready) { note = "${st.name}: key saved."; error = null } else error = "${st.name}: ${st.status}"
+                        replace(st)
+                        onChanged()
+                    }
+                }
+                missing.forEach { (kind, name) ->
+                    OutlinedButton(onClick = {
+                        addingKind = kind
+                        scope.launch {
+                            runCatching { api.addProvider(kind) }.onSuccess { replace(it); error = null; onChanged() }.onFailure { error = it.message }
+                            addingKind = null
+                        }
+                    }, enabled = addingKind == null) { Text(if (addingKind == kind) "Adding $name…" else "Add $name") }
+                }
+            }
+            if (signsIn.isNotEmpty()) {
+                val one = signsIn.size == 1
+                Text(
+                    "${signsIn.joinToString(", ") { it.name }} ${if (one) "signs" else "sign"} in with an account of ${if (one) "its" else "their"} own in a terminal: do that in the desktop app or the browser.",
+                    style = MaterialTheme.typography.bodySmall, color = p.inkFaint,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Heading(text: String) {
+    Text(text, style = MaterialTheme.typography.labelLarge, color = LocalPalette.current.inkFaint)
+}
+
+/** The three steps of the web's AddAccount: email, Claude's sign-in page, the code. */
+@Composable
+private fun AddClaude(api: Api, onDone: (String) -> Unit) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    val uri = LocalUriHandler.current
+    var email by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var flow by remember { mutableStateOf<AddAccountFlow?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    // The flow runs on the server: ask for its state until it has the link, then until the code went through.
+    val f = flow
+    LaunchedEffect(f) {
+        if (f == null) return@LaunchedEffect
+        if (f.state == "done") {
+            val added = email.trim().lowercase()
+            flow = null; email = ""; code = ""
+            onDone(added)
+            return@LaunchedEffect
+        }
+        if (f.state == "starting" || f.state == "code-sent" || (f.state == "url" && f.url == null)) {
+            delay(800)
+            runCatching { api.addAccountStatus(f.id) }.onSuccess { flow = it }.onFailure { error = it.message }
+        }
+    }
+    // Leaving halfway ends the server's sign-in too (as the web's Cancel).
+    DisposableEffect(Unit) { onDispose { flow?.takeIf { it.running }?.let { r -> scope.launch { runCatching { api.addAccountCancel(r.id) } } } } }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Add a Claude account", color = p.ink, fontWeight = FontWeight.SemiBold)
+        when {
+            f == null || f.state == "cancelled" -> {
+                OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Email of the Claude account") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+                Button(onClick = {
+                    busy = true; error = null
+                    scope.launch {
+                        runCatching { api.addAccount(email.trim()) }.onSuccess { flow = it }.onFailure { error = it.message }
+                        busy = false
+                    }
+                }, enabled = !busy && EMAIL.matches(email.trim())) { Text(if (busy) "Starting…" else "Next") }
+            }
+            f.state == "starting" || (f.state == "url" && f.url == null) -> Busy("Getting the sign-in link from Claude…")
+            f.state == "url" -> {
+                Text("1. Open Claude's sign-in page and allow access with the account you want to add.", color = p.ink, style = MaterialTheme.typography.bodyMedium)
+                Button(onClick = { f.url?.let { runCatching { uri.openUri(it) } } }) { Text("Open sign-in page") }
+                Text("2. Paste the code it shows:", color = p.ink, style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Code from the sign-in page") })
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = {
+                        busy = true; error = null
+                        scope.launch {
+                            runCatching { api.addAccountCode(f.id, code.trim()) }.onSuccess { flow = it; code = "" }.onFailure { error = it.message }
+                            busy = false
+                        }
+                    }, enabled = !busy && code.isNotBlank()) { Text(if (busy) "Checking…" else "Finish") }
+                    OutlinedButton(onClick = { scope.launch { runCatching { api.addAccountCancel(f.id) } }; flow = null; code = "" }) { Text("Cancel") }
+                }
+            }
+            f.state == "code-sent" -> Busy("Checking the code…")
+            f.state == "failed" -> {
+                Text(f.message?.takeIf { it.isNotBlank() } ?: "The sign-in did not finish.", color = p.danger, style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = { flow = null; code = "" }) { Text("Try again") }
+            }
+        }
+        error?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
+@Composable
+private fun Busy(text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+        Text(text, style = MaterialTheme.typography.bodySmall, color = LocalPalette.current.inkMuted)
+    }
+}
+
+/** A provider that takes a key: its state and a field for the person's own key. */
+@Composable
+private fun KeyRow(api: Api, pr: ProviderUsage, onSaved: (ProviderUsage) -> Unit) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    var value by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(pr.name.ifBlank { pr.id }, color = p.ink, fontWeight = FontWeight.SemiBold)
+                Text(if (pr.ready) "Key set" else pr.status.ifBlank { "No key yet" }, style = MaterialTheme.typography.labelSmall, color = if (pr.ready) p.inkFaint else p.danger)
+            }
+            if (!open) OutlinedButton(onClick = { open = true }) { Text(if (pr.ready) "Replace key" else "Add key") }
+        }
+        if (open) {
+            OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Paste the ${pr.name} key") },
+                visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = {
+                    busy = true; error = null
+                    scope.launch {
+                        runCatching { api.setProviderKey(pr.id, value.trim()) }.onSuccess { value = ""; open = false; onSaved(it) }.onFailure { error = it.message }
+                        busy = false
+                    }
+                }, enabled = !busy && value.isNotBlank()) { Text(if (busy) "Checking…" else "Save") }
+                OutlinedButton(onClick = { open = false; value = "" }) { Text("Cancel") }
+            }
+            Text("Your own key, kept on the server for your tasks only and never shown again.", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+        }
+        error?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodySmall) }
+    }
+}

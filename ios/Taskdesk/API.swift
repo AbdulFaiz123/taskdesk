@@ -779,6 +779,36 @@ struct API {
         if let id = a.accountId { body["account"] = id }
         _ = try await send("/api/accounts/switch", method: "POST", body: body, timeout: 30)
     }
+    /// Adding a Claude account on a shared server (accounts.ts `startAddAccount`, the web's `AddAccount` in Team.tsx):
+    /// start with the account's email (or `account` to sign a known one in again), ask for the state until it has
+    /// Claude's sign-in link, then send the code that page shows. Never a token in an answer.
+    func addAccount(email: String? = nil, account: String? = nil) async throws -> AddAccountFlow {
+        var body: [String: Any] = [:]
+        if let email { body["email"] = email }
+        if let account { body["account"] = account }
+        return try JSONDecoder().decode(AddAccountFlow.self, from: await send("/api/accounts/add", method: "POST", body: body, timeout: 30))
+    }
+    func addAccountStatus(_ id: String) async throws -> AddAccountFlow {
+        try JSONDecoder().decode(AddAccountFlow.self, from: await send("/api/accounts/add/\(API.pathPart(id))", method: "POST", body: [:]))
+    }
+    func addAccountCode(_ id: String, code: String) async throws -> AddAccountFlow {
+        try JSONDecoder().decode(AddAccountFlow.self, from: await send("/api/accounts/add/\(API.pathPart(id))/code", method: "POST", body: ["code": code], timeout: 60))
+    }
+    func addAccountCancel(_ id: String) async throws {
+        _ = try await send("/api/accounts/add/\(API.pathPart(id))/cancel", method: "POST", body: [:])
+    }
+    /// A provider of a fixed kind with its default address and key name (`addsDefault` in routes/accounts.ts lets
+    /// anyone add the first of a kind; everything else stays with an admin on the web).
+    func addProvider(kind: String) async throws -> ProviderUsage {
+        try JSONDecoder().decode(ProviderUsage.self, from: await send("/api/providers", method: "POST", body: ["kind": kind], timeout: 35))
+    }
+    /// The person's own key for a provider on a shared server (the token store; never sent back). Empty removes it.
+    func setProviderKey(_ id: String, value: String) async throws -> ProviderUsage {
+        try JSONDecoder().decode(ProviderUsage.self, from: await send("/api/providers/\(API.pathPart(id))/key", method: "POST", body: ["value": value], timeout: 35))
+    }
+    static func pathPart(_ s: String) -> String {
+        s.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? s
+    }
     func reloginAccount(_ id: String) async throws {
         let q = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? id
         _ = try await send("/api/accounts/\(q)/relogin", method: "POST", body: [:], timeout: 30)

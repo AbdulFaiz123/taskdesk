@@ -52,6 +52,10 @@ struct ProviderUsage: Codable, Identifiable {
     var status: String
     var usage: [UsageWindow]?
     var limitedUntil: Double?
+    /// The name of its key (OpenRouter, an API key); nil: it needs none.
+    var key: String?
+    /// Signs in with an account of its own ("ChatGPT", "Google") instead of a key: done in a terminal, not on the phone.
+    var signIn: String?
 
     struct UsageWindow: Codable, Equatable {
         var group: String
@@ -151,6 +155,7 @@ struct UsageView: View {
     @State private var providers: [ProviderUsage]?
     @State private var loadingProviders = false
     @State private var error: String?
+    @State private var adding = false
 
     private var shown: [AccountUsage] {
         (accounts ?? []).filter { $0.mayUse ?? true }.sorted { ($0.rank ?? Int.max) < ($1.rank ?? Int.max) }
@@ -195,6 +200,18 @@ struct UsageView: View {
                                 Text("No Claude account yet.").font(.subheadline).foregroundStyle(Palette.inkFaint).padding(.top, 40)
                             }
                             ForEach(shown) { a in UsageCard(account: a) }
+                            if store.me?.multiplayer == true {
+                                Button { adding = true } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "plus.circle").foregroundStyle(Palette.inkMuted)
+                                        Text("Add a Claude account or a key").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                                        Spacer(minLength: 4)
+                                    }
+                                    .padding(14)
+                                    .raisedCard()
+                                }
+                                .buttonStyle(.plain)
+                            }
                             if !shown.isEmpty {
                                 Text("Your tasks use the first account in your order that has room. Pull down to check every account now.")
                                     .font(.caption).foregroundStyle(Palette.inkFaint)
@@ -222,7 +239,18 @@ struct UsageView: View {
             .task { await load(refresh: false) }
             .navigationTitle("Usage")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                // Add a Claude account or a provider key (AddAccountView.swift); a shared server only.
+                if store.me?.multiplayer == true {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add account")
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .sheet(isPresented: $adding) {
+                AddAccountsView { Task { await load(refresh: false) } }
+            }
         }
     }
 
