@@ -614,12 +614,14 @@ button.pill:hover, button.pill.on { background: var(--surface-hover); color: var
 .srow.moved:not(.sel) { opacity: .55; }
 /* Pin a task (web/pins.ts): on hover at the row's right, kept visible (accent) on a pinned row. */
 .srow { position: relative; }
-.srow-pin { position: absolute; top: 8px; right: 8px; display: none; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; color: var(--muted); background: var(--surface); }
-.srow:hover .srow-pin { display: inline-flex; }
+.srow-acts { position: absolute; top: 6px; right: 8px; display: none; gap: 2px; }
+.srow:hover .srow-acts { display: inline-flex; }
+.srow:hover .srow-tm, .srow:hover .srow-bt { visibility: hidden; }
+.srow-pin { position: static; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; color: var(--muted); background: var(--surface); }
 .srow-pin:hover { color: var(--ink); background: var(--soft); }
 .srow-pin.on { color: var(--accent); }
 .srow-pin.on svg { transform: rotate(45deg); }
-.srow:hover .srow-title { padding-right: 24px; }
+.srow:hover .srow-title { padding-right: 0; }
 
 /* Views: list caption, marks */
 .list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 22px; margin: 0 18px 2px 20px; font-size: var(--fs-xs); font-weight: 500; color: var(--ink-muted); }

@@ -5342,19 +5342,35 @@ export function App() {
                     return n > 0 ? <span className="srow-sides" title={`${n + 1} chats: open one with ⇧← / ⇧→`}>{n + 1} chats</span> : null;
                   })()}
                   {t.status !== "archived" && !t.channel && (
-                    // Pin or unpin (web/pins.ts, I): shows on hover, stays visible on a pinned row.
-                    <span
-                      role="button"
-                      tabIndex={-1}
-                      className={`srow-pin ${isPinned(t, pinWho()) ? "on" : ""}`}
-                      aria-label={isPinned(t, pinWho()) ? tr("Unpin") : tr("Pin")}
-                      data-tip={`${isPinned(t, pinWho()) ? tr("Unpin") : tr("Pin")} · I`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void setPinned(t, !isPinned(t, pinWho()));
-                      }}
-                    >
-                      <I.pin />
+                    // On hover: the run time makes room for Pin (web/pins.ts, I) and the ⋯ button that opens the row menu. A pinned row keeps its pin.
+                    <span className="srow-acts">
+                      <span
+                        role="button"
+                        tabIndex={-1}
+                        className={`srow-pin ${isPinned(t, pinWho()) ? "on" : ""}`}
+                        aria-label={isPinned(t, pinWho()) ? tr("Unpin") : tr("Pin")}
+                        data-tip={`${isPinned(t, pinWho()) ? tr("Unpin") : tr("Pin")} · I`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void setPinned(t, !isPinned(t, pinWho()));
+                        }}
+                      >
+                        <I.pin />
+                      </span>
+                      <span
+                        role="button"
+                        tabIndex={-1}
+                        className="srow-pin srow-more"
+                        aria-label={tr("More")}
+                        data-tip={tr("More")}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const r = e.currentTarget.getBoundingClientRect();
+                          setRowMenu({ x: r.left, y: r.bottom + 2, taskId: t.id });
+                        }}
+                      >
+                        <I.more />
+                      </span>
                     </span>
                   )}
                 </button>
