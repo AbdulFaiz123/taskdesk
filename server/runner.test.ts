@@ -287,6 +287,16 @@ test('old sessions of the service user start fresh as the owner; uploads are cop
   assert.equal(fs.readFileSync(path.join(log, 'td-sam', 'tmp', 'taskdesk-uploads', '2026-11-19-note.txt'), 'utf8'), 'secret note');
 });
 
+test('back on Claude from another provider: a new session with a handover, never --resume of that provider\'s session', async () => {
+  // E.g. moved to Antigravity at a Claude limit and back (returnFromLimit): the task still holds agy's session id. On
+  // Automatic model (`route`) the turn works on a copy of the task, so clearing the stored id alone is not enough.
+  const task = ownTask('sam');
+  store.updateTask(task.id, { sessionId: '5e551014-0000-4000-8000-000000000a6e', sessionProvider: 'antigravity', route: { pick: 'opus', reason: 'test', errors: 0, turns: 0 } });
+  await send(task.id, 'A Claude account has room again. Continue where you stopped.', 'continue', 'system');
+  const argv = fs.readFileSync(path.join(log, `${unitForTask(task.id)}.args`), 'utf8');
+  assert.ok(!argv.includes('5e551014-0000-4000-8000-000000000a6e'), 'no --resume of the other engine\'s session');
+});
+
 test('a terminal of a task runs as its owner through the wrapper (no token)', async () => {
   const { openTerminal, terminalOwner } = await import('./terminal.ts');
   const task = ownTask('kim');
