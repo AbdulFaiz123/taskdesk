@@ -3799,6 +3799,9 @@ a.ib-at:hover { text-decoration: underline; }
 .srow-col { flex: none; display: flex; align-items: center; justify-content: flex-end; }
 .srow-bt { width: 16px; color: #8b5cf6; }
 .srow-tm { width: 52px; }
+/* An Inbox conversation's session: its channel logo right of the time. */
+.srow-chan { width: 22px; }
+.srow-chan .ib-ch.small { width: 16px; height: 16px; }
 /* A Bot shows a robot glyph left of the time column, not its face. */
 .srow-face { display: none; }
 .srow-run { font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; color: var(--ink-faint); white-space: nowrap; }

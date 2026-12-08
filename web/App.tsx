@@ -99,7 +99,7 @@ import { SessionMenu } from "./SessionMenu.tsx";
 import { isUnread } from "./unread.ts";
 import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, sectionize } from "./sidesort.ts";
 import { IssuesPage, TODOS_WHO } from "./Issues.tsx";
-import { INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
+import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
 import { needsCount as inboxNeeds } from "./inbox-rules.ts";
 import { LaterPage, SCHEDULED_ACT, ScheduledPage, type ScheduledAct } from "./TaskPages.tsx";
 import { SidePane } from "./Side.tsx";
@@ -446,6 +446,15 @@ export function App() {
   const inboxPage = route.page === "inbox";
   const inboxThread = route.page === "inbox" ? route.thread ?? null : null;
   const [inbox] = useInbox(true);
+  // An Inbox conversation's session in the lists: its channel (the logo next to the row's time).
+  const inboxSourceOf = useMemo(() => {
+    const m = new Map<string, NonNullable<typeof inbox>["sources"][number]>();
+    for (const th of inbox?.threads ?? []) {
+      const s = th.task && inbox?.sources.find((x) => x.id === th.source);
+      if (s) m.set(th.task!, s);
+    }
+    return m;
+  }, [inbox]);
   const listPage = todosPage || laterPage || flowsPage || inboxPage;
   // New scheduled task (⇧⌘E, ⌘K, the Scheduled page's button): New task with its Repeat picker open (web/Repeat.tsx).
   const newScheduled = useCallback(() => {
@@ -5282,6 +5291,13 @@ export function App() {
                   onClick={() => {
                     setCreating(false);
                     setBotsBoard(false);
+                    // An Inbox conversation's session opens as in the Inbox: the message on the left, the session on the right.
+                    const thread = t.channel === "inbox" ? inbox?.threads.find((th) => th.task === t.id) : undefined;
+                    if (thread) {
+                      go({ page: "inbox", thread: thread.id });
+                      setPhoneChat(true);
+                      return;
+                    }
                     leaveListPage();
                     setSelected(chatOf(t.id));
                     setPhoneChat(true);
@@ -5312,6 +5328,11 @@ export function App() {
                   </span>
                   {t.bot && <span className="srow-col srow-bt"><BotGlyph title={tr("Bot")} /></span>}
                   {((t.bot && anyTimerRow) || (t.busy && t.turnStartedAt && !t.placeWait)) && <span className="srow-col srow-tm">{t.busy && t.turnStartedAt && !t.placeWait && <RowTimer since={t.turnStartedAt} />}</span>}
+                  {t.channel === "inbox" && inboxSourceOf.get(t.id) && (
+                    <span className="srow-col srow-chan">
+                      <InboxBadge channel={inboxSourceOf.get(t.id)!.channel} connector={inboxSourceOf.get(t.id)!.connector} account={inboxSourceOf.get(t.id)!.account} small />
+                    </span>
+                  )}
                   {(() => {
                     const n = sideChatsOf(t, tasksAll).length;
                     return n > 0 ? <span className="srow-sides" title={`${n + 1} chats: open one with ⇧← / ⇧→`}>{n + 1} chats</span> : null;
