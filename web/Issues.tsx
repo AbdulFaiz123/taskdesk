@@ -1,21 +1,23 @@
-// Issues (docs/todos.md): the person's to-dos grown into an issue tracker like Linear, shared with the team. One page
-// (#/todos, G T, the sidebar's Issues row) with two views: Board (the default) with four lanes, Backlog · You do it ·
-// Agents · Done, and List, by status or by who. A card dropped on Agents starts an agent's task on it; the Agents lane
+// To-dos (docs/todos.md): the one list of things to do, an issue tracker like Linear shared with the team. One page
+// (#/todos, G T, the sidebar's To-dos row) with a filter, Mine (the default: what I do myself, my done cards' to-dos
+// included) · All · Agents (F), and two views: Board (the default) with up to four lanes, Todo · I do it · Agent does it
+// · Done, and List, by status or by who. A card dropped on Agents starts an agent's task on it; the Agents lane
 // shows each task live (working with its Now line, needs you). The quick add on top takes one line; a small model then
 // names, files and labels it in the background (server/issuetidy.ts). A click opens the details pane on the right:
 // everything edits in place, no dialogs. Keys on this page: C new issue, J/K move, ↵ open, S status, P priority,
-// A start with an agent, M mine, X done, ⌫ delete (Z undo), V board/list, / search, Esc close.
-// The open to-dos of done cards show in "You do it" too (their task's card keeps them).
+// A start with an agent, M give it to me, F Mine/All/Agents, X done, ⌫ delete (Z undo), V board/list, / search, Esc close.
+// The open to-dos of done cards are issues assigned to me (server/issues.ts `syncCardTodos`): ticking one ticks its card.
 import { DatePick, TimePick } from "./DatePick.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { api, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Select } from "./ui.tsx";
 import { needsYou } from "./view.ts";
-import { LANES, LIST_ORDER, PRIORITY_NAMES, STATUS_NAMES, addFieldsFor, byDone, byPriority, dropInto, issueBack, issueChangeText, laneOf, matches, type AddTarget, type LaneId } from "./issues.ts";
+import { LANES, LIST_ORDER, PRIORITY_NAMES, STATUS_NAMES, WHO, addFieldsFor, byDone, byPriority, cleanWho, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, type AddTarget, type LaneId, type Who } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
 import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
 import { record, undoable } from "./undo.ts";
+import { t as tr } from "./i18n.ts";
 
 /** After an undo: every list of to-dos loads again (this page, the sidebar). */
 const reloadTodos = () => void window.dispatchEvent(new Event(TODOS_EVENT));
@@ -37,10 +39,8 @@ const store = {
   },
 };
 
-/** A done card's open to-do, shown in "You do it" like an issue. */
-type CardTodo = { task: Task; i: number; text: string; due?: string; group?: string };
-type Row = { issue: Issue; card?: undefined } | { issue?: undefined; card: CardTodo };
-
+/** The page's filter (Mine · All · Agents) from App.tsx: ⌘K "To-dos: …" sends it with the filter as `detail`. */
+export const TODOS_WHO = "taskdesk:todos-who";
 
 const STATUS_ORDER: IssueStatus[] = ["backlog", "todo", "progress", "review", "done", "canceled"];
 const DAY = 86_400_000;
@@ -186,11 +186,8 @@ export function Due({ due, done }: { due?: string; done?: boolean }) {
 
 type Props = {
   tasks: Task[];
-  /** Tasks with open to-dos on their done card (mine). */
-  cardTasks: Task[];
   multi: boolean;
   onOpenTask: (t: Task) => void;
-  onTick: (t: Task, i: number, done?: boolean) => Promise<unknown>;
   flash: (m: string, o?: { undo?: boolean }) => void;
   onBack: () => void;
   /** Beside a task (web/side.ts, the split version): always the list, the page keys only after a click into it. */
@@ -199,7 +196,7 @@ type Props = {
   onBeside?: () => void;
 };
 
-export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash, onBack, side = false, onBeside }: Props) {
+export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = false, onBeside }: Props) {
   const [data, setData] = useState<IssueList | null>(null);
   const [savedView, setView] = useState<"board" | "list">(() => (store.get("issues:view") === "list" ? "list" : "board"));
   const view = side ? "list" : savedView;
@@ -215,7 +212,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
     return () => window.removeEventListener("pointerdown", on, true);
   }, [side]);
   const [group, setGroup] = useState<string>(() => store.get("issues:group") ?? "all");
-  const [mine, setMine] = useState(() => store.get("issues:mine") === "1");
+  const [who, setWho] = useState<Who>(() => cleanWho(store.get("issues:who"), store.get("issues:mine")));
   const [listBy, setListBy] = useState<"status" | "who">(() => (store.get("issues:listBy") === "who" ? "who" : "status"));
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<string | null>(null);
@@ -253,7 +250,12 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
   }, []);
   useEffect(() => store.set("issues:view", savedView), [savedView]);
   useEffect(() => store.set("issues:group", group), [group]);
-  useEffect(() => store.set("issues:mine", mine ? "1" : "0"), [mine]);
+  useEffect(() => store.set("issues:who", who), [who]);
+  useEffect(() => {
+    const on = (e: Event) => setWho(cleanWho((e as CustomEvent<string>).detail));
+    window.addEventListener(TODOS_WHO, on);
+    return () => window.removeEventListener(TODOS_WHO, on);
+  }, []);
   useEffect(() => store.set("issues:listBy", listBy), [listBy]);
 
   const me = data?.me ?? "me";
@@ -328,20 +330,16 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
     [flash, load, open],
   );
 
-  // What shows: the group filter, "mine", the search.
+  // What shows: the group filter, Mine · All · Agents, the search.
   const shown = useMemo(() => {
     const all = data?.issues ?? [];
     return all.filter((i) => {
       if (group === "none" ? !!i.group : group !== "all" && i.group !== group) return false;
-      if (mine && i.assignee !== me && i.creator !== me) return false;
+      if (!shownFor(i, who, me)) return false;
       return matches(i, q);
     });
-  }, [data, group, mine, me, q]);
-  const cards = useMemo<CardTodo[]>(() => {
-    if (group !== "all" && group !== "none") return cardTasks.flatMap((t) => (t.openTodos ?? []).filter((x) => x.group === group).map((x) => ({ task: t, i: x.i, text: x.text, due: x.due, group: x.group })));
-    return cardTasks.flatMap((t) => (t.openTodos ?? []).filter((x) => group !== "none" || !x.group).map((x) => ({ task: t, i: x.i, text: x.text, due: x.due, group: x.group }))).filter((c) => matches({ key: "", text: c.text, labels: [] }, q));
-  }, [cardTasks, group, q]);
-
+  }, [data, group, who, me, q]);
+  const shownLanes = useMemo(() => LANES.filter((l) => lanesFor(who).includes(l.id)), [who]);
   // The board's lanes, in order.
   const lanes = useMemo(() => {
     const by: Record<LaneId, Issue[]> = { backlog: [], people: [], agents: [], done: [] };
@@ -367,13 +365,14 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
 
   // The order J/K walks: what is on screen, top to bottom, lane by lane.
   const order = useMemo(() => {
-    if (view === "board") return [...lanes.backlog, ...lanes.people, ...lanes.agents, ...doneShown].map((i) => i.id);
+    if (view === "board") return shownLanes.flatMap((l) => (l.id === "done" ? doneShown : lanes[l.id])).map((i) => i.id);
     return sections.flatMap((s) => (folded[s.id] ? [] : s.items)).map((i) => i.id);
-  }, [view, lanes, doneShown, sections, folded]);
+  }, [view, lanes, doneShown, sections, folded, shownLanes]);
   const byId = useCallback((id: string | null) => (id ? data?.issues.find((x) => x.id === id) : undefined), [data]);
   const current = byId(open);
 
-  const add = (raw: string, how: "backlog" | "me" | "agent") => {
+  const add = (raw: string, asked: "backlog" | "me" | "agent") => {
+    const how = quickAddHow(who, asked);
     const title = raw.trim();
     if (!title) return;
     const g = group !== "all" && group !== "none" ? group : undefined;
@@ -464,6 +463,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
       if (k === "c") return take(), addRef.current?.focus();
       if (k === "/") return take(), searchRef.current?.focus();
       if (k === "v") return take(), setView((v) => (v === "board" ? "list" : "board"));
+      if (k === "f") return take(), setWho(nextWho);
       if (!i) return;
       if (k === "Enter") return take(), setOpen(i.id);
       if (k === "s") return take(), void edit(i, { status: STATUS_ORDER[(STATUS_ORDER.indexOf(i.status) + 1) % 5] });
@@ -480,56 +480,10 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
   // Drag and drop on the board.
   const [drag, setDrag] = useState<string | null>(null);
   const [over, setOver] = useState<{ lane: LaneId; before: string | null } | null>(null);
-  // A to-do of a task's done card ("From a task") drags too: its drag id is `card:<task>#<index>`.
-  const cardKey = (c: CardTodo) => `card:${c.task.id}#${c.i}`;
-  const dropCard = (lane: LaneId, c: CardTodo) => {
-    if (lane === "people") return; // It already shows there.
-    if (lane === "done") {
-      onTick(c.task, c.i, true).catch((err: Error) => flash(err.message));
-      return;
-    }
-    if (lane === "agents") {
-      undoable(`Handed “${c.text.slice(0, 40)}” to an agent`, () => api.todoTask({ task: c.task.id, index: c.i }), async (t) => {
-        await api.action(t.id, "stop").catch(() => {});
-        await api.action(t.id, "delete");
-        reloadTodos();
-      }).then(
-        () => {
-          flash(`An agent started on "${c.text.slice(0, 40)}"`, { undo: true });
-          load();
-        },
-        (e: Error) => flash(e.message),
-      );
-      return;
-    }
-    // Into the backlog: it becomes an issue of its own, and the card's to-do is ticked off.
-    const fields: IssueFields & { title: string } = { title: c.text, status: "backlog", assignee: null, ...(c.group ? { group: c.group } : {}), ...(c.due ? { due: c.due } : {}) };
-    undoable(
-      `Moved “${c.text.slice(0, 40)}” to Todo`,
-      async () => {
-        const i = await api.addIssue(fields);
-        await onTick(c.task, c.i, true);
-        return i;
-      },
-      async (i) => {
-        await api.deleteIssue(i.id);
-        await onTick(c.task, c.i, false);
-        reloadTodos();
-      },
-    ).then(
-      (i) => {
-        setData((d) => (d ? { ...d, issues: [...d.issues.filter((x) => x.id !== i.id), i] } : d));
-        flash(`Moved to Todo`, { undo: true });
-      },
-      (e: Error) => flash(e.message),
-    );
-  };
   const drop = (lane: LaneId, before: string | null) => {
-    const c = drag?.startsWith("card:") ? cards.find((x) => cardKey(x) === drag) : undefined;
     const i = byId(drag);
     setDrag(null);
     setOver(null);
-    if (c) return dropCard(lane, c);
     if (!i) return;
     const list = (lane === "done" ? doneShown : lanes[lane]).filter((x) => x.id !== i.id);
     const at = before ? list.findIndex((x) => x.id === before) : list.length;
@@ -548,7 +502,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
   };
 
   const groupOf = (id?: string) => (id ? groups.find((g) => g.id === id) : undefined);
-  const counts = useMemo(() => ({ open: (data?.issues ?? []).filter((i) => i.status !== "done" && i.status !== "canceled").length }), [data]);
+  const counts = useMemo(() => ({ open: shown.filter((i) => i.status !== "done" && i.status !== "canceled").length }), [shown]);
 
   const card = (i: Issue) => {
     const g = groupOf(i.group);
@@ -599,7 +553,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
             {t.now?.text && (t.busy || t.status === "working") && <span className="is-now">{t.now.text}</span>}
           </div>
         )}
-        {(i.labels.length > 0 || i.due || (i.status !== "backlog" && i.status !== "todo" && i.status !== "done" && i.assignee !== "agent")) && (
+        {(i.labels.length > 0 || i.due || (i.card && taskOf(i.taskId)) || (i.status !== "backlog" && i.status !== "todo" && i.status !== "done" && i.assignee !== "agent")) && (
           <div className="is-card-meta">
             {i.status === "review" || (i.status === "progress" && i.assignee !== "agent") ? (
               <span className="is-stchip">
@@ -611,6 +565,11 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
               <Lbl key={l} name={l} labels={data?.labels} />
             ))}
             <Due due={i.due} done={i.status === "done"} />
+            {i.card && taskOf(i.taskId) && (
+              <span className="is-from" title="From this task's done card">
+                {taskOf(i.taskId)!.title}
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -622,46 +581,8 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
     const k = l.findIndex((x) => x.id === id);
     return l[k + 1]?.id ?? null;
   };
-  const cardTodo = (c: CardTodo) => (
-    <div
-      key={`${c.task.id}#${c.i}`}
-      className={`is-card from-card ${drag === cardKey(c) ? "dragging" : ""}`}
-      onClick={() => onOpenTask(c.task)}
-      data-tip="Open its task"
-      draggable
-      onDragStart={(e) => {
-        e.dataTransfer.setData("text/plain", c.text);
-        e.dataTransfer.effectAllowed = "move";
-        setDrag(cardKey(c));
-      }}
-      onDragEnd={() => {
-        setDrag(null);
-        setOver(null);
-      }}
-    >
-      <div className="is-card-top">
-        {groupOf(c.group) && <span className="is-gdot" style={{ background: groupOf(c.group)!.color }} />}
-        <span className="is-key">From a task</span>
-        <span className="sp" />
-        <button
-          type="button"
-          className="is-tick"
-          aria-label="Done"
-          data-tip="Done"
-          onClick={(e) => {
-            e.stopPropagation();
-            onTick(c.task, c.i, true).catch((err: Error) => flash(err.message));
-          }}
-        />
-      </div>
-      <div className="is-card-title">{c.text}</div>
-      <div className="is-card-meta">
-        <span className="is-from">{c.task.title}</span>
-        <Due due={c.due} />
-      </div>
-    </div>
-  );
-
+  // Under Mine the people's lane is only mine: "I do it"; with several people and All or Agents, "We do it".
+  const we = multi && who !== "mine";
   const laneTitle: Record<LaneId, ReactNode> = {
     backlog: (
       <>
@@ -670,7 +591,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
     ),
     people: (
       <>
-        <I.user /> {multi ? "We do it" : "I do it"}
+        <I.user /> {we ? "We do it" : "I do it"}
       </>
     ),
     agents: (
@@ -687,10 +608,10 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
   const laneHint: Record<LaneId, string> = { backlog: "not started", people: "by due date", agents: "working on it", done: showOldDone ? "all" : "last 14 days" };
 
   const board = (
-    <div className="is-board" style={{ gridTemplateColumns: LANES.map((l) => (shutLanes.includes(l.id) ? "44px" : "var(--lane-w)")).join(" ") }}>
-      {LANES.map((l) => {
+    <div className="is-board" style={{ gridTemplateColumns: shownLanes.map((l) => (shutLanes.includes(l.id) ? "44px" : "var(--lane-w)")).join(" ") }}>
+      {shownLanes.map((l) => {
         const items = l.id === "done" ? doneShown : lanes[l.id];
-        const n = items.length + (l.id === "people" ? cards.length : 0);
+        const n = items.length;
         const shut = shutLanes.includes(l.id);
         const name = LANES.find((x) => x.id === l.id)?.name ?? l.id;
         return (
@@ -731,8 +652,8 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
                   type="button"
                   className={`is-lane-add ${addingAt === `lane:${l.id}` ? "on" : ""}`}
                   onClick={() => openInlineAdd(`lane:${l.id}`)}
-                  aria-label={`Add to ${l.id === "people" && multi ? "We do it" : name}`}
-                  data-tip={`Add to ${l.id === "people" && multi ? "We do it" : name}`}
+                  aria-label={`Add to ${l.id === "people" && we ? "We do it" : name}`}
+                  data-tip={`Add to ${l.id === "people" && we ? "We do it" : name}`}
                 >
                   <I.plus />
                 </button>
@@ -746,17 +667,16 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
               {addingAt === `lane:${l.id}` && (
                 <InlineAdd
                   variant="card"
-                  placeholder={l.id === "agents" ? "Start an agent on…" : `Add to ${l.id === "people" && multi ? "We do it" : name}…`}
+                  placeholder={l.id === "agents" ? "Start an agent on…" : `Add to ${l.id === "people" && we ? "We do it" : name}…`}
                   submitLabel={l.id === "agents" ? "Start" : "Add"}
                   agent={l.id === "agents"}
                   group={groupOf(group)}
-                  onAdd={(t) => addAt(t, { kind: "lane", lane: l.id }, l.id === "people" && multi ? "We do it" : name)}
+                  onAdd={(t) => addAt(t, { kind: "lane", lane: l.id }, l.id === "people" && we ? "We do it" : name)}
                   onClose={() => setAddingAt(null)}
                 />
               )}
               {items.map(card)}
-              {l.id === "people" && cards.map(cardTodo)}
-              {l.id === "agents" && <div className={`is-drophint ${drag && (drag.startsWith("card:") || (byId(drag) && laneOf(byId(drag)!) !== "agents")) ? "on" : ""}`}>Drop here: an agent starts on it</div>}
+              {l.id === "agents" && <div className={`is-drophint ${drag && byId(drag) && laneOf(byId(drag)!) !== "agents" ? "on" : ""}`}>Drop here: an agent starts on it</div>}
               {l.id === "done" && lanes.done.length > doneShown.length && (
                 <button type="button" className="is-more" onClick={() => setShowOldDone(true)}>
                   Show {lanes.done.length - doneShown.length} older
@@ -813,6 +733,11 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
             </span>
           )}
           <Due due={i.due} done={i.status === "done"} />
+          {i.card && taskOf(i.taskId) && (
+            <span className="is-from" title="From this task's done card">
+              {taskOf(i.taskId)!.title}
+            </span>
+          )}
         </span>
         {!i.assignee && i.status !== "done" && i.status !== "canceled" && (
           <button
@@ -838,7 +763,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
         const key = `${listBy}:${s.id}`;
         const openAdd = addingAt === key;
         const target: AddTarget = listBy === "status" ? { kind: "status", status: s.id as IssueStatus } : { kind: "who", who: s.id };
-        return s.items.length || (s.id === "todo" && cards.length) || openAdd ? (
+        return s.items.length || openAdd ? (
           <section key={s.id} className="is-sec">
             <div className="is-sec-head">
               <button type="button" className="is-sec-toggle" onClick={() => setFolded((f) => ({ ...f, [s.id]: !f[s.id] }))} aria-expanded={!folded[s.id]}>
@@ -847,7 +772,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
                 </span>
                 {s.icon}
                 <span className="is-sec-title">{s.title}</span>
-                <span className="n">{s.items.length + (s.id === "todo" ? cards.length : 0)}</span>
+                <span className="n">{s.items.length}</span>
               </button>
               <button
                 type="button"
@@ -873,35 +798,12 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
                   />
                 )}
                 {s.items.map(row)}
-                {s.id === "todo" &&
-                  cards.map((c) => (
-                    <div key={`${c.task.id}#${c.i}`} className="is-row from-card" onClick={() => onOpenTask(c.task)}>
-                      <PriorityIcon p={0} />
-                      <span className="is-key">Task</span>
-                      <button
-                        type="button"
-                        className="is-st-btn"
-                        data-tip="Done"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onTick(c.task, c.i, true).catch((err: Error) => flash(err.message));
-                        }}
-                      >
-                        <StatusIcon s="todo" />
-                      </button>
-                      <span className="is-row-title">{c.text}</span>
-                      <span className="is-row-meta">
-                        <span className="is-from">{c.task.title}</span>
-                        <Due due={c.due} />
-                      </span>
-                    </div>
-                  ))}
               </>
             )}
           </section>
         ) : null;
       })}
-      {!shown.length && !cards.length && data && <div className="is-empty big">{q ? `Nothing matches “${q}”.` : "Nothing here yet. Add a to-do above."}</div>}
+      {!shown.length && data && <div className="is-empty big">{q ? `Nothing matches “${q}”.` : who === "agents" ? "No agent works on a to-do." : "Nothing here yet. Add a to-do above."}</div>}
     </div>
   );
 
@@ -909,6 +811,13 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
     <section ref={rootRef} className={`page issues-pg ${current ? "with-detail" : ""} ${side ? "beside" : ""}`} aria-label="To-dos">
       <header className="is-top">
         {!side && <h1>To-dos</h1>}
+        <div className="seg is-seg is-who" role="tablist" aria-label={tr("Whose to-dos")}>
+          {WHO.map((w) => (
+            <button key={w.id} type="button" role="tab" aria-selected={who === w.id} className={who === w.id ? "on" : ""} onClick={() => setWho(w.id)} data-tip={`${tr(w.tip)} · F`}>
+              {tr(w.name)}
+            </button>
+          ))}
+        </div>
         <span className="is-count">{counts.open} open</span>
         {!side && <div className="seg is-seg" role="tablist" aria-label="View">
           <button type="button" role="tab" aria-selected={view === "board"} className={view === "board" ? "on" : ""} onClick={() => setView("board")} data-tip="Board · V">
@@ -935,11 +844,6 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
           <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search to-dos" />
           {!q && <kbd>/</kbd>}
         </label>
-        {multi && (
-          <button type="button" className={`is-toggle ${mine ? "on" : ""}`} onClick={() => setMine((m) => !m)} data-tip="Only mine: I do it or made it">
-            Mine
-          </button>
-        )}
         <div className="is-menu-wrap">
           <button type="button" className="icon-btn" aria-label="More" data-tip="More" onClick={() => setMenu((m) => !m)}>
             <I.more />

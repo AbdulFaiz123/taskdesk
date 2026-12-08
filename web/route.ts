@@ -4,7 +4,7 @@
 //
 //   #/settings/<section>     Settings, one section (⌘,)
 //   #/welcome                the welcome tour
-//   #/todos                  To-dos (G T)
+//   #/todos                  To-dos (G T); #/issues is the same page (an old name)
 //   #/inbox[/<thread id>]    the Inbox (G I), one conversation
 //   #/later                  Later: tasks put away until a time (G R)
 //   #/scheduled              Scheduled: tasks that run again on a schedule (G F); the old #/workflows still opens it
@@ -47,7 +47,7 @@ export function parseRoute(hash: string): Route {
   const [a, b, c] = parts;
   if (a === "settings") return { page: "settings", section: section(b || "general") };
   if (a === "welcome" && !b) return { page: "welcome" };
-  if (a === "todos" && !b) return { page: "todos" };
+  if ((a === "todos" || a === "issues") && !b) return { page: "todos" };
   if (a === "inbox" && !c) return b ? { page: "inbox", thread: b } : { page: "inbox" };
   if (a === "later" && !b) return { page: "later" };
   // The page was "Workflows" until 2026-12: its old address still opens it (links in chats and docs).

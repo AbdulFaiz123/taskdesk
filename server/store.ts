@@ -150,7 +150,8 @@ export type Task = {
   /** The label of the open approval card (a passkey OK, approval.ts): the lists show "Passkey". Kept by syncAsking. */
   approval?: string | null;
   /** The open to-dos of the newest done card (`i`: its index on the card), kept by addEvent/patchEvent (syncTodos).
-   *  They stay after Archive: the person's "Your to-dos" list across tasks. */
+   *  They stay after Archive. They are issues of the person too (issues.ts `syncCardTodos`, the To-dos page); older
+   *  phone apps read them from here. */
   openTodos?: OpenTodo[];
   /** The ticked to-dos of that card (`at`: when), for "Your to-dos" › Done (undo a misclick). */
   doneTodos?: { i: number; text: string; at: number }[];
@@ -612,7 +613,8 @@ export function patchEvent(taskId: string, eventId: string, fields: Record<strin
   if ((ev.kind === 'tool' && isPlanTool(ev.name)) || 'hidden' in fields) plans.delete(taskId);
 }
 
-/** Keeps Task.openTodos in step with the newest done card (the person's "Your to-dos", also after Archive). */
+/** Keeps Task.openTodos in step with the newest done card (also after Archive; the issues follow the card through
+ *  issues.ts `watchTasks`). */
 export function syncTodos(taskId: string) {
   const task = getTask(taskId);
   if (!task) return;

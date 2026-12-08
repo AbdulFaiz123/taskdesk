@@ -240,10 +240,12 @@ export type Todo = { text: string; done?: boolean; doneAt?: number; due?: string
 /** The person's own to-dos and groups (server/todos.ts). `due`: "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM", local time;
  *  `remind`: minutes before the due time (the due time itself always reminds). */
 export type TodoGroup = { id: string; name: string; color: string };
-export type OwnTodo = { id: string; text: string; notes?: string; group?: string; due?: string; remind?: number[]; done?: boolean; doneAt?: number; taskId?: string; agentTask?: string; at: number; updatedAt: number };
+export type OwnTodo = { id: string; text: string; notes?: string; group?: string; due?: string; remind?: number[]; done?: boolean; doneAt?: number; taskId?: string; agentTask?: string; /** from a done card: its task, the card and its place on it */ card?: IssueCard; at: number; updatedAt: number };
+/** A to-do of a done card (server/issues.ts `syncCardTodos`). */
+export type IssueCard = { task: string; event: string; i: number };
 /** Issues (server/issues.ts, docs/todos.md): the to-dos grown into an issue tracker, shared with the team. */
 export type IssueStatus = 'backlog' | 'todo' | 'progress' | 'review' | 'done' | 'canceled';
-export type Issue = { id: string; key: string; aliases?: string[]; text: string; notes?: string; status: IssueStatus; priority: number; labels: string[]; group?: string; assignee: string | null; creator: string; due?: string; remind?: number[]; done?: boolean; doneAt?: number; taskId?: string; agentTask?: string; auto?: boolean; order: number; ext?: { linear?: string; url?: string }; activity?: { at: number; by: string; text: string }[]; at: number; updatedAt: number };
+export type Issue = { id: string; key: string; aliases?: string[]; text: string; notes?: string; status: IssueStatus; priority: number; labels: string[]; group?: string; assignee: string | null; creator: string; due?: string; remind?: number[]; done?: boolean; doneAt?: number; taskId?: string; agentTask?: string; auto?: boolean; card?: IssueCard; order: number; ext?: { linear?: string; url?: string }; activity?: { at: number; by: string; text: string }[]; at: number; updatedAt: number };
 export type IssueGroup = { id: string; name: string; color: string; key: string; owner: string; shared: boolean };
 export type IssueLabel = { name: string; color: string };
 export type IssueList = { issues: Issue[]; groups: IssueGroup[]; labels: IssueLabel[]; people: { id: string; name: string }[]; me: string };
@@ -518,7 +520,8 @@ const rawApi = {
   inboxSend: (threadId: string, text?: string) => call<InboxThread>('POST', `/api/inbox/threads/${threadId}/send`, { text }),
   inboxSent: (threadId: string, result: { messageId?: string; url?: string } | { error: string }) => call<InboxThread>('POST', `/api/inbox/threads/${threadId}/sent`, result),
   inboxRemoveThread: (threadId: string) => call<{ ok: boolean }>('DELETE', `/api/inbox/threads/${threadId}`),
-  todos: () => call<{ todos: OwnTodo[]; groups: TodoGroup[] }>('GET', '/api/todos'),
+  /** `cards`: also my done cards' to-dos (they are issues too; older phone apps leave them out). */
+  todos: (cards = false) => call<{ todos: OwnTodo[]; groups: TodoGroup[] }>('GET', cards ? '/api/todos?cards=1' : '/api/todos'),
   addTodo: (fields: TodoFields & { text: string }) => call<OwnTodo>('POST', '/api/todos', fields),
   editTodo: (todoId: string, fields: TodoFields) => call<OwnTodo>('POST', `/api/todos/${todoId}`, fields),
   deleteTodo: (todoId: string) => call<{ ok: boolean }>('DELETE', `/api/todos/${todoId}`),

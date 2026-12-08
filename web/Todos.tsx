@@ -1,6 +1,7 @@
-// Your to-dos (docs/todos.md): the person's own to-dos and the open to-dos of their done cards, in one list ordered by
-// due date (Overdue, Today, Next 7 days, Later, No date), filtered by group. The list has a page of its own (#/todos,
-// G T, `TodosPage`); the sidebar keeps one row with the counts that opens it (the phone's To-dos tab shows the list). A row ticks with its box; a click opens
+// Your to-dos (docs/todos.md): the to-dos I do myself (issues assigned to me, the open to-dos of my done cards
+// included: they are issues too), in one list ordered by due date (Overdue, Today, Next 7 days, Later, No date),
+// filtered by group. The sidebar keeps one row with the count of my open ones that opens the To-dos page (#/todos,
+// G T, web/Issues.tsx); the phone-sized window's To-dos tab shows this list. A row ticks with its box; a click opens
 // the editor (text, notes, group, due date and time, reminders). New to-do: + or ⇧T. Groups: the chips above the
 // list, + adds one, ⋯ renames, recolours or removes them. Reminders fire on the server (server/todos.ts) as a push to
 // the phones; the open app shows a note (App.tsx `todo-due`).
@@ -13,7 +14,6 @@ import { I } from "./icons.tsx";
 import { getCaps } from "./caps.ts";
 import { BUCKETS, GROUP_COLORS, REMIND_STEPS, bucketOf, byDue, dueLabel, hasTime, remindLabel, type Bucket } from "./todos.ts";
 import { CloseButton, Surface } from "./surface.tsx";
-import { Page } from "./Page.tsx";
 
 const store = {
   get: (k: string) => {
@@ -38,7 +38,7 @@ export const TODOS_EVENT = "taskdesk:todos";
 const reload = () => void window.dispatchEvent(new Event(TODOS_EVENT));
 export const NEW_TODO = "taskdesk:new-todo";
 
-/** One row of the list: an own to-do or a card's to-do. */
+/** One row of the list: one of my to-dos (an issue; `own.card` when it came from a done card). */
 export type Row = {
   key: string;
   text: string;
@@ -49,8 +49,7 @@ export type Row = {
   at: number;
   done: boolean;
   doneAt?: number;
-  own?: OwnTodo;
-  card?: { task: Task; i: number };
+  own: OwnTodo;
   /** The task an agent does it in ("Let an agent do it"). */
   agentTask?: string;
 };
@@ -99,7 +98,7 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
 
   const load = useCallback(() => {
     api
-      .todos()
+      .todos(true)
       .then((r) => {
         setOwn(r.todos);
         setGroups(r.groups);
@@ -123,12 +122,8 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
 
   const rows: Row[] = useMemo(() => {
     const out: Row[] = own.map((t) => ({ key: `own:${t.id}`, text: t.text, notes: t.notes, due: t.due, remind: t.remind, group: t.group, at: t.at, done: !!t.done, doneAt: t.doneAt, own: t, agentTask: t.agentTask }));
-    for (const task of tasks) {
-      for (const td of task.openTodos ?? []) out.push({ key: `${task.id}:${td.i}`, text: td.text, due: td.due, remind: td.remind, group: td.group, at: task.updatedAt, done: false, card: { task, i: td.i }, agentTask: td.agentTask });
-      for (const td of task.doneTodos ?? []) out.push({ key: `${task.id}:${td.i}`, text: td.text, at: task.updatedAt, done: true, doneAt: td.at, card: { task, i: td.i } });
-    }
     return out.map((r) => (flipped.has(r.key) ? { ...r, done: flipped.get(r.key)!, doneAt: Date.now() } : r));
-  }, [own, tasks, flipped]);
+  }, [own, flipped]);
 
   const groupOf = (id?: string | null) => groups.find((g) => g.id === id);
   const shown = rows.filter((r) => filter === "all" || (filter === "none" ? !groupOf(r.group) : r.group === filter));
@@ -149,9 +144,9 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
   const flip = (r: Row, done: boolean) => {
     setFlipped((m) => new Map(m).set(r.key, done));
     const own = r.own;
-    const call = own ? undoable(`${done ? "Ticked" : "Unticked"} “${own.text.slice(0, 40)}”`, () => api.editTodo(own.id, { done }), () => api.editTodo(own.id, { done: !done }).then(reload)) : onTick(r.card!.task, r.card!.i, done);
+    const call = undoable(`${done ? "Ticked" : "Unticked"} “${own.text.slice(0, 40)}”`, () => api.editTodo(own.id, { done }), () => api.editTodo(own.id, { done: !done }).then(reload));
     Promise.resolve(call)
-      .then(() => r.own && load())
+      .then(() => load())
       .catch((e: Error) => {
         setFlipped((m) => {
           const n = new Map(m);
@@ -167,7 +162,7 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
   const handOff = (r: Row, note?: string) => {
     if (handing) return;
     setHanding(r.key);
-    undoable(`Handed “${(r.own?.text ?? r.text ?? "").slice(0, 40)}” to an agent`, () => api.todoTask(r.own ? { id: r.own.id } : { task: r.card!.task.id, index: r.card!.i }, note), async (t) => {
+    undoable(`Handed “${r.text.slice(0, 40)}” to an agent`, () => api.todoTask({ id: r.own.id }, note), async (t) => {
       await api.action(t.id, "stop").catch(() => {});
       await api.action(t.id, "delete");
       reload();
@@ -181,11 +176,14 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
       .finally(() => setHanding(null));
   };
   const agentOf = (r: Row) => (r.agentTask ? (all ?? tasks).find((t) => t.id === r.agentTask) : undefined);
+  /** The task a done card's to-do came from (its row names it). */
+  const fromOf = (r: Row) => (r.own.card ? (all ?? tasks).find((t) => t.id === r.own.card!.task) : undefined);
 
   const row = (r: Row) => {
     const g = groupOf(r.group);
     const agent = agentOf(r);
     const due = r.due ? dueLabel(r.due, now) : null;
+    const from = fromOf(r);
     return (
       <div className={`todo-row${r.done ? " done" : ""}`} key={r.key}>
         <button type="button" className="todo-box-btn" role="checkbox" aria-checked={r.done} data-tip={r.done ? "Not done after all" : "Mark as done"} onClick={() => flip(r, !r.done)}>
@@ -193,7 +191,7 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
         </button>
         <button type="button" className="todo-row-text" onClick={() => setEditing(r)} data-tip="Edit: due date, reminders, group">
           <span className="todo-row-title">{r.text}</span>
-          {(due || g || r.card || r.own?.taskId || agent) && (
+          {(due || g || from || agent) && (
             <span className="todo-row-meta">
               {due && !r.done && (
                 <span className={`todo-due ${due.tone}`}>
@@ -208,7 +206,7 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
                 </span>
               )}
               {agent && !r.done && <span className="todo-row-agent">{agent.status === "archived" ? "Agent finished" : "Agent on it"}</span>}
-              {r.card && <span className="todo-row-task">{r.card.task.title}</span>}
+              {from && <span className="todo-row-task">{from.title}</span>}
             </span>
           )}
         </button>
@@ -356,15 +354,6 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
   );
 }
 
-/** The To-dos page (#/todos, G T): the whole list in the main column; the sidebar stays. */
-export function TodosPage({ onBack, ...props }: TodosProps & { onBack: () => void }) {
-  return (
-    <Page title="To-dos" lede="Your own to-dos and the open ones of your done cards, by due date." onBack={onBack} back={false} className="todos-pg">
-      <YourTodos {...props} mode="list" />
-    </Page>
-  );
-}
-
 function NewGroupInput({ onDone, onError }: { onDone: (g: TodoGroup | null) => void; onError: (m: string) => void }) {
   const [name, setName] = useState("");
   const save = () => {
@@ -428,7 +417,7 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, onAgent, 
   const [remind, setRemind] = useState<number[]>(row?.remind ?? []);
   const [newGroup, setNewGroup] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const isCard = !!row?.card;
+  const fromCard = row?.own.card ? row.own : undefined;
   const due = day ? (time ? `${day}T${time}` : day) : null;
 
   const save = async () => {
@@ -443,8 +432,7 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, onAgent, 
       }
       const fields: TodoFields = { text: text.trim(), group: g, due, remind: due ? remind : [] };
       const own = row?.own;
-      if (row?.card) await api.editCardTodo(row.card.task.id, row.card.i, fields);
-      else if (own) {
+      if (own) {
         const back: TodoFields = { text: own.text, notes: own.notes ?? "", group: own.group ?? null, due: own.due ?? null, remind: own.remind ?? [] };
         await undoable(`Changed “${own.text.slice(0, 40)}”`, () => api.editTodo(own.id, { ...fields, notes }), () => api.editTodo(own.id, back).then(reload));
       } else await undoable(`Added “${text.trim().slice(0, 40)}”`, () => api.addTodo({ ...fields, text: text.trim(), notes }), (t) => api.deleteTodo(t.id).then(reload));
@@ -467,7 +455,7 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, onAgent, 
     }
   };
   // ⌘⇧↵ hands it to an agent; the notes typed here go along (own to-dos save them too).
-  const agent = onAgent && !agentTask ? () => onAgent(isCard ? undefined : notes.trim() !== (row?.notes ?? "").trim() ? notes : undefined) : undefined;
+  const agent = onAgent && !agentTask ? () => onAgent(notes.trim() !== (row?.notes ?? "").trim() ? notes : undefined) : undefined;
   useDialogKeys(onClose, () => void save(), agent);
   const quick: [string, () => string][] = [
     ["Today", () => dayOf(new Date())],
@@ -480,17 +468,15 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, onAgent, 
   return (
     <Surface className="todo-dialog" onClose={onClose}>
       <h2>{row ? "To-do" : "New to-do"}</h2>
-      {isCard && <p className="dialog-lede">From the done card of “{row!.card!.task.title}”.</p>}
+      {fromCard && <p className="dialog-lede">{tr("From a task’s done card. Ticking it here ticks it there too.")}</p>}
       <label className="todo-field">
         <span>To-do</span>
         <input autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder="What needs doing" onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && void save()} />
       </label>
-      {!isCard && (
-        <label className="todo-field">
-          <span>Notes</span>
-          <textarea value={notes} rows={2} onChange={(e) => setNotes(e.target.value)} placeholder="Optional: context, links, numbers" />
-        </label>
-      )}
+      <label className="todo-field">
+        <span>Notes</span>
+        <textarea value={notes} rows={2} onChange={(e) => setNotes(e.target.value)} placeholder="Optional: context, links, numbers" />
+      </label>
       <div className="todo-field">
         <span>Group</span>
         <div className="todo-picks">
@@ -569,8 +555,8 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, onAgent, 
             </button>
           )
         )}
-        {(row?.card || row?.own?.taskId) && (
-          <button type="button" className="btn ghost" onClick={() => onOpenTask(row.card?.task ?? ({ id: row.own!.taskId } as Task))}>
+        {row?.own.taskId && (
+          <button type="button" className="btn ghost" onClick={() => onOpenTask({ id: row.own.taskId } as Task)}>
             Open the task
           </button>
         )}

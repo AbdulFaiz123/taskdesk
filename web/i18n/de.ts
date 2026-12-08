@@ -278,4 +278,16 @@ export const DE: Record<string, string> = {
   'Scheduled: delete schedule': 'Geplant: Zeitplan löschen',
   'Back to Scheduled': 'Zurück in Geplant',
   'Send this task back to Scheduled; its runs go on · E': 'Diese Aufgabe zurück in Geplant; ihre Läufe gehen weiter · E',
+  // To-dos page: whose to-dos (web/issues.ts WHO)
+  'Mine': 'Meine',
+  'All': 'Alle',
+  'Agents': 'Agenten',
+  'What I do myself': 'Was ich selbst erledige',
+  'Everything: mine, the team’s, the agents’ and what nobody does yet': 'Alles: meine, die des Teams, die der Agenten und was noch niemand erledigt',
+  'What agents do': 'Was Agenten erledigen',
+  'Whose to-dos': 'Wessen To-dos',
+  'To-dos: only mine': 'To-dos: nur meine',
+  'To-dos: everything': 'To-dos: alle',
+  'To-dos: what agents do': 'To-dos: was Agenten erledigen',
+  'From a task’s done card. Ticking it here ticks it there too.': 'Aus der Fertig-Karte einer Aufgabe. Hier abhaken hakt es auch dort ab.',
 };

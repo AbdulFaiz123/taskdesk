@@ -4,7 +4,7 @@ import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_START } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
 import { cardTodoFields, getTodo } from '../todos.ts';
-import { issueForTask, startedByAgent } from '../issues.ts';
+import { issueForTask, issueOfCard, startedByAgent } from '../issues.ts';
 import { todoTaskPrompt } from '../prompts.ts';
 import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, previewOf, reportRepo, saveStored, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
@@ -604,6 +604,9 @@ function todoSource(ctx: Ctx, raw: unknown): TodoSource | { error: string } {
   const from = typeof t.task === 'string' ? getTask(t.task) : undefined;
   const index = Number(t.index);
   if (!from || !can(ctx, from, 'todo')) return { error: 'No such to-do.' };
+  // A done card's to-do is an issue too (issues.ts `syncCardTodos`): the issue goes to the agent, its card follows.
+  const issue = issueOfCard(from.id, index);
+  if (issue && getTodo(ctx.person, issue.id)) return todoSource(ctx, { id: issue.id });
   const done = [...getEvents(from.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done' && !e.hidden);
   const td = done?.todos?.[index];
   if (!done || !td) return { error: 'No such to-do.' };
@@ -954,7 +957,7 @@ export function register(router: Router) {
         }
         if (action === 'todo') {
           // Ticks or unticks a to-do of the latest done card. The card offers Archive only when none is open.
-          const done = [...getEvents(task.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done');
+          const done = [...getEvents(task.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done' && !e.hidden);
           const index = Number(body.index);
           if (!done?.todos?.[index]) return json(res, 400, { error: 'No such to-do.' });
           // Edits from the to-do list (due, remind, group, text): only the fields given; `done` only when given.

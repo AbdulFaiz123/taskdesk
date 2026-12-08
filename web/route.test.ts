@@ -20,6 +20,11 @@ test("every route survives a round trip through its address", () => {
   for (const r of all) assert.deepEqual(parseRoute(routeHash(r)), r);
 });
 
+test("#/issues opens the To-dos page", () => {
+  assert.deepEqual(parseRoute("#/issues"), { page: "todos" });
+  assert.equal(routeHash(parseRoute("#/issues")), "#/todos");
+});
+
 test("old #settings= links open their section", () => {
   assert.deepEqual(parseRoute("#settings=accounts"), { page: "settings", section: "accounts" });
 });

@@ -12,9 +12,5 @@ export function clampShare(v: number): number {
   return Number.isFinite(v) && v > 0 ? Math.min(0.7, Math.max(0.3, v)) : 0.5;
 }
 
-/** The open to-dos the side's To-dos count shows: those I do, those an agent does and the inbox (not done, not
- *  "won't do", not another person's). */
-export type SideTodo = { status: string; assignee: string | null };
-export function openTodoCount(items: SideTodo[], me: string): number {
-  return items.filter((i) => i.status !== 'done' && i.status !== 'canceled' && (!i.assignee || i.assignee === 'agent' || i.assignee === me)).length;
-}
+/** The count on the side's head: the same as the sidebar's To-dos row, my open ones (web/issues.ts `myOpenCount`). */
+export { myOpenCount as openTodoCount } from './issues.ts';

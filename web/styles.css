@@ -3540,6 +3540,8 @@ a.ib-at:hover { text-decoration: underline; }
 
 @container todos (max-width: 1080px) {
   .is-lane-head .hint { display: none; }
+  /* Room for Mine · All · Agents: "Beside the task" keeps only its icon, the open count goes. */
+  .is-beside-lbl, .is-top .is-count { display: none; }
 }
 @container todos (max-width: 900px) {
   .is-main { scroll-snap-type: x proximity; scroll-padding-inline: 18px; }
@@ -3549,7 +3551,6 @@ a.ib-at:hover { text-decoration: underline; }
   .is-detail { width: auto; flex: 1; margin: 0 12px 12px; }
   .is-search { flex: 1 1 140px; width: auto; min-width: 0; }
   .is-add-acts button kbd { display: none; }
-  .is-beside-lbl { display: none; }
 }
 @container todos (max-width: 760px) {
   .is-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }

@@ -55,6 +55,41 @@ export function dropInto(lane: LaneId, i: Laned, me: string): { status?: IssueSt
   return { assignee: 'agent', status: 'progress' };
 }
 
+/** The To-dos page's filter: Mine (the default: what I do myself, also my done cards' to-dos), All (the whole team's
+ *  list with the backlog) or Agents (what agents do). Kept per device. */
+export type Who = 'mine' | 'all' | 'agents';
+export const WHO: { id: Who; name: string; tip: string }[] = [
+  { id: 'mine', name: 'Mine', tip: 'What I do myself' },
+  { id: 'all', name: 'All', tip: 'Everything: mine, the team’s, the agents’ and what nobody does yet' },
+  { id: 'agents', name: 'Agents', tip: 'What agents do' },
+];
+/** A saved filter read back; anything else is Mine. The old "only mine" switch ("1") was Mine, its off was All. */
+export function cleanWho(v: string | null | undefined, old?: string | null): Who {
+  if (v === 'mine' || v === 'all' || v === 'agents') return v;
+  if (old === '0') return 'all';
+  return 'mine';
+}
+/** F on the page: Mine → All → Agents → Mine. */
+export const nextWho = (w: Who): Who => (w === 'mine' ? 'all' : w === 'all' ? 'agents' : 'mine');
+/** Whether an issue shows under the filter. `me`: my id ('me' on a single-person install). */
+export function shownFor(i: { assignee: string | null }, who: Who, me: string): boolean {
+  if (who === 'mine') return i.assignee === me;
+  if (who === 'agents') return i.assignee === 'agent';
+  return true;
+}
+/** The board's columns under the filter: Mine has no backlog and no agents' column, Agents only the agents' and Done. */
+export function lanesFor(who: Who): LaneId[] {
+  if (who === 'mine') return ['people', 'done'];
+  if (who === 'agents') return ['agents', 'done'];
+  return LANES.map((l) => l.id);
+}
+/** Where the quick add's plain ↵ puts a new to-do: under Mine to me (else it would vanish from the list), else the backlog. */
+export const quickAddHow = (who: Who, how: 'backlog' | 'me' | 'agent'): 'backlog' | 'me' | 'agent' => (who === 'mine' && how === 'backlog' ? 'me' : how);
+/** The sidebar's To-dos count: my open ones (not done, not "won't do"), the done cards' ones included. */
+export function myOpenCount(items: { status: string; assignee: string | null }[], me: string): number {
+  return items.filter((i) => i.status !== 'done' && i.status !== 'canceled' && i.assignee === me).length;
+}
+
 export type AddTarget =
   | { kind: 'lane'; lane: LaneId }
   | { kind: 'status'; status: IssueStatus }

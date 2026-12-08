@@ -1,8 +1,8 @@
-// The person's to-do list (docs/todos.md): their own to-dos with a due date, reminders and a group, next to the open
-// to-dos of their done cards (Task.openTodos), which can get the same fields. Each person has their own file:
-// <data>/todos.json (single-user) or <data>/people/<id>/todos.json. The reminders: a timer every 30 s sends a push to
-// the person's phones for every reminder that is due (push.ts `notifyTodo`), and the open apps get a `todo-due`
-// message. The rules of when and what are pure in web/todos.ts (tested in todos.test.ts).
+// The person's to-do list (docs/todos.md): the issues they do themselves (server/issues.ts), with a due date,
+// reminders and a group. The open to-dos of their done cards are issues too (`syncCardTodos` in issues.ts). The
+// reminders: a timer every 30 s sends a push to the person's phones for every reminder that is due (push.ts
+// `notifyTodo`), and the open apps get a `todo-due` message. The rules of when and what are pure in web/todos.ts
+// (tested in todos.test.ts).
 import { getEvents, listTasks, patchEvent, type ChatEvent, type Task } from './store.ts';
 import { isMultiplayer, listPeople } from './people.ts';
 import { cleanDue, cleanRemind, dueFires, pastFires, remindLabel, type Fire } from '../web/todos.ts';
@@ -18,8 +18,10 @@ export function resetTodosCache() {
   resetIssuesCache();
 }
 
-export function listTodos(person: string | null): { todos: Issue[]; groups: Group[] } {
-  return { todos: myTodos(person), groups: listIssues(person).groups };
+/** `cards`: also the done cards' to-dos (they are issues now). Left out by default, since older phone apps read them
+ *  from their task's `openTodos` and would show them twice. */
+export function listTodos(person: string | null, o: { cards?: boolean } = {}): { todos: Issue[]; groups: Group[] } {
+  return { todos: myTodos(person, o), groups: listIssues(person).groups };
 }
 
 /** A new to-do: an issue the person does themselves (Todo), unless the call says otherwise. */
@@ -150,24 +152,8 @@ export function checkTodoReminders(send: (n: DueNote) => void, now = Date.now())
     if (isMultiplayer() && (!person || !people.includes(person))) continue;
     for (const x of fire) send({ person, key: `${t.id}:${x.key}`, ...noteText(t.text, x, groupName(t.group)), ref: { todo: t.id, ...(t.taskId ? { taskId: t.taskId } : {}) }, fire: x });
   }
+  // The done cards' to-dos are issues too (issues.ts `syncCardTodos`): the loop above reminds of them.
   if (changed) saveFired();
-  for (const person of people) {
-    for (const task of tasksOf(person)) {
-      if (!task.openTodos?.some((x) => (x as { due?: string }).due)) continue;
-      const card = doneCard(task.id);
-      if (!card?.todos) continue;
-      let cardChanged = false;
-      const todos = card.todos.map((t, i) => {
-        if (t.done || !t.due) return t;
-        const { send: fire, skip } = dueFires(t.due, t.remind ?? [], t.fired ?? [], now);
-        if (!fire.length && !skip.length) return t;
-        cardChanged = true;
-        for (const x of fire) send({ person, key: `${task.id}#${i}:${x.key}`, ...noteText(t.text, x, groupName(t.group)), ref: { taskId: task.id, i }, fire: x });
-        return { ...t, fired: [...(t.fired ?? []), ...fire.map((x) => x.key), ...skip.map((x) => x.key)] };
-      });
-      if (cardChanged) patchEvent(task.id, card.id, { todos });
-    }
-  }
 }
 
 let timer: NodeJS.Timeout | null = null;

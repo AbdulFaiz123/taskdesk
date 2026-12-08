@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { DATA_DIR, broadcast, listTasks, onChange, type Task } from './store.ts';
+import { DATA_DIR, broadcast, getEvents, getTask, listTasks, onChange, patchEvent, type ChatEvent, type Task } from './store.ts';
 import { isMultiplayer, listPeople } from './people.ts';
 import { cleanDue, cleanGroupName, cleanRemind, nextColor, pastFires } from '../web/todos.ts';
 import { cleanLabel, groupKeyFor, ISSUE_STATUSES, type IssueStatus } from '../web/issues.ts';
@@ -52,6 +52,9 @@ export type Issue = {
   order: number;
   /** Where it came from outside Taskdesk (the Linear import). */
   ext?: { linear?: string; url?: string };
+  /** A to-do of a done card (report_done's `open_todos`): its task, the card (event id) and its place on it. Ticking
+   *  either side ticks the other (`syncCardTodos`, `pushToCard`). */
+  card?: { task: string; event: string; i: number };
   activity?: Activity[];
   at: number;
   updatedAt: number;
@@ -411,6 +414,7 @@ export function updateIssue(actor: Actor, ref: string, body: Record<string, unkn
   if (error) throw new Error(error);
   apply(f, i, set, byOf(actor));
   save(f);
+  pushToCard(i, actor.person);
   return i;
 }
 
@@ -427,6 +431,8 @@ export function removeIssue(person: string | null, ref: string) {
   for (const [id, r] of removed) if (now - r.at > UNDO_MS) removed.delete(id);
   removed.set(i.id, { issue: structuredClone(i), by: meOf(person), at: now });
   save(f);
+  // A done card's to-do that is deleted is no longer open on its card either (else the card would bring it back).
+  if (i.card) pushToCard({ ...i, status: 'canceled' }, person);
 }
 
 /** Puts a removed issue back (Undo): `ref` is its id (or the issue the client still has, by its id). */
@@ -445,6 +451,7 @@ export function restoreIssue(person: string | null, ref: string | { id?: unknown
   if (f.issues.some((x) => x.key === back.key)) back.key = nextKey(f, back.group);
   f.issues.push(back);
   save(f);
+  pushToCard(back, person);
   return back;
 }
 
@@ -596,6 +603,7 @@ export function startedByAgent(person: string | null, ref: string, taskId: strin
   if (!i) return;
   apply(f, i, { agentTask: taskId, assignee: 'agent', status: 'progress' }, meOf(person));
   save(f);
+  pushToCard(i);
 }
 
 const closed = (s: IssueStatus) => s === 'done' || s === 'canceled';
@@ -603,13 +611,16 @@ const closed = (s: IssueStatus) => s === 'done' || s === 'canceled';
 /** The agent reported its task done: its issues are done. */
 export function issuesDone(taskId: string) {
   const f = load();
-  let changed = false;
+  const done: Issue[] = [];
   for (const i of f.issues) {
     if (i.agentTask !== taskId || closed(i.status)) continue;
     apply(f, i, { status: 'done' }, 'agent');
-    changed = true;
+    done.push(i);
   }
-  if (changed) save(f);
+  if (!done.length) return;
+  save(f);
+  // A done card's to-do follows, else the card's open to-do would open the issue again (syncCardTodos).
+  for (const i of done) pushToCard(i);
 }
 
 /** Keeps the issues in step with their task: the title of an issue Taskdesk made, Done on Archive, the folder's group,
@@ -617,6 +628,7 @@ export function issuesDone(taskId: string) {
 export function syncFromTask(task: Task) {
   const f = load();
   let changed = false;
+  const pushed: Issue[] = [];
   for (const i of f.issues) {
     if (i.agentTask !== task.id) continue;
     if (i.auto && task.bot) {
@@ -641,19 +653,23 @@ export function syncFromTask(task: Task) {
     }
     if (task.status === 'archived' && !closed(i.status)) {
       apply(f, i, { status: 'done' }, 'taskdesk');
+      pushed.push(i);
       changed = true;
     }
   }
   if (changed) save(f);
+  for (const i of pushed) pushToCard(i);
 }
 
 /** The task is gone: an issue Taskdesk made for it goes too; one handed to it goes back to the list, undone. */
 export function taskGone(taskId: string) {
   const f = load();
   let changed = false;
+  const pushed: Issue[] = [];
   for (const i of [...f.issues]) {
     if (i.agentTask !== taskId) {
       if (i.taskId === taskId) delete i.taskId, (changed = true);
+      if (i.card?.task === taskId) delete i.card, (changed = true);
       continue;
     }
     changed = true;
@@ -662,9 +678,12 @@ export function taskGone(taskId: string) {
       delete i.agentTask;
       // An agent's issue goes back to the backlog; a person's own (an old to-do they handed over) stays theirs.
       if (!closed(i.status)) apply(f, i, i.assignee === 'agent' || !i.assignee ? { status: 'backlog', assignee: null } : i.status === 'progress' ? { status: 'todo' } : {}, 'taskdesk');
+      // Its card forgets the gone task too, else the next sync writes it back.
+      if (i.card) pushed.push(i);
     }
   }
   if (changed) save(f);
+  for (const i of pushed) pushToCard(i);
 }
 
 /** Bots' companies are groups (one list for both): made once at start, and when a Bot gets a new company. */
@@ -696,10 +715,18 @@ export function watchTasks() {
   } catch (e) {
     console.error(`[issues] ${(e as Error).message}`);
   }
+  // The to-dos of done cards from before: each becomes an issue once (idempotent: `card` links it).
+  try {
+    for (const t of listTasks()) if (t.openTodos?.length) syncCardTodos(t.id);
+  } catch (e) {
+    console.error(`[issues] ${(e as Error).message}`);
+  }
   const seen = new Map<string, string>();
   onChange((msg) => {
-    const m = msg as { type?: string; task?: Task; id?: string };
+    const m = msg as { type?: string; task?: Task; id?: string; taskId?: string; event?: ChatEvent };
     try {
+      // A new done card, a ticked or edited to-do on one, or a rewind that hides or shows one.
+      if (m.type === 'event' && m.taskId && m.event?.kind === 'done') return void syncCardTodos(m.taskId);
       if (m.type === 'task' && m.task) {
         const t = m.task;
         // Only what matters here: title, status, folder, Bot, company.
@@ -720,12 +747,133 @@ export function watchTasks() {
   });
 }
 
+// ---------- done-card to-dos (report_done's open_todos) ----------
+
+type DoneEv = Extract<ChatEvent, { kind: 'done' }>;
+const newestDone = (taskId: string): DoneEv | undefined => getEvents(taskId).findLast((e): e is DoneEv => e.kind === 'done' && !(e as { hidden?: boolean }).hidden);
+const cardText = (v: string) => text(v, 500).replace(/\n+/g, ' ');
+
+/** The issue of a done card's to-do (its task's newest card, `index` on it), if there is one. */
+export function issueOfCard(taskId: string, index: number): Issue | undefined {
+  const card = newestDone(taskId);
+  return card ? load().issues.find((i) => i.card?.task === taskId && i.card.event === card.id && i.card.i === index) : undefined;
+}
+
+/** Makes the open to-dos of a task's newest done card issues of the task's person (assigned to them, `taskId` links
+ *  the task) and keeps them in step with the card: ticked, text, due date, reminders, group. Idempotent: one issue per
+ *  card to-do. A newer card that lists the same open to-do (same text) keeps its issue; an open one it no longer lists
+ *  is closed as "won't do" (it left the to-do list before, too), unless an agent or another person took it. */
+export function syncCardTodos(taskId: string): boolean {
+  const task = getTask(taskId);
+  if (!task || task.incognito) return false;
+  const f = load();
+  const card = newestDone(taskId);
+  const todos = card?.todos ?? [];
+  const mine = f.issues.filter((i) => i.card?.task === taskId);
+  if (!todos.length && !mine.length) return false;
+  const owner = meOf(task.owner ?? null);
+  const used = new Set<Issue>();
+  const relinked: Issue[] = [];
+  let changed = false;
+  todos.forEach((t, idx) => {
+    if (!card) return;
+    const title = cardText(t.text);
+    if (!title) return;
+    const i =
+      mine.find((x) => !used.has(x) && x.card!.event === card.id && x.card!.i === idx) ??
+      mine.find((x) => !used.has(x) && x.card!.event !== card.id && !closed(x.status) && x.text === title);
+    const group = t.group && f.groups.some((g) => g.id === t.group) ? t.group : undefined;
+    if (!i) {
+      // A to-do ticked before it was ever seen open (an old card): nothing to keep.
+      if (t.done) return;
+      const now = Date.now();
+      const n: Issue = { id: randomUUID().slice(0, 8), key: '', text: title, status: t.agentTask ? 'progress' : 'todo', priority: 0, labels: [], assignee: owner, creator: owner, taskId, card: { task: taskId, event: card.id, i: idx }, order: Math.min(0, ...f.issues.map((x) => x.order ?? 0)) - 1, at: card.at ?? now, updatedAt: now };
+      if (group) n.group = group;
+      n.key = nextKey(f, n.group);
+      if (t.due) {
+        n.due = t.due;
+        n.fired = t.fired ?? pastFires(t.due, t.remind ?? [], now);
+      }
+      if (t.remind?.length) n.remind = t.remind;
+      if (t.agentTask) n.agentTask = t.agentTask;
+      n.activity = [{ at: now, by: 'taskdesk', text: 'made it from a done card' }];
+      f.issues.push(n);
+      used.add(n);
+      changed = true;
+      return;
+    }
+    used.add(i);
+    if (i.card!.event !== card.id) {
+      // The same to-do on a newer card: the issue keeps its due date, reminders and group, and gives them to the card.
+      i.card = { task: taskId, event: card.id, i: idx };
+      relinked.push(i);
+      changed = true;
+      return;
+    }
+    if (i.card!.i !== idx) {
+      i.card = { task: taskId, event: card.id, i: idx };
+      changed = true;
+    }
+    const set: Partial<Issue> = {};
+    if (title !== i.text) set.text = title;
+    if ((t.due ?? null) !== (i.due ?? null)) set.due = t.due ?? null;
+    if (JSON.stringify(t.remind ?? []) !== JSON.stringify(i.remind ?? [])) set.remind = t.remind ?? [];
+    if ((group ?? null) !== (i.group ?? null)) set.group = group ?? null;
+    if (t.agentTask && t.agentTask !== i.agentTask) set.agentTask = t.agentTask;
+    if (t.done && !closed(i.status)) set.status = 'done';
+    else if (!t.done && closed(i.status)) set.status = i.agentTask || set.agentTask ? 'progress' : 'todo';
+    if (Object.keys(set).length) {
+      apply(f, i, set, 'taskdesk');
+      changed = true;
+    }
+  });
+  for (const i of mine) {
+    if (used.has(i)) continue;
+    // The newer card no longer lists it: won't do, but only while nobody worked on it (still To do, no edit by a
+    // person); else it stays as a plain issue, without its card.
+    const untouched = i.status === 'todo' && (i.activity ?? []).every((a) => a.by === 'taskdesk');
+    if (untouched && i.assignee === owner && !i.agentTask) apply(f, i, { status: 'canceled' }, 'taskdesk');
+    delete i.card;
+    changed = true;
+  }
+  if (changed) save(f);
+  for (const i of relinked) pushToCard(i);
+  return changed;
+}
+
+/** An issue of a done card changed here: its to-do on the card follows (ticked when the issue is done or won't do). */
+function pushToCard(i: Issue, person?: string | null) {
+  const c = i.card;
+  if (!c) return;
+  // Only the card task's own person (or Taskdesk itself) changes its card: a teammate who sees the issue in a shared
+  // group must not rewrite another person's chat.
+  const owner = getTask(c.task)?.owner;
+  if (person && owner && owner !== person) return;
+  const ev = getEvents(c.task).find((e): e is DoneEv => e.id === c.event && e.kind === 'done');
+  const t = ev?.todos?.[c.i];
+  if (!ev || !t) return;
+  const done = closed(i.status);
+  const next = { ...t, text: i.text };
+  if (done && !t.done) Object.assign(next, { done: true, doneAt: i.doneAt ?? Date.now() });
+  if (!done && t.done) delete next.done, delete next.doneAt;
+  for (const k of ['due', 'group', 'agentTask'] as const) {
+    const v = i[k];
+    if (v) next[k] = v;
+    else delete next[k];
+  }
+  if (i.remind?.length) next.remind = i.remind;
+  else delete next.remind;
+  if (JSON.stringify(next) === JSON.stringify(t)) return;
+  patchEvent(c.task, ev.id, { todos: ev.todos!.map((x, k) => (k === c.i ? next : x)) });
+}
+
 // ---------- the to-do calls (todos.ts, /api/todos, the phone apps) ----------
 
-/** "My to-dos": what the person does themselves, open or done. */
-export function myTodos(person: string | null): Issue[] {
+/** "My to-dos": what the person does themselves, open or done. `cards`: also the done cards' to-dos (older phone apps
+ *  read those from their task's `openTodos`, so by default they are left out here and show only once). */
+export function myTodos(person: string | null, o: { cards?: boolean } = {}): Issue[] {
   const me = meOf(person);
-  return listIssues(person).issues.filter((i) => i.assignee === me && i.status !== 'canceled');
+  return listIssues(person).issues.filter((i) => i.assignee === me && i.status !== 'canceled' && (o.cards || !i.card));
 }
 
 /** Every issue of everyone (the reminder timer). */

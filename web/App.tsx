@@ -93,9 +93,10 @@ import { vaultAction } from "./PasswordVaults.tsx";
 import { SETUP_ITEMS_EVENT, progress, setupBoxShown, showSetup } from "./setupItems.ts";
 import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
+import { WHO } from "./issues.ts";
 import { FolderPick, SideSort } from "./SideSort.tsx";
 import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, sectionize } from "./sidesort.ts";
-import { IssuesPage } from "./Issues.tsx";
+import { IssuesPage, TODOS_WHO } from "./Issues.tsx";
 import { INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
 import { needsCount as inboxNeeds } from "./inbox-rules.ts";
 import { LaterPage, SCHEDULED_ACT, ScheduledPage, type ScheduledAct } from "./TaskPages.tsx";
@@ -758,19 +759,9 @@ export function App() {
   }, []);
   const [sideShare, setSideShare] = useState(() => clampShare(Number(store.get("sideWidth"))));
   useEffect(() => store.set("sideWidth", String(sideShare)), [sideShare]);
-  // The To-dos count on the side's head (the same open to-dos the page counts, plus the done cards' ones).
-  const [sideTodoCount, setSideTodoCount] = useState<number | null>(null);
-  useEffect(() => {
-    if (!side) return;
-    const load = () =>
-      api.issues().then(
-        (d) => setSideTodoCount(openTodoCount(d.issues, d.me)),
-        () => {},
-      );
-    load();
-    window.addEventListener(TODOS_EVENT, load);
-    return () => window.removeEventListener(TODOS_EVENT, load);
-  }, [side]);
+  // My open to-dos (the done cards' ones are issues too): the side's head and the phone's To-dos tab count them, as
+  // the sidebar's row does. Loaded with the issue groups below.
+  const [myTodoCount, setMyTodoCount] = useState<number | null>(null);
   // The sidebar: ⌘B or the button top left hides it, like Claude's; the choice is kept per device.
   const [sideOff, setSideOff] = useState(() => store.get("sideOff") === "1");
   const toggleSide = useCallback(() => setSideOff((v) => { store.set("sideOff", v ? "0" : "1"); return !v; }), []);
@@ -2177,6 +2168,7 @@ export function App() {
           const byTask: Record<string, string> = {};
           for (const i of d.issues) if (i.agentTask && i.group && name.get(i.group)) byTask[i.agentTask] = name.get(i.group)!;
           setIssueGroups({ names: d.groups.map((g) => g.name), byTask });
+          setMyTodoCount(openTodoCount(d.issues, d.me));
         },
         () => {},
       );
@@ -2840,6 +2832,18 @@ export function App() {
         keys: "G T",
         run: () => showTodos(),
       },
+      // The To-dos page's filter (web/issues.ts `WHO`; F on the page steps through them): saved for the page, sent to
+      // it when it shows already.
+      ...WHO.map((w) => ({
+        id: `todos-${w.id}`,
+        label: tr(w.id === "mine" ? "To-dos: only mine" : w.id === "all" ? "To-dos: everything" : "To-dos: what agents do"),
+        group: "Tasks",
+        run: () => {
+          store.set("issues:who", w.id);
+          window.dispatchEvent(new CustomEvent(TODOS_WHO, { detail: w.id }));
+          showTodos();
+        },
+      })),
       {
         id: "inbox",
         label: "Inbox: mail and chats",
@@ -4802,9 +4806,9 @@ export function App() {
       setPhoneChat(true);
     },
   };
-  // To-dos beside the task (web/side.ts, web/Side.tsx): the whole To-dos page right of the chat.
-  const cardTodoTasks = todoProps.tasks.filter((t) => t.openTodos?.length);
-  const sideCount = sideTodoCount === null ? null : sideTodoCount + cardTodoTasks.reduce((n, t) => n + (t.openTodos?.length ?? 0), 0);
+  // To-dos beside the task (web/side.ts, web/Side.tsx): the whole To-dos page right of the chat. Its count: my open
+  // to-dos (the done cards' ones are issues too).
+  const sideCount = myTodoCount;
   const chatEl = task ? (
     <Chat
       key={task.id}
@@ -4911,7 +4915,7 @@ export function App() {
       flash={flash}
     />
   ) : todosPage && !(phone && phoneTab === "todos") ? (
-    <IssuesPage tasks={tasks} cardTasks={todoProps.tasks.filter((t) => t.openTodos?.length)} multi={mp} onOpenTask={todoProps.onOpen} onTick={todoProps.onTick} flash={flash} onBack={() => closePage("todos")} onBeside={() => showSide()} />
+    <IssuesPage tasks={tasks} multi={mp} onOpenTask={todoProps.onOpen} flash={flash} onBack={() => closePage("todos")} onBeside={() => showSide()} />
   ) : laterPage ? (
     <LaterPage {...taskPageProps} tasks={byTab.reminders} onBack={() => closePage("later")} onBackNow={(t) => {
       remember(t, "Brought back");
@@ -4940,8 +4944,8 @@ export function App() {
       {settingsPane}
     </Settings>
   );
-  // The To-dos badge of the phone's bottom bar: the open to-dos of my done cards.
-  const todoCount = tasks.reduce((n, t) => n + (!mp || isMine(t) ? (t.openTodos?.length ?? 0) : 0), 0);
+  // The To-dos badge of the phone's bottom bar: my open to-dos (my done cards' ones included).
+  const todoCount = myTodoCount ?? 0;
   // A slash command of the reply box (Chat.tsx, slash.ts) that is a Taskdesk button: its ⌘K command, the details
   // panel, or a new conversation (/clear).
   const slashCtx = useRef({ commands, task, flash });
@@ -5556,7 +5560,7 @@ export function App() {
 
       {sideSplit && (
         <SidePane count={sideCount} onPage={showTodos} onClose={() => setSide(false)} onShare={setSideShare}>
-          <IssuesPage side tasks={tasks} cardTasks={cardTodoTasks} multi={mp} onOpenTask={todoProps.onOpen} onTick={todoProps.onTick} flash={flash} onBack={() => setSide(false)} />
+          <IssuesPage side tasks={tasks} multi={mp} onOpenTask={todoProps.onOpen} flash={flash} onBack={() => setSide(false)} />
         </SidePane>
       )}
       {help && <Help server={server} caps={caps} whatsapp={waOn} onClose={() => setHelp(false)} />}

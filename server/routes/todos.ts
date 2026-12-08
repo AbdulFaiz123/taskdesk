@@ -1,6 +1,7 @@
-// The person's to-do list (server/todos.ts): their own to-dos and groups. The to-dos of done cards stay on their task
-// (`POST /api/tasks/:id/todo`, which also takes due, remind, group and text).
-//   GET    /api/todos                 { todos, groups }
+// The person's to-do list (server/todos.ts): the issues they do themselves, and the groups. The to-dos of done cards
+// are issues too; their card ticks them as well (`POST /api/tasks/:id/todo`, which also takes due, remind, group, text).
+//   GET    /api/todos[?cards=1]       { todos, groups }; with cards=1 also the done cards' to-dos (older phone apps
+//                                    read those from the tasks' `openTodos`, so they are left out by default)
 //   POST   /api/todos                 { text, notes?, group?, due?, remind?, taskId? } → the to-do
 //   POST   /api/todos/:id             the fields to change (also done: true|false) → the to-do
 //   DELETE /api/todos/:id
@@ -18,7 +19,7 @@ export function register(router: Router) {
     const person = ctx.person;
     try {
       if (parts.length === 2) {
-        if (method === 'GET') return json(res, 200, listTodos(person));
+        if (method === 'GET') return json(res, 200, listTodos(person, { cards: url.searchParams.get('cards') === '1' }));
         if (method === 'POST') return json(res, 200, addTodo(person, await readBody(req)));
       }
       if (parts[2] === 'groups') {

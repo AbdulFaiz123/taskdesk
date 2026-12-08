@@ -200,6 +200,79 @@ test('a task a person starts gets its issue; it follows the task: title, folder 
   assert.ok(issues.listIssues('bob').groups.some((g) => g.name === 'Examplecorp'), "a Bot's company is a shared group");
 });
 
+test('done-card to-dos are issues of the task\'s person: once each, ticked both ways, a newer card keeps them, old phones see no doubles', async () => {
+  issues.watchTasks();
+  const task = store.createTask({ prompt: 'Plan the trip', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const acme = issues.listIssues('ann').groups.find((g) => g.name === 'Acme')!;
+  const card = store.addEvent(task.id, { kind: 'done', summary: 'Booked', links: [], todos: [{ text: 'Pay the deposit', due: '2099-03-01', group: acme.id }, { text: 'Pack' }] } as never);
+  const ofTask = () => issues.listIssues('ann').issues.filter((i) => i.card?.task === task.id);
+  let mine = ofTask();
+  assert.equal(mine.length, 2, 'one issue per card to-do');
+  const pay = mine.find((i) => i.text === 'Pay the deposit')!;
+  assert.deepEqual([pay.status, pay.assignee, pay.taskId, pay.due, pay.group, pay.card], ['todo', 'ann', task.id, '2099-03-01', acme.id, { task: task.id, event: card.id, i: 0 }]);
+  assert.equal(issues.listIssues('bob').issues.some((i) => i.id === pay.id), false, 'only the task\'s person sees them');
+  // Idempotent: another sync (a restart, a patch) makes no second issue.
+  issues.syncCardTodos(task.id);
+  issues.syncCardTodos(task.id);
+  assert.equal(ofTask().length, 2);
+
+  // Ticked on the issue: the card follows.
+  issues.updateIssue(ann, pay.id, { status: 'done' });
+  const ev = () => store.getEvents(task.id).find((e) => e.id === card.id) as { todos: { text: string; done?: boolean; due?: string }[] };
+  assert.equal(ev().todos[0].done, true);
+  assert.equal(store.getTask(task.id)!.openTodos?.length, 1, 'the task\'s open to-dos (old phone apps) follow');
+  // Unticked on the card (the `todo` action): the issue opens again.
+  store.patchEvent(task.id, card.id, { todos: ev().todos.map((t, k) => (k === 0 ? { ...t, done: false } : t)) });
+  assert.equal(issues.findIssue('ann', pay.id)!.status, 'todo');
+  // Edits go both ways too.
+  issues.updateIssue(ann, pay.id, { due: '2099-04-01' });
+  assert.equal(ev().todos[0].due, '2099-04-01');
+
+  // /api/todos leaves them out for the older phone apps (they read openTodos); ?cards=1 has them.
+  assert.equal(todos.listTodos('ann').todos.some((t) => t.card), false);
+  assert.equal(todos.listTodos('ann', { cards: true }).todos.filter((t) => t.card?.task === task.id).length, 2);
+
+  // A newer card: the same open to-do keeps its issue; one it no longer lists is "won't do"; a new one is new.
+  const pack = mine.find((i) => i.text === 'Pack')!;
+  const card2 = store.addEvent(task.id, { kind: 'done', summary: 'Again', links: [], todos: [{ text: 'Pay the deposit' }, { text: 'Print the tickets' }] } as never);
+  mine = issues.listIssues('ann').issues.filter((i) => i.card?.task === task.id || i.id === pack.id);
+  assert.deepEqual(issues.findIssue('ann', pay.id)!.card, { task: task.id, event: card2.id, i: 0 });
+  assert.equal(issues.findIssue('ann', pay.id)!.due, '2099-04-01', 'it keeps its due date');
+  assert.equal(issueOnCard(task.id, 0) && (issueOnCard(task.id, 0) as { due?: string }).due, '2099-04-01', 'and gives it to the newer card');
+  assert.equal(issues.findIssue('ann', pack.id)!.status, 'canceled');
+  assert.equal(issues.findIssue('ann', pack.id)!.card, undefined);
+  assert.ok(mine.some((i) => i.text === 'Print the tickets' && i.status === 'todo'));
+
+  // Deleted as an issue: ticked on the card, so it does not come back.
+  const print = ofTask().find((i) => i.text === 'Print the tickets')!;
+  issues.removeIssue('ann', print.id);
+  issues.syncCardTodos(task.id);
+  assert.equal(ofTask().some((i) => i.text === 'Print the tickets'), false);
+  assert.equal(issueOnCard(task.id, 1)?.done, true);
+
+  // "Let an agent do it" from the card: the issue goes to the agent.
+  assert.equal(issues.issueOfCard(task.id, 0)?.id, pay.id);
+
+  // The agent's task reports done: the issue is done and its card to-do is ticked, so no later sync opens it again.
+  issues.startedByAgent('ann', pay.id, 'agenttask1');
+  issues.issuesDone('agenttask1');
+  assert.equal(issueOnCard(task.id, 0)?.done, true);
+  issues.syncCardTodos(task.id);
+  assert.equal(issues.findIssue('ann', pay.id)!.status, 'done', 'a finished hand-over stays done');
+
+  // The owner reopens it: the card follows.
+  issues.updateIssue(ann, pay.id, { status: 'todo' });
+  assert.equal(issueOnCard(task.id, 0)?.done, undefined);
+
+  // A newer card that drops an issue someone worked on keeps it as a plain issue (not "won't do").
+  store.addEvent(task.id, { kind: 'done', summary: 'Third', links: [], todos: [{ text: 'Something else' }] } as never);
+  const kept = issues.findIssue('ann', pay.id)!;
+  assert.notEqual(kept.status, 'canceled');
+  assert.equal(kept.card, undefined);
+});
+
+const issueOnCard = (taskId: string, i: number) => (store.getEvents(taskId).findLast((e) => e.kind === 'done') as { todos?: { done?: boolean }[] } | undefined)?.todos?.[i];
+
 test('the Linear import: statuses, keys, labels, people by email; again only the new ones', () => {
   assert.equal(statusOf({ name: 'In Review', type: 'started' }), 'review');
   assert.equal(statusOf({ name: 'In Progress', type: 'started' }), 'progress');

@@ -17,7 +17,7 @@ test('the width stays between 30 and 70 percent; junk is half', () => {
   assert.equal(clampShare(0), 0.5);
 });
 
-test('the count: mine, the agent\'s and the inbox; not done, not someone else\'s', () => {
+test('the count: only mine and open; not the agent\'s, the inbox, done or someone else\'s', () => {
   const n = openTodoCount(
     [
       { status: 'todo', assignee: 'me' },
@@ -29,5 +29,5 @@ test('the count: mine, the agent\'s and the inbox; not done, not someone else\'s
     ],
     'me',
   );
-  assert.equal(n, 3);
+  assert.equal(n, 1);
 });

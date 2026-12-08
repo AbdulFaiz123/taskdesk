@@ -103,6 +103,8 @@ test('the timer: a reminder that is due goes out once, with the group in the tex
 });
 
 test('card to-dos: the todo action sets due, remind and group; the timer reminds; ticking still works', async () => {
+  // Card to-dos are issues (issues.ts `syncCardTodos`, started with the service): the issue reminds.
+  (await import('./issues.ts')).watchTasks();
   const task = store.createTask({ prompt: 'x', cwd: dir, model: 'm', title: 'Card' });
   store.addEvent(task.id, { kind: 'done', summary: 'Done', links: [], todos: [{ text: 'Rechnung zahlen' }] } as never);
   const g = todos.listTodos(null).groups[0];

@@ -661,7 +661,7 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
             disabled={!canArchive}
             onClick={p.onArchive}
             data-hint="archive"
-            data-tip={tipFor(task, "archive", openTodos ? `${archiveLabel(task)}; the open to-dos stay in Your to-dos · E` : `${archiveLabel(task)} · E`)}
+            data-tip={tipFor(task, "archive", openTodos ? `${archiveLabel(task)}; the open to-dos stay in To-dos · E` : `${archiveLabel(task)} · E`)}
           >
             <I.archive /> {archiveLabel(task)} <kbd>E</kbd>
           </button>
