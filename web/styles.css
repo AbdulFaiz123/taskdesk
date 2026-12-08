@@ -3781,3 +3781,10 @@ a.ib-at:hover { text-decoration: underline; }
 /* A Bot shows the BOT tag column, not its face. */
 .srow-face { display: none; }
 .srow-run { font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; color: var(--ink-faint); white-space: nowrap; }
+
+/* Cards: an option's "?" (Explain) shows only while the pointer is on that option or it has focus, so a card reads calm;
+   its place stays, so nothing moves. ⌥1–9 still explains. Touch screens have no hover: there it always shows. */
+@media (hover: hover) and (pointer: fine) {
+  .dock-opt-wrap > .opt-explain:not(.asked) { opacity: 0; transition: opacity 120ms ease; }
+  .dock-opt-wrap:hover > .opt-explain, .dock-opt-wrap:focus-within > .opt-explain { opacity: 1; }
+}

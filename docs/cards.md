@@ -107,7 +107,7 @@ On the iPhone, the one place in a task that needs the person: pinned between the
 - **Option + note** (off: a pick never takes the reply box's text; it stays until it is sent or deleted. The server still reads `note`): when the reply box had text, the options read "EU + note"; a click sends `{ text: reply, note }`
   and empties the box. Without text a click sends the reply alone.
 - `multi: true`: checkboxes next to the options and "Send N" (⇧1–9, ⇧↵ on the web), as before.
-- **Explain**: a "?" next to every option and next step, always visible (web also ⌥1–9, iPhone also long-press).
+- **Explain**: a "?" next to every option and next step (web: shows on hover or focus, always on touch screens; also ⌥1–9; iPhone: always visible, also long-press).
 - **No text field inside the card.** A card with `input` (or without options) puts the reply box into answer mode: its
   placeholder becomes the card's placeholder (else "Your answer…"), the web opens and focuses the reply box.
 - Remind options: one row of small bell chips under the options ("🔔 Fri 9:35"), not big buttons.
