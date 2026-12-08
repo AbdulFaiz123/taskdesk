@@ -94,7 +94,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "care", label: "Nightly care", words: "nightly retro night maintenance update check" },
   { section: "care", label: "Report problems in Taskdesk", words: "report upstream github issue pull request pr bug automatic" },
   { section: "care", label: "Last nightly run", words: "nightly last run summary" },
-  { section: "reports", label: "Your reports", words: "sent reports history status" },
+  { section: "reports", label: "Show all reported bugs", words: "your sent reports history status list" },
+  { section: "reports", label: "Reported bugs", words: "your sent reports history status list" },
   // Models (accounts)
   { section: "accounts", label: "New tasks use", words: "default model opus sonnet haiku fable choose model" },
   { section: "accounts", label: "Automatic leans to", words: "automatic auto routing cheaper faster quality" },

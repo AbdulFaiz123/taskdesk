@@ -163,5 +163,6 @@ export const DE: Record<string, string> = {
   'Why the limits fill fast': 'Warum sich die Limits schnell füllen',
   'Your chat': 'Dein Chat',
   'Your name': 'Dein Name',
-  'Your reports': 'Deine Berichte',
+  'Show all reported bugs': 'Alle gemeldeten Fehler zeigen',
+  'Reported bugs': 'Gemeldete Fehler',
 };

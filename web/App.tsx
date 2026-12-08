@@ -343,6 +343,8 @@ export function App() {
   }, []);
   const [bugOffers, setBugOffers] = useState<boolean | null>(null);
   const [bugRows, setBugRows] = useState<BugReportRow[] | null>(null);
+  // Settings › Bug reports: the sent reports sit on their own view behind "Show all reported bugs".
+  const [allBugs, setAllBugs] = useState(false);
   const [bugGithub, setBugGithub] = useState<{ repo: string; login: string | null } | null>(null);
   const [starOnSignIn, setStarOnSignIn] = useState(true);
   const [linkPicker, setLinkPicker] = useState(false);
@@ -1275,6 +1277,7 @@ export function App() {
   }, [bugOffers, flash]);
   useEffect(() => {
     if (settings === "reports" || bugOffers === null) loadBugReports();
+    setAllBugs(false);
   }, [settings, loadBugReports]); // eslint-disable-line react-hooks/exhaustive-deps
   // Settings › Care (docs/care.md): one status call, loaded while the section is open (every 30 s).
   const [care, setCare] = useState<CareStatus | null>(null);
@@ -4141,6 +4144,31 @@ export function App() {
         );
       }
       case "reports":
+        if (allBugs)
+          return (
+            <>
+              <SetTitle title="Reported bugs">
+                <button type="button" className="btn sm" onClick={() => setAllBugs(false)} data-tip="Back to Bug reports">
+                  Back
+                </button>
+              </SetTitle>
+              <SetGroup>
+                {bugRows === null && <SetRow label="Loading…" />}
+                {bugRows?.length === 0 && <SetRow label="None yet" />}
+                {bugRows?.map((r) => (
+                  <SetRow key={r.id} label={`${r.kind === "idea" ? "Idea" : "Bug"} · ${new Date(r.at).toLocaleString()}`} tip={r.text || r.summary || undefined}>
+                    {r.status === "github" && r.githubTask ? (
+                      <button type="button" className="btn sm ghost" onClick={() => openGithubTask(r.githubTask!)}>
+                        {statusText(r.status)}
+                      </button>
+                    ) : (
+                      <span className={r.status === "refused" ? "warn" : "muted"}>{statusText(r.status)}</span>
+                    )}
+                  </SetRow>
+                ))}
+              </SetGroup>
+            </>
+          );
         return (
           <>
             <SetTitle title="Bug reports" />
@@ -4164,21 +4192,15 @@ export function App() {
               </SetRow>
               <SetSwitch label="Offer a report when Taskdesk hits an error" tip="A card in the task asks you; nothing is sent without your click; all your devices" on={bugOffers !== false} onChange={() => void toggleBugOffers()} />
             </SetGroup>
-            <SetGroup title="Your reports">
-              {bugRows === null && <SetRow label="Loading…" />}
-              {bugRows?.length === 0 && <SetRow label="None yet" />}
-              {bugRows?.map((r) => (
-                <SetRow key={r.id} label={`${r.kind === "idea" ? "Idea" : "Bug"} · ${new Date(r.at).toLocaleString()}`} tip={r.text || r.summary || undefined}>
-                  {r.status === "github" && r.githubTask ? (
-                    <button type="button" className="btn sm ghost" onClick={() => openGithubTask(r.githubTask!)}>
-                      {statusText(r.status)}
-                    </button>
-                  ) : (
-                    <span className={r.status === "refused" ? "warn" : "muted"}>{statusText(r.status)}</span>
-                  )}
+            {!!bugRows?.length && (
+              <SetGroup>
+                <SetRow label="Show all reported bugs" tip="Your sent bugs and ideas with their state">
+                  <button type="button" className="btn sm" onClick={() => setAllBugs(true)}>
+                    {bugRows.length} ›
+                  </button>
                 </SetRow>
-              ))}
-            </SetGroup>
+              </SetGroup>
+            )}
           </>
         );
       case "notifications":
