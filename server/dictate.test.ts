@@ -79,7 +79,7 @@ test('a complete transcript: one call with gpt-transcribe', async () => {
 });
 
 test('a cut transcript goes once more through the second model, the longer one wins', async () => {
-  const calls = fakeOpenAI({ 'gpt-transcribe': 'Gib mir die Card gleich gern nochmal.', 'whisper-1': words(40) });
+  const calls = fakeOpenAI({ 'gpt-transcribe': 'Schick mir das bitte nochmal.', 'whisper-1': words(40) });
   assert.equal(await transcribe(wav(12), 'auto'), words(40));
   assert.deepEqual(calls, ['gpt-transcribe', 'whisper-1']);
 });

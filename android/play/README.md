@@ -26,4 +26,4 @@ google-chrome --headless=new --hide-scrollbars --allow-file-access-from-files --
   --screenshot=feature-graphic.png "file://$PWD/feature.html"
 ```
 
-Data safety, content rating and the account: docs/android.md, "The Play Console".
+Data safety, content rating and the account: docs/maintainers/android.md, "The Play Console".

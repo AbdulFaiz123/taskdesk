@@ -1,7 +1,7 @@
 name: Android release
 
 # Builds the Android app's release bundle (AAB), signed with the upload key, and uploads it to Google Play
-# (docs/android.md, "Release (Google Play)"). Every upload goes to internal testing: the edge channel (docs/RELEASING.md,
+# (docs/maintainers/android.md, "Release (Google Play)"). Every upload goes to internal testing: the edge channel (docs/RELEASING.md,
 # "Channels and promotion"; .github/workflows/promote.yml moves a build on to `beta` or `production`). Runs on every
 # push to master that changes android/ or mesh/, every night as a fallback when android/ or mesh/ changed since the
 # last release (tag `android-v*`), by hand (Actions › Android release › Run workflow, track `internal` by default) or

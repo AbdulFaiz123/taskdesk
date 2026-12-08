@@ -2,9 +2,9 @@
 
 # Token budget: continuous coding with little loss of quality
 
-This page is for a setup like ours: one long coordinator session (`/subagents`) that runs all day and hands the work to subagents. It covers why such a session gets expensive, what helps (ranked), what the kit now does by itself, and what we do not cut.
+This page is for a setup with one long coordinator session (`/subagents`) that runs all day and hands the work to subagents. It covers why such a session gets expensive, what helps (ranked), what the kit now does by itself, and what is not cut.
 
-A measured example (one coordinator session): 320k of a 400k auto-compact window in use. Messages 239k, MCP tool definitions 24k, system tools 21k, skills 10k, MCP server instructions 7k. The biggest waste we found was a download monitor that reported every 1%, each report a full turn.
+A measured example (one coordinator session): 320k of a 400k auto-compact window in use. Messages 239k, MCP tool definitions 24k, system tools 21k, skills 10k, MCP server instructions 7k. The biggest waste found was a download monitor that reported every 1%, each report a full turn.
 
 ## Principles
 
@@ -29,7 +29,7 @@ So: **compaction first, a fresh session at a natural boundary** (the coordinator
 
 ## Measures, ranked
 
-Effects are estimates for our setup. "Quality" is the effect on the result, not on speed.
+Effects are estimates for this setup. "Quality" is the effect on the result, not on speed.
 
 | # | Measure | Tokens | Quality | Where |
 |---|---|---|---|---|
@@ -42,7 +42,7 @@ Effects are estimates for our setup. "Quality" is the effect on the result, not 
 | 7 | Small CLAUDE.md, imports and MEMORY.md (under 200 lines / 25 KB each; workflows into skills, which load on demand) | Low to medium: these load in every turn | None | `taskdesk doctor` warns |
 | 8 | Prefer CLI tools (`gh`, `cf`) over MCP servers where both exist | Low | None | Habit; the [costs page](https://code.claude.com/docs/en/costs#reduce-mcp-server-overhead) recommends it |
 
-## What we do not cut
+## What is not cut
 
 - **Opus at the default effort** for implementation, design, security reviews and hard fixes. A cheaper model that gets a design or a security review wrong costs more than it saves.
 - **Verification.** Live tests, CI, the independent review of sensitive changes, the leftover check after a merge round. Never skip them to save tokens.
@@ -103,7 +103,7 @@ The kit reads the window the way Claude Code applies it ([model-config, "Set the
 
 - Whether the desktop app honours the override and the window is still open: `doctor` lists sessions that went more than 10 points past the threshold without compacting. Please report what it shows after a day on the team profile.
 - `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` can only lower the threshold, and it applies only in sessions that compact before the model's context limit ([env-vars](https://code.claude.com/docs/en/env-vars)).
-- Public bug reports (not verified by us) say it is ignored in some setups: in the `env` block of settings.json, in remote or bridge-attached sessions such as the desktop app, and above the default threshold. That is why `doctor` checks real sessions.
+- Public bug reports (not verified here) say it is ignored in some setups: in the `env` block of settings.json, in remote or bridge-attached sessions such as the desktop app, and above the default threshold. That is why `doctor` checks real sessions.
 - The rotation check sees subagents and background tasks of the session from its transcript. A task started by other means (another session, a shell outside Claude Code) is invisible to it.
 - The `status-reminder` reminder on Stop makes Claude take one more turn. It comes once per step, so the cost is small next to what it saves.
 
@@ -114,7 +114,7 @@ Anthropic:
 - [Effective context engineering for AI agents](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents)
 - [How we built our multi-agent research system](https://www.anthropic.com/engineering/multi-agent-research-system)
 
-Community (unverified; we could not open them from here):
+Community (unverified; not opened when this page was written):
 - [CLAUDE_AUTOCOMPACT_PCT_OVERRIDE cannot raise the threshold above the default (83%)](https://claudeissues.com/issue/31806-claude-autocompact-pct-override-cannot-raise-threshold-above-default-83)
 - [CLAUDE_AUTOCOMPACT_PCT_OVERRIDE in the settings.json env block silently ignored](https://claudeissues.com/issue/63186-claude-autocompact-pct-override-in-settings-json-env-block-silently-ignored-by-a)
 - [Remote/bridge-attached sessions silently disable threshold auto-compaction](https://claudeissues.com/issue/70477-remote-bridge-attached-sessions-silently-disable-threshold-auto-compaction-and-i)

@@ -26,10 +26,11 @@ Let a coding agent do either from one prompt: [AGENTS-SETUP.md](AGENTS-SETUP.md)
 - [security-model.md](security-model.md): who can reach Taskdesk, what agents can see, what leaves the machine
 - [server-parity.md](server-parity.md): what works on a server compared with a local install
 - [iphone.md](iphone.md): build the iPhone and iPad app with your own Apple ID, pair it, push (optional)
-- [android.md](android.md): the Android app (on Google Play, all phases built)
+- [android.md](android.md): the Android app (on Google Play): build it, pair it, push
 - [logins.md](logins.md): website logins, payment cards and SMS codes for agents
 - [bots.md](bots.md), [whatsapp.md](whatsapp.md), [todos.md](todos.md)
 - [care.md](care.md): how Taskdesk keeps itself healthy: updates, failures repaired at once, the nightly care run, reports to the Taskdesk project
 - [RELEASING.md](RELEASING.md): versions, update channels, releases
+- [maintainers/](maintainers/): for the people who build and release Taskdesk: the Android app's plan and Play release ([android.md](maintainers/android.md)), TestFlight and the App Store ([iphone.md](maintainers/iphone.md)), the voice model tests ([voice-transcription.md](maintainers/voice-transcription.md)), why agents use Chrome DevTools ([chrome.md](maintainers/chrome.md))
 - [CLAUDE.md](../CLAUDE.md): the map of the code (written for coding agents, useful for people too)
 - [CONTRIBUTING.md](../CONTRIBUTING.md), [SECURITY.md](../SECURITY.md)

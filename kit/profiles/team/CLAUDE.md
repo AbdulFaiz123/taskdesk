@@ -1,6 +1,6 @@
 # Team rules (taskdesk profile `team`)
 
-Shared by everyone who runs `taskdesk setup --profile team,…`. Change them by PR to taskdesk; the other person reviews.
+Shared by everyone who runs `taskdesk setup --profile team,…`. Change them by PR to taskdesk; another person on the team reviews.
 
 Order of precedence: the user's instruction in the session, then the project's own `CLAUDE.md`, then these rules, then personal rules. Project rules (branch names, release flow, i18n, Linear, the layout of `TASKS.md`) live only in that repo's `CLAUDE.md`; read it first and do not repeat them here.
 
@@ -31,7 +31,7 @@ Order of precedence: the user's instruction in the session, then the project's o
 - Coordinator: after every agent finishes, check its `Left running:` line and run `taskdesk leftovers`; stop what it lists as orphaned (`taskdesk leftovers --clean`) and report the "check manually" items. A background task you started counts too: stop it when its job is done.
 - Every question to the human carries its full context: what, why, the options and your recommendation, so it can be answered without scrolling back.
 
-## Token budget (coordinator sessions; docs/token-budget.md in taskdesk)
+## Token budget (coordinator sessions; kit/docs/token-budget.md in taskdesk)
 
 - Background monitors and notifications report milestones only: 25/50/75/done, a CI result, an agent done. Never per-percent or per-line progress; every notification is a full turn that re-sends the whole context.
 - Compaction first. Auto-compact runs early (team profile: at 55% of a 400k window); the `pre-compact` hook saves a local status snapshot (never commit it). Keep the handoff file and the status page current, so a compaction loses nothing.
@@ -58,4 +58,4 @@ When compacting, keep: running agents and background tasks with their ids, task 
 
 ## Promote a rule
 
-When a correction or memory note keeps proving useful and is not personal or project-specific, propose it for this file: a short PR to taskdesk with the rule and one line on why. The other person reviews; after the merge every Mac has it within about 10 minutes. Then delete the memory note so the two do not drift apart.
+When a correction or memory note keeps proving useful and is not personal or project-specific, propose it for this file: a short PR to taskdesk with the rule and one line on why. Another person on the team reviews; after the merge every Mac has it within about 10 minutes. Then delete the memory note so the two do not drift apart.

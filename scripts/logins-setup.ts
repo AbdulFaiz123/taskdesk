@@ -25,9 +25,9 @@
 //   --manager onepassword switches back for the vaults after it.
 //
 //   node ~/.taskdesk/app/scripts/logins-setup.ts \
-//     --free "company.1password.eu:Server" \
-//     --request "company.1password.eu:Server Prod (Freigabe)" \
-//     --request "my.1password.eu:Privat (auf Anfrage)"
+//     --free "company.1password.eu:Agents" \
+//     --request "company.1password.eu:Agents (on request)" \
+//     --request "my.1password.eu:Private (on request)"
 //
 // Options: --expires-in 89d (service-account lifetime, 1Password allows less than 90 days; default: no expiry), --server https://… (default: the
 // Taskdesk app's saved server), --name-prefix "Taskdesk" (service-account names), --dry-run (checks only),

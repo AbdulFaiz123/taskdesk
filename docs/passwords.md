@@ -43,7 +43,7 @@ R; `POST /api/passwords/rename {slug, name}`, the person only) changes only the 
 (their AAD names the slug), the tokens, `login_fill`/`login_change` (`vault` is the slug) and the phone apps go on
 unchanged, and the phones show the new name at their next read of `GET /api/vault/passwords`. A new vault that takes a
 renamed vault's old name gets the next free slug (`work-2`). The Mac's Touch ID dialog and the iPhone's approval show a
-name that does not fit its slug together with the slug ("Taskdesk (linedesk)"), so a server cannot pass one vault off
+name that does not fit its slug together with the slug ("Taskdesk (acme)"), so a server cannot pass one vault off
 as another.
 
 Connected vaults keep their name current the same way: renamed in 1Password, the next list read takes the new name

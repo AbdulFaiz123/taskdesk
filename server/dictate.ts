@@ -61,7 +61,7 @@ function releaseModels() {
 // Voice messages (sent at once, transcribed afterwards) go first to Mistral's Voxtral through the person's own OpenRouter
 // key when they have one: the fewest errors on real mixed German/English messages, but about 3 s slower, so live
 // dictation stays on gpt-transcribe. gpt-4o-transcribe (the default until 2026-12) skipped whole sentences in about one
-// voice message in four. docs/voice-transcription.md has the comparison.
+// voice message in four. docs/maintainers/voice-transcription.md has the comparison.
 const CLOUD_KEY = () => process.env.TASKDESK_SECRET_OPENAI_KEY?.trim() || '';
 const CLOUD_STT = process.env.TASKDESK_STT_MODEL || 'gpt-transcribe';
 /** Second try when the first transcript is too short for the speech in it (`looksCut`) and no other engine is there. */
@@ -216,7 +216,7 @@ async function cloudTranscribe(wav: Buffer, language: string, list: Engine[], pa
   }
   if (!list[i + 1]) return text;
   if (!looksCut(text, speech)) {
-    // Voice messages: the backup ran next to it. Merging both transcripts beat either one alone (docs/voice-transcription.md).
+    // Voice messages: the backup ran next to it. Merging both transcripts beat either one alone (docs/maintainers/voice-transcription.md).
     if (!parallel || i !== 0) return text;
     const alt = await Promise.race([run(1).catch(() => ''), new Promise<string>((r) => setTimeout(() => r(''), MERGE_WAIT_MS).unref?.())]);
     return alt ? merge(text, alt) : text;

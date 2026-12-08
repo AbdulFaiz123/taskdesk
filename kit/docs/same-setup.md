@@ -18,7 +18,7 @@ Each Mac's choices live in `~/.config/taskdesk/config.json`. Setup writes every 
 ## Where rules go
 
 - **Rules of one project** (a project's i18n rule, a repo's test commands, its release flow) belong in that project's own `CLAUDE.md`. They travel with the project's repo and reach everyone who works in it.
-- **Global rules both of you should follow everywhere** go into the kit: `profiles/team/CLAUDE.md` (the shared team profile, stacked with your company and personal profiles, see [Profiles](profiles.md#layers-team-company-personal)) for short rules (setup imports it into `~/.claude/CLAUDE.md` in a marked block, the rest of that file stays yours), or a skill under `profiles/<team>/skills/` for a longer way of working.
+- **Global rules everyone on the team should follow everywhere** go into the kit: `profiles/team/CLAUDE.md` (the shared team profile, stacked with your company and personal profiles, see [Profiles](profiles.md#layers-team-company-personal)) for short rules (setup imports it into `~/.claude/CLAUDE.md` in a marked block, the rest of that file stays yours), or a skill under `profiles/<team>/skills/` for a longer way of working.
 - **Personal rules** (your writing style, the language you want answers in, agent host settings, your folders, accounts and people) stay personal: in your own profile `profiles/<you>`, or in your own `~/.claude/CLAUDE.md` outside the kit's block. Private details never go into the repo.
 - **A rule that proved useful** moves up by PR: [Promote a rule](profiles.md#promote-a-rule).
 

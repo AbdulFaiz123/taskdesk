@@ -1,7 +1,7 @@
 import XCTest
 @testable import Taskdesk
 
-/// The security review of the protected connectors and website logins (docs/iphone.md, "Security review"): what the
+/// The security review of the protected connectors and website logins (docs/maintainers/iphone.md, "Security review"): what the
 /// server says can never widen what this phone hands over.
 final class VaultSecurityTests: XCTestCase {
     /// A read approval sends a token only when the provider's answer holds nothing but read scopes.

@@ -5,7 +5,7 @@ Taskdesk's own vaults are the default way now (docs/passwords.md); they plug int
 
 Agents in the server browser sign in to websites with logins from the person's 1Password. Taskdesk types the
 username, password and one-time code into the form of the agent's own tab; the agent never sees them. This is the
-way to give agents website logins (the Proton Pass extension was removed from the server browser on 28.11.2026).
+way to give agents website logins (the server browser loads no password manager extension).
 
 Code: `server/sitelogins.ts` (tiers, approvals, the in-memory secrets), `server/loginflow.ts` (what the tools do),
 `server/loginfill.ts` (the fill over CDP), `server/onepass.ts` (the `op` CLI, TOTP), `server/sealed.ts` (sealed
@@ -22,8 +22,8 @@ that one vault only.
 
 | Tier | Example vaults | Where the token is | A fill |
 | --- | --- | --- | --- |
-| free | "Server" (business account) | the server, a service-only file (`/srv/taskdesk/secrets/onepassword/<person>/<vault>`, 0600, user `taskdesk`) | at once |
-| on request | "Server Prod (Freigabe)" (business), "Privat (auf Anfrage)" (Families) | only sealed to a key in the person's iPhone Secure Enclave, and to one in their Mac's once the iPhone is paired with it | after Face ID on the iPhone or Touch ID on the Mac |
+| free | "Agents" (business account) | the server, a service-only file (`/srv/taskdesk/secrets/onepassword/<person>/<vault>`, 0600, user `taskdesk`) | at once |
+| on request | "Agents (on request)" (business), "Private (on request)" (Families) | only sealed to a key in the person's iPhone Secure Enclave, and to one in their Mac's once the iPhone is paired with it | after Face ID on the iPhone or Touch ID on the Mac |
 | item (one item per approval, the default for everything not free) | "Work (Approval)", "Private (Approval)" | nowhere on the server: a read+write token in the person's Mac Keychain only | after Face ID or Touch ID, and only the approved item(s) reach the server |
 
 Everything outside these vaults cannot be reached (service accounts cannot read Private/Personal/Employee vaults).
@@ -34,7 +34,7 @@ Everything outside these vaults cannot be reached (service accounts cannot read 
    tab in the person's server browser (the one the agent used last, or the one whose address contains `url`).
 2. It finds the login items whose website host fits the tab's host (`hostMatch`), best fit first: the same host
    (`www.` counts as the same), then the tab on a subdomain of the item's host, then any host on the same registrable
-   domain (a `dashboard.stripe.com` login fills on `connect.stripe.com`; since 28.11.2026, so that a login is not
+   domain (a `dashboard.stripe.com` login fills on `connect.stripe.com`, so that a login is not
    missed only because the item's address differs a little). The registrable domain comes from the Public Suffix List
    with its private part (`tldts`), so apps on shared hosts stay apart: `evil.vercel.app` gets nothing of
    `good.vercel.app`, and `github.com.evil.io` nothing of `github.com`. Only the best tier is offered: on
@@ -154,7 +154,7 @@ every end: `server/sealed.ts` (server, Mac setup, the Mac's companion share), `i
 - Tests: `server/sealed.test.ts`, `ios/TaskdeskTests/SealingTests.swift` and `android/.../CryptoTest.kt` open the
   same boxes, `server/sealed.cases.json` (made once by `scripts/sealed-cases.ts` with a throwaway key), each for its
   own purpose only, and refuse a box of before.
-- Boxes of before (v 1, AAD `taskdesk-logins/v1/<person>/<vault>`, from builds before 06.12.2026) are not read any
+- Boxes of before (v 1, AAD `taskdesk-logins/v1/<person>/<vault>`, from older builds) are not read any
   more and there is no fallback: the server treats them as missing (`isSealed`). Item vaults the paired Mac holds come
   back to the phone by themselves (companion share, `phoneNeeds`); on-request vaults and vaults added on the phone
   alone need their setup again.
@@ -163,7 +163,7 @@ every end: `server/sealed.ts` (server, Mac setup, the Mac's companion share), `i
 
 Once the person paired their iPhone with their Mac (iPhone → Settings → Your Mac → Pair, the Mac guard), an
 on-request login can also be approved there, with Touch ID (or the Mac's password), whichever device answers first.
-There is no step of its own: the one pairing covers both (decided 28.11.2026; "Add this Mac" is gone).
+There is no step of its own: the one pairing covers both (the older "Add this Mac" step is gone).
 
 - The key: `native/loginskey.swift` (built by `install.sh` into `~/.taskdesk/bin/taskdesk-logins`, like the Mac
   guard's helper) makes a P-256 key in the Mac's Secure Enclave with `[.privateKeyUsage, .userPresence]`: it cannot be
@@ -195,7 +195,7 @@ There is no step of its own: the one pairing covers both (decided 28.11.2026; "A
      only the key the last pairing covered and only with the signature of that pairing's phone key. Face ID
      cancelled: Settings → Your Mac asks again (Face ID only, no code), also when the app comes to the front.
   iPhone and Mac must both be updated (a Mac refuses the old pairing, an old Mac tells the phone to update it). A Mac
-  paired before 28.11.2026 (that code covered only the phone key) needs **Pair again** once (Settings → Your Mac)
+  paired with an older version (that code covered only the phone key) needs **Pair again** once (Settings → Your Mac)
   for Touch ID approvals. A new pairing that covers another logins key drops the old Mac key and its copies. Remove
   (⇧D, or on the phone) drops the Mac's copies; only a new pairing adds them back.
 - Left open: the logins key is what the helper `~/.taskdesk/bin/taskdesk-logins` on the Mac reports. Something that
@@ -367,14 +367,14 @@ and a cross-origin payment iframe).
 
   ```bash
   node ~/.taskdesk/app/scripts/logins-setup.ts --reindex \
-    --request "example.1password.eu:Server Prod (Freigabe)"
+    --request "example.1password.eu:Agents (on request)"
   ```
 
   (the same `--free`/`--request` names as at the setup; `POST /api/site-logins/index`, the person only).
 
 ## Threat model (what this does and does not protect)
 
-- What is shown is what is signed (since 28.11.2026): a broken-into server writes every request, so neither device
+- What is shown is what is signed: a broken-into server writes every request, so neither device
   shows the server's description of it. The iPhone draws item releases and changes only from the text its Face ID
   signs; the Mac checks that signature, the vaults (name and account) and the items (id, title, site, last 4, and the
   item's live title before a change) against 1Password itself, and runs exactly the signed change. The Mac's own
@@ -383,7 +383,7 @@ and a cross-origin payment iframe).
   device hands the whole token of each vault it names to the server (see "during an approval" below), so the sites
   and items shown for those cannot bound what a broken-into server reads with it. Both devices name those vaults from
   the sealed boxes themselves (a box opens only for its own purpose, person and vault slug, and a vault name must
-  have that slug), so an approval for "Server Prod" cannot open "Privat", and an approval cannot open a token the
+  have that slug), so an approval for "Agents (on request)" cannot open "Private (on request)", and an approval cannot open a token the
   phone keeps for itself ("Sealed tokens" below).
 - The agent never gets a password, a TOTP secret or code, or a token: not in tool results, events, logs or API
   responses. The page itself gets the values (that is what a login is), and the agent drives that page. So for 30
@@ -394,7 +394,7 @@ and a cross-origin payment iframe).
   agent may fill as one it could learn if it tried; the tiers decide which logins that is.
 - Other people's messages: a person who may reply to a task (another admin) can make its agent use the owner's free
   logins and approvals of that task. Same as everything else such a person can do in that task.
-- Anti-phishing: only into a tab whose host fits the item's host or its registrable domain (Public Suffix List, private suffixes included), checked on the server and again inside the page (the server passes the registrable domains along). A takeover of any subdomain of a site (a dangling DNS record) could receive that site's login. Accepted risk (decided 28.11.2026): on services that give each customer a subdomain of their own domain without a Public Suffix List entry (Okta, Auth0, Atlassian, Slack, Zendesk, SharePoint, Salesforce, WordPress, …), a login for `mycorp.okta.com` also fills on another customer's `attacker.okta.com`, and an approval for the site covers it. An agent led there by a page could hand the login to that tenant.
+- Anti-phishing: only into a tab whose host fits the item's host or its registrable domain (Public Suffix List, private suffixes included), checked on the server and again inside the page (the server passes the registrable domains along). A takeover of any subdomain of a site (a dangling DNS record) could receive that site's login. Accepted risk: on services that give each customer a subdomain of their own domain without a Public Suffix List entry (Okta, Auth0, Atlassian, Slack, Zendesk, SharePoint, Salesforce, WordPress, …), a login for `mycorp.okta.com` also fills on another customer's `attacker.okta.com`, and an approval for the site covers it. An agent led there by a page could hand the login to that tenant.
 - Free vault: anyone who is root on the server, or the `taskdesk` service user, can read the free vault's token and
   so the whole free vault. Put only what agents may use freely there.
   Setting one up in the browser (Settings › Passwords) is the same as `logins-setup.ts --free`: only the person
@@ -510,7 +510,7 @@ their tokens never reach the server in the clear.
 
 1. On the server (done by `install-server.sh`): `sudo ./scripts/install-op.sh` puts the pinned 1Password CLI into
    `/usr/local/bin/op`.
-2. In 1Password: the vaults exist (business: "Server", "Server Prod (Freigabe)"; Families: "Privat (auf Anfrage)" with
+2. In 1Password: the vaults exist (business: "Agents", "Agents (on request)"; Families: "Private (on request)" with
    the private logins agents may ask for). Service accounts must be allowed for the accounts (business:
    Developer → Service Accounts; on Families the same page, for the family organizer).
 3. iPhone: Taskdesk → Settings → Protected → Website logins → **Set up** (Face ID). It makes the key and shows its
@@ -519,9 +519,9 @@ their tokens never reach the server in the clear.
 
    ```bash
    node ~/.taskdesk/app/scripts/logins-setup.ts \
-     --free "example.1password.eu:Server" \
-     --request "example.1password.eu:Server Prod (Freigabe)" \
-     --request "my.1password.eu:Privat (auf Anfrage)" \
+     --free "example.1password.eu:Agents" \
+     --request "example.1password.eu:Agents (on request)" \
+     --request "my.1password.eu:Private (on request)" \
      --expires-in 89d
    ```
 
@@ -541,7 +541,7 @@ Delete the old service accounts in 1Password.
 
 ## SMS codes
 
-Some sites send a code by SMS (TK's smsTAN, bank TANs). iOS lets no app read SMS, so:
+Some sites send a code by SMS (bank TANs, smsTAN sign-ins). iOS lets no app read SMS, so:
 
 1. The agent makes the site send the SMS, then calls `sms_code {reason, from?, url?, submit?}`. Taskdesk opens a
    request for the task and the tab's site (`server/smscode.ts`) and pushes it to the iPhone (`open: vault`).

@@ -31,10 +31,10 @@ The session's instructions win over the project's `CLAUDE.md`, the project's ove
 
 ## Promote a rule
 
-A correction that keeps coming back usually starts as a memory note of one person. Once it proves useful for both of you and is neither personal nor project-specific:
+A correction that keeps coming back usually starts as a memory note of one person. Once it proves useful for everyone on the team and is neither personal nor project-specific:
 
 1. Open a short PR to taskdesk that adds the rule to `profiles/team/CLAUDE.md` (one line, imperative, plus one line on why in the PR).
-2. The other person reviews and merges it.
+2. Another person on the team reviews and merges it.
 3. Taskdesk's update brings it to every Mac within minutes ([Same setup on every Mac](same-setup.md)).
 4. Delete the memory note, so the two do not drift apart.
 
@@ -67,7 +67,7 @@ Setup registers them in `~/.claude/settings.json` and takes them out again when 
 | Hook | What it does |
 |---|---|
 | `no-ai-attribution` | Before a Bash or MCP call that publishes text (`git commit`/`push`/branch commands, `gh pr`/`issue`/`release`/`api`, GitHub and Slack tools) it looks for a `Co-Authored-By` line for an AI, "Generated with Claude Code" and similar notes, or a `claude/…` branch. A hit stops the call and tells Claude what to remove. Script: [`hooks/no-ai-attribution.mjs`](../hooks/no-ai-attribution.mjs). |
-| `private-scan` | Before a Bash call that publishes text (`git commit -m/-F`, `gh pr create/edit` title and body, new branch names, `git push <remote> <branch>`) it checks the text for private data: our IPs, host and tailnet names, staff emails, phone numbers, Slack IDs and the names in the private denylist. Only in repos with a `.private-scan.json` at the top (Taskdesk has one). A hit stops the call and says what to fix. The diff itself is checked by the repo's git pre-commit hook. Rules: [`lib/privatescan.mjs`](../lib/privatescan.mjs); script: [`hooks/private-scan.mjs`](../hooks/private-scan.mjs). |
+| `private-scan` | Before a Bash call that publishes text (`git commit -m/-F`, `gh pr create/edit` title and body, new branch names, `git push <remote> <branch>`) it checks the text for private data: the team's own IPs, host and tailnet names, emails, phone numbers, Slack IDs and the names in the private denylist. Only in repos with a `.private-scan.json` at the top (Taskdesk has one). A hit stops the call and says what to fix. The diff itself is checked by the repo's git pre-commit hook. Rules: [`lib/privatescan.mjs`](../lib/privatescan.mjs); script: [`hooks/private-scan.mjs`](../hooks/private-scan.mjs). |
 | `cua-background` | Before a Cua Driver call (`mcp__cua-driver__*`, `mcp__cua_mac__*`) it stops what would take the person's real pointer, keyboard focus or windows (foreground delivery, desktop-wide pointer or keyboard actions, `bring_to_front`, `set_window_frame`) and tells the agent how to stay in the background. The same rule runs in Taskdesk's `cua_mac` proxy ([`lib/cuabackground.mjs`](../lib/cuabackground.mjs)). Script: [`hooks/cua-background.mjs`](../hooks/cua-background.mjs). |
 | `pinned-installs` | Before a Bash call that installs a package from outside a lockfile (`npx -y`, `npm i -g`, `pnpm add -g`, `uvx`, `pipx`, `pip install`, `curl … \| sh`) it requires an exact version that has been out for 3 days, and refuses a piped download: download, read, then run. Installs from a lockfile are not checked. A security fix can name its CVE in the command. Script: [`hooks/pinned-installs.mjs`](../hooks/pinned-installs.mjs). |
 | `no-docker-desktop` | Before a Bash call it stops commands that start Docker Desktop (`open -a Docker`, `open /Applications/Docker.app`, `docker desktop start`, `docker context use desktop-linux`) and `brew services start colima`, and tells Claude to run `colima status \|\| colima start` instead and `colima stop` when done. Only commands count, not the same words inside `grep` or `echo`. Docker Desktop otherwise grows its own VM disk (`Docker.raw`, tens of GB) next to Colima's. Script: [`hooks/no-docker-desktop.mjs`](../hooks/no-docker-desktop.mjs). |

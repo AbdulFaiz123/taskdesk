@@ -6,7 +6,4 @@ https://github.com/ChromeDevTools/chrome-devtools-mcp · https://developer.chrom
 
 `--remote-debugging-port` on the default profile does not work: Chrome 136 and newer block it.
 
-## History
-
-- November 2026: the Claude in Chrome extension had its own claude.ai login, separate from Claude Code, so a Claude account switch (`⇧A`) left the extension on the old account until the person signed in again. Taskdesk could only show the Chrome profile and a warning.
-- To get rid of that, three ways were researched: Chrome DevTools MCP with `--autoConnect` (needs no account; chosen), Playwright MCP with `--extension`, and Browser MCP (least mature). The first is the default now. `--chrome` in `server/runner.ts` stays for the extension fallback.
+Maintainers: why this replaced the Claude in Chrome extension is in [maintainers/chrome.md](maintainers/chrome.md).

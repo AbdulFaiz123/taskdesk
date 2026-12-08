@@ -1,0 +1,32 @@
+# The iPhone and iPad app: for maintainers
+
+How the public builds are made, and the security review. Building and pairing the app yourself: [../iphone.md](../iphone.md).
+
+## Releases: TestFlight and the App Store
+
+The maintainers' builds come from `.github/workflows/testflight.yml`: every merge to `master` that changes `ios/`
+uploads a build (number 2000 + the run number) that only the internal TestFlight group "Team" gets at once (the
+`edge` channel), and tags it `ios-b<build>` on its commit. A build reaches the public TestFlight link ("Public Beta",
+the `beta` channel, after Apple's beta review) or the App Store (`stable`) only when it is promoted:
+`gh workflow run promote.yml -f to=beta` (or `-f to=stable`) picks the newest build whose tag is on or before the
+promoted commit ([RELEASING.md](../RELEASING.md), "Channels and promotion"). By hand: `BUILD=<build> node
+scripts/testflight-public.mjs` with the App Store Connect key. Until the first App Store release has been made by hand
+in App Store Connect, a stable promotion says "not on the App Store yet" and leaves the iPhone out.
+
+## Security review (protected connectors and website logins)
+
+From the threat model of docs/logins.md: a hacked server must not get the phone to hand over more than the person saw.
+The same fixes as the Android app ([android.md](android.md), "Security review (phase 4)"):
+
+- **Item-vault tokens:** the app remembers every vault it has seen as an item vault (tier `item`, its own list tokens,
+  the item tokens of requests) and every vault it added itself (`ItemVaults` in `WebLogins.swift`, a file in the app's
+  own storage). A website-login request whose `sealed` names one is refused before Face ID (`ApproveActions.login`);
+  only on-request tokens are ever handed to Taskdesk.
+- **OAuth endpoints:** Google's and Microsoft's authorize and token addresses are fixed in the app
+  (`VaultOAuth.ENDPOINTS` in `VaultView.swift`). The server's provider entry still carries `authorizeUrl` and
+  `tokenUrl` for older apps; this app ignores them, so the code and the refresh token never go anywhere else.
+- **Read approvals:** a read approval asks for the app's own read scopes (`VaultOAuth.readScopes`, the same list as
+  `SCOPES.read` in `server/vault.ts`), never falls back to an unscoped refresh, and sends no token whose granted scopes
+  hold more than reading (`VaultOAuth.onlyReads`). Write approvals keep the server's write scopes and the fallback.
+
+Tests: `ios/TaskdeskTests/VaultSecurityTests.swift`.

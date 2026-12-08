@@ -11,7 +11,7 @@ A folder of plain Markdown files in the person's home, by default `~/.taskdesk/m
   ```markdown
   ---
   name: merge-without-asking
-  description: Taskdesk PRs Tim asked for: merge and deploy after green CI, no card
+  description: Taskdesk PRs the person asked for: merge and deploy after green CI, no card
   metadata:
     type: feedback          # user | feedback | project | reference
     updated: 2026-12-07
@@ -21,7 +21,7 @@ A folder of plain Markdown files in the person's home, by default `~/.taskdesk/m
 
   Merge and deploy after CI is green.
 
-  **Why:** Tim said so on 2026-12-01.
+  **Why:** the person said so on 2026-12-01.
   ```
 
 - `MEMORY.md`, the index: one line per note, `- [Title](name.md) — hook`.
