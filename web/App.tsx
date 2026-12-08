@@ -1787,7 +1787,8 @@ export function App() {
   // An open Inbox conversation shows its own session's chat on the right (its research, reasoning and your questions).
   const inboxSessionId = inboxThread ? inbox?.threads.find((t) => t.id === inboxThread)?.task : undefined;
   const inboxSession = inboxSessionId ? tasksAll.find((t) => t.id === inboxSessionId) ?? null : null;
-  const task = inboxSession ?? tasksAll.find((t) => t.id === selected) ?? null;
+  // An open conversation never borrows the last selected task: without a session of its own it shows InboxNoSession.
+  const task = inboxThread ? inboxSession : tasksAll.find((t) => t.id === selected) ?? null;
   // Bots (web/Bots.tsx): their stats from GET /api/bots, the All Bots board (G B), Hire (⇧N) and a Bot's settings (⇧G).
   const [bots, setBots] = useState<BotStats[]>([]);
   const botsBoard = route.page === "bots";
