@@ -82,6 +82,7 @@ export function Dividers() {
   }, []);
 
   useEffect(() => {
+    document.body.classList.remove("pane-dragging");
     applyKeptWidths();
     let frame = 0;
     const later = () => {
@@ -133,11 +134,15 @@ export function Dividers() {
     document.body.classList.add("pane-dragging");
     let last = start;
     const move = (ev: PointerEvent) => {
+      // The button was let go somewhere we did not see: end the drag, so the resize cursor never sticks.
+      if (ev.buttons === 0) return up();
       last = dragWidth(edge.id, start, x0, ev.clientX, chat);
       root().style.setProperty(PANES[edge.id].cssVar, `${last}px`);
     };
     const up = () => {
       document.body.classList.remove("pane-dragging");
+      window.removeEventListener("blur", up);
+      el.removeEventListener("lostpointercapture", up);
       setDrag(null);
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
@@ -149,6 +154,8 @@ export function Dividers() {
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", up);
+    el.addEventListener("lostpointercapture", up);
+    window.addEventListener("blur", up);
   };
 
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>, edge: Edge) => {
