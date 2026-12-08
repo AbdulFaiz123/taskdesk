@@ -165,6 +165,19 @@ internal fun UsagePage(me: Me?, accounts: List<AccountUsage>, providers: List<Pr
                         if (vendors.isNotEmpty()) item { SectionHeading("Claude") }
                         if (shown.isEmpty() && vendors.isEmpty()) item { Text("No Claude account yet.", color = p.inkFaint, modifier = Modifier.padding(top = 24.dp)) }
                         items(shown, key = { "a-" + (it.id ?: it.email) }) { a -> AccountCard(a) }
+                        actions.switchAccount?.takeIf { shown.size > 1 }?.let { a ->
+                            item {
+                                UsageCardBox(Modifier.clickable(onClick = a)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text("Switch account", fontWeight = FontWeight.SemiBold, color = p.ink)
+                                            Text("Put another account first for new tasks; tasks that wait on a usage limit go on with it", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                                        }
+                                        Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint)
+                                    }
+                                }
+                            }
+                        }
                         actions.addAccount?.let { a ->
                             item {
                                 UsageCardBox(Modifier.clickable(onClick = a)) {

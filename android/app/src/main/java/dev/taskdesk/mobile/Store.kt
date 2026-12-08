@@ -8,6 +8,8 @@ import android.provider.OpenableColumns
 import dev.taskdesk.mobile.api.AccountUsage
 import dev.taskdesk.mobile.api.Api
 import dev.taskdesk.mobile.api.ApiException
+import dev.taskdesk.mobile.api.loginsBroken
+import dev.taskdesk.mobile.api.people as listPeople
 import dev.taskdesk.mobile.api.BotStats
 import dev.taskdesk.mobile.api.BugReportsPage
 import dev.taskdesk.mobile.api.ChatEvent
@@ -71,6 +73,12 @@ class Store(app: Application) : AndroidViewModel(app) {
     ))
     val bots = MutableStateFlow<List<BotStats>>(emptyList())
     val accounts = MutableStateFlow<List<AccountUsage>>(emptyList())
+    /** Shared server: the people (GET /api/people), for owner names on rows and in quotes. Empty on a single computer. */
+    val people = MutableStateFlow<Map<String, dev.taskdesk.mobile.api.PersonItem>>(emptyMap())
+    /** Shared server: how many connector logins or keys are broken (the Settings tab's "!", Access › Connectors). */
+    val brokenLogins = MutableStateFlow(0)
+    /** A connector's sign-in page sent the browser back (taskdesk://logins): the Connectors page shows how it went. */
+    val loginReturn = MutableStateFlow<LoginReturn?>(null)
     val providers = MutableStateFlow<List<ProviderUsage>>(emptyList())
     /** What another app shared to Taskdesk (the share sheet): it starts a new task with it. */
     val shared = MutableStateFlow<Shared?>(null)
@@ -105,6 +113,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     val viewer: Viewer get() = Viewer.of(me.value)
 
     enum class Tab { TASKS, TODOS, ISSUES, BROWSER, SETTINGS }
+    data class LoginReturn(val name: String, val ok: Boolean, val error: String?, val at: Long = System.currentTimeMillis())
     data class IssueView(val list: Boolean, val lane: IssueRules.Lane, val who: IssueRules.Who)
     data class Shared(val text: String, val uris: List<Uri>)
     /** `task`: the report is about it; `offer`: an offered report (an offer card's "See it first"). */
@@ -117,7 +126,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         when (t) {
             Tab.TODOS -> loadTodos()
             Tab.ISSUES -> loadIssues()
-            Tab.SETTINGS -> { loadMe(); loadUsage(); loadBugReports() }
+            Tab.SETTINGS -> { loadMe(); loadUsage(); loadBugReports(); loadTeam() }
             Tab.TASKS, Tab.BROWSER -> Unit
         }
     }
@@ -255,7 +264,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             openTask.value?.takeIf { it !in starting || list.any { t -> t.id == it } }?.let { id -> val ev = api.events(id); VoiceOutbox.settle(id, ev); if (openTask.value == id) { events.value = ev; cache.saveEvents(id, ev) } }
             if (offline.value) error.value = null
             offline.value = false
-            if (me.value == null) runCatching { me.value = api.me() }
+            if (me.value == null) runCatching { me.value = api.me(); readTeam(api); todos.value = api.todos() }
             if (!browserChecked) runCatching { hasBrowser.value = api.hasBrowser() || me.value?.multiplayer == true; browserChecked = true }
             // The Issues tab: checked once, then read with every poll while it is open.
             if (!issuesChecked || tab.value == Tab.ISSUES) readIssues(api)
@@ -350,6 +359,18 @@ class Store(app: Application) : AndroidViewModel(app) {
             // Their names for the picker's headings.
             if (providers.value.isEmpty()) runCatching { providers.value = Api(p).providers() }
         }
+    }
+
+    /** Shared server: the people and the broken logins (read with /api/me and when Settings opens). */
+    fun loadTeam() {
+        val p = pairing.value ?: return
+        viewModelScope.launch { readTeam(Api(p)) }
+    }
+
+    private suspend fun readTeam(api: Api) {
+        if (me.value?.multiplayer != true && pairing.value?.isDemo != true) { people.value = emptyMap(); brokenLogins.value = 0; return }
+        runCatching { people.value = api.listPeople().associateBy { it.id } }
+        runCatching { brokenLogins.value = api.loginsBroken() }
     }
 
     fun loadMe() {

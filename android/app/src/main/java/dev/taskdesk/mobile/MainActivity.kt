@@ -126,6 +126,11 @@ class MainActivity : ComponentActivity() {
                 val bugReports by store.bugReports.collectAsState()
                 val bugAsk by store.bugAsk.collectAsState()
                 val headsUp by store.headsUp.collectAsState()
+                val people by store.people.collectAsState()
+                val brokenLogins by store.brokenLogins.collectAsState()
+                val loginReturn by store.loginReturn.collectAsState()
+                /** The account switcher: "limit" or "login" from a task's limit row, "settings" from Settings. */
+                var accountSwitch by rememberSaveable { mutableStateOf<String?>(null) }
                 // Report a bug: the screenshot of what is on screen now, then the sheet (the sheet itself is not in it).
                 LaunchedEffect(bugAsk) {
                     val ask = bugAsk ?: return@LaunchedEffect
@@ -205,6 +210,13 @@ class MainActivity : ComponentActivity() {
                             BackHandler { notifications = false }
                             dev.taskdesk.mobile.ui.NotificationsScreen(demo = pairing!!.isDemo) { notifications = false }
                         }
+                        accountSwitch != null && pairing != null -> {
+                            BackHandler { accountSwitch = null }
+                            dev.taskdesk.mobile.ui.AccountSwitchScreen(
+                                Api(pairing!!), login = when (accountSwitch) { "login" -> true; "limit" -> false; else -> null }, offline = offline,
+                                onSwitched = { store.refresh(); store.loadUsage() }, onBack = { accountSwitch = null },
+                            )
+                        }
                         usageReport && pairing != null -> {
                             BackHandler { usageReport = false }
                             dev.taskdesk.mobile.ui.UsageReportScreen(
@@ -217,6 +229,7 @@ class MainActivity : ComponentActivity() {
                             BackHandler { subpage.value = null }
                             if (sub == "mac") dev.taskdesk.mobile.ui.ComputerScreen(store.vault) { subpage.value = null }
                             else if (sub == "devices") dev.taskdesk.mobile.ui.DevicesScreen(Api(pairing!!)) { subpage.value = null }
+                            else if (sub == "connectors") dev.taskdesk.mobile.ui.ConnectorsScreen(Api(pairing!!), loginReturn, offline, onBroken = { store.brokenLogins.value = it }) { subpage.value = null }
                             else dev.taskdesk.mobile.ui.ProtectedScreen(store.vault) { subpage.value = null }
                         }
                         newTask -> {
@@ -250,6 +263,9 @@ class MainActivity : ComponentActivity() {
                                                 run = { name, body, done -> store.botAction(id, name, body, done) }, onDismiss = close)
                                         }
                                     },
+                                    nameOf = { pid -> PeopleRules.name(pid, people) },
+                                    owner = tasks.firstOrNull { it.id == id }?.let { PeopleRules.teammate(it, Viewer.of(me), people) },
+                                    onAccounts = { login -> accountSwitch = if (login) "login" else "limit" },
                                     actions = TaskActions(
                                         later = { store.remind(id, it) },
                                         archive = { store.archive(id) },
@@ -302,12 +318,14 @@ class MainActivity : ComponentActivity() {
                                         icon = { BadgedBox(badge = { if (needs > 0) Badge { Text("$needs") } }) { Icon(Icons.AutoMirrored.Filled.List, null) } }, label = { Text("Tasks") })
                                     // To-dos: the board (IssuesScreen) when this Taskdesk has it for the phone (GET /api/issues answers), else the plain list.
                                     val todosTab = if (issues != null) Store.Tab.ISSUES else Store.Tab.TODOS
+                                    // The plain list counts its open to-dos (the iPhone's badge); the board has none.
+                                    val todoCount = if (issues != null) 0 else TodoRules.entries(todos.todos, tasks, me?.person).size
                                     NavigationBarItem(selected = tab == Store.Tab.TODOS || tab == Store.Tab.ISSUES, onClick = { store.setTab(todosTab) },
-                                        icon = { Icon(Icons.Filled.CheckCircle, null) }, label = { Text("To-dos") })
+                                        icon = { BadgedBox(badge = { if (todoCount > 0) Badge { Text("$todoCount") } }) { Icon(Icons.Filled.CheckCircle, null) } }, label = { Text("To-dos") })
                                     if (hasBrowser) NavigationBarItem(selected = tab == Store.Tab.BROWSER, onClick = { store.setTab(Store.Tab.BROWSER) },
                                         icon = { Icon(dev.taskdesk.mobile.ui.Glyphs.Globe, null) }, label = { Text("Browser") })
                                     NavigationBarItem(selected = tab == Store.Tab.SETTINGS, onClick = { store.setTab(Store.Tab.SETTINGS) },
-                                        icon = { Icon(Icons.Filled.Settings, null) }, label = { Text("Settings") })
+                                        icon = { BadgedBox(badge = { if (brokenLogins > 0) Badge { Text("!") } }) { Icon(Icons.Filled.Settings, null) } }, label = { Text("Settings") })
                                 }
                             },
                         ) { pad ->
@@ -317,7 +335,7 @@ class MainActivity : ComponentActivity() {
                                         tasks, loaded, error, segment, store::setSegment, onOpen = store::open,
                                         onNew = { store.loadNewTask(); newTask = true },
                                         workingChip = me?.workingChip == true, offline = offline, bots = bots,
-                                        viewer = Viewer.of(me), who = who, onWho = store::setWho,
+                                        viewer = Viewer.of(me), who = who, onWho = store::setWho, people = people,
                                         hidden = hiddenRows, updating = updating, refreshing = refreshing,
                                         onRefresh = store::pullRefresh, onRowAction = store::listAction,
                                     )
@@ -370,6 +388,9 @@ class MainActivity : ComponentActivity() {
                                             addAccount = if (pairing?.isDemo != true && me?.let { it.addsAccounts ?: it.multiplayer } == true) ({ addAccount = true }) else null,
                                             devices = { subpage.value = "devices" },
                                             loadUsage = { store.loadUsage() },
+                                            connectors = if (me?.multiplayer == true || pairing?.isDemo == true) ({ subpage.value = "connectors" }) else null,
+                                            brokenLogins = brokenLogins,
+                                            switchAccount = if (accounts.isNotEmpty()) ({ accountSwitch = "settings" }) else null,
                                             computer = if (pairing?.isDemo != true && macPage?.side == "server" && macPage?.paired != null || vaultPage?.mac != null) ({ subpage.value = "mac" }) else null,
                                         ),
                                         bugReports = bugReports,
@@ -459,6 +480,14 @@ class MainActivity : ComponentActivity() {
         // A Taskdesk network join code (Settings › Taskdesk network › Add a phone): the pairing screen shows the progress.
         if (data != null && data.startsWith("taskdesk://join")) {
             if (!store.pair(data)) Toast.makeText(this, "Not a Taskdesk network join code.", Toast.LENGTH_LONG).show()
+        }
+        // A connector's sign-in page is done (server googlesignin.ts / oauthcallback: taskdesk://logins?connectorLogin=…&ok=1
+        // or &error=…): bringing the app back closed the in-app tab; the Connectors page says how it went.
+        if (data != null && data.startsWith("taskdesk://logins")) {
+            val u = Uri.parse(data)
+            store.loginReturn.value = Store.LoginReturn(u.getQueryParameter("connectorLogin") ?: "Connector", u.getQueryParameter("ok") == "1", u.getQueryParameter("error"))
+            subpage.value = "connectors"
+            store.loadTeam()
         }
         intent?.getStringExtra(EXTRA_TASK)?.let { store.open(it) }
         // A protected request's notification (push.ts `open: vault|mac`, `grant`): its page, the request in front.

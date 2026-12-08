@@ -53,6 +53,9 @@ object Demo {
         val bot: Obj = mutableMapOf("name" to "Scout", "face" to "🔭", "job" to "Finds new customers on forums and drafts a short reply for each.", "budget" to 50.0, "level" to 1)
         val workUntil = mutableMapOf<String, Long>()
         var bugOffers = true
+        /** The account the switcher put first; the Connectors page's one broken key, until it is replaced. */
+        var active = "a1"
+        var stripeKeyOk = false
         val reports = mutableListOf<Obj>()
         var n = 100
 
@@ -220,8 +223,15 @@ object Demo {
                 // The server browser: a profile, so the Browser tab shows; the live view itself is DemoLive.
                 url == "/api/browser" -> encode(mapOf("enabled" to true, "profiles" to listOf(mapOf("name" to "demo", "state" to "running"))))
                 url == "/api/bug-reports" -> encode(mapOf("sending" to false, "offers" to s.bugOffers, "reports" to s.reports, "repo" to "taskdeskdev/taskdesk", "github" to null))
-                url == "/api/accounts" -> encode(listOf(mapOf("id" to "a1", "email" to "alice@example.com", "plan" to "Max", "active" to true, "checkedAt" to now - 4 * 60_000, "tasks" to listOf(mapOf("id" to "t1", "title" to "Demo")),
-                    "usage" to mapOf("fiveHour" to mapOf("pct" to 42, "resetsAt" to now + 2 * 3_600_000), "sevenDay" to mapOf("pct" to 71, "resetsAt" to now + 3 * 86_400_000)))))
+                url == "/api/accounts" -> encode(listOf(
+                    mapOf("id" to "a1", "email" to "alice@example.com", "plan" to "Max", "active" to (s.active == "a1"), "rank" to 0, "checkedAt" to now - 4 * 60_000, "tasks" to listOf(mapOf("id" to "t1", "title" to "Demo")),
+                        "usage" to mapOf("fiveHour" to mapOf("pct" to 42, "resetsAt" to now + 2 * 3_600_000), "sevenDay" to mapOf("pct" to 71, "resetsAt" to now + 3 * 86_400_000))),
+                    mapOf("id" to "a2", "email" to "team@example.com", "plan" to "Max", "active" to (s.active == "a2"), "rank" to 1,
+                        "usage" to mapOf("fiveHour" to mapOf("pct" to 8, "resetsAt" to now + 4 * 3_600_000), "sevenDay" to mapOf("pct" to 23, "resetsAt" to now + 5 * 86_400_000))),
+                ))
+                url == "/api/people" -> "[]"
+                url == "/api/logins" -> logins(s, now)
+                url == "/api/logins/summary" -> encode(mapOf("broken" to if (s.stripeKeyOk) 0 else 1))
                 url == "/api/providers" -> encode(mapOf("providers" to listOf(mapOf("id" to "claude", "kind" to "claude", "name" to "Claude", "ready" to true, "status" to "ok"))))
                 url == "/api/usage" -> usage(now)
                 url == "/api/folders" -> encode(listOf("api", "web-app", "infra", "docs").mapIndexed { i, d -> mapOf("path" to S + d, "recent" to (i < 2)) })
@@ -236,6 +246,14 @@ object Demo {
             url == "/api/push" || url == "/api/push/remove" -> return OK
             url == "/api/settings/working-chip" -> { s.me["workingChip"] = b["on"] == true; return encode(mapOf("on" to s.me["workingChip"])) }
             url == "/api/settings/voice" -> return encode(mapOf("on" to false))
+            // Accounts and connectors: the switch and a key change work here; a sign-in page needs a real Taskdesk.
+            url == "/api/accounts/switch" -> { s.active = if (b["account"] == "a2") "a2" else "a1"; return OK }
+            url.startsWith("/api/accounts/") && url.endsWith("/relogin") -> return OK
+            url == "/api/logins/login" -> throw dev.taskdesk.mobile.api.ApiException(400, "Signing in again needs a real Taskdesk, not the demo.")
+            url == "/api/logins/secret" -> {
+                if (b["name"] == "STRIPE_API_KEY") s.stripeKeyOk = true
+                return logins(s, now).dropLast(1) + ",\"result\":{\"ok\":true}}"
+            }
             // Bug reports: nothing leaves the demo; a sent one shows in the list as kept.
             url == "/api/settings/bug-offers" -> { s.bugOffers = b["on"] == true; return encode(mapOf("on" to s.bugOffers)) }
             url == "/api/bug-reports/preview" -> return encode(mapOf("report" to (b - "screenshot" + mapOf("schema" to "taskdesk.bug-report/1")), "sending" to false))
@@ -442,6 +460,26 @@ object Demo {
     }
 
     private const val OK = "{\"ok\":true}"
+
+    /** Settings › Access › Connectors in the demo: one connector of each kind, the Stripe key broken until replaced. */
+    private fun logins(s: State, now: Long): String {
+        fun iso(ago: Long) = java.time.Instant.ofEpochMilli(now - ago).toString()
+        val stripe = mapOf("service" to "taskdesk", "name" to "STRIPE_API_KEY", "updatedAt" to iso(40 * 86_400_000L),
+            "check" to mapOf("ok" to s.stripeKeyOk, "at" to iso(if (s.stripeKeyOk) 0 else 3_600_000L), "detail" to if (s.stripeKeyOk) null else "401 expired key"))
+        return encode(mapOf(
+            "available" to true,
+            "connectors" to listOf(
+                mapOf("name" to "github", "kind" to "oauth", "state" to "ok", "canLogin" to true, "group" to "login", "refreshedAt" to iso(2 * 3_600_000L)),
+                mapOf("name" to "linear", "kind" to "oauth", "state" to "ok", "canLogin" to true, "group" to "login", "refreshedAt" to iso(26 * 3_600_000L)),
+                mapOf("name" to "stripe", "kind" to "key", "state" to "ok", "canLogin" to false, "group" to "key", "keys" to listOf("taskdesk/STRIPE_API_KEY")),
+                mapOf("name" to "google-work", "kind" to "google", "state" to "ok", "canLogin" to true, "group" to "account", "email" to "alice@example.com"),
+                mapOf("name" to "playwright", "kind" to "local", "state" to "ok", "canLogin" to false, "group" to "server"),
+            ),
+            "secrets" to listOf(stripe, mapOf("service" to "taskdesk", "name" to "CLOUDFLARE_API_TOKEN", "updatedAt" to iso(9 * 86_400_000L),
+                "check" to mapOf("ok" to true, "at" to iso(5 * 3_600_000L)))),
+            "broken" to if (s.stripeKeyOk) emptyList<Any>() else listOf(mapOf("kind" to "secret", "id" to "secret:taskdesk/STRIPE_API_KEY", "name" to "STRIPE_API_KEY", "reason" to "The key check failed: 401 expired key")),
+        ))
+    }
     private fun model(provider: String, id: String, label: String) = mapOf("provider" to provider, "id" to id, "label" to label)
 
     private fun parse(body: String?): Map<String, Any?> {

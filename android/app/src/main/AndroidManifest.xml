@@ -64,6 +64,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="taskdesk" android:host="join" />
             </intent-filter>
+            <!-- A connector's sign-in in the in-app browser tab ends here (Settings › Access › Connectors, server logins.ts APP_RETURN). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="taskdesk" android:host="logins" />
+            </intent-filter>
             <!-- The share sheet: text, links, photos and files from another app start a new task. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

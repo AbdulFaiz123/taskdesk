@@ -76,6 +76,11 @@ class SettingsActions(
     val notifications: (() -> Unit)? = null,
     /** Loads the Usage page's numbers (Store.loadUsage without a check). */
     val loadUsage: () -> Unit = {},
+    /** Shared server: Access › Connectors (ConnectorsScreen), with how many logins or keys need the person. */
+    val connectors: (() -> Unit)? = null,
+    val brokenLogins: Int = 0,
+    /** The account switcher (AccountSwitchScreen): put another Claude account first. */
+    val switchAccount: (() -> Unit)? = null,
 )
 
 /** Which page of Settings is open (Usage, Behavior, Notifications, Bug reports); it stays while another tab is open. */
@@ -140,10 +145,18 @@ fun SettingsScreen(
                 }
             }
 
-            if (actions.protected != null) {
+            if (actions.connectors != null || actions.protected != null) {
                 item { Head("Access") }
-                item { SettingsRow("Protected", onClick = actions.protected) }
-                item { SetFoot("Protected: your private accounts, website logins and SMS codes. Nothing reaches them without your fingerprint or face.") }
+                actions.connectors?.let { c ->
+                    item { SettingsRow("Connectors", value = actions.brokenLogins.takeIf { it > 0 }?.let { if (it == 1) "1 needs you" else "$it need you" }, onClick = c) }
+                }
+                actions.protected?.let { v -> item { SettingsRow("Protected", onClick = v) } }
+                item {
+                    SetFoot(listOfNotNull(
+                        "Connectors: everything your agents use on the server (mail, payments, code), by how it signs in. Fix a login or replace a key there.".takeIf { actions.connectors != null },
+                        "Protected: your private accounts, website logins and SMS codes. Nothing reaches them without your fingerprint or face.".takeIf { actions.protected != null },
+                    ).joinToString(" "))
+                }
             }
 
             actions.devices?.let { d ->

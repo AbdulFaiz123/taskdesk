@@ -48,6 +48,8 @@ data class TaskItem(
     val placeWait: PlaceWait? = null,
     /** Where it runs (a GET /api/places id; null: this machine, "mac"). The chat menu's "Runs on" ticks it. */
     val place: String? = null,
+    /** Pending "limit" because Claude rejected the login (else a usage limit): the chat's row says "Sign in again". */
+    val limitLogin: Boolean? = null,
 ) : ViewTask, PeopleTask {
     @Serializable data class PriorityMark(val at: Double = 0.0, val until: Double? = null)
     /** One page of the preview: a task's file (`/preview/…`) or a web address, the agent's label, when (ms). */
@@ -259,6 +261,9 @@ data class ChatEvent(
     @Serializable data class Usage(val fiveHour: Win? = null, val sevenDay: Win? = null, val noFiveHour: Boolean? = null, val at: Double? = null)
     @Serializable data class Win(val pct: Double = 0.0, val resetsAt: Double? = null)
     val title: String get() = name ?: email
+    /** ok | limited | problem | rejected | no-token: as a shared server says it, else from the other fields (a single computer). */
+    fun effectiveState(now: Double = System.currentTimeMillis().toDouble()): String =
+        state ?: if (expired == true) "rejected" else if ((limitedUntil ?: 0.0) > now) "limited" else "ok"
 }
 
 /** The person's own to-dos and groups (GET /api/todos, server/todos.ts). */

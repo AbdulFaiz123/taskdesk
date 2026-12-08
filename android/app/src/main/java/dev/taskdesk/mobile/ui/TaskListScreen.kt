@@ -15,6 +15,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.selection.selectable
@@ -135,6 +138,8 @@ fun TaskListScreen(
     onRefresh: () -> Unit = {},
     /** A row's swipe or menu: (task, "archive" | "unarchive" | "remind" | "unremind"); null: no swipes. */
     onRowAction: ((TaskItem, String) -> Unit)? = null,
+    /** Shared server: the people (GET /api/people), for the owner of a teammate's task on its row. */
+    people: Map<String, dev.taskdesk.mobile.api.PersonItem> = emptyMap(),
 ) {
     val p = LocalPalette.current
     val segments = Segment.shown(workingChip)
@@ -229,7 +234,7 @@ fun TaskListScreen(
                             // Archive and remind are the owner's: a teammate's task has no swipes and no menu.
                             val own = onRowAction != null && TeamRule.isMine(t, viewer) && !offline
                             SwipeRow(t, if (own) onRowAction else null) { menu ->
-                                TaskRow(t, v, onClick = { onOpen(t.id) }, onLongClick = menu)
+                                TaskRow(t, v, owner = dev.taskdesk.mobile.PeopleRules.teammate(t, viewer, people), onClick = { onOpen(t.id) }, onLongClick = menu)
                             }
                             HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
                         }
@@ -314,7 +319,7 @@ private fun TaskRowSkeleton(index: Int) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TaskRow(t: TaskItem, v: View, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
+private fun TaskRow(t: TaskItem, v: View, owner: dev.taskdesk.mobile.api.PersonItem? = null, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
     val p = LocalPalette.current
     Row(
         Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) "Actions" else null)
@@ -354,6 +359,8 @@ private fun TaskRow(t: TaskItem, v: View, onClick: () -> Unit, onLongClick: (() 
             val line = if (t.placeWait != null) "Waiting for room" else if (v == View.WORKING) t.now?.text?.let { "Now: $it" } ?: "Working" else t.preview
             if (line != null) Text(line, style = MaterialTheme.typography.bodyMedium, color = p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                // A teammate's task on a shared server: whose it is.
+                owner?.let { OwnerBadge(it) }
                 if (v == View.INPUT && t.pendingLabel != null) {
                     Text(
                         t.pendingLabel!!,
@@ -393,3 +400,17 @@ fun FittedSegments(labels: List<String>, selected: Int, onSelect: (Int) -> Unit,
 /** "Just now" under a minute (Android's own text would say "0 minutes ago"), else "5 minutes ago", "Yesterday", … */
 internal fun ago(at: Long, now: Long = System.currentTimeMillis()): String =
     if (now - at in 0 until 60_000) "Just now" else DateUtils.getRelativeTimeSpanString(at, now, DateUtils.MINUTE_IN_MILLIS).toString()
+
+/** Whose task it is, on a shared server: the initial in the person's color, then the name (the iPhone's OwnerBadge). */
+@Composable
+fun OwnerBadge(person: dev.taskdesk.mobile.api.PersonItem, showName: Boolean = true) {
+    val p = LocalPalette.current
+    val color = person.color?.takeIf { it.length == 7 && it.startsWith("#") }?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() } ?: p.inkMuted
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "${person.name}'s task" }) {
+        Box(Modifier.size(16.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
+            Text(person.initial, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 10.sp)
+        }
+        if (showName) Text(person.name, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = p.inkMuted, maxLines = 1)
+    }
+}

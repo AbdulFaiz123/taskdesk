@@ -159,6 +159,12 @@ fun ChatScreen(
     bot: dev.taskdesk.mobile.api.BotStats? = null,
     /** A Bot's sheet (BotSheet): settings, work list and routines; shown while `working` is set. */
     botSheet: (@Composable (onDismiss: () -> Unit) -> Unit)? = null,
+    /** Shared server: a person's name by id (GET /api/people), for quotes and the author above someone else's message. */
+    nameOf: (String) -> String = { it },
+    /** Shared server: the owner of a teammate's task (null for my own tasks). */
+    owner: dev.taskdesk.mobile.api.PersonItem? = null,
+    /** The limit row's button: the account switcher (`login`: the task waits for an expired login). */
+    onAccounts: ((login: Boolean) -> Unit)? = null,
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val p = LocalPalette.current
@@ -239,7 +245,8 @@ fun ChatScreen(
                                     // Waiting for room (server/placement.ts): the web's chip (its reason is in the chat's status row).
                                     waiting != null -> "Waiting for room"
                                     v == View.WORKING -> task.now?.text ?: "Working"
-                                    else -> task.folderName
+                                    // A teammate's task: whose it is.
+                                    else -> owner?.let { "${it.name}'s task · ${task.folderName}" } ?: task.folderName
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (waiting != null) p.inkMuted else if (v == View.WORKING) p.live else p.inkFaint,
@@ -369,9 +376,11 @@ fun ChatScreen(
                     "done" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastDoneCard(e, doneAnswers[e.id]); MediaList(Media.of(e)) }
                     else -> EventRow(
                         e,
+                        // Shared server: the name above a message someone else typed.
+                        author = if (e.kind == "user" && e.by == "person" && e.person != null && me != null && e.person != me) nameOf(e.person) else null,
                         onQuote = { q -> showQuoted(q) },
                         onReply = if (task != null && !archived && !offline && Quotes.quotable(e, picks)) ({
-                            setQuote(Quote(Quotes.whoOf(e.kind, e.by, e.person, me), Quotes.excerptOf(e.text.orEmpty())), e.id)
+                            setQuote(Quote(Quotes.whoOf(e.kind, e.by, e.person, me, nameOf), Quotes.excerptOf(e.text.orEmpty())), e.id)
                             focusAsk++
                         }) else null,
                     )
@@ -403,6 +412,20 @@ fun ChatScreen(
                             style = MaterialTheme.typography.bodySmall, color = p.inkMuted, modifier = Modifier.weight(1f),
                         )
                         OutlinedButton(onClick = actions.resume, enabled = !offline) { Text("Resume") }
+                    }
+                }
+            }
+            // The task waits for a usage limit or an expired Claude login: the web's row, with the account switch.
+            if (task != null && !archived && task.status == "input" && task.pending == "limit" && onAccounts != null) {
+                item(key = "limit") {
+                    val login = task.limitLogin == true
+                    val (text, button) = dev.taskdesk.mobile.AccountRules.limitRow(login)
+                    Column(
+                        Modifier.fillMaxWidth().background(p.danger.copy(alpha = 0.08f), RoundedCornerShape(12.dp)).padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(text, style = MaterialTheme.typography.bodySmall, color = p.ink)
+                        androidx.compose.material3.Button(onClick = { onAccounts(login) }, enabled = !offline) { Text(button) }
                     }
                 }
             }
@@ -477,7 +500,7 @@ private fun ReplyMenu(text: String, onReply: (() -> Unit)?, content: @Composable
 }
 
 @Composable
-private fun EventRow(e: ChatEvent, onQuote: (Quote) -> Unit = {}, onReply: (() -> Unit)? = null) {
+private fun EventRow(e: ChatEvent, author: String? = null, onQuote: (Quote) -> Unit = {}, onReply: (() -> Unit)? = null) {
     val p = LocalPalette.current
     when (e.kind) {
         "user" -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
@@ -489,6 +512,7 @@ private fun EventRow(e: ChatEvent, onQuote: (Quote) -> Unit = {}, onReply: (() -
             val body = if (quote != null) unpicked.trim() else unpicked
             val refs = remember(e.text) { Attachments.imageRefs(e.text.orEmpty()) }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                author?.let { Text(it, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = p.inkMuted) }
                 ReplyMenu(body, onReply) {
                 Column(Modifier.widthIn(max = 320.dp).background(p.bubble, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     quote?.let { q -> QuoteBlock(q, onClick = { onQuote(q) }) }
