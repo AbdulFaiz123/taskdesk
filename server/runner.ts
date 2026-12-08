@@ -167,7 +167,9 @@ async function limitFallback(task: Task, flatOnly = false): Promise<Provider | n
   // Only a provider that really works now: signed in (Codex, Antigravity), its server running (local models).
   const id = await firstLive(ids, async (id) => {
     const p = getProvider(id);
-    return p.kind === 'claude' || (await providerStatus(p, person)).ready;
+    if (p.kind === 'claude') return true;
+    const s = await providerStatus(p, person);
+    return s.ready && !s.usage?.some((u) => u.pct >= 100 && (!u.resetsAt || u.resetsAt > Date.now()));
   });
   return id ? getProvider(id) : null;
 }
@@ -4029,6 +4031,34 @@ export function returnFromLimit(): number {
   return n;
 }
 
+/** Tasks waiting at a usage limit move to a ready flat-rate fallback provider (Codex, Antigravity, local) as soon as one
+ * has room (e.g. after a reset or after a restart), without touching credit-based providers. */
+const fallbackChecking = new Set<string>();
+export async function resumeOnFallback(): Promise<number> {
+  if (isServer() && !autoSwitchOn()) return 0;
+  let n = 0;
+  for (const t of listTasks()) {
+    if (t.pending !== 'limit' || t.status === 'archived' || t.incognito || t.limitLogin || running.has(t.id) || transientTries.has(t.id) || fallbackChecking.has(t.id)) continue;
+    fallbackChecking.add(t.id);
+    try {
+      const owner = t.owner ?? null;
+      const to = await limitFallback(t, !claudeReadyFor(owner));
+      const cur = getTask(t.id);
+      if (!to || !cur || cur.pending !== 'limit' || cur.status === 'archived' || running.has(cur.id)) continue;
+      const from = getProvider(cur.provider);
+      const model = to.kind === 'claude' ? (cur.limitFrom?.model ?? (cur.route?.pick === 'sonnet' ? 'sonnet' : 'opus')) : (to.models[0] ?? KINDS[to.kind].models[0] ?? '');
+      const back = from.kind === 'claude' ? (cur.limitFrom ?? { provider: cur.provider || 'claude', model: cur.model }) : to.kind === 'claude' ? null : cur.limitFrom;
+      updateTask(cur.id, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, limitFrom: back ?? null });
+      activity(cur.id, 'provider', `Moved from ${from.name} to ${to.name}${model ? ` (${model})` : ''}: ${to.name} has room${back ? '; back to Claude when an account has room' : ''}`);
+      void send(cur.id, `${to.name} has room while ${from.name} is at its usage limit. Taskdesk moved this task to ${to.name}. Continue where you stopped.`, 'continue', 'system');
+      n++;
+    } finally {
+      fallbackChecking.delete(t.id);
+    }
+  }
+  return n;
+}
+
 // ---- Remind and workflows: Taskdesk's own clock (session crons die with the session process) ----
 
 /** Next time (ms) a 5-field cron matches, after `from`. Local time. Null when the cron is invalid. */
@@ -4115,6 +4145,7 @@ export function tick() {
   const now = Date.now();
   resumeOnServerAccount();
   if (!isServer()) returnFromLimit();
+  void resumeOnFallback();
   fireReminders(now);
   startRepairs(now);
   for (const t of listTasks()) {

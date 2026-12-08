@@ -31,7 +31,7 @@ import { linkChoice, openLink, openLinkAs, previewLink } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
 import { ModelLabel, providerCan, useModels } from "./Models.tsx";
-import { creditBalance, creditFallbacks } from "./defaultModel.ts";
+import { creditBalance, creditFallbacks, freeFallbacks } from "./defaultModel.ts";
 import { Md, ago, duration, kTok, tildify } from "./md.tsx";
 import { MacCmd, SiteLoginRequests } from "./Mac.tsx";
 import { answeredBy, authorOf, canDo, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
@@ -1527,10 +1527,10 @@ export function Chat(props: {
   useEffect(() => {
     setSwitchingTo(null);
   }, [task.id, task.pending, task.provider]);
-  const creditOffers = useMemo(
-    () => (task.pending === "limit" && task.status === "input" && !task.incognito && !task.limitLogin && canDo(task, "model") ? creditFallbacks(providers, task.provider) : []),
-    [task, providers],
-  );
+  const canSwitchModel = task.pending === "limit" && task.status === "input" && !task.incognito && !task.limitLogin && canDo(task, "model");
+  const freeOffers = useMemo(() => (canSwitchModel ? freeFallbacks(providers, task.provider) : []), [canSwitchModel, providers, task.provider]);
+  const creditOffers = useMemo(() => (canSwitchModel ? creditFallbacks(providers, task.provider) : []), [canSwitchModel, providers, task.provider]);
+  const fallbackOffers = freeOffers.length > 0 ? freeOffers : creditOffers;
   const currentProviderName = useMemo(
     () => providers.find((p) => p.id === (task.provider || "claude"))?.name ?? (task.provider || "Claude"),
     [providers, task.provider],
@@ -2580,14 +2580,14 @@ export function Chat(props: {
                 {task.limitLogin
                   ? "The Claude login expired. Sign in again (or switch the account), then reply to go on."
                   : creditOffers.length > 0
-                    ? "Usage limit reached and no free fallback is available. Continue with a credit-based provider or switch account."
+                    ? "Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account."
                     : task.provider && task.provider !== "claude"
                       ? `${currentProviderName} hit its usage limit. Switch the account or provider and the task goes on.`
                       : "The Claude account hit its usage limit. Switch the account and the task goes on."}
               </span>
               <div className="limit-banner-acts">
-                {creditOffers.map((p, i) => {
-                  const bal = creditBalance(p.status);
+                {fallbackOffers.map((p, i) => {
+                  const bal = creditOffers.length > 0 ? creditBalance(p.status) : null;
                   return (
                     <button
                       key={p.id}
@@ -2608,7 +2608,7 @@ export function Chat(props: {
                 })}
                 <button
                   type="button"
-                  className={creditOffers.length > 0 ? "btn" : "btn primary"}
+                  className={fallbackOffers.length > 0 ? "btn" : "btn primary"}
                   disabled={switchingTo !== null}
                   onClick={props.onSwitchAccount}
                 >
