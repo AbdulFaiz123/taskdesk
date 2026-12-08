@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import type { Ctx } from '../ctx.ts';
-import { publicHosts } from '../mode.ts';
+import { isServer, publicHosts } from '../mode.ts';
 
 /** One route module's handler: true when it answered the request, false to let the next module try. */
 export type Route = (ctx: Ctx, req: http.IncomingMessage, res: http.ServerResponse, url: URL) => Promise<boolean> | boolean;
@@ -46,12 +46,26 @@ export const allowedHost = (req: http.IncomingMessage) => {
   const host = requestHost(req);
   return LOCAL_HOSTS.includes(host) || PUBLIC_HOSTS.includes(host.toLowerCase());
 };
-/** Pages served from this service: localhost, or (server mode) the public names over https. */
-export const allowedOrigin = (origin: string) => {
+/** The server's name on its Taskdesk network (docs/mesh.md), when it has one. */
+const MESH_NAME = meshName();
+export function meshName(env = process.env): string | null {
+  const name = env.TASKDESK_MESH_NAME?.trim().toLowerCase();
+  return isServer() && env.TASKDESK_MESH_CONTROL?.trim() && name && /^[a-z0-9.-]+$/.test(name) ? name : null;
+}
+/**
+ * Pages served from this service: localhost, (server mode) the public names over https, and the server's name on its
+ * Taskdesk network over plain http (no port): the desktop app's helper (mesh/meshclient) turns its own page's Origin
+ * into that one, and the network itself is encrypted end to end. Without it the page's WebSocket is refused and the app
+ * stays "offline · view only".
+ */
+export function originAllowed(origin: string, hosts: string[], mesh: string | null): boolean {
   if (/^http:\/\/(127\.0\.0\.1|localhost|[a-z0-9.-]+\.localhost)(:\d+)?$/.test(origin)) return true;
-  const m = /^https:\/\/([a-z0-9.-]+)(:\d+)?$/.exec(origin.toLowerCase());
-  return !!m && PUBLIC_HOSTS.includes(m[1]);
-};
+  const o = origin.toLowerCase();
+  if (mesh && (o === `http://${mesh}` || o === `http://${mesh}:80`)) return true;
+  const m = /^https:\/\/([a-z0-9.-]+)(:\d+)?$/.exec(o);
+  return !!m && hosts.includes(m[1]);
+}
+export const allowedOrigin = (origin: string) => originAllowed(origin, PUBLIC_HOSTS, MESH_NAME);
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const DIST = path.join(ROOT, 'dist');

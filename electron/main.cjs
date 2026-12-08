@@ -644,6 +644,12 @@ function createWindow() {
       setServer(url);
       return;
     }
+    // The server cannot be reached: the offline page's "Change server" (the same as File › Change Server…).
+    if (url.startsWith(connect.CHANGE_URL)) {
+      e.preventDefault();
+      changeServer();
+      return;
+    }
     // The server is down: the Mac's own Taskdesk (the private window) keeps the local tasks going.
     if (url.startsWith(connect.LOCAL_URL)) {
       e.preventDefault();

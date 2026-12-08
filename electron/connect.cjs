@@ -7,6 +7,8 @@ const RETRY_URL = 'taskdesk-retry://now';
 const SERVER_URL = 'taskdesk-server://set';
 /** The address the offline page navigates to when the person clicks "Use this Mac"; main.cjs opens the private window. */
 const LOCAL_URL = 'taskdesk-local://open';
+/** The address the offline page navigates to when the person clicks "Change server"; main.cjs shows the address field. */
+const CHANGE_URL = 'taskdesk-change://open';
 
 /** Wait before try number `attempt` (0 = first retry): 1 s, 2 s, 4 s … up to 15 s, with ±20 % jitter. */
 function backoff(attempt, random = Math.random) {
@@ -91,6 +93,9 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privat
     server: url,
     // The server is down or unreachable: the Mac's own Taskdesk still runs its local tasks, so offer it.
     useMac: Boolean(mac && privateSide && (mesh || !isLocal(url)) && ['error', 'unreachable', 'offline', 'meshdown'].includes(reason.kind)),
+    // The server cannot be reached: offer another one right here (the same as File › Change Server…), so nobody has
+    // to catch the menu between two tries. Not while the field is already there, and not for this Mac's own service.
+    change: Boolean(!(ask ?? (!mac || changing)) && (mesh || !isLocal(url)) && ['error', 'unreachable', 'offline', 'meshdown'].includes(reason.kind)),
     mesh: !!mesh,
     nextAt,
     attempt,
@@ -147,6 +152,7 @@ function offlinePage(state) {
   <div id="m" hidden><p class="alt">Tasks on this Mac don’t need the server.</p><button id="mb" type="button" class="alt-btn">Use this Mac<kbd>M</kbd></button></div>
   <form id="f" hidden><input id="u" type="text" placeholder="https://taskdesk.example.com or taskdesk://join?…" spellcheck="false" autocomplete="url" aria-label="Taskdesk server address or join code"><button type="submit">Connect</button></form>
   <button id="c" type="button" class="alt-btn" hidden>Cancel<kbd>Esc</kbd></button>
+  <div id="cs" hidden><button id="csb" type="button" class="alt-btn" title="Connect to another server, or join one with a code">Change server<kbd>S</kbd></button></div>
   <div class="host" id="h"></div>
   <details id="d" hidden><summary>Still stuck?</summary>Restart the service in Terminal:<code>launchctl kickstart -k gui/$(id -u)/dev.taskdesk.service</code></details>
 </div>
@@ -162,6 +168,7 @@ function offlinePage(state) {
     $('f').hidden = !s.ask;
     $('c').hidden = !s.cancel;
     $('m').hidden = !s.useMac;
+    $('cs').hidden = !s.change;
     const left = s.nextAt ? Math.max(0, Math.ceil((s.nextAt - Date.now()) / 1000)) : 0;
     $('n').innerHTML = retrying || s.kind === 'connecting' || !s.nextAt || left === 0
       ? '<span class="spin"></span>Connecting…'
@@ -171,9 +178,11 @@ function offlinePage(state) {
   $('r').onclick = retry;
   const useMac = () => { location.href = ${JSON.stringify(LOCAL_URL)}; };
   $('mb').onclick = useMac;
+  const change = () => { location.href = ${JSON.stringify(CHANGE_URL)}; };
+  $('csb').onclick = change;
   $('c').onclick = retry;
   $('f').onsubmit = (e) => { e.preventDefault(); const v = $('u').value.trim(); if (v) location.href = ${JSON.stringify(SERVER_URL)} + '?url=' + encodeURIComponent(v); };
-  addEventListener('keydown', (e) => { if (s.cancel && e.key === 'Escape') return retry(); if (e.target === $('u')) return; if (e.key === 'Enter' || e.key === 'r') retry(); if (s.useMac && e.key === 'm') useMac(); });
+  addEventListener('keydown', (e) => { if (s.cancel && e.key === 'Escape') return retry(); if (e.target === $('u')) return; if (e.key === 'Enter' || e.key === 'r') retry(); if (s.useMac && e.key === 'm') useMac(); if (s.change && e.key === 's') change(); });
   addEventListener('online', retry);
   setInterval(render, 250);
   render();
@@ -183,4 +192,4 @@ function offlinePage(state) {
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
-module.exports = { RETRY_URL, SERVER_URL, LOCAL_URL, backoff, isLocal, reasonOf, pageState, offlinePage };
+module.exports = { RETRY_URL, SERVER_URL, LOCAL_URL, CHANGE_URL, backoff, isLocal, reasonOf, pageState, offlinePage };

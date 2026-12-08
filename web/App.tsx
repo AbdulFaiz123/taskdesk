@@ -5599,6 +5599,12 @@ function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: n
       <button type="button" className="reconnect-btn" onClick={onRetry} data-tip="Try to connect now">
         Reconnect
       </button>
+      {/* The desktop app, after a couple of failed tries: another server is one click away (File › Change Server…). */}
+      {state.attempt > 1 && changeServerApp() && (
+        <button type="button" className="reconnect-btn" onClick={changeServer} data-tip="Connect to another server, or join one with a code">
+          Change server
+        </button>
+      )}
       <button type="button" className="reconnect-x" onClick={() => setHidden(true)} aria-label="Hide" data-tip="Hide until the next time the connection drops">
         ×
       </button>
