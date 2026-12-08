@@ -1405,6 +1405,12 @@ div.out-row { cursor: default; }
 .md :not(pre) > code.done { color: var(--add); }
 .code-copy:hover { color: var(--ink); }
 .code-copy.done { color: var(--add); opacity: 1; }
+/* Copy lines (md.tsx, copyline.ts): text the person copies, on its own line with the Copy button on the right. */
+.md .copy-line { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 5px 4px 12px; background: var(--surface-hover); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.md li > .copy-line { margin: 2px 0; }
+.md .copy-line code { flex: 1 1 auto; min-width: 0; font-weight: 400; background: none; padding: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; cursor: copy; }
+.md .copy-line .copy-note { flex: 0 1 auto; font-weight: 400; color: var(--ink-faint); font-size: var(--fs-xs); }
+.md .copy-line .code-copy { position: static; flex: none; opacity: 1; width: 28px; height: 28px; }
 
 /* Rewind dialog */
 .rw-list { display: flex; flex-direction: column; max-height: 46vh; overflow-y: auto; margin: 0 -8px; }

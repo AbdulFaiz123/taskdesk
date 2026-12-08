@@ -1,0 +1,15 @@
+{
+  "cases": [
+    { "name": "code alone", "src": "`TD-756DCB98`", "code": "TD-756DCB98", "note": "" },
+    { "name": "code with a note", "src": "`/help` (pick the bot's command)", "code": "/help", "note": "pick the bot's command" },
+    { "name": "a sentence in code", "src": "`Hi! Ask me a yes/no question with buttons.`", "code": "Hi! Ask me a yes/no question with buttons.", "note": "" },
+    { "name": "spaces around", "src": "  `npm test`  ", "code": "npm test", "note": "" },
+    { "name": "text before the code", "src": "Run `npm test`", "code": null },
+    { "name": "text after the code without brackets", "src": "`npm test` and wait", "code": null },
+    { "name": "code in the note", "src": "`a` (or `b`)", "code": null },
+    { "name": "only spaces in the code", "src": "`   `", "code": null },
+    { "name": "no code", "src": "A photo (and a short voice message)", "code": null },
+    { "name": "two lines", "src": "`a`\n`b`", "code": null },
+    { "name": "double backticks are not a copy line", "src": "``a`b``", "code": null }
+  ]
+}

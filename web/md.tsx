@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
+import { copyLine } from './copyline.ts';
 
 marked.setOptions({ gfm: true, breaks: true });
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
@@ -31,7 +32,7 @@ function onCodeCopy(e: React.MouseEvent<HTMLDivElement>) {
   if (btn) {
     const code = btn.parentElement?.querySelector('code') ?? btn.parentElement;
     const text = (code?.textContent ?? '').replace(/\n$/, '');
-    void navigator.clipboard.writeText(text).then(() => flash(btn, 'Copy code'));
+    void navigator.clipboard.writeText(text).then(() => flash(btn, btn.closest('.copy-line') ? 'Copy' : 'Copy code'));
     return;
   }
   const inline = target.closest('code');
@@ -40,13 +41,39 @@ function onCodeCopy(e: React.MouseEvent<HTMLDivElement>) {
   void navigator.clipboard.writeText(inline.textContent ?? '').then(() => flash(inline, 'Click to copy'));
 }
 
+/** A paragraph or list item that is only `code` (+ "(note)"): its own line with a Copy button (copyline.ts). Built with DOM calls, no HTML. */
+function toCopyLine(el: Element) {
+  let src = '';
+  for (const n of el.childNodes) {
+    if (n.nodeType === Node.TEXT_NODE) src += n.textContent ?? '';
+    else if (n instanceof Element && n.tagName === 'CODE') src += `\`${n.textContent ?? ''}\``;
+    else return;
+  }
+  const line = copyLine(src);
+  if (!line) return;
+  const box = document.createElement('span');
+  box.className = 'copy-line';
+  const code = document.createElement('code');
+  code.textContent = line.code;
+  box.appendChild(code);
+  if (line.note) {
+    const note = document.createElement('span');
+    note.className = 'copy-note';
+    note.textContent = line.note;
+    box.appendChild(note);
+  }
+  box.insertAdjacentHTML('beforeend', CODE_COPY.replace('Copy code', 'Copy').replace('Copy code', 'Copy'));
+  el.replaceChildren(box);
+}
+
 export function Md({ text, className }: { text: string; className?: string }) {
   const html = useMemo(
     () => {
       // Add the copy button to the sanitized DOM, not to the HTML string (a "<pre>" inside text stays text).
       const frag = DOMPurify.sanitize(marked.parse(text, { async: false }) as string, { RETURN_DOM_FRAGMENT: true });
       for (const pre of frag.querySelectorAll('pre')) pre.insertAdjacentHTML('afterbegin', CODE_COPY);
-      for (const code of frag.querySelectorAll('code')) if (!code.closest('pre') && !code.closest('a')) code.setAttribute('data-tip', 'Click to copy');
+      for (const el of frag.querySelectorAll('p, li')) toCopyLine(el);
+      for (const code of frag.querySelectorAll('code')) if (!code.closest('pre') && !code.closest('a') && !code.closest('.copy-line')) code.setAttribute('data-tip', 'Click to copy');
       const box = document.createElement('div');
       box.appendChild(frag);
       return box.innerHTML;

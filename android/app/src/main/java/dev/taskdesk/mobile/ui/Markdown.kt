@@ -1,6 +1,21 @@
 package dev.taskdesk.mobile.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalClipboardManager
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,7 +46,30 @@ sealed interface MdBlock {
     data class Code(val code: String) : MdBlock
 }
 
+/** Text the person copies: inline code alone on a line (or list item), with an optional "(note)". */
+data class CopyLine(val code: String, val note: String)
+
 object Md {
+    private val COPY = Regex("^`([^`\\n]{1,400})`(?:[ \\t]+\\(([^\\n`]{1,160})\\))?[ \\t]*$")
+    private val ITEM = Regex("^(\\s*)([-*]|\\d{1,3}[.)])\\s+")
+
+    /** The same rule as web/copyline.ts; all three run the cases of web/copyline.cases.json. */
+    fun copyLine(src: String): CopyLine? {
+        val m = COPY.find(src.trim()) ?: return null
+        val code = m.groupValues[1]
+        if (code.isBlank()) return null
+        return CopyLine(code, m.groupValues[2].trim())
+    }
+
+    /** One line of a text block: its list marker ("•", "2.") and its copy line, when it is one. */
+    fun copyLineOf(line: String): Pair<String, CopyLine>? {
+        val item = ITEM.find(line)
+        val rest = if (item != null) line.substring(item.value.length) else line
+        val c = copyLine(rest) ?: return null
+        val marker = item?.groupValues?.get(2)?.let { if (it == "-" || it == "*") "•" else it } ?: ""
+        return marker to c
+    }
+
     fun blocks(src: String): List<MdBlock> {
         val out = mutableListOf<MdBlock>()
         val para = StringBuilder()
@@ -84,7 +122,26 @@ fun Markdown(text: String, modifier: Modifier = Modifier, muted: Boolean = false
     val p = LocalPalette.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (b in Md.blocks(text)) when (b) {
-            is MdBlock.Text -> Text(Md.inline(b.text, p.info), style = if (muted) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, color = if (muted) p.inkMuted else p.ink)
+            is MdBlock.Text -> {
+                // Lines that are copy lines get their own row; the other lines stay one text, as before.
+                val style = if (muted) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge
+                val color = if (muted) p.inkMuted else p.ink
+                val run = StringBuilder()
+                @Composable fun flushRun() {
+                    if (run.isNotEmpty()) Text(Md.inline(run.toString().trimEnd('\n'), p.info), style = style, color = color)
+                    run.clear()
+                }
+                for (line in b.text.split('\n')) {
+                    val c = Md.copyLineOf(line)
+                    if (c == null) { run.append(line).append('\n'); continue }
+                    flushRun()
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        if (c.first.isNotEmpty()) Text(c.first, style = style, color = p.inkFaint)
+                        CopyLineRow(c.second)
+                    }
+                }
+                flushRun()
+            }
             is MdBlock.Code -> Text(
                 b.code,
                 fontFamily = FontFamily.Monospace,
@@ -92,6 +149,32 @@ fun Markdown(text: String, modifier: Modifier = Modifier, muted: Boolean = false
                 color = p.ink,
                 modifier = Modifier.fillMaxWidth().background(p.bubble, RoundedCornerShape(8.dp)).horizontalScroll(rememberScrollState()).padding(10.dp),
             )
+        }
+    }
+}
+
+/** A copy line: the text on a tinted line, the note muted, the Copy button on the right; a tap on the line copies too. */
+@Composable
+private fun CopyLineRow(line: CopyLine) {
+    val p = LocalPalette.current
+    val clip = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) { if (copied) { delay(1200); copied = false } }
+    val copy = { clip.setText(AnnotatedString(line.code)); copied = true }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 38.dp)
+            .background(p.bubble, RoundedCornerShape(8.dp))
+            .border(1.dp, p.line, RoundedCornerShape(8.dp))
+            .clickable(onClick = copy)
+            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(line.code, fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = p.ink, modifier = Modifier.weight(1f))
+        if (line.note.isNotEmpty()) Text(line.note, fontSize = 12.sp, color = p.inkFaint)
+        // A word, not an icon: the app ships only the core icon set, which has no copy icon.
+        TextButton(onClick = copy, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Text(if (copied) "Copied" else "Copy", fontSize = 12.sp, color = if (copied) p.live else p.inkFaint)
         }
     }
 }

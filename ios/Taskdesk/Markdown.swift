@@ -173,7 +173,11 @@ private struct BlocksView: View {
         case let .heading(t):
             Text(Markdown.inline(t)).fontWeight(.semibold).padding(.top, 6)
         case let .paragraph(t):
-            Text(Markdown.inline(t)).lineSpacing(3).textSelection(.enabled)
+            if let line = CopyLine.of(t) {
+                CopyLineView(line: line)
+            } else {
+                Text(Markdown.inline(t)).lineSpacing(3).textSelection(.enabled)
+            }
         case let .list(items):
             VStack(alignment: .leading, spacing: 5) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, it in
@@ -181,7 +185,11 @@ private struct BlocksView: View {
                         Text(it.level > 0 && it.marker == "•" ? "◦" : it.marker)
                             .monospacedDigit().foregroundStyle(Palette.inkFaint)
                             .frame(minWidth: it.marker.count > 1 ? 20 : 10, alignment: .trailing)
-                        Text(Markdown.inline(it.text)).lineSpacing(3).textSelection(.enabled)
+                        if let line = CopyLine.of(it.text) {
+                            CopyLineView(line: line)
+                        } else {
+                            Text(Markdown.inline(it.text)).lineSpacing(3).textSelection(.enabled)
+                        }
                     }
                     .padding(.leading, CGFloat(it.level) * 20)
                 }
@@ -198,6 +206,63 @@ private struct BlocksView: View {
         case let .code(t):
             CodeBlock(text: t)
         }
+    }
+}
+
+/// Copy lines: a paragraph or list item that is only inline code, with an optional "(note)" after it, is text the
+/// person copies somewhere. The same rule as web/copyline.ts; both run the cases of web/copyline.cases.json.
+struct CopyLine: Equatable {
+    var code: String
+    var note: String
+
+    private static let rule = try! NSRegularExpression(pattern: "^`([^`\\n]{1,400})`(?:[ \\t]+\\(([^\\n`]{1,160})\\))?[ \\t]*$")
+
+    static func of(_ src: String) -> CopyLine? {
+        let s = src.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ns = s as NSString
+        guard let m = rule.firstMatch(in: s, range: NSRange(location: 0, length: ns.length)) else { return nil }
+        let code = ns.substring(with: m.range(at: 1))
+        guard !code.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        let note = m.range(at: 2).location == NSNotFound ? "" : ns.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespaces)
+        return CopyLine(code: code, note: note)
+    }
+}
+
+/// A copy line: the text on a tinted line, the note muted, the Copy button on the right; a tap on the line copies too.
+private struct CopyLineView: View {
+    let line: CopyLine
+    @State private var copied = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(line.code).font(.footnote.monospaced()).fontWeight(.regular).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if !line.note.isEmpty {
+                Text(line.note).font(.caption).fontWeight(.regular).foregroundStyle(Palette.inkFaint).multilineTextAlignment(.trailing)
+            }
+            Button(action: copy) {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(copied ? Palette.live : Palette.inkFaint)
+                    .frame(width: 30, height: 30)
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(copied ? "Copied" : "Copy")
+        }
+        .padding(.leading, 12).padding(.trailing, 5).padding(.vertical, 4)
+        .frame(minHeight: 38)
+        .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Palette.line, lineWidth: 1))
+        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .onTapGesture { copy() }
+    }
+
+    private func copy() {
+        UIPasteboard.general.string = line.code
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        copied = true
+        Task { try? await Task.sleep(for: .seconds(1.2)); copied = false }
     }
 }
 
