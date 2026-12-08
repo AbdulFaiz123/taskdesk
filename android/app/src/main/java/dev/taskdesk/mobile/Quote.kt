@@ -36,10 +36,19 @@ object Quote {
         else -> who.removeSuffix("'s message")
     }
 
+    /** The text without the attached files' list (its header and "- path" lines); a voice message's transcript comes after it. */
+    private fun withoutFiles(text: String): String {
+        val i = text.indexOf(ATTACHED)
+        if (i < 0) return text
+        val rest = text.substring(i + ATTACHED.length).split("\n")
+        var n = 1
+        while (n < rest.size && rest[n].startsWith("- ")) n++
+        return text.substring(0, i) + rest.drop(n).joinToString("\n")
+    }
+
     /** The short quote of a message's text: its first lines, without code fences, the file list or an older quote. */
     fun excerptOf(text: String): String {
-        val i = text.indexOf(ATTACHED)
-        val own = split(if (i < 0) text else text.substring(0, i)).body.trim()
+        val own = split(withoutFiles(text)).body.trim()
         val lines = own.split("\n").map { it.replace(Regex("\\s+"), " ").trim() }.filter { it.isNotEmpty() && !it.startsWith("```") }
         var out = lines.take(LINES).joinToString("\n")
         var cut = lines.size > LINES

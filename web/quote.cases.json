@@ -96,6 +96,16 @@
       "name": "long text is cut at a word",
       "text": "alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha",
       "excerpt": "alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha alpha …"
+    },
+    {
+      "name": "voice message: the file list comes before the transcript",
+      "text": "Attached files (open them with the Read tool):\n- /data/uploads/a.png (image #1)\n- /data/uploads/b.png (image #2)\n\nThe selection is not shown",
+      "excerpt": "The selection is not shown"
+    },
+    {
+      "name": "files only: nothing to quote",
+      "text": "Attached files (open them with the Read tool):\n- /data/uploads/a.png (image #1)",
+      "excerpt": ""
     }
   ]
 }

@@ -44,10 +44,18 @@ enum Quote {
         }
     }
 
+    /// The text without the attached files' list (its header and "- path" lines); a voice message's transcript comes after it.
+    private static func withoutFiles(_ text: String) -> String {
+        guard let r = text.range(of: attached) else { return text }
+        let rest = text[r.upperBound...].components(separatedBy: "\n")
+        var n = 1
+        while n < rest.count && rest[n].hasPrefix("- ") { n += 1 }
+        return String(text[..<r.lowerBound]) + rest.dropFirst(n).joined(separator: "\n")
+    }
+
     /// The short quote of a message's text: its first lines, without code fences, the file list or an older quote.
     static func excerptOf(_ text: String) -> String {
-        let own = text.range(of: attached).map { String(text[..<$0.lowerBound]) } ?? text
-        let body = split(own).body.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = split(withoutFiles(text)).body.trimmingCharacters(in: .whitespacesAndNewlines)
         let list = body.components(separatedBy: "\n")
             .map { $0.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty && !$0.hasPrefix("```") }
