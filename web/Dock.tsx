@@ -286,11 +286,17 @@ function DockPages({ ask, cmds, onRunCmd, onSend }: { ask: AskEv; cmds: number; 
     if (i < 0) requestAnimationFrame(() => otherRef.current?.focus());
   };
   const go = (dir: number) => setAt((a) => Math.min(pages.length - 1, Math.max(0, a + dir)));
+  // Submit sends once: a second ⌘↵ or click while the card is still on screen must not send the answers again.
+  const [sent, setSent] = useState(false);
+  const sentRef = useRef(false);
   const next = (skip = false) => {
+    if (sentRef.current) return;
     const s = skip ? { ...emptyPage(), skipped: true } : st;
     const all = states.map((x, i) => (i === at ? s : x));
     setStates(all);
     if (!last) return go(1);
+    sentRef.current = true;
+    setSent(true);
     onSend(answerText(pages, all));
   };
   const nextRef = useRef(next);
@@ -367,11 +373,11 @@ function DockPages({ ask, cmds, onRunCmd, onSend }: { ask: AskEv; cmds: number; 
         )}
       </div>
       <div className="ask-page-foot">
-        <button type="button" className="btn" onClick={() => next(true)} data-tip="Skip this question">
+        <button type="button" className="btn" disabled={sent} onClick={() => next(true)} data-tip="Skip this question">
           Skip
         </button>
-        <button type="button" className="btn primary" disabled={!ok} onClick={() => next()} data-tip={last ? "Send all answers" : "Next question"}>
-          {last ? "Submit" : "Next"} <kbd>⌘↵</kbd>
+        <button type="button" className="btn primary" disabled={!ok || sent} onClick={() => next()} data-tip={last ? "Send all answers" : "Next question"}>
+          {sent ? "Sent" : last ? "Submit" : "Next"} {!sent && <kbd>⌘↵</kbd>}
         </button>
       </div>
     </div>

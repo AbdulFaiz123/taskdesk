@@ -34,7 +34,15 @@ export function pageAnswer(page: AskPage, s: PageState): string {
 }
 
 /** The one message to the agent: each question with its answer. */
+const strip = (q: string) => q.replace(/\s+/g, " ").trim();
+
 export function answerText(pages: AskPage[], states: PageState[]): string {
-  const strip = (q: string) => q.replace(/\s+/g, " ").trim();
   return pages.map((p, i) => `${i + 1}. ${strip(p.question)}\n→ ${pageAnswer(p, states[i] ?? emptyPage())}`).join("\n\n");
+}
+
+/** The message Submit sends for this card (`answerText`): it repeats the questions, so it holds a "?" but answers the
+ *  card; never a side question (dock.ts `sideQuestion`). */
+export function isPagedAnswer(ask: { question: string; options: AskOption[]; more?: AskPage[] }, text: string): boolean {
+  if (!ask.more?.length) return false;
+  return text.trim().startsWith(`1. ${strip(ask.question)}\n→ `);
 }

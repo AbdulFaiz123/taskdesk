@@ -1,6 +1,7 @@
 // The open cards (docs/cards.md §1): what in a task needs the person. They show at the end of the chat's stream, right
 // above the reply box. Which ones, given the task's events. Pure, tested in dock.test.ts.
 import type { ChatEvent, NextStep } from './api.ts';
+import { isPagedAnswer } from './multiask.ts';
 
 type Ev<K extends ChatEvent['kind']> = Extract<ChatEvent, { kind: K }>;
 export type AskEv = Ev<'ask'>;
@@ -90,7 +91,7 @@ export function belowCardFrom(events: ChatEvent[], dock: Dock): string | null {
   return events.slice(at + 1).find((e) => e.kind === 'user' && !e.hidden && !!e.explain)?.id ?? null;
 }
 
-type CardShape = Pick<AskEv, 'options' | 'input' | 'commands' | 'browser'> & { proposal?: unknown };
+type CardShape = Pick<AskEv, 'options' | 'input' | 'commands' | 'browser'> & { proposal?: unknown; question?: string; more?: AskEv['more'] };
 
 /** A question card that wants a written answer: it has `input`, or nothing to click (only reminders, no command). */
 export const wantsText = (a: CardShape): boolean =>
@@ -110,6 +111,8 @@ export function asksSomething(text: string): boolean {
 export function sideQuestion(card: CardShape, text: string): boolean {
   if (card.proposal || wantsText(card) || !asksSomething(text)) return false;
   const t = text.trim();
+  // The answers of a card with several questions repeat the questions (and their "?"): an answer, not a side question.
+  if (card.question !== undefined && isPagedAnswer({ question: card.question, options: card.options, more: card.more }, t)) return false;
   // A pick (also "option + note" with a "?" in the note) is an answer.
   const replies = card.options.filter((o) => o.kind !== 'remind').map((o) => (o.reply || o.label).trim()).filter(Boolean);
   if (replies.some((r) => t === r || t.startsWith(`${r}\n`))) return false;

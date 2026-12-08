@@ -205,3 +205,11 @@ test('a suggestion card: first choice main, last one quiet on the right, `more` 
   assert.deepEqual([one.main.length, one.decline, one.more.length], [1, null, 0]);
   assert.deepEqual(proposalButtons([]), { main: [], decline: null, more: [] });
 });
+
+test('the answers of a card with several questions close it, though they repeat the questions with their "?"', () => {
+  const card = ask('How should the cap work?', { options: [{ label: 'Build it' }, { label: 'Not now' }], more: [{ question: 'What happens when all are past it?', options: [{ label: 'Hold tasks' }] }] }) as never;
+  const text = '1. How should the cap work?\n→ Build it\n\n2. What happens when all are past it?\n→ Hold tasks';
+  assert.equal(sideQuestion(card, text), false);
+  // A typed question on the same card still keeps it open.
+  assert.equal(sideQuestion(card, 'What does the cap cost?'), true);
+});
