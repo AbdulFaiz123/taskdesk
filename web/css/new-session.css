@@ -7,7 +7,7 @@
 .ns-center { flex: 1 0 auto; display: flex; align-items: center; justify-content: center; padding: 24px 0 8vh; }
 .ns-stack { width: 100%; max-width: 760px; display: flex; flex-direction: column; gap: 12px; }
 .ns-title { margin: 0 0 4px; text-align: center; font-size: var(--fs-xl, 22px); font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
-.ns-chips, .ns-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.ns-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .ns-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; max-width: 240px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-xs); cursor: pointer; white-space: nowrap; }
 .ns-chip > span { overflow: hidden; text-overflow: ellipsis; }
 .ns-chip b { font-weight: 600; }

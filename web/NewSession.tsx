@@ -450,8 +450,9 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
       <div className="ns-center">
         <div className="ns-stack">
           <h2 className="ns-title">{incognito ? 'What should the incognito agent do?' : 'What should the agent do?'}</h2>
-          {!incognito && !developer && (
-            <div className="ns-chips" role="group" aria-label="Project">
+          {(!incognito || starters.length > 0) && (
+            <div className="ns-chips" role="group" aria-label="Options">
+              {!incognito && !developer && (<>
               <button type="button" className="ns-chip" aria-pressed={project === null} onClick={() => setProject(null)} data-tip="No project: the task stays in the main list">
                 <I.tray />
                 <span>No project</span>
@@ -490,12 +491,14 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
                   }}
                 />
               )}
-              {repeatChip}
-            </div>
-          )}
-          {!incognito && developer && (
-            <div className="ns-chips" role="group" aria-label="Repeat">
-              {repeatChip}
+              </>)}
+              {!incognito && repeatChip}
+              {starters.map((st) => (
+                <button key={st.id} type="button" className="ns-chip ns-quiet" aria-pressed={st.on} onClick={st.run} data-tip={st.sub}>
+                  <st.icon />
+                  <span>{st.title}</span>
+                </button>
+              ))}
             </div>
           )}
           <div className="new-inner ns-bottom">
@@ -671,16 +674,6 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
               <span className="hint-item"><kbd>esc</kbd> back</span>
             </div>
           </div>
-          {starters.length > 0 && (
-            <div className="ns-starters" role="group" aria-label="Start with">
-              {starters.map((st) => (
-                <button key={st.id} type="button" className="ns-chip ns-quiet" aria-pressed={st.on} onClick={st.run} data-tip={st.sub}>
-                  <st.icon />
-                  <span>{st.title}</span>
-                </button>
-              ))}
-            </div>
-          )}
         </div>
       </div>
       {picker && <div className="pick-scrim" onMouseDown={closePicker} />}
