@@ -807,7 +807,7 @@ export function App() {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const gPressed = useRef(0);
-  // The reply box shows only after ↵ (or R) and closes on send or esc, like Superhuman. While it is open no single-key shortcut runs.
+  // The reply box shows only after ↵ (or R) and closes on esc; a send keeps it open for the next message, like a chat app. While it is open no single-key shortcut runs.
   const [composing, setComposing] = useState(false);
   // The person clicked outside the open reply box: keys are shortcuts again (X stops, E archives), not text for the box.
   const leftComposer = useRef(false);
@@ -4058,7 +4058,7 @@ export function App() {
         void undo();
         return;
       }
-      // A key a component already handled (Enter that sent a reply and closed the box) is never also a shortcut.
+      // A key a component already handled (Enter that sent a reply) is never also a shortcut.
       if (
         e.defaultPrevented ||
         isTyping() ||
