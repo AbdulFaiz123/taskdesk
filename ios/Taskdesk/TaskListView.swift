@@ -914,80 +914,86 @@ struct TaskRow: View {
     var body: some View {
         let kind = RowStatus.kind(task.rowInput)
         let text = task.rowText
-        HStack(alignment: .top, spacing: 12) {
+        let since = task.busy && task.placeWait == nil ? task.turnStartedAt : nil
+        // One line, like the desktop sidebar: the icon, the title, a BOT tag column, then the run time while it works.
+        HStack(alignment: .center, spacing: 12) {
             RowMark(mark: RowStatus.mark(task.rowInput))
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if task.isPriority {
-                        Image(systemName: "bolt.fill").font(.footnote.weight(.bold)).foregroundStyle(Palette.priority)
-                            .padding(.trailing, -4).accessibilityHidden(true)
-                    }
-                    Text(task.rowTitle).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(2)
-                    Spacer(minLength: 4)
-                    if task.priority?.until != nil { PriorityLeft(task: task) }
-                }
-                // One short status in its colour (web/rowstatus.ts): Your turn, Error, Limit, Done, or what it does now.
-                if !text.isEmpty || owner != nil {
-                    HStack(spacing: 6) {
-                        if let owner { OwnerBadge(person: owner, showName: false) }
-                        if !text.isEmpty {
-                            Text(text).font(.footnote.weight(kind == .work ? .regular : .medium))
-                                .foregroundStyle(kind == .work ? Palette.inkFaint : RowStatus.color(kind)).lineLimit(1)
-                        }
-                    }
-                }
+            if let owner { OwnerBadge(person: owner, showName: false) }
+            if task.isPriority {
+                Image(systemName: "bolt.fill").font(.footnote.weight(.bold)).foregroundStyle(Palette.priority)
+                    .padding(.trailing, -6).accessibilityHidden(true)
+            }
+            Text(task.rowTitle).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+            Spacer(minLength: 4)
+            if task.priority?.until != nil { PriorityLeft(task: task) }
+            if task.bot != nil {
+                Text("BOT").font(.system(size: 10, weight: .semibold)).tracking(0.4).foregroundStyle(Palette.violet)
+                    .padding(.horizontal, 5).padding(.vertical, 1).background(Palette.violet.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
+                    .frame(width: 38, alignment: .trailing)
+            }
+            if let since {
+                RunTime(since: since).frame(width: 58, alignment: .trailing)
+            } else if task.bot != nil {
+                Color.clear.frame(width: 58, height: 1)
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(task.isPriority ? "Priority, " : "")\(task.rowTitle), \(text)")
+        .accessibilityLabel("\(task.isPriority ? "Priority, " : "")\(task.rowTitle), \(text)\(task.bot != nil ? ", Bot" : "")")
+        .accessibilityValue(kind == .work ? "working" : "")
     }
 }
 
-/// The round mark at the start of a task row (web/rowstatus.ts `rowMark`, the same on the web and Android): a spinner
-/// while it works, "?" or a key when it is the person's turn, "!" for an error, a gauge for a limit, a check when done.
+/// How long a working task's turn has run (12m 04s), ticking once a second.
+struct RunTime: View {
+    let since: Double
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            let s = max(0, Int(ctx.date.timeIntervalSince1970 - since / 1000))
+            Text(s < 60 ? "\(s)s" : s < 3600 ? "\(s / 60)m \(String(format: "%02d", s % 60))s" : "\(s / 3600)h \(s % 3600 / 60)m")
+                .font(.caption.monospacedDigit()).foregroundStyle(Palette.inkFaint).lineLimit(1)
+        }
+    }
+}
+
+/// The status icon at the start of a task row (web/rowstatus.ts `rowMark`, drawn like the desktop's Lucide icons with
+/// SF Symbols): a circle ? when it is the person's turn, a fingerprint for a passkey, a check when done, an alert
+/// circle for an error, a gauge for a limit, and three waving dots while it works. No filled disc.
 struct RowMark: View {
     let mark: RowStatus.Mark
-    @State private var turning = false
+    @State private var phase = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
             if mark == .working {
-                Circle().trim(from: 0, to: 0.28).stroke(Palette.live, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
-                    .background(Circle().stroke(Palette.live.opacity(0.2), lineWidth: 2.4))
-                    .frame(width: 20, height: 20)
-                    .rotationEffect(.degrees(turning ? 360 : 0))
-                    .onAppear {
-                        guard !reduceMotion else { return }
-                        withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { turning = true }
+                HStack(spacing: 3) {
+                    ForEach(0..<3, id: \.self) { i in
+                        Circle().fill(Palette.live).frame(width: 5, height: 5)
+                            .offset(y: phase ? -4 : 0).opacity(phase ? 1 : 0.45)
+                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.5).repeatForever(autoreverses: true).delay(Double(i) * 0.15), value: phase)
                     }
-                    .frame(width: 26, height: 26)
-            } else if mark == .idle {
-                Circle().strokeBorder(Palette.inkFaint.opacity(0.5), lineWidth: 1.5).frame(width: 26, height: 26)
+                }
+                .onAppear { if !reduceMotion { phase = true } }
             } else {
-                let (icon, fg, bg) = style
-                Image(systemName: icon)
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(fg)
-                    .frame(width: 26, height: 26)
-                    .background(bg, in: Circle())
+                let (icon, color) = style
+                Image(systemName: icon).font(.system(size: 20, weight: .medium)).foregroundStyle(color)
             }
         }
-        .padding(.top, 1)
+        .frame(width: 26, height: 26)
         .accessibilityHidden(true)
     }
 
-    private var style: (String, Color, Color) {
+    private var style: (String, Color) {
         switch mark {
-        case .question: return ("questionmark", Palette.onInk, Palette.turn)
-        case .passkey: return ("key.fill", Palette.onInk, Palette.turn)
-        case .error: return ("exclamationmark", Palette.onInk, Palette.danger)
-        case .limit: return ("gauge.with.dots.needle.67percent", Palette.priority, Palette.priority.opacity(0.16))
-        case .done: return ("checkmark", Palette.surface, Palette.inkFaint)
-        case .later: return ("clock", Palette.inkMuted, Palette.surfaceStrong)
-        case .workflow: return ("arrow.triangle.2.circlepath", Palette.inkMuted, Palette.surfaceStrong)
-        case .archived: return ("archivebox", Palette.inkMuted, Palette.surfaceStrong)
-        case .working, .idle: return ("circle", Palette.inkFaint, .clear)
+        case .question: return ("questionmark.circle", Palette.turn)
+        case .passkey: return ("touchid", Palette.violet)
+        case .error: return ("exclamationmark.circle", Palette.danger)
+        case .limit: return ("gauge.with.dots.needle.33percent", Palette.priority)
+        case .done: return ("checkmark.circle", Palette.inkFaint)
+        case .later: return ("clock", Palette.inkMuted)
+        case .workflow: return ("arrow.triangle.2.circlepath", Palette.inkMuted)
+        case .archived: return ("archivebox", Palette.inkMuted)
+        case .working, .idle: return ("circle", Palette.inkFaint)
         }
     }
 }

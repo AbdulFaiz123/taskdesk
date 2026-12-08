@@ -19,6 +19,8 @@ enum Palette {
     static let info = Color(hex: 0x4A5F7A, dark: 0x9DB0C8)
     /// The person's turn in a task row's status line (web: the sidebar's blue).
     static let turn = Color(hex: 0x2F7CF6, dark: 0x6EA8FF)
+    /// A passkey wait and the BOT tag (the desktop sidebar's violet).
+    static let violet = Color(hex: 0x8B5CF6, dark: 0xA78BFA)
     static let infoSoft = Color(hex: 0xEDF0F4, dark: 0x1F2630)
     /// Priority tasks only (the ⚡ in the list, the heads-up banner): amber, readable as small text in both modes.
     static let priority = Color(hex: 0xB45309, dark: 0xFBBF24)

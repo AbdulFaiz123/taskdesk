@@ -16,6 +16,8 @@ data class TaskItem(
     val cwd: String = "",
     override val status: String = "input",
     override val busy: Boolean = false,
+    /** When the running turn started (ms): a working row shows how long it has run. */
+    val turnStartedAt: Double? = null,
     override val pending: String? = null,
     override val asking: Boolean? = null,
     override val remindAt: Double? = null,

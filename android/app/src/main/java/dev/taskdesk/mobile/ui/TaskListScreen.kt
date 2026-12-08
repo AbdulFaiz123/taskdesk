@@ -1,6 +1,14 @@
 package dev.taskdesk.mobile.ui
 
 import android.text.format.DateUtils
+import androidx.compose.foundation.layout.offset
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -372,94 +380,88 @@ private fun TaskRowSkeleton(index: Int) {
 @Composable
 private fun TaskRow(t: TaskItem, v: View, owner: dev.taskdesk.mobile.api.PersonItem? = null, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
     val p = LocalPalette.current
-    val kind = RowStatus.kind(RowStatus.input(t, v))
     val text = RowStatus.text(t, v)
-    // The status's colour (web/rowstatus.ts): green working, blue your turn, red error, amber limit, grey else.
-    val tint = when (kind) {
-        RowStatus.Kind.WORK -> p.live
-        RowStatus.Kind.NEED -> Color(0xFF2F7CF6)
-        RowStatus.Kind.BAD -> p.danger
-        RowStatus.Kind.LIMIT -> p.amber
-        else -> p.inkFaint
-    }
+    val since = if (t.busy) t.turnStartedAt else null
+    // One line, like the desktop sidebar: the icon, the title, a BOT tag column, then the run time while it works.
     // The task open beside the list on a wide screen is shaded (WideFrame.kt).
     Row(
         Modifier.fillMaxWidth().background(if (LocalOpenTask.current == t.id) p.bubble else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) "Actions" else null)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.Top,
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .semantics(mergeDescendants = true) { contentDescription = "${RowStatus.title(t)}, $text${if (t.bot != null) ", Bot" else ""}" },
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-    // The round mark (web/rowstatus.ts `rowMark`): the state at a glance, as on the web and the iPhone.
-    RowMark(RowStatus.mark(RowStatus.input(t, v)))
-    Spacer(Modifier.width(12.dp))
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // Priority: an amber bolt before the title, and how long it still lasts when it has an end.
-            val priority = t.isPriority()
-            if (priority) {
-                Icon(Glyphs.Bolt, "Priority", tint = p.amber, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
+        RowMark(RowStatus.mark(RowStatus.input(t, v)))
+        Spacer(Modifier.width(12.dp))
+        owner?.let { OwnerBadge(it); Spacer(Modifier.width(6.dp)) }
+        // Priority: an amber bolt before the title, and how long it still lasts when it has an end.
+        val priority = t.isPriority()
+        if (priority) {
+            Icon(Glyphs.Bolt, "Priority", tint = p.amber, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(RowStatus.title(t), fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (priority) Priority.left(t)?.let { left ->
+            Text(left, style = MaterialTheme.typography.labelSmall, color = p.amber, fontWeight = FontWeight.Medium, maxLines = 1)
+        }
+        if (t.bot != null) {
+            Box(Modifier.width(38.dp), contentAlignment = Alignment.CenterEnd) {
+                Text(
+                    "BOT", color = VIOLET, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp,
+                    modifier = Modifier.background(VIOLET.copy(alpha = 0.12f), RoundedCornerShape(5.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+                )
             }
-            Text(RowStatus.title(t), fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (priority) Priority.left(t)?.let { left ->
-                Text(left, style = MaterialTheme.typography.labelSmall, color = p.amber, fontWeight = FontWeight.Medium, maxLines = 1)
-            }
         }
-        // One short status under the title: Your turn, Error, Limit, Done, or what the agent does now.
-        // A teammate's task on a shared server: whose it is, first in the line (the web's row does the same).
-        if (text.isNotEmpty() || owner != null) Row(verticalAlignment = Alignment.CenterVertically) {
-            owner?.let { OwnerBadge(it); Spacer(Modifier.width(6.dp)) }
-            if (text.isNotEmpty()) {
-            Text(
-                text, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (kind == RowStatus.Kind.WORK) p.inkFaint else tint,
-                fontWeight = if (kind == RowStatus.Kind.WORK) FontWeight.Normal else FontWeight.Medium,
-            )
+        if (since != null) {
+            Box(Modifier.width(58.dp), contentAlignment = Alignment.CenterEnd) { RunTime(since.toLong()) }
+        } else if (t.bot != null) {
+            Spacer(Modifier.width(58.dp))
         }
-        }
-    }
     }
 }
 
-/** The round mark at the start of a task row: a spinner while it works, "?" or a key when it is the person's turn,
- * "!" for an error, a gauge for a limit, a check when done, a clock in Later, repeat arrows for a workflow. */
+private val VIOLET = Color(0xFF8B5CF6)
+
+/** How long a working task's turn has run (12m 04s), ticking once a second. */
+@Composable
+private fun RunTime(since: Long) {
+    val p = LocalPalette.current
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(since) { while (true) { delay(1000); now = System.currentTimeMillis() } }
+    val s = ((now - since) / 1000).coerceAtLeast(0)
+    val text = if (s < 60) "${s}s" else if (s < 3600) "${s / 60}m ${"%02d".format(s % 60)}s" else "${s / 3600}h ${s % 3600 / 60}m"
+    Text(text, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1, softWrap = false)
+}
+
+/** The status icon at the start of a task row (web/rowstatus.ts `rowMark`; the desktop's Lucide icons, drawn with the
+ * nearest Material ones): a circle ? when it is the person's turn, a key for a passkey, a circled check when done, an
+ * alert circle for an error, a gauge for a limit, three waving dots while it works. No filled disc. */
 @Composable
 private fun RowMark(mark: RowStatus.Mark) {
     val p = LocalPalette.current
-    val turn = Color(0xFF2F7CF6)
-    val box = Modifier.padding(top = 1.dp).size(26.dp)
-    when (mark) {
-        RowStatus.Mark.WORKING -> Box(box, contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(Modifier.size(20.dp), color = p.live, trackColor = p.live.copy(alpha = 0.2f), strokeWidth = 2.4.dp)
-        }
-        RowStatus.Mark.IDLE -> Box(box.border(1.5.dp, p.inkFaint.copy(alpha = 0.5f), CircleShape))
-        else -> {
-            val (fg, bg) = when (mark) {
-                RowStatus.Mark.QUESTION, RowStatus.Mark.PASSKEY -> Color.White to turn
-                RowStatus.Mark.ERROR -> Color.White to p.danger
-                RowStatus.Mark.LIMIT -> p.amber to p.amber.copy(alpha = 0.16f)
-                RowStatus.Mark.DONE -> p.surface to p.inkFaint
-                else -> p.inkMuted to p.surfaceStrong
-            }
-            Box(box.background(bg, CircleShape), contentAlignment = Alignment.Center) {
-                when (mark) {
-                    RowStatus.Mark.QUESTION -> Text("?", color = fg, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    RowStatus.Mark.ERROR -> Text("!", color = fg, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    else -> Icon(
-                        when (mark) {
-                            RowStatus.Mark.PASSKEY -> Glyphs.Key
-                            RowStatus.Mark.LIMIT -> Glyphs.Speed
-                            RowStatus.Mark.DONE -> Icons.Filled.Check
-                            RowStatus.Mark.LATER -> Glyphs.Schedule
-                            RowStatus.Mark.WORKFLOW -> Glyphs.Repeat
-                            else -> Glyphs.Archive
-                        },
-                        null, tint = fg, modifier = Modifier.size(15.dp),
-                    )
-                }
+    val box = Modifier.size(26.dp)
+    if (mark == RowStatus.Mark.WORKING) {
+        val t = rememberInfiniteTransition(label = "dots")
+        Row(box, horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+            for (i in 0..2) {
+                val y by t.animateFloat(0f, -4f, infiniteRepeatable(tween(500, delayMillis = i * 150, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "dot$i")
+                Box(Modifier.offset(y = y.dp).size(5.dp).background(p.live, CircleShape))
             }
         }
+        return
     }
+    val (icon, tint) = when (mark) {
+        RowStatus.Mark.QUESTION -> Glyphs.Help to Color(0xFF2F7CF6)
+        RowStatus.Mark.PASSKEY -> Glyphs.Key to VIOLET
+        RowStatus.Mark.ERROR -> Glyphs.ErrorCircle to p.danger
+        RowStatus.Mark.LIMIT -> Glyphs.Speed to p.amber
+        RowStatus.Mark.DONE -> Glyphs.CheckCircle to p.inkFaint
+        RowStatus.Mark.LATER -> Glyphs.Schedule to p.inkMuted
+        RowStatus.Mark.WORKFLOW -> Glyphs.Repeat to p.inkMuted
+        RowStatus.Mark.ARCHIVED -> Glyphs.Archive to p.inkMuted
+        else -> Glyphs.CheckCircle to p.inkFaint
+    }
+    Box(box, contentAlignment = Alignment.Center) { Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp)) }
 }
 
 

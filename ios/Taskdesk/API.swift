@@ -40,6 +40,8 @@ struct TaskItem: Codable, Identifiable, Equatable {
     }
     var status: String // working | input | archived
     var busy: Bool
+    /// When the running turn started (ms): a working row shows how long it has run.
+    var turnStartedAt: Double?
     var pending: String? // ask | done | reply | stopped | error | limit
     var updatedAt: Double
     var viewAt: Double? // when it came into its current list (server store.ts); nil on old servers, then updatedAt
