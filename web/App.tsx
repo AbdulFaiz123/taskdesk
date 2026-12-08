@@ -160,17 +160,18 @@ const openPrivate = () => {
   window.open("taskdesk://private");
 };
 
-// The first three are the tabs at the top; the ones with an icon are entries in the sidebar.
-/** The icon in front of each tab at the top (Active, Working, Archive). */
-const TAB_ICON: Partial<Record<View, keyof typeof I>> = { input: "activeDot", working: "play", archived: "archive" };
+// Keep this order for the numbered shortcuts. Scheduled is a separate sidebar entry.
+const TAB_ICON: Partial<Record<View, keyof typeof I>> = { input: "activeDot", working: "play", reminders: "clock", archived: "archive" };
 const TABS: { id: View; label: string; key: string; icon?: keyof typeof I }[] =
   [
     { id: "input", label: "Needs you", key: "I" },
     { id: "working", label: "Working", key: "W" },
     { id: "archived", label: "Archive", key: "A" },
-    { id: "reminders", label: "Later", key: "R", icon: "clock" },
+    { id: "reminders", label: "Later", key: "R" },
     { id: "workflows", label: "Scheduled", key: "F", icon: "repeat" },
   ];
+const TASK_TABS = ["input", "working", "reminders", "archived"] as const;
+const PHONE_TABS = [...TASK_TABS, "workflows"] as const;
 /** Views with a page of their own on a wide screen (web/TaskPages.tsx), and the pages that list tasks or to-dos. */
 const VIEW_PAGE: Partial<Record<View, "later" | "workflows">> = { reminders: "later", workflows: "workflows" };
 const LIST_PAGES = new Set<string>(["todos", "later", "workflows", "inbox"]);
@@ -2446,11 +2447,12 @@ export function App() {
         go({ page }, LIST_PAGES.has(routeRef.current.page));
         return;
       }
+      if (routeRef.current.page === "later") leaveListPage();
       setTab(id);
       lastIndex.current = 0;
       setSelected(byTab[id][0]?.id ?? null);
     },
-    [byTab, phone, go, workingTab],
+    [byTab, phone, go, leaveListPage, workingTab],
   );
   switchTabRef.current = switchTab;
   // A task opened from Later or Workflows (or a view set elsewhere) leaves the wide screen's sidebar list on the view
@@ -5124,13 +5126,18 @@ export function App() {
         )}
         {phone && phoneTab === "tasks" && (
           <nav className="phone-seg" aria-label="Views">
-            {TABS.filter((t) => (t.id !== "workflows" || byTab.workflows.length > 0 || tab === "workflows") && (t.id !== "working" || workingTab)).map((t) => (
-              <button type="button" key={t.id} className={tab === t.id ? "on" : ""} onClick={() => switchTab(t.id)}>
-                {TAB_ICON[t.id] && (() => { const Ic = I[TAB_ICON[t.id]!]; return <Ic />; })()}
-                {tr(tabName(t.id))}
-                {t.id !== "archived" && byTab[t.id].length > 0 && <span className="n">{byTab[t.id].length}</span>}
-              </button>
-            ))}
+            {PHONE_TABS.map((id) => {
+              if (id === "working" && !workingTab) return null;
+              if (id === "workflows" && byTab.workflows.length === 0 && tab !== id) return null;
+              const Icon = TAB_ICON[id] ? I[TAB_ICON[id]] : null;
+              return (
+                <button type="button" key={id} className={tab === id ? "on" : ""} onClick={() => switchTab(id)}>
+                  {Icon && <Icon />}
+                  {tr(tabName(id))}
+                  {id !== "archived" && id !== "reminders" && byTab[id].length > 0 && <span className="n">{byTab[id].length}</span>}
+                </button>
+              );
+            })}
           </nav>
         )}
         <div className={`side-actions${phone ? "" : " compact"}`}>
@@ -5173,7 +5180,7 @@ export function App() {
             )}
           </label>
           {TABS.map((t, i) => {
-            // Later and Workflows show only when they hold a task (or are open); G R / G F reach them always.
+            // Scheduled shows when it holds a task or is open.
             const rows = !phone && t.id === "workflows" ? flowTasks : byTab[t.id];
             if (!t.icon || (rows.length === 0 && tab !== t.id && route.page !== VIEW_PAGE[t.id])) return null;
             const Icon = I[t.icon];
@@ -5232,30 +5239,30 @@ export function App() {
         )}
         <div className="seg-row">
         <nav className="seg" aria-label="Views">
-          {TABS.map((t, i) =>
-            t.icon || (t.id === "working" && !workingTab) ? null : (
+          {TASK_TABS.map((id) => {
+            if (id === "working" && !workingTab) return null;
+            const index = TABS.findIndex((t) => t.id === id);
+            const Icon = I[TAB_ICON[id]!];
+            const active = !creating && (id === "reminders" ? laterPage : !laterPage && tab === id);
+            return (
               <button
                 type="button"
-                key={t.id}
-                className={tab === t.id ? "on" : ""}
-                onClick={() => switchTab(t.id)}
-                data-tip={`G ${t.key} · ⌘${i + 1}`}
+                key={id}
+                className={active ? "on" : ""}
+                aria-current={active ? "true" : undefined}
+                onClick={() => switchTab(id)}
+                data-tip={`G ${TABS[index].key} · ⌘${index + 1}`}
               >
-                {TAB_ICON[t.id] && (() => { const Ic = I[TAB_ICON[t.id]!]; return <Ic />; })()}
-                {tr(tabName(t.id))}
-                {t.id !== "archived" && byTab[t.id].length > 0 && (
-                  <span className={`count ${t.id === "input" ? "strong" : ""}`}>
-                    {byTab[t.id].length}
-                  </span>
-                )}
-                {t.id === "workflows" && byTab.workflows.some(needsYou) && (
-                  <span className="count strong" title="Workflows that need you">
-                    {byTab.workflows.filter(needsYou).length}
+                <Icon />
+                {tr(tabName(id))}
+                {id !== "archived" && id !== "reminders" && byTab[id].length > 0 && (
+                  <span className={`count ${id === "input" ? "strong" : ""}`}>
+                    {byTab[id].length}
                   </span>
                 )}
               </button>
-            ),
-          )}
+            );
+          })}
         </nav>
           {!phone && <SideSort sidebar={sidebarSort} onChange={saveSidebar} who={who} onWho={setWho} showWho={mp && !onlyMine} groups={issueGroups.names.length} />}
         </div>

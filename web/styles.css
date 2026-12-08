@@ -3715,12 +3715,18 @@ a.ib-at:hover { text-decoration: underline; }
 .srow[data-k="work"] .srow-st { color: var(--ink-faint); font-weight: 400; }
 
 /* The sidebar's filter next to the views (web/SideSort.tsx) and its menu. */
-.seg-row { display: flex; align-items: center; gap: 4px; margin: 4px 10px 6px; }
-.seg-row > .seg { flex: 1 1 auto; margin: 0; min-width: 0; }
-/* Cramped with the filter button: tighter segments, a button as small as the segment bar is tall. */
-.seg-row { margin: 4px 6px 6px 10px; gap: 2px; }
-.seg-row > .seg button { padding: 0 5px; gap: 5px; }
+.seg-row { display: flex; align-items: center; gap: 4px; margin: 4px 6px 6px 10px; container-type: inline-size; }
+.seg-row > .seg { flex: 1 1 auto; margin: 0; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.seg-row > .seg button { flex-shrink: 0; padding: 0 6px; gap: 5px; }
 .seg-row > .seg .count { min-width: 14px; height: 14px; padding: 0 3px; }
+/* Keep every label readable as the sidebar narrows or Working adds a fourth tab. */
+@container (max-width: 270px) {
+  .seg-row > .seg button { padding-inline: 7px; }
+  .seg-row > .seg button > svg { display: none; }
+}
+@container (max-width: 350px) {
+  .seg-row > .seg:has(> button:nth-child(4)) button > svg { display: none; }
+}
 .side-sort { position: relative; flex: none; }
 .side-sort-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 0; border-radius: 7px; background: none; color: var(--ink-muted); cursor: pointer; }
 .side-sort-btn:hover { background: var(--sidebar-hover); color: var(--ink); }
