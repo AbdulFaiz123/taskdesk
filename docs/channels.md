@@ -2,6 +2,8 @@
 
 Your Taskdesk agent can be your assistant in a chat app. There is one assistant chat (the Personal Assistant under Bots); every messenger you link talks to that same chat. You write, send a voice note, a photo or a file, and the agent answers in the messenger you wrote from last.
 
+These are the personal assistant's own channels: it has the bot, the number or the mailbox for itself, and only you and the people you allow write with it there. They are grouped under **Settings › Personal assistant**. Your own accounts (your mail, your Slack), where agents read what other people send you and write drafts, are a different thing: the Inbox (docs/inbox.md), set up in **Inbox › Channels and style**.
+
 | Messenger | How Taskdesk connects | Guide |
 | --- | --- | --- |
 | WhatsApp | A number of its own, linked as a WhatsApp linked device | [whatsapp.md](whatsapp.md) |
@@ -20,7 +22,7 @@ Your Taskdesk agent can be your assistant in a chat app. There is one assistant 
 ### Set it up
 
 1. In Telegram, open [@BotFather](https://t.me/BotFather), send `/newbot`, give it a name and a username that ends in `bot`. BotFather answers with a token like `123456789:AA…`.
-2. In Taskdesk: Settings › Telegram (⌘K › "Add Telegram"). Paste the token, click **Connect**.
+2. In Taskdesk: Settings › Personal assistant › Telegram (⌘K › "Add Telegram"). Paste the token, click **Connect**.
 3. Click **Link my Telegram**. Open the link on the device with Telegram and tap **Start** (or send the code `TD-…` to your bot). The page turns to **Linked** by itself. The code works for 30 minutes, once.
 
 Now write to your bot.
@@ -39,7 +41,7 @@ Now write to your bot.
 
 ### Who may write
 
-Only accounts you linked with a code (or added by their numeric Telegram user ID under **Who may write to your agent**) reach your agent. Every other chat, group or channel is ignored. Linking, the allowlist and Disconnect are the person's own: an agent cannot change them (`403`).
+Only accounts you linked with a code (or added by their numeric Telegram user ID under **Who may write to the assistant**) reach your agent. Every other chat, group or channel is ignored. Linking, the allowlist and Disconnect are the person's own: an agent cannot change them (`403`).
 
 ### Privacy
 
@@ -59,7 +61,7 @@ Messages go through Telegram's servers to your bot and from there to Taskdesk. B
 
 ### Set it up
 
-1. In Taskdesk: Settings › Slack (⌘K › "Add Slack"). Click **Create the Taskdesk app**: Slack opens with Taskdesk's app manifest. Pick your workspace, then **Next** and **Create**.
+1. In Taskdesk: Settings › Personal assistant › Slack (⌘K › "Add Slack"). Click **Create the Taskdesk app**: Slack opens with Taskdesk's app manifest. Pick your workspace, then **Next** and **Create**.
 2. In the app's settings: Basic Information › App-Level Tokens › **Generate Token and Scopes**. Any name, add the scope `connections:write`, **Generate**. Paste the `xapp-…` token into Taskdesk.
 3. Install App › **Install to <your workspace>** › **Allow**. Paste the Bot User OAuth Token (`xoxb-…`) into Taskdesk and click **Connect**.
 4. Click **Link my Slack**. Open the app's direct message (the link on the page) and send it the code `TD-…`. The page turns to **Linked** by itself. The code works for 30 minutes, once.
@@ -80,7 +82,7 @@ Slack bots cannot show "typing…", so there is no typing line in Slack.
 
 ### Who may write
 
-Only Slack users you linked with a code (or added by their member ID under **Who may write to your agent**; profile › ⋯ › Copy member ID) reach your agent, and only in the app's direct message. Channels, group messages, other users and other bots are ignored without an answer. Linking, the allowlist and Disconnect are the person's own: an agent cannot change them (`403`).
+Only Slack users you linked with a code (or added by their member ID under **Who may write to the assistant**; profile › ⋯ › Copy member ID) reach your agent, and only in the app's direct message. Channels, group messages, other users and other bots are ignored without an answer. Linking, the allowlist and Disconnect are the person's own: an agent cannot change them (`403`).
 
 ### Privacy
 
@@ -99,7 +101,7 @@ Messages go through Slack's servers to your app and from there to Taskdesk; your
 
 ### Set it up
 
-1. In Taskdesk: Settings › Discord (⌘K › "Add Discord"). Open the **Discord developer portal** (the link on the page) and make a **New Application** (any name).
+1. In Taskdesk: Settings › Personal assistant › Discord (⌘K › "Add Discord"). Open the **Discord developer portal** (the link on the page) and make a **New Application** (any name).
 2. Bot › turn off **Public Bot** (so nobody else can add your bot to their server), then **Reset Token** › Copy. Paste the token into Taskdesk and click **Connect**.
 3. Click **Link my Discord**. Use the link on the page to add the bot to one of your servers, then open the bot's direct message (Direct Messages, or click the bot in the server's member list) and send it the code `TD-…`. The page turns to **Linked** by itself. The code works for 30 minutes, once.
 
@@ -117,7 +119,7 @@ Now write to the bot in its direct message. Write there, not in a server channel
 
 ### Who may write
 
-Only Discord users you linked with a code (or added by their user ID under **Who may write to your agent**; turn on Developer Mode in Discord, then profile › Copy User ID) reach your agent, and only in the bot's direct message. Server channels, other users and other bots are ignored (a linked person who writes to the bot in a server only gets the pointer to the direct message). The bot asks Discord for direct messages, its servers and their message events without content (no privileged intent). Linking, the allowlist and Disconnect are the person's own: an agent cannot change them (`403`).
+Only Discord users you linked with a code (or added by their user ID under **Who may write to the assistant**; turn on Developer Mode in Discord, then profile › Copy User ID) reach your agent, and only in the bot's direct message. Server channels, other users and other bots are ignored (a linked person who writes to the bot in a server only gets the pointer to the direct message). The bot asks Discord for direct messages, its servers and their message events without content (no privileged intent). Linking, the allowlist and Disconnect are the person's own: an agent cannot change them (`403`).
 
 ### Privacy
 
@@ -136,7 +138,7 @@ Messages go through Discord's servers to your bot and from there to Taskdesk. Th
 
 ### Set it up
 
-1. In Taskdesk: Settings › Email (⌘K › "Add Email"). Type the mailbox address and paste the app password. For another provider also type its IMAP and SMTP server (`host` or `host:port`; servers on the server's own network are refused, and without TLS from the start the server must offer STARTTLS). Click **Connect**: Taskdesk signs in to both servers first and says what is wrong if one refuses.
+1. In Taskdesk: Settings › Personal assistant › Email (⌘K › "Add Email"). Type the mailbox address and paste the app password. For another provider also type its IMAP and SMTP server (`host` or `host:port`; servers on the server's own network are refused, and without TLS from the start the server must offer STARTTLS). Click **Connect**: Taskdesk signs in to both servers first and says what is wrong if one refuses.
 2. Click **Link my address**. From your own address, write a mail to the agent's mailbox with the code `TD-…` as the subject or the text (the page's link opens it). The page turns to **Linked** by itself. The code works for 30 minutes, once.
 
 Now write to the agent's mailbox, or answer its mails.
@@ -151,7 +153,7 @@ Now write to the agent's mailbox, or answer its mails.
 
 ### Who may write
 
-Only addresses you linked with a code (or added under **Who may write to your agent**) reach your agent, and only when the mail provider confirms the sender: an `Authentication-Results` header that the agent's own provider added (its domain, for example `mx.google.com` for Gmail; for another provider the domain of its IMAP server) must say DMARC passed, or DKIM or SPF passed, for the sender's domain. Headers from anyone else and text in their comments do not count, and a mail with more than one sender is ignored. A forged sender is ignored. Auto-replies, mailing lists and bounces are ignored too, and the agent's own mails carry `Auto-Submitted: auto-replied`, so an out-of-office answer does not start a loop. Linking, the allowlist and Disconnect are the person's own: an agent cannot change them (`403`).
+Only addresses you linked with a code (or added under **Who may write to the assistant**) reach your agent, and only when the mail provider confirms the sender: an `Authentication-Results` header that the agent's own provider added (its domain, for example `mx.google.com` for Gmail; for another provider the domain of its IMAP server) must say DMARC passed, or DKIM or SPF passed, for the sender's domain. Headers from anyone else and text in their comments do not count, and a mail with more than one sender is ignored. A forged sender is ignored. Auto-replies, mailing lists and bounces are ignored too, and the agent's own mails carry `Auto-Submitted: auto-replied`, so an out-of-office answer does not start a loop. Linking, the allowlist and Disconnect are the person's own: an agent cannot change them (`403`).
 
 ### Privacy
 

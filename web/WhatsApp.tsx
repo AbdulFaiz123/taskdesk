@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type WhatsAppStatus } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
+import { AssistantNote } from "./Messenger.tsx";
 import { getMe } from "./team.ts";
 
 /** The words for a state: linked and up, linked but down, or not linked. */
@@ -72,7 +73,7 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
     if (!window.confirm("Unlink WhatsApp? Taskdesk logs out as a linked device of that number. Link it again any time.")) return;
     void run(api.whatsappUnlink(), "WhatsApp unlinked.");
   };
-  const saveAllow = (list: string[]) => run(api.whatsappAllow(list), "Saved who may write to your agent.");
+  const saveAllow = (list: string[]) => run(api.whatsappAllow(list), "Saved who may write to the assistant.");
 
   if (!st) {
     return (
@@ -89,13 +90,13 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
     <>
       <SetTitle
         title="WhatsApp"
-        sub="Talk to your agent from WhatsApp, like a chat with an assistant."
+        sub="Talk to your personal assistant from WhatsApp."
         info={
           <>
-            Give Taskdesk a WhatsApp number of its own (a second SIM, an eSIM or a WhatsApp Business number) and link it here. Then you write to that number from your own WhatsApp: the agent answers
+            Give Taskdesk a WhatsApp number of its own (a second SIM, an eSIM or a WhatsApp Business number) and link it here. Then you write to that number from your own WhatsApp: the assistant answers
             there, with the same access as your tasks.
             <ul className="wa-points">
-              <li>Only the numbers you allow below reach your agent. Every other chat, group or status is ignored.</li>
+              <li>Only the numbers you allow below reach the assistant. Every other chat, group or status is ignored.</li>
               <li>Voice notes work (Taskdesk writes them down), and so do photos and files.</li>
               <li>
                 Commands: <b>/new</b> starts a fresh chat, <b>/stop</b> stops the agent, <b>/help</b> lists them.
@@ -108,6 +109,7 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
           {state.text}
         </span>
       </SetTitle>
+      <AssistantNote />
 
       {st.line ? (
         <SetGroup title="Your chat">
@@ -230,7 +232,7 @@ function AllowList({ allow, busy, add, setAdd, onSave }: { allow: string[]; busy
     if (v) onSave([...allow, v]);
   };
   return (
-    <SetGroup title="Who may write to your agent" note={allow.length ? undefined : "Nobody yet: add your own WhatsApp number, with the country code."}>
+    <SetGroup title="Who may write to the assistant" note={allow.length ? undefined : "Nobody yet: add your own WhatsApp number, with the country code."}>
       {allow.map((n) => (
         <SetRow key={n} label={<span className="mono">+{n}</span>}>
           <button type="button" className="btn sm ghost" onClick={() => onSave(allow.filter((x) => x !== n))} disabled={busy} data-tip="Remove this number">

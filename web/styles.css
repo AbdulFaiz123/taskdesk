@@ -2286,6 +2286,9 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .wa-pill:hover { color: var(--ink); }
 .wa-pill.ok { background: color-mix(in srgb, var(--live) 14%, transparent); color: var(--add); }
 .wa-pill.bad { background: var(--danger-soft); color: var(--danger); }
+.pa-note { margin: 0 0 12px; padding: 9px 12px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--info) 8%, transparent); border: 1px solid color-mix(in srgb, var(--info) 25%, transparent); font-size: var(--fs-sm); line-height: 1.5; color: var(--ink-muted); }
+.pa-note b { color: var(--ink); font-weight: 600; }
+.pa-note a { color: var(--info); }
 .wa-intro { margin: 0; padding: 10px 14px 4px; font-size: var(--fs-sm); line-height: 1.5; color: var(--ink); }
 .wa-points { margin: 4px 0 10px; padding: 0 14px 0 32px; font-size: var(--fs-sm); line-height: 1.55; color: var(--ink-muted); }
 .wa-how { display: inline-flex; gap: 6px; }

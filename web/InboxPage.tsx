@@ -376,6 +376,9 @@ function Offers({ offers, reload, flash }: { offers: Offer[] | null; reload: () 
       <p className="muted">
         {offers.length ? "Another account?" : "No Gmail or Slack connector to add."} Connect Gmail or Slack under Connectors (<kbd>⇧M</kbd>); it shows here then.
       </p>
+      <p className="muted">
+        These are your own accounts. To write with your personal assistant itself (its own WhatsApp, Telegram, Slack, Discord or mailbox), see <a href="#/settings/whatsapp">Settings › Personal assistant</a>.
+      </p>
     </>
   );
 }
@@ -491,6 +494,10 @@ function Channels({ sources, auto, flash }: { sources: InboxSource[]; auto?: Inb
       <p className="muted ib-lead">
         Each channel has its own writing style: people write differently in mail and in Slack. When a channel is added, the agent reads your own sent messages there and writes a profile; every draft
         for that channel follows it. Read it, change it, or let the agent study again.
+      </p>
+      <p className="pa-note">
+        <b>Your own accounts.</b> Here agents read your mail and Slack and write drafts for you. The personal assistant's own channels, where you write with it (WhatsApp, Telegram, Slack, Discord,
+        Email), are in <a href="#/settings/whatsapp">Settings › Personal assistant</a>.
       </p>
       <DraftSettings auto={auto} flash={flash} />
       <div className="row ib-sync-row">

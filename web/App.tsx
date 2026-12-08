@@ -3961,12 +3961,12 @@ export function App() {
     ...(server ? [{ id: "mac" as const, label: "Your computer", group: "Devices", keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending }] : []),
     ...(has("iphone", caps) ? [{ id: "phone" as const, label: "Phone app", group: "Devices", keys: "⇧I" }] : []),
     ...(caps.mesh ? [{ id: "network" as const, label: "Taskdesk network", group: "Devices" }] : []),
-    ...(tg ? [{ id: "telegram" as const, label: "Telegram", group: "Devices", state: tg.linked ? "Linked" : undefined }] : []),
-    ...(sl ? [{ id: "slack" as const, label: "Slack", group: "Devices", state: sl.linked ? "Linked" : undefined }] : []),
-    ...(dc ? [{ id: "discord" as const, label: "Discord", group: "Devices", state: dc.linked ? "Linked" : undefined }] : []),
-    ...(em ? [{ id: "email" as const, label: "Email", group: "Devices", state: em.linked ? "Linked" : undefined }] : []),
-    ...(waOn ? [{ id: "whatsapp" as const, label: "WhatsApp", group: "Devices", keys: "⇧H", state: wa ? waStateText(wa).text : undefined, warn: !!wa?.linked && wa.state !== "connected" && wa.state !== "connecting" }] : []),
     ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? "Server browser" : "Taskdesk Chrome", group: "Devices", keys: "⇧B" }] : []),
+    ...(waOn ? [{ id: "whatsapp" as const, label: "WhatsApp", group: "Personal assistant", keys: "⇧H", state: wa ? waStateText(wa).text : undefined, warn: !!wa?.linked && wa.state !== "connected" && wa.state !== "connecting" }] : []),
+    ...(tg ? [{ id: "telegram" as const, label: "Telegram", group: "Personal assistant", state: tg.linked ? "Linked" : undefined }] : []),
+    ...(sl ? [{ id: "slack" as const, label: "Slack", group: "Personal assistant", state: sl.linked ? "Linked" : undefined }] : []),
+    ...(dc ? [{ id: "discord" as const, label: "Discord", group: "Personal assistant", state: dc.linked ? "Linked" : undefined }] : []),
+    ...(em ? [{ id: "email" as const, label: "Email", group: "Personal assistant", state: em.linked ? "Linked" : undefined }] : []),
   ];
   // Multiplayer has one connector page (as on the iPhone): ⇧M and ⇧L both open it.
   const settingsWant = mp && settings === "connectors" ? "logins" : settings;

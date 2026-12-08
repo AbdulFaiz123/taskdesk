@@ -40,7 +40,7 @@ type Spec = {
 export const MESSENGERS: Partial<Record<ChannelId, Spec>> = {
   telegram: {
     label: "Telegram",
-    intro: "Talk to your Taskdesk agent from Telegram, like to an assistant in a chat. You make a Telegram bot of your own (free, one minute with @BotFather), connect it here, and link your Telegram account to it. The agent answers there, with the same access as your tasks.",
+    intro: "Talk to your personal assistant from Telegram. You make a Telegram bot of your own (free, one minute with @BotFather), connect it here, and link your Telegram account to it. The assistant answers there, with the same access as your tasks.",
     keys: [{ name: "token", label: "Bot token", placeholder: "123456789:AA…" }],
     linkTaps: true,
     commands: (
@@ -67,7 +67,7 @@ export const MESSENGERS: Partial<Record<ChannelId, Spec>> = {
   },
   slack: {
     label: "Slack",
-    intro: "Talk to your Taskdesk agent in a direct message in Slack. You add a small Slack app of your own to your workspace (two minutes, from the link below), connect it here, and link your Slack account to it. The agent answers there, with the same access as your tasks.",
+    intro: "Talk to your personal assistant in a direct message in Slack. You add a small Slack app of your own to your workspace (two minutes, from the link below), connect it here, and link your Slack account to it. The assistant answers there, with the same access as your tasks.",
     keys: [
       { name: "app", label: "App-level token", placeholder: "xapp-1-…" },
       { name: "bot", label: "Bot token", placeholder: "xoxb-…" },
@@ -100,7 +100,7 @@ export const MESSENGERS: Partial<Record<ChannelId, Spec>> = {
   },
   discord: {
     label: "Discord",
-    intro: "Talk to your Taskdesk agent in a direct message in Discord. You make a Discord bot of your own (free, two minutes in Discord's developer portal), connect it here, add it to one of your servers and link your Discord account to it. The agent answers there, with the same access as your tasks.",
+    intro: "Talk to your personal assistant in a direct message in Discord. You make a Discord bot of your own (free, two minutes in Discord's developer portal), connect it here, add it to one of your servers and link your Discord account to it. The assistant answers there, with the same access as your tasks.",
     keys: [{ name: "token", label: "Bot token", placeholder: "MTA…" }],
     linkTaps: false,
     commands: (
@@ -137,7 +137,7 @@ export const MESSENGERS: Partial<Record<ChannelId, Spec>> = {
   },
   email: {
     label: "Email",
-    intro: "Talk to your Taskdesk agent by email. You give it a mailbox of its own (a new address at Gmail, iCloud, Fastmail, GMX, … works best), connect it here with an app password, and link your own address. The agent answers your mails in the same thread, with the same access as your tasks.",
+    intro: "Talk to your personal assistant by email. You give it a new mailbox of its own (at Gmail, iCloud, Fastmail, GMX, …), connect it here with an app password, and link your own address. The assistant answers your mails in the same thread, with the same access as your tasks.",
     keys: [
       { name: "address", label: "Mailbox address", placeholder: "agent@example.com", text: true },
       { name: "password", label: "App password", placeholder: "abcd efgh ijkl mnop", tip: "It stays on this server, readable only by Taskdesk" },
@@ -151,7 +151,7 @@ export const MESSENGERS: Partial<Record<ChannelId, Spec>> = {
       </>
     ),
     keySteps: () => [
-      "Make a new mailbox for your agent, or use one you have (not your main one: the agent reads every mail that comes in).",
+      "Make a new mailbox for the assistant, or use a spare one (never your main one: the assistant reads every mail that comes in).",
       <>
         Make an app password for it in the provider's security settings (Gmail:{" "}
         <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">
@@ -195,6 +195,17 @@ export function channelStateText(s: Pick<ChannelStatus, "state" | "bot" | "linke
   if (s.state === "error") return { text: "Problem", tone: "bad" };
   if (s.state !== "connected") return { text: "Connecting…", tone: "" };
   return s.linked ? { text: "Linked", tone: "ok" } : { text: "Not linked yet", tone: "" };
+}
+
+/** The line on top of every personal assistant channel page: this is the assistant's own channel, not one of the
+ * person's accounts. Agents that read the person's own mail or Slack and write drafts live in the Inbox. */
+export function AssistantNote({ mail }: { mail?: boolean }) {
+  return (
+    <p className="pa-note" data-testid="pa-note">
+      <b>Personal assistant channel.</b> The assistant has {mail ? "this mailbox" : "this account"} for itself and writes here only with you and the people you allow.
+      {mail ? " Not your own mailbox:" : " Not your own accounts:"} agents that read your own mail and Slack and write drafts for you are set up in the <a href="#/inbox">Inbox</a> › Channels and style.
+    </p>
+  );
 }
 
 export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChanged: () => void; flash: (m: string) => void }) {
@@ -265,7 +276,7 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
     if (!window.confirm(`Disconnect ${spec.label}? Taskdesk forgets the ${spec.botTitle.toLowerCase()}'s ${spec.secretWord ?? "token"} and who may write. Connect it again any time.`)) return;
     void run(api.channelUnlink(id), `${spec.label} disconnected.`);
   };
-  const saveAllow = (list: string[]) => run(api.channelAllow(id, list), "Saved who may write to your agent.");
+  const saveAllow = (list: string[]) => run(api.channelAllow(id, list), "Saved who may write to the assistant.");
 
   if (!st) {
     return (
@@ -285,10 +296,11 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
           {state.text}
         </span>
       </SetTitle>
+      <AssistantNote mail={spec.email} />
       <SetGroup>
         <p className="wa-intro">{spec.intro}</p>
         <ul className="wa-points">
-          <li>Only the {spec.email ? "addresses" : "accounts"} you link or allow below reach your agent. Every other {spec.email ? "mail" : "chat"} is ignored.</li>
+          <li>Only the {spec.email ? "addresses" : "accounts"} you link or allow below reach the assistant. Every other {spec.email ? "mail" : "chat"} is ignored.</li>
           <li>{spec.points ?? "Voice notes work (Taskdesk writes them down), and so do photos and files. Questions come with buttons."}</li>
           <li>
             Commands: {spec.commands}.
@@ -386,7 +398,7 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
       )}
 
       {st.bot && (
-        <SetGroup title="Who may write to your agent" note={st.allow.length ? undefined : "Nobody yet: link your account above."}>
+        <SetGroup title="Who may write to the assistant" note={st.allow.length ? undefined : "Nobody yet: link your account above."}>
           {st.allow.map((n) => (
             <SetRow
               key={n}
