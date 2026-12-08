@@ -81,6 +81,7 @@ jobs:
       previous: ${{ steps.decide.outputs.previous }}
       version: ${{ steps.decide.outputs.version }}
       fingerprint: ${{ steps.decide.outputs.fingerprint }}
+      mac: ${{ steps.decide.outputs.mac }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
@@ -106,6 +107,7 @@ jobs:
           echo "previous=$last" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
+          if [ -f scripts/desktop-mac.mjs ]; then echo "mac=true" >> "$GITHUB_OUTPUT"; fi
 
   windows:
     needs: decide
@@ -197,7 +199,7 @@ jobs:
 
   mac:
     needs: decide
-    if: needs.decide.outputs.publish == 'true'
+    if: needs.decide.outputs.publish == 'true' && needs.decide.outputs.mac == 'true'
     name: Build, sign and notarize macOS
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-macos-15' || 'macos-15' }}
     environment: desktop-release
@@ -250,6 +252,19 @@ jobs:
           archs="$(lipo -archs "$mnt/Taskdesk.app/Contents/MacOS/Taskdesk")"
           echo "Architectures: $archs"
           [[ "$archs" == *arm64* && "$archs" == *x86_64* ]] || { echo "::error::Taskdesk.app is not universal ($archs)"; exit 1; }
+          smoke="$RUNNER_TEMP/taskdesk-mac-smoke"
+          mkdir -p "$smoke/home" "$smoke/data"
+          read -r port mobile < <(node --input-type=module -e '
+            import { createServer } from "node:net";
+            const servers = [createServer(), createServer()];
+            await Promise.all(servers.map(server => new Promise(resolve => server.listen(0, "127.0.0.1", resolve))));
+            console.log(servers.map(server => server.address().port).join(" "));
+            servers.forEach(server => server.close());
+          ')
+          env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET -u ELECTRON_RUN_AS_NODE \
+            HOME="$smoke/home" TASKDESK_DATA="$smoke/data" TASKDESK_URL="http://127.0.0.1:$port" TASKDESK_MOBILE_PORT="$mobile" \
+            TASKDESK_SMOKE=1 TASKDESK_SMOKE_SERVICE=1 \
+            "$mnt/Taskdesk.app/Contents/MacOS/Taskdesk" --user-data-dir="$smoke/electron"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-mac
@@ -302,6 +317,7 @@ jobs:
 
   publish:
     needs: [decide, windows, linux, mac]
+    if: ${{ !cancelled() && needs.decide.outputs.publish == 'true' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
     name: Publish
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
     environment: desktop-release
@@ -349,7 +365,14 @@ jobs:
           v="${{ needs.decide.outputs.version }}"
           tag="desktop-v$v"
           cd out
-          files=(Taskdesk.dmg Taskdesk-darwin-universal.zip RELEASES.json TaskdeskSetup.exe RELEASES *-full.nupkg Taskdesk-win32-x64.zip Taskdesk-x86_64.AppImage Taskdesk-aarch64.AppImage taskdesk_amd64.deb taskdesk_arm64.deb taskdesk-x86_64.rpm taskdesk-aarch64.rpm)
+          files=(TaskdeskSetup.exe RELEASES *-full.nupkg Taskdesk-win32-x64.zip Taskdesk-x86_64.AppImage Taskdesk-aarch64.AppImage taskdesk_amd64.deb taskdesk_arm64.deb taskdesk-x86_64.rpm taskdesk-aarch64.rpm)
+          mac_download=()
+          mac_notes="The macOS download stays on the last signed and notarized release, when available."
+          if [ '${{ needs.mac.result }}' = success ]; then
+            files+=(Taskdesk.dmg Taskdesk-darwin-universal.zip RELEASES.json)
+            mac_download+=(Taskdesk.dmg)
+            mac_notes="Download **Taskdesk.dmg**, open it and drag Taskdesk into Applications (Apple silicon and Intel, signed and notarized)."
+          fi
           for f in "${files[@]}"; do [ -f "$f" ] || { echo "missing $f"; exit 1; }; done
           sha256sum "${files[@]}" > SHA256SUMS
           cat SHA256SUMS
@@ -361,7 +384,7 @@ jobs:
           tar -czf rpm-repodata.tar.gz -C rpm repodata
           cp ../src/deploy/linux/taskdesk.asc taskdesk.asc
           repo="https://github.com/${{ github.repository }}/releases/download/desktop"
-          notes="$(printf 'Taskdesk desktop %s for macOS, Windows and Linux.\n\n**macOS**: download **Taskdesk.dmg**, open it and drag Taskdesk into Applications (Apple silicon and Intel; signed and notarized by Apple). The app updates itself; Taskdesk-darwin-universal.zip and RELEASES.json are what it updates from.\n\n**Windows**: download **TaskdeskSetup.exe** and run it (per person, no admin; code-signed). The app updates itself; File › Update Now gets a new version at once. Taskdesk-win32-x64.zip is the same app without installer and without updates.\n\n**Linux**: download **Taskdesk-x86_64.AppImage** (or -aarch64), make it executable and start it; it adds itself to the menu, starts at sign-in and updates itself (File › Update Now). Or install **taskdesk_amd64.deb** / **taskdesk-x86_64.rpm** (also arm64/aarch64) with apt or dnf: the package adds our signed repository, so `sudo apt upgrade` / `sudo dnf upgrade` keeps it current (SETUP.md 6b3).\n\nThe newest version is always at %s/<file>. SHA256SUMS lists every file, SHA256SUMS.asc is its signature (key: taskdesk.asc on the release desktop).\n\nCommit: %s\nFingerprint: `%s`\n' "$v" "$repo" "$GITHUB_SHA" "${{ needs.decide.outputs.fingerprint }}")"
+          notes="$(printf 'Taskdesk desktop %s release.\n\n**macOS**: %s\n\n**Windows**: download **TaskdeskSetup.exe** and run it (per person, no admin; code-signed). The app updates itself; File › Update Now gets a new version at once. Taskdesk-win32-x64.zip is the same app without installer and without updates.\n\n**Linux**: download **Taskdesk-x86_64.AppImage** (or -aarch64), make it executable and start it; it adds itself to the menu, starts at sign-in and updates itself (File › Update Now). Or install **taskdesk_amd64.deb** / **taskdesk-x86_64.rpm** (also arm64/aarch64) with apt or dnf: the package adds our signed repository, so `sudo apt upgrade` / `sudo dnf upgrade` keeps it current (SETUP.md 6b3).\n\nThe newest version is always at %s/<file>. SHA256SUMS lists every file, SHA256SUMS.asc is its signature (key: taskdesk.asc on the release desktop).\n\nCommit: %s\nFingerprint: `%s`\n' "$v" "$mac_notes" "$repo" "$GITHUB_SHA" "${{ needs.decide.outputs.fingerprint }}")"
           # A draft first: the installed apps see the release only once every file is there.
           gh release create "$tag" -R "${{ github.repository }}" --draft --target "$GITHUB_SHA" --title "Taskdesk desktop $v" --notes "$notes" "${files[@]}" SHA256SUMS SHA256SUMS.asc
           gh release edit "$tag" -R "${{ github.repository }}" --draft=false --latest=false
@@ -373,7 +396,7 @@ jobs:
           else
             gh release edit desktop -R "${{ github.repository }}" --title "$title" --notes "$dnotes"
           fi
-          gh release upload desktop -R "${{ github.repository }}" Taskdesk.dmg TaskdeskSetup.exe Taskdesk-win32-x64.zip Taskdesk-x86_64.AppImage Taskdesk-aarch64.AppImage taskdesk_amd64.deb taskdesk_arm64.deb taskdesk-x86_64.rpm taskdesk-aarch64.rpm SHA256SUMS SHA256SUMS.asc taskdesk.asc rpm-repodata.tar.gz --clobber
+          gh release upload desktop -R "${{ github.repository }}" "${mac_download[@]}" TaskdeskSetup.exe Taskdesk-win32-x64.zip Taskdesk-x86_64.AppImage Taskdesk-aarch64.AppImage taskdesk_amd64.deb taskdesk_arm64.deb taskdesk-x86_64.rpm taskdesk-aarch64.rpm SHA256SUMS SHA256SUMS.asc taskdesk.asc rpm-repodata.tar.gz --clobber
           # apt's index last, InRelease at the very end: its Filename lines point into $tag, which is complete now.
           gh release upload desktop -R "${{ github.repository }}" apt/Packages.gz apt/Packages apt/Release apt/Release.gpg --clobber
           gh release upload desktop -R "${{ github.repository }}" apt/InRelease --clobber
@@ -381,7 +404,9 @@ jobs:
           echo "Published $tag" >> "$GITHUB_STEP_SUMMARY"
       - name: Download links answer
         run: |
-          for f in Taskdesk.dmg TaskdeskSetup.exe Taskdesk-x86_64.AppImage taskdesk_amd64.deb taskdesk-x86_64.rpm; do
+          files=(TaskdeskSetup.exe Taskdesk-x86_64.AppImage taskdesk_amd64.deb taskdesk-x86_64.rpm)
+          if [ '${{ needs.mac.result }}' = success ]; then files+=(Taskdesk.dmg); fi
+          for f in "${files[@]}"; do
             echo "$f: $(curl -fsSIL "https://github.com/${{ github.repository }}/releases/download/desktop/$f" | grep -i '^content-length' | tail -1)"
           done
 
