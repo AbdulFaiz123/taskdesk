@@ -59,8 +59,9 @@ async function doFill(ctx: SmsCtx, r: SmsRequest, tab: TaskTab, submit: boolean,
       ? `No code field found on ${host} (${tab.title}) or in its frames. Nothing was typed and the code still waits a few minutes: show the code field (open the code form, wait for it to load) and call sms_code again. Do not ask for a new SMS.`
       : `No code field found on ${host} (${tab.title}). The code is used up: open the code form, let the site send a new SMS and call sms_code again.`, isError: true };
   }
-  deps.onFill?.(ctx.taskId, `Typed the SMS code${r.sender ? ` from ${r.sender}` : ''} on ${host}${res.submitted ? ' and sent the form' : ''}`);
-  return { text: `Typed the SMS code into the code field on ${host}${res.submitted ? ' and sent the form' : ''}. Check the page now.` };
+  const where = res.host && res.host !== host ? `${res.host} (a frame on ${host})` : host;
+  deps.onFill?.(ctx.taskId, `Typed the SMS code${r.sender ? ` from ${r.sender}` : ''} on ${where}${res.submitted ? ' and sent the form' : ''}`);
+  return { text: `Typed the SMS code into the code field on ${where}${res.submitted ? ' and sent the form' : ''}. Check the page now.` };
 }
 
 /** `sms_code`: asks the person's iPhone for the code of an SMS (Face ID there), then types it into the tab. */

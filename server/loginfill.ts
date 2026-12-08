@@ -30,8 +30,10 @@ export const FILL_FN = `function (req) {
   const inputs = [...document.querySelectorAll('input')].filter(vis);
   const text = (e) => [e.name, e.id, e.getAttribute('aria-label'), e.placeholder, e.getAttribute('autocomplete'), ...[...(e.labels || [])].map((l) => l.textContent)].join(' ');
   // Also TANs (smsTAN, mTAN, pushTAN: banks, TK) and the German words for a code.
-  const otpRe = /one-time|otp|totp|2fa|mfa|two.?factor|verification.?code|security.?code|auth.*code|passcode|^code$|(^|[^a-z])(sms|m|push|i|chip|photo)?tan([^a-z]|$)|best(ä|ae|a)tigungs.?code|sicherheits.?code|einmal.?(code|kennwort|passwort)|freischalt.?code|pr(ü|ue|u)f.?code/i;
-  const isOtp = (e) => e.autocomplete === 'one-time-code' || (['text', 'tel', 'number', ''].includes(e.type) && otpRe.test(text(e)));
+  const otpRe = /one-time|otp|totp|2fa|mfa|two.?factor|verification.?code|security.?code|auth.*code|passcode|^code$|(^|[^a-z])(sms|m|push|i|chip|photo)?tan([^a-z]|$)|best(ä|ae|a)tigungs.?code|sicherheits.?code|einmal.?(code|kennwort|passwort)|freischalt.?code|pr(ü|ue|u)f.?code|(^|[^a-z])enter.{0,20}code|\\d.?digit.?code|code.?eingeben/i;
+  // Codes that are no one-time code ("Enter promo code", "Postal code").
+  const notOtpRe = /promo|coupon|voucher|gift.?(card|code)|referral|discount|postal|zip|post.?code|(country|area|calling|sort|invit\\w*|activation|customer|cost.?cent\\w*).?code|captcha|image|gutschein|rabatt|postleitzahl|plz/i;
+  const isOtp = (e) => e.autocomplete === 'one-time-code' || (['text', 'tel', 'number', ''].includes(e.type) && otpRe.test(text(e)) && !notOtpRe.test(text(e)));
   const userRe = /user|e-?mail|login|account|identifier|benutzer|anmelde/i;
   const isUser = (e) => ['email', 'text', 'tel', ''].includes(e.type) && !isOtp(e) && (e.autocomplete === 'username' || e.autocomplete === 'email' || e.type === 'email' || userRe.test(text(e)));
   const pws = inputs.filter((e) => e.type === 'password' && e.autocomplete !== 'new-password');
@@ -94,8 +96,28 @@ export function framesOf(tree: FrameTree): string[] {
   return out;
 }
 
-/** Fills the tab: attach, then per frame (main first) an isolated world and one call, until one frame filled; detach. */
-export async function fillTab(cdp: CdpCaller, targetId: string, req: FillRequest): Promise<FillResult> {
+type TargetInfo = { targetId: string; type: string; parentId?: string };
+
+/** The tab's out-of-process iframes (Chrome gives some origins their own process, e.g. payments.google.com in a
+ *  dialog on chrome.google.com): they are targets of their own, missing from the tab's frame tree. Children of
+ *  children too, breadth-first, at most 10. */
+export function childFrameTargets(targets: TargetInfo[], targetId: string): string[] {
+  const out: string[] = [];
+  const parents = [targetId];
+  while (parents.length && out.length < 10) {
+    const p = parents.shift()!;
+    for (const t of targets) {
+      if (t.type !== 'iframe' || t.parentId !== p || out.includes(t.targetId) || out.length >= 10) continue;
+      out.push(t.targetId);
+      parents.push(t.targetId);
+    }
+  }
+  return out;
+}
+
+/** One target (the tab, or one of its out-of-process iframes): per frame an isolated world and one call, until one
+ *  frame filled. */
+async function fillTarget(cdp: CdpCaller, targetId: string, req: FillRequest): Promise<FillResult | null> {
   const { sessionId } = await cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
   try {
     const tree = await cdp.call<{ frameTree: FrameTree }>('Page.getFrameTree', {}, sessionId);
@@ -112,15 +134,41 @@ export async function fillTab(cdp: CdpCaller, targetId: string, req: FillRequest
         // Never pass on exception details: they could quote the argument.
         r = out.exceptionDetails || !out.result?.value ? NONE : out.result.value;
       } catch {
-        // A frame of another process (cross-site iframe) has no world here: skip it.
+        // A frame of another process has no world here: it is reached as its own target (fillTab).
         continue;
       }
       if (r.ok) return r;
-      // The main frame's answer counts when no frame fills (its host, or "no fields").
       first ??= r;
     }
-    return first ?? NONE;
+    return first;
   } finally {
     await cdp.call('Target.detachFromTarget', { sessionId }).catch(() => {});
   }
+}
+
+/** Fills the tab: its own frames first (main frame first), then its out-of-process iframes, until one filled. Each
+ *  frame checks its own address in FILL_FN, so a frame of another site fills nothing. */
+export async function fillTab(cdp: CdpCaller, targetId: string, req: FillRequest): Promise<FillResult> {
+  const main = await fillTarget(cdp, targetId, req);
+  // The page moved to another host since the server's check: nothing is typed, also not in its frames.
+  if (main?.ok || main?.error === 'host') return main!;
+  let children: string[] = [];
+  try {
+    const { targetInfos } = await cdp.call<{ targetInfos: TargetInfo[] }>('Target.getTargets', {});
+    children = childFrameTargets(targetInfos ?? [], targetId);
+  } catch {
+    // No list: the tab's own frames answered.
+  }
+  for (const child of children) {
+    let r: FillResult | null = null;
+    try {
+      r = await fillTarget(cdp, child, req);
+    } catch {
+      // The frame went away meanwhile.
+      continue;
+    }
+    if (r?.ok) return r;
+  }
+  // The main frame's answer counts when no frame fills (its host, or "no fields").
+  return main ?? NONE;
 }
