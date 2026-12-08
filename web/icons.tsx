@@ -221,6 +221,13 @@ export const I = {
       <path d="m5 7 5 5-5 5M13 17h6" />
     </Svg>
   ),
+  /** Ring with a filled dot: the Active tab. */
+  activeDot: () => (
+    <Svg>
+      <circle cx="12" cy="12" r="10" />
+      <circle cx="12" cy="12" r="2.2" fill="currentColor" />
+    </Svg>
+  ),
   tray: () => (
     <Svg>
       <path d="M22 12h-6l-2 3h-4l-2-3H2" />

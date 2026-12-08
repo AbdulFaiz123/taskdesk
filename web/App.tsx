@@ -161,7 +161,7 @@ const openPrivate = () => {
 
 // The first three are the tabs at the top; the ones with an icon are entries in the sidebar.
 /** The icon in front of each tab at the top (Active, Working, Archive). */
-const TAB_ICON: Partial<Record<View, keyof typeof I>> = { input: "tray", working: "play", archived: "archive" };
+const TAB_ICON: Partial<Record<View, keyof typeof I>> = { input: "activeDot", working: "play", archived: "archive" };
 const TABS: { id: View; label: string; key: string; icon?: keyof typeof I }[] =
   [
     { id: "input", label: "Needs you", key: "I" },
