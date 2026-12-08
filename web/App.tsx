@@ -44,7 +44,8 @@ import { Panel } from "./Panel.tsx";
 import { Connectors } from "./Connectors.tsx";
 import { PlacesDialog } from "./Places.tsx";
 import { MacBrowserDialog, ServerBrowser } from "./Browser.tsx";
-import { LINK_EVENT, PREVIEW_LINK, linksInServerBrowser, localhostIsMac, plainClick, previewable, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
+import { LINK_EVENT, PREVIEW_LINK, linkChoice, linksInServerBrowser, localhostIsMac, openLinkAs, previewable, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
+import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { ArtifactPane, ELEMENT_PICK, PREVIEW_FULL, isArtifact, viewArtifact } from "./Artifact.tsx";
 import { isFilePreview } from "./framehost.ts";
 import { Dividers, resetWidths } from "./Dividers.tsx";
@@ -702,6 +703,8 @@ export function App() {
   const [placesOpen, setPlacesOpen] = useState(false);
   /** ⇧B: server mode the live view (url = where it opens), Mac mode the Taskdesk Chrome dialog. */
   const [browserOpen, setBrowserOpen] = useState<{ url?: string; seq?: number } | null>(null);
+  // Server mode: a link in a message asks where it opens (server browser or this device), like a card's link chip.
+  const [linkAsk, setLinkAsk] = useState<{ link: Link; rect: DOMRect } | null>(null);
   /** The task the person opened the browser on (⇧B, a card): it shows there also without a tab of that task. */
   const [browserManual, setBrowserManual] = useState<string | null>(null);
   // Wide screens with a mouse dock the server browser right of the chat (like a browser's side panel);
@@ -3994,8 +3997,10 @@ export function App() {
     window.addEventListener("taskdesk:browser", on);
     return () => window.removeEventListener("taskdesk:browser", on);
   }, []);
-  // Server mode: links of a task that runs on the server open in the server browser (links.ts); a modified click
-  // (⌘, Ctrl, ⇧, ⌥, middle button) opens them on this device. The number keys and the link picker come as LINK_EVENT.
+  // Server mode: a link of a task that runs on the server opens where the person chose (links.ts `linkChoice`: the
+  // server browser or this device); without a remembered choice a click asks in the same popup as a card's link chip,
+  // and ⌥-click always asks. ⌘, Ctrl, ⇧ or the middle button open it on this device. The number keys and the link
+  // picker come as LINK_EVENT.
   const linksToServer = linksInServerBrowser(server, task, !!task && isMine(task));
   const linksToServerRef = useRef(linksToServer);
   linksToServerRef.current = linksToServer;
@@ -4027,14 +4032,18 @@ export function App() {
     const inServer = (href: string | null | undefined) => (linksToServerRef.current ? serverBrowserUrl(href, location.origin) : null);
     const show = (url: string) => setBrowserOpen({ url, seq: Date.now() });
     const onClick = (e: MouseEvent) => {
-      if (e.defaultPrevented || !plainClick(e)) return;
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
       const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!a || a.hasAttribute("download") || a.hasAttribute("data-here") || a.closest(".browser-pane, .browser-dock")) return;
-      if (previewHereRef.current(a.textContent?.trim() ?? "", a.getAttribute("href"))) return e.preventDefault();
+      const label = a.textContent?.trim() ?? "";
+      if (!e.altKey && previewHereRef.current(label, a.getAttribute("href"))) return e.preventDefault();
       const url = inServer(a.getAttribute("href"));
       if (!url) return;
       e.preventDefault();
-      show(url);
+      const how = e.altKey ? null : linkChoice();
+      if (how === "server") show(url);
+      else if (how) openLinkAs(url, how);
+      else setLinkAsk({ link: { label: label || url, url }, rect: a.getBoundingClientRect() });
     };
     const onLink = (e: Event) => {
       const url = (e as CustomEvent<string>).detail;
@@ -5819,6 +5828,7 @@ export function App() {
           onClose={() => setRemind(false)}
         />
       )}
+      {linkAsk && <LinkChoicePopup link={linkAsk.link} rect={linkAsk.rect} onClose={() => setLinkAsk(null)} />}
       {linkPicker && task && (
         <LinkPicker
           links={taskLinks(events[task.id] ?? [])}
