@@ -956,7 +956,7 @@ struct RunTime: View {
 }
 
 /// The status icon at the start of a task row (web/rowstatus.ts `rowMark`, drawn like the desktop's Lucide icons with
-/// SF Symbols): a circle ? when it is the person's turn, a fingerprint for a passkey, a check when done, an alert
+/// SF Symbols): a circle ? when it is the person's turn, a key for a passkey, a check when done, an alert
 /// circle for an error, a gauge for a limit, and three waving dots while it works. No filled disc.
 struct RowMark: View {
     let mark: RowStatus.Mark
@@ -969,8 +969,8 @@ struct RowMark: View {
                 HStack(spacing: 3) {
                     ForEach(0..<3, id: \.self) { i in
                         Circle().fill(Palette.live).frame(width: 5, height: 5)
-                            .offset(y: phase ? -4 : 0).opacity(phase ? 1 : 0.45)
-                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.5).repeatForever(autoreverses: true).delay(Double(i) * 0.15), value: phase)
+                            .offset(y: phase ? -3 : 0).opacity(phase ? 1 : 0.3)
+                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.8).repeatForever(autoreverses: true).delay(Double(i) * 0.2), value: phase)
                     }
                 }
                 .onAppear { if !reduceMotion { phase = true } }
@@ -986,7 +986,7 @@ struct RowMark: View {
     private var style: (String, Color) {
         switch mark {
         case .question: return ("questionmark.circle", Palette.turn)
-        case .passkey: return ("touchid", Palette.violet)
+        case .passkey: return ("key", Palette.violet)
         case .error: return ("exclamationmark.circle", Palette.danger)
         case .limit: return ("gauge.with.dots.needle.33percent", Palette.priority)
         case .done: return ("checkmark.circle", Palette.inkFaint)

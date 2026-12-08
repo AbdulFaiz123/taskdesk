@@ -7,6 +7,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.background
@@ -444,7 +445,7 @@ private fun RowMark(mark: RowStatus.Mark) {
         val t = rememberInfiniteTransition(label = "dots")
         Row(box, horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
             for (i in 0..2) {
-                val y by t.animateFloat(0f, -4f, infiniteRepeatable(tween(500, delayMillis = i * 150, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "dot$i")
+                val y by t.animateFloat(0f, -3f, infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse, initialStartOffset = StartOffset(i * 200)), label = "dot$i")
                 Box(Modifier.offset(y = y.dp).size(5.dp).background(p.live, CircleShape))
             }
         }

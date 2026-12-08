@@ -474,7 +474,7 @@ function rowIcon(mark: RowMarkKind): ReactNode {
     case 'done': return <>{c}<path d="m9 12 2 2 4-4" /></>;
     case 'error': return <>{c}<line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" /></>;
     case 'limit': return <><path d="m12 14 4-4" /><path d="M3.34 19a10 10 0 1 1 17.32 0" /></>;
-    case 'passkey': return <I.fingerprint />;
+    case 'passkey': return <><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></>;
     case 'later': return <I.clock />;
     case 'workflow': return <I.repeat />;
     case 'archived': return <I.archive />;
@@ -498,7 +498,7 @@ export function RowMark({ mark }: { mark: RowMarkKind }) {
     : mark === 'workflow' ? <I.repeat />
     : mark === 'archived' ? <I.archive />
     : null;
-  const lucide = mark === 'passkey' || mark === 'later' || mark === 'workflow' || mark === 'archived'
+  const lucide = mark === 'later' || mark === 'workflow' || mark === 'archived'
     ? rowIcon(mark)
     : <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{rowIcon(mark)}</svg>;
   return (
