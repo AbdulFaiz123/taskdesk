@@ -11,6 +11,32 @@ Rules while you work:
 - Never use `sudo` without asking. Never change files outside this repo, `~/.taskdesk`, `~/.claude` and `~/Library/LaunchAgents/dev.taskdesk.service.plist` without asking.
 - At the end, give the person a short list: what works, what they still must do, and the checks you ran.
 
+## Contents
+
+- [1. What the Mac needs](#1-what-the-mac-needs)
+- [2. Install Taskdesk](#2-install-taskdesk)
+- [3. taskdesk: accounts and connectors (recommended)](#3-taskdesk-accounts-and-connectors-recommended)
+- [4. Chrome](#4-chrome)
+- [5. Dictation (optional, like Wispr Flow)](#5-dictation-optional-like-wispr-flow)
+- [6. Other providers: OpenRouter, Codex, local models (optional)](#6-other-providers-openrouter-codex-local-models-optional)
+- [6b. iPhone and iPad app (optional)](#6b-iphone-and-ipad-app-optional)
+- [6b1. Android app (optional)](#6b1-android-app-optional)
+- [6b2. Windows desktop app (optional)](#6b2-windows-desktop-app-optional)
+- [6b3. Linux desktop app (optional)](#6b3-linux-desktop-app-optional)
+- [6c. Keep awake (on by default)](#6c-keep-awake-on-by-default)
+- [7. First start](#7-first-start)
+- [8. Hand over](#8-hand-over)
+- [Server: Taskdesk on a Linux server (optional)](#server-taskdesk-on-a-linux-server-optional)
+  - [What the server needs](#what-the-server-needs)
+  - [Several Claude accounts](#several-claude-accounts)
+  - [Server browser (⇧B)](#server-browser-b)
+  - [Run on the Mac (⇧D)](#run-on-the-mac-d)
+  - [Several people](#several-people)
+  - [Optional server scripts](#optional-server-scripts)
+  - [Browser exits](#browser-exits)
+  - [Backups and restore](#backups-and-restore)
+  - [More keys in /etc/taskdesk/env (optional)](#more-keys-in-etctaskdeskenv-optional)
+
 ## 1. What the Mac needs
 
 Check each one and install what is missing (Homebrew: https://brew.sh; ask before you install Homebrew itself):
