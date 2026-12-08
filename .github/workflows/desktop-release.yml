@@ -15,7 +15,8 @@ name: Desktop release (Windows, Linux)
 # the secret LINUX_SIGNING_KEY of the environment "desktop-release" (an armored private key without passphrase; its
 # public half is deploy/linux/taskdesk.asc, fingerprint REPO_KEY in scripts/desktop-linux.mjs). apt's flat repository
 # index goes onto the release `desktop` (its Filename lines point into desktop-v<version>), dnf's repodata as
-# rpm-repodata.tar.gz, which the website workflow (started at the end) puts on GitHub Pages (scripts/linux-repo.mjs).
+# rpm-repodata.tar.gz, which the website (repository taskdeskdev/website, its deploy runs every 10 min) puts on
+# https://taskdesk.dev/rpm/ (scripts/linux-repo.mjs).
 # The job "Package repositories" then installs from both on clean Ubuntu and Fedora.
 # Code signing (Windows, required: no unsigned release goes out), set on the environment "desktop-release" (deployments
 # from master only), docs/RELEASING.md:
@@ -304,8 +305,7 @@ jobs:
           # apt's index last, InRelease at the very end: its Filename lines point into $tag, which is complete now.
           gh release upload desktop -R "${{ github.repository }}" apt/Packages.gz apt/Packages apt/Release apt/Release.gpg --clobber
           gh release upload desktop -R "${{ github.repository }}" apt/InRelease --clobber
-          # dnf's repodata goes onto GitHub Pages with the website.
-          gh workflow run website.yml -R "${{ github.repository }}" --ref "${{ github.event.repository.default_branch }}"
+          # dnf's repodata: the website (taskdeskdev/website) picks rpm-repodata.tar.gz up within 10 minutes.
           echo "Published $tag" >> "$GITHUB_STEP_SUMMARY"
       - name: Download links answer
         run: |
@@ -356,20 +356,22 @@ jobs:
     needs: [decide, publish]
     name: Package repositories (apt, dnf)
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Wait for the dnf repodata on GitHub Pages
+      - name: Wait for the dnf repodata on the website
         run: |
           v='${{ needs.decide.outputs.version }}'
-          pages="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/rpm"
-          for i in $(seq 1 60); do
+          # The website (repository taskdeskdev/website; a fork sets the variable SITE_URL to its own) checks every
+          # 10 minutes for new repodata on the release desktop.
+          pages="${{ vars.SITE_URL || 'https://taskdesk.dev' }}/rpm"
+          for i in $(seq 1 90); do
             primary="$(curl -fsSL "$pages/repodata/repomd.xml" 2>/dev/null | grep -o 'repodata/[^"]*-primary.xml.gz' | head -1 || true)"
             if [ -n "$primary" ] && curl -fsSL "$pages/$primary" | gzip -dc | grep -q "ver=\"$v\""; then echo "Pages has $v"; exit 0; fi
             sleep 30
           done
-          echo "The repodata on GitHub Pages did not reach $v in 30 min (the Website workflow?)"; exit 1
+          echo "The repodata on $pages did not reach $v in 45 min (the deploy of taskdeskdev/website?)"; exit 1
       - name: apt on Ubuntu and dnf on Fedora
         run: |
           prev='${{ needs.decide.outputs.previous }}'
-          scripts/linux-repo-check.sh live -VersionB ${{ needs.decide.outputs.version }} ${prev:+-Previous "$prev"}
+          SITE_URL='${{ vars.SITE_URL || 'https://taskdesk.dev' }}' scripts/linux-repo-check.sh live -VersionB ${{ needs.decide.outputs.version }} ${prev:+-Previous "$prev"}

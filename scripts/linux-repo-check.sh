@@ -32,6 +32,8 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 UBUNTU=ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 FEDORA=fedora:41@sha256:f1a3fab47bcb3c3ddf3135d5ee7ba8b7b25f2e809a47440936212a3a50957f3d
 REPO="${GITHUB_REPOSITORY:-taskdeskdev/taskdesk}"
+# The website that serves /linux/ and /rpm/ (repository taskdeskdev/website; a fork: its own).
+SITE="${SITE_URL:-https://taskdesk.dev}"
 case "$(uname -m)" in aarch64|arm64) DEBARCH=arm64 RPMARCH=aarch64 ;; *) DEBARCH=amd64 RPMARCH=x86_64 ;; esac
 ok() { echo "ok: $*"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -169,11 +171,11 @@ if [ -n "$PREV" ]; then
   in_ td-dnf "dnf install -y -q https://github.com/$REPO/releases/download/$PREV/taskdesk-$RPMARCH.rpm >/dev/null"
 fi
 in_ td-dnf "
-  [ -f /etc/yum.repos.d/taskdesk.repo ] || curl -fsSLo /etc/yum.repos.d/taskdesk.repo https://${REPO%%/*}.github.io/${REPO#*/}/linux/taskdesk.repo
-  [ -f /etc/pki/rpm-gpg/RPM-GPG-KEY-taskdesk ] || curl -fsSLo /etc/pki/rpm-gpg/RPM-GPG-KEY-taskdesk https://${REPO%%/*}.github.io/${REPO#*/}/linux/taskdesk.asc
+  [ -f /etc/yum.repos.d/taskdesk.repo ] || curl -fsSLo /etc/yum.repos.d/taskdesk.repo $SITE/linux/taskdesk.repo
+  [ -f /etc/pki/rpm-gpg/RPM-GPG-KEY-taskdesk ] || curl -fsSLo /etc/pki/rpm-gpg/RPM-GPG-KEY-taskdesk $SITE/linux/taskdesk.asc
   # Without its key dnf would skip the repository and still exit 0; this makes it fail instead.
   if rpm -q taskdesk >/dev/null; then cmd=upgrade; else cmd=install; fi
   dnf \$cmd -y -q --refresh --setopt=taskdesk.skip_if_unavailable=False taskdesk >/dev/null" || fail "dnf from the real repository"
 rpm_ok td-dnf "$VB"
-ok "dnf: taskdesk $VB from https://${REPO%%/*}.github.io/${REPO#*/}/rpm/${PREV:+ (updated from $PREV)}"
+ok "dnf: taskdesk $VB from $SITE/rpm/${PREV:+ (updated from $PREV)}"
 echo "All repository checks passed."

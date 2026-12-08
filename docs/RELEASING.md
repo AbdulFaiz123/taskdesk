@@ -44,10 +44,10 @@ without a change.
 apt's index and dnf's `repomd.xml`, all with one GPG key (`scripts/linux-repo.mjs`). apt's flat repository index
 (`InRelease`, `Release`, `Release.gpg`, `Packages`, `Packages.gz`) goes onto the release `desktop`, InRelease last;
 its `Filename:` lines point into `desktop-v<version>`. dnf's repodata goes there as `rpm-repodata.tar.gz` (every
-package's location has `desktop-v<version>` as its base), and the publish job starts the Website workflow, which puts
-it on GitHub Pages under `/rpm/` next to the key and the repository files under `/linux/` (`deploy/linux`; the .deb
+package's location has `desktop-v<version>` as its base); the website (repository `taskdeskdev/website`, its deploy
+checks every 10 minutes) puts it on https://taskdesk.dev under `/rpm/` next to the key and the repository files under `/linux/` (`deploy/linux`; the .deb
 and .rpm carry the same files, so an installed package updates with `apt upgrade` / `dnf upgrade`). The job
-"Package repositories (apt, dnf)" then waits for Pages and installs from both on clean Ubuntu and Fedora containers,
+"Package repositories (apt, dnf)" then waits for the website and installs from both on clean Ubuntu and Fedora containers,
 updating the previous release's package (`scripts/linux-repo-check.sh live`).
 
 The key: the armored private key without passphrase is the secret `LINUX_SIGNING_KEY` of the environment

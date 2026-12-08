@@ -249,7 +249,7 @@ address (or `--server=https://…` once; File › Change Server…, Settings ›
 (`InRelease`), dnf's `repomd.xml` and every .rpm, and `SHA256SUMS` of each release (`SHA256SUMS.asc`; `gpg --verify
 SHA256SUMS.asc SHA256SUMS` after importing the key). The packages themselves are the files of the GitHub release
 `desktop-v<version>`: apt's index sits on the release `desktop` and points into it (a flat repository,
-`https://github.com/taskdeskdev/taskdesk/releases/download/ desktop/`), dnf's repodata is on GitHub Pages
+`https://github.com/taskdeskdev/taskdesk/releases/download/ desktop/`), dnf's repodata is on the website
 (`https://taskdesk.dev/rpm/`) and points there too. The repository file the package installs is yours to
 change: an update keeps your version (a conffile, `%config(noreplace)`).
 
