@@ -58,6 +58,8 @@ import { providerCan, refreshModels, useModels } from "./Models.tsx";
 import { needsPerson } from "./view.ts";
 import { isPriority, priorityFirst, priorityLeft, PRIORITY_CHOICES } from "./priority.ts";
 import { isPinned, pinSections, PINNED_HEAD, REST_HEAD, withPins } from "./pins.ts";
+// Whose pins the sidebar shows (web/pins.ts): mine; '' in single-user mode.
+const pinWho = () => myId() ?? "";
 import { forLists, mainOf, sideChatsOf, stepChat } from "./sidechats.ts";
 import { SideTabs } from "./SideTabs.tsx";
 import { Peek } from "./Peek.tsx";
@@ -1466,7 +1468,6 @@ export function App() {
   // I: pin or unpin the task (web/pins.ts): a Pinned group on top of the lists, like Claude desktop's pinned sessions.
   const setPinned = useCallback(
     (t: Task, on: boolean) => {
-      if (denied(t, "remind")) return Promise.resolve();
       return api
         .setPinned(t.id, on)
         .then(() => flash(on ? tr("Pinned: on top of the list. I to unpin.") : tr("Unpinned.")))
@@ -2073,7 +2074,7 @@ export function App() {
   );
   const list = useMemo(() => {
     // Pinned tasks (web/pins.ts, I) head every list but Archive, whatever list they are in.
-    const base = withPins(byTab[tab], [...byTab.input, ...byTab.working, ...byTab.workflows, ...byTab.reminders], tab === "archived");
+    const base = withPins(byTab[tab], [...byTab.input, ...byTab.working, ...byTab.workflows, ...byTab.reminders], tab === "archived", pinWho());
     // A search shows only its matches: the open task does not keep a row there.
     // A task the person just decided on (now in Working, Archive or Later) stays open in the chat, without a row here.
     // The WhatsApp chat opens from Bots only: it never gets a row.
@@ -2094,7 +2095,7 @@ export function App() {
   const [folderPick, setFolderPick] = useState<{ x: number; y: number; taskId: string } | null>(null);
   const [dropOn, setDropOn] = useState<string | null>(null);
   // Pinned tasks (web/pins.ts) head the list in a group of their own; the rest is sorted as the setting says.
-  const sections = useMemo(() => pinSections(list, tab === "archived", (rest) => sectionize(rest, sidebarSort, groupOfTask, issueGroups.names)), [list, tab, sidebarSort, groupOfTask, issueGroups]);
+  const sections = useMemo(() => pinSections(list, tab === "archived", pinWho(), (rest) => sectionize(rest, sidebarSort, groupOfTask, issueGroups.names)), [list, tab, sidebarSort, groupOfTask, issueGroups]);
   const folderSort = sidebarSort.sort === "folders" && sidebarSort.folders.length > 0;
 
   useEffect(() => {
@@ -2817,12 +2818,12 @@ export function App() {
       },
       {
         id: "pin",
-        label: task?.pinned ? "Unpin the task" : "Pin the task",
+        label: task && isPinned(task, pinWho()) ? "Unpin the task" : "Pin the task",
         group: "This task",
         keys: "I",
         hint: "Pinned tasks stay on top of the list",
         when: !!task && task.status !== "archived" && !task.channel,
-        run: () => task && void setPinned(task, !task.pinned),
+        run: () => task && void setPinned(task, !isPinned(task, pinWho())),
       },
       ...(task && isPriority(task)
         ? [
@@ -3973,7 +3974,7 @@ export function App() {
         act(() => !denied(task, "remind") && setRemind(true));
       else if (sk === "O" && mp) act(toggleOnlyMine);
       else if (k === "o" && mp && !onlyMine) act(() => setWho((w) => nextWho(w)));
-      else if (k === "i" && task && task.status !== "archived" && !task.channel) act(() => void setPinned(task, !task.pinned));
+      else if (k === "i" && task && task.status !== "archived" && !task.channel) act(() => void setPinned(task, !isPinned(task, pinWho())));
       else if (k === "x" && task?.busy)
         act(() => void stopTask(task));
       else if (k === "x" && task && canResume(task))
@@ -4968,7 +4969,7 @@ export function App() {
                         }
                       : undefined
                   }
-                  className={`srow ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === rowSel && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab && !isPinned(t) ? "moved" : ""}`}
+                  className={`srow ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === rowSel && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab && !isPinned(t, pinWho()) ? "moved" : ""}`}
                   data-k={rowKind(t, v, needsYou(t))}
                   onClick={() => {
                     setCreating(false);
@@ -5009,12 +5010,12 @@ export function App() {
                     <span
                       role="button"
                       tabIndex={-1}
-                      className={`srow-pin ${t.pinned ? "on" : ""}`}
-                      aria-label={t.pinned ? tr("Unpin") : tr("Pin")}
-                      data-tip={`${t.pinned ? tr("Unpin") : tr("Pin")} · I`}
+                      className={`srow-pin ${isPinned(t, pinWho()) ? "on" : ""}`}
+                      aria-label={isPinned(t, pinWho()) ? tr("Unpin") : tr("Pin")}
+                      data-tip={`${isPinned(t, pinWho()) ? tr("Unpin") : tr("Pin")} · I`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        void setPinned(t, !t.pinned);
+                        void setPinned(t, !isPinned(t, pinWho()));
                       }}
                     >
                       <I.pin />

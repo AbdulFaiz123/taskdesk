@@ -58,8 +58,12 @@ export type Task = {
    *  tasks (web/Peek.tsx) and push as time-sensitive. `until` ends it by itself (null: until turned off); see
    *  `isPriority` in web/priority.ts. */
   priority?: { at: number; until: number | null } | null;
-  /** Pinned (like Claude desktop's pinned sessions; `pin` action, ⇧O on the web): when it was pinned. The sidebar shows
-   *  pinned tasks in a Pinned group on top of every list but Archive (web/pins.ts). */
+  /** Pinned per person (like Claude desktop's pinned sessions; `pin` action, I on the web): person id ('' in
+   *  single-user mode) → when they pinned it. Their sidebar shows it in a Pinned group on top of every list but Archive
+   *  (web/pins.ts). */
+  pins?: Record<string, number> | null;
+  /** The first, one-for-all pin (before `pins`): read as the owner's pin (`pinnedAt` in web/pins.ts) until the next pin
+   *  action moves it into `pins`. Remove after 2027-03-31. */
   pinned?: number | null;
   /** What the session's last request sent to the model (tokens: system prompt, tools, memory and the messages), as
    *  the API reported it. The panel shows it next to the window; a compaction resets it to the summary's size. */

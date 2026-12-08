@@ -46,7 +46,9 @@ export type Task = {
   contextWindow?: number;
   /** A priority task (web/priority.ts): pinned at the top, its cards pop up over other tasks (Peek.tsx). */
   priority?: Priority | null;
-  /** Pinned in the sidebar (web/pins.ts): when it was pinned. */
+  /** Pinned per person (web/pins.ts): person id ('' in single-user mode) → when they pinned it. */
+  pins?: Record<string, number> | null;
+  /** The older one-for-all pin, read as the owner's (pinnedAt). Remove after 2027-03-31. */
   pinned?: number | null;
   /** What the session's last request sent to the model (tokens): the panel shows it next to the window. */
   contextUsed?: number;

@@ -1,4 +1,5 @@
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
+import { pinsAfter } from '../../web/pins.ts';
 import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_START } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
@@ -243,8 +244,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'terminal':
     case 'open-claude':
       return action;
-    case 'pin': // pinned in the sidebar: like a reminder (where the task shows)
-      return 'remind';
+    case 'pin': // pinned in the sidebar: each person's own view, so everyone who may read the task may pin it
+      return 'read';
     case 'side': // a side chat: a new session in the task, like a message into it
       return 'reply';
     case 'priority': // how the task reaches its person (pinned, pop-up, push): like a reminder
@@ -976,11 +977,13 @@ export function register(router: Router) {
           return 'error' in r ? json(res, 400, r) : json(res, 200, { ok: true, ...r, task: getTask(r.newTaskId) });
         }
         if (action === 'pin') {
-          // Pinned on or off: a Pinned group on top of the sidebar's lists (web/pins.ts), like Claude desktop. A view setting,
-          // so no activity row in the chat.
+          // Pinned on or off for the person who asks (web/pins.ts): a Pinned group on top of their sidebar, like Claude
+          // desktop. Each person's own (`pins`, keyed by person id, '' in single-user mode); a view setting, so no
+          // activity row in the chat. The older one-for-all `pinned` becomes the owner's pin here.
           const on = body.on !== false;
-          updateTask(task.id, { pinned: on ? Date.now() : null });
-          return json(res, 200, { ok: true });
+          const pins = pinsAfter(task, ctx.person ?? '', on, Date.now());
+          updateTask(task.id, { pins, pinned: null });
+          return json(res, 200, { ok: true, pins });
         }
         if (action === 'context') {
           // `full`: the model's whole 1M window for this task; `default` (or anything else): back to 400k.

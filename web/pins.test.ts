@@ -1,42 +1,57 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isPinned, withPins } from './pins.ts';
+import { isPinned, pinnedAt, pinsAfter, pinSections, PINNED_HEAD, REST_HEAD, withPins } from './pins.ts';
 
-const a = { id: 'a' }, b = { id: 'b', pinned: 20 }, c = { id: 'c', pinned: 10, status: 'idle' }, d = { id: 'd', pinned: 5, status: 'archived' };
+const a = { id: 'a' };
+const b = { id: 'b', pins: { alice: 20 } };
+const c = { id: 'c', pins: { alice: 10, bob: 30 }, status: 'idle' };
+const d = { id: 'd', pins: { alice: 5 }, status: 'archived' };
+
+test('a pin is the person’s own', () => {
+  assert.equal(isPinned(b, 'alice'), true);
+  assert.equal(isPinned(b, 'bob'), false);
+  assert.equal(isPinned(c, 'bob'), true);
+});
 
 test('archived tasks are not in the Pinned group', () => {
-  assert.equal(isPinned(d), false);
-  assert.equal(isPinned(c), true);
-  assert.equal(isPinned(a), false);
+  assert.equal(isPinned(d, 'alice'), false);
+  assert.equal(isPinned(a, 'alice'), false);
 });
 
-test('pinned tasks of every list come first, oldest pin first, once', () => {
-  assert.deepEqual(withPins([a, b], [a, b, c, d], false).map((t) => t.id), ['c', 'b', 'a']);
+test('the older one-for-all pin counts as the owner’s (single-user: "")', () => {
+  assert.equal(pinnedAt({ id: 'x', pinned: 7, owner: 'alice' }, 'alice'), 7);
+  assert.equal(pinnedAt({ id: 'x', pinned: 7, owner: 'alice' }, 'bob'), 0);
+  assert.equal(pinnedAt({ id: 'x', pinned: 7 }, ''), 7);
 });
 
-test('Archive shows as it is', () => {
-  assert.deepEqual(withPins([d], [a, b, c, d], true).map((t) => t.id), ['d']);
+test('pinsAfter: pins and unpins for one person, keeps the others, moves the older pin to the owner', () => {
+  assert.deepEqual(pinsAfter(b, 'bob', true, 99), { alice: 20, bob: 99 });
+  assert.deepEqual(pinsAfter(c, 'alice', false, 99), { bob: 30 });
+  assert.deepEqual(pinsAfter(b, 'alice', true, 99), { alice: 20 }, 'pinning again keeps its place');
+  assert.deepEqual(pinsAfter({ id: 'x', pinned: 7, owner: 'alice' }, 'bob', true, 99), { alice: 7, bob: 99 });
+  assert.deepEqual(pinsAfter({ id: 'x', pinned: 7, owner: 'alice' }, 'alice', false, 99), {});
 });
 
-test('no pins: rows unchanged', () => {
+test('withPins: the viewer’s pins of every list come first, oldest pin first, once', () => {
+  assert.deepEqual(withPins([a, b], [a, b, c, d], false, 'alice').map((t) => t.id), ['c', 'b', 'a']);
+  assert.deepEqual(withPins([a, b], [a, b, c, d], false, 'bob').map((t) => t.id), ['c', 'a', 'b']);
+});
+
+test('withPins: Archive shows as it is; no pins: rows unchanged', () => {
+  assert.deepEqual(withPins([d], [a, b, c, d], true, 'alice').map((t) => t.id), ['d']);
   const rows = [a];
-  assert.equal(withPins(rows, [a], false), rows);
+  assert.equal(withPins(rows, [a], false, 'alice'), rows);
 });
 
-import { pinSections, PINNED_HEAD, REST_HEAD } from './pins.ts';
 const flat = <T,>(r: T[]) => r.map((t) => ({ t, head: null as string | null }));
 
 test('pinSections: Pinned on top, then the rest under Tasks', () => {
-  const out = pinSections([c, b, a], false, flat);
+  const out = pinSections([c, b, a], false, 'alice', flat);
   assert.deepEqual(out.map((x) => [x.t.id, x.head]), [['c', PINNED_HEAD], ['b', null], ['a', REST_HEAD]]);
 });
 
-test('pinSections: the rest keeps its own heads (folders, groups)', () => {
-  const out = pinSections([b, a], false, (r) => r.map((t) => ({ t, head: 'Work' })));
-  assert.deepEqual(out.map((x) => x.head), [PINNED_HEAD, 'Work']);
-});
-
-test('pinSections: no pins or Archive: sectionize alone', () => {
-  assert.deepEqual(pinSections([a], false, flat).map((x) => x.head), [null]);
-  assert.deepEqual(pinSections([b], true, flat).map((x) => x.head), [null]);
+test('pinSections: the rest keeps its own heads; no pins or Archive: sectionize alone', () => {
+  assert.deepEqual(pinSections([b, a], false, 'alice', (r) => r.map((t) => ({ t, head: 'Work' }))).map((x) => x.head), [PINNED_HEAD, 'Work']);
+  assert.deepEqual(pinSections([b, a], false, 'carol', flat).map((x) => x.head), [null, null]);
+  assert.deepEqual(pinSections([b], true, 'alice', flat).map((x) => x.head), [null]);
 });
