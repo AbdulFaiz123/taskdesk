@@ -5,6 +5,7 @@
 // the same API routes as the app, in process (no HTTP call to the service itself) and with the agent's Ctx: in
 // multiplayer that is the task's owner with actor { kind: 'agent' }, so the same rules apply as for the owner's own
 // clicks, and settings, places and accounts are the owner's. In single-user mode the Ctx is LOCAL_CTX, as for the app.
+import { mayRetitle } from './firsttitle.ts';
 import os from 'node:os';
 import { activity } from './activity.ts';
 import { noteToolCall } from './toolcalls.ts';
@@ -734,7 +735,11 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ...smsTools(taskId, n),
     ...chatTools(taskId, n),
     ...memoryTools(taskId, n),
-    def('set_title', 'Set the short task title shown in Taskdesk (3-7 words).', { title: z.string() }, async (args) => {
+    // A task is named once (like Claude Code's sessions): the agent may name it only while the title is still the
+    // automatic one from its text; after that only the person renames it (firsttitle.ts).
+    def('set_title', `Name the task (3-7 words) when it has no name yet. A task is named once: when it already has one (Taskdesk names new tasks by itself), this does nothing; only ${n} renames it.`, { title: z.string() }, async (args) => {
+      const t = getTask(taskId);
+      if (t && !mayRetitle(t)) return text(`The task already has its name ("${t.title}"); it stays.`);
       updateTask(taskId, { title: args.title.slice(0, 90) });
       return text('Title set.');
     }),

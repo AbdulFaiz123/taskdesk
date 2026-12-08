@@ -1,4 +1,5 @@
 // Runs Claude Code sessions for tasks and lets the orchestrator drive them on.
+import { BRIEF_TITLE_SYSTEM, briefTitlePrompt, mayRetitle, parseBriefTitle } from './firsttitle.ts';
 import { notABug, offerReport, reportRepo } from './bugreport.ts';
 import { REPAIR_WAIT_MS, addFailure, careForJob, jobRanFine, loadCare, queueRepair, queuedRepairs, saveCare, setRepair, wantsRepair, withCare, type FailureInput } from './care.ts';
 import { isRetroJob, retroKit } from './retro.ts';
@@ -3155,26 +3156,28 @@ async function judge(task: Task, kind: 'ask' | 'done' | 'stop'): Promise<Decisio
 
 const briefing = new Set<string>();
 
-/** Writes a one-sentence summary of the task (task.brief) with a small model. */
-export async function summarize(taskId: string) {
+/**
+ * Writes a one-sentence summary of the task (task.brief) and, like Claude Code's session titles, a short title with a
+ * small model, in one call. The title replaces only the automatic one (the start of the text, `mayRetitle`): a title the
+ * person, the agent or a to-do gave meanwhile stays. `force` (the task action `retitle`): both again, over any title.
+ */
+export async function summarize(taskId: string, o: { force?: boolean } = {}) {
   const task = getTask(taskId);
-  if (!task || task.brief || briefing.has(taskId)) return;
+  if (!task || (task.brief && !o.force) || briefing.has(taskId)) return;
   briefing.add(taskId);
   let text = '';
   try {
-    text = await oneShot(task, {
-      system: 'You summarize task requests in one plain sentence.',
-      prompt: `Task as ${ownerName(task)} wrote it:\n${task.prompt.slice(0, 6000)}\n\nWrite one short English sentence (max 25 words) that says what the task is. Reply with the sentence only.`,
-      small: true,
-      maxTurns: 1,
-    });
+    text = await oneShot(task, { system: BRIEF_TITLE_SYSTEM, prompt: briefTitlePrompt(ownerName(task), task.prompt), small: true, maxTurns: 1 });
   } catch {
-    // No summary: the panel shows the start of the task text instead.
+    // No summary: the panel shows the start of the task text instead, and the title stays.
   } finally {
     briefing.delete(taskId);
   }
-  const brief = text.trim().replace(/^["']|["']$/g, '').slice(0, 300);
-  if (brief && getTask(taskId)) updateTask(taskId, { brief });
+  const { title, brief } = parseBriefTitle(text);
+  const now = getTask(taskId);
+  if (!now) return;
+  const retitle = title && title !== now.title && (o.force || mayRetitle(now));
+  if (brief || retitle) updateTask(taskId, { ...(brief ? { brief } : {}), ...(retitle ? { title } : {}) });
 }
 
 /** Renames a task that waits in Later to why it waits (remindTask in routes/tasks.ts), with an activity row. */

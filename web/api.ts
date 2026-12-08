@@ -353,6 +353,8 @@ const rawApi = {
   info: (id: string) => call<GitInfo>('GET', `/api/tasks/${id}/info`),
   linear: (id: string) => call<{ issues: LinearIssue[]; error?: string }>('GET', `/api/tasks/${id}/linear`),
   brief: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/brief`),
+  /** Names the task again with the small model, over any title (a one-time rename). */
+  retitle: (id: string) => call<{ ok: boolean; title?: string; brief?: string }>('POST', `/api/tasks/${id}/retitle`),
   folders: () => list<{ path: string; recent: boolean }>('/api/folders', 'folder list'),
   subfolders: (dir: string) => call<{ dir: string; folders: string[] }>('GET', `/api/folders/sub?dir=${encodeURIComponent(dir)}`),
   folderInfo: (cwd: string) => call<GitInfo & { exists: boolean }>('GET', `/api/folder-info?cwd=${encodeURIComponent(cwd)}`),

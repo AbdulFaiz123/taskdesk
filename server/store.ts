@@ -1,4 +1,5 @@
 // Tasks and their chat events, kept as plain files in ~/.taskdesk.
+import { promptTitle } from './firsttitle.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -388,11 +389,10 @@ type TaskOrigin = Pick<Task, 'owner' | 'createdBy' | 'account' | 'accountPin' | 
 
 export function createTask(input: { id?: string; prompt: string; cwd: string; model: string; provider?: string; place?: string; title?: string; incognito?: boolean; channel?: 'whatsapp' | 'inbox'; route?: Route; systemFix?: boolean } & TaskOrigin): Task {
   const now = Date.now();
-  const firstLine = input.prompt.trim().split('\n')[0] ?? '';
   const task: Task = {
     // The app may pick the id itself (it shows the task before the service has it); never one that is taken.
     id: input.id && isTaskId(input.id) && !getTask(input.id) ? input.id : randomUUID().slice(0, 8),
-    title: input.title?.trim() || (firstLine.length > 80 ? `${firstLine.slice(0, 77)}…` : firstLine) || 'New task',
+    title: input.title?.trim() || promptTitle(input.prompt),
     prompt: input.prompt,
     cwd: input.cwd,
     model: input.model,
