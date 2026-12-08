@@ -29,6 +29,9 @@ import { uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
 import { type AskEv, answerNote, closedNote, asksSomething, leftNote, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, useMacOf, userName } from './settings.ts';
+import { RANK_MAX, RANK_SYSTEM, rankPatches, rankPrompt, readRank } from './rank.ts';
+import { viewOf } from '../web/view.ts';
+import { isPriority } from '../web/priority.ts';
 import { getPerson, isMultiplayer, type Person } from './people.ts';
 import { claudeSpawnerFor, engineRelay, freeUnit, runAs, stopRunAs, unitForTask, withRefusal, wrapperExit, wrapperHasEngineRelay, wrapperHasRelay, wrapperRefusal, type RelayStart } from './runas.ts';
 import type { RelayChild } from './relaychild.ts';
@@ -4334,8 +4337,41 @@ export function startTimers() {
   }
   // Taskdesk memory: Claude Code's own memory folders into the store, at start and every 6 hours (memory.ts).
   startMemoryImport();
+  // Smart order of Needs you (rank.ts): quietly, every 2 minutes, only for people who turned it on.
+  setInterval(() => void rankTick(), 120_000).unref();
   // Heavy-job slots: the lists show which task waits for one (heavy.ts).
   if (heavyOn()) heavyPoll(() => listTasks().filter((t) => t.busy || t.heavyWait), (id, w) => updateTask(id, { heavyWait: w }));
+}
+
+const rankSeen = new Map<string, string>();
+/** Smart order (rank.ts): per person who turned it on, a small model orders the tasks in Needs you; a changed set only. */
+async function rankTick() {
+  const now = Date.now();
+  const byPerson = new Map<string, Task[]>();
+  for (const t of listTasks()) {
+    if (viewOf(t, now) !== 'input' || isPriority(t, now)) continue;
+    const k = t.owner ?? '';
+    byPerson.set(k, [...(byPerson.get(k) ?? []), t]);
+  }
+  for (const [person, list] of byPerson) {
+    if (!asPerson(person || null, () => getSettings().smartOrder)) {
+      for (const t of list) if (t.rank != null) updateTask(t.id, { rank: null });
+      continue;
+    }
+    list.sort((a, b) => (a.viewAt ?? a.updatedAt) - (b.viewAt ?? b.updatedAt));
+    const ids = list.slice(0, RANK_MAX).map((t) => t.id);
+    const key = ids.join(',');
+    if (ids.length < 2 || rankSeen.get(person) === key) continue;
+    rankSeen.set(person, key);
+    try {
+      const out = await askSmall(RANK_SYSTEM, rankPrompt(list, now), list[0]);
+      const order = readRank(out, ids);
+      if (!order.length) { rankSeen.delete(person); continue; }
+      for (const p of rankPatches(order, list)) updateTask(p.id, { rank: p.rank });
+    } catch {
+      rankSeen.delete(person);
+    }
+  }
 }
 
 /** Approval cards (approval.ts): Taskdesk asks each open card's `check`; a yes answers the card and the agent goes on. */

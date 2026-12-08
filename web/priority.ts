@@ -23,6 +23,14 @@ export function priorityFirst<T extends HasPriority>(list: T[], now = Date.now()
     .map((x) => x.t);
 }
 
+/** Smart order (server/rank.ts): tasks with a rank first, by rank; the others keep their order (a stable sort). */
+export function rankFirst<T extends { rank?: number | null }>(list: T[]): T[] {
+  return list
+    .map((t, i) => ({ t, i, r: t.rank ?? Infinity }))
+    .sort((a, b) => (a.r === b.r ? a.i - b.i : a.r < b.r ? -1 : 1))
+    .map((x) => x.t);
+}
+
 /** "42 min", "2 h 5 min" left, or null without an end. */
 export function priorityLeft(t: HasPriority, now = Date.now()): string | null {
   const until = t.priority?.until;

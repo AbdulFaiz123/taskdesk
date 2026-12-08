@@ -60,6 +60,8 @@ export type Task = {
    *  tasks (web/Peek.tsx) and push as time-sensitive. `until` ends it by itself (null: until turned off); see
    *  `isPriority` in web/priority.ts. */
   priority?: { at: number; until: number | null } | null;
+  /** Smart order (rank.ts): 1 = most important of the tasks in Needs you, set quietly in the background. */
+  rank?: number | null;
   /** Pinned per person (like Claude desktop's pinned sessions; `pin` action, I on the web): person id ('' in
    *  single-user mode) → when they pinned it. Their sidebar shows it in a Pinned group on top of every list but Archive
    *  (web/pins.ts). */

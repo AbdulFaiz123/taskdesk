@@ -85,6 +85,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "behavior", label: "Compact at", words: "context window compaction 400k 1m tokens compact summary" },
   { section: "behavior", label: "Working as its own tab", words: "active needs you working tabs split list" },
   { section: "behavior", label: "Follow-ups in the same task", words: "split new task same thread" },
+  { section: "behavior", label: "Smart order", words: "priority sort needs you order important top rank agent" },
   { section: "behavior", label: "Only my tasks", words: "mine everyone filter team", only: ["mp"] },
   { section: "behavior", label: "Open links in", words: "links browser server browser this device ask", only: ["server"] },
   // Notifications
