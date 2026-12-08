@@ -1372,10 +1372,15 @@ div.out-row { cursor: default; }
 .login-request .btn { align-self: flex-start; }
 .login-requests.in-chat { margin: 12px 0; }
 .login-requests.in-chat .login-request { padding: 12px 14px; font-size: var(--fs-sm); border: 1px solid var(--line, transparent); }
-.login-request-toggle { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--muted, inherit); font-size: var(--fs-xs); cursor: pointer; text-decoration: underline; }
+.login-request-toggle { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--ink-muted); font-size: var(--fs-xs); cursor: pointer; text-decoration: none; }
+.login-request-toggle:hover { color: var(--ink); text-decoration: underline; }
 .login-request-detail { display: block; }
 .login-request-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.login-request-actions .btn { display: inline-flex; align-items: center; gap: 4px; }
+.login-request-actions .btn { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
+.login-request-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+.login-request-head b { min-width: 0; overflow-wrap: anywhere; padding-top: 3px; }
+.login-request .login-request-x { flex: none; width: 22px; height: 22px; margin: 0 -4px 0 0; }
+.login-request .login-request-x svg { width: 13px; height: 13px; }
 .logins-warn .team-state { background: var(--danger); }
 .logins-warn kbd { margin-left: auto; }
 

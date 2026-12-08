@@ -61,9 +61,12 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
     </>
   );
   const dismissButton = (id: string) => (
-    <button type="button" className="btn sm" data-tip="Remove this request: the agent is told no" onClick={() => run(id, () => api.siteLoginsDeny(id), "Removed.", "Could not remove it.")}>
-      Remove
+    <button type="button" className="icon-btn sm login-request-x" aria-label="Remove" data-tip="Remove this request: the agent is told no" onClick={() => run(id, () => api.siteLoginsDeny(id), "Removed.", "Could not remove it.")}>
+      <I.close />
     </button>
+  );
+  const head = (id: string, title: string) => (
+    <span className="login-request-head"><b>{title}</b>{dismissButton(id)}</span>
   );
   const status = (id: string) => note?.id === id && <div className={note.ok ? "hint" : "field-error"}>{note.text}</div>;
   return (
@@ -71,18 +74,17 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
       {p.requests.map((r) => (
         <div className="login-request" key={r.id}>
           <span className="login-request-main">
-            <b>{r.kind === "change" ? "Change in 1Password?" : r.kind === "card" ? `Pay on ${r.sites.join(", ")}${r.amount ? ` (${r.amount})` : ""}?` : `Login for ${r.sites.join(", ")}?`}</b>
+            {head(r.id, r.kind === "change" ? "Change in 1Password?" : r.kind === "card" ? `Pay on ${r.sites.join(", ")}${r.amount ? ` (${r.amount})` : ""}?` : `Login for ${r.sites.join(", ")}?`)}
             {detail(r.id, `${r.taskTitle} · ${r.items.join(", ")} · ${r.reason}`)}
           </span>
           <span className="login-request-actions">
             {r.onMac && (
-              <button type="button" className="btn sm primary" data-tip="Show the unlock dialog on your computer now" onClick={() => run(r.id, () => api.siteLoginsAskMac(r.id), "Sent to your computer: the unlock dialog opens there in a moment.", "Your computer is not connected or cannot approve this: use the phone.")}>
-                <I.fingerprint /> Approve with fingerprint or face
+              <button type="button" className="btn sm primary" data-tip="Approve with fingerprint or face: shows the unlock dialog on your computer now" onClick={() => run(r.id, () => api.siteLoginsAskMac(r.id), "Sent to your computer: the unlock dialog opens there in a moment.", "Your computer is not connected or cannot approve this: use the phone.")}>
+                <I.fingerprint /> Approve
               </button>
             )}
             {/* In the desktop app, Touch ID is the way: no iPhone button next to it. */}
             {!(inElectron && r.onMac) && phoneButton(r.id)}
-            {dismissButton(r.id)}
           </span>
           {r.macError ? <div className="field-error">{r.macError}</div> : status(r.id)}
         </div>
@@ -90,11 +92,11 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
       {(p.phoneOnly ?? []).map((r) => (
         <div className="login-request" key={r.id}>
           <span className="login-request-main">
-            <b>{r.kind === "sms" ? "SMS code?" : "Protected account?"}</b>
+            {head(r.id, r.kind === "sms" ? "SMS code?" : "Protected account?")}
             {detail(r.id, `${r.taskTitle} · ${r.what} · ${r.reason}`)}
           </span>
           <span className="hint">Only your phone can approve this: {r.kind === "sms" ? "the code arrives there" : "the sign-in lives there"}.</span>
-          <span className="login-request-actions">{phoneButton(r.id)}{dismissButton(r.id)}</span>
+          <span className="login-request-actions">{phoneButton(r.id)}</span>
           {status(r.id)}
         </div>
       ))}
