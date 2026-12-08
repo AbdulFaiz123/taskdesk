@@ -24,9 +24,10 @@ every platform: `web/view.cases.json` (which list a task is in) runs in `android
 | `TaskDetailView.swift` (chat), `Markdown.swift` | `ChatScreen`, a small Markdown renderer | Same events as `slimEvents`. |
 | `Dock.swift` (question card, done card, "?", remind chips, commands) | `Dock.kt` | docs/cards.md is the spec for both. |
 | `Todos.swift` | `TodosScreen` | `/api/todos`. |
-| `VoiceNote.swift`, `VoiceOutbox.swift`, `Dictation.swift` | `AudioRecord` 16 kHz mono WAV (`Voice.kt`) → `/api/voice`; later sends wait for it (`Store.inOrder`), the chat's offline cache is `ChatCache.kt` | Same server side (voice.ts). |
+| `VoiceNote.swift`, `VoiceOutbox.swift`, `Dictation.swift` | `AudioRecord` 16 kHz mono WAV (`Voice.kt`) → `/api/voice`; a voice reply or voice task goes through `VoiceOutbox.kt` (kept on the phone until Taskdesk has it: Retry and Delete in the chat, Send and Delete in New task; a voice task's id is picked on the phone, so a retry never starts it twice); later sends wait for it (`SendOrder`, `Store.inOrder`), the chat's offline cache is `ChatCache.kt` | Same server side (voice.ts). |
+| `Drafts`, `QuoteDrafts` | `Drafts.kt`: the reply box's text and quote per task, kept across leaving the task and app restarts; a reply that did not go out (also from a notification) comes back into it | Unpairing forgets them. |
 | `Push.swift` (APNs, categories, actions, retract) | `FirebaseMessagingService`, notification channels per kind, actions | Data-only messages: the app builds the notification itself. |
-| `MediaViewer.swift`, `AttachmentDraft.swift`, `FilePaste.swift` | `MediaLoader` (no image library) + a zoomable pager; Photo Picker; share target | `/media`, `/api/upload`. |
+| `MediaViewer.swift`, `AttachmentDraft.swift`, `FilePaste.swift` | `MediaLoader` (no image library) + a zoomable pager; Photo Picker; share target; images and files pasted into the reply box (keyboard image insert, clipboard; `ui/Paste.kt`, copied into `cache/paste`) and the attach menu's Paste | `/media`, `/api/upload`. |
 | `UsageView.swift`, `BotSheet.swift`, `SettingsView.swift`, `BehaviorView`, `NotificationsView` | Same screens (`ui/SettingsScreen.kt`, `ui/SettingsPages.kt`, `SettingsRules.kt`) | Links in the app open as a Custom Tab instead of SFSafariViewController. |
 | `LiveBrowserView.swift`, `LiveVideo.swift` | `LiveBrowser.kt` (WebSocket `/browser/<profile>` with a ticket), `LiveVideo.kt`, `ui/LiveBrowserScreen.kt`, `ui/LiveKeys.kt`, pure rules in `Live.kt` | Same listener upgrade (`mobileUpgrade`), no new server rights. |
 | Protected: `VaultView`, `ApprovalPrompt`, `ApproveActions`, `MacGuard`, `WebLogins`, `OnePassword`, `SMSCodes` | Keystore (StrongBox when there) P-256 keys bound to `BiometricPrompt` | ECDSA P-256 / SHA-256 DER and the ECIES of `sealed.ts` work with Keystore (ECDH from API 31). The 1Password SDK and the Mac guard pairing are the biggest pieces. |
@@ -83,9 +84,18 @@ then the app installs as an APK from the GitHub Actions run and works without pu
 - Reminders: an option's or step's own `at` is resolved by the server (`step` / `askId`+`option`); the ⋮ menu's
   presets (in 1 h, in 3 h, tomorrow 9:00, Monday 9:00, `RemindTimes.kt`, tested) send `until`.
 - The toast shows what happened for 6 s with Undo (where the action has one) and Next task (the oldest in Needs you).
-- Notification actions: a question's push gets a button for its recommended option (`td-ask-option`, the push's
-  `answer` and `askId`), a done card's push gets Archive (`td-done`); `NotificationActions` sends them without opening
-  the app.
+- Notification actions, the iPhone's categories: a question's push gets a button for its recommended option
+  (`td-ask-option`, the push's `answer` and `askId`), every task's push gets Reply (typed in the notification,
+  `RemoteInput`, answers the open card) and Remind in 1 hour, a done card's push gets Archive (`td-done`);
+  `NotificationActions` sends them without opening the app. A reply that fails waits in the task's reply box.
+- Task list: Active splits into "Needs you · n" and "Working · n" while something works; swipe left archives (To
+  Workflows for a workflow, Unarchive in Archive), swipe right reminds in 1 hour (Unremind in Later), both with Undo
+  in the toast, and a long press shows the same as a menu (owner's tasks only); pull to refresh; shadow rows on the
+  first load and an "Updating…" line while the list is read after coming to the front.
+- Chat menu: Later › At… (date, then time), Unremind, Compact session (a Claude session while idle), Runs on (the
+  places but Auto, when there is a choice; never incognito). A queued message shows Queued · Send now · Cancel. A Bot's
+  chat starts with its tiles (Outcome, Shipped, Spend, Next; a tap opens its work list). Rules in `ui/ChatExtras.kt`
+  (`ChatMenu`), tested in `ListChatTest`.
 - Commands with `secret` are not run from the phone ("run it from the web"), as on the iPhone (`card-command` refuses them).
 
 ## Decisions taken in phase 3

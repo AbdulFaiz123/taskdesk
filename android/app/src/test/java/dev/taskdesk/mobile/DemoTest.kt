@@ -19,7 +19,7 @@ class DemoTest {
 
     @Test fun samplesDecodeLikeTheServersJson() {
         val list = tasks()
-        assertEquals(10, list.size)
+        assertEquals(11, list.size)
         // A task that waits for room (Start now) and a reply with a quote (web/quote.ts).
         assertEquals("the server is busy and your computer is offline", list.first { it.id == "t10" }.placeWait?.reason)
         assertEquals("No, admin keys stay unlimited.", Quotes.split(events("t5").last().text.orEmpty()).second)

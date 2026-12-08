@@ -3,6 +3,7 @@ package dev.taskdesk.mobile.push
 import android.app.PendingIntent
 import android.content.Intent
 import androidx.core.app.NotificationCompat
+import androidx.core.app.RemoteInput
 import dev.taskdesk.mobile.ui.recommended
 import androidx.core.app.NotificationManagerCompat
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -49,17 +50,25 @@ class TaskdeskMessaging : FirebaseMessagingService() {
             .setContentIntent(pi)
             .setPriority(if (priority) NotificationCompat.PRIORITY_MAX else if (d["urgent"] == "1" || taskId != null) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
         if (priority) b.setCategory(NotificationCompat.CATEGORY_MESSAGE).setColor(0xFFB45309.toInt())
-        // The card's one-tap answer (server push.ts categoryOf): the recommended option, or Archive for a done card.
+        // The card's buttons (server push.ts categoryOf, the iPhone's categories): the recommended option for a question,
+        // Reply typed in the notification and Remind in 1 hour for every task's card, Archive for a done card.
         if (taskId != null) {
-            fun action(name: String, extra: Intent.() -> Unit): PendingIntent = PendingIntent.getBroadcast(
+            fun action(name: String, mutable: Boolean = false, extra: Intent.() -> Unit): PendingIntent = PendingIntent.getBroadcast(
                 this, (taskId + name).hashCode(),
                 Intent(this, NotificationActions::class.java).setAction(name).putExtra(NotificationActions.TASK, taskId).apply(extra),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                // Reply's text is filled in by the system, so its intent must stay changeable.
+                (if (mutable) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE) or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             val answer = d["answer"]
             if (d["category"] == "td-ask-option" && answer != null) {
                 b.addAction(0, recommended(answer).first.take(40), action(NotificationActions.ANSWER) { putExtra(NotificationActions.ASK, d["askId"]); putExtra(NotificationActions.TEXT, answer) })
             }
+            val input = RemoteInput.Builder(NotificationActions.REPLY_TEXT).setLabel("Your answer").build()
+            b.addAction(
+                NotificationCompat.Action.Builder(0, "Reply", action(NotificationActions.REPLY, mutable = true) { putExtra(NotificationActions.ASK, d["askId"]) })
+                    .addRemoteInput(input).setAllowGeneratedReplies(false).build(),
+            )
+            b.addAction(0, "Remind in 1 hour", action(NotificationActions.REMIND) {})
             if (d["category"] == "td-done") b.addAction(0, "Archive", action(NotificationActions.ARCHIVE) {})
         }
         val n = b.build()

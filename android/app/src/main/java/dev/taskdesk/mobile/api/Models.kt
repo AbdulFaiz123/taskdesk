@@ -44,6 +44,8 @@ data class TaskItem(
     val previews: List<PreviewRef>? = null,
     /** Waiting for room (server/placement.ts): neither the server nor the person's computer has room; Start now starts it on the server. */
     val placeWait: PlaceWait? = null,
+    /** Where it runs (a GET /api/places id; null: this machine, "mac"). The chat menu's "Runs on" ticks it. */
+    val place: String? = null,
 ) : ViewTask, PeopleTask {
     @Serializable data class PriorityMark(val at: Double = 0.0, val until: Double? = null)
     /** One page of the preview: a task's file (`/preview/…`) or a web address, the agent's label, when (ms). */
@@ -328,7 +330,9 @@ data class ChatEvent(
     val working: Boolean = false,
     val channel: String? = null,
 ) {
-    @Serializable data class Info(val name: String = "", val face: String = "", val job: String = "", val budget: Double = 0.0, val level: Int = 0, val company: String? = null)
+    @Serializable data class Info(val name: String = "", val face: String = "", val job: String = "", val budget: Double = 0.0, val level: Int = 0, val company: String? = null, val metric: Metric? = null)
+    /** The Bot's outcome in a few words (the first of its tiles). */
+    @Serializable data class Metric(val text: String = "", val at: Double = 0.0)
     @Serializable data class Stuck(val why: String = "", val since: Double = 0.0)
 }
 

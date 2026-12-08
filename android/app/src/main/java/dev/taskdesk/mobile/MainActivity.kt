@@ -113,6 +113,9 @@ class MainActivity : ComponentActivity() {
                 val issueView by store.issueView.collectAsState()
                 val startingAgent by store.startingAgent.collectAsState()
                 val bots by store.bots.collectAsState()
+                val hiddenRows by store.hidden.collectAsState()
+                val refreshing by store.refreshing.collectAsState()
+                val updating by store.updating.collectAsState()
                 val accounts by store.accounts.collectAsState()
                 val providers by store.providers.collectAsState()
                 val usageRefreshing by store.usageRefreshing.collectAsState()
@@ -213,6 +216,7 @@ class MainActivity : ComponentActivity() {
                                 onBack = close,
                                 onDictate = store::dictate,
                                 onStart = { n -> store.newTask(n.prompt, n.cwd, n.place, n.provider, n.modelId, n.files, n.voice) { newTask = false } },
+                                onOpenTask = { tid -> close(); store.refresh(); store.open(tid) },
                             )
                         }
                         open != null -> {
@@ -239,7 +243,11 @@ class MainActivity : ComponentActivity() {
                                         reportBug = { store.askBugReport(id) },
                                         priority = { on, minutes -> store.setPriority(id, on, minutes) },
                                         startNow = { store.startNow(id) },
+                                        act = { name, body, done -> store.act(id, name, body, done) },
+                                        loadPlaces = store::loadPlaces,
                                     ),
+                                    places = places,
+                                    bot = bots.firstOrNull { it.id == id && it.channel == null },
                                     reply = ReplyActions(
                                         send = { text, askId, files, voice, failed -> store.reply(text, askId, files, voice, failed) },
                                         dictate = store::dictate,
@@ -291,6 +299,8 @@ class MainActivity : ComponentActivity() {
                                         onNew = { store.loadNewTask(); newTask = true },
                                         workingChip = me?.workingChip == true, offline = offline, bots = bots,
                                         viewer = Viewer.of(me), who = who, onWho = store::setWho,
+                                        hidden = hiddenRows, updating = updating, refreshing = refreshing,
+                                        onRefresh = store::pullRefresh, onRowAction = store::listAction,
                                     )
                                     Store.Tab.TODOS -> TodosScreen(
                                         TodoRules.entries(todos.todos, tasks, me?.person), todos.groups, offline, error,

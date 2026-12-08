@@ -2,6 +2,18 @@ package dev.taskdesk.mobile.ui
 
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
@@ -72,6 +84,33 @@ fun listFor(tasks: List<TaskItem>, segment: Segment, now: Double = System.curren
             .thenByDescending { if (segment == Segment.ARCHIVE) it.second.archivedTime else it.second.listTime })
         .let { Priority.first(it, { p -> p.second }, now) }
 
+/** One part of Active under its head: "Needs you · n" or "Working · n" (the iPhone's nowRows). */
+data class ListSection(val head: String?, val rows: List<Pair<View, TaskItem>>)
+
+/**
+ * Active: what needs me on top, what works below it, each under a small head. With nothing working it is the plain
+ * Needs you list without a head; every other segment is one list without a head. Pure, tested.
+ */
+fun sectionsOf(rows: List<Pair<View, TaskItem>>, segment: Segment): List<ListSection> {
+    if (segment != Segment.ACTIVE) return listOf(ListSection(null, rows))
+    val needs = rows.filter { it.first != View.WORKING }
+    val working = rows.filter { it.first == View.WORKING }
+    if (working.isEmpty()) return listOf(ListSection(null, needs))
+    return listOf(ListSection("Needs you · ${needs.size}", needs), ListSection("Working · ${working.size}", working))
+}
+
+/** What a row's swipes and long-press menu do (the iPhone's swipe actions): the trailing one, the leading one. Pure, tested. */
+data class RowActions(val trailing: Pair<String, String>?, val leading: Pair<String, String>?)
+
+fun rowActionsOf(t: TaskItem, now: Double = System.currentTimeMillis().toDouble()): RowActions = RowActions(
+    trailing = if (t.status == "archived") "unarchive" to "Unarchive" else "archive" to (if (t.hasWorkflow) "To Workflows" else "Archive"),
+    leading = when {
+        (t.remindAt ?: 0.0) > now -> "unremind" to "Unremind"
+        t.status != "archived" -> "remind" to "Remind 1h"
+        else -> null
+    },
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TaskListScreen(
@@ -88,6 +127,14 @@ fun TaskListScreen(
     viewer: Viewer = Viewer.SINGLE,
     who: Who = Who.MINE,
     onWho: (Who) -> Unit = {},
+    /** Rows a swipe just took out (Store.hidden). */
+    hidden: Set<String> = emptySet(),
+    /** The first read since the app came to the front is not through yet: "Updating…". */
+    updating: Boolean = false,
+    refreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
+    /** A row's swipe or menu: (task, "archive" | "unarchive" | "remind" | "unremind"); null: no swipes. */
+    onRowAction: ((TaskItem, String) -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     val segments = Segment.shown(workingChip)
@@ -138,29 +185,54 @@ fun TaskListScreen(
                     }
                 }
             }
-            if (offline) Text("Offline · view only", color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            val rows = listFor(shown, segment, workingChip = workingChip)
+            // The first read after coming to the front (the iPhone's "Updating…"), else offline or the last error.
+            if (updating && !offline && tasks.isNotEmpty()) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.CircularProgressIndicator(Modifier.size(12.dp), color = p.inkMuted, strokeWidth = 1.5.dp)
+                Spacer(Modifier.width(6.dp))
+                Text("Updating…", color = p.inkMuted, style = MaterialTheme.typography.labelMedium)
+            } else if (offline) Text("Offline · view only", color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            else if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            val rows = listFor(shown, segment, workingChip = workingChip).filter { it.second.id !in hidden }
             // The Bots section, under Active (the iPhone's): each Bot with its state; a tap opens its chat.
             val botRows = if (segment == Segment.ACTIVE) bots else emptyList()
-            if (loaded && rows.isEmpty() && botRows.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        when (segment) {
-                            Segment.ACTIVE -> if (everyone) "Nothing waits for anyone." else "Nothing needs you."
-                            Segment.WORKING -> "No agent at work."
-                            Segment.LATER -> "No reminders."
-                            Segment.ARCHIVE -> "Nothing archived."
-                            Segment.FLOWS -> "No workflows."
-                        },
-                        color = p.inkFaint,
-                    )
-                }
-            } else {
+            PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
                 LazyColumn(Modifier.fillMaxSize()) {
-                    items(rows, key = { it.second.id }) { (v, t) ->
-                        TaskRow(t, v, onClick = { onOpen(t.id) })
+                    // First load (no list from Taskdesk yet): shadow rows in the shape of task rows.
+                    if (!loaded && rows.isEmpty()) items(6, key = { "skeleton-$it" }) { i ->
+                        TaskRowSkeleton(i)
                         HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
+                    }
+                    if (loaded && rows.isEmpty() && botRows.isEmpty()) item(key = "empty") {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 64.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                when (segment) {
+                                    Segment.ACTIVE -> if (everyone) "Nothing waits for anyone." else "Nothing needs you."
+                                    Segment.WORKING -> "No agent at work."
+                                    Segment.LATER -> "No reminders."
+                                    Segment.ARCHIVE -> "Nothing archived."
+                                    Segment.FLOWS -> "No workflows."
+                                },
+                                color = p.inkFaint,
+                            )
+                        }
+                    }
+                    sectionsOf(rows, segment).forEach { s ->
+                        if (s.head != null) item(key = "head-" + s.head.substringBefore(" ·")) {
+                            Text(s.head, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = p.inkMuted,
+                                modifier = Modifier.semantics { heading() }.padding(start = 16.dp, top = 14.dp, bottom = 4.dp))
+                        }
+                        if (s.head?.startsWith("Needs you") == true && s.rows.isEmpty() && loaded) item(key = "needs-empty") {
+                            Text(if (everyone) "Nothing waits for anyone." else "Nothing needs you.", color = p.inkFaint, style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                        items(s.rows, key = { it.second.id }) { (v, t) ->
+                            // Archive and remind are the owner's: a teammate's task has no swipes and no menu.
+                            val own = onRowAction != null && TeamRule.isMine(t, viewer) && !offline
+                            SwipeRow(t, if (own) onRowAction else null) { menu ->
+                                TaskRow(t, v, onClick = { onOpen(t.id) }, onLongClick = menu)
+                            }
+                            HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
+                        }
                     }
                     botsSection(botRows, onOpen)
                 }
@@ -169,11 +241,84 @@ fun TaskListScreen(
     }
 }
 
+/**
+ * A row with the iPhone's swipe actions: swipe left for Archive (To Workflows for a workflow, Unarchive in Archive),
+ * swipe right for Remind 1h (Unremind in Later). A long press opens the same actions as a menu. `act` null: a plain row.
+ */
 @Composable
-private fun TaskRow(t: TaskItem, v: View, onClick: () -> Unit) {
+private fun SwipeRow(t: TaskItem, act: ((TaskItem, String) -> Unit)?, content: @Composable (menu: (() -> Unit)?) -> Unit) {
+    if (act == null) { content(null); return }
+    val p = LocalPalette.current
+    val actions = rowActionsOf(t)
+    var menu by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    val state = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
+        val a = when (v) {
+            SwipeToDismissBoxValue.EndToStart -> actions.trailing
+            SwipeToDismissBoxValue.StartToEnd -> actions.leading
+            SwipeToDismissBoxValue.Settled -> null
+        }
+        if (a != null) act(t, a.first)
+        // The row snaps back; the Store takes it out of the list at once (hidden) until Taskdesk's list has the change.
+        false
+    })
+    Box {
+        SwipeToDismissBox(
+            state = state,
+            enableDismissFromStartToEnd = actions.leading != null,
+            enableDismissFromEndToStart = actions.trailing != null,
+            backgroundContent = {
+                val toStart = state.dismissDirection == SwipeToDismissBoxValue.EndToStart
+                val a = if (toStart) actions.trailing else actions.leading
+                val strong = toStart && a?.first == "archive"
+                Box(
+                    Modifier.fillMaxSize().background(if (strong) p.ink else p.surfaceStrong).padding(horizontal = 20.dp),
+                    contentAlignment = if (toStart) Alignment.CenterEnd else Alignment.CenterStart,
+                ) {
+                    if (a != null) Text(a.second, color = if (strong) p.onInk else p.ink, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                }
+            },
+        ) { Box(Modifier.background(p.bg)) { content { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true } } }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            actions.leading?.let { (name, _) ->
+                DropdownMenuItem(text = { Text(if (name == "remind") "Remind in 1 hour" else "Unremind") }, onClick = { menu = false; act(t, name) })
+            }
+            actions.trailing?.let { (name, label) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; act(t, name) })
+            }
+        }
+    }
+}
+
+/** A loading row: the shape of a task row (dot, title, a line, the folder), softly pulsing. */
+@Composable
+private fun TaskRowSkeleton(index: Int) {
+    val p = LocalPalette.current
+    val widths = listOf(0.72f, 0.55f, 0.84f, 0.62f, 0.78f, 0.5f)
+    val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "skeleton").animateFloat(
+        0.45f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulse",
+    )
+    val bar = p.surfaceStrong.copy(alpha = pulse)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp).semantics { contentDescription = "Loading tasks" }) {
+        Box(Modifier.padding(top = 4.dp).size(8.dp).background(bar, CircleShape))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.fillMaxWidth(widths[index % widths.size]).height(14.dp).background(bar, RoundedCornerShape(5.dp)))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (index % 3 == 0) Box(Modifier.width(54.dp).height(14.dp).background(bar, RoundedCornerShape(5.dp)))
+                Box(Modifier.width(70.dp).height(11.dp).background(bar, RoundedCornerShape(5.dp)))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TaskRow(t: TaskItem, v: View, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
     val p = LocalPalette.current
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) "Actions" else null)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
         // A dot: green while the agent works, ink when it needs you.

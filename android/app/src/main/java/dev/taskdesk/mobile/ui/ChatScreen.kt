@@ -49,6 +49,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.Spacer
+import dev.taskdesk.mobile.Drafts
+import dev.taskdesk.mobile.VoiceOutbox
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,6 +117,10 @@ class TaskActions(
     val priority: (on: Boolean, minutes: Int?) -> Unit = { _, _ -> },
     /** A task that waits for room starts on the server now (POST /api/tasks/:id/start-now). */
     val startNow: () -> Unit = {},
+    /** One call of the chat (compact, place, send-now, cancel-queued, unremind); the callback says whether it went through. */
+    val act: (name: String, body: Map<String, Any?>, done: (Boolean) -> Unit) -> Unit = { _, _, _ -> },
+    /** Reads the places for "Runs on". */
+    val loadPlaces: () -> Unit = {},
 )
 
 /** The reply box's side: send (text, files, a voice message) and dictation. */
@@ -143,7 +153,12 @@ fun ChatScreen(
     me: String? = null,
     /** The preview stands beside the chat (a foldable, two screens, a tablet): a page the agent opens shows there at once. */
     previewBeside: Boolean = false,
+    /** The places for "Runs on" (read when the menu opens). */
+    places: List<dev.taskdesk.mobile.api.Place> = emptyList(),
+    /** The task's Bot stats when it is a Bot: its tiles show at the top of the chat. */
+    bot: dev.taskdesk.mobile.api.BotStats? = null,
 ) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val p = LocalPalette.current
     val archived = task?.status == "archived"
     // The open card (web/dock.ts): drawn whole as the last thing in the chat, right above the reply box.
@@ -152,11 +167,14 @@ fun ChatScreen(
     val doneAnswers = Cards.doneAnswers(events)
     // A message that only picked an option or a step is not shown again as a bubble: its card shows the pick.
     val picks = answers.values.filter { it.picked.isNotEmpty() }.map { it.evId }.toSet() + doneAnswers.values.map { it.evId }
-    val rows = shownEvents(events).filter { it.id != dock.card?.id && it.id !in picks && it.hidden == null }
+    var cancelled by remember(task?.id) { mutableStateOf(emptySet<String>()) }
+    val rows = shownEvents(events).filter { it.id != dock.card?.id && it.id !in picks && it.hidden == null && it.id !in cancelled }
     val archiveUnder = if (task == null) null else Cards.replyArchive(events, dock, task.busy, task.status, task.pending)
     val steps = remember(events) { PlanRules.ofChat(events) }
     val list = rememberLazyListState()
-    var draft by rememberSaveable(task?.id) { mutableStateOf("") }
+    // The draft and its quote are kept per task on this phone (Drafts.kt): leaving the task or the app keeps them.
+    var draft by remember(task?.id) { mutableStateOf(task?.let { Drafts.get(ctx, it.id) }.orEmpty()) }
+    LaunchedEffect(task?.id, draft) { task?.let { Drafts.set(ctx, it.id, draft) } }
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
@@ -164,11 +182,20 @@ fun ChatScreen(
     var files by remember(task?.id) { mutableStateOf<List<android.net.Uri>>(emptyList()) }
     // Reply to one earlier message (web/quote.ts, like WhatsApp): the quote sits above the reply box until it is sent or
     // removed, and is kept per task like the draft.
-    var quoteWho by rememberSaveable(task?.id) { mutableStateOf<String?>(null) }
-    var quoteText by rememberSaveable(task?.id) { mutableStateOf("") }
-    var quoteId by rememberSaveable(task?.id) { mutableStateOf("") }
+    val savedQuote = remember(task?.id) { task?.let { Drafts.quote(ctx, it.id) } }
+    var quoteWho by remember(task?.id) { mutableStateOf(savedQuote?.who) }
+    var quoteText by remember(task?.id) { mutableStateOf(savedQuote?.excerpt.orEmpty()) }
+    var quoteId by remember(task?.id) { mutableStateOf(savedQuote?.eventId.orEmpty()) }
     val quote = quoteWho?.let { Quote(it, quoteText) }
-    fun setQuote(q: Quote?, id: String = "") { quoteWho = q?.who; quoteText = q?.excerpt.orEmpty(); quoteId = id }
+    fun setQuote(q: Quote?, id: String = "") {
+        quoteWho = q?.who; quoteText = q?.excerpt.orEmpty(); quoteId = id
+        task?.let { Drafts.setQuote(ctx, it.id, q?.let { Drafts.SavedQuote(it.who, it.excerpt, id) }) }
+    }
+    var remindAt by remember { mutableStateOf(false) }
+    // Queued messages: Send now waits for the agent to take it (the row then loses its queued mark); Cancel hides it at once.
+    var sendingNow by remember(task?.id) { mutableStateOf(emptySet<String>()) }
+    val outbox by VoiceOutbox.items.collectAsState()
+    val unsent = task?.let { t -> outbox.filter { it.taskId == t.id && it.newTask == null && !it.sent } }.orEmpty()
     val scope = rememberCoroutineScope()
     // Reply on a message: the box gets the keyboard once the quote is above it.
     val boxFocus = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -228,11 +255,16 @@ fun ChatScreen(
                         if (task.placeWait != null && !archived) TextButton(onClick = actions.startNow, enabled = !offline) { Text("Start now") }
                         if (archived) TextButton(onClick = actions.unarchive) { Text("Unarchive") } else IconButton(onClick = actions.archive) { Icon(Glyphs.Archive, "Archive") }
                         Box {
-                            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
+                            IconButton(onClick = { menu = true; actions.loadPlaces() }) { Icon(Icons.Filled.MoreVert, "More") }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 if (!archived) RemindTimes.presets().forEach { pr ->
                                     DropdownMenuItem(text = { Text("Later: ${pr.label}") }, onClick = { menu = false; actions.later(pr.at) })
                                 }
+                                if (!archived) DropdownMenuItem(text = { Text("Later: At…") }, onClick = { menu = false; remindAt = true })
+                                if ((task.remindAt ?: 0.0) > System.currentTimeMillis()) DropdownMenuItem(
+                                    text = { Text("Unremind") },
+                                    onClick = { menu = false; actions.act("unremind", emptyMap()) {} },
+                                )
                                 // Priority: pinned at the top, its cards push as urgent (Priority.kt).
                                 if (task.isPriority()) DropdownMenuItem(
                                     text = { Text("Priority off") },
@@ -249,6 +281,28 @@ fun ChatScreen(
                                 else if (task.pending in setOf("stopped", "error", "limit")) DropdownMenuItem(text = { Text("Resume") }, onClick = { menu = false; actions.resume() })
                                 if (task.isBot) DropdownMenuItem(text = { Text("Work") }, onClick = { menu = false; working = true })
                                 DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
+                                // Compact the session now (Claude Code's /compact), only while the agent is idle.
+                                if (ChatMenu.compacts(task)) DropdownMenuItem(
+                                    text = { Text("Compact session") },
+                                    enabled = !offline,
+                                    onClick = { menu = false; actions.act("compact", emptyMap()) {} },
+                                )
+                                // Runs on: another place starts a new session there with a handover (Run this task on…).
+                                val runsOn = ChatMenu.placesFor(task, places)
+                                if (runsOn.isNotEmpty()) {
+                                    HorizontalDivider()
+                                    Text("Runs on", style = MaterialTheme.typography.labelSmall, color = p.inkFaint, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                                    runsOn.forEach { pl ->
+                                        val here = pl.id == ChatMenu.current(task)
+                                        DropdownMenuItem(
+                                            text = { Text(pl.name) },
+                                            leadingIcon = { if (here) Icon(Icons.Filled.Check, "Current") else Spacer(Modifier.size(24.dp)) },
+                                            enabled = !offline,
+                                            onClick = { menu = false; if (!here) actions.act("place", mapOf("place" to pl.id)) {} },
+                                        )
+                                    }
+                                    HorizontalDivider()
+                                }
                                 if (!archived && task.incognito != true) DropdownMenuItem(text = { Text("Model…") }, onClick = { menu = false; actions.loadModels(); picking = true })
                                 DropdownMenuItem(text = { Text("Report a bug") }, onClick = { menu = false; actions.reportBug() })
                             }
@@ -285,7 +339,9 @@ fun ChatScreen(
                             val (q, rest) = Quotes.split(back)
                             if (q != null && quoteWho == null) setQuote(q)
                             val b = if (q != null) rest.trim() else back
-                            draft = if (draft.isBlank()) b else b + "\n" + draft
+                            draft = Drafts.merge(b, draft)
+                            // Also when this chat is closed by now: the saved draft gets it (merge skips it when it is there).
+                            task?.let { Drafts.restore(ctx, it.id, b) }
                         }
                         draft = ""; files = emptyList(); setQuote(null)
                     },
@@ -304,6 +360,7 @@ fun ChatScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (bot != null) item(key = "bot-tiles") { BotTiles(bot) { working = true } }
             items(rows, key = { it.id }) { e ->
                 when (e.kind) {
                     "ask" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastAskCard(e, answers[e.id]); MediaList(Media.of(e)) }
@@ -315,6 +372,21 @@ fun ChatScreen(
                             setQuote(Quote(Quotes.whoOf(e.kind, e.by, e.person, me), Quotes.excerptOf(e.text.orEmpty())), e.id)
                             focusAsk++
                         }) else null,
+                    )
+                }
+                // A message the agent has not read yet: Send now or take it back (POST send-now / cancel-queued).
+                if (e.kind == "user" && e.queued == true && task != null && !archived && !e.id.startsWith("local-")) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    QueuedBar(
+                        sendingNow = e.id in sendingNow,
+                        enabled = !offline,
+                        onSendNow = {
+                            sendingNow = sendingNow + e.id
+                            actions.act("send-now", mapOf("eventId" to e.id)) { ok -> if (!ok) sendingNow = sendingNow - e.id }
+                        },
+                        onCancel = {
+                            cancelled = cancelled + e.id
+                            actions.act("cancel-queued", mapOf("eventId" to e.id)) { ok -> if (!ok) cancelled = cancelled - e.id }
+                        },
                     )
                 }
                 if (e.id == archiveUnder) TextButton(onClick = actions.archive) { Text("Archive") }
@@ -332,6 +404,10 @@ fun ChatScreen(
                     }
                 }
             }
+            // Voice messages this phone still holds (VoiceOutbox.kt): on their way, or not sent with Retry and Delete.
+            items(unsent, key = { VoiceOutbox.PREFIX + it.id }) { o ->
+                OutboxBubble(o, onRetry = { VoiceOutbox.retry(ctx, o.id) }, onDelete = { VoiceOutbox.discard(o.id) })
+            }
             approvals?.let { a -> item(key = "approvals") { a() } }
             dock.card?.let { c ->
                 item(key = "open-" + c.id) {
@@ -345,6 +421,7 @@ fun ChatScreen(
         }
     }
     if (working && task != null) WorkDialog(task) { working = false }
+    if (remindAt && task != null) RemindAtDialog(onPick = { at -> remindAt = false; actions.later(at) }, onDismiss = { remindAt = false })
     if (picking && task != null) {
         ModelDialog(task, models, providerNames, onDismiss = { picking = false }) { prov, m -> picking = false; actions.model(prov, m) }
     }
@@ -423,7 +500,6 @@ private fun EventRow(e: ChatEvent, onQuote: (Quote) -> Unit = {}, onReply: (() -
                     }
                     if (picked.isNotEmpty()) PickedList(picked)
                     attached.filterNot(Media::isMedia).forEach { Text("📎 " + it.substringAfterLast('/'), style = MaterialTheme.typography.labelMedium, color = p.inkMuted) }
-                    if (e.queued == true) Text("Queued", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
                 }
                 }
                 MediaList(attached.filter(Media::isMedia))

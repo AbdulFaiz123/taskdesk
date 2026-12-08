@@ -8,7 +8,12 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import android.content.ClipData
 import androidx.compose.foundation.background
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.content.hasMediaType
+import androidx.compose.foundation.content.consume
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -80,6 +85,12 @@ fun AttachButton(files: List<Uri>, onFiles: (List<Uri>) -> Unit, enabled: Boolea
                 if (cameraAllowed(ctx)) takePhoto() else allowCamera.launch(Manifest.permission.CAMERA)
             })
             DropdownMenuItem(text = { Text("File") }, onClick = { menu = false; docs.launch(arrayOf("*/*")) })
+            // An image or file on the clipboard (copied in another app): the same as pasting it into the box.
+            if (menu && Paste.clipboardHasFile(ctx)) DropdownMenuItem(text = { Text("Paste") }, onClick = {
+                menu = false
+                val got = Paste.fromClipboard(ctx)
+                if (got.isNotEmpty()) onFiles(files + got)
+            })
         }
     }
 }
@@ -204,17 +215,70 @@ fun ReplyBox(
         } else {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
                 AttachButton(files, onFiles, enabled = canSend)
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = onText,
-                    placeholder = { Text(placeholder) },
+                PasteField(
+                    text = text,
+                    onText = onText,
+                    placeholder = placeholder,
+                    onPasted = { if (canSend) onFiles(files + it) },
                     modifier = Modifier.weight(1f).then(if (focus != null) Modifier.focusRequester(focus) else Modifier),
-                    maxLines = 6,
-                    shape = RoundedCornerShape(20.dp),
                 )
                 if (voice && text.isBlank() && files.isEmpty()) MicButton(canSend, false, rec::start)
                 else IconButton(enabled = canSend && (text.isNotBlank() || files.isNotEmpty()), onClick = onSend) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
             }
         }
     }
+}
+
+/**
+ * The reply box's text field: an outlined field like the rest of the app that also takes images and files pasted into it
+ * (the keyboard's image insert, a long press › Paste of a copied image); they join the picked files. Its text follows
+ * `text` both ways.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun PasteField(text: String, onText: (String) -> Unit, placeholder: String, onPasted: (List<Uri>) -> Unit, modifier: Modifier) {
+    val ctx = LocalContext.current
+    val state = androidx.compose.foundation.text.input.rememberTextFieldState(text)
+    val latest = androidx.compose.runtime.rememberUpdatedState(text)
+    val pasted = androidx.compose.runtime.rememberUpdatedState(onPasted)
+    // From outside (another task's draft, a dictation, text that was not sent) into the field …
+    LaunchedEffect(text) { if (state.text.toString() != text) state.setTextAndPlaceCursorAtEnd(text) }
+    // … and what is typed out to the draft.
+    LaunchedEffect(state) {
+        androidx.compose.runtime.snapshotFlow { state.text.toString() }.collect { if (it != latest.value) onText(it) }
+    }
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val p = LocalPalette.current
+    androidx.compose.foundation.text.BasicTextField(
+        state = state,
+        modifier = modifier.heightIn(min = 56.dp).contentReceiver { content ->
+            if (!content.hasMediaType(androidx.compose.foundation.content.MediaType.All)) return@contentReceiver content
+            val files = mutableListOf<Uri>()
+            val rest = content.consume { item -> item.uri != null && Paste.files(ctx, ClipData("pasted", arrayOf("*/*"), item)).also { files += it }.isNotEmpty() }
+            if (files.isNotEmpty()) pasted.value(files)
+            rest
+        },
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = p.ink),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(p.ink),
+        lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
+        interactionSource = interaction,
+        decorator = { inner ->
+            androidx.compose.material3.OutlinedTextFieldDefaults.DecorationBox(
+                value = state.text.toString(),
+                innerTextField = inner,
+                enabled = true,
+                singleLine = false,
+                visualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
+                interactionSource = interaction,
+                placeholder = { Text(placeholder) },
+                container = {
+                    androidx.compose.material3.OutlinedTextFieldDefaults.Container(
+                        enabled = true, isError = false, interactionSource = interaction,
+                        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(),
+                        shape = RoundedCornerShape(20.dp),
+                    )
+                },
+            )
+        },
+    )
 }

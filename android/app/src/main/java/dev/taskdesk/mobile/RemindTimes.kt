@@ -40,4 +40,11 @@ object RemindTimes {
             else -> t.format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)) + " $time"
         }
     }
+
+    /** "At…": the date picker's day (UTC midnight, as Material's DatePicker gives it) at `hour`:`minute` in this phone's
+     *  time zone. Pure, tested. */
+    fun at(dateUtcMillis: Long, hour: Int, minute: Int, zone: ZoneId = ZoneId.systemDefault()): Long {
+        val day = Instant.ofEpochMilli(dateUtcMillis).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+        return day.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
+    }
 }

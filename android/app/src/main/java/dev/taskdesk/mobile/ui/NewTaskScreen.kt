@@ -26,6 +26,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.background
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -58,8 +60,13 @@ fun NewTaskScreen(
     onBack: () -> Unit,
     onDictate: (ByteArray, (String) -> Unit) -> Unit,
     onStart: (NewTask) -> Unit,
+    /** A voice task that went out after a retry here: open it. */
+    onOpenTask: (String) -> Unit = {},
 ) {
     val p = LocalPalette.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val outbox by dev.taskdesk.mobile.VoiceOutbox.items.collectAsState()
+    val unsentTasks = outbox.filter { it.newTask != null && !it.sent && it.failed != null }
     var prompt by rememberSaveable { mutableStateOf(shared?.text.orEmpty()) }
     var files by remember { mutableStateOf(shared?.uris.orEmpty()) }
     // "" = the default model, "auto" = Automatic, else "<provider>\u0000<model>".
@@ -81,6 +88,18 @@ fun NewTaskScreen(
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Voice tasks that did not start (VoiceOutbox.kt): the recording is kept here with Send and Delete.
+            unsentTasks.forEach { o ->
+                val secs = o.seconds.toInt()
+                Row(Modifier.fillMaxWidth().background(p.surface, androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                        Text("Voice task · ${secs / 60}:${"%02d".format(secs % 60)}", color = p.ink)
+                        Text("Not sent: ${o.failed}", style = MaterialTheme.typography.labelSmall, color = p.danger, maxLines = 2)
+                    }
+                    androidx.compose.material3.TextButton(onClick = { dev.taskdesk.mobile.VoiceOutbox.retry(ctx, o.id) { err -> if (err == null) onOpenTask(o.taskId) } }, enabled = !offline) { Text("Send") }
+                    androidx.compose.material3.TextButton(onClick = { dev.taskdesk.mobile.VoiceOutbox.discard(o.id) }) { Text("Delete") }
+                }
+            }
             val r = rec.recorder
             if (r != null) {
                 RecordingBar(r, rec.level, onCancel = rec::done,

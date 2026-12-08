@@ -142,9 +142,12 @@ class Api(private val pairing: Pairing) {
 
     /** A reply: `continue` lets the agent go on (the task goes back to Working). `askId`: the card it answers.
      *  `voice`: a recording from `voice()`; `text` is then only the typed part (may be empty). */
-    suspend fun reply(id: String, text: String, mode: String = "continue", askId: String? = null, voice: String? = null, client: Map<String, String>? = null): String =
+    /** `note`: "option + note", the person's own text along with a picked option (server asks.ts withNote; the iPhone's
+     *  reply(note:)). The apps send none today: a pick never takes the reply box's text along (docs/cards.md). */
+    suspend fun reply(id: String, text: String, mode: String = "continue", askId: String? = null, voice: String? = null, client: Map<String, String>? = null, note: String? = null): String =
         send("/api/tasks/$id/reply", "POST", buildMap {
             put("text", text); put("mode", mode); if (askId != null) put("askId", askId); if (voice != null) put("voice", voice)
+            if (!note.isNullOrEmpty()) put("note", note)
             // A bug offer's Send report: the phone's versions go into the report.
             if (client != null) put("client", client)
         })
@@ -228,9 +231,10 @@ class Api(private val pairing: Pairing) {
     }
 
     /** `model`: a model of `provider`, or "auto" (Automatic); null: the person's default. `voice`: a recording as the task. */
-    suspend fun newTask(prompt: String, cwd: String, place: String?, provider: String? = null, model: String? = null, voice: String? = null): TaskItem =
+    /** `id`: picked by the app (8 hex digits), so the same request again is the same task (routes/tasks.ts). */
+    suspend fun newTask(prompt: String, cwd: String, place: String?, provider: String? = null, model: String? = null, voice: String? = null, id: String? = null): TaskItem =
         json.decodeFromString(TaskItem.serializer(), send("/api/tasks", "POST", buildMap {
-            put("prompt", prompt); put("cwd", cwd)
+            put("prompt", prompt); put("cwd", cwd); if (id != null) put("id", id)
             if (place != null) put("place", place)
             if (provider != null) put("provider", provider)
             if (model != null) put("model", model)
