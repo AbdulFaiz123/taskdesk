@@ -15,7 +15,7 @@ import kotlinx.serialization.json.contentOrNull
  */
 object PlanRules {
     enum class Status(val wire: String) { PENDING("pending"), IN_PROGRESS("in_progress"), COMPLETED("completed") }
-    /** `at`: when work on the step began (1, 2, 3, … in the order the agent took the steps up), for the shown order. */
+    /** `at`: when the step last moved on (1, 2, 3, …): taken up, then again when done. Orders the shown list. */
     data class Item(val id: String, val content: String, val activeForm: String?, val status: Status, val at: Int? = null) {
         /** What the step does right now while in progress, else its name. */
         val text: String get() = if (status == Status.IN_PROGRESS && !activeForm.isNullOrEmpty()) activeForm else content
@@ -60,20 +60,24 @@ object PlanRules {
                 val st = status(str(input, "status"))
                 val subject = str(input, "subject")?.trim()?.takeIf { it.isNotEmpty() }
                 val form = str(input, "activeForm")
-                // The first time a step is taken up (in progress, or done without that) it gets the next number of the work order.
+                // A step that moves on (taken up, or done) gets the next number: done steps then line up in the order they
+                // were finished, steps in progress in the order they were taken up.
                 val next = (plan.mapNotNull { it.at }.maxOrNull() ?: 0) + 1
                 return plan.map { p ->
                     if (p.id != id) p
                     else p.copy(status = st ?: p.status, content = subject ?: p.content, activeForm = form ?: p.activeForm,
-                        at = if (p.at == null && st != null && st != Status.PENDING) next else p.at)
+                        at = if (st != null && st != Status.PENDING && st != p.status) next else p.at)
                 }
             }
         }
     }
 
-    /** The steps in the order the agent works on them: the ones it took up, in that order (so done ones first), then the
-     *  open ones in the order it made them. */
-    fun workOrder(plan: List<Item>): List<Item> = plan.filter { it.at != null }.sortedBy { it.at } + plan.filter { it.at == null }
+    /** The steps as progress reads: the done ones in the order they were finished, then the ones in progress, then the
+     *  open ones in the order the agent made them (web/plan.ts workOrder). */
+    fun workOrder(plan: List<Item>): List<Item> {
+        fun by(st: Status) = plan.filter { it.status == st }.sortedBy { it.at ?: Int.MAX_VALUE }
+        return by(Status.COMPLETED) + by(Status.IN_PROGRESS) + plan.filter { it.status == Status.PENDING }
+    }
 
     /** Tool calls after a message of the person without any change to the list: the agent went on to other work. */
     const val STALE_AFTER_MESSAGE = 5

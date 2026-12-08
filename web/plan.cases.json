@@ -2089,6 +2089,127 @@
         "of": 2,
         "index": 0
       }
+    },
+    {
+      "name": "steps done while one runs sit above it",
+      "events": [
+        {
+          "kind": "tool",
+          "name": "TaskCreate",
+          "args": "{\"subject\":\"A\",\"description\":\"x\"}",
+          "result": "Task #1 created successfully: A"
+        },
+        {
+          "kind": "tool",
+          "name": "TaskCreate",
+          "args": "{\"subject\":\"B\",\"description\":\"x\"}",
+          "result": "Task #2 created successfully: B"
+        },
+        {
+          "kind": "tool",
+          "name": "TaskCreate",
+          "args": "{\"subject\":\"Ship\",\"description\":\"x\"}",
+          "result": "Task #3 created successfully: Ship"
+        },
+        {
+          "kind": "tool",
+          "name": "TaskUpdate",
+          "args": "{\"taskId\":\"1\",\"status\":\"completed\"}",
+          "result": "Updated task #1"
+        },
+        {
+          "kind": "tool",
+          "name": "TaskUpdate",
+          "args": "{\"taskId\":\"2\",\"status\":\"completed\"}",
+          "result": "Updated task #2"
+        },
+        {
+          "kind": "tool",
+          "name": "TaskUpdate",
+          "args": "{\"taskId\":\"3\",\"status\":\"in_progress\"}",
+          "result": "Updated task #3"
+        },
+        {
+          "kind": "tool",
+          "name": "TaskCreate",
+          "args": "{\"subject\":\"D\",\"description\":\"x\"}",
+          "result": "Task #4 created successfully: D"
+        },
+        {
+          "kind": "tool",
+          "name": "TaskCreate",
+          "args": "{\"subject\":\"E\",\"description\":\"x\"}",
+          "result": "Task #5 created successfully: E"
+        },
+        {
+          "kind": "tool",
+          "name": "TaskCreate",
+          "args": "{\"subject\":\"F\",\"description\":\"x\"}",
+          "result": "Task #6 created successfully: F"
+        },
+        {
+          "kind": "tool",
+          "name": "TaskUpdate",
+          "args": "{\"taskId\":\"4\",\"status\":\"in_progress\"}",
+          "result": "Updated task #4"
+        },
+        {
+          "kind": "tool",
+          "name": "TaskUpdate",
+          "args": "{\"taskId\":\"4\",\"status\":\"completed\"}",
+          "result": "Updated task #4"
+        },
+        {
+          "kind": "tool",
+          "name": "TaskUpdate",
+          "args": "{\"taskId\":\"5\",\"status\":\"completed\"}",
+          "result": "Updated task #5"
+        }
+      ],
+      "plan": [
+        {
+          "id": "1",
+          "content": "A",
+          "status": "completed",
+          "text": "A"
+        },
+        {
+          "id": "2",
+          "content": "B",
+          "status": "completed",
+          "text": "B"
+        },
+        {
+          "id": "4",
+          "content": "D",
+          "status": "completed",
+          "text": "D"
+        },
+        {
+          "id": "5",
+          "content": "E",
+          "status": "completed",
+          "text": "E"
+        },
+        {
+          "id": "3",
+          "content": "Ship",
+          "status": "in_progress",
+          "text": "Ship"
+        },
+        {
+          "id": "6",
+          "content": "F",
+          "status": "pending",
+          "text": "F"
+        }
+      ],
+      "show": true,
+      "head": {
+        "done": 4,
+        "of": 6,
+        "index": 4
+      }
     }
   ]
 }

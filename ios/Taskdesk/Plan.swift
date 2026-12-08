@@ -9,7 +9,7 @@ struct PlanItem: Equatable {
     var content: String
     var activeForm: String?
     var status: Status
-    /// When work on the step began (1, 2, 3, … in the order the agent took the steps up), for the shown order.
+    /// When the step last moved on (1, 2, 3, …): taken up, then again when done. Orders the shown list.
     var at: Int? = nil
     /// What the step does right now while in progress, else its name.
     var text: String { status == .in_progress && !(activeForm ?? "").isEmpty ? activeForm! : content }
@@ -73,13 +73,14 @@ enum Plan {
             let id = input["taskId"].map { "\($0)" } ?? ""
             if input["status"] as? String == "deleted" { return plan.filter { $0.id != id } }
             let st = status(input["status"])
-            // The first time a step is taken up (in progress, or done without that) it gets the next number of the work order.
+            // A step that moves on (taken up, or done) gets the next number: done steps then line up in the order they
+            // were finished, steps in progress in the order they were taken up.
             let next = (plan.compactMap(\.at).max() ?? 0) + 1
             return plan.map { p in
                 guard p.id == id else { return p }
                 var q = p
                 if let st { q.status = st }
-                if p.at == nil, let st, st != .pending { q.at = next }
+                if let st, st != .pending, st != p.status { q.at = next }
                 if let s = (input["subject"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty { q.content = s }
                 if let a = input["activeForm"] as? String { q.activeForm = a }
                 return q
@@ -87,10 +88,14 @@ enum Plan {
         }
     }
 
-    /// The steps in the order the agent works on them: the ones it took up, in that order (so done ones first), then
-    /// the open ones in the order it made them.
+    /// The steps as progress reads: the done ones in the order they were finished, then the ones in progress, then the
+    /// open ones in the order the agent made them (web/plan.ts workOrder).
     static func workOrder(_ plan: [PlanItem]) -> [PlanItem] {
-        plan.filter { $0.at != nil }.sorted { $0.at! < $1.at! } + plan.filter { $0.at == nil }
+        func by(_ st: PlanItem.Status) -> [PlanItem] {
+            plan.enumerated().filter { $0.element.status == st }
+                .sorted { ($0.element.at ?? .max, $0.offset) < ($1.element.at ?? .max, $1.offset) }.map(\.element)
+        }
+        return by(.completed) + by(.in_progress) + plan.filter { $0.status == .pending }
     }
 
     /// Tool calls after a message of the person without any change to the list: the agent went on to other work.

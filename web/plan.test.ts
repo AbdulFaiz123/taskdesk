@@ -24,6 +24,12 @@ test('steps show in the order the agent works on them, also when it skips ahead'
   assert.deepEqual(planHead(plan!), { done: 2, of: 4, current: plan![2], index: 2 });
 });
 
+test('steps added and done while one runs sit above it: the list reads as progress', () => {
+  const plan = planOf([create('A', 1), create('B', 2), create('Ship', 3), update('1', 'completed'), update('2', 'completed'), update('3', 'in_progress'), create('D', 4), create('E', 5), create('F', 6), update('4', 'in_progress'), update('4', 'completed'), update('5', 'completed')]);
+  assert.deepEqual(plan?.map((p) => [p.content, p.status]), [['A', 'completed'], ['B', 'completed'], ['D', 'completed'], ['E', 'completed'], ['Ship', 'in_progress'], ['F', 'pending']]);
+  assert.deepEqual(planHead(plan!), { done: 4, of: 6, current: plan![4], index: 4 });
+});
+
 test('ids after a deleted step stay right', () => {
   const plan = planOf([create('A', 1), create('B', 2), update('1', 'deleted'), create('C'), update('3', 'in_progress')]);
   assert.deepEqual(plan?.map((p) => [p.id, p.content, p.status]), [['3', 'C', 'in_progress'], ['2', 'B', 'pending']]);

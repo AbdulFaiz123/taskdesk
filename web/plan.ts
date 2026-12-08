@@ -3,7 +3,7 @@
 // and in the details panel). Pure, tested in plan.test.ts.
 
 export type PlanStatus = 'pending' | 'in_progress' | 'completed';
-/** `at`: when work on the step began (1, 2, 3, … in the order the agent took the steps up), for the shown order. */
+/** `at`: when the step last moved on (1, 2, 3, …): taken up, then again when done. Orders the shown list. */
 export type PlanItem = { id: string; content: string; activeForm?: string; status: PlanStatus; at?: number };
 /** What these rules read of a chat event. */
 export type PlanEvent = { kind: string; name?: string; input?: unknown; result?: unknown; hidden?: unknown; by?: unknown };
@@ -49,7 +49,8 @@ export function applyPlan(plan: PlanItem[] | null, ev: PlanEvent): PlanItem[] | 
   const id = String(input.taskId ?? '');
   if (input.status === 'deleted') return plan.filter((p) => p.id !== id);
   const status = statusOf(input.status);
-  // The first time a step is taken up (in progress, or done without that) it gets the next number of the work order.
+  // A step that moves on (taken up, or done) gets the next number: done steps then line up in the order they were
+  // finished, steps in progress in the order they were taken up.
   const next = Math.max(0, ...plan.map((p) => p.at ?? 0)) + 1;
   return plan.map((p) =>
     p.id !== id
@@ -57,18 +58,19 @@ export function applyPlan(plan: PlanItem[] | null, ev: PlanEvent): PlanItem[] | 
       : {
           ...p,
           ...(status ? { status } : {}),
-          ...(p.at === undefined && status && status !== 'pending' ? { at: next } : {}),
+          ...(status && status !== 'pending' && status !== p.status ? { at: next } : {}),
           ...(typeof input.subject === 'string' && input.subject.trim() ? { content: input.subject.trim() } : {}),
           ...(typeof input.activeForm === 'string' ? { activeForm: input.activeForm } : {}),
         },
   );
 }
 
-/** The steps in the order the agent works on them: the ones it took up, in the order it took them up (so done ones
- *  first), then the open ones in the order it made them. A step done out of turn thus never sits below open ones. */
+/** The steps as progress reads: the done ones in the order they were finished, then the ones in progress, then the
+ *  open ones in the order the agent made them. A step done later (also one added later) never sits below the step
+ *  still running, and no done step sits below an open one. */
 export function workOrder(plan: PlanItem[]): PlanItem[] {
-  const begun = plan.filter((p) => p.at !== undefined).sort((a, b) => a.at! - b.at!);
-  return [...begun, ...plan.filter((p) => p.at === undefined)];
+  const by = (status: PlanStatus) => plan.filter((p) => p.status === status).sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
+  return [...by('completed'), ...by('in_progress'), ...plan.filter((p) => p.status === 'pending')];
 }
 
 /** Tool calls after a message of the person without any change to the list: the agent went on to other work. */
