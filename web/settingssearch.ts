@@ -148,7 +148,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "mac", label: "Use my computer for tasks", words: "placement server busy prefer my computer offload", find: "for tasks", only: ["server"] },
   { section: "mac", label: "Closing your computer? Move its tasks here first", words: "closing lid move tasks to server leave", find: "Closing your", only: ["server"] },
   { section: "mac", label: "Computer guard", words: "guard touch id approval face id security mac guard", only: ["server"] },
-  { section: "mac", label: "Your Chrome", group: "Your computer", words: "chrome extension browser_mac tabs bridge connect install", only: ["server"] },
+  { section: "mac", label: "Your Chrome", group: "Your computer", words: "chrome extension browser_mac tabs bridge connect install web store add to chrome connect code pair", only: ["server"] },
   { section: "mac", label: "Website logins", group: "Your computer", words: "approve logins touch id 1password", only: ["server"] },
   { section: "mac", label: "What ran", words: "log history commands ran", only: ["server"] },
   // Phone app

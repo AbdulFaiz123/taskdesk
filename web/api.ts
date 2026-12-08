@@ -635,6 +635,7 @@ const rawApi = {
   chromeBridge: () => call<ChromeBridgeStatus>('GET', '/api/chromebridge'),
   chromeBridgeInstall: (body: { openChrome?: boolean; mac?: string } = {}) => call<{ ok: boolean; dir: string; openedChrome: boolean; hasChrome: boolean; reloaded: boolean; status: ChromeBridgeStatus }>('POST', '/api/chromebridge/install', body),
   chromeBridgeReload: () => call<{ ok: boolean }>('POST', '/api/chromebridge/reload'),
+  chromeBridgeCode: () => call<ChromeBridgeOffer>('POST', '/api/chromebridge/code'),
   chromeBridgeRotate: () => call<{ ok: boolean; status: ChromeBridgeStatus }>('POST', '/api/chromebridge/rotate'),
   chromeBridgeDownload: async () => {
     const res = await fetch('/api/chromebridge/download', { headers: { 'x-taskdesk': '1' } });
@@ -822,7 +823,9 @@ export type BrowserStatus = {
 export type SiteInfo = { site: string; cookies: number; blocked: string | null };
 export type MacBrowserStatus = { profile: string; running: boolean; server: string; ssh: string; passkeyProfile: string; passkeySites: string[]; passkeyRelayPort: number; share: { on: boolean; until: number | null; target: string | null; error: string | null } };
 export type ChromeBridgeClaim = { tabId?: number; targetId?: string; title?: string; url?: string; cid: number; label: string; since: number };
-export type ChromeBridgeStatus = { connected: boolean; version: string; extensionVersion: string; connectedAt: number | null; tabCount: number | null; clients: number; claims: ChromeBridgeClaim[]; hasToken: boolean; macOnline: boolean; dir: string; serverUrl: string };
+export type ChromeBridgeStatus = { connected: boolean; version: string; extensionVersion: string; connectedAt: number | null; tabCount: number | null; clients: number; claims: ChromeBridgeClaim[]; hasToken: boolean; macOnline: boolean; dir: string; serverUrl: string; storeUrl?: string };
+/** A one-time connect code for the Chrome extension (10 minutes, single use); connectUrl only once the store id is known. */
+export type ChromeBridgeOffer = { code: string; expiresAt: number; server: string; pasteCode: string; connectUrl: string; storeUrl: string };
 
 export function wsUrl(path: string) {
   return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}`;

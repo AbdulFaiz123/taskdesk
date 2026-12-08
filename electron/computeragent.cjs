@@ -123,7 +123,8 @@ function machine(home = os.homedir()) {
 /** What this computer can do for the server. `spawn` (task sessions, Taskdesk's own steps) only where the server's
  *  POSIX scripts run as they are: Linux. Windows runs commands and file actions. `cua`: Cua Driver is here
  *  (cuadriver.cjs), so the server may start its MCP server (`cua-driver mcp`, and on Windows only that) for computer use. */
-const capsFor = (platform, cua = false) => [...(platform === 'windows' ? ['resume'] : ['spawn', 'resume']), ...(cua ? ['cua'] : [])];
+// "chrome-extra": chrome-install writes the extension's extra files too (popup, confirm page, icons; server checks it).
+const capsFor = (platform, cua = false) => [...(platform === 'windows' ? ['resume'] : ['spawn', 'resume']), 'chrome-extra', ...(cua ? ['cua'] : [])];
 
 /** The hello: who this computer is and what it can do. */
 function helloOf({ platform = platformName(), host = os.hostname(), version = '', agent, home = os.homedir(), cua = false } = {}) {
@@ -285,6 +286,15 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
         try {
           fs.chmodSync(dir, 0o700);
         } catch {}
+        // The popup, confirm page and icons come base64 in `extra` (this app has no own copy): only these names.
+        const extra = m.extra && typeof m.extra === 'object' ? m.extra : {};
+        const EXTRA_NAME = /^([a-z][a-z0-9-]*\.(js|html|css)|icons\/icon(16|32|48|128)\.png)$/;
+        for (const [name, b64] of Object.entries(extra)) {
+          if (!EXTRA_NAME.test(name) || name === 'config.js' || typeof b64 !== 'string' || b64.length > 400_000) continue;
+          const target = path.join(dir, name);
+          fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+          fs.writeFileSync(target, Buffer.from(b64, 'base64'), { mode: 0o644 });
+        }
         for (const k of allow) {
           const mode = k === 'config.js' ? 0o600 : 0o644;
           const target = path.join(dir, k);

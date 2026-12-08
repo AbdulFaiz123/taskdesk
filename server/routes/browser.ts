@@ -4,7 +4,7 @@ import { json, readBody, requestHost, route } from './router.ts';
 import { caps, isServer, publicHosts } from '../mode.ts';
 import { browserRoutes, browserStatus, hasProfile, importInto, issueTicket, ownedProfile, sensitiveStatus, setBrowserRoute, setSensitive } from '../browser.ts';
 import { listSites, macBrowserStatus, openChrome, preview as previewLogin, saveConf as saveMacBrowser, sendToServer, startShare, stopShare } from '../macbrowser.ts';
-import { bridgeWsUrl, chromeBridgeOnline, chromeBridgeStatus, extensionFiles, extensionZip, getOrCreateBridgeToken, reloadBridgeExtension, rotateBridgeToken } from '../chromebridge.ts';
+import { bridgeWsUrl, chromeBridgeOnline, chromeStoreUrl, pairOffer, chromeBridgeStatus, extensionExtra, extensionFiles, extensionZip, getOrCreateBridgeToken, reloadBridgeExtension, rotateBridgeToken } from '../chromebridge.ts';
 import { installChromeOnMac, macStatus } from '../macchannel.ts';
 
 export function register(router: Router) {
@@ -61,7 +61,7 @@ export function register(router: Router) {
       const host = requestHost(req) || publicHosts()[0] || '';
       const wssUrl = bridgeWsUrl(host);
       if (method === 'GET' && parts.length === 2) {
-        return json(res, 200, { ...chromeBridgeStatus(ctx.person), macOnline: macStatus(ctx.person).online, dir: '~/.taskdesk/chrome-extension', serverUrl: wssUrl });
+        return json(res, 200, { ...chromeBridgeStatus(ctx.person), macOnline: macStatus(ctx.person).online, dir: '~/.taskdesk/chrome-extension', serverUrl: wssUrl, storeUrl: chromeStoreUrl() });
       }
       if (method === 'GET' && parts[2] === 'download' && parts.length === 3) {
         if (agent) return json(res, 403, { error: 'Only the person can download the Chrome extension bundle.' });
@@ -84,7 +84,7 @@ export function register(router: Router) {
         const wasConnected = chromeBridgeOnline(ctx.person).online;
         const openChromeWindow = typeof body.openChrome === 'boolean' ? body.openChrome : !wasConnected;
         const macId = typeof body.mac === 'string' && body.mac ? body.mac : undefined;
-        const r = await installChromeOnMac(ctx.person, files, openChromeWindow, macId);
+        const r = await installChromeOnMac(ctx.person, files, openChromeWindow, macId, undefined, extensionExtra());
         if (r.exitCode !== 0) return json(res, 400, { error: r.error || 'Could not install the Chrome extension on your computer.' });
         let meta: { dir?: string; openedChrome?: boolean; hasChrome?: boolean } = {};
         try {
@@ -99,6 +99,10 @@ export function register(router: Router) {
           reloaded,
           status: chromeBridgeStatus(ctx.person),
         });
+      }
+      if (method === 'POST' && parts[2] === 'code' && parts.length === 3) {
+        if (agent) return json(res, 403, { error: 'Only the person can connect Chrome, in Settings › Your computer.' });
+        return json(res, 200, pairOffer(ctx.person, wssUrl));
       }
       if (method === 'POST' && parts[2] === 'reload' && parts.length === 3) {
         if (agent) return json(res, 403, { error: 'Only the person can reload the Chrome extension, in Settings › Your computer.' });

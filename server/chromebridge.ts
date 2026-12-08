@@ -96,12 +96,38 @@ export function allowedBridgeOrigin(origin: string): boolean {
   return !origin || /^chrome-extension:\/\/[a-p]{32}$/.test(origin);
 }
 
-/** Builds the extension files (manifest.json, background.js, config.js) configured for `serverWssUrl` and `token`. */
+/** The extension's own files (all but config.js and the example), path relative to the folder -> content. */
+export function extensionSourceFiles(srcDir = EXT_SRC_DIR): Record<string, Buffer> {
+  const out: Record<string, Buffer> = {};
+  const walk = (dir: string, rel: string) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) walk(path.join(dir, e.name), r);
+      else if (e.isFile() && r !== 'config.js' && r !== 'config.example.js' && !e.name.startsWith('.')) out[r] = fs.readFileSync(path.join(dir, e.name));
+    }
+  };
+  walk(srcDir, '');
+  return out;
+}
+
+/** config.js for a developer install (the store build ships an empty CONFIG). */
+export function extensionConfig(serverWssUrl: string, token: string): string {
+  return `export const CONFIG = {\n  server: ${JSON.stringify(serverWssUrl)},\n  token: ${JSON.stringify(token)},\n};\n`;
+}
+
+/** Builds the extension files (manifest.json, background.js, config.js) configured for `serverWssUrl` and `token`.
+ *  Computers before the store version accept exactly these three; the other files go along in `extensionExtra`. */
 export function extensionFiles(serverWssUrl: string, token: string, srcDir = EXT_SRC_DIR): Record<'manifest.json' | 'background.js' | 'config.js', string> {
   const manifest = fs.readFileSync(path.join(srcDir, 'manifest.json'), 'utf8');
   const background = fs.readFileSync(path.join(srcDir, 'background.js'), 'utf8');
-  const config = `export const CONFIG = {\n  server: ${JSON.stringify(serverWssUrl)},\n  token: ${JSON.stringify(token)},\n};\n`;
-  return { 'manifest.json': manifest, 'background.js': background, 'config.js': config };
+  return { 'manifest.json': manifest, 'background.js': background, 'config.js': extensionConfig(serverWssUrl, token) };
+}
+
+/** The extension's other files (popup, confirm page, icons) as base64, for a computer without its own copy. */
+export function extensionExtra(srcDir = EXT_SRC_DIR): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, buf] of Object.entries(extensionSourceFiles(srcDir))) if (name !== 'manifest.json' && name !== 'background.js') out[name] = buf.toString('base64');
+  return out;
 }
 
 // Minimal pure-JS Store (method 0) ZIP creator for one-click manual download (no external dependencies).
@@ -122,13 +148,13 @@ function crc32(buf: Buffer): number {
 }
 
 /** Packages `files` under `prefix/` into a standard uncompressed ZIP archive. */
-export function buildZip(files: Record<string, string>, prefix = 'taskdesk-chrome-extension'): Buffer {
+export function buildZip(files: Record<string, string | Buffer>, prefix = 'taskdesk-chrome-extension'): Buffer {
   const locals: Buffer[] = [];
   const centrals: Buffer[] = [];
   let offset = 0;
   for (const [name, content] of Object.entries(files)) {
     const nameBuf = Buffer.from(`${prefix}/${name}`, 'utf8');
-    const data = Buffer.from(content, 'utf8');
+    const data = typeof content === 'string' ? Buffer.from(content, 'utf8') : content;
     const crc = crc32(data);
     const local = Buffer.alloc(30 + nameBuf.length);
     local.writeUInt32LE(0x04034b50, 0);
@@ -170,7 +196,7 @@ export function buildZip(files: Record<string, string>, prefix = 'taskdesk-chrom
 
 /** Builds a ready-to-unzip extension archive with `config.js` already filled in. */
 export function extensionZip(serverWssUrl: string, token: string, srcDir = EXT_SRC_DIR): Buffer {
-  return buildZip(extensionFiles(serverWssUrl, token, srcDir));
+  return buildZip({ ...extensionSourceFiles(srcDir), 'config.js': extensionConfig(serverWssUrl, token) });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -527,6 +553,93 @@ export function bridgeWsUrl(host: string): string {
   const clean = host.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
   const local = /^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(clean);
   return `${local ? 'ws' : 'wss'}://${clean}/chromebridge`;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Pairing the Chrome Web Store extension (one build for every server): the person's Settings click makes a one-time
+// code; the extension's own confirm page (connect.html) trades it for the person's bridge token at /chromebridge/pair.
+// The code never gives access by itself: it is single use, lives 10 minutes, and the trade must come from a Chrome
+// extension origin with the same person (Tailscale login) as the one who made it.
+
+/** The published extension's id (Chrome Web Store); empty until it is published. TASKDESK_CHROME_EXTENSION_ID overrides. */
+export const CHROME_STORE_ID = '';
+export function chromeStoreId(): string {
+  const id = (process.env.TASKDESK_CHROME_EXTENSION_ID ?? CHROME_STORE_ID).trim();
+  return /^[a-p]{32}$/.test(id) ? id : '';
+}
+export function chromeStoreUrl(): string {
+  const id = chromeStoreId();
+  return id ? `https://chromewebstore.google.com/detail/${id}` : '';
+}
+
+const PAIR_MS = 10 * 60_000;
+const PAIR_TRIES = 5;
+type PairCode = { code: string; until: number; tries: number };
+const pairCodes = new Map<string, PairCode>();
+
+/** A new one-time pairing code for `person` (replaces an older one). */
+export function issuePairCode(person: string | null | undefined, now = Date.now()): { code: string; expiresAt: number } {
+  const code = crypto.randomBytes(16).toString('hex');
+  pairCodes.set(keyOf(person), { code, until: now + PAIR_MS, tries: 0 });
+  return { code, expiresAt: now + PAIR_MS };
+}
+
+/** Trades `person`'s pairing code for their bridge token; null when it is wrong, used or expired. Five wrong tries end the code. */
+export function redeemPairCode(person: string | null | undefined, given: string, now = Date.now()): string | null {
+  const k = keyOf(person);
+  const p = pairCodes.get(k);
+  if (!p || now > p.until) {
+    pairCodes.delete(k);
+    return null;
+  }
+  const a = Buffer.from(String(given ?? ''));
+  const b = Buffer.from(p.code);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    if (++p.tries >= PAIR_TRIES) pairCodes.delete(k);
+    return null;
+  }
+  pairCodes.delete(k);
+  return getOrCreateBridgeToken(person);
+}
+
+/** What Settings shows for "Connect": the code, the extension's confirm page (when the store id is known) and a paste code. */
+export function pairOffer(person: string | null | undefined, serverWssUrl: string, now = Date.now()) {
+  const { code, expiresAt } = issuePairCode(person, now);
+  const pasteCode = `tdc1.${Buffer.from(JSON.stringify({ s: serverWssUrl, c: code })).toString('base64url')}`;
+  const id = chromeStoreId();
+  const hash = `s=${encodeURIComponent(serverWssUrl)}&c=${code}`;
+  return { code, expiresAt, server: serverWssUrl, pasteCode, connectUrl: id ? `chrome-extension://${id}/connect.html#${hash}` : '', storeUrl: chromeStoreUrl() };
+}
+
+/** POST /chromebridge/pair from the extension's confirm page: {code} -> {token}. Only a Chrome extension origin. */
+export async function handleChromeBridgePair(req: http.IncomingMessage, res: http.ServerResponse, ctx: Ctx) {
+  const origin = String(req.headers.origin ?? '');
+  const ext = /^chrome-extension:\/\/[a-p]{32}$/.test(origin);
+  // The extension has no host permissions, so it reads the answer through CORS: allowed for that extension origin only.
+  const send = (code: number, body: unknown) => {
+    res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store', ...(ext ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {}) });
+    res.end(JSON.stringify(body));
+  };
+  if (req.method !== 'POST' || !ext) return send(403, { error: 'Only the Taskdesk Chrome extension can pair.' });
+  let body = '';
+  for await (const chunk of req) {
+    body += chunk;
+    if (body.length > 4096) return send(413, { error: 'too large' });
+  }
+  let code = '';
+  try {
+    code = String((JSON.parse(body) as { code?: unknown }).code ?? '');
+  } catch {
+    return send(400, { error: 'bad request' });
+  }
+  const token = redeemPairCode(ctx.person, code);
+  if (!token) return send(401, { error: 'This connect code is wrong, used or expired. Click Connect in Taskdesk again.' });
+  return send(200, { token });
+}
+
+/** Clears pairing codes (tests only). */
+export function _resetPairCodes() {
+  pairCodes.clear();
 }
 
 /** Resets live in-memory state (tests only). */

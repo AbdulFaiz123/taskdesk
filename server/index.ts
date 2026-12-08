@@ -11,7 +11,7 @@
 // What a person may do to a task is in authz.ts.
 import { startOpenModelRefresh } from './openmodels.ts';
 import { handleMacUpgrade } from './macchannel.ts';
-import { handleChromeBridgeUpgrade } from './chromebridge.ts';
+import { handleChromeBridgePair, handleChromeBridgeUpgrade } from './chromebridge.ts';
 import { startMacAgent } from './macagent.ts';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -252,6 +252,16 @@ const onRequest: http.RequestListener = (req, res) => {
       return;
     }
     api(ctx, req, res, url).catch((err) => json(res, 500, { error: err instanceof Error ? err.message : String(err) }));
+    return;
+  }
+  // The Chrome extension's confirm page trades a one-time connect code for the bridge token (chromebridge.ts). It
+  // sends Origin chrome-extension://<id> and no x-taskdesk header; the Host check stops DNS rebinding.
+  if (url.pathname === '/chromebridge/pair' && isServer()) {
+    if (!allowedHost(req)) {
+      res.writeHead(403).end();
+      return;
+    }
+    void handleChromeBridgePair(req, res, ctx).catch(() => res.headersSent || res.writeHead(500).end());
     return;
   }
   if (url.pathname.startsWith('/api/')) {

@@ -103,7 +103,7 @@ test('a Windows PC pairs like a Mac: it waits, the person trusts it; it runs com
   const st = mc.macStatus('ann');
   assert.equal(st.online, true);
   assert.equal(st.info?.home, 'C:\\Users\\ann', 'a Windows home folder is kept');
-  assert.deepEqual(st.info?.caps, ['resume']);
+  assert.deepEqual(st.info?.caps, ['resume', 'chrome-extra']);
   assert.equal(mc.liveComputerPlatform('ann'), 'windows');
   // No task sessions or tools there: no "my computer" place, and a spawn ends with why.
   assert.equal(mc.macCanSpawn('ann'), false);
@@ -134,7 +134,7 @@ test('a Windows PC with Cua Driver: cua_pc only with "without asking", and it st
   await until(() => pc.status().state === 'connected', 'connected');
   mc.setMacAuto('ann', true);
   // Not installed yet: no Cua tools.
-  assert.deepEqual(mc.macStatus('ann').info?.caps, ['resume']);
+  assert.deepEqual(mc.macStatus('ann').info?.caps, ['resume', 'chrome-extra']);
   assert.equal(mc.computerCua('ann'), null);
   // Installed: the app tells the server at once.
   installed = bin;
@@ -220,4 +220,13 @@ test('only the person trusts a computer or turns on "without asking", never an a
   assert.equal(await call({ kind: 'agent', person: 'ann', taskId: task.id }, '/api/mac/pairing', { allow: true }), 403);
   assert.equal(mc.macAuto('ann').on, false);
   assert.equal(await call({ kind: 'agent', person: 'ann', taskId: task.id }, '/api/mac/auto', { on: false }), 200, 'turning it off is fine');
+});
+
+test('the whole Chrome extension goes only to a computer that writes it all (a Mac, or a desktop app with chrome-extra)', () => {
+  assert.equal(mc.chromeExtraOk(undefined, []), true, 'a Mac writes its own copy');
+  assert.equal(mc.chromeExtraOk('mac', ['spawn', 'resume']), true);
+  assert.equal(mc.chromeExtraOk('windows', ['resume']), false, 'an older desktop app writes only three files');
+  assert.equal(mc.chromeExtraOk('linux', ['spawn', 'resume']), false);
+  assert.equal(mc.chromeExtraOk('windows', ['resume', 'chrome-extra']), true);
+  assert.ok(computer.capsFor('linux').includes('chrome-extra'), 'this desktop app says it');
 });

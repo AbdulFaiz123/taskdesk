@@ -102,11 +102,13 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
   );
 }
 
-/** Your Chrome (server/chromebridge.ts): one-click install of the Taskdesk Chrome Bridge extension onto the paired
- *  computer, live tab/claim status, remote reload, and preconfigured ZIP download for manual setup. */
+/** Your Chrome (server/chromebridge.ts): the Taskdesk extension from the Chrome Web Store connects with a one-time code
+ *  (its own confirm page asks the person); live tab/claim status; the developer install (onto the paired computer, or a
+ *  preconfigured ZIP) stays in the row's menu. */
 function ChromeBridgeRow({ online }: { online: boolean }) {
   const [st, setSt] = useState<ChromeBridgeStatus | null>(null);
-  const [busy, setBusy] = useState<"install" | "reload" | "rotate" | "download" | null>(null);
+  const [busy, setBusy] = useState<"install" | "reload" | "rotate" | "download" | "code" | null>(null);
+  const [offer, setOffer] = useState<{ pasteCode: string; opened: boolean } | null>(null);
   const [steps, setSteps] = useState<{ dir: string; opened: boolean; mode: "mac" | "zip" } | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -114,7 +116,10 @@ function ChromeBridgeRow({ online }: { online: boolean }) {
   const load = useCallback(() => {
     api.chromeBridge().then((next) => {
       setSt(next);
-      if (next.connected) setSteps(null);
+      if (next.connected) {
+        setSteps(null);
+        setOffer(null);
+      }
     }).catch(() => {});
   }, []);
 
@@ -176,7 +181,23 @@ function ChromeBridgeRow({ online }: { online: boolean }) {
       const r = await api.chromeBridgeRotate();
       setSt((prev) => (prev ? { ...prev, ...r.status } : null));
       setSteps(null);
-      setMsg({ ok: true, text: "Disconnected and rotated the token. Click Connect Chrome to link again." });
+      setMsg({ ok: true, text: "Disconnected and rotated the token. Click Connect to link again." });
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // Connect: a one-time code; with the store id known, the extension's confirm page opens right away.
+  const connectCode = async () => {
+    setBusy("code");
+    setMsg(null);
+    try {
+      const o = await api.chromeBridgeCode();
+      const opened = !!o.connectUrl && !!window.open(o.connectUrl, "_blank", "noopener");
+      setOffer({ pasteCode: o.pasteCode, opened });
+      setSteps(null);
     } catch (e) {
       setMsg({ ok: false, text: (e as Error).message });
     } finally {
@@ -199,10 +220,13 @@ function ChromeBridgeRow({ online }: { online: boolean }) {
     ? `Agents can use your real Chrome tabs in the background through browser_mac (${st?.version || "Chrome"}${st?.extensionVersion ? `, extension v${st.extensionVersion}` : ""}). Each tab is claimed by one agent at a time.`
     : "Lets agents see and drive your real Chrome tabs in the background through browser_mac (several agents at once, per-tab claims, never steals focus).";
 
+  const storeUrl = st?.storeUrl || "";
   const menuItems = [
+    ...(!connected ? [{ label: "Copy connect code", run: () => void connectCode() }] : []),
+    ...(!connected && online ? [{ label: "Developer install on your computer", run: () => void install() }] : []),
     ...(connected && online ? [{ label: "Update & reload extension", run: () => void install() }] : []),
     ...(connected ? [{ label: "Reload extension", run: () => void reloadExt() }] : []),
-    ...(connected || online ? [{ label: "Download extension (.zip)", run: () => void download() }] : []),
+    { label: "Download extension (.zip, developer install)", run: () => void download() },
     ...(connected ? [{ label: "Disconnect Chrome", danger: true, confirm: "Click again: rotates token and disconnects", run: () => void disconnect() }] : []),
   ];
 
@@ -212,14 +236,14 @@ function ChromeBridgeRow({ online }: { online: boolean }) {
         <span className={`team-state ${connected ? "ok" : "wait"}`} />
         <span className="set-label">Your Chrome</span>
         <span className={`badge ${connected ? "ok" : ""}`}>{badgeText}</span>
-        {!connected && online && (
-          <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => void install()} data-tip="Installs the preconfigured extension into ~/.taskdesk/chrome-extension on your computer and opens chrome://extensions">
-            {busy === "install" ? <span className="spin sm" /> : null} Connect Chrome
-          </button>
+        {!connected && storeUrl && (
+          <a className="btn sm" href={storeUrl} target="_blank" rel="noreferrer" data-tip="Install the Taskdesk extension from the Chrome Web Store">
+            Add to Chrome
+          </a>
         )}
-        {!connected && !online && (
-          <button type="button" className="btn sm" disabled={!!busy} onClick={() => void download()} data-tip="Download a preconfigured ZIP to load in Chrome (Developer mode › Load unpacked)">
-            {busy === "download" ? <span className="spin sm" /> : null} Download extension
+        {!connected && (
+          <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => void connectCode()} data-tip="Makes a one-time connect code (10 minutes). The extension asks you before it connects">
+            {busy === "code" ? <span className="spin sm" /> : null} Connect
           </button>
         )}
         <RowMenu label="Your Chrome" items={menuItems} />
@@ -228,6 +252,23 @@ function ChromeBridgeRow({ online }: { online: boolean }) {
       {connected && st && st.claims.length > 0 && (
         <div className="mrow-note muted">
           In use: {st.claims.map((c) => `${c.label || `agent #${c.cid}`}${c.title ? ` (${c.title})` : ""}`).join(" · ")}
+        </div>
+      )}
+      {offer && !connected && (
+        <div className="mrow-note">
+          <div>
+            {offer.opened
+              ? "Confirm in the Chrome tab that opened. No tab? Click the Taskdesk button in Chrome's toolbar and paste this code (valid 10 minutes, once):"
+              : storeUrl
+                ? "Click the Taskdesk button in Chrome's toolbar and paste this code (valid 10 minutes, once):"
+                : "Install the Taskdesk extension, click its button in Chrome's toolbar and paste this code (valid 10 minutes, once):"}
+          </div>
+          <div className="cmd-box" style={{ marginTop: 6 }}>
+            <code>{offer.pasteCode}</code>
+            <button type="button" className="icon-btn" onClick={() => copyPath(offer.pasteCode)} data-tip={copied ? "Copied" : "Copy connect code"} aria-label="Copy connect code">
+              {copied ? <I.check /> : <I.copy />}
+            </button>
+          </div>
         </div>
       )}
       {steps && !connected && (

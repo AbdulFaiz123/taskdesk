@@ -4,12 +4,14 @@
 //   out: {cid, id, result|error} | {cid, method, params, sessionId} | {hello:...} | {tabs:n} | {claims:[...]} | {ping:1}
 // Several clients (agents) can connect at once; per-tab claims keep two agents from driving the same tab simultaneously.
 import { CONFIG } from './config.js'
+import { validServer } from './shared.js'
 
 const CLAIM_IDLE_MS = 5 * 60_000
 const PING_MS = 20_000
 const STALE_WS_MS = 50_000
 
 let ws = null
+let tabCount = 0
 let reconnectTimer = null
 let lastRx = 0
 const clients = new Map() // cid -> {label, discover, autoAttach, sessions: Map<sessionId, tabId>, tabSession: Map<tabId, sessionId>}
@@ -27,17 +29,45 @@ function state(cid, label) {
   return s
 }
 
+// Where to connect: what the confirm page saved (chrome.storage.local {server, token}), else a config.js written by
+// a developer install (the store build ships an empty one). Disconnect saves {off: true}: then config.js is ignored too.
+let cfg = { server: '', token: '' }
+let cfgLoaded = false
+async function loadCfg() {
+  const s = await chrome.storage.local.get(['server', 'token', 'off'])
+  if (s.server && s.token) cfg = { server: s.server, token: s.token }
+  else if (!s.off && CONFIG.server && CONFIG.token) cfg = { server: CONFIG.server, token: CONFIG.token }
+  else cfg = { server: '', token: '' }
+  cfgLoaded = true
+}
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !('server' in changes || 'token' in changes || 'off' in changes)) return
+  void loadCfg().then(() => {
+    if (ws) { try { ws.close(4003, 'config changed') } catch {} ws = null }
+    connect()
+  })
+})
+
 function wsUrl() {
-  const base = String(CONFIG.server || '').replace(/\/+$/, '')
+  const base = String(cfg.server || '').replace(/\/+$/, '')
   const sep = base.includes('?') ? '&' : '?'
   // Built-in Taskdesk endpoint ends with /chromebridge; standalone bridge.mjs expects /ext.
   const endpoint = /\/(chromebridge|ext)$/i.test(base) ? base : `${base}/ext`
-  return `${endpoint}${sep}token=${encodeURIComponent(CONFIG.token || '')}`
+  return `${endpoint}${sep}token=${encodeURIComponent(cfg.token || '')}`
+}
+function configured() {
+  // The standalone bridge.mjs (testing) uses a plain base URL; the store extension only Taskdesk's /chromebridge.
+  return !!(cfg.server && cfg.token && (validServer(cfg.server) || CONFIG.server === cfg.server))
 }
 
 // --- connection ---------------------------------------------------------------
 function connect() {
   clearTimeout(reconnectTimer)
+  if (!cfgLoaded) { void loadCfg().then(connect); return }
+  if (!configured()) {
+    if (ws) { try { ws.close(4003, 'not configured') } catch {} ws = null }
+    return
+  }
   if (ws) {
     if (ws.readyState === 1 && Date.now() - lastRx > STALE_WS_MS) {
       try { ws.close(4002, 'stale') } catch {}
@@ -61,6 +91,7 @@ function connect() {
         tabCount: tabs.length,
       },
     })
+    tabCount = tabs.length
     publishClaims()
   }
   ws.onmessage = (e) => {
@@ -68,9 +99,12 @@ function connect() {
     let m; try { m = JSON.parse(e.data) } catch { return }
     onMessage(m)
   }
+  const me = ws
   ws.onclose = () => {
     log('closed')
+    if (ws !== me) return // replaced by a newer connection (config changed)
     ws = null
+    tabCount = 0
     for (const cid of [...clients.keys()]) dropClient(cid)
     claims.clear()
     retry()
@@ -94,6 +128,20 @@ chrome.alarms.onAlarm.addListener(() => connect())
 chrome.runtime.onStartup.addListener(connect)
 chrome.runtime.onInstalled.addListener(connect)
 connect()
+
+// --- the popup asks for the status (only the extension's own pages can send this) ------------------------------
+chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (sender.id !== chrome.runtime.id || m?.type !== 'status') return
+  const now = Date.now()
+  const inUse = [...claims.values()].filter((c) => now - c.lastAt < CLAIM_IDLE_MS && clients.has(c.cid))
+  reply({
+    configured: configured(),
+    server: cfg.server,
+    connected: !!(ws && ws.readyState === 1),
+    tabs: tabCount,
+    claims: inUse.map((c) => ({ label: c.label || 'An agent', url: c.url || '' })),
+  })
+})
 
 // --- targets & claims ---------------------------------------------------------
 async function pageTargets() {
@@ -130,7 +178,7 @@ function scheduleTabCount() {
   tabCountTimer = setTimeout(async () => {
     tabCountTimer = null
     const tabs = await pageTargets().catch(() => null)
-    if (tabs) send({ tabs: tabs.length })
+    if (tabs) { tabCount = tabs.length; send({ tabs: tabs.length }) }
   }, 500)
 }
 

@@ -365,17 +365,24 @@ export function installChromeExtension(
     throw new Error('extension bundle must contain manifest.json, background.js and config.js');
   }
   const { server, token } = chromeConfigFrom(map['config.js']);
-  const own: Record<(typeof CHROME_EXT_FILES)[number], string> = {
-    'manifest.json': fs.readFileSync(path.join(srcDir, 'manifest.json'), 'utf8'),
-    'background.js': fs.readFileSync(path.join(srcDir, 'background.js'), 'utf8'),
-    'config.js': `export const CONFIG = {\n  server: ${JSON.stringify(server)},\n  token: ${JSON.stringify(token)},\n};\n`,
+  // Every file of this computer's own copy (popup, confirm page, icons too), plus config.js rebuilt from URL and token.
+  const own: Record<string, Buffer | string> = {};
+  const walk = (dir: string, rel: string) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) walk(path.join(dir, e.name), r);
+      else if (e.isFile() && r !== 'config.js' && r !== 'config.example.js' && !e.name.startsWith('.')) own[r] = fs.readFileSync(path.join(dir, e.name));
+    }
   };
+  walk(srcDir, '');
+  own['config.js'] = `export const CONFIG = {\n  server: ${JSON.stringify(server)},\n  token: ${JSON.stringify(token)},\n};\n`;
   fs.mkdirSync(baseDir, { recursive: true, mode: 0o700 });
   fs.chmodSync(baseDir, 0o700);
-  for (const k of CHROME_EXT_FILES) {
+  for (const [k, content] of Object.entries(own)) {
     const mode = k === 'config.js' ? 0o600 : 0o644;
     const target = path.join(baseDir, k);
-    fs.writeFileSync(target, own[k], { mode });
+    fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(target, content, { mode });
     fs.chmodSync(target, mode);
   }
   const hasChrome = process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app');

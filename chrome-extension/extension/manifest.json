@@ -1,9 +1,17 @@
 {
   "manifest_version": 3,
-  "name": "Taskdesk Chrome Bridge",
-  "version": "0.1.1",
-  "description": "Lets Taskdesk agents see and control Chrome tabs in the background.",
+  "name": "Taskdesk",
+  "version": "1.0.0",
+  "description": "Let your Taskdesk agents use Chrome tabs in the background, after you connect this browser to your Taskdesk.",
+  "minimum_chrome_version": "116",
   "permissions": ["debugger", "tabs", "alarms", "storage"],
-  "host_permissions": ["<all_urls>"],
-  "background": { "service_worker": "background.js", "type": "module" }
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": {
+    "default_title": "Taskdesk",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png" }
+  },
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "web_accessible_resources": [{ "resources": ["connect.html"], "matches": ["<all_urls>"] }],
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'self'; frame-ancestors 'none'" }
 }

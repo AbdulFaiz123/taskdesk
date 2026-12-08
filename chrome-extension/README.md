@@ -1,4 +1,4 @@
-# Taskdesk Chrome Bridge
+# Taskdesk for Chrome
 
 Lets agents on a Taskdesk server see and control **all tabs** of the person's own Chrome (also tabs the person opened),
 in the background, with **several agents at once** and **per-tab claims** so two agents never drive or close the same tab.
@@ -8,17 +8,55 @@ Chrome stays in the background; new tabs open inactive; nothing steals focus.
 agent (browser_mac) -> chrome-devtools-mcp -> Taskdesk server (/chromebridge, WSS) <- extension (chrome.debugger) -> tabs
 ```
 
-## Built-in setup (recommended)
+## Install from the Chrome Web Store (recommended)
 
-1. Open Taskdesk **Settings › Your computer (`⇧D`)**.
-2. Click **Connect Chrome** in the **Your Chrome** row.
-   - Taskdesk generates a per-person `0600` token, writes the preconfigured extension to `~/.taskdesk/chrome-extension/` on
-     your computer, opens `chrome://extensions`, and reveals the folder in Finder.
+1. Open Taskdesk **Settings › Your computer (`⇧D`)** and click **Add to Chrome** in the **Your Chrome** row (or install
+   "Taskdesk" from the Chrome Web Store).
+2. Click **Connect** in the same row. Chrome opens the extension's confirm page: "Allow agents on <your Taskdesk> to see
+   and control your Chrome tabs?". Click **Connect** there.
+   - No tab opened (another browser, another computer)? Click the Taskdesk button in Chrome's toolbar and paste the
+     connect code from the row's menu (**Copy connect code**).
+3. Done: the toolbar button shows "Connected to <host>", how many tabs agents can see and which tasks use one.
+   **Disconnect** there removes the server address and token from Chrome.
+
+Connect codes are single use, valid 10 minutes and bound to your Taskdesk person. The extension trades the code at
+`POST /chromebridge/pair` (only `chrome-extension://` origins) for your bridge token and keeps it in
+`chrome.storage.local`. The paste code is `tdc1.` + base64url of `{"s": <wss server url>, "c": <code>}`.
+
+The confirm page works only in a tab of its own, never in a frame (CSP `frame-ancestors 'none'` and a check in the
+page), shows the server as host:port, keeps Connect off for a second after it becomes visible, and asks a second time
+before it replaces a connection to another server. An older Windows or Linux desktop app (without the `chrome-extra`
+cap) gets an "update the desktop app" error instead of a partial extension.
+
+The extension needs no host permissions: `debugger`, `tabs`, `alarms` and `storage` only. It talks only to `wss://`
+servers (`ws://` only on localhost). Store listing text, permission justifications and screenshots: [`store/`](store/).
+
+## Developer install
+
+For a local build or a fork, without the store:
+
+1. Open Taskdesk **Settings › Your computer (`⇧D`)**, open the row's menu (**⋯**) and click **Developer install on your
+   computer**.
+   - Taskdesk writes the extension with a preconfigured `config.js` (your server and a per-person `0600` token) to
+     `~/.taskdesk/chrome-extension/` on your computer, opens `chrome://extensions` and reveals the folder in Finder.
    - Switch on **Developer mode** (top right) and drag `chrome-extension` onto the page (or click **Load unpacked**).
-   - Without a paired computer online (or on Windows/Linux), click **Download extension** to get a preconfigured ZIP.
-3. Once connected, every agent session gets `browser_mac` automatically over Taskdesk's existing HTTPS/WSS endpoint
-   (`/chromebridge`, behind `tailscale serve` — no extra port or separate daemon needed).
-4. Future updates happen silently via **Update & reload extension** (or `scripts/install.sh`) with zero clicks in Chrome.
+   - Without a paired computer online (or on Windows/Linux), use **Download extension (.zip, developer install)**.
+2. Every agent session gets `browser_mac` automatically over Taskdesk's existing HTTPS/WSS endpoint (`/chromebridge`,
+   behind `tailscale serve`; no extra port or daemon).
+3. Updates: **Update & reload extension** (or `scripts/install.sh`), with no clicks in Chrome.
+
+A stored connection (from Connect) wins over `config.js`; after Disconnect the extension ignores `config.js` until you
+connect again.
+
+## Build the store package
+
+`pnpm chrome-extension:build` writes `dist/chrome-extension-<version>.zip` with all files at the root and an empty
+`config.js`. It fails when the manifest asks for host permissions or the code uses `eval`, `new Function` or remote
+scripts. Raise `version` in `extension/manifest.json` for every upload.
+
+After the first publish, set the store id (`CHROME_STORE_ID` in `server/chromebridge.ts`, or
+`TASKDESK_CHROME_EXTENSION_ID` on a server): Taskdesk then shows **Add to Chrome** and Connect opens the confirm page
+directly.
 
 ## Per-tab claims
 

@@ -1275,6 +1275,15 @@ export async function passkeyOnMac(person: string | null, req: RelayRequest, tim
 }
 
 /**
+ * Whether a computer can take the whole extension. A Mac writes its own copy (macagent.ts, every file of it); the desktop
+ * app on Windows and Linux writes what the server sends, and only one that says "chrome-extra" writes more than the
+ * three files of the extension before 1.0 (an older one would leave the extension without its shared.js and pages).
+ */
+export function chromeExtraOk(platform: ComputerPlatform | undefined, caps: string[]): boolean {
+  return (platform ?? 'mac') === 'mac' || caps.includes('chrome-extra');
+}
+
+/**
  * Installs or updates the Taskdesk Chrome Bridge extension on `person`'s paired computer (~/.taskdesk/chrome-extension).
  * Only called from the person's own click in Settings › Your computer (routes/browser.ts refuses agents).
  */
@@ -1284,16 +1293,20 @@ export async function installChromeOnMac(
   openChrome: boolean,
   macId?: string | null,
   timeoutMs = 20_000,
+  extra: Record<string, string> = {},
 ): Promise<MacResult> {
   const conn = connFor(person, macId);
   const started = Date.now();
   let r: MacResult;
   if (!conn?.ready) r = { exitCode: null, output: '', ms: 0, error: 'Your computer is not connected.', offline: true };
-  else {
+  else if (!chromeExtraOk(conn.node.platform, conn.info.caps)) {
+    r = { exitCode: null, output: '', ms: 0, mac: conn.host, error: 'Update the Taskdesk desktop app on your computer, then try again: this version writes only part of the Chrome extension. Or use Download extension (.zip, developer install).' };
+  } else {
     const id = randomUUID();
     const key = keyOf(person);
     const cid = conn.node.id;
-    const msg = { t: 'chrome-install', id, files, openChrome };
+    // `extra`: the popup, confirm page and icons (base64), for computers without their own copy (Windows, Linux).
+    const msg = { t: 'chrome-install', id, files, extra, openChrome };
     r = await new Promise<MacResult>((resolve) => {
       const timer = setTimeout(() => {
         jobsOf(key, cid).delete(id);

@@ -58,6 +58,14 @@
       <li><strong>Your choice:</strong> whoever runs the server can turn the relay off (<code>TASKDESK_PUSH_RELAY=off</code>). The app then still shows everything when you open it. A build of the app you sign yourself, or a server with its own Apple or Firebase key for the app, never uses the relay. The relay's code is public: <a href="https://github.com/taskdeskdev/taskdesk/tree/master/push-relay">push-relay</a>.</li>
     </ul>
 
+    <h2 id="chrome-extension">Chrome extension</h2>
+    <p>The Taskdesk extension for Chrome lets agents on your own Taskdesk server use tabs of your Chrome, after you connect it. It works like the apps:</p>
+    <ul>
+      <li><strong>Connecting:</strong> you click Connect in Taskdesk (or paste a one-time connect code into the extension) and allow it on the extension's own page. The extension then stores the address of your Taskdesk server and an access token in Chrome's extension storage on your computer. Disconnect in the extension removes both.</li>
+      <li><strong>What it sends, and to whom:</strong> only to your own Taskdesk server, over an encrypted WebSocket. While connected it tells your server which tabs are open (address and title), and when an agent uses a tab, it passes the agent's commands to that tab (Chrome's debugger, the same as the developer tools) and the results back: page content, screenshots and what the agent typed or clicked. Chrome shows a bar on every tab an agent controls.</li>
+      <li><strong>What it does not do:</strong> it sends nothing to us, the publisher, or to anyone else. It contains no analytics, ads or tracking, loads no code from the internet and reads no tabs while it is not connected.</li>
+    </ul>
+
     <h2>Bug reports</h2>
     <p>Only when you send one (Report a bug, or Send report on a card that offers it after an error), your Taskdesk server sends a bug report to us, the publisher. It holds what you wrote, the versions of Taskdesk and your system, the error with its stack trace, the technical steps of the task it is about (tool names and failed steps, never what you or the agent wrote), optionally a screenshot and an email address for a reply. Keys, email addresses, phone numbers, names, IP addresses and host names are masked on your server before it leaves, and again when we receive it. Reports are stored with Cloudflare (D1) for 12 months, screenshots and reply addresses for 90 days, and only the Taskdesk team reads them. Whoever runs the server can turn sending off (<code>TASKDESK_REPORT_URL=off</code>); you can turn off the offers after errors in Settings › Bug reports.</p>
 
@@ -68,7 +76,7 @@
     <p>We keep no user accounts and do not collect, sell or share personal data beyond the bug reports you choose to send and the push relay's delivery data above. The only server we run for the apps is that relay, and it cannot read your notifications. There are no third-party SDKs for analytics or advertising in the apps.</p>
 
     <h2>Deleting your data</h2>
-    <p>Unpair or uninstall the app to remove its data from the device. Data on your Taskdesk server is under your control and can be deleted there.</p>
+    <p>Unpair or uninstall the app (or remove the Chrome extension) to remove its data from the device. Data on your Taskdesk server is under your control and can be deleted there.</p>
 
     <h2>Who publishes Taskdesk</h2>
     <p>Sauerbier &amp; Gutberlet GmbH, Buchenweg 1, 69221 Dossenheim, Germany. Questions about privacy: <a href="mailto:privacy@linedesk.ai">privacy@linedesk.ai</a>.</p><!-- private-scan: allow publisher legal identity, public by law (imprint) -->

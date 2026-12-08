@@ -363,7 +363,9 @@ if [ -d /Applications/CuaDriver.app ] && [ -L "$TD_LINK" ] && [ "$(readlink "$TD
 fi
 # Refresh the Taskdesk Chrome Bridge extension files when already configured (keeps config.js untouched).
 if [ -f "$HOME/.taskdesk/chrome-extension/config.js" ] && [ -d "$ROOT/chrome-extension/extension" ]; then
-  cp "$ROOT/chrome-extension/extension/manifest.json" "$ROOT/chrome-extension/extension/background.js" "$HOME/.taskdesk/chrome-extension/" \
+  # Every file but config.js (and the example): the popup, confirm page and icons came with the store version.
+  ( cd "$ROOT/chrome-extension/extension" && find . -type f ! -name config.js ! -name config.example.js ! -name '.*' -print0 \
+      | while IFS= read -r -d '' f; do mkdir -p "$HOME/.taskdesk/chrome-extension/$(dirname "$f")" && cp "$f" "$HOME/.taskdesk/chrome-extension/$f" || exit 1; done ) \
     && ok "Chrome extension: updated" || warn "Chrome extension: could not update files"
 fi
 if [ "${RESTART_AT_END:-0}" = 1 ]; then "$ROOT/scripts/restart-service.sh" --detached; fi
