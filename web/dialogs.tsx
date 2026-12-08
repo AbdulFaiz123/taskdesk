@@ -374,7 +374,7 @@ export function AccountSwitch({
   // Instant: the dialog closes at once; the result (or the error) is flashed when the switch is done.
   const pickAccount = (a: Account) => {
     if (busy) return;
-    if (a.expired && !server) return signIn(a.email, false);
+    if (a.expired && !server) return a.token ? undefined : signIn(a.email, false);
     if (!acctUsable(a)) return;
     if (a.active) setCachedUse(AUTO_PICK);
     // Z switches back: to the account that was active, or to the provider that was the default.
@@ -420,6 +420,21 @@ export function AccountSwitch({
   // Add a Claude account or sign a saved one in again: taskdesk runs the browser sign-in in a terminal.
   const signIn = (email: string, isNew: boolean) => {
     openTerminal(isNew ? `Add ${email.trim()}: sign in in the browser, then ⇧A again` : `${email}: sign in again`, () => api.loginAccount(email.trim()));
+  };
+
+  // An account added with setup-token (the phone's Add account): ⌫ twice forgets it and its token. Instant: the row goes
+  // at once; a failure brings it back with the error. Was it the active one, new tasks use the computer's own login again.
+  const removeAccount = (a: Account) => {
+    const key = `acct:${a.email}`;
+    if (removing !== key) return setRemoving(key);
+    setRemoving(null);
+    setActive((i) => Math.max(0, i - 1));
+    setAccounts((l) => l?.filter((x) => x.email !== a.email) ?? l);
+    api
+      .removeAccount(a.email)
+      .then(() => onSwitched(`Removed ${a.email}.`))
+      .catch((err) => setError((err as Error).message))
+      .finally(load);
   };
 
   const saveKey = () => {
@@ -478,6 +493,7 @@ export function AccountSwitch({
       const cur = rows[active];
       const prov = cur?.type === 'prov' ? cur.p : null;
       const acct = cur?.type === 'acct' && !server ? cur.a : null;
+      const tokenAcct = acct?.token ? acct : null;
       if (e.key !== 'Backspace') setRemoving(null);
       if (/^[1-9]$/.test(e.key)) pick(rows[Number(e.key) - 1]);
       else if (e.key === 'ArrowDown' || e.key === 'j') setActive((i) => Math.min(rows.length - 1, i + 1));
@@ -488,7 +504,8 @@ export function AccountSwitch({
       else if (e.key === 'n' && !server && accounts) setNewEmail('');
       else if (e.key === 'y' && prov?.key) terminal(prov, 'key');
       else if (e.key === 's' && prov?.loginCommand) terminal(prov, 'login');
-      else if (e.key === 's' && acct) signIn(acct.email, false);
+      else if (e.key === 's' && acct && !acct.token) signIn(acct.email, false);
+      else if (e.key === 'Backspace' && tokenAcct) removeAccount(tokenAcct);
       else if (e.key === 'Backspace' && prov && amAdmin()) {
         if (removing !== prov.id) setRemoving(prov.id);
         else {
@@ -596,7 +613,7 @@ export function AccountSwitch({
                 type="button"
                 key={a.email}
                 className={`acct-row ${i === active ? 'on' : ''} ${a.active ? 'current' : ''}`}
-                disabled={!(acctUsable(a) || (a.expired && !server)) || !!busy}
+                disabled={!(acctUsable(a) || (a.expired && !server && !a.token)) || !!busy}
                 onMouseEnter={() => setActive(i)}
                 onClick={() => pickAccount(a)}
               >
@@ -608,19 +625,27 @@ export function AccountSwitch({
                   {a.expired && <span className="badge bad">{server ? 'Token rejected' : 'Login expired'}</span>}
                   {!a.expired && a.limitedUntil && <span className="badge bad">Limited · {resetText(a.limitedUntil)}</span>}
                   {busy === a.email && <span className="badge">Switching…</span>}
-                  <span className="acct-sub">{[a.org, a.plan].filter(Boolean).join(' · ')}</span>
+                  <span className="acct-sub">{[a.org, a.plan, a.token ? 'added in the app, for tasks only' : ''].filter(Boolean).join(' · ')}</span>
                   {a.usage && a.source === 'cached' && <span className="acct-checked">checked {minutesAgo(a.usage.at)}</span>}
                 </span>
-                {a.usage ? (
+                {removing === `acct:${a.email}` ? (
+                  <span className="acct-note bad">Press ⌫ again to remove this account and its token.{a.active ? ' New tasks then use this computer\'s own login.' : ''}</span>
+                ) : a.usage ? (
                   <UsageBars usage={a.usage} />
                 ) : (
-                  <span className="acct-note">{a.expired ? (server ? 'New token: claude setup-token, then /etc/taskdesk/env' : '↵ sign in again in the browser') : server ? 'Usage shows after its first session' : 'Usage not known yet'}</span>
+                  <span className="acct-note">{a.expired ? (server ? 'New token: claude setup-token, then /etc/taskdesk/env' : a.token ? 'No token: remove it and add it again' : '↵ sign in again in the browser') : server ? 'Usage shows after its first session' : 'Usage not known yet'}</span>
                 )}
                 {i === active && !server && (
                   <span className="acct-actions">
-                    <span className="link" onClick={(e) => (e.stopPropagation(), signIn(a.email, false))}>
-                      <kbd>S</kbd> sign in again
-                    </span>
+                    {a.token ? (
+                      <span className="link" onClick={(e) => (e.stopPropagation(), removeAccount(a))}>
+                        <kbd>⌫</kbd> remove
+                      </span>
+                    ) : (
+                      <span className="link" onClick={(e) => (e.stopPropagation(), signIn(a.email, false))}>
+                        <kbd>S</kbd> sign in again
+                      </span>
+                    )}
                   </span>
                 )}
               </button>
