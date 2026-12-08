@@ -3266,6 +3266,8 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 
 /* ⓘ with a hover card (InfoTip in web/ui.tsx). */
 .infotip { position: relative; display: inline-flex; vertical-align: middle; }
+/* The ⓘ after a settings row's label (SetSwitch, SetRow in web/Settings.tsx), close to the label. */
+.set-info { display: inline-flex; margin-left: -4px; }
 .infotip-btn { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink-faint); cursor: help; }
 .infotip-btn:hover, .infotip:focus-within .infotip-btn { color: var(--ink); background: var(--surface-hover); }
 .infotip-card {
@@ -3274,6 +3276,12 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
   font-size: var(--fs-sm); font-weight: 400; line-height: 19px; letter-spacing: 0; text-transform: none; white-space: normal; text-align: left; cursor: auto;
 }
 .infotip.end .infotip-card { left: auto; right: -8px; }
+/* Keep row help inside the settings pane even when its icon sits near the right edge. */
+.set-row { position: relative; }
+.set-info .infotip { position: static; }
+.set-info .infotip-card { left: 16px; max-width: min(340px, calc(100% - 32px)); margin-top: 0; }
+.set-info .infotip-card::before { top: -16px; height: 16px; }
+
 /* a bridge, so the pointer can move from the ⓘ into the card */
 .infotip-card::before { content: ""; position: absolute; left: 0; right: 0; top: -8px; height: 8px; }
 .infotip:hover .infotip-card, .infotip:focus-within .infotip-card { display: block; }

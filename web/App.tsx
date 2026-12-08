@@ -4611,7 +4611,7 @@ export function App() {
               <SetSwitch label="Open the next task after Archive or a reminder" tip="After Archive, a merge or a reminder the task in Needs you that waits longest opens; a task that goes on stays open; this device" on={autoNext} onChange={toggleAutoNext} />
               <SetSwitch label="Shortcut hints" tip="After a click on a main action (Archive, Later, the mic, …) its key shows for a moment; rarely, and no more once you use the key; this device" on={keyHints} onChange={toggleKeyHints} />
               <SetSwitch label="Voice input" tip="The mic and ⌃⌥R (voice messages), hold fn in the desktop app (dictation), the phone's mic; off when you dictate with another tool; all your devices" on={voiceOn} onChange={toggleVoice} />
-              <SetSwitch label="Show Bots" tip="Bots: tasks with a job that wake up on their own (docs/bots.md); off hides them for you, your Bots keep waking up" on={showBots} onChange={toggleShowBots} />
+              <SetSwitch label="Show Bots" tip="Bots: tasks with a job that wake up on their own; off hides them for you, your Bots keep waking up" on={showBots} onChange={toggleShowBots} />
               <SetSwitch label="Task names in the app's language" tip="New tasks get their name and summary in the app's language; off: in the language the task is written in" on={namesInAppLang} onChange={toggleNamesInAppLang} />
               {devOn && <SetRow label="Compact at" tip="When a task's conversation gets compacted: 400k is cheaper and faster per request, 1M keeps more context and uses more of the limits; for all your tasks, ⇧K changes one task">
                 <span className="ctx-pick" role="radiogroup" aria-label="Compact at">
