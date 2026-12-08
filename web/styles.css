@@ -2694,7 +2694,9 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 /* Bots grouped by company (bot.company): a heading per company on All Bots and in the sidebar. */
 .bots-group + .bots-group { margin-top: 22px; }
 .bots-group-head { margin: 0 0 10px; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-muted); letter-spacing: 0.02em; }
-.bots-side-group { display: block; padding: 8px 8px 2px 34px; font-size: var(--fs-2xs); color: var(--ink-faint); }
+.bots-side-group { display: flex; align-items: center; gap: 4px; width: 100%; padding: 8px 8px 2px 22px; border: 0; background: none; text-align: left; font: inherit; font-size: var(--fs-2xs); color: var(--ink-faint); cursor: pointer; }
+.bots-side-group .chev svg, .bots-group-head .chev svg { width: 12px; height: 12px; }
+.bots-group-head button { display: inline-flex; align-items: center; gap: 4px; padding: 6px 0; border: 0; background: none; font: inherit; color: inherit; letter-spacing: inherit; cursor: pointer; }
 /* Teams and subteams (bot.unit): in the sidebar a small heading, indented per level; on All Bots a foldable block. */
 .bots-side-unit { display: block; flex-shrink: 0; padding: 6px 8px 1px; font-size: var(--fs-2xs); color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bots-unit { margin-top: 12px; }
