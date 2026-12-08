@@ -24,7 +24,6 @@ import { CdpMux, PipeTransport, SocketTransport, type CdpCaller, type MuxClient 
 import { blockedSite, cookiesForSite, normSite, storageForSite, type Cookie, type StorageEntry } from './sitefilter.ts';
 import { isMultiplayer, listPeople, type Person, type PersonId } from './people.ts';
 import type { Ctx } from './ctx.ts';
-import { cleanupProtonLive, cleanupProtonOnDisk } from './protoncleanup.ts';
 import { LiveVideo, liveVideoArgs } from './livevideo.ts';
 import { ChallengeWatcher, isCloudflareCookie } from './cfsolve.ts';
 import { blankTab, tabForUrl } from '../web/tabpick.ts';
@@ -2405,12 +2404,6 @@ export async function startBrowsers() {
   });
   const sandbox = !/^(0|off|false|no)$/i.test(process.env.TASKDESK_BROWSER_SANDBOX?.trim() ?? '');
   const names = activeProfileNames();
-  // Proton Pass is gone (protoncleanup.ts): its package, extensions.json and folders go before Chrome starts.
-  try {
-    cleanupProtonOnDisk(BROWSER_DIR);
-  } catch (e) {
-    console.error(`[browser] Proton Pass cleanup: ${(e as Error).message}`);
-  }
   if (isMultiplayer()) {
     const admin = listPeople().find((p) => p.admin);
     try {
@@ -2524,8 +2517,6 @@ export async function startBrowsers() {
           sweepAllSoon(60_000);
         })
         .catch((e) => console.error(`[browser ${name}] watching tabs: ${(e as Error).message}`));
-      // Once per profile: a Chrome kept through the deploy may still have Proton Pass loaded (protoncleanup.ts).
-      void cleanupProtonLive(BROWSER_DIR, name, m).catch((e) => console.error(`[browser ${name}] Proton Pass cleanup: ${(e as Error).message}`));
       void m
         .caller()
         .then(({ cdp }) =>

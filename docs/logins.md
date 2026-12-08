@@ -5,8 +5,7 @@ Taskdesk's own vaults are the default way now (docs/passwords.md); they plug int
 
 Agents in the server browser sign in to websites with logins from the person's 1Password. Taskdesk types the
 username, password and one-time code into the form of the agent's own tab; the agent never sees them. This is the
-way to give agents website logins (the Proton Pass extension was removed from the server browser on 28.11.2026;
-`server/protoncleanup.ts` deletes what it left).
+way to give agents website logins (the Proton Pass extension was removed from the server browser on 28.11.2026).
 
 Code: `server/sitelogins.ts` (tiers, approvals, the in-memory secrets), `server/loginflow.ts` (what the tools do),
 `server/loginfill.ts` (the fill over CDP), `server/onepass.ts` (the `op` CLI, TOTP), `server/sealed.ts` (sealed
