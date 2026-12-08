@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { avatarHue, channelLogo, foldThread, initials, readable, type ShownMessage } from "./inbox-rules.ts";
+import { avatarHue, channelLogo, focusDm, foldThread, initials, isSlackDm, readable, type ShownMessage } from "./inbox-rules.ts";
 
 test("channelLogo: brand logos, mail by connector or address", () => {
   assert.equal(channelLogo("slack"), "slack");
@@ -58,4 +58,17 @@ test("foldThread: the newest and the unanswered messages open, older ones one li
   assert.deepEqual(kinds(foldThread(long, false, new Set(), true)), ["line:m1", "line:m2", "line:m3", "line:m4", "line:m5", "open:m6", "open:m7"], "N more: lines");
   assert.deepEqual(kinds(foldThread([m("m1"), m("m2", true), m("m3", true)], false)), ["line:m1", "line:m2", "open:m3"]);
   assert.equal(foldThread(long, true).every((x) => x.kind === "open"), true, "chats show every message");
+});
+
+test("focusDm: a Slack DM opens on the newest message from the other side, the rest folded above it", () => {
+  const m = (id: string, fromMe = false): ShownMessage => ({ id, from: fromMe ? "Me" : "Ann", fromMe, at: Number(id.slice(1)), text: id, depth: 0 });
+  const kinds = (xs: ReturnType<typeof focusDm>) => xs.map((x) => (x.kind === "more" ? `more:${x.ids.join(",")}` : `${x.kind}:${x.m.id}`));
+  const dm = [m("m1"), m("m2", true), m("m3"), m("m4")];
+  assert.deepEqual(kinds(focusDm(dm)), ["more:m1,m2,m3", "open:m4"]);
+  assert.deepEqual(kinds(focusDm([...dm, m("m5", true)])), ["more:m1,m2,m3", "open:m4", "open:m5"], "my answer after it stays open");
+  assert.deepEqual(kinds(focusDm(dm, true)), ["open:m1", "open:m2", "open:m3", "open:m4"], "all");
+  assert.deepEqual(kinds(focusDm([m("m1")])), ["open:m1"]);
+  assert.equal(isSlackDm("slack", "D123"), true);
+  assert.equal(isSlackDm("slack", "D123:1700000000.1"), false, "a sub-thread shows whole");
+  assert.equal(isSlackDm("email", "abc"), false);
 });

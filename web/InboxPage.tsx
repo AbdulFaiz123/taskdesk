@@ -22,7 +22,9 @@ import {
   readable,
   threadOrder,
   viewThreads,
+  focusDm,
   foldThread,
+  isSlackDm,
   type InboxData,
   type InboxMessage,
   type InboxSource,
@@ -867,16 +869,20 @@ export function InboxThreadPane(props: {
   }
   const shown = threadOrder(full?.messages ?? t.messages);
   const chat = !!source && source.channel !== "email";
-  const fold = foldThread(shown, chat, opened, unfold);
+  const dm = isSlackDm(source?.channel, t.ext);
+  const fold = dm ? focusDm(shown, unfold) : foldThread(shown, chat, opened, unfold);
+  // A Slack DM: the reply goes into the thread of the newest message from the other side.
+  const target = dm ? [...shown].reverse().find((m) => !m.fromMe && !m.depth) : undefined;
   const sending = posting || t.draft?.state === "sending";
   const openIds = (ids: string[]) => setOpened((o) => new Set([...o, ...ids]));
   const toWho = (() => {
+    if (target) return `Reply in the thread of ${target.from}'s message · ${time(target.at, now)}`;
     if (source?.channel === "slack") return "Reply in the thread";
     const last = [...shown].reverse().find((m) => !m.fromMe);
     return last ? `To: ${last.from.replace(/\s*<.*>$/, "")}` : "";
   })();
   const msg = (m: (typeof shown)[number]) => (
-    <article key={m.id} className={`ib-msg ${m.fromMe ? "me" : ""} ${m.depth ? "reply" : ""}`}>
+    <article key={m.id} className={`ib-msg ${m.fromMe ? "me" : ""} ${m.depth ? "reply" : ""} ${target?.id === m.id ? "target" : ""}`}>
       <Avatar name={m.from} me={m.fromMe} />
       <div className="ib-msg-main">
         <header>
@@ -963,7 +969,7 @@ export function InboxThreadPane(props: {
               </button>
             ) : (
               <button key={`more-${f.ids[0]}`} type="button" className="ib-more" onClick={() => setUnfold(true)}>
-                <span>{f.ids.length} more messages</span>
+                <span>{dm ? `↑ Show ${f.ids.length} earlier message${f.ids.length > 1 ? "s" : ""}` : `${f.ids.length} more messages`}</span>
               </button>
             ),
           )}

@@ -3420,6 +3420,10 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 .ib-msg-main { flex: 1; min-width: 0; }
 .ib-at { font-size: var(--fs-xs); color: var(--ink-faint); text-decoration: none; font-variant-numeric: tabular-nums; }
 a.ib-at:hover { text-decoration: underline; }
+/* A Slack DM: the message the reply goes to (its thread). */
+.ib-msg.target { box-shadow: inset 3px 0 0 var(--info); border-radius: 2px; padding-left: 12px; }
+.ib-stack.flat .ib-more { border: 1px solid var(--line); border-radius: 999px; background: var(--surface); width: auto; margin: 0 auto; padding: 0 14px; color: var(--ink-muted); }
+.ib-stack.flat .ib-more:hover { background: var(--surface-hover); color: var(--ink); }
 .ib-msg.reply { padding-left: 46px; position: relative; }
 .ib-msg.reply::before { content: ""; position: absolute; left: 16px; top: -12px; bottom: 4px; width: 2px; border-radius: 2px; background: var(--line); }
 .ib-msg.reply .ib-av { width: 26px; height: 26px; font-size: 10px; }

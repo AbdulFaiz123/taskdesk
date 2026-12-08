@@ -256,6 +256,18 @@ export function foldThread(shown: ShownMessage[], chat: boolean, opened: Readonl
   return out;
 }
 
+/** A Slack DM (all of it, not one sub-thread) shows like this: the newest message from the other side open, with what came
+ *  after it, and everything before it folded into one "N earlier messages" line on top; `all` shows every message. Every
+ *  reply goes into the thread of that newest message (`slackReplyTarget`). Pure, tested. */
+export function focusDm(shown: ShownMessage[], all = false): FoldItem[] {
+  const k = shown.reduce((i, m, j) => (!m.fromMe && !m.depth ? j : i), -1);
+  if (all || k <= 0) return shown.map((m) => ({ kind: "open", m }));
+  return [{ kind: "more", ids: shown.slice(0, k).map((m) => m.id) }, ...shown.slice(k).map((m) => ({ kind: "open" as const, m }))];
+}
+
+/** A Slack conversation that is a whole DM or group DM (its `ext` is the channel alone), not one sub-thread. */
+export const isSlackDm = (channel: string | undefined, ext: string) => channel === "slack" && !String(ext).includes(":");
+
 /** Where an Inbox reply goes in Slack: always a thread reply (Tim, 2026-12-08), never a top-level message. The channel is
  * the first part of the thread's `ext` ("<channel>" or "<channel>:<thread ts>"); the thread is the one of the newest
  * message from someone else (its root when it is itself a reply), else the ts in `ext`, else the newest message. */

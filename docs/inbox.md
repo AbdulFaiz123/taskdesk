@@ -36,6 +36,7 @@ The agent keeps one thread per conversation, with **every message it knows**, no
 - A new message from someone else opens a Done or Handled thread again (Needs you, unread).
 - Answered: a conversation whose newest message is the person's own (sent from here, from Gmail or from Slack) goes to Done at the next sync and is archived in Gmail (Slack: marked read), like Superhuman (`answeredToDone` in `server/inbox.ts`). The other side's next message brings it back.
 - A conversation's session is hidden from the task lists until the person writes in it there; then it shows in Active like any task (`Task.listed`, `isHiddenTask` in `server/store.ts`).
+- A whole Slack DM (not one sub-thread) opens on the newest message from the other side, marked as the message the reply goes to; everything before it folds into one "Show N earlier messages" line (`focusDm` in `web/inbox-rules.ts`). Its agent drafts only for that message, as a reply in its thread, and names an older message that still needs an answer in its reasoning.
 - Each conversation's agent works only on its own thread (`inboxThreadNote`): other messages it finds have their own conversation and agent.
 - States: `needs` (the person must decide), `draft` (a reply waits), `handled` (the agent did it), `fyi`, `done`. Snooze: `snoozeUntil`; it comes back by itself.
 - The Inbox mirrors the real mailbox, both ways (like Superhuman):

@@ -273,7 +273,7 @@ Your auto-memory folder is ${n}'s Taskdesk memory: every task and every model (C
  *  in its chat, and Send. */
 export function inboxThreadNote(
   n: string,
-  t: { id: string; subject?: string; people: string[] },
+  t: { id: string; subject?: string; people: string[]; ext?: string },
   s: { id: string; channel: string; account: string; connector?: string; level: number; styleState: string; style?: { text: string } } | undefined,
   rules?: string,
 ): string {
@@ -293,6 +293,7 @@ export function inboxThreadNote(
       ? `- Send: when ${n} presses Send, Taskdesk sends the draft itself, exactly as it stands, in this conversation (you do nothing; the sent message shows in the thread)`
       : `- Send: only when Taskdesk says ${n} pressed Send (then send exactly that text in this conversation and report it with /sent)`) + (s && s.level >= 2 ? `. This channel's level ${s.level} lets you send ${s.level === 2 ? 'routine replies (confirmations, scheduling, thanks)' : 'replies you are sure of'} yourself; then add your message to the thread with fromMe and "state": "handled".` : '. Never send on your own.'),
     ...(s?.channel === 'slack' ? [`- Slack: every message you send here is a thread reply (thread_ts of the message you answer, or of its thread), never a new top-level message.`] : []),
+    ...(s?.channel === 'slack' && t.ext && !t.ext.includes(':') ? [`- This is a whole Slack DM, not one sub-thread: answer only its newest message from ${t.people[0] ?? 'the other side'}. The draft goes into that message's thread, so it answers that message alone; never merge answers to older messages into it. Older messages are background. If an older one still needs an answer, say so in one line of your reasoning (${n} opens it in Slack), not in the draft.`] : []),
     `- Never write to anyone else, never reveal that an assistant writes.`,
     '',
     `### ${n}'s sorting rules`,
