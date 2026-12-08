@@ -59,8 +59,9 @@ function onCodeCopy(e: React.MouseEvent<HTMLDivElement>, onRun?: (command: strin
   }
   const btn = target.closest('.code-copy');
   if (btn) {
-    const pre = btn.closest('pre');
-    const code = pre?.querySelector('code') ?? pre;
+    // A code block's button sits in its <pre>; a copy line's button sits in its .copy-line (no <pre> there).
+    const box = btn.closest('pre') ?? btn.closest('.copy-line');
+    const code = box?.querySelector('code') ?? box;
     const text = (code?.textContent ?? '').replace(/\n$/, '');
     void navigator.clipboard.writeText(text).then(() => flash(btn, btn.closest('.copy-line') ? 'Copy' : 'Copy code'));
     return;
