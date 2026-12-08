@@ -18,6 +18,7 @@ import { getPerson, isMultiplayer } from './people.ts';
 import { runAs } from './runas.ts';
 import { AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, googleModels, googleUsage, isGoogleModel, parseModels, parseUsage, type UsageWindow } from './antigravity.ts';
 import { readProviderKey } from './tokenstore.ts';
+import { deleteSecret, getSecret, setSecret } from '../kit/lib/secrets.mjs';
 import { claudeConfigured } from './accounts.ts';
 
 import { ENGINES, can, type Engine, type EngineCaps } from './engines.ts';
@@ -201,6 +202,8 @@ const KIT = fs.existsSync(KIT_LINK) ? KIT_LINK : undefined;
 export function readKey(name: string | undefined): string | null {
   if (!name) return null;
   if (!caps.keychain) return (KEY_NAME.test(name) && process.env[`TASKDESK_SECRET_${name}`]) || null;
+  // A Windows or Linux computer: the kit's file store (kit/lib/secrets.mjs), where `taskdesk secret set` puts keys there.
+  if (process.platform !== 'darwin') return (KEY_NAME.test(name) && getSecret(name)) || null;
   try {
     const v = execFileSync('security', ['find-generic-password', '-s', 'taskdesk', '-a', name, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\n$/, '');
     return v || null;
@@ -217,6 +220,17 @@ export const keyCommand = (name: string) => {
   if (!caps.keychain) return `sudoedit /etc/taskdesk/env && sudo systemctl restart taskdesk   # add the line TASKDESK_SECRET_${name}=<key>`;
   return KIT ? `taskdesk secret set ${name}` : `security add-generic-password -U -s taskdesk -a ${name} -w`;
 };
+
+/** Single computer: store the key typed in the app (empty: remove it), where readKey reads it: the Keychain item of the
+ *  taskdesk service on a Mac, the kit's file store elsewhere (the same as `taskdesk secret set`). Never logged. */
+export function setLocalKey(name: string, value: string) {
+  if (!caps.keychain) throw new Error('On this server keys go into /etc/taskdesk/env.');
+  if (!KEY_NAME.test(name)) throw new Error('Bad key name.');
+  const v = value.trim();
+  if (!v) return void deleteSecret(name);
+  if (/[\s\0]/.test(v) || v.length > 4096) throw new Error('The key must be one line without spaces.');
+  setSecret(name, v);
+}
 
 /** Multiplayer: the key of this person (null person = nobody's). Elsewhere: readKey. */
 const perPerson = () => isServer() && isMultiplayer();

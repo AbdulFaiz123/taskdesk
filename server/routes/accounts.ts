@@ -23,6 +23,11 @@ import {
   setAccountOrder,
   setAccountSharing,
   startAddAccount,
+  startAddAccountLocal,
+  addAccountStatusLocal,
+  addAccountCodeLocal,
+  addAccountCancelLocal,
+  removeAccountLocal,
   useAccountFirst,
   listAccounts,
   switchAccount,
@@ -35,6 +40,7 @@ import type { Ctx } from '../ctx.ts';
 import type http from 'node:http';
 import { getPerson, isMultiplayer } from '../people.ts';
 import { deleteProviderKey, writeProviderKey } from '../tokenstore.ts';
+import { setLocalKey } from '../providers.ts';
 import { openTerminal } from '../terminal.ts';
 import { asPerson, getSettings, saveSettings } from '../settings.ts';
 import { caps, isServer } from '../mode.ts';
@@ -140,6 +146,24 @@ export function register(router: Router) {
     if (parts[1] === 'accounts' && parts.length === 2 && method === 'GET') return json(res, 200, await listAccounts(url.searchParams.get('refresh') === '1'));
     // Private window (privatelogin.ts): the Claude accounts of the Taskdesk server its sessions use first.
     if (parts[1] === 'accounts' && parts[2] === 'server' && parts.length === 3 && method === 'GET') return json(res, 200, await serverAccountsHere());
+    // Single computer: add a Claude account with setup-token through the API (the phone, the app), as on a shared server.
+    if (parts[1] === 'accounts' && method === 'POST' && !isServer() && (parts[2] === 'add' || parts[3] === 'delete')) {
+      if (DEMO) return json(res, 400, { error: 'Adding accounts is not available in demo mode.' });
+      try {
+        const body = await readBody(req);
+        if (parts[2] === 'add' && parts.length === 3) return json(res, 200, await startAddAccountLocal(body));
+        if (parts[2] === 'add' && parts[3] && parts.length === 4) return json(res, 200, addAccountStatusLocal(parts[3]));
+        if (parts[2] === 'add' && parts[3] && parts[4] === 'code' && parts.length === 5) return json(res, 200, addAccountCodeLocal(parts[3], String(body.code ?? '')));
+        if (parts[2] === 'add' && parts[3] && parts[4] === 'cancel' && parts.length === 5) return json(res, 200, addAccountCancelLocal(parts[3]) ?? { ok: true });
+        if (parts[2] !== 'add' && parts[3] === 'delete' && parts.length === 4) {
+          removeAccountLocal(decodeURIComponent(parts[2]));
+          return json(res, 200, { ok: true });
+        }
+        return json(res, 404, { error: 'Not found' });
+      } catch (e) {
+        return json(res, 400, { error: (e as Error).message });
+      }
+    }
     if (parts[1] === 'accounts' && parts[2] === 'login' && method === 'POST') {
       if (DEMO) return json(res, 400, { error: 'Account sign-in is not available in demo mode.' });
       const body = await readBody(req);
@@ -218,6 +242,14 @@ export function register(router: Router) {
         if ((parts[3] === 'key' || (parts[3] === 'login' && !KINDS[p.kind].signIn)) && isMultiplayer()) return json(res, 501, { error: 'Not available on a shared server.' });
         if (parts[3] === 'key') {
           if (!p.key) return json(res, 400, { error: 'This provider has no key name.' });
+          // Single computer: the key typed in the app (the phone) goes straight into the Keychain (the kit's store
+          // elsewhere), never back out. Without a value: a terminal where the person types it, as before.
+          const body = await readBody(req);
+          if (typeof body.value === 'string' && !isServer()) {
+            setLocalKey(p.key, body.value);
+            return json(res, 200, withLimit(await providerStatus(p, ctx.person), ctx.person));
+          }
+          if (typeof body.value === 'string') return json(res, 501, { error: 'On this server keys go into /etc/taskdesk/env.' });
           return json(res, 200, { terminalId: openTerminal({ cwd: os.homedir(), command: keyCommand(p.key) }) });
         }
         if (parts[3] === 'login') {

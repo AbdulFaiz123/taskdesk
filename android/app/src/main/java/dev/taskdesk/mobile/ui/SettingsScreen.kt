@@ -58,7 +58,7 @@ class SettingsActions(
     val computer: (() -> Unit)? = null,
     /** Settings › Usage of the web: what the work cost (UsageReportScreen). */
     val usageReport: (() -> Unit)? = null,
-    /** Add a Claude account or a provider key (AddAccountScreen); a shared server only. */
+    /** Add a Claude account or a provider key (AddAccountScreen); a shared server or a single computer (Me.addsAccounts). */
     val addAccount: (() -> Unit)? = null,
 )
 

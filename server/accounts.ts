@@ -16,7 +16,8 @@ import { caps, hubName, isServer } from './mode.ts';
 import { type Person, getPerson, isMultiplayer, listPeople } from './people.ts';
 import type { Ctx } from './ctx.ts';
 import { listTasks } from './store.ts';
-import { type SetupView, cancelSetupFlow, deleteToken, getSetupFlow, readToken, startSetupToken, submitSetupCode, writeToken } from './tokenstore.ts';
+import { type SetupView, cancelSetupFlow, deleteToken, getSetupFlow, isClaudeToken, readToken, startSetupToken, submitSetupCode, writeToken } from './tokenstore.ts';
+import { keychainDelete, keychainRead, keychainWrite } from '../kit/lib/secrets.mjs';
 import {
   activeOf,
   autoSwitchOn,
@@ -86,6 +87,8 @@ export type Account = {
   source: 'live' | 'cached' | 'none';
   /** Server mode: the account hit its usage limit; new sessions skip it until then (ms). */
   limitedUntil?: number | null;
+  /** Single computer: an account added with setup-token in the app (Taskdesk's tasks use it; the terminal keeps its own login). */
+  token?: boolean;
 };
 
 type Creds = { accessToken?: string; refreshToken?: string; expiresAt?: number; refreshTokenExpiresAt?: string | number; subscriptionType?: string };
@@ -233,7 +236,11 @@ export const SERVER_SWITCH_MESSAGE =
 /** The Claude login for a new session: the environment it needs and the account it is (to attribute its usage limits).
  * On the Mac the CLI reads the Keychain: no env, account null (the active taskdesk account). */
 export function claudeLogin(): { env: Record<string, string>; account: string | null } {
-  if (!isServer()) return { env: {}, account: null };
+  if (!isServer()) {
+    // A setup-token account picked in the app: Taskdesk's sessions get its token, the terminal keeps its own login.
+    const t = localActive();
+    return t ? { env: { CLAUDE_CODE_OAUTH_TOKEN: t.token }, account: t.email } : { env: {}, account: null };
+  }
   // Multiplayer has no account for "anyone": a login is always for a person (loginFor).
   if (mp()) return { env: {}, account: null };
   const { accounts, state } = srv();
@@ -354,9 +361,11 @@ export function listAccounts(refresh = false): Promise<Account[]> {
     });
     return inflight;
   }
-  inflight ??= load().finally(() => {
-    inflight = null;
-  });
+  inflight ??= load()
+    .then(withLocal)
+    .finally(() => {
+      inflight = null;
+    });
   return inflight;
 }
 
@@ -414,7 +423,7 @@ function resetPassed(u: Usage): Usage {
   return { ...u, fiveHour: fix(u.fiveHour), sevenDay: fix(u.sevenDay) };
 }
 
-export const activeEmail = () => loadIndex().active;
+export const activeEmail = () => localIndex().active ?? loadIndex().active;
 
 /** The Claude Code login on this Mac, from ~/.claude.json (works without taskdesk). */
 function claudeJson(): Record<string, unknown> {
@@ -437,11 +446,13 @@ export function connections(): string[] {
 }
 
 /** taskdesk (saved logins per account) is on this Mac: only then can Taskdesk switch accounts. */
-export const hasKit = () => (isServer() ? srvAccounts().length > 1 : caps.keychain && fs.existsSync(KIT) && loadIndex().accounts.length > 0);
+export const hasKit = () => (isServer() ? srvAccounts().length > 1 : localIndex().accounts.length > 0 || (caps.keychain && fs.existsSync(KIT) && loadIndex().accounts.length > 0));
 
 /** The account the CLI uses now (no usage, no Keychain read: cheap enough for every page load). */
 export function activeAccount(): { email: string; org: string; plan: string } | null {
   if (isServer()) return cliLogin();
+  const t = localActive();
+  if (t) return { email: t.email, org: '', plan: t.plan };
   const idx = loadIndex();
   const a = idx.accounts.find((x) => x.email === idx.active);
   if (a) return { email: a.email, org: a.org ?? '', plan: a.plan ?? '' };
@@ -544,9 +555,22 @@ export function accountLoginCommand(email: string): string {
 /** Switches the CLI login (never the desktop app) and, if asked, Claude in Chrome. The person picked the account in the app. */
 export async function switchAccount(email: string, chrome: boolean): Promise<{ ok: boolean; message: string }> {
   if (isServer()) return switchServerAccount(email);
+  const local = localIndex();
+  const e = email.trim().toLowerCase();
+  if (local.accounts.some((a) => a.email === e)) {
+    if (!readLocalToken(e)) return { ok: false, message: `${e} has no token; add it again.` };
+    saveLocalIndex({ ...local, active: e });
+    return { ok: true, message: `New tasks use ${e}. The terminal keeps its own login.` };
+  }
+  // Without saved logins of the kit: back to the computer's own Claude login.
+  if (local.active && !loadIndex().accounts.length && cliLogin()?.email.toLowerCase() === e) {
+    saveLocalIndex({ ...local, active: null });
+    return { ok: true, message: `New tasks use ${email}.` };
+  }
   if (!loadIndex().accounts.some((a) => a.email === email)) return { ok: false, message: 'Unknown account.' };
   const r = await kit(['use', email, '--terminal']);
   if (!r.ok) return { ok: false, message: r.out.split('\n').slice(-3).join(' ') || 'taskdesk use failed.' };
+  if (local.active) saveLocalIndex({ ...localIndex(), active: null });
   if (!chrome) return { ok: true, message: `Switched to ${email}.` };
   const c = await kit(['chrome', 'use', email]);
   chromeCache = null;
@@ -577,6 +601,8 @@ let unsavedFrom: string | null = null;
 /** An access token of this Mac's active Claude login with at least PLACE_MIN_LEFT to go (null: no usable login). */
 export function placeClaudeToken(): Promise<string | null> {
   if (isServer()) return Promise.resolve(serverToken());
+  const t = localActive();
+  if (t) return Promise.resolve(t.token);
   const fresh = (x?: Creds | null) => !!x?.accessToken && (x.expiresAt ?? 0) - Date.now() > PLACE_MIN_LEFT;
   const valid = (x?: Creds | null) => (x?.accessToken && (x.expiresAt ?? Infinity) > Date.now() + 60_000 ? x.accessToken : null);
   const c = readLive()?.claudeAiOauth as Creds | undefined;
@@ -640,6 +666,119 @@ export function placeGhToken(): string | null {
   }
   ghCache = { at: Date.now(), token };
   return token;
+}
+
+// ---- Single computer: Claude accounts added in the app with setup-token ----
+// On a Mac (or a Windows or Linux computer) without people.json, the app (also the phone) adds a Claude account the way a
+// shared server does: `claude setup-token` runs for it (tokenstore.ts), the person opens the link and pastes the code.
+// The long-lived token goes into the Keychain (service LOCAL_TOKENS, one item per email; the kit's file store where
+// there is no Keychain), never into the terminal's login: the kit's saved logins stay as they are. When the person
+// picks such an account (switchAccount), Taskdesk's sessions get its token as CLAUDE_CODE_OAUTH_TOKEN (claudeLogin);
+// picking a saved login of the kit again ends that. The list (no tokens) is <data>/claude-tokens.json.
+
+const LOCAL_TOKENS = 'taskdesk-claude-tokens';
+type LocalIndex = { active: string | null; accounts: { email: string; plan: string; addedAt: number }[] };
+const localFile = () => path.join(process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk'), 'claude-tokens.json');
+function localIndex(): LocalIndex {
+  if (isServer()) return { active: null, accounts: [] };
+  const raw = readJson<Partial<LocalIndex>>(localFile(), {});
+  const accounts = Array.isArray(raw.accounts) ? raw.accounts.filter((a) => a && typeof a.email === 'string') : [];
+  const active = typeof raw.active === 'string' && accounts.some((a) => a.email === raw.active) ? raw.active : null;
+  return { active, accounts };
+}
+function saveLocalIndex(idx: LocalIndex) {
+  fs.mkdirSync(path.dirname(localFile()), { recursive: true });
+  fs.writeFileSync(`${localFile()}.tmp`, JSON.stringify(idx, null, 2), { mode: 0o600 });
+  fs.renameSync(`${localFile()}.tmp`, localFile());
+}
+function readLocalToken(email: string): string | null {
+  try {
+    const t = keychainRead(LOCAL_TOKENS, email)?.trim() ?? '';
+    return isClaudeToken(t) ? t : null;
+  } catch {
+    return null;
+  }
+}
+/** The setup-token account Taskdesk's sessions use now (null: the computer's own Claude login). */
+function localActive(): { email: string; plan: string; token: string } | null {
+  if (isServer()) return null;
+  const idx = localIndex();
+  const a = idx.accounts.find((x) => x.email === idx.active);
+  const token = a ? readLocalToken(a.email) : null;
+  return a && token ? { email: a.email, plan: a.plan, token } : null;
+}
+
+/** The list with the setup-token accounts after the saved logins (only one of all is active). */
+async function withLocal(base: Account[]): Promise<Account[]> {
+  const idx = localIndex();
+  if (!idx.accounts.length) return base;
+  const cache = loadCache();
+  const shown = idx.active ? base.map((a) => ({ ...a, active: false })) : base;
+  const out: Account[] = [...shown];
+  for (const a of idx.accounts) {
+    const token = readLocalToken(a.email);
+    const old = cache[a.email];
+    // A setup-token token may not be allowed to read the usage: then the numbers come from the sessions' rate-limit events.
+    const ask = token && !/^(0|off|false|no)$/i.test(process.env.TASKDESK_ACCOUNT_USAGE ?? '') && (!old || Date.now() - old.at > REFRESH_EVERY);
+    const usage = ask ? await fetchUsage(token) : null;
+    if (usage) saveUsage(a.email, usage);
+    const u = usage ?? old ?? null;
+    out.push({ n: out.length + 1, email: a.email, org: '', plan: a.plan, active: a.email === idx.active, expired: !token, usage: u ? resetPassed(u) : null, source: usage ? 'live' : u ? 'cached' : 'none', token: true });
+  }
+  return out;
+}
+
+const LOCAL_EMAIL = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
+const LOCAL_STARTER = 'local';
+
+/**
+ * Single computer: adds a Claude account with setup-token, or signs one added that way in again (`account`: its email).
+ * A new account is the one new tasks use from then on, as after `taskdesk account add` (switchAccount goes back).
+ */
+export async function startAddAccountLocal(body: { account?: unknown; email?: unknown; plan?: unknown }): Promise<SetupView> {
+  if (isServer()) throw new Error('Not on a server.');
+  const again = body.account !== undefined;
+  const email = String(again ? body.account : (body.email ?? '')).trim().toLowerCase();
+  if (!LOCAL_EMAIL.test(email)) throw new Error('Enter the email address of the Claude account.');
+  const known = () => localIndex().accounts.some((a) => a.email === email);
+  if (again && !known()) throw new Error('No such account.');
+  if (!again) {
+    if (known()) throw new Error(`${email} is added already. Sign it in again instead.`);
+    if (loadIndex().accounts.some((a) => a.email.toLowerCase() === email)) throw new Error(`${email} is signed in on this computer already. Switch to it instead.`);
+  }
+  const plan = typeof body.plan === 'string' ? body.plan.trim().slice(0, 40) : '';
+  return startSetupToken({
+    startedBy: LOCAL_STARTER,
+    onToken: (token) => {
+      const idx = localIndex();
+      if (!again && idx.accounts.some((a) => a.email === email)) throw new Error(`${email} is added already.`);
+      keychainWrite(LOCAL_TOKENS, email, token);
+      if (!again) {
+        idx.accounts.push({ email, plan, addedAt: Date.now() });
+        idx.active = email;
+      }
+      saveLocalIndex(idx);
+      return email;
+    },
+  });
+}
+
+function localFlow(id: string): SetupView {
+  const f = getSetupFlow(id);
+  if (!f || f.startedBy !== LOCAL_STARTER) throw new Error('No such sign-in.');
+  return f;
+}
+export const addAccountStatusLocal = (id: string) => localFlow(id);
+export const addAccountCodeLocal = (id: string, code: string) => (localFlow(id), submitSetupCode(id, code));
+export const addAccountCancelLocal = (id: string) => (localFlow(id), cancelSetupFlow(id));
+
+/** Single computer: forget a setup-token account and its token. Saved logins of the kit are removed with taskdesk. */
+export function removeAccountLocal(email: string) {
+  const e = email.trim().toLowerCase();
+  const idx = localIndex();
+  if (!idx.accounts.some((a) => a.email === e)) throw new Error('Only an account added in the app can be removed here; remove a saved login with taskdesk account rm.');
+  keychainDelete(LOCAL_TOKENS, e);
+  saveLocalIndex({ active: idx.active === e ? null : idx.active, accounts: idx.accounts.filter((a) => a.email !== e) });
 }
 
 // ---- Multiplayer: accounts with owners, a login per person (people.json exists, server mode) ----

@@ -51,19 +51,19 @@ private val EMAIL = Regex("""^[^\s@]+@[^\s@]+\.[^\s@]{2,}$""")
 /**
  * Settings › Usage › Add: AI provider accounts from the phone, as on the web (Team.tsx `AddAccount`, the Models page's
  * keys) and the iPhone (AddAccountView.swift). A Claude account: its email, Claude's sign-in page, the code it shows.
- * Providers with a key (OpenRouter, an API endpoint): the person's own key. Shared server only; a single computer
- * takes both in a terminal there.
+ * Providers with a key (OpenRouter, an API endpoint): the person's own key. On a shared server and on a single computer
+ * (`Me.addsAccounts`, `adds`); an older single computer or a single-user server takes both elsewhere.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddAccountScreen(api: Api, shared: Boolean, onChanged: () -> Unit, onBack: () -> Unit) {
+fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, onChanged: () -> Unit, onBack: () -> Unit) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     var providers by remember { mutableStateOf<List<ProviderUsage>?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var addingKind by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(shared) { if (shared) providers = runCatching { api.providers() }.getOrElse { error = it.message; emptyList() } }
+    LaunchedEffect(adds) { if (adds) providers = runCatching { api.providers() }.getOrElse { error = it.message; emptyList() } }
     fun replace(pr: ProviderUsage) {
         val list = providers.orEmpty()
         providers = if (list.any { it.id == pr.id }) list.map { if (it.id == pr.id) pr else it } else list + pr
@@ -86,22 +86,22 @@ fun AddAccountScreen(api: Api, shared: Boolean, onChanged: () -> Unit, onBack: (
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
             error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger) }
-            if (!shared) {
+            if (!adds) {
                 Text(
-                    "On a single computer, Claude accounts and provider keys are added in the desktop app (⇧A), since they go into a terminal there. The phone app adds them when Taskdesk runs on a server.",
+                    "Here Claude accounts and provider keys are added on the computer (⇧A in the desktop app). Update Taskdesk there to add them from the phone too.",
                     style = MaterialTheme.typography.bodyMedium, color = p.inkMuted,
                 )
                 return@Column
             }
             Heading("Claude")
-            AddClaude(api) { email -> note = "$email added. Everyone's tasks can use it."; error = null; onChanged() }
+            AddClaude(api) { email -> note = if (shared) "$email added. Everyone's tasks can use it." else "$email added. New tasks use it now."; error = null; onChanged() }
             if (providers == null) {
                 CircularProgressIndicator(Modifier.size(20.dp).align(Alignment.CenterHorizontally), strokeWidth = 2.dp)
             } else if (keyed.isNotEmpty() || missing.isNotEmpty()) {
                 HorizontalDivider(color = p.line)
-                Heading("Your keys")
+                Heading(if (shared) "Your keys" else "Keys")
                 keyed.forEach { pr ->
-                    KeyRow(api, pr) { st ->
+                    KeyRow(api, pr, shared) { st ->
                         if (st.ready) { note = "${st.name}: key saved."; error = null } else error = "${st.name}: ${st.status}"
                         replace(st)
                         onChanged()
@@ -213,7 +213,7 @@ private fun Busy(text: String) {
 
 /** A provider that takes a key: its state and a field for the person's own key. */
 @Composable
-private fun KeyRow(api: Api, pr: ProviderUsage, onSaved: (ProviderUsage) -> Unit) {
+private fun KeyRow(api: Api, pr: ProviderUsage, shared: Boolean, onSaved: (ProviderUsage) -> Unit) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf(false) }
@@ -241,7 +241,7 @@ private fun KeyRow(api: Api, pr: ProviderUsage, onSaved: (ProviderUsage) -> Unit
                 }, enabled = !busy && value.isNotBlank()) { Text(if (busy) "Checking…" else "Save") }
                 OutlinedButton(onClick = { open = false; value = "" }) { Text("Cancel") }
             }
-            Text("Your own key, kept on the server for your tasks only and never shown again.", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+            Text(if (shared) "Your own key, kept on the server for your tasks only and never shown again." else "Kept on the computer for your tasks and never shown again.", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
         }
         error?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodySmall) }
     }

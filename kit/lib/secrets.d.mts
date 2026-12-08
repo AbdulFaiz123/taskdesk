@@ -1,0 +1,7 @@
+export function secretBackend(): 'keychain' | 'file';
+export function keychainRead(service: string, account: string): string | null;
+export function keychainWrite(service: string, account: string, value: string): void;
+export function keychainDelete(service: string, account: string): boolean;
+export function getSecret(name: string): string | null;
+export function setSecret(name: string, value: string): void;
+export function deleteSecret(name: string): boolean;

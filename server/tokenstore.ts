@@ -205,7 +205,8 @@ const view = (f: Flow): SetupView => ({ id: f.id, state: f.state, url: f.url, me
 
 function claudeForSetup(): string | null {
   if (process.env.TASKDESK_CLAUDE) return process.env.TASKDESK_CLAUDE;
-  return [path.join(os.homedir(), '.local/bin/claude'), '/usr/local/bin/claude', '/usr/bin/claude'].find((p) => fs.existsSync(p)) ?? null;
+  // A Mac also has Homebrew's and Claude Code's own local install.
+  return [path.join(os.homedir(), '.local/bin/claude'), path.join(os.homedir(), '.claude/local/claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude', '/usr/bin/claude'].find((p) => fs.existsSync(p)) ?? null;
 }
 
 function tmpBase(): string {
@@ -227,7 +228,7 @@ export async function startSetupToken(opts: { startedBy: string; onToken: (token
   fs.chmodSync(tmp, 0o700);
   // A small, fixed environment: nothing of the service's own (its tokens and keys stay out).
   const env: Record<string, string> = {
-    PATH: `${path.dirname(bin)}:/usr/local/bin:/usr/bin:/bin`,
+    PATH: `${path.dirname(bin)}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`,
     HOME: os.homedir(),
     CLAUDE_CONFIG_DIR: tmp,
     TMPDIR: tmp,

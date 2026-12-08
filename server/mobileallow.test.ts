@@ -65,11 +65,12 @@ test('the phone starts a task that waits for room and says the computer closes',
   assert.equal(ok('POST', '/api/mac/closing'), true);
 });
 
-test('the phone reads providers and adds one (the route lets only an admin add more than a default); keys only on a shared server', () => {
+test('the phone reads providers, adds one (the route lets only an admin add more than a default) and sets a key', () => {
   assert.equal(ok('GET', '/api/providers'), true);
   assert.equal(ok('POST', '/api/providers'), true);
-  // Not a shared server here: a key would open a terminal on the computer, so it stays off the phone.
-  assert.equal(ok('POST', '/api/providers/openrouter/key'), false);
+  // A single computer: the key goes into its Keychain (providers.ts setLocalKey). A single-user server (the CI's server
+  // mode run) takes keys only in its env file, so there it stays off the phone.
+  assert.equal(ok('POST', '/api/providers/openrouter/key'), process.env.TASKDESK_MODE !== 'server');
   for (const [m, p] of [
     ['POST', '/api/providers/openrouter'],
     ['POST', '/api/providers/openrouter/delete'],

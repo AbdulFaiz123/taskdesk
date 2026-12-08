@@ -399,6 +399,7 @@ struct Me: Codable, Equatable {
     var name: String?
     var admin: Bool?
     var multiplayer: Bool
+    var addsAccounts: Bool? // the app adds Claude accounts and provider keys here (a single computer or a shared server); nil from an older server: shared server only
     var incognito: Bool? // this server can run incognito tasks: New task shows the switch
     var workingChip: Bool // the person's "Working as its own chip" in the task list
     var voice: Bool? // the person's voice input switch (the mic); nil from an older server: on

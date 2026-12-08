@@ -200,7 +200,7 @@ struct UsageView: View {
                                 Text("No Claude account yet.").font(.subheadline).foregroundStyle(Palette.inkFaint).padding(.top, 40)
                             }
                             ForEach(shown) { a in UsageCard(account: a) }
-                            if store.me?.multiplayer == true {
+                            if store.addsAccounts {
                                 Button { adding = true } label: {
                                     HStack(spacing: 10) {
                                         Image(systemName: "plus.circle").foregroundStyle(Palette.inkMuted)
@@ -240,8 +240,8 @@ struct UsageView: View {
             .navigationTitle("Usage")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                // Add a Claude account or a provider key (AddAccountView.swift); a shared server only.
-                if store.me?.multiplayer == true {
+                // Add a Claude account or a provider key (AddAccountView.swift); a shared server or a single computer.
+                if store.addsAccounts {
                     ToolbarItem(placement: .topBarLeading) {
                         Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add account")
                     }

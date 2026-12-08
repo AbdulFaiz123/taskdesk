@@ -175,7 +175,7 @@ class MainActivity : ComponentActivity() {
                         }
                         addAccount && pairing != null -> {
                             BackHandler { addAccount = false }
-                            dev.taskdesk.mobile.ui.AddAccountScreen(Api(pairing!!), shared = me?.multiplayer == true, onChanged = { store.loadUsage() }, onBack = { addAccount = false })
+                            dev.taskdesk.mobile.ui.AddAccountScreen(Api(pairing!!), shared = me?.multiplayer == true, adds = me?.let { it.addsAccounts ?: it.multiplayer } == true, onChanged = { store.loadUsage() }, onBack = { addAccount = false })
                         }
                         usageReport && pairing != null -> {
                             BackHandler { usageReport = false }
@@ -304,7 +304,7 @@ class MainActivity : ComponentActivity() {
                                             openTask = store::openNew,
                                             protected = if (pairing?.isDemo == true) null else ({ subpage.value = "vault" }),
                                             usageReport = { usageReport = true },
-                                            addAccount = if (pairing?.isDemo != true && me?.multiplayer == true) ({ addAccount = true }) else null,
+                                            addAccount = if (pairing?.isDemo != true && me?.let { it.addsAccounts ?: it.multiplayer } == true) ({ addAccount = true }) else null,
                                             computer = if (pairing?.isDemo != true && macPage?.side == "server" && macPage?.paired != null || vaultPage?.mac != null) ({ subpage.value = "mac" }) else null,
                                         ),
                                         bugReports = bugReports,

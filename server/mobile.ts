@@ -263,13 +263,14 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'accounts' && parts.length === 3 && parts[2] === 'switch') return method === 'POST';
   if (parts[1] === 'accounts' && parts.length === 4 && parts[3] === 'relogin') return method === 'POST' && parts[2] !== 'add';
   // Adding a Claude account (or signing one in again) from the phone, as on the web's Team page: start the sign-in,
-  // ask for its state, send the code Claude's page shows, cancel. Shared server only (accounts.ts startAddAccount
-  // refuses elsewhere; a single-user computer adds accounts in a terminal). The routes check who may add or manage.
+  // ask for its state, send the code Claude's page shows, cancel. On a shared server and on a single computer
+  // (accounts.ts startAddAccount, startAddAccountLocal); the routes check who may add or manage.
   if (parts[1] === 'accounts' && parts[2] === 'add') return method === 'POST' && (parts.length === 3 || parts.length === 4 || (parts.length === 5 && (parts[4] === 'code' || parts[4] === 'cancel')));
   // Providers from the phone: add one of a fixed kind with its own address and key name (the route lets only an admin
   // add anything else), and on a shared server the person's own key for it (kept in the token store, never sent back).
-  // A single-user computer takes keys only in a terminal there, so that call stays off the phone.
-  if (parts[1] === 'providers' && parts.length === 4 && parts[3] === 'key') return method === 'POST' && isServer() && isMultiplayer();
+  // A single computer takes the key the same way (its Keychain, providers.ts setLocalKey); a single-user server only in
+  // its env file, so there the call stays off the phone.
+  if (parts[1] === 'providers' && parts.length === 4 && parts[3] === 'key') return method === 'POST' && (!isServer() || isMultiplayer());
   // Dictation: the same whisper.cpp transcription and AI clean-up as on the Mac.
   // Voice messages: the recording, transcribed after it was sent (voice.ts).
   if (parts[1] === 'voice') return method === 'POST' && parts.length === 2;

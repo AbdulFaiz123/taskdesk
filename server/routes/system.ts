@@ -309,8 +309,10 @@ export function register(router: Router) {
     }
     if (parts[1] === 'me' && method === 'GET') {
       const p = ctxPerson(ctx);
-      if (!p) return json(res, 200, { person: null, name: userName(), multiplayer: false, workingChip: getSettings().workingChip, voice: getSettings().voice, caps: capsFor(ctx) });
-      return json(res, 200, { person: p.id, name: p.name, admin: p.admin, multiplayer: true, people: publicPeople(), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, voice: getSettings().voice, caps: capsFor(ctx) });
+      // addsAccounts: the app (also the phone) adds Claude accounts and provider keys through the API here (a single
+      // computer, or a shared server); a single-user server takes them in its env file.
+      if (!p) return json(res, 200, { person: null, name: userName(), multiplayer: false, addsAccounts: !isServer() || isMultiplayer(), workingChip: getSettings().workingChip, voice: getSettings().voice, caps: capsFor(ctx) });
+      return json(res, 200, { person: p.id, name: p.name, admin: p.admin, multiplayer: true, addsAccounts: true, people: publicPeople(), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, voice: getSettings().voice, caps: capsFor(ctx) });
     }
     // Multiplayer: who is on this Taskdesk (names and colors for owners and authors); single-user: nobody.
     if (parts[1] === 'people' && parts.length === 2 && method === 'GET') {

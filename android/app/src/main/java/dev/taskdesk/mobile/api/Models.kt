@@ -167,6 +167,8 @@ data class ChatEvent(
     /** Multiplayer: an admin also owns the tasks without an owner (from before multiplayer). */
     val admin: Boolean? = null,
     val multiplayer: Boolean = false,
+    /** The app adds Claude accounts and provider keys here (a single computer or a shared server); null from an older server: shared server only. */
+    val addsAccounts: Boolean? = null,
     val workingChip: Boolean = false,
     /** Voice input (the mic); null from an older server: on. */
     val voice: Boolean? = null,

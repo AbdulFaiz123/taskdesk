@@ -118,6 +118,9 @@ final class Store: ObservableObject {
     }
 
     var multiplayer: Bool { me?.multiplayer == true }
+    /// Claude accounts and provider keys can be added from the phone (AddAccountView.swift): a shared server, and a single
+    /// computer from the server version that sends `addsAccounts`.
+    var addsAccounts: Bool { me?.addsAccounts ?? multiplayer }
     /// Settings › Protected: only when the server has protected connectors or website logins (older servers: always).
     var showProtected: Bool {
         guard let c = me?.caps else { return true }

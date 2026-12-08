@@ -13,7 +13,8 @@ struct AddAccountFlow: Codable, Equatable {
 
 /// Usage › + : add AI provider accounts from the phone, as on the web (Team.tsx `AddAccount`, ModelsPage.tsx keys).
 /// A Claude account: its email, Claude's sign-in page, the code it shows. Providers with a key (OpenRouter, an API
-/// endpoint): the person's own key. Shared server only; a single-user computer takes both in a terminal there.
+/// endpoint): the person's own key. On a shared server and on a single computer (`Me.addsAccounts`); an older single
+/// computer or a single-user server takes both elsewhere.
 struct AddAccountsView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
@@ -24,7 +25,8 @@ struct AddAccountsView: View {
     @State private var error: String?
     @State private var addingKind: String?
 
-    private var shared: Bool { store.me?.multiplayer == true }
+    private var shared: Bool { store.multiplayer }
+    private var adds: Bool { store.addsAccounts }
     private var keyed: [ProviderUsage] { (providers ?? []).filter { $0.kind != "claude" && $0.key != nil && $0.signIn == nil } }
     private var signsIn: [ProviderUsage] { (providers ?? []).filter { $0.signIn != nil && !$0.ready } }
     /// Kinds the phone can add itself: a key and a fixed address (the route's `addsDefault`).
@@ -43,21 +45,21 @@ struct AddAccountsView: View {
                     if let error {
                         Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Palette.danger)
                     }
-                    if !shared {
-                        Text("On a single computer, Claude accounts and provider keys are added in the desktop app (⇧A), since they go into a terminal there. The phone app adds them when Taskdesk runs on a server.")
+                    if !adds {
+                        Text("Here Claude accounts and provider keys are added on the computer (⇧A in the desktop app). Update Taskdesk there to add them from the phone too.")
                             .font(.footnote).foregroundStyle(Palette.inkMuted)
                     } else {
                         Heading("Claude")
                         AddClaudeCard { email in
-                            note = "\(email) added. Everyone's tasks can use it."
+                            note = shared ? "\(email) added. Everyone's tasks can use it." : "\(email) added. New tasks use it now."
                             onChange()
                         }
                         if providers == nil {
                             ProgressView().frame(maxWidth: .infinity).padding(.top, 12)
                         } else if !keyed.isEmpty || !missingKinds.isEmpty {
-                            Heading("Your keys").padding(.top, 8)
+                            Heading(shared ? "Your keys" : "Keys").padding(.top, 8)
                             ForEach(keyed) { p in
-                                KeyCard(provider: p) { st in
+                                KeyCard(provider: p, shared: shared) { st in
                                     if st.ready { note = "\(st.name): key saved."; error = nil } else { error = "\(st.name): \(st.status)" }
                                     replace(st)
                                     onChange()
@@ -92,7 +94,7 @@ struct AddAccountsView: View {
     }
 
     private func load() async {
-        guard shared, let api = store.api else { return }
+        guard adds, let api = store.api else { return }
         do { providers = try await api.providers() } catch { providers = []; self.error = error.localizedDescription }
     }
 
@@ -244,6 +246,7 @@ private struct AddClaudeCard: View {
 private struct KeyCard: View {
     @EnvironmentObject var store: Store
     let provider: ProviderUsage
+    var shared = true
     let onSaved: (ProviderUsage) -> Void
     @State private var value = ""
     @State private var open = false
@@ -273,7 +276,7 @@ private struct KeyCard: View {
                         .buttonStyle(PressStyle()).disabled(busy || value.trimmingCharacters(in: .whitespaces).isEmpty)
                     Button { open = false; value = "" } label: { Pill(text: "Cancel", primary: false) }.buttonStyle(PressStyle())
                 }
-                Text("Your own key, kept on the server for your tasks only and never shown again.").font(.caption).foregroundStyle(Palette.inkFaint)
+                Text(shared ? "Your own key, kept on the server for your tasks only and never shown again." : "Kept on the computer for your tasks and never shown again.").font(.caption).foregroundStyle(Palette.inkFaint)
             }
             if let error { Text(error).font(.footnote).foregroundStyle(Palette.danger) }
         }
