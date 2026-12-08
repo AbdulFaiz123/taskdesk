@@ -1735,7 +1735,12 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
       ends.push(park(task.id, run));
       break;
     }
-    if (m.type === 'result') run.idle = true;
+    if (m.type === 'result') {
+      run.idle = true;
+      // The step a Send now stopped is over, but the session stays open (background work): no reason to wait for
+      // the session's end, the messages sent now go in at once.
+      if (run.sendNow && (run.live.size || run.inbox.unread.size)) deliverSentNow(run);
+    }
     else if (m.type === 'assistant' || m.type === 'stream_event') {
       run.idle = false;
       if (!run.stepped) {
@@ -3769,6 +3774,15 @@ function interruptForSendNow(taskId: string, run: Run, q: { interrupt(): Promise
   run.onStep = go;
 }
 
+/** Hands the messages of a Send now to a session that is between turns: the CLI reads them at once, the held ones stay
+ *  queued behind them. The Send now is over then (no interrupt, no watchdog). */
+export function deliverSentNow(run: Pick<Run, 'inbox' | 'sendNow' | 'onStep'>) {
+  run.sendNow = false;
+  run.onStep = undefined;
+  for (const p of run.inbox.late.splice(0)) run.inbox.push(p.text, p.evIds, false);
+  for (const p of run.inbox.held.splice(0)) run.inbox.push(p.text, p.evIds);
+}
+
 async function sendNowOne(taskId: string, eventId: string) {
   const ev = getEvents(taskId).find((e) => e.id === eventId);
   if (!ev || ev.kind !== 'user' || !ev.queued) throw new Error('The agent already read this message.');
@@ -3817,14 +3831,12 @@ async function sendNowOne(taskId: string, eventId: string) {
   mark(inbox.late);
   if (first) {
     const owner = getTask(taskId);
-    const note = `[Taskdesk: ${owner ? ownerName(owner) : 'The person'} stopped your current step to send this now. A command that was running was ended; start it again only if it is still needed.]`;
+    const note = `[Taskdesk: ${owner ? ownerName(owner) : 'The person'} stopped your current step to send this now. A command that was running was ended; start it again only if it is still needed. Answer this message first, in a short reply from what you know now (a question such as a status request gets its answer before any new checks), then go on.]`;
     inbox.late[0] = { ...inbox.late[0], text: `${note}\n\n${inbox.late[0].text}` };
   }
   if (run.idle) {
-    // Between turns (only waiting for background agents): no step to stop; the CLI reads them at once, the held
-    // ones stay queued behind them.
-    for (const p of inbox.late.splice(0)) inbox.push(p.text, p.evIds, false);
-    for (const p of inbox.held.splice(0)) inbox.push(p.text, p.evIds);
+    // Between turns (only waiting for background agents): no step to stop; the CLI reads them at once.
+    deliverSentNow(run);
     return;
   }
   if (!first) return; // the step is stopping already
@@ -3890,6 +3902,8 @@ type RunSnap = {
   toolEvents: [string, string][];
   unread: [string, Pushed][];
   scheduled: boolean;
+  /** The session had taken its first step (snapshots from before this field: a turn in the middle of work had). */
+  stepped?: boolean;
 } & Pick<Run, 'before' | 'asked' | 'askedIds' | 'prior' | 'fresh' | 'keepFresh' | 'compact'>;
 /** A Codex or agy turn under the relay, for the reattach: Codex's lines the service handled; agy's session, the id of
  *  its prompt request, the next request id, the text not in the chat yet, and its connectors. */
@@ -3911,6 +3925,7 @@ export function snapshotRun(taskId: string, run: Run): RunSnap {
     toolEvents: [...(run.toolEvents ?? new Map<string, string>())],
     unread: [...run.inbox.unread],
     scheduled: scheduledRuns.has(taskId),
+    stepped: !!run.stepped,
     before: run.before,
     asked: run.asked,
     askedIds: run.askedIds,
@@ -3941,6 +3956,8 @@ export function runFromSnap(taskId: string, s: RunSnap): Run {
     fresh: s.fresh,
     keepFresh: s.keepFresh,
     compact: s.compact,
+    // A Send now after the restart interrupts at once (else it waited for a first step the session took long ago).
+    stepped: s.stepped ?? (!s.idle || s.tools.length > 0),
   };
   for (const [uuid, p] of s.unread ?? []) run.inbox.restore(uuid, p);
   return run;

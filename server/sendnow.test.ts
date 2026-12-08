@@ -51,6 +51,8 @@ const startTurn = (m) => {
   } else step();
 };
 const step = () => {
+  // <unit>.bg: the session also runs a background shell, which keeps it open after the turn.
+  if (fs.existsSync(L + '/' + unit + '.bg')) out({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'bg-1' }], session_id: sid, uuid: 'b-' + Math.random() });
   out(msg('assistant', [{ type: 'tool_use', id: 'tool-1', name: 'Bash', input: { command: 'sleep' } }]));
   ev('tool-start');
   timer = setInterval(() => {
@@ -215,5 +217,19 @@ test('send now right after a turn started waits for its first step, then stops i
   await until('third session reads B and C', () => reads(unit, 2).length > 0);
   assert.match(reads(unit, 2)[0], / B\s+C$/);
   await until('B and C read', () => userEv(t.id, 'B').queued === false && userEv(t.id, 'C').queued === false);
+  stop(t.id);
+});
+
+test('send now while background work keeps the session open: the message goes in at once, same session', async () => {
+  const t = newTask();
+  const unit = unitForTask(t.id);
+  fs.writeFileSync(path.join(log, `${unit}.0.bg`), '');
+  await queueThree(t, unit);
+  const at = Date.now();
+  await sendNow(t.id, userEv(t.id, 'A').id);
+  await until('the same session reads A', () => reads(unit, 0).length > 1, 5_000);
+  assert.ok(Date.now() - at < 5_000, 'no wait for the session to end');
+  assert.match(reads(unit, 0)[1], /stopped your current step to send this now.* A$/);
+  assert.equal(events(unit, 1).length, 0, 'no new session');
   stop(t.id);
 });
