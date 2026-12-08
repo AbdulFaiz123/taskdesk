@@ -4570,7 +4570,10 @@ export function App() {
       const { slash } = (e as CustomEvent<SlashRunDetail>).detail;
       const { commands: cmds, task: t, flash: say } = slashCtx.current;
       const run = slash.run;
-      if (run.kind === "details") return setPanel(true);
+      if (run.kind === "output") {
+        if (!t) return;
+        return void api.slashOut(t.id, slash.name).catch((err: Error) => say(err.message));
+      }
       if (run.kind === "clear") {
         if (!t) return;
         return void api

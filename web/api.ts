@@ -260,6 +260,8 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
   /** Something done to the task without a chat message (server/activity.ts): a quiet one-line row. */
   | { kind: 'activity'; act: Act; text: string; ref?: { id: string; title: string }; who?: string; url?: string; label?: string; where?: 'preview' | 'browser'; title?: string; html?: string; folded?: boolean }
   | { kind: 'error'; text: string }
+  /** The printed result of a slash command Taskdesk answers itself (/context, /status, /usage, /todos, /agents; server/slashout.ts). */
+  | { kind: 'slash'; name: string; text: string }
   /** A message between two tasks' agents. Not rendered yet: the chat skips kinds it does not know. */
   | { kind: 'mail'; dir: 'out' | 'in'; toTask: string; toOwner?: string; fromTask?: string; text: string; delivered: MailDelivery }
 );
@@ -403,6 +405,8 @@ const rawApi = {
   /** Compact the session now (Claude Code's /compact, ⇧C): the agent summarizes the conversation and goes on from it. */
   compact: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/compact`, {}),
   /** A new conversation in this task (Claude Code's /clear): the next message starts a new session; the chat stays. */
+  /** /context, /status, /usage, /todos, /agents: their result goes into the chat (server/slashout.ts). */
+  slashOut: (id: string, name: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/slash`, { name }),
   clear: (id: string) => call<{ ok: boolean; already?: boolean }>('POST', `/api/tasks/${id}/clear`, {}),
   /** A task that waits for room starts on this server now (server/placement.ts). */
   startNow: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/start-now`, {}),

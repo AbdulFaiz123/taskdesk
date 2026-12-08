@@ -3609,3 +3609,7 @@ a.ib-at:hover { text-decoration: underline; }
 .side-list > .side-group { padding: 10px 8px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .side-list > .side-group:first-child { padding-top: 4px; }
 .phone .side-list > .side-group { padding: 12px 4px 6px; }
+/* A slash command's printed result (/context, /status, …; server/slashout.ts): monospace, like Claude Code's output. */
+.slash-out { margin: 6px 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-soft, rgba(0,0,0,.02)); overflow: hidden; }
+.slash-out-name { font: 600 12px/1 var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); color: var(--ink-muted); padding: 9px 12px 0; }
+.slash-out pre { margin: 0; padding: 8px 12px 11px; font: 12.5px/1.5 var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); color: var(--ink); white-space: pre-wrap; overflow-x: auto; }

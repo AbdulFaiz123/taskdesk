@@ -2258,6 +2258,14 @@ export function Chat(props: {
           {ev.text}
         </div>
       );
+    case "slash":
+      // A slash command's printed result (server/slashout.ts), like Claude Code's output under the prompt.
+      return (
+        <div key={ev.id} className="slash-out">
+          <div className="slash-out-name">{ev.name}</div>
+          <pre>{ev.text}</pre>
+        </div>
+      );
     case "error":
       return (
         <div key={ev.id} className="note danger">

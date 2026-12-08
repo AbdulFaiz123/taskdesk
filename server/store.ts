@@ -269,6 +269,8 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
    *  names (a split, a merge, the task whose agent did it); `who`: who did it, when it was not the task's own agent. */
   | { kind: 'activity'; act: Act; text: string; ref?: { id: string; title: string }; who?: string; url?: string; label?: string; where?: 'preview' | 'browser'; title?: string; html?: string; folded?: boolean }
   | { kind: 'error'; text: string }
+  /** The printed result of a slash command Taskdesk answers itself (/context, /status, /usage, /todos, /agents; server/slashout.ts). */
+  | { kind: 'slash'; name: string; text: string }
   /** A message between two tasks' agents: 'out' in the sender's chat, 'in' in the receiver's. */
   | { kind: 'mail'; dir: 'out' | 'in'; toTask: string; toOwner?: string; fromTask?: string; text: string; delivered: MailDelivery }
 );

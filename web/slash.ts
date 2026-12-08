@@ -8,8 +8,9 @@
 /** One command as Claude Code describes it (the SDK's SlashCommand). */
 export type SessionCommand = { name: string; description: string; argumentHint?: string; aliases?: string[]; builtin?: boolean };
 
-/** What a command does here: a ⌘K command of the app (its id), clear the conversation, or go to the agent. */
-export type SlashRun = { kind: "command"; id: string } | { kind: "clear" } | { kind: "details" } | { kind: "agent" };
+/** What a command does here: a ⌘K command of the app (its id), clear the conversation, print its result into the chat
+ *  (server/slashout.ts, like Claude Code prints it), or go to the agent. */
+export type SlashRun = { kind: "command"; id: string } | { kind: "clear" } | { kind: "output" } | { kind: "agent" };
 
 export type Slash = { name: string; description: string; argumentHint?: string; aliases?: string[]; run: SlashRun; own?: boolean };
 
@@ -18,11 +19,11 @@ const MAPPED: Record<string, { run: SlashRun; description: string; aliases?: str
   compact: { run: { kind: "command", id: "compact" }, description: "Compact the conversation; add instructions to say what to keep" },
   model: { run: { kind: "command", id: "model" }, description: "Pick the model of this task" },
   clear: { run: { kind: "clear" }, description: "Start a new conversation in this task (the chat stays)", aliases: ["reset", "new"] },
-  context: { run: { kind: "details" }, description: "How much of the context window this task uses" },
-  status: { run: { kind: "details" }, description: "Details of this task: model, folder, branch, context" },
-  todos: { run: { kind: "details" }, description: "The agent's step list" },
-  agents: { run: { kind: "details" }, description: "Subagents of this task" },
-  usage: { run: { kind: "command", id: "usage" }, description: "Where the Claude limits go", aliases: ["cost", "stats"] },
+  context: { run: { kind: "output" }, description: "How much of the context window this task uses" },
+  status: { run: { kind: "output" }, description: "Model, account, folder, branch, session and context of this task" },
+  todos: { run: { kind: "output" }, description: "The agent's step list" },
+  agents: { run: { kind: "output" }, description: "Subagents of this task" },
+  usage: { run: { kind: "output" }, description: "Claude limits of the account and what this task used", aliases: ["cost", "stats"] },
   rewind: { run: { kind: "command", id: "rewind" }, description: "Go back to an earlier message (code and/or conversation)", aliases: ["checkpoint", "undo"] },
   resume: { run: { kind: "command", id: "search" }, description: "Find another task", aliases: ["continue"] },
   mcp: { run: { kind: "command", id: "connectors" }, description: "Connectors (MCP servers)" },
