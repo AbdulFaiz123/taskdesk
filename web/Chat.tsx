@@ -797,7 +797,6 @@ export function AskCard({
   by,
   runs = [],
   answer,
-  answeredAt,
 }: {
   ev: Ev<"ask">;
   task: Task;
@@ -807,8 +806,6 @@ export function AskCard({
   runs?: (Ev<"command"> | undefined)[];
   /** How the person answered it (cardAnswers). */
   answer?: CardAnswer;
-  /** When that answer was sent (the answer message's time). */
-  answeredAt?: number;
 }) {
   const [open, setOpen] = useState(false);
   const ran = runs.filter((r) => r?.exitCode === 0).length;
@@ -826,11 +823,6 @@ export function AskCard({
           </span>
         </button>
         <AnsweredWith ev={ev} answer={answer} />
-        {answeredAt && (
-          <span className="fold-time" data-tip={new Date(answeredAt).toLocaleString()}>
-            {ago(answeredAt)}
-          </span>
-        )}
       </div>
     );
   return (
@@ -2244,7 +2236,7 @@ export function Chat(props: {
     case "ask":
       // An open card shows at the end of the chat (OpenCards); a past one stays here, whole.
       if (live && askIsOpen(ev) && !byVoice.has(ev.id)) return null;
-      return <AskCard key={ev.id} ev={ev} task={task} by={isMultiplayer() ? answeredBy(events ?? [], ev.id, task) : undefined} runs={cardRuns(events ?? [], ev)} answer={answers[ev.id]} answeredAt={answers[ev.id] ? events?.find((e) => e.id === answers[ev.id].evId)?.at : undefined} />;
+      return <AskCard key={ev.id} ev={ev} task={task} by={isMultiplayer() ? answeredBy(events ?? [], ev.id, task) : undefined} runs={cardRuns(events ?? [], ev)} answer={answers[ev.id]} />;
     case "done":
       return ev.id === dock.done?.id ? null : <DoneCard key={ev.id} ev={ev} answer={dones[ev.id]} />;
     case "orchestrator":
