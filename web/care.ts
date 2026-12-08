@@ -1,5 +1,5 @@
 // Settings › Care (docs/care.md): the pure parts of the section in web/App.tsx, tested in web/care.test.ts.
-import type { VersionInfo } from "./api.ts";
+import type { UpdateChannel, VersionInfo } from "./api.ts";
 
 export type CareReports = "issue" | "issue+pr" | "off";
 export type CareFailure = {
@@ -29,6 +29,15 @@ export type CareStatus = {
   github: string | null;
   sending: boolean;
 };
+
+/** The update channels in Settings › Care (server and computer alike; scripts/update-channel.sh does the work). */
+export const CHANNEL_CHOICES: { id: UpdateChannel; label: string; tip: string }[] = [
+  { id: "stable", label: "Stable", tip: "Releases only, the safest choice" },
+  { id: "beta", label: "Beta", tip: "Tested builds a few days before stable" },
+  { id: "edge", label: "Edge", tip: "Every change as it is merged, for the people who build Taskdesk" },
+];
+/** A channel's name for a person (Stable, Beta, Edge); `trunk`, the old name of edge, reads Edge. */
+export const channelName = (c?: string): string => CHANNEL_CHOICES.find((x) => x.id === (c === "trunk" ? "edge" : c))?.label ?? "Stable";
 
 export const REPORT_CHOICES: { id: CareReports; label: string; tip: string }[] = [
   { id: "issue", label: "Issue", tip: "A GitHub issue for each problem in Taskdesk itself, masked, after a search for the same one (default)" },
@@ -62,7 +71,7 @@ export function updateLine(u: CareStatus["update"]): { text: string; warn: boole
   if (u.state === "failed") return { text: `The last update failed${u.message ? `: ${u.message}` : ""}`, warn: true };
   if (u.mode === "server" && u.auto === false) return { text: "Automatic updates are off", warn: true };
   if (behind && behind.commits > 0) return { text: `${behind.commits} change${behind.commits === 1 ? "" : "s"} behind${u.mode === "server" ? "" : "; this computer updates within 5 minutes"}`, warn: behind.stale };
-  return { text: u.mode === "server" ? `Up to date · automatic${u.channel ? ` · ${u.channel}` : ""}` : "Up to date · automatic", warn: false };
+  return { text: u.mode === "server" ? `Up to date · automatic${u.channel ? ` · ${channelName(u.channel).toLowerCase()}` : ""}` : "Up to date · automatic", warn: false };
 }
 
 /** What the last nightly care run did, in one line. */

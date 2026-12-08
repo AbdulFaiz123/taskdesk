@@ -359,9 +359,11 @@ const rawApi = {
   /** How this server updates itself (server mode; server/serverupdate.ts). */
   serverUpdate: () => call<ServerUpdate>('GET', '/api/server-update'),
   /** An admin: update now, switch the channel or automatic updates (the server's timer does it within seconds). */
-  setServerUpdate: (r: { now?: true; channel?: 'stable' | 'trunk'; auto?: boolean }) => call<ServerUpdate>('POST', '/api/server-update', r),
+  setServerUpdate: (r: { now?: true; channel?: UpdateChannel; auto?: boolean }) => call<ServerUpdate>('POST', '/api/server-update', r),
   /** The code this service runs and how far it is behind the newest Taskdesk (server/serverversion.ts). */
-  version: () => call<VersionInfo & { mode: 'mac' | 'server' }>('GET', '/api/version'),
+  version: () => call<VersionInfo & { mode: 'mac' | 'server'; channel?: UpdateChannel }>('GET', '/api/version'),
+  /** This computer's own update channel (Mac mode; a server uses setServerUpdate). */
+  setUpdateChannel: (channel: UpdateChannel) => call<VersionInfo & { mode: 'mac'; channel: UpdateChannel }>('POST', '/api/update-channel', { channel }),
   events: (id: string) => list<ChatEvent>(`/api/tasks/${id}/events`, 'chat events'),
   retroEpisodes: (since: string) => call<{ metrics: Record<string, unknown>; episodes: Record<string, unknown>[] }>('GET', `/api/retro/episodes?since=${encodeURIComponent(since)}`),
   info: (id: string) => call<GitInfo>('GET', `/api/tasks/${id}/info`),
@@ -731,12 +733,14 @@ export type LoginGroup = 'login' | 'key' | 'account' | 'protected' | 'server';
 export type LoginSecret = { service: string; name: string; updatedAt?: string; checkable?: boolean; check?: { ok: boolean | null; at: string; detail?: string } };
 export type LoginsPage = { available: boolean; connectors: LoginConnector[]; secrets: LoginSecret[]; broken: { kind: 'connector' | 'secret'; id: string; name: string; reason: string }[]; at?: string };
 export type UsageShare = { id: string; label: string; cost: number; share: number; calls: number };
+/** Update channels (server/serverupdate.ts `Channel`): releases, betas and releases, every merge. */
+export type UpdateChannel = 'stable' | 'beta' | 'edge';
 /** GET /api/server-update (server/serverupdate.ts). */
 export type ServerUpdate = {
   installed: boolean;
   admin?: boolean;
   running?: string;
-  channel?: 'stable' | 'trunk';
+  channel?: UpdateChannel;
   auto?: boolean;
   state?: 'current' | 'updated' | 'waiting' | 'updating' | 'failed' | 'off';
   message?: string;

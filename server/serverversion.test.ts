@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkBehind, isStale, newestRelease, repoOf, running } from './serverversion.ts';
+import { checkBehind, isStale, newestBeta, newestRelease, repoOf, running } from './serverversion.ts';
 
 const DAY = 86_400_000;
 
@@ -39,10 +39,19 @@ test('newestRelease: the highest vX.Y.Z, other tags ignored', () => {
   assert.equal(newestRelease(['desktop-v1.0.0']), null);
 });
 
-test('checkBehind: trunk compares with the default branch', async () => {
+test('newestBeta: betas and releases as versions, a release newer than its betas', () => {
+  assert.equal(newestBeta(['v0.2.0-beta.1', 'v0.2.0-beta.10', 'v0.2.0-beta.2', 'v0.1.9']), 'v0.2.0-beta.10');
+  assert.equal(newestBeta(['v0.2.0-beta.3', 'v0.2.0', 'v0.2.0-beta.10']), 'v0.2.0');
+  assert.equal(newestBeta(['v0.2.0', 'v0.3.0-beta.1']), 'v0.3.0-beta.1');
+  assert.equal(newestBeta(['v0.10.0-beta.1', 'v0.9.0']), 'v0.10.0-beta.1');
+  assert.equal(newestBeta(['v0.3.0-rc1', 'v0.3.0-beta', 'v0.3.0-beta.01', 'v0.2.0']), 'v0.2.0');
+  assert.equal(newestBeta(['desktop-v1.0.0']), null);
+});
+
+test('checkBehind: edge compares with the default branch', async () => {
   const at = Date.parse('2026-11-20T10:00:00Z');
   const { fetcher, calls } = github({ headSha: 'f'.repeat(40), headDate: '2026-12-06T10:00:00Z', aheadBy: 42 });
-  const b = await checkBehind({ commit: 'a'.repeat(40), at }, 'example/taskdesk', 'trunk', fetcher, 5);
+  const b = await checkBehind({ commit: 'a'.repeat(40), at }, 'example/taskdesk', 'edge', fetcher, 5);
   assert.deepEqual(b, { commits: 42, days: 16, latest: 'fffffff', stale: true, checkedAt: 5 });
   assert.ok(calls[0].endsWith('/repos/example/taskdesk/commits/HEAD'));
   assert.ok(calls[1].includes(`/compare/${'a'.repeat(40)}...${'f'.repeat(40)}`));
@@ -51,7 +60,7 @@ test('checkBehind: trunk compares with the default branch', async () => {
 test('checkBehind: a current server is not stale', async () => {
   const now = Date.now();
   const { fetcher } = github({ headSha: 'f'.repeat(40), headDate: new Date(now).toISOString(), aheadBy: 0 });
-  const b = await checkBehind({ commit: 'f'.repeat(40), at: now - DAY / 2 }, 'example/taskdesk', 'trunk', fetcher);
+  const b = await checkBehind({ commit: 'f'.repeat(40), at: now - DAY / 2 }, 'example/taskdesk', 'edge', fetcher);
   assert.equal(b?.stale, false);
   assert.equal(b?.commits, 0);
 });
@@ -67,9 +76,19 @@ test('checkBehind: stable compares with the newest release, and without one says
   assert.equal(await checkBehind({ commit: 'a'.repeat(40), at }, 'example/taskdesk', 'stable', none.fetcher), null);
 });
 
+test('checkBehind: beta compares with the newest beta or release', async () => {
+  const at = Date.parse('2026-11-01T00:00:00Z');
+  const rel = github({ headSha: 'b'.repeat(40), headDate: '2026-11-03T00:00:00Z', aheadBy: 2, tags: ['v0.3.1', 'v0.4.0-beta.2', 'v0.4.0-beta.1'] });
+  const b = await checkBehind({ commit: 'a'.repeat(40), at }, 'example/taskdesk', 'beta', rel.fetcher);
+  assert.equal(b?.latest, 'v0.4.0-beta.2');
+  assert.ok(rel.calls.some((u) => u.endsWith('/commits/v0.4.0-beta.2')));
+  const stable = github({ headSha: 'b'.repeat(40), headDate: '2026-11-03T00:00:00Z', aheadBy: 2, tags: ['v0.3.1', 'v0.4.0-beta.2'] });
+  assert.equal((await checkBehind({ commit: 'a'.repeat(40), at }, 'example/taskdesk', 'stable', stable.fetcher))?.latest, 'v0.3.1', 'stable never compares with a beta');
+});
+
 test('checkBehind: GitHub errors throw (the caller keeps the last result)', async () => {
   const fetcher = (async () => new Response('{}', { status: 403 })) as unknown as typeof fetch;
-  await assert.rejects(checkBehind({ commit: 'a'.repeat(40), at: 1 }, 'example/taskdesk', 'trunk', fetcher));
+  await assert.rejects(checkBehind({ commit: 'a'.repeat(40), at: 1 }, 'example/taskdesk', 'edge', fetcher));
 });
 
 test('running: the commit of this checkout', () => {

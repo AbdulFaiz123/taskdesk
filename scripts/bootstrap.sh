@@ -9,7 +9,7 @@
 #
 # What it does (safe to run again; a second run updates):
 #  1. git, curl and jq; clones taskdeskdev/taskdesk to /opt/taskdesk-deploy (TASKDESK_DEPLOY_DIR), on the newest
-#     release vX.Y.Z (channel stable) or the newest trunk commit (TASKDESK_UPDATE_CHANNEL=trunk).
+#     release vX.Y.Z (channel stable), the newest beta (TASKDESK_UPDATE_CHANNEL=beta) or the newest trunk commit (=edge).
 #  2. The network: the Taskdesk network by default. Tailscale instead with TS_AUTHKEY set or TASKDESK_NETWORK=tailscale
 #     (joins your tailnet first, with the key or a sign-in link when you run it in a terminal).
 #  3. scripts/install-server.sh with TASKDESK_MULTIPLAYER=1 (each person's agents as their own Linux user; you are the
@@ -24,7 +24,7 @@
 # TASKDESK_MESH_HOST (your own name for the network, an A record to this server; default <ip with dashes>.sslip.io),
 # TASKDESK_OWNER_ID / TASKDESK_OWNER_NAME (the first person on the Taskdesk network, default admin / Admin),
 # TS_AUTHKEY, TASKDESK_HOSTNAME (Tailscale name, default taskdesk), TASKDESK_OWNER_LOGIN (your Tailscale login, needed
-# only for a tagged machine), TASKDESK_UPDATE_CHANNEL (stable | trunk), TASKDESK_REPO (another clone URL), TASKDESK_REF
+# only for a tagged machine), TASKDESK_UPDATE_CHANNEL (stable | beta | edge), TASKDESK_REPO (another clone URL), TASKDESK_REF
 # (a branch, tag or commit to install instead), WITH_HARDEN=0, TASKDESK_IMAGE_BUILD=1 (build a machine image: install
 # everything, set up no network; the first SSH login finishes it). Everything is logged to /var/log/taskdesk-bootstrap.log.
 set -euo pipefail

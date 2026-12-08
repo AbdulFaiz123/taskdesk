@@ -2,35 +2,48 @@
 # Update channel of a Taskdesk install, shared by update-mac.sh and update-server.sh (sourced, not run).
 #
 #   stable  the newest release tag vX.Y.Z (the default for a new install from the public repository)
-#   trunk   the newest commit of origin's trunk: every merge goes live within minutes (the maintainers' own installs)
+#   beta    the newest beta tag vX.Y.Z-beta.N, or the newest vX.Y.Z when that is newer (beta gets every release too)
+#   edge    the newest commit of origin's trunk: every merge goes live within minutes (the maintainers' own installs)
+#   trunk   the old name of edge, accepted everywhere (channel files from before say it; keep until at least 2027-06-30)
 #
 # Where the channel comes from, first match wins:
-#   1. TASKDESK_UPDATE_CHANNEL=stable|trunk in the environment
+#   1. TASKDESK_UPDATE_CHANNEL=stable|beta|edge in the environment
 #   2. the channel file (Mac: ~/.taskdesk/update-channel, server: /etc/taskdesk/update-channel), one word
-#   3. an install that existed before channels did: trunk (it kept following the trunk, as before)
-#   4. scripts/update-channel.default in the checkout (a local, untracked file of a maintainer: trunk)
+#   3. an install that existed before channels did: edge (it kept following the trunk, as before)
+#   4. scripts/update-channel.default in the checkout (a local, untracked file of a maintainer: edge)
 #   5. stable
 # Cases 3 to 5 write the result into the channel file, so a later change of the repository does not switch an install.
-# Switching: write the other word into the file. Neither channel ever goes back to an older commit: moving from trunk to
-# stable stays on the running commit until a release is newer than it.
+# Switching: write the other word into the file. No channel ever goes back to an older commit: moving from edge to
+# beta or stable stays on the running commit until a tag is newer than it.
 
-# td_update_channel <channel file> <existing install: 0|1> <checkout dir>: prints the channel.
+# td_channel_word <word>: the channel a word names (trunk is edge), nothing for an unknown word.
+td_channel_word() {
+  case "$1" in
+    stable | beta | edge) printf '%s\n' "$1" ;;
+    trunk) printf 'edge\n' ;;
+  esac
+}
+
+# td_update_channel <channel file> <existing install: 0|1> <checkout dir>: prints the channel (stable, beta or edge).
 td_update_channel() {
-  local file="$1" existing="$2" dir="$3" c="${TASKDESK_UPDATE_CHANNEL:-}"
+  local file="$1" existing="$2" dir="$3" c="${TASKDESK_UPDATE_CHANNEL:-}" w
   if [ -z "$c" ] && [ -f "$file" ]; then c="$(tr -d ' \t\r\n' < "$file")"; fi
   if [ -z "$c" ]; then
     if [ "$existing" = 1 ]; then
-      c=trunk
+      c=edge
     elif [ -f "$dir/scripts/update-channel.default" ]; then
       c="$(tr -d ' \t\r\n' < "$dir/scripts/update-channel.default")"
     fi
-    case "$c" in stable | trunk) ;; *) c=stable ;; esac
+    c="$(td_channel_word "$c")"
+    [ -n "$c" ] || c=stable
     { mkdir -p "$(dirname "$file")" && printf '%s\n' "$c" > "$file"; } 2>/dev/null || true
   fi
-  case "$c" in
-    stable | trunk) printf '%s\n' "$c" ;;
-    *) echo "Unknown update channel \"$c\" (in TASKDESK_UPDATE_CHANNEL or $file): use stable or trunk." >&2; return 2 ;;
-  esac
+  w="$(td_channel_word "$c")"
+  if [ -z "$w" ]; then
+    echo "Unknown update channel \"$c\" (in TASKDESK_UPDATE_CHANNEL or $file): use stable, beta or edge." >&2
+    return 2
+  fi
+  printf '%s\n' "$w"
 }
 
 # The newest release tag of the tag names on stdin: vX.Y.Z only (no pre-releases), compared as numbers.
@@ -39,14 +52,27 @@ td_newest_release() {
     | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1 | sed '/./s/^/v/'
 }
 
+# The newest tag for beta of the tag names on stdin: vX.Y.Z-beta.N or vX.Y.Z, compared as versions (a release X.Y.Z is
+# newer than every X.Y.Z-beta.N; the betas of one version by their number). Other pre-releases are left out.
+td_newest_beta() {
+  { grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?$' || true; } \
+    | sed -E 's/^v([0-9]+)\.([0-9]+)\.([0-9]+)-beta\.([0-9]+)$/\1 \2 \3 0 \4 &/; s/^v([0-9]+)\.([0-9]+)\.([0-9]+)$/\1 \2 \3 1 0 &/' \
+    | sort -k1,1n -k2,2n -k3,3n -k4,4n -k5,5n | tail -n 1 | awk '{print $6}'
+}
+
 # td_update_target <git function> <channel> <running commit or ""> <trunk commit>
-# Prints "<commit> <label>": what to install. trunk: the trunk commit. stable: the newest release tag, which must be on
-# the trunk; when the running commit already contains it (an install that came from the trunk), the running commit.
-# Returns 4 when stable has no release yet, 5 when the newest release is not on the trunk.
+# Prints "<commit> <label>": what to install. edge: the trunk commit (label "trunk"). stable: the newest release tag;
+# beta: the newest beta or release tag. The tag must be on the trunk; when the running commit already contains it (an
+# install that came from edge, or from a newer beta), the running commit.
+# Returns 4 when the channel has no tag yet, 5 when its newest tag is not on the trunk.
 td_update_target() {
   local git="$1" ch="$2" cur="$3" trunk="$4" tag new
-  if [ "$ch" = trunk ]; then printf '%s %s\n' "$trunk" trunk; return 0; fi
-  tag="$("$git" tag -l 'v*' | td_newest_release)"
+  case "$ch" in edge | trunk) printf '%s %s\n' "$trunk" trunk; return 0 ;; esac
+  if [ "$ch" = beta ]; then
+    tag="$("$git" tag -l 'v*' | td_newest_beta)"
+  else
+    tag="$("$git" tag -l 'v*' | td_newest_release)"
+  fi
   [ -n "$tag" ] || return 4
   new="$("$git" rev-parse "$tag^{commit}")"
   if ! "$git" merge-base --is-ancestor "$new" "$trunk"; then

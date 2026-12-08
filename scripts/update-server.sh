@@ -13,9 +13,10 @@
 #   your own `gh` login for this one command: the token goes to git through the environment, nothing is stored for root.
 # UPDATE_REF: what to install (branch, tag or commit; default: the trunk, origin's default branch, else master; from a
 # local clone its origin/<trunk>, so fetch there first).
-# Without UPDATE_REF the update channel decides (scripts/update-channel.sh): trunk = the newest trunk commit, stable = the
-# newest release tag vX.Y.Z on the trunk. The channel is in /etc/taskdesk/update-channel or TASKDESK_UPDATE_CHANNEL; a
-# server set up before channels existed stays on trunk. It never goes back to an older commit.
+# Without UPDATE_REF the update channel decides (scripts/update-channel.sh): edge = the newest trunk commit, beta = the
+# newest tag vX.Y.Z-beta.N or vX.Y.Z on the trunk, stable = the newest release tag vX.Y.Z on the trunk. The channel is in
+# /etc/taskdesk/update-channel or TASKDESK_UPDATE_CHANNEL (trunk, its old name, still means edge); a server set up
+# before channels existed stays on edge. It never goes back to an older commit.
 # A checkout on a branch is fast-forwarded; a detached checkout (a deploy copy) is moved to the new commit.
 # FORCE=1 installs again also when nothing changed.
 #
@@ -135,9 +136,11 @@ take() {  # take <name>: prints the word and removes the request
 NOW=0
 if [ "$AUTO" = 1 ] && [ -d "$REQ" ]; then
   [ "$(take now)" = now ] && NOW=1
+  # trunk: the old name of edge (a service from before the rename may still ask for it); the file gets the new word.
   case "$(take channel)" in
     stable) printf 'stable\n' >"$CHANNEL_FILE"; echo "Channel set to stable (asked in the app)." ;;
-    trunk) printf 'trunk\n' >"$CHANNEL_FILE"; echo "Channel set to trunk (asked in the app)." ;;
+    beta) printf 'beta\n' >"$CHANNEL_FILE"; echo "Channel set to beta (asked in the app)." ;;
+    edge | trunk) printf 'edge\n' >"$CHANNEL_FILE"; echo "Channel set to edge (asked in the app)." ;;
   esac
   case "$(take auto)" in
     on) AUTO_ON=1; [ -d "$STATE_DIR" ] && printf 'on\n' >"$STATE_DIR/auto"; echo "Automatic updates on (asked in the app)." ;;
@@ -222,15 +225,16 @@ if ! fetch "$REF"; then
 fi
 NEW="$(git_root rev-parse FETCH_HEAD)"
 WHAT="$REF"
-if [ "$CHANNEL" = stable ]; then
-  # The release tags of the source (a moved tag cannot take the server back: see td_update_target and install-server.sh).
+if [ "$CHANNEL" = stable ] || [ "$CHANNEL" = beta ]; then
+  # The release (and beta) tags of the source (a moved tag cannot take the server back: see td_update_target and install-server.sh).
   if ! fetch '+refs/tags/v*:refs/tags/v*'; then echo "Could not fetch the release tags from $SRC." >&2; exit 1; fi
   STATUS=0
-  TARGET="$(td_update_target git_root stable "$(git_root rev-parse HEAD)" "$NEW")" || STATUS=$?
+  TARGET="$(td_update_target git_root "$CHANNEL" "$(git_root rev-parse HEAD)" "$NEW")" || STATUS=$?
   case "$STATUS" in
     0) NEW="${TARGET%% *}"; WHAT="${TARGET#* }" ;;
-    4) status current "Channel stable: no release (vX.Y.Z tag) yet."
-       [ "$AUTO" = 1 ] || echo "Channel stable: no release (vX.Y.Z tag) yet. Staying on $BEFORE."
+    4) NO_TAG="Channel $CHANNEL: no release ($([ "$CHANNEL" = beta ] && echo "vX.Y.Z or vX.Y.Z-beta.N" || echo vX.Y.Z) tag) yet."
+       status current "$NO_TAG"
+       [ "$AUTO" = 1 ] || echo "$NO_TAG Staying on $BEFORE."
        exit 0 ;;
     *) exit 3 ;;
   esac

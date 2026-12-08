@@ -11,14 +11,17 @@ Taskdesk is developed here, in the public repository (`taskdeskdev/taskdesk`): e
 
 ## Update channels
 
-Every install updates itself (Mac: the launchd job `dev.taskdesk.update` every 5 minutes; server: `update-server.sh`). The channel decides to what:
+Every install updates itself (Mac: the launchd job `dev.taskdesk.update` every 5 minutes; server: `update-server.sh`). The channel decides to what. The same three names on every platform:
 
-| Channel | Installs | Default for |
+| Channel | Installs | For |
 | --- | --- | --- |
-| `stable` | the newest release tag `vX.Y.Z` that is on `master` | new installs from the public repository |
-| `trunk` | the newest commit of `master`: every merge within minutes | the maintainers' installs (their channel file says `trunk`; a local, untracked `scripts/update-channel.default` with `trunk` does the same for a new install) and every install made before channels existed |
+| `stable` | the newest release tag `vX.Y.Z` that is on `master` | everyone; the default for new installs from the public repository |
+| `beta` | the newest tag `vX.Y.Z-beta.N` on `master`, or the newest `vX.Y.Z` when that is newer: people on beta get every release too | a small group that tries builds a few days before stable, and anyone who opts in |
+| `edge` | the newest commit of `master`: every merge within minutes | the people who build Taskdesk (their channel file says `edge`; a local, untracked `scripts/update-channel.default` with `edge` does the same for a new install) and every install made before channels existed |
 
-The channel is read from `TASKDESK_UPDATE_CHANNEL`, else the channel file (`~/.taskdesk/update-channel` on a Mac, `/etc/taskdesk/update-channel` on a server). The first update writes that file, so a later change of the repository does not switch an install. Neither channel goes back to an older commit: an install that moves from `trunk` to `stable` stays on its commit until a release is newer. The logic is in `scripts/update-channel.sh`, tested in `scripts/update-channel.test.mjs`.
+`trunk` is the old name of `edge` and stays accepted everywhere (channel files, `TASKDESK_UPDATE_CHANNEL`, `update-channel.default`, the server's status and the app's requests; keep it until at least 2027-06-30). A file Taskdesk writes says `edge`. Versions compare as versions: `v0.10.0` is newer than `v0.9.0`, `v0.4.0-beta.10` newer than `v0.4.0-beta.2`, and a release `vX.Y.Z` newer than all of its `vX.Y.Z-beta.N`. Other pre-release tags (`-rc1`) are left out. The beta and release tags are made by the promotion workflow.
+
+The channel is read from `TASKDESK_UPDATE_CHANNEL`, else the channel file (`~/.taskdesk/update-channel` on a Mac, `/etc/taskdesk/update-channel` on a server). The first update writes that file, so a later change of the repository does not switch an install. Switch it in Settings › Care: Channel (a server: Server updates, admins only; it leaves a request the update timer applies; a Mac: the service writes its channel file, `POST /api/update-channel`), or write the word into the file. No channel goes back to an older commit: an install that moves from `edge` to `beta` or `stable`, or from `beta` to `stable`, stays on its commit until a tag of its new channel is newer. How far an install is behind (`server/serverversion.ts`) compares with the same target: the trunk on edge, the newest beta or release on beta, the newest release on stable. The logic is in `scripts/update-channel.sh`, tested in `scripts/update-channel.test.mjs`.
 
 ## Channels and promotion
 

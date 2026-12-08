@@ -16,8 +16,9 @@
 #                                     a running agent session, then restarts anyway (the sessions resume)
 #
 # Only merged code runs: the copy follows its update channel (scripts/update-channel.sh: stable = the newest release tag,
-# trunk = origin's trunk; the channel is in ~/.taskdesk/update-channel or TASKDESK_UPDATE_CHANNEL), refuses local changes
-# and never goes back to an older commit.
+# beta = the newest beta or release tag, edge = origin's trunk; the channel is in ~/.taskdesk/update-channel, which
+# Settings › General › Updates writes, or TASKDESK_UPDATE_CHANNEL), refuses local changes and never goes back to an
+# older commit.
 # FORCE=1 installs again also when nothing changed. TASKDESK_APP_DIR moves the copy. To run a checkout of your own
 # instead (developing Taskdesk itself): TASKDESK_INSTALL_HERE=1 ./scripts/install.sh in that checkout.
 set -euo pipefail
@@ -154,7 +155,8 @@ TRUNK="$(g symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | s
 TRUNK="${TRUNK:-master}"
 TRUNK_HEAD="$(g rev-parse "origin/$TRUNK")"
 BEFORE="$(g rev-parse HEAD)"
-# The commit to install: the trunk, or (stable) the newest release tag; a fresh clone without any release takes the trunk.
+# The commit to install: the trunk (edge), or the newest release tag (stable; beta: also beta tags); a fresh clone
+# without any such tag takes the trunk.
 STATUS=0
 TARGET="$(td_update_target g "$CHANNEL" "$([ "$FIRST" = 1 ] || echo "$BEFORE")" "$TRUNK_HEAD")" || STATUS=$?
 case "$STATUS" in
@@ -163,7 +165,7 @@ case "$STATUS" in
        echo "No release (vX.Y.Z tag) yet: installing the trunk for now; the next release is installed when it is newer."
        TARGET="$TRUNK_HEAD trunk"
      else
-       TARGET="$BEFORE the running commit (channel stable: no vX.Y.Z release yet)"
+       TARGET="$BEFORE the running commit (channel $CHANNEL: no release yet)"
      fi ;;
   *) exit 3 ;;
 esac

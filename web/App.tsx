@@ -70,8 +70,8 @@ import { PairPhone } from "./PairPhone.tsx";
 import { NetworkPage } from "./Network.tsx";
 import { BugReport, type ReportOpen } from "./BugReport.tsx";
 import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
-import type { BugReportRow, ServerUpdate, VersionInfo } from "./api.ts";
-import { failureState, kindLabel, nightlyLine, REPORT_CHOICES, updateLine, type CareReports, type CareStatus } from "./care.ts";
+import type { BugReportRow, ServerUpdate, UpdateChannel, VersionInfo } from "./api.ts";
+import { CHANNEL_CHOICES, channelName, failureState, kindLabel, nightlyLine, REPORT_CHOICES, updateLine, type CareReports, type CareStatus } from "./care.ts";
 import { behindNotice, UPDATE_COMMAND } from "./behind.ts";
 import { autoHideMs, ended, serverFeed, type UpdateFeed } from "./updateprogress.ts";
 import { UpdatePanel } from "./UpdateProgress.tsx";
@@ -926,7 +926,7 @@ export function App() {
   }, [server, loadSrvUpdate]);
   /** An admin's change of the server's updates; the timer picks it up within seconds, so look again soon. */
   const askSrvUpdate = useCallback(
-    (r: { now?: true; channel?: "stable" | "trunk"; auto?: boolean }, done: string) => {
+    (r: { now?: true; channel?: UpdateChannel; auto?: boolean }, done: string) => {
       api
         .setServerUpdate(r)
         .then((s) => {
@@ -942,7 +942,7 @@ export function App() {
   const srvUpdater = server && !!srvUpdate?.installed;
   // How far the code this service runs is behind the newest Taskdesk (server/serverversion.ts). On a server it comes
   // with srvUpdate; on a Mac from /api/version every 30 minutes.
-  const [localVersion, setLocalVersion] = useState<VersionInfo | null>(null);
+  const [localVersion, setLocalVersion] = useState<(VersionInfo & { channel?: UpdateChannel }) | null>(null);
   useEffect(() => {
     if (server) return;
     const load = () => api.version().then(setLocalVersion).catch(() => {});
@@ -4104,7 +4104,7 @@ export function App() {
                   />
                 </>
               )}
-              <SetRow label="Version" tip={updateReady ? "It also loads by itself when you step away" : macUpdater() ? (inMacApp ? "This computer updates by itself within 5 minutes of a change" : "The app updates itself; a new version starts with the app") : "Taskdesk loads a new version by itself"}>
+              <SetRow label="Version" tip={updateReady ? "It also loads by itself when you step away" : macUpdater() ? (inMacApp ? "This computer updates by itself: it looks for a new version of its channel every 5 minutes" : "The app updates itself; a new version starts with the app") : "Taskdesk loads a new version by itself"}>
                 {updateReady ? <span className="badge now">New version ready</span> : updBusy ? <span className="badge now">Updating…</span> : <span className="badge ok">Up to date</span>}
                 {(updateReady || (macUpdater() && !(server && srvUpdate))) && (
                   <button type="button" className={`btn sm ${updateReady ? "primary" : ""}`} onClick={updateNow} data-tip={updBusy ? "Show the update's progress · ⇧U" : "Update now · ⇧U"}>
@@ -4223,7 +4223,7 @@ export function App() {
               <>
                 <SetGroup title="Keeps itself healthy" tip="Taskdesk finds what fails, repairs it and reports problems in Taskdesk itself; all your devices">
                   {!(server && srvUpdate) && (
-                    <SetRow label="Updates" tip={care.update.mode === "server" ? "This server updates itself every 5 minutes on its channel; the nightly care run updates it when it is behind or the last update failed" : "This computer updates itself within 5 minutes of a change; the nightly care run checks it"}>
+                    <SetRow label="Updates" tip={care.update.mode === "server" ? "This server updates itself every 5 minutes on its channel; the nightly care run updates it when it is behind or the last update failed" : "This computer looks for a new version of its channel every 5 minutes; the nightly care run checks it"}>
                       <span className={`badge ${up!.warn ? "warn" : "ok"}`}>{up!.text}</span>
                       {(care.update.mode === "server" ? !!srvUpdate?.installed : macUpdater()) && (
                         <button type="button" className="btn sm" onClick={care.update.mode === "server" ? updateServerNow : updateNow} data-tip="Update now · ⇧U">
@@ -4231,6 +4231,20 @@ export function App() {
                         </button>
                       )}
                     </SetRow>
+                  )}
+                  {!server && localVersion?.channel && (
+                    <ChannelPicker
+                      value={localVersion.channel}
+                      onPick={(c) =>
+                        api
+                          .setUpdateChannel(c)
+                          .then((v) => {
+                            setLocalVersion(v);
+                            flash(`Channel: ${channelName(c)}. This computer follows it from its next update, within 5 minutes (never back to an older version)`);
+                          })
+                          .catch((e) => flash((e as Error).message))
+                      }
+                    />
                   )}
                   <SetSwitch label="Repair failures at once" tip="When a scheduled job fails, an agent repairs it in that task right away (once a day per job, no card); it asks you only when only you can fix it" on={care.settings.repair} onChange={(on) => changeCare({ repair: on }, on ? "Failures get repaired at once." : "No repairs at once; the nightly care run still looks at them.")} />
                   <SetSwitch label="Nightly care" tip="Every night at 03:30: updates, the day's failures, upstream reports and the retro (one card in the morning)" on={care.nightly.on} disabled={!care.nightly.available} onChange={(on) => changeCare({ nightly: on }, on ? "Nightly care is on." : "Nightly care is off.")} />
@@ -5427,7 +5441,23 @@ const tasksWorking = (n: number) => `${n} ${n === 1 ? "task" : "tasks"} working`
 /** A time within the next minutes, as 14:32. */
 const clockAt = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-function ServerUpdates({ s, onAsk, onNow, busy }: { s: ServerUpdate; onAsk: (r: { now?: true; channel?: "stable" | "trunk"; auto?: boolean }, done: string) => void; onNow: () => void; busy: boolean }) {
+/** The update channel: Stable, Beta or Edge, the chosen one explained under the label, each in its tooltip. */
+function ChannelPicker({ value, onPick }: { value?: UpdateChannel; onPick: (c: UpdateChannel) => void }) {
+  const cur = CHANNEL_CHOICES.find((c) => c.id === (value ?? "stable")) ?? CHANNEL_CHOICES[0];
+  return (
+    <SetRow label="Channel" sub={tr(cur.tip)}>
+      <span className="seg" role="radiogroup" aria-label={tr("Channel")}>
+        {CHANNEL_CHOICES.map((c) => (
+          <button key={c.id} type="button" role="radio" aria-checked={cur.id === c.id} className={cur.id === c.id ? "on" : ""} data-tip={tr(c.tip)} onClick={() => cur.id !== c.id && onPick(c.id)}>
+            {c.label}
+          </button>
+        ))}
+      </span>
+    </SetRow>
+  );
+}
+
+function ServerUpdates({ s, onAsk, onNow, busy }: { s: ServerUpdate; onAsk: (r: { now?: true; channel?: UpdateChannel; auto?: boolean }, done: string) => void; onNow: () => void; busy: boolean }) {
   if (!s.installed) {
     return (
       <SetGroup title="Server updates">
@@ -5482,22 +5512,11 @@ function ServerUpdates({ s, onAsk, onNow, busy }: { s: ServerUpdate; onAsk: (r: 
             on={s.auto !== false}
             onChange={(on) => onAsk({ auto: on }, on ? "Automatic updates on" : "Automatic updates paused (Update now still works)")}
           />
-          <SetRow label="Channel" tip="Stable: the newest release. Trunk: every merged change within minutes">
-            {(["stable", "trunk"] as const).map((c) => (
-              <button
-                key={c}
-                type="button"
-                className={`btn sm ${s.channel === c ? "primary" : ""}`}
-                onClick={() => s.channel !== c && onAsk({ channel: c }, `Channel: ${c}. The server follows it from the next check (never back to an older version)`)}
-              >
-                {c === "stable" ? "Stable" : "Trunk"}
-              </button>
-            ))}
-          </SetRow>
+          <ChannelPicker value={s.channel} onPick={(c) => onAsk({ channel: c }, `Channel: ${channelName(c)}. The server follows it from the next check (never back to an older version)`)} />
         </>
       ) : (
         <SetRow label="Updates" tip={s.admins?.length ? `${s.admins.join(", ")} can change the channel and automatic updates` : "An admin of this server can change this"}>
-          {s.auto === false ? "Paused" : "Automatic"} · {s.channel ?? "stable"}
+          {s.auto === false ? "Paused" : "Automatic"} · {channelName(s.channel)}
           {s.admins?.length ? <span className="muted">· set by {s.admins.join(", ")}</span> : null}
         </SetRow>
       )}

@@ -20,6 +20,7 @@ test("updateLine: failed, off, behind, up to date", () => {
   assert.equal(updateLine({ mode: "server", installed: false }).warn, true);
   assert.equal(updateLine({ mode: "server", installed: true, auto: true, version: { behind: { commits: 3, days: 1, latest: "a", stale: false, checkedAt: 1 } } }).text, "3 changes behind");
   assert.equal(updateLine({ mode: "server", installed: true, auto: true, channel: "stable", state: "current" }).text, "Up to date · automatic · stable");
+  assert.equal(updateLine({ mode: "server", installed: true, auto: true, channel: "trunk", state: "current" }).text, "Up to date · automatic · edge");
   assert.match(updateLine({ mode: "computer", version: { behind: { commits: 1, days: 0, latest: "a", stale: false, checkedAt: 1 } } }).text, /1 change behind; this computer/);
 });
 

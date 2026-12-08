@@ -2,12 +2,12 @@
 //
 // The service runs as the unprivileged user `taskdesk` and never gets root. The root side is a systemd timer that
 // install-server.sh sets up (deploy/taskdesk-update.{service,timer,path}): every 5 minutes it runs
-// scripts/update-server.sh --auto, which follows the update channel (stable or trunk) and restarts the service only
+// scripts/update-server.sh --auto, which follows the update channel (stable, beta or edge) and restarts the service only
 // when server code changed (bundled: while tasks work, at most one restart every 45 min).
 //
 // The two sides talk through files only:
 // - requests, written here into <data>/update/ (the service's own folder): `now` (update at once; a path unit starts
-//   the update service when it appears), `channel` (stable | trunk), `auto` (on | off). The root script reads them as
+//   the update service when it appears), `channel` (stable | beta | edge), `auto` (on | off). The root script reads them as
 //   plain words, checks them against these lists, and deletes them.
 // - the state, written by the root script into /var/lib/taskdesk-update/status.json (root-owned, readable here): what
 //   runs, the channel, whether auto-updates are on, the last check and its result.
@@ -18,7 +18,15 @@ import { DATA_DIR } from './store.ts';
 export const STATUS_FILE = process.env.TASKDESK_UPDATE_STATUS ?? '/var/lib/taskdesk-update/status.json';
 export const REQUEST_DIR = path.join(DATA_DIR, 'update');
 
-export type Channel = 'stable' | 'trunk';
+/** Update channels (scripts/update-channel.sh): stable = releases vX.Y.Z, beta = vX.Y.Z-beta.N and releases, edge = every merge. */
+export type Channel = 'stable' | 'beta' | 'edge';
+export const CHANNELS: readonly Channel[] = ['stable', 'beta', 'edge'];
+
+/** The channel a word names; `trunk` is the old name of edge (channel files and status from before the rename). */
+export function channelOf(v: unknown): Channel | undefined {
+  if (v === 'trunk') return 'edge';
+  return CHANNELS.includes(v as Channel) ? (v as Channel) : undefined;
+}
 export type UpdateState = 'current' | 'updated' | 'waiting' | 'updating' | 'failed' | 'off';
 export type ServerUpdate = {
   /** The timer is set up on this server (install-server.sh has run since it existed). */
@@ -55,7 +63,8 @@ export function parseStatus(text: string | null): ServerUpdate {
   const out: ServerUpdate = { installed: true };
   const running = str(raw.running, 40);
   if (running && /^[0-9a-f]{7,40}$/.test(running)) out.running = running.slice(0, 12);
-  if (raw.channel === 'stable' || raw.channel === 'trunk') out.channel = raw.channel;
+  const channel = channelOf(raw.channel);
+  if (channel) out.channel = channel;
   if (typeof raw.auto === 'boolean') out.auto = raw.auto;
   if (STATES.includes(raw.state as UpdateState)) out.state = raw.state as UpdateState;
   const message = str(raw.message);
@@ -96,8 +105,9 @@ export function readRequest(body: Record<string, unknown>): UpdateRequest | stri
     r.now = true;
   }
   if (body.channel !== undefined) {
-    if (body.channel !== 'stable' && body.channel !== 'trunk') return 'channel must be stable or trunk';
-    r.channel = body.channel;
+    const channel = channelOf(body.channel);
+    if (!channel) return 'channel must be stable, beta or edge';
+    r.channel = channel;
   }
   if (body.auto !== undefined) {
     if (typeof body.auto !== 'boolean') return 'auto must be true or false';
@@ -122,4 +132,22 @@ export function requestUpdate(r: UpdateRequest, dir = REQUEST_DIR): void {
   if (r.auto !== undefined) put('auto', r.auto ? 'on' : 'off');
   // Last: the path unit starts the run as soon as `now` appears, and the run reads the other two first.
   put('now', r.now ? 'now' : 'settings');
+}
+
+// The computer's own channel (Mac mode): update-mac.sh reads ~/.taskdesk/update-channel, which is <data>/update-channel
+// of the service there (a test instance with its own TASKDESK_DATA keeps its own file and never switches the real one).
+// The service runs as the person, so it writes the file itself; the update job follows it from its next run.
+export const COMPUTER_CHANNEL_FILE = process.env.TASKDESK_UPDATE_CHANNEL_FILE ?? path.join(DATA_DIR, 'update-channel');
+
+/** The channel of this computer's install, or undefined when it has none (a checkout run by hand, not the update copy). */
+export function computerChannel(file = COMPUTER_CHANNEL_FILE): Channel | undefined {
+  const text = readText(file);
+  return text === null ? undefined : channelOf(text.trim());
+}
+
+export function setComputerChannel(channel: Channel, file = COMPUTER_CHANNEL_FILE): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `${channel}\n`);
+  fs.renameSync(tmp, file);
 }

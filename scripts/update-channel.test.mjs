@@ -35,7 +35,7 @@ function repo() {
   return { dir, ids }
 }
 
-test('channel: environment, file, existing install, the repository default, else stable', () => {
+test('channel: environment, file, existing install, the repository default, else stable (trunk = edge)', () => {
   const d = tmp()
   const file = path.join(d, 'data/update-channel')
   const checkout = path.join(d, 'checkout')
@@ -45,21 +45,33 @@ test('channel: environment, file, existing install, the repository default, else
   assert.equal(ch(0).out, 'stable')
   assert.equal(fs.readFileSync(file, 'utf8'), 'stable\n', 'the decision is kept')
   assert.equal(ch(1).out, 'stable', 'the file wins over an existing install')
-  assert.equal(ch(0, { TASKDESK_UPDATE_CHANNEL: 'trunk' }).out, 'trunk', 'the environment wins over the file')
+  assert.equal(ch(0, { TASKDESK_UPDATE_CHANNEL: 'edge' }).out, 'edge', 'the environment wins over the file')
+  assert.equal(ch(0, { TASKDESK_UPDATE_CHANNEL: 'trunk' }).out, 'edge', 'trunk is the old name of edge')
+  assert.equal(ch(0, { TASKDESK_UPDATE_CHANNEL: 'beta' }).out, 'beta')
   assert.equal(fs.readFileSync(file, 'utf8'), 'stable\n', 'the environment is not written')
 
   fs.rmSync(file)
-  assert.equal(ch(1).out, 'trunk', 'an install from before channels stays on trunk')
-  assert.equal(fs.readFileSync(file, 'utf8'), 'trunk\n')
+  assert.equal(ch(1).out, 'edge', 'an install from before channels stays on the trunk: edge')
+  assert.equal(fs.readFileSync(file, 'utf8'), 'edge\n')
+
+  fs.writeFileSync(file, 'trunk\n')
+  assert.equal(ch(0).out, 'edge', 'a channel file from before the rename still works')
+  assert.equal(fs.readFileSync(file, 'utf8'), 'trunk\n', 'and is left as it is')
+  fs.writeFileSync(file, 'beta\n')
+  assert.equal(ch(1).out, 'beta')
 
   fs.rmSync(file)
   fs.writeFileSync(path.join(checkout, 'scripts/update-channel.default'), 'trunk\n')
-  assert.equal(ch(0).out, 'trunk', 'a local default file says trunk')
+  assert.equal(ch(0).out, 'edge', 'a local default file with trunk means edge')
+  assert.equal(fs.readFileSync(file, 'utf8'), 'edge\n', 'the new word is written')
+  fs.rmSync(file)
+  fs.writeFileSync(path.join(checkout, 'scripts/update-channel.default'), 'edge\n')
+  assert.equal(ch(0).out, 'edge')
 
   fs.writeFileSync(file, 'nightly\n')
   const bad = ch(0)
   assert.equal(bad.code, 2)
-  assert.match(bad.err, /Unknown update channel "nightly"/)
+  assert.match(bad.err, /Unknown update channel "nightly".*stable, beta or edge/)
 })
 
 test('newest release: vX.Y.Z compared as numbers, no pre-releases', () => {
@@ -68,19 +80,39 @@ test('newest release: vX.Y.Z compared as numbers, no pre-releases', () => {
   assert.equal(sh(`printf 'v1.0.0-rc1\\nfoo\\n' | td_newest_release`).out, '')
 })
 
-test('target: trunk, the newest release, never back, releases off the trunk refused', () => {
+test('newest beta: vX.Y.Z-beta.N or vX.Y.Z, a release newer than its betas, numbers compared as numbers', () => {
+  const newest = (...tags) => sh(`printf '%s\\n' ${tags.join(' ')} | td_newest_beta`).out
+  assert.equal(newest('v0.2.0-beta.1', 'v0.2.0-beta.10', 'v0.2.0-beta.2', 'v0.1.9'), 'v0.2.0-beta.10')
+  assert.equal(newest('v0.2.0-beta.3', 'v0.2.0', 'v0.2.0-beta.10'), 'v0.2.0', 'the release is newer than its betas')
+  assert.equal(newest('v0.2.0', 'v0.3.0-beta.1'), 'v0.3.0-beta.1', 'a beta of the next version is newer')
+  assert.equal(newest('v0.10.0-beta.1', 'v0.9.0'), 'v0.10.0-beta.1')
+  assert.equal(newest('v0.3.0-rc1', 'v0.3.0-beta', 'v0.3.0-beta.01', 'v0.2.0'), 'v0.2.0', 'other pre-releases are left out')
+  assert.equal(newest('foo', 'v1.0'), '')
+})
+
+test('target: edge (and trunk), the newest release, beta, never back, releases off the trunk refused', () => {
   const { dir, ids } = repo()
   const target = (ch, cur, trunk = ids.c) => sh(`g() { git -C "${dir}" "$@"; }; td_update_target g ${ch} "${cur}" ${trunk}`)
 
+  assert.equal(target('edge', ids.a).out, `${ids.c} trunk`)
   assert.equal(target('trunk', ids.a).out, `${ids.c} trunk`)
   assert.equal(target('stable', ids.a).code, 4, 'no release yet')
+  assert.equal(target('beta', ids.a).code, 4, 'no release or beta yet')
 
   git(dir, 'tag', 'v0.1.0', ids.a)
   git(dir, 'tag', 'v0.2.0', ids.b)
   git(dir, 'tag', 'v0.3.0-rc1', ids.c)
   assert.equal(target('stable', ids.a).out, `${ids.b} v0.2.0`)
   assert.equal(target('stable', '').out, `${ids.b} v0.2.0`, 'a fresh clone')
-  assert.equal(target('stable', ids.c).out, `${ids.c} v0.2.0`, 'from trunk to stable: stays on the newer running commit')
+  assert.equal(target('stable', ids.c).out, `${ids.c} v0.2.0`, 'from edge to stable: stays on the newer running commit')
+  assert.equal(target('beta', ids.a).out, `${ids.b} v0.2.0`, 'beta gets the release when no beta is newer')
+  git(dir, 'tag', 'v0.3.0-beta.1', ids.c)
+  assert.equal(target('beta', ids.a).out, `${ids.c} v0.3.0-beta.1`, 'beta: the newer beta')
+  assert.equal(target('stable', ids.a).out, `${ids.b} v0.2.0`, 'stable never takes a beta')
+  git(dir, 'tag', 'v0.2.1-beta.1', ids.a)
+  assert.equal(target('beta', ids.c).out, `${ids.c} v0.3.0-beta.1`)
+  git(dir, 'tag', 'v0.4.0-beta.1', ids.b)
+  assert.equal(target('beta', ids.c).out, `${ids.c} v0.4.0-beta.1`, 'never back: a newer tag on an older commit keeps the running one')
 
   git(dir, 'checkout', '-q', '-b', 'side', ids.a)
   fs.writeFileSync(path.join(dir, 'side'), 'x')
@@ -126,8 +158,8 @@ test('update-mac.sh: a new install follows releases, never goes back, and an old
   assert.equal(r.code, 0, r.out)
   assert.equal(git(app, 'rev-parse', 'HEAD'), ids.b)
 
-  // Switched to trunk: the newest commit. Back to stable: stays there until a newer release.
-  r = updateMac(origin, home, { TASKDESK_UPDATE_CHANNEL: 'trunk' })
+  // Switched to edge: the newest commit. Back to stable: stays there until a newer release.
+  r = updateMac(origin, home, { TASKDESK_UPDATE_CHANNEL: 'edge' })
   assert.equal(r.code, 0, r.out)
   const d = git(origin, 'rev-parse', 'HEAD')
   assert.equal(git(app, 'rev-parse', 'HEAD'), d)
@@ -136,7 +168,7 @@ test('update-mac.sh: a new install follows releases, never goes back, and an old
   assert.equal(r.code, 0, r.out)
   assert.equal(git(app, 'rev-parse', 'HEAD'), d, 'never back to the older release')
 
-  // An install from before channels (a copy, no channel file) stays on trunk.
+  // An install from before channels (a copy, no channel file) stays on the trunk: edge.
   fs.rmSync(path.join(home, '.taskdesk/update-channel'))
   fs.writeFileSync(path.join(origin, 'e'), 'e')
   git(origin, 'add', '-A')
@@ -144,7 +176,26 @@ test('update-mac.sh: a new install follows releases, never goes back, and an old
   r = updateMac(origin, home)
   assert.equal(r.code, 0, r.out)
   assert.equal(git(app, 'rev-parse', 'HEAD'), git(origin, 'rev-parse', 'HEAD'))
-  assert.equal(fs.readFileSync(path.join(home, '.taskdesk/update-channel'), 'utf8'), 'trunk\n')
+  assert.equal(fs.readFileSync(path.join(home, '.taskdesk/update-channel'), 'utf8'), 'edge\n')
+})
+
+test('update-mac.sh: beta follows beta tags and releases, never back', () => {
+  const { dir: origin, ids } = repo()
+  git(origin, 'tag', 'v0.1.0', ids.a)
+  git(origin, 'tag', 'v0.2.0-beta.1', ids.b)
+  const home = tmp()
+  const app = path.join(home, '.taskdesk/app')
+  fs.mkdirSync(path.join(home, '.taskdesk'), { recursive: true })
+  fs.writeFileSync(path.join(home, '.taskdesk/update-channel'), 'beta\n')
+  let r = updateMac(origin, home)
+  assert.equal(r.code, 0, r.out)
+  assert.equal(git(app, 'rev-parse', 'HEAD'), ids.b, 'the beta, newer than the release')
+  assert.match(r.out, /v0\.2\.0-beta\.1, channel beta/)
+  git(origin, 'tag', 'v0.2.0', ids.c)
+  r = updateMac(origin, home)
+  assert.equal(r.code, 0, r.out)
+  assert.equal(git(app, 'rev-parse', 'HEAD'), ids.c, 'the release reaches beta too')
+  assert.equal(fs.readFileSync(path.join(home, '.taskdesk/update-channel'), 'utf8'), 'beta\n')
 })
 
 test('update-mac.sh: a clone with an update-channel.default follows the trunk', () => {
@@ -157,7 +208,7 @@ test('update-mac.sh: a clone with an update-channel.default follows the trunk', 
   const r = updateMac(origin, home)
   assert.equal(r.code, 0, r.out)
   assert.equal(git(path.join(home, '.taskdesk/app'), 'rev-parse', 'HEAD'), git(origin, 'rev-parse', 'HEAD'))
-  assert.equal(fs.readFileSync(path.join(home, '.taskdesk/update-channel'), 'utf8'), 'trunk\n')
+  assert.equal(fs.readFileSync(path.join(home, '.taskdesk/update-channel'), 'utf8'), 'edge\n')
 })
 
 test('update-mac.sh: a fresh public install before the first release takes the trunk', () => {
@@ -178,10 +229,10 @@ test('update-mac.sh: one update at a time (a lock with the pid; a lock of a gone
   const other = spawn('sleep', ['60'])
   try {
     fs.writeFileSync(path.join(lock, 'pid'), `${other.pid}\n`)
-    let r = updateMac(origin, home, { ARGS: '--auto', TASKDESK_UPDATE_CHANNEL: 'trunk' })
+    let r = updateMac(origin, home, { ARGS: '--auto', TASKDESK_UPDATE_CHANNEL: 'edge' })
     assert.equal(r.code, 0, r.out)
     assert.deepEqual(r.installed, [])
-    r = updateMac(origin, home, { TASKDESK_UPDATE_CHANNEL: 'trunk', TASKDESK_UPDATE_LOCK_WAIT: '2' })
+    r = updateMac(origin, home, { TASKDESK_UPDATE_CHANNEL: 'edge', TASKDESK_UPDATE_LOCK_WAIT: '2' })
     assert.equal(r.code, 1, r.out)
     assert.match(r.out, /another update is running/)
     assert.deepEqual(r.installed, [])
@@ -193,7 +244,7 @@ test('update-mac.sh: one update at a time (a lock with the pid; a lock of a gone
     await gone
   }
   // Its run is gone: the next one takes the lock over, installs and leaves no lock behind.
-  const r = updateMac(origin, home, { TASKDESK_UPDATE_CHANNEL: 'trunk' })
+  const r = updateMac(origin, home, { TASKDESK_UPDATE_CHANNEL: 'edge' })
   assert.equal(r.code, 0, r.out)
   assert.deepEqual(r.installed, ['installed c'])
   assert.equal(fs.existsSync(lock), false)

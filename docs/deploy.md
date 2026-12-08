@@ -93,8 +93,8 @@ server keeps the network it was set up with; both can run side by side
 
 ## What the install does
 
-1. Clones Taskdesk to `/opt/taskdesk-deploy`, on the newest release (`TASKDESK_UPDATE_CHANNEL=trunk` follows every
-   merge instead).
+1. Clones Taskdesk to `/opt/taskdesk-deploy`, on the newest release (`TASKDESK_UPDATE_CHANNEL=beta` takes betas a few
+   days before a release, `TASKDESK_UPDATE_CHANNEL=edge` every merge).
 2. Runs [scripts/install-server.sh](../scripts/install-server.sh): Node, Claude Code, Google Chrome for the server
    browser, Docker, the systemd units, each person's agents as their own Linux user; and the base hardening
    (automatic security updates; a firewall that lets in only SSH and the network's ports 443/tcp, 3478/udp and
@@ -107,7 +107,7 @@ server keeps the network it was set up with; both can run side by side
 Afterwards:
 
 - **Updates come by themselves.** A timer checks every 5 minutes and installs the newest version of your channel
-  (stable: releases, trunk: every merge). A new version that restarts the service is bundled: while tasks work, at most one
+  (stable: releases, beta: tested builds a few days before a release, edge: every merge). A new version that restarts the service is bundled: while tasks work, at most one
   restart every 45 minutes (also for a deploy run by hand; Update now goes at once); working tasks resume after the restart. An admin changes it in the app, no root shell:
   Settings › Care › Server updates (Update now, ⇧U; the channel; pause). Agents can do the same through
   `POST /api/server-update`. By hand: `sudo /opt/taskdesk-deploy/scripts/update-server.sh`.
