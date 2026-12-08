@@ -58,6 +58,11 @@ class BotsTodosTest {
         assertEquals(mapOf("face" to "🔭", "name" to "Finder", "job" to "Finds customers", "budget" to 0.0, "level" to 1), e.body())
         assertEquals("🔭 Finder", e.title("🔭 Scout", info))
         assertNull("a title the person changed stays", e.title("Lead finder", info))
+        // A drawn glyph face has no text form: the title is just the name, and its color comes from the face.
+        assertEquals("Finder", same.copy(face = "g:ghost:blue", name = "Finder").title("🔭 Scout", info))
+        assertEquals("Scout", BotRules.botTitle("g:ghost:blue", "Scout"))
+        assertEquals(0xFF5B8FD9, BotRules.glyphColor("g:ghost:blue"))
+        assertNull(BotRules.glyphColor("🔭"))
         assertFalse(same.copy(budget = "x").valid)
         assertFalse(same.copy(job = " ").valid)
     }

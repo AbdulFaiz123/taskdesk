@@ -113,7 +113,7 @@ fun BotSheet(
             containerColor = p.bg,
             topBar = {
                 TopAppBar(
-                    title = { Text(b?.let { "${it.face} ${it.name}".trim() } ?: "Bot", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    title = { Text(b?.let { dev.taskdesk.mobile.BotRules.botTitle(it.face, it.name) } ?: "Bot", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     navigationIcon = { IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Close") } },
                     actions = {
                         if (busy == "save") CircularProgressIndicator(Modifier.padding(end = 16.dp).size(20.dp), strokeWidth = 2.dp)

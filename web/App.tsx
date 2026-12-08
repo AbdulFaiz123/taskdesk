@@ -95,6 +95,7 @@ import { SidePane } from "./Side.tsx";
 import { clampShare, openTodoCount, readSide } from "./side.ts";
 import { withFace } from "./botface.ts";
 import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
+import { BotFace } from "./BotFace.tsx";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
 import { HireBot, type BuildExtra } from "./HireBot.tsx";
 import { builderPrompt } from "./botdir.ts";
@@ -1895,9 +1896,9 @@ export function App() {
   const botEdit = route.page === "bot" ? route.id : null;
   const setBotEdit = useCallback((id: string | null) => (id ? go({ page: "bot", id }) : closePage("bot")), [go, closePage]);
   const botsShown = srvCaps.bots;
-  // Read again when a Bot's state changes (not on every update of a working turn), a few seconds later; the WhatsApp
+  // Read again when a Bot's state, face or name changes (not on every update of a working turn), a few seconds later; the WhatsApp
   // chat counts too (a person with only the Personal Assistant).
-  const botKey = !botsShown ? "" : tasksAll.filter((t) => t.bot || t.channel).map((t) => `${t.id}:${t.status}:${t.pending ?? ""}:${t.asking ? 1 : 0}:${t.busy ? 1 : 0}:${t.bot?.metric?.at ?? 0}`).join(",");
+  const botKey = !botsShown ? "" : tasksAll.filter((t) => t.bot || t.channel).map((t) => `${t.id}:${t.status}:${t.pending ?? ""}:${t.asking ? 1 : 0}:${t.busy ? 1 : 0}:${t.bot?.metric?.at ?? 0}:${t.bot?.face ?? ""}:${t.bot?.name ?? ""}`).join(",");
   useEffect(() => {
     if (!botKey) return setBots([]);
     let live = true;
@@ -4911,7 +4912,7 @@ export function App() {
                 >
                   <span className="srow-text">
                     <span className="srow-title">
-                      {t.bot && <span className="srow-face" aria-hidden="true">{face || "🤖"}</span>}
+                      {t.bot && <span className="srow-face" aria-hidden="true"><BotFace face={face || "🤖"} /></span>}
                       {isPriority(t, now) && (
                         <span className="srow-prio" title={`Priority${priorityLeft(t, now) ? `, ${priorityLeft(t, now)} left` : ""} · ⇧X to change`} aria-label="Priority">
                           ⚡

@@ -2658,7 +2658,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 
 :root { --bot-tint: #8a8f98; }
 /* A Bot's task in the lists: its face in a small tile before the title, its name in the second line. */
-.srow-face { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 6px; border-radius: 5px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-size: var(--fs-2xs); line-height: 1; vertical-align: -3px; }
+.srow-face { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 6px; font-size: var(--fs-base); line-height: 1; vertical-align: -3px; }
 .srow-botname { font-weight: 500; color: var(--ink-muted); }
 .srow-now .srow-botname { color: var(--ink-muted); }
 .chip.bot-chip { flex-shrink: 0; color: var(--ink-muted); background: color-mix(in srgb, var(--bot-tint) 9%, transparent); border-color: transparent; }
@@ -3689,3 +3689,21 @@ a.ib-at:hover { text-decoration: underline; }
 .select-ico svg { width: 14px; height: 14px; }
 .tag-pick { position: relative; display: inline-flex; }
 .tag-dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; }
+/* Bot icons: one glyph in one color, no tile (like a project's icon in Claude Code for desktop). */
+.bot-glyph { display: block; flex: none; }
+.bot-face { display: inline-flex; align-items: center; justify-content: center; }
+.face-edit { position: relative; display: inline-flex; }
+.face-edit-btn { display: inline-flex; align-items: center; justify-content: center; padding: 3px; margin: -3px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.face-edit-btn:hover, .face-edit-btn[aria-expanded="true"] { background: var(--surface-hover); }
+.face-pop { position: fixed; z-index: 1000; padding: 6px 0; }
+.face-picker { width: 292px; padding: 12px; border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 10px 30px rgba(0, 0, 0, 0.18); color: var(--ink); }
+.face-colors { display: grid; grid-template-columns: repeat(9, 1fr); gap: 6px; padding-bottom: 10px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.face-colors button { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; }
+.face-colors button.none { background: none; color: var(--ink-muted); }
+.face-colors button.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--action); }
+.face-glyphs { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
+.face-glyphs button { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; display: grid; place-items: center; cursor: pointer; color: var(--ink); }
+.face-glyphs button:hover { background: var(--surface-hover); }
+.face-glyphs button.on { background: var(--surface-strong); }
+.bot-page .face-picker { box-shadow: none; padding: 0; width: auto; max-width: 340px; background: none; }
+.title-face { display: inline-flex; vertical-align: -0.12em; margin-right: 6px; }

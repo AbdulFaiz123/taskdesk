@@ -16,7 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type McpServerConfig, type Options, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { loadRows, observeUsage } from './usagelog.ts';
-import { botChatNote, botNote, budgetLine, familyOf, spentOf, statsOf, weekStart } from './bots.ts';
+import { botChatNote, botTitle, botNote, budgetLine, familyOf, spentOf, statsOf, weekStart } from './bots.ts';
 import { agentAppend, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxThreadNote, memoryNote, openStepsNote, orchestratorSystem, privateNote, STEP_LIST_NOTE, whatsappNote } from './prompts.ts';
 import { planOf } from '../web/plan.ts';
 import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
@@ -923,7 +923,7 @@ function botPeers(t: Task): string[] {
   const co = (b.company ?? '').trim().toLowerCase();
   return listTasks()
     .filter((o) => o.id !== t.id && o.bot && o.bot.unit?.toLowerCase() === unit && (o.bot.company ?? '').trim().toLowerCase() === co && (o.status !== 'archived' || !!o.workflow?.jobs?.length))
-    .map((o) => `${o.bot!.face} ${o.bot!.name}`)
+    .map((o) => botTitle(o.bot!))
     .sort();
 }
 

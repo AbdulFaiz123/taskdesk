@@ -9,6 +9,7 @@ struct BotSheet: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var face = ""
+    @State private var pickFace = false
     @State private var name = ""
     @State private var job = ""
     @State private var budget = ""
@@ -52,7 +53,9 @@ struct BotSheet: View {
                     } header: { Text("Routines") } footer: { HelpText("Run now starts a wake-up at once. A paused routine does not run and costs nothing.") }
                     Section("Bot") {
                         HStack {
-                            TextField("🤖", text: $face).frame(width: 44).multilineTextAlignment(.center)
+                            Button { pickFace = true } label: { BotFaceView(face: face.isEmpty ? "g:ghost" : face, size: 22) }
+                                .buttonStyle(.plain).accessibilityLabel("Change the icon")
+                                .popover(isPresented: $pickFace) { BotFacePicker(face: $face).padding(18).frame(minWidth: 320).presentationCompactAdaptation(.popover) }
                             Divider()
                             TextField("Name", text: $name).textInputAutocapitalization(.words)
                         }
@@ -79,7 +82,7 @@ struct BotSheet: View {
                     Text("This is no longer a Bot.").foregroundStyle(Palette.inkMuted)
                 }
             }
-            .navigationTitle(b.map { "\($0.bot.face) \($0.bot.name)" } ?? "Bot")
+            .navigationTitle(b.map { BotGlyph.title($0.bot.face, $0.bot.name) } ?? "Bot")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
@@ -160,7 +163,7 @@ struct BotSheet: View {
         let f = face.trimmingCharacters(in: .whitespaces), n = name.trimmingCharacters(in: .whitespaces)
         guard await store.run(taskId, "bot", body: ["face": f, "name": n, "job": job.trimmingCharacters(in: .whitespacesAndNewlines), "budget": budgetValue, "level": level]) else { return }
         // The title follows the name while it is still the Bot's own ("🤖 Name"), like when the Bot was made.
-        if let t = task, t.title == "\(b.bot.face) \(b.bot.name)", "\(f) \(n)" != t.title { await store.run(taskId, "rename", body: ["title": "\(f) \(n)"]) }
+        if let t = task, t.title == BotGlyph.title(b.bot.face, b.bot.name), BotGlyph.title(f, n) != t.title { await store.run(taskId, "rename", body: ["title": BotGlyph.title(f, n)]) }
         dismiss()
     }
 

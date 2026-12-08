@@ -12,6 +12,7 @@ import { listPlaces } from './places.ts';
 import { MAC_PLACE } from './macplace.ts';
 import { activity, byOf } from './activity.ts';
 import { isRunning } from './runner.ts';
+import { botTitle } from './bots.ts';
 import { notifyPerson } from './push.ts';
 import { endTaskApprovals } from './taskapprovals.ts';
 
@@ -41,7 +42,7 @@ export function handoverOffer(ctx: Ctx, task: Task, to: string): { offered: stri
   updateTask(task.id, { ownerOffer: { to, from: task.owner, at: Date.now() } });
   const from = getPerson(task.owner)?.name ?? task.owner;
   activity(task.id, 'schedule', `Offered to ${p.name}: it is theirs once they take it over`, { by: byOf(ctx, task.id) });
-  void notifyPerson(to, `Take over ${task.bot.face} ${task.bot.name}?`, `${from} hands this Bot over to you. Open its settings to take it over.`).catch(() => {});
+  void notifyPerson(to, `Take over ${botTitle(task.bot)}?`, `${from} hands this Bot over to you. Open its settings to take it over.`).catch(() => {});
   return { offered: to };
 }
 

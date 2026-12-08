@@ -1189,8 +1189,9 @@ struct BotRow: View {
     let b: BotStats
     private var dot: Color { b.stuck != nil ? Palette.danger : b.needsYou ? Palette.info : b.working ? Palette.live : Palette.inkFaint }
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Text(b.bot.face).font(.title2).frame(width: 30)
+        // The icon lines up with the name (first line), is never clipped and has no tile.
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            BotFaceView(face: b.bot.face, size: 20)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Circle().fill(dot).frame(width: 7, height: 7)

@@ -43,7 +43,7 @@ import { SLASH_OUT, slashOutput, type SlashData, type SlashOutName } from '../sl
 import { costOf, flushUsage, loadRows } from '../usagelog.ts';
 import { planOf } from '../../web/plan.ts';
 import { activity, byOf, refOf } from '../activity.ts';
-import { botFrom, LEVELS, raisesBudget } from '../bots.ts';
+import { botFrom, botTitle, LEVELS, raisesBudget } from '../bots.ts';
 import { applyWork, sortWork } from '../worklist.ts';
 import { declineHandover, handoverOffer, takeHandover } from '../handover.ts';
 import { remindAtOf } from '../../web/when.ts';
@@ -395,7 +395,7 @@ function proposeBudget(task: Task, bot: { name: string; face: string; budget: nu
   if (open) return 'Not asked again: a card about the budget is still open. Wait for the person.';
   addEvent(task.id, {
     kind: 'ask',
-    question: `Raise the budget of ${bot.face} ${bot.name} to $${usd}/month?`,
+    question: `Raise the budget of ${botTitle(bot)} to $${usd}/month?`,
     context: `Now $${bot.budget}/month of company spend.${why ? ` The Bot says: ${why}` : ''}`,
     options: [
       { label: `Approve $${usd}/month`, reply: 'budget-yes' },
@@ -1111,13 +1111,13 @@ export function register(router: Router) {
           dropStaleGrants({ ...task, bot });
           updateTask(task.id, { bot, ...(jobs?.some((j) => !j.fresh) ? { workflow: { jobs: jobs.map((j) => ({ ...j, fresh: true })) } } : {}), ...(!was && task.status === 'archived' ? { status: 'input' as const, pending: 'reply' as const } : {}) });
           if (!was) {
-            updateTask(task.id, { title: `${bot.face} ${bot.name}` });
-            activity(task.id, 'schedule', `Now the Bot ${bot.face} ${bot.name}: $${bot.budget}/month, level ${bot.level} (${LEVELS[bot.level]})`, { by: byOf(ctx, task.id) });
+            updateTask(task.id, { title: botTitle(bot) });
+            activity(task.id, 'schedule', `Now the Bot ${botTitle(bot)}: $${bot.budget}/month, level ${bot.level} (${LEVELS[bot.level]})`, { by: byOf(ctx, task.id) });
           } else {
             const changed = [was.name !== bot.name && `name ${bot.name}`, was.budget !== bot.budget && `budget $${bot.budget}/month`, was.level !== bot.level && `level ${bot.level} (${LEVELS[bot.level]})`, was.job !== bot.job && 'job', (was.team ?? []).join() !== (bot.team ?? []).join() && `team ${(bot.team ?? []).map((p) => getPerson(p)?.name ?? p).join(', ') || 'none'}`, (was.manager ?? null) !== (bot.manager ?? null) && `manager ${bot.manager ? (getPerson(bot.manager)?.name ?? bot.manager) : 'the owner'}`, (was.notify ?? 'manager') !== (bot.notify ?? 'manager') && (bot.notify === 'team' ? 'asks everyone on the team' : 'asks only the manager')].filter(Boolean);
             if (changed.length) activity(task.id, 'schedule', `Bot changed: ${changed.join(', ')}`, { by: byOf(ctx, task.id) });
             // The title follows a new name or face while it is still the Bot's own ("<face> <name>").
-            if ((was.name !== bot.name || was.face !== bot.face) && task.title === `${was.face} ${was.name}`) updateTask(task.id, { title: `${bot.face} ${bot.name}` });
+            if ((was.name !== bot.name || was.face !== bot.face) && task.title === botTitle(was)) updateTask(task.id, { title: botTitle(bot) });
           }
           if (!was) makeBotDir(task, bot.dir);
           // An offer that no longer fits (its person left the team) ends; a new one goes out after the save worked.

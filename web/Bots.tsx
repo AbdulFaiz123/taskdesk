@@ -12,6 +12,7 @@ import { I } from "./icons.tsx";
 import { Avatar } from "./Team.tsx";
 import { InfoTip, Select } from "./ui.tsx";
 import { Page } from "./Page.tsx";
+import { BotFace, BotFaceEdit, FacePicker, faceText } from "./BotFace.tsx";
 import { whenText } from "./when.ts";
 import { getMe, isMultiplayer, myId, personName } from "./team.ts";
 import { JobButtons, pausedTip } from "./jobs.tsx";
@@ -23,7 +24,6 @@ export const LEVEL_HINT = [
   "Merges its own PRs when CI is green. Deploys stay yours.",
   "Merges and deploys by itself. Messages to people stay cards.",
 ];
-export const FACES = ["🤖", "🧭", "🟢", "🩺", "🌱", "📚", "🧪", "📥", "🛡️", "🚀", "🔭", "🦉", "🐝", "🧹", "📈", "🎯", "🔎", "📣", "🛟", "💚", "🗂️", "🧾", "💸", "📊", "⚖️"];
 export const WAKES = ["every 3 hours", "every morning at 9:00", "weekdays at 9:00", "3 times a day (8:00, 13:00, 18:00)", "Mondays at 9:00"];
 
 /** A ready-made Bot. `wake`, `level` and `budget` are its usual setup: the new Bot suggests them in its first card
@@ -177,7 +177,7 @@ export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, 
                 </span>
               ) : (
                 <button type="button" key={b!.id} className={`bot-row slim ${b!.id === selected && !board ? "sel" : ""}`} onClick={() => onOpen(b!.id)}>
-                  <span className="bot-face">{b!.bot.face}</span>
+                  <span className="bot-face"><BotFace face={b!.bot.face} /></span>
                   <span className="bot-row-name">{b!.bot.name}</span>
                   {(b!.stuck || needMe(b!)) && <span className={`bot-dot${b!.stuck ? " bad" : ""}`} title={b!.stuck ? `Stuck: ${b!.stuck.why}` : "Needs you"} />}
                 </button>
@@ -211,7 +211,9 @@ function AssistantCard({ b, now, onOpen, onSettings }: { b: BotStats; now: numbe
 function BotLine({ b, sub, pill, when, money: spend, gear, onOpen, onSettings }: { b: BotStats; sub: string; pill: ReactNode; when: string; money: ReactNode; gear: string; onOpen: () => void; onSettings: () => void }) {
   return (
     <div role="button" tabIndex={0} className={`bot-line${b.needsYou ? " needs" : ""}`} onClick={onOpen} onKeyDown={(e) => e.key === "Enter" && onOpen()}>
-      <span className="bot-face">{b.bot.face}</span>
+      <span className="bot-face" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+        <BotFaceEdit face={b.bot.face} onPick={(f) => void api.setBot(b.id, { face: f }).catch(() => {})} />
+      </span>
       <span className="bot-line-name">
         <b>{b.bot.name}</b>
         <span className="bot-sub">{sub}</span>
@@ -473,18 +475,6 @@ function useEsc(onClose: () => void) {
   }, [onClose]);
 }
 
-function Faces({ face, setFace }: { face: string; setFace: (f: string) => void }) {
-  return (
-    <div className="bot-faces" role="radiogroup" aria-label="Face">
-      {FACES.map((f) => (
-        <button type="button" key={f} role="radio" aria-checked={f === face} className={f === face ? "on" : ""} onClick={() => setFace(f)}>
-          {f}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** Multiplayer: whose Bot it is. Picking someone on its team offers it to them on Save; it is theirs once they take
  *  it over (server/handover.ts): it then runs as their user with their accounts and logins, its cards, approvals and
  *  to-dos go to them, and the old owner leaves it. */
@@ -518,7 +508,7 @@ function TakeOver({ task, flash, onClose }: { task: Task; flash: (m: string) => 
     setBusy(true);
     try {
       await api.takeBot(task.id, no);
-      flash(no ? `Said no: it stays with ${personName(task.owner)}.` : `${task.bot!.face} ${task.bot!.name} is yours now.`);
+      flash(no ? `Said no: it stays with ${personName(task.owner)}.` : `${faceText(task.bot!.face)} ${task.bot!.name} is yours now.`.trim());
       onClose();
     } catch (e) {
       flash((e as Error).message);
@@ -670,7 +660,7 @@ export function BotSettings({ task, companies, units, onClose, flash }: { task: 
       const old = { face: bot.face, name: bot.name, job: bot.job, company: bot.company ?? "", unit: bot.unit ?? "", budget: bot.budget, level: bot.level, ...(isMultiplayer() ? { team: bot.team ?? [], manager: bot.manager ?? null, notify: bot.notify ?? "manager" } : {}) };
       record(`Changed the Bot ${bot.name}`, () => api.setBot(task.id, old));
       await api.setBot(task.id, { face, name: name.trim(), job: job.trim(), company: company.trim(), unit: unit.trim(), budget, level, ...(isMultiplayer() ? { team, manager: manager && manager !== task.owner && team.includes(manager) ? manager : null, notify } : {}), ...(offer ? { owner } : {}) });
-      flash(offer && owner !== task.owner ? `${face} ${name.trim()} is offered to ${personName(owner)}: theirs once they take it over.` : `${face} ${name.trim()} saved.`);
+      flash(offer && owner !== task.owner ? `${faceText(face)} ${name.trim()} is offered to ${personName(owner)}: theirs once they take it over.` : `${faceText(face)} ${name.trim()} saved.`.trim());
       onClose();
     } catch (e) {
       flash((e as Error).message);
@@ -690,7 +680,7 @@ export function BotSettings({ task, companies, units, onClose, flash }: { task: 
   };
   return (
     <Page
-      title={`${face} ${name || bot.name}`}
+      title={`${faceText(face)} ${name || bot.name}`.trim()}
       lede={
         <>
           Its notes: <code>{bot.dir}</code>
@@ -708,7 +698,7 @@ export function BotSettings({ task, companies, units, onClose, flash }: { task: 
             void save();
           }}
         >
-          <Faces face={face} setFace={setFace} />
+          <FacePicker face={face} onPick={setFace} />
           <div className="bot-form-row">
             <label>
               Name

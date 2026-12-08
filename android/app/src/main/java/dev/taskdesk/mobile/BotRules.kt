@@ -7,6 +7,19 @@ import java.util.Locale
 
 /** The Bot sheet's words and checks (ios/Taskdesk/BotSheet.swift, API.swift `BotStats`). Pure, tested. */
 object BotRules {
+    /** A face as text: a drawn glyph ("g:<glyph>:<color>", web/BotFace.tsx) has none. */
+    fun faceText(face: String): String = if (face.trim().startsWith("g:")) "" else face.trim()
+
+    /** "<face> <name>", or just the name for a glyph face: a Bot's own title. */
+    fun botTitle(face: String, name: String): String = listOf(faceText(face), name.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+
+    /** The color of a glyph face as ARGB (the web's FACE_COLORS); null: no color or not a glyph. */
+    fun glyphColor(face: String): Long? = when (face.trim().split(':').getOrNull(2)) {
+        "red" -> 0xFFD65A55; "orange" -> 0xFFD9784A; "yellow" -> 0xFFE5A840; "green" -> 0xFF669F4F
+        "teal" -> 0xFF54998A; "blue" -> 0xFF5B8FD9; "purple" -> 0xFF7A67CC; "pink" -> 0xFFC25A85
+        else -> null
+    }
+
     /** The levels (web Bots.tsx, docs/bots.md): what a Bot may do without asking. */
     val LEVELS = listOf("Watch and tell", "Propose", "Merge on green", "Deploy")
 
@@ -73,8 +86,8 @@ object BotRules {
         fun body(): Map<String, Any?> = mapOf("face" to face.trim(), "name" to name.trim(), "job" to job.trim(), "budget" to (budgetValue ?: 0.0), "level" to level)
         /** The new title when the old one was still "<face> <name>"; null: keep it. */
         fun title(old: String, b: dev.taskdesk.mobile.api.BotStats.Info): String? {
-            val now = "${face.trim()} ${name.trim()}"
-            return now.takeIf { old == "${b.face} ${b.name}" && it != old }
+            val now = botTitle(face, name)
+            return now.takeIf { old == botTitle(b.face, b.name) && it != old }
         }
     }
 }
