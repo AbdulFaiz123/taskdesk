@@ -34,7 +34,7 @@ import { clearShown, ensureWebPush, onWebPushOpen } from "./webpush.ts";
 import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from "./NewSession.tsx";
 import type { Recording } from "./voice.ts";
 import { Onboarding } from "./Onboarding.tsx";
-import { I, RowMark } from "./icons.tsx";
+import { BotGlyph, I, RowMark } from "./icons.tsx";
 import { ROW_WORD_TEXT, rowKind, rowMark, rowWord } from "./rowstatus.ts";
 import { BotFace } from "./BotFace.tsx";
 import { ago, duration, folderName } from "./md.tsx";
@@ -95,6 +95,8 @@ import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
 import { WHO } from "./issues.ts";
 import { FolderPick, SideSort } from "./SideSort.tsx";
+import { SessionMenu } from "./SessionMenu.tsx";
+import { isUnread } from "./unread.ts";
 import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, sectionize } from "./sidesort.ts";
 import { IssuesPage, TODOS_WHO } from "./Issues.tsx";
 import { INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
@@ -2212,6 +2214,8 @@ export function App() {
     [flash],
   );
   const [folderPick, setFolderPick] = useState<{ x: number; y: number; taskId: string } | null>(null);
+  // Right-click menu of a session row (web/RowMenu.tsx).
+  const [rowMenu, setRowMenu] = useState<{ x: number; y: number; taskId: string } | null>(null);
   const [dropOn, setDropOn] = useState<string | null>(null);
   // Pinned tasks (web/pins.ts) head the list in a group of their own; the rest is sorted as the setting says.
   const sections = useMemo(() => {
@@ -2555,6 +2559,49 @@ export function App() {
     flash("Moved back to Needs you", { undo: true });
     await mutate(task.id, patches.unarchive(), () => api.action(task.id, "unarchive")).catch((e) => flash((e as Error).message));
   }, [task, mainTask, list, flash, remember, mutate, denied, decided]);
+  // Unread (web/unread.ts): opening a task with news marks it read for this person; the row menu can mark it unread again.
+  const markSeen = useCallback((id: string, unread = false) => {
+    const who = pinWho();
+    setTasks((l) => l.map((x) => (x.id === id ? { ...x, seen: { ...(x.seen ?? {}), [who]: unread ? -1 : Date.now() } } : x)));
+    void api.setSeen(id, unread).catch(() => {});
+  }, []);
+  // The open task's news is seen as soon as it shows (unless the person just marked it unread).
+  const keepUnreadRef = useRef<string | null>(null);
+  const openUnread = !!task && isUnread(task, pinWho());
+  const openId = task?.id ?? null;
+  useEffect(() => {
+    if (keepUnreadRef.current && keepUnreadRef.current !== openId) keepUnreadRef.current = null;
+    if (!openId || !openUnread || keepUnreadRef.current === openId) return;
+    const mark = () => !document.hidden && markSeen(openId);
+    mark();
+    document.addEventListener("visibilitychange", mark);
+    return () => document.removeEventListener("visibilitychange", mark);
+  }, [openId, openUnread, markSeen]);
+  const archiveRow = useCallback(
+    (t: Task) => {
+      if (denied(t, t.status === "archived" ? "unarchive" : "archive")) return;
+      const un = t.status === "archived";
+      remember(t, un ? "Unarchived" : "Archived");
+      flash(un ? "Moved back to Needs you" : "Archived", { undo: true });
+      void mutate(t.id, un ? patches.unarchive() : patches.archive(), () => api.action(t.id, un ? "unarchive" : "archive")).catch((e) => flash((e as Error).message));
+    },
+    [denied, remember, flash, mutate],
+  );
+  const deleteRow = useCallback(
+    async (t: Task) => {
+      if (denied(t, "delete")) return;
+      try {
+        await api.action(t.id, "stop").catch(() => {});
+        await api.action(t.id, "delete");
+        setTasks((l) => l.filter((x) => x.id !== t.id));
+        setSelected((s) => (s === t.id ? null : s));
+        flash("Deleted");
+      } catch (e) {
+        flash((e as Error).message);
+      }
+    },
+    [denied, flash],
+  );
   // N: a new side chat in the open task (web/sidechats.ts). It opens empty, with the reply box ready.
   const newSideChat = useCallback(async () => {
     if (!mainTask || mainTask.channel || mainTask.incognito || mainTask.status === "archived") return;
@@ -5144,6 +5191,31 @@ export function App() {
             <span>{tr(TAB_NAME[tab])}</span>
           </div>
         )}
+        {rowMenu && (() => {
+          const t = tasks.find((x) => x.id === rowMenu.taskId);
+          if (!t) return null;
+          return (
+            <SessionMenu
+              at={rowMenu}
+              title={t.title}
+              unread={isUnread(t, pinWho())}
+              pinned={isPinned(t, pinWho())}
+              archived={t.status === "archived"}
+              can={{ rename: canDo(t, "rename"), archive: canDo(t, t.status === "archived" ? "unarchive" : "archive"), delete: canDo(t, "delete") }}
+              onUnread={() => {
+                const un = !isUnread(t, pinWho());
+                keepUnreadRef.current = un ? t.id : null;
+                markSeen(t.id, un);
+              }}
+              onPin={t.status !== "archived" && !t.channel ? () => void setPinned(t, !isPinned(t, pinWho())) : null}
+              onRename={(title) => void renameTask(t, title)}
+              onArchive={() => archiveRow(t)}
+              onDelete={() => void deleteRow(t)}
+              onFolder={folderSort ? () => setFolderPick({ x: rowMenu.x, y: rowMenu.y, taskId: t.id }) : null}
+              onClose={() => setRowMenu(null)}
+            />
+          );
+        })()}
         {folderPick && (
           <FolderPick
             at={folderPick}
@@ -5200,15 +5272,11 @@ export function App() {
                   type="button"
                   draggable={folderSort || undefined}
                   onDragStart={folderSort ? (e) => e.dataTransfer.setData("text/x-taskdesk-task", t.id) : undefined}
-                  onContextMenu={
-                    folderSort
-                      ? (e) => {
-                          e.preventDefault();
-                          setFolderPick({ x: e.clientX, y: e.clientY, taskId: t.id });
-                        }
-                      : undefined
-                  }
-                  className={`srow ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === rowSel && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab && !(tab === "input" && v === "working" && !workingTab) && !isPinned(t, pinWho()) ? "moved" : ""}`}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setRowMenu({ x: e.clientX, y: e.clientY, taskId: t.id });
+                  }}
+                  className={`srow ${isUnread(t, pinWho()) && t.id !== rowSel ? "unread" : ""} ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === rowSel && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab && !(tab === "input" && v === "working" && !workingTab) && !isPinned(t, pinWho()) ? "moved" : ""}`}
                   data-k={rowKind(t, v, needsYou(t))}
                   title={`${theirs ? personName(t.owner) + " · " : ""}${rowStatus(t, v, run) || tr("Done")}`}
                   onClick={() => {
@@ -5242,7 +5310,7 @@ export function App() {
                       );
                     })()}
                   </span>
-                  {t.bot && <span className="srow-col srow-tg"><span className="srow-bot" title={tr("Bot")}>{tr("Bot")}</span></span>}
+                  {t.bot && <span className="srow-col srow-bt"><BotGlyph title={tr("Bot")} /></span>}
                   {((t.bot && anyTimerRow) || (t.busy && t.turnStartedAt && !t.placeWait)) && <span className="srow-col srow-tm">{t.busy && t.turnStartedAt && !t.placeWait && <RowTimer since={t.turnStartedAt} />}</span>}
                   {(() => {
                     const n = sideChatsOf(t, tasksAll).length;

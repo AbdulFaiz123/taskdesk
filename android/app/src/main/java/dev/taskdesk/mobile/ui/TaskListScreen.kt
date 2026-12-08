@@ -4,6 +4,7 @@ import android.text.format.DateUtils
 import androidx.compose.foundation.layout.offset
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -383,7 +384,7 @@ private fun TaskRow(t: TaskItem, v: View, owner: dev.taskdesk.mobile.api.PersonI
     val p = LocalPalette.current
     val text = RowStatus.text(t, v)
     val since = if (t.busy) t.turnStartedAt else null
-    // One line, like the desktop sidebar: the icon, the title, a BOT tag column, then the run time while it works.
+    // One line, like the desktop sidebar: the icon, the title, a robot glyph for a Bot, then the run time while it works.
     // The task open beside the list on a wide screen is shaded (WideFrame.kt).
     Row(
         Modifier.fillMaxWidth().background(if (LocalOpenTask.current == t.id) p.bubble else Color.Transparent)
@@ -405,14 +406,7 @@ private fun TaskRow(t: TaskItem, v: View, owner: dev.taskdesk.mobile.api.PersonI
         if (priority) Priority.left(t)?.let { left ->
             Text(left, style = MaterialTheme.typography.labelSmall, color = p.amber, fontWeight = FontWeight.Medium, maxLines = 1)
         }
-        if (t.bot != null) {
-            Box(Modifier.width(38.dp), contentAlignment = Alignment.CenterEnd) {
-                Text(
-                    "BOT", color = VIOLET, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp,
-                    modifier = Modifier.background(VIOLET.copy(alpha = 0.12f), RoundedCornerShape(5.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
-                )
-            }
-        }
+        if (t.bot != null) Icon(Glyphs.SmartToy, null, tint = VIOLET, modifier = Modifier.padding(start = 6.dp).size(16.dp))
         if (since != null) {
             Box(Modifier.width(58.dp), contentAlignment = Alignment.CenterEnd) { RunTime(since.toLong()) }
         } else if (t.bot != null) {
@@ -434,6 +428,15 @@ private fun RunTime(since: Long) {
     Text(text, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1, softWrap = false)
 }
 
+/** 0..1 for dot [dot] at wall-clock [ms]: a smooth up and down every 1.6 s, a dot every 0.2 s later. */
+internal fun rowWave(ms: Long, dot: Int): Float {
+    val period = 1600.0
+    var p = ((ms - dot * 200L) % 1600L) / period
+    if (p < 0) p += 1.0
+    val tri = if (p < 0.5) p * 2 else (1 - p) * 2
+    return (tri * tri * (3 - 2 * tri)).toFloat()
+}
+
 /** The status icon at the start of a task row (web/rowstatus.ts `rowMark`; the desktop's Lucide icons, drawn with the
  * nearest Material ones): a circle ? when it is the person's turn, a key for a passkey, a circled check when done, an
  * alert circle for an error, a gauge for a limit, three waving dots while it works. No filled disc. */
@@ -442,11 +445,14 @@ private fun RowMark(mark: RowStatus.Mark) {
     val p = LocalPalette.current
     val box = Modifier.size(26.dp)
     if (mark == RowStatus.Mark.WORKING) {
-        val t = rememberInfiniteTransition(label = "dots")
+        // The wave runs on the wall clock, not on each row's own start, so every working row waves in step
+        // (web `RowMark`: 1.6 s, a dot every 0.2 s).
+        var now by remember { mutableStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(Unit) { while (true) { withFrameNanos { now = System.currentTimeMillis() } } }
         Row(box, horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
             for (i in 0..2) {
-                val y by t.animateFloat(0f, -3f, infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse, initialStartOffset = StartOffset(i * 200)), label = "dot$i")
-                Box(Modifier.offset(y = y.dp).size(5.dp).background(p.live, CircleShape))
+                val w = rowWave(now, i)
+                Box(Modifier.offset(y = (-3f * w).dp).size(5.dp).background(p.live.copy(alpha = 0.3f + 0.7f * w), CircleShape))
             }
         }
         return

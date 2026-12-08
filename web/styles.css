@@ -3746,8 +3746,8 @@ a.ib-at:hover { text-decoration: underline; }
 .rmark .rm-p { display: none; }
 .rmark .rm-i { display: grid; place-items: center; }
 .rmark .rm-i svg { width: 16px; height: 16px; stroke-width: 2.2; }
-.rmark .rm-w1, .rmark .rm-w2, .rmark .rm-w3 { transform-box: fill-box; transform-origin: center; animation: rmwave 1.6s ease-in-out infinite; animation-delay: var(--rm-o, 0ms); }
-.rmark .rm-w2 { animation-delay: calc(var(--rm-o, 0ms) + 0.2s); } .rmark .rm-w3 { animation-delay: calc(var(--rm-o, 0ms) + 0.4s); }
+.rmark .rm-w1, .rmark .rm-w2, .rmark .rm-w3 { transform-box: fill-box; transform-origin: center; animation: rmwave 1.6s ease-in-out infinite; }
+.rmark .rm-w2 { animation-delay: 0.2s; } .rmark .rm-w3 { animation-delay: 0.4s; }
 @keyframes rmwave { 0%, 100% { transform: translateY(0); opacity: 0.3; } 50% { transform: translateY(-3px); opacity: 1; } }
 .rmark[data-mark="question"] { color: #2f7cf6; }
 .rmark[data-mark="passkey"] { color: #8b5cf6; }
@@ -3788,10 +3788,9 @@ a.ib-at:hover { text-decoration: underline; }
 
 /* A working row's run time (RowTimer in App.tsx), right of the title; the phone keeps its own layout. */
 .srow-col { flex: none; display: flex; align-items: center; justify-content: flex-end; }
-.srow-tg { width: 34px; }
+.srow-bt { width: 16px; color: #8b5cf6; }
 .srow-tm { width: 52px; }
-.srow-bot { font-size: 10px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #8b5cf6; background: color-mix(in srgb, #8b5cf6 12%, transparent); border-radius: 5px; padding: 1px 5px; }
-/* A Bot shows the BOT tag column, not its face. */
+/* A Bot shows a robot glyph left of the time column, not its face. */
 .srow-face { display: none; }
 .srow-run { font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; color: var(--ink-faint); white-space: nowrap; }
 
@@ -3805,3 +3804,13 @@ a.ib-at:hover { text-decoration: underline; }
 /* Developer off (web/features.ts, Settings › Features): model names, compaction, context and the environment facts stay
    out of everyday use. App sets data-dev on <html>. */
 :root[data-dev="0"] .dev-only { display: none !important; }
+/* Right-click menu of a session row (web/RowMenu.tsx). */
+.row-menu { z-index: 80; }
+.row-menu > button:disabled { opacity: 0.4; cursor: default; }
+.row-menu button.danger, .row-menu button.danger svg { color: var(--del, #d92d20); }
+.row-menu-form { display: flex; flex-direction: column; gap: 2px; }
+.row-menu-form > button { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.row-menu-form > button:hover { background: var(--surface-hover); }
+/* Unread (web/unread.ts): the title in bold, like a WhatsApp chat with news. */
+.srow.unread .srow-title { font-weight: 700; }
+.phone .srow.unread .srow-title { font-weight: 800; }

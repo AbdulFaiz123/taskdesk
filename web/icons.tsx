@@ -1,6 +1,6 @@
 // Small line icons (lucide-style, 16px).
 import type { RowMark as RowMarkKind } from './rowstatus.ts';
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 
 function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
   return (
@@ -484,8 +484,13 @@ function rowIcon(mark: RowMarkKind): ReactNode {
 /** The working wave's period: every row starts on this shared clock, so all rows wave in step. */
 export const WAVE_MS = 1600;
 export function RowMark({ mark }: { mark: RowMarkKind }) {
-  // Fixed at mount: a changing delay on a running animation makes it jump ("resets").
-  const [waveOffset] = useState(() => -(Date.now() % WAVE_MS));
+  // Every wave starts at the document timeline's origin (startTime 0), so all rows are in the same phase whenever they
+  // mount, re-render or scroll into view. (A per-row negative delay drifted: rows mounted late or hidden started late.)
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (mark !== 'working') return;
+    for (const a of ref.current?.getAnimations({ subtree: true }) ?? []) a.startTime = 0;
+  }, [mark]);
   const label = ROW_MARK_LABEL[mark];
   const inner =
     mark === 'working' ? null
@@ -502,8 +507,7 @@ export function RowMark({ mark }: { mark: RowMarkKind }) {
     ? rowIcon(mark)
     : <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{rowIcon(mark)}</svg>;
   return (
-    <span className="rmark" data-mark={mark} role="img" aria-label={label} title={label}
-      style={mark === 'working' ? ({ '--rm-o': `${waveOffset}ms` } as React.CSSProperties) : undefined}>
+    <span className="rmark" ref={ref} data-mark={mark} role="img" aria-label={label} title={label}>
       <span className="rm-i">{lucide}</span>
       <span className="rm-p">{inner}</span>
     </span>
@@ -513,3 +517,13 @@ const ROW_MARK_LABEL: Record<RowMarkKind, string> = {
   working: 'Working', question: 'Needs you', passkey: 'Waits for your passkey', error: 'Error', limit: 'Limit',
   done: 'Done', later: 'Later', workflow: 'Workflow', archived: 'Archived', idle: 'Idle',
 };
+
+/** Lucide "bot": marks a Bot's row (the column left of the run time). */
+export function BotGlyph({ title }: { title: string }) {
+  return (
+    <svg className="srow-botg" width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" role="img" aria-label={title}>
+      <title>{title}</title>
+      <path d="M12 8V4H8" /><rect width="16" height="12" x="4" y="8" rx="2" /><path d="M2 14h2" /><path d="M20 14h2" /><path d="M15 13v2" /><path d="M9 13v2" />
+    </svg>
+  );
+}

@@ -67,6 +67,10 @@ export type Task = {
   /** The first, one-for-all pin (before `pins`): read as the owner's pin (`pinnedAt` in web/pins.ts) until the next pin
    *  action moves it into `pins`. Remove after 2027-03-31. */
   pinned?: number | null;
+  /** Unread per person (`seen` action, web/unread.ts): person id ('' in single-user mode) → when they last looked at
+   *  the task, or -1 when they marked it unread. The row shows its title in bold while the task has news (viewAt)
+   *  newer than that. */
+  seen?: Record<string, number> | null;
   /** What the session's last request sent to the model (tokens: system prompt, tools, memory and the messages), as
    *  the API reported it. The panel shows it next to the window; a compaction resets it to the summary's size. */
   contextUsed?: number;

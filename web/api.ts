@@ -53,6 +53,8 @@ export type Task = {
   pins?: Record<string, number> | null;
   /** The older one-for-all pin, read as the owner's (pinnedAt). Remove after 2027-03-31. */
   pinned?: number | null;
+  /** Unread per person (web/unread.ts). */
+  seen?: Record<string, number> | null;
   /** What the session's last request sent to the model (tokens): the panel shows it next to the window. */
   contextUsed?: number;
   /** When contextUsed was measured. */
@@ -425,6 +427,8 @@ const rawApi = {
   /** The task's context window (⇧K): `full` = the model's 1M (compacts only near it), `default` = 400k. From the next turn. */
   /** A side chat in the task (web/sidechats.ts, N): a tab with a session of its own; `brief` starts its agent at once. */
   openSideChat: (id: string, p: { title?: string; brief?: string } = {}) => call<{ ok: boolean; newTaskId: string; task: Task }>('POST', `/api/tasks/${id}/side`, p),
+  /** Read (default) or marked unread for the person (web/unread.ts). */
+  setSeen: (id: string, unread = false) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/seen`, { unread }),
   setPinned: (id: string, on: boolean) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/pin`, { on }),
   setPriority: (id: string, on: boolean, minutes?: number) => call<{ ok: boolean; priority: Priority | null }>('POST', `/api/tasks/${id}/priority`, { on, ...(minutes ? { minutes } : {}) }),
   setContext: (id: string, window: 'full' | 'default') => call<{ ok: boolean; contextWindow: number | null }>('POST', `/api/tasks/${id}/context`, { window }),

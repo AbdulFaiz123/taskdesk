@@ -915,7 +915,7 @@ struct TaskRow: View {
         let kind = RowStatus.kind(task.rowInput)
         let text = task.rowText
         let since = task.busy && task.placeWait == nil ? task.turnStartedAt : nil
-        // One line, like the desktop sidebar: the icon, the title, a BOT tag column, then the run time while it works.
+        // One line, like the desktop sidebar: the icon, the title, a robot glyph for a Bot, then the run time while it works.
         HStack(alignment: .center, spacing: 12) {
             RowMark(mark: RowStatus.mark(task.rowInput))
             if let owner { OwnerBadge(person: owner, showName: false) }
@@ -926,11 +926,7 @@ struct TaskRow: View {
             Text(task.rowTitle).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
             Spacer(minLength: 4)
             if task.priority?.until != nil { PriorityLeft(task: task) }
-            if task.bot != nil {
-                Text("BOT").font(.system(size: 10, weight: .semibold)).tracking(0.4).foregroundStyle(Palette.violet)
-                    .padding(.horizontal, 5).padding(.vertical, 1).background(Palette.violet.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
-                    .frame(width: 38, alignment: .trailing)
-            }
+            if task.bot != nil { RobotMark().frame(width: 20, alignment: .trailing) }
             if let since {
                 RunTime(since: since).frame(width: 58, alignment: .trailing)
             } else if task.bot != nil {
@@ -958,22 +954,35 @@ struct RunTime: View {
 /// The status icon at the start of a task row (web/rowstatus.ts `rowMark`, drawn like the desktop's Lucide icons with
 /// SF Symbols): a circle ? when it is the person's turn, a key for a passkey, a check when done, an alert
 /// circle for an error, a gauge for a limit, and three waving dots while it works. No filled disc.
+/// The working wave's shared clock: 0...1 for dot `dot` at time `t`, a smooth up and down every 1.6 s.
+enum RowWave {
+    static func level(at t: Double, dot: Int) -> Double {
+        let period = 1.6
+        var p = (t - Double(dot) * 0.2).truncatingRemainder(dividingBy: period) / period
+        if p < 0 { p += 1 }
+        let tri = p < 0.5 ? p * 2 : (1 - p) * 2
+        return tri * tri * (3 - 2 * tri)
+    }
+}
+
 struct RowMark: View {
     let mark: RowStatus.Mark
-    @State private var phase = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
             if mark == .working {
-                HStack(spacing: 3) {
-                    ForEach(0..<3, id: \.self) { i in
-                        Circle().fill(Palette.live).frame(width: 5, height: 5)
-                            .offset(y: phase ? -3 : 0).opacity(phase ? 1 : 0.3)
-                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.8).repeatForever(autoreverses: true).delay(Double(i) * 0.2), value: phase)
+                // The wave runs on the wall clock, not on each row's own start, so every working row waves in step
+                // (web `RowMark`: 1.6 s, a dot every 0.2 s).
+                TimelineView(.animation(paused: reduceMotion)) { ctx in
+                    HStack(spacing: 3) {
+                        ForEach(0..<3, id: \.self) { i in
+                            let w = RowWave.level(at: ctx.date.timeIntervalSinceReferenceDate, dot: i)
+                            Circle().fill(Palette.live).frame(width: 5, height: 5)
+                                .offset(y: -3 * w).opacity(0.3 + 0.7 * w)
+                        }
                     }
                 }
-                .onAppear { if !reduceMotion { phase = true } }
             } else {
                 let (icon, color) = style
                 Image(systemName: icon).font(.system(size: 20, weight: .medium)).foregroundStyle(color)
@@ -1236,5 +1245,23 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
 
     public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         gestureRecognizer == interactivePopGestureRecognizer ? viewControllers.count > 1 : true
+    }
+}
+
+/// Lucide "bot", drawn in the 24-unit grid: marks a Bot's row, left of the run time.
+struct RobotMark: View {
+    var body: some View {
+        Canvas { ctx, size in
+            let k = min(size.width, size.height) / 24
+            var p = Path()
+            p.move(to: CGPoint(x: 12 * k, y: 8 * k)); p.addLine(to: CGPoint(x: 12 * k, y: 4 * k)); p.addLine(to: CGPoint(x: 8 * k, y: 4 * k))
+            p.addRoundedRect(in: CGRect(x: 4 * k, y: 8 * k, width: 16 * k, height: 12 * k), cornerSize: CGSize(width: 2 * k, height: 2 * k))
+            for (x1, y1, x2, y2) in [(2.0, 14.0, 4.0, 14.0), (20.0, 14.0, 22.0, 14.0), (15.0, 13.0, 15.0, 15.0), (9.0, 13.0, 9.0, 15.0)] {
+                p.move(to: CGPoint(x: x1 * k, y: y1 * k)); p.addLine(to: CGPoint(x: x2 * k, y: y2 * k))
+            }
+            ctx.stroke(p, with: .color(Palette.violet), style: StrokeStyle(lineWidth: 2.2 * k, lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: 16, height: 16)
+        .accessibilityHidden(true)
     }
 }

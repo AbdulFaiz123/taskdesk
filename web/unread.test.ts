@@ -1,0 +1,16 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { UNREAD_FROM, isUnread } from './unread.ts';
+
+const later = UNREAD_FROM + 1000;
+test('old tasks count as read', () => assert.equal(isUnread({ viewAt: UNREAD_FROM - 5 }, ''), false));
+test('news after the start is unread', () => assert.equal(isUnread({ viewAt: later }, ''), true));
+test('seen after the news is read', () => assert.equal(isUnread({ viewAt: later, seen: { '': later + 1 } }, ''), false));
+test('news after seen is unread again', () => assert.equal(isUnread({ viewAt: later + 5, seen: { '': later } }, ''), true));
+test('marked unread stays unread', () => assert.equal(isUnread({ viewAt: 1, seen: { '': -1 } }, ''), true));
+test('each person has their own', () => assert.equal(isUnread({ viewAt: later, seen: { a: later + 1 } }, 'b'), true));
+test('working, archived and chat tasks are never bold', () => {
+  assert.equal(isUnread({ viewAt: later, busy: true }, ''), false);
+  assert.equal(isUnread({ viewAt: later, status: 'archived' }, ''), false);
+  assert.equal(isUnread({ viewAt: later, channel: 'whatsapp' }, ''), false);
+});

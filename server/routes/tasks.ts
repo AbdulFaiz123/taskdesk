@@ -246,6 +246,7 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'open-claude':
       return action;
     case 'pin': // pinned in the sidebar: each person's own view, so everyone who may read the task may pin it
+    case 'seen': // read or unread for the person who asks: their own view too
       return 'read';
     case 'side': // a side chat: a new session in the task, like a message into it
       return 'reply';
@@ -1029,6 +1030,12 @@ export function register(router: Router) {
           const pins = pinsAfter(task, ctx.person ?? '', on, Date.now());
           updateTask(task.id, { pins, pinned: null });
           return json(res, 200, { ok: true, pins });
+        }
+        if (action === 'seen') {
+          // Read (default) or marked unread for the person who asks (web/unread.ts): a view setting, no activity row.
+          const seen = { ...(task.seen ?? {}), [ctx.person ?? '']: body.unread === true ? -1 : Date.now() };
+          updateTask(task.id, { seen });
+          return json(res, 200, { ok: true, seen });
         }
         if (action === 'context') {
           // `full`: the model's whole 1M window for this task; `default` (or anything else): back to 400k.
