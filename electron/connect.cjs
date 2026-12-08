@@ -70,8 +70,17 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privat
   // Outside the Mac nothing starts a local service: ask for the server's address instead of waiting for one.
   // File › Change Server… (every computer, the Mac too) asks the same way and has a Cancel back to the current server.
   if ((!mac || changing) && reason.kind === 'starting') reason = { kind: 'noservice' };
+  // The network check (netcheck.cjs) knows better than the interface flag: a Wi-Fi without internet is offline.
+  const net = reason.net || null;
+  if (net && ['offline', 'nointernet', 'dns', 'portal'].includes(net.verdict)) reason = { kind: 'offline' };
+  else if (net && net.verdict === 'server' && reason.kind === 'offline') reason = { kind: 'unreachable' };
   if (mesh && reason.kind === 'unreachable') reason = { kind: 'meshdown' };
-  const { title, body } = textOf(reason);
+  let { title, body } = textOf(reason);
+  // The check names the exact cause (no internet, DNS, Tailscale off, refused, …): it wins over the general text.
+  if (net && net.verdict !== 'ok' && reason.kind !== 'error') {
+    title = net.title;
+    body = `${net.hint} Taskdesk connects again by itself. Your tasks keep running on the server.`;
+  }
   let host = url;
   try {
     host = new URL(url).host;
@@ -99,6 +108,7 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privat
     mesh: !!mesh,
     nextAt,
     attempt,
+    checks: net ? net.checks : null,
   };
 }
 
@@ -109,6 +119,7 @@ function offlinePage(state) {
   :root { --bg:#fafaf8; --ink:#2b2724; --muted:#857d76; --line:#e7e3de; --accent:#d97757; --ok:#5b9a6b; --bad:#c2554a; --btn:#2b2724; --btnink:#fafaf8; }
   @media (prefers-color-scheme: dark) { :root { --bg:#1d1b1a; --ink:#ece8e3; --muted:#9a928b; --line:#36322f; --btn:#ece8e3; --btnink:#1d1b1a; } }
   * { box-sizing:border-box }
+  [hidden] { display:none !important }
   html,body { height:100%; margin:0 }
   body { font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",sans-serif; background:var(--bg); color:var(--ink);
     display:grid; place-items:center; -webkit-app-region:drag; user-select:none }
@@ -131,6 +142,9 @@ function offlinePage(state) {
   button { -webkit-app-region:no-drag; margin-top:14px; font:inherit; font-weight:550; padding:7px 18px; border-radius:8px; border:0; background:var(--btn); color:var(--btnink); cursor:pointer }
   button:hover { opacity:.88 } button:active { transform:scale(.98) }
   button kbd { font:11px ui-monospace,Menlo,monospace; opacity:.6; margin-left:8px }
+  .checks { margin-top:14px; display:flex; gap:12px; justify-content:center; font-size:12px; color:var(--muted) }
+  .checks span::before { content:''; display:inline-block; width:6px; height:6px; margin-right:5px; border-radius:50%; vertical-align:1px; background:var(--line) }
+  .checks .ok::before { background:var(--ok) } .checks .fail::before { background:var(--bad) }
   .host { margin-top:22px; font:11.5px ui-monospace,Menlo,monospace; color:var(--muted); opacity:.8 }
   details { -webkit-app-region:no-drag; margin-top:10px; font-size:12px; color:var(--muted) }
   summary { cursor:pointer } code { font:11.5px ui-monospace,Menlo,monospace; user-select:text; display:block; margin-top:6px; padding:6px 8px; border:1px solid var(--line); border-radius:6px }
@@ -147,6 +161,7 @@ function offlinePage(state) {
 <div class="card" role="status" aria-live="polite">
   <div class="orb" aria-hidden="true"><div class="ring"></div><div class="ring"></div><div class="ring"></div><div class="dot"></div></div>
   <h1 id="t"></h1><p id="b"></p>
+  <div class="checks" id="k" hidden></div>
   <div class="next" id="n"></div>
   <button id="r" type="button">Retry now<kbd>↵</kbd></button>
   <div id="m" hidden><p class="alt">Tasks on this Mac don’t need the server.</p><button id="mb" type="button" class="alt-btn">Use this Mac<kbd>M</kbd></button></div>
@@ -169,6 +184,9 @@ function offlinePage(state) {
     $('c').hidden = !s.cancel;
     $('m').hidden = !s.useMac;
     $('cs').hidden = !s.change;
+    $('k').hidden = !s.checks;
+    $('k').innerHTML = '';
+    for (const c of s.checks || []) { const e = document.createElement('span'); e.className = c.state; e.textContent = c.label; e.title = c.label + ': ' + (c.state === 'ok' ? 'works' : c.state === 'fail' ? 'fails' : 'not checked'); $('k').append(e); }
     const left = s.nextAt ? Math.max(0, Math.ceil((s.nextAt - Date.now()) / 1000)) : 0;
     $('n').innerHTML = retrying || s.kind === 'connecting' || !s.nextAt || left === 0
       ? '<span class="spin"></span>Connecting…'

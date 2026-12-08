@@ -5566,39 +5566,112 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask }: { sy
   );
 }
 
-/** Lost the service for more than 3 s: a small pill at the bottom right with the next try and Reconnect (R while it
- *  shows is the reply key, so the button has no key of its own; Enter on it works). × hides it until the next outage;
- *  the sidebar still shows the server as offline (click it to reconnect). */
+/** What the desktop app's network check found (electron/netcheck.cjs): offline, or only the server. */
+type NetReport = { verdict: string; title: string; hint: string; at: number; checks: { id: string; label: string; state: "ok" | "fail" | "skip" }[] };
+
+/** Lost the service for more than 3 s: a thin bar along the bottom of the window (like Superhuman's), saying whether
+ *  this computer is offline or only the server is gone. The desktop app checks for real (network, DNS, internet,
+ *  ping, server; electron/netcheck.cjs) every 10 s while it shows; a browser only has navigator.onLine. Reconnect
+ *  (R while it shows is the reply key, so the button has no key of its own; Enter on it works). × hides it until the
+ *  next outage; the sidebar still shows the server as offline (click it to reconnect). */
 function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: number | null; attempt: number }; onRetry: () => void }) {
   const [now, setNow] = useState(Date.now());
   const [hidden, setHidden] = useState(false);
+  const [net, setNet] = useState<NetReport | null>(null);
+  const [browserOffline, setBrowserOffline] = useState(typeof navigator !== "undefined" && navigator.onLine === false);
+  const [serverAnswer, setServerAnswer] = useState<number | "none" | null>(null);
+  const shown = !hidden && now - state.since >= 3000;
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(t);
   }, []);
-  if (hidden || now - state.since < 3000) return null;
-  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+  useEffect(() => {
+    const update = () => setBrowserOffline(navigator.onLine === false);
+    addEventListener("online", update);
+    addEventListener("offline", update);
+    return () => (removeEventListener("online", update), removeEventListener("offline", update));
+  }, []);
+  useEffect(() => {
+    const check = (window as Window & { taskdeskApp?: { netCheck?: () => Promise<NetReport | null> } }).taskdeskApp?.netCheck;
+    if (!shown || !check) return;
+    let stop = false;
+    const run = () => void check().then((r) => !stop && r && setNet(r)).catch(() => {});
+    run();
+    const t = setInterval(run, 10_000);
+    addEventListener("online", run);
+    addEventListener("offline", run);
+    return () => {
+      stop = true;
+      clearInterval(t);
+      removeEventListener("online", run);
+      removeEventListener("offline", run);
+    };
+  }, [shown]);
+  // A browser cannot run DNS or ping, but it can ask the server itself: an HTTP status says the server answered
+  // (restarting, 5xx), no answer at all says the connection to it fails.
+  useEffect(() => {
+    const desktop = (window as Window & { taskdeskApp?: { netCheck?: unknown } }).taskdeskApp?.netCheck;
+    if (!shown || desktop) return;
+    let stop = false;
+    const run = () =>
+      void fetch("/api/version", { cache: "no-store", signal: AbortSignal.timeout(4000) })
+        .then((r) => !stop && setServerAnswer(r.status))
+        .catch(() => !stop && setServerAnswer("none"));
+    run();
+    const t = setInterval(run, 10_000);
+    return () => ((stop = true), clearInterval(t));
+  }, [shown]);
+  useEffect(() => {
+    document.body.classList.toggle("has-netbar", shown);
+    return () => document.body.classList.remove("has-netbar");
+  }, [shown]);
+  if (!shown) return null;
+  const browserNet: NetReport | null = net
+    ? null
+    : browserOffline
+      ? { verdict: "offline", title: "You are offline", hint: "This device has no network.", at: now, checks: [] }
+      : typeof serverAnswer === "number" && serverAnswer >= 500
+        ? { verdict: "server", title: `The server has a problem (HTTP ${serverAnswer})`, hint: "It answered with an error; it is probably restarting after an update.", at: now, checks: [] }
+        : typeof serverAnswer === "number"
+          ? { verdict: "ok", title: "Live connection lost", hint: "The server answers; the live connection comes back by itself.", at: now, checks: [] }
+          : serverAnswer === "none"
+            ? { verdict: "server", title: "No connection to the server", hint: "Your internet or the server's network (Tailscale, VPN) is down. The desktop app tells which.", at: now, checks: [] }
+            : null;
+  // Always the exact cause: the desktop app's check names it (no internet, DNS, Tailscale off, refused, HTTP …);
+  // a browser has only its online flag and the server's own answer (browserNet).
+  const shownNet = net ?? browserNet;
+  const verdict = shownNet ? shownNet.verdict : "server";
+  const offline = !["server", "ok"].includes(verdict);
+  const title = shownNet ? shownNet.title : "Can’t reach the Taskdesk server";
+  const hint = shownNet ? shownNet.hint : "";
   const left = state.nextAt ? Math.max(0, Math.ceil((state.nextAt - now) / 1000)) : 0;
   return (
-    <div className={`reconnect ${offline ? "off" : ""}`} role="status" aria-live="polite">
-      <span className="reconnect-orb" aria-hidden="true"><i /><i /><b /></span>
-      <span className="reconnect-text">
-        <strong>{offline ? "You are offline" : "Taskdesk offline"} · view only</strong>
-        <span className="reconnect-sub">
-          {offline ? "Reconnects when your network is back" : left > 0 ? `Trying again in ${left} s` : "Connecting…"}
-          {state.attempt > 1 ? ` · attempt ${state.attempt}` : ""}
+    <div className={`netbar ${offline ? "off" : ""}`} role="status" aria-live="polite" data-verdict={verdict}>
+      <span className="netbar-dot" aria-hidden="true" />
+      <strong>{title}</strong>
+      {hint && <span className="netbar-hint">{hint}</span>}
+      {net && net.checks.length > 0 && (
+        <span className="netbar-checks" aria-label="Network checks">
+          {net.checks.map((c) => (
+            <span key={c.id} className={c.state} data-tip={`${c.label}: ${c.state === "ok" ? "works" : c.state === "fail" ? "fails" : "not checked"}`}>
+              {c.label}
+            </span>
+          ))}
         </span>
+      )}
+      <span className="netbar-sub">
+        View only · {left > 0 ? `trying again in ${left} s` : "connecting…"}
       </span>
-      <button type="button" className="reconnect-btn" onClick={onRetry} data-tip="Try to connect now">
+      <button type="button" className="netbar-btn" onClick={onRetry} data-tip="Try to connect now">
         Reconnect
       </button>
       {/* The desktop app, after a couple of failed tries: another server is one click away (File › Change Server…). */}
       {state.attempt > 1 && changeServerApp() && (
-        <button type="button" className="reconnect-btn" onClick={changeServer} data-tip="Connect to another server, or join one with a code">
+        <button type="button" className="netbar-btn" onClick={changeServer} data-tip="Connect to another server, or join one with a code">
           Change server
         </button>
       )}
-      <button type="button" className="reconnect-x" onClick={() => setHidden(true)} aria-label="Hide" data-tip="Hide until the next time the connection drops">
+      <button type="button" className="netbar-x" onClick={() => setHidden(true)} aria-label="Hide" data-tip="Hide until the next time the connection drops">
         ×
       </button>
     </div>

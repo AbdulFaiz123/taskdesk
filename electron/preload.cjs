@@ -47,6 +47,8 @@ const calls = {
   bringToFront: () => ipcRenderer.invoke('window:front'),
   // A picture of this window for a bug report (main.cjs 'window:capture'): a JPEG data URL, or null.
   capture: () => ipcRenderer.invoke('window:capture'),
+  // The server does not answer: check this computer's network (network, DNS, internet, ping, server; netcheck.cjs).
+  netCheck: () => ipcRenderer.invoke('net:check'),
   // Approval cards: open the passkey page of another site in a small window, and close it after the approval.
   openApproval: (url) => ipcRenderer.invoke('approval:open', String(url)),
   closeApproval: (url) => ipcRenderer.invoke('approval:close', String(url)),

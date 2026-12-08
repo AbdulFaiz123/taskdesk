@@ -121,3 +121,13 @@ test('a server that cannot be reached offers Change server on the page itself', 
   assert.match(html, /Change server<kbd>S<\/kbd>/);
   assert.ok(html.includes(c.CHANGE_URL));
 });
+
+test('the network check turns a Wi-Fi without internet into offline, and names the checks', () => {
+  const net = require('./netcheck.cjs').reportOf({ network: true, dns: false, internet: false, ping: false, server: false });
+  const s = c.pageState({ url: 'https://myserver.tailxxxx.ts.net', reason: { kind: 'unreachable', net } });
+  assert.equal(s.kind, 'offline');
+  assert.equal(s.title, 'No internet');
+  assert.equal(s.checks.length, 5);
+  const up = require('./netcheck.cjs').reportOf({ network: true, dns: true, internet: true, ping: true, server: false });
+  assert.equal(c.pageState({ url: 'https://x.example.com', reason: { kind: 'offline', net: up } }).kind, 'unreachable');
+});

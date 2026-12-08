@@ -9,6 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const chromeSession = require('./chrome-session.cjs');
 const connect = require('./connect.cjs');
+const netcheck = require('./netcheck.cjs');
 const dictation = require('./dictation.cjs');
 const server = require('./server.cjs');
 const { mainWindowOptions } = require('./window.cjs');
@@ -341,6 +342,8 @@ ipcMain.handle('server:change', (e) => {
   changeServer();
   return true;
 });
+// The window lost the server (web/App.tsx's bottom bar): is this computer offline, or only the server? netcheck.cjs.
+ipcMain.handle('net:check', (e) => (fromTaskdesk(e) ? netReport(true) : null));
 ipcMain.handle('update:now', () => new Promise((resolve) => updateNow(resolve)));
 // The window asks for the update's progress after a reload (the service restarts during an update on a Mac).
 ipcMain.handle('update:progress', (e) => (fromTaskdesk(e) ? updProgress : null));
@@ -434,6 +437,21 @@ function withTimeout(promise, ms, onTimeout) {
 let meshNode = null;
 let meshStarting = null;
 let meshHooked = false;
+// One network check at a time, and its answer for 4 s: the window's bar and the offline page share it.
+let netLast = null;
+let netRun = null;
+function netReport(force = false) {
+  if (!force && netLast && Date.now() - netLast.at < 4000) return Promise.resolve(netLast);
+  netRun ??= netcheck
+    .runChecks({
+      online: () => net.isOnline(),
+      server: () => netcheck.probeServer({ url: URL, headers: meshHeaders(), mesh: !!MESH, ensureMesh }),
+    })
+    .then((r) => (netLast = r))
+    .finally(() => (netRun = null));
+  return netRun;
+}
+
 function meshHeaders() {
   return meshNode ? { [mesh.HEADER]: meshNode.secret } : {};
 }
@@ -556,7 +574,10 @@ async function load() {
     showingOffline = false;
     void checkServiceVersion();
   } catch {
-    if (win) scheduleRetry(connect.reasonOf({ url: URL, online: net.isOnline(), status, mesh: !!MESH }));
+    const reason = connect.reasonOf({ url: URL, online: net.isOnline(), status, mesh: !!MESH });
+    // A server elsewhere: look whether the internet itself is gone (netcheck.cjs), so the page says which.
+    if (reason.kind === 'unreachable' || reason.kind === 'offline') reason.net = await netReport().catch(() => null);
+    if (win) scheduleRetry(reason);
   } finally {
     loading = false;
   }
