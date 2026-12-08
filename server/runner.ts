@@ -747,8 +747,9 @@ function stepListHooks(taskId: string): NonNullable<Options['hooks']>['UserPromp
 
 /** The rule, plus the steps still open in the task's list (also a list the person no longer sees, so the agent closes it). */
 export function stepListNote(taskId: string): string {
-  const open = (planOf(getEvents(taskId), { stale: true }) ?? []).filter((p) => p.status !== 'completed');
-  return open.length ? `${STEP_LIST_NOTE}\n${openStepsNote(open)}` : STEP_LIST_NOTE;
+  const plan = planOf(getEvents(taskId), { stale: true }) ?? [];
+  const open = plan.filter((p) => p.status !== 'completed');
+  return open.length ? `${STEP_LIST_NOTE}\n${openStepsNote(open, plan.length)}` : STEP_LIST_NOTE;
 }
 
 /** The hooks of a session: the chat's (above), the step list's rule (not in the WhatsApp chat, which has no step list)
