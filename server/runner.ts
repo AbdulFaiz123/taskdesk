@@ -1293,7 +1293,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     task = { ...task, sessionId: null };
   }
 
-  if (!fresh && !task.sessionId && !task.incognito && !task.channel && message === messageBefore) {
+  if (!fresh && !task.sessionId && !task.incognito && !isChat(task) && message === messageBefore) {
     // A new session on a task with a conversation before this turn (its first turn never ran, a provider switch came
     // first, the session was lost): the agent hears it, else it only reads "Continue where you stopped".
     const before = unseenConversation(task.id, evIds, text);
@@ -2659,6 +2659,7 @@ async function settleTurn(taskId: string, run: Run) {
   // account at once; without one it waits like at a usage limit.
   const problem = onServerClaude && isMultiplayer() && run.account && !outcome.limit && outcome.error ? accountProblem([outcome.lastText, outcome.error]) : null;
   const hit = problem && run.account ? accountProblemHit(run.account, problem, task.owner ?? null) : null;
+  let accountHandled = false;
   if (hit) {
     if (hit.next) {
       activity(taskId, 'account', `Account switched from ${hit.from} to ${hit.next}: ${problem!.reason}`);
@@ -2667,9 +2668,10 @@ async function settleTurn(taskId: string, run: Run) {
       await runTurn(task, text, 'continue', 'system');
       return;
     }
-    addEvent(taskId, { kind: 'status', text: `${hit.from} cannot be used: ${problem!.reason.replace(/[.!]?$/, '.')} No other Claude account of yours is usable; add or fix one (⇧A) to go on.` });
-    updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: null });
-    return;
+    crashTries.delete(taskId);
+    accountHandled = true;
+    outcome.limit = { text: `${hit.from} cannot be used: ${problem!.reason.replace(/[.!]?$/, '.')}`, resetsAt: null };
+    outcome.error = null;
   }
   // Server mode: Claude rejected this account's token. Like a limit: the task waits, or goes on with another account.
   // On the Mac: the Claude login expired and Claude Code could not renew it ("Failed to authenticate: OAuth session
@@ -2703,16 +2705,16 @@ async function settleTurn(taskId: string, run: Run) {
         return;
       }
       const why = limited ? limited.text.replace(/[.!]?$/, '.') : `${from}: ${problem!.reason.replace(/[.!]?$/, '.')}`;
-      addEvent(taskId, { kind: 'status', text: `${why} No other Claude account of your Taskdesk server or of this computer is usable right now. Add or switch an account or provider (⇧A), then reply to go on.` });
-      updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: limited?.resetsAt ?? null });
-      run.keepFresh = true;
-      return;
+      crashTries.delete(taskId);
+      accountHandled = true;
+      outcome.limit = { text: why, resetsAt: limited?.resetsAt ?? null };
+      outcome.error = null;
     }
   }
-  if (loginFailed && onServerClaude) {
+  if (!accountHandled && loginFailed && onServerClaude) {
     serverTokenRejected(run.account ?? null, task.owner ?? null);
     outcome.limit = { text: 'Claude rejected the token of this Claude account (run claude setup-token again).', resetsAt: null };
-  } else if (loginFailed) {
+  } else if (!accountHandled && loginFailed) {
     // An install without any Claude login (it runs on other providers): no "expired", but where to go.
     outcome.limit = claudeConfigured(task.owner ?? null)
       ? { text: 'The Claude login expired and could not renew itself. Sign in again: ⇧A, then S on the account.', resetsAt: null }
@@ -2747,25 +2749,25 @@ async function settleTurn(taskId: string, run: Run) {
     providerLimits.clear(task.owner ?? null, task.provider || 'claude');
   }
   if (!outcome.error) crashTries.delete(taskId);
-  // Multiplayer: no account of the owner was usable when the turn started (all limited or broken). The task waits like
-  // at a usage limit, so it goes on by itself as soon as one of their accounts works again (resumeOnServerAccount).
+  // Multiplayer: no account of the owner was usable when the turn started (all limited or broken). Treat it like a
+  // Claude limit so limitFallback moves the task to another ready provider right away (and back to Claude later);
+  // without a ready fallback it waits in pending: 'limit' and resumes as soon as a Claude account works again.
   if (onServerClaude && isMultiplayer() && !outcome.limit && outcome.error?.endsWith(NO_ACCOUNT)) {
     crashTries.delete(taskId);
-    addEvent(taskId, { kind: 'status', text: 'No Claude account is usable right now (all limited or broken). This task goes on by itself as soon as one is; or add or fix one (⇧A).' });
-    updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: null });
-    run.keepFresh = true;
-    return;
+    accountHandled = true;
+    outcome.limit = { text: 'No Claude account is usable right now (all limited or broken).', resetsAt: null };
+    outcome.error = null;
   }
   if (outcome.limit) {
     // Server mode: the session's account is limited until its reset (also when no rate_limit_event said so).
-    if (onServerClaude && !outcome.limit.partial) serverLimitHit(run.account ?? null, outcome.limit.resetsAt, true);
+    if (onServerClaude && !outcome.limit.partial && !accountHandled) serverLimitHit(run.account ?? null, outcome.limit.resetsAt, true);
     // Another provider is out of quota: like a switch between Claude accounts, the task moves to the next best provider
     // (Claude first) and goes on by itself. Its old provider is skipped until its reset (or an hour).
     // Claude itself is out (no other Claude account of the owner is usable): only a provider not paid per use takes
     // over, and the task goes back to Claude when an account has room again (limitFrom, returnFromLimit).
     const from = getProvider(task.provider);
     const owner = task.owner ?? null;
-    const claudeHit = from.kind === 'claude' && !outcome.limit.partial && !loginFailed;
+    const claudeHit = from.kind === 'claude' && !outcome.limit.partial && (!loginFailed || accountHandled);
     const until = outcome.limit.resetsAt ?? Date.now() + 3_600_000;
     // The Mac has one Claude login: it is out until the reset.
     if (claudeHit && !isServer()) providerLimits.mark(owner, 'claude', until);
