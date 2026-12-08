@@ -72,9 +72,29 @@ class Api(private val pairing: Pairing) {
             val text = body?.takeIf { it.contentType()?.subtype == "json" }?.let { b -> okio.Buffer().also { b.writeTo(it) }.readUtf8() }
             return@withContext dev.taskdesk.mobile.Demo.handle(path, method, text)
         }
+        val http = client ?: if (slow) slowClient else Api.client
+        val mesh = pairing.mesh
         try {
-            val b = Request.Builder().url(base() + path).authorized().method(method, body)
-            (client ?: if (slow) slowClient else Api.client).newCall(b.build()).execute().use { r ->
+            val once = suspend {
+                val b = Request.Builder().url(base() + path).authorized().method(method, body)
+                http.newCall(b.build()).execute()
+            }
+            // The Taskdesk network: no answer through the node (502: its proxy did not reach the server; or no answer
+            // at all) may be a node that hangs on a network the phone has left. It starts again (MeshNode.restart);
+            // a read goes out once more over the new one, a change never (it may have reached the server).
+            val first = try { once() } catch (e: IOException) {
+                if (mesh == null) throw e
+                ErrorLog.add("$method ${path.substringBefore('?')}: no answer over the Taskdesk network (${e.javaClass.simpleName})")
+                MeshNode.restart(mesh, "a request got no answer")
+                if (method != "GET") throw e
+                once()
+            }
+            val res = if (first.code == 502 && mesh != null) {
+                ErrorLog.add("$method ${path.substringBefore('?')}: HTTP 502 from the Taskdesk network")
+                MeshNode.restart(mesh, "a request got no answer")
+                if (method == "GET") { first.close(); once() } else first
+            } else first
+            res.use { r ->
                 val text = r.body?.string().orEmpty()
                 if (!r.isSuccessful) {
                     val msg = runCatching { json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()

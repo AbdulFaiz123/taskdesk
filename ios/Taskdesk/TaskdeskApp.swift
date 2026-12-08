@@ -48,6 +48,7 @@ struct TaskdeskApp: App {
             }
             .onChange(of: phase, initial: true) { _, p in
                 if p == .active {
+                    MeshNet.cameToFront()
                     store.start()
                     if let p = store.pairing, !p.isDemo {
                         Task { await Push.shared.checkVault() }

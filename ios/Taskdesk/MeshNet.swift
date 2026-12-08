@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Security
 import TaskdeskNet
 
@@ -52,7 +53,7 @@ enum MeshNet {
     static var current: Endpoint? { lock.withLock { running } }
 
     /// Tests only: a node "running" at this address.
-    static func setCurrentForTests(_ e: Endpoint?) { lock.withLock { running = e } }
+    static func setCurrentForTests(_ e: Endpoint?, server: MeshServer? = nil) { lock.withLock { running = e; runningFor = e == nil ? nil : server } }
 
     /// mobile.Start's answer: {"listen":"127.0.0.1:<port>","secret":"…","ip":"…"}. The proxy must be on loopback.
     static func endpoint(from json: String) -> Endpoint? {
@@ -82,6 +83,7 @@ enum MeshNet {
                 guard let e = endpoint(from: json) else { return c.resume(throwing: APIError.mesh("unexpected answer from the network")) }
                 lock.withLock { running = e; runningFor = server }
                 if !key.isEmpty { deleteKey() }
+                watchNetwork()
                 c.resume(returning: e)
             }
         }
@@ -89,10 +91,79 @@ enum MeshNet {
 
     /// Ends the node (the app went to the background). The next request starts it again.
     static func stop() {
+        lock.withLock { inFront = false }
         guard current != nil else { return }
         lock.withLock { running = nil; runningFor = nil }
         queue.async { MobileStop() }
     }
+
+    /// The app is in front again (the node may start in the background of a network change only while it is).
+    static func cameToFront() { lock.withLock { inFront = true } }
+    nonisolated(unsafe) private static var inFront = true
+
+    /// A node that lives through a change of the phone's network (Wi-Fi to mobile data, another Wi-Fi) can stay on
+    /// the path that is gone: its control and relay connections hang and every request fails until the app is
+    /// restarted. The Tailscale app is told of such changes by iOS; this node is not. So the app starts it again:
+    /// at once when the network changes (`watchNetwork`), and when a request through it got no answer (`API.send`,
+    /// at most every `retryGap` seconds, so a server that is really down does not make it start again and again).
+    /// `reason` goes into the error log. Nothing happens when the node is not running for this server.
+    static func restart(_ server: MeshServer, reason: String, force: Bool = false, startAgain: Bool = true) {
+        let go = lock.withLock { () -> Bool in
+            guard runningFor == server, running != nil else { return false }
+            if !force, Date().timeIntervalSince(lastRestart) < retryGap { return false }
+            lastRestart = Date()
+            running = nil; runningFor = nil
+            return true
+        }
+        guard go else { return }
+        ErrorLog.add("Taskdesk network: started again (\(reason))")
+        queue.async { MobileStop() }
+        // Right away, so the next request (often the list's refresh) finds it ready. Not in the background.
+        if startAgain, lock.withLock({ inFront }) { Task.detached { _ = try? await ensure(server) } }
+    }
+    static let retryGap: TimeInterval = 15
+    nonisolated(unsafe) private static var lastRestart = Date.distantPast
+
+    /// Watches the phone's network while the app runs (started with the first node). A change of the interfaces or
+    /// their gateways while a node runs starts it again on the new network; the first report is only remembered.
+    static func watchNetwork() {
+        let start = lock.withLock { () -> Bool in
+            if monitor != nil { return false }
+            monitor = NWPathMonitor()
+            return true
+        }
+        guard start, let m = lock.withLock({ monitor }) else { return }
+        m.pathUpdateHandler = { path in
+            networkChanged(to: signature(path), usable: path.status == .satisfied)
+        }
+        m.start(queue: DispatchQueue(label: "dev.taskdesk.mesh.path"))
+    }
+    nonisolated(unsafe) private static var monitor: NWPathMonitor?
+    nonisolated(unsafe) private static var lastNetwork: String?
+
+    /// What makes two networks the same for the node: usable or not, the interfaces in their order of preference
+    /// (the first one carries the traffic) and their gateways (another Wi-Fi on the same interface).
+    static func signature(_ path: NWPath) -> String {
+        let ifs = path.availableInterfaces.map { "\($0.name)/\($0.type)" }.joined(separator: ",")
+        let gws = path.gateways.map { "\($0)" }.sorted().joined(separator: ",")
+        return "\(path.status)|\(ifs)|\(gws)"
+    }
+
+    /// A report of the phone's network (`signature`). Tests call it directly.
+    static func networkChanged(to network: String, usable: Bool) {
+        let (before, server) = lock.withLock { () -> (String?, MeshServer?) in
+            let b = lastNetwork
+            lastNetwork = network
+            return (b, runningFor)
+        }
+        guard let before, before != network, let server else { return }
+        // Without a usable network the node is ended only; the next request (or the next change) starts it.
+        restart(server, reason: usable ? "the phone's network changed" : "the phone lost its network", force: true, startAgain: usable)
+    }
+
+    /// Tests only: forget the last network and the last start-again; `front: false` keeps a test from starting a
+    /// real node after a start-again.
+    static func resetWatchForTests(front: Bool) { lock.withLock { lastNetwork = nil; lastRestart = .distantPast; inFront = front } }
 
     /// Leaves the server for good (unpair, or a new pairing): the node, its keys and a join key not used yet.
     /// `after`: a last request that must still go out over the node (Push.forget), at most 5 s.

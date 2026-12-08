@@ -6,7 +6,7 @@ final class MeshNetTests: XCTestCase {
     private let token = String(repeating: "t", count: 48)
     private let key = String(repeating: "k", count: 48)
 
-    override func tearDown() { MeshNet.setCurrentForTests(nil) }
+    override func tearDown() { MeshNet.setCurrentForTests(nil); MeshNet.resetWatchForTests(front: true) }
 
     private func join(_ q: String) -> Pairing? { Pairing.from(url: URL(string: "taskdesk://join?\(q)")!) }
 
@@ -85,5 +85,36 @@ final class MeshNetTests: XCTestCase {
         XCTAssertNotEqual(a, b)
         XCTAssertEqual(a.lastPathComponent, "a.example.com")
         XCTAssertTrue(["iphone", "ipad"].contains(MeshNet.hostname))
+    }
+    /// A change of the phone's network (Wi-Fi to mobile data) ends a running node, so it does not hang on the path
+    /// that is gone; the first report is only remembered, the same network twice changes nothing.
+    func testNetworkChangeStartsTheNodeAgain() {
+        MeshNet.resetWatchForTests(front: false)
+        let server = MeshServer(control: "https://mesh.example.com", target: "taskdesk:5272")
+        let node = MeshNet.Endpoint(listen: "127.0.0.1:50123", secret: String(repeating: "cd", count: 32), ip: "")
+        MeshNet.setCurrentForTests(node, server: server)
+        MeshNet.networkChanged(to: "satisfied|en0/wifi|192.168.1.1", usable: true)
+        MeshNet.networkChanged(to: "satisfied|en0/wifi|192.168.1.1", usable: true)
+        XCTAssertEqual(MeshNet.current, node)
+        MeshNet.networkChanged(to: "satisfied|pdp_ip0/cellular|", usable: true)
+        XCTAssertNil(MeshNet.current)
+    }
+
+    /// A request without an answer starts the node again, but not more often than every `retryGap` seconds; a node
+    /// of another server is left alone.
+    func testFailedRequestStartsTheNodeAgainOnce() {
+        MeshNet.resetWatchForTests(front: false)
+        let server = MeshServer(control: "https://mesh.example.com", target: "taskdesk:5272")
+        let node = MeshNet.Endpoint(listen: "127.0.0.1:50123", secret: String(repeating: "cd", count: 32), ip: "")
+        MeshNet.setCurrentForTests(node, server: server)
+        MeshNet.restart(MeshServer(control: "https://other.example.com", target: "taskdesk:5272"), reason: "test")
+        XCTAssertEqual(MeshNet.current, node)
+        MeshNet.restart(server, reason: "test")
+        XCTAssertNil(MeshNet.current)
+        MeshNet.setCurrentForTests(node, server: server)
+        MeshNet.restart(server, reason: "test")
+        XCTAssertEqual(MeshNet.current, node, "again within retryGap: left running")
+        MeshNet.restart(server, reason: "test", force: true)
+        XCTAssertNil(MeshNet.current)
     }
 }

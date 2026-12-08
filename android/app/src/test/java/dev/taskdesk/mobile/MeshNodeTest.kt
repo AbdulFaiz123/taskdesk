@@ -39,6 +39,7 @@ class MeshNodeTest {
         MeshNode.initForTest(dir)
         MeshNode.engine = fake
         runBlocking { MeshNode.stop() }
+        MeshNode.resetWatchForTest()
         fake.stops = 0
     }
 
@@ -108,5 +109,36 @@ class MeshNodeTest {
         assertEquals("android-sm-s918b", MeshNode.hostname("SM-S918B"))
         assertEquals("android", MeshNode.hostname(""))
         assertTrue(MeshNode.hostname("x".repeat(100)).length <= 48)
+    }
+    /** A request without an answer starts the node again, not more often than every RETRY_GAP_MS; another server's
+     *  node is left alone. In the background (tests) it is not started at once: the next call starts it. */
+    @Test
+    fun failedRequestStartsTheNodeAgainOnce() = runBlocking {
+        MeshNode.ensure(a, "k")
+        assertFalse(MeshNode.restart(b, "test", now = 100_000))
+        assertTrue(MeshNode.restart(a, "test", now = 100_000))
+        assertNull(MeshNode.secretFor(a))
+        assertEquals(1, fake.stops)
+        MeshNode.ensure(a, null)
+        assertFalse("too soon", MeshNode.restart(a, "test", now = 100_000 + MeshNode.RETRY_GAP_MS - 1))
+        assertTrue(MeshNode.restart(a, "test", force = true, now = 100_000 + 1))
+        MeshNode.ensure(a, null)
+        assertTrue(MeshNode.restart(a, "test", now = 100_000 + 1 + MeshNode.RETRY_GAP_MS))
+    }
+
+    /** A change of the phone's network ends a running node (it would hang on the path that is gone); the first
+     *  report is only remembered, the same network twice changes nothing. */
+    @Test
+    fun networkChangeStartsTheNodeAgain() = runBlocking {
+        MeshNode.ensure(a, "k")
+        MeshNode.networkChanged("100|192.168.1.20", true)
+        MeshNode.networkChanged("100|192.168.1.20", true)
+        kotlinx.coroutines.delay(200)
+        assertEquals(0, fake.stops)
+        MeshNode.networkChanged("101|10.20.30.40", true)
+        var waited = 0
+        while (fake.stops == 0 && waited < 2000) { kotlinx.coroutines.delay(20); waited += 20 }
+        assertEquals(1, fake.stops)
+        assertNull(MeshNode.secretFor(a))
     }
 }

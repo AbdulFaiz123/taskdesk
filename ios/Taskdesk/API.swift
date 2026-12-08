@@ -672,6 +672,17 @@ struct API {
         }
     }
 
+    /// The Taskdesk network: a request got no answer through the node, which may hang on a network the phone has left
+    /// (MeshNet.restart). The node starts again; a read goes out once more over the new one, a change never (it may
+    /// have reached the server). nil: no second try.
+    private func overNewNode(_ r: URLRequest, method: String) async -> (Data, URLResponse)? {
+        guard let m = pairing.mesh else { return nil }
+        MeshNet.restart(m, reason: "a request got no answer")
+        guard method == "GET" else { return nil }
+        do { try await ready() } catch { return nil }
+        return try? await API.session.data(for: fresh(r))
+    }
+
     /// A request built earlier (a picture's, before the node restarted) against the node's current port and secret.
     func fresh(_ r: URLRequest) -> URLRequest {
         guard pairing.mesh != nil, let e = MeshNet.current, let url = r.url, var c = URLComponents(url: url, resolvingAgainstBaseURL: true),
@@ -689,7 +700,7 @@ struct API {
         guard var r = request(path, method: method, body: body) else { throw APIError.notPaired }
         if method != "GET", API.viewOnly, !direct, !API.decidesHere(path) { throw APIError.viewOnly }
         if let timeout { r.timeoutInterval = timeout }
-        let data: Data, resp: URLResponse
+        var data: Data, resp: URLResponse
         do {
             (data, resp) = try await API.session.data(for: r)
         } catch let e as URLError where e.code == .cancelled && method == "GET" {
@@ -700,9 +711,18 @@ struct API {
             }
         } catch {
             ErrorLog.add("\(method) \(API.logPath(path)): \(error.localizedDescription)")
-            throw APIError.offline(error.localizedDescription)
+            guard let again = await overNewNode(r, method: method) else { throw APIError.offline(error.localizedDescription) }
+            (data, resp) = again
         }
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        var code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        // 502: the node's proxy did not reach the server (MeshNet.restart).
+        if code == 502, pairing.mesh != nil {
+            ErrorLog.add("\(method) \(API.logPath(path)): 502 from the Taskdesk network")
+            if let again = await overNewNode(r, method: method) {
+                (data, resp) = again
+                code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            }
+        }
         guard (200 ..< 300).contains(code) else {
             let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String ?? ""
             ErrorLog.add("\(method) \(API.logPath(path)): \(code) \(msg)")

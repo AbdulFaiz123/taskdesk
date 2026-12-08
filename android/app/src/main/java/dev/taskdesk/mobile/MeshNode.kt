@@ -1,6 +1,9 @@
 package dev.taskdesk.mobile
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +57,10 @@ object MeshNode {
         private set
     private var idleStop: Job? = null
 
-    fun init(ctx: Context) { root = ctx.noBackupFilesDir }
+    fun init(ctx: Context) {
+        root = ctx.noBackupFilesDir
+        watchNetwork(ctx)
+    }
 
     /** Tests: the folder that holds the nodes' keys. */
     internal fun initForTest(dir: File) { root = dir }
@@ -135,6 +141,59 @@ object MeshNode {
         if (running == null) return
         running = null; runningFor = null
         runCatching { engine.stop() }
+    }
+
+    /**
+     * A node that lives through a change of the phone's network (Wi-Fi to mobile data, another Wi-Fi) can stay on the
+     * path that is gone: its control and relay connections hang and every request fails until the app is restarted.
+     * So the app starts it again: at once when the network changes ([networkChanged]), and when a request through it
+     * got no answer (`Api`, at most every [RETRY_GAP_MS], so a server that is really down does not make it start again
+     * and again). `reason` goes into the error log. False: not running for this server, or too soon.
+     */
+    suspend fun restart(link: MeshLink, reason: String, force: Boolean = false, startAgain: Boolean = true, now: Long = System.currentTimeMillis()): Boolean {
+        val did = lock.withLock {
+            if (running == null || runningFor != link) return@withLock false
+            if (!force && now - lastRestart < RETRY_GAP_MS) return@withLock false
+            lastRestart = now
+            withContext(Dispatchers.IO) { stopLocked() }
+            true
+        }
+        if (!did) return false
+        ErrorLog.add("Taskdesk network: started again ($reason)")
+        // Right away, so the next request finds it ready; in the background the next call starts it.
+        if (startAgain && foreground) scope.launch { runCatching { ensure(link, null) } }
+        return true
+    }
+
+    const val RETRY_GAP_MS = 15_000L
+    @Volatile private var lastRestart = 0L
+    @Volatile private var lastNetwork: String? = null
+
+    /**
+     * A report of the phone's default network: its id and addresses, or "none". The first one is only remembered; a
+     * different one while a node runs starts the node again on the new network (without a network: only ends it).
+     */
+    fun networkChanged(network: String, usable: Boolean) {
+        val before = lastNetwork
+        lastNetwork = network
+        val link = runningFor
+        if (before == null || before == network || link == null) return
+        scope.launch { restart(link, if (usable) "the phone's network changed" else "the phone lost its network", force = true, startAgain = usable) }
+    }
+
+    /** Tests: forget the last network and the last start-again. */
+    internal fun resetWatchForTest() { lastNetwork = null; lastRestart = 0L }
+
+    private fun watchNetwork(ctx: Context) {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return
+        runCatching {
+            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                // Also called right after a new default network is available: covers a switch and a new address.
+                override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) =
+                    networkChanged("$network|" + lp.linkAddresses.mapNotNull { it.address.hostAddress }.sorted().joinToString(","), true)
+                override fun onLost(network: Network) = networkChanged("none", false)
+            })
+        }
     }
 
     private fun scheduleIdleStop() {
