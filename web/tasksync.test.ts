@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { loadRetryMs, mergeLoaded } from './tasksync.ts';
+import { loadRetryMs, mergeLoaded, mergeSome } from './tasksync.ts';
 
 const t = (id: string, createdAt: number, updatedAt: number, status = 'input') => ({ id, createdAt, updatedAt, status });
 
@@ -30,4 +30,29 @@ test('a task created while the load ran stays; an old one the load lacks goes', 
 
 test('retry waits grow and stop at 30 s', () => {
   assert.deepEqual([0, 1, 2, 5, 10].map(loadRetryMs), [1000, 2000, 4000, 30_000, 30_000]);
+});
+
+test('a list without the archive keeps the archived tasks the app has; the load wins where it has one', () => {
+  const live = [t('arch', 1, 5, 'archived'), t('back', 1, 5, 'archived'), t('open', 1, 5)];
+  const loaded = [t('back', 1, 9, 'input')];
+  const out = mergeLoaded(live, loaded, 20, false);
+  assert.deepEqual(out.map((x) => `${x.id}:${x.status}`), ['arch:archived', 'back:input']);
+  // The whole list (older callers) still drops what it lacks.
+  assert.deepEqual(mergeLoaded(live, loaded, 20).map((x) => x.id), ['back']);
+});
+
+test('a slim load keeps the session details of the live copy', () => {
+  const live = [{ ...t('a', 1, 5), commands: ['c'], mcp: { m: 1 } }];
+  const loaded = [{ ...t('a', 1, 6, 'working'), mcp: { m: 2 } }];
+  const out = mergeLoaded(live, loaded, 20, false)[0] as Record<string, unknown>;
+  assert.deepEqual(out.commands, ['c']);
+  assert.deepEqual(out.mcp, { m: 2 });
+  assert.equal(out.status, 'working');
+});
+
+test('mergeSome: a page adds new tasks and replaces older copies, never a newer live one', () => {
+  const live = [t('a', 1, 5, 'archived'), t('b', 1, 9)];
+  const out = mergeSome(live, [t('a', 1, 6, 'archived'), t('b', 1, 2, 'archived'), t('c', 1, 1, 'archived')]);
+  assert.deepEqual(out.map((x) => `${x.id}:${x.updatedAt}`), ['a:6', 'b:9', 'c:1']);
+  assert.equal(mergeSome(live, []), live);
 });

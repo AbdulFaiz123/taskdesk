@@ -65,7 +65,7 @@ const pinWho = () => myId() ?? "";
 import { forLists, mainOf, sideChatsOf, stepChat } from "./sidechats.ts";
 import { SideTabs } from "./SideTabs.tsx";
 import { Peek } from "./Peek.tsx";
-import { RESYNC_MS, loadRetryMs, mergeLoaded } from "./tasksync.ts";
+import { RESYNC_MS, loadRetryMs, mergeLoaded, mergeSome } from "./tasksync.ts";
 import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
 import { Avatar } from "./Team.tsx";
 import { AccountRow } from "./AccountRow.tsx";
@@ -1697,7 +1697,7 @@ export function App() {
         .tasks()
         .then((t) => {
           loadTry = 0;
-          setTasks((live) => mergeLoaded(live, t, askedAt));
+          setTasks((live) => mergeLoaded(live, t, askedAt, false));
           setLoaded(true);
         })
         .catch(() => {
@@ -1912,6 +1912,47 @@ export function App() {
   const mainTask = task ? mainOf(task, tasksAll) : null;
   const sideTabs = useMemo(() => (mainTask && !mainTask.channel ? sideChatsOf(mainTask, tasksAll) : []), [mainTask, tasksAll]);
   const rowSel = mainTask?.id ?? selected;
+  // The archive comes in pages (server/tasklist.ts): the first when the Archive list opens, the next ones as the person
+  // scrolls to its end (`ArchiveMore`), and a search there asks the server, which knows the whole archive.
+  // `archiveNext`: undefined until the first page, then the cursor of the next one (null at the end).
+  const [archiveNext, setArchiveNext] = useState<string | null | undefined>(undefined);
+  const archiveBusy = useRef(false);
+  const loadArchive = useCallback((before: string | null) => {
+    if (archiveBusy.current) return;
+    archiveBusy.current = true;
+    api
+      .archive(before)
+      .then((page) => {
+        setTasks((live) => mergeSome(live, page.tasks));
+        setArchiveNext(page.next);
+      })
+      .catch(() => {})
+      .finally(() => {
+        archiveBusy.current = false;
+      });
+  }, []);
+  useEffect(() => {
+    if (loaded && tab === "archived" && archiveNext === undefined) loadArchive(null);
+  }, [loaded, tab, archiveNext, loadArchive]);
+  useEffect(() => {
+    const q = query.trim();
+    if (!loaded || tab !== "archived" || !q || archiveNext === null) return;
+    const timer = setTimeout(() => void api.archive(null, q).then((page) => setTasks((live) => mergeSome(live, page.tasks))).catch(() => {}), 250);
+    return () => clearTimeout(timer);
+  }, [loaded, tab, query, archiveNext]);
+  // The open task in full (the list leaves out its session details: slash commands, connectors, subagents), and a
+  // task the list does not have (a link to an archived one) loaded on its own. Once per task and page load.
+  const fullLoaded = useRef(new Set<string>());
+  useEffect(() => {
+    if (!loaded || !selected || inboxThread || fullLoaded.current.has(selected)) return;
+    const have = tasksAll.find((t) => t.id === selected);
+    if (have && "commands" in have) return;
+    fullLoaded.current.add(selected);
+    api
+      .task(selected)
+      .then((t) => setTasks((live) => mergeSome(live, [t])))
+      .catch(() => {});
+  }, [loaded, selected, inboxThread, tasksAll]);
   // A task opens on the chat that was open in it last (like Conductor's tabs).
   const lastChat = useRef<Record<string, string>>({});
   if (task && mainTask) lastChat.current[mainTask.id] = task.id;
@@ -5112,6 +5153,7 @@ export function App() {
               );
             })
           )}
+          {loaded && tab === "archived" && archiveNext && !query.trim() && <ArchiveMore key={archiveNext} onMore={() => loadArchive(archiveNext)} />}
         </div>
         {!connected && (
           // The service is not reachable: the same "offline" line as a phone or Mac that is away (HostLine).
@@ -5915,3 +5957,22 @@ function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: n
   );
 }
 
+
+/** The end of the Archive list while more pages wait: loads the next one when it scrolls into view (and on a click). */
+function ArchiveMore({ onMore }: { onMore: () => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const more = useRef(onMore);
+  more.current = onMore;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const seen = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && more.current(), { rootMargin: "400px" });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, []);
+  return (
+    <button ref={ref} type="button" className="side-more" onClick={() => more.current()}>
+      {tr("Loading more…")}
+    </button>
+  );
+}

@@ -96,6 +96,7 @@ class MainActivity : ComponentActivity() {
             TaskdeskTheme {
                 val pairing by store.pairing.collectAsState()
                 val tasks by store.tasks.collectAsState()
+                val archiveMore by store.archiveMore.collectAsState()
                 val loaded by store.loaded.collectAsState()
                 val error by store.error.collectAsState()
                 val segment by store.segment.collectAsState()
@@ -235,6 +236,7 @@ class MainActivity : ComponentActivity() {
                         viewer = Viewer.of(me), who = who, onWho = store::setWho, people = people,
                         hidden = hiddenRows, updating = updating, refreshing = refreshing,
                         onRefresh = store::pullRefresh, onRowAction = store::listAction, onPin = store::setPin,
+                        archiveMore = archiveMore, onArchiveMore = store::loadArchive,
                     )
                 }
                 val media = remember(pairing) { MediaLoader(pairing?.let { Api(it) }, cacheDir) }

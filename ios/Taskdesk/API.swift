@@ -13,6 +13,12 @@ struct ModelItem: Codable, Identifiable, Equatable {
     var name: String { (label?.isEmpty == false ? label! : id) }
 }
 
+/// A page of the archive (GET /api/tasks/archive).
+struct ArchivePage: Decodable {
+    var tasks: [TaskItem]
+    var next: String?
+}
+
 struct TaskItem: Codable, Identifiable, Equatable {
     let id: String
     var title: String
@@ -733,10 +739,21 @@ struct API {
     }
 
     func send(_ path: String, method: String = "GET", body: [String: Any]? = nil, timeout: TimeInterval? = nil) async throws -> Data {
+        try await exchange(path, method: method, body: body, timeout: timeout).data
+    }
+
+    /// `send` with the answer's headers. `ifNoneMatch`: the ETag of the copy the app has; the server then answers
+    /// `304 Not Modified` without a body when nothing changed (`notModified`).
+    func exchange(_ path: String, method: String = "GET", body: [String: Any]? = nil, timeout: TimeInterval? = nil, ifNoneMatch: String? = nil) async throws -> (data: Data, etag: String?, notModified: Bool) {
         try await ready()
         guard var r = request(path, method: method, body: body) else { throw APIError.notPaired }
         if method != "GET", API.viewOnly, !direct, !API.decidesHere(path) { throw APIError.viewOnly }
         if let timeout { r.timeoutInterval = timeout }
+        if let ifNoneMatch {
+            // The app keeps the copy itself: URLSession's own cache must neither answer nor hide the 304.
+            r.cachePolicy = .reloadIgnoringLocalCacheData
+            r.setValue(ifNoneMatch, forHTTPHeaderField: "If-None-Match")
+        }
         var data: Data, resp: URLResponse
         do {
             (data, resp) = try await API.session.data(for: r)
@@ -760,12 +777,14 @@ struct API {
                 code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             }
         }
+        let etag = (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag")
+        if code == 304, ifNoneMatch != nil { return (Data(), etag, true) }
         guard (200 ..< 300).contains(code) else {
             let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String ?? ""
             ErrorLog.add("\(method) \(API.logPath(path)): \(code) \(msg)")
             throw APIError.http(code, msg)
         }
-        return data
+        return (data, etag, false)
     }
 
     /// A file of a task's preview (`/preview/…`, server/preview.ts) for the preview's web view (PreviewScheme): through
@@ -804,7 +823,19 @@ struct API {
     func addTodoGroup(_ name: String) async throws -> TodoGroup { try JSONDecoder().decode(TodoGroup.self, from: await send("/api/todos/groups", method: "POST", body: ["name": name])) }
     func deleteTodoGroup(_ id: String) async throws { _ = try await send("/api/todos/groups/\(id)", method: "DELETE") }
 
-    func tasks() async throws -> [TaskItem] { try JSONDecoder().decode([TaskItem].self, from: await send("/api/tasks", timeout: 6)) }
+    /// The list without the archive (server/tasklist.ts: slim, gzipped). `etag`: the list the app has; nil `tasks`
+    /// means it did not change (a 304 without a body, the usual answer of the 4-second poll).
+    func tasks(etag: String? = nil) async throws -> (tasks: [TaskItem]?, etag: String?) {
+        let r = try await exchange("/api/tasks?archived=none", timeout: 10, ifNoneMatch: etag)
+        if r.notModified { return (nil, r.etag ?? etag) }
+        return (try JSONDecoder().decode([TaskItem].self, from: r.data), r.etag)
+    }
+    /// One page of the archive, newest first (`before`: the last page's `next`; nil `next`: no more).
+    func archive(before: String? = nil) async throws -> ArchivePage {
+        var path = "/api/tasks/archive"
+        if let before, let q = before.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) { path += "?before=\(q)" }
+        return try JSONDecoder().decode(ArchivePage.self, from: await send(path, timeout: 15))
+    }
     func events(_ id: String) async throws -> [ChatEvent] { try JSONDecoder().decode([ChatEvent].self, from: await send("/api/tasks/\(id)/events")) }
     func folders() async throws -> [Folder] { try JSONDecoder().decode([Folder].self, from: await send("/api/folders")) }
     func me() async throws -> Me { try JSONDecoder().decode(Me.self, from: await send("/api/me", timeout: 6)) }

@@ -87,7 +87,9 @@ class Api(private val pairing: Pairing) {
     private suspend fun send(path: String, method: String = "GET", body: Map<String, Any?>? = null): String =
         sendRaw(path, method, body?.let { encode(it).toString().toRequestBody(JSON_TYPE) })
 
-    private suspend fun sendRaw(path: String, method: String, body: okhttp3.RequestBody?, slow: Boolean = false, client: OkHttpClient? = null): String = withContext(Dispatchers.IO) {
+    /** `ifNoneMatch`: the ETag of the copy the app has; a 304 then answers "" and `seen` gets "304". `seen`: the
+     *  answer's ETag goes in as "etag". */
+    private suspend fun sendRaw(path: String, method: String, body: okhttp3.RequestBody?, slow: Boolean = false, client: OkHttpClient? = null, ifNoneMatch: String? = null, seen: MutableMap<String, String>? = null): String = withContext(Dispatchers.IO) {
         if (pairing.isDemo) {
             val text = body?.takeIf { it.contentType()?.subtype == "json" }?.let { b -> okio.Buffer().also { b.writeTo(it) }.readUtf8() }
             return@withContext dev.taskdesk.mobile.Demo.handle(path, method, text)
@@ -97,6 +99,7 @@ class Api(private val pairing: Pairing) {
         try {
             val once = suspend {
                 val b = Request.Builder().url(base() + path).authorized().method(method, body)
+                if (ifNoneMatch != null) b.header("If-None-Match", ifNoneMatch)
                 http.newCall(b.build()).execute()
             }
             // The Taskdesk network: no answer through the node (502: its proxy did not reach the server; or no answer
@@ -115,6 +118,8 @@ class Api(private val pairing: Pairing) {
                 if (method == "GET") { first.close(); once() } else first
             } else first
             res.use { r ->
+                r.header("ETag")?.let { seen?.put("etag", it) }
+                if (r.code == 304 && ifNoneMatch != null) { seen?.put("status", "304"); return@withContext "" }
                 val text = r.body?.string().orEmpty()
                 if (!r.isSuccessful) {
                     val msg = runCatching { json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()
@@ -130,7 +135,17 @@ class Api(private val pairing: Pairing) {
         }
     }
 
-    suspend fun tasks(): List<TaskItem> = json.decodeFromString(ListSerializer(TaskItem.serializer()), send("/api/tasks"))
+    /** The list without the archive (server/tasklist.ts: slim, gzipped by OkHttp). `etag`: the list the app has;
+     *  a null list means it did not change (a 304 without a body, the usual answer of the 4-second poll). */
+    suspend fun tasks(etag: String? = null): Pair<List<TaskItem>?, String?> {
+        val seen = mutableMapOf<String, String>()
+        val text = sendRaw("/api/tasks?archived=none", "GET", null, ifNoneMatch = etag, seen = seen)
+        if (seen["status"] == "304") return null to (seen["etag"] ?: etag)
+        return json.decodeFromString(ListSerializer(TaskItem.serializer()), text) to seen["etag"]
+    }
+    /** One page of the archive, newest first (`before`: the last page's `next`). */
+    suspend fun archive(before: String? = null): ArchivePage =
+        json.decodeFromString(ArchivePage.serializer(), send("/api/tasks/archive" + (before?.let { "?before=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")))
     suspend fun events(id: String): List<ChatEvent> = json.decodeFromString(ListSerializer(ChatEvent.serializer()), send("/api/tasks/$id/events"))
     suspend fun me(): Me = json.decodeFromString(Me.serializer(), send("/api/me"))
 

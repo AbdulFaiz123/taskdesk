@@ -10,7 +10,8 @@ import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, previewOf, reportRepo, saveStored, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
 import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
-import { expandHome, json, jsonGz, readBody, route } from './router.ts';
+import { expandHome, json, jsonCached, jsonGz, readBody, route } from './router.ts';
+import { archivePage, archiveQuery, listOf, slimTask } from '../tasklist.ts';
 import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
@@ -615,13 +616,21 @@ function todoSource(ctx: Ctx, raw: unknown): TodoSource | { error: string } {
   };
 }
 
+/** The tasks a request may list: an agent's those it may read, a person's their own and their team's. */
+const listFor = (ctx: Ctx) => (ctx.actor.kind === 'agent' ? listTasks().filter((t) => can(ctx, t, 'read')) : tasksFor(ctx.person));
+
 export function register(router: Router) {
   // What the agent hears when a Mac command of a card finished (as for a terminal command).
   setMacNotify((taskId, text, mode, askId) => void send(taskId, text, mode, 'system', askId));
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
     if (parts[1] === 'tasks' && parts.length === 2) {
-      if (method === 'GET') return json(res, 200, ctx.actor.kind === 'agent' ? listTasks().filter((t) => can(ctx, t, 'read')) : tasksFor(ctx.person));
+      // The list (tasklist.ts): slim, gzipped, with an ETag; `?archived=none` without the archive, which the apps
+      // load in pages (below).
+      if (method === 'GET') {
+        const all = listFor(ctx);
+        return jsonCached(req, res, listOf(all, url).map(slimTask));
+      }
       if (method === 'POST') {
         const body = await readBody(req);
         const me = ctxPerson(ctx);
@@ -740,6 +749,11 @@ export function register(router: Router) {
         return json(res, 200, task);
       }
     }
+    // One page of the archive, newest first (tasklist.ts archivePage): `before` (the last page's `next`), `limit`, `q`.
+    if (parts[1] === 'tasks' && parts[2] === 'archive' && parts.length === 3 && method === 'GET') {
+      const page = archivePage(listFor(ctx), archiveQuery(url));
+      return jsonCached(req, res, { tasks: page.tasks.map(slimTask), next: page.next });
+    }
     if (parts[1] === 'tasks' && parts[2]) {
       const task = getTask(parts[2]);
       if (!task) return json(res, 404, { error: 'No such task' });
@@ -754,6 +768,8 @@ export function register(router: Router) {
       // Incognito (incognito.ts): the task stays in its box. No other place, no terminal or command in a folder of
       // the server, no fork (the session lives in the box).
       if (task.incognito && method !== 'GET' && ['place', 'fork', 'command', 'terminal', 'open-claude'].includes(action)) return json(res, 400, { error: action === 'place' ? INCOGNITO_ONLY_HERE : 'Not for an incognito task: it has no folder on this server.' });
+      // The whole task (the list leaves out its session details, tasklist.ts): the open task's chat and panel.
+      if (method === 'GET' && action === undefined && parts.length === 3) return can(ctx, task, 'read') ? json(res, 200, task) : json(res, 404, { error: 'No such task' });
       if (method === 'GET' && action === 'events') return jsonGz(req, res, 200, getEvents(task.id));
       if (method === 'GET' && action === 'info') return json(res, 200, await gitInfoAs(task.owner ? getPerson(task.owner) : undefined, task.cwd));
       // The side pane's Files and Changes (taskfiles.ts): the task's folder on this server, read and saved as its owner.

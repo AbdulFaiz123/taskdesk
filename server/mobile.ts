@@ -14,14 +14,15 @@ import { execFile, execFileSync } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import { isPlanTool } from '../web/plan.ts';
-import { DATA_DIR, getEvents, getTask, listTasks, shownTasks, type ChatEvent } from './store.ts';
+import { DATA_DIR, getEvents, getTask, listTasks, shownTasks, type ChatEvent, type Task } from './store.ts';
+import { archivePage, archiveQuery, listOf, slimTask } from './tasklist.ts';
 import { can } from './authz.ts';
 import { LOCAL_CTX, type Ctx } from './ctx.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
 import { PREVIEW_PREFIX, servePreview } from './preview.ts';
 import { isServer } from './mode.ts';
 import { meshConfig } from './mesh.ts';
-import { requestUrl } from './routes/router.ts';
+import { jsonCached, requestUrl } from './routes/router.ts';
 import { forgetPhoneSeen, notePhoneSeen, notifyTest, previewOf, registerPhone, removeDevice } from './push.ts';
 import { accountsOf, addAccount, approve, deny, end, fail as failGrant, grantsOf, providers, removeAccount, retry as retryGrant } from './vault.ts';
 import { readableConnectorError } from './vaulterrors.ts';
@@ -561,7 +562,20 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         const method = req.method ?? 'GET';
         const parts = url.pathname.split('/').filter(Boolean);
         if (url.pathname === '/media' && method === 'GET') return void media(req, res, url, ctx);
-        if (url.pathname === '/api/tasks' && method === 'GET') return json(res, 200, shownTasks().map((t) => { const preview = previewOf(t); return preview ? { ...t, preview } : t; }));
+        // The list (tasklist.ts): slim, gzipped, with an ETag (an unchanged list is a 304 without a body);
+        // `?archived=none` without the archive, which comes in pages from /api/tasks/archive.
+        const listed = (t: Task) => { const s = slimTask(t); const preview = previewOf(t); return preview ? { ...s, preview } : s; };
+        if (url.pathname === '/api/tasks' && method === 'GET') return void jsonCached(req, res, listOf(shownTasks(), url).map(listed));
+        if (url.pathname === '/api/tasks/archive' && method === 'GET') {
+          const page = archivePage(shownTasks(), archiveQuery(url));
+          return void jsonCached(req, res, { tasks: page.tasks.map(listed), next: page.next });
+        }
+        // One task (a push or a link to a task the list has not loaded, e.g. an archived one).
+        if (parts[0] === 'api' && parts[1] === 'tasks' && parts.length === 3 && method === 'GET') {
+          const task = getTask(parts[2]);
+          if (!task || !can(ctx, task, 'read')) return json(res, 404, { error: 'No such task' });
+          return json(res, 200, listed(task));
+        }
         if (parts[0] === 'api' && parts[1] === 'tasks' && parts[3] === 'events' && parts.length === 4 && method === 'GET') {
           const task = getTask(parts[2]);
           // Same rule as the web's events route: the WhatsApp chat is its owner's alone (authz.ts `can`).

@@ -8,6 +8,13 @@ final class Store: ObservableObject {
     /// The Mac's list with the local changes on top (instant UI, Optimistic.swift).
     @Published private(set) var tasks: [TaskItem] = []
     private var server: [TaskItem] = []
+    /// The ETag of the list the app has (server/tasklist.ts): the 4-second poll sends it and mostly gets a 304.
+    private var listEtag: String?
+    /// The archive comes in pages as the person scrolls (GET /api/tasks/archive); the list leaves it out.
+    @Published private(set) var archiveMore = true
+    private var archiveCursor: String?
+    private var archiveStarted = false
+    private var archiveLoading = false
     private struct Local { var patch: TaskPatch; var at: Date; var seq: Int }
     private var local: [String: Local] = [:]
     private var seq = 0
@@ -105,7 +112,7 @@ final class Store: ObservableObject {
     func pair(_ p: Pairing) {
         p.save()
         pairing = p
-        server = []; local = [:]; tasks = []
+        server = []; local = [:]; tasks = []; resetList()
         me = nil; people = [:]
         loaded = false
         fetched = false
@@ -123,7 +130,7 @@ final class Store: ObservableObject {
         Pairing.clear(after: told)
         PwShared.clear()  // the vaults as last seen, waiting saves and the extension's server go with the pairing
         pairing = nil
-        server = []; local = [:]; tasks = []
+        server = []; local = [:]; tasks = []; resetList()
         me = nil; people = [:]
     }
 
@@ -227,10 +234,13 @@ final class Store: ObservableObject {
         }
         var ok = false
         do {
-            let list = try await api.tasks()
-            server = list
-            withAnimation(.snappy) { fetched = true; publish() }
-            ChatCache.prefetch(list, api: api)
+            let got = try await api.tasks(etag: server.isEmpty ? nil : listEtag)
+            listEtag = got.etag
+            if let list = got.tasks {
+                server = Store.mergeLoaded(server, list)
+                withAnimation(.snappy) { fetched = true; publish() }
+                ChatCache.prefetch(list, api: api)
+            }
             if let page = try? await api.todos(), page.todos != ownTodos || page.groups != todoGroups { ownTodos = page.todos; todoGroups = page.groups }
             await loadIssues()
             if me?.caps?.bots == true, let b = try? await api.bots(), b != bots { withAnimation(.snappy) { bots = b } }
@@ -253,6 +263,47 @@ final class Store: ObservableObject {
         // Notifications of tasks that no longer wait (answered on the web or the Mac): out of the list.
         if fetched { await Push.prune(waiting: Set(tasks.filter { $0.view == .input }.map(\.id))) }
         return ok
+    }
+
+    /// The list without the archive replaces the one the app has; archived tasks it loaded in pages stay, unless the
+    /// new list has them (unarchived, or archived lately). Same rule as the web (web/tasksync.ts mergeLoaded).
+    nonisolated static func mergeLoaded(_ have: [TaskItem], _ loaded: [TaskItem]) -> [TaskItem] {
+        let ids = Set(loaded.map(\.id))
+        return loaded + have.filter { $0.status == "archived" && !ids.contains($0.id) }
+    }
+
+    /// Tasks loaded on their own (a page of the archive): added, or in place of an older copy (web/tasksync.ts mergeSome).
+    nonisolated static func mergeSome(_ have: [TaskItem], _ got: [TaskItem]) -> [TaskItem] {
+        var byId = Dictionary(got.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var out = have.map { t -> TaskItem in
+            guard let g = byId.removeValue(forKey: t.id) else { return t }
+            return g.updatedAt >= t.updatedAt ? g : t
+        }
+        out += got.filter { byId[$0.id] != nil }
+        return out
+    }
+
+    /// The next page of the archive (`first`: the first one, once, when the Archive list opens).
+    func loadArchive(first: Bool = false) async {
+        guard let api, !archiveLoading, first ? !archiveStarted : (archiveStarted && archiveMore) else { return }
+        archiveStarted = true
+        archiveLoading = true
+        defer { archiveLoading = false }
+        guard let page = try? await api.archive(before: first ? nil : archiveCursor) else {
+            if first { archiveStarted = false } // offline: the next open tries again
+            return
+        }
+        server = Store.mergeSome(server, page.tasks)
+        archiveCursor = page.next
+        archiveMore = page.next != nil
+        withAnimation(.snappy) { publish() }
+    }
+
+    private func resetList() {
+        listEtag = nil
+        archiveCursor = nil
+        archiveStarted = false
+        archiveMore = true
     }
 
     var needsInput: [TaskItem] { Store.pinned(inView(.input).sorted { $0.listTime > $1.listTime }) }

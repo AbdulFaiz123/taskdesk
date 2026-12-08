@@ -142,6 +142,7 @@ enum Demo {
         if method == "GET" {
             switch url {
             case "/api/tasks": return encode(s.tasks)
+            case "/api/tasks/archive": return encode(["tasks": s.tasks.filter { $0["status"] as? String == "archived" }, "next": NSNull()] as [String: Any])
             case "/api/me": return encode(s.me)
             case "/api/models": return encode([["provider": "claude", "id": "claude-opus-5-5", "label": "Opus 5.5"], ["provider": "claude", "id": "claude-sonnet-5-5", "label": "Sonnet 5.5"]])
             case "/api/todos": return encode(["todos": s.todos, "groups": s.groups])

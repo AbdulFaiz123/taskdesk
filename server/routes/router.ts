@@ -1,4 +1,5 @@
 // The API router and what the route modules share: the Host and Origin checks, JSON in and out, the demo data.
+import crypto from 'node:crypto';
 import type http from 'node:http';
 import type net from 'node:net';
 import os from 'node:os';
@@ -90,6 +91,32 @@ export async function jsonGz(req: http.IncomingMessage, res: http.ServerResponse
   }
   const out = await gzip(text, { level: 6 });
   res.writeHead(status, { 'content-type': 'application/json', 'content-encoding': 'gzip', vary: 'accept-encoding' });
+  res.end(out);
+  return true;
+}
+
+/**
+ * A list the apps load again and again (the task list, its archive pages): gzipped like `jsonGz` (small bodies too)
+ * and with an ETag of its text, so an unchanged list answers `304 Not Modified` without a body. `no-cache` keeps a
+ * browser asking every time (it revalidates with If-None-Match by itself); `private`: never a shared cache.
+ */
+export async function jsonCached(req: http.IncomingMessage, res: http.ServerResponse, body: unknown): Promise<true> {
+  const text = JSON.stringify(body);
+  const etag = `W/"${crypto.createHash('sha1').update(text).digest('base64url')}"`;
+  const head = { 'content-type': 'application/json', etag, 'cache-control': 'private, no-cache', vary: 'accept-encoding' };
+  const seen = String(req.headers['if-none-match'] ?? '');
+  if (seen && seen.split(/\s*,\s*/).some((t) => t === etag || t === etag.slice(2))) {
+    res.writeHead(304, head);
+    res.end();
+    return true;
+  }
+  if (text.length < 1024 || !/\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))) {
+    res.writeHead(200, head);
+    res.end(text);
+    return true;
+  }
+  const out = await gzip(text, { level: 6 });
+  res.writeHead(200, { ...head, 'content-encoding': 'gzip' });
   res.end(out);
   return true;
 }

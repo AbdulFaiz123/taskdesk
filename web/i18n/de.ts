@@ -66,6 +66,7 @@ export const DE: Record<string, string> = {
   'Nothing archived yet.': 'Noch nichts archiviert.',
   'Press E on a task when you are done with it.': 'Drücke E auf einer Aufgabe, wenn du mit ihr fertig bist.',
   'No task here matches “{q}”.': 'Keine Aufgabe hier passt zu „{q}“.',
+  'Loading more…': 'Mehr wird geladen…',
   'No group': 'Ohne Gruppe',
 
   // Settings: sections and groups

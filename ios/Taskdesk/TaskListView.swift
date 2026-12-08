@@ -432,9 +432,23 @@ struct TaskListView: View {
         } else {
             let rest = unpinned(store.list(section))
             if !rest.isEmpty {
-                if pins.isEmpty { Section { ForEach(rest) { t in row(t) } } }
-                else { Section { ForEach(rest) { t in row(t) } } header: { listHead("Tasks", rest.count) } }
+                if pins.isEmpty { Section { ForEach(rest) { t in row(t) }; archiveMore } }
+                else { Section { ForEach(rest) { t in row(t) }; archiveMore } header: { listHead("Tasks", rest.count) } }
             }
+            if section == .archived {
+                // The archive comes in pages (Store.loadArchive): the first when it opens, the next at its end.
+                Color.clear.frame(height: 0).listRowBackground(Color.clear).listRowSeparator(.hidden)
+                    .task { await store.loadArchive(first: true) }
+            }
+        }
+    }
+
+    /// The end of the Archive while more pages wait: it loads the next one when it scrolls into view.
+    @ViewBuilder private var archiveMore: some View {
+        if section == .archived && store.archiveMore {
+            HStack { Spacer(); ProgressView(); Spacer() }
+                .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                .onAppear { Task { await store.loadArchive() } }
         }
     }
 

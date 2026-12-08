@@ -242,6 +242,7 @@ object Demo {
         if (method == "GET") {
             return when {
                 url == "/api/tasks" -> encode(s.tasks)
+                url == "/api/tasks/archive" -> encode(mapOf("tasks" to s.tasks.filter { it["status"] == "archived" }, "next" to null))
                 url == "/api/me" -> encode(s.me)
                 url == "/api/models" -> encode(listOf(model("claude", "claude-opus-5-5", "Opus 5.5"), model("claude", "claude-sonnet-5-5", "Sonnet 5.5")))
                 url == "/api/todos" -> encode(mapOf("todos" to s.todos, "groups" to s.groups))

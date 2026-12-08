@@ -159,6 +159,9 @@ fun TaskListScreen(
     people: Map<String, dev.taskdesk.mobile.api.PersonItem> = emptyMap(),
     /** Pin or unpin a task for me (a row's long press; anyone who can read it may). */
     onPin: ((TaskItem, Boolean) -> Unit)? = null,
+    /** The archive comes in pages (Store.loadArchive): more wait, and how to load the next one. */
+    archiveMore: Boolean = false,
+    onArchiveMore: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val segments = Segment.shown(workingChip)
@@ -259,6 +262,14 @@ fun TaskListScreen(
                                 TaskRow(t, v, owner = dev.taskdesk.mobile.PeopleRules.teammate(t, viewer, people), onClick = { onOpen(t.id) }, onLongClick = menu)
                             }
                             HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
+                        }
+                    }
+                    // The archive's end while more pages wait: loads the next one when it scrolls into view (the first
+                    // when the Archive opens). Its key changes with each page, so the next end loads again.
+                    if (segment == Segment.ARCHIVE && (archiveMore || rows.isEmpty())) item(key = "archive-more-${tasks.size}") {
+                        androidx.compose.runtime.LaunchedEffect(tasks.size) { onArchiveMore() }
+                        if (archiveMore) Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+                            androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         }
                     }
                     botsSection(botRows, onOpen)

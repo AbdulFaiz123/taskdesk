@@ -44,6 +44,13 @@ class Store(app: Application) : AndroidViewModel(app) {
     private val cache = ChatCache(app)
     private val prefs = app.getSharedPreferences("behavior", 0)
     val tasks = MutableStateFlow(if (Pairing.load(app) != null) cache.tasks() else emptyList())
+    /** The ETag of the list read this run (server/tasklist.ts): the 4-second poll sends it and mostly gets a 304. */
+    private var listEtag: String? = null
+    /** The archive comes in pages as the person scrolls (GET /api/tasks/archive); the list leaves it out. */
+    val archiveMore = MutableStateFlow(true)
+    private var archiveCursor: String? = null
+    private var archiveStarted = false
+    private var archiveLoading = false
     val loaded = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
     val openTask = MutableStateFlow<String?>(null)
@@ -193,6 +200,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         p.save(ctx)
         pairing.value = p
         tasks.value = emptyList()
+        resetList()
         resetHeadsUp()
         loaded.value = false
         refresh()
@@ -206,6 +214,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         Pairing.demo.save(ctx)
         pairing.value = Pairing.demo
         tasks.value = emptyList()
+        resetList()
         resetHeadsUp()
         loaded.value = false
         refresh()
@@ -222,6 +231,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         Drafts.clear(ctx); VoiceOutbox.clear()
         pairing.value = null
         tasks.value = emptyList()
+        resetList()
         resetHeadsUp()
         openTask.value = null
     }
@@ -255,13 +265,19 @@ class Store(app: Application) : AndroidViewModel(app) {
         val p = pairing.value ?: return
         val api = Api(p)
         try {
-            val list = api.tasks()
-            tasks.value = withStarting(list)
-            val hu = Priority.headsUp(list, headsUpKeys, headsUp.value, openTask.value, headsUpLater, System.currentTimeMillis().toDouble())
-            headsUpKeys = hu.keys
-            headsUp.value = hu.show
+            val (got, etag) = api.tasks(listEtag)
+            listEtag = etag
+            if (got != null) {
+                // Archived tasks stay only when this run loaded them in pages (an old saved list may have stale ones).
+                val list = TaskListMerge.loaded(if (archiveStarted) tasks.value.filter { it.id !in starting } else emptyList(), got)
+                tasks.value = withStarting(list)
+                val hu = Priority.headsUp(list, headsUpKeys, headsUp.value, openTask.value, headsUpLater, System.currentTimeMillis().toDouble())
+                headsUpKeys = hu.keys
+                headsUp.value = hu.show
+                cache.saveTasks(list)
+            }
             loaded.value = true
-            cache.saveTasks(list)
+            val list = tasks.value
             openTask.value?.takeIf { it !in starting || list.any { t -> t.id == it } }?.let { id -> val ev = api.events(id); VoiceOutbox.settle(id, ev); if (openTask.value == id) { events.value = ev; cache.saveEvents(id, ev) } }
             if (offline.value) error.value = null
             offline.value = false
@@ -869,6 +885,34 @@ class Store(app: Application) : AndroidViewModel(app) {
     var keptDraft: Shared? = null
     /** Tasks shown before Taskdesk has them (New task opens at once): they stay in the list until it answers. */
     private val starting = mutableMapOf<String, TaskItem>()
+
+    /** The archive's next page: the first when the Archive opens, then one each time its end scrolls into view. */
+    fun loadArchive() {
+        val p = pairing.value ?: return
+        if (archiveLoading || (archiveStarted && !archiveMore.value)) return
+        archiveLoading = true
+        val first = !archiveStarted
+        viewModelScope.launch {
+            try {
+                val page = Api(p).archive(if (first) null else archiveCursor)
+                archiveStarted = true
+                tasks.value = TaskListMerge.some(tasks.value, page.tasks)
+                archiveCursor = page.next
+                archiveMore.value = page.next != null
+            } catch (e: Exception) {
+                ErrorLog.add("Reading the archive failed", e)
+            } finally {
+                archiveLoading = false
+            }
+        }
+    }
+
+    private fun resetList() {
+        listEtag = null
+        archiveCursor = null
+        archiveStarted = false
+        archiveMore.value = true
+    }
 
     private fun withStarting(list: List<TaskItem>): List<TaskItem> =
         starting.values.filter { s -> list.none { it.id == s.id } } + list
