@@ -74,8 +74,26 @@ enum Demo {
                 ["id": "b2", "at": 2, "kind": "ask", "question": "Which languages first?", "multi": true,
                  "options": [option("German"), option("French"), option("Spanish"), option("Japanese")], "links": [Any](), "commands": [Any]()],
             ]
-            events["t4"] = [user("d1", "The login test fails about once in ten runs. Find out why and fix it."),
-                            ["id": "d2", "at": 2, "kind": "tool", "name": "Bash", "summary": "pnpm test login --repeat 50"]]
+            // The agent's step list (Plan.swift): step 3 of 5 in progress, as the phone listener sends it.
+            func step(_ id: String, _ name: String, _ args: String, _ result: String? = nil, summary: String? = nil) -> Obj {
+                var e: Obj = ["id": id, "at": 2, "kind": "tool", "name": name, "summary": summary ?? args, "args": args]
+                if let result { e["result"] = result }
+                return e
+            }
+            let plan = [("Reproduce the failure", "Reproducing the failure"), ("Find the race in the session setup", "Finding the race"),
+                        ("Run the login suite 50 times", "Running the login suite"), ("Fix the token refresh", "Fixing the token refresh"),
+                        ("Add a regression test", "Adding a regression test")]
+            var t4: [Obj] = [user("d1", "The login test fails about once in ten runs. Find out why and fix it.")]
+            for (i, p) in plan.enumerated() {
+                t4.append(step("dp\(i)", "TaskCreate", #"{"subject":"\#(p.0)","activeForm":"\#(p.1)"}"#, "Task #\(i + 1) created successfully", summary: p.0))
+            }
+            for n in ["1", "2"] {
+                t4.append(step("du\(n)a", "TaskUpdate", #"{"taskId":"\#(n)","status":"in_progress"}"#))
+                t4.append(step("du\(n)b", "TaskUpdate", #"{"taskId":"\#(n)","status":"completed"}"#))
+            }
+            t4.append(step("du3", "TaskUpdate", #"{"taskId":"3","status":"in_progress"}"#))
+            t4.append(["id": "d2", "at": 2, "kind": "tool", "name": "Bash", "summary": "pnpm test login --repeat 50"])
+            events["t4"] = t4
             events["t5"] = [user("e1", "Add rate limiting to the public API, 100 requests a minute per key.")]
             events["t6"] = [said("f1", "No updates needed tonight. All 214 packages are current.")]
             events["t7"] = [said("g1", "Staging keys rotated. Production next week.")]

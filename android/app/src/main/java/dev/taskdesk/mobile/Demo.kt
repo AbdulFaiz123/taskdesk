@@ -119,8 +119,21 @@ object Demo {
                 mutableMapOf("id" to "b2", "at" to 2, "kind" to "ask", "question" to "Which languages first?", "multi" to true,
                     "options" to listOf(option("German"), option("French"), option("Spanish"), option("Japanese")), "links" to listOf<Any>(), "commands" to listOf<Any>()),
             )
-            events["t4"] = mutableListOf(user("d1", "The login test fails about once in ten runs. Find out why and fix it."),
-                mutableMapOf("id" to "d2", "at" to 2, "kind" to "tool", "name" to "Bash", "summary" to "pnpm test login --repeat 50"))
+            // The agent's step list (PlanRules.kt): step 3 of 5 in progress, as the phone listener sends it.
+            fun step(id: String, name: String, args: String, result: String? = null, summary: String = args): Obj =
+                mutableMapOf<String, Any?>("id" to id, "at" to 2, "kind" to "tool", "name" to name, "summary" to summary, "args" to args).also { if (result != null) it["result"] = result }
+            val plan = listOf("Reproduce the failure" to "Reproducing the failure", "Find the race in the session setup" to "Finding the race",
+                "Run the login suite 50 times" to "Running the login suite", "Fix the token refresh" to "Fixing the token refresh",
+                "Add a regression test" to "Adding a regression test")
+            val t4 = mutableListOf<Obj>(user("d1", "The login test fails about once in ten runs. Find out why and fix it."))
+            plan.forEachIndexed { i, (subject, form) -> t4.add(step("dp$i", "TaskCreate", "{\"subject\":\"$subject\",\"activeForm\":\"$form\"}", "Task #${i + 1} created successfully", subject)) }
+            for (n in listOf("1", "2")) {
+                t4.add(step("du${n}a", "TaskUpdate", "{\"taskId\":\"$n\",\"status\":\"in_progress\"}"))
+                t4.add(step("du${n}b", "TaskUpdate", "{\"taskId\":\"$n\",\"status\":\"completed\"}"))
+            }
+            t4.add(step("du3", "TaskUpdate", "{\"taskId\":\"3\",\"status\":\"in_progress\"}"))
+            t4.add(mutableMapOf("id" to "d2", "at" to 2, "kind" to "tool", "name" to "Bash", "summary" to "pnpm test login --repeat 50"))
+            events["t4"] = t4
             events["t5"] = mutableListOf(
                 user("e1", "Add rate limiting to the public API, 100 requests a minute per key."),
                 said("e2", "The middleware is in. Should the limit also apply to the admin keys?"),

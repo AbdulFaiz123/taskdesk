@@ -291,6 +291,10 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var before: Int?
     var after: Int?
     var trigger: String?
+    /// The step list's tools (TaskCreate, TaskUpdate, TodoWrite) keep their input and result (server/mobile.ts
+    /// slimEvents), so the phone builds the same steps as the web (Plan.swift).
+    var args: String?
+    var result: String?
     struct TaskRef: Codable, Equatable { var id: String; var title: String }
     /// `report`: a bug report offer's report id (kind "bug", server bugreport.ts offerReport).
     struct Proposal: Codable, Equatable { var kind: String; var report: String? }

@@ -212,6 +212,8 @@ struct TaskDetailView: View {
         for (i, e) in events.enumerated() {
             if isReply(e), !held.isEmpty { out += held; held = [] }
             if picks.contains(e.id), e.queued != true { continue }
+            // The step list's own tool calls: the steps line above the reply box shows them (Steps.swift).
+            if e.kind == "tool", Plan.tools.contains(e.name ?? "") { continue }
             guard !pinned.contains(e.id), !(e.kind == "user" && e.by == "system"), e.kind != "status" else { continue }
             if e.kind == "tool", case let .tools(list)? = out.last {
                 out[out.count - 1] = .tools(list + [e])
@@ -258,6 +260,9 @@ struct TaskDetailView: View {
         }
         return out
     }
+
+    /// The agent's step list (Plan.swift), the same rules as the web's.
+    private var steps: [PlanItem]? { Plan.of(events) }
 
     private var isWorking: Bool { task?.busy == true || task?.status == "working" || outbox.contains { $0.accepted } }
     private var showSkeleton: Bool { !loaded && events.isEmpty && firstMessage == nil }
@@ -381,6 +386,9 @@ struct TaskDetailView: View {
                 // Offline: view only. The cards and the reply box show, but nothing can be picked or sent.
                 Group {
                     dockArea
+                    // The agent's steps (Claude Code's own list), from two on, while one is open.
+                    // Only while the agent works, like the web (web/Chat.tsx): an idle task has no step in progress to show.
+                    if isWorking, let s = steps, Plan.shows(s) { StepStrip(plan: s).padding(.horizontal, 12) }
                     composer
                 }
                 .disabled(store.offline)

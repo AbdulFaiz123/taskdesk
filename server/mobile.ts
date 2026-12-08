@@ -13,6 +13,7 @@ import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Duplex } from 'node:stream';
+import { isPlanTool } from '../web/plan.ts';
 import { DATA_DIR, getEvents, getTask, listTasks, shownTasks, type ChatEvent } from './store.ts';
 import { can } from './authz.ts';
 import { LOCAL_CTX, type Ctx } from './ctx.ts';
@@ -218,10 +219,16 @@ function json(res: http.ServerResponse, status: number, body: unknown) {
   res.end(JSON.stringify(body));
 }
 
-/** Chat events for the phone: tool calls without their (large) input and output. */
-function slimEvents(list: ChatEvent[]) {
+/** Chat events for the phone: tool calls without their (large) input and output. The step list's tools keep theirs
+ *  (small) as `args` and `result`, so the phone apps build the same steps (web/plan.ts, web/plan.cases.json). */
+export function slimEvents(list: ChatEvent[]) {
   // Rewound events (`hidden`) are gone from the conversation: the web hides them too.
-  return list.filter((e) => !(e as { hidden?: boolean }).hidden).map((e) => (e.kind === 'tool' ? { id: e.id, at: e.at, kind: e.kind, name: e.name, summary: e.summary, isError: e.isError } : e));
+  return list.filter((e) => !(e as { hidden?: boolean }).hidden).map((e) => {
+    if (e.kind !== 'tool') return e;
+    const slim = { id: e.id, at: e.at, kind: e.kind, name: e.name, summary: e.summary, isError: e.isError };
+    if (!isPlanTool(e.name)) return slim;
+    return { ...slim, args: e.input.slice(0, 4000), ...(typeof e.result === 'string' ? { result: e.result.slice(0, 300) } : {}) };
+  });
 }
 
 const TASK_ACTIONS = new Set(['reply', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'stop', 'resume', 'start-now', 'compact', 'remind', 'unremind', 'place', 'card-command',

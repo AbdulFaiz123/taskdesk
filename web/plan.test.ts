@@ -59,6 +59,22 @@ test('a list with nothing open has no current step', () => {
   assert.deepEqual(planHead(plan), { done: 2, of: 2, current: null, index: -1 });
 });
 
+// The cases the phone apps run too (ios PlanTests.swift, android PlanRulesTest.kt): events as the phone listener sends
+// them (server/mobile.ts slimEvents: a step-list tool's input as `args`).
+type Case = { name: string; events: (PlanEvent & { args?: string })[]; plan: { id: string; content: string; status: string; text: string }[] | null; show: boolean; head: { done: number; of: number; index: number } | null };
+test('every case of plan.cases.json', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { cases } = JSON.parse(readFileSync(new URL('./plan.cases.json', import.meta.url), 'utf8')) as { cases: Case[] };
+  assert.ok(cases.length >= 10);
+  for (const c of cases) {
+    const plan = planOf(c.events.map((e) => ({ ...e, input: e.args })));
+    assert.deepEqual(plan?.map((p) => ({ id: p.id, content: p.content, status: p.status, text: stepText(p) })) ?? null, c.plan, c.name);
+    assert.equal(showPlan(plan), c.show, c.name);
+    const h = plan ? planHead(plan) : null;
+    assert.deepEqual(h ? { done: h.done, of: h.of, index: h.index } : null, c.head, c.name);
+  }
+});
+
 const person = (text = 'next'): PlanEvent => ({ kind: 'user', by: 'person', input: text });
 const work = (n: number) => Array.from({ length: n }, () => tool('Bash', { command: 'ls' }));
 

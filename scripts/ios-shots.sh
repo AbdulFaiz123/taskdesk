@@ -12,6 +12,7 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT=
 # SHOTS_ONLY=addbutton for New task / New to-do in the bars.
 # SHOTS_ONLY=workingchip for the list with Working as its own chip (the person's setting `workingChip`).
 # SHOTS_ONLY=issues for the Issues tab (on the in-app demo: the Agents and You lanes, the list, and one issue's page).
+# SHOTS_ONLY=steps for the agent's step list above the reply box (one line, then open).
 # SHOTS_ONLY=imagerefs for a sent message whose "[image #n]" labels show as chips with thumbnails.
 # SHOTS_ONLY=preview for the pages an agent opened in the preview, and elements picked in it (Previews.swift).
 mkdir -p "$OUT" "$DATA/events"
@@ -182,9 +183,19 @@ cat > "$DATA/events/demo-now1.jsonl" <<JSON
 {"id":"w1","at":$((NOW - 60000)),"kind":"user","by":"person","text":"Migrate the staging database to the new cluster."}
 {"id":"w2","at":$((NOW - 30000)),"kind":"tool","name":"Bash","summary":"Copying tables"}
 JSON
-cat > "$DATA/events/demo-now2.jsonl" <<JSON
-{"id":"v1","at":$((NOW - 60000)),"kind":"user","by":"person","text":"Fix the redirect after the login."}
-JSON
+# The agent's step list (Claude Code's TaskCreate/TaskUpdate; the phone builds it with Plan.swift): step 4 of 6.
+{
+  echo '{"id":"v1","at":'$((NOW - 60000))',"kind":"user","by":"person","text":"Fix the redirect after the login."}'
+  i=0
+  for s in "Reproduce the redirect loop|Reproducing the loop" "Find where the return URL is lost|Finding the lost URL" "Keep the return URL in the session|Keeping the return URL" "Run the tests|Running the tests" "Check it in the browser|Checking it in the browser" "Open the pull request|Opening the pull request"; do
+    i=$((i + 1))
+    echo '{"id":"vc'$i'","at":'$((NOW - 50000 + i))',"kind":"tool","name":"TaskCreate","summary":"'"${s%%|*}"'","input":"{\"subject\":\"'"${s%%|*}"'\",\"activeForm\":\"'"${s#*|}"'\"}","result":"Task #'$i' created successfully"}'
+  done
+  for n in 1 2 3; do
+    echo '{"id":"vu'$n'","at":'$((NOW - 40000 + n))',"kind":"tool","name":"TaskUpdate","summary":"{\"taskId\":\"'$n'\",\"status\":\"completed\"}","input":"{\"taskId\":\"'$n'\",\"status\":\"completed\"}"}'
+  done
+  echo '{"id":"vu4","at":'$((NOW - 30000))',"kind":"tool","name":"TaskUpdate","summary":"{\"taskId\":\"4\",\"status\":\"in_progress\"}","input":"{\"taskId\":\"4\",\"status\":\"in_progress\"}"}'
+} > "$DATA/events/demo-now2.jsonl"
 cat > "$DATA/events/demo-archived-todo.jsonl" <<JSON
 {"id":"a1","at":$((NOW - 120000)),"kind":"user","by":"person","text":"Get the invoice from the supplier."}
 {"id":"a2","at":$((NOW - 100000)),"kind":"done","summary":"Downloaded the invoice.","links":[],"todos":[{"text":"Forward the invoice to accounting","done":false}],"nextSteps":[]}
@@ -308,6 +319,11 @@ if [ "${SHOTS_ONLY:-}" = gestures ]; then
   kill %1 2>/dev/null || true
   exit 0
 fi
+steps_shots() { # the agent's step list above the reply box: one line, then open
+  shot 49-steps-line 8 -demoOpen demo-now2 -stepsOpen 0
+  shot 50-steps-open 8 -demoOpen demo-now2 -stepsOpen 1
+}
+if [ "${SHOTS_ONLY:-}" = steps ]; then steps_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = voice ]; then voice_shots; voice_shots2; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = side ]; then
   shot 26-side-chat 8 -demoOpen demo-side
@@ -325,6 +341,7 @@ cards_shots() { # the cards (docs/cards.md): dock, Up next, the list's chips and
   shot 38-up-next 8 -demoOpen demo-dock -demoUpNext 1
   shot 39-list-needs-you 8
   shot 40-list-working-now 8 -demoSection working
+  steps_shots
   shot 41-list-todos 8 -demoSection todos
   shot 48-list-workflows 8 -demoSection workflows  # a workflow whose agent works shows under Working (40), not here
   shot 42-card-in-chat 10 -demoOpen demo-tls
