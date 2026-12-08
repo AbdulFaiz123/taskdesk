@@ -1265,6 +1265,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   } else if (!removed && task.sessionId && (task.sessionProvider ?? 'claude') !== provider.id) {
     message = `[Taskdesk: this task moved to ${provider.name} (${task.model || 'default model'}). This is a new session; the conversation so far (oldest first, long parts cut):\n${transcript(task.id, HANDOVER_CHARS)}\n]\n\n${message}`;
     updateTask(task.id, { sessionId: null });
+    // Also this turn's copy (the automatic model's route copies `task` above): else the other engine's session id
+    // goes to Claude Code as --resume ("No conversation found with session ID").
+    task = { ...task, sessionId: null };
   } else if (task.sessionId && (task.sessionPlace ?? 'mac') !== (task.place ?? 'mac')) {
     // A session lives on the machine that ran it. On another place the agent starts a new session.
     const place = getPlace(task.place);
