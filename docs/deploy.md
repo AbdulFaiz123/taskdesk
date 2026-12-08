@@ -1,9 +1,10 @@
-# Taskdesk on your own server, in one step
+# Taskdesk on your own server
 
 Your own Taskdesk server works around the clock: agents keep going while your laptop sleeps, and you answer them from
 the desktop app or your phone. It runs on any cloud machine with Ubuntu 24.04 and brings its own private network,
-the Taskdesk network ([docs/mesh.md](mesh.md)): no Tailscale or other account, no VPN. Your devices join it with a
-one-time code; the web UI and the API are never on the public internet.
+the Taskdesk network ([docs/mesh.md](mesh.md)): no Tailscale account and no VPN app to set up (it is a WireGuard network run by Headscale on
+the server). Your devices join it with a one-time code; the web UI and the API are never on the public internet.
+The setup takes about 15 minutes, mostly waiting.
 
 You need:
 

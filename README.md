@@ -89,7 +89,7 @@ By hand: `git clone https://github.com/taskdeskdev/taskdesk.git && cd taskdesk &
 | Windows | [TaskdeskSetup.exe](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe), updates itself. Connects to your server. |
 | Linux desktop | [Taskdesk-x86_64.AppImage](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-x86_64.AppImage) (also [arm64](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-aarch64.AppImage)), updates itself; or [.deb](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/taskdesk_amd64.deb) / [.rpm](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/taskdesk-x86_64.rpm). Connects to your server. |
 | iPhone and iPad | Public beta on [TestFlight](https://testflight.apple.com/join/5MjGPRa6), with a demo to try it without a Taskdesk. Push notifications from your own Taskdesk come end-to-end encrypted through our [push relay](push-relay/README.md); or build it yourself with Xcode ([docs/iphone.md](docs/iphone.md)). |
-| Android | [Google Play](https://play.google.com/store/apps/details?id=dev.taskdesk.mobile): every feature of the iPhone app, the server browser's live view included; without Play the [APK](https://github.com/taskdeskdev/taskdesk/releases/tag/android-preview) ([SETUP.md](SETUP.md#6b1-android-app-optional), [docs/android.md](docs/android.md)). |
+| Android | Google Play (coming soon): every feature of the iPhone app, the server browser's live view included; for now the [APK](https://github.com/taskdeskdev/taskdesk/releases/tag/android-preview) ([SETUP.md](SETUP.md#6b1-android-app-optional), [docs/android.md](docs/android.md)). |
 
 ## What it does
 
