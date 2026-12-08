@@ -1,7 +1,7 @@
 // Taskdesk Chrome Bridge: emulates a browser-level CDP endpoint on top of chrome.debugger.
 // Protocol with Taskdesk server (/chromebridge) or standalone bridge.mjs:
 //   in:  {cid, label?, id, method, params, sessionId} | {cid, helloClient:{label}} | {cid, clientGone:true} | {reload:true} | {pong:1}
-//        | {ctl:n, listTabs:true} | {ctl:n, cid, shareTab:tabId} | {ctl:n, cid, unshareTab:tabId}
+//        | {ctl:n, listTabs:true} | {ctl:n, cid, shareTab:tabId} | {ctl:n, cid, unshareTab:tabId} | {ctl:n, wakeTab:tabId}
 //   out: {cid, id, result|error} | {cid, method, params, sessionId} | {hello:...} | {tabs:n} | {claims:[...]} | {ping:1}
 //        | {ctlReply:n, result|error}
 // Several clients (agents) can connect at once; per-tab claims keep two agents from driving the same tab simultaneously.
@@ -298,7 +298,7 @@ async function listTabs() {
   return tabs.filter((tab) => ok.has(tab.id)).map((tab) => {
     const c = claims.get(tab.id)
     const live = c && clients.has(c.cid) && now - c.lastAt < CLAIM_IDLE_MS
-    return { id: tab.id, targetId: ok.get(tab.id).id, title: tab.title || '', url: tab.url || '', active: !!tab.active, ...(live ? { claimedBy: { cid: c.cid, label: c.label || '' } } : {}) }
+    return { id: tab.id, targetId: ok.get(tab.id).id, title: tab.title || '', url: tab.url || '', active: !!tab.active, ...(tab.discarded || tab.frozen ? { asleep: true } : {}), ...(live ? { claimedBy: { cid: c.cid, label: c.label || '' } } : {}) }
   })
 }
 async function shareTab(cid, tabId) {
@@ -307,10 +307,26 @@ async function shareTab(cid, tabId) {
   if (holder) throw new Error(`Tab "${holder.title || holder.url || tabId}" is in use by another agent (${holder.label || `agent #${holder.cid}`}). Share another tab or wait until it finishes.`)
   const t = await targetForTab(tabId, 2)
   if (!t) throw new Error(`No tab ${tabId} that Chrome lets an agent control (it is closed, or a chrome:// or extension page).`)
+  const woke = await wakeTab(tabId)
   s.shared.add(tabId)
   // Announced now, but no claim and no debugger yet: those come with the client's first command to the tab.
   if (s.autoAttach) await virtualAttach(cid, t)
-  return { tabId, targetId: t.id, title: t.title, url: t.url }
+  return { tabId, targetId: t.id, title: t.title, url: t.url, ...(woke ? { woke: true } : {}) }
+}
+// A tab Chrome put to sleep (Memory Saver discards it, Energy Saver freezes it) answers no page script until it
+// loads again: Runtime calls hang. Sharing it is a request to work in it now, so it loads again first (a discarded
+// tab has lost its page state already; Chrome reloads it the same way when the person clicks it).
+async function wakeTab(tabId) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null)
+  if (!tab || !(tab.discarded || tab.frozen)) return false
+  await chrome.tabs.reload(tabId)
+  const until = Date.now() + 6000 // under the server's 8 s control timeout
+  while (Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 300))
+    const t = await chrome.tabs.get(tabId).catch(() => null)
+    if (!t || (t.status === 'complete' && !t.discarded && !t.frozen)) break
+  }
+  return true
 }
 function unshareTab(cid, tabId) {
   const s = clients.get(cid); if (!s) return { ok: true }
@@ -331,12 +347,13 @@ function unshareTab(cid, tabId) {
   return { ok: true }
 }
 async function onCtl(m) {
-  const tabId = Number(m.shareTab ?? m.unshareTab)
+  const tabId = Number(m.shareTab ?? m.unshareTab ?? m.wakeTab)
   try {
     let result
     if (m.listTabs) result = await listTabs()
     else if (m.shareTab != null) result = await shareTab(m.cid, tabId)
     else if (m.unshareTab != null) result = unshareTab(m.cid, tabId)
+    else if (m.wakeTab != null) result = { woke: await wakeTab(tabId) }
     else throw new Error('unknown control request')
     send({ ctlReply: m.ctl, result })
   } catch (e) {

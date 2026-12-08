@@ -71,7 +71,8 @@ directly.
 An agent sees only the tabs it opened (and their popups); no debugger touches the person's other tabs. When a task
 needs one of them, its agent asks through Taskdesk's API (agents may call it; only the task's owner's Chrome):
 
-- `GET /api/chromebridge/tabs` lists the open tabs (`id`, `title`, `url`, `active`, `shared`, `claimedBy`), with no debugger.
+- `GET /api/chromebridge/tabs` lists the open tabs (`id`, `title`, `url`, `active`, `asleep`, `shared`, `claimedBy`), with no debugger. A tab Chrome put to
+  sleep (`asleep`, Memory or Energy Saver) runs no page script; sharing it reloads it first.
 - `POST /api/chromebridge/tabs/<id>/share` shares that one tab with the task's `browser_mac`, also with its clients that
   connect later. A tab another agent uses is refused.
 - `DELETE /api/chromebridge/tabs/<id>/share` takes it back: the session detaches and the claim ends.

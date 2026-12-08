@@ -44,7 +44,7 @@ test('chrome tabs: agents list and share the owner\'s tabs, late clients get the
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
   const port = (srv.address() as import('node:net').AddressInfo).port;
 
-  // The mock extension: tab 11 is free, tab 12 is in another agent's hands (cid 99).
+  // The mock extension: tab 11 is free but asleep (Memory Saver), tab 12 is in another agent's hands (cid 99).
   const got: Frame[] = [];
   const ext = new WebSocket(`ws://127.0.0.1:${port}/chromebridge?token=${token}`, { headers: { origin: 'chrome-extension://abcdefghijklmnopabcdefghijklmnop' } });
   await new Promise<void>((r) => ext.once('open', () => r()));
@@ -54,12 +54,14 @@ test('chrome tabs: agents list and share the owner\'s tabs, late clients get the
     got.push(m);
     if (m.listTabs) {
       ext.send(JSON.stringify({ ctlReply: m.ctl, result: [
-        { id: 11, targetId: 'T11', title: 'Invoice', url: 'https://bank.example/invoice', active: true },
+        { id: 11, targetId: 'T11', title: 'Invoice', url: 'https://bank.example/invoice', active: true, asleep: true },
         { id: 12, targetId: 'T12', title: 'Mail', url: 'https://mail.example', active: false, claimedBy: { cid: 99, label: 'Busy agent' } },
       ] }));
     } else if (m.shareTab != null) {
       ext.send(JSON.stringify({ cid: m.cid, method: 'Target.attachedToTarget', params: { sessionId: `c${m.cid}t${m.shareTab}`, targetInfo: { targetId: 'T11', type: 'page' }, waitingForDebugger: false } }));
       ext.send(JSON.stringify({ ctlReply: m.ctl, result: { tabId: m.shareTab } }));
+    } else if (m.wakeTab != null) {
+      ext.send(JSON.stringify({ ctlReply: m.ctl, result: { woke: true } }));
     } else if (m.unshareTab != null) {
       ext.send(JSON.stringify({ cid: m.cid, method: 'Target.detachedFromTarget', params: { sessionId: `c${m.cid}t${m.unshareTab}`, reason: 'unshared' } }));
       ext.send(JSON.stringify({ ctlReply: m.ctl, result: { ok: true } }));
@@ -92,6 +94,8 @@ test('chrome tabs: agents list and share the owner\'s tabs, late clients get the
   const shared = await call(asAgent, 'POST', '/api/chromebridge/tabs/11/share');
   assert.equal(shared.status, 200, JSON.stringify(shared.body));
   assert.equal(got.filter((m) => m.shareTab != null).length, 0);
+  // The sleeping tab is woken (reloaded by the extension) before the share, so page scripts answer.
+  assert.deepEqual(got.filter((m) => m.wakeTab != null).map((m) => m.wakeTab), [11]);
 
   // A tab is one task's: another task of the same person can neither share it nor take it back (item: shares belong to a task).
   const asOther = { person: 'alice', actor: { kind: 'agent' as const, taskId: other.id, person: 'alice' } };

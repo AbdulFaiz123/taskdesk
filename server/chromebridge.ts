@@ -625,7 +625,7 @@ export function attachBridgeClient(person: string | null, ws: WebSocket, opts: {
 
     // The server's own fields last, and none of the extension's control keys from a client: a client cannot speak
     // as another client (cid), reload or end the extension's sessions, or share the person's tabs with itself.
-    const { cid: _c, label: _l, reload: _r, clientGone: _g, helloClient: _h, ctl: _k, ctlReply: _kr, listTabs: _lt, shareTab: _s, unshareTab: _u, ...frame } = m as Record<string, unknown>;
+    const { cid: _c, label: _l, reload: _r, clientGone: _g, helloClient: _h, ctl: _k, ctlReply: _kr, listTabs: _lt, shareTab: _s, unshareTab: _u, wakeTab: _w, ...frame } = m as Record<string, unknown>;
     b.ext.send(JSON.stringify({ ...frame, cid, label }));
   });
 
@@ -691,9 +691,9 @@ function dropShare(b: PersonBridge, tabId: number) {
   if (!map.size) b.shares.delete(task!);
 }
 
-export type ChromeTabView = { id: number; title: string; url: string; active: boolean; shared: boolean; sharedWithOtherTask?: boolean; claimedBy?: string };
+export type ChromeTabView = { id: number; title: string; url: string; active: boolean; asleep?: boolean; shared: boolean; sharedWithOtherTask?: boolean; claimedBy?: string };
 
-type ExtTab = { id: number; targetId?: string; title: string; url: string; active: boolean; claimedBy?: { cid: number; label: string } };
+type ExtTab = { id: number; targetId?: string; title: string; url: string; active: boolean; asleep?: boolean; claimedBy?: { cid: number; label: string } };
 
 /** All of `person`'s open tabs, asked by the server itself (never through a client, which sees only its own). */
 async function extTabs(b: PersonBridge): Promise<ExtTab[]> {
@@ -708,7 +708,7 @@ const view = (b: PersonBridge, taskId: string, t: ExtTab): ChromeTabView => {
   const holder = t.claimedBy ? b.clients.get(t.claimedBy.cid) : undefined;
   const claimedBy = t.claimedBy ? (holder?.taskId === taskId ? 'this task' : t.claimedBy.label || holder?.label || 'another agent') : undefined;
   const owner = b.shareOwner.get(t.id);
-  return { id: t.id, title: t.title, url: t.url, active: t.active, shared: owner === taskId, ...(owner && owner !== taskId ? { sharedWithOtherTask: true } : {}), ...(claimedBy ? { claimedBy } : {}) };
+  return { id: t.id, title: t.title, url: t.url, active: t.active, ...(t.asleep ? { asleep: true } : {}), shared: owner === taskId, ...(owner && owner !== taskId ? { sharedWithOtherTask: true } : {}), ...(claimedBy ? { claimedBy } : {}) };
 };
 
 /** `person`'s open Chrome tabs as `taskId`'s agent sees them: which are shared with it, which another agent uses. */
@@ -733,6 +733,8 @@ export async function shareChromeTab(person: string | null | undefined, taskId: 
     if (c.taskId !== taskId && (c.own.has(t.targetId) || c.via.has(t.targetId))) throw status(`Tab "${tab.title || tab.url}" belongs to another agent (${c.label}). Share one of the person's own tabs.`, 409);
   }
   if (tab.claimedBy && tab.claimedBy !== 'this task') throw status(`Tab "${tab.title || tab.url}" is in use by another agent (${tab.claimedBy}). Share another tab or wait until it finishes.`, 409);
+  // A tab Chrome put to sleep runs no page script until it loads again; the extension reloads it first (1.1.1+).
+  if (t.asleep) await ctlRequest(b, { wakeTab: tabId }).catch(() => {});
   let map = b.shares.get(taskId);
   if (!map) b.shares.set(taskId, (map = new Map()));
   const had = map.has(tabId);
