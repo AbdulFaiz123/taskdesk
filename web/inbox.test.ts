@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { upNext } from './inbox.ts';
+import { stepFromLeft, upNext } from './inbox.ts';
 
 test('up next: the task that waits longest, never the current one', () => {
   const tasks = [
@@ -12,4 +12,16 @@ test('up next: the task that waits longest, never the current one', () => {
   assert.equal(upNext(tasks, 'b')?.id, 'c');
   assert.equal(upNext([tasks[0]], 'a'), null);
   assert.equal(upNext([], null), null);
+});
+
+test('J/K after a decision: on from the place the task left in Needs you, Working rows skipped', () => {
+  // Before the reply: a b c (Needs you), x (Working). b got a reply and now sits in Working: a c x b.
+  const list = [{ id: 'a' }, { id: 'c' }, { id: 'x' }, { id: 'b' }];
+  const input = (t: { id: string }) => t.id === 'a' || t.id === 'c';
+  assert.equal(stepFromLeft(list, 'b', 1, 1, input)?.id, 'c');
+  assert.equal(stepFromLeft(list, 'b', 1, -1, input)?.id, 'a');
+  // The last one in Needs you: J wraps to the first, K on the first wraps to the last.
+  assert.equal(stepFromLeft(list, 'b', 2, 1, input)?.id, 'a');
+  assert.equal(stepFromLeft(list, 'b', 0, -1, input)?.id, 'c');
+  assert.equal(stepFromLeft(list, 'b', 0, 1, () => false), null);
 });

@@ -7,3 +7,15 @@ export function upNext<T extends { id: string; updatedAt: number }>(needsYou: T[
   return best;
 }
 
+
+/**
+ * J/K right after a decision in the Active list: the decided task moved down into Working, but J/K go on from the place
+ * it left in Needs you, to the next (delta 1) or previous (-1) task that needs the person, wrapping around. `at` is the
+ * index the decided task had in the list; the rows below it moved up by one. Null when none needs the person.
+ */
+export function stepFromLeft<T extends { id: string }>(list: T[], leftId: string, at: number, delta: number, needsYou: (t: T) => boolean): T | null {
+  const rows = list.map((t, i) => ({ t, i })).filter(({ t }) => t.id !== leftId && needsYou(t));
+  if (!rows.length) return null;
+  if (delta > 0) return (rows.find(({ i }) => i >= at) ?? rows[0]).t;
+  return ([...rows].reverse().find(({ i }) => i < at) ?? rows[rows.length - 1]).t;
+}

@@ -112,7 +112,7 @@ import { BrowserNotify, WebPushRow, LinkWhere, NameField, Settings, SetGroup, Se
 import { MemoryPage } from "./Memory.tsx";
 import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
 import { canResume, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
-import { upNext } from "./inbox.ts";
+import { stepFromLeft, upNext } from "./inbox.ts";
 
 /**
  * The desktop app's Update Now (electron/main.cjs `update:now`). Mac: brings the Mac's Taskdesk copy to the newest
@@ -2111,6 +2111,8 @@ export function App() {
   // The open task stays open when its status changes (a reply, an agent finishing): it keeps its row in this tab
   // until the person moves on with J/K or a click. Only a deleted task gives up the selection.
   const lastIndex = useRef(0);
+  // Where a task the person just decided on stood in the list (web/inbox.ts stepFromLeft): J/K go on from there.
+  const leftAt = useRef(-1);
   // The Workflows page (wide screen): every task with a workflow, also while it runs or needs the person (no Bots).
   const flowTasks = useMemo(
     () => [...byTab.workflows, ...byTab.input, ...byTab.working].filter((t, i, all) => !!t.workflow?.jobs.length && !t.bot && all.indexOf(t) === i),
@@ -2296,6 +2298,12 @@ export function App() {
   const move = useCallback(
     (delta: number) => {
       if (!list.length) return;
+      // Just answered in Active: the task moved down into Working; J/K go on through Needs you from where it was.
+      if (tab === "input" && !workingTab && rowSel && rowSel === leftId && leftAt.current >= 0) {
+        const t = stepFromLeft(list, rowSel, leftAt.current, delta, (x) => viewOf(x, now) === "input");
+        if (t) setSelected(chatOf(t.id));
+        return;
+      }
       const i = list.findIndex((t) => t.id === rowSel);
       const from = i === -1 ? lastIndex.current - (delta > 0 ? 1 : 0) : i;
       // Wrap around: j on the last task goes to the first, k on the first to the last.
@@ -2311,7 +2319,7 @@ export function App() {
       }
       setSelected(chatOf(at(from + delta).id));
     },
-    [list, rowSel, tab, workingTab, now, chatOf],
+    [list, rowSel, tab, workingTab, now, chatOf, leftId],
   );
   // The next task that needs the person, for the "Next" button: below the open one first, then above it.
   const nextInput = useMemo(() => {
@@ -2462,8 +2470,11 @@ export function App() {
   // After a decision (an option, a next step, a proposal, Archive, a reminder) the task stays open. A toast says what
   // happened, with Undo (Z) where it can be taken back and "Next task" (→) for the task in Needs you that waits longest.
   // Only a task that is put away (`away`: Archive, a merge, a reminder) moves on to that task at once, with autoNext on.
+  const listRef = useRef(list);
+  listRef.current = list;
   const decided = useCallback((from: Task, what: string, undoable: boolean, away = false) => {
     setLeftId(from.id);
+    leftAt.current = listRef.current.findIndex((t) => t.id === from.id);
     const now = Date.now();
     const next = upNext(filterTasks(tasksRef.current, whoRef.current).filter((t) => viewOf(t, now) === "input"), from.id);
     if (next && away && autoNextRef.current) {
