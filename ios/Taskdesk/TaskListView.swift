@@ -935,12 +935,10 @@ struct TaskRow: View {
             Text(task.rowTitle).font(.body.weight(unread ? .heavy : .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
             Spacer(minLength: 4)
             if task.priority?.until != nil { PriorityLeft(task: task) }
-            if task.bot != nil { RobotMark().frame(width: 20, alignment: .trailing) }
             if let since {
                 RunTime(since: since).frame(width: 58, alignment: .trailing)
-            } else if task.bot != nil {
-                Color.clear.frame(width: 58, height: 1)
             }
+            if task.bot != nil { RobotMark().frame(width: 20, alignment: .trailing) }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(task.isPriority ? "Priority, " : "")\(task.rowTitle), \(text)\(task.bot != nil ? ", Bot" : "")")

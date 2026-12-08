@@ -414,12 +414,10 @@ private fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.ta
         if (priority) Priority.left(t)?.let { left ->
             Text(left, style = MaterialTheme.typography.labelSmall, color = p.amber, fontWeight = FontWeight.Medium, maxLines = 1)
         }
-        if (t.bot != null) Icon(Glyphs.SmartToy, null, tint = VIOLET, modifier = Modifier.padding(start = 6.dp).size(16.dp))
         if (since != null) {
             Box(Modifier.width(58.dp), contentAlignment = Alignment.CenterEnd) { RunTime(since.toLong()) }
-        } else if (t.bot != null) {
-            Spacer(Modifier.width(58.dp))
         }
+        if (t.bot != null) Icon(Glyphs.SmartToy, null, tint = VIOLET, modifier = Modifier.padding(start = 6.dp).size(16.dp))
     }
 }
 
