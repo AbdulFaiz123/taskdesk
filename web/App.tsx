@@ -5366,8 +5366,8 @@ export function App() {
                       );
                     })()}
                   </span>
-                  {t.bot && <span className="srow-col srow-bt"><BotGlyph title={tr("Bot")} /></span>}
                   {((t.bot && anyTimerRow) || (t.busy && t.turnStartedAt && !t.placeWait)) && <span className="srow-col srow-tm">{t.busy && t.turnStartedAt && !t.placeWait && <RowTimer since={t.turnStartedAt} />}</span>}
+                  {t.bot && <span className="srow-col srow-bt"><BotGlyph title={tr("Bot")} /></span>}
                   {t.channel === "inbox" && inboxSourceOf.get(t.id) && (
                     <span className="srow-col srow-chan">
                       <InboxBadge channel={inboxSourceOf.get(t.id)!.channel} connector={inboxSourceOf.get(t.id)!.connector} account={inboxSourceOf.get(t.id)!.account} small />
