@@ -15,13 +15,14 @@
 //   GET    /api/inbox/threads/:id              the whole thread
 //   POST   /api/inbox/threads/:id              { state?, draft?, waits?, researching?, unread?, snoozeUntil?, summary? }
 //   POST   /api/inbox/threads/:id/send         { text? } → Gmail and Slack: Taskdesk sends it (inboxsync.ts); others: the thread's session
-//   POST   /api/inbox/threads/:id/sent         { messageId?, url? } | { error } (the session's report)
+//   POST   /api/inbox/threads/:id/sent         { messageId?, url? } | { error } (the session's report); without a draft
+//                                              { text, messageId?, url?, state? }: a message the agent sent itself, shown at once
 //   POST   /api/inbox/threads/:id/research     research and draft now
 //   POST   /api/inbox/threads/:id/session      the thread's session (made when missing) → { task }
 //   DELETE /api/inbox/threads/:id
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { mirrorActions, mirrorInCode, type MirrorState, readableConnectors, sendInCode, sendInput, sendsInCode, startInboxSync, syncPerson } from '../inboxsync.ts';
+import { mirrorActions, mirrorInCode, type MirrorState, readableConnectors, sendInCode, sendInput, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
 import { addSource, autoOf, rulesOf, setRules, threadOfTask, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, cheapModelOf, slackReplyTarget, styleStudyPrompt, type AutoDraft } from '../../web/inbox-rules.ts';
 import { send } from '../runner.ts';
@@ -206,6 +207,8 @@ export function register(router: Router) {
           const was = stateOf(findThread(person, id));
           const t = updateThread(person, id, body, by);
           await mirror(person, was, t);
+          // An agent that sorts a conversation has often just written in it: its message shows without waiting 2 minutes.
+          if (by === 'agent') syncSoon(person, research);
           return json(res, 200, t);
         }
         if (parts.length === 4 && method === 'DELETE') {
@@ -231,6 +234,7 @@ export function register(router: Router) {
           const was = stateOf(findThread(person, id));
           const t = markSent(person, id, await readBody(req));
           await mirror(person, was, t);
+          syncSoon(person, research); // the channel's own copy (its id and link) replaces the one recorded here
           return json(res, 200, t);
         }
         // "Draft it for me", or research again: the thread's session works on it now (also when drafts on their own are off).

@@ -409,3 +409,39 @@ test('an Inbox conversation\'s session shows in the lists only once the person w
   assert.equal(isHiddenTask({ channel: 'whatsapp', listed: true }), true);
   assert.equal(isHiddenTask({}), false);
 });
+
+test('a message the agent sent itself shows at once, and the channel\'s own copy replaces it later', async () => {
+  const src = inbox.readInbox(null).sources[0];
+  const r = await api('POST', '/api/inbox/threads', { source: src.id, ext: 'self-sent', messages: [{ id: 'q1', from: 'Ann', at: Date.now() - 60_000, text: 'Got a key for me?' }] }, agentCtx);
+  const id = r.body.id;
+  await api('POST', `/api/inbox/threads/${id}`, { waits: 'Ann needs a key' }, agentCtx);
+  // No draft: the agent reports what it sent; without text it is refused.
+  assert.equal((await api('POST', `/api/inbox/threads/${id}/sent`, {}, agentCtx)).status, 400);
+  const sent = await api('POST', `/api/inbox/threads/${id}/sent`, { text: 'hey, here it is:\n[key]  :)' }, agentCtx);
+  assert.equal(sent.status, 200);
+  assert.equal(sent.body.state, 'handled');
+  assert.equal(sent.body.waits, undefined);
+  assert.equal(sent.body.messages.at(-1).fromMe, true);
+  assert.match(sent.body.messages.at(-1).id, /^sent-/);
+  // The sync reads Slack's copy (its ts as id, other spacing): one message stays, with the real id.
+  await api('POST', '/api/inbox/threads', { source: src.id, ext: 'self-sent', messages: [{ id: '1796771357.070039', from: 'Tim', fromMe: true, at: Date.now(), text: 'hey, here it is: [key] :)' }] }, agentCtx);
+  const full = (await api('GET', `/api/inbox/threads/${id}`)).body;
+  assert.deepEqual(full.messages.map((m: any) => m.id), ['q1', '1796771357.070039']);
+  // With its id given, the same message is never added twice.
+  await api('POST', `/api/inbox/threads/${id}/sent`, { text: 'again', messageId: '1796771357.070039' }, agentCtx);
+  assert.equal((await api('GET', `/api/inbox/threads/${id}`)).body.messages.length, 2);
+});
+
+test('isSentCopy: only a recorded send with the same words, close in time', () => {
+  const mine = (id: string, text: string, at = 1_000_000) => ({ id, from: 'Me', fromMe: true, at, text });
+  assert.equal(inbox.isSentCopy(mine('sent-1', 'Hallo &amp; danke!'), mine('171.1', 'Hallo & danke')), true);
+  assert.equal(inbox.isSentCopy(mine('171.0', 'Hallo'), mine('171.1', 'Hallo')), false, 'a real message is never replaced');
+  assert.equal(inbox.isSentCopy(mine('sent-1', 'Hallo'), mine('171.1', 'Hallo du')), false);
+  assert.equal(inbox.isSentCopy(mine('sent-1', 'Hallo'), mine('171.1', 'Hallo', 1_000_000 + 20 * 60_000)), false);
+});
+
+test('the conversation agent is told to record its own sends', () => {
+  const note = inboxThreadNote('Tim', { id: 'x1', people: ['Ann'] }, { id: 's', channel: 'slack', account: 'W', connector: 'slack-w', level: 1, styleState: 'none' });
+  assert.match(note, /\/api\/inbox\/threads\/x1\/sent \{"text"/);
+  assert.match(note, /unless Tim tells you to/);
+});
