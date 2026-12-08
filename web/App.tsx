@@ -159,6 +159,8 @@ const openPrivate = () => {
 };
 
 // The first three are the tabs at the top; the ones with an icon are entries in the sidebar.
+/** The icon in front of each tab at the top (Active, Working, Archive). */
+const TAB_ICON: Partial<Record<View, keyof typeof I>> = { input: "tray", working: "play", archived: "archive" };
 const TABS: { id: View; label: string; key: string; icon?: keyof typeof I }[] =
   [
     { id: "input", label: "Needs you", key: "I" },
@@ -5082,6 +5084,7 @@ export function App() {
           <nav className="phone-seg" aria-label="Views">
             {TABS.filter((t) => (t.id !== "workflows" || byTab.workflows.length > 0 || tab === "workflows") && (t.id !== "working" || workingTab)).map((t) => (
               <button type="button" key={t.id} className={tab === t.id ? "on" : ""} onClick={() => switchTab(t.id)}>
+                {TAB_ICON[t.id] && (() => { const Ic = I[TAB_ICON[t.id]!]; return <Ic />; })()}
                 {tr(tabName(t.id))}
                 {t.id !== "archived" && byTab[t.id].length > 0 && <span className="n">{byTab[t.id].length}</span>}
               </button>
@@ -5196,6 +5199,7 @@ export function App() {
                 onClick={() => switchTab(t.id)}
                 data-tip={`G ${t.key} · ⌘${i + 1}`}
               >
+                {TAB_ICON[t.id] && (() => { const Ic = I[TAB_ICON[t.id]!]; return <Ic />; })()}
                 {tr(tabName(t.id))}
                 {t.id !== "archived" && byTab[t.id].length > 0 && (
                   <span className={`count ${t.id === "input" ? "strong" : ""}`}>

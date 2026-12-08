@@ -143,6 +143,7 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .seg button { flex: 1 1 auto; min-width: 0; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; border: 0; border-radius: 7px; background: none; color: var(--ink-muted); font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; }
 .seg button:hover { color: var(--ink); }
 .seg button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgb(var(--ink-rgb) / 0.08); }
+.seg button > svg { width: 14px; height: 14px; flex: none; }
 .count { font-family: inherit; font-variant-numeric: tabular-nums; font-size: var(--fs-2xs); font-weight: 600; line-height: 1; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; background: var(--surface-strong); color: var(--ink-muted); }
 .count.strong { background: var(--action); color: var(--on-action); }
 .srow-need { display: inline-block; margin-right: 5px; padding: 0 5px; border-radius: 6px; font-size: var(--fs-2xs); font-weight: 600; line-height: 15px; background: var(--action); color: var(--on-action); }
@@ -2183,7 +2184,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
   .phone .list-head:not(:has(.who)) { display: none; }
   .phone .who button { font-size: var(--fs-md); }
   .phone .phone-seg { display: flex; margin: 12px 16px 6px; padding: 3px; height: 40px; background: var(--surface-strong); border-radius: 10px; }
-  .phone .phone-seg button { flex: 1 1 auto; min-width: 0; border: 0; border-radius: 8px; background: none; font: inherit; font-size: var(--fs-sm); font-weight: 500; color: var(--ink-muted); display: inline-flex; align-items: center; justify-content: center; gap: 3px; white-space: nowrap; padding: 0 5px; }
+  .phone .phone-seg button { flex: 1 1 auto; min-width: 0; border: 0; border-radius: 8px; background: none; font: inherit; font-size: var(--fs-sm); font-weight: 500; color: var(--ink-muted); display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; padding: 0 5px; }
   .phone .phone-seg button.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgb(var(--ink-rgb) / 0.14); }
   .phone .phone-seg .n { font-size: var(--fs-xs); font-weight: 600; font-variant-numeric: tabular-nums; }
   .phone .side-list { margin: 10px 16px 12px; padding: 0; flex: 1; overflow-y: auto; }
@@ -3701,7 +3702,7 @@ a.ib-at:hover { text-decoration: underline; }
 .seg-row > .seg { flex: 1 1 auto; margin: 0; min-width: 0; }
 /* Cramped with the filter button: tighter segments, a button as small as the segment bar is tall. */
 .seg-row { margin: 4px 6px 6px 10px; gap: 2px; }
-.seg-row > .seg button { padding: 0 5px; gap: 3px; }
+.seg-row > .seg button { padding: 0 5px; gap: 5px; }
 .seg-row > .seg .count { min-width: 14px; height: 14px; padding: 0 3px; }
 .side-sort { position: relative; flex: none; }
 .side-sort-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 0; border-radius: 7px; background: none; color: var(--ink-muted); cursor: pointer; }
