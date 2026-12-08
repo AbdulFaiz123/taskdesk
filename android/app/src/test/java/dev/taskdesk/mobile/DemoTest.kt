@@ -22,7 +22,7 @@ class DemoTest {
         assertEquals(10, list.size)
         // A task that waits for room (Start now) and a reply with a quote (web/quote.ts).
         assertEquals("the server is busy and your computer is offline", list.first { it.id == "t10" }.placeWait?.reason)
-        assertEquals("No, admin keys stay unlimited.", Quote.split(events("t5").last().text.orEmpty()).body)
+        assertEquals("No, admin keys stay unlimited.", Quotes.split(events("t5").last().text.orEmpty()).second)
         // The sign-in card opens the demo's server browser on its page.
         assertEquals(DemoLive.SIGN_IN, events("t9").first { it.kind == "ask" }.browser)
         assertTrue(Demo.handle("/api/browser", "GET", null).contains("\"enabled\":true"))

@@ -24,6 +24,11 @@ struct TaskDetailView: View {
     /// Sent replies that the chat from the Mac does not show yet: they show at once, marked "Sending…".
     @State private var outbox: [Outgoing] = []
     @State private var draft: String
+    /// Reply to one earlier message (Quote.swift, like WhatsApp): the quote above the reply box until it is sent or
+    /// removed, kept per task next to the draft.
+    @State private var quote: QuoteDrafts.Saved?
+    /// Bumped by a tap on a quote: the chat scrolls to that message.
+    @State private var quoteJump: (id: String, n: Int)?
     @StateObject private var files = AttachmentDraft()
     @State private var sending = false
     @State private var error: String?
@@ -69,6 +74,7 @@ struct TaskDetailView: View {
         self.next = next
         _events = State(initialValue: ChatCache.get(taskId) ?? [])
         _draft = State(initialValue: Drafts.get(taskId))
+        _quote = State(initialValue: QuoteDrafts.get(taskId))
     }
 
     private struct Outgoing: Identifiable {
@@ -304,6 +310,7 @@ struct TaskDetailView: View {
                     let answers = answeredBy
                     let asked = askAnswers
                     let dones = doneAnswers
+                    let picks = pickMessages
                     ForEach(visibleRows) { r in
                         switch r {
                         case let .event(e) where (e.kind == "ask" || e.kind == "done") && !e.id.hasPrefix(Self.localPrefix):
@@ -323,7 +330,9 @@ struct TaskDetailView: View {
                         case let .event(e): EventView(event: e, author: author(e), answeredBy: answers[e.id], owner: teammate?.name,
                                                       sendingNow: sendingNow.contains(e.id),
                                                       sendNow: e.queued == true ? { queuedAction("send-now", e) } : nil,
-                                                      cancelQueued: e.queued == true ? { queuedAction("cancel-queued", e) } : nil)
+                                                      cancelQueued: e.queued == true ? { queuedAction("cancel-queued", e) } : nil,
+                                                      reply: quotable(e, picks: picks) ? { startQuote(e) } : nil,
+                                                      showQuote: { q in showQuoted(q) })
                         case let .tools(list): ToolGroup(tools: list)
                         }
                     }
@@ -367,6 +376,12 @@ struct TaskDetailView: View {
                 }
             }
             .onChange(of: cardJump) { _, _ in withAnimation(.snappy) { proxy.scrollTo("card", anchor: .top) } }
+            // A tap on a quote: the quoted message in the middle of the screen (an older page loads first).
+            .onChange(of: quoteJump?.n) { _, _ in
+                guard let id = quoteJump?.id else { return }
+                if let i = rows.firstIndex(where: { $0.id == id }), rows.count - i > shown { shown = rows.count - i + 5 }
+                DispatchQueue.main.async { withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) } }
+            }
             .task(id: loaded) {
                 guard loaded else { return }
                 try? await Task.sleep(for: .milliseconds(150))
@@ -377,6 +392,8 @@ struct TaskDetailView: View {
                 #if DEBUG
                 // `-demoScrollTop 1`: the chat scrolled to its start (the line back to the card shows).
                 if UserDefaults.standard.bool(forKey: "demoScrollTop") { try? await Task.sleep(for: .milliseconds(400)); proxy.scrollTo("top", anchor: .top) }
+                // `-demoQuote <event id>`: that message quoted above the reply box (no keyboard), for the screenshots.
+                if let q = UserDefaults.standard.string(forKey: "demoQuote"), let e = events.first(where: { $0.id == q }) { startQuote(e, focus: false) }
                 #endif
             }
         }
@@ -545,6 +562,31 @@ struct TaskDetailView: View {
         }
         .onDisappear { poll?.invalidate() }
         .onChange(of: draft) { _, t in Drafts.set(taskId, t) }
+        .onChange(of: quote) { _, q in QuoteDrafts.set(taskId, q) }
+    }
+
+    // MARK: Reply to one message (Quote.swift)
+
+    /// The messages a reply can quote: the agent's and the people's as the chat shows them (no picks, no system lines,
+    /// no reply that is still on its way).
+    private func quotable(_ e: ChatEvent, picks: Set<String>) -> Bool {
+        guard !e.id.hasPrefix(Self.localPrefix), !e.id.hasPrefix(VoiceOutbox.prefix) else { return false }
+        guard e.kind == "assistant" || (e.kind == "user" && e.by != "system" && e.by != "orchestrator" && !picks.contains(e.id)) else { return false }
+        return !Quotes.excerpt(e.text ?? "").isEmpty
+    }
+
+    /// Reply (a message's menu): the quote goes above the reply box, and the box gets the keyboard.
+    private func startQuote(_ e: ChatEvent, focus: Bool = true) {
+        let who = Quotes.who(kind: e.kind, by: e.by, person: e.person, me: store.me?.person) { store.personName($0) ?? $0 }
+        withAnimation(.snappy) { quote = .init(quote: Quote(who: who, excerpt: Quotes.excerpt(e.text ?? "")), eventId: e.id) }
+        if focus { focused = true }
+    }
+
+    /// A tap on a quote: the chat scrolls to that message (by id, else the newest message with that excerpt).
+    private func showQuoted(_ q: Quote, id: String? = nil) {
+        let target = id.flatMap { i in events.contains { $0.id == i } ? i : nil } ?? Quotes.source(events.filter { $0.kind == "user" || $0.kind == "assistant" }, q)?.id
+        guard let target else { return }
+        quoteJump = (target, (quoteJump?.n ?? 0) + 1)
     }
 
     // MARK: Views
@@ -866,6 +908,11 @@ struct TaskDetailView: View {
         VStack(spacing: 4) {
             if let error { Text(error).font(.caption).foregroundStyle(Palette.danger) }
             DictationStatus(dictation: dictation, quietWhileRecording: true)
+            if let q = quote {
+                QuoteBlock(quote: q.quote, onTap: { showQuoted(q.quote, id: q.eventId) }, onRemove: { withAnimation(.snappy) { quote = nil } })
+                    .padding(.horizontal, 4)
+                    .transition(.opacity)
+            }
             // The files and the typed text stay in view while recording: they go with the voice reply.
             AttachmentChips(files: files)
             if voice.phase != .idle, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -1237,7 +1284,9 @@ struct TaskDetailView: View {
         guard let file = dictation.finishRecording() else { return }
         let typed = dictation.prefix.trimmingCharacters(in: .whitespacesAndNewlines)
         let sentFiles = files.ready.map(\.id)
-        let text = files.compose(typed)
+        // The quote goes first (Quotes.with), the files' list after the text.
+        let text = files.compose(Quotes.with(typed, quote?.quote))
+        quote = nil
         for f in sentFiles { files.remove(f) }
         dictation.prefix = ""
         draft = ""
@@ -1271,7 +1320,9 @@ struct TaskDetailView: View {
     private func send(_ text: String, askId: String?, attach: Bool = false, note: String? = nil) -> Bool {
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let sentFiles = attach || note != nil ? files.ready.map(\.id) : []
-        let composed = attach ? files.compose(typed) : typed
+        // The box's quote goes first (Quotes.with), then the text, then the files' list. A quote alone sends nothing.
+        let sentQuote = attach && (!typed.isEmpty || !sentFiles.isEmpty) ? quote : nil
+        let composed = attach ? files.compose(Quotes.with(typed, sentQuote?.quote)) : typed
         // The chat shows what the agent reads: the option, then the note (server asks.ts withNote).
         let t = note.map { composed + "\n\n" + $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? composed
         guard !t.isEmpty, let api = store.api else { return false }
@@ -1290,6 +1341,7 @@ struct TaskDetailView: View {
         outbox.append(Outgoing(event: local, before: replyCount))
         repliedCards.formUnion(answers)
         if fromBox { draft = "" }
+        if sentQuote != nil { quote = nil }
         error = nil
         // The network runs behind the screen: the reply is already in the chat, and a decision moves on at once.
         let st = store, id = taskId, reply = note == nil ? t : typed
@@ -1309,6 +1361,8 @@ struct TaskDetailView: View {
                 // Not sent: the text goes back into the box, in front of what was typed since (also when this
                 // screen is gone: the saved draft gets it).
                 if fromBox { Drafts.restore(id, boxText); draft = draft.isEmpty ? boxText : draft.contains(boxText) ? draft : boxText + "\n\n" + draft }
+                // Its quote comes back above the box too, unless another one is there by now.
+                if let sentQuote, quote == nil { quote = sentQuote; QuoteDrafts.set(id, sentQuote) }
                 self.error = error.localizedDescription
                 if st.task(id) != nil, moved { st.notice = "Not sent: \(error.localizedDescription)" }
             }
@@ -1324,25 +1378,6 @@ struct TaskDetailView: View {
 
 /// Something done to the task without a message (server/activity.ts): one quiet pill, icon + text + time. The task it
 /// names opens on a tap.
-/// The quote of a reply in a message bubble: whose message, then its lines, with a bar on the left (the web's
-/// `QuoteBlock`, the Android app's too).
-struct QuoteBlock: View {
-    let quote: Quote.Of
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            RoundedRectangle(cornerRadius: 1.5).fill(Palette.inkFaint).frame(width: 3)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(Quote.whoLabel(quote.who)).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
-                Text(quote.excerpt).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(Quote.lines + 1)
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Replying to \(quote.who): \(quote.excerpt)")
-    }
-}
-
 struct ActivityRow: View {
     let event: ChatEvent
 
@@ -1483,6 +1518,10 @@ struct EventView: View {
     var notSent: String? = nil
     var retry: (() -> Void)? = nil
     var discard: (() -> Void)? = nil
+    /// Reply to this message (its long-press menu): nil when it cannot be quoted.
+    var reply: (() -> Void)? = nil
+    /// A tap on the quote a reply carries: the chat shows the quoted message.
+    var showQuote: ((Quote) -> Void)? = nil
 
     var body: some View {
         switch event.kind {
@@ -1495,26 +1534,31 @@ struct EventView: View {
                     if event.by == "coordinator" { Label("from Coordinator", systemImage: "safari").font(.caption2.weight(.semibold)).foregroundStyle(Palette.info) }
                     if let author { Text(author).font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkMuted) }
                     let whole = Attachments.split(event.text ?? "")
-                    // A reply to an earlier message (web/quote.ts): its quote shows as a block above the text.
-                    let quoted = Quote.split(whole.body)
+                    // A reply to an earlier message (Quote.swift): the quote shows as a block above the text.
+                    let split = Quotes.split(whole.body)
                     // Elements picked in the preview (Previews.swift): a short list under the text, never the block the agent reads.
-                    let picked = PickedBlock.split(quoted.body)
+                    let picked = PickedBlock.split(split.body)
                     let msg = (body: picked.body, files: whole.files, refs: whole.refs)
-                    let body = quoted.quote == nil ? msg.body : msg.body.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let media = Media.unique(msg.files.filter(Media.isMedia) + Media.inText(msg.body))
+                    let shown = split.quote == nil ? msg.body : msg.body.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let media = Media.unique(msg.files.filter(Media.isMedia) + Media.inText(shown))
                     if let v = event.voice {
-                        VoiceBubble(voice: v, text: msg.body, fill: userFill)
-                    } else if !body.isEmpty || quoted.quote != nil {
+                        if let q = split.quote { quoteBlock(q) }
+                        VoiceBubble(voice: v, text: shown, fill: userFill)
+                    } else if !shown.isEmpty || split.quote != nil {
                         VStack(alignment: .leading, spacing: 6) {
-                            if let q = quoted.quote { QuoteBlock(quote: q) }
-                            if !body.isEmpty {
-                                if msg.refs.isEmpty { Text(Markdown.inline(body)) } else { RefText(text: body, refs: msg.refs, paths: media) }
+                            if let q = split.quote { quoteBlock(q) }
+                            if !shown.isEmpty {
+                                Group {
+                                    if msg.refs.isEmpty { Text(Markdown.inline(shown)) } else { RefText(text: shown, refs: msg.refs, paths: media) }
+                                }
+                                .selectableUnless(reply != nil)
                             }
                         }
-                        .textSelection(.enabled)
                             .padding(.horizontal, 14).padding(.vertical, 9)
                             .foregroundStyle(userInk)
                             .background(userFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .replyMenu(reply, copy: shown)
                     }
                     if !picked.picks.isEmpty { PickedList(picks: picked.picks) }
                     MediaList(paths: media)
@@ -1529,7 +1573,12 @@ struct EventView: View {
             }
         case "assistant":
             VStack(alignment: .leading, spacing: 10) {
+                // With a Reply menu the long press opens it (Reply, Copy) instead of the text's own selection.
                 Markdown(text: event.text ?? "").font(.callout)
+                    .environment(\.textSelectable, reply == nil)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .replyMenu(reply, copy: event.text ?? "")
                 MediaList(paths: Media.inText(event.text ?? ""))
             }
         case "ask":
@@ -1556,6 +1605,10 @@ struct EventView: View {
         default:
             Text(event.text ?? "").font(.caption).foregroundStyle(Palette.inkFaint)
         }
+    }
+
+    private func quoteBlock(_ q: Quote) -> some View {
+        QuoteBlock(quote: q, onTap: showQuote.map { f in { f(q) } })
     }
 
     private var userFill: Color { event.by == "orchestrator" ? Palette.surfaceHover : Palette.bubble }
@@ -2065,6 +2118,30 @@ struct MediaView: View {
         } else {
             failed = true
         }
+    }
+}
+
+/// A message's long-press menu: Reply (quote it above the reply box) and Copy. Without Reply the view stays as it is.
+private struct ReplyMenu: ViewModifier {
+    let reply: (() -> Void)?
+    let copy: String
+    @ViewBuilder func body(content: Content) -> some View {
+        if let reply {
+            content.contextMenu {
+                Button("Reply", systemImage: "arrowshape.turn.up.left", action: reply)
+                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = copy }
+            }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func replyMenu(_ reply: (() -> Void)?, copy: String) -> some View { modifier(ReplyMenu(reply: reply, copy: copy)) }
+    /// Text the person can select, unless the message has a long-press menu of its own (it has Copy then).
+    @ViewBuilder func selectableUnless(_ menu: Bool) -> some View {
+        if menu { self } else { textSelection(.enabled) }
     }
 }
 

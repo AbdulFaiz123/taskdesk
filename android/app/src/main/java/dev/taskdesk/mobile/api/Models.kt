@@ -139,6 +139,8 @@ data class ChatEvent(
     val dir: String? = null,
     /** user rows: who wrote it (person, coordinator, system, orchestrator) and how (continue, wait) */
     val by: String? = null,
+    /** Multiplayer: who typed a message (a person id). */
+    val person: String? = null,
     val mode: String? = null,
     val explain: Boolean? = null,
     val asks: Boolean? = null,

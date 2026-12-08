@@ -45,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -177,6 +178,8 @@ fun ReplyBox(
     onSend: () -> Unit,
     onVoice: (ByteArray) -> Unit,
     onDictate: (ByteArray) -> Unit,
+    /** Focuses the text field from outside (Reply on a message). */
+    focus: androidx.compose.ui.focus.FocusRequester? = null,
 ) {
     val rec = rememberRecording()
     Column {
@@ -191,7 +194,7 @@ fun ReplyBox(
                     value = text,
                     onValueChange = onText,
                     placeholder = { Text(placeholder) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).then(if (focus != null) Modifier.focusRequester(focus) else Modifier),
                     maxLines = 6,
                     shape = RoundedCornerShape(20.dp),
                 )

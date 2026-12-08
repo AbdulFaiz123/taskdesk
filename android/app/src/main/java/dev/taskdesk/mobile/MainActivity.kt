@@ -208,6 +208,7 @@ class MainActivity : ComponentActivity() {
                                 cards = cardActions(id) { u -> liveUrl = u.orEmpty() },
                                 openBrowser = if (hasBrowser) ({ liveUrl = "" }) else null,
                                 openPreview = { pv -> preview = pv },
+                                me = me?.person,
                                 actions = TaskActions(
                                     later = { store.remind(id, it) },
                                     archive = { store.archive(id) },

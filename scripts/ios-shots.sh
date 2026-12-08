@@ -15,6 +15,7 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT=
 # SHOTS_ONLY=steps for the agent's step list above the reply box (one line, then open).
 # SHOTS_ONLY=imagerefs for a sent message whose "[image #n]" labels show as chips with thumbnails.
 # SHOTS_ONLY=preview for the pages an agent opened in the preview, and elements picked in it (Previews.swift).
+# SHOTS_ONLY=quote for a reply that quotes an earlier message, and a quote above the reply box.
 mkdir -p "$OUT" "$DATA/events"
 [ "${SHOTS_ONLY:-}" = workingchip ] && echo '{"workingChip":true}' > "$DATA/settings.json"
 # The phone listener binds to a Tailscale address only: give the loopback one.
@@ -250,6 +251,15 @@ print(json.dumps({"id":"pv2","at":now - 200000,"kind":"assistant","text":"The ne
 print(json.dumps({"id":"pv3","at":now - 60000,"kind":"user","by":"person","text":text}))
 print(json.dumps({"id":"pv4","at":now - 30000,"kind":"assistant","text":"Done: both buttons are 120 px wide now, and the Team plan has a **Popular** badge."}))
 PY
+# Reply to one message (web/quote.ts): a reply that quotes the agent's message, and a quote above the reply box.
+tasks_add='{"id":"demo-quote","title":"Renew the TLS certificates","cwd":"'"$HOME"'/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"reply","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":'$NOW',"updatedAt":'$((NOW - 9980))',"queue":[],"lastMode":"continue"}'
+python3 -c 'import json,sys; p=sys.argv[1]; t=json.load(open(p)); t.append(json.loads(sys.argv[2])); json.dump(t, open(p, "w"))' "$DATA/tasks.json" "$tasks_add"
+cat > "$DATA/events/demo-quote.jsonl" <<JSON
+{"id":"q1","at":$((NOW - 300000)),"kind":"user","by":"person","text":"Renew the TLS certificates on staging and production."}
+{"id":"q2","at":$((NOW - 240000)),"kind":"assistant","text":"Staging is renewed. Production uses a different chain: the old intermediate is still on 3 hosts.\n\nShall I swap the chain on those hosts first, or renew production as it is?"}
+{"id":"q3","at":$((NOW - 120000)),"kind":"user","by":"person","text":"[Replying to the agent's message]\n> Staging is renewed. Production uses a different chain: the old intermediate is still on 3 hosts.\n> Shall I swap the chain on those hosts first, or renew production as it is?\n\nSwap the chain first, then renew."}
+{"id":"q4","at":$((NOW - 60000)),"kind":"assistant","text":"Done: the 3 hosts have the new chain and production is renewed. The monitoring shows the new fingerprint."}
+JSON
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 TASKDESK_MODE=server TASKDESK_BOTS=on TASKDESK_DATA="$DATA" TASKDESK_PORT=5290 TASKDESK_MOBILE_PORT=$PORT TASKDESK_MOBILE_HOST=$IP \
   TASKDESK_ACCOUNT_USAGE=off TASKDESK_BROWSER_BIN="$CHROME" node "$ROOT/server/index.ts" > "$OUT/server.log" 2>&1 &
@@ -413,6 +423,9 @@ issue_shots() { # the Issues tab (Issues.swift), on the in-app demo (Demo.swift)
   shot 83-issue-page 10 -demoInApp 1 -demoTab issues -issueView lanes -issueLane people -demoIssue WA-10
 }
 if [ "${SHOTS_ONLY:-}" = issues ]; then issue_shots; kill %1 2>/dev/null || true; exit 0; fi
+# SHOTS_ONLY=quote: a sent reply with its quote, and a quote above the reply box.
+quote_shots() { shot 41-reply-quote 10 -demoOpen demo-quote -demoQuote q4; }
+if [ "${SHOTS_ONLY:-}" = quote ]; then quote_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = cards ]; then cards_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = remind ]; then
   shot 13-remind-done 10 -demoOpen demo-remind-done

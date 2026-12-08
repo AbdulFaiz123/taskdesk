@@ -161,6 +161,8 @@ struct Markdown: View {
 
 private struct BlocksView: View {
     let blocks: [Markdown.Block]
+    /// Off where the message has a long-press menu of its own (Reply, Copy): TaskDetailView's EventView.
+    @Environment(\.textSelectable) private var selectable
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -176,7 +178,7 @@ private struct BlocksView: View {
             if let line = CopyLine.of(t) {
                 CopyLineView(line: line)
             } else {
-                Text(Markdown.inline(t)).lineSpacing(3).textSelection(.enabled)
+                Text(Markdown.inline(t)).lineSpacing(3).selectableUnless(!selectable)
             }
         case let .list(items):
             VStack(alignment: .leading, spacing: 5) {
@@ -188,7 +190,7 @@ private struct BlocksView: View {
                         if let line = CopyLine.of(it.text) {
                             CopyLineView(line: line)
                         } else {
-                            Text(Markdown.inline(it.text)).lineSpacing(3).textSelection(.enabled)
+                            Text(Markdown.inline(it.text)).lineSpacing(3).selectableUnless(!selectable)
                         }
                     }
                     .padding(.leading, CGFloat(it.level) * 20)
@@ -403,4 +405,9 @@ struct TableLayout: Layout {
         }
         return widths
     }
+}
+
+extension EnvironmentValues {
+    /// Whether a message's paragraphs can be selected; off where its long press opens Reply and Copy.
+    @Entry var textSelectable: Bool = true
 }
