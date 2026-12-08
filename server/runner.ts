@@ -688,6 +688,11 @@ type Run = {
   toolEvents?: Map<string, string>;
   /** "Send now" interrupted the turn: its end is not an error, the queued messages start the next turn at once. */
   sendNow?: boolean;
+  /** The session has taken its first step (an assistant message or stream event). Claude Code loses an interrupt
+   *  that comes before that (a Send now right after a turn started hung the session), so it waits for this. */
+  stepped?: boolean;
+  /** The interrupt of a Send now that waits for the first step. */
+  onStep?: () => void;
   /** The turn runs in a fresh scheduled run's own session (Task.freshRun), not the task's. */
   fresh?: boolean;
   /** The fresh run goes on later by itself (a retry, a limit): its session stays the task's fresh run. */
@@ -1336,7 +1341,8 @@ async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Pro
   try {
     await go();
   } catch (err) {
-    if (run.abort.signal.aborted) run.outcome.aborted = true;
+    // A Send now that had to end the session (sendNowWatchdog) is no stop: the messages sent now start the next turn.
+    if (run.abort.signal.aborted) run.outcome.aborted = !run.sendNow;
     else {
       const error = err instanceof Error ? err.message : String(err);
       // A refusal of the run-as wrapper (exit 2): its reason, so the error names the cause and is not retried.
@@ -1730,7 +1736,15 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
       break;
     }
     if (m.type === 'result') run.idle = true;
-    else if (m.type === 'assistant' || m.type === 'stream_event') run.idle = false;
+    else if (m.type === 'assistant' || m.type === 'stream_event') {
+      run.idle = false;
+      if (!run.stepped) {
+        run.stepped = true;
+        const go = run.onStep;
+        run.onStep = undefined;
+        go?.();
+      }
+    }
     // A turn ended. Close the session unless a message is still unread or a background subagent still works
     // (its result starts another turn).
     if (m.type === 'result') closeWhenSettled(run);
@@ -3333,6 +3347,8 @@ export function stop(taskId: string, by?: ActBy) {
   run.inbox.unread.clear();
   run.inbox.late.length = 0;
   run.inbox.held.length = 0;
+  run.sendNow = false;
+  run.onStep = undefined;
   run.abort.abort();
   // Multiplayer: the session runs as another user; only the wrapper can end its unit (also its children).
   if (run.unit) stopRunAs(run.unit).catch(() => {});
@@ -3568,7 +3584,45 @@ export async function cancelQueued(taskId: string, eventId: string) {
 /** "Send now" for a queued message: the agent stops its current step (a long command, a wait) and reads that message
  *  (and the ones queued before it, in their order) at once, as the next turn of the same session. Messages queued
  *  after it stay queued: the agent reads them at its next step of that turn, as before. Claude sessions only. */
-export async function sendNow(taskId: string, eventId: string) {
+export function sendNow(taskId: string, eventId: string): Promise<void> {
+  // One at a time per task: two presses close together (two messages, two devices) would both see no Send now in
+  // progress and stop the step twice.
+  const next = (sendNowChain.get(taskId) ?? Promise.resolve()).catch(() => {}).then(() => sendNowOne(taskId, eventId));
+  sendNowChain.set(taskId, next);
+  next.catch(() => {}).finally(() => sendNowChain.get(taskId) === next && sendNowChain.delete(taskId));
+  return next;
+}
+const sendNowChain = new Map<string, Promise<void>>();
+/** How long a Send now waits for a session's first step before it interrupts anyway, and for the turn to end after it. */
+const SEND_NOW_STEP_MS = Number(process.env.TASKDESK_SEND_NOW_STEP_MS ?? 15_000);
+const SEND_NOW_END_MS = Number(process.env.TASKDESK_SEND_NOW_END_MS ?? 20_000);
+
+/** Stops the step for a Send now. A turn that started a moment ago (often the one an earlier Send now started) has not
+ *  taken a step yet: Claude Code drops an interrupt then, so it goes at the first step. When the turn still has not
+ *  ended a while after the interrupt, the session is ended; its messages go on in a new one (no stop, no error). */
+function interruptForSendNow(taskId: string, run: Run, q: { interrupt(): Promise<unknown> }) {
+  const live = () => running.get(taskId) === run && !!run.sendNow;
+  const go = () => {
+    clearTimeout(early);
+    if (!live()) return;
+    q.interrupt().catch((e: Error) => console.error(`[${taskId}] interrupt failed: ${e.message}`));
+    setTimeout(() => {
+      if (!live()) return;
+      console.error(`[${taskId}] send now: the turn did not end after the interrupt; ending the session`);
+      run.abort.abort();
+      if (run.unit) stopRunAs(run.unit).catch(() => {});
+    }, SEND_NOW_END_MS).unref();
+  };
+  const early = setTimeout(() => {
+    run.onStep = undefined;
+    go();
+  }, run.stepped ? 0 : SEND_NOW_STEP_MS);
+  early.unref();
+  if (run.stepped) return;
+  run.onStep = go;
+}
+
+async function sendNowOne(taskId: string, eventId: string) {
   const ev = getEvents(taskId).find((e) => e.id === eventId);
   if (!ev || ev.kind !== 'user' || !ev.queued) throw new Error('The agent already read this message.');
   if ((ev as SessionRef).sendingNow) return; // pressed twice (or on two devices): it is on its way already
@@ -3629,7 +3683,7 @@ export async function sendNow(taskId: string, eventId: string) {
   if (!first) return; // the step is stopping already
   run.sendNow = true;
   activity(taskId, 'stop', 'Sent now: the current step was stopped');
-  await q.interrupt().catch((e: Error) => console.error(`[${taskId}] interrupt failed: ${e.message}`));
+  interruptForSendNow(taskId, run, q);
 }
 
 export function isRunning(taskId: string) {
