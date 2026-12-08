@@ -1927,7 +1927,6 @@ body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 .todo-hint { font-size: var(--fs-xs); color: var(--ink-faint); }
 .todo-dialog .dialog-bar { margin-top: 16px; }
 .todo-dialog .spacer { flex: 1; }
-.btn.danger { color: #dc2626; }
 .todo-group-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .todo-group-row { display: flex; align-items: center; gap: 8px; }
 .todo-group-row input { flex: 1; font: inherit; padding: 6px 10px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
@@ -2483,12 +2482,13 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .bot-form { display: flex; flex-direction: column; gap: 12px; }
 .bot-form label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-xs); color: var(--ink-muted); min-width: 0; flex: 1; }
 .bot-form-row label.narrow { flex: 0 0 130px; }
-.bot-form-row label.company { flex: 0 0 200px; }
+.bot-form-row label.company { flex: 1 1 180px; }
 .bot-form > label.narrow { flex: none; max-width: 200px; }
 .bot-form input, .bot-form select, .bot-form textarea { border: 0; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); background: var(--surface); padding: 7px 10px; font: inherit; font-size: var(--fs-sm); color: var(--ink); outline: none; }
 .bot-form input:focus, .bot-form select:focus, .bot-form textarea:focus { box-shadow: 0 0 0 1.5px var(--ink-muted); }
 .bot-form textarea { resize: vertical; line-height: 1.45; }
-.bot-form-row { display: flex; gap: 10px; }
+.bot-form-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.bot-form-row > label:first-child { flex-basis: 130px; }
 .bot-money { display: flex; align-items: center; gap: 4px; color: var(--ink); font-size: var(--fs-sm); }
 .bot-money input { width: 100%; }
 .bot-faces { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -2501,9 +2501,8 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .bot-levels button.on { background: var(--action); color: var(--on-action); box-shadow: none; }
 .bot-levels button.on b { color: inherit; opacity: 0.6; }
 .bot-hint { flex-basis: 100%; font-size: var(--fs-xs); color: var(--ink-muted); }
-.bot-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 4px; }
-.bot-end { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--danger); }
-.btn.danger { background: var(--danger); color: #fff; box-shadow: none; }
+.bot-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.bot-end { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--danger); }
 .bot-error { margin: 0; color: var(--danger); font-size: var(--fs-xs); }
 
 /* The personal assistant (the WhatsApp chat) as a Bot: its own row and card. */
