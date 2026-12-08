@@ -121,7 +121,7 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 
 /* Sidebar */
 .side { background: var(--sidebar); display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
-.side-top { height: 44px; flex: none; -webkit-app-region: drag; display: flex; align-items: center; justify-content: flex-end; padding: 0 12px 0 max(12px, var(--mac-buttons)); min-width: 0; }
+.side-top { height: var(--bar-h); flex: none; -webkit-app-region: drag; display: flex; align-items: center; justify-content: flex-end; padding: 0 12px 0 max(12px, var(--mac-buttons)); min-width: 0; }
 .private-badge { -webkit-app-region: no-drag; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--info-soft); color: var(--info); font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; cursor: default; }
 .side-actions { padding: 0 8px 6px; display: flex; flex-direction: column; gap: 1px; }
 .side-item { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); text-align: left; }
@@ -175,7 +175,7 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .center-empty p { margin: 0 0 10px; }
 .drag-strip { position: absolute; top: 0; left: 0; right: 0; height: 44px; -webkit-app-region: drag; }
 .chat { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.chat-head { height: 44px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
+.chat-head { height: var(--bar-h); flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
 .chat-head button, .chat-head input, .chat-head .chip { -webkit-app-region: no-drag; }
 .chat-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .title-btn { border: 0; background: none; padding: 3px 6px; margin-left: -6px; border-radius: var(--radius-xs); font-weight: 600; font-size: var(--fs-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 420px; text-align: left; }
@@ -790,7 +790,7 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .app.with-preview { grid-template-columns: min(var(--side-w, 304px), 40vw) minmax(320px, 1fr) minmax(0, var(--pane-w, 1.3fr)); }
 .preview { border-left: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .preview[hidden] { display: none; }
-.preview-head { display: flex; align-items: center; gap: 4px; height: 44px; flex: none; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
+.preview-head { display: flex; align-items: center; gap: 4px; height: var(--bar-h); flex: none; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
 .preview-head button, .preview-head a { -webkit-app-region: no-drag; }
 .preview-title { flex: 1; min-width: 0; margin-left: 6px; font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .preview-note { flex: none; padding: 8px 14px; font-size: var(--fs-xs); color: var(--ink-muted); background: var(--surface-hover); border-bottom: 1px solid var(--line); }
@@ -882,7 +882,7 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
   .app.with-preview.with-browser.with-panel { grid-template-columns: 0 minmax(300px, 1fr) 0 minmax(0, var(--pane-w, 1.15fr)); }
 }
 .browser-dock { position: relative; background: var(--bg); }
-.browser-dock .bp-bar { height: 44px; flex: none; padding: 0 8px 0 10px; gap: 4px; -webkit-app-region: drag; }
+.browser-dock .bp-bar { height: var(--bar-h); flex: none; padding: 0 8px 0 10px; gap: 4px; -webkit-app-region: drag; }
 .browser-dock .bp-bar > * { -webkit-app-region: no-drag; }
 .browser-dock .bp-address { font-size: var(--fs-sm); height: 28px; }
 .browser-dock .bp-bar .btn.sm { height: 28px; padding: 0 9px; }
@@ -1684,6 +1684,8 @@ div.out-row { cursor: default; }
 /* Lost the service (App.tsx ReconnectBanner): a thin bar along the bottom of the window, like Superhuman's. The app
    above gets shorter by its height (body.has-netbar), so it never covers the reply box. */
 :root { --netbar-h: 30px; }
+/* One height for every top bar and every bottom bar, so their lines meet across the sidebar, chat, inbox and preview. */
+:root { --bar-h: 44px; --foot-h: 49px; }
 body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 .netbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 95; height: var(--netbar-h); box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0 8px 0 14px; background: var(--surface); border-top: 1px solid var(--line); font-size: var(--fs-xs); color: var(--ink-muted); white-space: nowrap; overflow: hidden; animation: netbar-in 0.25s ease-out; }
 @keyframes netbar-in { from { transform: translateY(100%); } to { transform: none; } }
@@ -1945,7 +1947,7 @@ body.view-only .composer, body.view-only .dock { opacity: 0.55; pointer-events: 
 /* Settings (⌘,, web/Settings.tsx): one screen over the whole window. Left the sections, right the open one,
    like the Mac's own settings windows. The heavy sections are the old dialogs, drawn flat (.dialog.embedded). */
 .settings { position: fixed; inset: 0; z-index: 45; display: flex; flex-direction: column; background: var(--bg); }
-.settings-top { flex: none; height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 10px; border-bottom: 1px solid var(--line); }
+.settings-top { flex: none; height: var(--bar-h); display: flex; align-items: center; gap: 8px; padding: 0 12px 0 10px; border-bottom: 1px solid var(--line); }
 .settings-top h1 { margin: 0; flex: 1; font-size: var(--fs-md); font-weight: 600; }
 .settings-body { flex: 1; min-height: 0; display: flex; }
 .settings-nav { flex: none; width: 236px; overflow-y: auto; padding: 10px 8px 16px; background: var(--sidebar); border-right: 1px solid var(--line); }
@@ -2105,7 +2107,7 @@ input.switch:disabled { opacity: 0.5; }
 .electron .settings-top,
 .electron .wdg-full-head,
 .electron .browser-pane .bp-bar { padding-left: var(--mac-buttons); -webkit-app-region: drag; }
-.electron .browser-pane .bp-bar { min-height: 44px; }
+.electron .browser-pane .bp-bar { min-height: var(--bar-h); }
 .electron .lightbox-bar > *,
 .electron .settings-top > button,
 .electron .wdg-full-head > *,
@@ -2554,9 +2556,9 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 
 /* Sidebar: compact action row (search field, to-dos, new task) */
 .side-top { height: 14px; }
-.side-top:has(> *) { height: 44px; }
+.side-top:has(> *) { height: var(--bar-h); }
 /* The Mac app's window buttons sit in this strip: it keeps its full height there. */
-.electron .side-top { height: 44px; }
+.electron .side-top { height: var(--bar-h); }
 .side-actions.compact { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px; padding: 0 10px 8px; }
 .side-actions.compact > * { order: 5; flex-basis: 100%; }
 .side-actions.compact > .side-item.search { order: 0; flex: 1 1 0; min-width: 0; height: 32px; gap: 8px; padding: 0 8px; background: var(--surface); box-shadow: none; border: 1px solid var(--line); }
@@ -2613,7 +2615,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 
 /* Footer: one row like Claude Code's desktop app: avatar, name · role, chevron; a click opens the menu above it.
    Same type sizes as the task rows above it (--fs-sm, the role in --fs-xs). */
-.side-foot { display: block; padding: 6px 8px; }
+.side-foot { display: flex; flex-direction: column; justify-content: center; align-items: stretch; box-sizing: border-box; height: var(--foot-h); padding: 0 8px; }
 .acct-row-wrap { position: relative; }
 .side-acct-row { width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: none; box-shadow: none; color: var(--ink); font-size: var(--fs-sm); text-align: left; cursor: pointer; }
 .side-acct-row:hover, .side-acct-row.on { background: var(--sidebar-hover); }
@@ -2643,9 +2645,9 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .acct-menu-flyout::before { content: ''; position: absolute; top: 0; bottom: 0; right: 100%; width: 10px; }
 
 /* Header: title + status badge + "…" menu */
-.chat-head { height: 48px; padding: 0 12px 0 20px; }
+.chat-head { height: var(--bar-h); padding: 0 12px 0 20px; }
 /* The preview beside a session: its header line sits exactly in line with the session's. */
-.preview-head { height: 48px; }
+.preview-head { height: var(--bar-h); }
 .chat-title .title-btn { font-weight: 600; }
 .status-badge { display: inline-flex; align-items: center; flex: none; height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-muted); font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; cursor: default; }
 .status-badge .now-dot { margin-right: 6px; }
@@ -3173,7 +3175,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
    sets the two shares (--chat-col, --side-col; the side 30-70 %). */
 .app.with-split { grid-template-columns: min(var(--side-w, 304px), 40vw) minmax(380px, var(--chat-col, 1fr)) minmax(420px, var(--side-col, 1fr)); }
 .side-split { position: relative; border-left: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.sl-head { display: flex; align-items: center; gap: 4px; height: 44px; flex: none; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
+.sl-head { display: flex; align-items: center; gap: 4px; height: var(--bar-h); flex: none; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
 .sl-head button { -webkit-app-region: no-drag; }
 .sl-head .sp { flex: 1; }
 .sl-title { font-weight: 600; }
@@ -3316,7 +3318,7 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 
 /* ---- Inbox (web/InboxPage.tsx, docs/inbox.md): the list like Superhuman; a conversation next to the agent's chat ---- */
 .ib-page { display: flex; flex-direction: column; min-height: 0; height: 100%; }
-.ib-head { height: 52px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 18px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
+.ib-head { height: var(--bar-h); flex: none; display: flex; align-items: center; gap: 10px; padding: 0 18px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
 .ib-head > * { -webkit-app-region: no-drag; }
 .ib-head h1 { margin: 0; font-size: var(--fs-xl); font-weight: 600; }
 .ib-head .btn svg { width: 14px; height: 14px; }
@@ -3386,7 +3388,7 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 .ib-snooze { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 18px 10px 53px; background: var(--surface-hover); border-bottom: 1px solid var(--line); }
 .ib-snooze button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); font-size: var(--fs-sm); }
 .ib-snooze button.ghost { border-color: transparent; background: none; color: var(--ink-muted); }
-.ib-keys { flex: none; margin-top: auto; display: flex; gap: 16px; padding: 8px 18px; border-top: 1px solid var(--line); font-size: var(--fs-xs); }
+.ib-keys { flex: none; margin-top: auto; display: flex; align-items: center; box-sizing: border-box; height: var(--foot-h); gap: 16px; padding: 0 18px; border-top: 1px solid var(--line); font-size: var(--fs-xs); }
 .ib-keys span { display: inline-flex; gap: 3px; align-items: center; }
 .ib-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 40px; text-align: center; }
 .ib-empty h2 { margin: 0; font-size: var(--fs-xl); }
@@ -3426,9 +3428,17 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 .ib-thread { flex: 1.25; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--bg); }
 .ib-split.solo .ib-thread { border-right: 0; }
 .ib-agent { flex: 1; min-width: 360px; max-width: 560px; display: flex; flex-direction: column; min-height: 0; position: relative; }
-.ib-thread-head { height: 52px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 14px 0 10px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
+.ib-thread-head { height: var(--bar-h); flex: none; display: flex; align-items: center; gap: 10px; padding: 0 14px 0 10px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
 .ib-thread-head > * { -webkit-app-region: no-drag; }
 .ib-thread-head .btn svg { width: 14px; height: 14px; }
+/* A narrow thread pane: the buttons never spill into the chat beside it. Keys go first, then the labels (tooltips keep both). */
+.ib-thread-head { container-type: inline-size; overflow: hidden; }
+.ib-thread-head .btn { flex: none; }
+@container (max-width: 420px) { .ib-thread-head .btn kbd { display: none; } .ib-thread-head .btn { padding: 0 8px; } }
+@container (max-width: 260px) { .ib-thread-head .btn .ib-btn-label { display: none; } }
+/* The side of a conversation without an agent: the same 44px top bar as the chat beside it would have. */
+.ib-nosession-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ib-nosession-head { height: var(--bar-h); flex: none; display: block; line-height: calc(var(--bar-h) - 1px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 16px; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); font-weight: 600; -webkit-app-region: drag; }
 .ib-back kbd { margin-left: 2px; }
 /* Thread: like Superhuman. Big subject, the messages as one stack (older ones folded to a line), the draft as the reply under it. */
 .ib-thread-title { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; }

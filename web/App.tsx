@@ -5116,6 +5116,12 @@ export function App() {
       <Dividers />
       <aside className="side">
         <div className="side-top">
+          {!phone && (
+            <span className="side-brand" aria-label="Taskdesk">
+              <svg className="side-logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeDasharray="60.9 27.0" transform="rotate(-112 24 24)" /><circle cx="11.1" cy="18.5" r="4.5" fill="var(--live)" /></svg>
+              <span>Taskdesk</span>
+            </span>
+          )}
           {privateSide && (
             <span
               className="private-badge"

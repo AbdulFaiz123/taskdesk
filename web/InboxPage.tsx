@@ -960,7 +960,7 @@ export function InboxThreadPane(props: {
     <section className="ib-thread" aria-label="Conversation">
       <header className="ib-thread-head">
         <button type="button" className="btn sm ghost ib-back" onClick={props.onBack} data-tip="Back to the Inbox · Esc">
-          <I.back /> Inbox <kbd>Esc</kbd>
+          <I.back /> <span className="ib-btn-label">Inbox</span> <kbd>Esc</kbd>
         </button>
         <span className="ib-sp" />
         {t.url && (
@@ -969,10 +969,10 @@ export function InboxThreadPane(props: {
           </a>
         )}
         <button type="button" className="btn sm ghost" onClick={() => setSnoozing((x) => !x)} data-tip="Snooze · H">
-          <I.clock /> Snooze <kbd>H</kbd>
+          <I.clock /> <span className="ib-btn-label">Snooze</span> <kbd>H</kbd>
         </button>
         <button type="button" className="btn sm ghost" onClick={done} data-tip="Done · E">
-          <I.check /> Done <kbd>E</kbd>
+          <I.check /> <span className="ib-btn-label">Done</span> <kbd>E</kbd>
         </button>
       </header>
       {snoozing && (
@@ -1106,7 +1106,9 @@ export function InboxNoSession({ id, data, flash }: { id: string; data: InboxSta
   const [busy, setBusy] = useState(false);
   const model = data.auto?.resolved?.model;
   return (
-    <div className="ib-nosession">
+    <div className="ib-nosession-wrap">
+      <header className="ib-nosession-head">{t?.subject || t?.people.join(", ") || "Conversation"}</header>
+      <div className="ib-nosession">
       <div className="ib-empty-ico">
         <I.message />
       </div>
@@ -1147,6 +1149,7 @@ export function InboxNoSession({ id, data, flash }: { id: string; data: InboxSta
         </button>
       </div>
       {model && <p className="muted ib-model-line">Runs on {niceModel(model)}. Change it in Inbox › Channels and style.</p>}
+      </div>
     </div>
   );
 }
