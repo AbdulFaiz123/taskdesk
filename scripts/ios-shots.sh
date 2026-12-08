@@ -430,6 +430,7 @@ voice_shots
 voice_shots2
 shot 4b-settings 8 -demoSettings 1
 shot 4c-settings-behavior 8 -demoSettings 1 -demoBehavior 1 -linksInApp 1
+shot 4e-settings-notifications 8 -demoSettings 1 -demoNotifications 1
 shot 4d-in-app-link 14 -demoOpen demo-done -demoInAppLink https://example.com/
 # Several at once (a `multi` card, and the done card's steps): boxes ticked (the first and the third), then the app
 # sends them together itself and the server must have got one combined reply and the indices of both next steps.

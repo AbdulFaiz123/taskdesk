@@ -221,7 +221,6 @@ struct SettingsView: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var liveText = LiveText.shared
     @ObservedObject private var push = Push.shared
-    @State private var testResult: String?
     /// Usage limits across Claude accounts and other providers (it lived in the list's toolbar; it is looked at rarely).
     @State private var showUsage = false
     @AppStorage(Store.autoNextKey) private var autoNext = false
@@ -229,6 +228,8 @@ struct SettingsView: View {
     @AppStorage(LinkOpening.key) private var linksInApp = false
     /// Settings › Behavior (every switch of how Taskdesk acts, on one page). `-demoBehavior 1` opens it (screenshots).
     @State private var showBehavior = UserDefaults.standard.bool(forKey: "demoBehavior")
+    /// Settings › Notifications (the main switch and one switch per kind). `-demoNotifications 1` opens it (screenshots).
+    @State private var showNotifications = UserDefaults.standard.bool(forKey: "demoNotifications")
     /// Server mode: the Mac's state for the Your Mac row (the page itself is MacView).
     @State private var mac: MacPage?
     @Environment(\.dismiss) private var dismiss
@@ -305,38 +306,17 @@ struct SettingsView: View {
                     HelpText("What you say is transcribed and cleaned up \(Host.on). While you speak, this \(Device.name) shows a quick preview in this language; the final text replaces it.")
                 } }
                 Section {
-                    Toggle("Notifications", isOn: Binding(get: { push.enabled && push.permission != .denied }, set: { on in
-                        if on && push.permission == .denied {
-                            if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
-                        } else {
-                            testResult = nil
-                            Task { await push.setEnabled(on) }
-                        }
-                    }))
-                    .tint(Palette.live) // the global tint (ink) is near white in dark mode: the white knob would vanish
-                    if let problem = pushProblem { LabeledContent("Status", value: problem) }
-                    if push.enabled && push.permission != .denied && !push.buildHasNoPush {
-                        ForEach(Push.kinds) { k in
-                            Toggle(isOn: Binding(get: { !push.off.contains(k.id) }, set: { on in Task { await push.setKind(k.id, on: on) } })) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(k.title)
-                                    Text(k.detail).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                            .tint(Palette.live)
+                    Button { showNotifications = true } label: {
+                        HStack {
+                            Label("Notifications", systemImage: "bell.badge")
+                            Spacer()
+                            Text(notificationSummary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
                         }
                     }
-                    if push.permission == .denied {
-                        Button("Open iOS Settings") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
-                    } else if push.enabled && !push.buildHasNoPush {
-                        Button("Send a test notification") { Task { testResult = await push.test() } }
-                    }
-                } header: { Text("Notifications") } footer: {
-                    HelpText(testResult ?? (push.buildHasNoPush
-                        ? "This build of the app has no push notifications (it was built without a paid Apple developer team). Everything else works: open the app to see what needs you. For push, build it with a paid team and give Taskdesk an Apple push key (docs/iphone.md)."
-                        : push.serverReady == false && push.enabled
-                        ? "Taskdesk cannot reach this phone: it has no Apple push key for this app and its push relay is off or not reachable. Its admin adds a key with scripts/push-key.sh or leaves TASKDESK_PUSH_RELAY on (docs/iphone.md). Open the app to see what needs you."
-                        : push.enabled ? "Choose which ones reach this \(Device.name). A tap opens the task or the request. What you turn off still waits in the app." : "Off: Taskdesk sends this \(Device.name) no notifications. Requests for your computer and protected accounts still wait in the app."))
+                    .foregroundStyle(Palette.ink)
+                } footer: {
+                    HelpText("Which notifications reach this \(Device.name): questions, approvals, done, errors and more, each on its own.")
                 }
                 if store.pairing != nil { BugReportsSection() }
                 if store.pairing?.isDemo == true {
@@ -369,6 +349,7 @@ struct SettingsView: View {
             .task { if Host.isServer, let api = store.api { mac = try? await api.mac() } }
             .sheet(isPresented: $showUsage) { UsageView() }
             .navigationDestination(isPresented: $showBehavior) { BehaviorView() }
+            .navigationDestination(isPresented: $showNotifications) { NotificationsView() }
             .navigationBarTitleDisplayMode(inTab ? .large : .inline)
             .toolbar { if !inTab { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } } }
     }
@@ -381,6 +362,67 @@ struct SettingsView: View {
         if store.me?.voice == false { on.append("Voice off") }
         if linksInApp { on.append("Links in app") }
         return on.isEmpty ? "Default" : on.joined(separator: " · ")
+    }
+
+    /// The Notifications row's hint: off, a problem, or how many kinds are off.
+    private var notificationSummary: String {
+        if push.permission == .denied { return "Off in iOS Settings" }
+        if !push.enabled { return "Off" }
+        if push.buildHasNoPush { return "Not in this build" }
+        let off = Push.kinds.filter { push.off.contains($0.id) }.count
+        return off == 0 ? "All" : "\(Push.kinds.count - off) of \(Push.kinds.count)"
+    }
+}
+
+/// Settings › Notifications: this phone's main switch and one switch per kind (they made the Settings list long).
+struct NotificationsView: View {
+    @ObservedObject private var push = Push.shared
+    @State private var testResult: String?
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Notifications", isOn: Binding(get: { push.enabled && push.permission != .denied }, set: { on in
+                    if on && push.permission == .denied {
+                        if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+                    } else {
+                        testResult = nil
+                        Task { await push.setEnabled(on) }
+                    }
+                }))
+                .tint(Palette.live) // the global tint (ink) is near white in dark mode: the white knob would vanish
+                if let problem = pushProblem { LabeledContent("Status", value: problem) }
+                if push.permission == .denied {
+                    Button("Open iOS Settings") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
+                } else if push.enabled && !push.buildHasNoPush {
+                    Button("Send a test notification") { Task { testResult = await push.test() } }
+                }
+            } footer: {
+                HelpText(testResult ?? (push.buildHasNoPush
+                    ? "This build of the app has no push notifications (it was built without a paid Apple developer team). Everything else works: open the app to see what needs you. For push, build it with a paid team and give Taskdesk an Apple push key (docs/iphone.md)."
+                    : push.serverReady == false && push.enabled
+                    ? "Taskdesk cannot reach this phone: it has no Apple push key for this app and its push relay is off or not reachable. Its admin adds a key with scripts/push-key.sh or leaves TASKDESK_PUSH_RELAY on (docs/iphone.md). Open the app to see what needs you."
+                    : push.enabled ? "A tap opens the task or the request." : "Off: Taskdesk sends this \(Device.name) no notifications. Requests for your computer and protected accounts still wait in the app."))
+            }
+            if push.enabled && push.permission != .denied && !push.buildHasNoPush {
+                Section {
+                    ForEach(Push.kinds) { k in
+                        Toggle(isOn: Binding(get: { !push.off.contains(k.id) }, set: { on in Task { await push.setKind(k.id, on: on) } })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(k.title)
+                                Text(k.detail).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .tint(Palette.live)
+                    }
+                } header: { Text("What reaches this \(Device.name)") } footer: {
+                    HelpText("Each kind on its own, for this \(Device.name) only. What you turn off still waits in the app.")
+                }
+            }
+        }
+        .navigationTitle("Notifications")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await push.refreshPermission() }
     }
 
     /// Only what needs saying next to the switch (nil: all fine).
