@@ -618,7 +618,8 @@ button.pill:hover, button.pill.on { background: var(--surface-hover); color: var
 .acct-note { color: var(--ink-faint); font-size: var(--fs-xs); }
 .acct-opts { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--fs-sm); }
 .acct-opts label { display: inline-flex; align-items: center; gap: 8px; }
-.limit-banner { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: var(--radius-sm); background: var(--danger-soft); color: var(--danger); font-size: var(--fs-sm); }
+.limit-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 9px 12px; border-radius: var(--radius-sm); background: var(--danger-soft); color: var(--danger); font-size: var(--fs-sm); }
+.limit-banner-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 .srow.moved:not(.sel) { opacity: .55; }
 /* Pin a task (web/pins.ts): on hover at the row's right, kept visible (accent) on a pinned row. */
 .srow { position: relative; }
