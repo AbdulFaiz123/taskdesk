@@ -432,10 +432,56 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
   // Drag and drop on the board.
   const [drag, setDrag] = useState<string | null>(null);
   const [over, setOver] = useState<{ lane: LaneId; before: string | null } | null>(null);
+  // A to-do of a task's done card ("From a task") drags too: its drag id is `card:<task>#<index>`.
+  const cardKey = (c: CardTodo) => `card:${c.task.id}#${c.i}`;
+  const dropCard = (lane: LaneId, c: CardTodo) => {
+    if (lane === "people") return; // It already shows there.
+    if (lane === "done") {
+      onTick(c.task, c.i, true).catch((err: Error) => flash(err.message));
+      return;
+    }
+    if (lane === "agents") {
+      undoable(`Handed “${c.text.slice(0, 40)}” to an agent`, () => api.todoTask({ task: c.task.id, index: c.i }), async (t) => {
+        await api.action(t.id, "stop").catch(() => {});
+        await api.action(t.id, "delete");
+        reloadTodos();
+      }).then(
+        () => {
+          flash(`An agent started on "${c.text.slice(0, 40)}"`, { undo: true });
+          load();
+        },
+        (e: Error) => flash(e.message),
+      );
+      return;
+    }
+    // Into the backlog: it becomes an issue of its own, and the card's to-do is ticked off.
+    const fields: IssueFields & { title: string } = { title: c.text, status: "backlog", assignee: null, ...(c.group ? { group: c.group } : {}), ...(c.due ? { due: c.due } : {}) };
+    undoable(
+      `Moved “${c.text.slice(0, 40)}” to Todo`,
+      async () => {
+        const i = await api.addIssue(fields);
+        await onTick(c.task, c.i, true);
+        return i;
+      },
+      async (i) => {
+        await api.deleteIssue(i.id);
+        await onTick(c.task, c.i, false);
+        reloadTodos();
+      },
+    ).then(
+      (i) => {
+        setData((d) => (d ? { ...d, issues: [...d.issues.filter((x) => x.id !== i.id), i] } : d));
+        flash(`Moved to Todo`, { undo: true });
+      },
+      (e: Error) => flash(e.message),
+    );
+  };
   const drop = (lane: LaneId, before: string | null) => {
+    const c = drag?.startsWith("card:") ? cards.find((x) => cardKey(x) === drag) : undefined;
     const i = byId(drag);
     setDrag(null);
     setOver(null);
+    if (c) return dropCard(lane, c);
     if (!i) return;
     const list = (lane === "done" ? doneShown : lanes[lane]).filter((x) => x.id !== i.id);
     const at = before ? list.findIndex((x) => x.id === before) : list.length;
@@ -529,7 +575,22 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
     return l[k + 1]?.id ?? null;
   };
   const cardTodo = (c: CardTodo) => (
-    <div key={`${c.task.id}#${c.i}`} className="is-card from-card" onClick={() => onOpenTask(c.task)} data-tip="Open its task">
+    <div
+      key={`${c.task.id}#${c.i}`}
+      className={`is-card from-card ${drag === cardKey(c) ? "dragging" : ""}`}
+      onClick={() => onOpenTask(c.task)}
+      data-tip="Open its task"
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData("text/plain", c.text);
+        e.dataTransfer.effectAllowed = "move";
+        setDrag(cardKey(c));
+      }}
+      onDragEnd={() => {
+        setDrag(null);
+        setOver(null);
+      }}
+    >
       <div className="is-card-top">
         {groupOf(c.group) && <span className="is-gdot" style={{ background: groupOf(c.group)!.color }} />}
         <span className="is-key">From a task</span>
@@ -647,7 +708,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
               )}
               {items.map(card)}
               {l.id === "people" && cards.map(cardTodo)}
-              {l.id === "agents" && <div className={`is-drophint ${drag && laneOf(byId(drag)!) !== "agents" ? "on" : ""}`}>Drop here: an agent starts on it</div>}
+              {l.id === "agents" && <div className={`is-drophint ${drag && (drag.startsWith("card:") || (byId(drag) && laneOf(byId(drag)!) !== "agents")) ? "on" : ""}`}>Drop here: an agent starts on it</div>}
               {l.id === "done" && lanes.done.length > doneShown.length && (
                 <button type="button" className="is-more" onClick={() => setShowOldDone(true)}>
                   Show {lanes.done.length - doneShown.length} older
